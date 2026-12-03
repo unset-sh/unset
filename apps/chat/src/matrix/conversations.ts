@@ -48,12 +48,14 @@ import {
   type MatrixEvent,
   MatrixEventEvent,
   Method,
+  MsgType,
   NotificationCountType,
   Preset,
   type Room,
   RoomEvent,
   RoomMemberEvent,
   RoomStateEvent,
+  RelationType,
 } from "matrix-js-sdk/lib/matrix.js";
 import {
   availableOf,
@@ -64,8 +66,11 @@ import {
   composerOf,
   type Delivery,
   INTRO_MAX,
+  isQuickReaction,
   MESSAGE_MAX,
   type Message,
+  QUICK_REACTIONS,
+  type QuickReaction,
   REPORT_CONTEXT,
   type ReportedLine,
   type SafetyDoor,
@@ -90,6 +95,8 @@ const CHANGES = [
   RoomEvent.Timeline,
   RoomEvent.MyMembership,
   RoomEvent.LocalEchoUpdated,
+  RoomEvent.Redaction,
+  RoomEvent.RedactionCancelled,
   RoomEvent.Receipt,
   RoomStateEvent.Events,
   RoomMemberEvent.Membership,
@@ -168,29 +175,69 @@ function deliveryOf(status: EventStatus | null | undefined): Delivery | null {
   return status == null || status === EventStatus.SENT ? "sent" : "sending";
 }
 
-/** The timeline's encrypted text and unreadable messages, in order; anything else, plaintext included, is left out. */
+/** Redacted, or this member's redaction of it is on its way: its old content is never shown or counted. */
+const redacted = (event: MatrixEvent): boolean => event.isRedacted() || event.localRedactionEvent() !== null;
+
+/** The message and key a quick reaction annotates; null for any other content. */
+function annotation(event: MatrixEvent): { readonly to: string; readonly key: QuickReaction } | null {
+  const relation: unknown = event.getContent()["m.relates_to"];
+  if (relation === null || typeof relation !== "object") return null;
+  const { rel_type: type, event_id: to, key } = relation as Record<string, unknown>;
+  return type === RelationType.Annotation && typeof to === "string" && isQuickReaction(key) ? { to, key } : null;
+}
+
+/**
+ * The timeline's encrypted text, unreadable and deleted messages, in order, each with the quick reactions to it and
+ * the message it replies to; anything else, plaintext included, is left out. Reactions are in the clear by design
+ * (the policy takes only the eight keys); a failed one of this member's is not counted.
+ */
 export function toMessages(events: readonly MatrixEvent[], me: string): Message[] {
   const messages: Message[] = [];
+  const reactions = new Map<string, Map<QuickReaction, Set<string>>>();
   for (const event of events) {
     const id = event.getId();
-    if (id === undefined || event.isState() || event.isRedacted()) continue;
-    const mine = event.getSender() === me;
-    // Only this member's own local echo has a status; it is trusted before the SDK has encrypted it.
-    const ownEcho = mine && event.status != null;
+    if (id === undefined || event.isState()) continue;
     const delivery = deliveryOf(event.status);
     if (delivery === null) continue;
-    const base = { id, mine, at: event.getTs(), delivery };
-    if (event.isDecryptionFailure()) messages.push({ ...base, kind: "unreadable" });
+    const sender = event.getSender() ?? "";
+    const mine = sender === me;
+    if (event.getType() === "m.reaction") {
+      const found = annotation(event);
+      if (found === null || redacted(event) || delivery === "failed") continue;
+      const byKey = reactions.get(found.to) ?? new Map<QuickReaction, Set<string>>();
+      reactions.set(found.to, byKey.set(found.key, (byKey.get(found.key) ?? new Set()).add(sender)));
+      continue;
+    }
+    const base = { id, mine, at: event.getTs(), delivery, reactions: [], replyTo: null };
+    if (redacted(event)) {
+      if (event.getWireType() === "m.room.encrypted") messages.push({ ...base, kind: "deleted" });
+      continue;
+    }
+    // Only this member's own local echo has a status; it is trusted before the SDK has encrypted it.
+    const ownEcho = mine && event.status != null;
+    const replied = { ...base, replyTo: event.replyEventId ?? null };
+    if (event.isDecryptionFailure()) messages.push({ ...replied, kind: "unreadable" });
     else if (
       (event.isEncrypted() || ownEcho) &&
       event.getType() === "m.room.message" &&
       event.getContent().msgtype === "m.text"
     ) {
       const body: unknown = event.getContent().body;
-      if (typeof body === "string" && body !== "") messages.push({ ...base, kind: "text", text: body });
+      if (typeof body === "string" && body !== "") messages.push({ ...replied, kind: "text", text: body });
     }
   }
-  return messages;
+  return messages.map((message) => {
+    const byKey = reactions.get(message.id);
+    if (byKey === undefined || message.kind === "deleted") return message;
+    const keys = (Object.keys(QUICK_REACTIONS) as QuickReaction[]).filter((key) => byKey.has(key));
+    return {
+      ...message,
+      reactions: keys.map((key) => {
+        const by = byKey.get(key) ?? new Set<string>();
+        return { key, mine: by.has(me), others: [...by].filter((sender) => sender !== me) };
+      }),
+    };
+  });
 }
 
 function otherMembership(room: Room, other: string): "join" | "invite" | "out" {
@@ -423,13 +470,47 @@ export function createConversations(
         return false;
       }
     },
-    async send(id, text) {
+    async send(id, text, replyTo) {
       const found = await facts(id);
       if (text.trim() === "" || text.length > MESSAGE_MAX || found?.composer !== "on" || !isAvailable(found.room))
         return false;
+      if (replyTo !== undefined && sentMessage(found.room, replyTo) === undefined) return false;
+      const reply = replyTo === undefined ? {} : { "m.relates_to": { "m.in_reply_to": { event_id: replyTo } } };
       // The local echo is in the timeline before the request goes; a failure shows on it as NOT_SENT.
-      client.sendTextMessage(id, text).catch(() => undefined);
+      client.sendMessage(id, { msgtype: MsgType.Text, body: text, ...reply }).catch(() => undefined);
       return true;
+    },
+    async react(id, messageId, key) {
+      const found = await facts(id);
+      if (found?.composer !== "on" || !isQuickReaction(key) || sentMessage(found.room, messageId) === undefined)
+        return false;
+      const given = found.room
+        .getLiveTimeline()
+        .getEvents()
+        .find((e) => {
+          const relation = e.getType() === "m.reaction" && e.getSender() === me ? annotation(e) : null;
+          return relation?.to === messageId && relation.key === key && !redacted(e) && deliveryOf(e.status) === "sent";
+        });
+      try {
+        if (given === undefined)
+          await client.sendEvent(id, EventType.Reaction, {
+            "m.relates_to": { rel_type: RelationType.Annotation, event_id: messageId, key },
+          });
+        else await client.redactEvent(id, given.getId() ?? "");
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    async remove(id, messageId) {
+      const found = await facts(id);
+      if (found?.composer !== "on" || sentMessage(found.room, messageId)?.mine !== true) return false;
+      try {
+        await client.redactEvent(id, messageId);
+        return true;
+      } catch {
+        return false;
+      }
     },
     retry(id, messageId) {
       const room = client.getRoom(id);
@@ -478,6 +559,12 @@ export function createConversations(
     },
   };
 }
+
+/** A message here that the homeserver has (a `$` id), not deleted: the only kind a reply, reaction or deletion takes. */
+const sentMessage = (room: Room, messageId: string): Message | undefined =>
+  toMessages(room.getLiveTimeline().getEvents(), room.myUserId).find(
+    (m) => m.id === messageId && m.id.startsWith("$") && m.delivery === "sent" && m.kind !== "deleted",
+  );
 
 /** One set of client listeners for every watcher, attached while any watches; a burst of changes is read once. */
 function changeFeed(client: MatrixClient) {

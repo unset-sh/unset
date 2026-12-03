@@ -43,13 +43,36 @@ export const MESSAGE_MAX = 4000;
 /** Where one of this member's messages stands; another person's message is always "sent". */
 export type Delivery = "sending" | "sent" | "failed";
 
-/** A line of the conversation: text, or a message this browser cannot read. Text is never markup. */
+/** The only reactions the server takes (apps/chat-server-policy QUICK_REACTIONS, Element's quick reactions), named. */
+export const QUICK_REACTIONS = {
+  "\u{1F44D}": "Thumbs up",
+  "\u{1F44E}": "Thumbs down",
+  "\u{1F604}": "Grinning face with smiling eyes",
+  "\u{1F389}": "Party popper",
+  "\u{1F615}": "Confused face",
+  "\u2764\uFE0F": "Red heart",
+  "\u{1F680}": "Rocket",
+  "\u{1F440}": "Eyes",
+} as const;
+export type QuickReaction = keyof typeof QUICK_REACTIONS;
+export const isQuickReaction = (key: unknown): key is QuickReaction =>
+  typeof key === "string" && Object.hasOwn(QUICK_REACTIONS, key);
+
+/** One reaction under a message: whether this member gave it, and the chat ids of the others who did. */
+export type Reaction = { readonly key: QuickReaction; readonly mine: boolean; readonly others: readonly string[] };
+
+/**
+ * A line of the conversation: text, a message this browser cannot read, or one its sender deleted. Text is never
+ * markup. `replyTo` is the id of the message it answers; that message shows only once it is loaded here.
+ */
 export type Message = {
   readonly id: string;
   readonly mine: boolean;
   readonly at: number;
   readonly delivery: Delivery;
-} & ({ readonly kind: "text"; readonly text: string } | { readonly kind: "unreadable" });
+  readonly reactions: readonly Reaction[];
+  readonly replyTo: string | null;
+} & ({ readonly kind: "text"; readonly text: string } | { readonly kind: "unreadable" } | { readonly kind: "deleted" });
 
 /**
  * - request: this member is invited; accept or decline first, and only the intro shows before that;
@@ -191,10 +214,14 @@ export type Conversations = {
    * unverified; only their press calls it. */
   readonly withdrawVerification: (id: ConversationId) => Promise<boolean>;
   /**
-   * Sends only while the composer is on, and at most MESSAGE_MAX long. True once the message is in the conversation as "sending"; its delivery then
+   * Sends only while the composer is on, and at most MESSAGE_MAX long; `replyTo` answers a sent message here. True once the message is in the conversation as "sending"; its delivery then
    * shows on the message. False when nothing was sent.
    */
-  readonly send: (id: ConversationId, text: string) => Promise<boolean>;
+  readonly send: (id: ConversationId, text: string, replyTo?: string) => Promise<boolean>;
+  /** Adds this member's `key` to a sent message, or takes it back when they gave it already; only while on. */
+  readonly react: (id: ConversationId, messageId: string, key: QuickReaction) => Promise<boolean>;
+  /** Deletes one of this member's own sent messages, for both people; only while on. */
+  readonly remove: (id: ConversationId, messageId: string) => Promise<boolean>;
   /** Sends a "failed" message of this member's again; false when there is no such message or it could not start. */
   readonly retry: (id: ConversationId, messageId: string) => Promise<boolean>;
   readonly older: (id: ConversationId) => Promise<void>;

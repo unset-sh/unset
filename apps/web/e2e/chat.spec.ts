@@ -328,6 +328,30 @@ test("3. A messages B from B's profile; B accepts; they talk; the badge on unset
   await expect(boxB.getByRole("list", { name: "Messages" })).toContainText("javascript:alert(1) or <b>bold</b>");
   await expect(boxB.getByRole("list", { name: "Messages" }).getByRole("link")).toHaveCount(1);
 
+  // B reacts to A's message from the keyboard and replies to it; A sees both, and the quote moves to the original.
+  const helloOf = (frame: FrameLocator) =>
+    frame
+      .getByRole("list", { name: "Messages" })
+      .getByRole("listitem")
+      .filter({ hasText: "nice to meet you." })
+      .first();
+  await helloOf(boxB).getByRole("button", { name: "React to this message" }).press("Enter");
+  await boxB.getByRole("button", { name: "Thumbs up" }).press("Enter");
+  await expect(helloOf(boxA).getByRole("button", { name: /^Thumbs up: 1/ })).toHaveAttribute("aria-pressed", "false");
+  await expect(helloOf(boxB).getByRole("button", { name: /^Thumbs up: 1 You/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await helloOf(boxB).getByRole("button", { name: "Reply to this message" }).click();
+  await expect(boxB.getByText("Replying to")).toBeVisible();
+  await boxB.getByLabel("Message", { exact: true }).fill("Same here.");
+  await boxB.getByLabel("Message", { exact: true }).press("Enter");
+  const quote = boxA.getByRole("button", { name: /^Reply to You\s+Hello B,/ });
+  await expect(quote).toBeVisible();
+  await quote.click();
+  await expect(helloOf(boxA)).toBeFocused();
+  await shot(a.page, "3-a-reaction-and-reply");
+
   // Past 4,000 characters the composer says so and will not send, rather than cut the message.
   await composerA.fill("x".repeat(4001));
   await expect(boxA.getByText("4,001 of 4,000 characters. Shorten it to send.")).toBeVisible();

@@ -19,6 +19,9 @@ const event = (fields: {
   failed?: boolean;
   plaintext?: boolean;
   status?: string;
+  content?: Record<string, unknown>;
+  redacted?: boolean;
+  replyTo?: string;
 }) =>
   ({
     status: fields.status ?? null,
@@ -26,11 +29,14 @@ const event = (fields: {
     getSender: () => fields.sender,
     getTs: () => 1,
     isState: () => false,
-    isRedacted: () => false,
+    isRedacted: () => fields.redacted === true,
+    localRedactionEvent: () => null,
+    replyEventId: fields.replyTo,
     isDecryptionFailure: () => fields.failed === true,
     isEncrypted: () => fields.plaintext !== true,
     getType: () => fields.type ?? "m.room.message",
-    getContent: () => ({ msgtype: "m.text", body: fields.body }),
+    getWireType: () => (fields.plaintext === true ? (fields.type ?? "m.room.message") : "m.room.encrypted"),
+    getContent: () => fields.content ?? { msgtype: "m.text", body: fields.body },
   }) as unknown as MatrixEvent;
 
 /** `trust`: how this member's browser holds the other person's identity. */
@@ -91,6 +97,7 @@ function standIn(
     },
     setAccountData: () => Promise.resolve({}),
     sendTextMessage: (...args: unknown[]) => (sent.push(args), Promise.resolve({})),
+    sendMessage: (room: string, content: { body: string }) => (sent.push([room, content.body]), Promise.resolve({})),
     isUserIgnored: (id: string) => ignored.includes(id),
     leave: (id: string) => (left.push(id), Promise.resolve({})),
     scrollback: (r: { roomId: string }) => (scrolled.push(r.roomId), Promise.resolve(r)),
@@ -227,7 +234,9 @@ test("a verified person's changed identity holds sending until the member withdr
 
 test("a message this browser cannot decrypt is shown as unreadable, other events not at all", () => {
   const events = [event({ id: "$1", sender: ME, failed: true }), event({ id: "$2", sender: THEM, type: "m.reaction" })];
-  expect(toMessages(events, ME)).toEqual([{ id: "$1", mine: true, at: 1, delivery: "sent", kind: "unreadable" }]);
+  expect(toMessages(events, ME)).toEqual([
+    { id: "$1", mine: true, at: 1, delivery: "sent", reactions: [], replyTo: null, kind: "unreadable" },
+  ]);
 });
 
 test("a plaintext message the homeserver serves is not shown, under any sender", () => {
@@ -237,7 +246,7 @@ test("a plaintext message the homeserver serves is not shown, under any sender",
     event({ id: "$3", sender: THEM, body: "sealed" }),
   ];
   expect(toMessages(events, ME)).toEqual([
-    { id: "$3", mine: false, at: 1, delivery: "sent", kind: "text", text: "sealed" },
+    { id: "$3", mine: false, at: 1, delivery: "sent", reactions: [], replyTo: null, kind: "text", text: "sealed" },
   ]);
 });
 
@@ -249,8 +258,73 @@ test("this member's own local echo shows with its delivery before it is encrypte
     event({ id: "~4", sender: THEM, body: "forged", plaintext: true, status: "sending" }),
   ];
   expect(toMessages(events, ME)).toEqual([
-    { id: "~1", mine: true, at: 1, delivery: "sending", kind: "text", text: "going" },
-    { id: "~2", mine: true, at: 1, delivery: "failed", kind: "text", text: "stuck" },
+    { id: "~1", mine: true, at: 1, delivery: "sending", reactions: [], replyTo: null, kind: "text", text: "going" },
+    { id: "~2", mine: true, at: 1, delivery: "failed", reactions: [], replyTo: null, kind: "text", text: "stuck" },
+  ]);
+});
+
+const THUMBS = "\u{1F44D}";
+const HEART = "\u2764\uFE0F";
+const reaction = (
+  id: string,
+  sender: string,
+  to: string,
+  key: string,
+  more: { redacted?: boolean; status?: string } = {},
+) =>
+  event({
+    id,
+    sender,
+    type: "m.reaction",
+    plaintext: true,
+    content: { "m.relates_to": { rel_type: "m.annotation", event_id: to, key } },
+    ...more,
+  });
+
+test("quick reactions add up under their message, once per person, in the fixed order", () => {
+  const events = [
+    event({ id: "$1", sender: THEM, body: "hi" }),
+    reaction("$r1", THEM, "$1", HEART),
+    reaction("$r2", ME, "$1", THUMBS),
+    reaction("$r3", THEM, "$1", THUMBS),
+    reaction("$r4", THEM, "$1", THUMBS),
+  ];
+  expect(toMessages(events, ME)[0]?.reactions).toEqual([
+    { key: THUMBS, mine: true, others: [THEM] },
+    { key: HEART, mine: false, others: [THEM] },
+  ]);
+});
+
+test("a reaction outside the eight, taken back, failed, or to no message here is not counted", () => {
+  const events = [
+    event({ id: "$1", sender: THEM, body: "hi" }),
+    reaction("$r1", THEM, "$1", "\u{1F600}"),
+    reaction("$r2", ME, "$1", THUMBS, { redacted: true }),
+    reaction("~r3", ME, "$1", HEART, { status: "not_sent" }),
+    reaction("$r4", THEM, "$gone", THUMBS),
+    event({
+      id: "$r5",
+      sender: THEM,
+      type: "m.reaction",
+      plaintext: true,
+      content: { "m.relates_to": { event_id: "$1", key: THUMBS } },
+    }),
+  ];
+  expect(toMessages(events, ME)).toEqual([
+    { id: "$1", mine: false, at: 1, delivery: "sent", reactions: [], replyTo: null, kind: "text", text: "hi" },
+  ]);
+});
+
+test("a deleted message shows as deleted, without its text or reactions; a reply names the message it answers", () => {
+  const events = [
+    event({ id: "$1", sender: ME, body: "oops", redacted: true }),
+    reaction("$r1", THEM, "$1", THUMBS),
+    event({ id: "$2", sender: THEM, body: "what?", replyTo: "$1" }),
+    event({ id: "$3", sender: THEM, type: "m.room.member", plaintext: true, redacted: true }),
+  ];
+  expect(toMessages(events, ME)).toEqual([
+    { id: "$1", mine: true, at: 1, delivery: "sent", reactions: [], replyTo: null, kind: "deleted" },
+    { id: "$2", mine: false, at: 1, delivery: "sent", reactions: [], replyTo: "$1", kind: "text", text: "what?" },
   ]);
 });
 

@@ -14,6 +14,10 @@
   the list keeps per conversation, so it outlasts a switch, a minimise and the menu.
   With someone the member blocked (from their profile, which keeps the conversation), it says so, with Unblock on
   unset.sh, and has no composer: the server takes no message either way.
+  Under each sent message: React, a disclosure (not ui's dropdown, whose inline styles this page refuses) of the eight
+  quick reactions the server takes; Reply, which quotes the message above the composer; and Delete on the member's own,
+  after a confirm. Reactions show under the message with who gave them, and pressing one toggles the member's own. A
+  reply quotes its original's sender and start, and the quote moves focus to the original while it is loaded here.
   Blocking and reporting (the window's options, or "Report" under a message) show above the composer as verification
   does. A report sends only what the member picks: the message and up to 5 before it, as this browser decrypted them.
 -->
@@ -22,6 +26,9 @@
   import { tick } from "svelte";
   import {
     type Composer,
+    type Message,
+    QUICK_REACTIONS,
+    type QuickReaction,
     type ConversationId,
     type Conversations,
     type ConversationView,
@@ -107,13 +114,47 @@
     if (!(await conversations.withdrawVerification(id))) problem = "That did not go through. Try again in a moment.";
   }
 
+  /** The message whose reactions are open, the one being answered, and the one the member is asked to delete. */
+  let picking: string | null = $state(null);
+  let replying: string | null = $state(null);
+  let deleting: string | null = $state(null);
+  const byId = $derived(new Map(view?.messages.map((message) => [message.id, message])));
+  const replied = $derived(replying === null ? undefined : byId.get(replying));
+
+  /** Closes the reaction picker that `inside` is in, and puts focus back on its React button. */
+  function closePicker(inside: Element) {
+    picking = null;
+    inside.closest("[data-picker]")?.querySelector("button")?.focus();
+  }
+
+  async function react(messageId: string, key: QuickReaction) {
+    if (!(await conversations.react(id, messageId, key))) problem = "That did not go through. Try again in a moment.";
+  }
+
+  async function remove(messageId: string) {
+    deleting = null;
+    if (!(await conversations.remove(id, messageId))) problem = "That did not go through. Try again in a moment.";
+  }
+
+  function reply(messageId: string) {
+    replying = messageId;
+    document.getElementById("composer")?.focus();
+  }
+
+  function showOriginal(messageId: string) {
+    const original = document.getElementById(`message-${messageId}`);
+    original?.scrollIntoView({ block: "center" });
+    original?.focus();
+  }
+
   async function send(event: SubmitEvent) {
     event.preventDefault();
     const text = drafts.get(id) ?? "";
     if (text.trim() === "" || text.length > MESSAGE_MAX) return;
     drafts.delete(id);
     atBottom = true;
-    const started = await conversations.send(id, text);
+    const started = await conversations.send(id, text, replying ?? undefined);
+    if (started) replying = null;
     problem = started ? null : "Your message was not sent. Try again.";
     // Nothing went out: the text goes back to the composer, unless the member has started another.
     if (!started && !drafts.has(id)) drafts.set(id, text);
@@ -154,6 +195,8 @@
           : "The report did not go through. Try again in a moment.";
   }
 
+  const action = "h-auto p-0 text-xs text-muted-foreground";
+
   /** How close to the limit the counter shows. */
   const COUNT_FROM = 500;
   const focusOnMount = (node: HTMLElement) => node.focus();
@@ -165,6 +208,19 @@
     event.currentTarget.form?.requestSubmit();
   }
 </script>
+
+{#snippet quote(original: Message)}
+  <span class="font-medium"
+    >{#if original.mine}You{:else}<PersonName {names} chatId={view?.conversation.with ?? ""} />{/if}</span
+  >
+  <span class="line-clamp-2 wrap-anywhere"
+    >{original.kind === "text"
+      ? original.text
+      : original.kind === "deleted"
+        ? "Message deleted"
+        : "A message that cannot be read in this browser"}</span
+  >
+{/snippet}
 
 {#if view === null}
   <p class="flex-1 p-4 text-sm" aria-live="polite">Loading…</p>
@@ -199,10 +255,31 @@
         {#if days[index] !== days[index - 1]}
           <li class="text-center text-xs text-muted-foreground">{days[index]}</li>
         {/if}
-        <li class={["flex flex-col gap-1", message.mine ? "items-end" : "items-start"]}>
+        <li
+          id="message-{message.id}"
+          tabindex="-1"
+          class={[
+            "flex flex-col gap-1 outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            message.mine ? "items-end" : "items-start",
+          ]}
+        >
           <Bubble.Root variant={message.mine ? "default" : "secondary"} align={message.mine ? "end" : "start"}>
             <Bubble.Content class="max-w-65 text-sm">
               <span class="sr-only">{message.mine ? "You" : "Them"}:</span>
+              {#if message.replyTo !== null}
+                {@const original = byId.get(message.replyTo)}
+                {#if original === undefined}
+                  <p class="mb-1 border-l-2 border-current/50 pl-2 text-xs">Reply to an earlier message</p>
+                {:else}
+                  <button
+                    type="button"
+                    class="mb-1 block w-full rounded-sm border-l-2 border-current/50 pl-2 text-start text-xs outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+                    onclick={() => showOriginal(original.id)}
+                  >
+                    <span class="sr-only">Reply to </span>{@render quote(original)}
+                  </button>
+                {/if}
+              {/if}
               {#if message.kind === "text"}
                 <p class="wrap-anywhere whitespace-pre-wrap">
                   {#each linkParts(message.text) as part, index (index)}{#if part.href === null}{part.text}{:else}<a
@@ -212,11 +289,37 @@
                         rel="noopener noreferrer nofollow">{part.text}</a
                       >{/if}{/each}
                 </p>
+              {:else if message.kind === "deleted"}
+                <p><em>Message deleted</em></p>
               {:else}
                 <p><em>This message cannot be read in this browser.</em></p>
               {/if}
             </Bubble.Content>
           </Bubble.Root>
+          {#if message.reactions.length > 0}
+            <ul class="flex flex-wrap gap-1" aria-label="Reactions">
+              {#each message.reactions as reaction (reaction.key)}
+                <li>
+                  <Button
+                    variant={reaction.mine ? "secondary" : "outline"}
+                    size="sm"
+                    class="h-auto gap-1 rounded-full px-2 py-0.5 text-xs"
+                    aria-pressed={reaction.mine}
+                    disabled={view.composer !== "on"}
+                    onclick={() => react(message.id, reaction.key)}
+                  >
+                    <span aria-hidden="true">{reaction.key}</span>
+                    <span class="sr-only">{QUICK_REACTIONS[reaction.key]}:</span>
+                    {reaction.others.length + (reaction.mine ? 1 : 0)}
+                    <span class="text-muted-foreground"
+                      >{#if reaction.mine}You{/if}{#each reaction.others as other, index (other)}{#if reaction.mine || index > 0},
+                        {/if}<PersonName {names} chatId={other} />{/each}</span
+                    >
+                  </Button>
+                </li>
+              {/each}
+            </ul>
+          {/if}
           {#if message.mine && message.delivery === "failed"}
             <p class="flex w-full items-center gap-2 text-xs text-muted-foreground">
               <span class="flex-1">Not sent.</span>
@@ -226,17 +329,90 @@
             </p>
           {:else if message.mine && message.delivery === "sending"}
             <p class="text-xs text-muted-foreground">Sending…</p>
-          {:else if message.mine && message === last}
-            <p class="text-xs text-muted-foreground">Sent</p>
-          {:else if !message.mine && message.kind === "text"}
-            <Button
-              variant="link"
-              size="sm"
-              class="h-auto p-0 text-xs text-muted-foreground"
-              onclick={() => (safety = { kind: "report", messageId: message.id })}
-            >
-              Report<span class="sr-only"> this message</span>
-            </Button>
+          {:else}
+            {#if message.mine && message === last}
+              <p class="text-xs text-muted-foreground">Sent</p>
+            {/if}
+            <div class="flex flex-wrap items-center gap-3">
+              {#if view.composer === "on" && message.kind !== "deleted"}
+                <!-- A plain disclosure: ui's dropdown menu sets inline styles, which this page's rules refuse. -->
+                <div
+                  class="relative"
+                  data-picker
+                  onkeydown={(event) => event.key === "Escape" && closePicker(event.currentTarget)}
+                  role="presentation"
+                >
+                  <Button
+                    variant="link"
+                    size="sm"
+                    class={action}
+                    aria-expanded={picking === message.id}
+                    aria-controls="reactions-{message.id}"
+                    onclick={() => (picking = picking === message.id ? null : message.id)}
+                  >
+                    React<span class="sr-only"> to this message</span>
+                  </Button>
+                  {#if picking === message.id}
+                    <div
+                      id="reactions-{message.id}"
+                      class={[
+                        "absolute bottom-full z-30 mb-1 grid w-max grid-cols-4 gap-1 rounded-md border bg-popover p-1 text-popover-foreground shadow-md",
+                        message.mine ? "right-0" : "left-0",
+                      ]}
+                    >
+                      {#each Object.entries(QUICK_REACTIONS) as [key, name] (key)}
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          class="text-lg pointer-coarse:size-12"
+                          aria-label={name}
+                          aria-pressed={message.reactions.some((r) => r.key === key && r.mine)}
+                          onclick={(event) => {
+                            closePicker(event.currentTarget);
+                            void react(message.id, key as QuickReaction);
+                          }}
+                        >
+                          {key}
+                        </Button>
+                      {/each}
+                    </div>
+                  {/if}
+                </div>
+                <Button variant="link" size="sm" class={action} onclick={() => reply(message.id)}>
+                  Reply<span class="sr-only"> to this message</span>
+                </Button>
+                {#if message.mine}
+                  <Button variant="link" size="sm" class={action} onclick={() => (deleting = message.id)}>
+                    Delete<span class="sr-only"> this message</span>
+                  </Button>
+                {/if}
+              {/if}
+              {#if !message.mine && message.kind === "text"}
+                <Button
+                  variant="link"
+                  size="sm"
+                  class={action}
+                  onclick={() => (safety = { kind: "report", messageId: message.id })}
+                >
+                  Report<span class="sr-only"> this message</span>
+                </Button>
+              {/if}
+            </div>
+            {#if deleting === message.id}
+              <div
+                role="group"
+                aria-labelledby="delete-{message.id}"
+                class="flex flex-col gap-2 rounded-md border p-2 text-xs"
+              >
+                <p id="delete-{message.id}">Delete this message for both of you? They may have read it already.</p>
+                <div class="flex gap-2">
+                  <Button size="sm" variant="destructive" onclick={() => remove(message.id)} {@attach focusOnMount}
+                    >Delete</Button
+                  >
+                  <Button size="sm" variant="outline" onclick={() => (deleting = null)}>Cancel</Button>
+                </div>
+              </div>
+            {/if}
           {/if}
         </li>
       {/each}
@@ -346,6 +522,16 @@
     </p>
   {:else}
     <form class="flex shrink-0 flex-wrap items-end gap-2 border-t bg-card px-3 py-4" onsubmit={send}>
+      {#if replying !== null}
+        <div class="flex basis-full items-start gap-2 border-l-2 pl-2 text-xs text-muted-foreground">
+          <p class="min-w-0 flex-1">
+            Replying to {#if replied === undefined}an earlier message{:else}{@render quote(replied)}{/if}
+          </p>
+          <Button variant="ghost" size="icon-sm" class="pointer-coarse:size-12" onclick={() => (replying = null)}>
+            <Icon name="close" size={16} label="Cancel reply" />
+          </Button>
+        </div>
+      {/if}
       <Label for="composer" class="sr-only">Message</Label>
       <Textarea
         id="composer"

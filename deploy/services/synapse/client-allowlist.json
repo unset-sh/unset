@@ -138,6 +138,18 @@
     "source": "e2e"
   },
   {
+    "methods": ["PUT"],
+    "path": "^/_matrix/client/v3/rooms/[^/]+/send/m\\.reaction/[^/]+$",
+    "example": "/_matrix/client/v3/rooms/!r:unset.test/send/m.reaction/m1.2",
+    "source": "e2e"
+  },
+  {
+    "methods": ["PUT"],
+    "path": "^/_matrix/client/v3/rooms/[^/]+/redact/[^/]+/[^/]+$",
+    "example": "/_matrix/client/v3/rooms/!r:unset.test/redact/$e/m1.3",
+    "source": "e2e"
+  },
+  {
     "methods": ["POST"],
     "path": "^/_matrix/client/v3/rooms/[^/]+/receipt/m\\.read/[^/]+$",
     "example": "/_matrix/client/v3/rooms/!r:unset.test/receipt/m.read/$e",
