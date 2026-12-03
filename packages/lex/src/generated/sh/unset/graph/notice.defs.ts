@@ -20,7 +20,7 @@ type Main = {
   subject: l.DidString
 
   /**
-   * What happened. An unknown value is ignored.
+   * What happened. An unknown value is ignored. `friend-declined` lets the sender's side drop a friend request that was turned down; an app shows the request as never sent, not as refused.
    */
   kind:
     | 'follow-accepted'
@@ -28,6 +28,7 @@ type Main = {
     | 'friend-accepted'
     | 'friend-ended'
     | 'follower-removed'
+    | 'friend-declined'
     | l.UnknownString
 
   /**
@@ -52,6 +53,7 @@ const main = /*#__PURE__*/ l.record<'tid', Main>(
         'friend-accepted',
         'friend-ended',
         'follower-removed',
+        'friend-declined',
       ]
     }>({ maxLength: 64 }),
     createdAt: /*#__PURE__*/ l.string({ format: 'datetime' }),

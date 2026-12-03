@@ -28,6 +28,8 @@ export const spaceOf = (did: string, type: ListSpace) => `at:space/${did}/${type
 
 export type Kind = "follow" | "friend";
 export type State = "none" | "pending" | "accepted";
+/** A notice that changes the recipient's side and is never shown to them. */
+const DECLINED = "friend-declined";
 export type NoticeKind = "follow-accepted" | "follow-ended" | "friend-accepted" | "friend-ended" | "follower-removed";
 export type TellReason =
   | "new_follower"
@@ -278,7 +280,19 @@ export function createGraph(ports: GraphPorts) {
         createdAt: now(),
       });
       if (!answered.ok) return fail(answered.failure);
-      if (!approved) return OK;
+      // A declined friend request goes back to unasked on the asker's side, with no notification: the button simply
+      // resets. The asker's side may stay "requested" if the notice cannot be left; the answer above already holds.
+      if (!approved) {
+        if (kind === "friend") {
+          await foreign.put(me, spaceOf(other, INBOX), NOTICE, ports.newKey(), {
+            $type: NOTICE,
+            subject: other,
+            kind: DECLINED,
+            createdAt: now(),
+          });
+        }
+        return OK;
+      }
       if (kind === "friend") {
         const mine = await own.put(me, FRIEND, other, {
           $type: FRIEND,
@@ -352,7 +366,7 @@ export function createGraph(ports: GraphPorts) {
           const kind = field(record.value, "kind");
           const createdAt = field(record.value, "createdAt");
           if (field(record.value, "subject") !== me || typeof createdAt !== "string") continue;
-          if (!(await apply(me, writer, kind, createdAt)) || muted.has(writer)) continue;
+          if (!(await apply(me, writer, kind, createdAt)) || muted.has(writer) || kind === DECLINED) continue;
           notices.push({ did: writer, kind: kind as NoticeKind, createdAt });
         }
       }
@@ -500,6 +514,12 @@ export function createGraph(ports: GraphPorts) {
           await own.put(me, FRIEND, from, { $type: FRIEND, subject: from, state: "accepted", createdAt: now() });
         }
         await members.add(me, "sh.unset.space.friends", [from]);
+        return true;
+      }
+      case DECLINED: {
+        const held = await since(FRIEND, from);
+        if (held === undefined || field(held, "state") !== "pending") return false;
+        await own.remove(me, FRIEND, from);
         return true;
       }
       case "friend-ended":

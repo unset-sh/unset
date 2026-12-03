@@ -132,6 +132,20 @@ describe("friendships", () => {
     expect(await graph.side(B, A, "friend")).toEqual({ ok: true, value: "accepted" });
   });
 
+  test("a declined request quietly goes back to unasked on the asker's side, and a newer one is kept", async () => {
+    const { graph, told } = world();
+    await graph.ask(A, B, "friend");
+    await graph.answer(B, A, "friend", false);
+    expect(await graph.side(A, B, "friend")).toEqual({ ok: true, value: "pending" });
+    const read = await graph.inbox(A);
+    expect(read.ok && read.value.notices).toEqual([]);
+    expect(await graph.side(A, B, "friend")).toEqual({ ok: true, value: "none" });
+    expect(told.filter((line) => line.endsWith(`-> ${A}`))).toEqual([]);
+    await graph.ask(A, B, "friend");
+    await graph.inbox(A);
+    expect(await graph.side(A, B, "friend")).toEqual({ ok: true, value: "pending" });
+  });
+
   test("the people chosen are replaced as a whole, never the member", async () => {
     const { graph } = world();
     await graph.choose(A, [B, A]);
