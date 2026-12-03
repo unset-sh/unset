@@ -8,10 +8,10 @@
 // over their unset.cc chat passkey, so the API asks for the unset.sh passkey step-up as it does without one. `reset`
 // (with `step-up`): the chat page's "Start setup again", which needs a second ticket for the same value, `reset=…` in
 // the fragment beside the first, to reset the member's chat signing identity (apps/chat-door resetAuth). The API signs
-// it only with a passkey assertion made for this value on /chat/confirm, so every reset asks for the passkey.
+// it only with a confirmation made for this value on /chat/confirm (a passkey, or any code method the member has).
 // `force-reset` (with `step-up`, never with `reset`): "Lost your passkey and recovery key?", whose second ticket,
 // `force-reset=…` in the fragment, is the API's erase-key ticket that gives the member a new chat key whatever vault
-// they have; the old one is kept for an old recovery key. Gated the same way, by an assertion made for this value.
+// they have; the old one is kept for an old recovery key. Gated the same way, by a confirmation made for this value.
 import { error, redirect } from "@sveltejs/kit";
 import { AppError, type ErrorCode, withErrorParam } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
