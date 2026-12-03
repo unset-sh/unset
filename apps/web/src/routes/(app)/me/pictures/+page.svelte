@@ -2,7 +2,7 @@
   // Your pictures: every picture you added through Unset, read from your PDS, newest first, with your avatar first.
   // A picture is private until a card uses it. Add pictures keeps new ones privately (the file goes to POST /me/images
   // first, so it needs the page's script). A tile opens its picture (?open=<file>, so it works with no script): beside
-  // the grid on wide screens, above it on phones. Each picture says where it is used, and offers Use as avatar,
+  // the grid on wide screens, above it on phones, and its picture opens large in a carousel (picture-viewer.svelte). Each picture says where it is used, and offers Use as avatar,
   // Download and Delete; Delete always asks first, naming how many cards it will be taken off.
   import { tick } from "svelte";
   import { enhance } from "$app/forms";
@@ -17,6 +17,7 @@
   import AvatarPicker from "#lib/components/avatar/avatar-picker.svelte";
   import IconButton from "#lib/components/icon-button.svelte";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
+  import PictureViewer from "#lib/components/image-library/picture-viewer.svelte";
   import type { PageProps } from "./$types";
 
   let { data, form }: PageProps = $props();
@@ -50,6 +51,28 @@
   const confirming = $derived(selected !== undefined && asking === selected.file);
   const error = $derived(form !== null && "error" in form ? form.error : data.error);
   const panelOpen = $derived(selected !== undefined || open === "avatar");
+
+  const avatarSrc = $derived(
+    data.avatar === null ? null : `${resolve("/avatars/[did]", { did: data.did })}?v=${data.avatar}`,
+  );
+  const slides = $derived([
+    ...(avatarSrc === null ? [] : [{ key: "avatar", src: avatarSrc, width: 1024, height: 1024 }]),
+    ...(data.pictures ?? []).map((picture) => ({
+      key: picture.file,
+      src: fileOf(picture),
+      width: picture.width,
+      height: picture.height,
+    })),
+  ]);
+  let viewing = $state(false);
+  let viewStart = $state(0);
+  function view(key: string): void {
+    viewStart = Math.max(
+      0,
+      slides.findIndex((slide) => slide.key === key),
+    );
+    viewing = true;
+  }
 
   let chooser = $state<HTMLInputElement | null>(null);
   let addForm = $state<HTMLFormElement | null>(null);
@@ -139,13 +162,24 @@
           <Icon name="back" size={16} />All pictures
         </a>
         {#if selected !== undefined}
-          <img
-            src={fileOf(selected)}
-            alt=""
-            width={selected.width}
-            height={selected.height}
-            class="max-h-80 w-full rounded-lg bg-muted object-contain"
-          />
+          {@const shown = selected}
+          <button
+            type="button"
+            class="group relative cursor-zoom-in rounded-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            onclick={() => view(shown.file)}
+          >
+            <img
+              src={fileOf(shown)}
+              alt=""
+              width={shown.width}
+              height={shown.height}
+              class="max-h-80 w-full rounded-lg bg-muted object-contain"
+            />
+            <span
+              class="absolute right-2 bottom-2 flex size-8 items-center justify-center rounded-full border bg-background/90 opacity-80 group-hover:opacity-100"
+              ><Icon name="tabler:maximize" size={16} label="View this picture large" /></span
+            >
+          </button>
           <div class="flex flex-col gap-1">
             <h2 id="picture-title" class="text-lg font-semibold">Added {day(selected.createdAt)}</h2>
             <p class="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
@@ -209,9 +243,19 @@
           </form>
         {:else}
           <h2 id="picture-title" class="text-lg font-semibold">Your avatar</h2>
-          <div class="size-40 overflow-hidden rounded-full">
-            <MemberAvatar did={data.did} size={160} avatar={data.avatar} />
+          <div class="flex items-end gap-4">
+            <div class="size-40 overflow-hidden rounded-full">
+              <MemberAvatar did={data.did} size={160} avatar={data.avatar} />
+            </div>
+            <div class="size-28 overflow-hidden rounded-lg">
+              <MemberAvatar did={data.did} size={112} avatar={data.avatar} />
+            </div>
           </div>
+          {#if avatarSrc !== null}
+            <Button variant="outline" size="sm" class="self-start" onclick={() => view("avatar")}
+              ><Icon name="tabler:maximize" size={16} />View large</Button
+            >
+          {/if}
           <p class="text-sm text-muted-foreground">
             Your avatar is part of your public profile. Choose another, or go back to your generated one.
           </p>
@@ -236,6 +280,18 @@
             <MemberAvatar did={data.did} size={240} avatar={data.avatar} class="size-full" />
           </a>
         </li>
+        {#if data.avatar !== null}
+          <li>
+            <a
+              href="{here}?open=avatar"
+              class={tile}
+              aria-current={open === "avatar" ? "true" : undefined}
+              aria-label="Your avatar, square"
+            >
+              <MemberAvatar did={data.did} size={240} avatar={data.avatar} class="size-full" />
+            </a>
+          </li>
+        {/if}
         {#each data.pictures ?? [] as picture (picture.file)}
           <li>
             <a
@@ -275,3 +331,5 @@
     </section>
   </div>
 </div>
+
+<PictureViewer bind:open={viewing} {slides} start={viewStart} title="Your pictures" />
