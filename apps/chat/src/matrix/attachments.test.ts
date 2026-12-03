@@ -84,22 +84,31 @@ const ftyp = (major: string, ...compatible: string[]) => {
   return new Uint8Array([...box, ...new Uint8Array(64)]);
 };
 
-test("a HEIC, TIFF, GIF or video is refused before it is sent: each can carry where it was taken", () => {
-  const carriers = {
-    "image/heic": ftyp("heic", "mif1", "heic"),
-    "image/tiff": new Uint8Array([0x49, 0x49, 0x2a, 0, 8, 0, 0, 0]),
-    "image/gif": text("GIF89a\x01\x00\x01\x00"),
-    "video/mp4": ftyp("isom", "iso2", "avc1", "mp41"),
-    "video/quicktime": ftyp("qt  ", "qt  "),
-  };
-  for (const [type, bytes] of Object.entries(carriers)) {
-    expect(sniffType(bytes)).toBe(type);
-    expect(prepare(bytes)).toEqual({ ok: false, reason: "location_risk" });
-  }
-  // TIFF big-endian, and a HEIF whose major brand is mif1.
-  expect(sniffType(new Uint8Array([0x4d, 0x4d, 0, 0x2a]))).toBe("image/tiff");
-  expect(sniffType(ftyp("mif1", "heic"))).toBe("image/heic");
+test("any container that can carry where it was taken is refused before it is sent, whatever its brand", () => {
+  const carriers = [
+    ftyp("heic", "mif1", "heic"),
+    ftyp("mif1"),
+    ftyp("isom", "iso2", "avc1", "mp41"),
+    ftyp("qt  ", "qt  "),
+    ftyp("XAVC"),
+    ftyp("crx "),
+    text("\0\0\0\x08moov"),
+    text("\0\0\0\x08wide\0\0\0\0mdat"),
+    text("\0\0\0\x0cjP  \r\n\x87\n"),
+    text("\0\0\0\x0cJXL \r\n\x87\n"),
+    new Uint8Array([0xff, 0x0a, 0, 0]),
+    new Uint8Array([0x1a, 0x45, 0xdf, 0xa3]),
+    text("RIFF\0\0\0\0AVI LIST"),
+    new Uint8Array([0x49, 0x49, 0x2a, 0, 8, 0, 0, 0]),
+    new Uint8Array([0x4d, 0x4d, 0, 0x2a]),
+    text("IIRO\x08\0\0\0"),
+    text("IIU\0\x08\0\0\0"),
+    text("FUJIFILMCCD-RAW 0201"),
+    text("GIF89a\x01\x00\x01\x00"),
+  ];
+  for (const bytes of carriers) expect(prepare(bytes)).toEqual({ ok: false, reason: "location_risk" });
   expect(sniffType(ftyp("mif1", "avif"))).toBe("image/avif");
+  expect(sniffType(ftyp("mif1", "heic"))).toBeNull();
   // A PDF is neither, and goes as a file.
   expect(prepare(text("%PDF-1.7\n"))).toMatchObject({ ok: true, msgtype: MsgType.File });
 });

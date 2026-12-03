@@ -113,8 +113,9 @@ plaintext `m.image` with a `url` is refused like any plaintext message. The page
   (`media_upload_limits`, which count bytes, not files); no thumbnails, no URL previews, no remote media (federation is
   off). The edge lets one client address hold two uploads open (`inFlightReq`), and Synapse's `/tmp`, where Twisted
   spools a body before the token is checked, is a 256 MiB tmpfs.
-- The page refuses a HEIC/HEIF, TIFF, GIF, MP4 or QuickTime file by its first bytes ("This file type can carry your
-  location. Convert it to JPEG or PNG first."): `packages/picture-metadata` strips JPEG, PNG, WebP and AVIF only. A
+- The page refuses, by its first bytes, any container that can carry a location ("This file type can carry your
+  location. Convert it to JPEG or PNG first."): every ISO-BMFF or QuickTime file (HEIF, MP4, MOV, JPEG 2000), TIFF and
+  camera RAWs, GIF, JPEG XL, Matroska/WebM and AVI. `packages/picture-metadata` strips JPEG, PNG, WebP and AVIF only. A
   received picture shows inline only when its bytes are the type its message claims.
 - Every file is stored in RustFS's `synapse-media` bucket by synapse-s3-storage-provider 1.7.0 before the upload
   answers (`store_synchronous`). Synapse's key is its own: a RustFS service account that `media-account.sh` makes
