@@ -24,6 +24,7 @@ import type { ChatSession, ChatState, ErrorCode, UnlockOutcome } from "../core/c
 import type { ClaimOutcome, PushTarget } from "../core/door.ts";
 import { createConversations } from "./conversations.ts";
 import {
+  archiveVault,
   createKeyHolder,
   keepHistory,
   type Keys,
@@ -332,11 +333,18 @@ export async function openChat(
       return fail("setup_failed");
     }
     const hasIdentity = before.hasIdentity;
-    // A new key replaces the backup: history it alone holds comes here first, or nothing is replaced.
+    // A new key replaces a working one: history the old backup alone holds comes here first, so the new backup has it,
+    // and the old vault is archived for the old key. The old backup version stays on the server either way.
     if (replacing && !(await keepHistory(keys))) return fail("setup_failed");
-    // Only a replaced working key lets the SDK delete the old backup, whose keys keepHistory just brought here; a
-    // first vault after a lost-everything reset keeps it for the old recovery key.
-    if (!(await storeKey(keys, key, hasIdentity, !replacing).catch(() => false))) return fail("setup_failed");
+    if (
+      replacing &&
+      !(await archiveVault(keys, session.userId, now).then(
+        () => true,
+        () => false,
+      ))
+    )
+      return fail("setup_failed");
+    if (!(await storeKey(keys, key, hasIdentity).catch(() => false))) return fail("setup_failed");
     await release(true);
     if (key.encodedPrivateKey !== undefined) await withKey(key.encodedPrivateKey, true);
     busy = false;

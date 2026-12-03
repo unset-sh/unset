@@ -12,7 +12,9 @@ import { newLocalpart, resetAuth, signIn as ticketSignIn } from "../../chat-serv
 import type { ChatSession, ChatState } from "../src/core/chat.ts";
 import type { ConversationId, Conversations, ConversationView } from "../src/core/conversations.ts";
 import type { CryptoCallbacks } from "matrix-js-sdk/lib/crypto-api/index.js";
+import { Method } from "matrix-js-sdk/lib/matrix.js";
 import { type Chat, chatClient, openChat } from "../src/matrix/client.ts";
+import { ARCHIVE_TYPE } from "../src/matrix/recovery.ts";
 
 const env = (key: string) => {
   const value = process.env[key];
@@ -56,9 +58,12 @@ async function until<T>(what: string, read: () => T | undefined | Promise<T | un
 const olmSentBy = new Map<string, Set<string>>();
 /** While set, this token's key backup uploads wait until `open` resolves. */
 let heldBackup: { token: string; open: Promise<unknown> } | undefined;
+/** Every DELETE under /room_keys/ a page made: none, as only apps/api deletes an old backup. */
+const backupDeletes: string[] = [];
 const realFetch = globalThis.fetch;
 globalThis.fetch = Object.assign((input: RequestInfo | URL, init?: RequestInit) => {
   const url = String(input instanceof Request ? input.url : input);
+  if (init?.method === "DELETE" && url.includes("/room_keys/")) backupDeletes.push(url);
   const token = new Headers(init?.headers).get("authorization")?.replace("Bearer ", "");
   const held = heldBackup;
   if (held !== undefined && held.token === token && init?.method === "PUT" && url.includes("/room_keys/keys")) {
@@ -427,7 +432,8 @@ describe("two members chat end to end", () => {
     expect(b2.state().kind).toBe("locked");
   }, 240_000);
 
-  test("6b. B gets a new recovery key in B3: the old key stops unlocking, and the history stays readable with the new one", async () => {
+  test("6b. B gets a new recovery key in B3: the old key stops unlocking, the history stays readable with the new one, and the old backup is archived, not deleted", async () => {
+    const oldVersion = await b3.client.getCrypto()?.getActiveSessionBackupVersion();
     const ready = await stateOf(b3, "ready");
     ready.newKey();
     const shown = await stateOf(b3, "save_key");
@@ -437,6 +443,17 @@ describe("two members chat end to end", () => {
     await stateOf(b3, "ready");
     const version = await b3.client.getCrypto()?.getActiveSessionBackupVersion();
     expect(version).not.toBeNull();
+    expect(version).not.toBe(oldVersion);
+    expect(backupDeletes).toEqual([]);
+    const backup = await realFetch(`${SYNAPSE}/_matrix/client/v3/room_keys/version/${String(oldVersion)}`, {
+      headers: { authorization: `Bearer ${b3.token}` },
+    });
+    expect(backup.status).toBe(200);
+    const archive = await b3.client.http.authedRequest<{ vaults: { backup_version: string }[] }>(
+      Method.Get,
+      `/user/${encodeURIComponent(bob.userId)}/account_data/${ARCHIVE_TYPE}`,
+    );
+    expect(archive.vaults.map((v) => v.backup_version)).toContain(String(oldVersion));
 
     const b4 = await signIn(bob);
     const locked = await stateOf(b4, "locked");

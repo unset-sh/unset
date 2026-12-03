@@ -115,8 +115,8 @@ export function chatNoticeMail(to: string, notice: ChatNotice, time: string, web
         to,
         subject: "Your old unset.sh messages were deleted",
         text:
-          `The old messages kept from earlier chat key resets were deleted on ${time}. No one can read them any ` +
-          `more. Messages since your last reset are untouched.\n\nNot you? Review Security now: ${security}\n`,
+          `The old messages kept for your old recovery keys were deleted on ${time}. No old recovery key can open ` +
+          `them any more. Messages your current key opens are untouched.\n\nNot you? Review Security now: ${security}\n`,
       };
 }
 

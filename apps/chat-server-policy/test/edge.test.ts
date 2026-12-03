@@ -1,14 +1,16 @@
 // The edge never publishes Synapse's /login or /_synapse/* (deploy/services/synapse/README.md, "Addresses"): only
-// the chat door and the API sign in, from network `chat`. Reads every Traefik dynamic file and Compose file under
+// the chat door and the API sign in, from network `chat`. Nor a DELETE under /room_keys/: only the API deletes an old
+// key backup, from network `chat`, on the member's passkey. Reads every Traefik dynamic file and Compose file under
 // deploy/, the root compose.yaml and the test ones; needs no Synapse. The edge's real config is not in the repository
 // yet: this holds what is.
 import { expect, test } from "bun:test";
 
 const ROOT = new URL("../../../", import.meta.url).pathname;
 const SYNAPSE = /\bsynapse:8008\b/;
-/** The one form a route to Synapse may take: the client API, with every version's /login cut out. */
+/** The one form a route to Synapse may take: the client API, with every version's /login and backup DELETE cut out. */
 const CLIENT_API = "PathPrefix(`/_matrix/client/`)";
 const NO_LOGIN = "!PathRegexp(`^/_matrix/client/[^/]+/login`)";
+const NO_BACKUP_DELETE = "!(Method(`DELETE`) && PathRegexp(`^/_matrix/client/[^/]+/room_keys/`))";
 
 type Router = { rule?: unknown; service?: unknown };
 type Dynamic = {
@@ -49,9 +51,20 @@ async function publishedSynapse(): Promise<string[]> {
   return found;
 }
 
-test("a route to Synapse is the client API without /login, and nothing else", async () => {
-  const bad = (await routesToSynapse()).filter((line) => !(line.includes(CLIENT_API) && line.includes(NO_LOGIN)));
+test("a route to Synapse is the client API without /login or a backup DELETE, and nothing else", async () => {
+  const routes = await routesToSynapse();
+  expect(routes.length).toBeGreaterThan(0);
+  const bad = routes.filter(
+    (line) => !(line.includes(CLIENT_API) && line.includes(NO_LOGIN) && line.includes(NO_BACKUP_DELETE)),
+  );
   expect(bad).toEqual([]);
+});
+
+test("the backup rule's pattern covers every version's backup paths", () => {
+  const pattern = new RegExp(/PathRegexp\(`(.+)`\)/.exec(NO_BACKUP_DELETE)?.[1] ?? "$^");
+  for (const path of ["/_matrix/client/v3/room_keys/version/1", "/_matrix/client/r0/room_keys/keys"])
+    expect(pattern.test(path)).toBe(true);
+  expect(pattern.test("/_matrix/client/v3/rooms/x/redact/y/z")).toBe(false);
 });
 
 test("no Synapse publishes a port beyond loopback", async () => {

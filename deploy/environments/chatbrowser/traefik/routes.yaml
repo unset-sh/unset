@@ -1,5 +1,6 @@
 # The edge's routes (compose.yaml `edge`): web on unset.sh; on unset.cc the client API to Synapse and the rest to the
-# door, with every /login cut out (only the door and the API sign in, from network `chat`); the PLC directory by name, and every other name (the PDS and its handles) to the PDS.
+# door, with every /login and every DELETE under /room_keys/ cut out (only the door and the API sign in, and only the
+# API deletes a key backup, from network `chat`); the PLC directory by name, and every other name (the PDS and its handles) to the PDS.
 tls:
   stores:
     default:
@@ -12,7 +13,7 @@ http:
       rule: "Host(`local.unset.sh`)"
       service: web
     matrix:
-      rule: "Host(`local.unset.cc`) && PathPrefix(`/_matrix/client/`) && !PathRegexp(`^/_matrix/client/[^/]+/login`)"
+      rule: "Host(`local.unset.cc`) && PathPrefix(`/_matrix/client/`) && !PathRegexp(`^/_matrix/client/[^/]+/login`) && !(Method(`DELETE`) && PathRegexp(`^/_matrix/client/[^/]+/room_keys/`))"
       service: synapse
     door:
       rule: "Host(`local.unset.cc`)"

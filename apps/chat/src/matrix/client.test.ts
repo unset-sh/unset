@@ -94,14 +94,16 @@ function standIn(account: Account) {
       return Promise.resolve();
     },
     setPusher: record("setPusher", Promise.resolve({})),
-    http: {
-      authedRequest: (_method: string, path: string) => {
+    // On a prototype, as the real client's is (http-api/fetch.ts): recovery.ts keepingBackups shadows it for a while.
+    http: Object.create({
+      authedRequest: (method: string, path: string, ...rest: unknown[]) => {
+        calls.push({ name: "authedRequest", args: [method, path, ...rest] });
         const type = decodeURIComponent(path.split("/").at(-1) ?? "");
         if (!account.vault && !(account.defaultKey && type === "m.secret_storage.default_key"))
           return Promise.reject(new MatrixError({ errcode: "M_NOT_FOUND" }));
         return Promise.resolve(vaultData(type));
       },
-    },
+    }) as object,
   });
   return { client: client as unknown as MatrixClient, calls };
 }
@@ -488,13 +490,19 @@ describe("setup and unlock states", () => {
     expect(run.calls.some((c) => c.name === "bootstrapSecretStorage")).toBe(false);
   });
 
-  test("a new key first brings the old backup's history here, then replaces vault and backup", async () => {
+  test("a new key brings the old backup's history here and archives the old vault, then replaces vault and backup", async () => {
     const run = await ready();
     run.key.save();
     await tick();
     const names = run.calls.map((c) => c.name);
     expect(names.indexOf("restoreKeyBackup")).toBeGreaterThanOrEqual(0);
     expect(names.indexOf("restoreKeyBackup")).toBeLessThan(names.indexOf("bootstrapSecretStorage"));
+    const archived = run.calls.findIndex(
+      (c) => c.name === "authedRequest" && c.args[0] === "PUT" && String(c.args[1]).endsWith("archived_vaults"),
+    );
+    expect(archived).toBeGreaterThanOrEqual(0);
+    expect(archived).toBeLessThan(names.indexOf("bootstrapSecretStorage"));
+    expect(run.calls[archived]?.args[3]).toMatchObject({ vaults: [{ key_id: "K", backup_version: "1" }] });
     expect(names).not.toContain("bootstrapCrossSigning");
     expect(run.states.at(-1)?.kind).toBe("ready");
   });

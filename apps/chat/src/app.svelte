@@ -376,9 +376,12 @@
     <SetupScreen
       eyebrow="Messages · New key"
       title="Get a new recovery key?"
-      text="Your current recovery key and every chat passkey stop unlocking your messages. You'll save the new key and add a chat passkey again on each device."
+      text="Your current recovery key and every chat passkey stop unlocking your chat. You'll save the new key and add a chat passkey again on each device."
     >
-      <Feedback title="Your messages stay" text="Your message history moves to the new key." />
+      <Feedback
+        title="Your messages stay"
+        text="Your message history moves to the new key. Your old key still unlocks older messages, until you delete your message history in unset.sh."
+      />
       {#snippet actions()}
         <Button
           size="lg"

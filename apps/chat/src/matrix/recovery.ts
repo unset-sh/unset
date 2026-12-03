@@ -189,13 +189,13 @@ export const makeKey = ({ crypto }: Keys): Promise<GeneratedSecretStorageKey> =>
  * Setup once the key is saved. For an account with no identity, its signing keys first (`setupNewCrossSigning`
  * replaces a pair made here but never uploaded; the first upload needs no approval, MSC3967, so a 401 because another
  * identity exists fails the step), since the vault stores them. Then a new vault under the key and a new backup; true
- * only when both are confirmed.
+ * only when both are confirmed. Old backup versions always stay (keepingBackups): only apps/api deletes them, on the
+ * member's passkey, and the edge refuses a DELETE under /room_keys/ (deploy/services/synapse/README.md).
  */
 export async function storeKey(
   { client, crypto, holder }: Keys,
   key: GeneratedSecretStorageKey,
   hasIdentity: boolean,
-  keepOldBackups: boolean,
 ): Promise<boolean> {
   if (!hasIdentity) {
     await crypto.bootstrapCrossSigning({
@@ -211,22 +211,23 @@ export async function storeKey(
         setupNewKeyBackup: true,
       }),
     );
-  await (keepOldBackups ? keepingBackups(client, store) : store());
+  await keepingBackups(client, store);
   return (await crypto.isSecretStorageReady()) && (await crypto.getActiveSessionBackupVersion()) !== null;
 }
 
 /**
  * Runs `work` while the SDK cannot see the server's current backup. A new backup first deletes every version
  * `GET /room_keys/version` names (matrix-js-sdk 43.0.0 rust-crypto/backup.ts setupKeyBackup, deleteAllKeyBackupVersions);
- * answered "none" during the setup, the old versions stay for an old recovery key (unlockArchived). No other request
- * of the setup reads that route.
+ * answered "none" during the setup, the SDK attempts no DELETE and the old versions stay for an old recovery key
+ * (unlockArchived). No other request of the setup reads that route.
  * shortcut: wraps the client's own request function, tied to the pinned SDK; upgrade when the SDK can make a backup
  * without deleting the old one, and recheck this whenever matrix-js-sdk moves.
  */
 async function keepingBackups<T>(client: MatrixClient, work: () => Promise<T>): Promise<T> {
   const http = client.http;
-  const request = http.authedRequest.bind(http) as (...args: unknown[]) => Promise<unknown>;
-  // An own property over the prototype's method (http-api/fetch.ts), deleted afterwards so the method shows through.
+  // Put back afterwards as it was: the prototype's method, or verification.ts encryptVerification's wrapper over it.
+  const previous = http.authedRequest.bind(http);
+  const request = previous as (...args: unknown[]) => Promise<unknown>;
   http.authedRequest = ((method: Method, path: string, ...rest: unknown[]) =>
     method === Method.Get && path === "/room_keys/version"
       ? Promise.reject(new MatrixError({ errcode: "M_NOT_FOUND", error: "kept" }, 404))
@@ -234,7 +235,7 @@ async function keepingBackups<T>(client: MatrixClient, work: () => Promise<T>): 
   try {
     return await work();
   } finally {
-    Reflect.deleteProperty(http, "authedRequest");
+    http.authedRequest = previous;
   }
 }
 
@@ -277,31 +278,37 @@ async function replaceIdentity(
 }
 
 /**
- * "Lost your passkey and recovery key?": the current vault goes to the archive (its key description, its encrypted
- * secrets and its backup's version, all as the server holds them), its default key is cleared so setup runs as for a
- * new account, then a new identity through user-interactive auth with the API's erase-key ticket
+ * The current vault into the archive (its key description, its encrypted secrets and its backup's version, all as the
+ * server holds them), before a new key overwrites its secrets: an old recovery key found later still opens its era
+ * (unlockArchived). Both "Get a new recovery key" and the lost-everything reset call it.
+ */
+export async function archiveVault({ client }: Keys, userId: string, facts: KeyFacts): Promise<void> {
+  if (facts.defaultKey === null || facts.defaultKey === "") return;
+  const keyId = facts.defaultKey;
+  const [key, ...secrets] = await Promise.all(
+    [`m.secret_storage.key.${keyId}`, ...VAULT_SECRETS].map((type) => accountData(client, userId, type)),
+  );
+  const vaults = await archivedVaults(client, userId);
+  if (key == null) throw new Error("vault key missing");
+  // A reset that stopped after this write and runs again adds no second copy.
+  if (vaults.some((vault) => vault.key_id === keyId)) return;
+  const archived: ArchivedVault = {
+    key_id: keyId,
+    key,
+    secrets: Object.fromEntries(VAULT_SECRETS.map((name, i) => [name, secrets[i] ?? null])),
+    backup_version: facts.backupVersion,
+  };
+  await putAccountData(client, userId, ARCHIVE_TYPE, { vaults: [...vaults, archived] });
+}
+
+/**
+ * "Lost your passkey and recovery key?": the current vault goes to the archive, its default key is cleared so setup
+ * runs as for a new account, then a new identity through user-interactive auth with the API's erase-key ticket
  * (`org.unset.force_reset`). The old backup stays on the server (storeKey keeps it), so nothing that key locked is lost.
  */
 export async function resetLost(keys: Keys, userId: string, facts: KeyFacts, ticket: string): Promise<void> {
   const { client } = keys;
-  if (facts.defaultKey !== null && facts.defaultKey !== "") {
-    const keyId = facts.defaultKey;
-    const [key, ...secrets] = await Promise.all(
-      [`m.secret_storage.key.${keyId}`, ...VAULT_SECRETS].map((type) => accountData(client, userId, type)),
-    );
-    const vaults = await archivedVaults(client, userId);
-    if (key == null) throw new Error("vault key missing");
-    // A reset that stopped after this write and runs again adds no second copy.
-    if (!vaults.some((vault) => vault.key_id === keyId)) {
-      const archived: ArchivedVault = {
-        key_id: keyId,
-        key,
-        secrets: Object.fromEntries(VAULT_SECRETS.map((name, i) => [name, secrets[i] ?? null])),
-        backup_version: facts.backupVersion,
-      };
-      await putAccountData(client, userId, ARCHIVE_TYPE, { vaults: [...vaults, archived] });
-    }
-  }
+  await archiveVault(keys, userId, facts);
   // Cleared first: with a default key the SDK writes the new signing keys into the old vault, whose key is lost. The
   // SDK reads the vault from its synced copy, so this waits for the change to come back over sync (setAccountData).
   await client.setAccountData("m.secret_storage.default_key", {});
@@ -367,8 +374,8 @@ export async function unlockArchived(
 
 /**
  * Before a new key replaces the vault of an unlocked browser: every room key in the current backup into this
- * browser's store. A new backup deletes every old version (matrix-js-sdk backup.ts setupKeyBackup), and the new one
- * is filled from this store, so a key held only by the old backup would be lost with it. True once the restore ran.
+ * browser's store. The new backup is filled from this store, so the new key alone reads the whole history; the old
+ * version stays too, archived for the old key. True once the restore ran.
  */
 export async function keepHistory({ crypto }: Keys): Promise<boolean> {
   try {

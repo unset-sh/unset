@@ -103,7 +103,7 @@ export const REASON_SCREENS = {
     title: "Your old messages were deleted",
     topicTitle: "Your old messages were deleted on {topic}",
     hint: "Old messages from before your key resets can't be read any more.",
-    body: "The old messages kept from earlier chat key resets were deleted, and no one can read them any more, with any recovery key. Messages since your last reset are untouched. If this wasn't you, review Security now.",
+    body: "The old messages kept for your old recovery keys were deleted, and no old recovery key can open them any more. Messages your current key opens are untouched. If this wasn't you, review Security now.",
     action: "Open Security",
     icon: "tabler:trash",
     href: "/(app)/settings/security",

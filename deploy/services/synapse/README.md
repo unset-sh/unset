@@ -71,12 +71,16 @@ No MSC3814 offline device: `experimental_features` is absent.
 The chat door must take `ipv4_address: 10.250.38.19` on `chat`: Synapse's pusher whitelist (`ip_range_whitelist`)
 takes addresses, not names. The network's `ip_range` (10.250.38.24/29) keeps dynamic addresses off the fixed lower
 half, so no container takes it first. The whitelist cannot limit the port, so the door answers notify on its count port only.
-The edge must route only `/_matrix/client/*` from the internet, and refuse `/_matrix/client/*/login` and every
-`/_synapse/*` path: only the chat door and the API sign in, from network `chat`. The chat page never logs in, so a
-public `/login` would only let anyone fill a member's login buckets. In Traefik, the one route to Synapse is
-``PathPrefix(`/_matrix/client/`) && !PathRegexp(`^/_matrix/client/[^/]+/login`)``; `apps/chat-server-policy/test/edge.test.ts`
-fails for any other route to Synapse in the repository's Traefik files, and for a Synapse port published beyond
-loopback.
+The edge must route only `/_matrix/client/*` from the internet, and refuse `/_matrix/client/*/login`, every `DELETE`
+under `/_matrix/client/*/room_keys/` and every `/_synapse/*` path: only the chat door and the API sign in, from network
+`chat`. The chat page never logs in, so a public `/login` would only let anyone fill a member's login buckets. Synapse
+lets any of a member's tokens delete a key backup version, and an old version is the only copy of the history an old
+recovery key locked: only the API deletes one ("Delete my message history", on a fresh unset.sh passkey), from network
+`chat`, and the chat page never does (`apps/chat` keeps old versions and archives their vaults). In Traefik, the one
+route to Synapse is
+``PathPrefix(`/_matrix/client/`) && !PathRegexp(`^/_matrix/client/[^/]+/login`) && !(Method(`DELETE`) && PathRegexp(`^/_matrix/client/[^/]+/room_keys/`))``;
+`apps/chat-server-policy/test/edge.test.ts` fails for any other route to Synapse in the repository's Traefik files, and
+for a Synapse port published beyond loopback.
 
 Sign-in limits (`rc_login` in `homeserver.yaml`): per account 30 at once, then one every 10 seconds, which a dozen box
 loads and a lock's two sweeps fit; failed attempts set never to fill, since every login type is a signed single-use
