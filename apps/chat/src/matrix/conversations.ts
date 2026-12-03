@@ -69,6 +69,7 @@ import {
   REPORT_CONTEXT,
   type ReportedLine,
   type SafetyDoor,
+  shownIntro,
 } from "../core/conversations.ts";
 import { createVerifications } from "./verification.ts";
 
@@ -261,7 +262,7 @@ export function createConversations(
   const introOf = (room: Room, inviter: string): string | null => {
     const known = intros.get(room.roomId) ?? { event: null, tries: 0, at: 0 };
     const [message] = known.event === null ? [] : toMessages([known.event], me);
-    if (message?.kind === "text") return message.text;
+    if (message?.kind === "text") return shownIntro(message.text);
     if (known.tries >= INTRO_TRIES || Date.now() - known.at < INTRO_RETRY_MS) return null;
     intros.set(room.roomId, { event: known.event, tries: known.tries + 1, at: Date.now() });
     const encryption = room.currentState.getStateEvents(EventType.RoomEncryption, "");

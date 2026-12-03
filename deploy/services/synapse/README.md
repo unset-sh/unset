@@ -83,8 +83,13 @@ API empties it, after deleting every backup version below the current one by num
   2026-12-03). The request still needs their acceptance. The API's contact and name lookups
   (`GET /users/:actor/chat-contact`, the door's `/chat-door/contacts` and `/chat-door/names`) answer a member who
   blocked the asker as anyone: their request then stays pending, as below, so the block is never told.
-- Message requests: `rc_invites.per_issuer` lets one person send 5 at once, then one every 30 minutes, since each
-  can carry an intro; an account younger than 7 days sends at most 10 in any 24 hours (the module).
+- Message requests: `rc_room_creation` lets one person send 5 at once, then one every 30 minutes, since each can
+  carry an intro (a request is a `/createRoom`, whose invites skip `rc_invites`; that still limits a re-invite through
+  `/invite`); an account younger than 7 days sends at most 10 in any 24 hours, and one person has at most 20 pending
+  requests from distinct people in any 24 hours, not counting people they blocked (the module).
+- An intro is unpadded-base64 Megolm with key and id fields no longer than a key, and is served only when it is the
+  inviter's first encrypted event after the current invite. shortcut: "exactly one" intro rests on Synapse's per-room
+  event creation lock, which is per process; enforce it in the database before adding event-creator workers.
 - No request from someone the invitee blocked reaches them: Synapse keeps an invite from anyone on the invitee's
   `m.ignored_user_list` out of their sync and push. It is taken as Synapse alone takes it, intro included (the module
   never serves that intro), so the sender cannot tell a block from a request nobody answered. A blocker's request to

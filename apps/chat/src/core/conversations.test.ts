@@ -1,5 +1,15 @@
 import { expect, test } from "bun:test";
-import { ago, availableOf, composerOf, dayLabel, initials, linkParts, unreadChats } from "./conversations.ts";
+import {
+  ago,
+  availableOf,
+  composerOf,
+  dayLabel,
+  INTRO_MAX,
+  initials,
+  linkParts,
+  shownIntro,
+  unreadChats,
+} from "./conversations.ts";
 
 test("nothing is sent before both people have joined, or while the other's key changed unaccepted", () => {
   const facts = { encryptionOn: true, verifiedChanged: false, keyChanged: false, blocked: false };
@@ -81,4 +91,10 @@ test("only http and https addresses become links, without the sentence's punctua
     { text: "https://x.test", href: "https://x.test/" },
   ]);
   expect(linkParts("http://")).toEqual([text("http://")]);
+});
+
+test("an intro shows without format or control characters, its runs collapsed, at most INTRO_MAX long", () => {
+  expect(shownIntro("Hi\u202e there\u200b,\r\n\n\n\nabout   the\tflat\u0007 ")).toBe("Hi there,\nabout the flat");
+  expect(shownIntro("one\ntwo")).toBe("one\ntwo");
+  expect(shownIntro("x".repeat(INTRO_MAX + 50)).length).toBe(INTRO_MAX);
 });

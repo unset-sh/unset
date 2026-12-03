@@ -126,6 +126,15 @@ describe("a request carries one intro, and nothing else before it is accepted", 
   test("a second or oversize intro, a reply, a reaction, or the invitee's message is refused", async () => {
     const oversize = await request();
     expect(outcome(await send(alice, oversize, "m.room.encrypted", sized(INTRO_CIPHERTEXT + 1)))).toEqual(refused);
+    // Clear text in the ciphertext, or key and id fields longer than a key, are refused too.
+    for (const content of [
+      { ...MEGOLM, ciphertext: "meet me at 6, bring cash" },
+      { ...MEGOLM, session_id: "A".repeat(44) },
+      { ...MEGOLM, sender_key: "A".repeat(44) },
+      { ...MEGOLM, sender_key: "not base64!" },
+      { ...MEGOLM, device_id: "D".repeat(65) },
+    ])
+      expect(outcome(await send(alice, oversize, "m.room.encrypted", content))).toEqual(refused);
 
     const id = await request();
     expect(outcome(await send(bob, id, "m.room.encrypted", MEGOLM))).toEqual(refused);
@@ -147,6 +156,29 @@ describe("a request carries one intro, and nothing else before it is accepted", 
     expect((await join(bob, id)).status).toBe(200);
     expect((await send(alice, id, "m.room.encrypted", MEGOLM)).status).toBe(200);
     expect((await send(bob, id, "m.room.encrypted", { ...MEGOLM, device_id: "BOB" })).status).toBe(200);
+  });
+
+  test("an intro redacted is not served, and no other takes its place", async () => {
+    const [ann, ben] = await Promise.all([signIn(SYNAPSE), signIn(SYNAPSE)]);
+    const id = (await call(ann, "POST", "/createRoom", dm(ben))).body.room_id as string;
+    const sent = await send(ann, id, "m.room.encrypted", MEGOLM);
+    expect(sent.status).toBe(200);
+    const redact = `${room(id)}/redact/${encodeURIComponent(sent.body.event_id as string)}/t${++txn}`;
+    expect((await call(ann, "PUT", redact, {})).status).toBe(200);
+    expect((await intro(ben, id)).status).toBe(404);
+    expect(outcome(await send(ann, id, "m.room.encrypted", MEGOLM))).toEqual(refused);
+    expect((await intro(ben, id)).status).toBe(404);
+  });
+
+  test("after a decline and a new invite, the old intro is not served and no new one is taken", async () => {
+    const [ann, ben] = await Promise.all([signIn(SYNAPSE), signIn(SYNAPSE)]);
+    const id = (await call(ann, "POST", "/createRoom", dm(ben))).body.room_id as string;
+    expect((await send(ann, id, "m.room.encrypted", MEGOLM)).status).toBe(200);
+    expect((await intro(ben, id)).status).toBe(200);
+    expect((await call(ben, "POST", `${room(id)}/leave`, {})).status).toBe(200);
+    expect((await call(ann, "POST", `${room(id)}/invite`, { user_id: ben.userId })).status).toBe(200);
+    expect((await intro(ben, id)).status).toBe(404);
+    expect(outcome(await send(ann, id, "m.room.encrypted", MEGOLM))).toEqual(refused);
   });
 
   test("no intro once the invitee declined", async () => {
@@ -249,7 +281,7 @@ describe("an accepted DM takes only ciphertext, quick reactions and own redactio
 });
 
 describe("a new account sends at most 10 message requests a day", () => {
-  // room_policy.py's YOUNG_INVITES_PER_DAY. The root compose raises rc_invites, so only the module refuses here.
+  // room_policy.py's YOUNG_INVITES_PER_DAY. The root compose raises rc_room_creation, so only the module refuses here.
   const YOUNG_INVITES_PER_DAY = 10;
 
   test("the first 10 are taken, the 11th refused, whoever it invites", async () => {
@@ -266,6 +298,32 @@ const ignore = (user: User, others: User[]) =>
   call(user, "PUT", `/user/${encodeURIComponent(user.userId)}/account_data/m.ignored_user_list`, {
     ignored_users: Object.fromEntries(others.map((other) => [other.userId, {}])),
   });
+
+describe("one person has at most 20 pending requests from distinct people a day", () => {
+  // room_policy.py's PENDING_PER_DAY.
+  const PENDING_PER_DAY = 20;
+
+  test("the 21st is refused; one from someone they ignore does not count, and a decline frees a place", async () => {
+    const erin = await signIn(SYNAPSE);
+    const [ignoredOne, ...askers] = await Promise.all(
+      Array.from({ length: PENDING_PER_DAY + 2 }, () => signIn(SYNAPSE)),
+    );
+    if (ignoredOne === undefined) throw new Error("no users");
+    expect((await ignore(erin, [ignoredOne])).status).toBe(200);
+    expect((await call(ignoredOne, "POST", "/createRoom", dm(erin))).status).toBe(200);
+    const rooms: string[] = [];
+    for (const asker of askers.slice(0, PENDING_PER_DAY)) {
+      const created = await call(asker, "POST", "/createRoom", dm(erin));
+      expect(created.status).toBe(200);
+      rooms.push(created.body.room_id as string);
+    }
+    const last = askers[PENDING_PER_DAY];
+    if (last === undefined) throw new Error("no last asker");
+    expect(outcome(await call(last, "POST", "/createRoom", dm(erin)))).toEqual(refused);
+    expect((await call(erin, "POST", `${room(rooms[0] ?? "")}/leave`, {})).status).toBe(200);
+    expect((await call(last, "POST", "/createRoom", dm(erin))).status).toBe(200);
+  });
+});
 
 describe("a block stops messages both ways", () => {
   test("no message or reaction goes either way while either ignores the other; both write again after", async () => {

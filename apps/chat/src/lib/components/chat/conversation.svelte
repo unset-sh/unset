@@ -181,7 +181,9 @@
     {#if view.intro !== null}
       <figure class="mt-3 flex flex-col gap-1">
         <figcaption class="text-xs text-muted-foreground">Their message</figcaption>
-        <blockquote class="rounded-lg bg-muted p-3 text-sm whitespace-pre-wrap">{view.intro}</blockquote>
+        <blockquote class="rounded-lg bg-muted p-3 text-sm wrap-anywhere whitespace-pre-wrap">
+          {view.intro}
+        </blockquote>
       </figure>
     {/if}
   </div>

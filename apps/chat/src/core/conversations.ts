@@ -23,6 +23,20 @@ export type Conversation = {
 /** The most UTF-16 units a request's intro holds; the server caps its ciphertext to match (apps/chat-server-policy). */
 export const INTRO_MAX = 500;
 
+/**
+ * A stranger's intro as the request shows it: no format or control characters (bidi overrides, zero-width), each run
+ * of spaces one space and of line breaks one break, cut to INTRO_MAX, so it cannot fake or push away the screen
+ * around it. The server caps only its ciphertext, which holds more.
+ */
+export const shownIntro = (text: string): string =>
+  text
+    .replace(/\r\n?/gu, "\n")
+    .replace(/[\p{Cf}]|(?![\t\n])\p{Cc}/gu, "")
+    .replace(/[^\S\n]+/gu, " ")
+    .replace(/ ?\n[\s]*/gu, "\n")
+    .trim()
+    .slice(0, INTRO_MAX);
+
 /** The most UTF-16 units a message holds; the composer counts toward it and refuses to send past it. */
 export const MESSAGE_MAX = 4000;
 

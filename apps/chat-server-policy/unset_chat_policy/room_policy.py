@@ -16,16 +16,22 @@ An allowlist, failing closed: an exception in a callback rejects the request too
 - A block stops messages both ways: no message or reaction in a room whose two people are joined while either ignores
   the other. Read from Synapse's `ignored_users` table, which it writes with the account data.
 - `user_may_invite` also throttles message requests from new accounts: an account younger than YOUNG_ACCOUNT_SECONDS
-  sends at most YOUNG_INVITES_PER_DAY invites in any 24 hours. homeserver.yaml's `rc_invites` limits everyone else.
+  sends at most YOUNG_INVITES_PER_DAY invites in any 24 hours. homeserver.yaml's `rc_room_creation` limits everyone
+  else, since a request is a /createRoom, whose invites skip `rc_invites` (handlers/room.py, ratelimit=False). For the
+  person asked, which no Synapse setting reaches, it takes at most PENDING_PER_DAY requests from distinct people in
+  any 24 hours that are still pending, not counting people they ignore, whose requests they never see.
 - `check_event_allowed` sees every event built for a local client, membership included:
   _local_membership_update calls event_creation_handler.create_event (synapse/handlers/room_member.py:482), which runs
   this callback (synapse/handlers/message.py:1435), in the 1.165.0 image. It takes an m.room.member event only with
   keys from MEMBER_KEYS, so no `reason` or other text reaches an invitee before they accept.
 - `check_event_for_spam` runs for every non-member event a local client sends (/send, /state but m.room.member,
   /redact), inside Synapse's per-room event creation lock, which also covers persisting it (handlers/message.py:1093,
-  max_count 1), so a check that reads the room's events sees every earlier send. It refuses every state event after
+  max_count 1), so a check that reads the room's events sees every earlier send. shortcut: that lock is per process,
+  so "exactly one" intro holds only while one Synapse process creates events; enforce it in the database (a unique
+  constraint) before adding event-creator workers. It refuses every state event after
   creation. While the invitee is only invited it takes one intro from the inviter: their first m.room.encrypted, bare
-  Megolm with at most INTRO_CIPHERTEXT characters of ciphertext. Every other message and reaction waits until both
+  Megolm with at most INTRO_CIPHERTEXT characters of ciphertext. Megolm here, intro or not, is unpadded base64 with
+  key and id fields no longer than a key's. Every other message and reaction waits until both
   people have joined. Then it takes only:
   - m.room.encrypted with exactly Megolm's keys, optionally a reply `{m.in_reply_to: {event_id}}` to a message here,
     or a reference `{rel_type: m.reference, event_id}` to one: the in-room verification of a partner (spec v1.18
@@ -39,13 +45,15 @@ An allowlist, failing closed: an exception in a callback rejects the request too
 which Synapse's client API does not: an invited member reads no room event (rest/client/room.py
 check_user_in_room_or_world_readable, visibility.py under `shared`), and since MSC4319 their sync's own invite carries
 no event id to anchor /context on. It answers only the room's invitee, with the joined inviter's intro as Synapse
-stored it (ciphertext), or 404. No module callback sees a to-device send (handlers/devicemessage.py), so an Olm intro
+stored it (ciphertext), or 404: only their first encrypted event after the current invite, so not one from before a
+decline, and not a later one once the first is redacted. No module callback sees a to-device send (handlers/devicemessage.py), so an Olm intro
 could be neither counted nor capped.
 
 Not covered, by Synapse's design: a server admin skips the invite, join and create checks. No chat account is an admin.
 """
 
 import json
+import re
 from collections.abc import Mapping, Sequence
 from typing import Any, Literal, Protocol
 
@@ -63,6 +71,9 @@ from synapse.module_api.errors import Codes, SynapseError
 MEGOLM = "m.megolm.v1.aes-sha2"
 MEGOLM_REQUIRED = frozenset({"algorithm", "ciphertext", "session_id"})
 MEGOLM_OPTIONAL = frozenset({"sender_key", "device_id"})
+# Unpadded base64; a Curve25519 or Ed25519 key in it is 43 characters, and a device id is short.
+BASE64 = re.compile(r"[A-Za-z0-9+/]+")
+MEGOLM_MAX = {"session_id": 43, "sender_key": 43, "device_id": 64}
 CREATE_ROOM_KEYS = frozenset({"preset", "is_direct", "invite"})
 MEMBER = "m.room.member"
 # displayname and avatar_url are the global profile: with allow_per_room_profiles off Synapse drops a client's own and
@@ -97,11 +108,25 @@ EVENT_ROW = (
 )
 ANY_ENCRYPTED = "SELECT 1 FROM events WHERE room_id = ? AND type = 'm.room.encrypted' LIMIT 1"
 INTRO_ROW = (
-    "SELECT e.event_id, j.json FROM events e JOIN event_json j ON j.event_id = e.event_id"
+    "SELECT e.event_id, j.json, EXISTS (SELECT 1 FROM redactions r WHERE r.redacts = e.event_id)"
+    " FROM events e JOIN event_json j ON j.event_id = e.event_id"
     " WHERE e.room_id = ? AND e.sender = ? AND e.type = 'm.room.encrypted' AND e.rejection_reason IS NULL"
-    " AND NOT EXISTS (SELECT 1 FROM redactions r WHERE r.redacts = e.event_id) ORDER BY e.stream_ordering LIMIT 1"
+    " AND e.stream_ordering > (SELECT i.stream_ordering FROM current_state_events c"
+    " JOIN events i ON i.event_id = c.event_id"
+    " WHERE c.room_id = ? AND c.type = 'm.room.member' AND c.state_key = ?)"
+    " ORDER BY e.stream_ordering LIMIT 1"
 )
 IGNORES = "SELECT 1 FROM ignored_users WHERE ignorer_user_id = ? AND ignored_user_id = ?"
+PENDING_PER_DAY = 20
+# Invites to a person in the last day that are still their current membership, from others than this inviter and
+# than those they ignore.
+PENDING_FROM_OTHERS = (
+    "SELECT COUNT(DISTINCT m.sender) FROM events e JOIN room_memberships m ON m.event_id = e.event_id"
+    " JOIN current_state_events c ON c.event_id = e.event_id"
+    " WHERE e.type = 'm.room.member' AND e.received_ts > ? AND m.user_id = ? AND m.membership = 'invite'"
+    " AND m.sender <> ? AND NOT EXISTS (SELECT 1 FROM ignored_users i"
+    " WHERE i.ignorer_user_id = m.user_id AND i.ignored_user_id = m.sender)"
+)
 DAY_SECONDS = 24 * 60 * 60
 YOUNG_ACCOUNT_SECONDS = 7 * DAY_SECONDS
 YOUNG_INVITES_PER_DAY = 10
@@ -128,6 +153,10 @@ def is_megolm_content(content: Mapping[str, Any]) -> bool:
     if not MEGOLM_REQUIRED <= keys <= MEGOLM_REQUIRED | MEGOLM_OPTIONAL:
         return False
     if not all(isinstance(content[key], str) and content[key] != "" for key in keys):
+        return False
+    if any(len(content[key]) > limit for key, limit in MEGOLM_MAX.items() if key in keys):
+        return False
+    if not all(BASE64.fullmatch(content[key]) for key in ("ciphertext", "session_id", "sender_key") if key in keys):
         return False
     return bool(content["algorithm"] == MEGOLM)
 
@@ -171,10 +200,16 @@ def has_encrypted(txn: Cursor, room_id: str) -> bool:
     return txn.fetchone() is not None
 
 
-def select_intro(txn: Cursor, room_id: str, sender: str) -> tuple[str, str] | None:
-    txn.execute(INTRO_ROW, (room_id, sender))
+def select_intro(txn: Cursor, room_id: str, sender: str, invitee: str) -> tuple[str, str] | None:
+    txn.execute(INTRO_ROW, (room_id, sender, room_id, invitee))
     row = txn.fetchone()
-    return (str(row[0]), str(row[1])) if row is not None else None
+    return (str(row[0]), str(row[1])) if row is not None and not row[2] else None
+
+
+def count_pending(txn: Cursor, since_ms: int, invitee: str, inviter: str) -> int:
+    txn.execute(PENDING_FROM_OTHERS, (since_ms, invitee, inviter))
+    row = txn.fetchone()
+    return int(row[0]) if row is not None else 0
 
 
 def ignores(txn: Cursor, ignorer: str, ignored: str) -> bool:
@@ -236,6 +271,12 @@ class RoomPolicy:
         if await self.within_two(room_id, invitee) != NOT_SPAM:
             return Codes.FORBIDDEN
         if await self.ignoring(inviter, invitee):
+            return Codes.FORBIDDEN
+        since_ms = self.api.get_current_time_msec() - DAY_SECONDS * 1000
+        pending = await self.api.run_db_interaction(
+            "unset_chat_policy_pending", count_pending, since_ms, invitee, inviter
+        )
+        if pending >= PENDING_PER_DAY:
             return Codes.FORBIDDEN
         return await self.young_quota(inviter)
 
@@ -304,7 +345,9 @@ class RoomPolicy:
             return None
         if await self.ignoring(user_id, inviters[0]):
             return None
-        found = await self.api.run_db_interaction("unset_chat_policy_intro", select_intro, room_id, inviters[0])
+        found = await self.api.run_db_interaction(
+            "unset_chat_policy_intro", select_intro, room_id, inviters[0], user_id
+        )
         if found is None:
             return None
         pdu = json.loads(found[1])

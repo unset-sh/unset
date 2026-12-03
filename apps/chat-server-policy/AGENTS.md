@@ -16,8 +16,8 @@ accepts, through the [specialist guide](../../.agents/specialists/README.md).
   in `test/`.
 - It is an allowlist that fails closed. Use only Synapse 1.165.0's documented module callbacks and `ModuleApi`; name
   the callback doc in the module docstring.
-- Prefer a Synapse setting (`homeserver.yaml`) to module code: `rc_invites` limits everyone; the module adds only the
-  young-account cap.
+- Prefer a Synapse setting (`homeserver.yaml`) to module code: `rc_room_creation` limits everyone's requests; the module
+  adds only what no setting reaches, the young-account cap and the pending requests per person asked.
 - A new or upgraded package goes into `requirements.in`, then `requirements.txt` with every hash.
 
 ## Completion checks
