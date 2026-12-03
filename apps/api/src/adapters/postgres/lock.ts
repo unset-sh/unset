@@ -11,6 +11,7 @@ import { type Pool, sqlstateOf } from "./pool.ts";
 export const LockNamespace = {
   oauth: 1,
   codeAttempts: 2,
+  chatIgnore: 3,
 } as const;
 export type LockNamespace = (typeof LockNamespace)[keyof typeof LockNamespace];
 

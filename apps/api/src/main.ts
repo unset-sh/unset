@@ -70,7 +70,7 @@ import { createImageConverter } from "./adapters/image-worker/index.ts";
 import { createOpenFgaAuthz } from "./adapters/openfga/index.ts";
 import { connectionOf } from "./adapters/postgres/config.ts";
 import { ping } from "@unset-sh/db";
-import { createRequestLock } from "./adapters/postgres/lock.ts";
+import { createRequestLock, LockNamespace, withAdvisoryLock } from "./adapters/postgres/lock.ts";
 import {
   createOAuthSessionStore,
   createOAuthStateStore,
@@ -109,7 +109,7 @@ import {
 import { createDiscoverability } from "./domains/profile/discoverability.ts";
 import { createProfiles, createProfileVisibility } from "./domains/profile/operations.ts";
 import { chatNoticeMail, createChat } from "./modules/chat/service.ts";
-import { createChatAccountMaker, createChatBlocks } from "./domains/chat/account.ts";
+import { createChatAccountMaker, createChatBlocks, type Localpart } from "./domains/chat/account.ts";
 import { createSessionEnds, endingChatDevices } from "./domains/chat/session-end.ts";
 import { createNotifications } from "./modules/notifications/service.ts";
 import { MAX_PEOPLE, type PeopleSearchPort, type WebSearchPort } from "./modules/search/service.ts";
@@ -454,7 +454,7 @@ const chatServerOrigin = chatServerUrl === undefined ? undefined : new URL(chatS
 const eraseSigner = config.CHAT_ERASE_SIGNING_KEY
   ? createTicketSigner(await importSigningKey(config.CHAT_ERASE_SIGNING_KEY), ERASE_KID)
   : undefined;
-const chatServer =
+const chatServerClient =
   chatServerOrigin && ticketSigner
     ? createChatServer({
         origin: chatServerOrigin,
@@ -467,6 +467,19 @@ const chatServer =
         ...(eraseSigner ? { signErase: eraseSigner } : {}),
       })
     : undefined;
+// The ignore list is one account-data value that Matrix replaces whole, with no compare-and-swap: two blocks changed
+// at once would each write back the list they read, and one would be lost. Each member's changes take turns, across
+// every replica; a lock not taken in time is a failed change, which the caller repeats.
+const chatServer =
+  chatServerClient === undefined
+    ? undefined
+    : {
+        ...chatServerClient,
+        ignore: (localpart: Localpart, others: readonly Localpart[], on: boolean) =>
+          withAdvisoryLock({ pool: lockPool, log }, LockNamespace.chatIgnore, localpart, () =>
+            chatServerClient.ignore(localpart, others, on),
+          ).catch(() => false),
+      };
 /** How long an ended session waits for a door that is not configured: 30 days. */
 const SESSION_END_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
 const sessionEndStore = createChatSessionEndStore(pool);
