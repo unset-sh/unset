@@ -21,7 +21,7 @@
     "build": "vite build",
     "start": "bun server.ts",
     "typecheck": "svelte-kit sync && svelte-check --tsgo --tsconfig ./tsconfig.json --threshold warning --fail-on-warnings",
-    "test": "bunx --bun vitest run",
+    "test": "bunx --bun vitest run --exclude 'e2e/**'",
     "e2e": "playwright test",
     "boundaries": "bun --bun depcruise --config .dependency-cruiser.cjs src scripts",
     "check": "bun run typecheck && bun run boundaries && bun run build"

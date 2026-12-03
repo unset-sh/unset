@@ -145,6 +145,7 @@ describe("this repository", () => {
           "@unset-sh/avatar",
           "@unset-sh/brand",
           "@unset-sh/card-grid",
+          "@unset-sh/lexicons",
           "@unset-sh/picture-metadata",
           "@unset-sh/server-kit",
           "@unset-sh/ui",

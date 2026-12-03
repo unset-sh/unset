@@ -1639,16 +1639,14 @@ describe("chat", () => {
     }
   });
 
-  test("the_message_link_shows_only_on_a_profile_the_member_may_read", async () => {
+  test("the_message_link_shows_on_any_profile_but_the_members_own", async () => {
     const browser = await signedIn();
     const link = `href="${CHAT}/dm/${encodeURIComponent(OTHER)}"`;
     expect((await browser.call(`/@${OTHER}`)).body).toContain(link);
-    // Their own page: nobody to message.
     state.publicPage = { documents: [] };
     expect((await browser.call(`/@${DID}`)).body).not.toContain("/dm/");
-    // A profile the member may not read.
     state.restricted = true;
-    expect((await browser.call(`/@${OTHER}`)).body).not.toContain("/dm/");
+    expect((await browser.call(`/@${OTHER}`)).body).toContain(link);
     // A visitor.
     state.restricted = false;
     expect((await new Browser().call(`/@${OTHER}`)).body).not.toContain("/dm/");
