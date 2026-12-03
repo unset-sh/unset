@@ -1,6 +1,6 @@
 import fc from "fast-check";
 import { describe, expect, test } from "vitest";
-import { acceptedCrop, ASPECTS, type Aspect, cropAt, MAX_ZOOM, zoomOf } from "./crop.ts";
+import { acceptedCrop, aspectFor, ASPECTS, type Aspect, cropAt, MAX_ZOOM, zoomOf } from "./crop.ts";
 
 const aspects = Object.keys(ASPECTS) as Aspect[];
 
@@ -68,5 +68,16 @@ describe("cropAt", () => {
       width: 10000,
       height: 10000,
     });
+  });
+});
+
+describe("aspectFor", () => {
+  test("a card's crop shape follows its cells", () => {
+    expect([
+      aspectFor({ w: 2, h: 1 }),
+      aspectFor({ w: 1, h: 2 }),
+      aspectFor({ w: 3, h: 2 }),
+      aspectFor({ w: 5, h: 2 }),
+    ]).toEqual(["2:1", "1:2", "1:1", "2:1"]);
   });
 });

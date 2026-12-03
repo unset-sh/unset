@@ -39,7 +39,7 @@ const FULL_BLEED: readonly Surface[] = ["outlined", "plain"];
 
 /** Every kind of card the board will hold. Only text cards exist in the app so far. */
 export const CARD_TYPES = {
-  text: { min: cells(2, 2), max: cells(5, 4), initial: cells(2, 2), stretches: false, surfaces: ANY_SURFACE },
+  text: { min: cells(2, 1), max: cells(5, 4), initial: cells(2, 2), stretches: false, surfaces: ANY_SURFACE },
   pictures: { min: cells(1, 1), max: cells(5, 3), initial: cells(2, 1), stretches: true, surfaces: FULL_BLEED },
   links: { min: cells(1, 1), max: cells(2, 4), initial: cells(1, 2), stretches: true, surfaces: ANY_SURFACE },
   contact: { min: cells(1, 1), max: cells(3, 1), initial: cells(2, 1), stretches: true, surfaces: ANY_SURFACE },

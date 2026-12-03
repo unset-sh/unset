@@ -21,6 +21,7 @@
     id,
     source,
     crop,
+    aspect = "1:1",
     onchange,
   }: {
     /** The base of the field's ids. */
@@ -29,6 +30,8 @@
     source: { readonly file: Blob; readonly pixels?: Pixels } | { readonly src: string };
     /** The window as it stands; undefined until one is chosen, which this field does once the picture is drawn. */
     crop: Crop | undefined;
+    /** The shape a first window takes: the tile's it will fill, so it fills it without bars. */
+    aspect?: Aspect;
     onchange: (crop: Crop) => void;
   } = $props();
 
@@ -64,7 +67,7 @@
         bitmap.close();
         pixels = drawn;
         if (crop === undefined) {
-          const first = cropAt("1:1", drawn);
+          const first = cropAt(aspect, drawn);
           if (first === undefined) failed = true;
           else onchange(first);
         }

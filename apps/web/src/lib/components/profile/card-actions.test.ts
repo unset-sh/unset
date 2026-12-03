@@ -47,7 +47,7 @@ describe("sizesOf", () => {
       { w: 3, h: 1 },
     ]);
     expect(sizesOf(CARD_TYPES.text).columns).toBe(4);
-    expect(sizesOf(CARD_TYPES.text).sizes).toHaveLength(12);
+    expect(sizesOf(CARD_TYPES.text).sizes).toHaveLength(16);
   });
 });
 

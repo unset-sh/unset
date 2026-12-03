@@ -84,3 +84,8 @@ export async function cropFile(file: Blob, crop: Crop, maxSide = MAX_SIDE): Prom
     whole.close();
   }
 }
+
+/** The crop shape closest to a tile `w` by `h`: wide or tall once one side is at least twice the other. */
+export function aspectFor({ w, h }: { readonly w: number; readonly h: number }): Aspect {
+  return w >= 2 * h ? "2:1" : h >= 2 * w ? "1:2" : "1:1";
+}

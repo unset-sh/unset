@@ -39,6 +39,7 @@
     withAlt,
     withCrop,
   } from "#lib/card-board/content.ts";
+  import { aspectFor } from "#lib/image-library/crop.ts";
   import { drawingOf } from "#lib/image-library/library-image.ts";
   import { fileSize, PICTURE_TYPES, type Uploaded } from "#lib/image-library/upload.ts";
   import LibraryPicker from "../../image-library/library-picker.svelte";
@@ -284,6 +285,7 @@
         <PictureForm
           alt={image.alt}
           crop={image.crop}
+          aspect={aspectFor(size)}
           source={file !== undefined
             ? { file: file.file, pixels: { width: file.width, height: file.height } }
             : src === undefined

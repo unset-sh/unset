@@ -949,7 +949,7 @@ describe("saveOwnedDocuments", () => {
 
   test("a place-only entry lays out a links card at a links card's sizes, without writing it", async () => {
     const writes: DocumentWrite[][] = [];
-    // 1×4 is below a text card's 2×2 minimum and inside a links card's 1×1 to 2×4.
+    // 1×4 is below a text card's 2×1 minimum and inside a links card's 1×1 to 2×4.
     const result = await saveOwnedDocuments(
       repo({ ...pageOf([{ uri: NOTE }, PICTURE]), ...cardsOf({ "3jzfcijpj2z2p": links }), ...recording(writes) }),
       DID,

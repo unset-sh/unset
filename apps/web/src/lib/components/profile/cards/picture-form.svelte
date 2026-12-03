@@ -9,6 +9,7 @@
   import IconButton from "#lib/components/icon-button.svelte";
   import { type ComponentProps, tick, untrack } from "svelte";
   import type { Crop } from "#lib/card-board/cards.ts";
+  import type { Aspect } from "#lib/image-library/crop.ts";
   import { altError, PICTURES_LIMITS } from "#lib/card-board/content.ts";
   import CropField from "../../image-library/crop-field.svelte";
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
@@ -19,6 +20,7 @@
     alt,
     crop,
     source,
+    aspect,
     refused,
     onapply,
   }: {
@@ -28,6 +30,8 @@
     crop: Crop | undefined;
     /** Where to draw it from for cropping, or undefined when it cannot be drawn (a draft from before a reload). */
     source: ComponentProps<typeof CropField>["source"] | undefined;
+    /** The shape a first crop takes (crop-field.svelte). */
+    aspect: Aspect;
     /** The part of this picture the last save refused ("alt", or none for the picture as a whole), and why. */
     refused?: { key: string | undefined; reason: string } | undefined;
     onapply: (alt: string, crop: Crop | undefined) => void;
@@ -81,7 +85,7 @@
     {#if error !== undefined}<Field.Error id="{id}-error">{error}</Field.Error>{/if}
   </Field.Field>
   {#if source !== undefined}
-    <CropField {id} {source} crop={cropped} onchange={(next) => (cropped = next)} />
+    <CropField {id} {source} {aspect} crop={cropped} onchange={(next) => (cropped = next)} />
   {/if}
   <div class="flex justify-end gap-2">
     <Popover.Close>
