@@ -14,6 +14,7 @@
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import { Input } from "@unset-sh/ui/components/ui/input/index.js";
   import { Label } from "@unset-sh/ui/components/ui/label/index.js";
+  import { RequestCard } from "@unset-sh/ui/components/request-card/index.js";
   import PersonName from "./person-name.svelte";
 
   let {
@@ -91,13 +92,14 @@
   {#if view === null}
     <p class="text-sm" aria-live="polite">Loading…</p>
   {:else if view.composer === "request"}
-    <div class="flex flex-col gap-4">
-      <p><PersonName {names} chatId={view.conversation.with} /> wants to message you.</p>
-      <div class="flex gap-2">
-        <Button onclick={() => answer(true)}>Accept</Button>
-        <Button variant="outline" onclick={() => answer(false)}>Decline</Button>
-      </div>
-    </div>
+    {#await names(view.conversation.with) then name}
+      <RequestCard name={name ?? "Unset member"} detail="Wants to message you.">
+        {#snippet actions()}
+          <Button size="sm" onclick={() => answer(true)}>Accept</Button>
+          <Button size="sm" variant="outline" onclick={() => answer(false)}>Decline</Button>
+        {/snippet}
+      </RequestCard>
+    {/await}
   {:else}
     <div bind:this={scroller} onscroll={scrolled} class="min-h-0 flex-1 overflow-y-auto">
       {#if view.hasOlder}

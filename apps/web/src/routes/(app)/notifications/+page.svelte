@@ -10,6 +10,7 @@
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
+  import { RequestCard } from "@unset-sh/ui/components/request-card/index.js";
   import IconButton from "#lib/components/icon-button.svelte";
   import { timeText } from "#lib/notifications/view.ts";
   import type { NotificationView } from "#lib/notifications/view.ts";
@@ -45,26 +46,23 @@
           form && "answered" in form && form.answered?.did === request.did && form.answered.kind === request.kind
             ? form.answered
             : null}
-        <li class="bg-card flex flex-wrap items-center gap-3 rounded-lg border p-3">
-          <MemberAvatar did={request.did} size={40} avatar={null} />
-          <div class="min-w-0 flex-1">
-            <a class="font-medium" href={resolve("/(app)/@[actor=actor]", { actor: request.handle ?? request.did })}
-              >{name}</a
-            >
-            <p class="text-muted-foreground text-sm">
-              {request.kind === "follow" ? "Wants to follow you." : "Wants to be friends."}
-            </p>
-          </div>
-          {#if answered !== null}
-            <p role="status" class="text-sm">{answered.approved ? "Approved." : "Denied."}</p>
-          {:else}
-            <form method="POST" action="?/answer" class="flex gap-2">
-              <input type="hidden" name="did" value={request.did} />
-              <input type="hidden" name="kind" value={request.kind} />
-              <IconButton type="submit" name="answer" value="approve" icon="done" label="Approve {name}" />
-              <IconButton type="submit" name="answer" value="deny" variant="outline" icon="close" label="Deny {name}" />
-            </form>
-          {/if}
+        <li>
+          <RequestCard
+            {name}
+            detail={request.kind === "follow" ? "Wants to follow you." : "Wants to be friends."}
+            href={resolve("/(app)/@[actor=actor]", { actor: request.handle ?? request.did })}
+            status={answered === null ? null : `You ${answered.approved ? "approved" : "denied"} ${name}.`}
+          >
+            {#snippet media()}<MemberAvatar did={request.did} size={40} avatar={null} />{/snippet}
+            {#snippet actions()}
+              <form method="POST" action="?/answer" class="flex gap-2">
+                <input type="hidden" name="did" value={request.did} />
+                <input type="hidden" name="kind" value={request.kind} />
+                <Button type="submit" name="answer" value="approve" size="sm">Approve</Button>
+                <Button type="submit" name="answer" value="deny" variant="outline" size="sm">Deny</Button>
+              </form>
+            {/snippet}
+          </RequestCard>
         </li>
       {/each}
     </ul>
