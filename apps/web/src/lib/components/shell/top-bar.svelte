@@ -270,7 +270,12 @@
           {#if ownActor === null}
             <Icon name="profile" size={20} />
           {:else}
-            <MemberAvatar did={ownActor} size={24} {...ownAvatar === undefined ? {} : { avatar: ownAvatar }} />
+            <MemberAvatar
+              did={ownActor}
+              size={32}
+              class="size-full"
+              {...ownAvatar === undefined ? {} : { avatar: ownAvatar }}
+            />
           {/if}
         </Button>
       {:else}
