@@ -20,6 +20,7 @@
   import { removalTarget } from "#lib/passkey/removal.ts";
   import { enhance } from "$app/forms";
   import { onMount } from "svelte";
+  import { page } from "$app/state";
   import type { ActionResult, SubmitFunction } from "$app/forms";
   import type { PageProps } from "./$types";
 
@@ -144,6 +145,8 @@
     (problem) => (chatPrompt = problem),
   );
 
+  const site = $derived(page.url.host);
+  const chatSite = $derived(data.shell.chat === null ? null : new URL(data.shell.chat).host);
   const day = (iso: string) => new Date(iso).toLocaleDateString("en", { dateStyle: "medium", timeZone: "UTC" });
   const row = "flex flex-col gap-3 py-4 first:pt-0 last:pb-0";
   const deviceRow = "flex flex-col gap-3 py-4 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between";
@@ -175,7 +178,7 @@
               <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                 <span class="font-medium">{passkey.name ?? passkey.provider ?? "Passkey"}</span>
                 <span class="text-sm text-muted-foreground">
-                  {passkey.synced ? "Synced between your devices" : "On one device or key"} · Added
+                  For {site} · {passkey.synced ? "Synced between your devices" : "On one device or key"} · Added
                   <time datetime={passkey.createdAt}>{day(passkey.createdAt)}</time>
                 </span>
               </div>
@@ -248,16 +251,21 @@
       <input type="hidden" name="response" bind:this={answer} />
     </form>
     <noscript><p class="m-0 text-sm text-muted-foreground">Adding a passkey needs JavaScript.</p></noscript>
+    <p class="m-0 text-sm text-muted-foreground">
+      Your password manager may list a passkey for {site} that isn't here, such as one from an account you deleted. It
+      no longer works, and you can delete it there.
+    </p>
   </Card.Footer>
 </Card.Root>
-
-<ConfirmMethods methods={data.confirm} {ask} />
 
 {#if data.shell.chat !== null}
   <Card.Root class="w-full" role="region" aria-labelledby="chat-passkeys-title">
     <Card.Header>
       <Card.Title><h2 id="chat-passkeys-title">Chat passkeys</h2></Card.Title>
-      <Card.Description>Chat passkeys unlock your messages. Your recovery key is the backup.</Card.Description>
+      <Card.Description>
+        Chat passkeys unlock your messages{#if chatSite !== null} on {chatSite}{/if}. They are separate from the passkeys
+        above, so your password manager lists them under their own site. Your recovery key is the backup.
+      </Card.Description>
     </Card.Header>
     <Card.Content>
       {#if data.chatPasskeys !== null}
@@ -268,9 +276,11 @@
             {#each data.chatPasskeys as passkey (passkey.id)}
               <li class={deviceRow}>
                 <div class="flex flex-col gap-1">
-                  <span class="font-medium"
-                    >Added <time datetime={passkey.createdAt}>{day(passkey.createdAt)}</time></span
-                  >
+                  <span class="font-medium">Chat passkey</span>
+                  <span class="text-sm text-muted-foreground">
+                    {#if chatSite !== null}For {chatSite} ·{/if} Added
+                    <time datetime={passkey.createdAt}>{day(passkey.createdAt)}</time>
+                  </span>
                   <span class="text-sm text-muted-foreground">
                     {#if passkey.lastUsedAt === null}Never used{:else}Last used <time datetime={passkey.lastUsedAt}
                         >{day(passkey.lastUsedAt)}</time
@@ -333,6 +343,8 @@
     </Card.Footer>
   </Card.Root>
 {/if}
+
+<ConfirmMethods methods={data.confirm} {ask} />
 
 <Card.Root class="w-full" role="region" aria-labelledby="devices-title">
   <Card.Header>
