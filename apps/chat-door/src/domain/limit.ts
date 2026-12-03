@@ -1,7 +1,8 @@
 // Per-browser request limits on the door's public routes that cost the API, the homeserver or a signature check: fixed
 // windows (a minute unless named) counted in memory, keyed by a sha256 the routes already hold (never a cookie or address). Web's
 // limiter (apps/web http/limits) lives in that app and its shared buckets in Valkey, which the door has not got.
-// shortcut: per process, so N door replicas allow N times the limit; move to a shared store before running two.
+// shortcut: per process, so N door replicas allow N times the limit. Alex (2026-12-03): fine while there is one; move to
+// a shared store (Valkey, as web's) before running a second.
 
 const WINDOW_MS = 60_000;
 /**
