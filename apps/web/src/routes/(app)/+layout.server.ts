@@ -15,7 +15,9 @@ import type { LayoutServerLoad } from "./$types";
 const BELL_LIMIT = 5;
 const PAGE_LIMIT = 50;
 
-export const load: LayoutServerLoad = async ({ locals, cookies, url, request }) => {
+export const load: LayoutServerLoad = async ({ locals, cookies, url, request, depends }) => {
+  // The shell's chat dock reads the count again when a tab whose box is not counting comes back into view.
+  depends("app:chat-count");
   const shell = shellFor(locals.member !== undefined, config.CHAT_ORIGIN);
   if (locals.member === undefined)
     return { shell, ownActor: null, bell: null, inbox: null, chatUnread: null, chatSetup: null };

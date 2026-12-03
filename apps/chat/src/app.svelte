@@ -58,6 +58,8 @@
   /** A Message link the shell sent while the box was open: bumped so the list opens it. */
   let asked = $state<{ chatId: string; at: number } | null>(null);
   let box: Box | null = $state(null);
+  /** What the box last told the shell it shows, from the conversations too. */
+  let shownLayout: DockLayout = { menu: false, window: "none" };
 
   /** "Back to Unset" for a tab onboarding opened; read again once the hop has put the way back in the address bar. */
   const back = $derived(view.kind === "signing_in" ? null : setupReturn(window.location, webOrigin));
@@ -179,11 +181,14 @@
         view = next;
       });
     }
-    box = bootDock(
+    const booted = bootDock(
       (next) => {
         // Unlocked in the window: the list stays in view, and a chat asked for opens over it.
         if (next.kind === "ready" && view.kind !== "ready" && windowOpen) menuOpen = true;
+        // Another tab took chat while a conversation showed: the window stays, saying so, rather than going blank.
+        const taken = next.kind === "open_elsewhere" && view.kind === "ready" && !menuOpen;
         view = next;
+        if (taken && shownLayout.window !== "none") openWindow();
       },
       () => {
         if (view.kind !== "ready") openWindow();
@@ -194,6 +199,13 @@
         report({ menu: open, window: windowOpen ? "open" : "none" });
       },
     );
+    box = {
+      ...booted,
+      layout: (layout) => {
+        shownLayout = layout;
+        booted.layout(layout);
+      },
+    };
   });
 
   // The tab may close while the key is shown and not yet confirmed: the browser asks first.
@@ -666,8 +678,8 @@
   {:else if view.kind === "open_elsewhere"}
     <SetupScreen
       eyebrow="Messages"
-      title="Your messages are open in another tab"
-      text="Messages open in one tab at a time. Go back to that tab, or use them here, which closes them there."
+      title="Chat is open in another tab"
+      text="Chat runs in one tab at a time. Carry on there, or use it here instead."
       compact={dock}
     >
       {#snippet actions()}

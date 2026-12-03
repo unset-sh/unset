@@ -534,6 +534,29 @@ test("13. The Messages icon opens only the menu, in place; a conversation opens 
   expect(page.url()).toBe(here);
 });
 
+test("14. A second unset.sh tab says calmly that chat is open in the first; Use here moves it", async () => {
+  const first = a.page;
+  const calm = (page: Page) => box(page).getByRole("heading", { name: "Chat is open in another tab" });
+  const second = await a.context.newPage();
+  try {
+    await second.goto(`${WEB}/home`);
+    await openBox(second);
+    await expect(calm(second)).toBeVisible();
+    await shot(second, "14-second-tab");
+    await box(second).getByRole("button", { name: "Use here" }).click();
+    await expect(rowsOf(box(second))).toBeVisible();
+    // The first tab's open conversation gives way to the same calm state, in its window.
+    await expect(calm(first)).toBeVisible();
+    await expect(box(first).getByRole("button", { name: "Use here" })).toBeVisible();
+    await shot(first, "14-first-tab");
+  } finally {
+    await second.close();
+  }
+  await box(first).getByRole("button", { name: "Use here" }).click();
+  await openBox(first);
+  await readyBox(first);
+});
+
 test("6. Logging out of unset.sh with the box open ends the chat device", async () => {
   const { page } = a;
   const frame = box(page);

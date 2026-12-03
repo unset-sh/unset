@@ -26,6 +26,7 @@
     setupHref,
   } from "#lib/shell/dock.ts";
   import { SHELL_TEXT as T } from "#lib/shell/nav.ts";
+  import { invalidate } from "$app/navigation";
   import { tick } from "svelte";
 
   let { origin, serverCount }: { origin: string; serverCount: number | null } = $props();
@@ -155,6 +156,11 @@
     if (ask !== null) post(ask);
   }
 
+  /** Back to a tab whose box is not counting (chat runs in another tab, or never opened): the server's count again. */
+  function visible(): void {
+    if (document.visibilityState === "visible" && liveCount === null) void invalidate("app:chat-count");
+  }
+
   // Hidden, the box still runs, so it is told, and sends read receipts only while shown.
   $effect(() => {
     post({ type: `${DOCK}shown`, shown });
@@ -162,7 +168,7 @@
 </script>
 
 <svelte:window onmessage={onMessage} />
-<svelte:document onclick={messageLink} onsubmit={logOut} />
+<svelte:document onclick={messageLink} onsubmit={logOut} onvisibilitychange={visible} />
 
 {#if made}
   <div class="fixed z-20 {place(layout)}" hidden={!shown}>
