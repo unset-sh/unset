@@ -15,7 +15,7 @@
   import { type Box, bootDock, bootTab } from "./boot.ts";
   import type { ChatState, UnlockOutcome } from "./core/chat.ts";
   import type { AddOutcome } from "./core/passkey-unlock.ts";
-  import { unreadChats } from "./core/conversations.ts";
+  import { historyFile, unreadChats } from "./core/conversations.ts";
   import { type DockLayout, webOriginOf } from "./core/dock.ts";
   import { setupReturn, wantsStep } from "./core/sign-in.ts";
   import Conversations from "#lib/components/chat/conversations.svelte";
@@ -56,6 +56,27 @@
   let menuOpen = $state(false);
   let windowOpen = $state(false);
   let newKeyOffered = false;
+  let downloading = $state(false);
+
+  /** "Download my messages": decrypted here and saved by this browser; nothing is sent to a server of ours. */
+  async function downloadMessages() {
+    if (view.kind !== "ready" || downloading) return;
+    downloading = true;
+    const { conversations, names } = view;
+    try {
+      const history = await conversations.history();
+      const named = await Promise.all(history.map(async (c) => ({ ...c, name: await names(c.with) })));
+      const now = Date.now();
+      const url = URL.createObjectURL(new Blob([historyFile(named, now)], { type: "application/json" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `unset-messages-${new Date(now).toISOString().slice(0, 10)}.json`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url));
+    } finally {
+      downloading = false;
+    }
+  }
   /** A Message link the shell sent while the box was open: bumped so the list opens it. */
   let asked = $state<{ chatId: string; at: number } | null>(null);
   let box: Box | null = $state(null);
@@ -256,6 +277,9 @@
             }}>Restore from my space</Button
           >
         {/if}
+        <Button variant="ghost" onclick={downloadMessages} disabled={downloading}
+          >{downloading ? "Preparing your messages…" : "Download my messages"}</Button
+        >
         <Button variant="ghost" onclick={() => (askingOldKey = true)}>Unlock older messages</Button>
         <Button variant="ghost" onclick={() => (askingNewKey = true)}>Get a new recovery key</Button>
       </footer>

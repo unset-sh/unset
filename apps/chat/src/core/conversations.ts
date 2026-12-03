@@ -225,6 +225,8 @@ export type Conversations = {
   /** Sends a "failed" message of this member's again; false when there is no such message or it could not start. */
   readonly retry: (id: ConversationId, messageId: string) => Promise<boolean>;
   readonly older: (id: ConversationId) => Promise<void>;
+  /** Every joined conversation with all of its messages this browser can load and decrypt, oldest first. */
+  readonly history: () => Promise<readonly ConversationHistory[]>;
   /** Blocks the other person across unset, then ignores them here and leaves; false when the block was not made. */
   readonly block: (id: ConversationId) => Promise<boolean>;
   /**
@@ -238,6 +240,40 @@ export type Conversations = {
     earlier: number,
   ) => Promise<ReportOutcome>;
 };
+
+export type ConversationHistory = { readonly with: string; readonly messages: readonly Message[] };
+
+/**
+ * "Download my messages": the decrypted history as the JSON file the browser saves, made and kept on the device.
+ * Only sent messages; `name` is the partner's public name when the door knew one.
+ */
+export function historyFile(
+  conversations: readonly (ConversationHistory & { readonly name: string | null })[],
+  exportedAt: number,
+): string {
+  return JSON.stringify(
+    {
+      exportedAt: new Date(exportedAt).toISOString(),
+      conversations: conversations.map((c) => ({
+        with: c.with,
+        name: c.name,
+        messages: c.messages
+          .filter((m) => m.delivery === "sent")
+          .map((m) => ({
+            id: m.id,
+            at: new Date(m.at).toISOString(),
+            from: m.mine ? "me" : "them",
+            kind: m.kind,
+            ...(m.kind === "text" ? { text: m.text } : {}),
+            replyTo: m.replyTo,
+            reactions: m.reactions.map((r) => ({ key: r.key, mine: r.mine, others: r.others.length })),
+          })),
+      })),
+    },
+    null,
+    2,
+  );
+}
 
 /** A run of a message's text: plain, or an http(s) link with the address to open. */
 export type TextPart = { readonly text: string; readonly href: string | null };

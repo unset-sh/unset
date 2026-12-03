@@ -60,6 +60,7 @@ import {
 import {
   availableOf,
   type Conversation,
+  type ConversationHistory,
   type ConversationId,
   type Conversations,
   type ConversationView,
@@ -540,6 +541,24 @@ export function createConversations(
     async older(id) {
       const room = client.getRoom(id);
       if (room !== null) await client.scrollback(room, OLDER_PAGE).catch(() => undefined);
+    },
+    async history() {
+      const out: ConversationHistory[] = [];
+      for (const room of client.getVisibleRooms()) {
+        const found = toConversation(room, direct(), undefined, ignored);
+        if (found === null || found.request) continue;
+        // Stops when a page brings nothing new, so a server that keeps answering the same token cannot loop forever.
+        while (hasOlder(room)) {
+          const token = room.oldState.paginationToken;
+          await client.scrollback(room, OLDER_PAGE).catch(() => undefined);
+          if (room.oldState.paginationToken === token) break;
+        }
+        const events = room.getLiveTimeline().getEvents();
+        // Scrollback hands back events still encrypted; each is opened here before it is read.
+        await Promise.all(events.map((event) => client.decryptEventIfNeeded(event).catch(() => undefined)));
+        out.push({ with: found.with, messages: toMessages(events, me, found.with) });
+      }
+      return out;
     },
     async block(id) {
       const found = await facts(id);

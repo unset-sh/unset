@@ -4,11 +4,13 @@ import {
   availableOf,
   composerOf,
   dayLabel,
+  historyFile,
   INTRO_MAX,
   initials,
   linkParts,
   shownIntro,
   unreadChats,
+  type Message,
 } from "./conversations.ts";
 
 test("nothing is sent before both people have joined, or while the other's key changed unaccepted", () => {
@@ -97,4 +99,56 @@ test("an intro shows without format or control characters, its runs collapsed, a
   expect(shownIntro("Hi\u202e there\u200b,\r\n\n\n\nabout   the\tflat\u0007 ")).toBe("Hi there,\nabout the flat");
   expect(shownIntro("one\ntwo")).toBe("one\ntwo");
   expect(shownIntro("x".repeat(INTRO_MAX + 50)).length).toBe(INTRO_MAX);
+});
+
+test("the downloaded history holds sent text, its replies and reactions, and nothing still on its way", () => {
+  const base = { delivery: "sent", reactions: [], replyTo: null } as const;
+  const messages: Message[] = [
+    {
+      ...base,
+      id: "$a",
+      mine: false,
+      at: 0,
+      kind: "text",
+      text: "hi",
+      reactions: [{ key: "\u{1F44D}", mine: true, others: [] }],
+    },
+    { ...base, id: "$b", mine: true, at: 60_000, kind: "text", text: "hello", replyTo: "$a" },
+    { ...base, id: "$c", mine: false, at: 120_000, kind: "unreadable" },
+    { ...base, id: "$d", mine: true, at: 180_000, kind: "deleted" },
+    { ...base, id: "~e", mine: true, at: 240_000, kind: "text", text: "draft", delivery: "sending" },
+    { ...base, id: "~f", mine: true, at: 300_000, kind: "text", text: "lost", delivery: "failed" },
+  ];
+  const file: unknown = JSON.parse(
+    historyFile([{ with: "@x:unset.cc", name: "Sam", messages }], Date.UTC(2026, 11, 3)),
+  );
+  expect(file).toHaveProperty("exportedAt", "2026-12-03T00:00:00.000Z");
+  expect(file).toHaveProperty("conversations", [
+    {
+      with: "@x:unset.cc",
+      name: "Sam",
+      messages: [
+        {
+          id: "$a",
+          at: "1970-01-01T00:00:00.000Z",
+          from: "them",
+          kind: "text",
+          text: "hi",
+          replyTo: null,
+          reactions: [{ key: "\u{1F44D}", mine: true, others: 0 }],
+        },
+        {
+          id: "$b",
+          at: "1970-01-01T00:01:00.000Z",
+          from: "me",
+          kind: "text",
+          text: "hello",
+          replyTo: "$a",
+          reactions: [],
+        },
+        { id: "$c", at: "1970-01-01T00:02:00.000Z", from: "them", kind: "unreadable", replyTo: null, reactions: [] },
+        { id: "$d", at: "1970-01-01T00:03:00.000Z", from: "me", kind: "deleted", replyTo: null, reactions: [] },
+      ],
+    },
+  ]);
 });

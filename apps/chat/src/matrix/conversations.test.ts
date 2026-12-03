@@ -106,6 +106,7 @@ function standIn(
     isUserIgnored: (id: string) => ignored.includes(id),
     leave: (id: string) => (left.push(id), Promise.resolve({})),
     scrollback: (r: { roomId: string }) => (scrolled.push(r.roomId), Promise.resolve(r)),
+    decryptEventIfNeeded: () => Promise.resolve(),
     // The policy module's intro: one from the inviter, as the client maps and decrypts it.
     http: { authedRequest: () => Promise.resolve({ room_id: ROOM, sender: THEM }) },
     getEventMapper: () => () => event({ id: "$intro", sender: THEM, body: "about the flat" }),
@@ -133,6 +134,20 @@ function standIn(
   const conversations = createConversations(client, crypto, ME, () => true, safety);
   return { conversations, sent, created, pinned, withdrawn, ignored, left, door, scrolled };
 }
+
+test("the history to download holds a joined conversation's messages and no request's", async () => {
+  const joined = standIn("join", "join").conversations;
+  expect(
+    (await joined.history()).map((c) => [c.with, c.messages.map((m) => (m.kind === "text" ? m.text : m.kind))]),
+  ).toEqual([[THEM, ["hello", "hi", "unreadable", "the bad one"]]]);
+  expect(await standIn("invite", "join").conversations.history()).toEqual([]);
+});
+
+test("the history stops paging back once a page brings nothing new", async () => {
+  const { conversations, scrolled } = standIn("join", "join", "tofu", true, true);
+  expect(await conversations.history()).toEqual([{ with: THEM, messages: [] }]);
+  expect(scrolled).toEqual([ROOM]);
+});
 
 const viewOf = (conversations: ReturnType<typeof standIn>["conversations"]) =>
   new Promise<ConversationView | null>((resolve) => {
