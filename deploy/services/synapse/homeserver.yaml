@@ -67,10 +67,36 @@ rc_login:
 # every event but Megolm ciphertext, so there is no plain room and no retention.
 encryption_enabled_by_default_for_room_type: all
 
-# No message search index, no link previews, no media repository (so no uploads).
+# No message search index and no link previews.
 enable_search: false
 url_preview_enabled: false
-enable_media_repo: false
+
+# Media: the chat page's encrypted attachments, ciphertext only (apps/chat matrix/attachments.ts). Downloads need a
+# token (authenticated media, spec v1.11); federation is off, so no remote media is fetched. Nothing is thumbnailed: an
+# upload is ciphertext, and an empty thumbnail_sizes makes none (config/repository.py parse_thumbnail_requirements).
+# max_upload_size is 25 MiB (parse_size), the page's cap and the edge's body limit for the upload route.
+enable_authenticated_media: true
+max_upload_size: 25M
+dynamic_thumbnails: false
+thumbnail_sizes: []
+# Every file goes to the bucket before the upload answers (store_synchronous). Synapse writes it to media_store_path
+# first: synapse-s3-storage-provider 1.7.0 uploads from there (s3_storage_provider.py store_file), so
+# enable_local_media_storage stays on. That folder is a size-capped tmpfs (compose.yaml) which the module's
+# MediaCache empties of files older than ten minutes; a download of an evicted file streams from the bucket
+# (media/media_storage.py fetch_media). Credentials come from boto3's shared credentials file
+# (AWS_SHARED_CREDENTIALS_FILE in compose.yaml), never this file.
+media_storage_providers:
+  - module: s3_storage_provider.S3StorageProviderBackend
+    store_local: true
+    store_remote: false
+    store_synchronous: true
+    config:
+      bucket: synapse-media
+      endpoint_url: http://rustfs:9000
+      region_name: us-east-1
+# A member uploads at most 1 GiB a day, so one account cannot fill the bucket.
+media_upload_limits:
+  - { time_period: 1d, max_size: 1G }
 
 # Names and pictures can't be set, per room or at all.
 enable_set_displayname: false
@@ -111,6 +137,8 @@ rc_invites:
 modules:
   - module: unset_chat_policy.RoomPolicy
     config: {}
+  - module: unset_chat_policy.MediaCache
+    config: { path: /data/media }
   - module: unset_chat_policy.TicketLogin
     config:
       api_public_key_path: /config/chat_ticket_public_key

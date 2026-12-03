@@ -17,7 +17,7 @@ RUN ln -s /usr/local/bin/python3.13 /usr/bin/python3.13 \
 # flag. Removed before the copy, so no shipped layer has it and a manhole listener fails to start.
 RUN rm /opt/synapse/lib/python3.13/site-packages/synapse/util/manhole.py \
   /opt/synapse/lib/python3.13/site-packages/synapse/util/__pycache__/manhole.cpython-313.pyc
-# homeserver.yaml's media_store_path. The media repository is off, but Synapse still wants the folder.
+# homeserver.yaml's media_store_path, for a run without the tmpfs compose.yaml mounts there.
 RUN mkdir -p -m 0700 /stage/media
 
 FROM gcr.io/distroless/python3-debian13@sha256:7fa0d47901299aa0017c9ef24b8306f72567889977242dce2316b5cb81a06a1f

@@ -295,6 +295,49 @@ describe("an accepted DM takes only ciphertext, quick reactions and own redactio
   });
 });
 
+describe("an attachment goes only inside Megolm, once both people have joined", () => {
+  // The chat page's m.image: its `file` block (url, key, iv, hashes) is inside the ciphertext, so the server sees the
+  // same m.room.encrypted as for text, about this long.
+  const attachment = { ...MEGOLM, ciphertext: "A".repeat(1800) };
+  const plainImage = (file: Record<string, unknown>) => ({ msgtype: "m.image", body: "photo.jpg", ...file });
+  // Their own pair: a new account sends at most 10 requests a day, which the blocks above use up for alice.
+  let sender: User;
+  let receiver: User;
+  const pair = async (): Promise<string> => {
+    const created = await call(sender, "POST", "/createRoom", dm(receiver));
+    expect(created.status).toBe(200);
+    return created.body.room_id as string;
+  };
+  const joined = async (): Promise<string> => {
+    const id = await pair();
+    expect((await join(receiver, id)).status).toBe(200);
+    return id;
+  };
+  beforeAll(async () => {
+    [sender, receiver] = await Promise.all([signIn(SYNAPSE), signIn(SYNAPSE)]);
+  });
+
+  test("before the invitee joins, their attachment and the inviter's second event are refused", async () => {
+    const id = await pair();
+    expect(outcome(await send(receiver, id, "m.room.encrypted", attachment))).toEqual(refused);
+    expect((await send(sender, id, "m.room.encrypted", MEGOLM)).status).toBe(200);
+    expect(outcome(await send(sender, id, "m.room.encrypted", attachment))).toEqual(refused);
+  });
+
+  test("after both joined, an encrypted attachment is taken from either", async () => {
+    const id = await joined();
+    expect((await send(sender, id, "m.room.encrypted", attachment)).status).toBe(200);
+    expect((await send(receiver, id, "m.room.encrypted", attachment)).status).toBe(200);
+  });
+
+  test("a plaintext m.image, with a bare url or a file block, is refused even after both joined", async () => {
+    const id = await joined();
+    const file = { url: "mxc://unset.test/abc", key: {}, iv: "AAAAAAAAAAAAAAAAAAAAAA", hashes: { sha256: "x" } };
+    for (const content of [plainImage({ url: "mxc://unset.test/abc" }), plainImage({ file })])
+      expect(outcome(await send(sender, id, "m.room.message", content))).toEqual(refused);
+  });
+});
+
 describe("a new account sends at most 10 message requests a day", () => {
   // room_policy.py's YOUNG_INVITES_PER_DAY. The root compose raises rc_room_creation, so only the module refuses here.
   const YOUNG_INVITES_PER_DAY = 10;

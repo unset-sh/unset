@@ -11,10 +11,11 @@ import { ALLOWLIST, allowed, GENERATED, traefikRoutes } from "../../../deploy/se
 const ROOT = new URL("../../../", import.meta.url).pathname;
 const SYNAPSE = /\bsynapse:8008\b/;
 
-type Router = { rule?: unknown; service?: unknown; priority?: unknown };
+type Router = { rule?: unknown; service?: unknown; priority?: unknown; middlewares?: unknown };
 type Dynamic = {
   http?: {
     routers?: Record<string, Router>;
+    middlewares?: Record<string, { buffering?: { maxRequestBodyBytes?: unknown } }>;
     services?: Record<string, { loadBalancer?: { servers?: { url?: unknown }[] } }>;
   };
 };
@@ -118,8 +119,20 @@ const REFUSED: readonly [string, string][] = [
   ["POST", `${C}/user_directory/search`],
   ["GET", `${C}/directory/room/%23a:unset.test`],
   ["GET", `${C}/publicRooms`],
+  // Media: only the encrypted attachment's upload and its authenticated download.
   ["GET", "/_matrix/media/v3/download/unset.test/x"],
-  ["GET", "/_matrix/client/v1/media/download/unset.test/x"],
+  ["GET", "/_matrix/media/r0/download/unset.test/x"],
+  ["GET", "/_matrix/client/v1/media/download/unset.test/x/name.jpg"],
+  ["GET", "/_matrix/client/v1/media/thumbnail/unset.test/x"],
+  ["GET", "/_matrix/media/v3/thumbnail/unset.test/x"],
+  ["GET", "/_matrix/client/v1/media/preview_url"],
+  ["GET", "/_matrix/media/v3/preview_url"],
+  ["GET", "/_matrix/media/v3/config"],
+  ["POST", "/_matrix/media/v1/upload"],
+  ["POST", "/_matrix/media/r0/upload"],
+  ["POST", "/_matrix/media/v1/create"],
+  ["PUT", "/_matrix/media/v3/upload/unset.test/x"],
+  ["DELETE", "/_matrix/media/v3/upload"],
   ["POST", "/_synapse/admin/v1/register"],
   ["GET", "/_synapse/admin/v2/users"],
   ["POST", "/_synapse/client/unset/server-login"],
@@ -194,6 +207,19 @@ async function publishedSynapse(): Promise<string[]> {
   }
   return found;
 }
+
+test("the edge caps an upload's body at 25 MiB, Synapse's max_upload_size, and no other route", async () => {
+  const UPLOAD = "/_matrix/media/v3/upload";
+  for (const { file } of GENERATED) {
+    const { http } = (await parse(file)) as Dynamic;
+    const limits = Object.entries(http?.routers ?? {}).map(([, router]) => {
+      const [middleware] = Array.isArray(router.middlewares) ? (router.middlewares as string[]) : [];
+      const bytes = middleware === undefined ? null : http?.middlewares?.[middleware]?.buffering?.maxRequestBodyBytes;
+      return { upload: matcher(String(router.rule))({ host: "local.unset.cc", method: "POST", path: UPLOAD }), bytes };
+    });
+    expect(limits.filter((l) => l.bytes !== null)).toEqual([{ upload: true, bytes: 25 * 1024 * 1024 }]);
+  }
+});
 
 test("no Synapse publishes a port beyond loopback", async () => {
   expect(await publishedSynapse()).toEqual([]);

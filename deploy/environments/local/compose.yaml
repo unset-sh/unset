@@ -28,7 +28,7 @@ services:
   # Its S3 port, published for the API on this machine. new-secrets.sh writes the key files; the service
   # reads them as secrets, so the values never sit in a committed file. The console port is not published.
   rustfs:
-    networks: [data, published]
+    networks: [data, published, synapse-media]
     ports: ["127.0.0.1:9000:9000"]
   # Published for the API on this machine (SEARXNG_URL=http://127.0.0.1:8888).
   searxng:
@@ -104,3 +104,9 @@ secrets:
     file: ./secrets/synapse-db-password
   synapse_database.yaml:
     file: ./secrets/synapse-database.yaml
+  synapse_media_access_key:
+    file: ./secrets/synapse-media-access-key
+  synapse_media_secret_key:
+    file: ./secrets/synapse-media-secret-key
+  synapse_media_credentials:
+    file: ./secrets/synapse-media-credentials

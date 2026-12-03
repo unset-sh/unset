@@ -1,7 +1,8 @@
 # The chat browser test's stack (apps/web/e2e): unset.sh and unset.cc on two sites over HTTPS, so the box's
 # Partitioned and __Host- cookies, the frame and WebAuthn behave as deployed. Local only, never shared.
 #   web on https://local.unset.sh, the chat door and the chat page on https://local.unset.cc with /_matrix/client/*
-#   (no /login) sent to Synapse, a PDS and PLC directory for sign-in, the API, Postgres, OpenFGA and Valkey.
+#   (no /login) sent to Synapse, a PDS and PLC directory for sign-in, the API, Postgres, OpenFGA and Valkey, and RustFS
+#   holding Synapse's media.
 # The edge publishes one port, 127.0.0.1:8446; the names resolve only inside the stack and in the test's browser
 # (Chromium --host-resolver-rules). Its certificate comes from ../local's CA, which only the test's browser trusts.
 # Bring it up with ./up.sh (secrets, the four images from this checkout, the OpenFGA store and model, the PDS's lexicon
@@ -46,6 +47,12 @@ services:
     image: unset-chatbrowser-synapse:dev
   synapse-db:
     extends: { file: ../../services/synapse/compose.yaml, service: synapse-db }
+  synapse-media-account:
+    extends: { file: ../../services/synapse/compose.yaml, service: synapse-media-account }
+  # Synapse's media store only.
+  rustfs:
+    extends: { file: ../../services/rustfs/compose.yaml, service: rustfs }
+    networks: !override [synapse-media]
 
   migrate:
     image: unset-chatbrowser-api:dev
@@ -245,6 +252,7 @@ volumes:
   pds-data: {}
   plc-data: {}
   synapse-data: {}
+  rustfs-data: {}
 
 networks:
   published: {}
@@ -253,6 +261,7 @@ networks:
   pds: {}
   plc: { internal: true }
   synapse-db: { internal: true }
+  synapse-media: { internal: true }
   chat:
     internal: true
     # As in ../../services/synapse/compose.yaml, which `extends` does not bring: the door's 10.250.38.19 stays free.
@@ -286,6 +295,11 @@ secrets:
   synapse_form_secret: { file: ../local/secrets/synapse-form-secret }
   synapse_db_password: { file: ../local/secrets/synapse-db-password }
   synapse_database.yaml: { file: ../local/secrets/synapse-database.yaml }
+  synapse_media_access_key: { file: ../local/secrets/synapse-media-access-key }
+  synapse_media_secret_key: { file: ../local/secrets/synapse-media-secret-key }
+  synapse_media_credentials: { file: ../local/secrets/synapse-media-credentials }
+  rustfs_access_key: { file: ../local/secrets/rustfs-access-key }
+  rustfs_secret_key: { file: ../local/secrets/rustfs-secret-key }
   chat_ticket_signing_key: { file: ../local/secrets/chat-ticket-signing-key }
   chat_erase_signing_key: { file: ../local/secrets/chat-erase-signing-key }
   chat_door_signing_key: { file: ../local/secrets/chat-door-signing-key }

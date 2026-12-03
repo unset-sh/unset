@@ -55,6 +55,15 @@ create rate-limit-key random
 # root credentials are never written.
 create rustfs-access-key random
 create rustfs-secret-key random
+# Synapse's own key to its media bucket (deploy/services/synapse media-account.sh makes it in RustFS), and the same
+# pair as boto3's shared credentials file, which Synapse's S3 storage provider reads.
+create synapse-media-access-key bash -c 'printf "synapse%s" "$(openssl rand -hex 8)"'
+create synapse-media-secret-key random
+synapse_media_credentials() {
+  printf '[default]\naws_access_key_id = %s\naws_secret_access_key = %s\n' \
+    "$(cat secrets/synapse-media-access-key)" "$(cat secrets/synapse-media-secret-key)"
+}
+create synapse-media-credentials synapse_media_credentials
 
 # The PDS reads these through its entrypoint (deploy/services/pds/compose.yaml). The rotation key is a secp256k1
 # private key as 32 bytes of hex, made the way bluesky-social/pds installer.sh makes it.

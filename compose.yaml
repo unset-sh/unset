@@ -41,11 +41,41 @@ services:
       - { source: synapse_macaroon_secret_key, target: /run/secrets/synapse_macaroon_secret_key }
       - { source: synapse_form_secret, target: /run/secrets/synapse_form_secret }
       - { source: synapse_database, target: /run/secrets/synapse_database.yaml }
+      - { source: synapse_media_credentials, target: /run/secrets/synapse_media_credentials }
     secrets: !reset []
     # Compose copies inline configs into a container, which a read-only root refuses.
     read_only: false
     networks: !reset [default]
     ports: ["127.0.0.1:8008:8008"]
+  synapse-media-account:
+    extends: { file: deploy/services/synapse/compose.yaml, service: synapse-media-account }
+    profiles: [chat]
+    configs:
+      - { source: rustfs_access_key, target: /run/secrets/rustfs_access_key }
+      - { source: rustfs_secret_key, target: /run/secrets/rustfs_secret_key }
+      - { source: synapse_media_access_key, target: /run/secrets/synapse_media_access_key }
+      - { source: synapse_media_secret_key, target: /run/secrets/synapse_media_secret_key }
+    secrets: !reset []
+    read_only: false
+    networks: !reset [default]
+  # Synapse's media store, its data in memory. Published for apps/chat/test, which reads the stored objects with
+  # Synapse's own key to check they are ciphertext: RUSTFS_URL=http://127.0.0.1:9100
+  rustfs:
+    extends: { file: deploy/services/rustfs/compose.yaml, service: rustfs }
+    profiles: [chat]
+    environment:
+      RUSTFS_ACCESS_KEY_FILE: !reset null
+      RUSTFS_SECRET_KEY_FILE: !reset null
+      RUSTFS_ACCESS_KEY: local-only-rustfs-access
+      RUSTFS_SECRET_KEY: local-only-rustfs-secret
+    secrets: !reset []
+    volumes: !override
+      - ./deploy/services/rustfs/bootstrap/buckets.json:/etc/rustfs/bootstrap/buckets.json:ro
+      - ./deploy/services/rustfs/bootstrap/public-access-block.json:/etc/rustfs/bootstrap/public-access-block.json:ro
+      - ./deploy/services/rustfs/healthcheck.sh:/usr/local/bin/rustfs-healthcheck:ro
+    tmpfs: ["/tmp", "/data:uid=10001,gid=10001"]
+    networks: !reset [default]
+    ports: ["127.0.0.1:9100:9000"]
   synapse-db:
     extends: { file: deploy/services/synapse/compose.yaml, service: synapse-db }
     profiles: [chat]
@@ -90,3 +120,16 @@ configs:
       database:
         name: psycopg2
         args: { host: synapse-db, dbname: synapse, user: synapse, password: local-only, sslmode: disable }
+  rustfs_access_key:
+    content: local-only-rustfs-access
+  rustfs_secret_key:
+    content: local-only-rustfs-secret
+  synapse_media_access_key:
+    content: local-only-synapse-media
+  synapse_media_secret_key:
+    content: local-only-synapse-media-secret
+  synapse_media_credentials:
+    content: |
+      [default]
+      aws_access_key_id = local-only-synapse-media
+      aws_secret_access_key = local-only-synapse-media-secret

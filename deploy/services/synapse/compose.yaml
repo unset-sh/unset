@@ -6,7 +6,10 @@
 # public keys, base64url) and these secrets:
 # synapse_signing_key, synapse_macaroon_secret_key, synapse_form_secret, synapse_db_password and synapse_database.yaml
 # (the `database:` section, holding that password: libpq takes a passfile only with mode 0600, which bind-mounted
-# secrets do not keep).
+# secrets do not keep), and for media in RustFS (homeserver.yaml media_storage_providers): synapse_media_access_key and
+# synapse_media_secret_key, Synapse's own key to the synapse-media bucket, as boto3's shared credentials file
+# synapse_media_credentials too, and the RustFS root key (rustfs_access_key, rustfs_secret_key), with which
+# synapse-media-account makes it. The environment runs RustFS (../rustfs) on network synapse-media.
 services:
   synapse:
     build: ../../../apps/chat-server-policy
@@ -32,16 +35,43 @@ services:
       - synapse_macaroon_secret_key
       - synapse_form_secret
       - synapse_database.yaml
+      - synapse_media_credentials
     volumes:
       - ./homeserver.yaml:/config/homeserver.yaml:ro
       - ./log.yaml:/config/log.yaml:ro
+    # boto3 reads only this key (s3_storage_provider.py builds its client from the default chain), and never asks an
+    # instance metadata service.
+    environment:
+      AWS_SHARED_CREDENTIALS_FILE: /run/secrets/synapse_media_credentials
+      AWS_CONFIG_FILE: /dev/null
+      AWS_EC2_METADATA_DISABLED: "true"
     read_only: true
-    tmpfs: [/tmp]
+    # The local media cache, at most 1 GiB: MediaCache (apps/chat-server-policy) deletes what is ten minutes old, and
+    # the bucket holds every file. Full, an upload fails until the next sweep; nothing stored is lost.
+    tmpfs: [/tmp, "/data/media:size=1g,uid=991,gid=991,mode=0700"]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     depends_on:
       synapse-db: { condition: service_healthy }
-    networks: [chat, synapse-db]
+      synapse-media-account: { condition: service_completed_successfully }
+    networks: [chat, synapse-db, synapse-media]
+
+  # One-shot: Synapse's key to the synapse-media bucket (media-account.sh), in the RustFS image, which has curl.
+  synapse-media-account:
+    image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+    entrypoint: ["/bin/sh", "/etc/synapse/media-account.sh"]
+    restart: "no"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    secrets: [rustfs_access_key, rustfs_secret_key, synapse_media_access_key, synapse_media_secret_key]
+    volumes:
+      - ./media-account.sh:/etc/synapse/media-account.sh:ro
+      - ./media-policy.json:/etc/synapse/media-policy.json:ro
+    depends_on:
+      rustfs: { condition: service_healthy }
+    networks: [synapse-media]
 
   # Its own Postgres, like the PLC directory's. Same image as deploy/services/postgres. Synapse needs C collation.
   synapse-db:
@@ -78,4 +108,7 @@ networks:
         - subnet: 10.250.38.16/28
           ip_range: 10.250.38.24/29
   synapse-db:
+    internal: true
+  # Synapse and the object store only.
+  synapse-media:
     internal: true

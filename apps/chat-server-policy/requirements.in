@@ -1,6 +1,8 @@
 # What the Synapse image installs: Synapse with no extra (the module's ticket login signs users in, so no OIDC or JWT
 # packages; it verifies with PyNaCl, which Synapse itself requires) and the PostgreSQL driver as a wheel that carries
-# libpq, because the final stage installs no OS package.
+# libpq, because the final stage installs no OS package. synapse-s3-storage-provider stores media in the bucket
+# (deploy/services/synapse/homeserver.yaml media_storage_providers).
 # requirements.txt is compiled from this file (see its header).
 matrix-synapse==1.165.0
 psycopg2-binary==2.9.13
+synapse-s3-storage-provider==1.7.0
