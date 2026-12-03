@@ -473,6 +473,7 @@ describe("passkeys", () => {
       residentKey: "required",
       userVerification: "required",
     });
+    expect(started.options.extensions).toEqual({ credProps: true, prf: {} });
 
     const added = await addPasskey(token, started, await authenticatorAnswer(started.options), "Laptop");
     expect(added.status).toBe(201);
