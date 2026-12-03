@@ -115,7 +115,7 @@ export function createImageUploads(deps: {
       }
       const checked = await check(did, bytes).catch(() => "unavailable" as const);
       if (checked !== "clear") return { ok: false, code: checked };
-      const converted = await convert(bytes);
+      const converted = await convert(bytes).catch(() => ({ ok: false, code: "unavailable" }) as const);
       if (!converted.ok) return converted;
       try {
         const kept = await drafts.put(did, converted.image);

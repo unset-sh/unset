@@ -69,6 +69,7 @@ describe("createImageUploads", () => {
     expect(await run(refuses, keeps)).toEqual({ ok: false, code: "animated" });
     expect(await run(converts, full)).toEqual({ ok: false, code: "too_many" });
     expect(await run(converts, down)).toEqual({ ok: false, code: "unavailable" });
+    expect(await run(() => Promise.reject(new Error("down")), keeps)).toEqual({ ok: false, code: "unavailable" });
   });
 
   test("the_check_fails_closed_before_the_worker_sees_the_picture", async () => {
