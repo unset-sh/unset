@@ -1,11 +1,14 @@
 <script lang="ts">
   // Home, for visitors and members alike, inside the app shell. The standalone welcome page lives at /.
+  import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
   import { resolve } from "$app/paths";
   import type { PageProps } from "./$types";
 
   let { data }: PageProps = $props();
+  /** The member's page address: their handle, read back as their DID when the profile could not be read. */
+  const actor = $derived(data.profile?.handle ?? data.ownActor);
   const CARD = {
     setup: {
       title: "Finish setting up",
@@ -46,20 +49,34 @@
     </Card.Root>
   {/if}
   <Card.Root class="w-full">
-    <Card.Header>
-      <Card.Title><h1>Unset</h1></Card.Title>
-      <Card.Description>Your profile on the AT Protocol network.</Card.Description>
+    <Card.Header class="flex items-center gap-3">
+      {#if data.shell.signedIn && data.ownActor !== null}
+        <MemberAvatar
+          did={data.ownActor}
+          size={48}
+          class="size-12 rounded-lg"
+          {...data.profile === null ? {} : { avatar: data.profile.avatar ?? null }}
+        />
+      {/if}
+      <div class="grid min-w-0 gap-1">
+        <Card.Title
+          ><h1 class="truncate">
+            {data.profile?.displayName ??
+              (data.profile?.handle === undefined ? "Your page" : `@${data.profile.handle}`)}
+          </h1></Card.Title
+        >
+        <Card.Description class="truncate">
+          {data.profile?.handle === undefined ? "Your page on the AT Protocol network." : `@${data.profile.handle}`}
+        </Card.Description>
+      </div>
     </Card.Header>
     <Card.Footer class="gap-2">
       {#if data.shell.signedIn}
-        {#if data.ownActor === null}
+        {#if actor === null}
           <Button href={resolve("/(app)/settings/profile")}>Set up your page</Button>
         {:else}
-          {@const own = resolve("/(app)/me/@[actor=actor]", { actor: data.ownActor })}
-          <Button href={own}>Edit your page</Button>
-          <Button href={resolve("/(app)/@[actor=actor]", { actor: data.ownActor })} variant="outline"
-            >View your public page</Button
-          >
+          <Button href={resolve("/(app)/me/@[actor=actor]", { actor })}>Edit your page</Button>
+          <Button href={resolve("/(app)/@[actor=actor]", { actor })} variant="outline">View your public page</Button>
         {/if}
       {:else}
         <Button href={resolve("/login")}>Sign in</Button>
