@@ -44,7 +44,7 @@ export type ProfileDeps = {
    * Whether the owner blocked the viewer (read from the owner's private space with the owner's grant), and the viewer's
    * own side of a follow or friendship, which a follower or friend page also asks for.
    */
-  readonly graph: Pick<GraphPort, "safety" | "side">;
+  readonly graph: Pick<GraphPort, "safety" | "side" | "sync">;
 };
 
 export function profileRoutes({
@@ -65,7 +65,13 @@ export function profileRoutes({
    */
   const audienceRead = async (viewer: Did, owner: Did, audience: "followers" | "friends" | "chosen") => {
     if (audience !== "chosen") {
-      const side = await graph.side(viewer, owner, audience === "followers" ? "follow" : "friend");
+      const kind = audience === "followers" ? "follow" : "friend";
+      let side = await graph.side(viewer, owner, kind);
+      // Still waiting on the viewer's side: the owner's answer may be in the viewer's inbox already.
+      if (side.ok && side.value === "pending") {
+        await graph.sync(viewer, owner);
+        side = await graph.side(viewer, owner, kind);
+      }
       if (!side.ok) return { ok: false as const, reason: "unavailable" as const };
       if (side.value !== "accepted") return { ok: false as const, reason: "forbidden" as const };
     }

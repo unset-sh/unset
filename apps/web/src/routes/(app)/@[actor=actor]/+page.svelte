@@ -80,6 +80,8 @@
     <p role="status">
       {#if data.relations?.follow === "pending" || data.relations?.friend === "pending"}
         Your request is waiting for {data.name} to approve it. Their page shows here once they do.
+      {:else if data.relations?.follow === "accepted" || data.relations?.friend === "accepted"}
+        {data.name} shares this page with a smaller group than the one you are in.
       {:else if data.signedIn}
         {data.name} keeps this page for some people only. Ask to follow to see it once they approve.
       {:else}

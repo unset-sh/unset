@@ -375,6 +375,21 @@ const publicProfiles = createPublicProfiles({
   dnsTimeoutMs: config.IDENTITY_DNS_TIMEOUT_MS,
   index: appview,
 });
+/** Copies the member's cards for followers, friends or the people chosen into those spaces (domains/profile/audience.ts). */
+const publishAudiences = async (did: Did): Promise<boolean> => {
+  const level = await pages.get(did);
+  if (!level.ok) return false;
+  const published = await publishAudience(did, level.visibility, {
+    private: createSpaceCardRepo(pdsCall),
+    audiences: {
+      followers: createSpaceCardRepo(pdsCall, AUDIENCE_SPACES.followers),
+      friends: createSpaceCardRepo(pdsCall, AUDIENCE_SPACES.friends),
+      chosen: createSpaceCardRepo(pdsCall, AUDIENCE_SPACES.chosen),
+    },
+  });
+  if (!published) log.warn("page.audience_unpublished");
+  return published;
+};
 // Follows, friendships and requests over the members' own spaces; the space host decides who reads what.
 const memberUser = createMemberUser(authDatabase);
 const memberLists = createMemberLists(pdsCall);
@@ -543,6 +558,8 @@ serve(
             // The member's inbox, so a follow or friend request reaches them from their first sign-in; not awaited,
             // and the next sign-in or their first visit to Notifications makes it if this fails.
             void memberLists.ensure(viewer.did, INBOX).catch(() => undefined);
+            // A page for an audience made before pages were copied to its space gets copied now; not awaited.
+            void publishAudiences(viewer.did).catch(() => undefined);
             await notifications.recordSignIn(viewer, userAgent);
           }
         } catch {
@@ -559,22 +576,7 @@ serve(
     members: createMembers(pool),
     graph,
     audiencePages: createAudiencePages(spaceReader),
-    audiences: {
-      publish: async (did) => {
-        const level = await pages.get(did);
-        if (!level.ok) return false;
-        const published = await publishAudience(did, level.visibility, {
-          private: createSpaceCardRepo(pdsCall),
-          audiences: {
-            followers: createSpaceCardRepo(pdsCall, AUDIENCE_SPACES.followers),
-            friends: createSpaceCardRepo(pdsCall, AUDIENCE_SPACES.friends),
-            chosen: createSpaceCardRepo(pdsCall, AUDIENCE_SPACES.chosen),
-          },
-        });
-        if (!published) log.warn("page.audience_unpublished");
-        return published;
-      },
-    },
+    audiences: { publish: publishAudiences },
     preferences: memberPreferences,
     privatePages: createPrivatePages(pdsCall),
     privateImages: createPrivateImages(pdsCall),
