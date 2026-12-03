@@ -114,17 +114,17 @@ export function createChat(deps: {
       if (viewer === null) return { ok: false, reason: "no_session" };
       if (deps.sign === undefined) return { ok: false, reason: "unavailable" };
       // The gate, decided before the chat account is made, so a refused session changes nothing:
-      // - a fresh unset.sh passkey step-up gates, and the ticket says `passkey`;
-      // - else, for a member whose door holds an unset.cc chat passkey, the ticket says `door`: the door verifies that
-      //   passkey before it redeems (apps/chat-door domain/browser.ts redeem), so a new browser asks for one passkey.
+      // - for a member whose door holds an unset.cc chat passkey, unless they chose their recovery key, the ticket says
+      //   `door`, even with a fresh step-up: the door verifies that passkey before it redeems (apps/chat-door
+      //   domain/browser.ts redeem), so a new browser asks for one passkey, the chat one (Alex);
+      // - else a fresh unset.sh passkey step-up gates, and the ticket says `passkey`.
       // The door reported the flag, so a door that is not trusted can lower this gate to its own check, and still
       // decrypts nothing: only the chat passkey's PRF output, in the browser, unwraps the recovery key.
       const stepUp = await deps.stepUp(headers);
       let gate: TicketGate;
-      if (stepUp === "fresh") gate = "passkey";
-      else if (stepUp !== "no_session" && !stepUpAsked && (await deps.doorPasskeys?.has(viewer.did)) === true) {
-        gate = "door";
-      } else return { ok: false, reason: stepUp };
+      if (stepUp !== "no_session" && !stepUpAsked && (await deps.doorPasskeys?.has(viewer.did)) === true) gate = "door";
+      else if (stepUp === "fresh") gate = "passkey";
+      else return { ok: false, reason: stepUp };
       const account = await ensureAccount(deps.accounts, viewer.did);
       if (!account.ok) return account;
       const body = ticketBody(

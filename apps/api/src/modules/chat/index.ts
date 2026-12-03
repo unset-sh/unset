@@ -88,7 +88,7 @@ export function chatRoutes({ sessions, chat, authorizer, publicProfiles }: ChatD
             "configured that is `chat_unavailable`. A locked or deleted chat account is `chat_closed`. The session must have asserted a " +
             "passkey in the last five minutes (`POST /me/passkey-assertions`), else `passkey_required`; a member " +
             "with no passkey gets `passkey_missing` and adds one first. The ticket's `gate` says `passkey` then. A " +
-            "member whose door holds an unset.cc chat passkey needs no step-up: the ticket says `door`, and the door " +
+            "member whose door holds an unset.cc chat passkey needs no step-up: the ticket says `door`, even after one, and the door " +
             "asks for that passkey before it redeems. `stepUp: true` (the member chose their recovery key) asks " +
             "for the step-up anyway.",
           tags: ["chat"],

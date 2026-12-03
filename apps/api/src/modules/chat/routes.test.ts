@@ -154,13 +154,13 @@ describe("POST /me/chat/tickets", () => {
       return (await verifyEnvelope(new Map([["api", publicKey]]), body.ticket, "chat-door", new Date())).gate;
     };
 
-    test("a fresh unset.sh step-up gates, with or without a chat passkey", async () => {
+    test("a fresh unset.sh step-up gates a member without a chat passkey, or one who chose their recovery key", async () => {
       expect(await gateOf("fresh", false)).toBe("passkey");
-      expect(await gateOf("fresh", true)).toBe("passkey");
       expect(await gateOf("fresh", true, true)).toBe("passkey");
     });
 
-    test("without a step-up, a member with a chat passkey gets a ticket the door must gate", async () => {
+    test("a member with a chat passkey gets a ticket the door must gate, fresh step-up or not", async () => {
+      expect(await gateOf("fresh", true)).toBe("door");
       expect(await gateOf("passkey_required", true)).toBe("door");
       expect(await gateOf("passkey_missing", true)).toBe("door");
     });
