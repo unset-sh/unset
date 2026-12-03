@@ -1,8 +1,9 @@
 // GET /images/<did>/<rkey>/<cid>: a library image's WebP file, read through backend from its owner's PDS
-// (lib/image-library/library-image.ts). Backend checked the bytes are the very file the record version names, so the
-// answer never changes for this URL and may be cached for good. A signed-in member's session goes along, so backend can
-// answer a private card's picture from the owner's personal space when they may see it; that answer is kept only in
-// their own browser.
+// (lib/image-library/library-image.ts). Backend checked the bytes are the very file the record version names, but the
+// picture may be deleted, taken down by moderation, or leave the cards the reader may see, so an answer is kept five
+// minutes, the time moderation promises a takedown in (deploy/services/ozone). A signed-in member's session goes along,
+// so backend can answer a private card's picture from the owner's personal space when they may see it; that answer is
+// kept only in their own browser.
 import { error } from "@sveltejs/kit";
 import { libraryImageAddress } from "#lib/image-library/library-image.ts";
 import { AppError, ERROR_CODES } from "#lib/errors/index.ts";
@@ -22,7 +23,7 @@ export const GET: RequestHandler = async ({ params, locals }) => {
   return new Response(read.bytes, {
     headers: {
       "content-type": "image/webp",
-      "cache-control": `${locals.member === undefined ? "public" : "private"}, max-age=31536000, immutable`,
+      "cache-control": `${locals.member === undefined ? "public" : "private"}, max-age=300`,
       "content-disposition": "inline",
     },
   });
