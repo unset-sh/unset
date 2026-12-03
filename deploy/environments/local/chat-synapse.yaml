@@ -1,0 +1,5 @@
+# Synapse settings chat-up.sh adds to deploy/services/synapse/homeserver.yaml: chat.localhost, and the chat door's count
+# address on unset-local_chat (10.250.39.0, since chatbrowser's `chat` network holds 10.250.38.16/28).
+server_name: chat.localhost
+public_baseurl: http://chat.localhost:3010/
+ip_range_whitelist: ["10.250.39.19/32"]

@@ -1,0 +1,14 @@
+# chat-up.sh's edge on 127.0.0.1:3010 (http://chat.localhost:3010): the client API to Synapse with every /login cut out
+# (only the door and the API sign in, from unset-local_chat), and the rest, /_synapse/* included, to the chat door.
+http:
+  routers:
+    matrix:
+      rule: "PathPrefix(`/_matrix/client/`) && !PathRegexp(`^/_matrix/client/[^/]+/login`)"
+      service: synapse
+    door:
+      rule: "PathPrefix(`/`)"
+      priority: 1
+      service: door
+  services:
+    synapse: { loadBalancer: { servers: [{ url: "http://synapse:8008" }] } }
+    door: { loadBalancer: { servers: [{ url: "http://chat-door:8080" }] } }

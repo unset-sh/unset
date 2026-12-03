@@ -8,8 +8,11 @@
 #   docker start unset-local-backend-1   (the same for web)
 # With --migrate, the migrations run first as unset-local-migrate-<tag>, and nothing is swapped if they fail.
 # The API also reaches SearXNG (the `local` project's searxng on network local_search) for web search.
+# Chat (http://chat.localhost:3010) runs beside it from chat-up.sh, which must run first: it makes the chat keys and
+# network unset-local_chat, where the API reaches Synapse and the door's count port.
 #
-# Secrets are only bind-mounted, read-only, from the paths below; this script never reads, prints or copies them.
+# Secrets are only bind-mounted, read-only, from the paths below; this script never reads, prints or copies them. It
+# reads one public key, the chat door's, which the API takes as a plain setting.
 # Override a path with its variable, e.g. UNSET_SECRETS=/elsewhere deploy/environments/local/swap-app.sh.
 set -euo pipefail
 
@@ -36,12 +39,13 @@ pds_ca=${UNSET_PDS_CA:-$HOME/ponytail/work/pdstest/secrets/pds-ca.crt}
 
 # Every host file must exist before anything changes; only that is checked, never its content.
 for file in "$secrets"/{pg_migrator_password,pg_backend_password,pg_backend_auth_password,pg_door_password} \
-  "$secrets"/{pg_indexer_password,better_auth_secret,seal_keyring,client-ca.crt,web.crt,web.key} \
+  "$secrets"/{pg_indexer_password,better_auth_secret,seal_keyring,backend_client_ca.crt,web.crt,web.key} \
+  "$secrets"/{chat_ticket_signing_key,chat_erase_signing_key,chat_door_public_key} \
   "$worker"/{backend.crt,backend.key,worker-ca.crt,web-trust.crt} "$stack"/{openfga-key,valkey-password} "$pds_ca"; do
   [[ -r $file ]] || { echo "Missing secret file: $file" >&2 && exit 1; }
 done
 for network in unset-local_internal unset-local_data unset-local_egress unset-local_images unset-local_published \
-  pdstest_pds local_search; do
+  pdstest_pds local_search unset-local_chat; do
   docker network inspect "$network" > /dev/null 2>&1 || { echo "Missing network $network: is its stack up?" >&2 && exit 1; }
 done
 mount() { printf -- "--volume=%s:/run/secrets/%s:ro" "$1" "$2"; }
@@ -109,11 +113,17 @@ docker create --name unset-local-backend-1 --restart=unless-stopped --tmpfs=/tmp
   --env=PLC_URL=https://plc.local.unset.sh/ --env=NODE_EXTRA_CA_CERTS=/run/secrets/pds_ca_cert \
   --env=INTERNAL_HOSTS=pds.local.unset.sh,plc.local.unset.sh,tester-01.pds.local.unset.sh,tester-02.pds.local.unset.sh,tester-03.pds.local.unset.sh,tester-04.pds.local.unset.sh,tester-05.pds.local.unset.sh \
   --env=SEARXNG_URL=http://searxng:8080 \
+  --env=CHAT_SERVER_URL=http://synapse:8008 --env=CHAT_DOOR_COUNT_URL=http://10.250.39.19:8090 \
+  --env=CHAT_TICKET_SIGNING_KEY_FILE=/run/secrets/chat_ticket_signing_key \
+  --env=CHAT_ERASE_SIGNING_KEY_FILE=/run/secrets/chat_erase_signing_key \
+  --env=CHAT_DOOR_PUBLIC_KEY="$(cat "$secrets/chat_door_public_key")" \
   "$(mount "$secrets/pg_backend_password" pg_backend_password)" \
   "$(mount "$secrets/pg_backend_auth_password" pg_backend_auth_password)" \
   "$(mount "$secrets/better_auth_secret" better_auth_secret)" \
   "$(mount "$secrets/seal_keyring" seal_keyring)" \
-  "$(mount "$secrets/client-ca.crt" backend_tls_client_ca)" \
+  "$(mount "$secrets/backend_client_ca.crt" backend_tls_client_ca)" \
+  "$(mount "$secrets/chat_ticket_signing_key" chat_ticket_signing_key)" \
+  "$(mount "$secrets/chat_erase_signing_key" chat_erase_signing_key)" \
   "$(mount "$worker/backend.crt" backend_tls_cert)" \
   "$(mount "$worker/backend.key" backend_tls_key)" \
   "$(mount "$worker/worker-ca.crt" image_worker_ca)" \
@@ -121,7 +131,7 @@ docker create --name unset-local-backend-1 --restart=unless-stopped --tmpfs=/tmp
   "$(mount "$stack/valkey-password" valkey_password)" \
   "$(mount "$pds_ca" pds_ca_cert)" \
   "unset-api:$tag" > /dev/null
-for network in unset-local_data unset-local_egress unset-local_images pdstest_pds local_search; do
+for network in unset-local_data unset-local_egress unset-local_images pdstest_pds local_search unset-local_chat; do
   docker network connect "$network" unset-local-backend-1
 done
 docker start unset-local-backend-1 > /dev/null
@@ -134,6 +144,7 @@ docker create --name unset-local-web-1 --restart=unless-stopped --tmpfs=/tmp \
   --env=PUBLIC_ORIGIN=http://localhost:3000 --env=HTTP_ALLOWED_HOSTS=localhost,127.0.0.1 --env=TRUSTED_PROXY_MODE=socket \
   --env=BACKEND_URL=https://backend:8080 --env=BACKEND_TLS_CERT_FILE=/run/secrets/web_tls_cert \
   --env=BACKEND_TLS_KEY_FILE=/run/secrets/web_tls_key --env=BACKEND_TLS_CA_FILE=/run/secrets/web_tls_ca \
+  --env=CHAT_ORIGIN=http://chat.localhost:3010 \
   "$(mount "$secrets/web.crt" web_tls_cert)" \
   "$(mount "$secrets/web.key" web_tls_key)" \
   "$(mount "$worker/web-trust.crt" web_tls_ca)" \
