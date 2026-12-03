@@ -36,8 +36,16 @@ const event = (fields: {
 /** `trust`: how this member's browser holds the other person's identity. */
 type Trust = "tofu" | "changed" | "verified" | "verified_changed";
 
-function standIn(mine: "join" | "invite", other: "join" | "invite", trust: Trust = "tofu", blocks = true) {
+function standIn(
+  mine: "join" | "invite",
+  other: "join" | "invite",
+  trust: Trust = "tofu",
+  blocks = true,
+  /** The newest events hold no message, and older ones are on the server. */
+  empty = false,
+) {
   const sent: unknown[] = [];
+  const scrolled: string[] = [];
   const ignored: string[] = [];
   const left: string[] = [];
   const door: unknown[] = [];
@@ -59,14 +67,17 @@ function standIn(mine: "join" | "invite", other: "join" | "invite", trust: Trust
     getLastActiveTimestamp: () => 0,
     loadMembersIfNeeded: () => Promise.resolve(true),
     getLiveTimeline: () => ({
-      getEvents: () => [
-        event({ id: "$1", sender: THEM, body: "hello" }),
-        event({ id: "$2", sender: ME, body: "hi" }),
-        event({ id: "$3", sender: THEM, failed: true }),
-        event({ id: "$4", sender: THEM, body: "the bad one" }),
-      ],
+      getEvents: () =>
+        empty
+          ? []
+          : [
+              event({ id: "$1", sender: THEM, body: "hello" }),
+              event({ id: "$2", sender: ME, body: "hi" }),
+              event({ id: "$3", sender: THEM, failed: true }),
+              event({ id: "$4", sender: THEM, body: "the bad one" }),
+            ],
     }),
-    oldState: { paginationToken: null },
+    oldState: { paginationToken: empty ? "older" : null },
     hasUserReadEvent: () => true,
   };
   const client = Object.assign(emitter, {
@@ -82,6 +93,7 @@ function standIn(mine: "join" | "invite", other: "join" | "invite", trust: Trust
     sendTextMessage: (...args: unknown[]) => (sent.push(args), Promise.resolve({})),
     isUserIgnored: (id: string) => ignored.includes(id),
     leave: (id: string) => (left.push(id), Promise.resolve({})),
+    scrollback: (r: { roomId: string }) => (scrolled.push(r.roomId), Promise.resolve(r)),
     // The policy module's intro: one from the inviter, as the client maps and decrypts it.
     http: { authedRequest: () => Promise.resolve({ room_id: ROOM, sender: THEM }) },
     getEventMapper: () => () => event({ id: "$intro", sender: THEM, body: "about the flat" }),
@@ -107,7 +119,7 @@ function standIn(mine: "join" | "invite", other: "join" | "invite", trust: Trust
     report: (chatId: string, report: unknown) => (door.push({ chatId, report }), Promise.resolve("reported" as const)),
   };
   const conversations = createConversations(client, crypto, ME, () => true, safety);
-  return { conversations, sent, created, pinned, withdrawn, ignored, left, door };
+  return { conversations, sent, created, pinned, withdrawn, ignored, left, door, scrolled };
 }
 
 const viewOf = (conversations: ReturnType<typeof standIn>["conversations"]) =>
@@ -264,6 +276,17 @@ test("someone blocked from their profile: the conversation says so, keeps its me
   expect(view?.messages.length).toBe(4);
   expect(await conversations.send(ROOM as ConversationId, "hi")).toBe(false);
   expect(sent).toEqual([]);
+});
+
+test("a conversation with nothing to show while older messages exist pages back on its own, once at a time", async () => {
+  const { conversations, scrolled } = standIn("join", "join", "tofu", true, true);
+  expect((await viewOf(conversations))?.messages).toEqual([]);
+  await viewOf(conversations);
+  expect(scrolled).toEqual([ROOM, ROOM]);
+  // One with messages does not.
+  const full = standIn("join", "join");
+  await viewOf(full.conversations);
+  expect(full.scrolled).toEqual([]);
 });
 
 test("a block the app did not make changes nothing here", async () => {

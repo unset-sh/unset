@@ -19,7 +19,9 @@
 //   inviter's keys arrive after the first try.
 // - accept: joinRoom, then m.direct (RoomView.updateDMState); decline: leave.
 // - watch: re-read on the client's room and event changes, and mark the newest message from the other person read
-//   with a public m.read receipt while the page is seen (TimelinePanel's read marker).
+//   with a public m.read receipt while the page is seen (TimelinePanel's read marker). A view with no message to show
+//   while older ones exist pages back on its own (TimelinePanel's fill), as after a new browser's first sync, whose
+//   newest events can all be verification or other non-message events.
 // - Messages: decrypted in place by the SDK; a failure is "unreadable"; text only, and only from an encrypted event:
 //   the homeserver is not trusted, so a plaintext message it serves is left out (private chat design, fix 3). This
 //   member's own local echo (event.status set, the SDK's default "chronological" pendingEventOrdering keeps it in the
@@ -217,6 +219,7 @@ export function createConversations(
   const verifications = createVerifications(client, crypto, changes.changed);
   const readSent = new Map<string, string>();
   const intros = new Map<string, { event: MatrixEvent | null; tries: number; at: number }>();
+  const filling = new Set<string>();
   /** A status that cannot be read is null, and holds sending (fail closed). */
   const statusOf = (userId: string) => crypto.getUserVerificationStatus(userId).catch(() => null);
 
@@ -306,6 +309,16 @@ export function createConversations(
     client.sendReadReceipt(last).catch(() => readSent.delete(room.roomId));
   };
 
+  /** One page back at a time; its new events bring the next watch, which pages again while still nothing shows. */
+  const fill = (room: Room) => {
+    if (filling.has(room.roomId)) return;
+    filling.add(room.roomId);
+    void client
+      .scrollback(room, OLDER_PAGE)
+      .catch(() => undefined)
+      .finally(() => filling.delete(room.roomId));
+  };
+
   const recordDirect = (roomId: string, other: string) =>
     client.setAccountData(
       EventType.Direct,
@@ -330,6 +343,7 @@ export function createConversations(
         onView(view);
         const room = client.getRoom(id);
         if (view?.composer !== "request" && room !== null && seen()) markRead(room);
+        if (room !== null && view?.composer !== "request" && view?.messages.length === 0 && view.hasOlder) fill(room);
       });
     },
     async find(chatId) {
