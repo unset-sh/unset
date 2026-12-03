@@ -86,8 +86,8 @@ async function browser(localpart: string, resetEnvelope: string | null = null) {
   if (client === undefined) throw new Error("openChat made no client");
   const keys = client.getCrypto();
   if (keys === undefined) throw new Error("no crypto");
-  const reached = async <K extends ChatState["kind"]>(kind: K) => {
-    const deadline = Date.now() + STEP_MS;
+  const reached = async <K extends ChatState["kind"]>(kind: K, ms = STEP_MS) => {
+    const deadline = Date.now() + ms;
     while (state.kind !== kind) {
       if (Date.now() > deadline) throw new Error(`timed out reaching ${kind}, at ${state.kind}`);
       await Bun.sleep(50);
@@ -115,7 +115,8 @@ test("a setup that lost its browser's data half-way starts again from scratch, a
   const shown = await first.reached("save_key");
   breakVault = first.token;
   shown.save();
-  await first.reached("error");
+  // The SDK retries a failed account data write 4 times, 2 + 4 + 8 + 16 s apart (http-api retryNetworkOperation).
+  await first.reached("error", 60_000);
   breakVault = undefined;
   const halfMade = await first.masterKey();
   expect(halfMade).not.toBeNull();
