@@ -36,15 +36,15 @@ export function accountRoutes({ sessions, accounts, passkeys, authorizer }: Acco
           "Wraps Better Auth's `auth.api.deleteUser`. Before the user goes, unset.sh deactivates the member's chat " +
           "account, deletes the rows it keeps about them, revokes its AT Protocol grant (which ends every session) " +
           "and retracts what it told the authorizer. Their AT Protocol account and records stay on their sign-in " +
-          "server. A member with a passkey must have confirmed one in the last five minutes " +
-          "(`POST /me/passkey-assertions`), else `passkey_required`, so a stolen session alone cannot delete the " +
+          "server. A member with a way to confirm must have used one in the last five minutes " +
+          "(`POST /me/passkey-assertions` or `POST /me/confirmations`), else `passkey_required`, so a stolen session alone cannot delete the " +
           "account. `sign_in_again`: the session started more than a day ago (Better Auth's `freshAge`). `failed`: a " +
           "step did not finish; trying again is safe, after signing in again if this session has ended.",
         tags: ["account"],
       },
     },
     async ({ request, status }) => {
-      // A member with no passkey has only the fresh-session check below (Better Auth's `freshAge`).
+      // A member with no way to confirm has only the fresh-session check below (Better Auth's `freshAge`).
       const stepUp = await passkeys.stepUp(request.headers);
       if (stepUp === "no_session") return status(401, problem(401, "no_session"));
       if (stepUp === "passkey_required") return status(403, problem(403, "passkey_required"));

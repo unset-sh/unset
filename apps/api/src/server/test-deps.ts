@@ -5,6 +5,7 @@ import type { Authorizer } from "../domains/authz/index.ts";
 import type { CardRepo } from "../domains/profile/card-repo.ts";
 import type { AccountsPort } from "../modules/account/service.ts";
 import type { ChatPort } from "../modules/chat/service.ts";
+import type { ConfirmationsPort } from "../modules/confirmation/service.ts";
 import type { DiscoverabilityPort } from "../modules/discoverability/service.ts";
 import type { LibraryImagesPort, PrivateImagesPort } from "../modules/images/index.ts";
 import type { NotificationsPort } from "../modules/notifications/service.ts";
@@ -37,12 +38,14 @@ export function testDeps(
       | "libraryImages"
       | "privateImages"
       | "passkeys"
+      | "confirmations"
       | "notifications"
       | "chat"
       | "authorizer"
     >
   > & {
     sessions?: Partial<SessionsPort>;
+    confirmations?: Partial<ConfirmationsPort>;
     accounts?: Partial<AccountsPort>;
     profiles?: Partial<ProfilesPort>;
     publicProfiles?: Partial<PublicProfilesPort>;
@@ -152,6 +155,19 @@ export function testDeps(
     remove: unused("passkeys.remove"),
     ...overrides.passkeys,
   };
+  const confirmations: ConfirmationsPort = {
+    methods: unused("confirmations.methods"),
+    startAuthenticator: unused("confirmations.startAuthenticator"),
+    finishAuthenticator: unused("confirmations.finishAuthenticator"),
+    removeAuthenticator: unused("confirmations.removeAuthenticator"),
+    newBackupCodes: unused("confirmations.newBackupCodes"),
+    startEmail: unused("confirmations.startEmail"),
+    verifyEmail: unused("confirmations.verifyEmail"),
+    removeEmail: unused("confirmations.removeEmail"),
+    sendCode: unused("confirmations.sendCode"),
+    confirm: unused("confirmations.confirm"),
+    ...overrides.confirmations,
+  };
   const notifications: NotificationsPort = {
     list: unused("notifications.list"),
     markSeen: unused("notifications.markSeen"),
@@ -225,6 +241,7 @@ export function testDeps(
     libraryImages,
     privateImages,
     passkeys,
+    confirmations,
     notifications,
     chat,
     authorizer,

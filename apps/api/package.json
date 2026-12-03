@@ -51,6 +51,7 @@
     "better-auth": "1.7.25",
     "drizzle-orm": "catalog:",
     "elysia": "catalog:",
+    "nodemailer": "10.6.1",
     "pg": "8.23.1"
   },
   "devDependencies": {

@@ -8,6 +8,7 @@ import { Elysia, ElysiaStatus, NotFound, ParseError, ValidationError } from "ely
 import type { Authorizer } from "../domains/authz/index.ts";
 import { type AccountDeps, accountRoutes } from "../modules/account/index.ts";
 import { type ChatDeps, chatRoutes } from "../modules/chat/index.ts";
+import { type ConfirmationDeps, confirmationRoutes } from "../modules/confirmation/index.ts";
 import { type DiscoverabilityDeps, discoverabilityRoutes } from "../modules/discoverability/index.ts";
 import { type GraphDeps, graphRoutes } from "../modules/graph/index.ts";
 import { type ImageDeps, imageRoutes } from "../modules/images/index.ts";
@@ -34,6 +35,7 @@ export type InternalApiDeps = HealthDeps &
   DiscoverabilityDeps &
   ImageDeps &
   PasskeyDeps &
+  ConfirmationDeps &
   NotificationDeps &
   SearchDeps &
   ReportDeps &
@@ -120,6 +122,7 @@ export function internalApi(deps: InternalApiDeps, log?: Logger) {
     .use(discoverabilityRoutes(given))
     .use(imageRoutes(given))
     .use(passkeyRoutes(given))
+    .use(confirmationRoutes(given))
     .use(notificationRoutes(given))
     .use(searchRoutes(given))
     .use(reportRoutes(given))

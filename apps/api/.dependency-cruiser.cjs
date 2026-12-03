@@ -24,6 +24,8 @@ const SDK_HOMES = [
   { sdk: "@better-auth/[^/]+", home: "^src/adapters/auth/" },
   { sdk: "pg", home: "^src/adapters/auth/database\\.ts$" },
   { sdk: "drizzle-orm", home: "^src/adapters/(auth|postgres)/" },
+  // Outbound mail over SMTP: the mail adapter.
+  { sdk: "nodemailer", home: "^src/adapters/mail/" },
 ];
 
 /** Built-ins a domain may not import: I/O arrives as a passed-in dependency. */

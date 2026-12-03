@@ -12,14 +12,8 @@
 import { getAuthenticatorName } from "@better-auth/passkey";
 import { APIError } from "better-auth/api";
 import type { PasskeySummary, PasskeysPort, StepUp } from "../../modules/passkey/service.ts";
-import {
-  CHAT_RESET_S,
-  chatResetKey,
-  FIRST_PASSKEY_SIGN_IN_S,
-  SESSION_FRESH_AGE_S,
-  stepUpKey,
-  type Auth,
-} from "./better-auth.ts";
+import { chatResetKey, SESSION_FRESH_AGE_S, type Auth } from "./better-auth.ts";
+import { changeGate, confirmationState, keepConfirmation } from "./confirmations.ts";
 
 type AssertionResponse = NonNullable<Parameters<Auth["api"]["verifyPasskeyAuthentication"]>[0]>["body"]["response"];
 
@@ -79,26 +73,6 @@ export function createPasskeys(auth: Auth): PasskeysPort {
     return "fresh";
   };
 
-  /** The step-up state of the caller's session, with when it signed in, for the first-passkey window. */
-  const assertion = async (headers: Headers): Promise<{ state: StepUp; signedInAt: number }> => {
-    const found = await auth.api.getSession({ headers, query: { disableCookieCache: true } });
-    if (found === null) return { state: "no_session", signedInAt: 0 };
-    const signedInAt = new Date(found.session.createdAt).getTime();
-    const owned = (await auth.api.listPasskeys({ headers })) as Stored[];
-    if (owned.length === 0) return { state: "passkey_missing", signedInAt };
-    const kept = await (await auth.$context).internalAdapter.findVerificationValue(stepUpKey(found.session.id));
-    const fresh = kept !== null && kept.value === found.user.id && new Date(kept.expiresAt).getTime() > Date.now();
-    return { state: fresh ? "fresh" : "passkey_required", signedInAt };
-  };
-
-  /** Adding a passkey: an assertion when the member has one, else a sign-in within `FIRST_PASSKEY_SIGN_IN_S`. */
-  const mayAdd = async (headers: Headers): Promise<"no_session" | "sign_in_again" | "passkey_required" | null> => {
-    const { state, signedInAt } = await assertion(headers);
-    if (state === "passkey_missing")
-      return Date.now() - signedInAt < FIRST_PASSKEY_SIGN_IN_S * 1000 ? null : "sign_in_again";
-    return state === "fresh" ? null : state;
-  };
-
   /** The challenge cookie's value in a plugin answer's headers: the ceremony web hands back with the answer. */
   const ceremonyOf = async (answer: Headers): Promise<string> => {
     const name = await cookieName;
@@ -126,13 +100,16 @@ export function createPasskeys(auth: Auth): PasskeysPort {
   };
 
   return {
-    stepUp: async (headers) => (await assertion(headers)).state,
+    stepUp: async (headers) => (await confirmationState(auth, headers)).state,
 
     // The plugin's options carry only the session's own credentials (`allowCredentials`) and the configured
     // `userVerification: "required"`. Without a passkey they would invite any discoverable one, so that is refused.
     async startAssertion(headers) {
-      const { state } = await assertion(headers);
-      if (state === "no_session" || state === "passkey_missing") return { ok: false, reason: state };
+      const found = await auth.api.getSession({ headers, query: { disableCookieCache: true } });
+      if (found === null) return { ok: false, reason: "no_session" };
+      if (((await auth.api.listPasskeys({ headers })) as Stored[]).length === 0) {
+        return { ok: false, reason: "passkey_missing" };
+      }
       const { headers: answer, response } = await auth.api.generatePasskeyAuthenticationOptions({
         headers,
         returnHeaders: true,
@@ -154,17 +131,12 @@ export function createPasskeys(auth: Auth): PasskeysPort {
         });
       } catch (error) {
         const code = refusal(error);
+        // better-auth.ts's `afterVerification` already kept the confirmation; the chat reset is kept here.
         if (code === "UNABLE_TO_CREATE_SESSION") {
           if (chatReset !== undefined) {
             const found = await auth.api.getSession({ headers, query: { disableCookieCache: true } });
             if (found === null) return "no_session";
-            await (
-              await auth.$context
-            ).internalAdapter.createVerificationValue({
-              identifier: chatResetKey(found.session.id),
-              value: chatReset,
-              expiresAt: new Date(Date.now() + CHAT_RESET_S * 1000),
-            });
+            await keepConfirmation(await auth.$context, found, chatReset);
           }
           return "ok";
         }
@@ -197,7 +169,7 @@ export function createPasskeys(auth: Auth): PasskeysPort {
     },
 
     async startRegistration(headers, userName) {
-      const gate = await mayAdd(headers);
+      const gate = await changeGate(auth, headers);
       if (gate !== null) return { ok: false, reason: gate };
       try {
         const { headers: answer, response } = await auth.api.generatePasskeyRegistrationOptions({
@@ -223,7 +195,7 @@ export function createPasskeys(auth: Auth): PasskeysPort {
     async finishRegistration(headers, { ceremony, response, name }) {
       if (!COOKIE_OCTET.test(ceremony)) return { ok: false, reason: "refused" };
       // Checked again here: this is the write, and a passkey may have been added since the start.
-      const gate = await mayAdd(headers);
+      const gate = await changeGate(auth, headers);
       if (gate !== null) return { ok: false, reason: gate };
       try {
         const passkey = (await auth.api.verifyPasskeyRegistration({
@@ -262,8 +234,8 @@ export function createPasskeys(auth: Auth): PasskeysPort {
     async remove(headers, id) {
       if ((await freshness(headers)) === "stale") return "sign_in_again";
       if (!UUID.test(id)) return "not_found";
-      const { state } = await assertion(headers);
-      // With no passkey, none of this member's has the id; without a session the plugin refuses below, as before.
+      const { state } = await confirmationState(auth, headers);
+      // With no way to confirm, the member has no passkey with the id; without a session the plugin refuses below.
       if (state === "passkey_missing") return "not_found";
       if (state === "passkey_required") return state;
       try {

@@ -66,6 +66,8 @@ function passkeysAged(
     },
     $context: Promise.resolve({
       createAuthCookie: () => ({ name: "better-auth-passkey" }),
+      // One passkey and no other method (confirmations.ts `hasMethod`).
+      adapter: { findOne: () => null, count: () => 1 },
       internalAdapter: {
         findVerificationValue: (key: string) =>
           key === stepUpKey("s1") ? { value: "u1", expiresAt: new Date(Date.now() + stepUpS * 1000) } : null,

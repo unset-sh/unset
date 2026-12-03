@@ -10,6 +10,7 @@ import { APIError, getSessionFromCtx } from "better-auth/api";
 // Better Auth 1.7.25's v2 adapter supplies the schema generator for Drizzle 1.x relations.
 import { drizzleAdapter } from "@better-auth/drizzle-adapter/relations-v2";
 import { bearer } from "better-auth/plugins/bearer";
+import { twoFactor } from "better-auth/plugins/two-factor";
 import { and, eq, inArray } from "drizzle-orm";
 import type { ErasedMember } from "../../domains/account/erasure.ts";
 import type { AuthzFacts } from "../../domains/authz/index.ts";
@@ -32,12 +33,19 @@ export const SESSION_UPDATE_AGE_S = 24 * 60 * 60;
  */
 export const SESSION_FRESH_AGE_S = 24 * 60 * 60;
 
-/** A passkey assertion counts for a chat ticket or a passkey change this long: five minutes. */
+/** A confirmation (a passkey, an authenticator or email code, a backup code) counts this long: five minutes. */
 export const STEP_UP_S = 5 * 60;
 /** The member's first passkey needs a session signed in this recently, since no assertion can be had yet. */
 export const FIRST_PASSKEY_SIGN_IN_S = 10 * 60;
-/** Where an assertion is kept: Better Auth's verification table, under the session that made it, never a cookie. */
+/**
+ * Where a confirmation is kept: Better Auth's verification table, under the session that made it, never a cookie. The
+ * name predates the other methods; any method writes it (confirmations.ts).
+ */
 export const stepUpKey = (sessionId: string) => `passkey-step-up:${sessionId}`;
+/** The email code sent to this session, hashed, with its failed tries (confirmations.ts). */
+export const emailCodeKey = (sessionId: string) => `email-code:${sessionId}`;
+/** A member's failed code tries across every code method, for the lockout (confirmations.ts). */
+export const codeFailuresKey = (userId: string) => `code-failures:${userId}`;
 /** An assertion made for one chat "Start setup again" hop, whose one-time value it holds, and how long it counts. */
 export const chatResetKey = (sessionId: string) => `chat-reset-step-up:${sessionId}`;
 export const CHAT_RESET_S = 60;
@@ -121,6 +129,9 @@ export function createAuth(options: AuthOptions) {
         legalTerms: { type: "string", required: false, input: false },
         legalPrivacy: { type: "string", required: false, input: false },
         legalAcceptedAt: { type: "date", required: false, input: false },
+        // The address the member chose for confirmation codes, and when they proved it with a code; null until then.
+        securityEmail: { type: "string", required: false, input: false },
+        securityEmailVerifiedAt: { type: "date", required: false, input: false },
       },
       deleteUser: {
         enabled: true,
@@ -129,7 +140,10 @@ export function createAuth(options: AuthOptions) {
           await options.erase(member, AbortSignal.timeout(ERASE_DEADLINE_MS));
           // The passkey step-ups kept under the member's sessions (`stepUpKey`), which name the user. A registration
           // challenge the plugin keeps lasts five minutes and is not looked for here.
-          const keys = member.sessionIds.flatMap((id) => [stepUpKey(id), chatResetKey(id)]);
+          const keys = [
+            ...member.sessionIds.flatMap((id) => [stepUpKey(id), chatResetKey(id), emailCodeKey(id)]),
+            codeFailuresKey(user.id),
+          ];
           if (keys.length > 0)
             await db.delete(schema.verification).where(inArray(schema.verification.identifier, keys));
         },
@@ -150,6 +164,11 @@ export function createAuth(options: AuthOptions) {
     // `verifyPasskeyAuthentication`, after the counter update). An assertion here is a step-up within the caller's
     // session, so that session is never made; the plugin then answers UNABLE_TO_CREATE_SESSION (passkeys.ts).
     databaseHooks: {
+      // The two-factor plugin swaps the caller's session for a new one when it first sees `twoFactorEnabled` false
+      // (better-auth 1.7.25 dist/plugins/two-factor/totp verifyTOTP). Web holds that session's token and the step-up
+      // is kept under its id, so every member starts with it true; it gates nothing here, since the plugin's sign-in
+      // hook only watches sign-in paths this app does not have (two-factor/index.mjs `signInPaths`).
+      user: { create: { before: async (user) => ({ data: { ...user, twoFactorEnabled: true } }) } },
       account: {
         create: {
           after: async (account) => {
@@ -185,6 +204,11 @@ export function createAuth(options: AuthOptions) {
       // (@better-auth/passkey 1.7.25 dist/index.mjs `getRpID`, `getExpectedOrigins`). Every use asks for user
       // verification (a face, a fingerprint or the key's PIN), so a passkey alone is two factors (NIST SP 800-63B
       // rev 4, AAL2); a key that cannot verify its user is refused. Discoverable, so it can later sign in by itself.
+      // An authenticator app (TOTP) and backup codes, as further ways to confirm. Only `auth.api` calls reach it
+      // (confirmations.ts): enabling, verifying, backup codes. Never `disableTwoFactor` or the `otp` method, which
+      // swap sessions; email codes are this app's own, since Better Auth's would go to the placeholder address.
+      // No password exists here, so none is asked (`allowPasswordless`); a fresh confirmation gates instead.
+      twoFactor({ issuer: "Unset", allowPasswordless: true }),
       passkey({
         rpName: "Unset",
         rpID: new URL(options.webOrigin).hostname,

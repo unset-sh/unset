@@ -26,6 +26,11 @@ const internalHostsHold = (config: Readonly<Record<string, unknown>>): boolean =
   config.UNSET_ENV === "test" ||
   (config.INTERNAL_HOSTS as readonly string[]).length === 0;
 
+/** A From address: `name@host`, or `Name <name@host>`, with no line break. */
+const MAIL_FROM = /^(?:[^<>\r\n]{1,64} <[^\s@<>]+@[^\s@<>]+>|[^\s@<>]+@[^\s@<>]+)$/;
+const mailHolds = (config: Readonly<Record<string, unknown>>): boolean =>
+  (config.MAIL_SMTP_URL === undefined) === (config.MAIL_FROM === undefined);
+
 /**
  * Local development uses atproto's loopback exception; a deployed client has an HTTPS origin and signing keyset. Web
  * may be on localhost, which passkeys need; its OAuth callback is then on 127.0.0.1 (oauthRedirectUri).
@@ -170,6 +175,13 @@ export const backendConfig = defineEntrypointConfig("backend", {
   ...uploadFields,
   ...chatFields,
   ...ozoneFields,
+  /**
+   * Where confirmation codes are mailed from: an SMTP URL in a file (it holds the provider's key; adapters/mail
+   * `parseSmtpUrl`) and the From address. Both or neither; unset, email codes answer `mail_unavailable`. In dev and
+   * test the URL may be a catcher with no login or TLS, such as Mailpit (`smtp://mailpit:1025`).
+   */
+  MAIL_SMTP_URL: withRule(optionalSecretFile({ minBytes: 8 }), mailHolds),
+  MAIL_FROM: withRule({ ...str({ pattern: MAIL_FROM }), optional: true } as Field<string | undefined>, mailHolds),
   /** Our SearXNG (deploy/services/searxng), inside the stack. Unset, web search answers `search_unavailable`. */
   SEARXNG_URL: optionalUrl({ protocols: ["http:", "https:"] }),
   /**

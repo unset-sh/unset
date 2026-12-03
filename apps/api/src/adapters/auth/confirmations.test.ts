@@ -1,0 +1,122 @@
+// The confirmation methods over a stand-in Better Auth: the verification table as a map, the two-factor plugin's row
+// and calls as stubs. What matters: any proven method steps the session up, an unproven one does not, wrong codes
+// lock after ten, and a code sent to prove an address cannot confirm.
+import { describe, expect, test } from "bun:test";
+import { APIError } from "better-auth/api";
+import type { Mail } from "../mail/index.ts";
+import { type Auth, FIRST_PASSKEY_SIGN_IN_S, stepUpKey } from "./better-auth.ts";
+import { changeGate, confirmationState, createConfirmations, labelled } from "./confirmations.ts";
+
+const TOTP = "123456";
+
+function world(options: { email?: string; app?: "proven" | "started"; signedInS?: number } = {}) {
+  const kept = new Map<string, { value: string; expiresAt: Date }>();
+  const user: Record<string, unknown> = { id: "u1" };
+  if (options.email) Object.assign(user, { securityEmail: options.email, securityEmailVerifiedAt: new Date() });
+  const sent: Mail[] = [];
+  const auth = {
+    api: {
+      getSession: () => ({
+        session: { id: "s1", createdAt: new Date(Date.now() - (options.signedInS ?? 0) * 1000) },
+        user: { ...user },
+      }),
+      verifyTOTP: ({ body }: { body: { code: string } }) => {
+        if (body.code !== TOTP) throw new APIError("UNAUTHORIZED", { message: "no", code: "INVALID_CODE" });
+      },
+      viewBackupCodes: () => ({ backupCodes: ["aaaaa-bbbbb"] }),
+    },
+    $context: Promise.resolve({
+      adapter: {
+        findOne: () => (options.app ? { id: "t1", verified: options.app === "proven" } : null),
+        count: () => 0,
+      },
+      internalAdapter: {
+        findVerificationValue: (key: string) => kept.get(key) ?? null,
+        createVerificationValue: (row: { identifier: string; value: string; expiresAt: Date }) =>
+          void kept.set(row.identifier, row),
+        consumeVerificationValue: (key: string) => {
+          const row = kept.get(key) ?? null;
+          kept.delete(key);
+          return row;
+        },
+        updateUser: (_id: string, fields: Record<string, unknown>) => void Object.assign(user, fields),
+      },
+    }),
+  } as unknown as Auth;
+  const confirmations = createConfirmations(auth, async (mail) => {
+    sent.push(mail);
+    return "sent";
+  });
+  const lastCode = () => /\b([0-9]{6})\b/.exec(sent.at(-1)?.subject ?? "")?.[1] ?? "";
+  const state = async () => (await confirmationState(auth, new Headers())).state;
+  return { auth, confirmations, kept, user, sent, lastCode, state };
+}
+
+const h = new Headers();
+
+describe("confirming by email", () => {
+  test("a code to the proven address steps the session up, once", async () => {
+    const { confirmations, sent, lastCode, state } = world({ email: "me@example.com" });
+    expect(await state()).toBe("passkey_required");
+    expect(await confirmations.sendCode(h)).toBe("sent");
+    expect(sent[0]?.to).toBe("me@example.com");
+    const code = lastCode();
+    expect(await confirmations.confirm(h, { method: "email", code: code === "000000" ? "111111" : "000000" })).toBe(
+      "code_refused",
+    );
+    expect(await confirmations.confirm(h, { method: "email", code })).toBe("ok");
+    expect(await state()).toBe("fresh");
+    expect(await confirmations.confirm(h, { method: "email", code })).toBe("code_expired");
+  });
+
+  test("a code sent to prove a new address cannot confirm", async () => {
+    const { confirmations, lastCode, state, user } = world({ signedInS: 1 });
+    expect(await state()).toBe("passkey_missing");
+    expect(await confirmations.startEmail(h, "new@example.com")).toBe("sent");
+    expect(await confirmations.confirm(h, { method: "email", code: lastCode() })).toBe("method_missing");
+    expect(await confirmations.verifyEmail(h, lastCode())).toBe("ok");
+    expect(user["securityEmail"]).toBe("new@example.com");
+  });
+
+  test("no proven address: nothing is sent", async () => {
+    const { confirmations, sent } = world();
+    expect(await confirmations.sendCode(h)).toBe("method_missing");
+    expect(sent).toEqual([]);
+  });
+});
+
+describe("confirming with an authenticator app", () => {
+  test("a proven app's code steps up; a started one's does not", async () => {
+    const proven = world({ app: "proven" });
+    expect(await proven.confirmations.confirm(h, { method: "authenticator", code: TOTP })).toBe("ok");
+    expect(proven.kept.get(stepUpKey("s1"))?.value).toBe("u1");
+    const started = world({ app: "started" });
+    expect(await started.confirmations.confirm(h, { method: "authenticator", code: TOTP })).toBe("method_missing");
+    expect(started.kept.has(stepUpKey("s1"))).toBe(false);
+  });
+
+  test("ten wrong codes lock codes, the right one included", async () => {
+    const { confirmations } = world({ app: "proven" });
+    for (let i = 0; i < 10; i++)
+      expect(await confirmations.confirm(h, { method: "authenticator", code: "000000" })).toBe("code_refused");
+    expect(await confirmations.confirm(h, { method: "authenticator", code: TOTP })).toBe("locked");
+  });
+});
+
+describe("changing methods", () => {
+  test("with none yet, a recent sign-in may add one; an older one must sign in again", async () => {
+    expect(await changeGate(world({ signedInS: 5 }).auth, h)).toBeNull();
+    expect(await changeGate(world({ signedInS: FIRST_PASSKEY_SIGN_IN_S + 1 }).auth, h)).toBe("sign_in_again");
+  });
+
+  test("with one, a fresh confirmation is needed", async () => {
+    const { confirmations } = world({ email: "me@example.com" });
+    expect(await confirmations.startEmail(h, "other@example.com")).toBe("passkey_required");
+    expect(await confirmations.removeEmail(h)).toBe("passkey_required");
+  });
+});
+
+test("the app's label is the member's handle, never the placeholder address", () => {
+  const uri = "otpauth://totp/Unset:abc%40did.invalid?secret=X&issuer=Unset";
+  expect(labelled(uri, "alice.example.com")).toBe("otpauth://totp/Unset:alice.example.com?secret=X&issuer=Unset");
+});

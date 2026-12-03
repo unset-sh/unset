@@ -41,6 +41,7 @@ import {
   createAccounts,
   createAuth,
   createAuthDatabase,
+  createConfirmations,
   createPasskeys,
   createSessions,
   createSessionSweep,
@@ -86,6 +87,7 @@ import { createNotificationStore } from "./adapters/postgres/notification-store.
 import { createPool } from "./adapters/postgres/pool.ts";
 import { createSealer } from "@unset-sh/seal";
 import { createWebSearch } from "./adapters/searxng/index.ts";
+import { createSmtpMailer, parseSmtpUrl } from "./adapters/mail/index.ts";
 import { createCheckVerdicts, createDraftStore } from "./adapters/valkey/image-drafts.ts";
 import { backendConfig, oauthRedirectUri } from "./config.ts";
 import { checkedRead } from "./domains/image/served.ts";
@@ -350,6 +352,18 @@ const notificationStore = createNotificationStore(pool);
 // stale (domains/identity/email.ts).
 const sessions = createSessions(auth, { askEmail: createEmailCheck(pdsCall), log });
 const passkeys = createPasskeys(auth);
+// Confirmation codes by email, when a mail server is configured; the URL is checked here, so a bad one refuses boot.
+const mailServer =
+  config.MAIL_SMTP_URL === undefined
+    ? undefined
+    : parseSmtpUrl(config.MAIL_SMTP_URL.reveal().trim(), config.UNSET_ENV === "dev" || config.UNSET_ENV === "test");
+if (config.MAIL_SMTP_URL !== undefined && mailServer === null) throw new Error("MAIL_SMTP_URL is not a valid SMTP URL");
+const confirmations = createConfirmations(
+  auth,
+  mailServer == null || config.MAIL_FROM === undefined
+    ? undefined
+    : createSmtpMailer({ server: mailServer, from: config.MAIL_FROM, timeoutMs: 5_000 }),
+);
 const accounts = createAccounts(auth, log);
 const notifications = createNotifications(notificationStore, (headers) => sessions.viewer(headers));
 // SearXNG is one origin inside the stack; its answer is capped at 5 s and 1 MiB, JSON only.
@@ -571,6 +585,7 @@ serve(
       },
     },
     passkeys,
+    confirmations,
     accounts,
     profiles,
     publicProfiles,
