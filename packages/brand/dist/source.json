@@ -47,7 +47,7 @@
     },
     {
       "path": "icons/tabler/icons.json",
-      "sha256": "e71fe3b0c52f25356417c13ef774cf33f31490dccfcdebe9da56bff1c5c356b5",
+      "sha256": "7e60e31f3c38f247b350f458778cab96b5552c143fd15a287385a868bb28718e",
       "origin": "tabler-icons@3.52.0"
     },
     {
@@ -147,7 +147,7 @@
     },
     {
       "path": "dist/shadcn.css",
-      "sha256": "1111db4cb5849a9f1e27d18e897195abcde1e12189dfb34038beb2597b6f640f",
+      "sha256": "e19e94c63e23fa6508284f7661493769ba5bfd12378db2129c1afe4fdd43d0b2",
       "origin": "repository-build"
     },
     {

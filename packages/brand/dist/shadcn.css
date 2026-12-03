@@ -3013,7 +3013,9 @@ svg[data-icon-family=tabler]{stroke-width:var(--icon-stroke-width)}
 .style-vega.style-vega :is(.cn-card-description,.cn-field-description,.cn-alert-description,.cn-dialog-description,.cn-alert-dialog-description,.cn-sheet-description,.cn-drawer-description,.cn-empty-description){max-width:70ch}
 /* Selected states (polish). Hover and pressed were the same muted fill, so a pressed toggle looked hovered: pressed
    now takes accent, one step further toward the text colour. A selected segment rises off its muted track: white
-   card in Light (background was only 0.025 L above the track), the input wash with a border in Dark as upstream. */
+   card in Light (background was only 0.025 L above the track), the track is accent in Light (one step deeper than muted, so
+   the white segment stands out) and card in Dark, where the segment takes muted, one step above it, no border, so both themes read as a raised segment (Alex, 2026-12-03: upstream's input wash and border looked flat). */
 .style-vega.style-vega :is(.cn-toggle[aria-pressed=true],.cn-toggle-group-item[data-state=on]){background-color:var(--accent);color:var(--accent-foreground)}
 .style-vega.style-vega [data-slot=tabs-list][data-variant=default] [data-slot=tabs-trigger]:is([data-state=active],[data-active]:not([data-active=false])){background-color:var(--card)}
-.style-vega.style-vega [data-slot=tabs-list][data-variant=default] [data-slot=tabs-trigger]:is([data-state=active],[data-active]:not([data-active=false])){@variant dark {background-color:color-mix(in oklab,var(--input) 30%,transparent)}}
+.style-vega.style-vega [data-slot=tabs-list][data-variant=default] [data-slot=tabs-trigger]:is([data-state=active],[data-active]:not([data-active=false])){@variant dark {background-color:var(--muted);border-color:transparent}}
+.style-vega.style-vega [data-slot=tabs-list][data-variant=default]{background-color:var(--accent);@variant dark {background-color:var(--card)}}
