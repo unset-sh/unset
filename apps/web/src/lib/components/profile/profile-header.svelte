@@ -109,6 +109,9 @@
       </nav>
     {/if}
   </header>
+  {#if description}
+    <p class="mt-3 max-w-prose [overflow-wrap:anywhere] whitespace-pre-line">{description}</p>
+  {/if}
   <section
     id={panelId}
     popover="auto"
@@ -134,9 +137,6 @@
     {#if editHref !== undefined}
       <AvatarPicker chosen={avatar !== undefined} />
     {/if}
-    {#if description}
-      <p class="text-lg leading-7 font-semibold [overflow-wrap:anywhere] whitespace-pre-line">{description}</p>
-    {/if}
     <dl class="m-0 text-sm">
       {#if handle}
         <div class={row}>
@@ -144,10 +144,6 @@
           <dd class="m-0 min-w-0 font-mono [overflow-wrap:anywhere]">{handle}</dd>
         </div>
       {/if}
-      <div class={row}>
-        <dt class={term}>DID</dt>
-        <dd class="m-0 min-w-0"><code class="font-mono text-xs leading-[22px] break-all">{did}</code></dd>
-      </div>
     </dl>
   </section>
 </div>
