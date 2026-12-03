@@ -10,3 +10,13 @@ test("a key gets its calls per window, other keys their own, and the next window
   now = 60_000;
   expect(limit("a")).toBe(true);
 });
+
+test("a named window holds its calls until it ends", () => {
+  let now = 0;
+  const hourly = createLimit(1, () => now, 3_600_000);
+  expect([hourly("a"), hourly("a")]).toEqual([true, false]);
+  now = 3_599_999;
+  expect(hourly("a")).toBe(false);
+  now = 3_600_000;
+  expect(hourly("a")).toBe(true);
+});

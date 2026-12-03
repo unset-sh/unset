@@ -165,13 +165,14 @@ test("the API's lookups name the viewer and its session reference; 404 is no ans
 
 test("the key copy asks name the viewer and what to do; the file rides beside the envelope", async () => {
   const now = new Date();
-  let answer: () => Response = () => Response.json({ available: true, savedAt: null });
+  const status = { available: true, writable: false, savedAt: null, keyCount: 12 };
+  let answer: () => Response = () => Response.json(status);
   const { sent, fetcher } = recorder(() => answer());
   const lookups = createLookups({ origin: "https://api.internal", key: door.privateKey, fetcher });
   const viewer = { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", sessionRef: "R".repeat(43) };
-  expect(await lookups.spaceCopyStatus(viewer)).toEqual({ available: true, savedAt: null });
+  expect(await lookups.spaceCopyStatus(viewer)).toEqual(status);
   answer = () => Response.json({ saved: true });
-  expect(await lookups.saveSpaceCopy(viewer, "AAAA")).toBe(true);
+  expect(await lookups.saveSpaceCopy(viewer, "AAAA", 12)).toBe(true);
   answer = () => Response.json({ file: "AAAA" });
   expect(await lookups.readSpaceCopy(viewer)).toEqual({ value: "AAAA" });
   answer = () => Response.json({ code: "not_found" }, { status: 404 });
@@ -187,7 +188,7 @@ test("the key copy asks name the viewer and what to do; the file rides beside th
     "/chat-door/space-copies/read",
     "/chat-door/space-copies/status",
   ]);
-  expect(sent[1]?.body.file).toBe("AAAA");
+  expect(sent[1]?.body).toMatchObject({ file: "AAAA", keyCount: 12 });
   for (const [index, op] of [
     [0, "status"],
     [1, "save"],

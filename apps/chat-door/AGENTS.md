@@ -46,11 +46,14 @@ accepts, through the [specialist guide](../../.agents/specialists/README.md).
   envelopes naming the partner's localpart; a report's reason and the text the page decrypted ride beside it).
 - `/space-copy/status`, `/space-copy` and `/space-copy/read` carry the member's encrypted key copy between the page
   and the API's `space_copy` envelopes (`op`: status, save, read), which keep it in the member's own atproto space;
-  the file is ciphertext only the recovery key opens, at most 5 MiB in base64url. Every other POST body is held to
-  8 KiB before it is read, and a chunked one is refused (411).
+  the file is ciphertext only the recovery key opens, at most 5 MiB in base64url. `/space-copy` names its device in
+  the query (`?deviceId=`), so its origin, cookie, device row, member limits and declared length are all checked in
+  `onRequest`, before its body is read; a refused one is never read. Every other POST body is held to 8 KiB before it
+  is read, and a chunked one is refused (411).
 - `/chat-id` and `/chat-name` (120 a minute together), `/block` and `/report` (10 together, and 20 per member across
   their browsers, counted only for a device row) and `/sign-in/redeem` (10) are limited per browser in memory
-  (`src/domain/limit.ts`), `/space-copy` to 3 a minute per member; past the limit the answer is 429 `rate_limited`.
+  (`src/domain/limit.ts`), `/space-copy` to 3 a minute and 10 an hour per member, `/space-copy/read` also to 10 an
+  hour per member; past the limit the answer is 429 `rate_limited`.
 - Every POST must carry this origin. `/?dock` is the one answer unset.sh may frame; every other answer has
   `frame-ancestors 'none'` and `X-Frame-Options: DENY`.
 - The count routes (`POST /_matrix/push/v1/notify`, and the API's `POST /count`) and the API's `POST /sessions/end` are

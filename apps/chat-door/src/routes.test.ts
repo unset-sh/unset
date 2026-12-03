@@ -147,10 +147,11 @@ function memory() {
     },
     spaceCopyStatus: (viewer) => {
       asked.push(`copy status ${viewer.did} ${viewer.sessionRef}`);
-      return done({ available: true, savedAt: copy.file === null ? null : "2026-12-03T12:00:00.000Z" });
+      const savedAt = copy.file === null ? null : "2026-12-03T12:00:00.000Z";
+      return done({ available: true, writable: true, savedAt, keyCount: null });
     },
-    saveSpaceCopy: (viewer, file) => {
-      asked.push(`copy save ${viewer.did} ${file.length}`);
+    saveSpaceCopy: (viewer, file, keyCount) => {
+      asked.push(`copy save ${viewer.did} ${file.length} ${keyCount}`);
       copy.file = file;
       return done(true);
     },
@@ -213,8 +214,11 @@ function memory() {
 
 let world: ReturnType<typeof memory>;
 let app: ReturnType<typeof createDoor>;
+/** How far the door's clock has moved past NOW, for the limits' windows. */
+let later = 0;
 beforeEach(() => {
   world = memory();
+  later = 0;
   let n = 0;
   app = createDoor({
     origin: ORIGIN,
@@ -226,7 +230,7 @@ beforeEach(() => {
     ...world.ports,
     rp: { origin: ORIGIN, rpId: "unset.cc" },
     random: (bytes) => new Uint8Array(bytes).fill(++n),
-    now: () => new Date(NOW),
+    now: () => new Date(NOW + later),
     log: silent,
   });
 });
@@ -736,26 +740,47 @@ describe("the routes behind the browser cookie", () => {
     expect((await post("/block", { deviceId: third.deviceId, chatId }, third.browser)).status).toBe(429);
   });
 
+  /** POST /space-copy as a browser's fetch sends it: the device in the query, the body's length declared. */
+  const saveCopy = (deviceId: string, body: unknown, cookies: Record<string, string>, origin = ORIGIN) => {
+    const text = JSON.stringify(body);
+    return app.handle(
+      new Request(`${ORIGIN}/space-copy?deviceId=${deviceId}`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "content-length": `${Buffer.byteLength(text)}`,
+          origin,
+          cookie: Object.entries(cookies)
+            .map(([k, v]) => `${k}=${v}`)
+            .join("; "),
+        },
+        body: text,
+      }),
+    );
+  };
+
   test("the key copy goes to the API as this browser's member and comes back; a body past its size is refused", async () => {
     const { browser, deviceId } = await signedIn();
     world.asked.length = 0;
     expect(await (await post("/space-copy/status", { deviceId }, browser)).json()).toEqual({
       available: true,
+      writable: true,
       savedAt: null,
+      keyCount: null,
     });
     expect((await post("/space-copy/read", { deviceId }, browser)).status).toBe(404);
     const file = "A".repeat(5_000_000);
-    expect(await (await post("/space-copy", { deviceId, file }, browser)).json()).toEqual({ saved: true });
+    expect(await (await saveCopy(deviceId, { file, keyCount: 9 }, browser)).json()).toEqual({ saved: true });
     expect(await (await post("/space-copy/read", { deviceId }, browser)).json()).toEqual({ file });
     expect(world.asked).toEqual([
       `copy status ${DID} ${SESSION_REF}`,
       `copy read ${DID}`,
-      `copy save ${DID} 5000000`,
+      `copy save ${DID} 5000000 9`,
       `copy read ${DID}`,
     ]);
-    expect((await post("/space-copy", { deviceId, file: "A".repeat(7_000_000) }, browser)).status).toBe(400);
-    expect((await post("/space-copy", { deviceId, file: "not base64url!" }, browser)).status).toBe(400);
-    expect((await post("/space-copy", { deviceId, file }, { [BROWSER_COOKIE]: "Z".repeat(43) })).status).toBe(401);
+    expect((await saveCopy(deviceId, { file: "A".repeat(7_000_000), keyCount: 1 }, browser)).status).toBe(413);
+    expect((await saveCopy(deviceId, { file: "not base64url!", keyCount: 1 }, browser)).status).toBe(400);
+    expect((await saveCopy(deviceId, { file: "AA", keyCount: -1 }, browser)).status).toBe(400);
     const sized = (path: string, length: number, extra: Record<string, string> = {}) =>
       app.handle(
         new Request(`${ORIGIN}${path}`, {
@@ -769,10 +794,48 @@ describe("the routes behind the browser cookie", () => {
     expect((await sized("/log-out", 2, { "transfer-encoding": "chunked" })).status).toBe(411);
   });
 
-  test("a member's pages write at most 3 key copies a minute", async () => {
+  test("a large copy body is refused unread without this origin, a signed-in browser and its device, or a declared length", async () => {
     const { browser, deviceId } = await signedIn();
-    for (let i = 0; i < 3; i++) expect((await post("/space-copy", { deviceId, file: "AA" }, browser)).status).toBe(200);
-    expect((await post("/space-copy", { deviceId, file: "AA" }, browser)).status).toBe(429);
+    world.asked.length = 0;
+    // A body that would throw if anything read it: each refusal must come before the parse.
+    const unread = (headers: Record<string, string>, query = `?deviceId=${deviceId}`) =>
+      app.handle(
+        new Request(`${ORIGIN}/space-copy${query}`, {
+          method: "POST",
+          headers: { "content-type": "application/json", "content-length": "6000000", ...headers },
+          body: new ReadableStream({
+            pull: () => {
+              throw new Error("the body was read");
+            },
+          }),
+        }),
+      );
+    const cookie = `${BROWSER_COOKIE}=${browser[BROWSER_COOKIE]}`;
+    expect((await unread({ origin: "https://elsewhere.example", cookie })).status).toBe(403);
+    expect((await unread({ origin: ORIGIN })).status).toBe(401);
+    expect((await unread({ origin: ORIGIN, cookie: `${BROWSER_COOKIE}=${"Z".repeat(43)}` })).status).toBe(401);
+    expect((await unread({ origin: ORIGIN, cookie }, "?deviceId=AAAAAAAAAAAAAAAA")).status).toBe(401);
+    expect((await unread({ origin: ORIGIN, cookie }, "")).status).toBe(401);
+    const noLength = new Request(`${ORIGIN}/space-copy?deviceId=${deviceId}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: ORIGIN, cookie },
+    });
+    expect((await app.handle(noLength)).status).toBe(411);
+    expect(world.asked).toEqual([]);
+  });
+
+  test("a member's pages write at most 3 key copies a minute and 10 an hour, and read at most 10 an hour", async () => {
+    const { browser, deviceId } = await signedIn();
+    const body = { file: "AA", keyCount: 1 };
+    for (let i = 0; i < 3; i++) expect((await saveCopy(deviceId, body, browser)).status).toBe(200);
+    expect((await saveCopy(deviceId, body, browser)).status).toBe(429);
+    for (let minute = 1; minute <= 3; minute++) {
+      later += 60_000;
+      for (let i = 0; i < 3; i++)
+        expect((await saveCopy(deviceId, body, browser)).status).toBe(minute === 3 && i > 0 ? 429 : 200);
+    }
+    for (let i = 0; i < 10; i++) expect((await post("/space-copy/read", { deviceId }, browser)).status).not.toBe(429);
+    expect((await post("/space-copy/read", { deviceId }, browser)).status).toBe(429);
   });
 
   test("earlier messages without the reported one are refused", async () => {

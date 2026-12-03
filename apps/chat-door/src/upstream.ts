@@ -212,10 +212,16 @@ export function createLookups(options: Caller): Lookups {
       });
       const body = response?.status === 200 ? await json(response) : null;
       if (typeof body?.available !== "boolean") return null;
-      return { available: body.available, savedAt: typeof body.savedAt === "string" ? body.savedAt : null };
+      return {
+        available: body.available,
+        writable: body.writable === true,
+        savedAt: typeof body.savedAt === "string" ? body.savedAt : null,
+        keyCount: Number.isSafeInteger(body.keyCount) ? (body.keyCount as number) : null,
+      };
     },
-    async saveSpaceCopy(viewer, file) {
-      const response = await sendCopy("/chat-door/space-copies", { envelope: await copyAsk(viewer, "save"), file });
+    async saveSpaceCopy(viewer, file, keyCount) {
+      const envelope = await copyAsk(viewer, "save");
+      const response = await sendCopy("/chat-door/space-copies", { envelope, file, keyCount });
       await response?.body?.cancel();
       return response?.status === 200;
     },

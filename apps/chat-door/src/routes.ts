@@ -9,6 +9,7 @@ import { Elysia, NotFound, ParseError, t, ValidationError } from "elysia";
 import { type KeyMap, LOCALPART, readTicket, VALUE_43 } from "@unset-sh/chat-envelope";
 import {
   archiveVault,
+  type BrowserRow,
   type Browsers,
   type ChatServer,
   DEVICE_ID,
@@ -46,14 +47,21 @@ export type Lookups = {
    * The viewer's encrypted key copy in their own atproto space (POST /chat-door/space-copies/status, /chat-door/space-copies,
    * /chat-door/space-copies/read): whether their PDS keeps one and when it was made, a new one (base64url), the one kept.
    */
-  spaceCopyStatus(viewer: Viewer): Promise<{ readonly available: boolean; readonly savedAt: string | null } | null>;
-  saveSpaceCopy(viewer: Viewer, file: string): Promise<boolean>;
+  spaceCopyStatus(viewer: Viewer): Promise<SpaceCopyStatus | null>;
+  saveSpaceCopy(viewer: Viewer, file: string, keyCount: number): Promise<boolean>;
   readSpaceCopy(viewer: Viewer): Promise<Lookup>;
   /** The viewer blocks or reports a chat partner (POST /chat-door/blocks, /chat-door/reports). */
   block(viewer: Viewer, localpart: string): Promise<SafetyOutcome>;
   report(viewer: Viewer, localpart: string, report: ChatReport): Promise<SafetyOutcome>;
 };
 export type SafetyOutcome = "done" | "not_found" | "unavailable";
+/** The API's answer (apps/api SpaceCopyStatus): whether the member's space keeps a copy and this session may write one. */
+export type SpaceCopyStatus = {
+  readonly available: boolean;
+  readonly writable: boolean;
+  readonly savedAt: string | null;
+  readonly keyCount: number | null;
+};
 type Line = { readonly mine: boolean; readonly at: number; readonly text: string };
 export type ChatReport = { readonly reason: string; readonly message?: Line; readonly earlier: readonly Line[] };
 
@@ -112,12 +120,16 @@ const SAFETY_PER_MINUTE = 10;
 const SAFETY_PER_MEMBER = 20;
 /** Per member and minute: the page copies hourly, so this only stops a page or a forged one writing their PDS in a loop. */
 const SPACE_COPIES_PER_MEMBER = 3;
+/** Per member and hour, across their browsers: copies written, and copies read (a restore is a rare click). */
+const SPACE_COPIES_PER_HOUR = 10;
+const SPACE_COPY_READS_PER_HOUR = 10;
+const HOUR_MS = 3_600_000;
 
 /** Every body but a key copy's fits in 8 KiB. */
 const BODY_BYTES = 8192;
 /** A key copy's file is at most 5 MiB (apps/chat matrix/recovery.ts SPACE_COPY_MAX_BYTES), sent as base64url. */
 const SPACE_COPY_FILE = Math.ceil((5 * 1024 * 1024 * 4) / 3);
-/** Bun's socket limit: the copy's body; the onRequest gate holds every other route to BODY_BYTES. */
+/** Bun's socket limit: the copy's body, allowed only once the onRequest gate admitted the browser; others get BODY_BYTES. */
 export const MAX_BODY_BYTES = SPACE_COPY_FILE + 1024;
 
 const Device = t.Object({ deviceId: t.String({ pattern: DEVICE_ID.source }) }, { additionalProperties: false });
@@ -205,6 +217,10 @@ export function createDoor(deps: DoorDeps) {
   const userId = (localpart: string) => `@${localpart}:${serverName}`;
   const lookupLimit = createLimit(LOOKUPS_PER_MINUTE, () => deps.now().getTime());
   const copyLimit = createLimit(SPACE_COPIES_PER_MEMBER, () => deps.now().getTime());
+  const copyHourly = createLimit(SPACE_COPIES_PER_HOUR, () => deps.now().getTime(), HOUR_MS);
+  const readHourly = createLimit(SPACE_COPY_READS_PER_HOUR, () => deps.now().getTime(), HOUR_MS);
+  /** The row each admitted `/space-copy` request was checked against, before its body was read. */
+  const copyRows = new WeakMap<Request, BrowserRow>();
   const redeemLimit = createLimit(REDEEMS_PER_MINUTE, () => deps.now().getTime());
   const passkeyLimit = createLimit(REDEEMS_PER_MINUTE, () => deps.now().getTime());
   const browserSafety = createLimit(SAFETY_PER_MINUTE, () => deps.now().getTime());
@@ -231,14 +247,29 @@ export function createDoor(deps: DoorDeps) {
 
   return (
     new Elysia({ name: "chat-door" })
-      .onRequest(({ request, set, status }) => {
+      .onRequest(async ({ request, set, status }) => {
         Object.assign(set.headers, SECURITY);
         if (request.method === "GET" || request.method === "HEAD") return;
         // A body is read before any route's checks, so its size is held to the route's before then. Over HTTP/1.1 a
         // body is framed by its length or by chunks, and only a declared length can be held to a cap.
         if (request.headers.has("transfer-encoding")) return status(411, { code: "length_required" });
-        const cap = new URL(request.url).pathname === "/space-copy" ? MAX_BODY_BYTES : BODY_BYTES;
-        if (Number(request.headers.get("content-length") ?? 0) > cap) return status(413, { code: "too_large" });
+        const url = new URL(request.url);
+        const copy = url.pathname === "/space-copy";
+        const length = request.headers.get("content-length");
+        if (Number(length ?? 0) > (copy ? MAX_BODY_BYTES : BODY_BYTES)) return status(413, { code: "too_large" });
+        if (!copy) return;
+        // The one large body: its origin, browser, device and member's limits are checked before a byte of it is read.
+        if (length === null) return status(411, { code: "length_required" });
+        if (request.headers.get("origin") !== origin) return status(403, { code: "origin" });
+        const value = cookieValue(new Bun.CookieMap(request.headers.get("cookie") ?? "").get(BROWSER_COOKIE));
+        const deviceId = url.searchParams.get("deviceId") ?? "";
+        const row =
+          value === null || !DEVICE_ID.test(deviceId)
+            ? null
+            : await browsers.findDevice(browserHashOf(value), deviceId);
+        if (row === null) return status(401, { code: "no_session" });
+        if (!copyLimit(row.did) || !copyHourly(row.did)) return status(429, limited);
+        copyRows.set(request, row);
       })
       .onError("global", ValidationError, ({ status }) => status(400, { code: "malformed" }))
       .onError("global", ParseError, ({ status }) => status(400, { code: "malformed" }))
@@ -530,15 +561,17 @@ export function createDoor(deps: DoorDeps) {
         if (row === null) return status(401, { code: "no_session" });
         return (await deps.lookups.spaceCopyStatus(row)) ?? status(503, { code: "unavailable" });
       })
+      // The device rides in the query, so the onRequest gate can check it before the body is read.
       .post(
         "/space-copy",
-        { body: closed({ deviceId: t.String({ pattern: DEVICE_ID.source }), file: B64(SPACE_COPY_FILE) }) },
-        async ({ body, browserHash, status }) => {
-          if (browserHash === null) return status(401, { code: "no_session" });
-          const row = await browsers.findDevice(browserHash, body.deviceId);
-          if (row === null) return status(401, { code: "no_session" });
-          if (!copyLimit(row.did)) return status(429, limited);
-          return (await deps.lookups.saveSpaceCopy(row, body.file))
+        {
+          query: t.Object({ deviceId: t.String({ pattern: DEVICE_ID.source }) }),
+          body: closed({ file: B64(SPACE_COPY_FILE), keyCount: t.Integer({ minimum: 0, maximum: 10_000_000 }) }),
+        },
+        async ({ body, request, status }) => {
+          const row = copyRows.get(request);
+          if (row === undefined) return status(401, { code: "no_session" });
+          return (await deps.lookups.saveSpaceCopy(row, body.file, body.keyCount))
             ? { saved: true }
             : status(503, { code: "unavailable" });
         },
@@ -548,6 +581,7 @@ export function createDoor(deps: DoorDeps) {
         if (!lookupLimit(hex(browserHash))) return status(429, limited);
         const row = await browsers.findDevice(browserHash, body.deviceId);
         if (row === null) return status(401, { code: "no_session" });
+        if (!readHourly(row.did)) return status(429, limited);
         const file = await deps.lookups.readSpaceCopy(row);
         if (file === "unavailable") return status(503, { code: "unavailable" });
         return file === null ? status(404, { code: "not_found" }) : { file: file.value };
