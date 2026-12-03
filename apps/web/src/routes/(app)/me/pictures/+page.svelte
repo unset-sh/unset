@@ -42,11 +42,12 @@
   const cards = (count: number) => (count === 1 ? "1 card" : `${count} cards`);
 
   const here = resolve("/(app)/me/pictures");
-  const open = $derived(page.url.searchParams.get("open"));
+  // A delete asking first answers the picture it asks about: the post's own address has no `open`, so the picture
+  // stays open from the answer, with or without the page's script.
+  const asking = $derived(form !== null && "confirming" in form ? form.confirming : undefined);
+  const open = $derived(page.url.searchParams.get("open") ?? asking ?? null);
   const selected = $derived(data.pictures?.find((picture) => picture.file === open));
-  const confirming = $derived(
-    form !== null && "confirming" in form && selected !== undefined && form.confirming === selected.file,
-  );
+  const confirming = $derived(selected !== undefined && asking === selected.file);
   const error = $derived(form !== null && "error" in form ? form.error : data.error);
   const panelOpen = $derived(selected !== undefined || open === "avatar");
 
