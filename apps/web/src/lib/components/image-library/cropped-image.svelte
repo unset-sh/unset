@@ -1,7 +1,7 @@
 <!--
   A library image drawn in its picture tile (brand's data-picture, which must be a size container: `@container-size`).
-  With a crop, exactly that window shows, the largest box of its aspect the tile holds, centred, with the tile's
-  ground beside it when the tile is another shape: a 2:1 window in a square tile is not cut to a square. It is drawn
+  With a crop, that window covers the tile, centred: when the tile is another shape the window's edges are cut, so the
+  tile never shows bars beside the picture. It is drawn
   as an SVG whose viewBox is the window: attributes, not a style attribute the page's CSP would refuse, so the
   server's page is already cropped. Without one the picture covers the tile as brand's `object-fit: cover` does.
   The window's shape is its aspect, which is exact only when the window holds for the file's pixel size (crop.ts
@@ -16,11 +16,11 @@
   let { src, name, crop, onbroken }: { src: string; name: string; crop: Crop | undefined; onbroken: () => void } =
     $props();
 
-  /** The largest box of the window's shape inside a size container (cq units: the tile's own width and height). */
+  /** The smallest box of the window's shape that covers a size container (cq units: the tile's own width and height). */
   const FIT: Record<Crop["aspect"], string> = {
-    "1:1": "aspect-square w-[min(100cqw,100cqh)]",
-    "2:1": "aspect-[2/1] w-[min(100cqw,200cqh)]",
-    "1:2": "aspect-[1/2] w-[min(100cqw,50cqh)]",
+    "1:1": "aspect-square w-[max(100cqw,100cqh)]",
+    "2:1": "aspect-[2/1] w-[max(100cqw,200cqh)]",
+    "1:2": "aspect-[1/2] w-[max(100cqw,50cqh)]",
   };
 
   /** The window, until the file shows it does not hold for its pixel size. */
@@ -41,7 +41,7 @@
 
 {#if crop !== undefined && held}
   <!-- Wrapped: brand sizes a tile's direct svg child as its icon. -->
-  <span class="absolute inset-0">
+  <span class="absolute inset-0 overflow-hidden">
     <svg
       role="img"
       aria-label={name}
