@@ -162,11 +162,13 @@ export type Box = {
 };
 
 /**
- * The box framed on unset.sh (core/dock.ts has its messages). `onOpen` hears a Message link's chat id once the box is
- * signed in, `onMenu` the shell's chat icon opening or closing the recent-chat menu.
+ * The box framed on unset.sh (core/dock.ts has its messages). `onAsk` hears a Message link at once, so the window can
+ * show the sign-in or locked state; `onOpen` hears its chat id once the box is signed in; `onMenu` the shell's chat
+ * icon opening or closing the recent-chat menu.
  */
 export function bootDock(
   onState: (state: ChatState) => void,
+  onAsk: () => void,
   onOpen: (chatId: string | null) => void,
   onMenu: (open: boolean) => void,
 ): Box {
@@ -193,8 +195,10 @@ export function bootDock(
   };
   window.addEventListener("message", (event) => {
     const message = shellMessage(event, parent, webOrigin);
-    if (message?.kind === "open") void open(message.did);
-    else if (message?.kind === "menu") onMenu(message.open);
+    if (message?.kind === "open") {
+      onAsk();
+      void open(message.did);
+    } else if (message?.kind === "menu") onMenu(message.open);
     else if (message?.kind === "shown") shown = message.shown;
     else if (message?.kind === "theme") applyTheme(message.theme);
     else if (message?.kind === "log_out") {

@@ -166,11 +166,15 @@
       });
     }
     box = bootDock(
-      (next) => (view = next),
-      (chatId) => {
-        asked = { chatId: chatId ?? "not_found", at: Date.now() };
+      (next) => {
+        // Unlocked in the window: the list stays in view, and a chat asked for opens over it.
+        if (next.kind === "ready" && view.kind !== "ready" && windowOpen) menuOpen = true;
+        view = next;
+      },
+      () => {
         if (view.kind !== "ready") openWindow();
       },
+      (chatId) => (asked = { chatId: chatId ?? "not_found", at: Date.now() }),
       (open) => {
         menuOpen = open;
         report({ menu: open, window: windowOpen ? "open" : "none" });
