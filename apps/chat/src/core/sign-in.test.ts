@@ -32,6 +32,8 @@ test("Back to Unset only for /setup with one return path on unset.sh", () => {
   const at = (pathname: string, search: string) => setupReturn({ pathname, search }, web);
   expect(at("/setup", "?return=%2Fhome%3Fstep%3D2")).toBe("https://unset.sh/home?step=2");
   expect(at("/setup", "?return=/")).toBe("https://unset.sh/");
+  // The shell's unset.dock.setup tab (web's setupHref): its own path and query, encoded.
+  expect(at("/setup", "?return=%2F%40alice.test%3Ftab%3Dcards")).toBe("https://unset.sh/@alice.test?tab=cards");
   for (const bad of ["?return=//evil.example", "?return=/%5Cevil", "?return=https://evil.example", "?return=home"])
     expect(at("/setup", bad)).toBeNull();
   expect(at("/setup", "?return=/a&return=/b")).toBeNull();

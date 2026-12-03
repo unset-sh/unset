@@ -5,7 +5,8 @@
 // never passes through here: on `sign_in` the shell only points the frame at web's GET /chat/sign-in.
 //
 //   box -> shell  unset.dock.sign_in { state, stepUp? } | layout { menu, window } | count { unread } | close
-//                 | logged_out { done }
+//                 | logged_out { done } | setup (the box's "Continue setup": the shell opens the setup tab, since only
+//                 it knows the path to come back to; posted inside the member's click, so the popup is allowed)
 //   shell -> box  unset.dock.open { did } | menu { open } | shown { shown } | theme { theme } | log_out
 
 export const DOCK = "unset.dock.";
@@ -21,7 +22,8 @@ export type BoxMessage =
   | { readonly kind: "layout"; readonly layout: DockLayout }
   | { readonly kind: "count"; readonly unread: number | null }
   | { readonly kind: "close" }
-  | { readonly kind: "logged_out"; readonly done: boolean };
+  | { readonly kind: "logged_out"; readonly done: boolean }
+  | { readonly kind: "setup" };
 
 /** What `event` says, or null when it is not from `frame` at `chatOrigin`, or not one of the box's shapes. */
 export function boxMessage(
@@ -48,6 +50,7 @@ export function boxMessage(
   }
   if (type === `${DOCK}close`) return { kind: "close" };
   if (type === `${DOCK}logged_out` && typeof done === "boolean") return { kind: "logged_out", done };
+  if (type === `${DOCK}setup`) return { kind: "setup" };
   return null;
 }
 
@@ -93,6 +96,10 @@ export const dockSignIn = (state: string, stepUp = false): string =>
  */
 export const dockAllow = (chatOrigin: string): string =>
   `publickey-credentials-get 'self' ${chatOrigin}; publickey-credentials-create ${chatOrigin}`;
+
+/** Chat setup in a top-level unset.cc tab, whose "Back to Unset" returns to `path` here (figma-gap decision 2). */
+export const setupHref = (chatOrigin: string, path: string): string =>
+  `${chatOrigin}/setup?${new URLSearchParams({ return: path })}`;
 
 /** The chat page with `did` on unset.cc, a phone's Message link (the door serves `/dm/:did`). */
 export const dmHref = (chatOrigin: string, did: string): string => `${chatOrigin}/dm/${encodeURIComponent(did)}`;

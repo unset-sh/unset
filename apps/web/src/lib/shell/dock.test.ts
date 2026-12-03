@@ -1,6 +1,6 @@
 // The shell's side of the chat box protocol: who it listens to, what it accepts, and where its links go.
 import { describe, expect, test } from "vitest";
-import { boxMessage, dmHref, dmTarget, dockAllow, dockSignIn, messageHref, pendingAsk } from "./dock.ts";
+import { boxMessage, dmHref, dmTarget, dockAllow, dockSignIn, messageHref, pendingAsk, setupHref } from "./dock.ts";
 
 const CHAT = "https://unset.cc";
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -37,6 +37,7 @@ describe("boxMessage", () => {
       kind: "logged_out",
       done: false,
     });
+    expect(boxMessage(from({ type: "unset.dock.setup" }), frame, CHAT)).toEqual({ kind: "setup" });
   });
 
   test("ignores_another_origin_or_another_window", () => {
@@ -52,6 +53,7 @@ describe("boxMessage", () => {
     for (const data of [
       null,
       "unset.dock.close",
+      "unset.dock.setup",
       { type: "unset.dock.sign_in", state: "short" },
       { type: "unset.dock.layout", kind: "list" },
       { type: "unset.dock.layout", menu: "yes", window: "open" },
@@ -68,6 +70,10 @@ describe("boxMessage", () => {
 });
 
 describe("links", () => {
+  test("setup_opens_on_the_chat_origin_and_returns_to_this_page", () => {
+    expect(setupHref(CHAT, "/@alice.test?tab=cards")).toBe(`${CHAT}/setup?return=%2F%40alice.test%3Ftab%3Dcards`);
+  });
+
   test("the_frame_signs_in_through_web's_hop_in_dock_mode", () => {
     expect(dockSignIn(STATE)).toBe(`/chat/sign-in?state=${STATE}&dock=`);
     expect(dockSignIn(STATE, true)).toBe(`/chat/sign-in?state=${STATE}&dock=&step-up=`);

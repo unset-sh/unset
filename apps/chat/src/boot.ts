@@ -157,6 +157,8 @@ export type Box = {
   readonly close: () => void;
   /** The chat icon's number while the box is ready (core/conversations.ts unreadChats). */
   readonly count: (unread: number) => void;
+  /** "Continue setup": the shell opens the setup tab, since the way back is its path, not the box's. */
+  readonly setup: () => void;
 };
 
 /**
@@ -175,6 +177,7 @@ export function bootDock(
     layout: (layout) => tell({ type: "unset.dock.layout", ...layout }),
     close: () => tell({ type: "unset.dock.close" }),
     count: (unread) => tell({ type: "unset.dock.count", unread }),
+    setup: () => tell({ type: "unset.dock.setup" }),
   };
   if (webOrigin === null || parent === window) {
     onState({ kind: "error", code: "no_shell" });

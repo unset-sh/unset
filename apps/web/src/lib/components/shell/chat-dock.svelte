@@ -11,7 +11,7 @@
   then signs out of unset.sh.
 
   The sandbox leaves out top navigation. It keeps same-origin and scripts, which the chat page needs for its storage,
-  and popups, for the box's "Open full chat" and the links on web's own pages it may show (/chat/confirm).
+  and popups, for the box's "Open messages in a tab" and the links on web's own pages it may show (/chat/confirm).
 -->
 <script lang="ts">
   import {
@@ -23,6 +23,7 @@
     dockAllow,
     dockSignIn,
     pendingAsk,
+    setupHref,
   } from "#lib/shell/dock.ts";
   import { SHELL_TEXT as T } from "#lib/shell/nav.ts";
   import { tick } from "svelte";
@@ -137,6 +138,9 @@
         return;
       case "logged_out":
         loggedOut?.();
+        return;
+      case "setup":
+        window.open(setupHref(origin, location.pathname + location.search), "_blank", "noopener");
         return;
     }
   }

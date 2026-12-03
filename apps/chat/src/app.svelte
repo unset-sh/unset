@@ -29,8 +29,6 @@
 
   const dock = new URLSearchParams(window.location.search).has("dock") && window.parent !== window;
   const webOrigin = webOriginOf(document.querySelector('meta[name="unset-web-origin"]')?.getAttribute("content"));
-  /** The box opens setup in a tab; its own path on unset.sh is not the box's to know, so the way back is home. */
-  const SETUP_TAB = "/setup?return=%2F";
 
   let view = $state<ChatState>({ kind: "signing_in" });
   let copied = $state(false);
@@ -358,7 +356,7 @@
     >
       <Feedback title="Your progress stays with you" text="Your saved-key confirmation is kept." />
       {#snippet actions()}
-        <Button size="lg" href={SETUP_TAB} target="_blank" rel="noopener">Open messages tab</Button>
+        <Button size="lg" onclick={() => box?.setup()}>Open messages tab</Button>
         <Button size="lg" variant="ghost" onclick={skipPasskey}>Later</Button>
       {/snippet}
     </SetupScreen>
@@ -403,9 +401,7 @@
       {#snippet actions()}
         <Button size="lg" onclick={addPasskey}>Add a chat passkey</Button>
         {#if added === "failed" && dock}
-          <Button size="lg" variant="outline" href={SETUP_TAB} target="_blank" rel="noopener">
-            Continue in a full tab
-          </Button>
+          <Button size="lg" variant="outline" onclick={() => box?.setup()}>Continue in a full tab</Button>
         {/if}
         <Button size="lg" variant="ghost" href={back ?? undefined} onclick={back === null ? skipPasskey : undefined}>
           Later
@@ -435,7 +431,7 @@
       compact
     >
       {#snippet actions()}
-        <Button size="lg" href={SETUP_TAB} target="_blank" rel="noopener">Continue setup</Button>
+        <Button size="lg" onclick={() => box?.setup()}>Continue setup</Button>
       {/snippet}
     </SetupScreen>
   {:else if view.kind === "interrupted"}

@@ -15,6 +15,8 @@
 //   box -> shell  unset.dock.count { unread }         a number for the chat icon, or null when the box stops counting
 //   box -> shell  unset.dock.close                    the box's Close: the shell hides the frame
 //   box -> shell  unset.dock.logged_out { done }      after log_out; done false when the door could not end the device
+//   box -> shell  unset.dock.setup                    "Continue setup": the shell opens CHAT_ORIGIN/setup?return=<its
+//                                                     path> in a tab, inside the member's click; nothing else crosses
 //   shell -> box  unset.dock.open { did }             a profile's Message link
 //   shell -> box  unset.dock.menu { open }            the chat icon: open or close the recent-chat menu
 //   shell -> box  unset.dock.shown { shown }          whether the frame is visible, for read receipts (starts false)
@@ -40,7 +42,8 @@ export type BoxMessage =
   | ({ readonly type: "unset.dock.layout" } & DockLayout)
   | { readonly type: "unset.dock.count"; readonly unread: number | null }
   | { readonly type: "unset.dock.close" }
-  | { readonly type: "unset.dock.logged_out"; readonly done: boolean };
+  | { readonly type: "unset.dock.logged_out"; readonly done: boolean }
+  | { readonly type: "unset.dock.setup" };
 
 /** What `event` says, or null when it is not from `parent` at `webOrigin`, or not one of the shell's shapes. */
 export function shellMessage(event: MessageEvent, parent: MessageEventSource, webOrigin: string): ShellMessage | null {
