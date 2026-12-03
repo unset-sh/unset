@@ -119,6 +119,9 @@ export function createVerifications(client: MatrixClient, crypto: CryptoApi, cha
     const tracked: Tracked = { request, confirmed: false, verifying: false };
     byRoom.set(roomId, tracked);
     request.on(VerificationRequestEvent.Change, () => {
+      // The request went out in the room's session, which the SDK shared with the unproved identity's devices.
+      if (phaseOf(request) === VerificationPhase.Cancelled)
+        void crypto.forceDiscardSession(roomId).catch(() => undefined);
       advance(tracked);
       changed();
     });

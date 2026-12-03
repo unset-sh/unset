@@ -1,7 +1,9 @@
 // The in-room verification sends the SDK makes in the clear go through the client's encrypting sendEvent instead.
 import { expect, test } from "bun:test";
+import type { CryptoApi } from "matrix-js-sdk/lib/crypto-api/index.js";
+import { CryptoEvent, VerificationPhase, VerificationRequestEvent } from "matrix-js-sdk/lib/crypto-api/index.js";
 import { type MatrixClient, Method } from "matrix-js-sdk/lib/matrix.js";
-import { encryptVerification, verificationSend } from "./verification.ts";
+import { createVerifications, encryptVerification, verificationSend } from "./verification.ts";
 
 const ROOM = "!room:unset.cc";
 const path = (type: string) => `/_matrix/client/v3/rooms/${encodeURIComponent(ROOM)}/send/${type}/txn1`;
@@ -53,4 +55,33 @@ test("a verification send goes out through sendEvent, in the shape the SDK asked
   ]);
   expect(await client.http.authedRequest(Method.Get, "/sync")).toEqual({ plain: true });
   expect(plain).toHaveLength(1);
+});
+
+test("a cancelled verification discards the room's outbound session, so the unproved identity reads nothing later", () => {
+  let received: ((request: unknown) => void) | undefined;
+  let change: (() => void) | undefined;
+  const discarded: string[] = [];
+  const client = {
+    on: (event: CryptoEvent, handler: (request: unknown) => void) => {
+      if (event === CryptoEvent.VerificationRequestReceived) received = handler;
+    },
+  } as unknown as MatrixClient;
+  const crypto = {
+    forceDiscardSession: (roomId: string) => (discarded.push(roomId), Promise.resolve()),
+  } as unknown as CryptoApi;
+  createVerifications(client, crypto, () => undefined);
+  const request = {
+    roomId: ROOM,
+    initiatedByMe: true,
+    phase: VerificationPhase.Requested,
+    on: (event: VerificationRequestEvent, handler: () => void) => {
+      if (event === VerificationRequestEvent.Change) change = handler;
+    },
+  };
+  received?.(request);
+  change?.();
+  expect(discarded).toEqual([]);
+  request.phase = VerificationPhase.Cancelled;
+  change?.();
+  expect(discarded).toEqual([ROOM]);
 });
