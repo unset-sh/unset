@@ -205,6 +205,9 @@ export const doorBrowser = door.table(
     // DID first, so the member's rows (the count, a later erasure) are found through this constraint's index.
     unique("browser_member").on(table.did, table.browserHash),
     unique("browser_device").on(table.deviceId),
+    // unset.sh's Log out names its session (`end_sessions`); erasing an account names its localpart.
+    index("browser_session_ref").on(table.sessionRef),
+    index("browser_localpart").on(table.localpart),
     check("browser_hash_length", sql`octet_length(${table.browserHash}) = 32`),
     check("browser_localpart_form", sql`${table.localpart} ~ '^[a-z0-9]{24}$'`),
     check("browser_device_form", sql`${table.deviceId} ~ '^[A-Z0-9]{16}$'`),
@@ -285,6 +288,8 @@ export const doorPasskey = door.table(
       "passkey_credential_form",
       sql`${table.credentialId} ~ '^[A-Za-z0-9_-]+$' AND length(${table.credentialId}) BETWEEN 16 AND 1366`,
     ),
+    // The member's passkeys: listed for Security settings, counted, and all removed on erasure.
+    index("passkey_localpart").on(table.localpart),
     check("passkey_localpart_form", sql`${table.localpart} ~ '^[a-z0-9]{24}$'`),
     check("passkey_sign_count", sql`${table.signCount} >= 0`),
     check("passkey_wrapped_length", sql`octet_length(${table.wrappedKey}) BETWEEN 29 AND 1024`),

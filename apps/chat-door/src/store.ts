@@ -69,8 +69,6 @@ export function createStore(pool: SQL, sealer: Sealer) {
          WHERE id = ${row.id} AND session_id = ${row.sessionId} RETURNING id`;
       return updated.length === 1;
     },
-    // shortcut: no index on session_ref, so this scans door.browser (one row per member per browser); add one, with
-    // a `-- query:` the API's migration lint can reach, once the table holds many thousands of rows.
     findSession: async (sessionRef) =>
       (
         (await pool`
@@ -80,8 +78,6 @@ export function createStore(pool: SQL, sealer: Sealer) {
     async remove(row) {
       await pool`DELETE FROM door.browser WHERE id = ${row.id}`;
     },
-    // shortcut: no index on localpart in door.browser or door.passkey, so this scans both; erasure is rare. Add one
-    // with the session_ref index above.
     async erase(localpart) {
       await pool.begin(async (tx) => {
         await tx`DELETE FROM door.browser WHERE localpart = ${localpart}`;

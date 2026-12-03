@@ -58,6 +58,8 @@ WORKDIR /app/apps/api
 COPY apps/api/tsconfig.json ./
 # The sources and migrations; Dockerfile.dockerignore keeps the tests and fakes out.
 COPY apps/api/src src
+# The chat door's store, which the migrate run's lint checks the door indexes' `-- query:` lines against; never run.
+COPY apps/chat-door/src/store.ts /app/apps/chat-door/src/store.ts
 # packages/authz, which the server imports through the workspace link: its sources, without their tests, and the
 # model they were tested with.
 COPY packages/authz/src /app/packages/authz/src

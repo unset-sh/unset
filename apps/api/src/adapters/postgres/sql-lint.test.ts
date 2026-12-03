@@ -162,6 +162,23 @@ describe("index comment rule", () => {
     expect(index("/etc/passwd")).toEqual([{ line: 4, rule: "index_query_file" }]);
   });
 
+  test("index_query_may_name_another_app_of_the_workspace_but_nothing_beyond_it", () => {
+    const outside = mkdtempSync(join(tmpdir(), "unset-sqllint-workspace-"));
+    const workspace = join(outside, "unset");
+    const api = join(workspace, "apps", "api");
+    mkdirSync(join(workspace, "apps", "door"), { recursive: true });
+    mkdirSync(api, { recursive: true });
+    writeFileSync(join(workspace, "apps", "door", "store.ts"), "");
+    writeFileSync(join(outside, "beyond.ts"), "");
+    const index = (query: string) =>
+      lintMigration(`-- phase: contract\n-- query: ${query}\n-- why: speed\nCREATE INDEX x_idx ON x (y);`, "contract", {
+        root: api,
+        checkQueryFiles: true,
+      });
+    expect(index("../door/store.ts")).toEqual([]);
+    expect(index("../../../beyond.ts")).toEqual([{ line: 4, rule: "index_query_file" }]);
+  });
+
   test("image_mode_checks_the_comments_but_not_the_query_file", () => {
     // The migrate image holds no source beyond infrastructure/postgres, so its CLI lints without the file
     // lookup, which the repository callers keep (the record's last section, architecture 02:55Z).
