@@ -3,8 +3,8 @@
   page with the query on Enter. Result links send no referrer, so a site never learns the member came from Unset.
 -->
 <script lang="ts">
+  import IconButton from "#lib/components/icon-button.svelte";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
-  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import { Input } from "@unset-sh/ui/components/ui/input/index.js";
   import type { PageProps } from "./$types";
 
@@ -18,7 +18,7 @@
 <form method="GET" role="search" class="mb-6 flex max-w-2xl gap-2">
   <label for="search-query" class="sr-only">Search the web</label>
   <Input id="search-query" type="search" name="q" value={data.query} maxlength={256} required autocomplete="off" />
-  <Button type="submit">Search</Button>
+  <IconButton type="submit" icon="search" label="Search the web" size="icon" />
 </form>
 
 {#if data.error !== null}

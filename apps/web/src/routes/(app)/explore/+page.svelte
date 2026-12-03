@@ -3,10 +3,10 @@
   query. Each result shows only a profile's public basics and links to the member's page, which decides who sees it.
 -->
 <script lang="ts">
+  import IconButton from "#lib/components/icon-button.svelte";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
-  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Empty from "@unset-sh/ui/components/ui/empty/index.js";
   import { Input } from "@unset-sh/ui/components/ui/input/index.js";
   import { resolve } from "$app/paths";
@@ -34,7 +34,7 @@
       placeholder="Name or handle"
       autocomplete="off"
     />
-    <Button type="submit">Search</Button>
+    <IconButton type="submit" icon="search" label="Search people" size="icon" />
   </form>
 
   <section aria-labelledby="people-heading" class="flex flex-col gap-3">
