@@ -21,8 +21,10 @@
     font-family: var(--font-sans);
   }
 
-  /* The box's menu, window and tab float over unset.sh's page: the frame shows through around them. */
-  html:has([data-dock-chrome]) {
+  /* The box's menu, window and tab float over unset.sh's page: the frame shows through around them (brand's recipes
+     give body its own background too). */
+  html:has([data-dock-chrome]),
+  html:has([data-dock-chrome]) body {
     background: transparent;
   }
 }
