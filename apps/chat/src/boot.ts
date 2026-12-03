@@ -18,6 +18,7 @@ import {
   publicNames,
   pushKey,
   redeem,
+  type Redeemed,
   releaseSetup,
   setupInterrupted,
 } from "./core/door.ts";
@@ -57,6 +58,25 @@ type Start = {
   readonly onChat?: (chat: Chat, session: ChatSession) => void;
 };
 
+/** This browser's mark that its chat device unlocked once (the box's storage is partitioned, so it is the box's own). */
+const UNLOCKED = "unset-chat:unlocked";
+const unlockedHere = (): boolean => {
+  try {
+    return localStorage.getItem(UNLOCKED) !== null;
+  } catch {
+    return false;
+  }
+};
+const markUnlocked = (): void => {
+  try {
+    localStorage.setItem(UNLOCKED, "1");
+  } catch {
+    // No storage, no shortcut: the passkey is asked each time.
+  }
+};
+const isPasskeyRefusal = (redeemed: Redeemed): boolean =>
+  redeemed.kind === "refused" && redeemed.code === "passkey_refused";
+
 /** The lock, then the ticket, then the chat; `start.onState` hears nothing once another tab takes chat over. */
 async function run(start: Start, ticket: string | null, noTicket: () => void): Promise<void> {
   const elsewhere = new AbortController();
@@ -79,7 +99,10 @@ async function run(start: Start, ticket: string | null, noTicket: () => void): P
 
   const gate = ticketGate(ticket);
   let answer: PasskeyAnswer | null = null;
-  if (gate?.gate === "door") {
+  // A browser that unlocked before tries without the passkey first: the door lets its own device back in, and only a
+  // new browser is asked (Alex). A stale mark costs one refused try, which leaves the ticket unspent.
+  let redeemed = gate?.gate === "door" && unlockedHere() ? await redeem(door, ticket, start.dock) : null;
+  if (gate?.gate === "door" && (redeemed === null || isPasskeyRefusal(redeemed))) {
     const usePasskey = await new Promise<boolean>((choose) =>
       onState({ kind: "passkey", use: () => choose(true), recover: () => choose(false) }),
     );
@@ -87,8 +110,9 @@ async function run(start: Start, ticket: string | null, noTicket: () => void): P
     onState({ kind: "signing_in" });
     answer = await passkeySignIn(authenticator, gate.jti);
     if (answer === null) return onState({ kind: "error", code: "passkey_refused" });
+    redeemed = null;
   }
-  const redeemed = await redeem(door, ticket, start.dock, answer?.response);
+  redeemed ??= await redeem(door, ticket, start.dock, answer?.response);
   if (redeemed.kind === "refused") return onState({ kind: "error", code: redeemed.code });
   const { session, passkey } = redeemed;
   const { wrappedKey } = passkey;
@@ -96,7 +120,10 @@ async function run(start: Start, ticket: string | null, noTicket: () => void): P
     answer?.prf != null && wrappedKey !== null
       ? await unwrapKey(answer.prf, answer.response.id, session.userId, wrappedKey)
       : null;
-  const fed = unlockWith(unwrapped, onState);
+  const fed = unlockWith(unwrapped, (state) => {
+    if (state.kind === "ready") markUnlocked();
+    onState(state);
+  });
   /** After a setup (which makes every wrapped copy stale) or a typed unlock: offer a chat passkey for this browser. */
   const afterKey = async (key: string, made: boolean) => {
     if (made) await forgetPasskeys(door, session.deviceId);
