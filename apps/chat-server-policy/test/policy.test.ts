@@ -273,6 +273,21 @@ describe("an accepted DM takes only ciphertext, quick reactions and own redactio
     expect((await redact(alice, fromAlice)).status).toBe(200);
   });
 
+  test("a redaction of one's own state event, or of an event in another room, is refused", async () => {
+    const redact = (eventId: string) =>
+      call(alice, "PUT", `${room(id)}/redact/${encodeURIComponent(eventId)}/t${++txn}`, {});
+    const own = await call(
+      alice,
+      "GET",
+      `${room(id)}/state/m.room.member/${encodeURIComponent(alice.userId)}?format=event`,
+    );
+    expect(own.body.event_id).toStartWith("$");
+    expect(outcome(await redact(own.body.event_id as string))).toEqual(refused);
+    const elsewhere = await send(alice, await conversation(), "m.room.encrypted", MEGOLM);
+    expect(elsewhere.body.event_id).toStartWith("$");
+    expect(outcome(await redact(elsewhere.body.event_id as string))).toEqual(refused);
+  });
+
   test("state after creation is refused: m.room.retention and m.room.name", async () => {
     const set = (type: string, content: unknown) => call(alice, "PUT", `${room(id)}/state/${type}/`, content);
     expect(outcome(await set("m.room.retention", { max_lifetime: 1000 }))).toEqual(refused);

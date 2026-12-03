@@ -133,7 +133,16 @@
 
   async function remove(messageId: string) {
     deleting = null;
-    if (!(await conversations.remove(id, messageId))) problem = "That did not go through. Try again in a moment.";
+    const done = await conversations.remove(id, messageId);
+    if (!done) problem = "That did not go through. Try again in a moment.";
+    await tick();
+    // Deleted, the message has no Delete action left, so focus goes to the message itself.
+    document.getElementById(done ? `message-${messageId}` : `delete-action-${messageId}`)?.focus();
+  }
+
+  function cancelDelete(messageId: string) {
+    deleting = null;
+    document.getElementById(`delete-action-${messageId}`)?.focus();
   }
 
   function reply(messageId: string) {
@@ -340,6 +349,11 @@
                   class="relative"
                   data-picker
                   onkeydown={(event) => event.key === "Escape" && closePicker(event.currentTarget)}
+                  onfocusout={(event) => {
+                    // Only when focus lands elsewhere: a click that focuses nothing (Safari's buttons) must still pick.
+                    if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget))
+                      picking = null;
+                  }}
                   role="presentation"
                 >
                   <Button
@@ -382,7 +396,13 @@
                   Reply<span class="sr-only"> to this message</span>
                 </Button>
                 {#if message.mine}
-                  <Button variant="link" size="sm" class={action} onclick={() => (deleting = message.id)}>
+                  <Button
+                    variant="link"
+                    size="sm"
+                    class={action}
+                    id="delete-action-{message.id}"
+                    onclick={() => (deleting = message.id)}
+                  >
                     Delete<span class="sr-only"> this message</span>
                   </Button>
                 {/if}
@@ -406,10 +426,11 @@
               >
                 <p id="delete-{message.id}">Delete this message for both of you? They may have read it already.</p>
                 <div class="flex gap-2">
-                  <Button size="sm" variant="destructive" onclick={() => remove(message.id)} {@attach focusOnMount}
-                    >Delete</Button
+                  <Button size="sm" variant="destructive" onclick={() => remove(message.id)}>Delete</Button>
+                  <!-- Focus starts on the safe choice, so a repeated Enter does not delete for both people. -->
+                  <Button size="sm" variant="outline" onclick={() => cancelDelete(message.id)} {@attach focusOnMount}
+                    >Cancel</Button
                   >
-                  <Button size="sm" variant="outline" onclick={() => (deleting = null)}>Cancel</Button>
                 </div>
               </div>
             {/if}

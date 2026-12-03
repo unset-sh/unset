@@ -352,6 +352,35 @@ test("3. A messages B from B's profile; B accepts; they talk; the badge on unset
   await expect(helloOf(boxA)).toBeFocused();
   await shot(a.page, "3-a-reaction-and-reply");
 
+  // The picker closes once focus leaves it.
+  await helloOf(boxB).getByRole("button", { name: "React to this message" }).press("Enter");
+  await expect(boxB.getByRole("button", { name: "Rocket", exact: true })).toBeVisible();
+  await helloOf(boxB).getByRole("button", { name: "Reply to this message" }).focus();
+  await expect(boxB.getByRole("button", { name: "Rocket", exact: true })).toBeHidden();
+
+  // A deletes a message of A's: the confirm starts on Cancel, and focus goes back to the message's Delete action
+  // after Cancel, and to the message after Delete. B sees it deleted too.
+  await composerA.fill("Wrong window, sorry.");
+  await composerA.press("Enter");
+  const wrongOf = (frame: FrameLocator) =>
+    frame.getByRole("list", { name: "Messages" }).getByRole("listitem").filter({ hasText: "Wrong window, sorry." });
+  await expect(wrongOf(boxB)).toBeVisible();
+  const deleteAction = wrongOf(boxA).getByRole("button", { name: "Delete this message" });
+  await deleteAction.click();
+  await expect(boxA.getByRole("button", { name: "Cancel", exact: true })).toBeFocused();
+  await boxA.getByRole("button", { name: "Cancel", exact: true }).press("Enter");
+  await expect(deleteAction).toBeFocused();
+  await deleteAction.click();
+  await boxA
+    .getByRole("group", { name: /^Delete this message for both/ })
+    .getByRole("button", { name: "Delete", exact: true })
+    .click();
+  const deletedOf = (frame: FrameLocator) =>
+    frame.getByRole("list", { name: "Messages" }).getByRole("listitem").filter({ hasText: "Message deleted" });
+  await expect(deletedOf(boxA)).toBeFocused();
+  await expect(deletedOf(boxB)).toBeVisible();
+  await expect(boxB.getByRole("list", { name: "Messages" })).not.toContainText("Wrong window, sorry.");
+
   // Past 4,000 characters the composer says so and will not send, rather than cut the message.
   await composerA.fill("x".repeat(4001));
   await expect(boxA.getByText("4,001 of 4,000 characters. Shorten it to send.")).toBeVisible();

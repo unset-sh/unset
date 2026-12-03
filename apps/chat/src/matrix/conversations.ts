@@ -156,7 +156,7 @@ export function toConversation(
     request: mine === "invite",
     unread: room.getUnreadNotificationCount(NotificationCountType.Total),
     lastActiveAt: room.getLastActiveTimestamp(),
-    preview: mine === "invite" ? null : previewOf(room),
+    preview: mine === "invite" ? null : previewOf(room, other),
     verified: verified(other),
   };
 }
@@ -164,8 +164,8 @@ export function toConversation(
 /** How many of the newest events are read for a preview: enough to pass over state and other events. */
 const PREVIEW_EVENTS = 20;
 
-function previewOf(room: Room): string | null {
-  const last = toMessages(room.getLiveTimeline().getEvents().slice(-PREVIEW_EVENTS), room.myUserId).at(-1);
+function previewOf(room: Room, partner: string): string | null {
+  const last = toMessages(room.getLiveTimeline().getEvents().slice(-PREVIEW_EVENTS), room.myUserId, partner).at(-1);
   return last?.kind === "text" ? last.text : null;
 }
 
@@ -189,9 +189,10 @@ function annotation(event: MatrixEvent): { readonly to: string; readonly key: Qu
 /**
  * The timeline's encrypted text, unreadable and deleted messages, in order, each with the quick reactions to it and
  * the message it replies to; anything else, plaintext included, is left out. Reactions are in the clear by design
- * (the policy takes only the eight keys); a failed one of this member's is not counted.
+ * (the policy takes only the eight keys): one sent encrypted, or by anyone but the two people here, is not counted, nor
+ * is a failed one of this member's.
  */
-export function toMessages(events: readonly MatrixEvent[], me: string): Message[] {
+export function toMessages(events: readonly MatrixEvent[], me: string, partner: string): Message[] {
   const messages: Message[] = [];
   const reactions = new Map<string, Map<QuickReaction, Set<string>>>();
   for (const event of events) {
@@ -201,9 +202,9 @@ export function toMessages(events: readonly MatrixEvent[], me: string): Message[
     if (delivery === null) continue;
     const sender = event.getSender() ?? "";
     const mine = sender === me;
-    if (event.getType() === "m.reaction") {
+    if (event.getWireType() === "m.reaction") {
       const found = annotation(event);
-      if (found === null || redacted(event) || delivery === "failed") continue;
+      if (found === null || redacted(event) || delivery === "failed" || (!mine && sender !== partner)) continue;
       const byKey = reactions.get(found.to) ?? new Map<QuickReaction, Set<string>>();
       reactions.set(found.to, byKey.set(found.key, (byKey.get(found.key) ?? new Set()).add(sender)));
       continue;
@@ -308,7 +309,7 @@ export function createConversations(
   /** The request's intro text once read and decrypted; null meanwhile, while a lookup runs or is due again. */
   const introOf = (room: Room, inviter: string): string | null => {
     const known = intros.get(room.roomId) ?? { event: null, tries: 0, at: 0 };
-    const [message] = known.event === null ? [] : toMessages([known.event], me);
+    const [message] = known.event === null ? [] : toMessages([known.event], me, inviter);
     if (message?.kind === "text") return shownIntro(message.text);
     if (known.tries >= INTRO_TRIES || Date.now() - known.at < INTRO_RETRY_MS) return null;
     intros.set(room.roomId, { event: known.event, tries: known.tries + 1, at: Date.now() });
@@ -338,7 +339,7 @@ export function createConversations(
     return {
       conversation,
       verification: verifications.viewOf(room.roomId, conversation.with),
-      messages: composer === "request" ? [] : toMessages(room.getLiveTimeline().getEvents(), me),
+      messages: composer === "request" ? [] : toMessages(room.getLiveTimeline().getEvents(), me, conversation.with),
       intro: composer === "request" ? introOf(room, conversation.with) : null,
       composer,
       hasOlder: hasOlder(room),
@@ -474,7 +475,8 @@ export function createConversations(
       const found = await facts(id);
       if (text.trim() === "" || text.length > MESSAGE_MAX || found?.composer !== "on" || !isAvailable(found.room))
         return false;
-      if (replyTo !== undefined && sentMessage(found.room, replyTo) === undefined) return false;
+      if (replyTo !== undefined && sentMessage(found.room, found.conversation.with, replyTo) === undefined)
+        return false;
       const reply = replyTo === undefined ? {} : { "m.relates_to": { "m.in_reply_to": { event_id: replyTo } } };
       // The local echo is in the timeline before the request goes; a failure shows on it as NOT_SENT.
       client.sendMessage(id, { msgtype: MsgType.Text, body: text, ...reply }).catch(() => undefined);
@@ -482,15 +484,27 @@ export function createConversations(
     },
     async react(id, messageId, key) {
       const found = await facts(id);
-      if (found?.composer !== "on" || !isQuickReaction(key) || sentMessage(found.room, messageId) === undefined)
+      if (
+        found?.composer !== "on" ||
+        !isQuickReaction(key) ||
+        sentMessage(found.room, found.conversation.with, messageId) === undefined
+      )
         return false;
       const given = found.room
         .getLiveTimeline()
         .getEvents()
         .find((e) => {
-          const relation = e.getType() === "m.reaction" && e.getSender() === me ? annotation(e) : null;
-          return relation?.to === messageId && relation.key === key && !redacted(e) && deliveryOf(e.status) === "sent";
+          const relation = e.getWireType() === "m.reaction" && e.getSender() === me ? annotation(e) : null;
+          const delivery = deliveryOf(e.status);
+          return (
+            relation?.to === messageId &&
+            relation.key === key &&
+            !redacted(e) &&
+            (delivery === "sent" || delivery === "sending")
+          );
         });
+      // A second press while the first is still on its way does nothing: the server refuses a duplicate annotation.
+      if (given !== undefined && deliveryOf(given.status) === "sending") return true;
       try {
         if (given === undefined)
           await client.sendEvent(id, EventType.Reaction, {
@@ -504,7 +518,8 @@ export function createConversations(
     },
     async remove(id, messageId) {
       const found = await facts(id);
-      if (found?.composer !== "on" || sentMessage(found.room, messageId)?.mine !== true) return false;
+      if (found?.composer !== "on" || sentMessage(found.room, found.conversation.with, messageId)?.mine !== true)
+        return false;
       try {
         await client.redactEvent(id, messageId);
         return true;
@@ -540,7 +555,7 @@ export function createConversations(
       const found = await facts(id);
       if (found === null) return "failed";
       if (messageId === null) return safety.report(found.conversation.with, { reason, earlier: [] });
-      const messages = toMessages(found.room.getLiveTimeline().getEvents(), me);
+      const messages = toMessages(found.room.getLiveTimeline().getEvents(), me, found.conversation.with);
       const at = messages.findIndex((m) => m.id === messageId);
       const lineOf = (m: Message | undefined): ReportedLine | null =>
         m?.kind === "text" && m.delivery === "sent" ? { mine: m.mine, at: m.at, text: m.text } : null;
@@ -561,8 +576,8 @@ export function createConversations(
 }
 
 /** A message here that the homeserver has (a `$` id), not deleted: the only kind a reply, reaction or deletion takes. */
-const sentMessage = (room: Room, messageId: string): Message | undefined =>
-  toMessages(room.getLiveTimeline().getEvents(), room.myUserId).find(
+const sentMessage = (room: Room, partner: string, messageId: string): Message | undefined =>
+  toMessages(room.getLiveTimeline().getEvents(), room.myUserId, partner).find(
     (m) => m.id === messageId && m.id.startsWith("$") && m.delivery === "sent" && m.kind !== "deleted",
   );
 
