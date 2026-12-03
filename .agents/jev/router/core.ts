@@ -10,10 +10,24 @@ export interface Suggestion {
   /** The head's own confidence in the roles and in the tier. */
   roleConf: number;
   tierConf: number;
+  /** Why the Sonnet fallback gave no answer, when it did not. */
+  fallbackError?: string;
 }
 
-const SECRET =
-  /(-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:sk|pk|ghp|gho|ghs|github_pat|xox[abp]|AKIA|AIza)[-_A-Za-z0-9]{16,}|\bpassword\s*[:=]\s*\S+|\bBearer\s+[A-Za-z0-9._-]{20,})/i;
+// A prompt that matches any of these is never sent. A false match only skips one advisory note, so the patterns lean wide.
+const SECRET = new RegExp(
+  [
+    "-----BEGIN [A-Z ]*PRIVATE KEY-----",
+    "\\b(?:sk|pk|ghp|gho|ghs|github_pat|xox[abp]|AKIA|AIza)[-_A-Za-z0-9]{16,}",
+    // password: x, PGPASSWORD=x, DB_PASSWORD=x, client_secret=x, API_KEY=x, auth_token: x. No leading \b, so the word
+    // may sit at the end of a longer name.
+    "(?:passw(?:or)?d|pwd|secret|token|api[-_]?key|_key)\\s*[:=]\\s*\\S+",
+    // Credentials in a URL: postgres://user:pass@host, https://user:pass@host.
+    "\\b[a-z][a-z0-9+.-]*://[^\\s/@:]+:[^\\s/@]+@",
+    "\\bBearer\\s+[A-Za-z0-9._-]{20,}",
+  ].join("|"),
+  "i",
+);
 
 /** Whether a prompt is worth routing: a real task, not a command, a notification or something holding a secret. */
 export function shouldRoute(prompt: string): boolean {
@@ -22,16 +36,44 @@ export function shouldRoute(prompt: string): boolean {
   return !SECRET.test(text);
 }
 
-/** Reads the fallback model's one-line JSON answer, or null when it is not a valid pick from the known roles. */
+const ENTITIES: Record<string, string> = {
+  "&lt;": "<",
+  "&gt;": ">",
+  "&quot;": '"',
+  "&#34;": '"',
+  "&#39;": "'",
+  "&amp;": "&",
+};
+
+/**
+ * The task inside a prompt. A project thread's prompt is a wake: harness XML around the person's message and the
+ * coordinator's note. Only those texts are the task; the rest is markup and context that must not reach Jev.
+ * A prompt that is not markup comes back unchanged; markup with no message or note gives "".
+ */
+export function taskText(prompt: string): string {
+  const text = prompt.trim();
+  if (!text.startsWith("<")) return text;
+  const parts = [
+    ...text.matchAll(/<message\b[^>]*\bfrom="human"[^>]*>([\s\S]*?)<\/message>/g),
+    ...text.matchAll(/<cited\b[^>]*>([\s\S]*?)<\/cited>/g),
+    ...text.matchAll(/<note>([\s\S]*?)<\/note>/g),
+  ].map((m) => m[1].replace(/&(?:lt|gt|quot|amp|#34|#39);/g, (e) => ENTITIES[e]).trim());
+  return parts.filter(Boolean).join("\n\n");
+}
+
+/**
+ * Reads the fallback model's one-line JSON answer, or null when it is not a valid pick from the known roles.
+ * An unknown helper is dropped; an unknown lead rejects the answer, since the lead is the pick that matters.
+ */
 export function parseFallback(text: string, roles: readonly string[]): { specialists: string[]; tier: Tier } | null {
   const json = /\{[^{}]*\}/.exec(text)?.[0];
   if (!json) return null;
   try {
     const v = JSON.parse(json) as { specialists?: unknown; tier?: unknown };
-    if (!Array.isArray(v.specialists) || !v.specialists.every((r) => typeof r === "string" && roles.includes(r)))
-      return null;
+    if (!Array.isArray(v.specialists) || !v.specialists.every((r) => typeof r === "string")) return null;
+    if (v.specialists.length > 0 && !roles.includes(v.specialists[0])) return null;
     if (v.tier !== "haiku" && v.tier !== "sonnet" && v.tier !== "opus") return null;
-    return { specialists: v.specialists as string[], tier: v.tier };
+    return { specialists: v.specialists.filter((r) => roles.includes(r)), tier: v.tier };
   } catch {
     return null;
   }

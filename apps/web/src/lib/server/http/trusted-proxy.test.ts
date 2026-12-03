@@ -1,4 +1,4 @@
-// The trusted proxy (P1.05): the client address from the one configured header, only from the edge, rightmost first.
+// The trusted proxy: the client address from the one configured header, only from the edge, rightmost first.
 import { BlockList } from "node:net";
 import { describe, expect, test } from "vitest";
 import { createClientIpResolver, type ProxySettings } from "./trusted-proxy.ts";

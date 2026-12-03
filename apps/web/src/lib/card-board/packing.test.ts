@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { CARD_TYPES, type CardRules } from "./card-types.ts";
+import { CARD_TYPES, type CardRules } from "@unset-sh/card-grid";
 import { arrange, type CardLayout, inDisplayOrder } from "./layout.ts";
 import { type Columns, pack } from "./packing.ts";
 

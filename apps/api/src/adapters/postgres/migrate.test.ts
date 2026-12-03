@@ -1,4 +1,4 @@
-// P1.11 (migrate.ts): Drizzle's migrator and our checks around it, against a real Postgres. Each test gets its own
+// Drizzle's migrator and our checks around it, against a real Postgres. Each test gets its own
 // database owned by migrator and its own v1 migration folders; the run connects as migrator over TCP.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";

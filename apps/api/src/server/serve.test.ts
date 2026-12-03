@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createLogger } from "../shared/log/index.ts";
+import { MAX_UPLOAD_BYTES } from "../modules/images/model.ts";
 import { MAX_REQUEST_BODY_BYTES, apiListen, createServer } from "./serve.ts";
 import { testDeps } from "./test-deps.ts";
 
@@ -42,7 +43,8 @@ describe("api listen", () => {
     expect(apiListen(8080)).toEqual({
       hostname: "127.0.0.1",
       port: 8080,
-      maxRequestBodySize: MAX_REQUEST_BODY_BYTES,
+      // The socket admits a picture upload; the gate holds every other route to MAX_REQUEST_BODY_BYTES (below).
+      maxRequestBodySize: MAX_UPLOAD_BYTES,
     });
   });
 
@@ -51,10 +53,34 @@ describe("api listen", () => {
     expect(apiListen(8443, tls)).toEqual({
       hostname: "0.0.0.0",
       port: 8443,
-      maxRequestBodySize: MAX_REQUEST_BODY_BYTES,
+      maxRequestBodySize: MAX_UPLOAD_BYTES,
       tls: { cert: "cert", key: "key", ca: "ca", requestCert: true, rejectUnauthorized: true },
     });
   });
+});
+
+test("only the upload and key copy routes take a body past 32 KiB, each to its own cap", async () => {
+  const { log } = capture();
+  const app = createServer(testDeps({ sessions: { current: () => Promise.resolve(null) } }), log);
+  const declared = (path: string, method: string, bytes: number) =>
+    app.handle(
+      new Request(`http://backend${path}`, {
+        method,
+        headers: { "content-type": "application/octet-stream", "content-length": String(bytes) },
+        body: new Uint8Array(1),
+      }),
+    );
+  // An upload of the largest size passes the gate (and is then refused for want of a session).
+  expect((await declared("/me/images", "POST", MAX_UPLOAD_BYTES)).status).toBe(401);
+  expect((await declared("/me/images", "POST", MAX_UPLOAD_BYTES + 1)).status).toBe(413);
+  // The same size anywhere else, or another method on the upload path, is held to 32 KiB.
+  expect((await declared("/me/page/documents", "PATCH", MAX_REQUEST_BODY_BYTES + 1)).status).toBe(413);
+  expect((await declared("/me/images", "PUT", MAX_REQUEST_BODY_BYTES + 1)).status).toBe(413);
+  // The chat door's key copy: a 5 MiB file in base64url and its envelope pass; any other door route stays at 32 KiB.
+  expect((await declared("/chat-door/space-copies", "POST", 6_990_000)).status).not.toBe(413);
+  expect((await declared("/chat-door/space-copies", "POST", 7_000_000)).status).toBe(413);
+  expect((await declared("/chat-door/space-copies/read", "POST", MAX_REQUEST_BODY_BYTES + 1)).status).toBe(413);
+  await settle();
 });
 
 test("an oversized body is a problem document", async () => {

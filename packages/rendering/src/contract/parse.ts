@@ -3,7 +3,7 @@
 import { LIMITS } from "./limits.ts";
 import { type CheckedPicture, checkPicture } from "./picture.ts";
 import { type CleanText, clean } from "./text.ts";
-import type { FailureReason, RenderFailure, Theme } from "./types.ts";
+import type { AvatarGlyph, FailureReason, RenderFailure, Theme } from "./types.ts";
 
 export type ParsedPerson = { name: CleanText; handle: CleanText; picture?: CheckedPicture };
 export type ParsedProfile = {
@@ -24,6 +24,10 @@ export type ParsedArticle = {
 };
 export type ParsedPreview = ParsedProfile | ParsedPost | ParsedArticle;
 export type Parsed = { ok: true; preview: ParsedPreview; theme?: Theme };
+
+export type AvatarInk = 1 | 2 | 3 | 4 | 5;
+export type ParsedAvatar = { ink: AvatarInk; shape: "circle" | "square"; glyphs: AvatarGlyph[] };
+export type ParsedAvatarInput = { ok: true; avatar: ParsedAvatar; theme?: Theme };
 
 type Fields = Record<string, unknown>;
 
@@ -145,6 +149,59 @@ function theme(options: unknown): Theme | undefined {
   const value = fields(options, "options").theme;
   if (value === undefined || value === "dark" || value === "light") return value;
   throw new Refusal("invalid-input", "options.theme");
+}
+
+const AVATAR_CHARACTERS: ReadonlySet<string> = new Set(LIMITS.avatar.characters);
+const GLYPH_PARTS: ReadonlySet<unknown> = new Set(["ink", "frame", "accent"]);
+
+/** A finite number from `low` to `high`. */
+function number(source: Fields, key: string, field: string, low: number, high: number): number {
+  const value = source[key];
+  if (typeof value !== "number" || !Number.isFinite(value) || value < low || value > high) {
+    throw new Refusal("invalid-input", field);
+  }
+  return value;
+}
+
+function glyph(value: unknown, field: string): AvatarGlyph {
+  const source = fields(value, field);
+  const { ch, part } = source;
+  if (typeof ch !== "string" || !AVATAR_CHARACTERS.has(ch)) throw new Refusal("invalid-input", `${field}.ch`);
+  if (!GLYPH_PARTS.has(part)) throw new Refusal("invalid-input", `${field}.part`);
+  const size = number(source, "size", `${field}.size`, 0, LIMITS.avatar.glyphSize);
+  if (size === 0) throw new Refusal("invalid-input", `${field}.size`);
+  const placed = {
+    x: number(source, "x", `${field}.x`, 0, 100),
+    y: number(source, "y", `${field}.y`, 0, 100),
+    ch,
+    part: part as AvatarGlyph["part"],
+    size,
+  };
+  if (source.rotate === undefined) return placed;
+  const rotate = number(source, "rotate", `${field}.rotate`, 0, 360);
+  if (rotate === 360) throw new Refusal("invalid-input", `${field}.rotate`);
+  return { ...placed, rotate };
+}
+
+function avatar(source: Fields): ParsedAvatar {
+  const { ink, shape, glyphs } = source;
+  if (ink !== 1 && ink !== 2 && ink !== 3 && ink !== 4 && ink !== 5) throw new Refusal("invalid-input", "ink");
+  if (shape !== "circle" && shape !== "square") throw new Refusal("invalid-input", "shape");
+  if (!Array.isArray(glyphs) || glyphs.length === 0) throw new Refusal("invalid-input", "glyphs");
+  if (glyphs.length > LIMITS.avatar.glyphs) throw new Refusal("input-too-large", "glyphs");
+  // Read by index, so a hole in the array is refused like any other missing glyph.
+  const parsed = Array.from({ length: glyphs.length }, (_, index) => glyph(glyphs[index], `glyphs[${index}]`));
+  return { ink, shape, glyphs: parsed };
+}
+
+export function parseAvatarInput(input: unknown, options: unknown): ParsedAvatarInput | RenderFailure {
+  try {
+    const chosen = theme(options);
+    return { ok: true, avatar: avatar(fields(input, "input")), ...(chosen && { theme: chosen }) };
+  } catch (error) {
+    if (error instanceof Refusal) return { ok: false, reason: error.reason, field: error.field };
+    throw error;
+  }
 }
 
 export function parseInput(input: unknown, options: unknown): Parsed | RenderFailure {

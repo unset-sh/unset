@@ -45,8 +45,30 @@ export type PreviewInput = ProfilePreview | PostPreview | ArticlePreview;
 
 export type Theme = "dark" | "light";
 
+/**
+ * One glyph of a generated avatar, as @unset-sh/avatar's `glyphsOf` lays it out: a character centred on (x, y) in
+ * a 100 x 100 view box, `size` high, turned `rotate` degrees about its centre. `ink` glyphs take the avatar's ink,
+ * `frame` glyphs (the frame, the ring and the dots) the line colour, and `accent` glyphs the link colour.
+ */
+export type AvatarGlyph = {
+  x: number;
+  y: number;
+  ch: string;
+  part: "ink" | "frame" | "accent";
+  size: number;
+  rotate?: number;
+};
+
+/** A generated avatar: @unset-sh/avatar's `avatarFor(did).ink` and `glyphsOf(avatar, shape)`, with that shape. */
+export type AvatarInput = {
+  /** Which of the brand's five chart colours the symbols use, 1 to 5. */
+  ink: number;
+  shape: "circle" | "square";
+  glyphs: AvatarGlyph[];
+};
+
 export type RenderOptions = {
-  /** Left out, each template uses the theme it was designed in. */
+  /** Left out, each template uses the theme it was designed in, and an avatar is drawn Light. */
   theme?: Theme;
 };
 
@@ -54,7 +76,7 @@ export type RenderOptions = {
  * Why no image was drawn. The app shows its default image instead.
  *
  * - `invalid-input`: a field is missing, empty or of the wrong type.
- * - `input-too-large`: a text or picture is over a hard limit in `LIMITS`.
+ * - `input-too-large`: a text, a picture or an avatar's glyph list is over a hard limit in `LIMITS`.
  * - `picture-unreadable`: the picture is not a JPEG, PNG or WebP file that decodes.
  * - `text-not-covered`: the text holds a character no bundled font can draw.
  * - `render-failed`: the renderer failed or ran out of time.
@@ -66,3 +88,6 @@ export type FailureReason =
 export type RenderFailure = { ok: false; reason: FailureReason; field?: string };
 
 export type RenderResult = { ok: true; png: Uint8Array; width: 1200; height: 630 } | RenderFailure;
+
+/** A 512 x 512 PNG. A square avatar has rounded corners and a circle is round; outside them is transparent. */
+export type AvatarResult = { ok: true; png: Uint8Array; width: 512; height: 512 } | RenderFailure;

@@ -4,13 +4,12 @@ The retained digital mark uses Platinum (#F0EDEE) or Onyx (#0A090C). These are f
 
 - `unset-mark-platinum.svg` — Platinum, transparent, cropped tight. Use on `ground` in Dark.
 - `unset-mark-onyx.svg` — Onyx, transparent, cropped tight. Use on `ground` in Light.
-- `unset-mark-on-onyx.svg` — square 1080 tile, Platinum on Onyx. Avatars and social images.
-- `unset-mark-on-platinum.svg` — square 1080 tile, Onyx on Platinum. The inverted avatar.
+- `unset-mark-square-platinum.svg`, `unset-mark-square-onyx.svg` — the mark centred in a transparent 1080 square, for avatars and social images. Put the fill behind it where the platform needs one.
 
 Pure white and black versions, only for print or places where the palette can't be used:
 
 - `unset-mark-white.svg`, `unset-mark-black.svg` — #FFFFFF / #000000, transparent, cropped tight.
-- `unset-mark-on-black.svg`, `unset-mark-on-white.svg` — square 1080 tiles.
+- `unset-mark-square-white.svg`, `unset-mark-square-black.svg` — transparent 1080 squares.
 - `unset-mark-source.png` — the supplied original; reference only.
 
 Default link preview:
@@ -19,17 +18,15 @@ Default link preview:
 
 The card is authored in `scripts/build-link-card.mjs` from the current contract, the pinned font and the unchanged Platinum mark. `bun run asset:link-card` regenerates the image and its provenance using the exact build-only Takumi version. Inspect it before running `bun run build` and `bun run check`. The package ships the static image; consumers do not install or run the renderer. Rebuilding on another platform may change PNG bytes and requires reviewing the resulting asset.
 
-Favicon and app icons: one fisheye unit taken from the mark at its exact geometry, in the palette.
+Favicon and app icons: one fisheye unit taken from the mark at its exact geometry. Every file has a transparent background (decision 0005).
 
-- `unset-favicon.svg` — the unit alone, transparent, with the default black fill. It does not switch with `prefers-color-scheme`; use the PNG alternative when a fixed Onyx background is needed.
-- `unset-favicon-32.png`, `unset-favicon-16.png` — Platinum unit filling an Onyx square, for browsers that ignore SVG favicons.
-- `unset-apple-touch-icon.png` (180), `unset-icon-192.png`, `unset-icon-512.png` — Platinum unit centred on an Onyx square, for home screens and web app manifests.
-- `unset-app-icon.svg` — the source for those three.
+- `unset-favicon.svg` — the unit alone. It draws in Onyx and switches to Platinum when the device prefers dark (`prefers-color-scheme`), so it reads on light and dark browser tabs.
+- `unset-app-icon.svg` — the Platinum unit centred in a transparent square; the source of the PNG below.
+- `unset-apple-touch-icon.png` (180) — the one PNG, because iOS home screens need one. iOS shows its transparent area as black.
 
 In a page head:
 
 ```html
 <link rel="icon" href="/unset-favicon.svg" type="image/svg+xml">
-<link rel="icon" href="/unset-favicon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="/unset-apple-touch-icon.png">
 ```

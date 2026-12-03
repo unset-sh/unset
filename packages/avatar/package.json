@@ -1,0 +1,19 @@
+{
+  "name": "@unset-sh/avatar",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/ascii-framed.ts"
+  },
+  "scripts": {
+    "check": "tsc -p ."
+  },
+  "dependencies": {
+    "@noble/hashes": "2.4.0"
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:",
+    "typescript": "catalog:"
+  },
+  "license": "AGPL-3.0-only"
+}

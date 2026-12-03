@@ -1,5 +1,5 @@
-// P2.05a, P2.06 (sign-in.ts): a sign-in started and completed against a stand-in authorization server, through the real library client
-// (@atproto/oauth-client 0.9.3) over our identity resolvers. Only the network and the server are doubles (TE-1), so
+// sign-in.ts: a sign-in started and completed against a stand-in authorization server, through the real library client
+// (@atproto/oauth-client 0.9.8) over our identity resolvers. Only the network and the server are doubles, so
 // each outcome is pinned to the error the library really throws, not to a shape written here. The successful runs
 // start from the issuer (the PDS chooser), so no DID document here claims a handle: reading that claim belongs to
 // the identity files; identity-resolvers.test.ts covers the claimed-handle path.
@@ -7,7 +7,7 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { JoseKey } from "@atproto/jwk-jose";
-import { Secret } from "../../../shared/config/index.ts";
+import { Secret } from "@unset-sh/server-kit";
 import {
   createDidResolver,
   type HttpOutcome,
@@ -219,7 +219,7 @@ describe("authorize", () => {
     expect([...states.values()].map((state) => state.appState)).toEqual([APP_STATE]);
     expect((await run(PDS)).ok).toBe(true);
     expect(pars[1]?.has("prompt")).toBe(false);
-    // P2.05s: the silent attempt asks for no page at all.
+    // The silent attempt asks for no page at all.
     expect((await run(PDS, "none")).ok).toBe(true);
     expect(pars[2]?.get("prompt")).toBe("none");
   });
@@ -271,7 +271,7 @@ describe("authorize", () => {
   });
 
   test("authorize_server_unreachable", async () => {
-    // P2.05: net-guard `timeout | connect | dns | tls` is an unreachable server; every DNS failure counts.
+    // Net-guard `timeout | connect | dns | tls` is an unreachable server; every DNS failure counts.
     const codes = ["egress.timeout", "egress.connect", "egress.tls"] as const;
     for (const code of [...codes, "egress.dns_failed", "egress.dns_no_record", "egress.dns_timeout"] as const) {
       const refused = await setup({ server: () => Promise.reject(new NetGuardError(code)) });
@@ -323,7 +323,7 @@ describe("completeAuthorization", () => {
   });
 
   test("callback_pkce_verifier_matches_the_challenge", async () => {
-    // RFC 7636 §4.2, checked in @atproto/oauth-client 0.9.3 dist/oauth-server-agent.js exchangeCode.
+    // RFC 7636 §4.2, checked in @atproto/oauth-client 0.9.8 dist/oauth-server-agent.js exchangeCode.
     const { started, complete, pars, tokenBodies } = await setup();
     expect((await complete(await started())).ok).toBe(true);
     const challenge = pars[0]?.get("code_challenge");
@@ -355,7 +355,7 @@ describe("completeAuthorization", () => {
   });
 
   test("callback_silent_refusal_hands_back_the_app_state", async () => {
-    // P2.05s: a prompt=none request the server cannot answer without a page comes back as one of these errors
+    // A prompt=none request the server cannot answer without a page comes back as one of these errors
     // (@atproto/oauth-provider 0.23.1, oauth-provider.js:291-305), with the state, so the route can ask again.
     for (const error of ["login_required", "consent_required", "interaction_required", "account_selection_required"]) {
       const { started, complete, posts, logged } = await setup();
@@ -402,12 +402,12 @@ describe("completeAuthorization", () => {
     expect(await complete(await started())).toEqual({ ok: false, reason: "failed" });
     expect(sessions.size).toBe(0);
     expect(posts).toEqual(["/oauth/token", "/oauth/revoke"]);
-    // verify-1131 N5: the refusal is logged as a fixed kind, never the DID, handle or host (SE-7).
+    // The refusal is logged as a fixed kind, never the DID, handle or host.
     expect(JSON.stringify(logged)).not.toContain(other);
   });
 
   test("callback_without_app_state_revokes_the_grant", async () => {
-    // P1.36x red: a callback the library completes but that this app cannot use leaves no grant behind. The stored
+    // A callback the library completes but that this app cannot use leaves no grant behind. The stored
     // state loses its appState here, so the library hands back `state: null` after it has stored the token set.
     const { started, complete, states, sessions, posts, logged } = await setup();
     const query = await started();

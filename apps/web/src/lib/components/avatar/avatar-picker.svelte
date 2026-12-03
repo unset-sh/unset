@@ -1,0 +1,328 @@
+<!--
+  Change the member's avatar: Choose picture opens the editor in a dialog over the page, a round live preview of exactly
+  what the avatar will show, moved by dragging it or the arrow keys and zoomed by its slider (or + and −, or the
+  wheel), then Save or Cancel. Save cuts that square from the picture in the browser (crop.ts cropFile, which draws
+  it upright, smaller and without metadata) and sends it the standard way: a picture draft (POST /me/images, which
+  strips and converts it like any picture) that becomes the avatar (POST /me/avatar). The old avatar stays until a
+  save succeeds; "Preparing…" and every error show in the dialog. "Use generated avatar" goes back to the generated
+  one. Used in the profile editor's About panel and in Settings › Profile. It needs the page's script. Given `picture`
+  (a library image's URL, /me/pictures), the button opens the editor on that picture instead of a file.
+-->
+<script lang="ts">
+  import { tick } from "svelte";
+  import type { Attachment } from "svelte/attachments";
+  import { invalidateAll } from "$app/navigation";
+  import { resolve } from "$app/paths";
+  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
+  import * as Dialog from "@unset-sh/ui/components/ui/dialog/index.js";
+  import type { Crop } from "#lib/card-board/cards.ts";
+  import { centreOf, cropAt, cropFile, MAX_ZOOM, type Pixels, zoomOf } from "#lib/image-library/crop.ts";
+  import { PICTURE_TYPES, uploadPicture } from "#lib/image-library/upload.ts";
+  import { isErrorCode, messageOf } from "#lib/errors/index.ts";
+
+  /** `chosen`: whether the member has a picture of their own now, so going back is offered. */
+  let { chosen, picture }: { chosen: boolean; picture?: string } = $props();
+
+  /** The preview's side in CSS pixels; the canvas holds twice that for sharp screens. */
+  const SIDE = 192;
+  /** The side the avatar is sent at: an avatar never shows larger, and a small file passes the worker easily. */
+  const AVATAR_SIDE = 1024;
+  /** Parts of 10000 an arrow key moves the picture; Shift moves four times as far. */
+  const STEP = 250;
+  const ZOOM_STEP = 1.25;
+
+  let input = $state<HTMLInputElement>();
+  let chooser = $state<HTMLButtonElement | null>(null);
+  let canvas = $state<HTMLCanvasElement>();
+  let preview = $state<HTMLButtonElement>();
+  let busy = $state(false);
+  let status = $state("");
+
+  /** The picture being edited, its size, a small copy to draw, and the square chosen on it. */
+  let editing = $state<{ file: File; pixels: Pixels; preview: ImageBitmap } | null>(null);
+  let crop = $state<Crop | undefined>(undefined);
+  const zoom = $derived(editing === null || crop === undefined ? 1 : zoomOf(crop, editing.pixels));
+
+  async function choose(draft: string | null): Promise<boolean> {
+    const body = new FormData();
+    if (draft !== null) body.append("draft", draft);
+    const response = await fetch(resolve("/(app)/me/avatar"), { method: "POST", body, redirect: "manual" }).catch(
+      () => null,
+    );
+    if (response?.status === 204) {
+      status = draft === null ? "Your generated avatar is back." : "Your new picture is your avatar.";
+      await invalidateAll();
+      return true;
+    }
+    // Without a session the gate redirects to /login, which a manual-redirect fetch sees as an opaque redirect.
+    const code =
+      response === null
+        ? ""
+        : response.type === "opaqueredirect"
+          ? "login.session_ended"
+          : (await response.text().catch(() => "")).trim();
+    status = messageOf(isErrorCode(code) ? code : "picture.unavailable");
+    return false;
+  }
+
+  /** Opens the editor on a picked file of a format backend takes; any size, since Save sends a small copy. */
+  async function picked() {
+    const file = input?.files?.[0];
+    if (input !== undefined) input.value = "";
+    if (file !== undefined) await edit(file);
+  }
+
+  /** Opens the editor on the library picture `picture` names, fetched as the WebP file it is. */
+  async function fetched() {
+    if (picture === undefined) return;
+    status = "Opening your picture…";
+    const response = await fetch(picture).catch(() => null);
+    const blob = response?.ok === true ? await response.blob().catch(() => null) : null;
+    if (blob === null) {
+      status = messageOf("picture.unavailable");
+      return;
+    }
+    await edit(new File([blob], "picture.webp", { type: "image/webp" }));
+  }
+
+  async function edit(file: File) {
+    if (!PICTURE_TYPES.split(",").includes(file.type)) {
+      status = messageOf("picture.unsupported");
+      return;
+    }
+    status = "Opening your picture…";
+    const opened = await open(file).catch(() => null);
+    if (opened === null) {
+      status = messageOf("picture.unreadable");
+      return;
+    }
+    stop();
+    editing = opened;
+    crop = cropAt("1:1", opened.pixels);
+    status = "";
+    await tick();
+    preview?.focus();
+  }
+
+  /** The file's upright size, and a copy at most twice the preview's size, so a large photo draws quickly. */
+  async function open(file: File) {
+    const whole = await createImageBitmap(file, { imageOrientation: "from-image" });
+    try {
+      const pixels = { width: whole.width, height: whole.height };
+      const scale = Math.min(1, (SIDE * 2 * MAX_ZOOM) / Math.min(pixels.width, pixels.height));
+      const preview = await createImageBitmap(whole, {
+        resizeWidth: Math.max(1, Math.round(pixels.width * scale)),
+        resizeHeight: Math.max(1, Math.round(pixels.height * scale)),
+        resizeQuality: "high",
+      });
+      return { file, pixels, preview };
+    } finally {
+      whole.close();
+    }
+  }
+
+  /** Draws the chosen square of the picture into the round preview. */
+  $effect(() => {
+    if (canvas === undefined || editing === null || crop === undefined) return;
+    const { preview } = editing;
+    const context = canvas.getContext("2d");
+    if (context === null) return;
+    const sx = (crop.x / 10000) * preview.width;
+    const sy = (crop.y / 10000) * preview.height;
+    const sw = (crop.width / 10000) * preview.width;
+    const sh = (crop.height / 10000) * preview.height;
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(preview, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+  });
+
+  function place(change: { x?: number; y?: number; zoom?: number }) {
+    if (editing === null || crop === undefined) return;
+    const at = centreOf(crop);
+    crop =
+      cropAt("1:1", editing.pixels, { x: change.x ?? at.x, y: change.y ?? at.y, zoom: change.zoom ?? zoom }) ?? crop;
+  }
+
+  /** The picture moved by (dx, dy) of the preview's own size: the square goes the other way. */
+  function slide(dx: number, dy: number) {
+    if (crop === undefined) return;
+    const at = centreOf(crop);
+    place({ x: at.x - dx * crop.width, y: at.y - dy * crop.height });
+  }
+
+  const ARROWS: Record<string, readonly [number, number]> = {
+    ArrowLeft: [-1, 0],
+    ArrowRight: [1, 0],
+    ArrowUp: [0, -1],
+    ArrowDown: [0, 1],
+  };
+
+  function key(event: KeyboardEvent) {
+    const arrow = ARROWS[event.key];
+    if (arrow !== undefined && crop !== undefined) {
+      const step = (event.shiftKey ? STEP * 4 : STEP) / crop.width;
+      slide(arrow[0] * step, arrow[1] * step);
+    } else if (event.key === "+" || event.key === "=") place({ zoom: zoom * ZOOM_STEP });
+    else if (event.key === "-" || event.key === "_") place({ zoom: zoom / ZOOM_STEP });
+    else return;
+    event.preventDefault();
+  }
+
+  /** Where the drag last was, in client pixels. */
+  let held: { x: number; y: number } | null = null;
+
+  function down(event: PointerEvent & { currentTarget: HTMLButtonElement }) {
+    event.currentTarget.setPointerCapture(event.pointerId);
+    held = { x: event.clientX, y: event.clientY };
+  }
+
+  function drag(event: PointerEvent & { currentTarget: HTMLButtonElement }) {
+    if (held === null) return;
+    const side = event.currentTarget.getBoundingClientRect().width;
+    if (side > 0) slide((event.clientX - held.x) / side, (event.clientY - held.y) / side);
+    held = { x: event.clientX, y: event.clientY };
+  }
+
+  /** The wheel zooms; a listener that is not passive, so the page does not scroll as well. */
+  const wheel: Attachment<HTMLElement> = (target) => {
+    const zoomWith = (event: WheelEvent) => {
+      event.preventDefault();
+      place({ zoom: event.deltaY < 0 ? zoom * ZOOM_STEP : zoom / ZOOM_STEP });
+    };
+    target.addEventListener("wheel", zoomWith, { passive: false });
+    return () => target.removeEventListener("wheel", zoomWith);
+  };
+
+  $effect(() => () => editing?.preview.close());
+
+  /** Leaves the editor, freeing its picture. */
+  function stop() {
+    editing?.preview.close();
+    editing = null;
+    crop = undefined;
+  }
+
+  async function cancel() {
+    stop();
+    status = "";
+    await tick();
+    chooser?.focus();
+  }
+
+  async function save() {
+    if (editing === null || crop === undefined || busy) return;
+    busy = true;
+    status = "Preparing your picture…";
+    const square = await cropFile(editing.file, crop, AVATAR_SIDE).catch(() => null);
+    if (square === null) {
+      status = messageOf("picture.unreadable");
+      busy = false;
+      return;
+    }
+    status = "Saving your avatar…";
+    const uploaded = await uploadPicture(square, resolve("/(app)/me/images"));
+    if (!uploaded.ok) status = uploaded.message;
+    else if (await choose(uploaded.draft)) {
+      stop();
+      await tick();
+      chooser?.focus();
+    }
+    busy = false;
+  }
+
+  async function reset() {
+    busy = true;
+    try {
+      await choose(null);
+    } finally {
+      busy = false;
+    }
+  }
+</script>
+
+<div class="flex w-full flex-wrap items-center gap-2">
+  <input
+    bind:this={input}
+    type="file"
+    accept={PICTURE_TYPES}
+    class="sr-only"
+    tabindex={-1}
+    aria-hidden="true"
+    onchange={picked}
+  />
+  <Button
+    bind:ref={chooser}
+    type="button"
+    variant="outline"
+    size="sm"
+    aria-disabled={busy}
+    onclick={() => !busy && (picture === undefined ? input?.click() : fetched())}
+    >{picture === undefined ? "Choose picture" : "Use as avatar"}</Button
+  >
+  {#if chosen && picture === undefined}
+    <Button type="button" variant="ghost" size="sm" disabled={busy} onclick={reset}>Use generated avatar</Button>
+  {/if}
+  {#if editing === null}<p class="text-muted-foreground w-full text-sm" role="status">{status}</p>{/if}
+</div>
+
+<Dialog.Root open={editing !== null} onOpenChange={(open) => !open && !busy && cancel()}>
+  <Dialog.Content
+    class="sm:max-w-sm"
+    onOpenAutoFocus={(event) => {
+      event.preventDefault();
+      preview?.focus();
+    }}
+    onCloseAutoFocus={(event) => {
+      event.preventDefault();
+      chooser?.focus();
+    }}
+  >
+    <Dialog.Header>
+      <Dialog.Title>Your avatar</Dialog.Title>
+      <Dialog.Description>Drag the picture or use the arrow keys to place it, and zoom to fit.</Dialog.Description>
+    </Dialog.Header>
+    <div class="grid justify-items-center gap-3">
+      <button
+        bind:this={preview}
+        type="button"
+        aria-label="Your new avatar. Drag or use the arrow keys to move the picture; + and − zoom."
+        class="focus-visible:ring-ring block cursor-move touch-none rounded-full outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
+        onkeydown={key}
+        onpointerdown={down}
+        onpointermove={drag}
+        onpointerup={() => (held = null)}
+        onpointercancel={() => (held = null)}
+        {@attach wheel}
+        ><canvas
+          bind:this={canvas}
+          width={SIDE * 2}
+          height={SIDE * 2}
+          class="block rounded-full"
+          style:width="{SIDE}px"
+          style:height="{SIDE}px"
+        ></canvas></button
+      >
+      <label class="grid w-full gap-1 text-sm">
+        <span>Zoom</span>
+        <input
+          type="range"
+          min="1"
+          max={MAX_ZOOM}
+          step="0.01"
+          value={zoom}
+          disabled={busy}
+          oninput={(event) => place({ zoom: Number(event.currentTarget.value) })}
+        />
+      </label>
+      <p class="text-muted-foreground min-h-5 w-full text-sm" role="status">{status}</p>
+    </div>
+    <Dialog.Footer class="sm:justify-between">
+      <Button type="button" variant="ghost" size="sm" disabled={busy} onclick={() => input?.click()}
+        >Choose another</Button
+      >
+      <div class="flex gap-2">
+        <Button type="button" variant="outline" size="sm" disabled={busy} onclick={cancel}>Cancel</Button>
+        <Button type="button" size="sm" disabled={busy} onclick={save}>Save</Button>
+      </div>
+    </Dialog.Footer>
+  </Dialog.Content>
+</Dialog.Root>

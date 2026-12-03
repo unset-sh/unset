@@ -13,7 +13,7 @@
   import { type Snippet, tick } from "svelte";
   import { page } from "$app/state";
   import ActionRows from "#lib/components/shell/action-rows.svelte";
-  import * as ContextMenu from "#lib/components/ui/context-menu/index.js";
+  import * as ContextMenu from "@unset-sh/ui/components/ui/context-menu/index.js";
   import {
     type Collected,
     collect,
@@ -81,7 +81,8 @@
       <div {...framed(props)} class="contents">{@render children()}</div>
     {/snippet}
   </ContextMenu.Trigger>
-  <ContextMenu.Content class="w-56" collisionPadding={8} onCloseAutoFocus={closeFocus}>
+  <!-- Below the pointer, so Bits UI's shift (along the menu's side only) keeps it on a narrow screen; see ActionRows. -->
+  <ContextMenu.Content class="w-56" side="bottom" collisionPadding={8} onCloseAutoFocus={closeFocus}>
     {#if menu !== null}
       <ActionRows Menu={ContextMenu} groups={menu.groups} {run} />
       <ContextMenu.Separator />

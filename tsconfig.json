@@ -1,4 +1,4 @@
 {
   "extends": "./tsconfig.base.json",
-  "include": ["scripts", "deploy/**/*.ts"]
+  "include": ["scripts", "deploy/**/*.ts", "apps/chat-server-policy/test"]
 }

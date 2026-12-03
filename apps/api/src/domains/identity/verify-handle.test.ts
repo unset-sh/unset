@@ -160,7 +160,7 @@ describe("verifyHandle", () => {
   });
 
   test("handle_unavailable_names_the_handle_the_document_claims", async () => {
-    // P3.08s review B1: an outage resolving the handle still read the DID document, so the verdict says which handle
+    // An outage resolving the handle still read the DID document, so the verdict says which handle
     // it claims; a caller holding an older verified handle can then tell an outage from a changed claim.
     const w = world();
     w.answers.txt["_atproto.alice.example.com"] = { kind: "unavailable" };
@@ -318,7 +318,7 @@ describe("verifyHandle", () => {
 });
 
 /**
- * A verifier whose TXT answers wait until the test releases them, so checks overlap (P1.33r). PLC answers with a
+ * A verifier whose TXT answers wait until the test releases them, so checks overlap. PLC answers with a
  * document for whichever DID was asked, claiming alice.example.com: at once, or when released if `holdPlc` is set. The
  * resolver keeps no cache, so only the verifier's sharing is counted.
  */
@@ -405,7 +405,7 @@ describe("verifyHandle shares in-flight checks", () => {
     const { verifyHandle } = w;
     const calls = [A, A, C, C].map((did) => verifyHandle(did));
     await tick();
-    // A shares one check; the map is full, so C's callers each run their own check, as before P1.33r.
+    // A shares one check; the map is full, so C's callers each run their own check, unshared.
     expect(w.calls.txt).toHaveLength(3);
     for (const release of w.held) release(VERIFIED_A);
     expect((await Promise.all(calls)).map((v) => v.status)).toEqual(["verified", "verified", "invalid", "invalid"]);

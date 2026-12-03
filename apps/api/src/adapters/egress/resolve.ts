@@ -1,6 +1,6 @@
-// Resolve once, vet every answer, pin the connection (P1.18). A check alone loses to DNS rebinding, so the request
+// Resolve once, vet every answer, pin the connection. A check alone loses to DNS rebinding, so the request
 // dials the addresses vetted here and never resolves the name again (request.ts). Public names resolve on c-ares, off the
-// libuv threadpool, and tell "no such name" apart (P2.01m, ADR 0013); private names keep `dns.lookup`, which reads
+// libuv threadpool, and tell "no such name" apart; private names keep `dns.lookup`, which reads
 // /etc/hosts. Node v26.10.0 doc/api/dns.md: "Implementation considerations", `Resolver([options])`, "Error codes".
 import { lookup as dnsLookup, NODATA, NOTFOUND, Resolver } from "node:dns/promises";
 import { isIP } from "node:net";
@@ -56,7 +56,7 @@ export type ResolveSeams = {
 };
 
 const DEFAULT_TIMEOUT_MS = 3_000;
-/** Two tries, each given half the budget, so the second fits inside it; the outer race is the hard bound (P2.01k). */
+/** Two tries, each given half the budget, so the second fits inside it; the outer race is the hard bound. */
 const TRIES = 2;
 const NO_SUCH_NAME: ReadonlySet<unknown> = new Set([NOTFOUND, NODATA]);
 
@@ -69,7 +69,7 @@ const familyOf = (address: string): number => (address.includes(":") ? 6 : 4);
 /**
  * Both families in parallel on c-ares. Any answer: their union. "No such name" (NXDOMAIN or NODATA) on both:
  * `egress.dns_no_record`. Any other error on either family: `egress.dns_failed`, even when the other answered, so a
- * partial answer set is never vetted as the whole (architecture ruling 2026-10-06).
+ * partial answer set is never vetted as the whole.
  */
 const caresLookup =
   (timeoutMs: number, create: (options: ResolverOptions) => AddressResolver): Lookup =>
@@ -136,7 +136,7 @@ const isLookupName = (name: string): boolean => name !== "" && ![...name].some((
  * The addresses `host` may be connected to, in resolver order. `allow: "public"`: every answer must be public (one
  * private answer fails the whole lookup, so mixed-answer rebinding fails). `allow: "private"`: every answer must be
  * private or loopback, and not a translated IPv6 form. IP literals skip DNS but are vetted the same way.
- * Errors (NetGuardError): `egress.dns_timeout`, `egress.dns_no_record` (a public name with no address, P2.01m),
+ * Errors (NetGuardError): `egress.dns_timeout`, `egress.dns_no_record` (a public name with no address),
  * `egress.dns_failed` (error, empty or malformed answer, unusable name), `egress.private_address`.
  */
 export function resolveVetted(

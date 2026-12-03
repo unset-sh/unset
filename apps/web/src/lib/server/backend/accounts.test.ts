@@ -160,8 +160,52 @@ describe("backend accounts", () => {
     ]) {
       const callback = over(200, { sessionToken: TOKEN, expiresAt }).accounts;
       await expect(callback.completeSignIn("code=c", NONCE, null, deadline())).rejects.toThrow("service.unavailable");
-      const current = over(200, { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", expiresAt }).accounts;
+      const current = over(200, { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", expiresAt, email: "confirmed" }).accounts;
       await expect(current.memberOf(TOKEN, deadline())).rejects.toThrow("service.unavailable");
+    }
+  });
+
+  test("chat_passkeys_are_listed_and_one_is_removed_by_id", async () => {
+    const passkey = {
+      id: "AAAAAAAAAAAAAAAAAAAAAA",
+      createdAt: "2026-12-02T01:00:00.000Z",
+      lastUsedAt: null,
+      unlocks: true,
+    };
+    const listed = over(200, { data: [passkey] });
+    expect(await listed.accounts.chatPasskeys(TOKEN, deadline())).toEqual({ ok: true, passkeys: [passkey] });
+    expect(listed.seen[0]?.url).toBe("http://backend.internal:3000/me/chat/passkeys");
+    const removed = over(204);
+    expect(await removed.accounts.removeChatPasskey(TOKEN, passkey.id, deadline())).toEqual({ ok: true });
+    expect([removed.seen[0]?.method, removed.seen[0]?.url]).toEqual([
+      "DELETE",
+      `http://backend.internal:3000/me/chat/passkeys/${passkey.id}`,
+    ]);
+    for (const [status, code, expected] of [
+      [403, "passkey_required", "security.passkey_required"],
+      [404, "not_found", "security.not_found"],
+      [503, "chat_unavailable", "chat.unavailable"],
+    ] as const) {
+      const refused = over(status, problem(status, code)).accounts;
+      expect(await refused.removeChatPasskey(TOKEN, passkey.id, deadline())).toEqual({ ok: false, code: expected });
+    }
+  });
+
+  test("chat_history_is_deleted_and_each_refusal_maps", async () => {
+    const deleted = over(204);
+    expect(await deleted.accounts.deleteChatHistory(TOKEN, deadline())).toEqual({ ok: true });
+    expect([deleted.seen[0]?.method, deleted.seen[0]?.url]).toEqual([
+      "DELETE",
+      "http://backend.internal:3000/me/chat/history",
+    ]);
+    for (const [status, code, expected] of [
+      [403, "passkey_required", "security.passkey_required"],
+      [403, "passkey_missing", "chat.history_needs_passkey"],
+      [404, "not_found", "chat.no_history"],
+      [503, "chat_unavailable", "chat.unavailable"],
+    ] as const) {
+      const refused = over(status, problem(status, code)).accounts;
+      expect(await refused.deleteChatHistory(TOKEN, deadline())).toEqual({ ok: false, code: expected });
     }
   });
 
@@ -169,7 +213,7 @@ describe("backend accounts", () => {
     const device = {
       id: "0193b2a8-0000-7000-8000-000000000001",
       current: false,
-      userAgent: "Firefox/140.0",
+      label: "Firefox on Linux",
       createdAt: "2026-11-26T01:00:00.000Z",
       lastActiveAt: "2026-11-26T01:00:00.000Z",
     };
@@ -202,6 +246,41 @@ describe("backend accounts", () => {
       code: "login.session_ended",
       sessionEnded: true,
     });
+  });
+
+  test("delete_account_sends_the_session_and_maps_every_refusal", async () => {
+    const deleted = over(204);
+    expect(await deleted.accounts.deleteAccount(TOKEN, deadline(), false)).toEqual({ ok: true });
+    expect([deleted.seen[0]?.method, deleted.seen[0]?.url, deleted.seen[0]?.headers.get("authorization")]).toEqual([
+      "DELETE",
+      "http://backend.internal:3000/me/account",
+      `Bearer ${TOKEN}`,
+    ]);
+    const withRecords = over(204);
+    await withRecords.accounts.deleteAccount(TOKEN, deadline(), true);
+    expect(withRecords.seen[0]?.url).toBe("http://backend.internal:3000/me/account?records=delete");
+    for (const [status, code, expected] of [
+      [403, "sign_in_again", "account.sign_in_again"],
+      [403, "passkey_required", "security.passkey_required"],
+      [403, "forbidden", "account.forbidden"],
+      [503, "authorization_unavailable", "account.unavailable"],
+      [503, "failed", "account.delete_failed"],
+      [503, "records_failed", "account.records_failed"],
+      [422, "invalid_request", "account.unavailable"],
+    ] as const) {
+      const refused = over(status, problem(status, code)).accounts;
+      expect(await refused.deleteAccount(TOKEN, deadline(), false)).toEqual({ ok: false, code: expected });
+    }
+    expect(await over(401, problem(401, "no_session")).accounts.deleteAccount(TOKEN, deadline(), false)).toEqual({
+      ok: false,
+      code: "login.session_ended",
+      sessionEnded: true,
+    });
+    // A code outside the route's contract, or no answer at all, is unavailable.
+    await expect(
+      over(403, problem(403, "untrusted_origin")).accounts.deleteAccount(TOKEN, deadline(), false),
+    ).rejects.toThrow("service.unavailable");
+    await expect(over(500).accounts.deleteAccount(TOKEN, deadline(), false)).rejects.toThrow("service.unavailable");
   });
 
   test("notifications_reads_the_inbox_and_marks_and_dismisses_by_id", async () => {
@@ -275,13 +354,39 @@ describe("backend accounts", () => {
     ).rejects.toThrow(AppError);
   });
 
+  test("the owner's cards are every card on the page, an unknown one included, and nothing web cannot edit", async () => {
+    const cards = [
+      { kind: "text", text: "", rkey: "3jzfcijpj2z2a", cid: "bafyone" },
+      { kind: "skills", items: [], rkey: "3jzfcijpj2z2b", cid: "baftwo", layout: { x: 0, y: 2, w: 2, h: 1 } },
+      { kind: "unknown", rkey: "3jzfcijpj2z2c", cid: "bafthree", surface: "plain" },
+    ];
+    const { accounts, seen } = over(200, { cards });
+    expect(await accounts.ownCards(TOKEN, deadline())).toEqual({ ok: true, cards });
+    expect(seen[0]?.url).toBe("http://backend.internal:3000/me/page/documents");
+    for (const odd of [
+      { kind: "poll", rkey: "3jzfcijpj2z2d", cid: "baffour" },
+      { kind: "toString", rkey: "3jzfcijpj2z2d", cid: "baffour" },
+      { kind: "skills", items: [], rkey: "", cid: "baffour" },
+      { kind: "skills", items: [], rkey: "3jzfcijpj2z2d", cid: "" },
+    ]) {
+      await expect(over(200, { cards: [odd] }).accounts.ownCards(TOKEN, deadline())).rejects.toThrow(AppError);
+    }
+  });
+
   test("a public profile is read with no session", async () => {
     const profile = { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", handle: "handle.invalid", displayName: "Ada" };
-    const documents = [{ text: "A day on the coast." }];
-    const { accounts, seen } = over(200, { ...profile, documents });
-    expect(await accounts.publicProfile(profile.did, deadline())).toEqual({ ok: true, profile, documents });
+    const cards = [
+      { kind: "text", text: "A day on the coast." },
+      { kind: "skills", items: ["Svelte"], layout: { x: 0, y: 2, w: 2, h: 1 } },
+    ];
+    const search = { indexable: true, title: "Ada — notes" };
+    const { accounts, seen } = over(200, { ...profile, cards, search });
+    expect(await accounts.publicProfile(profile.did, deadline())).toEqual({ ok: true, profile, cards, search });
     expect(seen[0]?.headers.has("authorization")).toBe(false);
     expect(seen[0]?.url).toBe(`http://backend.internal:3000/users/${encodeURIComponent(profile.did)}/profile`);
+    await expect(
+      over(200, { ...profile, cards: [{ kind: "text", text: " " }] }).accounts.publicProfile("x", deadline()),
+    ).rejects.toThrow(AppError);
     const missing = over(404, problem(404, "not_found")).accounts;
     expect(await missing.publicProfile("missing.example", deadline())).toEqual({ ok: false, code: "http.not_found" });
     await expect(over(400, problem(400, "invalid_request")).accounts.publicProfile("x", deadline())).resolves.toEqual({
@@ -296,13 +401,136 @@ describe("backend accounts", () => {
     });
   });
 
+  test("search_choices_are_read_and_saved_with_the_session_and_each_refusal_is_mapped", async () => {
+    const choices = { searchEngines: true, aiSearch: false, title: "Ada" };
+    const read = over(200, choices);
+    expect(await read.accounts.searchChoices(TOKEN, deadline())).toEqual({ ok: true, choices });
+    expect(read.seen[0]?.url).toBe("http://backend.internal:3000/me/discoverability");
+    expect(read.seen[0]?.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
+    const saved = over(200, choices);
+    expect(await saved.accounts.setSearchChoices(TOKEN, choices, deadline())).toEqual({ ok: true, choices });
+    expect(saved.seen[0]).toMatchObject({ method: "PUT", body: choices });
+    const tooLong = over(400, { ...problem(400, "text_too_long"), field: "title" });
+    expect(await tooLong.accounts.setSearchChoices(TOKEN, choices, deadline())).toEqual({
+      ok: false,
+      code: "profile.too_long",
+      field: "title",
+    });
+    for (const [status, code, mapped] of [
+      [401, "no_session", "login.session_ended"],
+      [403, "forbidden", "profile.forbidden"],
+      [503, "authorization_unavailable", "discoverability.unavailable"],
+      [400, "text_invalid", "profile.invalid"],
+      [500, "failed", "discoverability.unavailable"],
+    ] as const) {
+      const refused = await over(status, problem(status, code)).accounts.setSearchChoices(TOKEN, choices, deadline());
+      expect(refused).toMatchObject({ ok: false, code: mapped });
+    }
+    await expect(over(409, problem(409, "conflict")).accounts.searchChoices(TOKEN, deadline())).rejects.toThrow(
+      "service.unavailable",
+    );
+  });
+
+  test("the_listing_is_read_with_no_session_and_any_failure_throws", async () => {
+    const members = [{ did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", handle: "ada.example.com" }];
+    const { accounts, seen } = over(200, { data: members });
+    expect(await accounts.listedMembers("ai-search", deadline())).toEqual(members);
+    expect(seen[0]?.url).toBe("http://backend.internal:3000/discoverable-profiles?for=ai-search");
+    expect(seen[0]?.headers.has("authorization")).toBe(false);
+    for (const [status, code] of [
+      [503, "authorization_unavailable"],
+      [500, "failed"],
+      [404, "not_found"],
+    ] as const) {
+      await expect(
+        over(status, problem(status, code)).accounts.listedMembers("search-engines", deadline()),
+      ).rejects.toThrow(AppError);
+    }
+  });
+
+  test("a_library_image_is_its_bytes_from_the_address_with_no_session", async () => {
+    const file = new Uint8Array([82, 73, 70, 70, 8, 0, 0, 0, 87, 69, 66, 80]);
+    const image = {
+      did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
+      rkey: "3jzfcijpj2z2i",
+      cid: "bafyreihldkhcwijkde7gx4rpkkuw7pl6lbyu5gieunyc7ihactn5bkd2nm",
+    };
+    const seen: string[] = [];
+    const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      seen.push(String(input));
+      expect(new Headers(init?.headers).has("authorization")).toBe(false);
+      return new Response(file, { headers: { "content-type": "application/octet-stream" } });
+    }) as typeof fetch;
+    const accounts = createBackendAccounts({ url: "http://backend.internal:3000", fetcher });
+    const read = await accounts.libraryImage(image, deadline());
+    expect(read.ok && new Uint8Array(read.bytes)).toEqual(file);
+    expect(seen).toEqual([
+      `http://backend.internal:3000/users/${encodeURIComponent(image.did)}/images/${image.rkey}/${image.cid}`,
+    ]);
+    expect(await over(404, problem(404, "not_found")).accounts.libraryImage(image, deadline())).toEqual({
+      ok: false,
+      code: "http.not_found",
+    });
+    expect(await over(502, problem(502, "failed")).accounts.libraryImage(image, deadline())).toEqual({
+      ok: false,
+      code: "service.unavailable",
+    });
+    // A JSON answer to an image is out of contract.
+    await expect(over(200, { bytes: [] }).accounts.libraryImage(image, deadline())).rejects.toThrow(AppError);
+  });
+
   test("calls_for_a_member_send_the_token_as_a_bearer_and_no_cookie", async () => {
-    const session = { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", expiresAt: EXPIRES_AT };
+    const session = { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", expiresAt: EXPIRES_AT, email: "unconfirmed" };
     const { accounts, seen } = over(200, session);
     expect(await accounts.memberOf(TOKEN, deadline())).toEqual(session);
     expect(seen[0]?.url).toBe("http://backend.internal:3000/me/session");
     expect(seen[0]?.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
     expect(seen[0]?.headers.has("cookie")).toBe(false);
+  });
+
+  test("member_of_carries_the_email_status_and_refuses_one_outside_the_contract", async () => {
+    const did = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+    for (const email of ["confirmed", "unconfirmed", "unknown"]) {
+      expect(await over(200, { did, expiresAt: EXPIRES_AT, email }).accounts.memberOf(TOKEN, deadline())).toEqual({
+        did,
+        expiresAt: EXPIRES_AT,
+        email,
+      });
+    }
+    // An older backend without the field, or a value it does not declare: unavailable, never a guess.
+    for (const email of [undefined, "verified", true]) {
+      await expect(
+        over(200, { did, expiresAt: EXPIRES_AT, email }).accounts.memberOf(TOKEN, deadline()),
+      ).rejects.toThrow("service.unavailable");
+    }
+  });
+
+  test("check_email_asks_backend_with_the_bearer_and_maps_every_refusal", async () => {
+    const { accounts, seen } = over(200, { email: "confirmed" });
+    expect(await accounts.checkEmail(TOKEN, deadline())).toEqual({ ok: true, email: "confirmed" });
+    expect(seen[0]?.method).toBe("POST");
+    expect(seen[0]?.url).toBe("http://backend.internal:3000/me/email/check");
+    expect(seen[0]?.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
+    expect(await over(401, problem(401, "no_session")).accounts.checkEmail(TOKEN, deadline())).toEqual({
+      ok: false,
+      code: "login.session_ended",
+      sessionEnded: true,
+    });
+    for (const [status, code] of [
+      [503, "pds_unreachable"],
+      [500, "failed"],
+    ] as const) {
+      expect(await over(status, problem(status, code)).accounts.checkEmail(TOKEN, deadline())).toEqual({
+        ok: false,
+        code: "email.unavailable",
+      });
+    }
+    await expect(over(200, { email: "maybe" }).accounts.checkEmail(TOKEN, deadline())).rejects.toThrow(
+      "service.unavailable",
+    );
+    await expect(over(403, problem(403, "untrusted_origin")).accounts.checkEmail(TOKEN, deadline())).rejects.toThrow(
+      "service.unavailable",
+    );
   });
 
   test("member_of_is_null_for_no_session_and_throws_when_backend_cannot_say", async () => {
@@ -423,5 +651,99 @@ describe("backend accounts", () => {
     await expect(refused).rejects.toThrow("service.unavailable");
     await expect(down.memberOf(TOKEN, deadline())).rejects.toThrow("service.unavailable");
     expect(await down.signOut(TOKEN, deadline())).toEqual({ ok: false, code: "logout.failed" });
+  });
+
+  test("a_picture_goes_as_its_bytes_with_the_bearer_and_comes_back_as_a_draft", async () => {
+    const draft = { id: "0b9c4f9e-3a52-4d8e-9a7f-1c2d3e4f5a6b", width: 2560, height: 1440 };
+    const { accounts, seen } = over(201, draft);
+    const bytes = new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])], { type: "image/jpeg" });
+    const signal = deadline();
+    expect(await accounts.uploadImage(TOKEN, bytes, signal)).toEqual({ ok: true, draft });
+    expect(seen[0]?.url).toBe("http://backend.internal:3000/me/images");
+    expect(seen[0]?.method).toBe("POST");
+    expect(seen[0]?.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
+    expect(seen[0]?.headers.get("content-type")).toBe("application/octet-stream");
+    expect(seen[0]?.headers.has("cookie")).toBe(false);
+    expect(seen[0]?.body).toBe(bytes);
+    expect(seen[0]?.signal).toBe(signal);
+  });
+
+  test("each_picture_refusal_is_mapped_and_an_answer_outside_the_contract_is_unavailable", async () => {
+    for (const [status, code, mapped] of [
+      [401, "no_session", { ok: false, code: "login.session_ended", sessionEnded: true }],
+      [401, "session_ended", { ok: false, code: "login.session_ended", sessionEnded: true }],
+      [403, "forbidden", { ok: false, code: "picture.forbidden" }],
+      [403, "uploads_off", { ok: false, code: "picture.off" }],
+      [413, "too_large", { ok: false, code: "picture.too_large" }],
+      [413, "payload_too_large", { ok: false, code: "picture.too_large" }],
+      [422, "unsupported", { ok: false, code: "picture.unsupported" }],
+      [422, "animated", { ok: false, code: "picture.animated" }],
+      [422, "unreadable", { ok: false, code: "picture.unreadable" }],
+      [422, "too_detailed", { ok: false, code: "picture.too_detailed" }],
+      [422, "refused", { ok: false, code: "picture.refused" }],
+      [422, "invalid_request", { ok: false, code: "picture.unsupported" }],
+      [429, "too_many", { ok: false, code: "picture.too_many" }],
+      [503, "busy", { ok: false, code: "picture.busy" }],
+      [503, "unavailable", { ok: false, code: "picture.unavailable" }],
+      [503, "authorization_unavailable", { ok: false, code: "picture.unavailable" }],
+      [500, "failed", { ok: false, code: "picture.unavailable" }],
+    ] as const) {
+      expect(
+        await over(status, problem(status, code)).accounts.uploadImage(
+          TOKEN,
+          new Blob([new Uint8Array(1)]),
+          deadline(),
+        ),
+      ).toEqual(mapped);
+    }
+    for (const [status, body] of [
+      [403, problem(403, "untrusted_origin")],
+      [201, { id: "not-a-uuid", width: 1, height: 1 }],
+      [201, { id: "0b9c4f9e-3a52-4d8e-9a7f-1c2d3e4f5a6b", width: 9999, height: 1 }],
+      [500, "not json"],
+    ] as const) {
+      await expect(
+        over(status, body).accounts.uploadImage(TOKEN, new Blob([new Uint8Array(1)]), deadline()),
+      ).rejects.toThrow("service.unavailable");
+    }
+  });
+
+  test("a_save_from_a_sign_in_without_picture_scopes_asks_to_sign_in_again", async () => {
+    const { accounts } = over(403, problem(403, "scope_missing"));
+    expect(await accounts.saveDocuments(TOKEN, [], deadline())).toEqual({ ok: false, code: "profile.sign_in_again" });
+  });
+
+  test("search_people_sends_the_query_or_none_and_maps_its_refusals", async () => {
+    const ada = { did: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", handle: "ada.test", displayName: "Ada" };
+    const found = over(200, { data: [ada] });
+    expect(await found.accounts.searchPeople(TOKEN, deadline(), "ada")).toEqual({ ok: true, results: [ada] });
+    expect(await found.accounts.searchPeople(TOKEN, deadline(), null)).toEqual({ ok: true, results: [ada] });
+    expect(found.seen.map((request) => request.url)).toEqual([
+      "http://backend.internal:3000/search/people?q=ada",
+      "http://backend.internal:3000/search/people",
+    ]);
+    expect(await over(503, problem(503, "search_unavailable")).accounts.searchPeople(TOKEN, deadline(), "x")).toEqual({
+      ok: false,
+      code: "people.unavailable",
+    });
+  });
+
+  test("search_web_sends_the_query_and_maps_its_refusals", async () => {
+    const result = { title: "Bun", url: "https://bun.sh/", snippet: "A runtime" };
+    const found = over(200, { data: [result] });
+    expect(await found.accounts.searchWeb(TOKEN, deadline(), "a&b c")).toEqual({ ok: true, results: [result] });
+    expect([found.seen[0]?.url, found.seen[0]?.headers.get("authorization")]).toEqual([
+      "http://backend.internal:3000/search/web?q=a%26b%20c",
+      `Bearer ${TOKEN}`,
+    ]);
+    expect(await over(503, problem(503, "search_unavailable")).accounts.searchWeb(TOKEN, deadline(), "x")).toEqual({
+      ok: false,
+      code: "search.unavailable",
+    });
+    expect(await over(401, problem(401, "no_session")).accounts.searchWeb(TOKEN, deadline(), "x")).toEqual({
+      ok: false,
+      code: "login.session_ended",
+      sessionEnded: true,
+    });
   });
 });

@@ -23,18 +23,30 @@ skills are evidence, not permission to expand the task.
 `AGENTS.md` is the shared instruction source; each `CLAUDE.md` imports its adjacent `AGENTS.md`. Edit instructions
 with [writing-for-agents](.agents/skills/writing-for-agents/SKILL.md).
 
-| Scope                                              | Ownership                                                            |
-| -------------------------------------------------- | -------------------------------------------------------------------- |
-| [apps/web](apps/web/AGENTS.md)                     | SvelteKit screens, SSR, web sessions and browser/device integrations |
-| [apps/api](apps/api/AGENTS.md)                     | Product operations, Elysia contracts, adapters and migrations        |
-| [packages/access](packages/access/AGENTS.md)       | OpenFGA model and `may()`                                            |
-| [packages/db](packages/db/AGENTS.md)               | Shared Drizzle schema and database helpers                           |
-| [packages/lexicons](packages/lexicons/AGENTS.md)   | `sh.unset.*` schemas and generated AT Protocol code                  |
-| [packages/brand](packages/brand/AGENTS.md)         | Visual contract, assets, guide and component gallery                 |
-| [packages/rendering](packages/rendering/AGENTS.md) | Deterministic images and embeds                                      |
-| [deploy](deploy/AGENTS.md)                         | Services, environment topology and rollout                           |
-| [.github/workflows](.github/workflows/AGENTS.md)   | Project CI callers; shared implementation belongs to tooling         |
-| [.agents](.agents/AGENTS.md)                       | Skills, specialists, MCP setup and pinned sources                    |
+| Scope                                                            | Ownership                                                             |
+| ---------------------------------------------------------------- | --------------------------------------------------------------------- |
+| [apps/web](apps/web/AGENTS.md)                                   | SvelteKit screens, SSR, web sessions and browser/device integrations  |
+| [apps/api](apps/api/AGENTS.md)                                   | Product operations, Elysia contracts, adapters and migrations         |
+| [apps/chat](apps/chat/AGENTS.md)                                 | The chat page on unset.cc: its screens and in-browser encryption      |
+| [apps/chat-door](apps/chat-door/AGENTS.md)                       | unset.cc's sign-in, browser list, lock keys, chat page and count      |
+| [apps/chat-server-policy](apps/chat-server-policy/AGENTS.md)     | The Synapse image, its encrypted-DM room policy and ticket sign-in    |
+| [apps/image-worker](apps/image-worker/AGENTS.md)                 | Decoding uploaded pictures into library WebP, apart from every secret |
+| [apps/indexer](apps/indexer/AGENTS.md)                           | The AppView's index of members' public records, fed by Tap            |
+| [packages/authz](packages/authz/AGENTS.md)                       | OpenFGA model and `may()`                                             |
+| [packages/avatar](packages/avatar/AGENTS.md)                     | Generated `ascii-framed-v1` avatar from a DID                         |
+| [packages/card-grid](packages/card-grid/AGENTS.md)               | Card board columns and per-kind card size limits                      |
+| [packages/chat-envelope](packages/chat-envelope/AGENTS.md)       | Signed, single-use envelopes between the chat services                |
+| [packages/db](packages/db/AGENTS.md)                             | Shared Drizzle schema and database helpers                            |
+| [packages/lex](packages/lex/AGENTS.md)                           | `sh.unset.*` schemas and generated AT Protocol code                   |
+| [packages/picture-metadata](packages/picture-metadata/AGENTS.md) | Stripping a picture's metadata on the device before upload            |
+| [packages/brand](packages/brand/AGENTS.md)                       | Visual contract, assets, guide and component gallery                  |
+| [packages/rendering](packages/rendering/AGENTS.md)               | Deterministic images and embeds                                       |
+| [packages/seal](packages/seal/AGENTS.md)                         | Sealing stored secrets to their column and row                        |
+| [packages/server-kit](packages/server-kit/AGENTS.md)             | Config loader and structured logger the API and web share             |
+| [packages/ui](packages/ui/AGENTS.md)                             | The shadcn-svelte components web and chat share, pinned to brand      |
+| [deploy](deploy/AGENTS.md)                                       | Services, environment topology and rollout                            |
+| [.github/workflows](.github/workflows/AGENTS.md)                 | Project CI callers; shared implementation belongs to tooling          |
+| [.agents](.agents/AGENTS.md)                                     | Skills, specialists, MCP setup and pinned sources                     |
 
 Worker and mobile apps are planned. Create a folder with its first real responsibility. PDS image
 customization, shared automation and organisation policy have other owners; identify cross-repository
@@ -98,6 +110,9 @@ profiles and Context7 rules are in [.agents/tools/README.md](.agents/tools/READM
   by hand only when none does, and say in the PR which feature you checked and why it falls short. Prefer official
   integrations and generators over replacements. Leave no dead code: delete what your change makes unused, and use
   `bun run lint` (unused variables and imports) and `bun run unused` (unused files, exports and dependencies) before searching by hand. Use kebab-case paths except framework, protocol and upstream names.
+- Code two workspaces need lives once, in a package under `packages/` that each depends on with `workspace:*`. Never
+  copy a file between apps; move it to an existing package that owns that concern, or add one (CI job, Dockerfiles,
+  knip and the scope table above), as `packages/server-kit` does for the config loader and logger.
 - API domains own product rules; modules validate requests and call ports; adapters own framework,
   database and vendor integrations; the composition root wires known dependencies. Add abstractions for
   present responsibilities. Keep vendor types/errors inside their owning adapter and maintain the
@@ -110,13 +125,14 @@ profiles and Context7 rules are in [.agents/tools/README.md](.agents/tools/READM
 - Name each fact's source of truth, permitted writers and public/private classification. Distinguish
   authoritative application data, PDS records and derived AppView/OpenFGA projections. A database
   transaction does not make cross-system writes atomic; handle concurrency, partial failure and recovery.
-- AT Protocol uses Lexicon/XRPC. Messaging preserves separate origins, sessions and device-held keys;
-  Matrix remains a planned integration. Object storage uses the S3 adapter; the
+- AT Protocol uses Lexicon/XRPC. Messaging runs on Matrix (Synapse, apps/chat-server-policy) behind the chat door
+  on its own origin, and preserves separate origins, sessions and device-held keys. Chat's encrypted attachments are the
+  first files stored: Synapse keeps them in RustFS through its S3 provider. The
   [RustFS guide](deploy/services/rustfs/AGENTS.md) records the open provider decision.
 - Independent background work belongs at the planned worker boundary with bounded retries, idempotency,
   backoff, timeouts, concurrency limits, duplicate handling, recovery and non-sensitive telemetry.
-  Two narrow housekeeping exceptions run in the API at startup and hourly: expired OAuth state, and
-  notification entries past the inbox's 30-day keep window. Expiry stays enforced while cleanup is paused.
+  Three narrow housekeeping exceptions run in the API at startup and hourly: expired OAuth state,
+  notification entries past the inbox's 30-day keep window, and expired sessions with the grants they leave. Expiry stays enforced while cleanup is paused.
 
 ## Runtime, privacy and operations
 

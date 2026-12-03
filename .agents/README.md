@@ -58,7 +58,7 @@ no AWS account or operational MCP. Folder-specific task routing lives in each fi
 The official `shadcn-svelte` skill is installed unchanged and is the selected
 guidance for the brand rework. AT Protocol provides `lex-setup`, `lex-schema`,
 `lex-data` and `lex-client`, also installed unchanged. Scoped instructions in
-`packages/brand/`, `apps/web/` and `packages/lexicons/` connect this guidance to
+`packages/brand/`, `apps/web/` and `packages/lex/` connect this guidance to
 the current implementation. The brand rework and any client migration have not
 been implemented by installing the skills.
 
@@ -174,7 +174,7 @@ in the client. Installation alone does not prove either.
 - `shadcn-svelte` needs its CLI for registry and component commands. Its upstream
   files and tool declarations are preserved; the pinned CLI is installed under `tools/`.
 - AT Protocol skills include upstream monorepo paths and sibling references.
-  Follow `packages/lexicons/AGENTS.md` for current Bun commands, committed output
+  Follow `packages/lex/AGENTS.md` for current Bun commands, committed output
   and package boundaries; installing client guidance does not migrate the API.
 - Microsoft TypeScript guidance preserves the existing TypeScript 6 compiler API
   and TypeScript 7 checker split. Setup, upgrades and project-reference migrations

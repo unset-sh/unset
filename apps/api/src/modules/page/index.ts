@@ -1,19 +1,39 @@
-// The caller's main page: who sees their profile. Each route asks the authorizer before it acts (agent-kit org-0018,
-// org-0022); choosing who sees the profile is changing it, so the routes ask about the profile.
-import { Elysia } from "elysia";
-import { type Authorizer, ownProfile, principalOf } from "../../domains/access/index.ts";
+// The caller's main page: who sees their profile. Each route asks the authorizer before it acts; choosing who sees the profile is changing it, so the routes ask about the profile.
+import { Elysia, t } from "elysia";
+import { authz } from "../../server/authz.ts";
+import type { Authorizer } from "../../domains/authz/index.ts";
+import type { Did } from "../../domains/identity/index.ts";
 import type { CardRepo } from "../../domains/profile/card-repo.ts";
-import { readOwnedDocuments, saveOwnedDocuments } from "../../domains/profile/own-documents.ts";
+import { type PictureFiles, rehomeCards, setCardVisibility } from "../../domains/profile/card-visibility.ts";
+import type { LibraryImagesPort, PrivateImagesPort } from "../images/index.ts";
+import type { ProfilesPort } from "../profile/service.ts";
+import { addPicture, deletePicture, listPictures } from "../../domains/profile/pictures.ts";
+import {
+  type DraftPictures,
+  inReadingOrder,
+  readOwnedDocuments,
+  saveOwnedPages,
+} from "../../domains/profile/own-documents.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
 import type { SessionsPort } from "../session/service.ts";
 import {
   BadBody,
+  CardMissing,
+  CardVisibilityAnswer,
+  CardVisibilityBody,
+  CardVisibilityParams,
   DocumentEditBody,
   OwnedDocumentsBody,
   PageBody,
   PageEditBody,
   PageRefused,
+  NewPictureAnswer,
+  NewPictureBody,
+  NewPictureRefused,
+  PictureConflict,
+  PictureParams,
+  PicturesBody,
   ReadFailed,
   SavedDocumentsBody,
   WriteConflict,
@@ -25,22 +45,48 @@ export type PageDeps = {
   readonly sessions: Pick<SessionsPort, "current">;
   readonly pages: PagesPort;
   readonly cards: CardRepo;
+  /** The same over the member's personal space, where their private cards live (adapters/atproto/pds/space-repo.ts). */
+  readonly privateCards: CardRepo;
+  /** The member's uploaded drafts (domains/image/upload.ts), which a content write may publish. */
+  readonly images: DraftPictures;
   readonly authorizer: Authorizer;
+  /**
+   * Copies the page into its audience's space when it is for followers, friends or the people chosen, and empties
+   * the others (domains/profile/audience.ts). False when it could not; the next save tries again.
+   */
+  readonly audiences: { publish(did: Did): Promise<boolean> };
+  /** A card's pictures move with it between the repo and the space, read from wherever they are now. */
+  readonly libraryImages: Pick<LibraryImagesPort, "read">;
+  readonly privateImages: PrivateImagesPort;
+  /** A picture deleted while it is the avatar takes the avatar back to the generated one first. */
+  readonly profiles: Pick<ProfilesPort, "get" | "edit">;
 };
 
-/** What each route needs before it runs (src/server/internal-api.ts `ROUTE_ACCESS`). */
-export const PAGE_ACCESS = {
-  "GET /me/page": { resource: "profile", action: "read" },
-  "GET /me/page/documents": { resource: "profile", action: "read" },
-  "PATCH /me/page": { resource: "profile", action: "update" },
-  "PATCH /me/page/documents": { resource: "profile", action: "update" },
-} as const;
-
-export function pageRoutes({ sessions, pages, cards, authorizer }: PageDeps) {
+export function pageRoutes({
+  sessions,
+  pages,
+  cards,
+  privateCards,
+  images,
+  authorizer,
+  audiences,
+  libraryImages,
+  privateImages,
+  profiles,
+}: PageDeps) {
+  const pictureFiles: PictureFiles = {
+    async read(store, did, rkey, cid) {
+      const read =
+        store === "public" ? await libraryImages.read(did, rkey, cid) : await privateImages.read(did, rkey, cid);
+      return read.ok ? read.bytes : undefined;
+    },
+  };
   return new Elysia({ name: "page" })
+    .use(authz({ sessions, authorizer }))
     .get(
       "/me/page/documents",
       {
+        authz: { resource: "profile", action: "read" },
         response: {
           200: OwnedDocumentsBody,
           401: PageRefused[401],
@@ -50,21 +96,23 @@ export function pageRoutes({ sessions, pages, cards, authorizer }: PageDeps) {
           ...ALWAYS,
         },
         detail: {
-          summary: "The caller's markdown cards",
+          summary: "The caller's cards",
           description:
-            "Reads the caller's main page and the markdown cards it lists, including a page that is not public. " +
-            "Each document carries the card's record key and the CID a later save must swap on.",
+            "Reads the caller's main page and the cards it lists, including a page that is not public. `cards` " +
+            "holds every card a reader would show, in page order, in the public profile's shape (`kind`, `surface`, " +
+            "the typed body, `layout`), each with its record key and the CID a later save must swap on.",
           tags: ["page"],
         },
       },
-      async ({ request, status }) => {
-        const session = await sessions.current(request.headers);
-        if (session === null) return status(401, problem(401, "no_session"));
-        const decision = await authorizer.may(principalOf(session), "read", ownProfile(session.did));
-        if (decision === "unavailable") return status(503, problem(503, "authorization_unavailable"));
-        if (decision === "deny") return status(403, problem(403, "forbidden"));
-        const result = await readOwnedDocuments(cards, session.did);
-        if (result.ok) return { documents: result.documents.map((document) => ({ ...document })) };
+      async ({ session, status }) => {
+        const read = await readOwnedDocuments(cards, session.did);
+        // A grant without the space permission has no private cards to show: it could never have made one.
+        const space = read.ok ? await readOwnedDocuments(privateCards, session.did) : read;
+        const result = !space.ok && space.reason === "scope_missing" ? read : space;
+        if (read.ok && result.ok) {
+          return { cards: inReadingOrder(read.cards, space.ok ? space.cards : []).map((card) => ({ ...card })) };
+        }
+        if (result.ok) return status(502, problem(502, "failed"));
         const { reason } = result;
         switch (reason) {
           case "session_ended":
@@ -80,9 +128,76 @@ export function pageRoutes({ sessions, pages, cards, authorizer }: PageDeps) {
         }
       },
     )
+    .put(
+      "/me/page/cards/:rkey/visibility",
+      {
+        authz: { resource: "profile", action: "update" },
+        parse: "json",
+        params: CardVisibilityParams,
+        body: CardVisibilityBody,
+        response: {
+          200: CardVisibilityAnswer,
+          401: PageRefused[401],
+          403: PageRefused[403],
+          404: CardMissing,
+          409: WriteConflict,
+          502: WriteFailed,
+          503: PageRefused[503],
+          ...ALWAYS,
+          400: BadBody,
+        },
+        detail: {
+          summary: "Choose who sees one of the caller's cards",
+          description:
+            "Sets the card's own level (`public`, `signed-in`, `owner-only`, or null to follow the page's). A card " +
+            "whose level, against the page's, is not public is moved into the caller's personal space; a public one " +
+            "back into their repo: written in the new place first, then deleted from the old. Its pictures go with it, " +
+            "and a picture no other public card shows leaves the repo. `failed`: a picture could not be read. `conflict`: the card " +
+            "is no longer at `cid`. `scope_missing`: the sign-in predates the space permission; sign in again.",
+          tags: ["page"],
+        },
+      },
+      async ({ session, params, body, status }) => {
+        const result = await setCardVisibility(
+          { public: cards, private: privateCards },
+          session.did,
+          params.rkey,
+          body.cid,
+          body.visibility,
+          new Date().toISOString(),
+          pictureFiles,
+        );
+        if (result.ok) {
+          // A card for signed-in members reaches them through the page's viewer tuples, recorded here if never before.
+          if (result.visibility === "signed-in") await pages.sync(session.did);
+          await audiences.publish(session.did);
+          return { cid: result.cid, ...(result.visibility === undefined ? {} : { visibility: result.visibility }) };
+        }
+        const { reason } = result;
+        switch (reason) {
+          case "session_ended":
+            return status(401, problem(401, reason));
+          case "scope_missing":
+            return status(403, problem(403, reason));
+          case "not_found":
+            return status(404, problem(404, reason));
+          case "conflict":
+            return status(409, problem(409, reason));
+          case "failed":
+          case "page_invalid":
+          case "unconfirmed":
+            return status(502, problem(502, "failed"));
+          case "pds_unreachable":
+            return status(503, problem(503, reason));
+          default:
+            return unreachable(reason);
+        }
+      },
+    )
     .patch(
       "/me/page/documents",
       {
+        authz: { resource: "profile", action: "update" },
         parse: "json",
         body: DocumentEditBody,
         response: {
@@ -94,13 +209,37 @@ export function pageRoutes({ sessions, pages, cards, authorizer }: PageDeps) {
           400: BadBody,
         },
         detail: {
-          summary: "Save markdown the caller changed",
+          summary: "Save the cards the caller changed",
           description:
             "One com.atproto.repo.applyWrites commit of the records that changed, swapped on the repo commit read " +
             "before them, so a write in between refuses it. Each named card's stored CID must still be the one the " +
-            "editor opened. A text or `surface` change updates that card. `delete: true` deletes it and removes its " +
-            "page entries. `place: true`, with a rkey, CID and an optional `layout`, places the card without writing its " +
-            "record, so a save that only moves cards does not send their text. An empty rkey, with an empty CID, creates a card and adds it to the page in that same " +
+            "editor opened. A text or `surface` change updates that markdown card. `delete: true` deletes a " +
+            "card of any kind and removes its page entries. `place: true`, with a rkey, CID and an optional " +
+            "`layout`, places a card of any kind without writing its record, so a save that only moves cards " +
+            "does not send their content. `restyle: true`, with a rkey, CID, `surface` and an optional " +
+            "`layout`, places a card of any kind and writes its record with only `surface` changed; a surface " +
+            "its kind does not offer (filled on pictures or code), or a kind this version does not know, is " +
+            "`surface_invalid`. `content`, with a rkey and CID, writes the content of a card of any kind but " +
+            "markdown in the shape the read gives it (`kind` and its body, without `surface`), and places the card " +
+            "as `place` does. The body replaces every field the read shows, each item, button and image whole; a " +
+            "link, or a project item's address, that is not http or https, which the read leaves out, is dropped. " +
+            "The record's other fields, the " +
+            "content's other keys and contact buttons of a kind this version does not know are kept, the buttons " +
+            "after the written ones. Its kind must be the stored card's (`kind_mismatch`). An image use names a " +
+            "library image already on the card (`image_new` otherwise), or a draft from `POST /me/images` as " +
+            "`{draft, alt, crop?}`: the save sends the draft's file to the caller's PDS and creates its library " +
+            "image (sh.unset.embed.image) in the same commit as the card, one image per draft however often it is " +
+            "used. A draft that expired or is not the caller's is `image_draft_missing`; a draft store that does not " +
+            "answer leaves the card unsaved. A picture is listed once " +
+            "(`image_repeat`): a pictures card stored with the same picture twice refuses every change that keeps " +
+            "both until the duplicate is removed. The whole record is checked against the lexicon; a refusal names the first refused " +
+            "`field` inside the content (`title`, `items/2/uri`, `buttons/0/address`, `images/1/alt`, `cover`): a " +
+            "link that is not http or https (`uri_scheme`), an email that is not one plain address " +
+            "(`email_invalid`), a lexicon length (`text_too_long`, `list_too_long`) or another lexicon rule, such " +
+            "as a `publishedAt` that is not a datetime (`content_invalid`). Content sent back as it was read " +
+            "writes nothing. A layout the save " +
+            "changes must fit the board at that card's kind's sizes " +
+            "(`layout_invalid`). An empty rkey, with an empty CID, creates a card and adds it to the page in that same " +
             "commit; a page that cannot list it refuses it (`page_full`, `page_invalid`). The page is rewritten only " +
             "when its entries change: the named cards fill, in the request's order, the places they held (new cards " +
             "go last), `layout` replaces an entry's layout (`null` removes it, absent keeps it), and every entry the " +
@@ -112,12 +251,7 @@ export function pageRoutes({ sessions, pages, cards, authorizer }: PageDeps) {
           tags: ["page"],
         },
       },
-      async ({ request, body, status }) => {
-        const session = await sessions.current(request.headers);
-        if (session === null) return status(401, problem(401, "no_session"));
-        const decision = await authorizer.may(principalOf(session), "update", ownProfile(session.did));
-        if (decision === "unavailable") return status(503, problem(503, "authorization_unavailable"));
-        if (decision === "deny") return status(403, problem(403, "forbidden"));
+      async ({ session, body, status }) => {
         const seen = new Set<string>();
         // A new card (empty rkey) has no CID yet; a known card names the CID the editor opened, once, so a card is
         // never both edited and deleted.
@@ -127,7 +261,14 @@ export function pageRoutes({ sessions, pages, cards, authorizer }: PageDeps) {
           }
           seen.add(rkey);
         }
-        const result = await saveOwnedDocuments(cards, session.did, body.documents, new Date().toISOString());
+        const result = await saveOwnedPages(
+          { public: cards, private: privateCards },
+          session.did,
+          body.documents,
+          new Date().toISOString(),
+          images,
+        );
+        await audiences.publish(session.did);
         return {
           saved: result.saved.map((document) => ({ ...document })),
           deleted: result.deleted.map((document) => ({ ...document })),
@@ -141,6 +282,7 @@ export function pageRoutes({ sessions, pages, cards, authorizer }: PageDeps) {
     .get(
       "/me/page",
       {
+        authz: { resource: "profile", action: "read" },
         response: {
           200: PageBody,
           401: PageRefused[401],
@@ -157,14 +299,11 @@ export function pageRoutes({ sessions, pages, cards, authorizer }: PageDeps) {
           tags: ["page"],
         },
       },
-      async ({ request, status }) => {
-        const session = await sessions.current(request.headers);
-        if (session === null) return status(401, problem(401, "no_session"));
-        const decision = await authorizer.may(principalOf(session), "read", ownProfile(session.did));
-        if (decision === "unavailable") return status(503, problem(503, "authorization_unavailable"));
-        if (decision === "deny") return status(403, problem(403, "forbidden"));
+      async ({ session, status }) => {
         const result = await pages.get(session.did);
-        if (result.ok) return { visibility: result.visibility };
+        if (result.ok) {
+          return { visibility: result.visibility, ...(result.chosen === undefined ? {} : { chosen: result.chosen }) };
+        }
         const { reason } = result;
         switch (reason) {
           case "session_ended":
@@ -183,6 +322,7 @@ export function pageRoutes({ sessions, pages, cards, authorizer }: PageDeps) {
     .patch(
       "/me/page",
       {
+        authz: { resource: "profile", action: "update" },
         parse: "json",
         body: PageEditBody,
         response: {
@@ -203,19 +343,26 @@ export function pageRoutes({ sessions, pages, cards, authorizer }: PageDeps) {
             "compare-and-swap on the CID it read (`conflict` when it changed in between), and records the level " +
             "with the authorizer. A narrowing is recorded before the page is written and a widening after, so a " +
             "failure halfway never shows the profile to more people than chosen; `authorization_unavailable` then " +
-            "means trying again. The record is public on the network and the level is advisory for " +
-            "now: Unset still shows the full public profile to signed-out visitors.",
+            "means trying again. Unset answers the profile's cards only to the callers the level allows " +
+            "(`GET /users/:actor/profile`); the page record itself stays public on the network, so the level is a " +
+            "request to other apps.",
           tags: ["page"],
         },
       },
-      async ({ request, body, status }) => {
-        const session = await sessions.current(request.headers);
-        if (session === null) return status(401, problem(401, "no_session"));
-        const decision = await authorizer.may(principalOf(session), "update", ownProfile(session.did));
-        if (decision === "unavailable") return status(503, problem(503, "authorization_unavailable"));
-        if (decision === "deny") return status(403, problem(403, "forbidden"));
+      async ({ session, body, status }) => {
         const result = await pages.set(session.did, body.visibility);
-        if (result.ok) return { visibility: result.visibility };
+        if (result.ok) {
+          // The page's level bounds every card's: cards it now makes private, or public again, move to match.
+          const unmoved = await rehomeCards(
+            { public: cards, private: privateCards },
+            session.did,
+            new Date().toISOString(),
+            pictureFiles,
+            readOwnedDocuments,
+          );
+          await audiences.publish(session.did);
+          return { visibility: result.visibility, ...(unmoved === 0 ? {} : { unmoved }) };
+        }
         const { reason } = result;
         switch (reason) {
           case "session_ended":
@@ -232,6 +379,197 @@ export function pageRoutes({ sessions, pages, cards, authorizer }: PageDeps) {
             return status(503, problem(503, reason));
           default:
             return unreachable(reason);
+        }
+      },
+    )
+    .get(
+      "/me/pictures",
+      {
+        authz: { resource: "profile", action: "read" },
+        response: {
+          200: PicturesBody,
+          401: PageRefused[401],
+          403: PageRefused[403],
+          502: ReadFailed,
+          503: PageRefused[503],
+          ...ALWAYS,
+        },
+        detail: {
+          summary: "The caller's pictures",
+          description:
+            "The caller's pictures, newest first, read from their PDS: one per file (`file`, its blob CID), with its " +
+            "`sh.unset.embed.image` records in their repo (`public`) and personal space (`private`), and the cards " +
+            "in either store whose content uses one. A record that breaks the lexicon is left out. A grant without " +
+            "the space permission lists the repo only.",
+          tags: ["page"],
+        },
+      },
+      async ({ session, status }) => {
+        const result = await listPictures({ public: cards, private: privateCards }, session.did);
+        if (result.ok) {
+          return {
+            data: result.pictures.map((picture) => ({
+              ...picture,
+              records: [...picture.records],
+              uses: [...picture.uses],
+            })),
+          };
+        }
+        const { failure } = result;
+        switch (failure) {
+          case "session_ended":
+            return status(401, problem(401, failure));
+          case "scope_missing":
+            return status(403, problem(403, failure));
+          case "failed":
+            return status(502, problem(502, failure));
+          case "pds_unreachable":
+            return status(503, problem(503, failure));
+          default:
+            return unreachable(failure);
+        }
+      },
+    )
+    .post(
+      "/me/pictures",
+      {
+        authz: { resource: "profile", action: "update" },
+        parse: "json",
+        body: NewPictureBody,
+        response: {
+          201: NewPictureAnswer,
+          401: PageRefused[401],
+          403: PageRefused[403],
+          404: NewPictureRefused[404],
+          409: NewPictureRefused[409],
+          502: NewPictureRefused[502],
+          503: NewPictureRefused[503],
+          ...ALWAYS,
+          400: BadBody,
+        },
+        detail: {
+          summary: "Keep a picture in the caller's pictures, privately",
+          description:
+            "Stores picture draft `draft` (POST /me/images) as an `sh.unset.embed.image` record in the caller's " +
+            "personal space, so it is private until a card uses it; the same file already there is answered as it " +
+            "is. `image_draft_missing`: the draft expired or is not the caller's. `scope_missing`: the sign-in " +
+            "predates the space permission. `conflict`: the space changed meanwhile; try again.",
+          tags: ["page"],
+        },
+      },
+      async ({ session, body, status }) => {
+        const result = await addPicture(privateCards, images, session.did, body.draft, new Date().toISOString());
+        if (result.ok) return status(201, result.record);
+        if ("code" in result) {
+          const { code } = result;
+          switch (code) {
+            case "image_draft_missing":
+              return status(404, problem(404, code));
+            case "conflict":
+              return status(409, problem(409, code));
+            case "record_invalid":
+              return status(502, problem(502, code));
+            case "unconfirmed":
+              return status(502, problem(502, "failed"));
+            default:
+              return unreachable(code);
+          }
+        }
+        const { failure } = result;
+        switch (failure) {
+          case "session_ended":
+            return status(401, problem(401, failure));
+          case "scope_missing":
+            return status(403, problem(403, failure));
+          case "failed":
+            return status(502, problem(502, failure));
+          case "pds_unreachable":
+          case "unavailable":
+            return status(503, problem(503, failure));
+          default:
+            return unreachable(failure);
+        }
+      },
+    )
+    .delete(
+      "/me/pictures/:file",
+      {
+        authz: { resource: "profile", action: "update" },
+        params: PictureParams,
+        response: {
+          204: t.Void(),
+          401: PageRefused[401],
+          403: PageRefused[403],
+          404: CardMissing,
+          409: PictureConflict,
+          502: WriteFailed,
+          503: PageRefused[503],
+          ...ALWAYS,
+        },
+        detail: {
+          summary: "Delete one of the caller's pictures, and take it out of every card",
+          description:
+            "Removes every use of picture `file` (its blob CID) from the caller's cards in both stores (a markdown " +
+            "card loses its `![…](at://…)` too), then deletes its records: one commit per store. " +
+            "`not_found`: no record of that file. `card_kept`: a card's text names the picture in a form not " +
+            "removed here; nothing was written. `conflict`: the repo or space changed during the delete; read " +
+            "again. A commit that failed after the other store's landed leaves the picture listed; deleting again " +
+            "finishes it. A picture that is the caller's avatar stops being it first: the profile goes back to the " +
+            "generated avatar, and a failure there deletes nothing.",
+          tags: ["page"],
+        },
+      },
+      async ({ session, params, status }) => {
+        const own = await profiles.get(session.did);
+        const reset =
+          own.ok && own.profile.avatar !== params.file
+            ? own
+            : own.ok
+              ? await profiles.edit(session.did, { avatar: null })
+              : own;
+        if (!reset.ok) {
+          const { reason } = reset;
+          switch (reason) {
+            case "session_ended":
+              return status(401, problem(401, reason));
+            case "scope_missing":
+              return status(403, problem(403, reason));
+            case "conflict":
+              return status(409, problem(409, reason));
+            case "pds_unreachable":
+              return status(503, problem(503, reason));
+            default:
+              return status(502, problem(502, "failed"));
+          }
+        }
+        const result = await deletePicture({ public: cards, private: privateCards }, session.did, params.file);
+        if (result.ok) return status(204, undefined);
+        if ("code" in result) {
+          const { code } = result;
+          switch (code) {
+            case "not_found":
+              return status(404, problem(404, code));
+            case "card_kept":
+            case "conflict":
+              return status(409, problem(409, code));
+            case "unconfirmed":
+              return status(502, problem(502, "failed"));
+            default:
+              return unreachable(code);
+          }
+        }
+        const { failure } = result;
+        switch (failure) {
+          case "session_ended":
+            return status(401, problem(401, failure));
+          case "scope_missing":
+            return status(403, problem(403, failure));
+          case "failed":
+            return status(502, problem(502, failure));
+          case "pds_unreachable":
+            return status(503, problem(503, failure));
+          default:
+            return unreachable(failure);
         }
       },
     );

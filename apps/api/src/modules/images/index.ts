@@ -1,0 +1,319 @@
+// A member's new picture: `POST /me/images` turns it into a draft the next save can publish to their PDS
+// (domains/image/upload.ts). Adding a picture to one's own page is changing one's profile, so the route asks the
+// authorizer about the profile, as the page routes do. `GET /users/:actor/images/...`
+// answers anyone the file of a library image, read from its owner's PDS, for web to show on a page.
+import { Elysia, t } from "elysia";
+import { authz } from "../../server/authz.ts";
+import type { Authorizer } from "../../domains/authz/index.ts";
+import { type Did, parseDid } from "../../domains/identity/index.ts";
+import type { Pixels } from "../../domains/image/image.ts";
+import type { ImageUploads } from "../../domains/image/upload.ts";
+import { ALWAYS, problem } from "../../server/problem.ts";
+import { unreachable } from "../../shared/unreachable.ts";
+import type { GraphPort } from "../graph/service.ts";
+import type { AudiencePagesPort, PrivatePagesPort, PublicProfilesPort } from "../profile/service.ts";
+import { createVisibleCards, showsImage } from "../profile/visible-cards.ts";
+import type { SessionsPort } from "../session/service.ts";
+import {
+  AvatarParams,
+  AvatarQuery,
+  DraftBody,
+  LibraryDraftBody,
+  LibraryImageParams,
+  LibraryImageRefused,
+  MAX_UPLOAD_BYTES,
+  UploadRefused,
+} from "./model.ts";
+
+/** A library image's file, read from its owner's PDS (adapters/atproto/public-image.ts). */
+export type LibraryImagesPort = {
+  read(
+    did: string,
+    rkey: string,
+    cid: string,
+  ): Promise<
+    /** `pixels`: the record's size, given for a library image (not the avatar). */
+    | { readonly ok: true; readonly bytes: Uint8Array; readonly pixels?: Pixels }
+    | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "failed" }
+  >;
+  /** The picture `did` chose as their avatar, and only when its blob CID is `cid` if one is given. */
+  readAvatar(did: string, cid: string | undefined): ReturnType<LibraryImagesPort["read"]>;
+};
+
+/** A private card's picture, in the owner's personal space, read with the owner's grant. */
+export type PrivateImagesPort = {
+  read(
+    did: Did,
+    rkey: string,
+    cid: string,
+  ): Promise<
+    | { readonly ok: true; readonly bytes: Uint8Array; readonly pixels?: Pixels }
+    | { readonly ok: false; readonly reason: "not_found" }
+  >;
+};
+
+export type ImageDeps = {
+  readonly sessions: Pick<SessionsPort, "current">;
+  readonly images: ImageUploads;
+  readonly libraryImages: LibraryImagesPort;
+  readonly privateImages: PrivateImagesPort;
+  readonly authorizer: Authorizer;
+  readonly graph: Pick<GraphPort, "safety" | "side" | "sync">;
+  readonly publicProfiles: PublicProfilesPort;
+  readonly privatePages: PrivatePagesPort;
+  readonly audiencePages: AudiencePagesPort;
+};
+
+export function imageRoutes({
+  sessions,
+  images,
+  libraryImages,
+  privateImages,
+  authorizer,
+  graph,
+  publicProfiles,
+  privatePages,
+  audiencePages,
+}: ImageDeps) {
+  const visible = createVisibleCards({ privatePages, authorizer, audiencePages, graph });
+  /** Whether `viewer` is shown a card of `owner`'s that names this version of the picture. */
+  const embedSeen = async (viewer: Did, owner: Did, rkey: string, cid: string) => {
+    if (viewer === owner) return true;
+    const page = await publicProfiles.read(owner);
+    if (!page.ok) return false;
+    const seen = await visible.seen(viewer, owner, page);
+    return seen.ok && showsImage(seen.cards, owner, rkey, cid);
+  };
+  // One conversion per member at a time in this process, so one account cannot take several of the worker's slots.
+  // It cannot bound memory: Elysia has read the body before the handler runs. Web's receive.ts claims the member
+  // before reading a byte, which is what keeps one account from holding several 30 MB bodies.
+  const uploading = new Set<string>();
+  return new Elysia({ name: "images" })
+    .use(authz({ sessions, authorizer }))
+    .get(
+      "/users/:actor/images/:rkey/:cid",
+      {
+        // The file is public on the network, as every card that shows it (GET /users/:actor/profile).
+        public: true,
+        params: LibraryImageParams,
+        response: {
+          200: t.ArrayBuffer(),
+          404: LibraryImageRefused[404],
+          502: LibraryImageRefused[502],
+          503: LibraryImageRefused[503],
+          ...ALWAYS,
+        },
+        detail: {
+          summary: "A library image's file, for any reader",
+          description:
+            "The WebP file of `actor`'s `sh.unset.embed.image` record `rkey` at version `cid`, as a card's image use " +
+            "names it (`application/octet-stream`). Read from the owner's PDS with no session, and answered only " +
+            "when it is WebP by its own bytes, at most 1,500,000 bytes, and the very file the record's blob CID " +
+            "names, so it never changes for that address. `actor` is the owner's DID; a handle is not taken. A picture that is not in the repo is answered only to its owner, or to a signed-in caller shown one of the owner's cards that names this version. `not_found`: no such DID, record, version or file, no such card for the caller, or the picture check refused it. " +
+            "`failed`: the PDS answered something else. `pds_unreachable`: the PDS or the DID's document could not " +
+            "be read, or no picture check is mounted or answered (domains/image/served.ts).",
+          tags: ["images"],
+        },
+      },
+      async ({ params, request, set, status }) => {
+        let result = await libraryImages.read(params.actor, params.rkey, params.cid);
+        // Not in the repo: a picture in the owner's personal space, private wherever it is not embedded. It is shown
+        // to the owner, and to a signed-in viewer only through a card of the owner's that viewer is shown and that
+        // names this very version, so the card's audience decides (profile/visible-cards.ts).
+        if (!result.ok && result.reason === "not_found") {
+          const viewer = await sessions.current(request.headers);
+          const owner = parseDid(params.actor);
+          if (viewer !== null && owner !== null && (await embedSeen(viewer.did as Did, owner, params.rkey, params.cid)))
+            result = await privateImages.read(owner, params.rkey, params.cid);
+        }
+        if (result.ok) {
+          set.headers["content-type"] = "application/octet-stream";
+          return result.bytes.slice().buffer;
+        }
+        const { reason } = result;
+        switch (reason) {
+          case "not_found":
+            return status(404, problem(404, reason));
+          case "failed":
+            return status(502, problem(502, reason));
+          case "unavailable":
+            return status(503, problem(503, "pds_unreachable"));
+          default:
+            return unreachable(reason);
+        }
+      },
+    )
+    .get(
+      "/users/:actor/avatar",
+      {
+        // The avatar is part of the public profile record, as its name is.
+        public: true,
+        params: AvatarParams,
+        query: AvatarQuery,
+        response: {
+          200: t.ArrayBuffer(),
+          404: LibraryImageRefused[404],
+          502: LibraryImageRefused[502],
+          503: LibraryImageRefused[503],
+          ...ALWAYS,
+        },
+        detail: {
+          summary: "The picture an account chose as its avatar, for any reader",
+          description:
+            "The WebP file `actor`'s `sh.unset.actor.profile` names as its avatar when it is not the generated avatar " +
+            "(`application/octet-stream`), and only when its blob CID is `cid` if the query names one. Read from the " +
+            "owner's PDS with no session, and answered only when it is WebP by its own bytes, at most 1,000,000 bytes, " +
+            "and the very file its CID names. `actor` is the owner's DID. `not_found`: no such DID or profile, no " +
+            "chosen picture, or another one than `cid`, or the picture check refused it. `failed`: the " +
+            "PDS answered something else. `pds_unreachable`: the PDS or the DID's document could not be read, or no " +
+            "picture check is mounted or answered (domains/image/served.ts).",
+          tags: ["images"],
+        },
+      },
+      async ({ params, query, set, status }) => {
+        const result = await libraryImages.readAvatar(params.actor, query.cid);
+        if (result.ok) {
+          set.headers["content-type"] = "application/octet-stream";
+          return result.bytes.slice().buffer;
+        }
+        const { reason } = result;
+        switch (reason) {
+          case "not_found":
+            return status(404, problem(404, reason));
+          case "failed":
+            return status(502, problem(502, reason));
+          case "unavailable":
+            return status(503, problem(503, "pds_unreachable"));
+          default:
+            return unreachable(reason);
+        }
+      },
+    )
+    .post(
+      "/me/images",
+      {
+        authz: { resource: "profile", action: "update" },
+        parse: "arrayBuffer",
+        body: t.ArrayBuffer({ minByteLength: 1, maxByteLength: MAX_UPLOAD_BYTES }),
+        response: {
+          201: DraftBody,
+          401: UploadRefused[401],
+          403: UploadRefused[403],
+          413: UploadRefused[413],
+          429: UploadRefused[429],
+          503: UploadRefused[503],
+          ...ALWAYS,
+          422: UploadRefused[422],
+        },
+        detail: {
+          summary: "Upload a picture for the caller's cards",
+          description:
+            "The body is the picture's bytes (`application/octet-stream`), up to 30,000,000 bytes: JPEG, PNG, WebP " +
+            "or AVIF, one frame, at most 70 megapixels and 12,000 px a side. The image worker turns it upright, fits " +
+            "it inside 2560 px, converts it to sRGB and writes a WebP of at most 1,500,000 bytes with no metadata. " +
+            "The answer is a draft `{id, width, height}` that only the caller can use, for a day; a save that names " +
+            "it publishes it to the caller's PDS. Nothing reaches the PDS here. `uploads_off`: this deployment takes " +
+            "no uploads (no picture check is mounted). `refused`: the picture check refused it. `unsupported`, `animated`, " +
+            "`too_large`, `unreadable`, `too_detailed`: the picture's refusal. `too_many`: the day's 50 drafts are " +
+            "used. `busy`: an upload is already running for the caller, or the worker is full; try again.",
+          tags: ["images"],
+        },
+      },
+      async ({ session, body, status }) => {
+        if (!images.open) return status(403, problem(403, "uploads_off"));
+        if (uploading.has(session.did)) return status(503, problem(503, "busy"));
+        uploading.add(session.did);
+        try {
+          const result = await images.upload(session.did, new Uint8Array(body));
+          if (result.ok) return status(201, { ...result.draft });
+          const { code } = result;
+          switch (code) {
+            case "uploads_off":
+              return status(403, problem(403, code));
+            case "too_large":
+              return status(413, problem(413, code));
+            case "refused":
+            case "unsupported":
+            case "animated":
+            case "unreadable":
+            case "too_detailed":
+              return status(422, problem(422, code));
+            case "too_many":
+              return status(429, problem(429, code));
+            case "busy":
+            case "unavailable":
+              return status(503, problem(503, code));
+            default:
+              return unreachable(code);
+          }
+        } finally {
+          uploading.delete(session.did);
+        }
+      },
+    )
+    .post(
+      "/me/images/from-library",
+      {
+        authz: { resource: "profile", action: "update" },
+        parse: "json",
+        body: LibraryDraftBody,
+        response: {
+          201: DraftBody,
+          401: UploadRefused[401],
+          403: UploadRefused[403],
+          404: LibraryImageRefused[404],
+          429: UploadRefused[429],
+          503: UploadRefused[503],
+          ...ALWAYS,
+          422: UploadRefused[422],
+        },
+        detail: {
+          summary: "A draft of one of the caller's own pictures, for a card",
+          description:
+            "Reads the caller's `sh.unset.embed.image` record `rkey` at version `cid` from their repo, or else their " +
+            "personal space, and keeps its WebP file as a draft (as POST /me/images answers one), checked again. A file " +
+            "with no metadata is not converted, so a save stores the very same file and reuses the store's record of " +
+            "it; one with metadata, or not a WebP, is converted as an upload is. " +
+            "`not_found`: no such record of the caller's, or the picture check refused it. `refused`: the check " +
+            "refused it now. `uploads_off`, `too_many`, `unavailable`: as for an upload.",
+          tags: ["images"],
+        },
+      },
+      async ({ session, body, status }) => {
+        let read: Awaited<ReturnType<LibraryImagesPort["read"]>> = await libraryImages.read(
+          session.did,
+          body.rkey,
+          body.cid,
+        );
+        if (!read.ok && read.reason === "not_found") read = await privateImages.read(session.did, body.rkey, body.cid);
+        if (!read.ok) {
+          return read.reason === "not_found"
+            ? status(404, problem(404, "not_found"))
+            : status(503, problem(503, "unavailable"));
+        }
+        if (read.pixels === undefined) return status(503, problem(503, "unavailable"));
+        const result = await images.reuse(session.did, { webp: read.bytes, ...read.pixels });
+        if (result.ok) return status(201, { ...result.draft });
+        const { code } = result;
+        switch (code) {
+          case "uploads_off":
+            return status(403, problem(403, code));
+          case "refused":
+          case "unsupported":
+          case "animated":
+          case "unreadable":
+          case "too_detailed":
+            return status(422, problem(422, code));
+          case "too_many":
+            return status(429, problem(429, code));
+          case "too_large":
+            return status(422, problem(422, "unsupported"));
+          case "busy":
+          case "unavailable":
+            return status(503, problem(503, code));
+          default:
+            return unreachable(code);
+        }
+      },
+    );
+}

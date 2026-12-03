@@ -9,16 +9,24 @@
       "packages/*"
     ],
     "catalog": {
+      "@axe-core/playwright": "4.14.1",
       "@elysia/eden": "2.0.0-rc.1",
       "@openfga/sdk": "0.9.8",
+      "@playwright/test": "1.64.1",
+      "@simplewebauthn/server": "13.3.3",
+      "@sveltejs/package": "3.0.3",
       "@types/bun": "1.4.5",
+      "dependency-cruiser": "18.7.2",
+      "drizzle-orm": "1.0.0-rc.6",
       "elysia": "2.0.0-rc.6",
+      "fast-check": "4.10.2",
+      "matrix-js-sdk": "43.0.0",
       "typescript": "6.0.3"
     }
   },
   "scripts": {
     "audit": "bun scripts/audit-advisories.ts",
-    "check": "bun fmt --check && bun --bun eslint . --max-warnings 0 && bun run boundaries && bun run unused && bun scripts/audit-advisories.ts && bun scripts/release-age.ts && bun run --filter '*' check && bun test && bun .claude/agent-kit/sync.mjs --check && bun scripts/verify-agent-assets.ts && python3 .agents/tools/export-clients.py --check",
+    "check": "bun fmt --check && bun --bun eslint . --max-warnings 0 && bun run boundaries && bun run unused && bun scripts/audit-advisories.ts && bun scripts/release-age.ts && bun run --filter @unset-sh/ui build && bun run --filter '*' check && bun test && bun .claude/agent-kit/sync.mjs --check && bun scripts/verify-agent-assets.ts && python3 .agents/tools/export-clients.py --check",
     "format": "bun fmt",
     "boundaries": "bun --bun depcruise packages --config .dependency-cruiser.cjs",
     "lint": "bun --bun eslint . --max-warnings 0",

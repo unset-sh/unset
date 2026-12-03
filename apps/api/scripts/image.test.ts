@@ -3,7 +3,7 @@
 // (from the repository root) holds only what the Dockerfile copies, so no production source imports a file
 // Dockerfile.dockerignore leaves out.
 import { describe, expect, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 
 const ROOT = join(import.meta.dirname, "..");
@@ -62,24 +62,52 @@ describe("the build context", () => {
       "!bun.lock",
       "!bunfig.toml",
       `!${APP}/package.json`,
+      "!apps/chat/package.json",
+      "!apps/chat-door/package.json",
+      "!apps/image-worker/package.json",
+      "!apps/indexer/package.json",
       "!apps/web/package.json",
-      "!packages/access/package.json",
+      "!packages/authz/package.json",
+      "!packages/avatar/package.json",
       "!packages/brand/package.json",
+      "!packages/card-grid/package.json",
+      "!packages/chat-envelope/package.json",
       "!packages/db/package.json",
-      "!packages/lexicons/package.json",
+      "!packages/lex/package.json",
+      "!packages/picture-metadata/package.json",
       "!packages/rendering/package.json",
+      "!packages/seal/package.json",
+      "!packages/server-kit/package.json",
+      "!packages/ui/package.json",
       `!${APP}/tsconfig.json`,
       `!${APP}/src/`,
-      "!packages/access/src/",
-      "!packages/access/model/",
+      "!apps/chat-door/src/store.ts",
+      "!packages/authz/src/",
+      "!packages/authz/model/",
+      "!packages/card-grid/src/",
       "!packages/db/src/",
-      "!packages/lexicons/src/",
+      "!packages/chat-envelope/src/",
+      "!packages/seal/src/",
+      "!packages/server-kit/src/",
+      "!packages/lex/src/",
+      "!packages/avatar/src/",
+      "!packages/picture-metadata/src/",
+      "!packages/rendering/tsconfig.json",
+      "!packages/rendering/tsconfig.build.json",
+      "!packages/rendering/scripts/clean.ts",
+      "!packages/rendering/src/",
+      "!packages/brand/dist/",
+      "!packages/brand/fonts/",
+      "!packages/brand/logo/",
     ]);
   });
 
   test("copies every workspace's manifest, so the frozen lockfile matches", () => {
     const manifests = ["apps", "packages"].flatMap((folder) =>
-      readdirSync(join(CONTEXT, folder)).map((name) => `${folder}/${name}/package.json`),
+      readdirSync(join(CONTEXT, folder))
+        .map((name) => `${folder}/${name}/package.json`)
+        // A workspace is a folder with a manifest; apps/chat-server-policy is a Python image, not one.
+        .filter((manifest) => existsSync(join(CONTEXT, manifest))),
     );
     for (const manifest of manifests) {
       expect(dockerfile).toContain(`COPY ${manifest} ${dirname(manifest)}/`);
@@ -88,16 +116,45 @@ describe("the build context", () => {
   });
 
   test("holds the generated lexicon code the domains import, but not its tests", () => {
-    expect(dockerfile).toContain("COPY packages/lexicons/src /app/packages/lexicons/src");
-    expect(included("packages/lexicons/src/index.ts")).toBe(true);
-    expect(included("packages/lexicons/src/generated/sh/unset/profile.defs.ts")).toBe(true);
-    expect(included("packages/lexicons/src/index.test.ts")).toBe(false);
+    expect(dockerfile).toContain("COPY packages/lex/src /app/packages/lex/src");
+    expect(included("packages/lex/src/index.ts")).toBe(true);
+    expect(included("packages/lex/src/generated/sh/unset/profile.defs.ts")).toBe(true);
+    expect(included("packages/lex/src/index.test.ts")).toBe(false);
   });
 
-  test("holds packages/access and its model, but not its tests", () => {
-    expect(included("packages/access/src/openfga/index.ts")).toBe(true);
-    expect(included("packages/access/model/core.fga")).toBe(true);
-    expect(included("packages/access/src/openfga/openfga.test.ts")).toBe(false);
+  test("holds packages/authz and its model, but not its tests", () => {
+    expect(included("packages/authz/src/openfga/index.ts")).toBe(true);
+    expect(included("packages/authz/model/core.fga")).toBe(true);
+    expect(included("packages/authz/src/openfga/openfga.test.ts")).toBe(false);
+  });
+
+  test("holds packages/card-grid, but not its tests", () => {
+    expect(dockerfile).toContain("COPY packages/card-grid/src /app/packages/card-grid/src");
+    expect(included("packages/card-grid/src/card-types.ts")).toBe(true);
+    expect(included("packages/card-grid/src/card-types.test.ts")).toBe(false);
+  });
+
+  test("holds packages/server-kit, but not its tests", () => {
+    expect(dockerfile).toContain("COPY packages/server-kit/src /app/packages/server-kit/src");
+    expect(included("packages/server-kit/src/load.ts")).toBe(true);
+    expect(included("packages/server-kit/src/load.test.ts")).toBe(false);
+  });
+
+  test("holds the generated avatar: packages/avatar, rendering's build and the brand files it reads", () => {
+    expect(dockerfile).toContain("COPY packages/avatar/src /app/packages/avatar/src");
+    expect(included("packages/avatar/src/ascii-framed.ts")).toBe(true);
+    expect(included("packages/avatar/src/ascii-framed.test.ts")).toBe(false);
+    // Built in its own stage from its sources; only dist/ reaches the runtime.
+    expect(dockerfile).toContain("RUN bun run --filter @unset-sh/rendering build");
+    expect(dockerfile).toContain("COPY --from=rendering /app/packages/rendering/dist /app/packages/rendering/dist");
+    expect(included("packages/rendering/src/index.ts")).toBe(true);
+    expect(included("packages/rendering/src/contract/parse.test.ts")).toBe(false);
+    for (const folder of ["dist", "fonts", "logo"]) {
+      expect(dockerfile).toContain(`COPY packages/brand/${folder} /app/packages/brand/${folder}`);
+    }
+    expect(included("packages/brand/dist/resolved.json")).toBe(true);
+    expect(included("packages/brand/fonts/JetBrainsMono-Variable.woff2")).toBe(true);
+    expect(included("packages/brand/logo/unset-mark-onyx.svg")).toBe(true);
   });
 
   const sources = (readdirSync(join(ROOT, "src"), { recursive: true }) as string[])

@@ -1,16 +1,16 @@
 // Where a page's cards sit on the desktop board, read as sh.unset.actor.page#gridPlace describes
-// (packages/lexicons/lexicons/sh/unset/actor/page.json): five columns; a card's size is clamped to its type's limits
-// (card-types.ts) and a card that runs past the last column is clamped; a card with no layout, or one that overlaps a
+// (lexicons/sh/unset/actor/page.json): five columns; a card's size is clamped to its type's limits
+// (@unset-sh/card-grid) and a card that runs past the last column is clamped; a card with no layout, or one that overlaps a
 // card placed before it, takes the next free full-width row in reading order. Both the owner's editor and the public
 // page draw what `arrange` returns, and the editor's move actions are `moved`. A tablet and a phone pack the cards in
 // the desktop's display order instead (packing.ts); placement.ts names the classes that put a cell in all three.
 
-import { type CardRules, type CardSize, clampedSize, MAX_SPAN } from "./card-types.ts";
+import { type CardRules, type CardSize, clampedSize, COLUMNS, MAX_SPAN } from "@unset-sh/card-grid";
 
 /** A card's cell on the page's grid: first column and row from 0, and how many of each it covers. */
 export type CardLayout = { readonly x: number; readonly y: number; readonly w: number; readonly h: number };
 
-export const COLUMNS = 5;
+export { COLUMNS } from "@unset-sh/card-grid";
 
 export type Placed<T> = { readonly item: T; readonly index: number; readonly place: CardLayout };
 
@@ -55,20 +55,28 @@ function clamped(layout: CardLayout, rules: CardRules): CardLayout {
   return { x, y: layout.y, w: Math.min(w, COLUMNS - x), h };
 }
 
-/** Rows no card covers are dropped, so a stored gap or a row far down the grid does not draw empty space. */
-function compacted(places: readonly CardLayout[]): CardLayout[] {
-  const used = new Set<number>();
-  for (const place of places) for (let row = place.y; row < place.y + place.h; row += 1) used.add(row);
-  const rows = [...used].sort((a, b) => a - b);
-  const rank = new Map(rows.map((row, at) => [row, at]));
-  return places.map((place) => ({ ...place, y: rank.get(place.y) ?? 0 }));
-}
-
 const byPlace = (a: CardLayout, b: CardLayout) => a.y - b.y || a.x - b.x;
 
 /**
+ * Every card slides straight up, top row first, until a card above it blocks any of its columns, so a page never
+ * shows a hole above a card. A card keeps its column and size.
+ */
+function compacted(places: readonly CardLayout[]): CardLayout[] {
+  const cells = new Cells();
+  const next = [...places];
+  const order = places.map((place, index) => ({ place, index })).sort((a, b) => byPlace(a.place, b.place));
+  for (const { place, index } of order) {
+    let y = place.y;
+    while (y > 0 && cells.free({ ...place, y: y - 1, h: 1 })) y -= 1;
+    next[index] = { ...place, y };
+    cells.take(next[index]);
+  }
+  return next;
+}
+
+/**
  * Every item's place on the grid, in the page's reading order, which `items` are in; `index` is each item's place.
- * `rulesOf` names each item's type limits. A full-width row is as wide as the type allows and as tall as its least.
+ * `rulesOf` names each item's type limits. A full-width row is as wide as the type allows and as tall as a new card of its type.
  */
 export function arrange<T>(
   items: readonly T[],
@@ -83,7 +91,7 @@ export function arrange<T>(
     const stored = layoutOf(item);
     let place = stored === null ? null : clamped(stored, rules);
     if (place === null || !cells.free(place)) {
-      const { w, h } = clampedSize({ w: COLUMNS, h: rules.min.h }, rules, COLUMNS);
+      const { w, h } = clampedSize({ w: COLUMNS, h: rules.initial.h }, rules, COLUMNS);
       let row = cursor;
       while (!cells.free({ x: 0, y: row, w: COLUMNS, h })) row += 1;
       place = { x: 0, y: row, w, h };
@@ -147,13 +155,74 @@ function target(place: CardLayout, move: Move, rules: CardRules): CardLayout {
 export function moved(places: readonly CardLayout[], at: number, move: Move, rules: CardRules): CardLayout[] | null {
   const from = places[at];
   if (from === undefined) return null;
-  const to = target(from, move, rules);
-  if (sameLayout(to, from)) return null;
+  return settled(places, at, target(from, move, rules), move === "down");
+}
+
+/** A card's corner, as the resize handle that drags it names it: north or south, then west or east. */
+export type Corner = "nw" | "ne" | "sw" | "se";
+
+/**
+ * The place a card at `from` takes when its `corner` is dragged `wider` columns and `taller` rows larger (negative is
+ * smaller), within its type's `rules` and the grid. The opposite corner stays where it is, so a west or north corner
+ * moves the card's first column or row, and no edge passes the grid's.
+ */
+export function grown(from: CardLayout, corner: Corner, wider: number, taller: number, rules: CardRules): CardLayout {
+  const within = (value: number, low: number, high: number) => Math.max(low, Math.min(value, high));
+  const right = from.x + from.w;
+  const bottom = from.y + from.h;
+  const west = corner.endsWith("w");
+  const north = corner.startsWith("n");
+  const w = within(from.w + wider, rules.min.w, Math.min(rules.max.w, west ? right : COLUMNS - from.x));
+  const h = within(from.h + taller, rules.min.h, north ? Math.min(rules.max.h, bottom) : rules.max.h);
+  return { x: west ? right - w : from.x, y: north ? bottom - h : from.y, w, h };
+}
+
+/**
+ * The places after the card at `at` is resized from its `corner` (see `grown`), or null when that changes nothing.
+ * The resized card claims its cells first, and a card it now covers is pushed down until it fits, as `moved` does.
+ */
+export function resized(
+  places: readonly CardLayout[],
+  at: number,
+  corner: Corner,
+  wider: number,
+  taller: number,
+  rules: CardRules,
+): CardLayout[] | null {
+  const from = places[at];
+  if (from === undefined) return null;
+  return settled(places, at, grown(from, corner, wider, taller, rules), false);
+}
+
+/**
+ * The places after the card at `at` takes `size` (its menu's size grid), within its type's `rules`, or null when that
+ * changes nothing. It keeps its first row and column unless the new width runs past the last column, and then moves
+ * left until it fits; a card it now covers is pushed down, as `resized` does.
+ */
+export function sized(
+  places: readonly CardLayout[],
+  at: number,
+  size: CardSize,
+  rules: CardRules,
+): CardLayout[] | null {
+  const from = places[at];
+  if (from === undefined) return null;
+  const { w, h } = clampedSize(size, rules, COLUMNS);
+  return settled(places, at, { x: Math.min(from.x, COLUMNS - w), y: from.y, w, h }, false);
+}
+
+/**
+ * The places once the card at `at` takes `to`, or null when that changes nothing. Every other card keeps its place
+ * unless the moved one covers it, and then it is pushed down until it fits. With `under`, the other cards claim their
+ * places first, so the moved card goes under the one it lands on instead. Empty rows close up.
+ */
+function settled(places: readonly CardLayout[], at: number, to: CardLayout, under: boolean): CardLayout[] | null {
+  if (sameLayout(to, places[at] ?? null)) return null;
   const others = places
     .map((place, index) => ({ place, index }))
     .filter(({ index }) => index !== at)
     .sort((a, b) => byPlace(a.place, b.place));
-  const turn = move === "down" ? [...others, { place: to, index: at }] : [{ place: to, index: at }, ...others];
+  const turn = under ? [...others, { place: to, index: at }] : [{ place: to, index: at }, ...others];
   const cells = new Cells();
   const next: CardLayout[] = [...places];
   for (const { place, index } of turn) {

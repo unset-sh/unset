@@ -1,7 +1,8 @@
 // Every event in the log catalog (logger.ts `EVENTS`) is one this app's own code writes, so the catalog never again
 // names features the app does not have. The base events the logger writes itself are found in logger.ts.
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "bun:test";
 
 const here = import.meta.dirname;
@@ -12,7 +13,9 @@ const sources = (readdirSync(join(here, "../.."), { recursive: true, encoding: "
   .filter((path) => /\.(ts|svelte)$/.test(path) && !path.endsWith(".test.ts") && !path.endsWith("log/logger.ts"))
   .map((path) => readFileSync(join(here, "../..", path), "utf8"))
   .join("\n")
-  .concat(logger.replace(list, ""));
+  .concat(logger.replace(list, ""))
+  // The shared config loader writes events from this catalog too.
+  .concat(readFileSync(join(dirname(fileURLToPath(import.meta.resolve("@unset-sh/server-kit"))), "load.ts"), "utf8"));
 
 describe("the log catalog", () => {
   test("names only events the app writes", () => {

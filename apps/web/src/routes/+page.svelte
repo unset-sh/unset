@@ -3,21 +3,52 @@
   import markDark from "@unset-sh/brand/logo/unset-mark-platinum.svg";
   import { onMount } from "svelte";
   import { resolve } from "$app/paths";
-  import { THEMES, type Theme } from "#lib/theme.ts";
-  import { Button } from "#lib/components/ui/button/index.js";
-  import * as Card from "#lib/components/ui/card/index.js";
+  import { enhance, type SubmitFunction } from "$app/forms";
+  import { isTheme, THEMES, type Theme } from "#lib/theme.ts";
+  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
+  import IconButton from "#lib/components/icon-button.svelte";
+  import AsciiScene from "#lib/components/welcome/ascii-scene.svelte";
   import "./homepage.css";
   import type { PageProps } from "./$types";
 
-  let { data }: PageProps = $props();
-  let choice = $state<Theme>();
-  const theme = $derived(choice ?? data.theme);
+  let { data, form }: PageProps = $props();
+  const THEME_ICONS = { dark: "bulb-off", light: "bulb-on", system: "laptop" } as const;
+  let savedChoice = $state<Theme>();
+  const theme = $derived(savedChoice ?? form?.saved ?? data.theme);
+  let savingTheme = $state(false);
+  let themeFeedback = $state<string | null>(null);
+  let announcement = $state("");
+  const themeError = $derived(themeFeedback ?? form?.error ?? "");
   let interactive = $state(false);
+  let paused = $state(false);
 
-  function setTheme(value: Theme) {
-    choice = value;
-    document.documentElement.dataset.theme = value;
-  }
+  const saveTheme: SubmitFunction<{ saved: Theme }, { error: string }> = ({ cancel }) => {
+    if (savingTheme) {
+      cancel();
+      return;
+    }
+    savingTheme = true;
+    themeFeedback = "";
+    announcement = "Saving appearance…";
+    return ({ result }) => {
+      if (result.type === "success" && isTheme(result.data?.saved)) {
+        const saved = result.data.saved;
+        savedChoice = saved;
+        document.documentElement.dataset.theme = saved;
+        document
+          .querySelector('meta[name="color-scheme"]')
+          ?.setAttribute("content", saved === "system" ? "light dark" : saved);
+        announcement = "Appearance saved.";
+      } else {
+        themeFeedback =
+          result.type === "failure" && result.data?.error
+            ? result.data.error
+            : "We couldn’t save your appearance. Your previous choice is still active. Try again.";
+        announcement = "";
+      }
+      savingTheme = false;
+    };
+  };
 
   onMount(() => {
     interactive = true;
@@ -31,151 +62,147 @@
 
 <a class="skip-link" href="#main">Skip to content</a>
 <div class="homepage" id="top">
-  <header class="site-header wrap">
-    <a class="brand" href="#top" aria-label="unset.sh home">
-      <span class="brand-mark">{@render mark()}</span>
-      <span>unset.sh</span>
-    </a>
-    <nav aria-label="Main navigation">
-      <a class="about-link" href="#about">About unset</a>
-      <div class="theme-controls" role="group" aria-label="Appearance">
-        {#each THEMES as option (option.value)}
-          <Button
-            variant={theme === option.value ? "secondary" : "ghost"}
-            size="sm"
-            aria-pressed={theme === option.value}
-            disabled={!interactive}
-            onclick={() => setTheme(option.value)}>{option.label}</Button
-          >
-        {/each}
-      </div>
-    </nav>
+  <header class="site-header">
+    <div class="header-inner wrap">
+      <a class="brand" href="#top" aria-label="unset home">
+        <span class="brand-mark">{@render mark()}</span>
+        <span>unset<span class="brand-suffix">.sh</span></span>
+      </a>
+      <span class="header-note">A space to be yourself</span>
+      <nav aria-label="Main navigation">
+        <a class="about-link" href="#about">About unset</a>
+        <form
+          class="theme-controls bg-accent dark:bg-card"
+          method="POST"
+          action="?/theme"
+          aria-label="Appearance"
+          aria-busy={savingTheme}
+          use:enhance={saveTheme}
+        >
+          <!-- Brand's segmented control (Tabs): the selection rises off the muted track; hover only lifts the label. -->
+          {#each THEMES as option (option.value)}
+            <IconButton
+              icon={THEME_ICONS[option.value]}
+              label={option.label}
+              variant="ghost"
+              class="text-muted-foreground hover:bg-transparent hover:text-foreground dark:hover:bg-transparent aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-sm dark:aria-pressed:bg-muted"
+              aria-pressed={theme === option.value}
+              type="submit"
+              name="theme"
+              value={option.value}
+              disabled={savingTheme}
+            />
+          {/each}
+        </form>
+      </nav>
+    </div>
+    {#if themeError}<p class="theme-error wrap" role="alert">{themeError}</p>{/if}
+    <p class="sr-only" role="status">{announcement}</p>
   </header>
 
   <main id="main" tabindex="-1">
-    <section class="hero wrap" aria-labelledby="hero-title">
-      <div class="hero-copy">
-        <p class="eyebrow">A profile. An identity. Yours.</p>
-        <h1 id="hero-title"><span>Your corner</span><span>of the internet.</span></h1>
-        <p class="hero-description">
-          A home for your introduction, projects and links.<br class="desktop-break" /> We’re building profiles that feel
-          like you.
-        </p>
-        <div class="identity-line">
-          <span class="identity-rule" aria-hidden="true"></span><span
-            >Built on the AT Protocol.<br /> Your profile records live in your own account.</span
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero-grid wrap">
+        <div class="hero-art">
+          <div class="art-scene" aria-hidden="true">
+            <AsciiScene {paused} />
+            <div class="art-caption"><span>Many pieces. One you.</span></div>
+          </div>
+          <Button
+            class="motion-control"
+            variant="ghost"
+            size="sm"
+            disabled={!interactive}
+            aria-pressed={paused}
+            onclick={() => (paused = !paused)}>{paused ? "Resume motion" : "Pause motion"}</Button
           >
         </div>
-      </div>
 
-      <Card.Root class="welcome" aria-labelledby="welcome-title">
-        <Card.Content class="welcome-main">
-          <span class="welcome-mark">{@render mark()}</span>
-          <Card.Title class="welcome-title"><h2 id="welcome-title">Make yourself at home.</h2></Card.Title>
-          <Card.Description>Your own space starts here.</Card.Description>
+        <div class="hero-copy">
+          <h1 id="hero-title"><span>Your corner</span><span>of the internet.</span></h1>
+          <p class="hero-description">
+            A place for what you make, what you care about, and where to find you. We’re building profiles that feel
+            like you.
+          </p>
           {#if data.signedIn}
-            <Button class="signin-button" href={resolve("/(app)/home")} data-sveltekit-reload size="lg"
-              >Go to your home</Button
-            >
+            <div class="hero-actions">
+              <Button href={resolve("/(app)/home")} data-sveltekit-reload size="lg">Go to your home</Button>
+            </div>
           {:else}
-            <Button class="signin-button" href={resolve("/login")} data-sveltekit-reload size="lg"
-              >Sign in to unset</Button
-            >
-            <Button
-              class="visitor-button"
-              variant="outline"
-              size="lg"
-              href={resolve("/(app)/home")}
-              data-sveltekit-reload
-              aria-describedby="visitor-note">Continue as a visitor</Button
-            >
-            <p class="visitor-note" id="visitor-note">Take a look around. No account needed.</p>
-            <div class="invite-note">
-              <span>Already on AT Protocol?</span>
-              <p>Sign in with your existing handle.<br /> Your account’s server handles your password.</p>
+            <p class="signin-guidance" id="signin-guidance">
+              Use your existing AT Protocol handle, like <span class="handle-example">you.bsky.social</span>.
+            </p>
+            <div class="hero-actions">
+              <Button
+                class="signin-button"
+                href={resolve("/login")}
+                data-sveltekit-reload
+                size="lg"
+                disabled={savingTheme}
+                aria-describedby="signin-guidance">Sign in to unset</Button
+              >
+              <Button
+                class="visitor-button"
+                variant="outline"
+                size="lg"
+                href={resolve("/(app)/home")}
+                data-sveltekit-reload
+                disabled={savingTheme}
+                aria-describedby="visitor-note">Preview the early app</Button
+              >
+            </div>
+            <p class="visitor-note" id="visitor-note">An early app preview. No account needed.</p>
+            <div class="identity-note">
+              <p>Your account’s server handles your password.</p>
             </div>
           {/if}
-        </Card.Content>
-        <Card.Footer class="development-note"
-          ><span class="development-label">In development</span>
-          <p>We’re building unset, one piece at a time.</p></Card.Footer
-        >
-      </Card.Root>
-    </section>
+        </div>
+      </div>
 
-    <section class="principles wrap" aria-label="What makes unset different">
-      <div>
-        <h2>Make it yours.</h2>
-        <p>A space for your words, projects and links.<br /> That’s the direction we’re building toward.</p>
-      </div>
-      <div>
-        <h2>An identity you own.</h2>
-        <p>Your profile lives in your AT Protocol<br /> repository, ready to move with you.</p>
-      </div>
-      <div>
-        <h2>Built on open foundations.</h2>
-        <p>Sign in with your AT Protocol handle.<br /> Your identity starts with your account.</p>
-      </div>
-    </section>
-
-    <section class="about-section" id="about" aria-labelledby="about-title">
-      <div class="about-content wrap">
-        <div class="about-copy">
-          <p class="eyebrow">More than a name and a bio</p>
-          <h2 id="about-title">One page.<br /> A fuller picture.</h2>
+      <div class="hero-status">
+        <div class="status-inner wrap">
           <p>
-            A place for what you make, what you care about, and where to find you. We’re starting with your identity,
-            then building the pieces that make it yours.
+            <span class="status-dot" aria-hidden="true"></span> In development
           </p>
-          <ul class="capabilities">
-            <li>A proper introduction</li>
-            <li>Projects and collections</li>
-            <li>Your favourite links</li>
-          </ul>
+          <div class="status-actions">
+            <a href="#about">Meet unset <span aria-hidden="true">↓</span></a>
+          </div>
         </div>
-        <div class="example-area">
-          <div class="example-caption"><span>An example of your space</span><span>Profile preview</span></div>
-          <Card.Root class="profile-example" aria-label="Illustrative profile for Jordan Lee">
-            <div class="profile-top">
-              <div class="avatar" aria-hidden="true">JL</div>
-              <div>
-                <h3>Jordan Lee</h3>
-                <p class="handle">@jordan.example</p>
-              </div>
-              <span class="profile-brand">unset</span>
-            </div>
-            <p class="profile-headline">Designer, weekend gardener,<br /> and collector of good ideas.</p>
-            <div class="readme">
-              <span class="small-label">A little about me</span>
-              <p>I make things for the web and grow things on my balcony. Usually with a coffee nearby.</p>
-            </div>
-            <div class="profile-links">
-              <div>
-                <span class="link-initial" aria-hidden="true">W</span><span
-                  >Selected work<small>A few things I’ve made</small></span
-                ><span class="link-domain">work.example</span>
-              </div>
-              <div>
-                <span class="link-initial" aria-hidden="true">N</span><span
-                  >Field notes<small>Ideas, experiments, and other things</small></span
-                ><span class="link-domain">notes.example</span>
-              </div>
-            </div>
-          </Card.Root>
-          <p class="example-disclaimer">Illustrative profile. Custom sections are in development.</p>
-        </div>
+      </div>
+    </section>
+
+    <section class="about-section wrap" id="about" aria-labelledby="about-title">
+      <div class="about-heading">
+        <h2 id="about-title">A little more room<br />to be you.</h2>
+        <p>
+          Your introduction, projects and favourite links, brought together. We’re starting with your identity and
+          building from there.
+        </p>
+      </div>
+      <div class="principles">
+        <article>
+          <h3>Make it yours.</h3>
+          <p>A space for your words, projects and collections. That’s the direction we’re building toward.</p>
+        </article>
+        <article>
+          <h3>An identity you own.</h3>
+          <p>Your public profile records live in your AT Protocol account, ready to move with you.</p>
+        </article>
+        <article>
+          <h3>Built on open foundations.</h3>
+          <p>Use your existing AT Protocol handle. Your identity starts with your account.</p>
+        </article>
       </div>
     </section>
   </main>
 
   <footer class="site-footer wrap">
-    <div>
-      <a class="footer-brand" href="#top">unset.sh</a>
-      <p>Your corner of the internet.</p>
-    </div>
+    <a class="footer-brand" href="#top">unset.sh</a>
+    <p>Your corner of the internet.</p>
     <nav aria-label="More about unset">
-      <a href="#about">About unset</a><a href="https://github.com/unset-sh">GitHub</a>
+      <a href="#about">About unset</a><a href={resolve("/legal/[document=legal]", { document: "terms" })}>Terms</a><a
+        href={resolve("/legal/[document=legal]", { document: "privacy" })}>Privacy</a
+      ><a href="https://github.com/unset-sh">GitHub</a>
     </nav>
-    <span class="protocol-credit">Built on AT Protocol</span>
   </footer>
 </div>

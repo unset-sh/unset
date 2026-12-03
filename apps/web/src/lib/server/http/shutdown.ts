@@ -1,4 +1,4 @@
-// Graceful shutdown (P1.04k): stop accepting, let in-flight requests finish within the grace period, run the close
+// Graceful shutdown: stop accepting, let in-flight requests finish within the grace period, run the close
 // hooks, and report the exit code. A second signal during the drain exits at once.
 export type CloseHook = () => Promise<void>;
 /** The parts of Node's HTTP server a drain needs. */

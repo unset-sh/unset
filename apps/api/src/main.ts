@@ -5,39 +5,120 @@ import { createGrant } from "./adapters/atproto/oauth/grant.ts";
 import type { SavedSession, SavedState } from "./adapters/atproto/oauth/oauth-client.ts";
 import { createOAuthClient } from "./adapters/atproto/oauth/oauth-client.ts";
 import { createSignInLock } from "./adapters/atproto/oauth/sign-in-lock.ts";
+import { createPictureUpload, createWebpUpload } from "./adapters/atproto/pds/blob-upload.ts";
+import { createEmailCheck } from "./adapters/atproto/pds/email-check.ts";
 import { createPdsCall } from "./adapters/atproto/pds/pds-call.ts";
 import { createCardRepo } from "./adapters/atproto/pds/card-repo.ts";
+import {
+  createChatKeyCopies,
+  createPrivateImages,
+  createPrivatePages,
+  createForeignSpaceWrites,
+  createMemberLists,
+  createMemberRecordsCleanup,
+  createPrivateRecord,
+  createPrivateRecords,
+  createSpaceCardRepo,
+  newRecordKey,
+} from "./adapters/atproto/pds/space-repo.ts";
+import { createAccountReports } from "./adapters/atproto/pds/report.ts";
+import { createSpaceReader } from "./adapters/atproto/space-reader.ts";
+import { createAudiencePages } from "./adapters/atproto/audience-pages.ts";
+import { createGraph, INBOX } from "./domains/graph/graph.ts";
+import { notify } from "./domains/notifications/notifications.ts";
+import { createMemberEmail, createMemberUser } from "./adapters/auth/member-user.ts";
+import { AUDIENCE_SPACES, publishAudience } from "./domains/profile/audience.ts";
 import { createPageStore } from "./adapters/atproto/pds/page-store.ts";
 import { createProfileStore } from "./adapters/atproto/pds/profile-store.ts";
+import { createPublicImages } from "./adapters/atproto/public-image.ts";
+import { createOzoneCheck } from "./adapters/ozone/index.ts";
+import { IMAGE_COLLECTION } from "./domains/profile/page-commit.ts";
+import { PROFILE_COLLECTION } from "./domains/profile/profile.ts";
+import { MAIN_PAGE } from "./domains/profile/visibility.ts";
 import { createPublicProfiles } from "./adapters/atproto/public-profile.ts";
+import { createAppviewIndex } from "./adapters/postgres/appview-index.ts";
+import { createMembers } from "./adapters/postgres/members.ts";
+import { createPreferences, PREFERENCES_COLLECTION, PREFERENCES_KEY } from "./domains/profile/preferences.ts";
 import {
+  createAccounts,
   createAuth,
   createAuthDatabase,
+  createCodeAttempts,
+  createConfirmations,
   createPasskeys,
   createSessions,
+  createSessionSweep,
   telemetryVariablesSet,
 } from "./adapters/auth/index.ts";
-import { createNetGuard, libraryFetch } from "./adapters/egress/index.ts";
-import { createOpenFgaAccess } from "./adapters/openfga/index.ts";
+import {
+  createChatServer,
+  createDoorAskReader,
+  createTicketSigner,
+  doorKeys,
+  ERASE_KID,
+  importSigningKey,
+} from "./adapters/chat-server/index.ts";
+import {
+  createChatCount,
+  createDoorPasskeys,
+  createEndDoorSessions,
+  createEraseAtDoor,
+} from "./adapters/chat-door/index.ts";
+import { drawAvatar } from "./adapters/avatar/draw.ts";
+import { atproto, createNetGuard, guardedFetch, internalPolicy, libraryFetch } from "./adapters/egress/index.ts";
+import { createMediaBucket } from "./adapters/media-bucket/index.ts";
+import { createImageConverter } from "./adapters/image-worker/index.ts";
+import { createOpenFgaAuthz } from "./adapters/openfga/index.ts";
 import { connectionOf } from "./adapters/postgres/config.ts";
 import { ping } from "@unset-sh/db";
-import { createRequestLock } from "./adapters/postgres/lock.ts";
+import { createRequestLock, LockNamespace, withAdvisoryLock } from "./adapters/postgres/lock.ts";
 import {
   createOAuthSessionStore,
   createOAuthStateStore,
   oauthSessionExists,
 } from "./adapters/postgres/oauth-stores.ts";
+import { createLiveSessions } from "./adapters/auth/live-sessions.ts";
+import {
+  createChatAccountStore,
+  createChatHistoryMarks,
+  createChatSetups,
+  createDoorPasskeyFlags,
+} from "./adapters/postgres/chat-account-store.ts";
+import { createChatJtiStore } from "./adapters/postgres/chat-jti-store.ts";
+import { createChatSessionEndStore } from "./adapters/postgres/chat-session-end-store.ts";
+import { createDiscoverabilityStore } from "./adapters/postgres/discoverability-store.ts";
+import { createMemberRows } from "./adapters/postgres/member-rows.ts";
 import { createNotificationStore } from "./adapters/postgres/notification-store.ts";
 import { createPool } from "./adapters/postgres/pool.ts";
-import { createSealer } from "./adapters/seal/index.ts";
-import { backendConfig } from "./config.ts";
-import { createDidResolver, createHandleVerifier, parseHandle, resolveHandle } from "./domains/identity/index.ts";
+import { createSealer } from "@unset-sh/seal";
+import { createWebSearch } from "./adapters/searxng/index.ts";
+import { createSmtpMailer, parseSmtpUrl } from "./adapters/mail/index.ts";
+import { createCheckVerdicts, createDraftStore } from "./adapters/valkey/image-drafts.ts";
+import { backendConfig, oauthRedirectUri } from "./config.ts";
+import { checkedRead } from "./domains/image/served.ts";
+import { eraseMember } from "./domains/account/erasure.ts";
+import { createChatAccountLifecycle } from "./domains/chat/lifecycle.ts";
+import { createDeleteChatMedia } from "./domains/chat/media.ts";
+import { createImageUploads, skipCheckForTestAccounts, uploadsAllowed } from "./domains/image/upload.ts";
+import { MAX_FILE_BYTES } from "./domains/image/image.ts";
+import {
+  createDidResolver,
+  createHandleVerifier,
+  type Did,
+  parseHandle,
+  resolveHandle,
+} from "./domains/identity/index.ts";
+import { createDiscoverability } from "./domains/profile/discoverability.ts";
 import { createProfiles, createProfileVisibility } from "./domains/profile/operations.ts";
+import { chatNoticeMail, createChat } from "./modules/chat/service.ts";
+import { createChatAccountMaker, createChatBlocks, type Localpart } from "./domains/chat/account.ts";
+import { createSessionEnds, endingChatDevices } from "./domains/chat/session-end.ts";
 import { createNotifications } from "./modules/notifications/service.ts";
+import { MAX_PEOPLE, type PeopleSearchPort, type WebSearchPort } from "./modules/search/service.ts";
+import { personOf } from "./domains/profile/people.ts";
 import { serve } from "./server/serve.ts";
-import { startNotificationCleanup } from "./server/notification-cleanup.ts";
-import { startOAuthStateCleanup } from "./server/oauth-state-cleanup.ts";
-import { bootOrExit, ConfigError, exitOnConfigError } from "./shared/config/index.ts";
+import { startCleanup } from "./server/cleanup.ts";
+import { bootOrExit, ConfigError, exitOnConfigError } from "@unset-sh/server-kit";
 import { createLogger } from "./shared/log/index.ts";
 
 // Better Auth sends telemetry once both of these are set, whatever its config says (better-auth.ts). Checked first, so
@@ -69,11 +150,16 @@ const authDatabase = createAuthDatabase({
 });
 
 const sealer = createSealer(config.SEAL_KEYRING);
-const guard = createNetGuard({ internalHosts: [], allowLoopback: false, commit: config.UNSET_COMMIT });
+const guard = createNetGuard({
+  internalHosts: config.INTERNAL_HOSTS,
+  allowLoopback: false,
+  commit: config.UNSET_COMMIT,
+});
 const plcUrl = new URL(config.PLC_URL);
 const network = createIdentityNetwork({
   guard,
   plcUrl,
+  internalHosts: config.INTERNAL_HOSTS,
   httpTimeoutMs: config.IDENTITY_HTTP_TIMEOUT_MS,
   dnsTimeoutMs: config.IDENTITY_DNS_TIMEOUT_MS,
 });
@@ -89,7 +175,7 @@ const stateStore = createOAuthStateStore<SavedState>({ pool, sealer, log });
 // set in place and a last sign-out cannot race it (sign-in-lock.ts).
 const signInLock = createSignInLock({ store: sessionStore, lock: createRequestLock({ pool: lockPool, log }) });
 const { client, metadata: oauthClientMetadata } = await createOAuthClient({
-  redirectUri: `${config.WEB_ORIGIN}/auth/callback`,
+  redirectUri: oauthRedirectUri(config.WEB_ORIGIN),
   ...(config.ATPROTO_OAUTH_KEYSET ? { signingKeyset: config.ATPROTO_OAUTH_KEYSET } : {}),
   stateStore,
   sessionStore: signInLock.tokenSets,
@@ -109,8 +195,8 @@ const grant = createGrant({
   },
   log,
 });
-// Every decision on who may do what goes to OpenFGA (agent-kit org-0022), and sign-in records what it decides from.
-const { authorizer, facts } = createOpenFgaAccess({
+// Every decision on who may do what goes to OpenFGA, and sign-in records what it decides from.
+const { authorizer, facts } = createOpenFgaAuthz({
   url: config.OPENFGA_URL,
   storeId: config.OPENFGA_STORE_ID,
   modelId: config.OPENFGA_MODEL_ID,
@@ -125,6 +211,23 @@ const auth = createAuth({
   webOrigin: config.WEB_ORIGIN,
   grant,
   facts,
+  // A member who deletes their account (domains/account/erasure.ts). Their chat goes through the chat lifecycle
+  // (domains/chat/lifecycle.ts), set up with the homeserver below.
+  erase: (member, deadline) =>
+    eraseMember(
+      {
+        chatAccounts,
+        eraseChat: chatLifecycle?.erase,
+        chatUnconfigured: () => log.warn("account.erase_chat_unconfigured", {}),
+        rows: createMemberRows(pool),
+        endGrant: (did, signal) => grant.end(did, signal),
+        facts,
+      },
+      member,
+      deadline,
+    ),
+  // Only where chat is configured (chatAccountMaker below), so a stack without chat keeps no chat rows.
+  drawChatAccount: async (did) => chatAccountMaker?.draw(did),
   log,
 });
 
@@ -151,12 +254,85 @@ const profiles = createProfiles({
     return verdict.status === "verified" ? verdict.handle : undefined;
   },
   now: () => new Date().toISOString(),
+  // The generated avatar a first save adds. A failure saves the edit without it; the line names the reason, no member.
+  avatar: {
+    draw: drawAvatar,
+    upload: createPictureUpload(pdsCall),
+    skipped: (reason) => log.warn("profile.avatar_skipped", { reason }),
+  },
+  // A chosen avatar is a picture draft (`images`, below), sent to the member's PDS as a card's picture is.
+  pictures: { draft: (did, id) => images.draft(did, id), upload: createWebpUpload(pdsCall) },
 });
 const pages = createProfileVisibility({
   store: createPageStore(pdsCall),
   facts,
   now: () => new Date().toISOString(),
 });
+// Search and AI: the member's choices in Postgres; a page counts as public for the listing when the member's own repo
+// says so, read as a signed-out visitor reads it (the repo, not the authorizer, decides who may read a page).
+const discoverability = createDiscoverability({
+  store: createDiscoverabilityStore(pool),
+  pageVisibility: (did) => publicProfiles.pageVisibility(did),
+  handleOf: (did) => handles.verifyHandle(did),
+});
+
+// Picture uploads: a check clears the picture, the image worker converts, Valkey keeps the drafts. Worker and Valkey are
+// configured together (config.ts); without them, or without a check, uploads answer `uploads_off`
+// (domains/image/upload.ts). The check is our Ozone's labels (adapters/ozone), capped at 2 s and 1 MiB; without Ozone
+// configured, only loopback and `.test` origins, or a stack configured `PICTURE_CHECK=skip`, skip it.
+const ozone = config.OZONE_URL === undefined ? undefined : new URL(config.OZONE_URL).origin;
+const pictureCheck =
+  ozone !== undefined && config.OZONE_DID !== undefined
+    ? createOzoneCheck({
+        origin: ozone,
+        source: config.OZONE_DID,
+        fetch: guardedFetch(guard, internalPolicy("ozone", [ozone]), {
+          timeoutMs: 2_000,
+          maxBytes: 1024 * 1024,
+          accept: ["application/json"],
+        }),
+      })
+    : uploadsAllowed(config.WEB_ORIGIN, config.PICTURE_CHECK === "skip")
+      ? skipCheckForTestAccounts
+      : undefined;
+const valkey =
+  config.VALKEY_URL === undefined
+    ? undefined
+    : {
+        url: config.VALKEY_URL,
+        timeoutMs: config.VALKEY_TIMEOUT_MS,
+        ...(config.VALKEY_PASSWORD ? { password: config.VALKEY_PASSWORD.reveal() } : {}),
+        ...(config.VALKEY_TLS_CA ? { ca: config.VALKEY_TLS_CA.reveal() } : {}),
+      };
+const images = createImageUploads({
+  check: pictureCheck,
+  convert:
+    config.IMAGE_WORKER_URL === undefined
+      ? undefined
+      : createImageConverter({
+          origin: config.IMAGE_WORKER_URL,
+          timeoutMs: config.IMAGE_WORKER_TIMEOUT_MS,
+          ...(config.IMAGE_WORKER_CA && config.INTERNAL_TLS_CERT && config.INTERNAL_TLS_KEY
+            ? {
+                tls: {
+                  cert: config.INTERNAL_TLS_CERT.reveal(),
+                  key: config.INTERNAL_TLS_KEY.reveal(),
+                  ca: config.IMAGE_WORKER_CA.reveal(),
+                },
+              }
+            : {}),
+        }),
+  drafts: valkey === undefined ? undefined : createDraftStore(valkey),
+});
+
+// A picture read from the network passes the upload's check before it is served (domains/image/served.ts).
+const publicImages = createPublicImages({
+  fetch: libraryFetch(guard),
+  // The file's own cap: the lexicon's largest file, over atproto's 1 MiB for everything else.
+  fileFetch: guardedFetch(guard, atproto, { timeoutMs: 10_000, maxBytes: MAX_FILE_BYTES }),
+  plcUrl,
+});
+const verdicts = valkey === undefined ? undefined : createCheckVerdicts(valkey);
 
 /** Ready when both pools and OpenFGA answer; one that is down makes /health 503, never an exception. */
 const ready = async (): Promise<boolean> => {
@@ -172,24 +348,308 @@ const ready = async (): Promise<boolean> => {
 const { INTERNAL_TLS_CERT: cert, INTERNAL_TLS_KEY: key, INTERNAL_TLS_CLIENT_CA: clientCa } = config;
 const tls =
   cert && key && clientCa ? { cert: cert.reveal(), key: key.reveal(), clientCa: clientCa.reveal() } : undefined;
-const stateCleanup = startOAuthStateCleanup({ sweep: stateStore.sweep, log });
+const stateCleanup = startCleanup({
+  sweep: stateStore.sweep,
+  log,
+  events: { done: "oauth.state_sweep_done", failed: "oauth.state_sweep_failed" },
+});
 const notificationStore = createNotificationStore(pool);
-const sessions = createSessions(auth);
+// The session read also answers whether the member's email is confirmed, asking their PDS when the cached answer is
+// stale (domains/identity/email.ts).
+const sessions = createSessions(auth, { askEmail: createEmailCheck(pdsCall), log });
+const passkeys = createPasskeys(auth);
+// Confirmation codes by email, when a mail server is configured; the URL is checked here, so a bad one refuses boot.
+const mailServer =
+  config.MAIL_SMTP_URL === undefined
+    ? undefined
+    : parseSmtpUrl(config.MAIL_SMTP_URL.reveal().trim(), config.UNSET_ENV === "dev" || config.UNSET_ENV === "test");
+if (config.MAIL_SMTP_URL !== undefined && mailServer === null) throw new Error("MAIL_SMTP_URL is not a valid SMTP URL");
+const sendMail =
+  mailServer == null || config.MAIL_FROM === undefined
+    ? undefined
+    : createSmtpMailer({ server: mailServer, from: config.MAIL_FROM, timeoutMs: 5_000 });
+const confirmations = createConfirmations(auth, sendMail, createCodeAttempts(authDatabase));
+const accounts = createAccounts(auth, log);
 const notifications = createNotifications(notificationStore, (headers) => sessions.viewer(headers));
-const noteCleanup = startNotificationCleanup({ sweep: (options) => notificationStore.sweep(options), log });
+// SearXNG is one origin inside the stack; its answer is capped at 5 s and 1 MiB, JSON only.
+const searxng = config.SEARXNG_URL === undefined ? undefined : new URL(config.SEARXNG_URL).origin;
+const searchWeb: WebSearchPort =
+  searxng === undefined
+    ? async () => ({ ok: false, reason: "unavailable" })
+    : createWebSearch({
+        origin: searxng,
+        fetch: guardedFetch(guard, internalPolicy("searxng", [searxng]), {
+          timeoutMs: 5_000,
+          maxBytes: 1024 * 1024,
+          accept: ["application/json"],
+        }),
+      });
+// Chat: the homeserver and both keys are configured together or not at all (config.ts); the count is the door's,
+// signed with the ticket key, and without its URL or that key, or past 300 ms (adapters/chat-door), it is null.
+const { CHAT_SERVER_URL: chatServerUrl, CHAT_TICKET_SIGNING_KEY: ticketKey, CHAT_DOOR_PUBLIC_KEY: doorKey } = config;
+const appview = createAppviewIndex(pool);
+const publicProfiles = createPublicProfiles({
+  fetch: libraryFetch(guard),
+  plcUrl,
+  dnsTimeoutMs: config.IDENTITY_DNS_TIMEOUT_MS,
+  index: appview,
+});
+/** Copies the member's cards for followers, friends or the people chosen into those spaces (domains/profile/audience.ts). */
+const publishAudiences = async (did: Did): Promise<boolean> => {
+  const level = await pages.get(did);
+  if (!level.ok) return false;
+  const published = await publishAudience(did, level.visibility, {
+    private: createSpaceCardRepo(pdsCall),
+    audiences: {
+      followers: createSpaceCardRepo(pdsCall, AUDIENCE_SPACES.followers),
+      friends: createSpaceCardRepo(pdsCall, AUDIENCE_SPACES.friends),
+      chosen: createSpaceCardRepo(pdsCall, AUDIENCE_SPACES.chosen),
+    },
+  });
+  if (!published) log.warn("page.audience_unpublished");
+  return published;
+};
+// Follows, friendships and requests over the members' own spaces; the space host decides who reads what.
+const memberUser = createMemberUser(authDatabase);
+const memberEmail = createMemberEmail(authDatabase);
+const memberLists = createMemberLists(pdsCall);
+const spaceReader = createSpaceReader({ pdsCall, fetch: libraryFetch(guard), plcUrl });
+const memberPreferences = createPreferences(createPrivateRecord(pdsCall, PREFERENCES_COLLECTION, PREFERENCES_KEY), () =>
+  new Date().toISOString(),
+);
+const graph = createGraph({
+  own: createPrivateRecords(pdsCall),
+  foreign: createForeignSpaceWrites(pdsCall),
+  members: memberLists,
+  reader: spaceReader,
+  isMember: (did) => createMembers(pool).has(did),
+  // A pointer in the other member's notification list, named by the actor's verified handle (else their DID).
+  tell: async (to, reason, about) => {
+    const userId = await memberUser(to);
+    if (userId === null) return;
+    const verdict = await handles.verifyHandle(about);
+    const topic = verdict.status === "verified" && verdict.handle.length <= 64 ? verdict.handle : about;
+    await notify(
+      { insert: (notification) => notificationStore.insert(userId, notification, undefined) },
+      { reason, topic },
+    );
+  },
+  chat: (me, other, on) => chatBlocks.keep(me, other, on),
+  newKey: newRecordKey,
+  now: () => new Date().toISOString(),
+});
+const searchPeople: PeopleSearchPort = async (words) => (await appview.people(words, MAX_PEOPLE)).map(personOf);
+const doorCount = config.CHAT_DOOR_COUNT_URL === undefined ? undefined : new URL(config.CHAT_DOOR_COUNT_URL).origin;
+const doorFetch =
+  doorCount === undefined
+    ? undefined
+    : guardedFetch(guard, internalPolicy("chat-door", [doorCount]), {
+        timeoutMs: 2_000,
+        maxBytes: 1024,
+        accept: ["application/json"],
+      });
+const ticketSigner = ticketKey ? createTicketSigner(await importSigningKey(ticketKey)) : undefined;
+const chatServerOrigin = chatServerUrl === undefined ? undefined : new URL(chatServerUrl).origin;
+// The homeserver's client API, signed in by the API's own server tickets (adapters/chat-server). Deactivating an account
+// is signed with the separate erase key (kid `erase`, Synapse's chat_erase_public_key); without it, deactivate is false
+// and account deletion stops before anything else for a member with chat (domains/account/erasure.ts).
+const eraseSigner = config.CHAT_ERASE_SIGNING_KEY
+  ? createTicketSigner(await importSigningKey(config.CHAT_ERASE_SIGNING_KEY), ERASE_KID)
+  : undefined;
+const chatServerClient =
+  chatServerOrigin && ticketSigner
+    ? createChatServer({
+        origin: chatServerOrigin,
+        fetch: guardedFetch(
+          guard,
+          { ...internalPolicy("chat-server", [chatServerOrigin]), deletes: true },
+          {
+            timeoutMs: 5_000,
+            maxBytes: 64 * 1024,
+            accept: ["application/json"],
+          },
+        ),
+        sign: ticketSigner,
+        ...(eraseSigner ? { signErase: eraseSigner } : {}),
+      })
+    : undefined;
+// The ignore list is one account-data value that Matrix replaces whole, with no compare-and-swap: two blocks changed
+// at once would each write back the list they read, and one would be lost. Each member's changes take turns, across
+// every replica; a lock not taken in time is a failed change, which the caller repeats.
+const chatServer =
+  chatServerClient === undefined
+    ? undefined
+    : {
+        ...chatServerClient,
+        ignore: (localpart: Localpart, others: readonly Localpart[], on: boolean) =>
+          withAdvisoryLock({ pool: lockPool, log }, LockNamespace.chatIgnore, localpart, () =>
+            chatServerClient.ignore(localpart, others, on),
+          ).catch(() => false),
+      };
+/** How long an ended session waits for a door that is not configured: 30 days. */
+const SESSION_END_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
+const sessionEndStore = createChatSessionEndStore(pool);
+// Without the door's URL and the ticket key there is nothing to end the queued sessions on: rows older than
+// SESSION_END_KEEP_MS go in the hourly sweep, so a stack without chat keeps no unbounded list of ended sessions, and one
+// whose door is only briefly misconfigured still sends what it queued meanwhile.
+const sessionEnds =
+  doorCount && doorFetch && ticketSigner
+    ? createSessionEnds(
+        sessionEndStore,
+        createEndDoorSessions({ origin: doorCount, fetch: doorFetch, sign: ticketSigner }),
+      )
+    : undefined;
+// The chat media bucket with the API's delete-only key; a member's files go from it and from the homeserver together.
+const deleteChatMedia =
+  chatServer && config.CHAT_MEDIA_URL && config.CHAT_MEDIA_ACCESS_KEY && config.CHAT_MEDIA_SECRET_KEY
+    ? createDeleteChatMedia(
+        chatServer,
+        createMediaBucket({
+          endpoint: new URL(config.CHAT_MEDIA_URL).origin,
+          accessKeyId: config.CHAT_MEDIA_ACCESS_KEY,
+          secretAccessKey: config.CHAT_MEDIA_SECRET_KEY,
+          fetch: guardedFetch(
+            guard,
+            { ...internalPolicy("chat-media", [new URL(config.CHAT_MEDIA_URL).origin]), deletes: true },
+            {
+              timeoutMs: 5_000,
+              maxBytes: 64 * 1024,
+            },
+          ),
+        }),
+      )
+    : undefined;
+if (chatServer && deleteChatMedia === undefined) log.warn("chat.media_unconfigured", {});
+const chatAccounts = createChatAccountStore(pool);
+const chatKeyCopies = createChatKeyCopies(pdsCall);
+// Without the homeserver no row is drawn at sign-up (drawChatAccount above), and nothing is made.
+const chatBlocks = createChatBlocks(chatAccounts, chatServer);
+const chatAccountMaker = chatServer ? createChatAccountMaker(chatAccounts, chatServer) : undefined;
+// Account deletion's chat side: the homeserver deactivates and erases the Matrix user, and the door deletes the
+// browsers, lock keys and passkeys it keeps for them (on its count listener, signed with the ticket key). Without
+// either, a member with chat cannot be erased yet and deletion says so.
+const chatLifecycle =
+  chatServer && doorCount && doorFetch && ticketSigner
+    ? createChatAccountLifecycle(
+        chatAccounts,
+        { ...chatServer, deleteMedia: deleteChatMedia ?? (async () => "unavailable" as const) },
+        createEraseAtDoor({ origin: doorCount, fetch: doorFetch, sign: ticketSigner }),
+        Bun.sleep,
+        {
+          forget: (did) => chatKeyCopies.remove(did),
+          left: () => log.warn("chat.space_copy_delete_failed"),
+        },
+      )
+    : undefined;
+const chat = createChat({
+  viewerOf: (headers) => sessions.viewer(headers),
+  stepUp: passkeys.stepUp,
+  takeChatReset: (headers, state) => passkeys.takeChatReset(headers, state),
+  accounts: chatAccounts,
+  // The inbox, and the security email when mail is configured. Only an address proven a day before: one a stolen
+  // session just added would carry the only warning to the thief.
+  tell: async (did, reason, topic, requesterSessionId) => {
+    const userId = await memberUser(did);
+    if (userId === null) return;
+    const notice = { reason, topic, ...(requesterSessionId === undefined ? {} : { requesterSessionId }) };
+    const told = await notify({ insert: (n) => notificationStore.insert(userId, n, undefined) }, notice);
+    if (!told.ok) throw new Error(`notification.${reason}_refused`);
+    const dayAgo = new Date(Date.now() - 86_400_000);
+    const to = sendMail === undefined ? null : await memberEmail(userId, dayAgo);
+    if (sendMail === undefined || to === null) return;
+    const sent = await sendMail(chatNoticeMail(to, reason, topic, config.WEB_ORIGIN), AbortSignal.timeout(10_000));
+    if (sent !== "sent") log.warn("chat.notice_mail_failed", { reason });
+  },
+  ...(chatServer && ticketSigner ? { sign: ticketSigner, server: chatServer } : {}),
+  ...(deleteChatMedia ? { deleteMedia: deleteChatMedia } : {}),
+  syncBlocks: async (did) => {
+    const hidden = await graph.hidden(did);
+    if (hidden.ok) await chatBlocks.sync(did, hidden.value.blocked);
+  },
+  ...(doorKey
+    ? {
+        doorAsk: {
+          read: createDoorAskReader({ keys: await doorKeys(doorKey), burn: createChatJtiStore(pool) }),
+          liveSessions: createLiveSessions(authDatabase),
+        },
+        doorPasskeys: createDoorPasskeyFlags(pool),
+        setups: createChatSetups(pool),
+        historyMarks: createChatHistoryMarks(pool),
+        spaceCopies: chatKeyCopies,
+        // A list can hold many credential ids, so it gets more room than the count's 1 KiB.
+        ...(doorCount && ticketSigner
+          ? {
+              doorPasskeyList: createDoorPasskeys({
+                origin: doorCount,
+                sign: ticketSigner,
+                fetch: guardedFetch(guard, internalPolicy("chat-door", [doorCount]), {
+                  timeoutMs: 2_000,
+                  maxBytes: 64 * 1024,
+                  accept: ["application/json"],
+                }),
+              }),
+            }
+          : {}),
+      }
+    : {}),
+  // A chat partner's name is their public one (ADR 0107): the display name, else a handle that verifies.
+  name: async (did) => {
+    const read = await publicProfiles.read(did);
+    if (!read.ok) return null;
+    const { displayName, handle } = read.profile;
+    return displayName ?? (handle === "handle.invalid" ? null : handle);
+  },
+  count:
+    doorCount === undefined || doorFetch === undefined || ticketSigner === undefined
+      ? async () => null
+      : createChatCount({ origin: doorCount, fetch: doorFetch, sign: ticketSigner }),
+});
+const noteCleanup = startCleanup({
+  sweep: (options) => notificationStore.sweep(options),
+  log,
+  events: { done: "notification.sweep_done", failed: "notification.sweep_failed" },
+});
+// Each grant it ends is a revoke call to the member's PDS, so a run may take longer than a single statement.
+const sessionSweep = createSessionSweep(authDatabase, grant);
+const sessionCleanup = startCleanup({
+  // The chat devices of ended sessions are part of what a session leaves behind: the sweep sends the queued ones too.
+  sweep: async (options) => {
+    // The chat accounts drawn at sign-up whose Matrix user is not made yet are retried here too.
+    const [swept, ended, made] = await Promise.all([
+      sessionSweep(options),
+      sessionEnds?.sweep(options) ?? sessionEndStore.forgetBefore(new Date(Date.now() - SESSION_END_KEEP_MS)),
+      chatAccountMaker?.sweep(options) ?? 0,
+    ]);
+    return swept + ended + made;
+  },
+  log,
+  events: { done: "session.sweep_done", failed: "session.sweep_failed" },
+  timeoutMs: 60_000,
+});
 serve(
   {
     ready,
     oauthClientMetadata: () => oauthClientMetadata,
+    signInServer: async (did) => (await sessionStore.get(did))?.tokenSet.iss ?? null,
     sessions: {
       ...sessions,
+      ...(sessionEnds ? endingChatDevices(sessions, sessionEnds) : {}),
       async complete(query, nonce, userAgent) {
         const result = await sessions.complete(query, nonce, userAgent);
         if (!result.ok) return result;
         try {
           const viewer = await sessions.viewer(new Headers({ authorization: `Bearer ${result.sessionToken}` }));
           if (viewer === null) log.warn("notification.sign_in_failed", { reason: "session" });
-          else await notifications.recordSignIn(viewer);
+          else {
+            // Not awaited: the homeserver never slows a sign-in; a failed try is the sweep's.
+            void chatAccountMaker?.now(viewer.did);
+            // The member's inbox, so a follow or friend request reaches them from their first sign-in; not awaited,
+            // and the next sign-in or their first visit to Notifications makes it if this fails.
+            void memberLists.ensure(viewer.did, INBOX).catch(() => undefined);
+            // A page for an audience made before pages were copied to its space gets copied now; not awaited.
+            void publishAudiences(viewer.did).catch(() => undefined);
+            await notifications.recordSignIn(viewer, userAgent);
+          }
         } catch {
           // The sign-in already succeeded. The next one can send the alert; this line carries no identifier.
           log.warn("notification.sign_in_failed", { reason: "database" });
@@ -197,16 +657,47 @@ serve(
         return result;
       },
     },
-    passkeys: createPasskeys(auth),
+    passkeys,
+    confirmations,
+    accounts,
+    clearRecords: createMemberRecordsCleanup(pdsCall),
     profiles,
-    publicProfiles: createPublicProfiles({
-      fetch: libraryFetch(guard),
-      plcUrl,
-      dnsTimeoutMs: config.IDENTITY_DNS_TIMEOUT_MS,
-    }),
+    publicProfiles,
+    members: createMembers(pool),
+    graph,
+    audiencePages: createAudiencePages(spaceReader),
+    audiences: { publish: publishAudiences },
+    preferences: memberPreferences,
+    privatePages: createPrivatePages(pdsCall),
+    privateImages: createPrivateImages(pdsCall),
     pages,
+    discoverability,
     cards: createCardRepo(pdsCall),
+    privateCards: createSpaceCardRepo(pdsCall),
+    images,
+    libraryImages: {
+      // Ozone labels the record that holds a picture: the library image, or the profile that holds the avatar.
+      read: checkedRead(
+        publicImages.read,
+        pictureCheck,
+        verdicts,
+        (did, rkey) => `at://${did}/${IMAGE_COLLECTION}/${rkey}`,
+      ),
+      readAvatar: checkedRead(
+        publicImages.readAvatar,
+        pictureCheck,
+        verdicts,
+        (did) => `at://${did}/${PROFILE_COLLECTION}/${MAIN_PAGE}`,
+      ),
+    },
     notifications,
+    searchWeb,
+    searchPeople,
+    report:
+      config.MODERATION_SERVICE_DID === undefined
+        ? undefined
+        : createAccountReports(pdsCall, config.MODERATION_SERVICE_DID as Did, log),
+    chat,
     authorizer,
     webOrigin: config.WEB_ORIGIN,
   },
@@ -214,6 +705,6 @@ serve(
   { api: config.LISTEN_PORT, probe: config.PROBE_PORT },
   tls,
   async () => {
-    await Promise.all([stateCleanup.stop(), noteCleanup.stop()]);
+    await Promise.all([stateCleanup.stop(), noteCleanup.stop(), sessionCleanup.stop()]);
   },
 );

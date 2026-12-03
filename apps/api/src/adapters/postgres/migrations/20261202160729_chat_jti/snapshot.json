@@ -1,0 +1,139 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "c57d9f50-e23b-4719-83a7-1c73e954b074",
+  "prevIds": [
+    "ec7a2e31-3530-4132-8d86-1687ead7c186"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "app",
+        "chat_jti"
+      ],
+      "writes": [
+        "s|tbl|app.chat_jti",
+        "n|tbl|app.chat_jti",
+        "e|tbl|app.chat_jti",
+        "n|rel|app.chat_jti",
+        "n|type|app.chat_jti",
+        "n|rel|app.chat_jti_pkey"
+      ],
+      "reads": [
+        "n|sch|app"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "app",
+        "chat_jti",
+        "chat_jti_expires"
+      ],
+      "writes": [
+        "s|idx|app.chat_jti_expires",
+        "n|idx|app.chat_jti_expires",
+        "e|idx|app.chat_jti_expires",
+        "n|rel|app.chat_jti_expires"
+      ],
+      "reads": [
+        "n|tbl|app.chat_jti",
+        "n|sch|app",
+        "n|col|app.chat_jti.expires_at"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "name": "chat_jti",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "chat_jti",
+        "name": "jti",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "chat_jti",
+        "name": "expires_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "chat_jti",
+        "name": "chat_jti_expires",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "expires_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "chat_jti",
+        "name": "chat_jti_pkey",
+        "columns": [
+          "jti"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "chat_jti",
+        "name": "chat_jti_form",
+        "value": "\"jti\" ~ '^[A-Za-z0-9_-]{16,64}$'",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

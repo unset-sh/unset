@@ -1,22 +1,22 @@
-// The OAuth client's state and session stores (P2.04; plan section 5.3 "OAuth client"), in the get/set/del shape
-// @atproto/oauth-client 0.9.3 takes (`SimpleStore`, @atproto-labs/simple-store). Each value is sealed with the
+// The OAuth client's state and session stores, in the get/set/del shape
+// @atproto/oauth-client 0.9.8 takes (`SimpleStore`, @atproto-labs/simple-store). Each value is sealed with the
 // context of its own row (sealed-columns.json), so a dump yields nothing usable and a value moved to another row does
 // not open. A row whose seal is damaged or does not belong to it is deleted and reads as missing: an expired login for
 // state, a new sign-in for a token set. A row sealed under a key id this process does not hold is kept and the read
 // fails as unavailable, because a corrected key ring would open it. Database errors are thrown; the library surfaces
 // them as a failed sign-in.
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, notExists, sql } from "drizzle-orm";
 import { AppError } from "../../shared/errors/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
-import { SealError, type Sealer } from "../seal/index.ts";
-import { compile, createDb, type Db, oauthSession, oauthState } from "@unset-sh/db";
+import { SealError, type Sealer } from "@unset-sh/seal";
+import { compile, createDb, type Db, erasedMember, oauthSession, oauthState } from "@unset-sh/db";
 import type { Pool } from "./pool.ts";
 import { sealedContext } from "./sealed-columns.ts";
 
 /**
- * `get`'s second argument is `GetOptions` from @atproto-labs/simple-store 0.5.1 (`dist/simple-store.d.ts`):
+ * `get`'s second argument is `GetOptions` from @atproto-labs/simple-store 0.5.2 (`dist/simple-store.d.ts`):
  * `{ signal?: AbortSignal }`. The library passes `set` and `del` no options; `del`'s optional signal is ours, for a
- * caller outside the library with a deadline (sign-out's fallback delete, P2.08). The signal is the caller's deadline.
+ * caller outside the library with a deadline (sign-out's fallback delete). The signal is the caller's deadline.
  */
 export type SealedStore<V> = {
   get(key: string, options?: { readonly signal?: AbortSignal }): Promise<V | undefined>;
@@ -171,6 +171,19 @@ export function createOAuthSessionStore<V extends BoundToKey>(options: Options):
     },
     async set(did, value) {
       const sealed = options.sealer.sealJson(value, context(did));
+      // A new grant, not a refresh: an account that deleted its unset.sh account is back, so search lists it again.
+      // Erasure ends the grant after it records the deletion, so only a sign-in after it finds no grant here.
+      await compile(
+        pool,
+        db
+          .delete(erasedMember)
+          .where(
+            and(
+              eq(erasedMember.did, did),
+              notExists(db.select({ did: oauthSession.did }).from(oauthSession).where(eq(oauthSession.did, did))),
+            ),
+          ),
+      );
       await compile(
         pool,
         db

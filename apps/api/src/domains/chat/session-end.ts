@@ -1,0 +1,91 @@
+// Log out of unset.sh ends that browser's chat devices (private chat design, goals). Every ended unset.sh session is
+// queued in the same transaction that deletes it (migration chat_session_end); the API then asks the door to end the
+// chat devices signed in under its reference, at once and again from the hourly session sweep, and forgets the session
+// only once the door answers. The door being down never fails the sign-out; the row waits for the next try.
+import { sessionRef, TICKET_AUDIENCE } from "./ticket.ts";
+
+/** The signed body of `end_sessions`: the envelope's aud, jti and exp, the command and the session reference. */
+export type EndSessionsBody = {
+  readonly aud: typeof TICKET_AUDIENCE;
+  readonly jti: string;
+  readonly exp: number;
+  readonly cmd: "end_sessions";
+  readonly sessionRef: string;
+};
+
+export const endSessionsBody = (ref: string, now: Date): EndSessionsBody => ({
+  aud: TICKET_AUDIENCE,
+  jti: Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64url"),
+  exp: Math.floor(now.getTime() / 1000) + 60,
+  cmd: "end_sessions",
+  sessionRef: ref,
+});
+
+/** Asks the door to end the chat devices of one session reference: true only once the door says it did. */
+export type EndDoorSessions = (sessionRef: string) => Promise<boolean>;
+
+/** The queue of ended sessions (adapters/postgres/chat-session-end-store.ts). */
+export type SessionEndQueue = {
+  /** Up to `limit` queued session ids, oldest first. */
+  pending(limit: number): Promise<string[]>;
+  done(sessionId: string): Promise<void>;
+};
+
+/** Sessions sent per sweep; the rest wait for the next run, so one run stays within its deadline. */
+const PER_SWEEP = 200;
+
+export function createSessionEnds(queue: SessionEndQueue, end: EndDoorSessions) {
+  const send = async (sessionId: string): Promise<boolean> => {
+    if (!(await end(await sessionRef(sessionId)))) return false;
+    await queue.done(sessionId);
+    return true;
+  };
+  return {
+    /** One session's try, right after it ended; its queue row stays for the sweep when this fails. */
+    async now(sessionId: string): Promise<void> {
+      try {
+        await send(sessionId);
+      } catch {
+        // The row is still queued; the sweep tries again.
+      }
+    },
+    /** The sessions the door confirmed this run. Sessions the door did not answer for stay queued. */
+    async sweep(options: { readonly signal?: AbortSignal } = {}): Promise<number> {
+      let ended = 0;
+      for (const sessionId of await queue.pending(PER_SWEEP)) {
+        if (options.signal?.aborted) break;
+        if (await send(sessionId)) ended += 1;
+      }
+      return ended;
+    },
+  };
+}
+
+type Ending = {
+  viewer(headers: Headers): Promise<{ readonly sessionId: string } | null>;
+  signOut(headers: Headers): Promise<"ok" | "no_session" | "failed">;
+  end(headers: Headers, id: string): Promise<"ok" | "no_session" | "sign_in_again" | "current" | "not_found">;
+};
+
+/**
+ * Sign-out and Devices' sign-out with the door told at once. The database queued the session as it went; the try
+ * here never changes the outcome, and a failed one is the sweep's.
+ */
+export function endingChatDevices(
+  sessions: Ending,
+  ends: ReturnType<typeof createSessionEnds>,
+): Pick<Ending, "signOut" | "end"> {
+  return {
+    async signOut(headers) {
+      const viewer = await sessions.viewer(headers);
+      const outcome = await sessions.signOut(headers);
+      if (outcome === "ok" && viewer) await ends.now(viewer.sessionId);
+      return outcome;
+    },
+    async end(headers, id) {
+      const outcome = await sessions.end(headers, id);
+      if (outcome === "ok") await ends.now(id);
+      return outcome;
+    },
+  };
+}

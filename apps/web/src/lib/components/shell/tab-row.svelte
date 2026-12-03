@@ -1,13 +1,13 @@
 <!--
-  The app shell's tab row: the main destinations, at the top of the content area, so it scrolls away with the page
-  (Alex, 2026-11-26). A destination that runs today is a link; the rest are drawn as coming soon. Ported from the old
-  app's core shell ("Clean tabs", Alex 2026-11-18; Undefined6799/unset@e3645cf interfaces/web/src/routes/+layout.svelte).
+  The app shell's tab row: the main destinations, at the top of the content area, so it scrolls away with the page.
+  A destination that runs today is a link; the rest are drawn as coming soon.
 -->
 <script lang="ts">
-  import { Badge } from "#lib/components/ui/badge/index.js";
-  import { Icon } from "#lib/components/icon/index.js";
+  import { Badge } from "@unset-sh/ui/components/ui/badge/index.js";
+  import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import { type Destination, SHELL_TEXT as T } from "#lib/shell/nav.ts";
   import { resolve } from "$app/paths";
+  import { staticRoute } from "#lib/static-route.ts";
   import { page } from "$app/state";
   import type { StaticRoute } from "#lib/static-route.ts";
 
@@ -18,23 +18,27 @@
 
   // The current page is bold and underlined in the primary colour.
   const tab =
-    "relative flex items-center gap-2 rounded-md px-3 text-sm whitespace-nowrap text-foreground transition-colors duration-120 hover:bg-muted motion-reduce:transition-none aria-[current=page]:font-semibold aria-[current=page]:after:absolute aria-[current=page]:after:inset-x-2 aria-[current=page]:after:-bottom-px aria-[current=page]:after:h-0.75 aria-[current=page]:after:rounded-sm aria-[current=page]:after:bg-primary";
+    "relative flex shrink-0 items-center gap-2 rounded-md px-3 text-sm whitespace-nowrap text-foreground transition-colors duration-120 hover:bg-accent motion-reduce:transition-none aria-[current=page]:font-semibold aria-[current=page]:after:absolute aria-[current=page]:after:inset-x-2 aria-[current=page]:after:bottom-0 aria-[current=page]:after:h-0.75 aria-[current=page]:after:rounded-sm aria-[current=page]:after:bg-primary";
 </script>
 
+<!-- On a narrow screen the row scrolls sideways rather than widening the page (WCAG 1.4.10 Reflow); every link in it
+     takes focus, and the browser scrolls a focused link into view. -->
 <nav
   aria-label={T.mainNav}
-  class="flex min-h-11.5 items-stretch gap-2 border-b bg-secondary px-5 max-md:px-3 max-sm:gap-1 max-sm:px-2"
+  class="flex min-h-11.5 items-stretch gap-2 overflow-x-auto border-b bg-sidebar px-5 max-md:px-3 max-sm:gap-1 max-sm:px-2"
 >
   {#each tabs as item (item.label)}
     {#if item.route !== undefined}
-      <a href={resolve(item.route)} aria-current={current(item.route)} class={tab} data-role="nav-link">
+      <a href={resolve(...staticRoute(item.route))} aria-current={current(item.route)} class={tab} data-role="nav-link">
         <Icon name={item.icon} size={16} class="text-muted-foreground" /><span>{item.label}</span>
       </a>
     {:else}
-      <!-- Muted text with no extra fading: unlike a disabled button, plain text is held to 4.5:1 (WCAG 1.4.3). -->
-      <span class="flex items-center gap-2 px-3 text-sm whitespace-nowrap text-muted-foreground max-sm:px-2.5"
+      <!-- Muted text with no extra fading: unlike a disabled button, plain text is held to 4.5:1 (WCAG 1.4.3). A phone
+           drops the Soon badge so every tab fits; the muted text and the screen-reader text still say it. -->
+      <span class="flex shrink-0 items-center gap-2 px-3 text-sm whitespace-nowrap text-muted-foreground max-sm:px-2.5"
         ><Icon name={item.icon} size={16} /><span aria-hidden="true">{item.label}</span><Badge
           variant="outline"
+          class="max-sm:hidden"
           aria-hidden="true">{T.soon}</Badge
         ><span class="sr-only">{item.label}, {T.comingSoon}</span></span
       >

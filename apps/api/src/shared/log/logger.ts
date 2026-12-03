@@ -1,34 +1,28 @@
-// The structured logger (P1.03; rule SE-7): one JSON line per call, only allowlisted fields, every string scrubbed.
-// It cannot write an IP address, a user agent, a raw path, a secret or free text.
+// This app's log events, on the shared structured logger (@unset-sh/server-kit).
+import { defineLogger, type LogFields as Fields, type Logger as AnyLogger } from "@unset-sh/server-kit";
 import { AppError, type ErrorCode } from "../errors/index.ts";
-import { scrub } from "./scrub.ts";
 
-/** Known events. A later step adds the events it logs here; anything else is logged as `log.unknown_event`. */
+/** This app's events; the shared logger adds its own and logs anything else as `log.unknown_event`. */
 const EVENTS = [
-  "config.invalid",
-  "config.unknown_keys",
-  "error",
-  "log.unknown_event",
-  "log.serialize_failed",
-  // P1.04k, the HTTP server kit: one line per response, a fired deadline, a failed listen, and the shutdown drain.
+  // The HTTP server kit: one line per response, a fired deadline, a failed listen, and the shutdown drain.
   "http.request",
   "http.deadline",
   "http.listen_failed",
   "http.drain",
   // A response that failed its own schema. The route template and the word `response` only.
   "http.response_schema",
-  // P1.11, the migration runner: the database is ahead of this code (a rollback deploy), a migration failed (its
+  // The migration runner: the database is ahead of this code (a rollback deploy), a migration failed (its
   // version and Postgres SQLSTATE, never the error message, which can carry data), and the run finished.
   "migrate.database_ahead",
   "migrate.failed",
   "migrate.done",
   // The runtime roles' passwords set from their secret files after the migrations (the count of roles, never a name).
   "migrate.passwords_set",
-  // P1.17, the advisory lock: work still running past its hold time, and a session lost while holding a lock (both
+  // The advisory lock: work still running past its hold time, and a session lost while holding a lock (both
   // with the namespace as kind, never the key, which is usually a DID).
   "lock.hold_exceeded",
   "lock.lost",
-  // P2.04, the OAuth stores: a stored state or token set whose seal did not open (a value moved to another row, or
+  // The OAuth stores: a stored state or token set whose seal did not open (a value moved to another row, or
   // damaged); the row is deleted. The kind is `state` or `session`, never the key.
   "oauth.unseal_failed",
   // A stored value sealed under a key id the key ring lacks: the row is kept and the read fails as unavailable.
@@ -39,269 +33,65 @@ const EVENTS = [
   // Notification retention: the same startup/hourly housekeeping shape, aggregate count and duration only.
   "notification.sweep_done",
   "notification.sweep_failed",
+  // Expired sessions: grants left with no live session are ended and expired rows deleted. Aggregate count only.
+  "session.sweep_done",
+  "session.sweep_failed",
   // A sign-in alert that could not be stored. The sign-in itself already succeeded. No identifier.
   "notification.sign_in_failed",
-  // P2.04, the OAuth client: the library dropped a token set (on every callback, on sign-out, or a failed refresh),
+  // The confirmed-email cache (domains/identity/email.ts): its write failed, or the check at sign-in threw. The answer
+  // is asked for again later; no identifier, and never the address.
+  "email.save_failed",
+  "email.check_failed",
+  // The OAuth client: the library dropped a token set (on every callback, on sign-out, or a failed refresh),
   // with one reason word: revoked, refresh_failed, invalid or other. It ends no app session.
   "oauth.session_deleted",
-  // P2.05, starting a sign-in: a failure that is none of the expected ones (the error class as kind, never its message).
+  // Starting a sign-in: a failure that is none of the expected ones (the error class as kind, never its message).
   "oauth.authorize_failed",
-  // P2.06, completing it: a callback failure that is none of the expected ones (the error class, or a fixed word, as
+  // Completing it: a callback failure that is none of the expected ones (the error class, or a fixed word, as
   // kind). No DID.
   "oauth.callback_failed",
-  // P2.07, a PDS call: a 401 while the token set is still stored (not a logout), and a failure whose class
+  // A PDS call: a 401 while the token set is still stored (not a logout), and a failure whose class
   // was not one of the expected ones. `kind` is the class name, never the message (it can carry a DID).
   "pds.401_with_live_set",
   "pds.unexpected",
   // A call the member's grant does not cover (a session from before the app asked for a permission). No field.
   "pds.scope_missing",
+  // A member's report that did not reach the moderation service: the failure's kind, and the transient code or the
+  // XRPC error name and status as reason and status. No reporter, subject or text.
+  "report.failed",
+  // A profile saved without the generated avatar (domains/profile/generated-avatar.ts): the reason word only, such as
+  // scope_missing or draw_failed. No DID.
+  "profile.avatar_skipped",
+  "page.audience_unpublished",
   // A revocation that failed when a grant ended (adapters/atproto/oauth/grant.ts: the last browser's sign-out, a
   // refused callback's stray grant, or a lock or count that failed). `kind` is the class name. No DID.
   "oauth.revoke_failed",
   // Recording an owner fact failed. `kind` is the error class. No DID, URL or store id.
   "openfga.fact_failed",
+  // Deleting an account stopped part-way (domains/account/erasure.ts): the step that did not finish as reason (chat,
+  // rows, grant or facts) only. No DID, user id or localpart.
+  "account.erase_incomplete",
+  // Deleting an account where chat is not configured found a chat row that was not pending (domains/account/
+  // erasure.ts): the row goes with the others, since no homeserver is reachable to hold anything. No field.
+  "account.erase_chat_unconfigured",
+  // A chat key reset's or history deletion's email notice was not sent (main.ts chat `tell`); the inbox has it. The
+  // notice as reason only.
+  "chat.notice_mail_failed",
+  // Deleting an account could not delete the encrypted chat key copy in the member's own space (domains/chat/
+  // lifecycle.ts); the erase goes on. No field.
+  "chat.space_copy_delete_failed",
+  // Chat is configured without the media bucket's delete-only key (main.ts): deleting a message with a file, a history
+  // deletion and erasing a member with chat answer unavailable until it is. No field.
+  "chat.media_unconfigured",
   // Better Auth (src/adapters/auth/): a message from the library at warn or above (its level as kind, never the
   // message, which can carry request data), and an idle connection of its pg pool that failed (the class as kind).
   "auth.library",
   "auth.database_error",
 ] as const;
-export type LogEvent = (typeof EVENTS)[number];
 
-/** The only fields a log line may carry. `route` is a route template (`/@:handle`), never a raw path. */
-export type LogFields = Partial<{
-  code: ErrorCode;
-  route: string;
-  method: HttpMethod;
-  status: number;
-  ms: number;
-  reqId: string;
-  count: number;
-  bytes: number;
-  key: string;
-  reason: string;
-  phase: string;
-  kind: string;
-  job: string;
-  attempt: number;
-  /** A migration's version number (P1.11). */
-  version: number;
-  /** A Postgres SQLSTATE such as `42P01`: five characters, no message text (P1.11). */
-  sqlstate: string;
-  /** An island name: the file stem of a `*.island.tsx`, such as `header-menu` (P1.23). */
-  island: string;
-}>;
-
-export type HttpMethod = "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS";
-
-const ALLOWED: ReadonlySet<string> = new Set([
-  "code",
-  "route",
-  "method",
-  "status",
-  "ms",
-  "reqId",
-  "count",
-  "bytes",
-  "key",
-  "reason",
-  "phase",
-  "kind",
-  "job",
-  "attempt",
-  "version",
-  "sqlstate",
-  "island",
-]);
-const ROUTE_TEMPLATE = /^\/[A-Za-z0-9_\-/:@.*]*$/;
-/** A route segment a template may hold: a parameter, a wildcard or a word literal (which may name a .json or .txt file,
- * P2.04k). A handle, id or token is none. */
-const ROUTE_SEGMENT =
-  /^(?:@?:[A-Za-z][A-Za-z0-9_]*|\*|[a-z]{1,32}(?:[-_][a-z]{1,32}){0,3}(?:\.(?:json|txt))?|\.well-known|)$/;
-/** A random per-request id: a UUID or 16 to 64 base64url characters. Anything else is not a request id. */
-const REQUEST_ID = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[A-Za-z0-9_-]{16,64})$/;
-/** A SQLSTATE is five digits or uppercase letters (postgresql.org/docs/18/errcodes-appendix.html). */
-const SQLSTATE = /^[0-9A-Z]{5}$/;
-const MAX_FRAMES = 10;
-/**
- * Fields that hold one fixed word (SE-7 ruling 2026-10-06, P1.03w). Callers type them as literal unions where they
- * can (`CsrfReason`); this is the runtime backstop, so a handle, DID, email, IP or URL never passes. A string of up to
- * 32 lowercase letters and digits can still pass the word shape; tokens never reach these fields by type.
- */
-const WORD_FIELDS: Readonly<Record<string, RegExp>> = {
-  reason: /^[a-z][a-z0-9_-]{0,31}$/,
-  phase: /^[a-z][a-z0-9_-]{0,31}$/,
-  job: /^[a-z][a-z0-9_-]{0,31}$/,
-  /** An error class name, such as `TypeError`. */
-  kind: /^[A-Za-z][A-Za-z0-9_]{0,39}$/,
-  /** A configuration key name, such as `PG_HOST`. */
-  key: /^[A-Z][A-Z0-9_]{0,63}$/,
-  /** An island name, in the shape of P1.10's props id, so user text never passes. */
-  island: /^[a-z][a-z0-9-]{0,40}$/,
-};
-
-/**
- * Until the route table exists (P1.04k) a template is judged by its segments: every one must be a parameter, `*` or a
- * lowercase literal, so a raw path such as `/@alice.example` or `/u/10.0.0.1` fails.
- */
-const isRouteTemplate = (value: string): boolean =>
-  value.length <= 200 &&
-  ROUTE_TEMPLATE.test(value) &&
-  value
-    .slice(1)
-    .split("/")
-    .every((s) => ROUTE_SEGMENT.test(s));
-
-/** A string field's logged value: routes, request ids, SQLSTATEs and word fields are checked whole; others scrubbed. */
-function cleanString(key: string, value: string): string {
-  if (key === "route") return isRouteTemplate(value) ? value : "[route]";
-  if (key === "reqId") return REQUEST_ID.test(value) ? value : "[reqId]";
-  if (key === "sqlstate") return SQLSTATE.test(value) ? value : "[sqlstate]";
-  const word = WORD_FIELDS[key];
-  if (word !== undefined) return word.test(value) ? value : `[${key}]`;
-  return scrub(value);
-}
-
-type Level = "info" | "warn" | "error";
-type Primitive = string | number | boolean | null;
-
-export type Logger = {
-  readonly info: (event: LogEvent, fields?: LogFields) => void;
-  readonly warn: (event: LogEvent, fields?: LogFields) => void;
-  readonly error: (event: LogEvent, fields?: LogFields) => void;
-  /** Logs an error by code and class name; stack frames (`file:line`, no message) only outside prod. */
-  readonly logError: (error: unknown) => void;
-};
-
-export type LoggerOptions = {
-  service: string;
-  commit: string;
-  env: "dev" | "test" | "prod";
-  /** Where each line goes; one call per line. Defaults to stdout. */
-  write?: (line: string) => void;
-  now?: () => Date;
-};
-
-/** A migration version: a non-negative safe integer. Anything else is dropped, never coerced (ruling 2026-10-06). */
-const isVersion = (value: unknown): boolean => Number.isSafeInteger(value) && (value as number) >= 0;
-
-const isPrimitive = (value: unknown): value is Primitive =>
-  value === null || ["string", "number", "boolean"].includes(typeof value);
-
-/** Allowlisted, primitive, scrubbed fields, and how many were dropped. */
-function cleanFields(fields: Record<string, unknown>): { clean: Record<string, Primitive>; dropped: number } {
-  const clean: Record<string, Primitive> = {};
-  let dropped = 0;
-  for (const [key, value] of Object.entries(fields)) {
-    if (!ALLOWED.has(key) || !isPrimitive(value) || (key === "version" && !isVersion(value))) {
-      dropped += 1;
-      continue;
-    }
-    clean[key] = typeof value === "string" ? cleanString(key, value) : value;
-  }
-  return { clean, dropped };
-}
-
-/**
- * `file:line` for up to ten stack frames. Only `    at …` lines count, so a multi-line message (user input) is not
- * mistaken for frames, and each frame is scrubbed in case a path still carries input.
- */
-function stackFrames(error: Error): string {
-  const stack = error.stack;
-  if (typeof stack !== "string") return "";
-  return stack
-    .slice(0, 10_000)
-    .split("\n")
-    .filter((line) => /^\s+at /.test(line))
-    .slice(0, MAX_FRAMES)
-    .map((line) => line.match(/\(?([^\s()]+):(\d+):\d+\)?\s*$/))
-    .filter((m): m is RegExpMatchArray => m !== null)
-    .map((m) => `${framePath(m[1] ?? "")}:${m[2]}`)
-    .join(" ");
-}
-
-let stdoutGuarded = false;
-
-/**
- * The default writer. A closed pipe surfaces as an asynchronous `'error'` event on stdout, not as a throw, and an
- * unhandled one kills the process; one listener absorbs it and later lines are skipped.
- */
-function writeStdout(line: string): void {
-  if (!stdoutGuarded) {
-    stdoutGuarded = true;
-    process.stdout.on("error", () => undefined);
-  }
-  if (process.stdout.writable) process.stdout.write(line);
-}
-
-/** A frame's file relative to the working directory, scrubbed one path segment at a time. */
-function framePath(file: string): string {
-  const path = file.replace(/^file:\/\//, "");
-  const base = `${process.cwd()}/`;
-  const relative = path.startsWith(base) ? path.slice(base.length) : path;
-  return relative
-    .split("/")
-    .map((segment) => scrub(segment, 100))
-    .join("/");
-}
-
-export function createLogger(options: LoggerOptions): Logger {
-  const write = options.write ?? writeStdout;
-  const now = options.now ?? (() => new Date());
-
-  const emit = (record: Record<string, unknown>): void => {
-    let line: string;
-    try {
-      line = `${JSON.stringify(record)}\n`;
-    } catch {
-      line = `${JSON.stringify({ ts: record.ts, level: "error", event: "log.serialize_failed" })}\n`;
-    }
-    try {
-      write(line);
-    } catch {
-      // DC-4 exception, required by the step book: a failed write (closed or unwritable stdout) is dropped, because
-      // logging never takes the process down and there is nowhere left to report it. Only `write` sits in this try.
-    }
-  };
-
-  const record = (level: Level, event: string, fields: Record<string, unknown>, extra: Record<string, string>) => {
-    const known = (EVENTS as readonly string[]).includes(event);
-    const { clean, dropped } = cleanFields(fields);
-    return {
-      ts: now().toISOString(),
-      level,
-      svc: options.service,
-      commit: options.commit,
-      event: known ? event : "log.unknown_event",
-      ...clean,
-      // An unknown event's text could be anything a caller built, so only a placeholder is kept (P1.03w).
-      ...(known ? {} : { kind: "[event]" }),
-      ...extra,
-      ...(dropped > 0 ? { dropped } : {}),
-    };
-  };
-
-  /** Building a record runs caller getters and proxies; if that throws, a fixed line is logged instead. */
-  const log = (level: Level, event: string, input: () => [Record<string, unknown>, Record<string, string>]) => {
-    let built: Record<string, unknown>;
-    try {
-      built = record(level, event, ...input());
-    } catch {
-      built = { ts: new Date().toISOString(), level: "error", event: "log.serialize_failed" };
-    }
-    emit(built);
-  };
-
-  return {
-    info: (event, fields = {}) => log("info", event, () => [fields, {}]),
-    warn: (event, fields = {}) => log("warn", event, () => [fields, {}]),
-    error: (event, fields = {}) => log("error", event, () => [fields, {}]),
-    logError: (error) =>
-      log("error", "error", () => {
-        const code = error instanceof AppError ? error.code : "internal.error";
-        const kind = error instanceof Error ? String(error.name) : typeof error;
-        const stack: Record<string, string> =
-          options.env !== "prod" && error instanceof Error ? { stack: stackFrames(error) } : {};
-        return [{ code, kind }, stack];
-      }),
-  };
-}
+export const createLogger = defineLogger(EVENTS, (error): ErrorCode =>
+  error instanceof AppError ? error.code : "internal.error",
+);
+export type Logger = ReturnType<typeof createLogger>;
+export type LogEvent = Logger extends AnyLogger<infer E, ErrorCode> ? E : never;
+export type LogFields = Fields<ErrorCode>;

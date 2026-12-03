@@ -1,11 +1,10 @@
-// Normal use fits inside the web process's own limits (P1.21h; Alex 2026-11-19 13:21Z: the "normal use fits inside the
-// limit" logic applies everywhere). The real limiter (shared/http createRateLimiter) runs this file's table on a fake
+// Normal use fits inside the web process's own limits. The real limiter (shared/http createRateLimiter) runs this file's table on a fake
 // clock, called as hooks.server.ts calls it: every request once by address under its route's policy (a POST under the
 // route's writeLimit when it has one), and a signed-in request to a page that needs a session once more by the
 // member's DID. Each policy gets the use a person really makes, which must pass, and a flood, which must not. No test
 // changes a limit; a realistic use refused here would be written as `test.fails` and reported.
 //
-// Staging and production run in socket mode (the old app's deployment/compose.dev.yaml TRUSTED_PROXY_MODE: socket; its ADR 0042): the
+// Staging and production run in socket mode (TRUSTED_PROXY_MODE: socket): the
 // edge holds each address to its zones. Here the site-wide and per-member buckets stay, and sign-in adds a per-client
 // bucket keyed by the server-checked login cookie, plus the shared ceiling.
 
@@ -67,6 +66,12 @@ describe("one member", () => {
     expect(refused("socket", paced(31, 0, save))).toBe(1);
   });
 
+  test("searching_twice_a_query_for_ten_queries_a_minute_passes_and_a_flood_does_not", () => {
+    const search = (at: number): Request => ({ at, policy: "search", address: EDGE, did: member(1) });
+    expect(refused("socket", paced(20, 3000, search))).toBe(0);
+    expect(refused("socket", paced(21, 0, search))).toBe(1);
+  });
+
   test("clicking_four_times_a_second_for_a_minute_passes_with_addresses_seen", () => {
     // When a trusted edge supplies client addresses, the per-address bucket holds (60 at once, 5 a second).
     const click = (at: number): Request => ({ at, policy: "default", address: address(1) });
@@ -76,8 +81,8 @@ describe("one member", () => {
 });
 
 describe("the whole site behind the edge", () => {
-  // The site-wide default bucket (ADR 0042), shared by every member: 30000 at once, 500 a second since P1.21j
-  // (Proposed ADR 0071; it was 3000 and 50, which held about 100 such members). These tests state its size in members.
+  // The site-wide default bucket, shared by every member: 30000 at once, 500 a second.
+  // These tests state its size in members.
   const browsing = (members: number, seconds: number): Request[] =>
     Array.from({ length: members }, (_, n) =>
       paced(seconds / 2, 2000, (at) => ({ at, policy: "default", address: EDGE }), (n * 2000) / members),
@@ -93,7 +98,7 @@ describe("the whole site behind the edge", () => {
 
   test("three_hundred_members_signing_in_within_one_minute_pass", () => {
     // POST /login and the callback both count under `login`. Each browser has its own cookie (10 at once, 10 a
-    // minute). The shared ceiling is 600 at once and 10 a second since P1.21j (it was 120 and 2).
+    // minute). The shared ceiling is 600 at once and 10 a second.
     const signIns = Array.from({ length: 300 }, (_, n) => [
       { at: n * 200, policy: "login" as const, address: EDGE, client: `member-${n}` },
       { at: n * 200 + 3000, policy: "login" as const, address: EDGE, client: `member-${n}` },

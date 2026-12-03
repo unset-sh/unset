@@ -1,19 +1,26 @@
 // What the profile routes call: the profile operations (src/domains/profile/operations.ts `createProfiles`), for the
 // caller's own DID only. No Elysia here: the controller (./index.ts) turns each outcome into an HTTP answer.
+import type { Visibility } from "../../domains/profile/visibility.ts";
 import type { Did } from "../../domains/identity/index.ts";
+import type { PublicCard } from "../../domains/profile/public-page.ts";
 
 export type ProfileView = {
   readonly did: string;
   readonly handle?: string;
   readonly displayName?: string;
   readonly description?: string;
+  readonly avatar?: string;
 };
 export type ProfileField = "displayName" | "description";
-export type ProfileEdit = { readonly [F in ProfileField]?: string };
+export type ProfileEdit = { readonly [F in ProfileField]?: string } & { readonly avatar?: string | null };
 type ProfileReadFailure = "session_ended" | "scope_missing" | "pds_unreachable" | "failed";
 type ProfileWriteFailure = ProfileReadFailure | "conflict" | "record_invalid";
 type EditRefusal =
   | { readonly reason: "field_refused"; readonly field: ProfileField; readonly code: "text_invalid" | "text_too_long" }
+  | {
+      readonly reason: "avatar_refused";
+      readonly code: "image_draft_missing" | "image_too_large" | "drafts_unavailable";
+    }
   | { readonly reason: ProfileWriteFailure };
 
 export type ProfilesPort = {
@@ -23,16 +30,40 @@ export type ProfilesPort = {
 
 /** A profile anyone can read. `handle` is the resolver's string, including `handle.invalid`. */
 export type PublicProfileView = ProfileView & { readonly handle: string };
-/** One markdown card on the public page, and its cell on the page's grid. Other card kinds are not in this read. */
-export type PublicDocumentView = {
-  readonly text: string;
-  readonly layout?: { readonly x: number; readonly y: number; readonly w: number; readonly h: number };
-};
 export type PublicProfilesPort = {
-  read(
-    actor: string,
-  ): Promise<
-    | { ok: true; profile: PublicProfileView; documents: readonly PublicDocumentView[] }
+  read(actor: string): Promise<
+    | {
+        ok: true;
+        profile: PublicProfileView;
+        cards: readonly PublicCard[];
+        /** Who the member lets see their page: its cards and the private cards they marked. */
+        visibility: Visibility;
+      }
     | { ok: false; reason: "not_found" | "unavailable" | "failed" }
+    /** The account resolves but holds neither an unset profile nor a page. */
+    | { ok: false; reason: "no_records"; did: Did; handle: string }
   >;
+};
+
+/** A page for followers, friends or the people chosen, read as `viewer` from the owner's audience space. */
+export type AudiencePagesPort = {
+  read(
+    viewer: Did,
+    owner: Did,
+    audience: "followers" | "friends" | "chosen",
+  ): Promise<
+    | { readonly ok: true; readonly cards: readonly PublicCard[] }
+    | { readonly ok: false; readonly reason: "forbidden" | "unavailable" }
+  >;
+};
+
+/** Whether an account is an unset member (it signed in, or holds a chat account), for one with no records yet. */
+export type MembersPort = { has(did: Did): Promise<boolean> };
+
+/** The member's private cards `keep` lets through, read with their own grant; ok: false when it cannot be read. */
+export type PrivatePagesPort = {
+  read(
+    did: Did,
+    keep: (ref: { readonly visibility?: string }) => boolean,
+  ): Promise<{ readonly ok: true; readonly cards: readonly PublicCard[] } | { readonly ok: false }>;
 };

@@ -3,15 +3,10 @@
 {
   "$schema": "https://unpkg.com/knip@6.48.0/schema.json",
   // Brand keeps its own checks and its gallery. Agent knowledge, vendored skills and the generated lexicon code
-  // are verified by hash or by their generators, and the shadcn-svelte files are pinned by hash in web's
+  // are verified by hash or by their generators, and the shadcn-svelte files are pinned by hash in packages/ui's
   // ui/source.json, so none of them is application source.
   "ignoreWorkspaces": ["packages/brand"],
-  "ignore": [
-    ".agents/**",
-    "**/boundary-fixtures/**",
-    "packages/lexicons/src/generated/**",
-    "packages/lexicons/types/**",
-  ],
+  "ignore": [".agents/**", "**/boundary-fixtures/**", "packages/lex/src/generated/**", "packages/lex/types/**"],
   // Tests run by `bun test` are entries; Knip's Bun plugin does not find them without a `bun test` script.
   // An export used only inside its own file is still read; the check is for exports nothing uses.
   "ignoreExportsUsedInFile": true,
@@ -30,6 +25,8 @@
         "scripts/**/*.ts",
         // The staging compose file mounts it as the OpenFGA store bootstrap command.
         "deploy/services/openfga/create-store.ts",
+        // The chat browser stack's compose file mounts it as its PDS setup command (pds-setup).
+        "deploy/environments/chatbrowser/pds-accounts.ts",
       ],
     },
     "apps/api": {
@@ -44,13 +41,24 @@
         "src/adapters/auth/cli-config.ts",
       ],
     },
+    "apps/chat": {
+      // Vite finds the page from index.html. test/ is the opt-in end-to-end suite against Synapse.
+      "entry": ["src/**/*.test.ts", "scripts/**/*.test.ts", "test/**/*.test.ts"],
+      // depcruise's swc parser and svelte-check --tsgo's TypeScript 7 checker are loaded by name.
+      "ignoreDependencies": ["@swc/core", "@typescript/native"],
+    },
+    "apps/chat-door": {
+      // Parsed with swc by .dependency-cruiser.cjs, as in apps/api.
+      "ignoreDependencies": ["@swc/core"],
+      "entry": ["src/**/*.test.ts", "test/**/*.test.ts"],
+    },
+    "apps/image-worker": {
+      "entry": ["src/job.ts", "src/**/*.test.ts"],
+    },
     "apps/web": {
-      // The shadcn-svelte files are pinned by hash (ui/source.json) and offer every part of a component, used or
-      // not. They are entries, so what they import counts as used and their own exports are not reported.
       "entry": [
         "src/**/*.test.ts",
         "scripts/**/*.ts",
-        "src/lib/components/ui/**",
         // The code block's highlighter and hook came with the component (#251); no page renders highlighted code yet.
         "src/lib/highlight/highlighter.ts",
         "src/lib/hooks/use-highlighted-code.svelte.ts",
@@ -59,19 +67,32 @@
       // "trusted-types"` (markdown-editor) is the global types in @types/trusted-types, which is listed.
       "ignoreDependencies": ["@typescript/native", "trusted-types"],
     },
-    "packages/access": { "entry": ["src/**/*.test.ts"] },
-    "packages/lexicons": {
+    "packages/authz": { "entry": ["src/**/*.test.ts"] },
+    "packages/avatar": { "entry": ["src/**/*.test.ts"] },
+    "packages/card-grid": { "entry": ["src/**/*.test.ts"] },
+    "packages/chat-envelope": { "entry": ["src/**/*.test.ts"] },
+    "packages/seal": { "entry": ["src/**/*.test.ts"] },
+    "packages/server-kit": { "entry": ["src/**/*.test.ts"] },
+    "packages/ui": {
+      // The shadcn-svelte files are pinned by hash (ui/source.json) and offer every part of a component, used or
+      // not. They are entries, so what they import counts as used and their own exports are not reported.
+      "entry": ["src/**/*.test.ts", "src/lib/components/ui/**", "src/lib/components/icon-placeholder/**"],
+      // svelte-check --tsgo loads the TypeScript 7 checker from this package by name.
+      "ignoreDependencies": ["@typescript/native"],
+    },
+    "packages/lex": {
       "entry": ["src/**/*.test.ts"],
       // The `lex` binary: `lex install` fetches the published com.atproto documents that lexicons.json pins
-      // (packages/lexicons/README.md). The generator itself is @atproto/lex-builder.
+      // (packages/lex/README.md). The generator itself is @atproto/lex-builder.
       "ignoreDependencies": ["@atproto/lex"],
     },
+    "packages/picture-metadata": { "entry": ["src/**/*.test.ts"] },
     "packages/rendering": {
       // src/index.ts is the package entry: its exports map names dist/index.js, built from it.
       "entry": ["src/index.ts", "src/**/*.test.ts", "tests/**/*.test.ts"],
-      // @unset-sh/brand is read through import.meta.resolve in src/brand.ts, and the Fontsource packages by
-      // typeface name in src/fonts.ts, so no import names them.
-      "ignoreDependencies": ["@unset-sh/brand", "@fontsource-variable/jetbrains-mono"],
+      // The Fontsource packages are read by typeface name in src/fonts.ts, so no import names them. (Brand's
+      // resolved.json is named in tests/avatar.test.ts.)
+      "ignoreDependencies": ["@fontsource-variable/jetbrains-mono"],
     },
   },
 }

@@ -1,4 +1,4 @@
-// The one error-code catalog (P1.03; plan §2 rule 15). Only these codes ever reach a URL, a response or a log.
+// The one error-code catalog. Only these codes ever reach a URL, a response or a log.
 
 type Status = 400 | 401 | 403 | 404 | 405 | 409 | 413 | 415 | 421 | 429 | 500 | 503;
 

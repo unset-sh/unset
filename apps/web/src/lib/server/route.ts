@@ -1,0 +1,32 @@
+// What the member-only routes share: the member the gate let through, a refusal shown on the page (or, when the
+// session ended, the way back to sign in), and a refusal as a plain-text answer to a script's request.
+import { type Cookies, redirect, text } from "@sveltejs/kit";
+import { ERROR_CODES, type ErrorCode, messageOf, withErrorParam } from "#lib/errors/index.ts";
+import type { Refusal } from "#lib/server/accounts/index.ts";
+import { dropCookie } from "#lib/server/sign-in/cookies.ts";
+import type { Member } from "#lib/server/sign-in/session.ts";
+
+/** The gate let only a member through (policy `session: "required"`); anything else is a wiring bug. */
+export function memberOf(locals: App.Locals): Member {
+  if (locals.member === undefined) throw new Error("a member-only route was reached without a session");
+  return locals.member;
+}
+
+/** The refusal's code, after sending a member whose session ended to sign in again. */
+export function refusalCode(refusal: Refusal, cookies: Cookies): ErrorCode {
+  if (refusal.sessionEnded) {
+    dropCookie(cookies, "session");
+    redirect(303, withErrorParam("/login", refusal.code));
+  }
+  return refusal.code;
+}
+
+/** The refusal's message for the page, after sending a member whose session ended to sign in again. */
+export const shown = (refusal: Refusal, cookies: Cookies): string => messageOf(refusalCode(refusal, cookies));
+
+/** A refusal as a script reads it: the code alone, in plain text, with its status. */
+export const plainRefusal = (code: ErrorCode, headers: Record<string, string> = {}): Response =>
+  text(`${code}\n`, {
+    status: ERROR_CODES[code].status,
+    headers: { "content-type": "text/plain; charset=utf-8", ...headers },
+  });

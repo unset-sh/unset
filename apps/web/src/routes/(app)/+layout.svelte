@@ -1,10 +1,9 @@
 <!--
   The app shell: every page in the (app) group renders into its content area (SvelteKit route groups,
-  https://svelte.dev/docs/kit/advanced-routing#Advanced-layouts, kit 3.2.0). Ported from the old app's core shell
-  ("Clean tabs", Alex 2026-11-18; Undefined6799/unset@e3645cf interfaces/web/src/routes/+layout.svelte), with the
+  https://svelte.dev/docs/kit/advanced-routing#Advanced-layouts, kit 3.2.0), with the
   theme picker, the privacy notice banner and the footer left for their own changes.
 
-  Two bars (Alex, 2026-11-26): the top bar sits outside the content area and stays at the top while the page scrolls
+  Two bars: the top bar sits outside the content area and stays at the top while the page scrolls
   (`position: sticky`); the tab row is the first thing in the content area and scrolls away with it. What the bars
   offer comes from the layout load (#lib/shell/nav.ts): a visitor gets the menu, the wordmark, search and Sign in; a
   member also gets Create, Messages, Notifications and their account menu.
@@ -21,4 +20,11 @@
   let { data, children }: LayoutProps = $props();
 </script>
 
-<ShellFrame shell={data.shell} ownActor={data.ownActor} bell={data.bell}>{@render children()}</ShellFrame>
+<ShellFrame
+  shell={data.shell}
+  ownActor={data.ownActor}
+  ownAvatar={"ownAvatar" in data ? data.ownAvatar : undefined}
+  bell={data.bell}
+  chatUnread={data.chatUnread}
+  chatSetup={data.chatSetup}>{@render children()}</ShellFrame
+>

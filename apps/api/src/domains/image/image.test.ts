@@ -1,6 +1,6 @@
 // Library image records and the crop windows a use puts on them, against the generated sh.unset.embed lexicon code.
 import { describe, expect, test } from "bun:test";
-import { acceptedCrop, parseCrop, parseImageRecord } from "./image.ts";
+import { acceptedCrop, isRecordFile, MAX_FILE_BYTES, parseCrop, parseImageRecord } from "./image.ts";
 
 const CID = "bafkreibme22gw2h7y2h7tg2fhqotaqjucnbc24deqo72b6mkl2egezxhvy";
 const PIXELS = { width: 1920, height: 1080 };
@@ -17,21 +17,24 @@ describe("acceptedCrop", () => {
     // 5625 * 1920 == 10000 * 1080
     const square = { aspect: "1:1", x: 2187, y: 0, width: 5625, height: 10000 } as const;
     expect(acceptedCrop(PIXELS, square)).toBe(square);
-    const wide = { aspect: "16:9", x: 0, y: 0, width: 10000, height: 10000 } as const;
+    // 9000 * 1920 == 2 * 8000 * 1080
+    const wide = { aspect: "2:1", x: 500, y: 1000, width: 9000, height: 8000 } as const;
     expect(acceptedCrop(PIXELS, wide)).toBe(wide);
   });
 
   test("a window whose proportion is wrong for its aspect is no window", () => {
     expect(acceptedCrop(PIXELS, { aspect: "1:1", x: 0, y: 0, width: 10000, height: 10000 })).toBeUndefined();
-    expect(acceptedCrop(PIXELS, { aspect: "9:16", x: 0, y: 0, width: 10000, height: 10000 })).toBeUndefined();
+    expect(acceptedCrop(PIXELS, { aspect: "1:2", x: 0, y: 0, width: 10000, height: 10000 })).toBeUndefined();
   });
 
-  test("a tall window holds only when 16 * width * Aw == 9 * height * Ah exactly", () => {
-    // 16 * 3159 * 1920 == 9 * 9984 * 1080
-    const tall = { aspect: "9:16", x: 6841, y: 16, width: 3159, height: 9984 } as const;
+  test("a tall window holds within one pixel per aspect unit of 2 * width * Aw == height * Ah", () => {
+    // 2 * 2808 * 1920 == 9984 * 1080
+    const tall = { aspect: "1:2", x: 7192, y: 16, width: 2808, height: 9984 } as const;
     expect(acceptedCrop(PIXELS, tall)).toBe(tall);
-    // 3164.0625 would be exact at full height; the nearest integer is not.
-    expect(acceptedCrop(PIXELS, { aspect: "9:16", x: 0, y: 0, width: 3164, height: 10000 })).toBeUndefined();
+    // 2812.5 would be exact at full height; 2812 is under a pixel off, 2700 is about 22 px off.
+    const near = { aspect: "1:2", x: 0, y: 0, width: 2812, height: 10000 } as const;
+    expect(acceptedCrop(PIXELS, near)).toBe(near);
+    expect(acceptedCrop(PIXELS, { aspect: "1:2", x: 0, y: 0, width: 2700, height: 10000 })).toBeUndefined();
   });
 
   test("a window that runs off the image is no window", () => {
@@ -41,14 +44,16 @@ describe("acceptedCrop", () => {
     ).toBeUndefined();
   });
 
-  test("the proportion is compared exactly, past the precision of a float product", () => {
-    // 9 * 9999 * 1099511581111 is 16 * 5000 * 1236826833697 plus one; as floats the two products are equal.
-    const pixels = { width: 1099511581111, height: 1236826833697 };
-    expect(acceptedCrop(pixels, { aspect: "16:9", x: 0, y: 0, width: 9999, height: 5000 })).toBeUndefined();
+  test("the tolerance is compared exactly, past the precision of a float product", () => {
+    // A 2:1 window of 10000 by 5000 is |W - H| pixels off; products of 10000 * 2^53 are not exact as floats.
+    const wide = { aspect: "2:1", x: 0, y: 0, width: 10000, height: 5000 } as const;
+    const W = Number.MAX_SAFE_INTEGER;
+    expect(acceptedCrop({ width: W, height: W - 3 }, wide)).toBe(wide);
+    expect(acceptedCrop({ width: W, height: W - 4 }, wide)).toBeUndefined();
   });
 
   test("a pixel size that is not a positive safe integer is no window", () => {
-    const full = { aspect: "16:9", x: 0, y: 0, width: 10000, height: 10000 } as const;
+    const full = { aspect: "2:1", x: 0, y: 0, width: 10000, height: 10000 } as const;
     for (const pixels of [
       { width: 0, height: 0 },
       { width: 1920.5, height: 1080 },
@@ -127,5 +132,42 @@ describe("parseImageRecord", () => {
     ]) {
       expect(parseImageRecord(raw)).toEqual({ ok: false, code: "record_invalid" });
     }
+  });
+});
+
+describe("isRecordFile", () => {
+  const encode = (text: string) => new TextEncoder().encode(text);
+  const WEBP = encode("RIFF\x08\x00\x00\x00WEBPVP8 ");
+  const PNG = encode("\x89PNG\r\n\x1a\n0000");
+  // Raw sha256 CIDs of the two files (@atproto/lex-data 0.1.11 cidForRawBytes).
+  const WEBP_CID = "bafkreifektxrk3oi2to6zz5mv4dpwmy5wzgopqzhy7fl4be5kwzf66lq6m";
+  const PNG_CID = "bafkreictrqpqhnprxct5qdk7bb7mo5woaqj7o345teguqa7bzusfb5j3ay";
+  const named = (cid: string) => {
+    const parsed = parseImageRecord({
+      $type: "sh.unset.embed.image",
+      image: { $type: "blob", ref: { $link: cid }, mimeType: "image/webp", size: 16 },
+      aspectRatio: { width: 1, height: 1 },
+      createdAt: "2026-12-01T12:00:00.000Z",
+    });
+    if (!parsed.ok) throw new Error("fixture");
+    return parsed.record;
+  };
+
+  test("takes_the_webp_file_the_record_names", async () => {
+    expect(await isRecordFile(named(WEBP_CID), WEBP)).toBe(true);
+  });
+
+  test("refuses_other_bytes_than_the_record_names", async () => {
+    expect(await isRecordFile(named(PNG_CID), WEBP)).toBe(false);
+  });
+
+  test("refuses_a_file_that_is_not_webp_even_when_the_cid_matches", async () => {
+    expect(await isRecordFile(named(PNG_CID), PNG)).toBe(false);
+  });
+
+  test("refuses_a_file_over_the_lexicon_size", async () => {
+    const large = new Uint8Array(MAX_FILE_BYTES + 1);
+    large.set(WEBP);
+    expect(await isRecordFile(named(WEBP_CID), large)).toBe(false);
   });
 });

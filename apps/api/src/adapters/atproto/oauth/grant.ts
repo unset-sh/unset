@@ -14,14 +14,13 @@ type Client = Awaited<ReturnType<typeof createOAuthClient>>["client"];
 /**
  * What binds a sign-in to the browser that started it: a nonce web makes, keeps in that browser's cookie and sends
  * with both the start and the callback (32 random bytes, base64url). It travels as the library's appState, which the
- * library keeps sealed in its state store and never sends to the authorization server, as the old app's nonce did
- * (Undefined6799/unset interfaces/web/src/lib/server/sign-in-state.ts at 60228f5).
+ * library keeps sealed in its state store and never sends to the authorization server.
  */
 export const BROWSER_NONCE = /^[A-Za-z0-9_-]{43}$/;
 
 /**
  * What a sign-in seals in the library's appState: the browser's nonce and the DID the typed handle named, so the
- * callback accepts only that browser and only that account (the old app's appState, sign-in-state.ts `appStateOf`).
+ * callback accepts only that browser and only that account.
  */
 type SignInState = { readonly nonce: string; readonly did: Did };
 
@@ -124,7 +123,7 @@ export function createGrant(options: GrantOptions): Grant {
   const { client, log } = options;
   async function end(did: Did, deadline: AbortSignal): Promise<void> {
     try {
-      // oauth-client 0.9.3 `revoke` (dist/oauth-client.js): calls the revocation endpoint, then deletes the set.
+      // oauth-client 0.9.8 `revoke` (dist/oauth-client.js): calls the revocation endpoint, then deletes the set.
       await withRevokeTimeout(client.revoke(did), deadline);
     } catch (cause) {
       log.warn("oauth.revoke_failed", { kind: className(cause) });
@@ -134,7 +133,7 @@ export function createGrant(options: GrantOptions): Grant {
   return {
     async start(handle, nonce, deadline) {
       if (!BROWSER_NONCE.test(nonce)) throw new RangeError("grant.start: the nonce is not 32 bytes of base64url");
-      // Resolved here as well as in the library, as the old app did (sign-in.ts `chooseAccount`): the library checks
+      // Resolved here as well as in the library: the library checks
       // that the DID document claims the handle, and the callback refuses any other account the server sends back.
       if (parseHandle(handle) === null) return { ok: false, reason: "handle_not_found" };
       const found = await options.resolveHandle(handle);
@@ -153,7 +152,7 @@ export function createGrant(options: GrantOptions): Grant {
           : { ok: false, reason: result.reason };
       }
       // Another browser's callback (a sign-in CSRF), or one this code did not start: no session. The grant stays for
-      // now, as in the old app (oauth-callback.ts): it replaced that account's token set, which other sessions use.
+      // now: it replaced that account's token set, which other sessions use.
       const state = openState(result.appState);
       if (state === null || !BROWSER_NONCE.test(nonce) || !sameNonce(state.nonce, nonce)) {
         log.warn("oauth.callback_failed", { kind: "app_state" });
@@ -184,7 +183,7 @@ export function createGrant(options: GrantOptions): Grant {
       } catch (cause) {
         // The grant was settled and only `afterwards` failed: ending it now would end the other sessions on it.
         if (settled) throw cause;
-        // The old app's review F13: a failed lock or count must not leave a grant with no session.
+        // A failed lock or count must not leave a grant with no session.
         log.warn("oauth.revoke_failed", { kind: className(cause) });
         await end(did, deadline);
         await afterwards?.();

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { parseFallback, renderContext, shouldRoute, worthSaying } from "./core.ts";
+import { parseFallback, renderContext, shouldRoute, taskText, worthSaying } from "./core.ts";
 
 const ROLES = ["api-engineer", "data-engineer"];
 
@@ -15,6 +15,27 @@ describe("shouldRoute", () => {
     expect(shouldRoute("Use this token to call the API: ghp_abcdefghijklmnopqrstuvwxyz0123456789")).toBe(false);
     expect(shouldRoute("The login is broken, password: hunter2hunter2 fails on the sign in page")).toBe(false);
   });
+  test("skips passwords and keys inside longer names", () => {
+    expect(shouldRoute("Run the migration with PGHOST=127.0.0.1 PGUSER=postgres PGPASSWORD=local-only first")).toBe(
+      false,
+    );
+    expect(shouldRoute("The staging deploy fails, DB_PASSWORD=s3cretvalue is set in the compose file")).toBe(false);
+    expect(shouldRoute("Rotate nothing, but check why OPENROUTER_API_KEY=abc123 is not picked up by the hook")).toBe(
+      false,
+    );
+    expect(shouldRoute("The OAuth client fails with client_secret: abcdef on the token exchange step")).toBe(false);
+  });
+  test("skips URLs that carry a user and password", () => {
+    expect(shouldRoute("Connect the API to postgres://unset:hunter2@10.0.0.5:5432/unset and run the tests")).toBe(
+      false,
+    );
+    expect(shouldRoute("Mirror the registry from https://bot:ghtoken@example.com/repo.git nightly")).toBe(false);
+  });
+  test("still routes prose about passwords and URLs without credentials", () => {
+    expect(shouldRoute("Add a password field to the sign-in form and validate its length on the server")).toBe(true);
+    expect(shouldRoute("Point the API at postgres://10.0.0.5:5432/unset and read the password from a file")).toBe(true);
+    expect(shouldRoute("Explain how the session token is sealed at rest in the database")).toBe(true);
+  });
 });
 
 describe("parseFallback", () => {
@@ -23,8 +44,14 @@ describe("parseFallback", () => {
       specialists: ["api-engineer"],
       tier: "sonnet",
     }));
-  test("rejects an unknown role, a bad tier and non-JSON", () => {
+  test("drops an unknown helper but keeps the answer", () =>
+    expect(parseFallback('{"specialists":["data-engineer","test-engineer"],"tier":"sonnet"}', ROLES)).toEqual({
+      specialists: ["data-engineer"],
+      tier: "sonnet",
+    }));
+  test("rejects an unknown lead, a bad tier and non-JSON", () => {
     expect(parseFallback('{"specialists":["ghost"],"tier":"sonnet"}', ROLES)).toBeNull();
+    expect(parseFallback('{"specialists":["ghost","api-engineer"],"tier":"sonnet"}', ROLES)).toBeNull();
     expect(parseFallback('{"specialists":[],"tier":"huge"}', ROLES)).toBeNull();
     expect(parseFallback("no idea", ROLES)).toBeNull();
   });
@@ -71,4 +98,19 @@ describe("worthSaying", () => {
       worthSaying({ source: "jev", specialists: ["svelte-file-editor"], tier: "haiku", roleConf: 1, tierConf: 1 }),
     ).toBe(true);
   });
+});
+
+describe("taskText", () => {
+  test("keeps a plain prompt", () => expect(taskText("  Fix the login page  ")).toBe("Fix the login page"));
+  test("takes the person's message and the coordinator's note out of a project wake", () => {
+    const wake = `<relay from="coordinator"><note>Find why the router &#39;never&#39; fires.</note></relay>
+<wake reason="mention"><project id="p"><thread ts="t">
+<message trigger="true" from="system" trust="principal">You are a Thread Session.</message>
+<message trigger="true" from="human" trust="principal" author="A" id="m">the router does not seem to work</message>
+</thread></project><system-note>Thread state: 0m ago.</system-note></wake>`;
+    expect(taskText(wake)).toBe("the router does not seem to work\n\nFind why the router 'never' fires.");
+    expect(shouldRoute(taskText(wake))).toBe(true);
+  });
+  test("gives nothing for markup without a message", () =>
+    expect(taskText("<system-reminder>background task finished</system-reminder>")).toBe(""));
 });

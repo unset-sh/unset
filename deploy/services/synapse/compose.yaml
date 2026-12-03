@@ -1,0 +1,125 @@
+# Synapse, unset.cc chat's homeserver, with the encrypted-DM-only room policy and the ticket sign-in (README.md). The
+# image is built from apps/chat-server-policy.
+#
+# The environment supplies the configs `synapse_environment` (server_name and public_baseurl), `chat_ticket_public_key`,
+# `chat_erase_public_key` and `chat_door_public_key` (the API's ticket and erase keys' and the chat door's raw Ed25519
+# public keys, base64url) and these secrets:
+# synapse_signing_key, synapse_macaroon_secret_key, synapse_form_secret, synapse_db_password and synapse_database.yaml
+# (the `database:` section, holding that password: libpq takes a passfile only with mode 0600, which bind-mounted
+# secrets do not keep), and for media in RustFS (homeserver.yaml media_storage_providers): synapse_media_access_key and
+# synapse_media_secret_key, Synapse's own key to the synapse-media bucket, as boto3's shared credentials file
+# synapse_media_credentials too, the API's delete-only key (synapse_media_deleter_access_key,
+# synapse_media_deleter_secret_key), and the RustFS root key (rustfs_access_key, rustfs_secret_key), with which
+# synapse-media-account makes both. The environment runs RustFS (../rustfs) on network synapse-media.
+services:
+  synapse:
+    build: ../../../apps/chat-server-policy
+    image: unset-local-synapse:1.165.0
+    command:
+      - -c
+      - /config/homeserver.yaml
+      - -c
+      - /config/environment.yaml
+      - -c
+      - /run/secrets/synapse_database.yaml
+    configs:
+      - source: synapse_environment
+        target: /config/environment.yaml
+      - source: chat_ticket_public_key
+        target: /config/chat_ticket_public_key
+      - source: chat_door_public_key
+        target: /config/chat_door_public_key
+      - source: chat_erase_public_key
+        target: /config/chat_erase_public_key
+    secrets:
+      - synapse_signing_key
+      - synapse_macaroon_secret_key
+      - synapse_form_secret
+      - synapse_database.yaml
+      - synapse_media_credentials
+    volumes:
+      - ./homeserver.yaml:/config/homeserver.yaml:ro
+      - ./log.yaml:/config/log.yaml:ro
+    # boto3 reads only this key (s3_storage_provider.py builds its client from the default chain), and never asks an
+    # instance metadata service.
+    environment:
+      AWS_SHARED_CREDENTIALS_FILE: /run/secrets/synapse_media_credentials
+      AWS_CONFIG_FILE: /dev/null
+      AWS_EC2_METADATA_DISABLED: "true"
+    read_only: true
+    # The local media cache, at most 1 GiB: MediaCache (apps/chat-server-policy) deletes what is a minute old, and the
+    # bucket holds every file. Full, an upload fails until the next sweep; nothing stored is lost. /tmp holds each
+    # request body Twisted spools before Synapse checks its token, so it is capped too: a full one refuses uploads, not
+    # the host's memory.
+    tmpfs: ["/tmp:size=256m", "/data/media:size=1g,uid=991,gid=991,mode=0700"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      synapse-db: { condition: service_healthy }
+      synapse-media-account: { condition: service_completed_successfully }
+    networks: [chat, synapse-db, synapse-media]
+
+  # One-shot: Synapse's key to the synapse-media bucket and the API's delete-only one (media-account.sh), in the RustFS
+  # image, which has curl.
+  synapse-media-account:
+    image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+    entrypoint: ["/bin/sh", "/etc/synapse/media-account.sh"]
+    restart: "no"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    secrets:
+      - rustfs_access_key
+      - rustfs_secret_key
+      - synapse_media_access_key
+      - synapse_media_secret_key
+      - synapse_media_deleter_access_key
+      - synapse_media_deleter_secret_key
+    volumes:
+      - ./media-account.sh:/etc/synapse/media-account.sh:ro
+      - ./media-policy.json:/etc/synapse/media-policy.json:ro
+      - ./media-deleter-policy.json:/etc/synapse/media-deleter-policy.json:ro
+    depends_on:
+      rustfs: { condition: service_healthy }
+    networks: [synapse-media]
+
+  # Its own Postgres, like the PLC directory's. Same image as deploy/services/postgres. Synapse needs C collation.
+  synapse-db:
+    image: postgres:18@sha256:f5cbc081c25690710f3fc6f4c61a7565382bae01ca0d0f2028a53d7926b85a20
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER]
+    environment:
+      POSTGRES_USER: synapse
+      POSTGRES_DB: synapse
+      POSTGRES_INITDB_ARGS: --encoding=UTF8 --locale=C
+      POSTGRES_PASSWORD_FILE: /run/secrets/synapse_db_password
+    secrets: [synapse_db_password]
+    volumes:
+      - synapse-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U synapse"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks: [synapse-db]
+
+volumes:
+  synapse-data: {}
+
+networks:
+  # The client API, for the chat door, the API (which ends devices and accounts through it) and the edge. Synapse also
+  # pushes out on it, to the door's count port only: chat-door holds 10.250.38.19, the one address homeserver.yaml's
+  # ip_range_whitelist names. Docker hands out dynamic addresses from ip_range only, so no container takes it first.
+  chat:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.250.38.16/28
+          ip_range: 10.250.38.24/29
+  synapse-db:
+    internal: true
+  # Synapse and the object store only.
+  synapse-media:
+    internal: true

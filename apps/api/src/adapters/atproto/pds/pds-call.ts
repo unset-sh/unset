@@ -1,14 +1,13 @@
-// One wrapper for every call to a member's PDS (P2.07; plan §2 rule 3, §5.3, §10). It restores the OAuth session,
+// One wrapper for every call to a member's PDS. It restores the OAuth session,
 // classifies the failure, retries only an idempotent read, and never turns a nonce handshake or an outage into a
-// logout. @atproto/api 0.30.3 Agent is the XRPC client: its constructor takes a FetchHandlerObject, which is what
-// OAuthSession is (fetchHandler, @atproto/oauth-client 0.9.3 dist/oauth-session.js). Copied from
-// Undefined6799/unset@60228f5 infrastructure/pds/pds-call.ts.
+// logout. @atproto/api 0.32.7 Agent is the XRPC client: its constructor takes a FetchHandlerObject, which is what
+// OAuthSession is (fetchHandler, @atproto/oauth-client 0.9.8 dist/oauth-session.js).
 import { Agent } from "@atproto/api";
 import type { Did } from "../../../domains/identity/index.ts";
 import type { Logger } from "../../../shared/log/index.ts";
 import { className, opFailure, restoreOutcome, statusOf } from "./pds-errors.ts";
 
-/** Book inputs `PDS_CALL_TIMEOUT_MS` and `PDS_UPLOAD_TIMEOUT_MS`. A route passes `timeoutMs` for an upload. */
+/** A route passes `timeoutMs` for an upload. */
 export const PDS_CALL_TIMEOUT_MS = 10_000;
 /** @public For the picture upload route, which passes it as `timeoutMs`. */
 export const PDS_UPLOAD_TIMEOUT_MS = 30_000;
@@ -32,7 +31,7 @@ export type PdsContext = {
   clearSession?: () => void;
 };
 
-/** What `OAuthSession.fetchHandler` is (@atproto/oauth-client 0.9.3). `Agent` takes this shape. */
+/** What `OAuthSession.fetchHandler` is (@atproto/oauth-client 0.9.8). `Agent` takes this shape. */
 type SessionFetch = {
   fetchHandler(url: string, init: RequestInit): Promise<Response>;
 };

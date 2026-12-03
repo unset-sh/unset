@@ -1,0 +1,19 @@
+{
+  "name": "@unset-sh/chat-envelope",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "check": "tsc -p ."
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:",
+    "typescript": "catalog:"
+  },
+  "license": "AGPL-3.0-only",
+  "dependencies": {
+    "jose": "6.2.17"
+  }
+}

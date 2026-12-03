@@ -1,10 +1,9 @@
-// P2.04 (oauth-stores.ts, migration 0005): the OAuth client's state and session stores against real Postgres, connected
+// The OAuth client's state and session stores against real Postgres, connected
 // as `backend`. What they store is sealed, bound to its row, and read back only before it expires; a row that does not
-// open is deleted and reads as missing. Adapted from Undefined6799/unset@60228f5
-// infrastructure/postgres/oauth-stores.integration.test.ts (role `web` there).
+// open is deleted and reads as missing.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { LogEvent, LogFields, Logger } from "../../shared/log/index.ts";
-import { createSealer, parseKeyring } from "../seal/index.ts";
+import { createSealer, parseKeyring } from "@unset-sh/seal";
 import { createOAuthSessionStore, createOAuthStateStore, oauthSessionExists } from "./oauth-stores.ts";
 import type { Pool } from "./pool.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
@@ -45,6 +44,17 @@ function setup(pool: Pool = backend) {
 const admin = (text: string) => postgres.sql(database, text);
 
 describe("oauth stores", () => {
+  test("a new grant takes the account off the erased list, and a refresh of a grant does not", async () => {
+    const { session } = setup();
+    const DID_C = "did:plc:eeeeeeeeeeeeeeeeeeeeeeee";
+    await admin(`INSERT INTO app.erased_member (did) VALUES ('${DID_C}')`);
+    await session.set(DID_C, { authMethod: { method: "private_key_jwt", kid: "A" }, tokenSet: { a: "new" } });
+    expect(await admin(`SELECT count(*) FROM app.erased_member WHERE did = '${DID_C}'`)).toBe("0");
+    await admin(`INSERT INTO app.erased_member (did) VALUES ('${DID_C}')`);
+    await session.set(DID_C, { authMethod: { method: "private_key_jwt", kid: "A" }, tokenSet: { a: "refreshed" } });
+    expect(await admin(`SELECT count(*) FROM app.erased_member WHERE did = '${DID_C}'`)).toBe("1");
+  });
+
   test("stores_sealed_at_rest", async () => {
     const { state, session } = setup();
     const verifier = "pkce-verifier-that-must-never-be-stored-in-clear";

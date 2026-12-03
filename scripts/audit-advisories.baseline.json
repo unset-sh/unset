@@ -37,6 +37,14 @@
       "revisit": "when the parent releases a fix"
     },
     {
+      "advisory": "GHSA-c859-jr93-m5j4",
+      "package": "minimatch",
+      "version": "10.2.6",
+      "dependencyPath": "typescript-eslint > @typescript-eslint/utils > @typescript-eslint/typescript-estree > minimatch@10.2.6; workspace:@unset-sh/lexicons > @atproto/lex-builder > ts-morph > @ts-morph/common > minimatch@10.2.6",
+      "reason": "The advisory is minimatch.escape() output not matching its literal input (>=7.4.0 <=11.0.7). Neither parent calls escape(): typescript-estree 8.72.2 only calls minimatch() on allowDefaultProject patterns, and @ts-morph/common 0.28.1 only calls minimatch() (their dist, read 2026-12-01). Both are development tools, and their ranges (^10.2.2, ^10.0.1) keep them on 10.x. minimatch 11.0.9 from ESLint is outside the range. Accepted by Alex on 2026-12-01.",
+      "revisit": "when the parent releases a fix"
+    },
+    {
       "advisory": "GHSA-mrhx-c7xc-m3w5",
       "package": "zod",
       "version": "3.25.76",

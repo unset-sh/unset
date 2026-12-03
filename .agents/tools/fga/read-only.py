@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Run the pinned `fga` CLI for offline model work only: validate, transform and test.
 
-    python3 .agents/tools/fga/read-only.py model validate --file packages/access/model/fga.mod
-    python3 .agents/tools/fga/read-only.py model test --tests packages/access/tests.fga.yaml
+    python3 .agents/tools/fga/read-only.py model validate --file packages/authz/model/fga.mod
+    python3 .agents/tools/fga/read-only.py model test --tests packages/authz/tests.fga.yaml
 
 Nothing here can reach an OpenFGA server or change a store. The command must be one of the three above,
 every flag must be on the list below, every path must stay inside this repository, the environment is

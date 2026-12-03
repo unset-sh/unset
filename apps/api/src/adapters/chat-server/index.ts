@@ -1,0 +1,267 @@
+// The API's side of the chat envelopes (packages/chat-envelope) and of the chat homeserver: the Ed25519 keys it signs
+// with, the door's lookups it verifies, and what it does to a member's Matrix account through Synapse's client API
+// (Matrix client-server API v1.18). It signs in with its own server ticket (kid `api`, aud `chat-server`, exactly
+// `localpart`), which apps/chat-server-policy ticket_login.py trades at `/_synapse/client/unset/server-login` for an
+// `m.login.token`: a sign-in that passes no user-interactive auth, so this key cannot reset a member's cross-signing.
+// Deleting an account is the one request behind that auth, and passes it only with the separate erase key (kid
+// `erase`), which the module accepts for `/account/deactivate`, and, in its own ticket form, for listing and deleting
+// the member's uploads (media_delete.py, `/_synapse/client/unset/media/delete`). Synapse is one fixed, configured origin on the
+// internal network `chat`, reached through the egress guard. No admin API, no admin token: ending a device is a
+// sign-in on it and `/logout`, and ending them all is that for each device. Each token lives only for the call that
+// uses it. Nothing here logs a localpart, DID or token.
+import { createPrivateKey } from "node:crypto";
+import { type EnvelopeBody, EnvelopeError, type KeyMap, signEnvelope, verifyEnvelope } from "@unset-sh/chat-envelope";
+import { type Field, Secret } from "@unset-sh/server-kit";
+import {
+  ARCHIVE_TYPE,
+  type ChatServer,
+  type ChatUpload,
+  IGNORED_TYPE,
+  type Localpart,
+  MEDIA_ID,
+  type MediaId,
+} from "../../domains/chat/account.ts";
+import { type BurnJti, DOOR_ASK_AUDIENCE, parseDoorAsk, type ReadDoorAsk } from "../../domains/chat/door-ask.ts";
+import type { Fetch } from "../egress/index.ts";
+
+/** The key id the door and the homeserver know the API's ticket key by. */
+export const API_KID = "api";
+/** The key id of the API's erase key, which only deletes a chat account. */
+export const ERASE_KID = "erase";
+const SERVER_AUDIENCE = "chat-server";
+const LIFETIME_S = 60;
+
+const isEd25519 = (pem: string): boolean => {
+  try {
+    return createPrivateKey(pem).asymmetricKeyType === "ed25519";
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * An Ed25519 private key as a PKCS #8 PEM file named by `<KEY>_FILE` (`openssl genpkey -algorithm ed25519`), optional
+ * like any feature key; the chat rule in config.ts says when it must be set.
+ */
+export const ed25519KeyFile = (): Field<Secret | undefined> => ({
+  kind: "secretFile",
+  optional: true,
+  allowed: "an Ed25519 private key, PKCS #8 PEM",
+  parse: (raw) => (isEd25519(raw) ? new Secret(raw) : undefined),
+});
+
+/** The WebCrypto signing key for a PEM `ed25519KeyFile` accepted. Not extractable. */
+export const importSigningKey = (pem: Secret): Promise<CryptoKey> =>
+  crypto.subtle.importKey(
+    "pkcs8",
+    createPrivateKey(pem.reveal()).export({ type: "pkcs8", format: "der" }),
+    "Ed25519",
+    false,
+    ["sign"],
+  );
+
+/** Signs with the ticket key, kid `api`: a sign-in ticket, `end_sessions` or `count` for the door, a server ticket. */
+export const createTicketSigner =
+  (key: CryptoKey, kid: string = API_KID) =>
+  (body: EnvelopeBody): Promise<string> =>
+    signEnvelope(key, kid, body);
+
+const MEDIA_PATH = "/_synapse/client/unset/media/delete";
+/** Where synapse-s3-storage-provider keeps an upload: its path under media_store_path (media_delete.py key_of). */
+const MEDIA_KEY = /^local_content\/[A-Za-z]{2}\/[A-Za-z]{2}\/[A-Za-z]{20}$/;
+const isUpload = (item: unknown): item is { media_id: MediaId; key: string } =>
+  typeof item === "object" &&
+  item !== null &&
+  "media_id" in item &&
+  "key" in item &&
+  typeof item.media_id === "string" &&
+  MEDIA_ID.test(item.media_id) &&
+  typeof item.key === "string" &&
+  MEDIA_KEY.test(item.key);
+const DEVICE_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+const done = async () => true;
+/** A device id of the door's form (16 of A-Z0-9) for the API's own short sign-in. */
+const serverDevice = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => DEVICE_ALPHABET[byte % 36]).join("");
+
+type Answer = { readonly status: number; readonly body: Record<string, unknown> };
+
+/** Synapse's client API, signed in by server tickets. Every operation is safe to repeat and never throws. */
+export function createChatServer(options: {
+  readonly origin: string;
+  readonly fetch: Fetch;
+  readonly sign: (body: EnvelopeBody) => Promise<string>;
+  /** Signs with the erase key; without it, deactivate is false. */
+  readonly signErase?: (body: EnvelopeBody) => Promise<string>;
+  readonly now?: () => Date;
+}): ChatServer {
+  const now = options.now ?? (() => new Date());
+  async function call(path: string, body: object | undefined, token?: string, method?: string): Promise<Answer> {
+    const url = path.startsWith("/_synapse/") ? path : `/_matrix/client/v3${path}`;
+    const response = await options.fetch(new URL(url, options.origin), {
+      method: method ?? (body === undefined ? "GET" : "POST"),
+      headers: {
+        "content-type": "application/json",
+        ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    const json: unknown = await response.json().catch(() => null);
+    return { status: response.status, body: typeof json === "object" && json !== null ? { ...json } : {} };
+  }
+  const ticket = (sign: (body: EnvelopeBody) => Promise<string>, localpart: Localpart, fields: object = {}) =>
+    sign({
+      aud: SERVER_AUDIENCE,
+      jti: Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64url"),
+      exp: Math.floor(now().getTime() / 1000) + LIFETIME_S,
+      localpart,
+      ...fields,
+    });
+  /** A sign-in on `deviceId`: its token, "deactivated" for an account Synapse closed, or null. */
+  async function signIn(localpart: Localpart, deviceId: string): Promise<string | "deactivated" | null> {
+    const traded = await call("/_synapse/client/unset/server-login", { ticket: await ticket(options.sign, localpart) });
+    if (typeof traded.body.login_token !== "string") return null;
+    const answer = await call("/login", { type: "m.login.token", token: traded.body.login_token, device_id: deviceId });
+    if (answer.status === 403 && answer.body.errcode === "M_USER_DEACTIVATED") return "deactivated";
+    return answer.status === 200 && typeof answer.body.access_token === "string" ? answer.body.access_token : null;
+  }
+  /**
+   * Runs `job` signed in on `deviceId`, then logs that sign-in out whatever `job` did, so no token outlives it; an account
+   * Synapse deactivated has nothing left to end.
+   */
+  async function signedIn(localpart: Localpart, deviceId: string, job: (token: string) => Promise<boolean> = done) {
+    let token: string | null = null;
+    let kept = false;
+    try {
+      const signed = await signIn(localpart, deviceId);
+      if (signed === "deactivated") return true;
+      token = signed;
+      kept = token !== null && (await job(token));
+    } catch {
+      // A throw is a no; the sign-in is still logged out below.
+    }
+    return token !== null && (await logOut(token).catch(() => false)) && kept;
+  }
+  // `/logout` deletes the device it is called with, every token on it included; 401 means the token is already gone.
+  const logOut = async (token: string) => [200, 401].includes((await call("/logout", {}, token)).status);
+
+  return {
+    // The first sign-in makes the user (ticket_login.py); logging it out deletes its device, so none is left behind.
+    create: (localpart) => signedIn(localpart, serverDevice()),
+    // A sign-in on the device itself (Synapse keeps an existing device), then its own /logout.
+    endDevice: (localpart, deviceId) => signedIn(localpart, deviceId),
+    // The list from a sign-in of its own, then each device ended as endDevice ends one: no user-interactive auth.
+    endDevices: (localpart) => {
+      const own = serverDevice();
+      return signedIn(localpart, own, async (token) => {
+        const listed = await call("/devices", undefined, token);
+        const devices = Array.isArray(listed.body.devices) ? (listed.body.devices as { device_id?: unknown }[]) : null;
+        const others =
+          devices?.map((d) => d.device_id).filter((id): id is string => typeof id === "string" && id !== own) ?? null;
+        const ended = [];
+        for (const id of others ?? []) ended.push(await signedIn(localpart, id));
+        return others !== null && ended.every(Boolean);
+      });
+    },
+    // erase: true also forgets what the member sent, for anyone who joins later (Matrix spec, account deactivation).
+    // Asked once for its user-interactive auth session, then again with an erase ticket for that session.
+    deactivate: (localpart) =>
+      signedIn(localpart, serverDevice(), async (token) => {
+        const asked = await call("/account/deactivate", { erase: true }, token);
+        const session = asked.body.session;
+        if (asked.status !== 401 || typeof session !== "string" || options.signErase === undefined) {
+          return asked.status === 200;
+        }
+        const auth = {
+          type: "org.unset.erase",
+          identifier: { type: "m.id.user", user: localpart },
+          ticket: await ticket(options.signErase, localpart),
+          session,
+        };
+        return (await call("/account/deactivate", { erase: true, auth }, token)).status === 200;
+      }),
+    forceResetTicket: async (localpart) =>
+      options.signErase === undefined ? null : ticket(options.signErase, localpart, { cmd: "force_reset" }),
+    // Read, changed and written back with the member's own sign-in: Synapse hides whoever is listed from them.
+    // Written only when it changes, so the same list can be applied again at every ticket.
+    ignore: (localpart, others, on) =>
+      signedIn(localpart, serverDevice(), async (token) => {
+        const userId = (await call("/account/whoami", undefined, token)).body.user_id;
+        if (typeof userId !== "string") return false;
+        const path = `/user/${encodeURIComponent(userId)}/account_data/${IGNORED_TYPE}`;
+        const read = await call(path, undefined, token);
+        if (read.status !== 200 && read.status !== 404) return false;
+        const listed = read.body.ignored_users;
+        const users: Record<string, unknown> = {
+          ...(typeof listed === "object" && listed !== null && !Array.isArray(listed) ? listed : {}),
+        };
+        const ids = others.map((other) => `@${other}${userId.slice(userId.indexOf(":"))}`);
+        if (ids.every((id) => Object.hasOwn(users, id) === on)) return true;
+        for (const id of ids) {
+          if (on) users[id] = {};
+          else delete users[id];
+        }
+        return (await call(path, { ignored_users: users }, token, "PUT")).status === 200;
+      }),
+    // Every version below the current one, by number (Synapse numbers a member's versions 1, 2, ...): the archive any
+    // chat token could once rewrite names nothing here. The archive is emptied last, so a failure leaves it for a retry.
+    deleteHistory: (localpart) =>
+      signedIn(localpart, serverDevice(), async (token) => {
+        const userId = (await call("/account/whoami", undefined, token)).body.user_id;
+        if (typeof userId !== "string") return false;
+        const current = await call("/room_keys/version", undefined, token);
+        if (current.status !== 200 && current.status !== 404) return false;
+        const below = current.status === 200 ? Number(current.body.version) : 0;
+        if (!Number.isSafeInteger(below)) return false;
+        for (let version = 1; version < below; version++) {
+          const gone = await call(`/room_keys/version/${version}`, undefined, token, "DELETE");
+          if (gone.status !== 200 && gone.status !== 404) return false;
+        }
+        const path = `/user/${encodeURIComponent(userId)}/account_data/${ARCHIVE_TYPE}`;
+        return (await call(path, { vaults: [] }, token, "PUT")).status === 200;
+      }),
+    // No sign-in: the erase key's media ticket names the member, so this works for a deactivated account too.
+    async listMedia(localpart, media) {
+      if (options.signErase === undefined) return null;
+      const named = media === "all" ? "*" : media.join(" ");
+      const signed = await ticket(options.signErase, localpart, { cmd: "list_media", media: named });
+      const answer = await call(MEDIA_PATH, { ticket: signed }).catch(() => null);
+      if (answer?.status === 403 && media !== "all") return "not_yours";
+      const listed = answer?.status === 200 ? answer.body.media : null;
+      if (!Array.isArray(listed) || !listed.every(isUpload)) return null;
+      return listed.map((item): ChatUpload => ({ mediaId: item.media_id, key: item.key }));
+    },
+    async forgetMedia(localpart, media) {
+      if (options.signErase === undefined) return false;
+      if (media.length === 0) return true;
+      const signed = await ticket(options.signErase, localpart, { cmd: "delete_media", media: media.join(" ") });
+      return (await call(MEDIA_PATH, { ticket: signed }).catch(() => null))?.status === 200;
+    },
+  };
+}
+
+/** The door's raw Ed25519 public key (CHAT_DOOR_PUBLIC_KEY), as the key map its envelopes are checked with. */
+export const doorKeys = async (raw: string): Promise<KeyMap> =>
+  new Map([
+    ["door", await crypto.subtle.importKey("raw", Buffer.from(raw, "base64url"), "Ed25519", false, ["verify"])],
+  ]);
+
+/** The door's lookups: signature, audience, time and fields first, then the jti, burnt only for a well-formed ask. */
+export function createDoorAskReader(options: {
+  readonly keys: KeyMap;
+  readonly burn: BurnJti;
+  readonly now?: () => Date;
+}): ReadDoorAsk {
+  const now = options.now ?? (() => new Date());
+  return async (cmd, token) => {
+    let body;
+    try {
+      body = await verifyEnvelope(options.keys, token, DOOR_ASK_AUDIENCE, now());
+    } catch (error) {
+      if (error instanceof EnvelopeError) return null;
+      throw error;
+    }
+    const ask = parseDoorAsk(body, cmd);
+    return ask !== null && (await options.burn(body.jti, body.exp)) ? ask : null;
+  };
+}

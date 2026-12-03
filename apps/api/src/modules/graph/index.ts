@@ -1,0 +1,335 @@
+// Follows, friendships and the requests between members, and who the caller picked for their "People I choose"
+// pages. Each route acts as the caller, on their own records and the other account's inbox (src/domains/graph).
+import { Elysia } from "elysia";
+import type { Authorizer } from "../../domains/authz/index.ts";
+import type { Failure } from "../../domains/graph/graph.ts";
+import type { Did } from "../../domains/identity/index.ts";
+import { authz } from "../../server/authz.ts";
+import { ALWAYS, Problem, problem } from "../../server/problem.ts";
+import { unreachable } from "../../shared/unreachable.ts";
+import type { PublicProfilesPort } from "../profile/service.ts";
+import type { SessionsPort } from "../session/service.ts";
+import {
+  ActorParams,
+  ActorText,
+  IdentityBody,
+  AnswerBody,
+  ChosenBody,
+  DidParams,
+  GraphRefused,
+  HiddenBody,
+  InboxBody,
+  KindParams,
+  RelationshipBody,
+  SafetyBody,
+  StateBody,
+} from "./model.ts";
+import type { GraphPort } from "./service.ts";
+
+export type GraphDeps = {
+  readonly sessions: Pick<SessionsPort, "current">;
+  readonly graph: GraphPort;
+  readonly publicProfiles: PublicProfilesPort;
+  readonly authorizer: Authorizer;
+};
+
+const refusals = { ...GraphRefused, ...ALWAYS, 400: GraphRefused[400] };
+
+/** The answer for a failure, by the one status each has. */
+function refusal<S extends (code: never, body: never) => unknown>(status: S, failure: Failure) {
+  const send = status as unknown as (code: number, body: unknown) => never;
+  switch (failure) {
+    case "self":
+      return send(400, problem(400, failure));
+    case "session_ended":
+      return send(401, problem(401, failure));
+    case "scope_missing":
+    case "blocked":
+      return send(403, problem(403, failure));
+    case "inbox_missing":
+      return send(409, problem(409, failure));
+    case "failed":
+      return send(502, problem(502, failure));
+    case "pds_unreachable":
+      return send(503, problem(503, failure));
+    default:
+      return unreachable(failure);
+  }
+}
+
+export function graphRoutes({ sessions, graph, publicProfiles, authorizer }: GraphDeps) {
+  /** The handle and display name of each account, from its public profile; none when it cannot be read. */
+  const named = async <T extends { readonly did: Did }>(entries: readonly T[]) =>
+    Promise.all(
+      entries.map(async (entry) => {
+        const read = await publicProfiles.read(entry.did);
+        const profile = read.ok ? read.profile : read.reason === "no_records" ? { handle: read.handle } : {};
+        return {
+          ...entry,
+          ...("handle" in profile && profile.handle !== undefined ? { handle: profile.handle } : {}),
+          ...("displayName" in profile && profile.displayName !== undefined
+            ? { displayName: profile.displayName }
+            : {}),
+        };
+      }),
+    );
+
+  return new Elysia({ name: "graph" })
+    .use(authz({ sessions, authorizer }))
+    .get(
+      "/users/:actor/relationship",
+      {
+        authz: { resource: "profile", action: "read" },
+        params: ActorParams,
+        response: { 200: RelationshipBody, ...refusals },
+        detail: {
+          summary: "The caller's follow and friendship with an account",
+          description: "Applies the notices that account left in the caller's inbox first, so an answer shows at once.",
+          tags: ["graph"],
+        },
+      },
+      async ({ session, params, status }) => {
+        const did = params.actor as Did;
+        // The notices this account left the caller first, so an approval or an ending shows at once; a failed read
+        // leaves the caller's side as it was.
+        await graph.sync(session.did, did);
+        const [follow, friend, safety] = await Promise.all([
+          graph.side(session.did, did, "follow"),
+          graph.side(session.did, did, "friend"),
+          graph.safety(session.did, did),
+        ]);
+        if (!follow.ok) return refusal(status, follow.failure);
+        if (!friend.ok) return refusal(status, friend.failure);
+        if (!safety.ok) return refusal(status, safety.failure);
+        return { follow: follow.value, friend: friend.value, ...safety.value };
+      },
+    )
+    .put(
+      "/users/:actor/block",
+      {
+        authz: { resource: "profile", action: "update" },
+        params: ActorParams,
+        response: { 200: SafetyBody, ...refusals },
+        detail: {
+          summary: "Block an account",
+          description:
+            "Kept private, in the caller's own space. Bars the account from the caller's inbox, takes it out of the " +
+            "caller's followers, friends and people chosen, and ends the caller's follow and friendship with it. " +
+            "The caller's public page stays public. Safe to repeat.",
+          tags: ["graph"],
+        },
+      },
+      async ({ session, params, status }) => {
+        const done = await graph.block(session.did, params.actor as Did);
+        return done.ok ? { on: true } : refusal(status, done.failure);
+      },
+    )
+    .delete(
+      "/users/:actor/block",
+      {
+        authz: { resource: "profile", action: "update" },
+        params: ActorParams,
+        response: { 200: SafetyBody, ...refusals },
+        detail: {
+          summary: "Unblock an account",
+          description: "Lets the account write to the caller's inbox again; what the block ended stays ended.",
+          tags: ["graph"],
+        },
+      },
+      async ({ session, params, status }) => {
+        const done = await graph.unblock(session.did, params.actor as Did);
+        return done.ok ? { on: false } : refusal(status, done.failure);
+      },
+    )
+    .put(
+      "/users/:actor/mute",
+      {
+        authz: { resource: "profile", action: "update" },
+        params: ActorParams,
+        response: { 200: SafetyBody, ...refusals },
+        detail: {
+          summary: "Mute an account",
+          description:
+            "Kept private, in the caller's own space. Only hides the account from what unset shows the caller.",
+          tags: ["graph"],
+        },
+      },
+      async ({ session, params, status }) => {
+        const done = await graph.mute(session.did, params.actor as Did, true);
+        return done.ok ? { on: true } : refusal(status, done.failure);
+      },
+    )
+    .delete(
+      "/users/:actor/mute",
+      {
+        authz: { resource: "profile", action: "update" },
+        params: ActorParams,
+        response: { 200: SafetyBody, ...refusals },
+        detail: { summary: "Unmute an account", tags: ["graph"] },
+      },
+      async ({ session, params, status }) => {
+        const done = await graph.mute(session.did, params.actor as Did, false);
+        return done.ok ? { on: false } : refusal(status, done.failure);
+      },
+    )
+    .put(
+      "/users/:actor/:kind",
+      {
+        authz: { resource: "profile", action: "update" },
+        params: KindParams,
+        response: { 200: StateBody, ...refusals },
+        detail: {
+          summary: "Follow an account, or ask to be friends",
+          description:
+            "A follow is made at once: anyone may follow anyone, unless the account blocked the caller (`blocked`). " +
+            "A friendship is asked for: the request waits in the account's inbox and the caller's side is pending " +
+            "until it answers. An account that never used unset has no inbox: `inbox_missing`.",
+          tags: ["graph"],
+        },
+      },
+      async ({ session, params, status }) => {
+        const asked = await graph.ask(session.did, params.actor as Did, params.kind);
+        return asked.ok ? { state: asked.value } : refusal(status, asked.failure);
+      },
+    )
+    .delete(
+      "/users/:actor/:kind",
+      {
+        authz: { resource: "profile", action: "update" },
+        params: KindParams,
+        response: { 200: StateBody, ...refusals },
+        detail: {
+          summary: "Withdraw a request, unfollow, or end a friendship",
+          description: "An accepted follow or friendship ends with a notice in the other account's inbox.",
+          tags: ["graph"],
+        },
+      },
+      async ({ session, params, status }) => {
+        const ended = await graph.end(session.did, params.actor as Did, params.kind);
+        return ended.ok ? { state: "none" as const } : refusal(status, ended.failure);
+      },
+    )
+    .get(
+      "/me/inbox",
+      {
+        authz: { resource: "account", action: "read_notifications" },
+        response: { 200: InboxBody, ...refusals },
+        detail: {
+          summary: "Requests and notices others left for the caller",
+          description:
+            "Reads the caller's inbox space now (made on the first read): follow and friend requests not yet " +
+            "answered, newest first, and the notices others left. Reading applies those notices to the caller's own " +
+            "records (a follow accepted, a friendship ended). When the caller takes followers at once, their follow " +
+            "requests are approved on the way and not listed.",
+          tags: ["graph"],
+        },
+      },
+      async ({ session, status }) => {
+        const read = await graph.inbox(session.did);
+        if (!read.ok) return refusal(status, read.failure);
+        return { requests: await named(read.value.requests), notices: await named(read.value.notices) };
+      },
+    )
+    .post(
+      "/me/inbox/answers",
+      {
+        authz: { resource: "profile", action: "update" },
+        parse: "json",
+        body: AnswerBody,
+        response: { 200: AnswerBody, ...refusals },
+        detail: {
+          summary: "Approve or deny a request",
+          description:
+            "Keeps the answer in the caller's private space. Approving lets the asker read the caller's pages for " +
+            "followers (or friends) and leaves them a notice; a friendship is then mutual.",
+          tags: ["graph"],
+        },
+      },
+      async ({ session, body, status }) => {
+        const answered = await graph.answer(session.did, body.did as Did, body.kind, body.answer === "approved");
+        return answered.ok ? body : refusal(status, answered.failure);
+      },
+    )
+    .delete(
+      "/me/followers/:did",
+      {
+        authz: { resource: "profile", action: "update" },
+        params: DidParams,
+        response: { 200: StateBody, ...refusals },
+        detail: { summary: "Stop an account following the caller", tags: ["graph"] },
+      },
+      async ({ session, params, status }) => {
+        const removed = await graph.removeFollower(session.did, params.did as Did);
+        return removed.ok ? { state: "none" as const } : refusal(status, removed.failure);
+      },
+    )
+    .get(
+      "/me/hidden",
+      {
+        authz: { resource: "profile", action: "read" },
+        response: { 200: HiddenBody, ...refusals },
+        detail: {
+          summary: "The accounts the caller blocked and muted",
+          description: "Read from the caller's private space, each with its handle and name when its profile reads.",
+          tags: ["graph"],
+        },
+      },
+      async ({ session, status }) => {
+        const held = await graph.hidden(session.did);
+        if (!held.ok) return refusal(status, held.failure);
+        const people = (dids: ReadonlySet<string>) => named([...dids].map((did) => ({ did: did as Did })));
+        return { blocked: await people(held.value.blocked), muted: await people(held.value.muted) };
+      },
+    )
+    .get(
+      "/users/:actor/identity",
+      {
+        authz: { resource: "profile", action: "read" },
+        params: ActorText,
+        response: { 200: IdentityBody, 404: Problem(404, ["not_found"]), ...refusals },
+        detail: {
+          summary: "Any account's DID and handle, by handle or DID",
+          description:
+            'For picking people from anywhere on the network ("People I choose"): the account need not use unset.',
+          tags: ["graph"],
+        },
+      },
+      async ({ params, status }) => {
+        const read = await publicProfiles.read(params.actor);
+        if (read.ok) return { did: read.profile.did, handle: read.profile.handle };
+        if (read.reason === "no_records") return { did: read.did, handle: read.handle };
+        if (read.reason === "not_found") return status(404, problem(404, "not_found"));
+        return refusal(status, read.reason === "unavailable" ? "pds_unreachable" : "failed");
+      },
+    )
+    .get(
+      "/me/chosen",
+      {
+        authz: { resource: "profile", action: "read" },
+        response: { 200: ChosenBody, ...refusals },
+        detail: { summary: 'Who the caller picked for their "People I choose" pages', tags: ["graph"] },
+      },
+      async ({ session, status }) => {
+        const held = await graph.chosen(session.did);
+        return held.ok ? { members: [...held.value] } : refusal(status, held.failure);
+      },
+    )
+    .put(
+      "/me/chosen",
+      {
+        authz: { resource: "profile", action: "update" },
+        parse: "json",
+        body: ChosenBody,
+        response: { 200: ChosenBody, ...refusals },
+        detail: {
+          summary: 'Replace who the caller picked for their "People I choose" pages',
+          description: "Anyone on the network; the space host admits exactly these accounts to read those pages.",
+          tags: ["graph"],
+        },
+      },
+      async ({ session, body, status }) => {
+        const chosen = await graph.choose(session.did, body.members as Did[]);
+        return chosen.ok ? { members: [...chosen.value] } : refusal(status, chosen.failure);
+      },
+    );
+}

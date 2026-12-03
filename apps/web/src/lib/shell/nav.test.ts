@@ -9,6 +9,7 @@ describe("shellFor", () => {
     expect(shell.tabs.map((t) => t.label)).toEqual(["Home", "Community", "Explore"]);
     expect(shell.create).toEqual([]);
     expect(shell.panels).toEqual([]);
+    expect(shell.chat).toBeNull();
     expect(shell.menu.map((m) => m.label)).toEqual(["Help"]);
   });
 
@@ -19,11 +20,19 @@ describe("shellFor", () => {
     expect(shell.panels.map((p) => p.label)).toEqual(["Messages", "Notifications"]);
   });
 
-  test("only_home_is_a_link_today", () => {
+  test("messages_is_soon_without_chat_and_the_chat_with_it", () => {
+    expect(shellFor(true).chat).toBeNull();
+    const chat = shellFor(true, "https://unset.cc");
+    expect(chat.chat).toBe("https://unset.cc");
+    expect(chat.panels.map((p) => p.label)).toEqual(["Notifications"]);
+    expect(shellFor(false, "https://unset.cc").chat).toBeNull();
+  });
+
+  test("only_home_and_explore_are_links_today", () => {
     for (const signedIn of [false, true]) {
       const { tabs, menu, create } = shellFor(signedIn);
       const links = [...tabs, ...menu, ...create].filter((d) => d.route !== undefined).map((d) => d.route);
-      expect(links).toEqual(["/(app)/home"]);
+      expect(links).toEqual(["/(app)/home", "/(app)/explore"]);
     }
   });
 });

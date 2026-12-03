@@ -202,7 +202,7 @@ describe("guardedRequest", () => {
   });
 
   test("object_store_policy_exact_origin", async () => {
-    // P2.18k: the object store by the one origin the composition root passes in (OBJECT_STORE_URL), nothing wider.
+    // The object store by the one origin the composition root passes in (OBJECT_STORE_URL), nothing wider.
     handler = (_req, res) => res.end("ok");
     const policy = internalPolicy("object-store", ["http://objects:8333"], PICTURE_HOP_BYTES);
     expect(policy).toMatchObject({ name: "object-store", kind: "internal", origins: ["http://objects:8333"] });
@@ -228,7 +228,7 @@ describe("guardedRequest", () => {
   });
 
   test("pds_admin_policy_exact_origin", async () => {
-    // P2.09k: web reaches pds-admin by the one origin its composition root passes in (PDS_ADMIN_URL), nothing wider.
+    // Web reaches pds-admin by the one origin its composition root passes in (PDS_ADMIN_URL), nothing wider.
     handler = (_req, res) => res.end("ok");
     const policy = internalPolicy("pds-admin", ["http://pds-admin:8080"]);
     expect(policy).toEqual({ name: "pds-admin", kind: "internal", origins: ["http://pds-admin:8080"] });
@@ -253,8 +253,8 @@ describe("guardedRequest", () => {
     expect(await codeOf(bad.guard.request(policy, { url: "http://pds-admin:8080/" }))).toBe("egress.private_address");
   });
 
-  test("put_only_on_internal_policy", async () => {
-    // P2.18k: the object store takes PUT (objects and tags); every other policy keeps GET and POST alone.
+  test("put_only_on_internal_policy_and_delete_only_where_it_deletes", async () => {
+    // The object store takes PUT; DELETE only where the policy says so; every other policy keeps GET and POST alone.
     let seen = "";
     handler = (req, res) => {
       const chunks: Buffer[] = [];
@@ -272,15 +272,16 @@ describe("guardedRequest", () => {
     const pub = guardFor({ "bsky.social": [PUBLIC], "plc.directory": [PUBLIC] });
     await expect(pub.guard.request(atproto, { ...put, url: "https://bsky.social/" })).rejects.toThrow(TypeError);
     await expect(pub.guard.request(plc, { ...put, url: "https://plc.directory/" })).rejects.toThrow(TypeError);
-    const del = { url: "http://objects:8333/b/k", method: "DELETE" } as unknown as Parameters<
-      typeof ok.guard.request
-    >[1];
+    const del = { url: "http://objects:8333/b/k", method: "DELETE" } as const;
     await expect(ok.guard.request(policy, del)).rejects.toThrow(TypeError);
+    expect((await ok.guard.request({ ...policy, deletes: true }, del)).status).toBe(200);
+    expect(seen).toBe("DELETE ");
+    await expect(pub.guard.request(atproto, { ...del, url: "https://bsky.social/" })).rejects.toThrow(TypeError);
     expect(pub.dialled).toEqual([]);
   });
 
   test("local_plc_is_one_exact_private_origin", async () => {
-    // P1.34y (record 2026-10-13-local-plc, Amendment 4): the local stack's PLC by its one internal origin, never a
+    // The local stack's PLC by its one internal origin, never a
     // private range; the public `plc` policy keeps plc.directory alone.
     handler = (_req, res) => res.end("ok");
     expect(localPlc).toEqual({ name: "plc", kind: "internal", origins: ["http://plc:2582"] });

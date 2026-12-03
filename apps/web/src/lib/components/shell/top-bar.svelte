@@ -1,25 +1,31 @@
 <!--
   The app shell's top bar (routes/(app)/+layout.svelte): the menu button, the wordmark, search, and at the right edge
   Create, Messages, Notifications and the account menu for a member, or Sign in for a visitor, with the panels they
-  open. It stays at the top while the page scrolls. Ported from the old app's core shell ("Clean tabs", Alex
-  2026-11-18; Undefined6799/unset@e3645cf interfaces/web/src/routes/+layout.svelte). Every menu is a native popover:
+  open. It stays at the top while the page scrolls. Every menu is a native popover:
   it opens from its button with no script, closes on Escape or a click outside, and gives focus back to its button
-  (https://html.spec.whatwg.org/multipage/popover.html). Search opens the Command palette (search-dialog.svelte),
-  which needs SvelteKit's client: the shell's pages run it (routes/(app)/+layout.ts). Without script, the search
-  buttons open a plain panel that says search is coming instead.
+  (https://html.spec.whatwg.org/multipage/popover.html). Clicking the search field lets the member type in it, with
+  matches listed under it; Ctrl+K / Cmd+K and the phone's search button open the Command palette (search-palette.svelte).
+  Both need SvelteKit's client: the shell's pages run it (routes/(app)/+layout.ts). Without script, the field finds
+  people on /explore and the phone's button opens a plain panel that says search is coming.
 -->
 <script lang="ts">
-  import { Badge } from "#lib/components/ui/badge/index.js";
-  import { Icon } from "#lib/components/icon/index.js";
-  import { Button } from "#lib/components/ui/button/index.js";
-  import { Kbd } from "#lib/components/ui/kbd/index.js";
-  import SearchDialog from "./search-dialog.svelte";
+  import IconButton from "#lib/components/icon-button.svelte";
+  import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
+  import { Badge } from "@unset-sh/ui/components/ui/badge/index.js";
+  import { Icon } from "@unset-sh/ui/components/icon/index.js";
+  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
+  import ChatDock from "./chat-dock.svelte";
+  import SearchPalette from "./search-palette.svelte";
+  import ShortcutsDialog from "./shortcuts-dialog.svelte";
+  import { offerPageAction } from "#lib/shell/commands.ts";
+  import { bareKey, goKey, type GoTarget, singleKeysOn } from "#lib/shell/shortcuts.ts";
   import { enhance } from "$app/forms";
   import { badgeText, timeText } from "#lib/notifications/view.ts";
   import type { NotificationView } from "#lib/notifications/view.ts";
-  import { type Destination, type Shell, SHELL_TEXT as T } from "#lib/shell/nav.ts";
+  import { type ChatSetup, type Destination, type Shell, SHELL_TEXT as T } from "#lib/shell/nav.ts";
   import { resolve } from "$app/paths";
-  import { afterNavigate } from "$app/navigation";
+  import { afterNavigate, goto } from "$app/navigation";
+  import { onMount } from "svelte";
   import { page } from "$app/state";
   import type { RouteId } from "$app/types";
 
@@ -33,7 +39,38 @@
     | { readonly state: "unavailable" }
     | null;
 
-  let { shell, ownActor = null, bell }: { shell: Shell; ownActor?: string | null; bell: Bell } = $props();
+  let {
+    shell,
+    ownActor = null,
+    ownAvatar,
+    bell,
+    chatUnread = null,
+    chatSetup = null,
+  }: {
+    shell: Shell;
+    ownActor?: string | null;
+    /** The avatar this browser just chose: its CID, null for the generated one, undefined when not known. */
+    ownAvatar?: string | null | undefined;
+    bell: Bell;
+    chatUnread?: number | null;
+    /** Where the member's messages setup stands (GET /me/chat/setup); null when it is not known. */
+    chatSetup?: ChatSetup | null;
+  } = $props();
+
+  // Messages, with chat on: the box's count while it runs, else the server's; none when it is not known.
+  let dock = $state<ChatDock>();
+  const chatCount = $derived(dock?.unread() ?? chatUnread);
+  // Until setup is ready, a "!" stays on Messages in place of the count (Figma desktop_setup_closed).
+  const setupDue = $derived(chatSetup !== null && chatSetup !== "ready");
+  const chatLabel = $derived(
+    setupDue
+      ? T.messagesSetup
+      : chatCount !== null && chatCount > 0
+        ? T.messagesWaiting(badgeText(chatCount))
+        : T.messages,
+  );
+  const chatBadge = $derived(setupDue ? "!" : chatCount !== null && chatCount > 0 ? badgeText(chatCount) : null);
+  let moreButton = $state<HTMLElement | null>(null);
   const ownPage = $derived(ownActor === null ? null : resolve("/(app)/me/@[actor=actor]", { actor: ownActor }));
 
   const serverCount = $derived(bell?.state === "ready" ? bell.count : 0);
@@ -43,6 +80,8 @@
   const newest = $derived(bell?.state === "ready" ? bell.entries[0] : undefined);
   const waiting = $derived(hidden?.count === serverCount && hidden.newestId === newest?.id ? 0 : serverCount);
   const bellLabel = $derived(waiting > 0 ? `Notifications, ${badgeText(waiting)} waiting` : "Notifications");
+  // On a phone Messages and Notifications sit under More, so More carries a dot while either has something waiting.
+  const moreWaiting = $derived(waiting > 0 || chatBadge !== null);
   let seenForm = $state<HTMLFormElement | undefined>();
   function holdForm(node: HTMLFormElement) {
     seenForm = node;
@@ -58,18 +97,63 @@
   });
 
   /**
-   * The search palette is open: from either search button, or Ctrl+K / Cmd+K. A bare "/" does not open it: a
-   * shortcut made of one character needs an off switch, a remap or a modifier (WCAG 2.2 SC 2.1.4).
+   * The search palette is open: from the phone's search button, or Ctrl+K / Cmd+K. The keys of one character ("/" for
+   * the search field, "?" for the shortcuts, G and a letter to go somewhere) have the off switch WCAG 2.2 SC 2.1.4 asks
+   * for, in the shortcuts dialog (#lib/shell/shortcuts.ts).
    */
   let searching = $state(false);
+  /** The modifier the hint names: ⌘ on Apple devices, Ctrl everywhere else. */
+  let modifier = $state("Ctrl");
+  onMount(() => {
+    if (/Mac|iPhone|iPad/.test(navigator.platform)) modifier = "⌘";
+  });
   function shortcut(event: KeyboardEvent): void {
     if (event.isComposing || event.defaultPrevented) return;
-    if (event.key.toLowerCase() !== "k" || !(event.metaKey || event.ctrlKey) || event.altKey) return;
-    event.preventDefault();
-    searching = !searching;
+    if (event.key.toLowerCase() === "k" && (event.metaKey || event.ctrlKey) && !event.altKey) {
+      event.preventDefault();
+      searching = !searching;
+      return;
+    }
+    if (event.repeat || !bareKey(event) || !singleKeysOn()) return;
+    const target = goKey(event.key);
+    if (target !== undefined) {
+      event.preventDefault();
+      go(target);
+    } else if (event.key === "?") {
+      event.preventDefault();
+      showingShortcuts = true;
+    } else if (event.key === "/" && !event.shiftKey) {
+      event.preventDefault();
+      const field = document.getElementById("search-field");
+      if (field !== null && field.offsetParent !== null) field.focus();
+      else searching = true;
+    }
   }
+
+  let showingShortcuts = $state(false);
+  function go(target: GoTarget): void {
+    if (target === "home") void goto(resolve("/(app)/home"));
+    else if (target === "explore") void goto(resolve("/(app)/explore"));
+    else if (!shell.signedIn) return;
+    else if (target === "notifications") void goto(resolve("/(app)/notifications"));
+    else if (target === "pictures") void goto(resolve("/(app)/me/pictures"));
+    else if (target === "settings") void goto(resolve("/(app)/settings"));
+    else if (target === "page" && ownActor !== null)
+      void goto(resolve("/(app)/me/@[actor=actor]", { actor: ownActor }));
+    else if (target === "messages" && shell.chat !== null) window.location.assign(`${shell.chat}/`);
+  }
+  $effect(() =>
+    offerPageAction({
+      id: "shortcuts",
+      group: "do",
+      label: "Keyboard shortcuts",
+      icon: "help",
+      keywords: ["keys", "hotkeys", "keyboard"],
+      run: () => (showingShortcuts = true),
+    }),
+  );
   /**
-   * With script, a search button opens the palette. Cancelling the click stops the button's own action, which
+   * With script, the phone's search button opens the palette. Cancelling the click stops the button's own action, which
    * without script opens the plain search panel (https://html.spec.whatwg.org/multipage/popover.html).
    */
   function openSearch(event: MouseEvent): void {
@@ -86,7 +170,7 @@
   /** The route a link points to is the page's own. */
   const current = (route: RouteId) => (page.route.id === route ? "page" : undefined);
 
-  // The header's icon controls: 34px on a mouse, a 44px target on touch (Clean tabs handoff).
+  // The header's icon controls: 34px on a mouse, a 44px target on touch.
   const control = "pointer-coarse:size-11";
   // Every header panel: a native popover under the top bar, the popover surface, a title row, then rows.
   const panel =
@@ -115,18 +199,31 @@
     <h2 id="{id}-title" class="font-semibold">{title}</h2>
     {#if focusClose}
       <!-- Nothing in this panel runs yet, so focus lands on its close button. -->
-      <Button variant="ghost" size="icon-sm" autofocus popovertarget={id} popovertargetaction="hide" class={control}>
-        <Icon name="close" size={20} label="{T.close} {title}" />
-      </Button>
+      <IconButton
+        variant="ghost"
+        autofocus
+        popovertarget={id}
+        popovertargetaction="hide"
+        class={control}
+        icon="close"
+        iconSize={20}
+        label="{T.close} {title}"
+      />
     {:else}
-      <Button variant="ghost" size="icon-sm" popovertarget={id} popovertargetaction="hide" class={control}>
-        <Icon name="close" size={20} label="{T.close} {title}" />
-      </Button>
+      <IconButton
+        variant="ghost"
+        popovertarget={id}
+        popovertargetaction="hide"
+        class={control}
+        icon="close"
+        iconSize={20}
+        label="{T.close} {title}"
+      />
     {/if}
   </div>
 {/snippet}
 
-<header class="sticky top-0 z-10 border-b bg-secondary" data-shell-header>
+<header class="sticky top-0 z-10 border-b bg-sidebar" data-shell-header>
   <div
     class="flex min-h-(--shell-header-height) items-center gap-4 px-5.5 max-md:gap-3 max-md:px-4 max-sm:gap-1.5 max-sm:px-2"
   >
@@ -136,34 +233,23 @@
       </Button>
       <a
         href={resolve("/(app)/home")}
-        class="font-mono text-xl font-semibold whitespace-nowrap text-foreground max-sm:text-lg"
+        class="font-heading text-xl font-semibold tracking-[-0.04em] whitespace-nowrap text-foreground max-sm:text-lg"
         data-role="nav-link"
         aria-label={T.homeLabel}>{T.brandName}<span class="font-normal text-muted-foreground">{T.brandSuffix}</span></a
       >
     </div>
-    <button
-      type="button"
-      popovertarget={SEARCH}
-      popovertargetaction="toggle"
-      onclick={openSearch}
-      aria-keyshortcuts="Control+K Meta+K"
-      class="ml-auto flex h-8 w-70 max-w-85 min-w-38 shrink items-center gap-2 rounded-md border bg-background px-2.5 text-left text-sm text-muted-foreground pointer-coarse:h-11 max-md:w-58 max-sm:hidden"
-    >
-      <Icon name="search" size={16} /><span class="truncate">{T.search}</span>
-      <!-- The shortcut, as GitHub's search shows it (Alex, 2026-11-26), now Ctrl K (Alex, 2026-11-30: a bare / no longer opens search); aria-keyshortcuts names it to assistive tech. -->
-      <Kbd class="ml-auto" aria-hidden="true">Ctrl K</Kbd>
-    </button>
+    <SearchPalette variant="bar" signedIn={shell.signedIn} shortcut={modifier} />
     <div class="flex items-center gap-2 max-sm:ml-auto max-sm:gap-1.5">
-      <Button
+      <IconButton
         variant="outline"
-        size="icon-sm"
         popovertarget={SEARCH}
         popovertargetaction="toggle"
         onclick={openSearch}
         class="{control} sm:hidden"
-      >
-        <Icon name="search" size={20} label={T.search} />
-      </Button>
+        icon="search"
+        iconSize={20}
+        label={T.search}
+      />
       {#if shell.signedIn}
         <Button
           variant="outline"
@@ -174,41 +260,82 @@
         >
           <Icon name="add" size={20} label={T.create} /><Icon name="open" size={16} />
         </Button>
-        {#each shell.panels as button (button.id)}
-          <Button
+        {#if shell.chat !== null}
+          <!-- A link to the chat page; with script it opens the chat box's menu instead (chat-dock.svelte). -->
+          <IconButton
             variant="outline"
-            size="icon-sm"
+            href="{shell.chat}/"
+            onclick={(event: MouseEvent) => dock?.toggle(event)}
+            aria-expanded={dock?.menuOpen() ?? false}
+            class="{control} relative max-sm:hidden"
+            icon="comment"
+            iconSize={20}
+            label={chatLabel}
+          >
+            {#if chatBadge !== null}
+              <span
+                class={[
+                  "absolute -top-1 -right-1 flex items-center justify-center rounded-full bg-primary font-medium text-primary-foreground",
+                  setupDue ? "size-4 text-[0.625rem]" : "h-5 min-w-5 px-1 text-xs",
+                ]}
+                aria-hidden="true">{chatBadge}</span
+              >
+            {/if}
+          </IconButton>
+        {/if}
+        {#each shell.panels as button (button.id)}
+          <IconButton
+            variant="outline"
             popovertarget={button.id}
             popovertargetaction="toggle"
             class="{control} relative max-sm:hidden"
+            icon={button.icon}
+            iconSize={20}
+            label={button.id === "notifications-menu" ? bellLabel : button.label}
           >
-            <Icon name={button.icon} size={20} label={button.id === "notifications-menu" ? bellLabel : button.label} />
             {#if button.id === "notifications-menu" && waiting > 0}
               <span
                 class="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-xs font-medium text-primary-foreground"
                 aria-hidden="true">{badgeText(waiting)}</span
               >
             {/if}
-          </Button>
+          </IconButton>
         {/each}
         <!-- On a phone, Create, Messages and Notifications fold into one menu. -->
-        <Button
+        <IconButton
+          bind:ref={moreButton}
           variant="outline"
-          size="icon-sm"
           popovertarget={ACTIONS}
           popovertargetaction="toggle"
-          class="{control} sm:hidden"
+          class="{control} relative sm:hidden"
+          icon="more"
+          iconSize={20}
+          label={moreWaiting ? T.moreActionsWaiting : T.moreActions}
         >
-          <Icon name="more" size={20} label={T.moreActions} />
-        </Button>
+          {#if moreWaiting}
+            <span class="absolute -top-1 -right-1 size-3 rounded-full bg-primary" aria-hidden="true"></span>
+          {/if}
+        </IconButton>
         <Button
           variant="outline"
           size="icon-sm"
           popovertarget={ACCOUNT}
           popovertargetaction="toggle"
-          class="{control} rounded-full bg-muted"
+          aria-labelledby="{ACCOUNT}-name"
+          class="{control} relative rounded-full bg-muted"
         >
-          <Icon name="profile" size={20} label={T.accountMenu} />
+          <!-- Named by this text alone, so no reader that walks the content reads the avatar's glyphs as the name. -->
+          <span id="{ACCOUNT}-name" class="sr-only">{T.accountMenu}</span>
+          {#if ownActor === null}
+            <Icon name="profile" size={20} />
+          {:else}
+            <MemberAvatar
+              did={ownActor}
+              size={32}
+              class="size-full"
+              {...ownAvatar === undefined ? {} : { avatar: ownAvatar }}
+            />
+          {/if}
         </Button>
       {:else}
         <Button
@@ -235,7 +362,7 @@
     {#each shell.menu as item (item.label)}{@render soonRow(item)}{/each}
   </ul>
 </section>
-<!-- Without script: what the search buttons open. -->
+<!-- Without script: what the phone's search button opens. -->
 <section
   id={SEARCH}
   popover="auto"
@@ -245,7 +372,9 @@
   {@render panelTitle(SEARCH, T.search, true)}
   <p class="px-3 pt-1 pb-3 text-sm text-muted-foreground">{T.searchSoon}</p>
 </section>
-<SearchDialog bind:open={searching} signedIn={shell.signedIn} />
+<SearchPalette bind:open={searching} signedIn={shell.signedIn} />
+<ShortcutsDialog bind:open={showingShortcuts} {modifier} signedIn={shell.signedIn} />
+{#if shell.chat !== null}<ChatDock bind:this={dock} origin={shell.chat} serverCount={chatUnread} />{/if}
 {#if shell.signedIn}
   <section
     id={CREATE}
@@ -330,13 +459,41 @@
       </section>
     {/if}
   {/each}
-  <section id={ACTIONS} popover="auto" aria-labelledby="{ACTIONS}-title" class="{panel} right-2 left-2 w-auto">
-    {@render panelTitle(ACTIONS, T.moreActions, false)}
+  <!-- Figma mobile_more: Messages first and highlighted, then Create and Notifications, then Close. -->
+  <section
+    id={ACTIONS}
+    popover="auto"
+    aria-labelledby="{ACTIONS}-title"
+    class="fixed top-18 right-2 bottom-auto left-auto m-0 w-60 flex-col gap-2 rounded-lg border bg-popover p-4 text-popover-foreground shadow-md open:flex"
+  >
+    <h2 id="{ACTIONS}-title" class="pb-1 font-semibold">{T.moreActions}</h2>
     <ul class="flex flex-col gap-1">
+      {#if shell.chat !== null}
+        <li>
+          <!-- With script it opens the chat box's menu, and focus comes back to More (chat-dock.svelte). -->
+          <Button
+            variant="outline"
+            href="{shell.chat}/"
+            rel="external"
+            autofocus
+            class="h-12 w-full"
+            onclick={(event: MouseEvent) => {
+              dock?.toggle(event, moreButton);
+              if (event.defaultPrevented) document.getElementById(ACTIONS)?.hidePopover();
+            }}>{chatLabel}</Button
+          >
+        </li>
+      {/if}
       <li>
         <!-- Autofocus: focus belongs inside the menu it opens. -->
         <!-- svelte-ignore a11y_autofocus -->
-        <button type="button" popovertarget={CREATE} popovertargetaction="show" class="{row} w-full" autofocus>
+        <button
+          type="button"
+          popovertarget={CREATE}
+          popovertargetaction="show"
+          class="{row} w-full"
+          autofocus={shell.chat === null}
+        >
           <Icon name="add" size={20} /><span>{T.create}</span>
         </button>
       </li>
@@ -350,6 +507,7 @@
         </li>
       {/each}
     </ul>
+    <Button variant="ghost" class="h-12 w-full" popovertarget={ACTIONS} popovertargetaction="hide">{T.close}</Button>
   </section>
   <section
     id={ACCOUNT}
@@ -376,6 +534,16 @@
             : current("/(app)/settings/profile")}
         >
           <Icon name="profile" size={20} /><span>{T.yourProfile}</span>
+        </a>
+      </li>
+      <li>
+        <a
+          href={resolve("/(app)/me/pictures")}
+          class={row}
+          data-role="nav-link"
+          aria-current={current("/(app)/me/pictures")}
+        >
+          <Icon name="carousel" size={20} /><span>{T.yourPictures}</span>
         </a>
       </li>
       <li>

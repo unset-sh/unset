@@ -1,17 +1,23 @@
-// GET /@<actor>: the public profile from the AT Protocol identity resolver and the account's profile record.
-import { error, redirect } from "@sveltejs/kit";
+// GET /@<actor>: the public profile from the AT Protocol identity resolver and the account's profile record. The API
+// says whether the page may be indexed (a public page whose member let search engines list it) and carries the
+// member's search title and description once they opted in; the site's SEARCH_LISTING still has the last word
+// (#lib/server/seo.ts `isSearchVisible`, hooks.server.ts).
+import { error, fail, redirect } from "@sveltejs/kit";
+import { ERROR_CODES, messageOf, withErrorParam } from "#lib/errors/index.ts";
+import { dropCookie } from "#lib/server/sign-in/cookies.ts";
 import { services } from "#lib/server/compose.ts";
 import { config } from "#lib/server/runtime.ts";
 import { publicPageSeo } from "#lib/server/seo.ts";
-import type { PageServerLoad } from "./$types";
-import { profileName, profilePath } from "./path.ts";
+import type { Actions, PageServerLoad } from "./$types";
+import { profileName, profilePath } from "#lib/profile/path.ts";
+import { isReportReason } from "#lib/profile/report.ts";
 
 const FALLBACK_DESCRIPTION = "A profile on unset.";
 
 export const load: PageServerLoad = async ({ params, url, setHeaders, locals }) => {
   const actor = params.actor;
   if (actor === undefined || actor === "") error(404, "http.not_found");
-  const read = await services().accounts.publicProfile(actor, locals.deadline);
+  const read = await services().accounts.publicProfile(actor, locals.deadline, locals.member?.token);
   if (!read.ok) {
     if (read.code === "http.not_found") {
       setHeaders({ "cache-control": "no-cache" });
@@ -22,19 +28,111 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals }) 
   const path = profilePath(read.profile);
   if (url.pathname !== path) redirect(301, path);
   const name = profileName(read.profile);
+  const indexable = read.restricted !== true && read.search.indexable;
+  // The viewer's follow and friendship with this member, for the header's actions; none signed out or on their own.
+  const member = locals.member;
+  const relations =
+    member === undefined || member.did === read.profile.did
+      ? null
+      : // No answer leaves the actions out, never the page.
+        await services()
+          .accounts.relationship(member.token, read.profile.did, locals.deadline)
+          .catch(() => null);
+  locals.searchVisible = indexable;
   return {
     profile: read.profile,
     name,
-    documents: read.documents,
+    cards: read.cards,
+    restricted: read.restricted === true,
+    signedIn: locals.member !== undefined,
+    relations: relations?.ok
+      ? { follow: relations.follow, friend: relations.friend, blocked: relations.blocked, muted: relations.muted }
+      : null,
     seo: publicPageSeo(
       {
         path,
-        title: name,
-        description: read.profile.description?.trim() || FALLBACK_DESCRIPTION,
-        searchVisible: false,
+        title: read.search.title ?? name,
+        description: read.search.description ?? (read.profile.description?.trim() || FALLBACK_DESCRIPTION),
+        searchVisible: indexable,
         type: "profile",
       },
       config,
     ),
   };
+};
+
+/** Asks this member to accept a follow or a friendship, or withdraws or ends it; the page shows the new state. */
+async function relate({ request, locals, cookies, params }: Parameters<Actions[string]>[0], kind: "follow" | "friend") {
+  const member = locals.member;
+  if (member === undefined) redirect(303, withErrorParam("/login", "login.session_ended"));
+  const form = await request.formData();
+  const did = form.get("did");
+  if (typeof did !== "string" || !did.startsWith("did:")) return fail(400, { error: messageOf("http.bad_request") });
+  const done = await services().accounts.relate(member.token, did, kind, form.get("ask") === "1", locals.deadline);
+  if (!done.ok) {
+    if (done.sessionEnded) {
+      dropCookie(cookies, "session");
+      redirect(303, withErrorParam("/login", done.code));
+    }
+    return fail(ERROR_CODES[done.code].status, { error: messageOf(done.code), kind });
+  }
+  return { kind, state: done.state, actor: params.actor };
+}
+
+/** The member, and the account a form names; a missing session goes to sign-in, a bad DID is a 400. */
+async function target({ request, locals }: Parameters<Actions[string]>[0]) {
+  const member = locals.member;
+  if (member === undefined) redirect(303, withErrorParam("/login", "login.session_ended"));
+  const form = await request.formData();
+  const did = form.get("did");
+  return { member, form, did: typeof did === "string" && did.startsWith("did:") ? did : undefined };
+}
+
+/** Blocks or mutes this member (`on=1`), or lifts it. */
+async function protect(event: Parameters<Actions[string]>[0], which: "block" | "mute") {
+  const { member, form, did } = await target(event);
+  if (did === undefined) return fail(400, { error: messageOf("http.bad_request") });
+  const on = form.get("on") === "1";
+  const done = await services().accounts.setSafety(member.token, did, which, on, event.locals.deadline);
+  if (!done.ok) {
+    if (done.sessionEnded) {
+      dropCookie(event.cookies, "session");
+      redirect(303, withErrorParam("/login", done.code));
+    }
+    return fail(ERROR_CODES[done.code].status, { error: messageOf(done.code), kind: which });
+  }
+  return { kind: which, on: done.on };
+}
+
+/** Reports this member to unset's moderators. */
+async function report(event: Parameters<Actions[string]>[0]) {
+  const { member, form, did } = await target(event);
+  const reason = form.get("reason");
+  const details = form.get("details");
+  if (did === undefined || !isReportReason(reason) || typeof details !== "string")
+    return fail(400, { error: "Choose what is wrong.", kind: "report" });
+  if (details.length > 2000) return fail(400, { error: "Keep the details under 2000 characters.", kind: "report" });
+  const done = await services().accounts.report(
+    member.token,
+    did,
+    reason,
+    details.trim() || undefined,
+    event.locals.deadline,
+  );
+  if (!done.ok) {
+    if (done.sessionEnded) {
+      dropCookie(event.cookies, "session");
+      redirect(303, withErrorParam("/login", done.code));
+    }
+    return fail(ERROR_CODES[done.code].status, { error: messageOf(done.code), kind: "report" });
+  }
+  return { kind: "report", reported: true };
+}
+
+export const actions: Actions = {
+  follow: (event) => relate(event, "follow"),
+  friend: (event) => relate(event, "friend"),
+  block: (event) => protect(event, "block"),
+  mute: (event) => protect(event, "mute"),
+  report,
 };

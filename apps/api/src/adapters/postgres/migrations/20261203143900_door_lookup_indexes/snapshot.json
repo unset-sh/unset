@@ -1,0 +1,143 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "f3dcf4e0-c6e1-49e7-8963-c294c778feb8",
+  "prevIds": [
+    "d79a532c-f468-403c-9415-bc000a06b925",
+    "af47d7d4-fe5f-4a7f-96bf-f6252b8776f6"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "door",
+        "browser",
+        "browser_session_ref"
+      ],
+      "writes": [
+        "s|idx|door.browser_session_ref",
+        "n|idx|door.browser_session_ref",
+        "e|idx|door.browser_session_ref",
+        "n|rel|door.browser_session_ref"
+      ],
+      "reads": [
+        "n|tbl|door.browser",
+        "n|sch|door",
+        "n|col|door.browser.session_ref"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "door",
+        "browser",
+        "browser_localpart"
+      ],
+      "writes": [
+        "s|idx|door.browser_localpart",
+        "n|idx|door.browser_localpart",
+        "e|idx|door.browser_localpart",
+        "n|rel|door.browser_localpart"
+      ],
+      "reads": [
+        "n|tbl|door.browser",
+        "n|sch|door",
+        "n|col|door.browser.localpart"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "door",
+        "passkey",
+        "passkey_localpart"
+      ],
+      "writes": [
+        "s|idx|door.passkey_localpart",
+        "n|idx|door.passkey_localpart",
+        "e|idx|door.passkey_localpart",
+        "n|rel|door.passkey_localpart"
+      ],
+      "reads": [
+        "n|tbl|door.passkey",
+        "n|sch|door",
+        "n|col|door.passkey.localpart"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "browser",
+        "name": "browser_session_ref",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "session_ref",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "browser",
+        "name": "browser_localpart",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "localpart",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "passkey",
+        "name": "passkey_localpart",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "localpart",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    }
+  ]
+}

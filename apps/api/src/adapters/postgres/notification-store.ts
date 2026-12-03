@@ -1,14 +1,14 @@
 // The notification inbox's rows. Every statement names the member's user id, and every read or delete a browser
 // makes also names when that browser's session began, so an id a form sends never reaches another member's row and
 // an entry marked older-sessions-only stays out of reach of any browser signed in after it was sent.
-// Adapted from Undefined6799/unset@8139537 infrastructure/postgres/notificationStore.ts. The old `app.inbox` view
-// joined `app.session`; this app's sessions live in `auth`, which the backend role cannot read, so the session id
+// This app's sessions live in `auth`, which the backend role cannot read, so the session id
 // and its start time arrive as parameters from the auth adapter.
 import { AppError } from "../../shared/errors/index.ts";
 import {
   type Entry,
   KEEP_DAYS,
   type NotificationId,
+  REQUESTER_HIDDEN_HOURS,
   type Reason,
   REASONS,
 } from "../../domains/notifications/notifications.ts";
@@ -59,13 +59,15 @@ export function createNotificationStore(pool: Pool) {
     async insert(userId, notification, sentAt): Promise<void> {
       const at = sentAt?.toISOString() ?? null;
       await pool`
-        INSERT INTO app.notification (user_id, reason, topic, dedupe_key, older_sessions_only, created_at)
+        INSERT INTO app.notification
+          (user_id, reason, topic, dedupe_key, older_sessions_only, requester_session_id, created_at)
         VALUES (
           ${userId}::uuid,
           ${notification.reason},
           ${notification.topic ?? null},
           ${notification.dedupeKey ?? null},
           ${notification.olderSessionsOnly ?? false},
+          ${notification.requesterSessionId ?? null}::uuid,
           COALESCE(${at}::timestamptz, now())
         )
         ON CONFLICT (user_id, dedupe_key) DO NOTHING
@@ -83,7 +85,9 @@ export function createNotificationStore(pool: Pool) {
           LEFT JOIN app.notification_account_seen ac ON ac.user_id = n.user_id
          WHERE n.user_id = ${viewer.userId}::uuid
            AND (NOT n.older_sessions_only OR n.created_at > ${viewer.sessionCreatedAt.toISOString()}::timestamptz)
-           -- The keep window holds even while the sweep is paused (server/notification-cleanup.ts).
+           AND (n.requester_session_id IS DISTINCT FROM ${viewer.sessionId}::uuid
+                OR n.created_at <= now() - make_interval(hours => ${REQUESTER_HIDDEN_HOURS}::int))
+           -- The keep window holds even while the sweep is paused (server/cleanup.ts).
            AND n.created_at > now() - make_interval(days => ${KEEP_DAYS}::int)
            -- Keyset paging on the sort order below; a cursor that names none of this member's entries matches nothing.
            AND (${after ?? null}::uuid IS NULL OR EXISTS (
@@ -103,6 +107,8 @@ export function createNotificationStore(pool: Pool) {
          WHERE n.user_id = ${viewer.userId}::uuid
            AND n.id = ANY(${ids}::uuid[])
            AND (NOT n.older_sessions_only OR n.created_at > ${viewer.sessionCreatedAt.toISOString()}::timestamptz)
+           AND (n.requester_session_id IS DISTINCT FROM ${viewer.sessionId}::uuid
+                OR n.created_at <= now() - make_interval(hours => ${REQUESTER_HIDDEN_HOURS}::int))
         RETURNING n.id, n.reason, n.topic, n.created_at, false AS seen
       `;
       return rowsOf(rows);
@@ -114,10 +120,14 @@ export function createNotificationStore(pool: Pool) {
         DELETE FROM app.notification n
          WHERE n.user_id = ${viewer.userId}::uuid
            AND (NOT n.older_sessions_only OR n.created_at > ${at}::timestamptz)
+           AND (n.requester_session_id IS DISTINCT FROM ${viewer.sessionId}::uuid
+                OR n.created_at <= now() - make_interval(hours => ${REQUESTER_HIDDEN_HOURS}::int))
            AND n.created_at <= (
              SELECT u.created_at FROM app.notification u
               WHERE u.id = ${upTo}::uuid AND u.user_id = ${viewer.userId}::uuid
                 AND (NOT u.older_sessions_only OR u.created_at > ${at}::timestamptz)
+                AND (u.requester_session_id IS DISTINCT FROM ${viewer.sessionId}::uuid
+                     OR u.created_at <= now() - make_interval(hours => ${REQUESTER_HIDDEN_HOURS}::int))
            )
         RETURNING n.id, n.reason, n.topic, n.created_at, false AS seen
       `;
@@ -136,6 +146,8 @@ export function createNotificationStore(pool: Pool) {
           SELECT n.created_at FROM app.notification n
            WHERE n.user_id = ${viewer.userId}::uuid AND n.id = ${upTo}::uuid
              AND (NOT n.older_sessions_only OR n.created_at > ${at}::timestamptz)
+             AND (n.requester_session_id IS DISTINCT FROM ${viewer.sessionId}::uuid
+                  OR n.created_at <= now() - make_interval(hours => ${REQUESTER_HIDDEN_HOURS}::int))
         ), session_mark AS (
           INSERT INTO app.notification_session_seen (session_id, seen_at)
           SELECT ${viewer.sessionId}::uuid, shown.created_at FROM shown
@@ -155,7 +167,10 @@ export function createNotificationStore(pool: Pool) {
       `;
     },
 
-    /** Deletes every entry sent more than KEEP_DAYS ago. One fixed statement, safe to run twice. */
+    /**
+     * Deletes every entry sent more than KEEP_DAYS ago, and every browser's seen mark that old: a mark is an entry's
+     * time, so one past the window covers no entry left. One fixed statement, safe to run twice. Counts entries only.
+     */
     async sweep(options?: { readonly signal?: AbortSignal; readonly keepDays?: number }): Promise<number> {
       const days = options?.keepDays ?? KEEP_DAYS;
       const query = pool<{ count: number }[]>`
@@ -163,6 +178,9 @@ export function createNotificationStore(pool: Pool) {
           DELETE FROM app.notification
            WHERE created_at <= now() - make_interval(days => ${days}::int)
           RETURNING 1
+        ), marks AS (
+          DELETE FROM app.notification_session_seen
+           WHERE seen_at <= now() - make_interval(days => ${days}::int)
         )
         SELECT count(*)::int AS count FROM deleted
       `;

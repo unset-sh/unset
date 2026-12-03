@@ -22,14 +22,14 @@ def refused(*arguments):
 
 class AcceptTests(unittest.TestCase):
     def test_validate_a_model(self):
-        built = wrapper.build_arguments(["model", "validate", "--file", "packages/access/model/fga.mod"])
+        built = wrapper.build_arguments(["model", "validate", "--file", "packages/authz/model/fga.mod"])
         self.assertEqual(
             built,
-            ["model", "validate", "--file=packages/access/model/fga.mod", "--config", "/dev/null"],
+            ["model", "validate", "--file=packages/authz/model/fga.mod", "--config", "/dev/null"],
         )
 
     def test_test_with_a_glob_and_an_equals_flag(self):
-        built = wrapper.build_arguments(["model", "test", "--tests=packages/access/**/*.fga.yaml", "--verbose"])
+        built = wrapper.build_arguments(["model", "test", "--tests=packages/authz/**/*.fga.yaml", "--verbose"])
         self.assertIn("--verbose", built)
         self.assertEqual(built[-2:], ["--config", "/dev/null"])
 

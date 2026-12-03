@@ -1,21 +1,20 @@
 # unset.sh brand
 
 The shared visual contract for unset.sh: colours, typography, spacing, component
-styles, icons and the mark. App, chat, renderer and documentation can consume
-`@unset-sh/brand` at an exact version. This folder, `packages/brand` in
-[unset-sh/unset](https://github.com/unset-sh/unset), owns the values and the
-guide that demonstrates them. [unset-sh/brand](https://github.com/unset-sh/brand)
-still publishes the package until that release moves here.
+styles, icons and the mark. This folder, `packages/brand` in
+[unset-sh/unset](https://github.com/unset-sh/unset), is the only source of truth
+for them. It is a private workspace package: it is not published, synced or
+released anywhere ([decision 0004](docs/decisions/0004-monorepo-only.md)). The
+workspace's apps and packages depend on it with `workspace:*`, so a merged
+change reaches them on their next build and deploy.
 
-This source replacement breaks the original sheet-only token shape. See
-[migration](docs/migration.md) and the [Changesets release policy](.changeset/README.md).
-A merged guide update is not a published package release or an application migration.
+The old `unset-sh/brand` repository and its 0.1.1 package are retired history.
 
 ## Architecture
 
 ```text
-src/contract.json → validation + generation → dist/ → @unset-sh/brand
-                                              ├── app / chat / renderer
+src/contract.json → validation + generation → dist/ → @unset-sh/brand (workspace:*)
+                                              ├── apps/web, apps/chat, packages/ui, packages/rendering
                                               └── Hugo guide + Svelte gallery
 ```
 
@@ -29,11 +28,9 @@ src/contract.json → validation + generation → dist/ → @unset-sh/brand
 | `scripts/`, `checks/` | Build tooling and contract/package checks |
 | `guidelines/`, `docs/` | Usage, architecture and migration |
 | `provenance/` | Original sheet manifest and upstream records |
-| `.changeset/` | Reviewed release intent and versioning configuration |
 
 The package contains static data, styles and assets, with no runtime dependency
-on Hugo, Svelte, Bits UI or Tailwind. Website and tooling are excluded from the
-package archive. [Decision 0001](docs/decisions/0001-contract-and-guide.md) defines the boundaries.
+on Hugo, Svelte, Bits UI or Tailwind. [Decision 0001](docs/decisions/0001-contract-and-guide.md) defines the boundaries.
 
 [Bits UI](https://www.bits-ui.com/docs/introduction) supplies headless interaction
 primitives; [shadcn-svelte](https://www.shadcn-svelte.com/docs/components) supplies
@@ -43,20 +40,8 @@ consumer. The brand package does not duplicate component behaviour.
 
 ## Use the package
 
-Point the `@unset-sh` scope at GitHub Packages in the consumer's committed
-`bunfig.toml`, reading the token from `GITHUB_PACKAGES_TOKEN`:
-
-```toml
-[install.scopes]
-"@unset-sh" = { url = "https://npm.pkg.github.com", token = "$GITHUB_PACKAGES_TOKEN" }
-```
-
-Provide a read-only package token through the environment or CI secrets, never a
-committed file. Do not use `NPM_CONFIG_TOKEN` for it: Bun also sends that one to
-the default registry, so the token would reach registry.npmjs.org (Bun 1.4.5
-`docs/pm/npmrc.mdx`). See [GitHub registry authentication](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-npm-registry#authenticating-to-github-packages).
-Install an intended published version with `bun add --exact
-@unset-sh/brand@VERSION`, replacing `VERSION` with that version.
+Add `"@unset-sh/brand": "workspace:*"` to a workspace's `package.json`. Nothing
+outside this repository installs it.
 
 For a bundler-based application:
 
@@ -87,17 +72,8 @@ For Tailwind v4 and shadcn-svelte:
 The optional shadcn adapter targets the pinned Vega markup used in the gallery.
 Install `tw-animate-css` in a Tailwind consumer and put `class="style-vega"` on
 the root element. Add `data-recipes="true"` to opt into the additional recipes.
-When consuming dark variants, match both dark and a system theme on a device that
-prefers dark:
-
-```css
-@custom-variant dark {
-  &:where([data-theme="dark"], [data-theme="dark"] *) { @slot; }
-  @media (prefers-color-scheme: dark) {
-    &:where([data-theme="system"], [data-theme="system"] *) { @slot; }
-  }
-}
-```
+`shadcn.css` also defines Tailwind's `dark` variant to follow `data-theme` (dark,
+and system on a device that prefers dark), so consumers do not declare it.
 
 Recipes style documented markup and states. Check the consuming component
 version and markup; CSS does not update copied shadcn source or its behaviour.
@@ -132,8 +108,7 @@ the package folder. The commands below that omit `--filter` run from `packages/b
 The monorepo's [CI workflow](../../.github/workflows/ci.yml) selects affected
 workspaces and runs the brand check in its `brand` job. The aggregate `ci` job
 checks the required results; the separate branch-policy workflow validates PR
-branch relationships. Release and Pages publication remain in `unset-sh/brand`
-with their existing gates until that responsibility moves here.
+branch relationships. Nothing is released or deployed from this folder.
 
 From `packages/brand`, serve `site/public/` for a local preview. `HUGO_BINARY` can name an executable
 outside `PATH`. Test project Pages paths with `BRAND_BASE_PATH=/brand/`;
@@ -141,50 +116,18 @@ outside `PATH`. Test project Pages paths with `BRAND_BASE_PATH=/brand/`;
 
 Edit `src/contract.json` and shared `src/` style adapters, then rebuild. Inspect
 both themes and affected components, including keyboard and small-screen use.
-Add a changeset with `bun run changeset` for package changes and open a PR with
-generated outputs and validation. Guide-only edits need no package version bump.
+Open a PR with the generated outputs and validation, and note user-facing changes
+in `CHANGELOG.md` under Unreleased.
 
 WCAG 2.2 AA is the target. Automated contrast checks cover authored pairs, not
 whole-product certification. Integrations still need labels, keyboard, focus,
 reflow, screen-reader and state checks.
 
-## Releases and consistency
+## Rollout
 
-`bun run version-packages` applies reviewed changesets to version/changelog
-files. Regenerate outputs and review that release commit before publication. Do not
-manually edit semver or bypass publication controls with `changeset publish`.
-See the [Changesets version command](https://changesets.dev/guide/cli#version).
-
-Source changes land on `unset-sh/unset`'s `staging`. Publication still runs in
-`unset-sh/brand`; merging source here does not publish it there. In that publisher,
-the package's repository association remains with that publisher. There, a release
-is Alex's merge of `staging` into `main`
-([org-0010](https://github.com/unset-sh/agent-kit/blob/main/skills/org-decisions/records/org-0010-staged-delivery-on-main.md));
-after it, an agent may press Approve on the `release` environment
-([org-0012](https://github.com/unset-sh/agent-kit/blob/main/skills/org-decisions/records/org-0012-release-approvals-and-lexicon-drafts.md)).
-The publisher's `.github/workflows/release.yml` only calls tooling's shared release
-(`releases-package.yml` at a full commit): when a raised version lands on
-`main`, it checks and packs once with `bun pm pack`, waits for the `release`
-approval, then attests and publishes that same artifact to GitHub Packages and
-tags `v<version>`. Its notes are the `## v<version>` changelog entry, which
-`version-packages` writes. CI calls tooling's shared check the same way; change
-how either runs in `unset-sh/tooling`. Existing licences and approval remain.
-
-Publishing makes a version available; it does not change an already built app.
-Each consumer updates its exact dependency and lockfile, runs checks and
-rebuilds/deploys. Consumer-side dependency bots can open update PRs automatically.
-A coordinated rollout uses the same approved version across surfaces. Runtime
-fetching of a mutable `latest` theme is outside this contract.
-
-## GitHub Pages
-
-In `unset-sh/brand`, the `pages` workflow builds Hugo and the Svelte gallery together and deploys
-`site/public/` after changes reach `main`. Manual runs also require `main`. The
-Pages-provided URL supports the default project path or a future custom domain.
-
-Configure that publishing repository’s **Settings → Pages → Source** as **GitHub Actions**. The
-`github-pages` environment should allow `main` only; it is separate from the
-protected npm `release` environment. See [custom Pages workflows](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages).
+A change lands on `staging` with its generated `dist/`. Web and chat pick it up in
+their next image build; the rendering package in its next build. There is no
+version to bump or package to publish.
 
 ## Licences and remaining decisions
 

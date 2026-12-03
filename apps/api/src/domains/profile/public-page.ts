@@ -1,10 +1,12 @@
-// The markdown cards an unsigned visitor sees on an account's main page. The page record lists every card kind;
-// this slice keeps sh.unset.md.defs#document and skips the rest. Name and description stay on the profile record
-// and are not chosen here. The visibility setting does not hide them: it is advisory for now (Alex, 2026-11-30), and
-// a signed-out visitor may see the full public profile page. This may change when AT Protocol spaces arrive.
+// The cards an unsigned visitor sees on an account's main page, every kind this version knows (card-kinds.ts).
+// Name and description stay on the profile record and are not chosen here, and stay public whatever the page's
+// visibility. Reading the cards ignores that setting: GET /users/:actor/profile (modules/profile) decides per caller
+// whether they see them at all.
 import { fromJson, sh } from "@unset-sh/lexicons";
-import { parseDocument } from "../image/document.ts";
-import { MAIN_PAGE, PAGE_COLLECTION } from "./visibility.ts";
+import type { ImageUse } from "../image/document.ts";
+import { type CardBody, cardBody } from "./card-kinds.ts";
+import { PROFILE_COLLECTION } from "./profile.ts";
+import { MAIN_PAGE, PAGE_COLLECTION, readVisibility, type Visibility } from "./visibility.ts";
 
 const card = sh.unset.card;
 const page = sh.unset.actor.page;
@@ -18,12 +20,19 @@ export const DOCUMENT_TYPE = "sh.unset.md.defs#document";
  */
 export type CardLayout = Readonly<Omit<sh.unset.actor.page.GridPlace, "$type">>;
 
-export type PublicDocument = { readonly text: string; readonly layout?: CardLayout };
+/** One card as a reader shows it, with its cell on the page when it has one. */
+export type PublicCard = CardBody & { readonly layout?: CardLayout };
 export type PublicRecordRead =
   | { readonly ok: true; readonly value: unknown }
   | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "failed" };
 
-type CardRef = { readonly uri: string; readonly rkey: string; readonly layout?: CardLayout };
+export type CardRef = {
+  readonly uri: string;
+  readonly rkey: string;
+  readonly layout?: CardLayout;
+  /** The card's own level as the entry names it (sh.unset.actor.page#cardRef), unread; visibility.ts judges it. */
+  readonly visibility?: string;
+};
 
 /** at://<did>/sh.unset.card/<rkey>, with no query or fragment. Anything else is not this account's card. */
 export function cardRef(did: string, uri: string): CardRef | undefined {
@@ -55,17 +64,19 @@ export function cardRefs(did: string, stored: unknown): readonly CardRef[] {
     const ref = cardRef(did, entry.uri);
     if (ref === undefined) continue;
     seen.add(entry.uri);
+    const level = entry.visibility === undefined ? {} : { visibility: entry.visibility };
     if (entry.layout === undefined) {
-      refs.push(ref);
+      refs.push({ ...ref, ...level });
       continue;
     }
     const { x, y, w, h } = entry.layout;
-    refs.push({ ...ref, layout: { x, y, w, h } });
+    refs.push({ ...ref, layout: { x, y, w, h }, ...level });
   }
   return refs;
 }
 
-function parsedCard(stored: unknown) {
+/** The stored card as the lexicon reads it, or undefined when it breaks the lexicon. */
+export function parsedCard(stored: unknown) {
   if (typeof stored !== "object" || stored === null || Array.isArray(stored)) return undefined;
   try {
     const result = card.$safeParse(fromJson({ ...stored, $type: CARD_COLLECTION }));
@@ -75,42 +86,72 @@ function parsedCard(stored: unknown) {
   }
 }
 
-/** Markdown documents for the named cards, in that order. Another kind, a broken document, or a missing value is skipped. */
-export function markdownDocuments(
-  refs: readonly CardRef[],
-  cards: ReadonlyMap<string, unknown>,
-): readonly PublicDocument[] {
-  const documents: PublicDocument[] = [];
-  for (const ref of refs) {
-    const stored = cards.get(ref.uri);
-    if (stored === undefined) continue;
-    const record = parsedCard(stored);
-    if (record === undefined || record.content.$type !== DOCUMENT_TYPE) continue;
-    const parsed = parseDocument(record.content);
-    if (!parsed.ok || parsed.document.text.trim() === "") continue;
-    documents.push(
-      ref.layout === undefined ? { text: parsed.document.text } : { text: parsed.document.text, layout: ref.layout },
-    );
+/** Every library image a card shows. */
+function imagesOf(body: CardBody): readonly ImageUse[] {
+  switch (body.kind) {
+    case "text":
+    case "pictures":
+      return body.images ?? [];
+    case "projects":
+      return body.items.flatMap((item) => (item.image === undefined ? [] : [item.image]));
+    case "article":
+      return body.cover === undefined ? [] : [body.cover];
+    default:
+      return [];
   }
-  return documents;
 }
 
 /**
- * The main page's markdown cards. A missing page is an empty list. A page or card the PDS could not return fails
- * the read, so an outage is not shown as a page with cards missing. A card that is not there is skipped.
+ * Whether every library image the card shows is in `did`'s own repo. Our writes add only the owner's own pictures
+ * (save-content.ts `image_new`, drafts publish to the caller's repo), but another client can write a card naming
+ * anyone's image; such a card is not shown, so no page passes off another account's picture as its own.
  */
-export async function publicDocuments(
+function showsOwnImages(did: string, body: CardBody): boolean {
+  const own = `at://${did}/`;
+  return imagesOf(body).every((use) => use.image.uri.startsWith(own));
+}
+
+/**
+ * What a reader shows for the named cards, in that order. A kind this version does not know, a card that breaks the
+ * lexicon or has nothing to show, and a missing value are skipped.
+ */
+function publicCards(
+  did: string,
+  refs: readonly CardRef[],
+  cards: ReadonlyMap<string, unknown>,
+): readonly PublicCard[] {
+  const shown: PublicCard[] = [];
+  for (const ref of refs) {
+    const record = parsedCard(cards.get(ref.uri));
+    const body = record === undefined ? undefined : cardBody(record);
+    if (body === undefined || !showsOwnImages(did, body)) continue;
+    shown.push(ref.layout === undefined ? body : { ...body, layout: ref.layout });
+  }
+  return shown;
+}
+
+/**
+ * The main page's cards. A missing page is
+ * empty. A page or card the PDS could not return fails the read, so an outage is not shown as a page with cards
+ * missing. A card that is not there is skipped.
+ */
+/** How many card reads one public page sends to the member's PDS at once. */
+const READS_AT_ONCE = 8;
+
+export async function publicPage(
   did: string,
   read: (collection: string, rkey: string) => Promise<PublicRecordRead>,
+  /** Which of the page's entries to show; every one when left out. Its cards are not read. */
+  keep: (ref: CardRef) => boolean = () => true,
 ): Promise<
-  | { readonly ok: true; readonly documents: readonly PublicDocument[] }
+  | { readonly ok: true; readonly cards: readonly PublicCard[]; readonly visibility: Visibility }
   | { readonly ok: false; readonly reason: "unavailable" | "failed" }
 > {
   const stored = await read(PAGE_COLLECTION, MAIN_PAGE);
   if (!stored.ok) {
     switch (stored.reason) {
       case "not_found":
-        return { ok: true, documents: [] };
+        return { ok: true, cards: [], visibility: "public" };
       case "unavailable":
         return { ok: false, reason: "unavailable" };
       case "failed":
@@ -119,10 +160,17 @@ export async function publicDocuments(
         return stored.reason satisfies never;
     }
   }
-  const refs = cardRefs(did, stored.value);
+  const refs = cardRefs(did, stored.value).filter(keep);
   const cards = new Map<string, unknown>();
-  for (const ref of refs) {
-    const record = await read(CARD_COLLECTION, ref.rkey);
+  // A signed-out visit to a full page is up to 100 reads: too slow one after another, and too many at once for the
+  // member's PDS, so they go in groups of READS_AT_ONCE.
+  const records: PublicRecordRead[] = [];
+  for (let start = 0; start < refs.length; start += READS_AT_ONCE) {
+    const group = refs.slice(start, start + READS_AT_ONCE);
+    records.push(...(await Promise.all(group.map((ref) => read(CARD_COLLECTION, ref.rkey)))));
+  }
+  for (const [index, ref] of refs.entries()) {
+    const record = records[index] as PublicRecordRead;
     if (!record.ok) {
       switch (record.reason) {
         case "not_found":
@@ -137,5 +185,34 @@ export async function publicDocuments(
     }
     cards.set(ref.uri, record.value);
   }
-  return { ok: true, documents: markdownDocuments(refs, cards) };
+  return { ok: true, cards: publicCards(did, refs, cards), visibility: readVisibility(stored.value) };
+}
+
+/**
+ * A member's public profile record (`{}` when they never saved a name or bio) and their page's cards. An account with
+ * neither record is not a member here: not_found.
+ */
+export async function publicMember(
+  did: string,
+  read: (collection: string, rkey: string) => Promise<PublicRecordRead>,
+): Promise<
+  | {
+      readonly ok: true;
+      readonly profile: unknown;
+      readonly cards: readonly PublicCard[];
+      /** Who the member lets see their page (visibility.ts `readVisibility`). */
+      readonly visibility: Visibility;
+    }
+  | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "failed" }
+> {
+  const profile = await read(PROFILE_COLLECTION, MAIN_PAGE);
+  if (!profile.ok && profile.reason !== "not_found") return profile;
+  if (!profile.ok) {
+    const stored = await read(PAGE_COLLECTION, MAIN_PAGE);
+    if (!stored.ok) return stored;
+  }
+  const page = await publicPage(did, read);
+  return page.ok
+    ? { ok: true, profile: profile.ok ? profile.value : {}, cards: page.cards, visibility: page.visibility }
+    : page;
 }

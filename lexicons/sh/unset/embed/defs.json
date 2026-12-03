@@ -1,0 +1,77 @@
+{
+  "lexicon": 1,
+  "id": "sh.unset.embed.defs",
+  "description": "Definitions for using a library image (sh.unset.embed.image) wherever a record shows one.",
+  "defs": {
+    "aspectRatio": {
+      "type": "object",
+      "required": ["width", "height"],
+      "description": "The exact pixel width and height of the stored image file. Same fields as app.bsky.embed.defs#aspectRatio.",
+      "properties": {
+        "width": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "crop": {
+      "type": "object",
+      "required": ["aspect", "x", "y", "width", "height"],
+      "description": "A window on the stored image, in parts of 10000 per axis: x and width are parts of the image width, y and height are parts of the image height, and 0,0 is the top-left. The window must fit (x + width and y + height at most 10000) and keep its aspect in pixels to within one pixel per aspect unit: with the image's aspectRatio Aw by Ah and the aspect across:down, |down * width * Aw - across * height * Ah| is at most (across + down) * 10000. Readers show the full frame when a window fails either rule.",
+      "properties": {
+        "aspect": {
+          "type": "string",
+          "enum": ["1:1", "2:1", "1:2"],
+          "description": "Shape of the window as width:height."
+        },
+        "x": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9999
+        },
+        "y": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9999
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        }
+      }
+    },
+    "imageRef": {
+      "type": "object",
+      "required": ["image", "alt"],
+      "description": "One use of a library image: which record, its alt text here, and an optional window. Readers show nothing for a use whose image record is missing.",
+      "properties": {
+        "image": {
+          "type": "ref",
+          "ref": "com.atproto.repo.strongRef",
+          "description": "The sh.unset.embed.image record and the version of it this use was made with."
+        },
+        "alt": {
+          "type": "string",
+          "maxGraphemes": 2000,
+          "maxLength": 6000,
+          "description": "Alt text for people who cannot see the image, for this use. An empty string means the image is decorative here."
+        },
+        "crop": {
+          "type": "ref",
+          "ref": "#crop",
+          "description": "The part of the image to show. Absent, or a window that fails the crop rules, means the full frame."
+        }
+      }
+    }
+  }
+}

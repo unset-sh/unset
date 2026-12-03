@@ -1,0 +1,75 @@
+// One message from Tap's channel (indigo cmd/tap): a record write or an account's identity, numbered so it can be
+// acknowledged. Tap checked the repo's signatures and structure; this checks the shape before anything reaches the
+// index, so a message the index cannot hold is refused, never half written.
+export type TapEvent =
+  | {
+      readonly id: number;
+      readonly type: "record";
+      readonly did: string;
+      readonly collection: string;
+      readonly rkey: string;
+      readonly rev: string;
+      readonly write:
+        | { readonly action: "create" | "update"; readonly cid: string; readonly value: object }
+        | {
+            readonly action: "delete";
+          };
+    }
+  | {
+      readonly id: number;
+      readonly type: "identity";
+      readonly did: string;
+      readonly handle: string | null;
+      readonly active: boolean;
+      readonly status: string;
+    };
+
+const DID = /^did:(plc:[a-z2-7]{24}|web:[a-z0-9.-]{1,253})$/;
+/** Only unset's own collections are indexed; Tap is filtered to them too (TAP_COLLECTION_FILTERS). */
+const COLLECTION = /^sh\.unset(\.[a-zA-Z][a-zA-Z0-9]{0,62}){1,8}$/;
+const RKEY = /^[A-Za-z0-9._:~-]{1,512}$/;
+const TID = /^[234567abcdefghij][234567abcdefghijklmnopqrstuvwxyz]{12}$/;
+const CID = /^b[a-z2-7]{50,100}$/;
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const str = (value: unknown, pattern: RegExp) => typeof value === "string" && pattern.test(value);
+
+/** The event in `raw`, or why it was refused. `id` is returned whenever it could be read, so the caller can still ack. */
+export function parseEvent(raw: string): { ok: true; event: TapEvent } | { ok: false; id?: number; reason: string } {
+  let message: unknown;
+  try {
+    message = JSON.parse(raw);
+  } catch {
+    return { ok: false, reason: "not_json" };
+  }
+  if (!isObject(message) || !Number.isSafeInteger(message.id)) return { ok: false, reason: "no_id" };
+  const id = message.id as number;
+  const refuse = (reason: string) => ({ ok: false as const, id, reason });
+  if (message.type === "record") {
+    const r = message.record;
+    if (!isObject(r) || !str(r.did, DID) || !str(r.collection, COLLECTION) || !str(r.rkey, RKEY) || !str(r.rev, TID))
+      return refuse("bad_record");
+    const at = { id, type: "record" as const, did: r.did as string, collection: r.collection as string };
+    const key = { rkey: r.rkey as string, rev: r.rev as string };
+    if (r.action === "delete") return { ok: true, event: { ...at, ...key, write: { action: "delete" } } };
+    if ((r.action !== "create" && r.action !== "update") || !str(r.cid, CID) || !isObject(r.record))
+      return refuse("bad_write");
+    if (r.record.$type !== r.collection) return refuse("type_mismatch");
+    return {
+      ok: true,
+      event: { ...at, ...key, write: { action: r.action, cid: r.cid as string, value: r.record } },
+    };
+  }
+  if (message.type === "identity") {
+    const i = message.identity;
+    if (!isObject(i) || !str(i.did, DID) || typeof i.is_active !== "boolean" || typeof i.status !== "string")
+      return refuse("bad_identity");
+    const handle = typeof i.handle === "string" && i.handle.length <= 253 ? i.handle : null;
+    return {
+      ok: true,
+      event: { id, type: "identity", did: i.did as string, handle, active: i.is_active, status: i.status.slice(0, 64) },
+    };
+  }
+  return refuse("unknown_type");
+}

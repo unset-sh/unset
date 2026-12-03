@@ -1,0 +1,30 @@
+/* The chat page's styles, mapped as apps/web/src/app.css maps them: brand's README order for Tailwind v4 and
+   shadcn-svelte. No colour or font is written here: every value is brand's. */
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "@unset-sh/brand/tokens.css";
+@import "@unset-sh/brand/shadcn.css";
+@import "@unset-sh/brand/tailwind.css";
+@import "@unset-sh/brand/recipes.css";
+/* The @unset-sh/ui components this page imports: Tailwind does not scan a workspace package on its own. */
+@source "../../../packages/ui/src/lib/components/ui/{alert,bubble,button,card,input,label,textarea}";
+@source "../../../packages/ui/src/lib/components/icon";
+
+@layer base {
+  html {
+    background: var(--ground);
+    color: var(--ink);
+    font-synthesis: none;
+  }
+
+  body {
+    font-family: var(--font-sans);
+  }
+
+  /* The box's menu, window and tab float over unset.sh's page: the frame shows through around them (brand's recipes
+     give body its own background too). */
+  html:has([data-dock-chrome]),
+  html:has([data-dock-chrome]) body {
+    background: transparent;
+  }
+}

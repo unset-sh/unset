@@ -1,8 +1,8 @@
-// Error codes in URLs (plan §2 rule 15): only a public catalog code is ever written or read back.
+// Error codes in URLs: only a public catalog code is ever written or read back.
 import { ERROR_CODES, type ErrorCode, isErrorCode } from "./catalog.ts";
 
 /**
- * `path` with `error=<code>` appended. `path` must already be a validated same-site path; P1.09's return-path
+ * `path` with `error=<code>` appended. `path` must already be a validated same-site path; the return-path
  * validator produces those, and this function does not check it again.
  */
 export function withErrorParam(path: string, code: ErrorCode): string {

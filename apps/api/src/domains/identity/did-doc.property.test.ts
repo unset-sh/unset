@@ -1,4 +1,4 @@
-// Property tests for the PDS endpoint a DID document names and for DID syntax (P1.36v, TE-6; verify-1131 N2). Sign-in
+// Property tests for the PDS endpoint a DID document names and for DID syntax. Sign-in
 // is decided by comparing the PDS origin read here with ours, so nothing but a bare https origin may come out, and no
 // string that is not a did:plc or a hostname-only did:web may pass as a DID.
 

@@ -1,0 +1,70 @@
+<script lang="ts">
+  // Settings › Blocked and muted: the accounts the member blocked or muted, each with a plain form to lift it, so it
+  // works with no script. Only the member sees these lists.
+  import { enhance } from "$app/forms";
+  import { resolve } from "$app/paths";
+  import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
+  import * as Card from "@unset-sh/ui/components/ui/card/index.js";
+  import IconButton from "#lib/components/icon-button.svelte";
+  import { keepFocus } from "#lib/components/keep-focus.ts";
+  import { profileName, profilePath } from "#lib/profile/path.ts";
+  import type { PageProps } from "./$types";
+
+  let { data, form }: PageProps = $props();
+  const sections = $derived([
+    { which: "block", title: "Blocked", empty: "You haven't blocked anyone.", people: data.blocked },
+    { which: "mute", title: "Muted", empty: "You haven't muted anyone.", people: data.muted },
+  ] as const);
+</script>
+
+<svelte:head><title>Blocked and muted · Unset</title></svelte:head>
+
+<Card.Root class="w-full" role="region" aria-labelledby="blocked-title">
+  <Card.Header>
+    <Card.Title><h1 id="blocked-title">Blocked and muted</h1></Card.Title>
+    <Card.Description>
+      Only you see these lists. People you block can't send you requests or see your pages for followers, friends or
+      people you choose. People you mute are only hidden from you.
+    </Card.Description>
+  </Card.Header>
+  <Card.Content class="flex flex-col gap-6">
+    {#each sections as section (section.which)}
+      <section aria-labelledby="{section.which}-title" class="flex flex-col gap-2">
+        <h2 id="{section.which}-title" class="font-medium">{section.title}</h2>
+        {#if section.people.length === 0}
+          <p class="text-muted-foreground text-sm">{section.empty}</p>
+        {:else}
+          <ul class="flex flex-col divide-y">
+            {#each section.people as person (person.did)}
+              {@const name = profileName(person)}
+              <li class="flex items-center justify-between gap-2 py-2">
+                <a
+                  href={resolve("/(app)/@[actor=actor]", { actor: profilePath(person).slice(2) })}
+                  class="min-w-0 truncate"
+                >
+                  {name}{#if person.handle && person.displayName}
+                    <span class="text-muted-foreground text-sm"> @{person.handle}</span>{/if}
+                </a>
+                <form method="POST" action="?/lift" use:enhance={keepFocus}>
+                  <input type="hidden" name="did" value={person.did} />
+                  <input type="hidden" name="which" value={section.which} />
+                  <input type="hidden" name="name" value={name} />
+                  <IconButton
+                    type="submit"
+                    variant="ghost"
+                    icon={section.which === "block" ? "tabler:user-x" : "tabler:volume"}
+                    label="{section.which === 'block' ? 'Unblock' : 'Unmute'} {name}"
+                  />
+                </form>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      </section>
+    {/each}
+    {#if form?.error}<Alert.Root variant="destructive"><Alert.Description>{form.error}</Alert.Description></Alert.Root
+      >{/if}
+    <!-- Always on the page, so the change is read out. -->
+    <p role="status" class="empty:hidden">{form && "lifted" in form ? form.lifted : ""}</p>
+  </Card.Content>
+</Card.Root>

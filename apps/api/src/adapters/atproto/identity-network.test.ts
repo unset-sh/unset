@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createDidResolver, parseDid, parseHandle, resolveHandle } from "../../domains/identity/index.ts";
-import { ConfigError } from "../../shared/config/index.ts";
+import { ConfigError } from "@unset-sh/server-kit";
 import type { NetGuardCode, Policy, TxtResolver } from "../egress/index.ts";
 import { NetGuardError } from "../egress/index.ts";
 import { createIdentityNetwork } from "./identity-network.ts";
@@ -138,7 +138,7 @@ describe("identity network on net-guard", () => {
   });
 
   test("plc_url_must_be_the_plc_policy_host", () => {
-    // A configuration mistake, refused as one: the server exits 78 with `config.invalid PLC_URL` (review on #928).
+    // A configuration mistake, refused as one: the server exits 78 with `config.invalid PLC_URL`.
     const { guard } = guardAnswering(async () => ({ status: 200, body: new Uint8Array() }));
     for (const plcUrl of ["https://plc.example.com", "http://plc.directory"]) {
       let thrown: unknown;
@@ -150,6 +150,30 @@ describe("identity network on net-guard", () => {
       expect(thrown, plcUrl).toBeInstanceOf(ConfigError);
       expect((thrown as ConfigError).problems).toEqual([{ key: "PLC_URL", reason: "invalid" }]);
     }
+  });
+
+  test("a_plc_url_on_an_internal_host_goes_through_the_atproto_policy", async () => {
+    const { guard, seen } = guardAnswering(async () => ({ status: 200, body: new Uint8Array() }));
+    const plcUrl = new URL("https://plc.local.unset.sh");
+    const local = createIdentityNetwork({
+      guard,
+      plcUrl,
+      internalHosts: ["plc.local.unset.sh"],
+      httpTimeoutMs: 1,
+      dnsTimeoutMs: 1,
+    });
+    await local.get(new URL("/did:plc:abc", plcUrl), { target: "plc", maxBytes: 1, accept: "x/y" });
+    expect(seen.map((s) => s.policy)).toEqual(["atproto"]);
+    // Listed or not, plain http stays refused.
+    expect(() =>
+      createIdentityNetwork({
+        guard,
+        plcUrl: new URL("http://plc.local.unset.sh"),
+        internalHosts: ["plc.local.unset.sh"],
+        httpTimeoutMs: 1,
+        dnsTimeoutMs: 1,
+      }),
+    ).toThrow(ConfigError);
   });
 
   test("other_errors_are_thrown", async () => {

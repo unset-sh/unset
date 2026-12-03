@@ -1,5 +1,5 @@
-// Address and name classification (P1.18). Salvaged from the prototype's net-guard (normalisation, embedded IPv4,
-// the loopback-literal lesson); the hand-written range checks are replaced by RANGES and node:net BlockList.
+// Address and name classification: normalisation, embedded IPv4 and loopback literals, with ranges in RANGES
+// and node:net BlockList.
 import { BlockList, isIP } from "node:net";
 import { type AddressClass, RANGES } from "./ranges.ts";
 

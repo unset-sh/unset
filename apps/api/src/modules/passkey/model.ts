@@ -1,5 +1,6 @@
 // The passkey routes' request and response schemas.
 import { t } from "elysia";
+import { DOOR_STATE } from "../../domains/chat/ticket.ts";
 import { Problem } from "../../server/problem.ts";
 import { closed } from "../../server/schema.ts";
 
@@ -55,6 +56,13 @@ const Ceremony = t.String({ minLength: 1, maxLength: 512, pattern: COOKIE_OCTET 
 export const RegistrationStarted = closed({ options: WebAuthnJson, ceremony: Ceremony });
 export const RegistrationAnswer = closed({ ceremony: Ceremony, response: WebAuthnAnswer, name: t.Optional(Name) });
 export const PasskeyRename = closed({ name: Name });
+/** The authenticator's answer to `navigator.credentials.get`, and the ceremony its options came with. */
+/** `chatReset`: the chat door's one-time value of a "Start setup again" hop this assertion is made for. */
+export const AssertionAnswer = closed({
+  ceremony: Ceremony,
+  response: WebAuthnAnswer,
+  chatReset: t.Optional(t.String({ pattern: DOOR_STATE.source })),
+});
 
 /** Refusals every passkey route shares: no session, not allowed, or no decision to be had. */
 export const PasskeyRefused = {
@@ -66,6 +74,19 @@ export const PasskeyRefused = {
 export const AddRefused = {
   ...PasskeyRefused,
   403: Problem(403, ["untrusted_origin", "forbidden", "sign_in_again"]),
+} as const;
+/**
+ * Adding a passkey when the member has one, or removing one, needs a passkey assertion from the last five minutes
+ * (`passkey_required`); the first passkey needs a sign-in from the last ten minutes (`sign_in_again`).
+ */
+export const ChangeRefused = {
+  ...PasskeyRefused,
+  403: Problem(403, ["untrusted_origin", "forbidden", "sign_in_again", "passkey_required"]),
+} as const;
+/** Asserting needs a passkey to assert with. */
+export const AssertRefused = {
+  ...PasskeyRefused,
+  403: Problem(403, ["untrusted_origin", "forbidden", "passkey_missing"]),
 } as const;
 /** The authenticator's answer: its registration ran out or was used (`ceremony_expired`), or it did not verify. */
 export const AnswerRefused = Problem(400, ["invalid_request", "ceremony_expired", "passkey_refused"]);

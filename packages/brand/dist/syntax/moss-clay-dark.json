@@ -3,14 +3,14 @@
   "displayName": "Unset Moss & clay dark",
   "type": "dark",
   "colors": {
-    "editor.background": "#161616",
-    "editor.foreground": "#ededed"
+    "editor.background": "#31383a",
+    "editor.foreground": "#e8eeef"
   },
   "tokenColors": [
     {
       "settings": {
-        "foreground": "#ededed",
-        "background": "#161616",
+        "foreground": "#e8eeef",
+        "background": "#31383a",
         "fontStyle": ""
       }
     },
@@ -22,7 +22,7 @@
         "keyword.operator"
       ],
       "settings": {
-        "foreground": "#b7b7b7",
+        "foreground": "#b2b9ba",
         "fontStyle": ""
       }
     },
@@ -51,7 +51,7 @@
         "variable.other.object.property"
       ],
       "settings": {
-        "foreground": "#dccba6",
+        "foreground": "#ccb9f1",
         "fontStyle": ""
       }
     },
@@ -64,7 +64,7 @@
         "storage.type.primitive"
       ],
       "settings": {
-        "foreground": "#dccba6",
+        "foreground": "#ccb9f1",
         "fontStyle": ""
       }
     },
@@ -79,7 +79,7 @@
         "variable.language"
       ],
       "settings": {
-        "foreground": "#d8b66b",
+        "foreground": "#7aaad4",
         "fontStyle": ""
       }
     },
@@ -100,7 +100,7 @@
         "string.comment"
       ],
       "settings": {
-        "foreground": "#929292",
+        "foreground": "#a2a9ab",
         "fontStyle": ""
       }
     }

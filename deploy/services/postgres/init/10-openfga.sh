@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# OpenFGA's own database and its own login role, which owns only that database (Alex, 2026-11-25: OpenFGA keeps
-# its data in Postgres, in its own database with its own least-privilege role). The password is read from the
+# OpenFGA's own database and its own login role, which owns only that database. The password is read from the
 # secret file inside this process. It is not a process argument or an environment variable, and SQL receives
 # only the SCRAM verifier from scram_verifier below.
 set -euo pipefail

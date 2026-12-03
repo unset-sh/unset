@@ -1,6 +1,6 @@
-// The one error-code catalog (from the old app's shared/errors). Only these codes ever reach a URL, a response or a log.
+// The one error-code catalog. Only these codes ever reach a URL, a response or a log.
 
-type Status = 400 | 401 | 403 | 404 | 405 | 409 | 413 | 415 | 421 | 429 | 500 | 503;
+type Status = 400 | 401 | 403 | 404 | 405 | 409 | 413 | 415 | 421 | 422 | 429 | 500 | 503;
 
 /**
  * Every error code, `area.reason` in lowercase ASCII, with its HTTP status and whether a page may show it. A
@@ -20,7 +20,7 @@ export const ERROR_CODES = {
   "internal.error": { status: 500, public: true },
   "service.unavailable": { status: 503, public: true },
   "config.invalid": { status: 500, public: false },
-  // Sign-in, sign-out and the profile (the old app's codes, shared/errors/catalog.ts at 60228f5).
+  // Sign-in, sign-out and the profile.
   "login.handle_invalid": { status: 400, public: true },
   "login.handle_not_found": { status: 404, public: true },
   "login.handle_unverified": { status: 400, public: true },
@@ -34,15 +34,50 @@ export const ERROR_CODES = {
   "login.account_mismatch": { status: 403, public: true },
   "login.session_ended": { status: 401, public: true },
   "logout.failed": { status: 503, public: true },
+  /** The member's sign-in server did not answer whether their email is confirmed (POST /me/email/check). */
+  "email.unavailable": { status: 503, public: true },
   "prefs.invalid": { status: 400, public: true },
   "profile.invalid": { status: 400, public: true },
   "profile.too_long": { status: 400, public: true },
   "profile.conflict": { status: 409, public: true },
   "profile.forbidden": { status: 403, public: true },
   "profile.pds_unavailable": { status: 503, public: true },
+  /** The member signed in before the page could ask for pictures (POST /me/page/documents `scope_missing`). */
+  "profile.sign_in_again": { status: 403, public: true },
+  // Adding a picture (POST /me/images).
+  "picture.off": { status: 403, public: true },
+  "picture.forbidden": { status: 403, public: true },
+  "picture.too_large": { status: 413, public: true },
+  "picture.unsupported": { status: 422, public: true },
+  "picture.animated": { status: 422, public: true },
+  "picture.unreadable": { status: 422, public: true },
+  "picture.too_detailed": { status: 422, public: true },
+  /** The picture check (backend domains/image/upload.ts PictureCheck) refused it. */
+  "picture.refused": { status: 422, public: true },
+  "picture.too_many": { status: 429, public: true },
+  "picture.busy": { status: 503, public: true },
+  /** Web holds as many pictures as it takes at once (images/limits.ts MAX_IN_FLIGHT), none of them this member's. */
+  "picture.crowded": { status: 503, public: true },
+  "picture.unavailable": { status: 503, public: true },
+  // The member's pictures page (/me/pictures).
+  "pictures.unavailable": { status: 503, public: true },
+  "pictures.not_found": { status: 404, public: true },
+  "pictures.changed": { status: 409, public: true },
+  "pictures.in_text": { status: 409, public: true },
   // Who sees the profile (Settings › Privacy).
   "privacy.conflict": { status: 409, public: true },
   "privacy.unavailable": { status: 503, public: true },
+  /** The member signed in before unset.sh asked for their private space (GET/PATCH /me/preferences `scope_missing`). */
+  "privacy.sign_in_again": { status: 403, public: true },
+  // Search and AI (Settings › Privacy).
+  "discoverability.unavailable": { status: 503, public: true },
+  // Follow and friend requests, and the inbox they arrive in.
+  "graph.inbox_missing": { status: 409, public: true },
+  "graph.blocked": { status: 403, public: true },
+  "graph.unavailable": { status: 503, public: true },
+  // Reporting an account to unset's moderators.
+  "report.sign_in_again": { status: 403, public: true },
+  "report.unavailable": { status: 503, public: true },
   // Passkeys and security keys (Settings › Security).
   "security.sign_in_again": { status: 403, public: true },
   "security.expired": { status: 400, public: true },
@@ -51,15 +86,44 @@ export const ERROR_CODES = {
   "security.not_found": { status: 404, public: true },
   "security.forbidden": { status: 403, public: true },
   "security.unavailable": { status: 503, public: true },
-  // Signed-in browsers (Settings › Devices).
+  /** Adding, removing a passkey or opening chat needs a passkey assertion from the last five minutes. */
+  "security.passkey_required": { status: 403, public: true },
+  "security.passkey_missing": { status: 403, public: true },
+  // Other ways to confirm: an authenticator app, codes by email, backup codes (Settings › Security).
+  "security.code_refused": { status: 400, public: true },
+  "security.code_expired": { status: 400, public: true },
+  "security.locked": { status: 429, public: true },
+  "security.too_soon": { status: 429, public: true },
+  "security.already_set": { status: 409, public: true },
+  "security.method_missing": { status: 403, public: true },
+  "security.mail_unavailable": { status: 503, public: true },
+  "security.mail_failed": { status: 503, public: true },
+  // Chat on unset.cc, opened from unset.sh (POST /me/chat/tickets).
+  "chat.closed": { status: 403, public: true },
+  "chat.unavailable": { status: 503, public: true },
+  /** Deleting message history (DELETE /me/chat/history) for a member who never had chat. */
+  "chat.no_history": { status: 404, public: true },
+  /** Deleting message history takes a passkey, and the member has none (other ways to confirm do not count). */
+  "chat.history_needs_passkey": { status: 403, public: true },
+  // Signed-in browsers (Settings › Security).
   "devices.sign_in_again": { status: 403, public: true },
   "devices.current": { status: 409, public: true },
   "devices.not_found": { status: 404, public: true },
   "devices.forbidden": { status: 403, public: true },
   "devices.unavailable": { status: 503, public: true },
+  // Deleting the unset.sh account (Settings › Account).
+  "account.confirm_mismatch": { status: 400, public: true },
+  "account.sign_in_again": { status: 403, public: true },
+  "account.forbidden": { status: 403, public: true },
+  "account.unavailable": { status: 503, public: true },
+  "account.delete_failed": { status: 503, public: true },
+  "account.records_failed": { status: 503, public: true },
   // The notification inbox.
   "notifications.forbidden": { status: 403, public: true },
   "notifications.unavailable": { status: 503, public: true },
+  // Web search (SearXNG through the API).
+  "search.unavailable": { status: 503, public: true },
+  "people.unavailable": { status: 503, public: true },
 } as const satisfies Record<string, { status: Status; public: boolean }>;
 
 export type ErrorCode = keyof typeof ERROR_CODES;

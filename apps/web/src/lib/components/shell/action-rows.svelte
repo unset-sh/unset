@@ -1,13 +1,17 @@
 <!--
   The rows of a context menu or a dropdown menu from groups of actions (#lib/shell/context-menu.ts), one group after
-  another with a separator between. A group whose actions carry `checked` is a radio group. Rows are Bits UI's, so
-  its keyboard, focus and ARIA come with them (bits-ui 2.20.6 ContextMenu and DropdownMenu).
+  another with a separator between. A group whose actions carry `checked` is a radio group; one with `columns` is laid
+  out as brand's menu grid (data-menu-grid), which takes the choices as its direct children, so its heading sits in an
+  outer group and names the grid by id. A group with `submenu` is one row, its heading, that opens its rows, whatever kind they are. A row's `shortcut` is the menu's Shortcut, hidden from assistive technology: the keys work on the card,
+  not in the menu. Rows are Bits UI's, so its keyboard, focus and ARIA come with them (bits-ui 2.20.6 ContextMenu and
+  DropdownMenu).
 -->
 <script lang="ts">
-  import { Icon } from "#lib/components/icon/index.js";
-  import * as ContextMenu from "#lib/components/ui/context-menu/index.js";
-  import * as DropdownMenu from "#lib/components/ui/dropdown-menu/index.js";
+  import { Icon } from "@unset-sh/ui/components/icon/index.js";
+  import * as ContextMenu from "@unset-sh/ui/components/ui/context-menu/index.js";
+  import * as DropdownMenu from "@unset-sh/ui/components/ui/dropdown-menu/index.js";
   import type { ContextAction, ContextGroup } from "#lib/shell/context-menu.ts";
+  import { MediaQuery } from "svelte/reactivity";
 
   let {
     Menu,
@@ -19,37 +23,88 @@
     /** Runs a row's action; the caller decides what a refusal looks like. */
     run: (action: ContextAction) => void;
   } = $props();
+
+  /**
+   * Where a submenu opens. Beside its row on a wide screen; on a narrow one neither side has room, and Bits UI only
+   * shifts a menu along its row's edge (bits-ui 2.20.6 use-floating-layer: shift with crossAxis false), so it opens
+   * below its row, where the shift keeps it on screen.
+   */
+  const narrow = new MediaQuery("max-width: 40rem");
+
+  /** The id of a grid group's heading, which names its radio group too. */
+  const uid = $props.id();
+  const headingId = (index: number) => `${uid}-heading-${index}`;
 </script>
 
-{#each groups as group, index (index)}
-  {#if index > 0}<Menu.Separator />{/if}
-  {#if group.actions.some((action) => action.checked !== undefined)}
-    <Menu.RadioGroup value={group.actions.find((action) => action.checked)?.label ?? ""}>
-      {#if group.heading}<Menu.GroupHeading>{group.heading}</Menu.GroupHeading>{/if}
-      {#each group.actions as action (action.label)}
-        <Menu.RadioItem
-          value={action.label}
-          disabled={action.disabled ?? false}
-          closeOnSelect
-          onSelect={() => run(action)}
-        >
-          {action.label}
-        </Menu.RadioItem>
-      {/each}
-    </Menu.RadioGroup>
+{#snippet radios(group: ContextGroup, index: number, inSub: boolean)}
+  <Menu.RadioGroup
+    value={group.actions.find((action) => action.checked)?.label ?? ""}
+    aria-labelledby={!inSub && group.columns !== undefined && group.heading ? headingId(index) : undefined}
+    aria-label={inSub ? group.heading : undefined}
+    data-menu-grid={group.columns === undefined ? undefined : ""}
+    data-columns={group.columns}
+  >
+    {#if !inSub && group.heading && group.columns === undefined}<Menu.GroupHeading>{group.heading}</Menu.GroupHeading
+      >{/if}
+    {#each group.actions as action (action.label)}
+      <Menu.RadioItem
+        value={action.label}
+        aria-label={action.ariaLabel}
+        disabled={action.disabled ?? false}
+        closeOnSelect
+        onSelect={() => run(action)}
+      >
+        {action.label}
+      </Menu.RadioItem>
+    {/each}
+  </Menu.RadioGroup>
+{/snippet}
+
+{#snippet items(group: ContextGroup)}
+  {#each group.actions as action (action.label)}
+    <Menu.Item
+      aria-label={action.ariaLabel}
+      disabled={action.disabled ?? false}
+      variant={action.destructive ? "destructive" : "default"}
+      onSelect={() => run(action)}
+    >
+      {#if action.icon}<Icon name={action.icon} size={16} />{/if}
+      {action.label}
+      {#if action.shortcut}<Menu.Shortcut aria-hidden="true">{action.shortcut}</Menu.Shortcut>{/if}
+    </Menu.Item>
+  {/each}
+{/snippet}
+
+<!-- A group's rows: brand's grid, a radio group, or plain rows; inside a submenu its heading is the submenu's row. -->
+{#snippet body(group: ContextGroup, index: number, inSub: boolean)}
+  {#if group.columns !== undefined}
+    <Menu.Group>
+      {#if !inSub && group.heading}<Menu.GroupHeading id={headingId(index)}>{group.heading}</Menu.GroupHeading>{/if}
+      {@render radios(group, index, inSub)}
+    </Menu.Group>
+  {:else if group.actions.some((action) => action.checked !== undefined)}
+    {@render radios(group, index, inSub)}
+  {:else if inSub}
+    {@render items(group)}
   {:else}
     <Menu.Group>
       {#if group.heading}<Menu.GroupHeading>{group.heading}</Menu.GroupHeading>{/if}
-      {#each group.actions as action (action.label)}
-        <Menu.Item
-          disabled={action.disabled ?? false}
-          variant={action.destructive ? "destructive" : "default"}
-          onSelect={() => run(action)}
-        >
-          {#if action.icon}<Icon name={action.icon} size={16} />{/if}
-          {action.label}
-        </Menu.Item>
-      {/each}
+      {@render items(group)}
     </Menu.Group>
+  {/if}
+{/snippet}
+
+{#each groups as group, index (index)}
+  <!-- Submenu rows that follow one another sit together, without a separator between them. -->
+  {#if index > 0 && !(group.submenu && groups[index - 1]?.submenu)}<Menu.Separator />{/if}
+  {#if group.submenu && group.heading}
+    <Menu.Sub>
+      <Menu.SubTrigger>{group.heading}</Menu.SubTrigger>
+      <Menu.SubContent side={narrow.current ? "bottom" : "right"} collisionPadding={8}
+        >{@render body(group, index, true)}</Menu.SubContent
+      >
+    </Menu.Sub>
+  {:else}
+    {@render body(group, index, false)}
   {/if}
 {/each}

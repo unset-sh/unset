@@ -1,0 +1,16 @@
+# The PDS's own TLS edge (compose.yaml `pds-tls`), Traefik v3.7 static configuration. Routes: routes.yaml.
+entryPoints:
+  websecure:
+    address: ":443"
+    http:
+      tls: {}
+providers:
+  file:
+    directory: /etc/traefik/dynamic
+api:
+  dashboard: false
+log:
+  level: WARN
+global:
+  checkNewVersion: false
+  sendAnonymousUsage: false

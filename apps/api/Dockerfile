@@ -19,13 +19,35 @@ COPY package.json bun.lock bunfig.toml ./
 # Every workspace's manifest, so the frozen lockfile matches; only the server's production tree is installed, with no
 # lifecycle scripts (bunfig.toml).
 COPY apps/api/package.json apps/api/
+COPY apps/chat/package.json apps/chat/
+COPY apps/chat-door/package.json apps/chat-door/
+COPY apps/image-worker/package.json apps/image-worker/
+COPY apps/indexer/package.json apps/indexer/
 COPY apps/web/package.json apps/web/
-COPY packages/access/package.json packages/access/
+COPY packages/authz/package.json packages/authz/
+COPY packages/avatar/package.json packages/avatar/
 COPY packages/brand/package.json packages/brand/
+COPY packages/card-grid/package.json packages/card-grid/
+COPY packages/chat-envelope/package.json packages/chat-envelope/
 COPY packages/db/package.json packages/db/
-COPY packages/lexicons/package.json packages/lexicons/
+COPY packages/lex/package.json packages/lex/
+COPY packages/picture-metadata/package.json packages/picture-metadata/
 COPY packages/rendering/package.json packages/rendering/
+COPY packages/seal/package.json packages/seal/
+COPY packages/server-kit/package.json packages/server-kit/
+COPY packages/ui/package.json packages/ui/
 RUN bun install --frozen-lockfile --ignore-scripts --production --filter @unset-sh/api
+
+# @unset-sh/rendering exports its compiled dist/ (its package.json `exports`), which this stage builds from its sources
+# with the package's own pinned TypeScript, a dev dependency the production tree above leaves out. Only dist/ moves on.
+FROM oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 AS rendering
+WORKDIR /app
+COPY --from=deps /app /app
+RUN bun install --frozen-lockfile --ignore-scripts --filter @unset-sh/rendering
+COPY packages/rendering/tsconfig.json packages/rendering/tsconfig.build.json packages/rendering/
+COPY packages/rendering/scripts/clean.ts packages/rendering/scripts/
+COPY packages/rendering/src packages/rendering/src
+RUN bun run --filter @unset-sh/rendering build
 
 FROM oven/bun:1.4.5-distroless@sha256:3a210956422ad81cf7532e1fc1f2eb9275d6ef4c2337a9d25d530f798e80726a AS runtime
 LABEL org.opencontainers.image.source="https://github.com/unset-sh/unset"
@@ -36,14 +58,33 @@ WORKDIR /app/apps/api
 COPY apps/api/tsconfig.json ./
 # The sources and migrations; Dockerfile.dockerignore keeps the tests and fakes out.
 COPY apps/api/src src
-# packages/access, which the server imports through the workspace link: its sources, without their tests, and the
-# model they were tested with (agent-kit org-0022).
-COPY packages/access/src /app/packages/access/src
-COPY packages/access/model /app/packages/access/model
+# The chat door's store, which the migrate run's lint checks the door indexes' `-- query:` lines against; never run.
+COPY apps/chat-door/src/store.ts /app/apps/chat-door/src/store.ts
+# packages/authz, which the server imports through the workspace link: its sources, without their tests, and the
+# model they were tested with.
+COPY packages/authz/src /app/packages/authz/src
+COPY packages/authz/model /app/packages/authz/model
+# The card board's size limits the page save checks (@unset-sh/card-grid).
+COPY packages/card-grid/src /app/packages/card-grid/src
+# The config loader and log scrubber every entrypoint imports (@unset-sh/server-kit).
+COPY packages/server-kit/src /app/packages/server-kit/src
 # The app schema and Drizzle helpers (@unset-sh/db).
 COPY packages/db/src /app/packages/db/src
+# The chat envelopes the API signs and checks (@unset-sh/chat-envelope), and seal for stored secrets (@unset-sh/seal).
+COPY packages/chat-envelope/src /app/packages/chat-envelope/src
+COPY packages/seal/src /app/packages/seal/src
 # The generated lexicon code the domains import (@unset-sh/lexicons, linked into node_modules by the install).
-COPY packages/lexicons/src /app/packages/lexicons/src
+COPY packages/lex/src /app/packages/lex/src
+# The metadata check a picture reused from the library passes (@unset-sh/picture-metadata).
+COPY packages/picture-metadata/src /app/packages/picture-metadata/src
+# The generated avatar the profile's first save draws (src/adapters/avatar): @unset-sh/avatar's sources, and
+# @unset-sh/rendering's build with the brand files it reads at run time (its colours, fonts and marks). The install
+# above holds rendering's own dependencies, the Takumi renderer's native binary for this platform among them.
+COPY packages/avatar/src /app/packages/avatar/src
+COPY --from=rendering /app/packages/rendering/dist /app/packages/rendering/dist
+COPY packages/brand/dist /app/packages/brand/dist
+COPY packages/brand/fonts /app/packages/brand/fonts
+COPY packages/brand/logo /app/packages/brand/logo
 # The base runs as root; neither process needs it.
 USER 65532:65532
 EXPOSE 8080

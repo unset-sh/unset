@@ -20,7 +20,7 @@ Read `AGENTS.md` (including its Code Review Rules and finding format), each affe
 Reading the matching skill is required before you judge that area. A review that skipped one is incomplete; say so in the report. All paths are under `.agents/skills/`.
 
 - `.svelte`, `.svelte.ts`, `.svelte.js`: `svelte-core-bestpractices/SKILL.md`, `svelte-code-writer/SKILL.md`. Shared UI primitives: `shadcn-svelte/SKILL.md`; UI SDK or keyboard/focus/ARIA behaviour: `ui-sdk/SKILL.md`.
-- API routes, hooks, schemas, Eden types: `elysiajs/SKILL.md`, `openfga/SKILL.md` and `packages/access/AGENTS.md`; runtime OpenAPI: `scalar-api-reference/SKILL.md`; exported types: `typescript-publish-types/SKILL.md`.
+- API routes, hooks, schemas, Eden types: `elysiajs/SKILL.md`, `openfga/SKILL.md` and `packages/authz/AGENTS.md`; runtime OpenAPI: `scalar-api-reference/SKILL.md`; exported types: `typescript-publish-types/SKILL.md`.
 - Schema, queries, migrations, caching: `drizzle/SKILL.md`, `postgresql-best-practices/SKILL.md`, `valkey/SKILL.md`.
 - Lexicons, XRPC, identifiers: `lex-schema/SKILL.md`, `lex-data/SKILL.md`, `lex-client/SKILL.md`, `lex-setup/SKILL.md`.
 - TypeScript config or strictness: `typescript-strict/SKILL.md`; compiler or build references: `typescript-update/SKILL.md`, `typescript-build-references/SKILL.md`.

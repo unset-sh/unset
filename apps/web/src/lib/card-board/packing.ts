@@ -1,12 +1,11 @@
 // How the board packs its cards on a tablet (three columns) and a phone (two), where the desktop's places do not fit.
 // Never stored: the page record holds the desktop places only (sh.unset.actor.page#gridPlace), and both narrower
-// packings are derived from them here, following the design review's interactive mockup (pack, spanW, spanH; Alex,
-// 2026-12-01). The cards go in the desktop's display order; each hole takes the first card in that order that fits it,
+// packings are derived from them here. The cards go in the desktop's display order; each hole takes the first card in that order that fits it,
 // so a later card may fill an earlier hole, and a hole no card fits stays. Then the cards whose content reflows stretch
 // into the holes beside and below them, within their type's limits, so the board ends square. A card's saved size
 // never changes here.
 
-import type { CardRules } from "./card-types.ts";
+import type { CardRules } from "@unset-sh/card-grid";
 import { type CardLayout, Cells, type Placed } from "./layout.ts";
 
 /** The columns the board packs for: three on a tablet, two on a phone. */
@@ -53,7 +52,7 @@ export function pack<T>(placed: readonly Placed<T>[], columns: Columns, rulesOf:
     out.push({ item, index, place: at });
   }
   const rows = Math.max(0, ...out.map(({ place }) => place.y + place.h));
-  // Two passes over the cards, last first, as the mockup stretches them.
+  // Two passes over the cards, last first.
   for (let pass = 0; pass < 2; pass += 1) {
     for (const card of [...out].reverse()) {
       const rules = rulesOf(card.item);

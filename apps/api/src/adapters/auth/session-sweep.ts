@@ -1,0 +1,58 @@
+// Expired sessions. Better Auth deletes an expired row only when its token comes back, so a member who stops visiting
+// keeps their rows, and with them the AT Protocol grant those rows ride on (migration 0006), which can write to their
+// repo for as long as the PDS honours its refresh token. Each run ends the grant of every DID whose sessions have all
+// expired, through the same `endIfLast` a last sign-out uses (it recounts under the account's lock, so a sign-in that
+// lands meanwhile keeps its grant), then deletes the expired rows of DIDs that still have a live session. A DID whose
+// grant is not ended yet (past the per-run cap, or a run cut short) keeps its rows, so the next run still finds it.
+import { and, eq, exists, gt, lte, notExists, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import { parseDid } from "../../domains/identity/index.ts";
+import type { Grant } from "../atproto/oauth/grant.ts";
+import type { AuthDatabase } from "./database.ts";
+import { session } from "./schema.ts";
+
+/** Grants ended per run; the rest wait for the next run, so one run stays within its deadline. */
+const GRANTS_PER_RUN = 50;
+
+export function createSessionSweep(database: AuthDatabase, grant: Pick<Grant, "endIfLast">) {
+  const { db } = database;
+  const live = sql`now()`;
+  return async (options: { readonly signal?: AbortSignal } = {}): Promise<number> => {
+    const signal = options.signal ?? AbortSignal.timeout(60_000);
+    const other = alias(session, "other");
+    const stale = await db
+      .selectDistinct({ did: session.did })
+      .from(session)
+      .where(
+        notExists(
+          db
+            .select({ one: sql`1` })
+            .from(other)
+            .where(and(eq(other.did, session.did), gt(other.expiresAt, live))),
+        ),
+      )
+      .limit(GRANTS_PER_RUN);
+    let ended = 0;
+    for (const row of stale) {
+      if (signal.aborted) break;
+      const did = parseDid(row.did);
+      if (did === null) continue;
+      const remaining = () => db.$count(session, and(eq(session.did, did), gt(session.expiresAt, live)));
+      await grant.endIfLast(did, remaining, signal);
+      ended += 1;
+    }
+    const withLive = alias(session, "live");
+    const deleted = await db.delete(session).where(
+      and(
+        lte(session.expiresAt, live),
+        exists(
+          db
+            .select({ one: sql`1` })
+            .from(withLive)
+            .where(and(eq(withLive.did, session.did), gt(withLive.expiresAt, live))),
+        ),
+      ),
+    );
+    return ended + (deleted.rowCount ?? 0);
+  };
+}

@@ -1,7 +1,7 @@
-// config.ts: the internal API's TLS is all three files or none, and none only in dev and test (Alex, 2026-11-24:
-// mutual TLS between web and backend, staging included; staging runs as prod).
+// config.ts: the internal API's TLS is all three files or none, and none only in dev and test:
+// mutual TLS between web and backend, staging included, and staging runs as prod.
 import { describe, expect, test } from "bun:test";
-import { backendConfig } from "./config.ts";
+import { backendConfig, oauthRedirectUri } from "./config.ts";
 
 const TLS = ["INTERNAL_TLS_CERT", "INTERNAL_TLS_KEY", "INTERNAL_TLS_CLIENT_CA"] as const;
 
@@ -61,9 +61,16 @@ describe("OAuth deployment settings", () => {
     const answer = (origin: string) => holds({ UNSET_ENV: "dev", WEB_ORIGIN: origin } as never);
     expect(answer("http://127.0.0.1:5173")).toBe(true);
     expect(answer("http://127.0.0.1:1")).toBe(true);
-    expect(answer("http://localhost:5173")).toBe(false);
+    expect(answer("http://localhost:5173")).toBe(true);
+    expect(answer("http://unset.localhost:5173")).toBe(false);
     expect(answer("http://127.0.0.1")).toBe(false);
     expect(answer("https://unset.example")).toBe(false);
+  });
+
+  test("a_localhost_web_is_called_back_on_127.0.0.1", () => {
+    expect(oauthRedirectUri("http://localhost:3000")).toBe("http://127.0.0.1:3000/auth/callback");
+    expect(oauthRedirectUri("http://127.0.0.1:3000")).toBe("http://127.0.0.1:3000/auth/callback");
+    expect(oauthRedirectUri("https://unset.sh")).toBe("https://unset.sh/auth/callback");
   });
 
   test("https_requires_a_signing_key_and_prod_refuses_loopback", () => {
@@ -73,6 +80,7 @@ describe("OAuth deployment settings", () => {
     expect(holds({ UNSET_ENV: "prod", WEB_ORIGIN: "https://unset.example", ...signed } as never)).toBe(true);
     expect(holds({ UNSET_ENV: "prod", WEB_ORIGIN: "https://unset.example" } as never)).toBe(false);
     expect(holds({ UNSET_ENV: "prod", WEB_ORIGIN: "http://127.0.0.1:8080" } as never)).toBe(false);
+    expect(holds({ UNSET_ENV: "prod", WEB_ORIGIN: "http://localhost:8080" } as never)).toBe(false);
     expect(holds({ UNSET_ENV: "test", WEB_ORIGIN: "http://127.0.0.1:8080", ...signed } as never)).toBe(false);
     expect(holds({ UNSET_ENV: "prod", WEB_ORIGIN: "https://unset.example:8443", ...signed } as never)).toBe(false);
   });
@@ -82,5 +90,58 @@ describe("OAuth deployment settings", () => {
     expect(parse("http://127.0.0.1:5173")).toBe("http://127.0.0.1:5173");
     expect(parse("https://unset.example")).toBe("https://unset.example");
     expect(parse("http://127.0.0.1:5173/")).toBeUndefined();
+  });
+});
+
+describe("internal hosts", () => {
+  test("only_dev_and_test_may_name_private_hosts", () => {
+    const holds = backendConfig.rules.find((entry) => entry.key === "INTERNAL_HOSTS")?.holds;
+    if (holds === undefined) throw new Error("INTERNAL_HOSTS has no rule");
+    const hosts = ["pds.local.unset.sh"];
+    expect(holds({ UNSET_ENV: "dev", INTERNAL_HOSTS: hosts } as never)).toBe(true);
+    expect(holds({ UNSET_ENV: "test", INTERNAL_HOSTS: hosts } as never)).toBe(true);
+    expect(holds({ UNSET_ENV: "prod", INTERNAL_HOSTS: hosts } as never)).toBe(false);
+    expect(holds({ UNSET_ENV: "prod", INTERNAL_HOSTS: [] } as never)).toBe(true);
+    const parse = backendConfig.fields.INTERNAL_HOSTS.parse;
+    expect(parse("pds.local.unset.sh,plc.local.unset.sh")).toEqual(["pds.local.unset.sh", "plc.local.unset.sh"]);
+    expect(parse("PDS.example")).toBeUndefined();
+    expect(parse("10.0.0.1")).toBeUndefined();
+  });
+});
+
+describe("chat settings", () => {
+  const KEYS: string[] = ["CHAT_SERVER_URL", "CHAT_TICKET_SIGNING_KEY", "CHAT_DOOR_PUBLIC_KEY"];
+  const refusedChat = (config: Record<string, unknown>) =>
+    backendConfig.rules
+      .filter((rule) => KEYS.includes(rule.key))
+      .filter((rule) => !rule.holds(config as never))
+      .map((rule): string => rule.key);
+  const pem = { reveal: () => "pem" };
+  const keys = { CHAT_TICKET_SIGNING_KEY: pem, CHAT_DOOR_PUBLIC_KEY: "d".repeat(43) };
+
+  test("none at all is chat off, anywhere", () => {
+    expect(refusedChat({ UNSET_ENV: "prod" })).toEqual([]);
+  });
+
+  test("a partial set is refused", () => {
+    expect(refusedChat({ UNSET_ENV: "dev", CHAT_SERVER_URL: "http://synapse:8008/" })).toEqual(KEYS);
+    expect(refusedChat({ UNSET_ENV: "dev", ...keys })).toEqual(KEYS);
+  });
+
+  test("the homeserver on the internal network with both keys is chat on", () => {
+    expect(refusedChat({ UNSET_ENV: "prod", CHAT_SERVER_URL: "http://synapse:8008/", ...keys })).toEqual([]);
+  });
+  test("chat needs the media bucket too, since Synapse always keeps files there", () => {
+    const MEDIA: string[] = ["CHAT_MEDIA_URL", "CHAT_MEDIA_ACCESS_KEY", "CHAT_MEDIA_SECRET_KEY"];
+    const refusedMedia = (config: Record<string, unknown>) =>
+      backendConfig.rules
+        .filter((rule) => MEDIA.includes(rule.key) && !rule.holds(config as never))
+        .map((rule): string => rule.key);
+    const chat = { UNSET_ENV: "prod", CHAT_SERVER_URL: "http://synapse:8008/", ...keys };
+    const media = { CHAT_MEDIA_URL: "http://rustfs:9000/", CHAT_MEDIA_ACCESS_KEY: pem, CHAT_MEDIA_SECRET_KEY: pem };
+    expect(refusedMedia(chat)).toEqual(MEDIA);
+    expect(refusedMedia({ ...chat, ...media })).toEqual([]);
+    expect(refusedMedia({ UNSET_ENV: "prod" })).toEqual([]);
+    expect(refusedMedia({ UNSET_ENV: "prod", ...media })).toEqual(MEDIA);
   });
 });

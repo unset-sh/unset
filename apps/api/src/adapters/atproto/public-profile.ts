@@ -1,33 +1,47 @@
-// A public profile: the installed AT Protocol resolvers, then com.atproto.repo.getRecord. Their fetch and DNS
-// options are this app's egress guard. No second handle scanner or TXT policy: the libraries' own results stand.
+// A public profile: the installed AT Protocol resolvers, then each record from the AppView's index, or from the
+// member's PDS (com.atproto.repo.getRecord) when the index has not got it. The index goes first by Alex's choice
+// (2026-12-03): a page's level or card changed moments ago can show as it was until the indexer catches up, which is
+// accepted over a PDS read on every visit. Their fetch and DNS options are this app's
+// egress guard. No second handle scanner or TXT policy: the libraries' own results stand.
 import { createDidResolver } from "@atproto-labs/did-resolver";
 import { AtprotoHandleResolver } from "@atproto-labs/handle-resolver";
 import { AtprotoIdentityResolver, IdentityResolverError } from "@atproto-labs/identity-resolver";
-import { extractPdsUrl } from "@atproto/did";
-import { publicDocuments, type PublicDocument } from "../../domains/profile/public-page.ts";
-import { readField } from "../../domains/profile/profile.ts";
+import { asDid, extractPdsUrl } from "@atproto/did";
+import { type PublicCard, publicMember, publicPage } from "../../domains/profile/public-page.ts";
+import { chosenAvatar, readField } from "../../domains/profile/profile.ts";
+import type { Did } from "../../domains/identity/index.ts";
+import type { Visibility } from "../../domains/profile/visibility.ts";
 import { NetGuardError, resolveTxt } from "../egress/index.ts";
 import type { Fetch } from "../egress/library-fetch.ts";
+import type { AppviewIndex } from "../postgres/appview-index.ts";
 import { boundAtprotoFetch } from "./bounded-fetch.ts";
 import { readPublicRecord } from "./pds/public-record.ts";
-
-const PROFILE = { collection: "sh.unset.actor.profile", rkey: "self" } as const;
 
 export type PublicProfile = {
   readonly did: string;
   readonly handle: string;
   readonly displayName?: string;
   readonly description?: string;
+  readonly avatar?: string;
 };
 
 export type PublicProfileResult =
-  | { readonly ok: true; readonly profile: PublicProfile; readonly documents: readonly PublicDocument[] }
-  | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "failed" };
+  | {
+      readonly ok: true;
+      readonly profile: PublicProfile;
+      readonly cards: readonly PublicCard[];
+      readonly visibility: Visibility;
+    }
+  | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "failed" }
+  /** The account resolves but holds neither an unset profile nor a page. */
+  | { readonly ok: false; readonly reason: "no_records"; readonly did: Did; readonly handle: string };
 
 export type PublicProfileOptions = {
   readonly fetch: Fetch;
   readonly plcUrl: URL;
   readonly dnsTimeoutMs: number;
+  /** Members' public records as Tap delivered them; none reads every record from the PDS. */
+  readonly index?: AppviewIndex;
 };
 
 /** TXT as the handle resolver asks for it: null when the name has no record, throw when the lookup could not tell. */
@@ -53,6 +67,29 @@ export function createPublicProfiles(options: PublicProfileOptions) {
   const identity = new AtprotoIdentityResolver(dids, handles);
 
   return {
+    /**
+     * The level the DID's main page holds in its public repo, read as a signed-out visitor reads it (the AppView's
+     * index of that repo, else the member's PDS), with none of its cards; undefined when it could not be read.
+     */
+    async pageVisibility(did: Did): Promise<Visibility | undefined> {
+      let service: URL | undefined;
+      const page = await publicPage(
+        did,
+        async (collection, rkey) => {
+          const indexed = await options.index?.read(did, collection, rkey);
+          if (indexed !== undefined) return indexed;
+          try {
+            service ??= extractPdsUrl(await dids.resolve(asDid(did)));
+          } catch {
+            return { ok: false, reason: "unavailable" };
+          }
+          return readPublicRecord(fetch, service, did, collection, rkey);
+        },
+        () => false,
+      );
+      return page.ok ? page.visibility : undefined;
+    },
+
     async read(actor: string): Promise<PublicProfileResult> {
       let resolved: Awaited<ReturnType<AtprotoIdentityResolver["resolve"]>>;
       try {
@@ -66,14 +103,20 @@ export function createPublicProfiles(options: PublicProfileOptions) {
       } catch {
         return { ok: false, reason: "not_found" };
       }
-      const record = await readPublicRecord(fetch, service, resolved.did, PROFILE.collection, PROFILE.rkey);
-      if (!record.ok) return record;
-      const documents = await publicDocuments(resolved.did, (collection, rkey) =>
-        readPublicRecord(fetch, service, resolved.did, collection, rkey),
+      const member = await publicMember(
+        resolved.did,
+        async (collection, rkey) =>
+          (await options.index?.read(resolved.did, collection, rkey)) ??
+          readPublicRecord(fetch, service, resolved.did, collection, rkey),
       );
-      if (!documents.ok) return documents;
-      const displayName = readField("displayName", record.value);
-      const description = readField("description", record.value);
+      if (!member.ok) {
+        return member.reason === "not_found"
+          ? { ok: false, reason: "no_records", did: resolved.did as Did, handle: resolved.handle }
+          : member;
+      }
+      const displayName = readField("displayName", member.profile);
+      const description = readField("description", member.profile);
+      const avatar = chosenAvatar(member.profile);
       return {
         ok: true,
         profile: {
@@ -81,8 +124,10 @@ export function createPublicProfiles(options: PublicProfileOptions) {
           handle: resolved.handle,
           ...(displayName === undefined ? {} : { displayName }),
           ...(description === undefined ? {} : { description }),
+          ...(avatar === undefined ? {} : { avatar }),
         },
-        documents: documents.documents,
+        cards: member.cards,
+        visibility: member.visibility,
       };
     },
   };

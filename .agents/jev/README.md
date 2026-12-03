@@ -1,8 +1,9 @@
 # Jev router spike
 
-A small, offline experiment. It asks whether TypeSafe's Jev decision model can pick a specialist and a model tier
-from a task's text as well as, or better than, a plain keyword table and a Sonnet judgment. Nothing here runs as a
-hook, and nothing in this folder changes how any agent works. The plan is the
+An experiment that asks whether TypeSafe's Jev decision model can pick a specialist and a model tier from a task's
+text as well as, or better than, a plain keyword table and a Sonnet judgment. The evaluation is offline, but the
+router in `router/` runs as a UserPromptSubmit hook and sends each prompt's task text to OpenRouter (see
+[Prompt router](#prompt-router-advisory-hook)). The plan is the
 [Jev decision plan](https://claude.ai/artifact/YaRnAbuuo1zb9tcZgRM6UB); this folder is its phase 1.
 
 ## What is here
@@ -142,12 +143,22 @@ the specialist guide). It never blocks or changes the prompt.
 - **Flow.** Jev (one call, `questions/full.ts`) answers; `data/head-weights.json` (the head of round 3, refitted on
   all 111 labelled cases by `bun eval/head.ts --export`) decides. When the head's confidence in the roles or the tier is
   under the gate (0.9), Sonnet decides through `claude -p --model sonnet` with hooks switched off for that run
-  (`JEV_ROUTER_FALLBACK_MODEL` changes the model). If that fails the head's own pick is used and marked low-confidence.
+  (`JEV_ROUTER_FALLBACK_MODEL` changes the model), run from the temporary folder so `AGENTS.md` and its wider specialist
+  table stay out of its context; a helper outside the router's roles is dropped. If that fails the head's own pick is
+  used and marked low-confidence.
 - **Data flow.** The prompt text (first 4000 characters) goes to TypeSafe's Jev through OpenRouter, and to Sonnet below
-  the gate. Prompts that look like they hold a secret, commands, notifications and very short prompts are skipped. Alex
+  the gate. Prompts that look like they hold a secret (a private key, a known token prefix, a `password:` or `*_PASSWORD=`,
+  `*_SECRET`, `*_TOKEN` or `*_KEY` assignment, a URL with `user:pass@`), commands, notifications and very short prompts
+  are skipped. The filter is a pattern list (`SECRET` in `router/core.ts`), not a guarantee. Alex
   approved sending code snippets to TypeSafe on 2026-11-30; whether whole prompts may go is for him to confirm.
-- **Off by default without a key.** It needs `OPENROUTER_API_KEY` in the environment and Node 22.18 or newer; with no key,
-  no SDK install or any error it prints nothing and exits 0.
+- **Off without a key, and says so.** It needs `OPENROUTER_API_KEY` in the environment and Node 22.18 or newer. With no
+  key it shows one system message per session; a missing SDK or any other error shows a system message too. It always
+  exits 0. When the Sonnet fallback fails, the log entry carries `fallbackError`.
+- **Cloud project threads.** They start in the folder above the repositories, so this repository's
+  `.claude/settings.json` is not read there. `.agents/tools/setup-cloud.sh` installs the same hook in
+  `~/.claude/settings.json` with `--user-hook`; that copy stands down when the session's project is this repository.
+  A thread's prompt is a wake in harness markup: only the person's message and the coordinator's note are routed
+  (`taskText` in `router/core.ts`).
 - **Log.** `.agents/artifacts/router-log.jsonl` (gitignored): time, session, source, roles, tier and confidences, never the
   prompt. With `bun scripts/handbacks.ts report` (handback log) it shows how often a suggestion was wrong.
 - **Retuning.** Rerun `node eval/run-full.ts` for new Jev answers, `bun eval/head.ts` for the honest dev and test numbers,

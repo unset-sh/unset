@@ -1,19 +1,24 @@
-// Better Auth in backend (org-0015; first slice §3): the Unset session, on Better Auth 1.7.25 with the bearer plugin,
+// Better Auth in backend: the Unset session, on Better Auth 1.7.25 with the bearer plugin,
 // the `atproto` plugin and the passkey plugin (@better-auth/passkey 1.7.25). Its HTTP handler is not mounted: the internal API calls `auth.api.*` from its own routes, which
-// carry the contract (documented at /openapi/json), so no Better Auth route is reachable in this slice. Web keeps the
+// carry the contract (documented at /openapi/json), so no Better Auth route is reachable. Web keeps the
 // session token in its own cookie and sends it as `Authorization: Bearer`; Better Auth's cookies never leave backend.
 // Every option below that has a default is set anyway, so an upgrade or an environment variable cannot change it
 // (better-auth 1.7.25 dist/context/create-context.mjs; @better-auth/core dist/types/init-options.d.mts).
 import { passkey } from "@better-auth/passkey";
 import { betterAuth } from "better-auth";
+import { APIError, getSessionFromCtx } from "better-auth/api";
 // Better Auth 1.7.25's v2 adapter supplies the schema generator for Drizzle 1.x relations.
 import { drizzleAdapter } from "@better-auth/drizzle-adapter/relations-v2";
 import { bearer } from "better-auth/plugins/bearer";
-import type { AccessFacts } from "../../domains/access/index.ts";
-import type { Secret } from "../../shared/config/index.ts";
+import { twoFactor } from "better-auth/plugins/two-factor";
+import { and, eq, inArray } from "drizzle-orm";
+import type { ErasedMember } from "../../domains/account/erasure.ts";
+import type { AuthzFacts } from "../../domains/authz/index.ts";
+import { type Did, parseDid } from "../../domains/identity/index.ts";
+import type { Secret } from "@unset-sh/server-kit";
 import type { Logger } from "../../shared/log/index.ts";
 import type { Grant } from "../atproto/oauth/grant.ts";
-import { atproto } from "./atproto-plugin.ts";
+import { atproto, PROVIDER_ID } from "./atproto-plugin.ts";
 import type { AuthDatabase } from "./database.ts";
 import * as schema from "./schema.ts";
 
@@ -22,11 +27,36 @@ export const SESSION_EXPIRES_IN_S = 7 * 24 * 60 * 60;
 /** A use at least this long after the session's last renewal renews it: one day, the same default. */
 export const SESSION_UPDATE_AGE_S = 24 * 60 * 60;
 /**
- * A sensitive action (adding, renaming or removing a passkey now; deleting the account later) needs a session signed
+ * A sensitive action (adding, renaming or removing a passkey, deleting the account) needs a session signed
  * in this recently: one day, Better Auth's default `freshAge`, measured from the session's start (better-auth 1.7.25
- * dist/api/routes/session.mjs `freshSessionMiddleware`). Alex, 2026-11-26: this once-a-day check, and no idle check.
+ * dist/api/routes/session.mjs `freshSessionMiddleware`): this once-a-day check, and no idle check.
  */
 export const SESSION_FRESH_AGE_S = 24 * 60 * 60;
+
+/** A confirmation (a passkey, an authenticator or email code, a backup code) counts this long: five minutes. */
+export const STEP_UP_S = 5 * 60;
+/** The member's first passkey needs a session signed in this recently, since no assertion can be had yet. */
+export const FIRST_PASSKEY_SIGN_IN_S = 10 * 60;
+/**
+ * Where a confirmation is kept: Better Auth's verification table, under the session that made it, never a cookie. The
+ * name predates the other methods; any method writes it (confirmations.ts).
+ */
+export const stepUpKey = (sessionId: string) => `passkey-step-up:${sessionId}`;
+/**
+ * The value a confirmation is kept with: the user's id, marked when it was an unset.sh passkey assertion, which alone
+ * opens what no other method may (`passkeyOnly`, deleting chat history).
+ */
+export const confirmedBy = (userId: string, method: "passkey" | "code"): string =>
+  method === "passkey" ? `${userId} passkey` : userId;
+/** The email code sent to this session, hashed, with its failed tries (confirmations.ts). */
+export const emailCodeKey = (sessionId: string) => `email-code:${sessionId}`;
+/** A member's failed code tries across every code method, for the lockout (confirmations.ts). */
+export const codeFailuresKey = (userId: string) => `code-failures:${userId}`;
+/** An assertion made for one chat "Start setup again" hop, whose one-time value it holds, and how long it counts. */
+export const chatResetKey = (sessionId: string) => `chat-reset-step-up:${sessionId}`;
+export const CHAT_RESET_S = 60;
+/** The plugin's assertion route, which would sign in; here it only confirms the member already signed in. */
+const VERIFY_AUTHENTICATION = "/passkey/verify-authentication";
 
 /**
  * Better Auth reads these at start, and `telemetry.enabled: false` does not hold once both are set
@@ -40,18 +70,48 @@ export const telemetryVariablesSet = (env: Record<string, string | undefined>): 
 
 export type AuthOptions = {
   readonly database: AuthDatabase;
-  /** Signs the session token the bearer plugin accepts; Alex places it (BETTER_AUTH_SECRET_FILE). */
+  /** Signs the session token the bearer plugin accepts; the operator places it (BETTER_AUTH_SECRET_FILE). */
   readonly secret: Secret;
   /** Web's origin, the one trusted origin: a request that carries a cookie must come from it. */
   readonly webOrigin: string;
   readonly grant: Grant;
-  /** Where a sign-in records that the member owns their profile and account (domains/access). */
-  readonly facts: Pick<AccessFacts, "recordProfileOwner" | "recordAccountOwner">;
+  /** Where a sign-in records that the member owns their profile and account (domains/authz). */
+  readonly facts: Pick<AuthzFacts, "recordProfileOwner" | "recordAccountOwner">;
+  /**
+   * Erases what unset.sh keeps about a member outside Better Auth's own tables (domains/account/erasure.ts), before
+   * Better Auth deletes the user. Throws when a step did not finish; the user then stays, so the member can try again.
+   */
+  readonly erase: (member: ErasedMember, deadline: AbortSignal) => Promise<void>;
+  /**
+   * Draws a new member's pending chat account after Better Auth inserts their atproto account; absent where chat is not
+   * configured, so no chat row exists there (domains/chat/account.ts createChatAccountMaker `draw`).
+   */
+  readonly drawChatAccount?: (did: Did) => Promise<void>;
   readonly log: Logger;
 };
 
+/** How long an erasure may take: chat-admin's 5 s, the grant's revoke and the authorization engine, with room. */
+const ERASE_DEADLINE_MS = 20_000;
+
 export function createAuth(options: AuthOptions) {
   const { log } = options;
+  const { db } = options.database;
+  /** The member behind a Better Auth user: their DID from the atproto account, and every session id they have. */
+  async function memberOf(userId: string): Promise<ErasedMember> {
+    const [linked] = await db
+      .select({ did: schema.account.accountId })
+      .from(schema.account)
+      .where(and(eq(schema.account.userId, userId), eq(schema.account.providerId, PROVIDER_ID)));
+    const did = parseDid(linked?.did ?? "");
+    // Every user is created with its atproto account (atproto-plugin.ts `atprotoCallback`); one without cannot be
+    // erased properly, so it is refused rather than half done.
+    if (did === null) throw new Error("erase: the user has no atproto account");
+    const sessions = await db
+      .select({ id: schema.session.id })
+      .from(schema.session)
+      .where(eq(schema.session.userId, userId));
+    return { userId, did, sessionIds: sessions.map((row) => row.id) };
+  }
   return betterAuth({
     appName: "Unset",
     baseURL: options.webOrigin,
@@ -59,16 +119,68 @@ export function createAuth(options: AuthOptions) {
     database: drizzleAdapter(options.database.db, { provider: "pg", schema, schemaName: "auth", camelCase: true }),
     trustedOrigins: [options.webOrigin],
     emailAndPassword: { enabled: false },
+    // Deleting the account is Better Auth's own `deleteUser` (better-auth 1.7.25 dist/api/routes/update-user.mjs):
+    // with no password and no verification email it requires a session younger than `freshAge`, then runs
+    // `beforeDelete`, then deletes the user, its accounts and its sessions (passkeys go with the user, migration 0008).
+    // `beforeDelete` erases the rest first; when it throws, Better Auth deletes nothing. No mail is sent: unset.sh has
+    // no address for the member, and the fresh session is the proof.
+    // `emailVerified` holds the member's PDS's last answer on whether their email is confirmed, and `emailCheckedAt`
+    // when it gave it; null means it never has (domains/identity/email.ts). `legalTerms` and `legalPrivacy` are the
+    // versions of the terms and the privacy notice the member last agreed to, and `legalAcceptedAt` when; null means
+    // they never have. They go with the user when the account is deleted. Server-only (`input: false`): only this
+    // app's own routes set them.
+    user: {
+      additionalFields: {
+        emailCheckedAt: { type: "date", required: false, input: false },
+        legalTerms: { type: "string", required: false, input: false },
+        legalPrivacy: { type: "string", required: false, input: false },
+        legalAcceptedAt: { type: "date", required: false, input: false },
+        // The address the member chose for confirmation codes, and when they proved it with a code; null until then.
+        securityEmail: { type: "string", required: false, input: false },
+        securityEmailVerifiedAt: { type: "date", required: false, input: false },
+      },
+      deleteUser: {
+        enabled: true,
+        beforeDelete: async (user) => {
+          const member = await memberOf(user.id);
+          await options.erase(member, AbortSignal.timeout(ERASE_DEADLINE_MS));
+          // The passkey step-ups kept under the member's sessions (`stepUpKey`), which name the user. A registration
+          // challenge the plugin keeps lasts five minutes and is not looked for here.
+          const keys = [
+            ...member.sessionIds.flatMap((id) => [stepUpKey(id), chatResetKey(id), emailCodeKey(id)]),
+            codeFailuresKey(user.id),
+          ];
+          if (keys.length > 0)
+            await db.delete(schema.verification).where(inArray(schema.verification.identifier, keys));
+        },
+      },
+    },
     account: { accountLinking: { enabled: false, disableImplicitLinking: true } },
     // The DID whose token set the session rides on; migration 0006 deletes the session with that token set.
     session: {
       additionalFields: { did: { type: "string", required: true, input: false } },
-      // Better Auth's sliding expiry (Alex, 2026-11-24), written out so an upgrade cannot change it unseen: a session
+      // Better Auth's sliding expiry, written out so an upgrade cannot change it unseen: a session
       // ends after SESSION_EXPIRES_IN_S without use, and a use at least SESSION_UPDATE_AGE_S after the last renewal
       // moves its end forward (better-auth 1.7.25 dist/api/routes/session.mjs, `shouldBeUpdated`).
       expiresIn: SESSION_EXPIRES_IN_S,
       updateAge: SESSION_UPDATE_AGE_S,
       freshAge: SESSION_FRESH_AGE_S,
+    },
+    // The passkey plugin creates a session after every assertion (@better-auth/passkey 1.7.25 dist/index.mjs
+    // `verifyPasskeyAuthentication`, after the counter update). An assertion here is a step-up within the caller's
+    // session, so that session is never made; the plugin then answers UNABLE_TO_CREATE_SESSION (passkeys.ts).
+    databaseHooks: {
+      account: {
+        create: {
+          after: async (account) => {
+            const did = parseDid(account.accountId);
+            if (did !== null) await options.drawChatAccount?.(did);
+          },
+        },
+      },
+      session: {
+        create: { before: async (_session, ctx) => (ctx?.path === VERIFY_AUTHENTICATION ? false : undefined) },
+      },
     },
     telemetry: { enabled: false },
     // Web is the only caller, so every request has web's address: a limit keyed on it would throttle every member
@@ -93,11 +205,37 @@ export function createAuth(options: AuthOptions) {
       // (@better-auth/passkey 1.7.25 dist/index.mjs `getRpID`, `getExpectedOrigins`). Every use asks for user
       // verification (a face, a fingerprint or the key's PIN), so a passkey alone is two factors (NIST SP 800-63B
       // rev 4, AAL2); a key that cannot verify its user is refused. Discoverable, so it can later sign in by itself.
+      // An authenticator app (TOTP) and backup codes, as further ways to confirm. Only `auth.api` calls reach it
+      // (confirmations.ts): enabling, verifying, backup codes. Never `disableTwoFactor` or the `otp` method, which
+      // swap sessions; email codes are this app's own, since Better Auth's would go to the placeholder address.
+      // No password exists here, so none is asked (`allowPasswordless`); a fresh confirmation gates instead.
+      twoFactor({ issuer: "Unset", allowPasswordless: true }),
       passkey({
         rpName: "Unset",
         rpID: new URL(options.webOrigin).hostname,
         origin: options.webOrigin,
         authenticatorSelection: { residentKey: "required", userVerification: "required" },
+        authentication: {
+          // Runs once the assertion verified, before the plugin would sign in. The credential must be the caller's
+          // own (the plugin checks only that it exists); then the assertion is kept against the caller's session.
+          afterVerification: async ({ ctx, verification }) => {
+            const current = await getSessionFromCtx(ctx);
+            if (current === null)
+              throw new APIError("UNAUTHORIZED", { message: "No session", code: "SESSION_REQUIRED" });
+            const used = await ctx.context.adapter.findOne<{ userId: string }>({
+              model: "passkey",
+              where: [{ field: "credentialID", value: verification.authenticationInfo.credentialID }],
+            });
+            if (used?.userId !== current.user.id) {
+              throw new APIError("FORBIDDEN", { message: "Not the caller's passkey", code: "PASSKEY_NOT_OWNED" });
+            }
+            await ctx.context.internalAdapter.createVerificationValue({
+              identifier: stepUpKey(current.session.id),
+              value: confirmedBy(current.user.id, "passkey"),
+              expiresAt: new Date(Date.now() + STEP_UP_S * 1000),
+            });
+          },
+        },
       }),
     ],
   });

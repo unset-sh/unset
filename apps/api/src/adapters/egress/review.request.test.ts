@@ -1,4 +1,4 @@
-// Review-found gaps in the guarded request (P1.18a): Host and SNI, header precedence, raw-byte caps, null bodies,
+// Review-found gaps in the guarded request: Host and SNI, header precedence, raw-byte caps, null bodies,
 // real pinning, error mapping and the event shape. Each test reproduces a reviewer probe.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";

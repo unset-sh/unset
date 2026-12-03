@@ -1,9 +1,10 @@
 // The session routes: sign in with AT Protocol, sign out, who the caller is, and the member's signed-in browsers
-// (their Devices settings, Alex 2026-11-26). Each wraps Better Auth server
+// (their Devices settings). Each wraps Better Auth server
 // call (src/adapters/auth), so web codes against this contract and this error shape, never Better Auth's own routes,
 // which are not mounted (docs/api-conventions.md).
 import { Elysia, t } from "elysia";
-import { type Authorizer, ownAccountSession } from "../../domains/access/index.ts";
+import { authz } from "../../server/authz.ts";
+import type { Authorizer } from "../../domains/authz/index.ts";
 import { ALWAYS, problem, UNTRUSTED_ORIGIN } from "../../server/problem.ts";
 import {
   answers,
@@ -13,6 +14,10 @@ import {
   CompleteRefused,
   CurrentSession,
   DevicesRefused,
+  EmailInfo,
+  EmailUnavailable,
+  LegalAccepted,
+  SignInServer,
   NoSession,
   SessionId,
   SessionInfo,
@@ -26,24 +31,16 @@ import {
   StartRefused,
 } from "./model.ts";
 import { unreachable } from "../../shared/unreachable.ts";
+import type { Did } from "../../domains/identity/index.ts";
 import type { OAuthClientMetadata, SessionSummary, SessionsPort } from "./service.ts";
 
 export type SessionDeps = {
   readonly sessions: SessionsPort;
   readonly authorizer: Authorizer;
   readonly oauthClientMetadata: () => OAuthClientMetadata;
+  /** The OAuth issuer that signed the member in (their sign-in server), from their saved token set; null if none. */
+  readonly signInServer: (did: Did) => Promise<string | null>;
 };
-
-/** What each route needs before it runs (src/server/internal-api.ts `ROUTE_ACCESS`). */
-export const SESSION_ACCESS = {
-  "GET /auth/oauth-client-metadata": "public",
-  "POST /auth/sign-in/atproto": "public",
-  "POST /auth/sign-in/atproto/callback": "public",
-  "POST /auth/sign-out": "caller",
-  "GET /me/session": "caller",
-  "GET /me/sessions": { resource: "account", action: "manage_security" },
-  "DELETE /me/sessions/:id": { resource: "account", action: "manage_security" },
-} as const;
 
 const body = (s: SessionSummary) => ({
   ...s,
@@ -51,14 +48,15 @@ const body = (s: SessionSummary) => ({
   lastActiveAt: s.lastActiveAt.toISOString(),
 });
 
-export function sessionRoutes({ sessions, authorizer, oauthClientMetadata }: SessionDeps) {
+export function sessionRoutes({ sessions, authorizer, oauthClientMetadata, signInServer }: SessionDeps) {
   /** The caller's session, once the authorizer lets them manage their account's security; else why not. */
-  const allowed = (headers: Headers) => ownAccountSession(sessions, authorizer, headers, "manage_security");
 
   return new Elysia({ name: "session" })
+    .use(authz({ sessions, authorizer }))
     .get(
       "/auth/oauth-client-metadata",
       {
+        public: true,
         response: { 200: ClientMetadata, 403: UNTRUSTED_ORIGIN, ...ALWAYS },
         detail: {
           summary: "The OAuth client's public registration document",
@@ -72,6 +70,7 @@ export function sessionRoutes({ sessions, authorizer, oauthClientMetadata }: Ses
     .post(
       "/auth/sign-in/atproto",
       {
+        public: true,
         parse: "json",
         body: SignInBody,
         response: {
@@ -106,6 +105,7 @@ export function sessionRoutes({ sessions, authorizer, oauthClientMetadata }: Ses
     .post(
       "/auth/sign-in/atproto/callback",
       {
+        public: true,
         parse: "json",
         body: CallbackBody,
         response: {
@@ -141,6 +141,7 @@ export function sessionRoutes({ sessions, authorizer, oauthClientMetadata }: Ses
     .post(
       "/auth/sign-out",
       {
+        caller: true,
         response: {
           204: t.Undefined(),
           401: NoSession,
@@ -167,26 +168,102 @@ export function sessionRoutes({ sessions, authorizer, oauthClientMetadata }: Ses
     .get(
       "/me/session",
       {
+        caller: true,
         response: { 200: SessionInfo, 401: NoSession, 403: UNTRUSTED_ORIGIN, ...ALWAYS },
         detail: {
-          summary: "The caller's session: whose it is and when it ends",
+          summary: "The caller's session: whose it is, when it ends, and whether their email is confirmed",
           description:
             "Wraps Better Auth's `auth.api.getSession` (no cookie cache) as a cheap signed-in check that answers " +
             "the DID and the session's current end, which moves forward while it is used, so web's cookie can end " +
-            "with it. Web never sees Better Auth's session or user objects.",
+            "with it. `email` is their PDS's answer on whether the email is confirmed, cached for 15 minutes and " +
+            "asked again when older (domains/identity/email.ts). Web never sees Better Auth's session or user objects.",
+          tags: ["auth"],
+        },
+      },
+      async ({ session, request, status }) => {
+        const [checked, legal] = await Promise.all([
+          sessions.email(request.headers, false),
+          sessions.legal(request.headers),
+        ]);
+        // The session ended between the two reads, or the PDS showed its grant was revoked (which ended it).
+        if (checked === null || checked.status === "ended" || legal === undefined) {
+          return status(401, problem(401, "no_session"));
+        }
+        return { did: session.did, expiresAt: session.expiresAt.toISOString(), email: checked.status, legal };
+      },
+    )
+    .get(
+      "/me/sign-in-server",
+      {
+        // The caller's own server, nothing more than their DID document already says publicly.
+        caller: true,
+        response: { 200: SignInServer, 401: NoSession, 403: UNTRUSTED_ORIGIN, ...ALWAYS },
+        detail: {
+          summary: "The caller's sign-in server",
+          description:
+            "The issuer of the caller's AT Protocol grant: the server that holds their account and confirms their " +
+            "email, where web sends a member whose email is not confirmed. Read from the saved token set, without " +
+            "calling the server. `server` is null when no grant is kept or its issuer is not an https origin.",
+          tags: ["auth"],
+        },
+      },
+      async ({ session }) => {
+        const issuer = await signInServer(session.did);
+        const server = issuer !== null && URL.canParse(issuer) ? new URL(issuer) : null;
+        return { server: server?.protocol === "https:" ? server.origin : null };
+      },
+    )
+    .put(
+      "/me/legal",
+      {
+        // The caller's own agreement, kept on their account: no resource to authorize, and no dependency on the
+        // authorizer, so an authorizer outage cannot hold a member on the terms page.
+        caller: true,
+        parse: "json",
+        body: LegalAccepted,
+        response: { 204: t.Void(), 401: NoSession, 403: UNTRUSTED_ORIGIN, ...ALWAYS },
+        detail: {
+          summary: "Record that the caller agreed to these versions of the terms and the privacy notice",
+          description:
+            "Web names the versions it showed (the dates at the top of its legal files); they are kept on Better " +
+            "Auth's user with the time (`legalTerms`, `legalPrivacy`, `legalAcceptedAt`) and go with it when the " +
+            "account is deleted. Opening a document records nothing.",
+          tags: ["auth"],
+        },
+      },
+      async ({ request, body, status }) => {
+        if (!(await sessions.acceptLegal(request.headers, body))) return status(401, problem(401, "no_session"));
+        return status(204, undefined);
+      },
+    )
+    .post(
+      "/me/email/check",
+      {
+        // The caller's own answer, nothing more than GET /me/session already tells them: no resource to authorize, and
+        // no dependency on the authorizer, so an authorizer outage cannot hold a member on the verify page.
+        caller: true,
+        response: { 200: EmailInfo, 401: NoSession, 403: UNTRUSTED_ORIGIN, 503: EmailUnavailable, ...ALWAYS },
+        detail: {
+          summary: "Ask the caller's PDS again whether their email is confirmed",
+          description:
+            "Reads `emailConfirmed` from the member's PDS (com.atproto.server.getSession) now, whatever the cached " +
+            "answer's age, and stores the answer on Better Auth's user (`emailVerified`, `emailCheckedAt`); the " +
+            "address itself is never read or kept. `unknown`: the grant does not allow `account:email`. " +
+            "`pds_unreachable`: the PDS did not answer in time, and the cached answer stays.",
           tags: ["auth"],
         },
       },
       async ({ request, status }) => {
-        const session = await sessions.current(request.headers);
-        return session === null
-          ? status(401, problem(401, "no_session"))
-          : { did: session.did, expiresAt: session.expiresAt.toISOString() };
+        const checked = await sessions.email(request.headers, true);
+        if (checked === null || checked.status === "ended") return status(401, problem(401, "no_session"));
+        if (checked.asked === "unavailable") return status(503, problem(503, "pds_unreachable"));
+        return { email: checked.status };
       },
     )
     .get(
       "/me/sessions",
       {
+        authz: { resource: "account", action: "manage_security" },
         response: {
           200: SessionList,
           401: DevicesRefused[401],
@@ -204,10 +281,6 @@ export function sessionRoutes({ sessions, authorizer, oauthClientMetadata }: Ses
         },
       },
       async ({ request, status }) => {
-        const caller = await allowed(request.headers);
-        if (caller === "no_session") return status(401, problem(401, caller));
-        if (caller === "forbidden") return status(403, problem(403, caller));
-        if (caller === "authorization_unavailable") return status(503, problem(503, caller));
         const result = await sessions.list(request.headers);
         if (result.ok) return { data: result.sessions.map(body) };
         if (result.reason === "sign_in_again") return status(403, problem(403, result.reason));
@@ -217,6 +290,7 @@ export function sessionRoutes({ sessions, authorizer, oauthClientMetadata }: Ses
     .delete(
       "/me/sessions/:id",
       {
+        authz: { resource: "account", action: "manage_security" },
         params: SessionId,
         response: {
           204: t.Undefined(),
@@ -237,10 +311,6 @@ export function sessionRoutes({ sessions, authorizer, oauthClientMetadata }: Ses
         },
       },
       async ({ request, params, status }) => {
-        const caller = await allowed(request.headers);
-        if (caller === "no_session") return status(401, problem(401, caller));
-        if (caller === "forbidden") return status(403, problem(403, caller));
-        if (caller === "authorization_unavailable") return status(503, problem(503, caller));
         const outcome = await sessions.end(request.headers, params.id);
         switch (outcome) {
           case "ok":

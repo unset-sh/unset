@@ -29,17 +29,13 @@ table features. These routes do not select additional libraries.
 - Alex selected official shadcn-svelte workflows for the brand rework and approved UI SDK beta. Those migrations are not implemented. Evolve the existing pinned-gallery pipeline, provenance, checks and documentation together; its current form is not a permanent restriction.
 - Business rules, auth, data fetching and app state belong to consumers. Interaction behavior stays in shadcn-svelte/Bits UI or the consumer; brand adapters style documented markup/states. Data-driven images belong to `packages/rendering`; shared automation belongs to `unset-sh/tooling`.
 - Public imports use package exports. The archive excludes website/tooling files and has no runtime dependencies or install hooks.
-- Pin fonts/icons; retain local assets without runtime CDNs or icon fonts/packages. Preserve AGPL-3.0-only project licensing, OFL-1.1 fonts, reserved Unset marks/app icons, MIT Tabler data and upstream notices. No outside code contributions for now.
+- Pin fonts/icons; retain local assets without runtime CDNs or icon fonts/packages. Preserve AGPL-3.0-only project licensing, OFL-1.1 fonts, reserved Unset marks/app icons, MIT Tabler data, CC0 Simple Icons data (logos stay their owners' trademarks) and upstream notices. No outside code contributions for now.
 - Inspect both themes and affected interactions, including keyboard access and focus. Keep the package's checks even where root format/lint excludes it.
 
 ## Publication
 
-The package moved from `unset-sh/brand` with history; that repository still publishes package and guide
-until the owner-approved release move is verified. Web uses the workspace package; other consumers use
-exact releases. Verify consumer changes before claiming migration.
-
-Add a changeset for package changes. Preserve protected publication, version validation, attestation and
-main-only Pages deployment; source changes here do not publish a release.
+None. The package is private and lives only here (decision 0004): no release, registry, sync or Pages
+deployment. Workspace consumers use `workspace:*`. Note user-facing changes in `CHANGELOG.md` under Unreleased.
 
 ## Completion checks
 

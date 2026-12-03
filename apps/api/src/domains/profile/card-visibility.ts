@@ -1,0 +1,292 @@
+// Changing who sees one card. A card is stored where its level puts it, against the page's own (visibility.ts
+// `cardVisibility`): a public one in the member's repo, any other in their personal space. A change within one store
+// rewrites only the card's page entry. A change across stores writes the card and its entry in the new store
+// first, then deletes them from the old one, so a failure part way leaves the card in both places, never in neither;
+// the next change of its level keeps the copy where that level puts it and deletes the other.
+// A card's pictures go with it: each library image record it names gets a record of the same file in the new store,
+// written in the same commit as the card, and the card names that one. Leaving the repo, a picture no other public
+// card names leaves it too, so a picture is public on the network exactly while a public card shows it; the space
+// keeps its copy for the member's pictures page.
+import type { Did } from "../identity/index.ts";
+import type { CardRepo } from "./card-repo.ts";
+import { type DocumentWrite, IMAGE_COLLECTION } from "./page-commit.ts";
+import { fileOf, imageUri, imageUris, withImages } from "./pictures.ts";
+import { CARD_COLLECTION, cardRef, parsedPage } from "./public-page.ts";
+import type { StoreFailure } from "./store.ts";
+import { cardVisibility, MAIN_PAGE, PAGE_COLLECTION, readVisibility, type Visibility } from "./visibility.ts";
+
+export type Stores = { readonly public: CardRepo; readonly private: CardRepo };
+
+/** A picture's file, read from the store holding library image record `rkey` at `cid`; undefined when unreadable. */
+export type PictureFiles = {
+  read(store: keyof Stores, did: Did, rkey: string, cid: string): Promise<Uint8Array | undefined>;
+};
+
+export type VisibilityChange =
+  | { readonly ok: true; readonly cid: string; readonly visibility?: Visibility }
+  | { readonly ok: false; readonly reason: StoreFailure | "not_found" | "conflict" | "unconfirmed" | "page_invalid" };
+
+type Entry = Readonly<Record<string, unknown>>;
+
+/** The page's entries, and the index of the card's first one, or undefined when the page does not name it. */
+function entriesOf(did: Did, page: unknown, rkey: string) {
+  const entries: readonly Entry[] = Array.isArray((page as { cards?: unknown } | null)?.cards)
+    ? ((page as { cards: Entry[] }).cards ?? [])
+    : [];
+  const at = entries.findIndex((entry) => typeof entry.uri === "string" && cardRef(did, entry.uri)?.rkey === rkey);
+  return { entries, at: at === -1 ? undefined : at };
+}
+
+/** The page record with `entries`, keeping its other fields; null when the result breaks the lexicon. */
+function withEntries(page: unknown, entries: readonly Entry[], now: string): Readonly<Record<string, unknown>> | null {
+  const { $type: _type, ...kept } = (typeof page === "object" && page !== null ? page : {}) as Record<string, unknown>;
+  const createdAt = typeof kept.createdAt === "string" ? kept.createdAt : now;
+  const record = { ...kept, $type: PAGE_COLLECTION, cards: [...entries], createdAt };
+  return parsedPage(record) === undefined ? null : record;
+}
+
+/** The entry with `level` as its own, or with none to follow the page. */
+const leveled = (entry: Entry, level: Visibility | null): Entry => {
+  const { visibility: _old, ...rest } = entry;
+  return level === null ? rest : { ...rest, visibility: level };
+};
+
+/** One commit to `repo`, swapped on the head read before its page. */
+async function commit(repo: CardRepo, did: Did, swap: string, writes: readonly DocumentWrite[]) {
+  const result = await repo.applyWrites(did, writes, swap);
+  return result.ok ? { ok: true as const, records: result.records } : { ok: false as const, reason: result.failure };
+}
+
+/** Deletes card `rkey` and its page entry from `repo`, where a move that failed part way left a copy. */
+async function dropCopy(repo: CardRepo, did: Did, rkey: string, now: string) {
+  const head = await repo.latestCommit(did);
+  if (!head.ok) return { ok: false as const, reason: head.failure };
+  const page = await repo.loadPage(did);
+  if (!page.ok) return { ok: false as const, reason: page.failure };
+  const { entries, at } = entriesOf(did, page.value, rkey);
+  const left = withEntries(
+    page.value,
+    entries.filter((_, index) => index !== at),
+    now,
+  );
+  if (left === null) return { ok: false as const, reason: "page_invalid" as const };
+  return commit(repo, did, head.cid, [
+    { op: "delete", collection: CARD_COLLECTION, rkey },
+    { op: "update", collection: PAGE_COLLECTION, rkey: MAIN_PAGE, record: left },
+  ]);
+}
+
+type Carried =
+  | { readonly ok: true; readonly value: Readonly<Record<string, unknown>>; readonly creates: readonly DocumentWrite[] }
+  | { readonly ok: false; readonly reason: StoreFailure };
+
+/**
+ * Card `value` as it is written to `to`: every picture it names in `from` named by a record of the same file in `to`,
+ * the one already there or a copy made here (its file sent to `to`, its record among `creates`).
+ */
+async function carryPictures(
+  stores: Stores,
+  files: PictureFiles,
+  from: keyof Stores,
+  did: Did,
+  value: Readonly<Record<string, unknown>>,
+): Promise<Carried> {
+  const named = [...imageUris(value.content)].filter((uri) => uri.startsWith(imageUri(did, "")));
+  if (named.length === 0) return { ok: true, value, creates: [] };
+  const to = from === "public" ? stores.private : stores.public;
+  const [held, there] = await Promise.all([
+    stores[from].listRecords(did, IMAGE_COLLECTION),
+    to.listRecords(did, IMAGE_COLLECTION),
+  ]);
+  if (!held.ok) return { ok: false, reason: held.failure };
+  if (!there.ok) return { ok: false, reason: there.failure };
+  const moved = new Map<string, { uri: string; cid: string }>();
+  const creates: DocumentWrite[] = [];
+  for (const uri of named) {
+    const record = held.records.find((each) => imageUri(did, each.rkey) === uri);
+    const file = record === undefined ? undefined : fileOf(record);
+    // A use of a record that is gone, or that breaks the lexicon, shows nothing wherever the card is.
+    if (record === undefined || file === undefined) continue;
+    const same = there.records.find((each) => fileOf(each)?.file === file.file);
+    if (same !== undefined) {
+      moved.set(uri, { uri: imageUri(did, same.rkey), cid: same.cid });
+      continue;
+    }
+    const bytes = await files.read(from, did, record.rkey, record.cid);
+    if (bytes === undefined) return { ok: false, reason: "failed" };
+    const sent = await to.uploadPicture(did, bytes);
+    if (!sent.ok) return { ok: false, reason: sent.failure };
+    if (sent.file.ref.$link !== file.file) return { ok: false, reason: "failed" };
+    const copy = { ...(record.value as Readonly<Record<string, unknown>>), image: sent.file };
+    const rkey = to.allocateRkey();
+    moved.set(uri, { uri: imageUri(did, rkey), cid: await to.recordCid(copy) });
+    creates.push({ op: "create", collection: IMAGE_COLLECTION, rkey, record: copy });
+  }
+  return { ok: true, value: { ...value, content: withImages(value.content, moved) }, creates };
+}
+
+/** The repo's image records card `rkey` names and no other card in the repo does, to delete with it. */
+async function onlyUsedBy(repo: CardRepo, did: Did, rkey: string, value: unknown) {
+  const named = imageUris(
+    typeof value === "object" && value !== null ? (value as { content?: unknown }).content : null,
+  );
+  if (named.size === 0) return { ok: true as const, writes: [] };
+  const cards = await repo.listRecords(did, CARD_COLLECTION);
+  if (!cards.ok) return { ok: false as const, reason: cards.failure };
+  const kept = new Set<string>();
+  for (const card of cards.records) {
+    if (card.rkey === rkey) continue;
+    const content =
+      typeof card.value === "object" && card.value !== null ? (card.value as { content?: unknown }).content : null;
+    for (const uri of imageUris(content)) kept.add(uri);
+  }
+  const writes: DocumentWrite[] = [...named]
+    .filter((uri) => uri.startsWith(imageUri(did, "")) && !kept.has(uri))
+    .map((uri) => ({ op: "delete", collection: IMAGE_COLLECTION, rkey: uri.slice(imageUri(did, "").length) }));
+  return { ok: true as const, writes };
+}
+
+/**
+ * Sets card `rkey`'s own level (null: the same as the page) when it is still at `cid`, moving it between the repo and
+ * the personal space when its place changes. Answers the card's CID where it now is.
+ */
+export async function setCardVisibility(
+  stores: Stores,
+  did: Did,
+  rkey: string,
+  cid: string,
+  level: Visibility | null,
+  now: string,
+  files: PictureFiles,
+): Promise<VisibilityChange> {
+  const publicPage = await stores.public.loadPage(did);
+  if (!publicPage.ok) return { ok: false, reason: publicPage.failure };
+  const privatePage = await stores.private.loadPage(did);
+  if (!privatePage.ok && privatePage.failure !== "scope_missing") return { ok: false, reason: privatePage.failure };
+  const inSpace = privatePage.ok && entriesOf(did, privatePage.value, rkey).at !== undefined;
+  const inRepo = entriesOf(did, publicPage.value, rkey).at !== undefined;
+  const to =
+    cardVisibility(readVisibility(publicPage.value), level ?? undefined) === "public" ? stores.public : stores.private;
+  const stale = inSpace && inRepo ? (to === stores.public ? stores.private : stores.public) : undefined;
+  const from = stale !== undefined ? to : inSpace ? stores.private : stores.public;
+  const answer = (at: string): VisibilityChange => ({
+    ok: true,
+    cid: at,
+    ...(level === null ? {} : { visibility: level }),
+  });
+
+  const head = await from.latestCommit(did);
+  if (!head.ok) return { ok: false, reason: head.failure };
+  const card = await from.loadCard(did, rkey);
+  if (!card.ok) return { ok: false, reason: card.failure };
+  if (card.cid !== cid) {
+    const other = stale === undefined ? undefined : await stale.loadCard(did, rkey);
+    if (other?.ok !== true || other.cid !== cid) return { ok: false, reason: "conflict" };
+  }
+  const fromPage = from === stores.private ? privatePage : publicPage;
+  const source = entriesOf(did, fromPage.ok ? fromPage.value : null, rkey);
+  if (source.at === undefined) return { ok: false, reason: "not_found" };
+  const entry = source.entries[source.at] as Entry;
+
+  if (from === to) {
+    const record = withEntries(
+      fromPage.ok ? fromPage.value : null,
+      source.entries.map((each, index) => (index === source.at ? leveled(each, level) : each)),
+      now,
+    );
+    if (record === null) return { ok: false, reason: "page_invalid" };
+    const done = await commit(from, did, head.cid, [
+      { op: "update", collection: PAGE_COLLECTION, rkey: MAIN_PAGE, record },
+    ]);
+    if (!done.ok) return done;
+    if (stale !== undefined) {
+      const cleared = await dropCopy(stale, did, rkey, now);
+      if (!cleared.ok) return cleared;
+    }
+    return answer(card.cid ?? cid);
+  }
+
+  // Into the new store first: the card under the same key, its entry last on that page.
+  const target = await to.latestCommit(did);
+  if (!target.ok) return { ok: false, reason: target.failure };
+  const targetPage = await to.loadPage(did);
+  if (!targetPage.ok) return { ok: false, reason: targetPage.failure };
+  const placed = withEntries(
+    targetPage.value,
+    [...entriesOf(did, targetPage.value, rkey).entries, leveled(entry, level)],
+    now,
+  );
+  if (placed === null) return { ok: false, reason: "page_invalid" };
+  const carried = await carryPictures(
+    stores,
+    files,
+    from === stores.public ? "public" : "private",
+    did,
+    card.value as Readonly<Record<string, unknown>>,
+  );
+  if (!carried.ok) return carried;
+  const written = await commit(to, did, target.cid, [
+    ...carried.creates,
+    { op: "create", collection: CARD_COLLECTION, rkey, record: carried.value },
+    {
+      op: targetPage.value === null ? "create" : "update",
+      collection: PAGE_COLLECTION,
+      rkey: MAIN_PAGE,
+      record: placed,
+    },
+  ]);
+  if (!written.ok) return written;
+  // Then out of the old one. The old head is read again: the card was read from it above, and nothing else moved it.
+  const left = withEntries(
+    fromPage.ok ? fromPage.value : null,
+    source.entries.filter((_, index) => index !== source.at),
+    now,
+  );
+  if (left === null) return { ok: false, reason: "page_invalid" };
+  const pictures =
+    from === stores.public ? await onlyUsedBy(from, did, rkey, card.value) : { ok: true as const, writes: [] };
+  if (!pictures.ok) return pictures;
+  const removed = await commit(from, did, head.cid, [
+    { op: "delete", collection: CARD_COLLECTION, rkey },
+    { op: "update", collection: PAGE_COLLECTION, rkey: MAIN_PAGE, record: left },
+    ...pictures.writes,
+  ]);
+  if (!removed.ok) return removed;
+  const moved = written.records.find((record) => record.rkey === rkey)?.cid;
+  return moved === undefined ? { ok: false, reason: "unconfirmed" } : answer(moved);
+}
+
+/**
+ * After the page's own level changed: every card whose place no longer matches its level against the page's moves
+ * there, keeping its own level (a card that follows the page goes private with a page that does). Answers how many
+ * could not be moved; the next change of level, the page's or the card's, tries them again.
+ */
+export async function rehomeCards(
+  stores: Stores,
+  did: Did,
+  now: string,
+  files: PictureFiles,
+  read: (
+    repo: CardRepo,
+    did: Did,
+  ) => Promise<
+    | { readonly ok: true; readonly cards: readonly { rkey: string; cid: string; visibility?: Visibility }[] }
+    | { readonly ok: false }
+  >,
+): Promise<number> {
+  const page = await stores.public.loadPage(did);
+  if (!page.ok) return 1;
+  const level = readVisibility(page.value);
+  const [open, closed] = await Promise.all([read(stores.public, did), read(stores.private, did)]);
+  const misplaced = [
+    ...(open.ok ? open.cards.filter((card) => cardVisibility(level, card.visibility) !== "public") : []),
+    ...(closed.ok ? closed.cards.filter((card) => cardVisibility(level, card.visibility) === "public") : []),
+  ];
+  let unmoved = (open.ok ? 0 : 1) + (closed.ok ? 0 : 1);
+  // One at a time: each move swaps on both stores' heads, which the one before it changed.
+  for (const card of misplaced) {
+    const moved = await setCardVisibility(stores, did, card.rkey, card.cid, card.visibility ?? null, now, files);
+    if (!moved.ok) unmoved += 1;
+  }
+  return unmoved;
+}

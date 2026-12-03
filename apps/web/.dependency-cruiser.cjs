@@ -1,26 +1,30 @@
-// Module boundaries for web (CLAUDE.md "Rules"; agent-kit rules/principles.md "Design"), dependency-cruiser 18.7.2
+// Module boundaries for web (CLAUDE.md "Rules"), dependency-cruiser 18.7.2
 // (doc/rules-reference.md). Browser code never reaches the server: only the backend client under
 // src/lib/server/backend/ holds Eden, the server's App type and the Elysia copy that type resolves against. SvelteKit
 // itself refuses a `$lib/server` import from browser code at build time (`bun run build` is part of check); these rules
-// keep each vendor SDK in one home (Alex, 2026-11-24, "keep it easy to replace"), so browser code cannot reach Eden or
+// keep each vendor SDK in one home ("keep it easy to replace"), so browser code cannot reach Eden or
 // the server's types either.
 
 /** Each package and the one folder allowed to import it. A new SDK is a new row, in the same PR. */
 const SDK_HOMES = [
-  // Eden and the server's published App type, which names Elysia's own types (org-0017, unset#12).
+  // Eden and the server's published App type, which names Elysia's own types (unset#12).
   { sdk: "@elysia/[^/]+", home: "^src/lib/server/backend/" },
   { sdk: "elysia", home: "^src/lib/server/backend/" },
   { sdk: "@unset-sh/api", home: "^src/lib/server/backend/" },
   // Crepe and the rest of Milkdown. Replacing the editor replaces this folder.
-  { sdk: "@milkdown/[^/]+", home: "^src/lib/components/ui/markdown-editor/" },
+  { sdk: "@milkdown/[^/]+", home: "^src/lib/components/markdown-editor/" },
+  // CodeMirror, only to configure the code blocks Crepe draws.
+  { sdk: "@codemirror/[^/]+", home: "^src/lib/components/markdown-editor/" },
   // Floating UI only as Crepe's slash menu middleware.
-  { sdk: "@floating-ui/dom", home: "^src/lib/components/ui/markdown-editor/" },
+  { sdk: "@floating-ui/dom", home: "^src/lib/components/markdown-editor/" },
   // The sanitiser behind the editor's Trusted Types default policy.
-  { sdk: "dompurify", home: "^src/lib/components/ui/markdown-editor/" },
+  { sdk: "dompurify", home: "^src/lib/components/markdown-editor/" },
   // Reading a stored page. The editor does not import it.
-  { sdk: "svelte-streamdown", home: "^src/lib/components/ui/markdown-body/" },
+  { sdk: "svelte-streamdown", home: "^src/lib/components/markdown-body/" },
   // The code block's syntax highlighter. Replacing it replaces this folder.
   { sdk: "shiki", home: "^src/lib/highlight/" },
+  // The command palette, which reuses the scoring of the headless components under @unset-sh/ui's shadcn-svelte copies.
+  { sdk: "bits-ui", home: "^src/lib/(components/shell/search-palette\\.svelte$|shell/commands\\.ts$)" },
 ];
 
 /**

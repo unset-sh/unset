@@ -1,22 +1,32 @@
 <script lang="ts">
-  // Settings › Security: the member's passkeys and security keys (Alex, 2026-11-26). Both are WebAuthn credentials, and
+  // Settings › Security: the member's passkeys and security keys, and the browsers they are signed in on. Both passkey kinds are WebAuthn credentials, and
   // every one must confirm it is the member (a face, a fingerprint or a PIN). Adding one needs script: the page asks
   // the server to start, hands its options to the browser's own WebAuthn JSON methods
   // (`PublicKeyCredential.parseCreationOptionsFromJSON`, `PublicKeyCredential.toJSON`, WebAuthn Level 3
   // https://www.w3.org/TR/webauthn-3/#sctn-parseCreationOptionsFromJSON), so no WebAuthn package is needed, and posts
-  // the answer back. Renaming and removing are plain forms that work with no script.
-  import { Icon } from "#lib/components/icon/index.js";
-  import * as AlertDialog from "#lib/components/ui/alert-dialog/index.js";
-  import { Button } from "#lib/components/ui/button/index.js";
-  import * as Card from "#lib/components/ui/card/index.js";
-  import * as Field from "#lib/components/ui/field/index.js";
-  import { Input } from "#lib/components/ui/input/index.js";
+  // the answer back. Renaming and removing are plain forms that work with no script. Adding a second passkey and
+  // removing one first need a confirmation: on `stepUp` the page runs it (#lib/components/confirm) and sends the
+  // same form once more.
+  import { Icon } from "@unset-sh/ui/components/icon/index.js";
+  import IconButton from "#lib/components/icon-button.svelte";
+  import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
+  import * as AlertDialog from "@unset-sh/ui/components/ui/alert-dialog/index.js";
+  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
+  import * as Card from "@unset-sh/ui/components/ui/card/index.js";
+  import * as Field from "@unset-sh/ui/components/ui/field/index.js";
+  import { Input } from "@unset-sh/ui/components/ui/input/index.js";
+  import ConfirmDialog from "#lib/components/confirm/confirm-dialog.svelte";
+  import ConfirmMethods from "#lib/components/confirm/confirm-methods.svelte";
+  import { removalTarget } from "#lib/passkey/removal.ts";
   import { enhance } from "$app/forms";
   import { onMount } from "svelte";
-  import type { SubmitFunction } from "$app/forms";
+  import { page } from "$app/state";
+  import type { ActionResult, SubmitFunction } from "$app/forms";
   import type { PageProps } from "./$types";
 
   let { data, form }: PageProps = $props();
+  let confirmDialog = $state<ConfirmDialog>();
+  const ask = async () => (await confirmDialog?.ask()) ?? null;
 
   /** Whether this browser can add one: script runs, and it has WebAuthn's JSON methods. */
   let supported = $state(false);
@@ -30,7 +40,38 @@
 
   let answer = $state<HTMLInputElement>();
   let addForm = $state<HTMLFormElement>();
+  let startForm = $state<HTMLFormElement>();
   let busy = $state(false);
+
+  /**
+   * A refusal that asks for the passkey step: run it, then send `form` again, once. True when it handled `result`;
+   * a second `stepUp` in a row is shown as the refusal it is.
+   */
+  let stepping = false;
+  /** While the passkey step runs, the remove dialog steps aside, so its overlay never covers the step's own dialog. */
+  let confirming = $state(false);
+  async function steppedUp(
+    result: ActionResult,
+    form: HTMLFormElement | undefined,
+    show: (problem: string) => void = (problem) => (prompt = problem),
+  ): Promise<boolean> {
+    if (result.type !== "failure" || result.data?.["stepUp"] !== true || stepping || form === undefined) {
+      stepping = false;
+      return false;
+    }
+    stepping = true;
+    confirming = true;
+    const problem = await ask();
+    confirming = false;
+    busy = false;
+    if (problem !== null) {
+      show(problem);
+      stepping = false;
+      return true;
+    }
+    form.requestSubmit();
+    return true;
+  }
 
   /**
    * The start's options go to the browser's passkey prompt; its answer is posted to `?/add`, bound by the cookie the
@@ -40,6 +81,7 @@
     prompt = null;
     busy = true;
     return async ({ result, update }) => {
+      if (await steppedUp(result, startForm)) return;
       const options = result.type === "success" ? result.data?.["options"] : undefined;
       if (options === undefined) {
         busy = false;
@@ -53,8 +95,12 @@
         if (credential === null || answer === undefined) throw new Error("no credential");
         answer.value = JSON.stringify(credential.toJSON());
         addForm?.requestSubmit();
-      } catch {
-        prompt = "No passkey was added. Try again when you're ready, or use another passkey or security key.";
+      } catch (cause) {
+        // InvalidStateError: the authenticator already holds one of this account's passkeys (excludeCredentials).
+        prompt =
+          cause instanceof DOMException && cause.name === "InvalidStateError"
+            ? "This device already has a passkey for your account. To add another, use a different device."
+            : "No passkey was added. Try again when you're ready, or use another passkey or security key.";
         busy = false;
       }
     };
@@ -67,19 +113,65 @@
     };
 
   // Removing a passkey asks first. The Remove button stays a submit button of its rename form, so with no script it
-  // still removes; with script its click opens the dialog instead, and the dialog posts `?/remove` itself.
-  let removing = $state<{ id: string; name: string } | null>(null);
+  // still removes; with script its click opens the dialog instead, and the dialog posts `?/remove` itself. The dialog
+  // acts only on the passkey it was opened for, sent as `id` (also after the passkey step), and closes once the
+  // answer is in, so a second click can never reach another row.
+  let removing = $state<{ id: string; name: string; chat?: true } | null>(null);
+  let sending = $state(false);
   let removeForm = $state<HTMLFormElement>();
+  let removeChatForm = $state<HTMLFormElement>();
+  const closeRemove = () => {
+    removing = null;
+    sending = false;
+  };
+  function removal(form: () => HTMLFormElement | undefined, show: (problem: string | null) => void): SubmitFunction {
+    const target = removalTarget();
+    return ({ formData, cancel }) => {
+      const id = target(stepping, removing?.id ?? null);
+      if (id === null) return cancel();
+      formData.set("id", id);
+      sending = true;
+      show(null);
+      return async ({ result, update }) => {
+        const handled = await steppedUp(result, form(), show);
+        // `stepping` stays set while the same form goes again after the passkey step.
+        if (handled && stepping) return;
+        closeRemove();
+        if (!handled) await update();
+      };
+    };
+  }
+  const removed = removal(
+    () => removeForm,
+    (problem) => (prompt = problem),
+  );
+  // A chat passkey asks the same way; its form, its step-up problem and its errors are the chat card's own.
+  let chatPrompt = $state<string | null>(null);
+  const chatError = $derived(chatPrompt ?? form?.chatError ?? data.chatError);
+  const removedChat = removal(
+    () => removeChatForm,
+    (problem) => (chatPrompt = problem),
+  );
 
+  const site = $derived(page.url.host);
+  const chatSite = $derived(data.shell.chat === null ? null : new URL(data.shell.chat).host);
   const day = (iso: string) => new Date(iso).toLocaleDateString("en", { dateStyle: "medium", timeZone: "UTC" });
+  // Chat passkeys carry no name, and several are often added the same day: the time tells them apart.
+  const moment = (iso: string) =>
+    `${new Date(iso).toLocaleString("en", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })} UTC`;
   const row = "flex flex-col gap-3 py-4 first:pt-0 last:pb-0";
+  const deviceRow = "flex flex-col gap-3 py-4 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between";
+  const devicesError = $derived(form?.devicesError ?? data.devicesError);
+  const deviceSignInAgain = $derived(form?.deviceSignInAgain ?? data.deviceSignInAgain);
 </script>
 
 <svelte:head><title>Security · Unset</title></svelte:head>
 
+<ConfirmDialog bind:this={confirmDialog} methods={data.confirm} />
+<h1 class="sr-only">Security</h1>
 <Card.Root class="w-full" role="region" aria-labelledby="passkeys-title">
   <Card.Header>
-    <Card.Title><h1 id="passkeys-title">Passkeys and security keys</h1></Card.Title>
+    <Card.Title><h2 id="passkeys-title">Passkeys and security keys</h2></Card.Title>
     <Card.Description>
       A passkey confirms it's you with your face, a fingerprint or a PIN. It can live in your phone, your computer or a
       password manager. A security key is a small device you plug in or tap. Both work only on unset.sh, and we keep no
@@ -97,7 +189,7 @@
               <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                 <span class="font-medium">{passkey.name ?? passkey.provider ?? "Passkey"}</span>
                 <span class="text-sm text-muted-foreground">
-                  {passkey.synced ? "Synced between your devices" : "On one device or key"} · Added
+                  For {site} · {passkey.synced ? "Synced between your devices" : "On one device or key"} · Added
                   <time datetime={passkey.createdAt}>{day(passkey.createdAt)}</time>
                 </span>
               </div>
@@ -114,19 +206,27 @@
                   />
                 </Field.Field>
                 <div class="flex gap-2">
-                  <Button type="submit" variant="outline"><Icon name="edit" size={16} />Rename</Button>
-                  <Button
+                  <IconButton
                     type="submit"
                     variant="outline"
+                    size="icon"
+                    icon="edit"
+                    label="Rename {passkey.name ?? passkey.provider ?? 'passkey'}"
+                  />
+                  <IconButton
+                    type="submit"
+                    variant="outline"
+                    size="icon"
+                    icon="delete"
+                    label="Remove {passkey.name ?? passkey.provider ?? 'passkey'}"
                     formaction="?/remove"
                     formnovalidate
+                    disabled={sending}
                     onclick={(event: MouseEvent) => {
                       event.preventDefault();
                       removing = { id: passkey.id, name: passkey.name ?? passkey.provider ?? "Passkey" };
                     }}
-                  >
-                    <Icon name="delete" size={16} />Remove
-                  </Button>
+                  />
                 </div>
               </form>
             </li>
@@ -134,7 +234,9 @@
         </ul>
       {/if}
     {/if}
-    {#if error !== null}<p role="alert" class="mt-4">{error}</p>{/if}
+    {#if error !== null}<Alert.Root variant="destructive" class="mt-4"
+        ><Alert.Description>{error}</Alert.Description></Alert.Root
+      >{/if}
     {#if form?.signInAgain}
       <form method="POST" action="/logout" class="mt-2">
         <Button type="submit" variant="outline"><Icon name="signout" size={16} />Sign out to sign in again</Button>
@@ -145,34 +247,196 @@
       {form?.added ? "Passkey added." : form?.renamed ? "Renamed." : form?.removed ? "Passkey removed." : ""}
     </p>
     {#if form?.options && !supported}
-      <p role="alert" class="mt-4">Adding a passkey needs JavaScript and a browser that supports passkeys.</p>
+      <Alert.Root class="mt-4"
+        ><Alert.Description>Adding a passkey needs JavaScript and a browser that supports passkeys.</Alert.Description
+        ></Alert.Root
+      >
     {/if}
   </Card.Content>
   <Card.Footer class="flex flex-col items-start gap-2">
-    <form method="POST" action="?/start" use:enhance={starting}>
+    <form method="POST" action="?/start" use:enhance={starting} bind:this={startForm}>
       <Button type="submit" disabled={busy}><Icon name="add" size={16} />Add a passkey or security key</Button>
     </form>
-    <form method="POST" action="?/remove" hidden bind:this={removeForm}>
-      <input type="hidden" name="id" value={removing?.id ?? ""} />
-    </form>
+    <form method="POST" action="?/remove" hidden bind:this={removeForm} use:enhance={removed}></form>
     <form method="POST" action="?/add" hidden bind:this={addForm} use:enhance={finished}>
       <input type="hidden" name="response" bind:this={answer} />
     </form>
     <noscript><p class="m-0 text-sm text-muted-foreground">Adding a passkey needs JavaScript.</p></noscript>
+    <p class="m-0 text-sm text-muted-foreground">
+      Your password manager may list a passkey for {site} that isn't here, such as one from an account you deleted. It no
+      longer works, and you can delete it there.
+    </p>
   </Card.Footer>
 </Card.Root>
 
-<AlertDialog.Root open={removing !== null} onOpenChange={(open) => !open && (removing = null)}>
+{#if data.shell.chat !== null}
+  <Card.Root class="w-full" role="region" aria-labelledby="chat-passkeys-title">
+    <Card.Header>
+      <Card.Title><h2 id="chat-passkeys-title">Chat passkeys</h2></Card.Title>
+      <Card.Description>
+        Chat passkeys unlock your messages{#if chatSite !== null}
+          on {chatSite}{/if}. They are separate from the passkeys above, so your password manager lists them under their
+        own site. Your recovery key is the backup.
+      </Card.Description>
+    </Card.Header>
+    <Card.Content>
+      {#if data.chatPasskeys !== null}
+        {#if data.chatPasskeys.length === 0}
+          <p class="m-0 text-sm text-muted-foreground">You have no chat passkeys.</p>
+        {:else}
+          <ul class="m-0 list-none divide-y p-0">
+            {#each data.chatPasskeys as passkey (passkey.id)}
+              <li class={deviceRow}>
+                <div class="flex flex-col gap-1">
+                  <span class="font-medium">Chat passkey</span>
+                  <span class="text-sm text-muted-foreground">
+                    {#if chatSite !== null}For {chatSite} ·{/if} Added
+                    <time datetime={passkey.createdAt}>{moment(passkey.createdAt)}</time>
+                  </span>
+                  <span class="text-sm text-muted-foreground">
+                    {#if passkey.lastUsedAt === null}Never used{:else}Last used <time datetime={passkey.lastUsedAt}
+                        >{moment(passkey.lastUsedAt)}</time
+                      >{/if}
+                  </span>
+                  {#if !passkey.unlocks}
+                    <span class="inline-flex items-center gap-1.5 text-sm">
+                      <Icon name="warning" size={16} />Can't unlock messages on this device; use your recovery key.
+                    </span>
+                  {/if}
+                </div>
+                <form method="POST" action="?/removeChat">
+                  <input type="hidden" name="id" value={passkey.id} />
+                  <IconButton
+                    type="submit"
+                    variant="outline"
+                    size="icon"
+                    icon="delete"
+                    label="Remove the chat passkey added {moment(passkey.createdAt)}"
+                    disabled={sending}
+                    onclick={(event: MouseEvent) => {
+                      event.preventDefault();
+                      removing = {
+                        id: passkey.id,
+                        name: `the chat passkey added ${moment(passkey.createdAt)}`,
+                        chat: true,
+                      };
+                    }}
+                  />
+                </form>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      {/if}
+      {#if chatError !== null}<Alert.Root variant="destructive" class="mt-4"
+          ><Alert.Description>{chatError}</Alert.Description></Alert.Root
+        >{/if}
+      <p role="status" class="empty:hidden mt-4">{form?.chatRemoved ? "Chat passkey removed." : ""}</p>
+      <form method="POST" action="?/removeChat" hidden bind:this={removeChatForm} use:enhance={removedChat}></form>
+    </Card.Content>
+    <Card.Footer class="flex flex-col items-start gap-2">
+      <Button variant="outline" href="{data.shell.chat}/setup?step=new-key&return=/settings/security"
+        ><Icon name="tabler:key" size={16} />Get a new recovery key</Button
+      >
+      <p class="m-0 text-sm text-muted-foreground">
+        A new key locks every chat passkey again with it. Your old key stops unlocking chat, but it still opens the
+        messages it locked.
+      </p>
+      <Button variant="outline" href="{data.shell.chat}/setup?step=old-key&return=/settings/security"
+        ><Icon name="tabler:key" size={16} />Unlock older messages with an old recovery key</Button
+      >
+      <Button variant="outline" href="/settings/security/message-history"
+        ><Icon name="delete" size={16} />Delete my message history</Button
+      >
+      <p class="m-0 text-sm text-muted-foreground">
+        Older messages stay readable with the old recovery key they were locked under. Deleting your message history
+        removes them for good.
+      </p>
+    </Card.Footer>
+  </Card.Root>
+{/if}
+
+<ConfirmMethods methods={data.confirm} {ask} />
+
+<Card.Root class="w-full" role="region" aria-labelledby="devices-title">
+  <Card.Header>
+    <Card.Title><h2 id="devices-title">Signed-in browsers</h2></Card.Title>
+    <Card.Description>
+      If you don't recognise one, or no longer use it, sign it out. To sign out this browser, use Sign out.
+    </Card.Description>
+  </Card.Header>
+  <Card.Content>
+    {#if data.devices !== null}
+      <ul class="m-0 list-none divide-y p-0">
+        {#each data.devices as device (device.id)}
+          <li class={deviceRow}>
+            <div class="flex items-start gap-3">
+              <Icon name="devices" size={24} class="mt-0.5 shrink-0 text-muted-foreground" />
+              <div class="flex flex-col gap-1">
+                <span class="flex flex-wrap items-baseline gap-x-2">
+                  <span class="font-medium">{device.label}</span>
+                  {#if device.current}<span class="text-sm text-muted-foreground">This browser</span>{/if}
+                </span>
+                <span class="text-sm text-muted-foreground">
+                  Signed in <time datetime={device.createdAt}>{day(device.createdAt)}</time> · Last active
+                  <time datetime={device.lastActiveAt}>{day(device.lastActiveAt)}</time>
+                </span>
+              </div>
+            </div>
+            {#if device.current}
+              <form method="POST" action="/logout">
+                <IconButton type="submit" variant="outline" size="icon" icon="signout" label="Sign out this browser" />
+              </form>
+            {:else}
+              <form method="POST" action="?/end">
+                <input type="hidden" name="id" value={device.id} />
+                <IconButton
+                  type="submit"
+                  variant="outline"
+                  size="icon"
+                  icon="signout"
+                  label="Sign out {device.label}"
+                />
+              </form>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    {#if devicesError !== null}<Alert.Root variant="destructive" class="mt-4"
+        ><Alert.Description>{devicesError}</Alert.Description></Alert.Root
+      >{/if}
+    {#if deviceSignInAgain}
+      <form method="POST" action="/logout" class="mt-2">
+        <Button type="submit" variant="outline"><Icon name="signout" size={16} />Sign out to sign in again</Button>
+      </form>
+    {/if}
+    <p role="status" class="empty:hidden mt-4">{form?.ended ? "That browser is signed out." : ""}</p>
+  </Card.Content>
+</Card.Root>
+
+<AlertDialog.Root
+  open={removing !== null && !confirming}
+  onOpenChange={(open) => !open && !sending && (removing = null)}
+>
   <AlertDialog.Content>
     <AlertDialog.Header>
       <AlertDialog.Title>Remove {removing?.name ?? "this passkey"}?</AlertDialog.Title>
       <AlertDialog.Description>
-        You will no longer be able to use it to confirm it's you on unset.sh. You can add it again later.
+        {removing?.chat
+          ? "It will no longer unlock your messages. Your other chat passkeys and your recovery key still will."
+          : data.passkeys?.length === 1
+            ? "It's your only passkey. You'll need to add one again before you can open your messages on a new browser."
+            : "You will no longer be able to use it to confirm it's you on unset.sh. You can add it again later."}
       </AlertDialog.Description>
     </AlertDialog.Header>
     <AlertDialog.Footer>
-      <AlertDialog.Cancel>Keep it</AlertDialog.Cancel>
-      <AlertDialog.Action variant="destructive" onclick={() => removeForm?.requestSubmit()}>Remove</AlertDialog.Action>
+      <AlertDialog.Cancel disabled={sending}>Keep it</AlertDialog.Cancel>
+      <AlertDialog.Action
+        variant="destructive"
+        disabled={sending}
+        onclick={() => (removing?.chat ? removeChatForm : removeForm)?.requestSubmit()}>Remove</AlertDialog.Action
+      >
     </AlertDialog.Footer>
   </AlertDialog.Content>
 </AlertDialog.Root>

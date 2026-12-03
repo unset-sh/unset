@@ -3,7 +3,7 @@
 
 import { createHash } from "node:crypto";
 import { Renderer } from "@takumi-rs/core";
-import { HEIGHT, LIMITS, WIDTH } from "./contract/limits.ts";
+import { LIMITS } from "./contract/limits.ts";
 import type { CheckedPicture } from "./contract/picture.ts";
 import type { Ranges, Typefaces } from "./fonts.ts";
 import type { BoxStyle, ImageStyle, Node, Placement, TextStyle } from "./layout/tree.ts";
@@ -103,6 +103,10 @@ function textStyle(style: TextStyle, chains: Typefaces["chains"]) {
     lineHeight: style.lineHeight,
     letterSpacing: Math.round(style.size * (style.tracking ?? 0) * 100) / 100,
     color: style.colour,
+    textAlign: style.centred ? "center" : undefined,
+    // CSS transforms turn about the box's centre (transform-origin's initial value). Takumi 2.22.1's README and type
+    // declarations do not describe them; tests/avatar.test.ts holds it to turning a glyph about its centre.
+    transform: style.rotate === undefined ? undefined : `rotate(${style.rotate}deg)`,
     textTransform: style.uppercase ? "uppercase" : undefined,
     lineClamp: style.maxLines,
     textOverflow: "ellipsis",
@@ -212,9 +216,16 @@ export async function inspectPicture(
   }
 }
 
-/** Draws the tree as a 1200 x 630 PNG, or reports that the text holds a character no bundled font can draw. */
+/** A canvas size in pixels. */
+export type Canvas = { width: number; height: number };
+
+/**
+ * Draws the tree as a PNG of the canvas's size, or reports that the text holds a character no bundled font can draw.
+ * Whatever no box fills stays transparent.
+ */
 export async function draw(
   root: Node,
+  canvas: Canvas,
   fonts: Typefaces,
   lang: string | undefined,
   signal: AbortSignal,
@@ -224,8 +235,8 @@ export async function draw(
   try {
     const tree = await translate(root, session);
     const prepared = await takumi.prepare(tree, {
-      width: WIDTH,
-      height: HEIGHT,
+      width: canvas.width,
+      height: canvas.height,
       fontFamilies: NO_OTHER_FONTS,
       images: session.images,
       signal,

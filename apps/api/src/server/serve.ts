@@ -1,6 +1,8 @@
 // Starts the HTTP server for the internal API and writes one log line per response. The line holds the route
-// template, never the raw path, so a handle or DID in a URL never reaches the log (shared/log, rule SE-7).
+// template, never the raw path, so a handle or DID in a URL never reaches the log (shared/log).
 import { Elysia } from "elysia";
+import { SPACE_COPY_FILE_LENGTH } from "../modules/chat/model.ts";
+import { MAX_UPLOAD_BYTES } from "../modules/images/model.ts";
 import type { Logger } from "../shared/log/index.ts";
 import { type InternalApiDeps, internalApi } from "./internal-api.ts";
 import { apiDocumentation } from "./openapi.ts";
@@ -19,6 +21,22 @@ const isMethod = (value: string): value is Method => (METHODS as Set<string>).ha
  */
 export const MAX_REQUEST_BODY_BYTES = 32 * 1024;
 
+/**
+ * The two routes that take a larger body: a picture upload (modules/images), up to MAX_UPLOAD_BYTES, and the chat
+ * door's key copy (modules/chat), a 5 MiB file in base64url beside its envelope. Bun's socket cap is the larger, so
+ * each can arrive at all; the gate below holds every other route to MAX_REQUEST_BODY_BYTES.
+ */
+const LARGE_BODIES: Readonly<Record<string, number>> = {
+  "POST /me/images": MAX_UPLOAD_BYTES,
+  "POST /chat-door/space-copies": SPACE_COPY_FILE_LENGTH + 8192,
+};
+const SOCKET_BODY_BYTES = MAX_UPLOAD_BYTES;
+
+/** The largest body this request's route takes. */
+function bodyCap(request: Request): number {
+  return LARGE_BODIES[`${request.method} ${new URL(request.url).pathname}`] ?? MAX_REQUEST_BODY_BYTES;
+}
+
 /** The body's declared size, or infinity when the header is present but not a decimal byte count. */
 function declaredBodyLength(request: Request): number | undefined {
   const header = request.headers.get("content-length");
@@ -33,7 +51,7 @@ function declaredBodyLength(request: Request): number | undefined {
  * and Bun does not deliver a request whose declaration exceeds `maxRequestBodySize`. The in-process dispatcher
  * leaves that header unset, so that path measures a clone and stops once the cap is passed.
  */
-async function bodyLength(request: Request): Promise<number | undefined> {
+async function bodyLength(request: Request, cap: number): Promise<number | undefined> {
   const declared = declaredBodyLength(request);
   if (declared !== undefined) return declared;
   if (request.body === null) return undefined;
@@ -45,7 +63,7 @@ async function bodyLength(request: Request): Promise<number | undefined> {
       const { done, value } = await reader.read();
       if (done) return total;
       total += value.byteLength;
-      if (total > MAX_REQUEST_BODY_BYTES) {
+      if (total > cap) {
         await reader.cancel();
         return total;
       }
@@ -63,8 +81,9 @@ export function createServer(deps: InternalApiDeps, log: Logger) {
   const app = new Elysia()
     .onRequest(async ({ request, set, status }) => {
       started.set(request, performance.now());
-      const length = await bodyLength(request);
-      if (length !== undefined && length > MAX_REQUEST_BODY_BYTES) {
+      const cap = bodyCap(request);
+      const length = await bodyLength(request, cap);
+      if (length !== undefined && length > cap) {
         set.headers["content-type"] = PROBLEM_CONTENT_TYPE;
         return status(413, problem(413, "payload_too_large"));
       }
@@ -122,8 +141,8 @@ export const serverTls = (tls: InternalTls) =>
  * default is not what a request may send.
  */
 export function apiListen(port: number, tls?: InternalTls) {
-  if (tls === undefined) return { hostname: "127.0.0.1", port, maxRequestBodySize: MAX_REQUEST_BODY_BYTES } as const;
-  return { hostname: "0.0.0.0", port, maxRequestBodySize: MAX_REQUEST_BODY_BYTES, tls: serverTls(tls) } as const;
+  if (tls === undefined) return { hostname: "127.0.0.1", port, maxRequestBodySize: SOCKET_BODY_BYTES } as const;
+  return { hostname: "0.0.0.0", port, maxRequestBodySize: SOCKET_BODY_BYTES, tls: serverTls(tls) } as const;
 }
 
 /**

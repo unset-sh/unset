@@ -21,16 +21,55 @@ export type Registration = {
   readonly ceremony: string;
 };
 
+/** Options for `navigator.credentials.get` over the caller's own passkeys, bound to `ceremony` as a registration is. */
+export type Assertion = Registration;
+
+/**
+ * Whether the caller's session holds a passkey assertion made in the last five minutes. `passkey_missing`: the member
+ * has no passkey to assert with.
+ */
+export type StepUp = "fresh" | "no_session" | "passkey_missing" | "passkey_required";
+
+/**
+ * `passkeyOnly`: only an unset.sh passkey assertion counts, for an action no other confirmation may take (deleting chat
+ * history). Every kept step-up is a passkey assertion today, so it changes nothing yet.
+ */
+export type StepUpOptions = { readonly passkeyOnly?: boolean };
+
 export type PasskeysPort = {
+  stepUp(headers: Headers, options?: StepUpOptions): Promise<StepUp>;
+  /**
+   * The check an action that cannot be undone makes: a confirmation from the last five minutes, or, for a member with
+   * no way to confirm, a sign-in from the last ten. Null when it passes.
+   */
+  gate(headers: Headers): Promise<"no_session" | "sign_in_again" | "passkey_required" | null>;
+  /** Starts an assertion with one of the caller's own passkeys; it must verify its user. */
+  startAssertion(
+    headers: Headers,
+  ): Promise<{ ok: true; assertion: Assertion } | { ok: false; reason: "no_session" | "passkey_missing" }>;
+  /**
+   * Verifies the answer and keeps it against this session for five minutes; no session is made. `ceremony_expired`
+   * as for a registration; `refused`: it did not verify, or the passkey is not the caller's. With `chatReset`, it also
+   * counts, once and for a minute, for that chat hop's reset ticket (takeChatReset).
+   */
+  finishAssertion(
+    headers: Headers,
+    answer: { readonly ceremony: string; readonly response: Record<string, unknown>; readonly chatReset?: string },
+  ): Promise<"ok" | "no_session" | "ceremony_expired" | "refused">;
+  /** Uses up this session's assertion made for the chat hop `state`'s reset: true when there was one, unexpired. */
+  takeChatReset(headers: Headers, state: string): Promise<boolean>;
   list(headers: Headers): Promise<{ ok: true; passkeys: PasskeySummary[] } | { ok: false; reason: "no_session" }>;
   /** Starts adding a passkey; `userName` is how the member's authenticator will label the account (their handle). */
   startRegistration(
     headers: Headers,
     userName: string | undefined,
-  ): Promise<{ ok: true; registration: Registration } | { ok: false; reason: "no_session" | "sign_in_again" }>;
+  ): Promise<
+    | { ok: true; registration: Registration }
+    | { ok: false; reason: "no_session" | "sign_in_again" | "passkey_required" }
+  >;
   /**
-   * `sign_in_again`: the session is older than a day (Better Auth's `freshAge`), so adding a passkey needs a fresh
-   * sign-in. `ceremony_expired`: the registration was not started, was used already or ran out of time. `refused`: the
+   * `sign_in_again`: the session is older than a day (Better Auth's `freshAge`), or, for the member's first passkey,
+   * than ten minutes. `passkey_required`: the member has a passkey and asserted none in the last five minutes. `ceremony_expired`: the registration was not started, was used already or ran out of time. `refused`: the
    * authenticator's answer did not verify, or the key cannot verify its user.
    */
   finishRegistration(
@@ -38,7 +77,7 @@ export type PasskeysPort = {
     answer: { readonly ceremony: string; readonly response: Record<string, unknown>; readonly name?: string },
   ): Promise<
     | { ok: true; passkey: PasskeySummary }
-    | { ok: false; reason: "no_session" | "sign_in_again" | "ceremony_expired" | "refused" }
+    | { ok: false; reason: "no_session" | "sign_in_again" | "passkey_required" | "ceremony_expired" | "refused" }
   >;
   /**
    * `sign_in_again`: the session started more than a day ago (`SESSION_FRESH_AGE_S`), the same window as adding one.
@@ -49,6 +88,6 @@ export type PasskeysPort = {
     id: string,
     name: string,
   ): Promise<{ ok: true; passkey: PasskeySummary } | { ok: false; reason: "not_found" | "sign_in_again" }>;
-  /** `not_found` and `sign_in_again` mean the same as on `rename`. */
-  remove(headers: Headers, id: string): Promise<"ok" | "not_found" | "sign_in_again">;
+  /** `not_found` and `sign_in_again` mean the same as on `rename`; `passkey_required` as on `finishRegistration`. */
+  remove(headers: Headers, id: string): Promise<"ok" | "not_found" | "sign_in_again" | "passkey_required">;
 };

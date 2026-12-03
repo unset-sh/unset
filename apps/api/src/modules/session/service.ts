@@ -1,5 +1,6 @@
 // What the session routes call: the Unset session over Better Auth, implemented by src/adapters/auth/index.ts
 // `createSessions`. No Elysia here: the controller (./index.ts) turns each outcome into an HTTP answer.
+import type { EmailCheck } from "../../domains/identity/email.ts";
 import type { Did } from "../../domains/identity/index.ts";
 
 /** The public OAuth registration document. Only public ES256 coordinates can cross this boundary. */
@@ -47,13 +48,13 @@ export const COMPLETE_FAILURES = [
 export type StartFailure = (typeof START_FAILURES)[number];
 export type CompleteFailure = (typeof COMPLETE_FAILURES)[number];
 
-/** One of the member's signed-in browsers, as their Devices settings list it. Its token never leaves backend. */
+/** One of the member's signed-in browsers, as Security settings list it. Its token never leaves backend. */
 export type SessionSummary = {
   readonly id: string;
   /** The browser this request came from. */
   readonly current: boolean;
-  /** The browser's own description of itself at sign-in, when it gave one; web turns it into a label. */
-  readonly userAgent?: string;
+  /** "Firefox on macOS": coarse, from the User-Agent it sent at sign-in (domains/identity/device-label.ts). */
+  readonly label: string;
   readonly createdAt: Date;
   /** When it was last renewed: Better Auth renews a session on its first use each day, so this is within a day. */
   readonly lastActiveAt: Date;
@@ -61,13 +62,24 @@ export type SessionSummary = {
 
 export type SessionsPort = {
   start(handle: string, nonce: string): Promise<{ ok: true; url: string } | { ok: false; reason: StartFailure }>;
-  /** `userAgent`: the member's browser, as web passes it on, kept with the session so Devices can name it. */
+  /** `userAgent`: the member's browser, as web passes it on, kept with the session so Security can name it. */
   complete(
     query: string,
     nonce: string,
     userAgent: string | undefined,
   ): Promise<{ ok: true; sessionToken: string; expiresAt: Date } | { ok: false; reason: CompleteFailure }>;
   current(headers: Headers): Promise<{ readonly did: Did; readonly expiresAt: Date } | null>;
+  /**
+   * Whether the caller's email is confirmed, as their PDS says: the cached answer, or a new one when it is stale or
+   * `fresh` is set (domains/identity/email.ts). Null when there is no session; status `ended` when the PDS showed the
+   * grant was revoked, which has already ended every session on it.
+   */
+  email(headers: Headers, fresh: boolean): Promise<EmailCheck | null>;
+  /** The versions (dates) of the terms and privacy notice the caller last agreed to; null when never, undefined when
+   * there is no session. */
+  legal(headers: Headers): Promise<{ readonly terms: string; readonly privacy: string } | null | undefined>;
+  /** Records that the caller agreed to these versions now; false when there is no session. */
+  acceptLegal(headers: Headers, versions: { readonly terms: string; readonly privacy: string }): Promise<boolean>;
   signOut(headers: Headers): Promise<"ok" | "no_session" | "failed">;
   /**
    * The member's signed-in browsers, newest first. `sign_in_again`: the session started more than a day ago (Better

@@ -1,4 +1,4 @@
-// The Content-Security-Policy of each page group (ADR 0054 decision 4). The `app` group's header is SvelteKit's own
+// The Content-Security-Policy of each page group. The `app` group's header is SvelteKit's own
 // (kit.csp in vite.config.ts), which adds the hash of its startup script at each build; kit's config is fixed at build
 // time and names 'self', so `narrowed` replaces 'self' in script-src, style-src and font-src with the path the files
 // are served from: `/_app/`, brand's fonts included, since Vite emits them there. The groups that run no script get fixed
@@ -13,8 +13,9 @@ export const STATIC_CSP = "default-src 'none'; frame-ancestors 'none'";
 /** The header for the groups that run no script, by group. `app` is SvelteKit's own; this is its fallback. */
 export function zeroScriptCsp(origin: string): Readonly<Record<PageGroup, string>> {
   const build = `${origin}/_app/`;
+  // The shell on a public page (a 404, a refusal) shows a member's avatar from /avatars/.
   return Object.freeze({
-    public: `default-src 'none'; img-src ${build}; style-src ${build}; font-src ${build}; ${LOCKED}; object-src 'none'; manifest-src 'self'`,
+    public: `default-src 'none'; img-src ${build} ${origin}/avatars/; style-src ${build}; font-src ${build}; ${LOCKED}; object-src 'none'; manifest-src 'self'`,
     static: STATIC_CSP,
     app: STATIC_CSP,
   });
@@ -26,9 +27,13 @@ const FILE_DIRECTIVES: Readonly<Record<string, string>> = {
   "font-src": "/_app/",
 };
 
-/** SvelteKit's header with 'self' in the file directives replaced by `${origin}<path>`; every other source kept. */
-export function narrowed(header: string, origin: string): string {
-  return header
+/**
+ * SvelteKit's header with 'self' in the file directives replaced by `${origin}<path>`; every other source kept. With
+ * `chatOrigin`, the shell's chat box may be framed: its page on unset.cc, and web's own sign-in hop that the box's frame
+ * is sent to. Kit's `default-src 'none'` frames nothing else.
+ */
+export function narrowed(header: string, origin: string, chatOrigin?: string): string {
+  const policy = header
     .split(";")
     .map((part) => part.trim())
     .filter((part) => part !== "")
@@ -39,4 +44,13 @@ export function narrowed(header: string, origin: string): string {
       return [name, ...sources.map((s) => (s === "'self'" ? `${origin}${path}` : s))].join(" ");
     })
     .join("; ");
+  return withChatFrames(policy, origin, chatOrigin);
 }
+
+/** `policy` plus the chat box's `frame-src` when chat is on; `vite dev` uses it on kit's unnarrowed header too. */
+export const withChatFrames = (policy: string, origin: string, chatOrigin?: string): string =>
+  chatOrigin === undefined ? policy : `${policy}; frame-src ${chatOrigin} ${origin}/chat/sign-in`;
+
+/** A page the chat box's frame may show (web's passkey step on the way to chat): framed by this origin only. */
+export const framedBySelf = (policy: string): string =>
+  policy.replace("frame-ancestors 'none'", "frame-ancestors 'self'");

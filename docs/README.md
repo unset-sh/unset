@@ -14,7 +14,7 @@ flowchart LR
 
 **Web** (`apps/web`) is SvelteKit 3 on Bun, with Svelte 5 and Tailwind 4. Screens use shadcn-svelte, styled from `packages/brand`. Web keeps the session cookie and calls the server with Eden Treaty.
 
-**API** (`apps/api`) is Elysia 1.4. `src/main.ts` builds each dependency once and hands it to the routes. Sign-in is a Better Auth session plus an AT Protocol OAuth grant. Better Auth stores that session in Postgres through Drizzle on its own `pg` pool. Product queries use Drizzle on Bun's SQL client. Who may do what goes through `may()` in `packages/access`. Record shapes are the schemas in `packages/lexicons`, and `lex` generates the types.
+**API** (`apps/api`) is Elysia 1.4. `src/main.ts` builds each dependency once and hands it to the routes. Sign-in is a Better Auth session plus an AT Protocol OAuth grant. Better Auth stores that session in Postgres through Drizzle on its own `pg` pool. Product queries use Drizzle on Bun's SQL client. Who may do what goes through `may()` in `packages/authz`. Record shapes are the schemas in `packages/lex`, and `lex` generates the types.
 
 ## Where the files are
 
@@ -39,20 +39,20 @@ packages
   rendering/         preview images from supplied data
 ```
 
-| Folder                               | Job                                                                                                                                 |
-| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `apps/web/src/routes/<feature>/`     | The page. Decodes the form and presents the result.                                                                                 |
-| `apps/web/src/lib/`                  | Shared browser code: `components/`, `errors/`, `shell/`, `theme.ts` and `utils.ts`. The profile page imports `#lib/components/ui/`. |
-| `apps/web/src/lib/server/<feature>/` | Web-server code for that feature. Never imported by a page. Sign-in is `lib/server/sign-in/`.                                       |
-| `apps/web/src/lib/server/backend/`   | The Eden client. The only web code that calls the server.                                                                           |
-| `apps/api/src/modules/<feature>/`    | `index.ts` the Elysia route, `model.ts` the schema, `service.ts` the port. No business rule here.                                   |
-| `apps/api/src/domains/<feature>/`    | The rule. Profile checks a display name here. It does not import Elysia or a database.                                              |
-| `apps/api/src/adapters/atproto/`     | OAuth, handle and DID resolution, and reads and writes on the member's PDS.                                                         |
-| `apps/api/src/adapters/auth/`        | Better Auth and its `pg` pool.                                                                                                      |
-| `apps/api/src/adapters/postgres/`    | Product SQL, migrations, and the Bun SQL pool.                                                                                      |
-| `packages/access/src/openfga/`       | Turns `may()` into an OpenFGA check.                                                                                                |
-| `packages/lexicons/lexicons/`        | The JSON schemas. `bun run generate` writes `src/generated/`.                                                                       |
-| `packages/access/model/`             | The OpenFGA model. Apps call `may()`, not the SDK.                                                                                  |
+| Folder                               | Job                                                                                                                            |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| `apps/web/src/routes/<feature>/`     | The page. Decodes the form and presents the result.                                                                            |
+| `apps/web/src/lib/`                  | Shared browser code: `components/`, `errors/`, `shell/` and `theme.ts`. The shadcn-svelte components come from `@unset-sh/ui`. |
+| `apps/web/src/lib/server/<feature>/` | Web-server code for that feature. Never imported by a page. Sign-in is `lib/server/sign-in/`.                                  |
+| `apps/web/src/lib/server/backend/`   | The Eden client. The only web code that calls the server.                                                                      |
+| `apps/api/src/modules/<feature>/`    | `index.ts` the Elysia route, `model.ts` the schema, `service.ts` the port. No business rule here.                              |
+| `apps/api/src/domains/<feature>/`    | The rule. Profile checks a display name here. It does not import Elysia or a database.                                         |
+| `apps/api/src/adapters/atproto/`     | OAuth, handle and DID resolution, and reads and writes on the member's PDS.                                                    |
+| `apps/api/src/adapters/auth/`        | Better Auth and its `pg` pool.                                                                                                 |
+| `apps/api/src/adapters/postgres/`    | Product SQL, migrations, and the Bun SQL pool.                                                                                 |
+| `packages/authz/src/openfga/`        | Turns `may()` into an OpenFGA check.                                                                                           |
+| `lexicons/`                          | The JSON schemas. `bun run generate` writes `src/generated/`.                                                                  |
+| `packages/authz/model/`              | The OpenFGA model. Apps call `may()`, not the SDK.                                                                             |
 
 ## How a feature is wired
 
@@ -64,13 +64,13 @@ flowchart TD
   eden["lib/server/backend/accounts.ts"]
   route["modules/profile"]
   rule["domains/profile"]
-  authz["packages/access may()"]
+  authz["packages/authz may()"]
   pds["adapters/atproto/pds"]
   page --> eden --> route --> authz
   route --> rule --> pds
 ```
 
-`routes/(app)/settings/profile/+page.server.ts` reads the form and calls the accounts port. `lib/server/backend/accounts.ts` sends it to `PATCH /me/profile` with Eden. `modules/profile` checks the session, asks `may()` if this member can update their own profile, then calls the domain. `domains/profile` checks the name and builds the new `sh.unset.actor.profile` record. `adapters/atproto/pds/profile-store.ts` writes that record to the member's PDS, collection `sh.unset.actor.profile`, key `self`.
+`routes/(app)/settings/profile/+page.server.ts` reads the form and calls the accounts port. `lib/server/backend/accounts.ts` sends it to `PATCH /me/profile` with Eden. `modules/profile` checks the session, asks `may()` if this member can update their own profile, then calls the domain. `domains/profile` checks the name and builds the new `sh.unset.actor.profile` record. When the record has no generated avatar yet, the domain first has `adapters/avatar/draw.ts` draw it and `adapters/atproto/pds/blob-upload.ts` upload its four PNGs to the member's PDS, and the record names them; if that fails, the edit is saved without them. `adapters/atproto/pds/profile-store.ts` writes that record to the member's PDS, collection `sh.unset.actor.profile`, key `self`.
 
 A new feature adds the same folders, named for the concept:
 
@@ -80,7 +80,7 @@ A new feature adds the same folders, named for the concept:
 4. The route in `apps/api/src/modules/<feature>/`.
 5. The rule in `apps/api/src/domains/<feature>/`.
 6. A new outside system only if one is needed, as `apps/api/src/adapters/<system>/`.
-7. A new record shape in `packages/lexicons/lexicons/sh/unset/<name>.json`, then `bun run generate` in that package.
+7. A new record shape in `lexicons/sh/unset/<name>.json`, then `bun run generate` in that package.
 
 `src/main.ts` is where the server constructs the domain and passes it into the module. A feature folder does not construct its own database or its own PDS client.
 
@@ -94,7 +94,7 @@ A new feature adds the same folders, named for the concept:
 | Eden        | 1.4.10                               | Type generated from the server routes                                                     |
 | Drizzle     | 0.45.4                               | [Bun SQL](https://orm.drizzle.team/docs/get-started/bun-sql-new)                          |
 | Better Auth | 1.7.25                               | [Sessions](https://better-auth.com/docs/concepts/session-management)                      |
-| OpenFGA     | server 1.23.0, SDK 0.9.8             | Model in `packages/access/model`                                                          |
+| OpenFGA     | server 1.23.0, SDK 0.9.8             | Model in `packages/authz/model`                                                           |
 | AT Protocol | `@atproto/*` as pinned on the server | [AT Protocol](https://atproto.com)                                                        |
 
 ## Run the checks

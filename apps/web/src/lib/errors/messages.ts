@@ -1,4 +1,4 @@
-// English text for each public error code, until the i18n slice turns this into the EN/FR catalogs (P1.19).
+// English text for each public error code, until the i18n slice turns this into the EN/FR catalogs.
 import { ERROR_CODES, type ErrorCode, isErrorCode } from "./catalog.ts";
 
 type PublicCode = {
@@ -19,7 +19,6 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "login.attempt_missing": "Open the sign-in page again, with cookies allowed, and try once more.",
   "internal.error": "Something went wrong on our side.",
   "service.unavailable": "This is unavailable right now. Try again soon.",
-  // The old app's texts (shared/errors/messages.ts at 60228f5).
   "login.handle_invalid": "That is not a handle. A handle looks like a domain name.",
   "login.handle_not_found": "No account uses that handle.",
   "login.handle_unverified": "That handle is not confirmed by its account.",
@@ -33,33 +32,88 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "login.account_mismatch": "You signed in as a different account than the one you typed. Try again.",
   "login.session_ended": "That sign-in ended. Sign in again.",
   "logout.failed": "Could not sign you out, try again.",
+  "email.unavailable": "Your sign-in server did not answer just now. Try again in a minute.",
   "prefs.invalid": "Choose one of the options and save again.",
   "profile.invalid": "Something in your profile could not be read. Check it and try again.",
   "profile.too_long": "Part of your profile is too long.",
   "profile.conflict": "Your profile changed somewhere else since you opened it. Reload to see it, then save again.",
   "profile.forbidden": "Your account is not allowed to see or change this profile.",
   "profile.pds_unavailable": "Your sign-in server is not answering, so your profile was not saved. Try again.",
+  "profile.sign_in_again":
+    "Your sign-in is from before pictures could be added, so they were not saved. Sign in again, then save.",
+  "picture.off": "Pictures can't be added here yet.",
+  "picture.forbidden": "Your account is not allowed to add pictures.",
+  "picture.too_large":
+    "That picture is too large. Use one under 30 MB, at most 12,000 pixels on a side and 70 million in all.",
+  "picture.unsupported": "That file is not a picture unset.sh can use. Use a JPEG, PNG, WebP or AVIF.",
+  "picture.animated": "Moving pictures can't be added. Use a still JPEG, PNG, WebP or AVIF.",
+  "picture.unreadable": "That picture could not be read. It may be damaged. Try saving it again, or use another.",
+  "picture.too_detailed": "That picture has too much detail to store. Try a smaller or simpler one.",
+  "picture.refused": "That picture can't be added to unset.sh.",
+  "picture.too_many": "You have added 50 pictures today, the most for one day. Try again tomorrow.",
+  "picture.busy": "Another picture is still being added. Wait for it to finish, then try again.",
+  "picture.crowded": "Pictures are busy right now. Try again in a minute.",
+  "picture.unavailable": "The picture could not be added right now. Try again.",
+  "pictures.unavailable": "Your pictures could not be reached right now. Try again in a minute.",
+  "pictures.not_found": "That picture is already gone.",
+  "pictures.changed": "Your cards changed while the picture was being deleted. Nothing was lost; try again.",
+  "pictures.in_text":
+    "A card's text still points at this picture in a way Unset can't remove for you. Edit that card's text, then try again.",
   "privacy.conflict": "Your page changed somewhere else since you opened this. Reload, then choose again.",
   // Every failure of a change leaves the profile shown to no more people than before (server PATCH /me/page).
+  "privacy.sign_in_again": "Your sign-in is from before these choices existed. Sign in again, then save.",
   "privacy.unavailable":
     "Your choice could not be read or saved right now. Try again. Until then, no more people see your profile than before.",
+  // Nothing was saved (server PUT /me/discoverability records the page's level before it saves).
+  "discoverability.unavailable": "Your Search and AI choices could not be read or saved right now. Try again.",
+  "graph.inbox_missing": "This member can't take requests yet. They will once they next open unset.",
+  "graph.blocked": "You can't follow this member.",
+  "graph.unavailable": "That could not be done right now. Try again.",
+  "report.sign_in_again": "Your sign-in is from before reporting existed. Sign in again, then report.",
+  "report.unavailable": "Your report could not be sent right now. Try again.",
   "security.sign_in_again":
-    "To add a passkey, you need to have signed in within the last day. Sign out, sign in again, then add it.",
-  "security.expired": "That took too long, or the page was used twice. Start adding the passkey again.",
+    "To add a passkey, you need to have signed in recently: within 10 minutes for your first one, within a day for another. Sign out, sign in again, then add it.",
+  "security.expired": "That took too long, or the page was used twice. Try again.",
   "security.refused":
     "Your passkey could not be checked. It must confirm it's you with a face, fingerprint or PIN. Try again or use another.",
   "security.invalid": "Give the passkey a name, up to 64 characters.",
   "security.not_found": "That passkey is not on your account any more. Reload to see your passkeys.",
   "security.forbidden": "Your account is not allowed to change its passkeys.",
   "security.unavailable": "Your passkeys could not be read or changed right now. Try again.",
+  "security.passkey_required": "Confirm it's you first.",
+  "security.passkey_missing":
+    "You need a way to confirm it's you for this. Add one in Settings, under Security, then try again.",
+  "security.code_refused": "That code didn't work. Check it and try again.",
+  "security.code_expired": "That code has run out. Send another code, or use the newest one.",
+  "security.locked": "Too many codes didn't work. Wait 15 minutes, then try again.",
+  "security.too_soon": "A code was just sent. Check your email, or ask for a new one in a minute.",
+  "security.already_set": "You already have an authenticator app. Remove it first to connect another.",
+  "security.method_missing": "That way to confirm isn't set up on your account.",
+  "security.mail_unavailable": "Unset can't send email right now. Use another way to confirm.",
+  "security.mail_failed": "The code couldn't be sent. Check the address, or try again in a minute.",
+  "chat.closed": "Chat is closed for your account.",
+  "chat.unavailable": "Chat isn't answering right now. Try again in a moment.",
+  "chat.no_history": "You have no message history to delete.",
+  "chat.history_needs_passkey":
+    "Deleting your message history needs a passkey. Add one in Settings, under Security, then try again.",
   "devices.sign_in_again":
     "To see your devices, you need to have signed in within the last day. Sign out, sign in again, then come back.",
   "devices.current": "To sign out this browser, use Sign out.",
   "devices.not_found": "That browser is already signed out. Reload to see your devices.",
   "devices.forbidden": "Your account is not allowed to see its devices.",
   "devices.unavailable": "Your devices could not be read or signed out right now. Try again.",
+  "account.confirm_mismatch": "That does not match. Type it exactly as shown to delete your account.",
+  "account.sign_in_again": "To delete your account, sign out and sign in again, then come back within ten minutes.",
+  "account.forbidden": "Your account is not allowed to delete itself.",
+  "account.unavailable": "Your account could not be deleted right now. Nothing was deleted. Try again.",
+  "account.records_failed":
+    "Not everything Unset saved on your sign-in server could be deleted. Your unset.sh account is still here. Try again.",
+  "account.delete_failed":
+    "Your account could not be fully deleted just now. Try again. If you are signed out, sign in and try again.",
   "notifications.forbidden": "Your account is not allowed to see its notifications.",
   "notifications.unavailable": "Your notifications could not be read or changed right now. Try again.",
+  "search.unavailable": "Web search is not answering right now. Try again in a moment.",
+  "people.unavailable": "People search is not answering right now. Try again in a moment.",
 };
 
 /** What a page says for a code that arrives as a plain string (an error's message); an unknown one reads as the generic failure. */

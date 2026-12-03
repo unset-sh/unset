@@ -1,6 +1,6 @@
 // The commands the palette exposes without opening another view.
 import { describe, expect, test } from "vitest";
-import { commandsFor, filterFor, parseSearch } from "./commands.ts";
+import { commandsFor, filterFor, offerPageAction, pageActions, parseSearch, WEB_VALUE, webWords } from "./commands.ts";
 
 describe("commandsFor", () => {
   test("a_visitor_can_only_go_home_or_sign_in", () => {
@@ -16,9 +16,9 @@ describe("commandsFor", () => {
       "/(app)/notifications",
       "/(app)/settings/profile",
       "/(app)/settings/privacy",
+      "/(app)/settings/blocked",
       "/(app)/settings/appearance",
       "/(app)/settings/security",
-      "/(app)/settings/devices",
       "/(app)/settings/account",
     ]);
   });
@@ -64,5 +64,30 @@ describe("palette prefixes", () => {
   test("a_search_without_a_prefix_matches_every_group", () => {
     expect(matches("theme")).toContain("Dark theme");
     expect(matches("notif")).toContain("Notifications");
+  });
+});
+
+describe("offerPageAction", () => {
+  test("a_page_action_is_offered_until_the_page_takes_it_back", () => {
+    let ran = 0;
+    const action = { id: "add-card", group: "do", label: "Add a card", icon: "add", run: () => (ran += 1) } as const;
+    const takeBack = offerPageAction(action);
+    expect(pageActions()).toEqual([action]);
+    pageActions()[0]?.run();
+    expect(ran).toBe(1);
+    takeBack();
+    expect(pageActions()).toEqual([]);
+  });
+});
+
+describe("web search in the palette", () => {
+  test("web_items_match_any_search_without_a_prefix_and_nothing_else", () => {
+    const filter = filterFor(commandsFor(true));
+    expect(filter(`${WEB_VALUE}0`, "svelte runes")).toBe(1);
+    expect(filter(`${WEB_VALUE}0`, "")).toBe(0);
+    expect(filter(`${WEB_VALUE}0`, "> theme")).toBe(0);
+    expect(filter(`${WEB_VALUE}0`, "?")).toBe(0);
+    expect(webWords("  svelte runes ")).toBe("svelte runes");
+    expect(webWords("/home")).toBe("");
   });
 });

@@ -1,0 +1,63 @@
+// What the confirmation routes call: the ways a member confirms a sensitive action besides a passkey (an
+// authenticator app, a code by email, a backup code), implemented by src/adapters/auth/confirmations.ts. Every
+// method writes the same step-up the passkey assertion writes, so every gated action (a chat ticket, a passkey or
+// method change, deleting the account) takes any of them through `PasskeysPort.stepUp`.
+
+/** The member's confirmation methods, as their settings show them. Secrets never leave backend. */
+export type Methods = {
+  readonly passkeys: number;
+  /** An authenticator app the member proved with a code. */
+  readonly authenticator: boolean;
+  /** Backup codes left; they come with the authenticator app. */
+  readonly backupCodes: number;
+  /** The proven address codes go to. */
+  readonly email: string | null;
+};
+
+/** A one-time code a member types: an authenticator or email code (six digits) or a backup code (`xxxxx-xxxxx`). */
+export type CodeMethod = "authenticator" | "email" | "backup";
+
+/**
+ * Why a change to the methods was refused: `sign_in_again`, a member with no method yet whose session started more
+ * than ten minutes ago; `passkey_required`, a member with a method who confirmed none in the last five minutes.
+ */
+export type Gate = "no_session" | "sign_in_again" | "passkey_required";
+
+/**
+ * Why a code was refused: `code_refused`, wrong; `code_expired`, none was sent, it ran out, or it had five wrong
+ * tries; `locked`, ten wrong codes in a row, for fifteen minutes.
+ */
+export type CodeRefusal = "code_refused" | "code_expired" | "locked";
+
+/** Sending mail: `mail_unavailable`, none is configured; `mail_failed`, the server refused or did not answer. */
+export type MailRefusal = "mail_unavailable" | "mail_failed";
+
+export type ConfirmationsPort = {
+  methods(headers: Headers): Promise<{ ok: true; methods: Methods } | { ok: false; reason: "no_session" }>;
+  /** Starts an authenticator app: its `otpauth:` URI, labelled `label`, and the backup codes, shown once. */
+  startAuthenticator(
+    headers: Headers,
+    label: string,
+  ): Promise<{ ok: true; uri: string; backupCodes: string[] } | { ok: false; reason: Gate | "already_set" }>;
+  /** Proves the app with its code; until then it confirms nothing. `not_started`: no app was started. */
+  finishAuthenticator(headers: Headers, code: string): Promise<"ok" | Gate | CodeRefusal | "not_started">;
+  removeAuthenticator(headers: Headers): Promise<"ok" | Gate | "not_found">;
+  /** New backup codes, replacing the old; `not_found` without an authenticator app. */
+  newBackupCodes(
+    headers: Headers,
+  ): Promise<{ ok: true; backupCodes: string[] } | { ok: false; reason: Gate | "not_found" }>;
+  /** Sends a code to `email`, which becomes the member's address once `verifyEmail` takes the code. */
+  startEmail(headers: Headers, email: string): Promise<"sent" | "too_soon" | Gate | MailRefusal>;
+  verifyEmail(headers: Headers, code: string): Promise<"ok" | "no_session" | CodeRefusal>;
+  removeEmail(headers: Headers): Promise<"ok" | Gate | "not_found">;
+  /** Sends a confirmation code to the member's proven address; `method_missing` without one. */
+  sendCode(headers: Headers): Promise<"sent" | "too_soon" | "no_session" | "method_missing" | MailRefusal>;
+  /**
+   * Checks a code and keeps the confirmation against this session for five minutes, as a passkey assertion does.
+   * With `chatReset`, it also counts, once and for a minute, for that chat hop's reset ticket.
+   */
+  confirm(
+    headers: Headers,
+    answer: { readonly method: CodeMethod; readonly code: string; readonly chatReset?: string },
+  ): Promise<"ok" | "no_session" | "method_missing" | CodeRefusal>;
+};

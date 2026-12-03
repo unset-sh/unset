@@ -1,0 +1,47 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "f07db5fe-3197-428a-bb65-ee6f755cf2c5",
+  "prevIds": [
+    "6f8ea90b-d2f0-453d-a836-30fc316bdb74"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "door",
+        "passkey",
+        "last_used_at"
+      ],
+      "writes": [
+        "s|col|door.passkey.last_used_at",
+        "n|col|door.passkey.last_used_at",
+        "e|col|door.passkey.last_used_at"
+      ],
+      "reads": [
+        "n|tbl|door.passkey",
+        "n|sch|door"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "passkey",
+        "name": "last_used_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { affectedIds, gateError, loadWorkspaces, outputLines } from "./affected-workspaces.ts";
+import { affectedIds, envKey, gateError, loadWorkspaces, outputLines } from "./affected-workspaces.ts";
 
 const repo = join(import.meta.dirname, "..");
 
@@ -108,13 +108,50 @@ describe("this repository", () => {
       .map((workspace) => [workspace.id, workspace.dependsOn] as const)
       .sort((left, right) => left[0].localeCompare(right[0]));
     expect(edges).toEqual([
-      ["access", []],
-      ["api", ["@unset-sh/access", "@unset-sh/db", "@unset-sh/lexicons"]],
+      [
+        "api",
+        [
+          "@unset-sh/authz",
+          "@unset-sh/avatar",
+          "@unset-sh/card-grid",
+          "@unset-sh/chat-envelope",
+          "@unset-sh/db",
+          "@unset-sh/lexicons",
+          "@unset-sh/picture-metadata",
+          "@unset-sh/rendering",
+          "@unset-sh/seal",
+          "@unset-sh/server-kit",
+        ],
+      ],
+      ["authz", []],
+      ["avatar", []],
       ["brand", []],
+      ["card-grid", []],
+      ["chat", ["@unset-sh/brand", "@unset-sh/picture-metadata", "@unset-sh/ui"]],
+      ["chat-door", ["@unset-sh/chat-envelope", "@unset-sh/seal", "@unset-sh/server-kit"]],
+      ["chat-envelope", []],
       ["db", []],
-      ["lexicons", []],
+      ["image-worker", ["@unset-sh/picture-metadata"]],
+      ["indexer", ["@unset-sh/server-kit"]],
+      ["lex", []],
+      ["picture-metadata", []],
       ["rendering", ["@unset-sh/brand"]],
-      ["web", ["@unset-sh/api", "@unset-sh/brand"]],
+      ["seal", ["@unset-sh/server-kit"]],
+      ["server-kit", []],
+      ["ui", ["@unset-sh/brand"]],
+      [
+        "web",
+        [
+          "@unset-sh/api",
+          "@unset-sh/avatar",
+          "@unset-sh/brand",
+          "@unset-sh/card-grid",
+          "@unset-sh/lexicons",
+          "@unset-sh/picture-metadata",
+          "@unset-sh/server-kit",
+          "@unset-sh/ui",
+        ],
+      ],
     ]);
   });
 
@@ -140,21 +177,42 @@ describe("this repository", () => {
 
   test("a folder rechecks itself and the workspaces that depend on it", () => {
     expect(sorted(affectedIds(["packages/brand/src/contract.json"], workspaces))).toEqual([
+      "api",
       "brand",
+      "chat",
+      "rendering",
+      "ui",
+      "web",
+    ]);
+    expect(sorted(affectedIds(["packages/ui/src/lib/utils.ts"], workspaces))).toEqual(["chat", "ui", "web"]);
+    expect(sorted(affectedIds(["apps/api/src/main.ts"], workspaces))).toEqual(["api", "web"]);
+    expect(sorted(affectedIds(["apps/api/package.json"], workspaces))).toEqual(["api", "web"]);
+    expect(sorted(affectedIds(["packages/authz/model/auth.fga"], workspaces))).toEqual(["api", "authz", "web"]);
+    expect(sorted(affectedIds(["packages/db/src/index.ts"], workspaces))).toEqual(["api", "db", "web"]);
+    expect(sorted(affectedIds(["packages/card-grid/src/card-types.ts"], workspaces))).toEqual([
+      "api",
+      "card-grid",
+      "web",
+    ]);
+    expect(sorted(affectedIds(["packages/lex/src/index.ts"], workspaces))).toEqual(["api", "lex", "web"]);
+    expect(sorted(affectedIds(["lexicons/sh/unset/card.json"], workspaces))).toEqual(["api", "lex", "web"]);
+    expect(sorted(affectedIds(["packages/rendering/src/render.ts"], workspaces))).toEqual(["api", "rendering", "web"]);
+    expect(sorted(affectedIds(["packages/avatar/src/ascii-framed.ts"], workspaces))).toEqual(["api", "avatar", "web"]);
+    expect(sorted(affectedIds(["packages/picture-metadata/src/jpeg.ts"], workspaces))).toEqual([
+      "api",
+      "chat",
+      "image-worker",
+      "picture-metadata",
+      "web",
+    ]);
+    expect(sorted(affectedIds(["apps/web/src/app.css"], workspaces))).toEqual(["web"]);
+    expect(sorted(affectedIds(["README.md", "scripts/affected-workspaces.ts"], workspaces))).toEqual([]);
+    expect(sorted(affectedIds(["packages/rendering/src/render.ts", "packages/lex/src/index.ts"], workspaces))).toEqual([
+      "api",
+      "lex",
       "rendering",
       "web",
     ]);
-    expect(sorted(affectedIds(["apps/api/src/main.ts"], workspaces))).toEqual(["api", "web"]);
-    expect(sorted(affectedIds(["apps/api/package.json"], workspaces))).toEqual(["api", "web"]);
-    expect(sorted(affectedIds(["packages/access/model/auth.fga"], workspaces))).toEqual(["access", "api", "web"]);
-    expect(sorted(affectedIds(["packages/db/src/index.ts"], workspaces))).toEqual(["api", "db", "web"]);
-    expect(sorted(affectedIds(["packages/lexicons/src/index.ts"], workspaces))).toEqual(["api", "lexicons", "web"]);
-    expect(sorted(affectedIds(["packages/rendering/src/render.ts"], workspaces))).toEqual(["rendering"]);
-    expect(sorted(affectedIds(["apps/web/src/app.css"], workspaces))).toEqual(["web"]);
-    expect(sorted(affectedIds(["README.md", "scripts/affected-workspaces.ts"], workspaces))).toEqual([]);
-    expect(
-      sorted(affectedIds(["packages/rendering/src/render.ts", "packages/lexicons/src/index.ts"], workspaces)),
-    ).toEqual(["api", "lexicons", "rendering", "web"]);
   });
 });
 
@@ -163,9 +221,26 @@ describe("script output", () => {
     const result = await run([], "packages/brand/src/contract.json\n");
     expect(result.code).toBe(0);
     expect(result.stdout).toBe(
-      ["access=false", "api=false", "brand=true", "db=false", "lexicons=false", "rendering=true", "web=true"].join(
-        "\n",
-      ) + "\n",
+      [
+        "api=true",
+        "authz=false",
+        "avatar=false",
+        "brand=true",
+        "card-grid=false",
+        "chat-door=false",
+        "chat-envelope=false",
+        "chat=true",
+        "db=false",
+        "image-worker=false",
+        "indexer=false",
+        "lex=false",
+        "picture-metadata=false",
+        "rendering=true",
+        "seal=false",
+        "server-kit=false",
+        "ui=true",
+        "web=true",
+      ].join("\n") + "\n",
     );
   });
 
@@ -173,9 +248,26 @@ describe("script output", () => {
     const result = await run([], "apps/api/src/main.ts\n");
     expect(result.code).toBe(0);
     expect(result.stdout).toBe(
-      ["access=false", "api=true", "brand=false", "db=false", "lexicons=false", "rendering=false", "web=true"].join(
-        "\n",
-      ) + "\n",
+      [
+        "api=true",
+        "authz=false",
+        "avatar=false",
+        "brand=false",
+        "card-grid=false",
+        "chat-door=false",
+        "chat-envelope=false",
+        "chat=false",
+        "db=false",
+        "image-worker=false",
+        "indexer=false",
+        "lex=false",
+        "picture-metadata=false",
+        "rendering=false",
+        "seal=false",
+        "server-kit=false",
+        "ui=false",
+        "web=true",
+      ].join("\n") + "\n",
     );
   });
 
@@ -183,8 +275,26 @@ describe("script output", () => {
     const result = await run([], "bun.lock\n");
     expect(result.code).toBe(0);
     expect(result.stdout).toBe(
-      ["access=true", "api=true", "brand=true", "db=true", "lexicons=true", "rendering=true", "web=true"].join("\n") +
-        "\n",
+      [
+        "api=true",
+        "authz=true",
+        "avatar=true",
+        "brand=true",
+        "card-grid=true",
+        "chat-door=true",
+        "chat-envelope=true",
+        "chat=true",
+        "db=true",
+        "image-worker=true",
+        "indexer=true",
+        "lex=true",
+        "picture-metadata=true",
+        "rendering=true",
+        "seal=true",
+        "server-kit=true",
+        "ui=true",
+        "web=true",
+      ].join("\n") + "\n",
     );
   });
 
@@ -224,8 +334,8 @@ describe("the ci gate", () => {
   test("the workflow's environment is what --gate reads", async () => {
     const values: Record<string, string> = { CHANGES: "success", ROOT: "success" };
     for (const workspace of loadWorkspaces(repo)) {
-      values[workspace.id.toUpperCase()] = "success";
-      values[`${workspace.id.toUpperCase()}_AFFECTED`] = "false";
+      values[envKey(workspace.id)] = "success";
+      values[`${envKey(workspace.id)}_AFFECTED`] = "false";
     }
     const passed = await run(["--gate"], "", inheritedEnv(values));
     expect(passed.code).toBe(0);
@@ -260,7 +370,7 @@ describe("ci.yml", () => {
     expect(jobBlock(yml, "root")).toContain("export-clients.py --check");
     for (const workspace of loadWorkspaces(repo)) {
       const block = jobBlock(yml, workspace.id);
-      const key = workspace.id.toUpperCase();
+      const key = envKey(workspace.id);
       expect(block).toContain(`needs.changes.outputs.${workspace.id} == 'true'`);
       expect(jobBlock(yml, "changes")).toContain(`${workspace.id}: \${{ steps.affected.outputs.${workspace.id} }}`);
       expect(jobBlock(yml, "ci")).toContain(`${key}:`);
@@ -270,29 +380,50 @@ describe("ci.yml", () => {
     expect(jobBlock(yml, "ci")).toContain("ROOT:");
   });
 
-  test("api starts Postgres, OpenFGA and RustFS, access starts OpenFGA, web starts Valkey, and the other folders start none of them", () => {
+  test("api starts Postgres, OpenFGA and Valkey, authz starts OpenFGA, web starts Valkey, and the other folders start none of them", () => {
     const imagesByJob = {
-      api: ["openfga", "postgres", "rustfs"],
-      access: ["openfga"],
+      api: ["openfga", "postgres", "valkey"],
+      authz: ["openfga"],
+      avatar: [],
       web: ["valkey"],
       brand: [],
+      "card-grid": [],
+      chat: [],
+      "chat-door": ["postgres"],
+      "chat-envelope": [],
+      indexer: ["postgres"],
       db: [],
-      lexicons: [],
+      lex: [],
+      "picture-metadata": [],
       rendering: [],
+      seal: [],
+      "server-kit": [],
       root: [],
     };
     for (const [id, images] of Object.entries(imagesByJob)) {
       const inputs = [...jobBlock(yml, id).matchAll(/^\s+(\S+)-image:/gm)].map((match) => match[1]).sort();
       expect(inputs).toEqual(images);
     }
-    expect(jobBlock(yml, "api")).toContain("bun run --filter @unset-sh/api check");
-    expect(jobBlock(yml, "access")).toContain("bun test packages/access");
+    expect(jobBlock(yml, "api")).toContain(
+      "bun run --filter @unset-sh/rendering build && bun run --filter @unset-sh/api check",
+    );
+    expect(jobBlock(yml, "authz")).toContain("bun test packages/authz");
+    expect(jobBlock(yml, "avatar")).toContain("bun test packages/avatar");
     expect(jobBlock(yml, "web")).toContain(
       "bun run --filter @unset-sh/web check && bun run --filter @unset-sh/web test",
     );
-    expect(jobBlock(yml, "lexicons")).toContain("bun test packages/lexicons");
+    expect(jobBlock(yml, "lex")).toContain("bun test packages/lex");
     expect(jobBlock(yml, "brand")).toContain("bun run --filter @unset-sh/brand check");
     expect(jobBlock(yml, "db")).toContain("bun run --filter @unset-sh/db check");
+    expect(jobBlock(yml, "card-grid")).toContain(
+      "bun run --filter @unset-sh/card-grid check && bun test packages/card-grid",
+    );
+    expect(jobBlock(yml, "picture-metadata")).toContain(
+      "bun run --filter @unset-sh/picture-metadata check && bun test packages/picture-metadata",
+    );
     expect(jobBlock(yml, "rendering")).toContain("bun run --filter @unset-sh/rendering check");
+    expect(jobBlock(yml, "server-kit")).toContain(
+      "bun run --filter @unset-sh/server-kit check && bun test packages/server-kit",
+    );
   });
 });

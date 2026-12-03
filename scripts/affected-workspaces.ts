@@ -6,7 +6,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 export type Workspace = {
-  /** Folder name, which is also the CI job id: `api`, `access`. */
+  /** Folder name, which is also the CI job id: `api`, `authz`. */
   id: string;
   /** Path from the repository root, such as `apps/api`. */
   dir: string;
@@ -130,11 +130,14 @@ export function gateError(jobs: readonly JobReport[]): string | undefined {
   return problems.length === 0 ? undefined : problems.join("\n");
 }
 
+/** A workspace's name in the environment: `card-grid` is `CARD_GRID`, since a shell variable takes no hyphen. */
+export const envKey = (id: string): string => id.toUpperCase().replaceAll("-", "_");
+
 /** Job results the workflow passes in the environment: `API`, `API_AFFECTED`, and the same for each workspace. */
 export function reportsFromEnv(root: string, env: Readonly<Record<string, string | undefined>>): JobReport[] {
   const reports: JobReport[] = ALWAYS_JOBS.map((name) => ({ name, result: env[name.toUpperCase()] ?? "" }));
   for (const workspace of loadWorkspaces(root)) {
-    const key = workspace.id.toUpperCase();
+    const key = envKey(workspace.id);
     reports.push({
       name: workspace.id,
       result: env[key] ?? "",
@@ -161,7 +164,9 @@ function dependentsById(workspaces: readonly Workspace[]): Map<string, string[]>
   return dependents;
 }
 
-function workspaceFor(path: string, workspaces: readonly Workspace[]): string | undefined {
+function workspaceFor(file: string, workspaces: readonly Workspace[]): string | undefined {
+  // The schemas sit at the root (lexicons/, lexicons.json), and packages/lex generates their code.
+  const path = file === "lexicons.json" || file.startsWith("lexicons/") ? "packages/lex" : file;
   let found: Workspace | undefined;
   for (const workspace of workspaces) {
     if (path === workspace.dir || path.startsWith(`${workspace.dir}/`)) {

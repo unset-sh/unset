@@ -1,4 +1,4 @@
-# Traefik v3.7.20, the edge in front of web (Alex, 2026-11-24 and 2026-11-26). It ends HTTPS and adds the visitor's
+# Traefik v3.7.20, the edge in front of web. It ends HTTPS and adds the visitor's
 # address to X-Forwarded-For, which web's trusted-proxy setting reads (apps/web/docs/site/running.md). It never
 # reaches the API: web and the API talk directly, over mutual TLS.
 # Image by digest (docker.io/library/traefik:v3.7.20, pushed 2026-11-24, read 2026-11-27). This repository has no

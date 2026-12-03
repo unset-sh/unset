@@ -1,9 +1,14 @@
 // What web needs from the member's account: signing in and out, who a session belongs to, and the profile. Routes see
 // this contract only; backend/accounts.ts is its one adapter, over backend's internal API. Every refusal is a catalog code a
 // page may show, so no backend word reaches a route.
+import type { ReportReason } from "../../profile/report.ts";
 import type { ErrorCode } from "../../errors/index.ts";
-import type { Surface } from "../../card-surface.ts";
+import type { Surface } from "@unset-sh/card-grid";
+import type { OwnedCard, PublicCard } from "../../card-board/cards.ts";
+import type { LibraryImageAddress } from "../../image-library/library-image.ts";
+import type { ItemContent } from "../../card-board/content.ts";
 import type { CardLayout } from "../../card-board/layout.ts";
+import type { ChatSetup } from "../../shell/nav.ts";
 
 /** Unset's session transport contract, also published by the API: RFC 6750 §2.1 characters, 1–1024 bytes.
  * This checks transport only; the API decides authenticity. */
@@ -16,24 +21,16 @@ export type Profile = {
   readonly handle?: string;
   readonly displayName?: string;
   readonly description?: string;
-};
-
-/** One markdown card on a public page. The text is the document source; `layout` is its place on the page's grid. */
-export type PublicDocument = { readonly text: string; readonly layout?: CardLayout };
-
-/** One markdown card the owner can save, with the CID the editor opened, its place on the grid and its surface. */
-export type OwnedDocument = {
-  readonly rkey: string;
-  readonly cid: string;
-  readonly text: string;
-  readonly layout?: CardLayout;
-  readonly surface?: Surface;
+  /** The CID of the picture the member chose as their avatar; absent shows the generated one. */
+  readonly avatar?: string;
 };
 
 /**
- * One card in a save, in the page's reading order. An edit with an empty rkey and CID creates the card; an absent
- * layout or surface keeps the stored one. A place only orders and lays out a saved card, without its words. A delete
- * names the CID it opened.
+ * One card in a save, in the page's reading order. An edit writes a text card's words: with an empty rkey and CID it
+ * creates the card; an absent layout or surface keeps the stored one. A place only orders and lays out a saved card of
+ * any kind. A restyle changes only its surface (and its layout when one is given). A content entry writes what a saved
+ * card of any kind but text holds (#lib/card-board/content.ts), and its surface when one is given; with an empty rkey
+ * and CID it creates a card of that kind, with its layout and surface. A delete names the CID it opened.
  */
 export type DocumentDraft =
   | {
@@ -44,6 +41,20 @@ export type DocumentDraft =
       readonly surface?: Surface;
     }
   | { readonly rkey: string; readonly cid: string; readonly place: true; readonly layout?: CardLayout }
+  | {
+      readonly rkey: string;
+      readonly cid: string;
+      readonly content: ItemContent;
+      readonly layout?: CardLayout;
+      readonly surface?: Surface;
+    }
+  | {
+      readonly rkey: string;
+      readonly cid: string;
+      readonly restyle: true;
+      readonly surface: Surface;
+      readonly layout?: CardLayout;
+    }
   | { readonly rkey: string; readonly cid: string; readonly delete: true };
 
 export type DocumentSave = {
@@ -51,16 +62,63 @@ export type DocumentSave = {
   readonly deleted: readonly { readonly rkey: string; readonly index: number }[];
   /** Changed since the editor opened it, or a commit that may have landed: reload before saving again. */
   readonly conflicts: readonly { readonly rkey: string; readonly index: number }[];
-  readonly refused: readonly { readonly rkey: string; readonly code: string; readonly index: number }[];
+  /** `field`, for a content entry, names the field refused inside its content ("items/3/uri"). */
+  readonly refused: readonly {
+    readonly rkey: string;
+    readonly code: string;
+    readonly index: number;
+    readonly field?: string;
+  }[];
   /** Not written; saving again is safe. A new card's rkey is empty in every list but `saved`. */
   readonly unsaved: readonly { readonly rkey: string; readonly index: number }[];
   readonly stopped?: "pds_unreachable" | "session_ended" | "scope_missing";
 };
 
-/** Who sees a member's profile: everyone, signed-in members, or only them. */
-export type Visibility = "public" | "signed-in" | "owner-only";
+/**
+ * A picture the API converted and keeps for a day (POST /me/images): the id a save's image use names as `draft`, and
+ * the stored file's size in pixels.
+ */
+export type ImageDraft = { readonly id: string; readonly width: number; readonly height: number };
+
+/**
+ * Who sees a member's profile: everyone, their followers, their friends, the people they picked by hand ("People I
+ * choose"), or only them; `signed-in` and `owner-only` are the earlier levels, `owner-only` the same as `only-me`.
+ */
+export type Visibility = "public" | "followers" | "friends" | "chosen" | "only-me" | "signed-in" | "owner-only";
+
+/**
+ * A member's Search and AI choices (Settings › Privacy): may search engines list their public page, may AI search show
+ * it, and an optional search title and description. They count only while the page is public.
+ */
+export type SearchChoices = {
+  readonly searchEngines: boolean;
+  readonly aiSearch: boolean;
+  readonly title?: string;
+  readonly description?: string;
+};
+/** The search choice texts a refused save can name. */
+export type SearchField = "title" | "description";
+
+/**
+ * How a public page meets search, as the API decides it per page: `indexable` only for a public page whose member let
+ * search engines list it; the override title and description once they opted into either listing.
+ */
+export type SearchPresence = { readonly indexable: boolean; readonly title?: string; readonly description?: string };
+
+/** Which listing: the sitemap's (search engines) or robots.txt's AI search Allow lines. */
+export type ListingKind = "search-engines" | "ai-search";
+/** A listed member: their DID and, when it verifies both ways, the handle their page is addressed by. */
+export type ListedMember = { readonly did: string; readonly handle?: string };
 
 /** A passkey or security key, as the Security page lists it. */
+/** The member's preferences (GET /me/preferences); unset fields read as the lexicon's defaults. */
+export type Preferences = {
+  readonly friendRequests: "anyone" | "followers" | "nobody";
+  readonly followerCount: "public" | "followers" | "friends" | "chosen" | "only-me";
+  readonly publicFollows: boolean;
+  readonly publicFriends: boolean;
+};
+
 export type Passkey = {
   readonly id: string;
   readonly name?: string;
@@ -69,6 +127,27 @@ export type Passkey = {
   /** Kept in a password manager that syncs it between the member's devices. */
   readonly synced: boolean;
   readonly createdAt: string;
+};
+
+/** The member's ways to confirm a sensitive action (GET /me/confirmation-methods). */
+export type ConfirmMethods = {
+  readonly passkeys: number;
+  readonly authenticator: boolean;
+  readonly backupCodes: number;
+  /** The proven address codes go to. */
+  readonly email: string | null;
+};
+
+/** A one-time code the member types to confirm: from their authenticator app, an email, or a backup code. */
+export type CodeMethod = "authenticator" | "email" | "backup";
+
+/** One of the member's chat passkeys on unset.cc, as Settings › Security lists it. */
+export type ChatPasskey = {
+  readonly id: string;
+  readonly createdAt: string;
+  readonly lastUsedAt: string | null;
+  /** Holds a copy of the recovery key, so it can unlock messages; false once the key changed after it was added. */
+  readonly unlocks: boolean;
 };
 
 /**
@@ -93,13 +172,37 @@ export type NotificationPage = {
   readonly more: boolean;
 };
 
-/** One of the member's signed-in browsers, as the Devices page lists it. */
+/** A member found by people search: only the public basics of their profile. `avatar` is the chosen picture's CID. */
+export type Person = {
+  readonly did: string;
+  readonly handle?: string;
+  readonly displayName?: string;
+  readonly description?: string;
+  readonly avatar?: string;
+};
+
+/** One web search result. `url` is an http(s) link the API has already checked. */
+export type WebResult = { readonly title: string; readonly url: string; readonly snippet: string };
+
+/** One of the member's pictures: one file, its library image records in either store, and the cards that use them. */
+export type Picture = {
+  /** The file's blob CID. */
+  readonly file: string;
+  readonly width: number;
+  readonly height: number;
+  readonly createdAt: string;
+  readonly records: readonly { readonly store: "public" | "private"; readonly rkey: string; readonly cid: string }[];
+  /** `kind`: the card's kind, the last part of its content's $type (`pictures`, `article`, `projects`, `document`). */
+  readonly uses: readonly { readonly store: "public" | "private"; readonly card: string; readonly kind: string }[];
+};
+
+/** One of the member's signed-in browsers, as Settings › Security lists it. */
 export type Device = {
   readonly id: string;
   /** The browser this page is open in. */
   readonly current: boolean;
-  /** The browser's own User-Agent at sign-in, when it sent one; the page shows a short label made from it. */
-  readonly userAgent?: string;
+  /** "Firefox on macOS": the API's coarse name for it, made from its User-Agent at sign-in. */
+  readonly label: string;
   readonly createdAt: string;
   /** Within a day: backend renews a session on its first use each day. */
   readonly lastActiveAt: string;
@@ -109,18 +212,42 @@ export type Device = {
 export type ProfileField = "displayName" | "description";
 
 /** A change to the profile: each field named is set, and an empty one removed; at least one is named. */
-export type ProfileEdit = { readonly [F in ProfileField]?: string };
+/** `avatar`: a picture draft to show as the avatar, or null to go back to the generated one. */
+export type ProfileEdit = { readonly [F in ProfileField]?: string } & { readonly avatar?: string | null };
 
 /**
  * A refusal: the code a page shows, whether the session is gone (the cookie is cleared and the member signs in), and
  * for a refused profile edit, the field it was about.
  */
+/** A card's own level (sh.unset.actor.page#cardRef `visibility`). */
+export type CardLevel = Visibility;
+
+/** Who the owner previews their page as. */
+export type PreviewAudience = "public" | "followers" | "friends" | "chosen" | "me";
+
+/** One side of a follow or friendship: none, asked and waiting for an answer, or accepted. */
+export type Relation = "none" | "pending" | "accepted";
+export type Inbox = {
+  readonly requests: readonly (Person & { readonly kind: "follow" | "friend"; readonly createdAt: string })[];
+  readonly notices: readonly (Person & { readonly kind: string; readonly createdAt: string })[];
+};
+
 export type Refusal = {
   readonly ok: false;
   readonly code: ErrorCode;
   readonly sessionEnded?: true;
-  readonly field?: ProfileField;
+  readonly field?: ProfileField | SearchField;
 };
+
+/**
+ * Whether the member's email is confirmed, as their sign-in server (their PDS) last said; backend asks it, caches the
+ * answer and never keeps the address. `unknown`: it has not said (a sign-in from before unset.sh asked to read it,
+ * or a server that has not answered yet).
+ */
+export type EmailStatus = "confirmed" | "unconfirmed" | "unknown";
+
+/** The versions (dates) of the terms and the privacy notice a member agreed to (#lib/legal/documents.ts). */
+export type LegalVersions = { readonly terms: string; readonly privacy: string };
 
 export type Accounts = {
   /** The authoritative public OAuth registration document, already JSON; no browser credentials are sent. */
@@ -129,7 +256,7 @@ export type Accounts = {
   startSignIn(handle: string, nonce: string, deadline: AbortSignal): Promise<{ ok: true; url: string } | Refusal>;
   /**
    * The opaque token and expiry for the callback's `query`, when `nonce` is the one the sign-in started with.
-   * `userAgent`: the member's browser's, kept with the session so the Devices page can name it.
+   * `userAgent`: the member's browser's, kept with the session so the API can name it in Settings › Security.
    */
   completeSignIn(
     query: string,
@@ -139,41 +266,180 @@ export type Accounts = {
   ): Promise<{ ok: true; token: string; expiresAt: string } | Refusal>;
   /** Ends this session only; `ended` when there was none to end. */
   signOut(token: string, deadline: AbortSignal): Promise<"ok" | "ended" | Refusal>;
-  /** The DID of a live session and when it ends unless used again, or null for none. Throws an AppError when backend
-   * cannot answer. */
-  memberOf(token: string, deadline: AbortSignal): Promise<{ did: string; expiresAt: string } | null>;
+  /** The DID of a live session, when it ends unless used again, whether the member's email is confirmed, and the
+   * legal versions they last agreed to (null: never), or null for none. Throws an AppError when backend cannot answer. */
+  memberOf(
+    token: string,
+    deadline: AbortSignal,
+  ): Promise<{ did: string; expiresAt: string; email: EmailStatus; legal: LegalVersions | null } | null>;
+  /** The origin of the server that holds the member's account (their OAuth issuer), or null when unknown. */
+  signInServer(token: string, deadline: AbortSignal): Promise<string | null>;
+  /** Records that the member agreed to these versions now. */
+  acceptLegal(token: string, versions: LegalVersions, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
+  /** Asks the member's sign-in server again, now, whether their email is confirmed. */
+  checkEmail(token: string, deadline: AbortSignal): Promise<{ ok: true; email: EmailStatus } | Refusal>;
   profile(token: string, deadline: AbortSignal): Promise<{ ok: true; profile: Profile } | Refusal>;
-  /** A public profile for a DID or handle, and the markdown cards on its public page. No session. */
+  /** A public profile for a DID or handle, and the cards the viewer may see that web can draw, in page order. */
   publicProfile(
     actor: string,
     deadline: AbortSignal,
-  ): Promise<{ ok: true; profile: Profile; documents: readonly PublicDocument[] } | Refusal>;
+    /** The viewer's session, so the API shows them the private cards they may see; none reads as a visitor. */
+    token?: string,
+    /** The owner's "Preview as": the page as that audience reads it; the API ignores it for anyone else. */
+    previewAs?: PreviewAudience,
+  ): Promise<
+    { ok: true; profile: Profile; cards: readonly PublicCard[]; restricted?: true; search: SearchPresence } | Refusal
+  >;
+  /**
+   * The WebP file of a library image, by the address a card's image use names (owner DID, record key, record CID).
+   * Backend checked it is that file and WebP; the bytes never change for that address. No session.
+   */
+  /** `token`: the viewer's session, for a private card's picture they may see. */
+  libraryImage(
+    image: LibraryImageAddress,
+    deadline: AbortSignal,
+    token?: string,
+  ): Promise<{ ok: true; bytes: ArrayBuffer } | Refusal>;
+  /** The WebP picture `did` chose as their avatar, only if its CID is `cid` when given. No session. */
+  avatarImage(
+    did: string,
+    cid: string | undefined,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; bytes: ArrayBuffer } | Refusal>;
   editProfile(
     token: string,
     edit: ProfileEdit,
     deadline: AbortSignal,
   ): Promise<{ ok: true; profile: Profile } | Refusal>;
-  /** The member's markdown cards, including ones a public page would hide. */
-  ownDocuments(
-    token: string,
-    deadline: AbortSignal,
-  ): Promise<{ ok: true; documents: readonly OwnedDocument[] } | Refusal>;
+  /**
+   * Every card on the member's page, in page order, including ones a public page would hide: empty cards, and cards
+   * of a kind web does not know as `unknown`.
+   */
+  ownCards(token: string, deadline: AbortSignal): Promise<{ ok: true; cards: readonly OwnedCard[] } | Refusal>;
   /**
    * Writes changed cards, new cards (an empty rkey) and deletes, and the page's order and layouts, in one commit. The
    * answer's rkey and CID replace the draft's.
    */
+  /** Who sees one card: its own level, or null to follow the page; the card may move between repo and space. */
+  setCardVisibility(
+    token: string,
+    rkey: string,
+    cid: string,
+    visibility: CardLevel | null,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; card: { readonly cid: string; readonly visibility?: CardLevel } } | Refusal>;
   saveDocuments(
     token: string,
     documents: readonly DocumentDraft[],
     deadline: AbortSignal,
   ): Promise<{ ok: true; save: DocumentSave } | Refusal>;
+  /**
+   * Sends a picture's bytes (the received file itself, not a copy), which the API checks, converts and keeps as a
+   * draft for a day; a save then publishes it by its id. Nothing reaches the member's PDS here.
+   */
+  uploadImage(token: string, picture: Blob, deadline: AbortSignal): Promise<{ ok: true; draft: ImageDraft } | Refusal>;
+  /** The member's pictures, newest first, read from their PDS. */
+  pictures(token: string, deadline: AbortSignal): Promise<{ ok: true; pictures: readonly Picture[] } | Refusal>;
+  /** Keeps picture draft `draft` in the member's pictures, privately (their personal space). */
+  addPicture(token: string, draft: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
+  /** Takes picture `file` out of every card that shows it, then deletes it. */
+  deletePicture(token: string, file: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
+  /** A draft of one of the member's own library images (record `rkey` at version `cid`), for a card. */
+  libraryDraft(
+    token: string,
+    record: { readonly rkey: string; readonly cid: string },
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; draft: ImageDraft } | Refusal>;
   /** Who sees the member's profile, as their main page chooses it. */
-  visibility(token: string, deadline: AbortSignal): Promise<{ ok: true; visibility: Visibility } | Refusal>;
+  visibility(
+    token: string,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; visibility: Visibility; chosen?: boolean } | Refusal>;
+  /** `unmoved`: cards that could not be moved to match the new level yet; choosing again retries. */
   setVisibility(
     token: string,
     visibility: Visibility,
     deadline: AbortSignal,
-  ): Promise<{ ok: true; visibility: Visibility } | Refusal>;
+  ): Promise<{ ok: true; visibility: Visibility; unmoved?: number } | Refusal>;
+  preferences(token: string, deadline: AbortSignal): Promise<{ ok: true; preferences: Preferences } | Refusal>;
+  /** Sets the preferences given and keeps the rest; answers them all as stored. */
+  setPreferences(
+    token: string,
+    edit: Partial<Preferences>,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; preferences: Preferences } | Refusal>;
+  /** The member's follow and friendship with `did` (none, asked and waiting, or accepted), and whether they blocked or muted it. */
+  relationship(
+    token: string,
+    did: string,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; follow: Relation; friend: Relation; blocked: boolean; muted: boolean } | Refusal>;
+  /** Blocks or mutes `did` (`on: true`), or lifts it. */
+  setSafety(
+    token: string,
+    did: string,
+    which: "block" | "mute",
+    on: boolean,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; on: boolean } | Refusal>;
+  /** The accounts the member blocked and muted, named where their profiles read. */
+  hidden(
+    token: string,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; blocked: readonly Person[]; muted: readonly Person[] } | Refusal>;
+  /** Reports `did` to unset's moderators. */
+  report(
+    token: string,
+    did: string,
+    reason: ReportReason,
+    details: string | undefined,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true } | Refusal>;
+  /** Asks `did` to accept a follow or a friendship (`ask: true`), or withdraws or ends it. */
+  relate(
+    token: string,
+    did: string,
+    kind: "follow" | "friend",
+    ask: boolean,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; state: Relation } | Refusal>;
+  /** Any account's DID and handle, by handle or DID; it need not use unset. */
+  identity(
+    actor: string,
+    token: string,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; did: string; handle: string } | Refusal>;
+  /** Who the member picked for their "People I choose" pages, by DID. */
+  chosen(token: string, deadline: AbortSignal): Promise<{ ok: true; members: readonly string[] } | Refusal>;
+  /** Replaces who the member picked; anyone on the network. */
+  setChosen(
+    token: string,
+    members: readonly string[],
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; members: readonly string[] } | Refusal>;
+  /** Requests and notices others left for the member, read now. */
+  inbox(token: string, deadline: AbortSignal): Promise<{ ok: true; inbox: Inbox } | Refusal>;
+  /** Approves or denies one request. */
+  answer(
+    token: string,
+    did: string,
+    kind: "follow" | "friend",
+    approved: boolean,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true } | Refusal>;
+  /** The member's Search and AI choices; both off until they turn one on. */
+  searchChoices(token: string, deadline: AbortSignal): Promise<{ ok: true; choices: SearchChoices } | Refusal>;
+  /** Replaces them; a refused text names its `field`. */
+  setSearchChoices(
+    token: string,
+    choices: SearchChoices,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; choices: SearchChoices } | Refusal>;
+  /**
+   * The members whose page is public and who turned `kind` on, capped by the API. No session. Throws an AppError when
+   * the list cannot be had, so a caller never mistakes a failure for nobody.
+   */
+  listedMembers(kind: ListingKind, deadline: AbortSignal): Promise<readonly ListedMember[]>;
   passkeys(token: string, deadline: AbortSignal): Promise<{ ok: true; passkeys: Passkey[] } | Refusal>;
   /** Starts adding a passkey. Refused with `security.sign_in_again` when the sign-in is more than a day old. */
   startPasskey(
@@ -193,10 +459,72 @@ export type Accounts = {
     deadline: AbortSignal,
   ): Promise<{ ok: true; passkey: Passkey } | Refusal>;
   removePasskey(token: string, id: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
+  /** Starts a passkey assertion for this session: `options` for `navigator.credentials.get`, `ceremony` kept here. */
+  startPasskeyCheck(token: string, deadline: AbortSignal): Promise<{ ok: true; check: PasskeyRegistration } | Refusal>;
+  /**
+   * Finishes it with WebAuthn's `AuthenticationResponseJSON`: this session may change passkeys or open chat for 5 min.
+   * `chatReset`: the chat hop's one-time value whose "Start setup again" it is made for, once.
+   */
+  checkPasskey(
+    token: string,
+    answer: { readonly ceremony: string; readonly response: Record<string, unknown>; readonly chatReset?: string },
+    deadline: AbortSignal,
+  ): Promise<{ ok: true } | Refusal>;
+  confirmMethods(token: string, deadline: AbortSignal): Promise<{ ok: true; methods: ConfirmMethods } | Refusal>;
+  /** Starts an authenticator app: its `otpauth:` URI and backup codes, shown once. */
+  startAuthenticator(
+    token: string,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; uri: string; backupCodes: readonly string[] } | Refusal>;
+  finishAuthenticator(token: string, code: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
+  removeAuthenticator(token: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
+  newBackupCodes(token: string, deadline: AbortSignal): Promise<{ ok: true; backupCodes: readonly string[] } | Refusal>;
+  /** Mails a code to `email`, which becomes the member's address once `verifySecurityEmail` takes it. */
+  startSecurityEmail(token: string, email: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
+  verifySecurityEmail(token: string, code: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
+  removeSecurityEmail(token: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
+  /** Mails a confirmation code to the member's proven address. */
+  sendConfirmCode(token: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
+  /** Confirms with a code: this session may change passkeys, open chat or delete the account for 5 min. */
+  checkCode(
+    token: string,
+    answer: { readonly method: CodeMethod; readonly code: string; readonly chatReset?: string },
+    deadline: AbortSignal,
+  ): Promise<{ ok: true } | Refusal>;
+  /**
+   * A 60-second chat sign-in ticket for the door, bound to `state`, the one-time value the door set in this browser.
+   * `stepUp`: the member chose their recovery key, so the unset.sh passkey step-up is needed even with a chat passkey.
+   * `reset`: "Start setup again"'s ticket, which only an assertion made for this `state` signs.
+   */
+  chatTicket(
+    token: string,
+    state: string,
+    flags: { readonly stepUp: boolean; readonly reset?: true; readonly forceReset?: true },
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; ticket: string } | Refusal>;
+  /** How many of the member's conversations have new messages; null when it is not known (chat down included). */
+  chatCount(token: string, deadline: AbortSignal): Promise<number | null>;
+  /** Where the member's messages setup stands, for the "!" on Messages; null when it is not known (chat down included). */
+  chatSetup(token: string, deadline: AbortSignal): Promise<ChatSetup | null>;
   /** The member's signed-in browsers, newest first. Refused with `devices.sign_in_again` after a day. */
   devices(token: string, deadline: AbortSignal): Promise<{ ok: true; devices: Device[] } | Refusal>;
   /** Signs out another of the member's browsers; this one signs out with `signOut` instead. */
   endDevice(token: string, id: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
+  /** The member's chat passkeys; none when chat is not configured or they have no chat account. */
+  chatPasskeys(token: string, deadline: AbortSignal): Promise<{ ok: true; passkeys: ChatPasskey[] } | Refusal>;
+  /** Deletes one and its copy of the recovery key; needs a passkey step-up in the last five minutes. */
+  removeChatPasskey(token: string, id: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
+  /**
+   * Deletes the old messages the member's chat key resets kept, for good; needs a passkey step-up in the last five
+   * minutes, and no other confirmation counts.
+   */
+  deleteChatHistory(token: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
+  /**
+   * Deletes the member's unset.sh account and everything unset.sh keeps about them; their AT Protocol account stays on
+   * their sign-in server. Refused with `account.sign_in_again` when the sign-in is more than a day old.
+   */
+  /** With `records`, every record Unset wrote on the member's PDS goes first; if that fails, nothing is deleted. */
+  deleteAccount(token: string, deadline: AbortSignal, records: boolean): Promise<{ ok: true } | Refusal>;
   /** The caller's notifications, newest first, at most `limit`. */
   notifications(
     token: string,
@@ -209,4 +537,12 @@ export type Accounts = {
   dismissNotifications(token: string, deadline: AbortSignal, ids: readonly string[]): Promise<{ ok: true } | Refusal>;
   /** Deletes every visible entry sent no later than `upTo`. */
   dismissNotificationsUpTo(token: string, deadline: AbortSignal, upTo: string): Promise<{ ok: true } | Refusal>;
+  /** Up to 10 results from the wider web for `query` (1 to 256 characters). */
+  searchWeb(token: string, deadline: AbortSignal, query: string): Promise<{ ok: true; results: WebResult[] } | Refusal>;
+  /** Up to 24 members whose handle or name holds `query`; null lists the latest profile edits. */
+  searchPeople(
+    token: string,
+    deadline: AbortSignal,
+    query: string | null,
+  ): Promise<{ ok: true; results: Person[] } | Refusal>;
 };

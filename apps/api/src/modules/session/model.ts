@@ -22,7 +22,28 @@ export const SessionToken = closed({
 });
 /** Whose session it is, and when it ends unless used again (Better Auth slides it forward on use), so web's cookie
  * can end with it. */
-export const SessionInfo = closed({ did: t.String({ minLength: 1 }), expiresAt: t.String({ format: "date-time" }) });
+/**
+ * Whether the member's email is confirmed, as their PDS last said (domains/identity/email.ts). `unknown`: it has not
+ * said, because the grant does not allow reading it or the PDS has not answered yet.
+ */
+const EmailStatus = t.Union([t.Literal("confirmed"), t.Literal("unconfirmed"), t.Literal("unknown")]);
+/** A legal document's version: the date at the top of its file in web (lib/legal/*.md). */
+const LegalVersion = t.String({ pattern: "^\\d{4}-\\d{2}-\\d{2}$" });
+/** The versions of the terms and the privacy notice the member last agreed to. */
+export const LegalAccepted = closed({ terms: LegalVersion, privacy: LegalVersion });
+/** The origin of the caller's sign-in server, or null. */
+export const SignInServer = closed({ server: t.Union([t.String({ format: "uri" }), t.Null()]) });
+export const SessionInfo = closed({
+  did: t.String({ minLength: 1 }),
+  expiresAt: t.String({ format: "date-time" }),
+  email: EmailStatus,
+  /** Null: they have never agreed to any. */
+  legal: t.Union([LegalAccepted, t.Null()]),
+});
+/** The answer of a check the member asked for. */
+export const EmailInfo = closed({ email: EmailStatus });
+/** The PDS did not answer in time; the cached answer stays. */
+export const EmailUnavailable = Problem(503, ["pds_unreachable"]);
 
 /** OAuth discovery is public protocol data; the closed key schema cannot serialize private coordinates. */
 export const ClientMetadata = closed({
@@ -109,8 +130,8 @@ export const SessionBody = closed({
   id: t.String({ format: "uuid" }),
   /** The browser this request came from, which signs out instead of being ended here. */
   current: t.Boolean(),
-  /** The browser's own User-Agent at sign-in, when it sent one; web shows a short label made from it. */
-  userAgent: t.Optional(t.String({ minLength: 1 })),
+  /** "Firefox on macOS": a coarse name made from the User-Agent it sent at sign-in, never the User-Agent itself. */
+  label: t.String({ minLength: 1, maxLength: 64 }),
   createdAt: t.String({ format: "date-time" }),
   /** Within a day: Better Auth renews a session on its first use each day. */
   lastActiveAt: t.String({ format: "date-time" }),

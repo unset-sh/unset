@@ -1,5 +1,5 @@
-// The one table of non-public address ranges (P1.18; plan §2 rule 13). Every egress decision and the forward proxy's
-// deny list (P1.18b) derive from this table; never write a second copy of "private".
+// The one table of non-public address ranges. Every egress decision and the forward proxy's
+// deny list derive from this table; never write a second copy of "private".
 //
 // Sources: IANA IPv4 and IPv6 Special-Purpose Address Registries
 // (https://www.iana.org/assignments/iana-ipv4-special-registry, …/iana-ipv6-special-registry).

@@ -272,7 +272,7 @@
       "id": "k31",
       "rule": "A5",
       "breaks": false,
-      "subject": "// main.ts (composition root)\nconst access = createOpenFgaAccess(config.openfga);\nconst pages = createPageService({ access, store: createPostgresPageStore(db) });\nconst app = createApp({ pages });"
+      "subject": "// main.ts (composition root)\nconst access = createOpenFgaAuthz(config.openfga);\nconst pages = createPageService({ access, store: createPostgresPageStore(db) });\nconst app = createApp({ pages });"
     },
     {
       "id": "k32",

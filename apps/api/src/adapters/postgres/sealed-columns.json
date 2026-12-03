@@ -4,5 +4,8 @@
   },
   "app.oauth_state.sealed": {
     "rowKey": "key"
+  },
+  "door.browser.lock_key": {
+    "rowKey": "id"
   }
 }

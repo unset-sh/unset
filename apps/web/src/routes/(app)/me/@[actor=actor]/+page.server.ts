@@ -1,24 +1,22 @@
-// GET and POST /me/@<actor>: the signed-in member's page. Save sends changed cards, new cards with an empty rkey,
-// deleted cards and, after a move, a place for every other card, in reading order, with each card's place on the grid
+// GET and POST /me/@<actor>: the signed-in member's page, every card of every kind. Save sends changed text cards, new
+// cards with an empty rkey, the content of cards whose items changed, restyled and deleted cards and, after a move, a place for every other card, in reading order, with each card's place on the grid
 // and surface when they changed. A save that succeeds reloads the cards, and their rkeys and CIDs are what the editor
 // stores next. A save that fails, or a session that ended, stays on the page with the words unsaved. `?view=public`
 // previews the public read.
-import { error, fail } from "@sveltejs/kit";
+import { error, fail, redirect } from "@sveltejs/kit";
 import { ERROR_CODES, messageOf } from "#lib/errors/index.ts";
 import { layoutField } from "#lib/card-board/layout.ts";
 import type { DocumentSave } from "#lib/server/accounts/index.ts";
 import { services } from "#lib/server/compose.ts";
-import type { Member } from "#lib/server/sign-in/session.ts";
-import { profileName } from "../../@[actor=actor]/path.ts";
+import { profileName, profilePath } from "#lib/profile/path.ts";
 import type { Actions, PageServerLoad } from "./$types";
 import { ownsPage } from "./actor.ts";
 import { MAX_SAVE_BYTES } from "./limits.ts";
-import { draftsOfForm } from "./save-form.ts";
+import { draftsOfForm, opOf } from "./save-form.ts";
+import { memberOf } from "#lib/server/route.ts";
 
-function memberOf(locals: App.Locals): Member {
-  if (locals.member === undefined) throw new Error("own page: reached without a session");
-  return locals.member;
-}
+/** Who the owner can preview their page as, in the switch's order. */
+const PREVIEW_AUDIENCES = ["public", "followers", "friends", "chosen", "me"] as const;
 
 export const load: PageServerLoad = async ({ params, url, locals }) => {
   const actor = params.actor;
@@ -29,43 +27,66 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
     return {
       profile: null,
       name: "",
-      documents: [],
-      publicDocuments: [],
+      cards: [],
+      publicCards: [],
       asPublic: false,
+      previewAs: null,
+      restricted: false,
+      pageLevel: "public" as const,
       error: messageOf(read.code),
     };
   if (!ownsPage(actor, read.profile)) error(404, "http.not_found");
+  // The address names the handle when it has one; the session's DID is what ownsPage checked it against.
+  const path = `/me${profilePath(read.profile)}`;
+  if (url.pathname !== path) redirect(303, `${path}${url.search}`);
   const asPublic = url.searchParams.get("view") === "public";
+  const page = await services().accounts.visibility(member.token, locals.deadline);
+  const pageLevel = page.ok ? page.visibility : "public";
   if (asPublic) {
-    // The preview shows only what the public read returns, the profile included: never the owner's own read.
-    const shown = await services().accounts.publicProfile(read.profile.did, locals.deadline);
+    // "Preview as": the API works out what that audience reads, by the rule it publishes with; a signed-out visitor
+    // (the default) is the public read itself, never the owner's own.
+    const wanted = url.searchParams.get("as");
+    const previewAs = PREVIEW_AUDIENCES.find((audience) => audience === wanted) ?? "public";
+    const shown =
+      previewAs === "public"
+        ? await services().accounts.publicProfile(read.profile.did, locals.deadline)
+        : await services().accounts.publicProfile(read.profile.did, locals.deadline, member.token, previewAs);
     if (!shown.ok) {
       return {
         profile: null,
         name: "",
-        documents: [],
-        publicDocuments: [],
+        cards: [],
+        publicCards: [],
         asPublic: true,
+        previewAs,
+        restricted: false,
+        pageLevel,
         error: messageOf(shown.code),
       };
     }
     return {
       profile: shown.profile,
       name: profileName(shown.profile),
-      documents: [],
-      publicDocuments: shown.documents,
+      cards: [],
+      publicCards: shown.cards,
       asPublic: true,
+      previewAs,
+      restricted: shown.restricted === true,
+      pageLevel,
       error: null,
     };
   }
-  const page = await services().accounts.ownDocuments(member.token, locals.deadline);
+  const own = await services().accounts.ownCards(member.token, locals.deadline);
   return {
     profile: read.profile,
     name: profileName(read.profile),
-    documents: page.ok ? page.documents : [],
-    publicDocuments: [],
+    cards: own.ok ? own.cards : [],
+    publicCards: [],
     asPublic: false,
-    error: page.ok ? null : messageOf(page.code),
+    previewAs: null,
+    restricted: false,
+    pageLevel,
+    error: own.ok ? null : messageOf(own.code),
   };
 };
 
@@ -77,28 +98,37 @@ export const actions = {
     // The body as the editor would send these entries, line ends already turned to `\n`.
     const body = new URLSearchParams();
     for (const document of documents) {
-      body.append("op", "delete" in document ? "delete" : "place" in document ? "place" : "edit");
+      body.append("op", opOf(document));
       body.append("rkey", document.rkey);
       body.append("cid", document.cid);
       body.append("text", "text" in document ? document.text : "");
       body.append("layout", "layout" in document && document.layout !== undefined ? layoutField(document.layout) : "");
       body.append("surface", "surface" in document && document.surface !== undefined ? document.surface : "");
+      body.append("content", "content" in document ? JSON.stringify(document.content) : "");
     }
     if (new TextEncoder().encode(body.toString()).length > MAX_SAVE_BYTES) {
       return fail(413, { error: messageOf("http.payload_too_large"), save: null });
     }
     const saved = await services().accounts.saveDocuments(member.token, documents, locals.deadline);
     if (!saved.ok) {
-      const save: DocumentSave | null = saved.sessionEnded
-        ? {
-            saved: [],
-            deleted: [],
-            conflicts: [],
-            refused: [],
-            unsaved: documents.map((document, index) => ({ rkey: document.rkey, index })),
-            stopped: "session_ended",
-          }
-        : null;
+      // A sign-in that ended, or one from before pictures could be added, stops the whole save: nothing was written,
+      // and the page says to sign in again.
+      const stopped = saved.sessionEnded
+        ? "session_ended"
+        : saved.code === "profile.sign_in_again"
+          ? "scope_missing"
+          : undefined;
+      const save: DocumentSave | null =
+        stopped === undefined
+          ? null
+          : {
+              saved: [],
+              deleted: [],
+              conflicts: [],
+              refused: [],
+              unsaved: documents.map((document, index) => ({ rkey: document.rkey, index })),
+              stopped,
+            };
       return fail(saved.sessionEnded ? 401 : ERROR_CODES[saved.code].status, {
         error: messageOf(saved.code),
         save,

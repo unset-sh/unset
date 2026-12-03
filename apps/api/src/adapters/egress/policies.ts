@@ -1,20 +1,21 @@
-// Egress policies (P1.18a; plan §2 rule 13, §5.2, §5.8). A policy names which hosts a request may reach; every
-// outbound request names one. v1 has no model-provider policy: moderation is local (Alex answer 30b), and only an
-// Alex-approved PR enabling P4.10 may add one.
+// Egress policies. A policy names which hosts a request may reach; every
+// outbound request names one. There is no model-provider policy: moderation is local.
 
 /**
  * The largest request body a policy sends, when it names none: 1 MiB. A policy may name a larger one for its own
- * calls, up to REQUEST_BODY_CEILING; the caps below are the only ones that do (ADR 0070 point 8), each bound to one
+ * calls, up to REQUEST_BODY_CEILING; the caps below are the only ones that do, each bound to one
  * call or one internal origin, and every other request keeps 1 MiB.
  */
 export const DEFAULT_REQUEST_BYTES = 1024 * 1024;
-/** No policy may name more: web's call to review, a 64 MiB upload with room to spare (ADR 0076). */
+/** No policy may name more: web's call to review, a 64 MiB upload with room to spare. */
 export const REQUEST_BODY_CEILING = 66 * 1024 * 1024;
 
 type Caps = {
   readonly name: string;
   /** Largest request body this policy sends; absent means DEFAULT_REQUEST_BYTES. */
   readonly requestBytes?: number;
+  /** An `internal` policy may send DELETE only when it says so: the homeserver's key backups and the media bucket. */
+  readonly deletes?: true;
 };
 
 export type Policy =
@@ -35,13 +36,12 @@ export const plc: Policy = { name: "plc", kind: "fixed", hosts: ["plc.directory"
 export const atproto: Policy = { name: "atproto", kind: "public" };
 
 /**
- * A picture's main version, the largest object a hop carries: up to 5,000,000 bytes (ADR 0088, amending ADR 0070
- * points 3 and 8), so 5 MiB gives each hop a little room and nothing more.
+ * A picture's main version, the largest object a hop carries: up to 5,000,000 bytes, so 5 MiB gives each hop a little room and nothing more.
  */
 export const PICTURE_HOP_BYTES = 5 * 1024 * 1024;
 
 /**
- * A member's picture to their PDS (`com.atproto.repo.uploadBlob`; ADR 0070 point 8, ADR 0088): the atproto policy,
+ * A member's picture to their PDS (`com.atproto.repo.uploadBlob`): the atproto policy,
  * with a body of up to 5 MiB, room for the 5,000,000-byte main version. libraryFetch picks it for that one call only.
  */
 export const atprotoBlobUpload: Policy = { name: "atproto-upload", kind: "public", requestBytes: PICTURE_HOP_BYTES };
@@ -72,10 +72,10 @@ export function internalPolicy(name: string, origins: readonly string[], request
 }
 
 /**
- * The local stack's own PLC directory (P1.34y; architecture record 2026-10-13-local-plc, Amendment 4): one exact origin,
+ * The local stack's own PLC directory (architecture record 2026-10-13-local-plc, Amendment 4): one exact origin,
  * plain http inside the stack, private or loopback answers (the internal kind); never a private range. It matches the
  * URL preflight C28 requires under --env local (the did-method-plc server's default port, @did-plc/server 0.0.1
  * src/bin.ts:18), and a change to one changes the other. net-guard stays env-blind: the policy is inert until a
- * composition root selects it, which P1.34z allows only under UNSET_ENV=local.
+ * composition root selects it, only under UNSET_ENV=local.
  */
 export const localPlc: Policy = internalPolicy("plc", ["http://plc:2582"]);

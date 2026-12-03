@@ -1,4 +1,4 @@
-// The security headers every web response carries besides its CSP (P1.08; plan §2 rule 15, §6.1). The web process
+// The security headers every web response carries besides its CSP. The web process
 // sets them on every response, error pages and build files included (server.ts); the CSP itself is
 // csp.ts beside this file.
 

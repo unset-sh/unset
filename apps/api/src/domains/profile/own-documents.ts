@@ -1,29 +1,39 @@
-// The signed-in member's markdown cards, and one commit of what they changed. Visibility does not hide them here.
-// com.atproto.repo.applyWrites is that commit: each write is a whole record or a delete, and a card whose text and
-// surface did not change is omitted. The page record is rewritten only when its entries change: a card added or
-// deleted, or a named card moved or laid out anew (./page-commit.ts has the order rule). A missing card is a
-// conflict, not a create. The route has already required may(update) on the caller's own profile.
+// The signed-in member's cards, and one commit of what they changed. Visibility does not hide them here. Every kind
+// this version knows (card-kinds.ts) can be placed, deleted and given another surface; markdown cards have their text
+// written, and every other kind its content (./save-content.ts). com.atproto.repo.applyWrites is that
+// commit: each write is a whole record or a delete, and a card whose content and surface did not change is omitted. The page record is rewritten only when its entries change: a
+// card added or deleted, or a named card moved or laid out anew (./page-commit.ts has the order rule). A missing card
+// is a conflict, not a create. The route has already required may(update) on the caller's own profile.
 //
 // The save is a compare-and-swap on the repo commit (@atproto/api 0.32.7 applyWrites `swapCommit`; it has no
 // per-record swap): the head is read first, then the page and cards, and the commit is refused if anything was written
 // to the repo in between. The editor's CIDs are compared against those reads, so a card changed since the editor
 // opened it is a conflict, and the page is rewritten from the copy the swap protects (its visibility included). A delete
-// names the CID too, so a card changed since the editor opened it is a conflict and is not deleted; so does a place-only
-// entry, which orders or lays out a card without its text.
-import { documentCommit, type CardWrite, type CommitRefusal } from "./page-commit.ts";
+// names the CID too, so a card changed since the editor opened it is a conflict and is not deleted; so do a place-only
+// entry, which orders or lays out a card without its content, a restyle, which changes only its surface, and a content
+// write.
+import { cardVisibility, readVisibility, type Visibility } from "./visibility.ts";
+import { CARD_TYPES, type CardKind, type CardRules, fitsBoard } from "@unset-sh/card-grid";
+import {
+  documentCommit,
+  type CardWrite,
+  type CommitRefusal,
+  type DocumentWrite,
+  IMAGE_COLLECTION,
+  sameLayout,
+} from "./page-commit.ts";
 import type { Did } from "../identity/index.ts";
 import type { CardRepo } from "./card-repo.ts";
-import { type CardLayout, cardRefs, DOCUMENT_TYPE } from "./public-page.ts";
-import { createDocument, saveDocument, type SaveDocumentCode, type Surface, surfaceOf } from "./save-document.ts";
+import { type CardLayout, cardRefs, parsedCard } from "./public-page.ts";
+import { type CardBody, ownerCardBody, type Surface, type UnknownCard } from "./card-kinds.ts";
+import { createDocument, saveDocument, type SaveDocumentCode, surfaceOf } from "./save-document.ts";
+import { type CardContent, createContent, imageKey, saveContent, type SaveContentCode } from "./save-content.ts";
+import type { ImageUse } from "../image/document.ts";
+import { blobCid } from "@unset-sh/lexicons";
+import { acceptedCrop, type Crop, newImageRecord, parseImageRecord } from "../image/image.ts";
+import type { ConvertedImage } from "../image/upload.ts";
 import type { StoreFailure } from "./store.ts";
 
-export type OwnerDocument = {
-  readonly rkey: string;
-  readonly cid: string;
-  readonly text: string;
-  readonly layout?: CardLayout;
-  readonly surface?: Surface;
-};
 /**
  * A card to save: its text, its layout on the page (null removes it) and its surface. An absent layout or surface
  * keeps the stored one. An empty rkey and CID create the card.
@@ -47,16 +57,89 @@ export type DocumentPlace = {
   readonly place: true;
   readonly layout?: CardLayout | null;
 };
-export type DocumentDraft = DocumentEdit | DocumentDelete | DocumentPlace;
+/**
+ * A stored card of any kind given another surface, its content kept as stored. It is placed as a place-only entry is.
+ * Its CID must still be the one the editor opened.
+ */
+export type DocumentRestyle = {
+  readonly rkey: string;
+  readonly cid: string;
+  readonly restyle: true;
+  readonly surface: Surface;
+  readonly layout?: CardLayout | null;
+};
+/**
+ * A stored card's content (any kind but markdown), in the owner's read shape, written over the stored content; its other
+ * fields are kept, and its surface too unless `surface` names another, checked as a restyle's is. It is placed as a
+ * place-only entry is. Its CID must still be the one the editor opened. An empty rkey and CID create a card of the
+ * content's kind instead (save-content.ts `createContent`), with the surface given or none.
+ */
+export type DocumentContent = {
+  readonly rkey: string;
+  readonly cid: string;
+  readonly content: ContentWrite;
+  readonly surface?: Surface;
+  readonly layout?: CardLayout | null;
+};
+/**
+ * A new picture in a content write: a draft the member uploaded (POST /me/images), with the alt text and crop of this
+ * use. The save publishes it as a library image (sh.unset.embed.image) in the same commit as the card that uses it.
+ */
+export type DraftImageUse = { readonly draft: string; readonly alt: string; readonly crop?: Crop };
+/** A card's content as a content write sends it: any image use may be a draft instead of a library image. */
+export type ContentWrite = CardContent extends infer C
+  ? C extends { readonly kind: "pictures" }
+    ? Omit<C, "images"> & { readonly images: readonly (ImageUse | DraftImageUse)[] }
+    : C extends { readonly kind: "projects"; readonly items: readonly (infer I)[] }
+      ? Omit<C, "items"> & {
+          readonly items: readonly (Omit<I, "image"> & { readonly image?: ImageUse | DraftImageUse })[];
+        }
+      : C extends { readonly kind: "article" }
+        ? Omit<C, "cover"> & { readonly cover?: ImageUse | DraftImageUse }
+        : C
+  : never;
+/** Where a save finds the member's drafts: undefined when it expired, is not theirs or uploads are off. */
+export type DraftPictures = {
+  draft(did: Did, id: string): Promise<ConvertedImage | undefined | "unavailable">;
+};
+const NO_DRAFTS: DraftPictures = { draft: () => Promise.resolve(undefined) };
+
+export type DocumentDraft = DocumentEdit | DocumentDelete | DocumentPlace | DocumentRestyle | DocumentContent;
 export type Stopped = "pds_unreachable" | "session_ended" | "scope_missing";
 
+/**
+ * A card as the owner's editor shows it (card-kinds.ts `ownerCardBody`: empty cards kept, an unknown kind or a
+ * broken card as `unknown` without a body), with the record key, the CID a save swaps on, and its layout on the page.
+ */
+export type OwnerCard = (CardBody | UnknownCard) & {
+  readonly rkey: string;
+  readonly cid: string;
+  readonly layout?: CardLayout;
+  /** The card's own level as its page entry names it; absent follows the page (visibility.ts `cardVisibility`). */
+  readonly visibility?: Visibility;
+};
+
 export type OwnedRead =
-  | { readonly ok: true; readonly documents: readonly OwnerDocument[] }
-  | { readonly ok: false; readonly reason: StoreFailure };
+  { readonly ok: true; readonly cards: readonly OwnerCard[] } | { readonly ok: false; readonly reason: StoreFailure };
 
 /** One draft of the save, by its place in the request. A new card's rkey is "" until it is saved. */
 export type DraftRef = { readonly rkey: string; readonly index: number };
-export type RefusalCode = SaveDocumentCode | CommitRefusal | "not_listed";
+/**
+ * `layout_invalid`: a layout the save changes is off the board or outside its kind's sizes (@unset-sh/card-grid; the
+ * loosest of them for a kind this version does not know), or on a card that breaks the lexicon. `surface_invalid`: a
+ * surface the card's kind does not offer (pictures and code have no filled; an unknown kind offers none), or a card
+ * that breaks the lexicon.
+ */
+export type RefusalCode =
+  | SaveDocumentCode
+  | SaveContentCode
+  | CommitRefusal
+  | "not_listed"
+  | "layout_invalid"
+  | "surface_invalid"
+  | "image_draft_missing";
+/** A refused draft; a content write names the refused `field` inside its content when there is one (save-content.ts). */
+export type Refusal = DraftRef & { readonly code: RefusalCode; readonly field?: string };
 
 export type OwnedSave = {
   /** Each edit now stored, with the card's CID, the same one when only the page changed. */
@@ -64,11 +147,29 @@ export type OwnedSave = {
   readonly deleted: readonly DraftRef[];
   /** Changed on the PDS since the editor opened it, or a commit that may have landed: reload before saving again. */
   readonly conflicts: readonly DraftRef[];
-  readonly refused: readonly (DraftRef & { readonly code: RefusalCode })[];
+  readonly refused: readonly Refusal[];
   /** Not written: saving again is safe. */
   readonly unsaved: readonly DraftRef[];
   readonly stopped?: Stopped;
 };
+
+const sizes = Object.values(CARD_TYPES);
+/**
+ * The loosest limits any kind of card takes, from CARD_TYPES: a card whose kind this version does not know may be laid
+ * out at any size some kind allows. It offers no surface, so it is never restyled. fitsBoard reads only min and max.
+ */
+const smallest = {
+  w: Math.min(...sizes.map((rules) => rules.min.w)),
+  h: Math.min(...sizes.map((rules) => rules.min.h)),
+};
+const UNKNOWN_KIND: CardRules = {
+  min: smallest,
+  max: { w: Math.max(...sizes.map((rules) => rules.max.w)), h: Math.max(...sizes.map((rules) => rules.max.h)) },
+  initial: smallest,
+  stretches: false,
+  surfaces: [],
+};
+const rulesOf = (kind: CardKind | "unknown"): CardRules => (kind === "unknown" ? UNKNOWN_KIND : CARD_TYPES[kind]);
 
 const stoppedOf = (failure: StoreFailure): Stopped | undefined =>
   failure === "pds_unreachable" || failure === "session_ended" || failure === "scope_missing" ? failure : undefined;
@@ -76,7 +177,9 @@ const stoppedOf = (failure: StoreFailure): Stopped | undefined =>
 export async function readOwnedDocuments(repo: CardRepo, did: Did): Promise<OwnedRead> {
   const page = await repo.loadPage(did);
   if (!page.ok) return { ok: false, reason: page.failure };
-  const documents: OwnerDocument[] = [];
+  const cards: OwnerCard[] = [];
+  // shortcut: one card at a time, each restoring the session (adapters/atproto/pds/card-repo.ts context()), so a
+  // 100-card page opens slowly in the editor; read them together once loadCard shares one operation's session.
   for (const ref of cardRefs(did, page.value)) {
     const card = await repo.loadCard(did, ref.rkey);
     if (!card.ok) {
@@ -84,20 +187,19 @@ export async function readOwnedDocuments(repo: CardRepo, did: Did): Promise<Owne
       return { ok: false, reason: card.failure };
     }
     if (card.cid === null) continue;
-    const saved = saveDocument(card.value, textOf(card.value));
-    if (!saved.ok) continue;
-    const text = textOf(card.value);
-    if (text.trim() === "") continue;
-    const surface = surfaceOf(card.value);
-    documents.push({
+    // A card that breaks the lexicon is left out; an empty, unknown or broken one is listed.
+    const record = parsedCard(card.value);
+    const body = record === undefined ? undefined : ownerCardBody(record);
+    if (body === undefined) continue;
+    cards.push({
+      ...body,
       rkey: ref.rkey,
       cid: card.cid,
-      text,
       ...(ref.layout === undefined ? {} : { layout: ref.layout }),
-      ...(surface === undefined ? {} : { surface }),
+      ...(ref.visibility === undefined ? {} : { visibility: cardVisibility("public", ref.visibility) }),
     });
   }
-  return { ok: true, documents };
+  return { ok: true, cards };
 }
 
 function textOf(value: unknown): string {
@@ -116,15 +218,18 @@ type Step = {
   readonly cid: string;
   readonly write?: CardWrite;
   readonly layout?: CardLayout | null;
+  /** The library images a content write adds, each with the CID its card's strong ref names. */
+  readonly images?: readonly { readonly write: DocumentWrite; readonly cid: string }[];
 };
 
 /** The draft's reference in the answer: a create keeps the empty rkey it was sent with. */
 const refOf = (step: Step): DraftRef => ({ rkey: step.kind === "create" ? "" : step.rkey, index: step.index });
 
-function isDocument(value: unknown): boolean {
-  if (typeof value !== "object" || value === null) return false;
-  const content = (value as { content?: { $type?: unknown } }).content;
-  return content?.$type === DOCUMENT_TYPE;
+/** The stored card with only `surface` changed, or undefined when the result breaks the lexicon. */
+function restyled(stored: unknown, surface: Surface): Readonly<Record<string, unknown>> | undefined {
+  if (typeof stored !== "object" || stored === null || Array.isArray(stored)) return undefined;
+  const record = { ...stored, surface };
+  return parsedCard(record) === undefined ? undefined : record;
 }
 
 export async function saveOwnedDocuments(
@@ -132,11 +237,12 @@ export async function saveOwnedDocuments(
   did: Did,
   drafts: readonly DocumentDraft[],
   now: string,
+  pictures: DraftPictures = NO_DRAFTS,
 ): Promise<OwnedSave> {
   const saved: { rkey: string; cid: string; index: number }[] = [];
   const deleted: DraftRef[] = [];
   const conflicts: DraftRef[] = [];
-  const refused: (DraftRef & { code: RefusalCode })[] = [];
+  const refused: Refusal[] = [];
   const unsaved: DraftRef[] = [];
   const answer = (stopped?: Stopped): OwnedSave => ({
     saved,
@@ -158,7 +264,9 @@ export async function saveOwnedDocuments(
     unsaved.push(...all);
     return answer(stoppedOf(page.failure) ?? "pds_unreachable");
   }
-  const listed = new Set(cardRefs(did, page.value).map((ref) => ref.rkey));
+  const refs = cardRefs(did, page.value);
+  const listed = new Set(refs.map((ref) => ref.rkey));
+  const stored = new Map(refs.map((ref) => [ref.rkey, ref.layout]));
   let steps: Step[] = [];
   const named = new Set<string>();
   for (let index = 0; index < drafts.length; index += 1) {
@@ -174,7 +282,17 @@ export async function saveOwnedDocuments(
       named.add(draft.rkey);
     }
     const placed = "delete" in draft || draft.layout === undefined ? {} : { layout: draft.layout };
+    // A layout the save changes must fit the board at its kind's sizes; one it keeps as stored passes, even below
+    // today's limits. A card that is not listed or changed elsewhere is refused for that first.
+    const misplaced = (kind: CardKind | "unknown" | undefined) =>
+      placed.layout != null &&
+      !sameLayout(stored.get(draft.rkey), placed.layout) &&
+      (kind === undefined || !fitsBoard(placed.layout, rulesOf(kind)));
     if ("text" in draft && draft.rkey === "") {
+      if (misplaced("text")) {
+        refused.push({ ...ref, code: "layout_invalid" });
+        continue;
+      }
       const created = createDocument(draft.text, now, draft.surface);
       if (!created.ok) {
         refused.push({ ...ref, code: created.code });
@@ -187,6 +305,47 @@ export async function saveOwnedDocuments(
         kind: "create",
         cid: "",
         write: { op: "create", rkey, record: created.record },
+        ...placed,
+      });
+      continue;
+    }
+    if ("content" in draft && draft.rkey === "") {
+      const kind = draft.content.kind;
+      if (misplaced(kind)) {
+        refused.push({ ...ref, code: "layout_invalid" });
+        continue;
+      }
+      if (draft.surface !== undefined && !rulesOf(kind).surfaces.includes(draft.surface)) {
+        refused.push({ ...ref, code: "surface_invalid" });
+        continue;
+      }
+      const published = await publishDrafts(repo, pictures, did, draft.content, now);
+      if (!published.ok) {
+        if ("code" in published) {
+          refused.push({ ...ref, code: published.code, field: published.field });
+          continue;
+        }
+        const stop = published.failure === "unavailable" ? undefined : stoppedOf(published.failure);
+        if (stop === undefined) {
+          unsaved.push(ref);
+          continue;
+        }
+        unsaved.push(...steps.map(refOf), ...all.slice(index));
+        return answer(stop);
+      }
+      const created = createContent(published.content, now, draft.surface, published.added);
+      if (!created.ok) {
+        refused.push({ ...ref, code: created.code, ...(created.field === undefined ? {} : { field: created.field }) });
+        continue;
+      }
+      const rkey = repo.allocateRkey();
+      steps.push({
+        index,
+        rkey,
+        kind: "create",
+        cid: "",
+        write: { op: "create", rkey, record: created.record },
+        ...(published.images.length === 0 ? {} : { images: published.images }),
         ...placed,
       });
       continue;
@@ -213,9 +372,80 @@ export async function saveOwnedDocuments(
       conflicts.push(ref);
       continue;
     }
-    // This route saves markdown cards; another kind is not the editor's to delete or place.
-    if (!("text" in draft) && !isDocument(card.value)) {
-      refused.push({ ...ref, code: "document_invalid" });
+    // An edit saves a text card; any other entry keeps the stored card's kind, which a content write must name.
+    const record = parsedCard(card.value);
+    const kind = "text" in draft ? "text" : record === undefined ? undefined : ownerCardBody(record).kind;
+    if ("content" in draft && kind !== draft.content.kind) {
+      refused.push({ ...ref, code: "kind_mismatch" });
+      continue;
+    }
+    if (misplaced(kind)) {
+      refused.push({ ...ref, code: "layout_invalid" });
+      continue;
+    }
+    if ("restyle" in draft || ("content" in draft && draft.surface !== undefined)) {
+      if (kind === undefined || draft.surface === undefined || !rulesOf(kind).surfaces.includes(draft.surface)) {
+        refused.push({ ...ref, code: "surface_invalid" });
+        continue;
+      }
+    }
+    if ("restyle" in draft) {
+      const next = restyled(card.value, draft.surface);
+      if (next === undefined) {
+        refused.push({ ...ref, code: "surface_invalid" });
+        continue;
+      }
+      // A stored surface this version does not know is drawn filled, so choosing filled leaves it as it is.
+      const same = draft.surface === (surfaceOf(card.value) ?? "filled");
+      steps.push({
+        index,
+        rkey: draft.rkey,
+        kind: "edit",
+        cid: draft.cid,
+        ...(same ? {} : { write: { op: "update", rkey: draft.rkey, record: next } }),
+        ...placed,
+      });
+      continue;
+    }
+    if ("content" in draft) {
+      const published = await publishDrafts(repo, pictures, did, draft.content, now);
+      if (!published.ok) {
+        if ("code" in published) {
+          refused.push({ ...ref, code: published.code, field: published.field });
+          continue;
+        }
+        const stop = published.failure === "unavailable" ? undefined : stoppedOf(published.failure);
+        if (stop === undefined) {
+          unsaved.push(ref);
+          continue;
+        }
+        unsaved.push(...steps.map(refOf), ...all.slice(index));
+        return answer(stop);
+      }
+      const next = saveContent(card.value, published.content, published.added);
+      if (!next.ok) {
+        refused.push({ ...ref, code: next.code, ...(next.field === undefined ? {} : { field: next.field }) });
+        continue;
+      }
+      // As a restyle: a stored surface this version does not know is drawn filled, so choosing filled keeps it.
+      const surface =
+        draft.surface !== undefined && draft.surface !== (surfaceOf(card.value) ?? "filled")
+          ? draft.surface
+          : undefined;
+      const record = surface === undefined ? next.record : restyled(next.record, surface);
+      if (record === undefined) {
+        refused.push({ ...ref, code: "surface_invalid" });
+        continue;
+      }
+      steps.push({
+        index,
+        rkey: draft.rkey,
+        kind: "edit",
+        cid: draft.cid,
+        ...(next.changed || surface !== undefined ? { write: { op: "update", rkey: draft.rkey, record } } : {}),
+        ...(published.images.length === 0 ? {} : { images: published.images }),
+        ...placed,
+      });
       continue;
     }
     if ("place" in draft) {
@@ -280,7 +510,9 @@ export async function saveOwnedDocuments(
     for (const step of steps) saved.push({ rkey: step.rkey, cid: step.cid, index: step.index });
     return answer();
   }
-  const written = await repo.applyWrites(did, commit.writes, head.cid);
+  // New library images go after the cards and the page, so the cards' answers keep their places in `records`.
+  const images = steps.flatMap((step) => step.images ?? []);
+  const written = await repo.applyWrites(did, [...commit.writes, ...images.map((image) => image.write)], head.cid);
   if (!written.ok) {
     const { failure } = written;
     // A refused swap wrote nothing, and an unconfirmed commit may have landed: either way the editor reloads rather
@@ -292,6 +524,10 @@ export async function saveOwnedDocuments(
     unsaved.push(...steps.map(refOf));
     return answer(stoppedOf(failure));
   }
+  // Each new image's answer must be the CID its card names; a card that names another is reloaded, not reported saved.
+  const imageCids = new Map(written.records.slice(written.records.length - images.length).map((r) => [r.rkey, r.cid]));
+  const imagesHold = (step: Step) =>
+    (step.images ?? []).every((image) => imageCids.get(image.write.rkey) === image.cid);
   // The card writes come first, in step order, and each create and update answers its record.
   let next = 0;
   for (const step of steps) {
@@ -300,9 +536,196 @@ export async function saveOwnedDocuments(
     else {
       const record = written.records[next];
       next += 1;
-      if (record === undefined) conflicts.push(refOf(step));
+      if (record === undefined || !imagesHold(step)) conflicts.push(refOf(step));
       else saved.push({ rkey: record.rkey, cid: record.cid, index: step.index });
     }
   }
   return answer();
+}
+
+/** The draft uses in a content write, each with the field a refusal names. */
+function draftUses(content: ContentWrite): readonly { readonly field: string; readonly use: DraftImageUse }[] {
+  const isDraft = (use: ImageUse | DraftImageUse | undefined): use is DraftImageUse =>
+    use !== undefined && "draft" in use;
+  switch (content.kind) {
+    case "pictures":
+      return content.images.flatMap((use, at) => (isDraft(use) ? [{ field: `images/${at}`, use }] : []));
+    case "projects":
+      return content.items.flatMap((item, at) =>
+        isDraft(item.image) ? [{ field: `items/${at}/image`, use: item.image }] : [],
+      );
+    case "article":
+      return isDraft(content.cover) ? [{ field: "cover", use: content.cover }] : [];
+    default:
+      return [];
+  }
+}
+
+/** The content with each draft use replaced by the library image it became. */
+function withPublished(content: ContentWrite, published: ReadonlyMap<string, ImageUse["image"]>): CardContent {
+  const use = <U extends ImageUse | DraftImageUse>(given: U): ImageUse => {
+    if (!("draft" in given)) return given;
+    const image = published.get(given.draft);
+    if (image === undefined) throw new Error("a draft use was not published");
+    return { image, alt: given.alt, ...(given.crop === undefined ? {} : { crop: given.crop }) };
+  };
+  switch (content.kind) {
+    case "pictures":
+      return { ...content, images: content.images.map(use) };
+    case "projects":
+      return {
+        ...content,
+        items: content.items.map((item) => (item.image === undefined ? item : { ...item, image: use(item.image) })),
+      } as CardContent;
+    case "article":
+      return (content.cover === undefined ? content : { ...content, cover: use(content.cover) }) as CardContent;
+    default:
+      return content;
+  }
+}
+
+type Published =
+  | {
+      readonly ok: true;
+      readonly content: CardContent;
+      readonly added: ReadonlySet<string>;
+      readonly images: readonly { readonly write: DocumentWrite; readonly cid: string }[];
+    }
+  | { readonly ok: false; readonly code: "image_draft_missing" | "content_invalid"; readonly field: string }
+  | { readonly ok: false; readonly failure: StoreFailure | "unavailable" };
+
+/**
+ * Each draft the content names, once however often it is used: its file sent to the member's PDS and its library image
+ * record built, with the record key and the CID its uses name. Nothing is committed here; a file no record uses is
+ * left on the PDS.
+ */
+async function publishDrafts(
+  repo: CardRepo,
+  pictures: DraftPictures,
+  did: Did,
+  content: ContentWrite,
+  now: string,
+): Promise<Published> {
+  const published = new Map<string, ImageUse["image"]>();
+  const images: { write: DocumentWrite; cid: string }[] = [];
+  const files = new Map<string, ConvertedImage>();
+  let stored: Awaited<ReturnType<CardRepo["listRecords"]>> | undefined;
+  for (const { field, use } of draftUses(content)) {
+    const kept = files.get(use.draft);
+    const file = kept ?? (await pictures.draft(did, use.draft));
+    if (file === "unavailable") return { ok: false, failure: "unavailable" };
+    if (file === undefined) return { ok: false, code: "image_draft_missing", field };
+    // A draft's pixel size is known here, so a window that does not hold for it is refused rather than written.
+    if (use.crop !== undefined && acceptedCrop(file, use.crop) === undefined) {
+      return { ok: false, code: "content_invalid", field: `${field}/crop` };
+    }
+    if (kept !== undefined) continue;
+    files.set(use.draft, file);
+    const uploaded = await repo.uploadPicture(did, file.webp);
+    if (!uploaded.ok) return { ok: false, failure: uploaded.failure };
+    // A picture chosen from the member's pictures is the same file: the store's record of it is used, not a second
+    // one, and a private picture a public card uses gets its one copy in the repo here.
+    stored ??= await repo.listRecords(did, IMAGE_COLLECTION);
+    if (!stored.ok) return { ok: false, failure: stored.failure };
+    const same = stored.records.find((image) => {
+      const parsed = parseImageRecord(image.value);
+      return parsed.ok && blobCid(parsed.record.image) === uploaded.file.ref.$link;
+    });
+    if (same !== undefined) {
+      published.set(use.draft, { uri: `at://${did}/${IMAGE_COLLECTION}/${same.rkey}`, cid: same.cid });
+      continue;
+    }
+    const record = newImageRecord(uploaded.file, file, now);
+    if (record === undefined) return { ok: false, code: "content_invalid", field };
+    const rkey = repo.allocateRkey();
+    const cid = await repo.recordCid(record);
+    published.set(use.draft, { uri: `at://${did}/${IMAGE_COLLECTION}/${rkey}`, cid });
+    images.push({ write: { op: "create", collection: IMAGE_COLLECTION, rkey, record }, cid });
+  }
+  return {
+    ok: true,
+    content: withPublished(content, published),
+    added: new Set([...published.values()].map((image) => imageKey({ image, alt: "" }))),
+    images,
+  };
+}
+
+/**
+ * One save across the member's two stores: a card in their personal space is saved there, every other one in their
+ * repo, each store in its own commit. A new card starts where the page's own level puts it: in the space on a page
+ * that is not public. Each answer keeps the draft's place in `drafts`.
+ */
+export async function saveOwnedPages(
+  stores: { readonly public: CardRepo; readonly private: CardRepo },
+  did: Did,
+  drafts: readonly DocumentDraft[],
+  now: string,
+  pictures: DraftPictures = NO_DRAFTS,
+): Promise<OwnedSave> {
+  const space = await stores.private.loadPage(did);
+  // A grant without the space permission has no space, so nothing of it to save.
+  const unreadable = !space.ok && space.failure !== "scope_missing" ? space.failure : undefined;
+  if (unreadable !== undefined) {
+    const stopped = stoppedOf(unreadable);
+    return {
+      saved: [],
+      deleted: [],
+      conflicts: [],
+      refused: [],
+      unsaved: drafts.map((draft, index) => ({ rkey: draft.rkey, index })),
+      ...(stopped === undefined ? {} : { stopped }),
+    };
+  }
+  const inSpace = new Set(space.ok ? cardRefs(did, space.value).map((ref) => ref.rkey) : []);
+  // The page's level is read only when the save adds a card.
+  const page = drafts.some((draft) => draft.rkey === "") ? await stores.public.loadPage(did) : undefined;
+  const startsPrivate = page?.ok === true && readVisibility(page.value) !== "public";
+  const isPrivate = (draft: DocumentDraft) => (draft.rkey === "" ? startsPrivate : inSpace.has(draft.rkey));
+  if (!drafts.some(isPrivate)) return saveOwnedDocuments(stores.public, did, drafts, now, pictures);
+  const parts = [false, true].map((own) => {
+    const at = drafts.flatMap((draft, index) => (isPrivate(draft) === own ? [index] : []));
+    return { at, drafts: at.map((index) => drafts[index] as DocumentDraft) };
+  });
+  const [open, closed] = parts as [(typeof parts)[number], (typeof parts)[number]];
+  const none: OwnedSave = { saved: [], deleted: [], conflicts: [], refused: [], unsaved: [] };
+  const answers = [
+    open.drafts.length === 0 ? none : await saveOwnedDocuments(stores.public, did, open.drafts, now, pictures),
+    await saveOwnedDocuments(stores.private, did, closed.drafts, now, pictures),
+  ];
+  const back = <T extends { readonly index: number }>(part: 0 | 1, items: readonly T[]) =>
+    items.map((item) => ({ ...item, index: (part === 0 ? open : closed).at[item.index] as number }));
+  const stopped = answers[0]?.stopped ?? answers[1]?.stopped;
+  return {
+    saved: answers.flatMap((answer, part) => back(part as 0 | 1, answer.saved)),
+    deleted: answers.flatMap((answer, part) => back(part as 0 | 1, answer.deleted)),
+    conflicts: answers.flatMap((answer, part) => back(part as 0 | 1, answer.conflicts)),
+    refused: answers.flatMap((answer, part) => back(part as 0 | 1, answer.refused)),
+    unsaved: answers.flatMap((answer, part) => back(part as 0 | 1, answer.unsaved)),
+    ...(stopped === undefined ? {} : { stopped }),
+  };
+}
+
+/**
+ * The owner's public and private cards as one list in the board's reading order, top row first, then left to right:
+ * each store keeps its cards in that order, so the two are merged by place, a card with no layout after those with one.
+ * The editor compares this order with the board's, and a page read in another order reads as cards moved.
+ */
+export function inReadingOrder(open: readonly OwnerCard[], closed: readonly OwnerCard[]): OwnerCard[] {
+  const at = (card: OwnerCard) =>
+    card.layout === undefined ? Number.POSITIVE_INFINITY : card.layout.y * 1000 + card.layout.x;
+  const merged: OwnerCard[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < open.length || j < closed.length) {
+    const a = open[i];
+    const b = closed[j];
+    if (b === undefined || (a !== undefined && at(a) <= at(b))) {
+      merged.push(a as OwnerCard);
+      i += 1;
+    } else {
+      merged.push(b);
+      j += 1;
+    }
+  }
+  return merged;
 }

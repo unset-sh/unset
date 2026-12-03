@@ -1,38 +1,106 @@
 <script lang="ts">
-  import { CARD_TYPES } from "#lib/card-board/card-types.ts";
+  import { page } from "$app/state";
+  import { CARD_TYPES } from "@unset-sh/card-grid";
+  import type { PublicCard } from "#lib/card-board/cards.ts";
   import { arrange, type Shown } from "#lib/card-board/layout.ts";
   import CardBoard from "#lib/components/profile/card-board.svelte";
+  import ProfileCard from "#lib/components/profile/cards/profile-card.svelte";
+  import { NEW_TAB_NOTE } from "#lib/components/profile/cards/bodies.ts";
+  import { cardName } from "#lib/components/profile/cards/registry.ts";
   import ProfileHeader from "#lib/components/profile/profile-header.svelte";
-  import * as Card from "#lib/components/ui/card/index.js";
-  import MarkdownDocument from "#lib/components/ui/markdown-body/markdown-document.svelte";
+  import RelationActions from "#lib/components/profile/relation-actions.svelte";
+  import SafetyMenu from "#lib/components/profile/safety-menu.svelte";
+  import ShareButton from "#lib/components/profile/share-button.svelte";
+  import { Badge } from "@unset-sh/ui/components/ui/badge/index.js";
+  import { messageHref } from "#lib/shell/dock.ts";
   import type { PageProps } from "./$types";
 
-  let { data }: PageProps = $props();
-  type PublicDocument = PageProps["data"]["documents"][number];
-  const letter = $derived.by(() => {
-    const segments = new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(data.name);
-    const [first] = segments;
-    return (first?.segment ?? "?").toLocaleUpperCase("en");
+  let { data, form }: PageProps = $props();
+  const rulesOf = (card: PublicCard) => CARD_TYPES[card.kind];
+  // What the last block, mute or report did, read out from the status line below.
+  const status = $derived.by(() => {
+    if (!form || "error" in form) return "";
+    if ("reported" in form) return "Thanks. Your report was sent to unset's moderators.";
+    if (!("on" in form)) return "";
+    if (form.kind === "mute") return form.on ? `${data.name} is muted.` : `${data.name} is unmuted.`;
+    if (form.kind === "block") return form.on ? `${data.name} is blocked.` : `${data.name} is unblocked.`;
+    return "";
   });
-  // Every card on a page is a text card so far.
-  const textRules = () => CARD_TYPES.text;
-  const placed = $derived(arrange(data.documents, (document) => document.layout ?? null, textRules));
+  const blocked = $derived(data.relations?.blocked === true);
+  // A member the viewer blocked is hidden from them: their page shows no cards until they unblock.
+  const placed = $derived(arrange(blocked ? [] : data.cards, (card) => card.layout ?? null, rulesOf));
+  // On any profile but their own, private ones too; the API decides who may be messaged.
+  const message = $derived(messageHref({ chat: data.shell.chat, viewer: data.ownActor, did: data.profile.did }));
 </script>
 
-<ProfileHeader
-  name={data.name}
-  {letter}
-  handle={data.profile.handle}
-  did={data.profile.did}
-  description={data.profile.description}
-/>
-<CardBoard {placed} rulesOf={textRules} keyOf={(_: unknown, index: number) => index}>
-  {#snippet cell({ item, position, count }: Shown<PublicDocument>)}
-    <Card.Root>
-      <!-- A card's words scroll inside its cell, so the region takes focus to scroll from the keyboard. -->
-      <Card.Content data-board-scroll tabindex={0} role="region" aria-label="Text card, {position + 1} of {count}">
-        <MarkdownDocument content={item.text} />
-      </Card.Content>
-    </Card.Root>
-  {/snippet}
-</CardBoard>
+<div class="flex flex-col gap-4">
+  <ProfileHeader
+    name={data.name}
+    handle={data.profile.handle}
+    did={data.profile.did}
+    description={data.profile.description}
+    avatar={data.profile.avatar}
+    message={blocked ? undefined : (message ?? undefined)}
+  />
+  {#if data.relations === null}
+    <div class="flex items-center gap-2"><ShareButton url={page.url.href} name={data.name} /></div>
+  {:else}
+    <div class="flex flex-wrap items-center gap-2">
+      {#if blocked}
+        <p class="text-muted-foreground text-sm">
+          You blocked {data.name}. They can't see your pages for followers, friends or people you choose.
+        </p>
+      {:else}
+        {#if data.relations.muted}
+          <Badge variant="secondary">Muted</Badge>
+        {/if}
+        <RelationActions
+          did={data.profile.did}
+          name={data.name}
+          follow={data.relations.follow}
+          friend={data.relations.friend}
+          error={form && "error" in form && form.kind !== "report" ? form.error : undefined}
+        />
+      {/if}
+      <ShareButton url={page.url.href} name={data.name} />
+      <div class="ms-auto">
+        <SafetyMenu
+          did={data.profile.did}
+          name={data.name}
+          {blocked}
+          muted={data.relations.muted}
+          reportError={form && "error" in form && form.kind === "report" ? form.error : undefined}
+        />
+      </div>
+    </div>
+    <p role="status" class="empty:hidden text-sm">
+      {status}
+    </p>
+  {/if}
+  {#if blocked}
+    <!-- Nothing more of a blocked member is shown. -->
+  {:else if data.restricted}
+    <p role="status">
+      {#if data.relations?.follow === "pending" || data.relations?.friend === "pending"}
+        Your request is waiting for {data.name} to approve it. Their page shows here once they do.
+      {:else if data.relations?.follow === "accepted" || data.relations?.friend === "accepted"}
+        {data.name} shares this page with a smaller group than the one you are in.
+      {:else if data.signedIn}
+        {data.name} keeps this page for some people only. If they share it with followers, following them shows it.
+      {:else}
+        {data.name} keeps this page for some people only. Signing in may show more.
+      {/if}
+    </p>
+  {/if}
+  <CardBoard {placed} {rulesOf} keyOf={(_: unknown, index: number) => index}>
+    {#snippet cell({ item, position, count, place }: Shown<PublicCard>)}
+      <ProfileCard
+        card={item}
+        label="{cardName(item.kind)}, {position + 1} of {count}"
+        size={place}
+        owner={data.profile.did}
+      />
+    {/snippet}
+  </CardBoard>
+</div>
+<p id={NEW_TAB_NOTE} class="sr-only">Opens in a new tab.</p>
