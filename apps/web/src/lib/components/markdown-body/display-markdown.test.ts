@@ -21,6 +21,8 @@ describe("display markdown", () => {
     expect(emptyLines("One\n\n<br />\n\nTwo")).toBe("One\n\n\u00a0\n\nTwo");
     expect(reads(emptyLines("One\n\n<br />\n\nTwo"), "html")).toBe(false);
     expect(emptyLines("```html\n<br />\n```\n\n`<br />`")).toBe("```html\n<br />\n```\n\n`<br />`");
+    expect(emptyLines("One\n\n&#x20;\n\n&nbsp;\n\nTwo")).toBe("One\n\n\u00a0\n\n\u00a0\n\nTwo");
+    expect(emptyLines("Tom &amp; Jerry\n\n`&nbsp;`")).toBe("Tom &amp; Jerry\n\n`&nbsp;`");
   });
 
   test("a picture is its description and a fenced sample keeps the address", () => {

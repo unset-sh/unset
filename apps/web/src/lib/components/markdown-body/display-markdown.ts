@@ -151,16 +151,28 @@ export function displayMarkdown(markdown: string): string {
 const EMPTY_LINE = "<br />";
 
 /**
- * The editor keeps an empty line as an HTML `<br />` block, and the display shows raw HTML as text, so each such
- * block is a non-breaking space character instead (the display shows the `&nbsp;` entity as text too): the line
- * stays and reads as empty. Found with the lexer, so code is left alone.
+ * A line of nothing but spaces, written as character references: the editor writes `&#x20;` for a line it holds only
+ * a space on (mdast-util-to-markdown 2.2.4 encodes a leading space), and older text holds `&nbsp;`.
+ */
+const BLANK_REFERENCES = /^(?:&nbsp;|&#x0*(?:20|a0);|&#0*(?:32|160);)+$/i;
+
+/**
+ * The editor keeps an empty line as an HTML `<br />` block, and the display shows raw HTML and character references
+ * as text, so each such block, and each line of nothing but space references, is a non-breaking space character
+ * instead: the line stays and reads as empty. Found with the lexer, so code is left alone.
  */
 export function emptyLines(markdown: string): string {
   const cuts: Cut[] = [];
   eachLeaf(markdown, (token, place) => {
-    if (token.type !== "html" || place === undefined || String(token.raw).trim() !== EMPTY_LINE) return;
-    const at = markdown.indexOf(EMPTY_LINE, place.at);
-    cuts.push({ at, end: at + EMPTY_LINE.length, text: "\u00a0" });
+    if (place === undefined) return;
+    const raw = String(token.raw).trim();
+    if (token.type === "html" && raw === EMPTY_LINE) {
+      const at = markdown.indexOf(EMPTY_LINE, place.at);
+      cuts.push({ at, end: at + EMPTY_LINE.length, text: "\u00a0" });
+    } else if (token.type === "text" && BLANK_REFERENCES.test(raw)) {
+      const at = markdown.indexOf(raw, place.at);
+      cuts.push({ at, end: at + raw.length, text: "\u00a0" });
+    }
   });
   return applyCuts(markdown, cuts);
 }
