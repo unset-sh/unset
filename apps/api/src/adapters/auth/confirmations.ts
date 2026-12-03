@@ -15,6 +15,7 @@ import {
   CHAT_RESET_S,
   chatResetKey,
   codeFailuresKey,
+  confirmedBy,
   emailCodeKey,
   FIRST_PASSKEY_SIGN_IN_S,
   STEP_UP_S,
@@ -51,21 +52,31 @@ async function hasMethod(context: Context, found: Found): Promise<boolean> {
   const user = found.user as { securityEmailVerifiedAt?: Date | null };
   if (user.securityEmailVerifiedAt) return true;
   if ((await twoFactorOf(context, found.user.id))?.verified === true) return true;
-  return (await context.adapter.count({ model: "passkey", where: [{ field: "userId", value: found.user.id }] })) > 0;
+  return hasPasskey(context, found);
 }
+
+const hasPasskey = async (context: Context, found: Found): Promise<boolean> =>
+  (await context.adapter.count({ model: "passkey", where: [{ field: "userId", value: found.user.id }] })) > 0;
 
 /**
  * The step-up state of the caller's session, the one check every gated action makes. `passkey_missing` (its name
  * predates the other methods): the member has no way to confirm at all. `passkey_required`: they have one and
- * confirmed none in the last five minutes.
+ * confirmed none in the last five minutes. `passkeyOnly`: only an unset.sh passkey counts, both as the way to have
+ * and as the confirmation; the latest confirmation decides, so a code after a passkey asks for the passkey again.
  */
-export async function confirmationState(auth: Auth, headers: Headers): Promise<{ state: StepUp; found: Found | null }> {
+export async function confirmationState(
+  auth: Auth,
+  headers: Headers,
+  passkeyOnly = false,
+): Promise<{ state: StepUp; found: Found | null }> {
   const found = await sessionOf(auth, headers);
   if (found === null) return { state: "no_session", found };
   const context = await auth.$context;
-  if (!(await hasMethod(context, found))) return { state: "passkey_missing", found };
+  const has = passkeyOnly ? await hasPasskey(context, found) : await hasMethod(context, found);
+  if (!has) return { state: "passkey_missing", found };
   const kept = await context.internalAdapter.findVerificationValue(stepUpKey(found.session.id));
-  const fresh = kept !== null && kept.value === found.user.id && new Date(kept.expiresAt).getTime() > Date.now();
+  const by = [confirmedBy(found.user.id, "passkey"), ...(passkeyOnly ? [] : [confirmedBy(found.user.id, "code")])];
+  const fresh = kept !== null && by.includes(kept.value) && new Date(kept.expiresAt).getTime() > Date.now();
   return { state: fresh ? "fresh" : "passkey_required", found };
 }
 
@@ -82,11 +93,18 @@ export async function changeGate(auth: Auth, headers: Headers): Promise<Gate | n
   return state === "fresh" ? null : state;
 }
 
-/** Keeps a confirmation against the session, and, with `chatReset`, for that one chat hop's reset. */
-export async function keepConfirmation(context: Context, found: Found, chatReset?: string): Promise<void> {
+/**
+ * Keeps a confirmation against the session, by `method`, and, with `chatReset`, for that one chat hop's reset.
+ */
+export async function keepConfirmation(
+  context: Context,
+  found: Found,
+  chatReset?: string,
+  method: "passkey" | "code" = "code",
+): Promise<void> {
   await context.internalAdapter.createVerificationValue({
     identifier: stepUpKey(found.session.id),
-    value: found.user.id,
+    value: confirmedBy(found.user.id, method),
     expiresAt: new Date(Date.now() + STEP_UP_S * 1000),
   });
   if (chatReset !== undefined) {

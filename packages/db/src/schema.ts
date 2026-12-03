@@ -66,7 +66,7 @@ export const notification = app.table(
     index("notification_user_created").on(table.userId, table.createdAt.desc()),
     check(
       "notification_reason",
-      sql`${table.reason} IN ('sign_in', 'follow_request', 'friend_request', 'follow_accepted', 'friend_accepted', 'follow_ended', 'friend_ended', 'follower_removed')`,
+      sql`${table.reason} IN ('sign_in', 'follow_request', 'friend_request', 'follow_accepted', 'friend_accepted', 'follow_ended', 'friend_ended', 'follower_removed', 'chat_key_reset', 'chat_history_deleted')`,
     ),
     check("notification_topic", sql`${table.topic} IS NULL OR length(${table.topic}) BETWEEN 1 AND 64`),
     check("notification_dedupe_key", sql`${table.dedupeKey} IS NULL OR length(${table.dedupeKey}) BETWEEN 1 AND 128`),

@@ -29,7 +29,7 @@ const LAST_TICKET_MS = (TICKET_LIFETIME_S + 5) * 1000;
 
 export function createChatAccountLifecycle(
   store: ChatAccountStore,
-  server: ChatServer,
+  server: Pick<ChatServer, "deactivate" | "endDevices">,
   eraseAtDoor: EraseAtDoor,
   sleep: (ms: number) => Promise<unknown> = Bun.sleep,
 ): ChatAccountLifecycle {

@@ -11,7 +11,7 @@
 import { createPrivateKey } from "node:crypto";
 import { type EnvelopeBody, EnvelopeError, type KeyMap, signEnvelope, verifyEnvelope } from "@unset-sh/chat-envelope";
 import { type Field, Secret } from "@unset-sh/server-kit";
-import type { ChatServer, Localpart } from "../../domains/chat/account.ts";
+import { ARCHIVE_TYPE, type ChatServer, type Localpart } from "../../domains/chat/account.ts";
 import { type BurnJti, DOOR_ASK_AUDIENCE, parseDoorAsk, type ReadDoorAsk } from "../../domains/chat/door-ask.ts";
 import type { Fetch } from "../egress/index.ts";
 
@@ -74,10 +74,10 @@ export function createChatServer(options: {
   readonly now?: () => Date;
 }): ChatServer {
   const now = options.now ?? (() => new Date());
-  async function call(path: string, body: object | undefined, token?: string): Promise<Answer> {
+  async function call(path: string, body: object | undefined, token?: string, method?: string): Promise<Answer> {
     const url = path.startsWith("/_synapse/") ? path : `/_matrix/client/v3${path}`;
     const response = await options.fetch(new URL(url, options.origin), {
-      method: body === undefined ? "GET" : "POST",
+      method: method ?? (body === undefined ? "GET" : "POST"),
       headers: {
         "content-type": "application/json",
         ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
@@ -87,12 +87,13 @@ export function createChatServer(options: {
     const json: unknown = await response.json().catch(() => null);
     return { status: response.status, body: typeof json === "object" && json !== null ? { ...json } : {} };
   }
-  const ticket = (sign: (body: EnvelopeBody) => Promise<string>, localpart: Localpart) =>
+  const ticket = (sign: (body: EnvelopeBody) => Promise<string>, localpart: Localpart, fields: object = {}) =>
     sign({
       aud: SERVER_AUDIENCE,
       jti: Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64url"),
       exp: Math.floor(now().getTime() / 1000) + LIFETIME_S,
       localpart,
+      ...fields,
     });
   /** A sign-in on `deviceId`: its token, "deactivated" for an account Synapse closed, or null. */
   async function signIn(localpart: Localpart, deviceId: string): Promise<string | "deactivated" | null> {
@@ -149,6 +150,31 @@ export function createChatServer(options: {
           session,
         };
         return (await call("/account/deactivate", { erase: true, auth }, token)).status === 200;
+      }),
+    forceResetTicket: async (localpart) =>
+      options.signErase === undefined ? null : ticket(options.signErase, localpart, { cmd: "force_reset" }),
+    // The archive names the old versions (no Matrix route lists them). Each goes before the archive does, so a failure
+    // part-way leaves the rest listed for the next try; the current version is never deleted.
+    deleteHistory: (localpart) =>
+      signedIn(localpart, serverDevice(), async (token) => {
+        const deleted = await (async () => {
+          const userId = (await call("/account/whoami", undefined, token)).body.user_id;
+          if (typeof userId !== "string") return false;
+          const path = `/user/${encodeURIComponent(userId)}/account_data/${ARCHIVE_TYPE}`;
+          const archive = await call(path, undefined, token);
+          if (archive.status === 404) return true;
+          const vaults = archive.body.vaults;
+          if (archive.status !== 200 || !Array.isArray(vaults)) return false;
+          const current = (await call("/room_keys/version", undefined, token)).body.version;
+          for (const vault of vaults as { backup_version?: unknown }[]) {
+            const version = vault.backup_version;
+            if (typeof version !== "string" || version === current) continue;
+            const gone = await call(`/room_keys/version/${encodeURIComponent(version)}`, undefined, token, "DELETE");
+            if (gone.status !== 200 && gone.status !== 404) return false;
+          }
+          return (await call(path, { vaults: [] }, token, "PUT")).status === 200;
+        })();
+        return (await logOut(token)) && deleted;
       }),
   };
 }

@@ -177,8 +177,6 @@ beforeAll(async () => {
           eraseChat: createChatAccountLifecycle(
             createChatAccountStore(backend),
             {
-              create: async () => true,
-              endDevice: async () => true,
               endDevices: async () => true,
               deactivate: async (localpart) => {
                 if (chatDown) return false;

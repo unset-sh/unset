@@ -24,7 +24,7 @@ import { createSpaceReader } from "./adapters/atproto/space-reader.ts";
 import { createAudiencePages } from "./adapters/atproto/audience-pages.ts";
 import { createGraph, INBOX } from "./domains/graph/graph.ts";
 import { notify } from "./domains/notifications/notifications.ts";
-import { createMemberUser } from "./adapters/auth/member-user.ts";
+import { createMemberEmail, createMemberUser } from "./adapters/auth/member-user.ts";
 import { AUDIENCE_SPACES, publishAudience } from "./domains/profile/audience.ts";
 import { createPageStore } from "./adapters/atproto/pds/page-store.ts";
 import { createProfileStore } from "./adapters/atproto/pds/profile-store.ts";
@@ -104,7 +104,7 @@ import {
 } from "./domains/identity/index.ts";
 import { createDiscoverability } from "./domains/profile/discoverability.ts";
 import { createProfiles, createProfileVisibility } from "./domains/profile/operations.ts";
-import { createChat } from "./modules/chat/service.ts";
+import { chatNoticeMail, createChat } from "./modules/chat/service.ts";
 import { createChatAccountMaker } from "./domains/chat/account.ts";
 import { createSessionEnds, endingChatDevices } from "./domains/chat/session-end.ts";
 import { createNotifications } from "./modules/notifications/service.ts";
@@ -358,12 +358,11 @@ const mailServer =
     ? undefined
     : parseSmtpUrl(config.MAIL_SMTP_URL.reveal().trim(), config.UNSET_ENV === "dev" || config.UNSET_ENV === "test");
 if (config.MAIL_SMTP_URL !== undefined && mailServer === null) throw new Error("MAIL_SMTP_URL is not a valid SMTP URL");
-const confirmations = createConfirmations(
-  auth,
+const sendMail =
   mailServer == null || config.MAIL_FROM === undefined
     ? undefined
-    : createSmtpMailer({ server: mailServer, from: config.MAIL_FROM, timeoutMs: 5_000 }),
-);
+    : createSmtpMailer({ server: mailServer, from: config.MAIL_FROM, timeoutMs: 5_000 });
+const confirmations = createConfirmations(auth, sendMail);
 const accounts = createAccounts(auth, log);
 const notifications = createNotifications(notificationStore, (headers) => sessions.viewer(headers));
 // SearXNG is one origin inside the stack; its answer is capped at 5 s and 1 MiB, JSON only.
@@ -406,6 +405,7 @@ const publishAudiences = async (did: Did): Promise<boolean> => {
 };
 // Follows, friendships and requests over the members' own spaces; the space host decides who reads what.
 const memberUser = createMemberUser(authDatabase);
+const memberEmail = createMemberEmail(authDatabase);
 const memberLists = createMemberLists(pdsCall);
 const spaceReader = createSpaceReader({ pdsCall, fetch: libraryFetch(guard), plcUrl });
 const memberPreferences = createPreferences(createPrivateRecord(pdsCall, PREFERENCES_COLLECTION, PREFERENCES_KEY), () =>
@@ -494,6 +494,17 @@ const chat = createChat({
   stepUp: (headers) => passkeys.stepUp(headers),
   takeChatReset: (headers, state) => passkeys.takeChatReset(headers, state),
   accounts: chatAccounts,
+  // The inbox, and the proven security email when mail is configured: a reset nobody asked for is seen either way.
+  tell: async (did, reason, topic) => {
+    const userId = await memberUser(did);
+    if (userId === null) return;
+    const told = await notify({ insert: (n) => notificationStore.insert(userId, n, undefined) }, { reason, topic });
+    if (!told.ok) throw new Error(`notification.${reason}_refused`);
+    const to = sendMail === undefined ? null : await memberEmail(userId);
+    if (sendMail === undefined || to === null) return;
+    const sent = await sendMail(chatNoticeMail(to, reason, topic, config.WEB_ORIGIN), AbortSignal.timeout(10_000));
+    if (sent !== "sent") log.warn("chat.notice_mail_failed", { reason });
+  },
   ...(chatServer && ticketSigner ? { sign: ticketSigner, server: chatServer } : {}),
   ...(doorKey
     ? {

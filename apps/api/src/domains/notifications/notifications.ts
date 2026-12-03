@@ -15,6 +15,9 @@ export const REASONS = [
   "follow_ended",
   "friend_ended",
   "follower_removed",
+  // Chat (modules/chat): the member's chat key was reset, or the history its resets kept was deleted; the time is the topic.
+  "chat_key_reset",
+  "chat_history_deleted",
 ] as const;
 export type Reason = (typeof REASONS)[number];
 

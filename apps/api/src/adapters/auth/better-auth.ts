@@ -42,6 +42,12 @@ export const FIRST_PASSKEY_SIGN_IN_S = 10 * 60;
  * name predates the other methods; any method writes it (confirmations.ts).
  */
 export const stepUpKey = (sessionId: string) => `passkey-step-up:${sessionId}`;
+/**
+ * The value a confirmation is kept with: the user's id, marked when it was an unset.sh passkey assertion, which alone
+ * opens what no other method may (`passkeyOnly`, deleting chat history).
+ */
+export const confirmedBy = (userId: string, method: "passkey" | "code"): string =>
+  method === "passkey" ? `${userId} passkey` : userId;
 /** The email code sent to this session, hashed, with its failed tries (confirmations.ts). */
 export const emailCodeKey = (sessionId: string) => `email-code:${sessionId}`;
 /** A member's failed code tries across every code method, for the lockout (confirmations.ts). */
@@ -225,7 +231,7 @@ export function createAuth(options: AuthOptions) {
             }
             await ctx.context.internalAdapter.createVerificationValue({
               identifier: stepUpKey(current.session.id),
-              value: current.user.id,
+              value: confirmedBy(current.user.id, "passkey"),
               expiresAt: new Date(Date.now() + STEP_UP_S * 1000),
             });
           },

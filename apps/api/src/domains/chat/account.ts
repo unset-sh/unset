@@ -90,7 +90,21 @@ export type ChatServer = {
   endDevice(localpart: Localpart, deviceId: string): Promise<boolean>;
   endDevices(localpart: Localpart): Promise<boolean>;
   deactivate(localpart: Localpart): Promise<boolean>;
+  /**
+   * The lost-everything reset's ticket for the member's chat page, signed with the erase key (`cmd` force_reset): it
+   * passes one cross-signing upload and nothing else (apps/chat-server-policy `org.unset.force_reset`). Null without
+   * the erase key.
+   */
+  forceResetTicket(localpart: Localpart): Promise<string | null>;
+  /**
+   * Deletes the history earlier resets kept: every backup version the archive (ARCHIVE_TYPE) names, never the current
+   * one, then the archive itself. True once done, or when there was none.
+   */
+  deleteHistory(localpart: Localpart): Promise<boolean>;
 };
+
+/** The account data where the chat page keeps each reset's old vault (apps/chat matrix/recovery.ts ARCHIVE_TYPE). */
+export const ARCHIVE_TYPE = "sh.unset.chat.archived_vaults";
 
 export type EnsuredAccount =
   { readonly ok: true; readonly localpart: Localpart } | { readonly ok: false; readonly reason: "closed" };

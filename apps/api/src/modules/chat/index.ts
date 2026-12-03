@@ -31,6 +31,7 @@ import {
   ChatPasskeyForbidden,
   ChatPasskeyIdParam,
   ChatPasskeys,
+  HistoryForbidden,
   SetupState,
   Ticket,
   TicketForbidden,
@@ -92,14 +93,19 @@ export function chatRoutes({ sessions, chat, authorizer, publicProfiles }: ChatD
             "asks for that passkey before it redeems. `stepUp: true` (the member chose their recovery key) asks " +
             'for the step-up anyway. `reset: true` ("Start setup again" on unset.cc) signs a ticket whose gate ' +
             "is `reset` only with an assertion the session made for this `state` (`POST /me/passkey-assertions` " +
-            "with `chatReset`), which it uses up; any other step-up is `passkey_required`.",
+            "with `chatReset`), which it uses up; any other step-up is `passkey_required`. `forceReset: true` " +
+            '("Lost your passkey and recovery key?") is gated the same way and answers instead the erase key\'s ' +
+            "`force_reset` ticket for the homeserver, which replaces the caller's chat signing identity even with a " +
+            "vault; it writes a `chat_key_reset` notice to the caller's inbox. `reset` with `forceReset` is " +
+            "`invalid_request`.",
           tags: ["chat"],
         },
       },
       async ({ request, body, status }) => {
         const state = parseDoorState(body.state);
-        if (state === null) return status(422, problem(422, "invalid_request"));
-        const result = await chat.ticket(request.headers, state, body.stepUp === true, body.reset === true);
+        if (state === null || (body.reset && body.forceReset)) return status(422, problem(422, "invalid_request"));
+        const second = body.reset ? "reset" : body.forceReset ? "force_reset" : undefined;
+        const result = await chat.ticket(request.headers, state, body.stepUp === true, second);
         if (result.ok) return status(201, { ticket: result.ticket });
         if (result.reason === "no_session") return status(401, problem(401, "no_session"));
         if (result.reason === "closed") return status(403, problem(403, "chat_closed"));
@@ -331,6 +337,39 @@ export function chatRoutes({ sessions, chat, authorizer, publicProfiles }: ChatD
         if (outcome === "forgotten") return status(204, undefined);
         if (outcome === "no_session") return status(401, problem(401, "no_session"));
         if (outcome === "passkey_required") return status(403, problem(403, "passkey_required"));
+        if (outcome === "not_found") return status(404, problem(404, "not_found"));
+        return status(503, problem(503, "chat_unavailable"));
+      },
+    )
+    .delete(
+      "/me/chat/history",
+      {
+        caller: true,
+        response: {
+          204: t.Undefined(),
+          401: NoSession,
+          403: HistoryForbidden,
+          404: NoContact,
+          503: ChatUnavailable,
+          ...ALWAYS,
+        },
+        detail: {
+          summary: "Deletes the chat history the caller's key resets kept",
+          description:
+            "Every key backup version a chat reset archived, and the archive with its old vaults, are deleted on the " +
+            "homeserver; the current backup stays. Messages only those held can no longer be read by anyone, an old " +
+            "recovery key included. The session must have asserted an unset.sh passkey in the last five minutes " +
+            "(`POST /me/passkey-assertions`), and no other confirmation method counts: else `passkey_required`, " +
+            "or `passkey_missing` with none. No chat account is `not_found`. It writes a `chat_history_deleted` " +
+            "notice to the caller's inbox.",
+          tags: ["chat"],
+        },
+      },
+      async ({ request, status }) => {
+        const outcome = await chat.deleteHistory(request.headers);
+        if (outcome === "deleted") return status(204, undefined);
+        if (outcome === "no_session") return status(401, problem(401, "no_session"));
+        if (outcome === "passkey_missing" || outcome === "passkey_required") return status(403, problem(403, outcome));
         if (outcome === "not_found") return status(404, problem(404, "not_found"));
         return status(503, problem(503, "chat_unavailable"));
       },

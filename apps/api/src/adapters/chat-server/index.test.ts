@@ -156,6 +156,56 @@ describe("createChatServer", () => {
     expect(keylessSent.filter((s) => s.path.endsWith("/deactivate"))).toHaveLength(1);
   });
 
+  test("a force reset ticket is the erase key's, cmd force_reset, and there is none without that key", async () => {
+    const erase = await pair();
+    const chat = createChatServer({
+      origin: "http://synapse:8008",
+      sign: createTicketSigner((await pair()).privateKey),
+      signErase: createTicketSigner(erase.privateKey, ERASE_KID),
+      now: () => NOW,
+      fetch: async () => expect.unreachable(),
+    });
+    const ticket = await chat.forceResetTicket(LOCAL);
+    const body = await verifyEnvelope(new Map([["erase", erase.publicKey]]), String(ticket), "chat-server", NOW);
+    expect(Object.keys(body).sort()).toEqual(["aud", "cmd", "exp", "jti", "kid", "localpart"]);
+    expect(body).toMatchObject({ kid: "erase", localpart: LOCAL, cmd: "force_reset" });
+    const { chat: keyless } = await server(() => expect.unreachable());
+    expect(await keyless.forceResetTicket(LOCAL)).toBeNull();
+  });
+
+  test("deleting history deletes each archived backup version but the current one, then empties the archive", async () => {
+    const methods: string[] = [];
+    const answer = (path: string, method: string) => {
+      if (path.endsWith("/whoami")) return Response.json({ user_id: `@${LOCAL}:unset.test` });
+      if (path.endsWith("/sh.unset.chat.archived_vaults") && method === "GET")
+        return Response.json({ vaults: [{ backup_version: "1" }, { backup_version: "2" }, { backup_version: "3" }] });
+      if (path.endsWith("/room_keys/version") && method === "GET") return Response.json({ version: "3" });
+      if (path.endsWith("/room_keys/version/2")) return Response.json({ errcode: "M_NOT_FOUND" }, { status: 404 });
+      return Response.json({});
+    };
+    const chat = createChatServer({
+      origin: "http://synapse:8008",
+      sign: createTicketSigner((await pair()).privateKey),
+      now: () => NOW,
+      fetch: async (url, init) => {
+        const path = new URL(String(url)).pathname;
+        methods.push(`${init?.method} ${path.replace("/_matrix/client/v3", "")}`);
+        return signsIn((p) => answer(p, String(init?.method)))(path);
+      },
+    });
+    expect(await chat.deleteHistory(LOCAL)).toBe(true);
+    const archive = `/user/${encodeURIComponent(`@${LOCAL}:unset.test`)}/account_data/sh.unset.chat.archived_vaults`;
+    expect(methods.filter((m) => !m.includes("login"))).toEqual([
+      "GET /account/whoami",
+      `GET ${archive}`,
+      "GET /room_keys/version",
+      "DELETE /room_keys/version/1",
+      "DELETE /room_keys/version/2",
+      `PUT ${archive}`,
+      "POST /logout",
+    ]);
+  });
+
   test("an account Synapse deactivated has nothing to end; a refusal, an error or no answer is false", async () => {
     const deactivated = await server((path) =>
       path.endsWith("/server-login")

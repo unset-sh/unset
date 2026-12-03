@@ -7,13 +7,16 @@ import { closed } from "../../server/schema.ts";
 
 /**
  * `stepUp`: the member chose their recovery key, so the unset.sh passkey step-up gates even with a chat passkey.
- * `reset`: "Start setup again"'s ticket, gated by an assertion made for this `state` (`chatReset`).
+ * `reset`: "Start setup again"'s ticket, gated by an assertion made for this `state` (`chatReset`). `forceReset`:
+ * "Lost your passkey and recovery key?"'s ticket, gated the same way. At most one of the two.
  */
 export const TicketRequest = closed({
   state: t.String({ pattern: DOOR_STATE.source }),
   stepUp: t.Optional(t.Boolean()),
   reset: t.Optional(t.Literal(true)),
+  forceReset: t.Optional(t.Literal(true)),
 });
+export const HistoryForbidden = Problem(403, ["untrusted_origin", "passkey_missing", "passkey_required"]);
 /** chat-envelope refuses a token longer than 4096 characters, so none is answered. */
 export const Ticket = closed({ ticket: t.String({ minLength: 1, maxLength: 4096 }) });
 export const Contact = closed({ localpart: t.String({ pattern: LOCALPART.source }) });

@@ -100,7 +100,7 @@ export function createPasskeys(auth: Auth): PasskeysPort {
   };
 
   return {
-    stepUp: async (headers) => (await confirmationState(auth, headers)).state,
+    stepUp: async (headers, options) => (await confirmationState(auth, headers, options?.passkeyOnly === true)).state,
 
     // The plugin's options carry only the session's own credentials (`allowCredentials`) and the configured
     // `userVerification: "required"`. Without a passkey they would invite any discoverable one, so that is refused.
@@ -136,7 +136,7 @@ export function createPasskeys(auth: Auth): PasskeysPort {
           if (chatReset !== undefined) {
             const found = await auth.api.getSession({ headers, query: { disableCookieCache: true } });
             if (found === null) return "no_session";
-            await keepConfirmation(await auth.$context, found, chatReset);
+            await keepConfirmation(await auth.$context, found, chatReset, "passkey");
           }
           return "ok";
         }

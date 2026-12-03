@@ -19,7 +19,7 @@ import {
   ticketBody,
 } from "../../domains/chat/ticket.ts";
 import type { Did } from "../../domains/identity/index.ts";
-import type { StepUp } from "../passkey/service.ts";
+import type { StepUp, StepUpOptions } from "../passkey/service.ts";
 
 /** A chat passkey as the member's Security settings show it (the door's door.passkey, no key material). */
 export type ListedChatPasskey = {
@@ -51,10 +51,12 @@ export type TicketOutcome =
 
 export type ChatPort = {
   /**
-   * `stepUp`: the member chose their recovery key over their chat passkey, so the unset.sh step-up gates. `reset`:
-   * "Start setup again", gated `reset` by an assertion made for this `state` alone, which it uses up.
+   * `stepUp`: the member chose their recovery key over their chat passkey, so the unset.sh step-up gates. `second`,
+   * the hop's second ticket, each only by an assertion made for this `state` alone, which it uses up: `reset`, "Start
+   * setup again", gated `reset`; `force_reset`, "Lost your passkey and recovery key?", the erase key's ticket that
+   * replaces the chat identity whatever vault it has, told to the member's inbox.
    */
-  ticket(headers: Headers, state: DoorState, stepUp: boolean, reset?: boolean): Promise<TicketOutcome>;
+  ticket(headers: Headers, state: DoorState, stepUp: boolean, second?: "reset" | "force_reset"): Promise<TicketOutcome>;
   /** The localpart of a member's ready chat account, or null; the caller has already been allowed to read them. */
   contact(did: Did): Promise<Localpart | null>;
   count(did: Did): Promise<number | null>;
@@ -86,19 +88,51 @@ export type ChatPort = {
     did: Did,
     id: string,
   ): Promise<"forgotten" | "no_session" | "passkey_required" | "not_found" | "unavailable">;
+  /**
+   * Deletes the history the member's chat resets kept (ChatServer deleteHistory): old messages become unreadable for
+   * good. Only after a fresh unset.sh passkey assertion: no other confirmation method counts.
+   */
+  deleteHistory(
+    headers: Headers,
+  ): Promise<"deleted" | "no_session" | "passkey_missing" | "passkey_required" | "not_found" | "unavailable">;
 };
+
+/** What the chat tells a member's notification inbox (domains/notifications REASONS), with the time as its topic. */
+export type ChatNotice = "chat_key_reset" | "chat_history_deleted";
+
+/** The same notice as an email to the member's proven security address: no name, no message, only what happened. */
+export function chatNoticeMail(to: string, notice: ChatNotice, time: string, webOrigin: string | undefined) {
+  const security = webOrigin === undefined ? "Settings > Security" : `${webOrigin}/settings/security`;
+  return notice === "chat_key_reset"
+    ? {
+        to,
+        subject: "Your unset.sh chat key was reset",
+        text:
+          `Your unset.sh chat key was reset on ${time}. Your old messages stay locked until you enter your old ` +
+          `recovery key.\n\nNot you? Review your signed-in browsers and passkeys now: ${security}\n`,
+      }
+    : {
+        to,
+        subject: "Your old unset.sh messages were deleted",
+        text:
+          `The old messages kept from earlier chat key resets were deleted on ${time}. No one can read them any ` +
+          `more. Messages since your last reset are untouched.\n\nNot you? Review Security now: ${security}\n`,
+      };
+}
 
 export function createChat(deps: {
   readonly viewerOf: (headers: Headers) => Promise<ChatViewer | null>;
   /** Whether this session asserted a passkey in the last five minutes: no ticket, so no key import, without. */
-  readonly stepUp: (headers: Headers) => Promise<StepUp>;
+  readonly stepUp: (headers: Headers, options?: StepUpOptions) => Promise<StepUp>;
   /** Uses up this session's assertion made for a reset of `state` (POST /me/passkey-assertions `chatReset`); absent, none. */
   readonly takeChatReset?: (headers: Headers, state: DoorState) => Promise<boolean>;
   readonly accounts: ChatAccountStore;
   /** The ticket key; absent where chat is not configured, and then every ticket is unavailable. */
   readonly sign?: TicketSigner;
   /** The homeserver's client API; absent where chat is not configured. */
-  readonly server?: Pick<ChatServer, "endDevice">;
+  readonly server?: Pick<ChatServer, "endDevice" | "forceResetTicket" | "deleteHistory">;
+  /** Writes a notice to the member's inbox; absent, none is written. */
+  readonly tell?: (did: Did, notice: ChatNotice, topic: string) => Promise<void>;
   readonly count: ChatCountPort;
   /** The door's lookups and the viewers' live sessions they are checked against; absent where chat is not configured. */
   readonly doorAsk?: { readonly read: ReadDoorAsk; readonly liveSessions: LiveSessions };
@@ -113,8 +147,20 @@ export function createChat(deps: {
   readonly now?: () => Date;
 }): ChatPort {
   const now = deps.now ?? (() => new Date());
+  /** The time a notice names: minutes, UTC, as its 64-character topic holds it. */
+  const when = () => `${now().toISOString().slice(0, 16).replace("T", " ")} UTC`;
+  const forceReset = async (did: Did): Promise<TicketOutcome> => {
+    if (deps.server === undefined) return { ok: false, reason: "unavailable" };
+    const account = await ensureAccount(deps.accounts, did);
+    if (!account.ok) return account;
+    const ticket = await deps.server.forceResetTicket(account.localpart);
+    if (ticket === null) return { ok: false, reason: "unavailable" };
+    // Told before the page can use it, so a reset the member did not ask for never goes unannounced.
+    await deps.tell?.(did, "chat_key_reset", when());
+    return { ok: true, ticket };
+  };
   return {
-    async ticket(headers, state, stepUpAsked, reset = false) {
+    async ticket(headers, state, stepUpAsked, second) {
       const viewer = await deps.viewerOf(headers);
       if (viewer === null) return { ok: false, reason: "no_session" };
       if (deps.sign === undefined) return { ok: false, reason: "unavailable" };
@@ -128,9 +174,10 @@ export function createChat(deps: {
       // - a reset, only by an assertion made for this hop: a step-up made for anything else does not count (review 3 M1).
       const stepUp = await deps.stepUp(headers);
       let gate: TicketGate;
-      if (reset) {
+      if (second !== undefined) {
         if (stepUp === "no_session" || stepUp === "passkey_missing") return { ok: false, reason: stepUp };
         if ((await deps.takeChatReset?.(headers, state)) !== true) return { ok: false, reason: "passkey_required" };
+        if (second === "force_reset") return forceReset(viewer.did);
         gate = "reset";
       } else if (stepUp !== "no_session" && !stepUpAsked && (await deps.doorPasskeys?.has(viewer.did)) === true)
         gate = "door";
@@ -191,6 +238,17 @@ export function createChat(deps: {
       // The last one gone: the gate falls back to the unset.sh step-up.
       if (forgotten.left === 0) await deps.doorPasskeys?.set(did, false);
       return "forgotten";
+    },
+    async deleteHistory(headers) {
+      const viewer = await deps.viewerOf(headers);
+      if (viewer === null) return "no_session";
+      const stepUp = await deps.stepUp(headers, { passkeyOnly: true });
+      if (stepUp !== "fresh") return stepUp;
+      const account = await deps.accounts.find(viewer.did);
+      if (account === null || account.state === "deleted") return "not_found";
+      if (deps.server === undefined || !(await deps.server.deleteHistory(account.localpart))) return "unavailable";
+      await deps.tell?.(viewer.did, "chat_history_deleted", when());
+      return "deleted";
     },
     async doorSetup(token) {
       if (deps.doorAsk === undefined || deps.setups === undefined) return "unavailable";

@@ -30,8 +30,14 @@ export type Assertion = Registration;
  */
 export type StepUp = "fresh" | "no_session" | "passkey_missing" | "passkey_required";
 
+/**
+ * `passkeyOnly`: only an unset.sh passkey assertion counts, for an action no other confirmation may take (deleting chat
+ * history). Every kept step-up is a passkey assertion today, so it changes nothing yet.
+ */
+export type StepUpOptions = { readonly passkeyOnly?: boolean };
+
 export type PasskeysPort = {
-  stepUp(headers: Headers): Promise<StepUp>;
+  stepUp(headers: Headers, options?: StepUpOptions): Promise<StepUp>;
   /** Starts an assertion with one of the caller's own passkeys; it must verify its user. */
   startAssertion(
     headers: Headers,

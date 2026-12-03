@@ -61,7 +61,11 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
         ]),
       ),
       count: async () => null,
-      server: { endDevice: async (localpart, deviceId) => (ended.push(`${localpart} ${deviceId}`), serverAnswers) },
+      server: {
+        endDevice: async (localpart, deviceId) => (ended.push(`${localpart} ${deviceId}`), serverAnswers),
+        forceResetTicket: async () => expect.unreachable(),
+        deleteHistory: async () => expect.unreachable(),
+      },
       doorAsk: {
         read: createDoorAskReader({
           keys: new Map([["door", door.publicKey]]),

@@ -74,6 +74,9 @@ const EVENTS = [
   // Deleting an account where chat is not configured found a chat row that was not pending (domains/account/
   // erasure.ts): the row goes with the others, since no homeserver is reachable to hold anything. No field.
   "account.erase_chat_unconfigured",
+  // A chat key reset's or history deletion's email notice was not sent (main.ts chat `tell`); the inbox has it. The
+  // notice as reason only.
+  "chat.notice_mail_failed",
   // Better Auth (src/adapters/auth/): a message from the library at warn or above (its level as kind, never the
   // message, which can carry request data), and an idle connection of its pg pool that failed (the class as kind).
   "auth.library",

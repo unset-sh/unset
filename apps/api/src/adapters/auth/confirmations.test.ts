@@ -4,12 +4,12 @@
 import { describe, expect, test } from "bun:test";
 import { APIError } from "better-auth/api";
 import type { Mail } from "../mail/index.ts";
-import { type Auth, FIRST_PASSKEY_SIGN_IN_S, stepUpKey } from "./better-auth.ts";
+import { type Auth, confirmedBy, FIRST_PASSKEY_SIGN_IN_S, STEP_UP_S, stepUpKey } from "./better-auth.ts";
 import { changeGate, confirmationState, createConfirmations, labelled } from "./confirmations.ts";
 
 const TOTP = "123456";
 
-function world(options: { email?: string; app?: "proven" | "started"; signedInS?: number } = {}) {
+function world(options: { email?: string; app?: "proven" | "started"; signedInS?: number; passkeys?: number } = {}) {
   const kept = new Map<string, { value: string; expiresAt: Date }>();
   const user: Record<string, unknown> = { id: "u1" };
   if (options.email) Object.assign(user, { securityEmail: options.email, securityEmailVerifiedAt: new Date() });
@@ -28,7 +28,7 @@ function world(options: { email?: string; app?: "proven" | "started"; signedInS?
     $context: Promise.resolve({
       adapter: {
         findOne: () => (options.app ? { id: "t1", verified: options.app === "proven" } : null),
-        count: () => 0,
+        count: () => options.passkeys ?? 0,
       },
       internalAdapter: {
         findVerificationValue: (key: string) => kept.get(key) ?? null,
@@ -119,4 +119,27 @@ describe("changing methods", () => {
 test("the app's label is the member's handle, never the placeholder address", () => {
   const uri = "otpauth://totp/Unset:abc%40did.invalid?secret=X&issuer=Unset";
   expect(labelled(uri, "alice.example.com")).toBe("otpauth://totp/Unset:alice.example.com?secret=X&issuer=Unset");
+});
+
+describe("an action only a passkey may confirm (passkeyOnly)", () => {
+  test("an authenticator code steps the session up, but not for it; a passkey assertion does", async () => {
+    const { auth, confirmations, kept } = world({ app: "proven", passkeys: 1 });
+    const only = async () => (await confirmationState(auth, h, true)).state;
+    expect(await confirmations.confirm(h, { method: "authenticator", code: TOTP })).toBe("ok");
+    expect((await confirmationState(auth, h)).state).toBe("fresh");
+    expect(await only()).toBe("passkey_required");
+    // As better-auth.ts afterVerification keeps a passkey assertion.
+    kept.set(stepUpKey("s1"), {
+      value: confirmedBy("u1", "passkey"),
+      expiresAt: new Date(Date.now() + STEP_UP_S * 1000),
+    });
+    expect(await only()).toBe("fresh");
+    expect((await confirmationState(auth, h)).state).toBe("fresh");
+  });
+
+  test("a member with no passkey has nothing to confirm it with, whatever else they have", async () => {
+    const { auth } = world({ app: "proven", email: "me@example.com" });
+    expect((await confirmationState(auth, h, true)).state).toBe("passkey_missing");
+    expect((await confirmationState(auth, h)).state).toBe("passkey_required");
+  });
 });

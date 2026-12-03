@@ -441,3 +441,75 @@ describe("the caller's chat passkeys, GET /me/chat/passkeys and DELETE /me/chat/
     expect(flags.get(ME)).toBe(false);
   });
 });
+
+describe("the lost-everything reset and its history", () => {
+  const world = (stepUp: (passkeyOnly: boolean) => "fresh" | "passkey_required" | "passkey_missing") => {
+    const told: string[] = [];
+    const deleted: string[] = [];
+    const bound = new Set([STATE]);
+    const chat = createChat({
+      viewerOf: async () => ({ did: ME, sessionId: SESSION_ID }),
+      stepUp: async (_headers, options) => stepUp(options?.passkeyOnly === true),
+      takeChatReset: async (_headers, state) => bound.delete(state),
+      accounts: memoryStore(new Map([[ME, { localpart: LOCAL, state: "ready" }]])),
+      sign: async () => "sign-in-ticket",
+      server: {
+        endDevice: async () => expect.unreachable(),
+        forceResetTicket: async (localpart) => `force-reset-${localpart}`,
+        deleteHistory: async (localpart) => Boolean(deleted.push(localpart)),
+      },
+      tell: async (did, notice, topic) => void told.push(`${did} ${notice} ${topic}`),
+      count: async () => null,
+      now: () => new Date("2026-12-03T03:15:42.000Z"),
+    });
+    const app = internalApi(testDeps({ sessions: signedIn, chat }));
+    const ticket = async (body: object) => {
+      const response = await app.handle(
+        new Request("http://backend/me/chat/tickets", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ state: STATE, stepUp: true, ...body }),
+        }),
+      );
+      return { status: response.status, body: (await response.json()) as { ticket?: string; code?: string } };
+    };
+    const deleteHistory = async () => {
+      const response = await app.handle(new Request("http://backend/me/chat/history", { method: "DELETE" }));
+      return {
+        status: response.status,
+        code: response.status === 204 ? null : ((await response.json()) as { code: string }).code,
+      };
+    };
+    return { told, deleted, ticket, deleteHistory };
+  };
+
+  test("a force reset ticket takes the hop's own assertion once, is the erase key's, and is told to the inbox", async () => {
+    const { told, ticket } = world(() => "fresh");
+    expect(await ticket({ forceReset: true })).toEqual({ status: 201, body: { ticket: `force-reset-${LOCAL}` } });
+    expect(told).toEqual([`${ME} chat_key_reset 2026-12-03 03:15 UTC`]);
+    // Used up: a second one needs a new assertion, and nothing more is told.
+    expect((await ticket({ forceReset: true })).body.code).toBe("passkey_required");
+    expect(told).toHaveLength(1);
+  });
+
+  test("a force reset with no passkey to confirm with, or with reset too, signs nothing", async () => {
+    const missing = world(() => "passkey_missing");
+    expect((await missing.ticket({ forceReset: true })).body.code).toBe("passkey_missing");
+    const both = world(() => "fresh");
+    expect((await both.ticket({ forceReset: true, reset: true })).status).toBe(422);
+    expect([...missing.told, ...both.told]).toEqual([]);
+  });
+
+  test("deleting the history needs a fresh passkey assertion; another confirmation method does not count", async () => {
+    // A step-up by another method (TOTP, an email code): fresh, but not when only a passkey counts.
+    const otherMethod = world((passkeyOnly) => (passkeyOnly ? "passkey_required" : "fresh"));
+    expect(await otherMethod.deleteHistory()).toEqual({ status: 403, code: "passkey_required" });
+    const noPasskey = world(() => "passkey_missing");
+    expect(await noPasskey.deleteHistory()).toEqual({ status: 403, code: "passkey_missing" });
+    expect([...otherMethod.deleted, ...noPasskey.deleted, ...otherMethod.told]).toEqual([]);
+    const withPasskey = world(() => "fresh");
+    expect(await withPasskey.deleteHistory()).toEqual({ status: 204, code: null });
+    expect(withPasskey.deleted).toEqual([LOCAL]);
+    expect(withPasskey.told).toEqual([`${ME} chat_history_deleted 2026-12-03 03:15 UTC`]);
+  });
+});
