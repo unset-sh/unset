@@ -117,7 +117,11 @@ const SetupRelease = t.Object(
 const ChatId = t.String({ maxLength: 256 });
 /** What the reporter's browser decrypted; apps/api checks the reason and the rest again. */
 const ReportedLine = t.Object(
-  { mine: t.Boolean(), at: t.Integer({ minimum: 0 }), text: t.String({ minLength: 1, maxLength: 4000 }) },
+  {
+    mine: t.Boolean(),
+    at: t.Integer({ minimum: 0, maximum: 8_640_000_000_000_000 }),
+    text: t.String({ minLength: 1, maxLength: 4000 }),
+  },
   { additionalProperties: false },
 );
 const Report = t.Object(

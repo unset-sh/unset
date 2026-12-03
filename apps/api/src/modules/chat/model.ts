@@ -63,7 +63,7 @@ export const ChatServerUnavailable = Problem(503, ["chat_unavailable"]);
 /** What the reporter's browser decrypted; the composer holds 4000 characters. */
 const ReportedLine = closed({
   mine: t.Boolean(),
-  at: t.Integer({ minimum: 0 }),
+  at: t.Integer({ minimum: 0, maximum: 8_640_000_000_000_000 }),
   text: t.String({ minLength: 1, maxLength: 4000 }),
 });
 /** The door's `report` envelope, and beside it what the reporter chose to send: one message, up to 5 before it. */

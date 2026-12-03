@@ -693,6 +693,8 @@ describe("the routes behind the browser cookie", () => {
       (await post("/report", { deviceId, chatId: `@${"z".repeat(24)}:unset.cc`, ...report }, browser)).status,
     ).toBe(404);
     expect((await post("/block", { deviceId, chatId: `@${LOCAL}:elsewhere.example` }, browser)).status).toBe(404);
+    const late = { ...report, message: { ...report.message, at: 8_640_000_000_000_001 } };
+    expect((await post("/report", { deviceId, chatId, ...late }, browser)).status).toBe(400);
     expect(world.asked).toEqual([
       `block ${DID} ${LOCAL}`,
       `report ${DID} ${LOCAL} ${JSON.stringify(report)}`,
