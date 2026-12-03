@@ -126,7 +126,7 @@ const rowsOf = (frame: FrameLocator) =>
  * The box from its menu, unlocked: a new browser's box is locked ("Unlock your messages"), and its window unlocks with
  * the chat passkey (Figma desktop_locked, desktop_unlock). Unlocked, the box stays up on its conversation list.
  */
-async function readyBox(page: Page, shots?: string, recoveryKey?: string) {
+async function readyBox(page: Page, shots?: string) {
   const frame = box(page);
   const unlock = frame.getByRole("button", { name: "Unlock messages" });
   await expect(unlock.or(rowsOf(frame)).first()).toBeVisible();
@@ -134,20 +134,10 @@ async function readyBox(page: Page, shots?: string, recoveryKey?: string) {
   if (shots !== undefined) await page.screenshot({ path: `${FIGMA}${shots}_locked.png` });
   await unlock.click();
   const withPasskey = frame.getByRole("button", { name: "Unlock with passkey" });
-  const typed = frame.getByLabel("Recovery key");
-  await expect(withPasskey.or(typed).first()).toBeVisible();
-  if (recoveryKey !== undefined && (await typed.isVisible())) {
-    // Just after setup the unset.sh step-up is still fresh, and it gates the box's sign-in (the API's chat ticket)
-    // with no chat passkey prompt, so no PRF unwraps the key: the box asks for it, then offers a passkey.
-    await typed.fill(recoveryKey);
-    await frame.getByRole("button", { name: "Unlock messages" }).click();
-    await frame.getByRole("button", { name: "Later" }).click();
-  } else {
-    await expect(frame.getByRole("button", { name: "Use recovery key" })).toBeVisible();
-    if (shots !== undefined) await page.screenshot({ path: `${FIGMA}${shots}_unlock.png` });
-    await withPasskey.click();
-    await expect(withPasskey).toBeHidden();
-  }
+  await expect(frame.getByRole("button", { name: "Use recovery key" })).toBeVisible();
+  if (shots !== undefined) await page.screenshot({ path: `${FIGMA}${shots}_unlock.png` });
+  await withPasskey.click();
+  await expect(withPasskey).toBeHidden();
   await expect(rowsOf(frame)).toBeVisible();
   await expect(page.locator(IFRAME)).toBeVisible();
 }
@@ -193,7 +183,8 @@ async function setUpChat(member: Member, name: string) {
   await page.goto(`${WEB}/home`);
   await expect(page.getByRole("link", { name: "Messages", exact: true })).toBeVisible();
   await openBox(page);
-  await readyBox(page, undefined, member.recoveryKey);
+  // Right after setup the unset.sh step-up is still fresh, and the box still asks for the chat passkey (Alex).
+  await readyBox(page);
 }
 
 test.describe.configure({ mode: "serial" });
@@ -249,10 +240,18 @@ async function choosePrivacy(member: Member, level: string) {
   await expect(member.page.getByLabel(level)).toBeChecked();
 }
 
-/** Presses Message on the open profile; the box opens that chat's window, signing in first on a fresh page. */
+/**
+ * Presses Message on the open profile; the box opens that chat's window, signing in first on a fresh page. A member
+ * with a chat passkey confirms it in the window first (the door gates each sign-in with it).
+ */
 async function openChatWith(member: Member) {
   await member.page.getByRole("link", { name: "Message", exact: true }).click();
-  await expect(box(member.page).getByRole("button", { name: "Minimise conversation" })).toBeVisible();
+  const frame = box(member.page);
+  const minimise = frame.getByRole("button", { name: "Minimise conversation" });
+  const withPasskey = frame.getByRole("button", { name: "Unlock with passkey" });
+  await expect(minimise.or(withPasskey).first()).toBeVisible();
+  if (await withPasskey.isVisible()) await withPasskey.click();
+  await expect(minimise).toBeVisible();
 }
 
 test("3. A messages B from B's profile; B accepts; they talk; the badge on unset.sh counts", async () => {
@@ -272,6 +271,7 @@ test("3. A messages B from B's profile; B accepts; they talk; the badge on unset
 
   await b.page.goto(`${WEB}/home`);
   await openBox(b.page);
+  await readyBox(b.page);
   const boxB = box(b.page);
   await boxB.getByRole("button", { name: /wants to message you/i }).click();
   await boxB.getByRole("button", { name: "Accept" }).click();
