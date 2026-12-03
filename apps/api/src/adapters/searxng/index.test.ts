@@ -25,6 +25,26 @@ describe("SearXNG web search", () => {
     expect(results?.[2]).toEqual({ title: "R0", url: "https://r0.example/", snippet: "" });
   });
 
+  test("drops unwrapped engine redirects and repeats of a page, and shows markup as plain text", () => {
+    const results = resultsOf({
+      results: [
+        { title: "A - Wikipedia", url: "http://go/v1/Ac456q87GCElaxERGAHK", content: "short" },
+        { title: "A - Wikipedia", url: "https://en.wikipedia.org/wiki/A", content: "The letter" },
+        { title: "A again", url: "https://www.en.wikipedia.org/wiki/A/#history" },
+        { title: "Local", url: "http://localhost:3000/" },
+        {
+          title: "A &amp; B",
+          url: "https://www.merriam-webster.com/dictionary/a",
+          content: "Starting With <span class='mwtparahw'>a</span>\n &lt;b&gt;",
+        },
+      ],
+    });
+    expect(results).toEqual([
+      { title: "A - Wikipedia", url: "https://en.wikipedia.org/wiki/A", snippet: "The letter" },
+      { title: "A & B", url: "https://www.merriam-webster.com/dictionary/a", snippet: "Starting With a <b>" },
+    ]);
+  });
+
   test("an answer with no results list is out of contract", () => {
     expect(resultsOf({})).toBeNull();
     expect(resultsOf(null)).toBeNull();
