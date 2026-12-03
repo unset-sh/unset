@@ -27,7 +27,7 @@
 </script>
 
 <script lang="ts">
-	import { cn, type WithElementRef } from "$lib/utils.js";
+	import { cn, inlineStyle, type WithElementRef } from "$lib/utils.js";
 	import type { HTMLAttributes } from "svelte/elements";
 
 	let {
@@ -59,7 +59,7 @@
 			{code || newline}
 		{:else if code?.length}
 			{#each code as token, index (index)}
-				<span style={token.style} class={token.class}>{token.content}</span>
+				<span {@attach inlineStyle(token.style)} class={token.class}>{token.content}</span>
 			{/each}
 		{:else if code}
 			{newline}

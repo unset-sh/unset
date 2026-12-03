@@ -1709,6 +1709,7 @@ describe("route access", () => {
     "POST /chat-door/space-copies/status": { envelope: "a.b" },
     "POST /chat-door/space-copies": { envelope: "a.b", file: "AAAA", keyCount: 1 },
     "POST /chat-door/space-copies/read": { envelope: "a.b" },
+    "POST /chat-door/media/delete": { envelope: "a.b" },
   };
   const call = (app: ReturnType<typeof internalApi>, route: string) => {
     const [method, path] = route.split(" ") as [string, string];
