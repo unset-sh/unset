@@ -27,6 +27,7 @@ import {
 import type { AudiencePagesPort, MembersPort, PrivatePagesPort, ProfilesPort, PublicProfilesPort } from "./service.ts";
 import { isAudience } from "../../domains/profile/audience.ts";
 import type { PublicCard } from "../../domains/profile/public-page.ts";
+import type { GraphPort } from "../graph/service.ts";
 
 export type ProfileDeps = {
   readonly sessions: Pick<SessionsPort, "current">;
@@ -39,6 +40,8 @@ export type ProfileDeps = {
   readonly authorizer: Authorizer;
   readonly members: MembersPort;
   readonly audiencePages: AudiencePagesPort;
+  /** Whether the owner blocked the viewer, read from the owner's private space with the owner's grant. */
+  readonly graph: Pick<GraphPort, "safety">;
 };
 
 export function profileRoutes({
@@ -50,6 +53,7 @@ export function profileRoutes({
   authorizer,
   members,
   audiencePages,
+  graph,
 }: ProfileDeps) {
   return new Elysia({ name: "profile" })
     .use(authz({ sessions, authorizer }))
@@ -214,6 +218,14 @@ export function profileRoutes({
             const extra = await privatePages.read(owner, (ref) => cardVisibility(visibility, ref.visibility) === as);
             if (!extra.ok) return status(503, problem(503, "pds_unreachable"));
             return { ...shown, cards: [...(visibility === "public" ? result.cards : []), ...extra.cards] };
+          }
+          // Someone the owner blocked sees what a visitor sees. Blocks that cannot be read count as a block.
+          if (viewer !== null && !isOwner) {
+            const read = await graph.safety(owner, viewer.did as Did).catch(() => null);
+            if (read?.ok !== true || read.value.blocked)
+              return visibility === "public"
+                ? { ...shown, cards: [...result.cards] }
+                : { ...shown, cards: [], restricted: true as const };
           }
           // A page for followers, friends or the people chosen is read from that audience's space as the viewer: the
           // owner's space host admits them or not. The owner reads their own below.

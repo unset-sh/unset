@@ -178,9 +178,20 @@ describe("who sees the page and its private cards", () => {
     },
   });
   const signedInMembers = new Set(["read_signed_in", "read"]);
-  const as = async (viewer: string | null, visibility: "public" | "signed-in" | "owner-only", asked: string[] = []) => {
+  const as = async (
+    viewer: string | null,
+    visibility: "public" | "signed-in" | "owner-only",
+    asked: string[] = [],
+    blocks: "none" | "blocked" | "unreadable" = "none",
+  ) => {
     const app = internalApi(
       testDeps({
+        graph: {
+          safety: async () =>
+            blocks === "unreadable"
+              ? { ok: false, failure: "pds_unreachable" }
+              : { ok: true, value: { blocked: blocks === "blocked", muted: false } },
+        } as never,
         publicProfiles: { read: read(visibility) },
         discoverability: noChoices,
         privatePages: space(asked),
@@ -210,6 +221,13 @@ describe("who sees the page and its private cards", () => {
 
   test("the owner sees every card", async () => {
     expect((await as(DID, "owner-only")).cards).toEqual([NOTE, MEMBERS, MINE]);
+  });
+
+  test("someone the owner blocked sees only the public cards, and no signed-in page; unreadable blocks count", async () => {
+    expect((await as(BOB, "public", [], "blocked")).cards).toEqual([NOTE]);
+    expect(await as(BOB, "signed-in", [], "blocked")).toMatchObject({ cards: [], restricted: true });
+    expect((await as(BOB, "public", [], "unreadable")).cards).toEqual([NOTE]);
+    expect((await as(DID, "owner-only", [], "blocked")).cards).toEqual([NOTE, MEMBERS, MINE]);
   });
 
   test("a page kept from the caller shows its profile and no cards", async () => {
