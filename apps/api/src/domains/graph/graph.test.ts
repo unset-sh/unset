@@ -13,6 +13,8 @@ function world(chatKeeps = true) {
   const lists = new Map<string, Set<string>>(); // did type
   const told: string[] = [];
   const chat: string[] = [];
+  const gone = new Set<string>(); // members whose grant ended
+  const ended = Promise.resolve({ ok: false as const, failure: "session_ended" as const });
   let clock = 0;
   let key = 0;
   const ok = <T>(value: T) => Promise.resolve({ ok: true as const, value });
@@ -23,7 +25,8 @@ function world(chatKeeps = true) {
   };
   const ports: GraphPorts = {
     own: {
-      get: (did, c, r) => ok(own.has(`${did} ${c} ${r}`) ? { value: own.get(`${did} ${c} ${r}`) } : null),
+      get: (did, c, r) =>
+        gone.has(did) ? ended : ok(own.has(`${did} ${c} ${r}`) ? { value: own.get(`${did} ${c} ${r}`) } : null),
       list: (did, c) =>
         ok(
           [...own]
@@ -39,8 +42,8 @@ function world(chatKeeps = true) {
     },
     members: {
       ensure: (did, type) => ok(`at:space/${did}/${type}/self`),
-      add: (did, type, dids) => ok(dids.forEach((d) => list(did, type).add(d))),
-      remove: (did, type, dids) => ok(dids.forEach((d) => list(did, type).delete(d))),
+      add: (did, type, dids) => (gone.has(did) ? ended : ok(dids.forEach((d) => list(did, type).add(d)))),
+      remove: (did, type, dids) => (gone.has(did) ? ended : ok(dids.forEach((d) => list(did, type).delete(d)))),
       list: (did, type) => ok([...list(did, type)]),
       bar: (did, dids) => ok(dids.forEach((d) => list(did, "barred").add(d))),
     },
@@ -68,7 +71,7 @@ function world(chatKeeps = true) {
     newKey: () => `k${key++}`,
     now: () => `2026-12-02T00:00:${String(clock++).padStart(2, "0")}Z`,
   };
-  return { graph: createGraph(ports), list, own, told, chat };
+  return { graph: createGraph(ports), list, own, told, chat, gone };
 }
 
 describe("follows", () => {
@@ -88,6 +91,18 @@ describe("follows", () => {
     expect(await graph.end(A, B, "follow")).toEqual({ ok: true, value: undefined });
     expect([...list(B, "sh.unset.space.followers")]).toEqual([]);
     expect(await graph.side(A, B, "follow")).toEqual({ ok: true, value: "none" });
+  });
+
+  test("a member whose grant ended cannot be followed, never ending the caller's session, and can still be unfollowed", async () => {
+    const { graph, list, gone } = world();
+    await graph.ask(A, B, "follow");
+    gone.add(C);
+    expect(await graph.ask(A, C, "follow")).toEqual({ ok: false, failure: "inbox_missing" });
+    gone.add(B);
+    expect(await graph.end(A, B, "follow")).toEqual({ ok: true, value: undefined });
+    expect(await graph.side(A, B, "follow")).toEqual({ ok: true, value: "none" });
+    gone.delete(B);
+    expect([...list(B, "sh.unset.space.followers")]).toEqual([A]);
   });
 
   test("a member who blocked someone cannot be followed by them", async () => {
@@ -150,6 +165,24 @@ describe("blocks and mutes", () => {
     await graph.unblock(A, B);
     expect(await graph.safety(A, B)).toEqual({ ok: true, value: { blocked: false, muted: false } });
     expect(await graph.side(A, B, "friend")).toEqual({ ok: true, value: "none" });
+  });
+
+  test("blocking someone the member follows takes the member off their followers too", async () => {
+    const { graph, list } = world();
+    await graph.ask(A, B, "follow");
+    expect([...list(B, "sh.unset.space.followers")]).toEqual([A]);
+    await graph.block(A, B);
+    expect([...list(B, "sh.unset.space.followers")]).toEqual([]);
+  });
+
+  test("blocking someone who never followed tells them nothing", async () => {
+    const { graph, told } = world();
+    await graph.block(A, B);
+    expect(told).toEqual([]);
+    const follower = world();
+    await follower.graph.ask(B, A, "follow");
+    await follower.graph.block(A, B);
+    expect(follower.told).toContain(`follower_removed ${A} -> ${B}`);
   });
 
   test("a block is kept on the chat side and an unblock clears it; a chat side not kept fails, to be repeated", async () => {

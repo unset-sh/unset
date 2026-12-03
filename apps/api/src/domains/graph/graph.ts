@@ -116,6 +116,10 @@ const field = (value: unknown, key: string): unknown =>
 const stateOf = (value: unknown): State =>
   field(value, "state") === "accepted" || field(value, "state") === undefined ? "accepted" : "pending";
 const fail = (failure: Failure) => ({ ok: false as const, failure });
+/** A failure on the other account's grant: their sign-in ended or lacks the scope, which says nothing of the caller's. */
+const grantGone = (failure: Failure) => failure === "session_ended" || failure === "scope_missing";
+/** The caller's answer for a step taken with the other account's grant. */
+const theirs = (failure: Failure): Failure => (grantGone(failure) ? "inbox_missing" : failure);
 const OK = { ok: true as const, value: undefined };
 
 export type Request = { readonly did: Did; readonly kind: Kind; readonly createdAt: string };
@@ -142,13 +146,19 @@ export function createGraph(ports: GraphPorts) {
   async function follow(me: Did, other: Did): Promise<Outcome<State>> {
     if (!(await ports.isMember(other))) return fail("inbox_missing");
     const blocked = await own.get(other, BLOCK, me);
-    if (!blocked.ok) return fail(blocked.failure);
+    if (!blocked.ok) return fail(theirs(blocked.failure));
     if (blocked.value !== null) return fail("blocked");
     const current = await side(me, other, "follow");
     if (!current.ok) return current;
     if (current.value === "accepted") return current;
     const admitted = await members.add(other, "sh.unset.space.followers", [me]);
-    if (!admitted.ok) return fail(admitted.failure);
+    if (!admitted.ok) return fail(theirs(admitted.failure));
+    // A block made while this follow was on its way removed the member before the add landed: read it again.
+    const since = await own.get(other, BLOCK, me);
+    if (!since.ok || since.value !== null) {
+      await members.remove(other, "sh.unset.space.followers", [me]);
+      return fail(since.ok ? "blocked" : theirs(since.failure));
+    }
     const kept = await own.put(me, FOLLOW, other, {
       $type: FOLLOW,
       subject: other,
@@ -227,9 +237,10 @@ export function createGraph(ports: GraphPorts) {
       const current = await side(me, other, kind);
       if (!current.ok) return current;
       if (kind === "follow" && current.value === "accepted") {
-        // Off the followers list at once, with `other`'s grant; the notice keeps any other app in step.
+        // Off the followers list at once, with `other`'s grant; the notice keeps any other app in step. With that grant
+        // gone, the follow still ends on the member's side.
         const dropped = await members.remove(other, "sh.unset.space.followers", [me]);
-        if (!dropped.ok) return fail(dropped.failure);
+        if (!dropped.ok && !grantGone(dropped.failure)) return fail(dropped.failure);
       }
       const withdrawn = await foreign.remove(me, spaceOf(other, INBOX), REQUEST[kind], "self");
       if (!withdrawn.ok && withdrawn.failure !== "failed") return fail(withdrawn.failure);
@@ -284,8 +295,8 @@ export function createGraph(ports: GraphPorts) {
     },
 
     /**
-     * The member's inbox, read now: requests not yet answered (an open account's follow requests are approved on
-     * the way), and the notices others left, which bring the member's own records up to date.
+     * The member's inbox, read now: friend requests not yet answered (follow requests left by an older version are
+     * approved on the way), and the notices others left, which bring the member's own records up to date.
      */
     async inbox(me: Did): Promise<Outcome<{ requests: Request[]; notices: Notice[] }>> {
       const made = await members.ensure(me, INBOX);
@@ -293,8 +304,6 @@ export function createGraph(ports: GraphPorts) {
       const space = spaceOf(me, INBOX);
       const writers = await reader.writers(me, space);
       if (!writers.ok) return fail(writers.reason === "unavailable" ? "pds_unreachable" : "failed");
-      // Follows need no answer: a request left by an older version is approved on the way.
-      const open = true;
       const shut = await hidden(me);
       if (!shut.ok) return shut;
       const { blocked, muted } = shut.value;
@@ -311,7 +320,7 @@ export function createGraph(ports: GraphPorts) {
           const answered = await own.get(me, ANSWER, `${kind}:${writer}`);
           const at = answered.ok && answered.value !== null ? field(answered.value.value, "createdAt") : undefined;
           if (typeof at === "string" && at >= createdAt) continue;
-          if (kind === "follow" && open) {
+          if (kind === "follow") {
             await this.answer(me, writer, "follow", true);
             continue;
           }
@@ -353,16 +362,21 @@ export function createGraph(ports: GraphPorts) {
       if (!kept.ok) return fail(kept.failure);
       const barred = await members.bar(me, [other]);
       if (!barred.ok) return fail(barred.failure);
+      const followers = await members.list(me, "sh.unset.space.followers");
       for (const type of ["sh.unset.space.followers", "sh.unset.space.friends", "sh.unset.space.chosen"] as const) {
         const dropped = await members.remove(me, type, [other]);
         if (!dropped.ok) return fail(dropped.failure);
       }
-      await notify(me, other, "follower-removed");
+      // Only a follower is told: anyone else would learn of the block from a notice about nothing.
+      if (followers.ok && followers.value.includes(other)) await notify(me, other, "follower-removed");
       for (const kind of ["follow", "friend"] as const) {
         const current = await side(me, other, kind);
         if (!current.ok) return current;
         if (current.value === "none") continue;
         await foreign.remove(me, spaceOf(other, INBOX), REQUEST[kind], "self");
+        // Off their followers list as `end` does; their grant may be gone, and the block bars the member anyway.
+        if (kind === "follow" && current.value === "accepted")
+          await members.remove(other, "sh.unset.space.followers", [me]);
         if (current.value === "accepted") await notify(me, other, kind === "follow" ? "follow-ended" : "friend-ended");
         const removed = await own.remove(me, SIDE[kind], other);
         if (!removed.ok) return fail(removed.failure);
