@@ -252,8 +252,8 @@
     </form>
     <noscript><p class="m-0 text-sm text-muted-foreground">Adding a passkey needs JavaScript.</p></noscript>
     <p class="m-0 text-sm text-muted-foreground">
-      Your password manager may list a passkey for {site} that isn't here, such as one from an account you deleted. It
-      no longer works, and you can delete it there.
+      Your password manager may list a passkey for {site} that isn't here, such as one from an account you deleted. It no
+      longer works, and you can delete it there.
     </p>
   </Card.Footer>
 </Card.Root>
@@ -263,8 +263,9 @@
     <Card.Header>
       <Card.Title><h2 id="chat-passkeys-title">Chat passkeys</h2></Card.Title>
       <Card.Description>
-        Chat passkeys unlock your messages{#if chatSite !== null} on {chatSite}{/if}. They are separate from the
-        passkeys above, so your password manager lists them under their own site. Your recovery key is the backup.
+        Chat passkeys unlock your messages{#if chatSite !== null}
+          on {chatSite}{/if}. They are separate from the passkeys above, so your password manager lists them under their
+        own site. Your recovery key is the backup.
       </Card.Description>
     </Card.Header>
     <Card.Content>

@@ -103,39 +103,39 @@
       <!-- The two views of the member's own page: each is a link, and the one showing is marked as the current page.
            A segmented control: the current view rises off its track as brand's tabs do (accent/card track, card/muted segment), never secondary on muted. -->
       <div class="flex shrink-0 flex-col items-end gap-1.5">
-      <nav
-        aria-label="Page view"
-        data-view-switch
-        class="bg-accent dark:bg-card flex shrink-0 gap-0.5 rounded-md p-0.5"
-      >
-        <Button
-          href={resolve("/(app)/me/@[actor=actor]", { actor: ownPage })}
-          variant="ghost"
-          size="sm"
-          class={segment}
-          aria-current={previewing ? undefined : "page"}><Icon name="edit" size={16} />Edit</Button
+        <nav
+          aria-label="Page view"
+          data-view-switch
+          class="bg-accent dark:bg-card flex shrink-0 gap-0.5 rounded-md p-0.5"
         >
-        <Button
-          href="{resolve('/(app)/me/@[actor=actor]', { actor: ownPage })}?view=public"
-          variant="ghost"
-          size="sm"
-          class={segment}
-          aria-current={previewing ? "page" : undefined}><Icon name="show" size={16} />Preview</Button
-        >
-      </nav>
-      {#if previewing && previewAs !== undefined}
-        <nav aria-label="Preview as" class="flex flex-wrap items-center justify-end gap-0.5 text-xs">
-          <span class="text-muted-foreground me-1">As</span>
-          {#each previewAs as option (option.audience)}
-            <a
-              href="{resolve('/(app)/me/@[actor=actor]', { actor: ownPage })}?view=public&as={option.audience}"
-              aria-current={option.current ? "page" : undefined}
-              class="rounded px-1.5 py-0.5 text-muted-foreground no-underline hover:text-foreground aria-[current=page]:bg-muted aria-[current=page]:font-medium aria-[current=page]:text-foreground"
-              >{option.label}</a
-            >
-          {/each}
+          <Button
+            href={resolve("/(app)/me/@[actor=actor]", { actor: ownPage })}
+            variant="ghost"
+            size="sm"
+            class={segment}
+            aria-current={previewing ? undefined : "page"}><Icon name="edit" size={16} />Edit</Button
+          >
+          <Button
+            href="{resolve('/(app)/me/@[actor=actor]', { actor: ownPage })}?view=public"
+            variant="ghost"
+            size="sm"
+            class={segment}
+            aria-current={previewing ? "page" : undefined}><Icon name="show" size={16} />Preview</Button
+          >
         </nav>
-      {/if}
+        {#if previewing && previewAs !== undefined}
+          <nav aria-label="Preview as" class="flex flex-wrap items-center justify-end gap-0.5 text-xs">
+            <span class="text-muted-foreground me-1">As</span>
+            {#each previewAs as option (option.audience)}
+              <a
+                href="{resolve('/(app)/me/@[actor=actor]', { actor: ownPage })}?view=public&as={option.audience}"
+                aria-current={option.current ? "page" : undefined}
+                class="rounded px-1.5 py-0.5 text-muted-foreground no-underline hover:text-foreground aria-[current=page]:bg-muted aria-[current=page]:font-medium aria-[current=page]:text-foreground"
+                >{option.label}</a
+              >
+            {/each}
+          </nav>
+        {/if}
       </div>
     {/if}
   </header>
