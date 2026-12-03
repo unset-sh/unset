@@ -917,5 +917,10 @@ describe("what the public listener serves", () => {
     expect(reset.headers.get("location")).toMatch(
       new RegExp(`^${WEB}/chat/sign-in\\?state=[A-Za-z0-9_-]{43}&step-up&reset$`),
     );
+    const forceReset = await app.handle(new Request(`${ORIGIN}/sign-in?return=/setup&force-reset`));
+    expect(forceReset.headers.get("location")).toMatch(
+      new RegExp(`^${WEB}/chat/sign-in\\?state=[A-Za-z0-9_-]{43}&step-up&force-reset$`),
+    );
+    expect((await app.handle(new Request(`${ORIGIN}/sign-in?return=/setup&reset&force-reset`))).status).toBe(400);
   });
 });

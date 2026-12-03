@@ -212,21 +212,27 @@ export function createDoor(deps: DoorDeps) {
         "/sign-in",
         // `step-up`: the member chose their recovery key, so unset.sh asks for its own passkey step-up. `reset`: "Start
         // setup again", which also needs a second, step-up ticket for the cross-signing reset (resetAuth).
+        // `force-reset`: "Lost your passkey and recovery key?", whose second ticket the page takes to the homeserver
+        // itself (Synapse's `org.unset.force_reset`); the door never sees it.
         {
           query: t.Object({
             return: t.Optional(t.String({ maxLength: 512 })),
             "step-up": t.Optional(t.String({ maxLength: 0 })),
             reset: t.Optional(t.String({ maxLength: 0 })),
+            "force-reset": t.Optional(t.String({ maxLength: 0 })),
           }),
         },
         ({ query, cookie, redirect, status }) => {
           const back = query.return ?? "/";
           if (!RETURN_PATH.test(back) || back.startsWith("/sign-in")) return status(400, { code: "bad_return" });
+          if (query.reset !== undefined && query["force-reset"] !== undefined)
+            return status(400, { code: "bad_return" });
+          const second =
+            query.reset !== undefined ? "reset" : query["force-reset"] !== undefined ? "force-reset" : null;
           const state = newValue();
           cookie[STATE_COOKIE]?.set({ value: state, ...cookieFor(false, HOP_S, "lax") });
           cookie[RETURN_COOKIE]?.set({ value: encodeURIComponent(back), ...cookieFor(false, HOP_S, "lax") });
-          const reset = query.reset !== undefined;
-          const stepUp = `${query["step-up"] === undefined && !reset ? "" : "&step-up"}${reset ? "&reset" : ""}`;
+          const stepUp = `${query["step-up"] === undefined && second === null ? "" : "&step-up"}${second === null ? "" : `&${second}`}`;
           return redirect(`${webOrigin}/chat/sign-in?state=${state}${stepUp}`, 303);
         },
       )

@@ -17,7 +17,7 @@
   import type { AddOutcome } from "./core/passkey-unlock.ts";
   import { unreadChats } from "./core/conversations.ts";
   import { type DockLayout, webOriginOf } from "./core/dock.ts";
-  import { setupReturn, wantsNewKey } from "./core/sign-in.ts";
+  import { setupReturn, wantsStep } from "./core/sign-in.ts";
   import Conversations from "#lib/components/chat/conversations.svelte";
   import DockMenu from "#lib/components/chat/dock-menu.svelte";
   import DockWindow from "#lib/components/chat/dock-window.svelte";
@@ -36,6 +36,14 @@
   let left = false;
   let explaining = $state(false);
   let askingNewKey = $state(false);
+  /** "Unlock older messages with an old recovery key", and what the last try came to. */
+  let askingOldKey = $state(false);
+  let oldKey = $state("");
+  let oldKeyBusy = $state(false);
+  let oldKeyOutcome = $state<"unlocked" | "wrong_key" | "failed" | null>(null);
+  /** "Lost your passkey and recovery key?": what a reset means, before its hop. */
+  let explainingLost = $state(false);
+  let lostOffered = false;
   let typedKey = $state("");
   let typing = $state(false);
   let unlockProblem: Exclude<UnlockOutcome, "unlocked"> | null = $state(null);
@@ -157,10 +165,16 @@
   onMount(() => {
     if (!dock) {
       return void bootTab((next) => {
-        // Security settings' "Get a new recovery key" lands at /setup?step=new-key: asked once, when the chat is ready.
+        // Security settings' "Get a new recovery key" lands at /setup?step=new-key, "Unlock older messages" at
+        // ?step=old-key: asked once, when the chat is ready. The box's "Lost your passkey…" opens ?step=lost.
         if (next.kind === "ready" && !newKeyOffered) {
           newKeyOffered = true;
-          askingNewKey = wantsNewKey(window.location);
+          askingNewKey = wantsStep(window.location, "new-key");
+          askingOldKey = wantsStep(window.location, "old-key");
+        }
+        if ((next.kind === "locked" || next.kind === "passkey") && !lostOffered) {
+          lostOffered = true;
+          explainingLost = wantsStep(window.location, "lost");
         }
         view = next;
       });
@@ -203,7 +217,7 @@
 </script>
 
 <main class={dock ? "relative flex h-dvh flex-col" : "flex min-h-dvh flex-col"} data-state={view.kind}>
-  {#if view.kind === "ready" && !askingNewKey && !(back !== null && empty)}
+  {#if view.kind === "ready" && !askingNewKey && !askingOldKey && !(back !== null && empty)}
     <Conversations
       conversations={view.conversations}
       names={view.names}
@@ -215,6 +229,7 @@
     />
     {#if !dock}
       <footer class="mx-auto flex w-full max-w-3xl justify-end p-4">
+        <Button variant="ghost" onclick={() => (askingOldKey = true)}>Unlock older messages</Button>
         <Button variant="ghost" onclick={() => (askingNewKey = true)}>Get a new recovery key</Button>
       </footer>
     {/if}
@@ -241,8 +256,122 @@
 
 {#snippet messagesTitle()}Messages{/snippet}
 
+{#snippet lostLink()}
+  {#if dock}
+    <a class="text-sm text-muted-foreground underline" href="/setup?step=lost" target="_blank" rel="noopener"
+      >Lost your passkey and recovery key?</a
+    >
+  {:else if (view.kind === "locked" || view.kind === "passkey") && view.lost !== undefined}
+    <Button variant="link" class="h-auto px-0 text-muted-foreground" onclick={() => (explainingLost = true)}
+      >Lost your passkey and recovery key?</Button
+    >
+  {/if}
+{/snippet}
+
 {#snippet screen()}
-  {#if view.kind === "ready" && askingNewKey}
+  {#if (view.kind === "locked" || view.kind === "passkey") && explainingLost && view.lost !== undefined}
+    <SetupScreen
+      eyebrow="Messages · Start over"
+      title="Start over with a new recovery key?"
+      text="If you've lost your recovery key and every chat passkey, you can reset your messages key."
+    >
+      <ul class="m-0 flex list-disc flex-col gap-2 ps-5 text-sm">
+        <li>Your old messages stay locked until you enter your old recovery key. If you find it later, they unlock.</li>
+        <li>People you've chatted with will see that your security key changed.</li>
+        <li>
+          You'll confirm it's you on unset.sh, and we'll put a notice in your inbox, so you'll know if it wasn't you.
+        </li>
+      </ul>
+      {#snippet actions()}
+        <Button size="lg" onclick={() => (view.kind === "locked" || view.kind === "passkey") && view.lost?.()}
+          >Continue</Button
+        >
+        <Button size="lg" variant="ghost" onclick={() => (explainingLost = false)}>Cancel</Button>
+      {/snippet}
+    </SetupScreen>
+  {:else if view.kind === "lost_confirm"}
+    <SetupScreen
+      eyebrow="Messages · Start over"
+      title="Reset your messages key?"
+      text="You confirmed it's you. Resetting gives you a new recovery key to save next."
+    >
+      <Feedback
+        title="Your old messages stay locked"
+        text="They stay locked until you enter your old recovery key. People you've chatted with will see that your security key changed."
+      />
+      {#snippet actions()}
+        <Button size="lg" onclick={() => view.kind === "lost_confirm" && view.reset()}>Reset and get a new key</Button>
+        {#if home !== null}
+          <Button size="lg" variant="ghost" href={home}>Cancel</Button>
+        {/if}
+      {/snippet}
+    </SetupScreen>
+  {:else if view.kind === "ready" && askingOldKey}
+    <SetupScreen
+      eyebrow="Messages · Older messages"
+      title="Unlock older messages"
+      text="Enter a recovery key you used before a reset. The messages it locked open here, and then open with your current key too."
+    >
+      <form
+        id="old-key"
+        class="flex flex-col gap-4"
+        onsubmit={async (event) => {
+          event.preventDefault();
+          if (view.kind !== "ready" || oldKeyBusy) return;
+          oldKeyBusy = true;
+          oldKeyOutcome = await view.oldKey(oldKey);
+          oldKeyBusy = false;
+          if (oldKeyOutcome === "unlocked") oldKey = "";
+        }}
+      >
+        <Input
+          id="old-key-input"
+          name="old-recovery-key"
+          type="password"
+          aria-label="Old recovery key"
+          placeholder="Old recovery key"
+          class="font-mono"
+          autocomplete="off"
+          spellcheck="false"
+          required
+          aria-invalid={oldKeyOutcome === "wrong_key"}
+          aria-describedby={oldKeyOutcome === null ? undefined : "old-key-outcome"}
+          bind:value={oldKey}
+        />
+        {#if oldKeyOutcome !== null}
+          <div id="old-key-outcome">
+            <Feedback
+              live
+              title={oldKeyOutcome === "unlocked"
+                ? "Older messages unlocked"
+                : oldKeyOutcome === "wrong_key"
+                  ? "That key didn't open any older messages"
+                  : "Your older messages are still locked"}
+              text={oldKeyOutcome === "unlocked"
+                ? "They now open with your current key too. Have another old key? Enter it as well."
+                : oldKeyOutcome === "wrong_key"
+                  ? "Check the key, or try another one you used before."
+                  : "Something went wrong. Try again in a moment."}
+            />
+          </div>
+        {/if}
+      </form>
+      {#snippet actions()}
+        <Button size="lg" type="submit" form="old-key" disabled={oldKeyBusy}>
+          {oldKeyBusy ? "Unlocking…" : "Unlock older messages"}
+        </Button>
+        <Button
+          size="lg"
+          variant="ghost"
+          href={back ?? undefined}
+          onclick={() => {
+            askingOldKey = false;
+            oldKeyOutcome = null;
+          }}>Done</Button
+        >
+      {/snippet}
+    </SetupScreen>
+  {:else if view.kind === "ready" && askingNewKey}
     <!-- A screen of its own, not ui's alert-dialog: bits-ui sets inline styles, which this page's rules refuse. -->
     <SetupScreen
       eyebrow="Messages · New key"
@@ -488,6 +617,7 @@
             Use recovery key
           </Button>
         </div>
+        {@render lostLink()}
       {/snippet}
     </SetupScreen>
   {:else if view.kind === "locked"}
@@ -527,6 +657,7 @@
         <Button size="lg" type="submit" form="unlock" disabled={unlocking}>
           {unlocking ? "Unlocking…" : "Unlock messages"}
         </Button>
+        {@render lostLink()}
       {/snippet}
     </SetupScreen>
   {:else if view.kind === "open_elsewhere"}

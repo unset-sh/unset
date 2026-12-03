@@ -2,9 +2,17 @@
 // signing keys, the vault and the backup; this file decides when to call it and holds the key in memory only while a
 // call needs it, as Element does (element-web v1.12.35 InitialCryptoSetupStore.ts, ChangeRecoveryKeyBody.tsx,
 // SecurityManager.ts). No offline (dehydrated) device: the server has MSC3814 off (private chat design, fix 2).
+import { decodeBase64 } from "matrix-js-sdk/lib/base64.js";
+import type { CryptoBackend } from "matrix-js-sdk/lib/common-crypto/CryptoBackend.js";
 import { type CryptoApi, type CryptoCallbacks, decodeRecoveryKey } from "matrix-js-sdk/lib/crypto-api/index.js";
-import type { GeneratedSecretStorageKey } from "matrix-js-sdk/lib/crypto-api/index.js";
+import type {
+  GeneratedSecretStorageKey,
+  KeyBackupInfo,
+  KeyBackupRoomSessions,
+} from "matrix-js-sdk/lib/crypto-api/index.js";
 import { type MatrixClient, MatrixError, Method } from "matrix-js-sdk/lib/matrix.js";
+import type { SecretStorageKeyDescriptionAesV1 } from "matrix-js-sdk/lib/secret-storage.js";
+import decryptAESSecretStorageItem from "matrix-js-sdk/lib/utils/decryptAESSecretStorageItem.js";
 import type { UnlockOutcome } from "../core/chat.ts";
 
 export type KeyFacts = {
@@ -102,15 +110,38 @@ async function vaultOnServer(
   return { defaultKey: keyId, complete };
 }
 
+const accountDataPath = (userId: string, type: string) =>
+  `/user/${encodeURIComponent(userId)}/account_data/${encodeURIComponent(type)}`;
+
 async function accountData(client: MatrixClient, userId: string, type: string) {
-  const path = `/user/${encodeURIComponent(userId)}/account_data/${encodeURIComponent(type)}`;
   try {
-    return await client.http.authedRequest<Record<string, unknown>>(Method.Get, path);
+    return await client.http.authedRequest<Record<string, unknown>>(Method.Get, accountDataPath(userId, type));
   } catch (e) {
     if (e instanceof MatrixError && e.errcode === "M_NOT_FOUND") return null;
     throw e;
   }
 }
+
+const putAccountData = (client: MatrixClient, userId: string, type: string, content: object) =>
+  client.http.authedRequest(Method.Put, accountDataPath(userId, type), undefined, content);
+
+/**
+ * Every vault a lost-everything reset replaced, with the backup version its key opens, so an old recovery key found
+ * later still reads the history it locked (unlockArchived). apps/api deleteHistory deletes them, on the member's
+ * passkey. One list rather than an event per vault: the client API cannot list account data types.
+ */
+export const ARCHIVE_TYPE = "sh.unset.chat.archived_vaults";
+type ArchivedVault = {
+  readonly key_id: string;
+  readonly key: Record<string, unknown>;
+  readonly secrets: Record<string, unknown>;
+  readonly backup_version: string | null;
+};
+
+const archivedVaults = async (client: MatrixClient, userId: string): Promise<ArchivedVault[]> => {
+  const vaults = (await accountData(client, userId, ARCHIVE_TYPE))?.vaults;
+  return Array.isArray(vaults) ? (vaults as ArchivedVault[]) : [];
+};
 
 /**
  * The recovery key while a setup or an unlock runs, and the SDK's two callbacks over it. Outside `during` nothing is
@@ -161,9 +192,10 @@ export const makeKey = ({ crypto }: Keys): Promise<GeneratedSecretStorageKey> =>
  * only when both are confirmed.
  */
 export async function storeKey(
-  { crypto, holder }: Keys,
+  { client, crypto, holder }: Keys,
   key: GeneratedSecretStorageKey,
   hasIdentity: boolean,
+  keepOldBackups: boolean,
 ): Promise<boolean> {
   if (!hasIdentity) {
     await crypto.bootstrapCrossSigning({
@@ -171,14 +203,39 @@ export async function storeKey(
       authUploadDeviceSigningKeys: (makeRequest) => makeRequest(null).then(() => undefined),
     });
   }
-  await holder.during(null, key.privateKey, () =>
-    crypto.bootstrapSecretStorage({
-      createSecretStorageKey: () => Promise.resolve(key),
-      setupNewSecretStorage: true,
-      setupNewKeyBackup: true,
-    }),
-  );
+  const store = () =>
+    holder.during(null, key.privateKey, () =>
+      crypto.bootstrapSecretStorage({
+        createSecretStorageKey: () => Promise.resolve(key),
+        setupNewSecretStorage: true,
+        setupNewKeyBackup: true,
+      }),
+    );
+  await (keepOldBackups ? keepingBackups(client, store) : store());
   return (await crypto.isSecretStorageReady()) && (await crypto.getActiveSessionBackupVersion()) !== null;
+}
+
+/**
+ * Runs `work` while the SDK cannot see the server's current backup. A new backup first deletes every version
+ * `GET /room_keys/version` names (matrix-js-sdk 43.0.0 rust-crypto/backup.ts setupKeyBackup, deleteAllKeyBackupVersions);
+ * answered "none" during the setup, the old versions stay for an old recovery key (unlockArchived). No other request
+ * of the setup reads that route.
+ * shortcut: wraps the client's own request function, tied to the pinned SDK; upgrade when the SDK can make a backup
+ * without deleting the old one, and recheck this whenever matrix-js-sdk moves.
+ */
+async function keepingBackups<T>(client: MatrixClient, work: () => Promise<T>): Promise<T> {
+  const http = client.http;
+  const request = http.authedRequest.bind(http) as (...args: unknown[]) => Promise<unknown>;
+  // An own property over the prototype's method (http-api/fetch.ts), deleted afterwards so the method shows through.
+  http.authedRequest = ((method: Method, path: string, ...rest: unknown[]) =>
+    method === Method.Get && path === "/room_keys/version"
+      ? Promise.reject(new MatrixError({ errcode: "M_NOT_FOUND", error: "kept" }, 404))
+      : request(method, path, ...rest)) as typeof http.authedRequest;
+  try {
+    return await work();
+  } finally {
+    Reflect.deleteProperty(http, "authedRequest");
+  }
 }
 
 /**
@@ -188,7 +245,20 @@ export async function storeKey(
  * saw the old identity are warned of the change as for any reset. Its keys stay in this browser, so setup goes on
  * from `setup`.
  */
-export async function resetIdentity({ crypto }: Keys, userId: string, envelope: string): Promise<void> {
+export const resetIdentity = (keys: Keys, userId: string, envelope: string): Promise<void> =>
+  replaceIdentity(keys, userId, (session, user) => ({
+    type: "org.unset.reset",
+    identifier: { type: "m.id.user", user },
+    envelope,
+    session,
+  }));
+
+/** A new identity, the UIA stage built for the session Synapse opens on the first, unauthenticated try. */
+async function replaceIdentity(
+  { crypto }: Keys,
+  userId: string,
+  auth: (session: string, user: string) => Record<string, unknown>,
+): Promise<void> {
   const user = userId.slice(1, userId.indexOf(":"));
   await crypto.bootstrapCrossSigning({
     setupNewCrossSigning: true,
@@ -201,9 +271,98 @@ export async function resetIdentity({ crypto }: Keys, userId: string, envelope: 
         session = e instanceof MatrixError && e.httpStatus === 401 ? e.data.session : undefined;
         if (typeof session !== "string") throw e;
       }
-      await makeRequest({ type: "org.unset.reset", identifier: { type: "m.id.user", user }, envelope, session });
+      await makeRequest(auth(session, user));
     },
   });
+}
+
+/**
+ * "Lost your passkey and recovery key?": the current vault goes to the archive (its key description, its encrypted
+ * secrets and its backup's version, all as the server holds them), its default key is cleared so setup runs as for a
+ * new account, then a new identity through user-interactive auth with the API's erase-key ticket
+ * (`org.unset.force_reset`). The old backup stays on the server (storeKey keeps it), so nothing that key locked is lost.
+ */
+export async function resetLost(keys: Keys, userId: string, facts: KeyFacts, ticket: string): Promise<void> {
+  const { client } = keys;
+  if (facts.defaultKey !== null && facts.defaultKey !== "") {
+    const keyId = facts.defaultKey;
+    const [key, ...secrets] = await Promise.all(
+      [`m.secret_storage.key.${keyId}`, ...VAULT_SECRETS].map((type) => accountData(client, userId, type)),
+    );
+    const vaults = await archivedVaults(client, userId);
+    if (key == null) throw new Error("vault key missing");
+    // A reset that stopped after this write and runs again adds no second copy.
+    if (!vaults.some((vault) => vault.key_id === keyId)) {
+      const archived: ArchivedVault = {
+        key_id: keyId,
+        key,
+        secrets: Object.fromEntries(VAULT_SECRETS.map((name, i) => [name, secrets[i] ?? null])),
+        backup_version: facts.backupVersion,
+      };
+      await putAccountData(client, userId, ARCHIVE_TYPE, { vaults: [...vaults, archived] });
+    }
+  }
+  // Cleared first: with a default key the SDK writes the new signing keys into the old vault, whose key is lost. The
+  // SDK reads the vault from its synced copy, so this waits for the change to come back over sync (setAccountData).
+  await client.setAccountData("m.secret_storage.default_key", {});
+  await replaceIdentity(keys, userId, (session, user) => ({
+    type: "org.unset.force_reset",
+    identifier: { type: "m.id.user", user },
+    ticket,
+    session,
+  }));
+}
+
+/**
+ * "Unlock older messages with an old recovery key": the archived vault this key opens, if any; its backup key read
+ * from it (the SDK's own AES secret format), and every room key of that old backup version imported here, as Element's
+ * restore does (matrix-js-sdk 43.0.0 rust-crypto/backup.ts importKeyBackup), but with `importRoomKeys` rather than
+ * `importBackedUpRoomKeys`: they are not marked as in a backup, so the SDK uploads them to the current one
+ * (rust-crypto.ts onRoomKeysUpdated, maybeUploadKey) and a later browser reads them with today's key alone.
+ */
+export async function unlockArchived(
+  { client, crypto }: Keys,
+  userId: string,
+  typed: string,
+): Promise<"unlocked" | "wrong_key" | "failed"> {
+  let key: Uint8Array<ArrayBuffer>;
+  try {
+    key = decodeRecoveryKey(typed.replace(/\s+/g, ""));
+  } catch {
+    return "wrong_key";
+  }
+  try {
+    for (const vault of await archivedVaults(client, userId)) {
+      if (typeof vault.backup_version !== "string" || typeof vault.key_id !== "string") continue;
+      if (!(await client.secretStorage.checkKey(key, vault.key as unknown as SecretStorageKeyDescriptionAesV1)))
+        continue;
+      const secret = vault.secrets["m.megolm_backup.v1"] as { encrypted?: Record<string, unknown> } | null;
+      const encrypted = secret?.encrypted?.[vault.key_id];
+      if (encrypted === undefined) return "failed";
+      const backupKey = decodeBase64(await decryptAESSecretStorageItem(encrypted as never, key, "m.megolm_backup.v1"));
+      const version = encodeURIComponent(vault.backup_version);
+      const info = await client.http.authedRequest<KeyBackupInfo>(Method.Get, `/room_keys/version/${version}`);
+      const decryptor = await (crypto as CryptoBackend).getBackupDecryptor(info, backupKey);
+      try {
+        const backup = await client.http.authedRequest<{ rooms: Record<string, { sessions: KeyBackupRoomSessions }> }>(
+          Method.Get,
+          "/room_keys/keys",
+          { version: vault.backup_version },
+        );
+        const sessions = [];
+        for (const [roomId, room] of Object.entries(backup.rooms))
+          for (const session of await decryptor.decryptSessions(room.sessions))
+            sessions.push({ ...session, room_id: roomId });
+        await crypto.importRoomKeys(sessions);
+      } finally {
+        decryptor.free();
+      }
+      return "unlocked";
+    }
+  } catch {
+    return "failed";
+  }
+  return "wrong_key";
 }
 
 /**

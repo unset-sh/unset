@@ -117,6 +117,7 @@ function options(states: ChatState[], door: Partial<ChatOptions["door"]> = {}): 
       release: () => Promise.resolve(),
       interrupted: () => Promise.resolve(),
       restart: () => undefined,
+      lost: () => undefined,
       pushKey: () => Promise.resolve(null),
       logOut: () => Promise.resolve(true),
       names: () => Promise.resolve(null),
@@ -318,6 +319,7 @@ describe("setup and unlock states", () => {
     const { client, calls } = standIn({ identity: true, holdsKeys: false, vault: false, crossSigned: false });
     const door = {
       restart: () => void restarts++,
+      lost: () => undefined,
       claim: (takeOver: boolean) => (claimed.push(takeOver), Promise.resolve<ClaimOutcome>("claimed")),
     };
     await openChat(session, options(states, door), () => client);

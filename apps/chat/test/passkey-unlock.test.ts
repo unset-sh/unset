@@ -196,6 +196,7 @@ async function open(
         release: (saved) => releaseSetup(browser.fetchFn, session.deviceId, saved),
         interrupted: () => Promise.resolve(),
         restart: () => undefined,
+        lost: () => undefined,
         pushKey: () => Promise.resolve(null),
         logOut: () => Promise.resolve(true),
         names: () => Promise.resolve(null),

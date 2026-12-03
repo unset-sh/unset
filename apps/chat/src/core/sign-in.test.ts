@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { messageTarget, renewDelayMs, setupReturn, takeTicket, wantsNewKey } from "./sign-in.ts";
+import { messageTarget, renewDelayMs, setupReturn, takeTicket, wantsStep } from "./sign-in.ts";
 
 test("the ticket leaves the address bar whatever it holds", () => {
   const kept: string[] = [];
@@ -7,12 +7,13 @@ test("the ticket leaves the address bar whatever it holds", () => {
     location: { pathname: "/", search: "?dock", hash },
     history: { replaceState: (_d: unknown, _u: string, url: string) => void kept.push(url) },
   });
-  expect(takeTicket(tab("#ticket=abc"))).toEqual({ ticket: "abc", reset: null });
+  expect(takeTicket(tab("#ticket=abc"))).toEqual({ ticket: "abc", reset: null, forceReset: null });
   expect(takeTicket(tab("#ticket=a&ticket=b")).ticket).toBeNull();
   expect(takeTicket(tab("")).ticket).toBeNull();
-  expect(takeTicket(tab("#ticket=a&reset=b"))).toEqual({ ticket: "a", reset: "b" });
+  expect(takeTicket(tab("#ticket=a&reset=b"))).toEqual({ ticket: "a", reset: "b", forceReset: null });
+  expect(takeTicket(tab("#ticket=a&force-reset=b")).forceReset).toBe("b");
   expect(takeTicket(tab("#ticket=a&reset=b&reset=c")).reset).toBeNull();
-  expect(kept).toHaveLength(5);
+  expect(kept).toHaveLength(6);
 });
 
 test("a Message link names one DID, as /dm/<did> or ?with=<did>", () => {
@@ -45,8 +46,10 @@ test("Back to Unset only for /setup with one return path on unset.sh", () => {
 });
 
 test("a new key is asked for only by /setup?step=new-key", () => {
-  expect(wantsNewKey({ pathname: "/setup", search: "?step=new-key&return=/settings/security" })).toBe(true);
-  expect(wantsNewKey({ pathname: "/", search: "?step=new-key" })).toBe(false);
-  expect(wantsNewKey({ pathname: "/setup", search: "?step=other" })).toBe(false);
-  expect(wantsNewKey({ pathname: "/setup", search: "?step=new-key&step=new-key" })).toBe(false);
+  expect(wantsStep({ pathname: "/setup", search: "?step=new-key&return=/settings/security" }, "new-key")).toBe(true);
+  expect(wantsStep({ pathname: "/", search: "?step=new-key" }, "new-key")).toBe(false);
+  expect(wantsStep({ pathname: "/setup", search: "?step=other" }, "new-key")).toBe(false);
+  expect(wantsStep({ pathname: "/setup", search: "?step=new-key&step=new-key" }, "new-key")).toBe(false);
+  expect(wantsStep({ pathname: "/setup", search: "?step=old-key" }, "old-key")).toBe(true);
+  expect(wantsStep({ pathname: "/setup", search: "?step=new-key" }, "old-key")).toBe(false);
 });

@@ -34,10 +34,13 @@ export type UnlockOutcome = "unlocked" | "wrong_key" | "unfinished" | "failed";
  *   browser and wraps the key for it; `skip` goes on without. `tabOnly`: this browser makes passkeys only in a
  *   top-level tab (Safari in the box), so the page offers the tab before it tries.
  * - locked: this browser is not cross-signed, so it receives no message keys and shows no messages; `unlock` tries a
- *   typed recovery key.
+ *   typed recovery key; `lost`, in a tab, starts "Lost your passkey and recovery key?" with its hop.
+ * - lost_confirm: back from that hop: `reset` archives the old vault, replaces the identity and starts setup with a
+ *   new key. Old messages stay locked until the old recovery key is entered (`oldKey` once ready).
  * - ready: `conversations` is what the screens use; `names` looks up a partner's public name (old ADR 0107);
  *   `openWith` is the chat id a Message link asked for, "not_found" when the door had none,
- *   "rate_limited" when the door refused to look it up for now, or null; `newKey` replaces the recovery key.
+ *   "rate_limited" when the door refused to look it up for now, or null; `newKey` replaces the recovery key; `oldKey`
+ *   reads the history an earlier reset kept with the recovery key of that time.
  * - open_elsewhere: another tab of this browser holds chat; `useHere` takes it over.
  * - error: a fixed code, never a message from elsewhere.
  */
@@ -48,7 +51,8 @@ export type ChatState =
   | { readonly kind: "setup_prompt" }
   | { readonly kind: "interrupted"; readonly restart?: () => void; readonly confirmed?: true }
   | { readonly kind: "setup_elsewhere"; readonly takeOver: () => void }
-  | { readonly kind: "passkey"; readonly use: () => void; readonly recover: () => void }
+  | { readonly kind: "passkey"; readonly use: () => void; readonly recover: () => void; readonly lost?: () => void }
+  | { readonly kind: "lost_confirm"; readonly reset: () => void }
   | {
       readonly kind: "offer_passkey";
       readonly made: boolean;
@@ -56,13 +60,18 @@ export type ChatState =
       readonly add: () => Promise<AddOutcome>;
       readonly skip: () => void;
     }
-  | { readonly kind: "locked"; readonly unlock: (typed: string) => Promise<UnlockOutcome> }
+  | {
+      readonly kind: "locked";
+      readonly unlock: (typed: string) => Promise<UnlockOutcome>;
+      readonly lost?: () => void;
+    }
   | {
       readonly kind: "ready";
       readonly conversations: Conversations;
       readonly names: (chatId: string) => Promise<string | null>;
       readonly openWith: string | null;
       readonly newKey: () => void;
+      readonly oldKey: (typed: string) => Promise<"unlocked" | "wrong_key" | "failed">;
     }
   | { readonly kind: "open_elsewhere"; readonly useHere: () => void }
   | { readonly kind: "error"; readonly code: ErrorCode };

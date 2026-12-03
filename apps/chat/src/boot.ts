@@ -32,7 +32,7 @@ import {
   unwrapKey,
 } from "./core/passkey-unlock.ts";
 import { browserAuthenticator } from "./core/webauthn.ts";
-import { hopPath, messageTarget, renewDelayMs, takeTicket } from "./core/sign-in.ts";
+import { type HopKind, hopPath, messageTarget, renewDelayMs, takeTicket } from "./core/sign-in.ts";
 import { holdTabLock } from "./core/tab-lock.ts";
 import { type Chat, openChat } from "./matrix/client.ts";
 
@@ -54,10 +54,10 @@ type Start = {
   readonly onState: (state: ChatState) => void;
   readonly dock: boolean;
   /**
-   * Starts sign-in again: the tab hops, the box asks the shell; `stepUp` for the recovery key over the passkey, `reset`
-   * (a tab only) for "Start setup again".
+   * Starts sign-in again: the tab hops, the box asks the shell; `step-up` for the recovery key over the passkey,
+   * `reset` and `force-reset` (a tab only) for "Start setup again" and "Lost your passkey and recovery key?".
    */
-  readonly renew: (stepUp?: boolean, reset?: boolean) => void;
+  readonly renew: (kind?: HopKind) => void;
   readonly seen: () => boolean;
   readonly onChat?: (chat: Chat, session: ChatSession) => void;
 };
@@ -84,7 +84,7 @@ const isPasskeyRefusal = (redeemed: Redeemed): boolean =>
 /** The lock, then the ticket, then the chat; `start.onState` hears nothing once another tab takes chat over. */
 async function run(
   start: Start,
-  { ticket, reset }: { readonly ticket: string | null; readonly reset: string | null },
+  { ticket, reset, forceReset }: ReturnType<typeof takeTicket>,
   noTicket: () => void,
 ): Promise<void> {
   const elsewhere = new AbortController();
@@ -112,9 +112,14 @@ async function run(
   let redeemed = gate?.gate === "door" && unlockedHere() ? await redeem(door, ticket, start.dock) : null;
   if (gate?.gate === "door" && (redeemed === null || isPasskeyRefusal(redeemed))) {
     const usePasskey = await new Promise<boolean>((choose) =>
-      onState({ kind: "passkey", use: () => choose(true), recover: () => choose(false) }),
+      onState({
+        kind: "passkey",
+        use: () => choose(true),
+        recover: () => choose(false),
+        ...(start.dock ? {} : { lost: () => start.renew("force-reset") }),
+      }),
     );
-    if (!usePasskey) return start.renew(true);
+    if (!usePasskey) return start.renew("step-up");
     onState({ kind: "signing_in" });
     answer = await passkeySignIn(authenticator, gate.jti);
     if (answer === null) return onState({ kind: "error", code: "passkey_refused" });
@@ -176,13 +181,15 @@ async function run(
         return releaseSetup(door, session.deviceId, saved);
       },
       interrupted: () => setupInterrupted(door, session.deviceId),
-      restart: () => start.renew(true, true),
+      restart: () => start.renew("reset"),
+      lost: () => start.renew("force-reset"),
       pushKey: () => pushKey(door, session.deviceId),
       logOut: () => logOutDevice(door, session.deviceId),
       names: publicNames(door, session.deviceId),
     },
     openWith,
     resetEnvelope: redeemed.resetEnvelope,
+    forceResetTicket: forceReset,
     seen: start.seen,
     box: start.dock,
     afterKey,
@@ -193,7 +200,7 @@ async function run(
 /** A unset.cc tab: back from the hop at `/#ticket=…`, or with no ticket, off to the hop. */
 export function bootTab(onState: (state: ChatState) => void): Promise<void> {
   const ticket = takeTicket(window);
-  const hop = (stepUp = false, reset = false) => window.location.replace(hopPath(here(), stepUp, reset));
+  const hop = (kind?: HopKind) => window.location.replace(hopPath(here(), kind));
   return run({ onState, dock: false, renew: hop, seen: () => document.visibilityState === "visible" }, ticket, () =>
     hop(),
   );
@@ -268,7 +275,7 @@ export function bootDock(
     {
       onState: report,
       dock: true,
-      renew: (stepUp) => void signIn(stepUp),
+      renew: (kind) => void signIn(kind === "step-up"),
       seen: () => shown && document.visibilityState === "visible",
       onChat: (opened, signedIn) => {
         chat = opened;

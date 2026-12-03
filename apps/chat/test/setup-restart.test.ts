@@ -66,6 +66,7 @@ async function browser(localpart: string, resetEnvelope: string | null = null) {
         release: () => Promise.resolve(),
         interrupted: () => Promise.resolve(),
         restart: () => void restarts++,
+        lost: () => undefined,
         pushKey: () => Promise.resolve(null),
         logOut: () => Promise.resolve(true),
         names: () => Promise.resolve(null),

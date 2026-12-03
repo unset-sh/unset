@@ -73,6 +73,7 @@ async function open(browser: Browser): Promise<void> {
         release: () => Promise.resolve(),
         interrupted: () => Promise.resolve(),
         restart: () => undefined,
+        lost: () => undefined,
         pushKey: () => Promise.resolve(null),
         logOut: () => Promise.resolve(true),
         names: () => Promise.resolve(null),

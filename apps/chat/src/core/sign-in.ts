@@ -9,25 +9,33 @@ type Tab = {
 };
 
 /**
- * The ticket in the fragment, and the second one a reset hop brings (`reset`), each or null; the fragment is gone from
- * the address bar and history either way.
+ * The ticket in the fragment, and the second one a reset hop brings (`reset`, or `force-reset` for "Lost your passkey
+ * and recovery key?"), each or null; the fragment is gone from the address bar and history either way.
  */
-export function takeTicket(tab: Tab): { readonly ticket: string | null; readonly reset: string | null } {
+export function takeTicket(tab: Tab): {
+  readonly ticket: string | null;
+  readonly reset: string | null;
+  readonly forceReset: string | null;
+} {
   const fragment = new URLSearchParams(tab.location.hash.slice(1));
   tab.history.replaceState(null, "", `${tab.location.pathname}${tab.location.search}`);
   const one = (name: string) => {
     const values = fragment.getAll(name);
     return values.length === 1 && values[0] !== "" ? (values[0] ?? null) : null;
   };
-  return { ticket: one("ticket"), reset: one("reset") };
+  return { ticket: one("ticket"), reset: one("reset"), forceReset: one("force-reset") };
 }
 
+/** What a hop asks unset.sh for beyond the session: the step-up, or a second ticket that resets the identity. */
+export type HopKind = "step-up" | "reset" | "force-reset";
+
 /**
- * The door's sign-in hop for a tab, coming back to `path`; `stepUp` when the member chose their recovery key; `reset`
- * for "Start setup again", whose second ticket resets the signing identity (the door adds the step-up).
+ * The door's sign-in hop for a tab, coming back to `path`; `step-up` when the member chose their recovery key; `reset`
+ * for "Start setup again" and `force-reset` for "Lost your passkey and recovery key?", whose second ticket replaces
+ * the signing identity (the door adds the step-up).
  */
-export const hopPath = (path: string, stepUp = false, reset = false): string =>
-  `/sign-in?return=${encodeURIComponent(path)}${reset ? "&reset" : stepUp ? "&step-up" : ""}`;
+export const hopPath = (path: string, kind?: HopKind): string =>
+  `/sign-in?return=${encodeURIComponent(path)}${kind === undefined ? "" : `&${kind}`}`;
 
 /** Renew this long before the token ends, so a running sync never meets a dead token. */
 const RENEW_AHEAD_MS = 60_000;
@@ -63,6 +71,11 @@ export function setupReturn(
   return WEB_PATH.test(back[0] ?? "") ? `${webOrigin}${back[0]}` : null;
 }
 
-/** Security settings' "Get a new recovery key" link: `/setup?step=new-key`. */
-export const wantsNewKey = (location: { readonly pathname: string; readonly search: string }): boolean =>
-  location.pathname === "/setup" && new URLSearchParams(location.search).getAll("step").join() === "new-key";
+/**
+ * Security settings' "Get a new recovery key" link: `/setup?step=new-key`; "Unlock older messages": `old-key`; the
+ * box's "Lost your passkey and recovery key?", which opens a tab: `lost`.
+ */
+export const wantsStep = (
+  location: { readonly pathname: string; readonly search: string },
+  step: "new-key" | "old-key" | "lost",
+): boolean => location.pathname === "/setup" && new URLSearchParams(location.search).getAll("step").join() === step;

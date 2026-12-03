@@ -30,7 +30,9 @@ accepts, through the [specialist guide](../../.agents/specialists/README.md).
   a saved key to answer `ready`. A redeem's `reset`, a second ticket of the same hop and member gated `reset` (an unset.sh
   assertion made for this hop), burnt like a sign-in's, comes back as `resetEnvelope` for "Start setup again"'s
   cross-signing reset (`resetAuth`, Synapse's `org.unset.reset`), only in a tab and only while the account's key backup
-  and default secret storage key both answer 404 to the token the redeem just minted. The door
+  and default secret storage key both answer 404 to the token the redeem just minted. A hop's `force-reset` ("Lost
+  your passkey and recovery key?") asks unset.sh for the API's erase-key ticket instead, which the page takes to
+  Synapse itself (`org.unset.force_reset`); the door only forwards the flag. The door
   keeps no setup state of its own beyond the claim.
 - A device id is drawn here (16 of `A-Z0-9`) and never given to another row; a browser's next sign-in for the same
   member reuses it, so its keys and store survive a session's end (`session_lifetime`, 24 hours). Log out has the API
