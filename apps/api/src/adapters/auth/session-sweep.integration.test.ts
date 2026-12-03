@@ -62,7 +62,7 @@ afterAll(async () => {
 
 test("a member's live sessions are the ones not yet expired (the chat door's lookups check against them)", async () => {
   const liveId = (await admin(`SELECT id FROM auth."session" WHERE token = 'back-live'`)).trim();
-  expect(await live(BACK as Did)).toEqual([liveId]);
+  expect((await live(BACK as Did)).map((row) => row.id)).toEqual([liveId]);
   expect(await live(GONE as Did)).toEqual([]);
 });
 

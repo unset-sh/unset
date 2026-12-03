@@ -3,7 +3,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { type Localpart, newLocalpart } from "../../domains/chat/account.ts";
 import type { Did } from "../../domains/identity/index.ts";
-import { createChatAccountStore, createDoorPasskeyFlags } from "./chat-account-store.ts";
+import { createChatAccountStore, createChatHistoryMarks, createDoorPasskeyFlags } from "./chat-account-store.ts";
 import { createChatJtiStore } from "./chat-jti-store.ts";
 import type { Pool } from "./pool.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
@@ -62,6 +62,18 @@ describe("chat account store", () => {
     expect(await flags.has(did)).toBe(true);
     await flags.set(did, false);
     expect(await flags.has(did)).toBe(false);
+  });
+
+  test("a history deletion is kept as its time, which backend reads and moves on", async () => {
+    const marks = createChatHistoryMarks(backend);
+    const did = newDid();
+    await createChatAccountStore(backend).draw(did, newLocalpart());
+    expect(await marks.deletedAt(did)).toBeNull();
+    const at = new Date("2026-12-03T08:00:00.000Z");
+    await marks.mark(did, at);
+    expect(await marks.deletedAt(did)).toEqual(at);
+    await marks.mark(did, new Date(at.getTime() + 1000));
+    expect((await marks.deletedAt(did))?.getTime()).toBe(at.getTime() + 1000);
   });
 
   test("racing first tickets keep one localpart", async () => {

@@ -210,23 +210,32 @@ describe("the account lifecycle", () => {
     expect(rows.row()?.state).toBe("deleted");
   });
 
-  test("erase deletes the key copy in the member's space too, and a PDS that does not answer does not stop it", async () => {
+  test("erase deletes the key copy in the member's space after the door, and a PDS that does not delete it is logged, not fatal", async () => {
     const rows = store({ localpart: LOCAL, state: "ready" });
-    const synapse = server();
-    const copies: string[] = [];
-    const life = createChatAccountLifecycle(rows.port, synapse.port, doorUp, noWait, async (did) =>
-      Boolean(copies.push(did)),
-    );
+    const order: string[] = [];
+    const eraseAtDoor = async () => Boolean(order.push("door"));
+    let left = 0;
+    const life = createChatAccountLifecycle(rows.port, server().port, eraseAtDoor, noWait, {
+      forget: async (did) => Boolean(order.push(`copy ${did}`)),
+      left: () => (left += 1),
+    });
     expect(await life.erase(DID)).toBe(true);
-    expect(copies).toEqual([DID]);
-    const pdsDown = createChatAccountLifecycle(
-      store({ localpart: LOCAL, state: "ready" }).port,
-      server().port,
-      doorUp,
-      noWait,
-      async () => Promise.reject(new Error("pds down")),
-    );
-    expect(await pdsDown.erase(DID)).toBe(true);
+    expect(order).toEqual(["door", `copy ${DID}`]);
+    expect(left).toBe(0);
+    for (const forget of [async () => false, async () => Promise.reject(new Error("pds down"))]) {
+      const kept = createChatAccountLifecycle(
+        store({ localpart: LOCAL, state: "ready" }).port,
+        server().port,
+        doorUp,
+        noWait,
+        {
+          forget,
+          left: () => (left += 1),
+        },
+      );
+      expect(await kept.erase(DID)).toBe(true);
+    }
+    expect(left).toBe(2);
   });
 
   test("the homeserver down is false, with tickets already refused, so the caller can repeat it", async () => {

@@ -17,6 +17,7 @@ const LOCAL = "e".repeat(24) as Localpart;
 /** The viewer's one live unset.sh session; the door holds its reference from the ticket. */
 const VIEWER_SESSION = "11111111-1111-4111-8111-111111111111";
 const REF = await sessionRef(VIEWER_SESSION);
+const SIGNED_IN = new Date("2026-12-03T09:00:00.000Z");
 
 const memoryStore = (rows: Map<string, ChatAccount>): ChatAccountStore => ({
   find: async (did) => rows.get(did) ?? null,
@@ -61,7 +62,7 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
           keys: new Map([["door", door.publicKey]]),
           burn: async (jti) => !burnt.has(jti) && Boolean(burnt.add(jti)),
         }),
-        liveSessions: async (did) => (did === VIEWER ? [VIEWER_SESSION] : []),
+        liveSessions: async (did) => (did === VIEWER ? [{ id: VIEWER_SESSION, createdAt: SIGNED_IN }] : []),
       },
       name: async (did) => (did === OTHER ? "Other Member" : null),
       doorPasskeys: { has: async (did) => flags.get(did) === true, set: async (did, has) => void flags.set(did, has) },
@@ -275,7 +276,7 @@ describe("block and report from chat, POST /chat-door/blocks and /chat-door/repo
       count: async () => null,
       doorAsk: {
         read: createDoorAskReader({ keys: new Map([["door", door.publicKey]]), burn: async () => true }),
-        liveSessions: async (did) => (did === VIEWER ? [VIEWER_SESSION] : []),
+        liveSessions: async (did) => (did === VIEWER ? [{ id: VIEWER_SESSION, createdAt: SIGNED_IN }] : []),
       },
     });
     const app = internalApi(
@@ -368,24 +369,31 @@ describe("block and report from chat, POST /chat-door/blocks and /chat-door/repo
 });
 
 describe("the member's key copy in their own space, POST /chat-door/space-copies[/status|/read]", () => {
-  const setup = async () => {
+  const setup = async (state: ChatAccount["state"] = "ready", historyDeletedAt: Date | null = null) => {
     const door = (await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"])) as CryptoKeyPair;
     const kept = new Map<string, Uint8Array>();
+    const counts: number[] = [];
     const chat = createChat({
       viewerOf: async () => null,
       stepUp: async () => "no_session",
-      accounts: memoryStore(new Map()),
+      accounts: memoryStore(new Map([[VIEWER, { localpart: "a".repeat(24) as Localpart, state }]])),
       count: async () => null,
       doorAsk: {
         read: createDoorAskReader({ keys: new Map([["door", door.publicKey]]), burn: async () => true }),
-        liveSessions: async (did) => (did === VIEWER ? [VIEWER_SESSION] : []),
+        liveSessions: async (did) => (did === VIEWER ? [{ id: VIEWER_SESSION, createdAt: SIGNED_IN }] : []),
       },
       spaceCopies: {
-        status: async (did) => ({ available: true, savedAt: kept.has(did) ? "2026-12-03T12:00:00.000Z" : null }),
-        save: async (did, file) => Boolean(kept.set(did, file)),
+        status: async (did) => ({
+          available: true,
+          writable: true,
+          savedAt: kept.has(did) ? "2026-12-03T12:00:00.000Z" : null,
+          keyCount: counts.at(-1) ?? null,
+        }),
+        save: async (did, file, keyCount) => Boolean(kept.set(did, file).size + counts.push(keyCount)),
         read: async (did) => kept.get(did) ?? null,
         remove: async (did) => kept.delete(did) || true,
       },
+      historyMarks: { mark: async () => expect.unreachable(), deletedAt: async () => historyDeletedAt },
     });
     const app = internalApi(testDeps({ sessions: { current: async () => null }, chat }));
     const envelope = (fields: Record<string, string>) =>
@@ -398,7 +406,7 @@ describe("the member's key copy in their own space, POST /chat-door/space-copies
         sessionRef: REF,
         ...fields,
       });
-    const post = async (path: string, body: Record<string, string>) => {
+    const post = async (path: string, body: Record<string, string | number>) => {
       const response = await app.handle(
         new Request(`http://backend/chat-door/${path}`, {
           method: "POST",
@@ -415,11 +423,11 @@ describe("the member's key copy in their own space, POST /chat-door/space-copies
     const { kept, envelope, post } = await setup();
     expect(await post("space-copies/status", { envelope: await envelope({ op: "status" }) })).toEqual({
       status: 200,
-      body: { available: true, savedAt: null },
+      body: { available: true, writable: true, savedAt: null, keyCount: null },
     });
     expect((await post("space-copies/read", { envelope: await envelope({ op: "read" }) })).status).toBe(404);
     const file = Buffer.from('{"v":1}').toString("base64url");
-    expect(await post("space-copies", { envelope: await envelope({ op: "save" }), file })).toEqual({
+    expect(await post("space-copies", { envelope: await envelope({ op: "save" }), file, keyCount: 7 })).toEqual({
       status: 200,
       body: { saved: true },
     });
@@ -428,29 +436,56 @@ describe("the member's key copy in their own space, POST /chat-door/space-copies
       status: 200,
       body: { file },
     });
-    expect((await post("space-copies/status", { envelope: await envelope({ op: "status" }) })).body.savedAt).toBe(
-      "2026-12-03T12:00:00.000Z",
-    );
+    expect((await post("space-copies/status", { envelope: await envelope({ op: "status" }) })).body).toMatchObject({
+      savedAt: "2026-12-03T12:00:00.000Z",
+      keyCount: 7,
+    });
+  });
+
+  test("after an erase, or a history deletion since the session began, no copy is written and none is offered", async () => {
+    const file = "AAAA";
+    for (const [state, deletedAt] of [
+      ["deleted", null],
+      ["ready", new Date(SIGNED_IN.getTime() + 1000)],
+    ] as const) {
+      const { kept, envelope, post } = await setup(state, deletedAt);
+      expect((await post("space-copies/status", { envelope: await envelope({ op: "status" }) })).body.writable).toBe(
+        false,
+      );
+      expect((await post("space-copies", { envelope: await envelope({ op: "save" }), file, keyCount: 1 })).status).toBe(
+        401,
+      );
+      expect(kept.size).toBe(0);
+    }
+    const before = await setup("ready", new Date(SIGNED_IN.getTime() - 1000));
+    expect(
+      (await before.post("space-copies", { envelope: await before.envelope({ op: "save" }), file, keyCount: 1 }))
+        .status,
+    ).toBe(200);
   });
 
   test("another op, another member or no live session is door_refused; a file that is not base64url is refused", async () => {
     const { kept, envelope, post } = await setup();
     const file = "AAAA";
-    expect((await post("space-copies", { envelope: await envelope({ op: "read" }), file })).status).toBe(401);
+    const keyCount = 1;
+    expect((await post("space-copies", { envelope: await envelope({ op: "read" }), file, keyCount })).status).toBe(401);
     expect((await post("space-copies/read", { envelope: await envelope({ op: "save" }) })).status).toBe(401);
-    expect((await post("space-copies", { envelope: await envelope({ op: "save", viewer: OTHER }), file })).status).toBe(
-      401,
-    );
+    const other = await envelope({ op: "save", viewer: OTHER });
+    expect((await post("space-copies", { envelope: other, file, keyCount })).status).toBe(401);
     const stale = await envelope({ op: "save", sessionRef: "f".repeat(43) });
-    expect((await post("space-copies", { envelope: stale, file })).status).toBe(401);
-    expect((await post("space-copies", { envelope: await envelope({ op: "save" }), file: "a+b/" })).status).toBe(422);
+    expect((await post("space-copies", { envelope: stale, file, keyCount })).status).toBe(401);
+    const bad = await envelope({ op: "save" });
+    expect((await post("space-copies", { envelope: bad, file: "a+b/", keyCount })).status).toBe(422);
+    const negative = await envelope({ op: "save" });
+    expect((await post("space-copies", { envelope: negative, file, keyCount: -1 })).status).toBe(422);
     expect(kept.size).toBe(0);
   });
 
   test("a copy past 5 MiB is refused", async () => {
     const { kept, envelope, post } = await setup();
     const big = "A".repeat(Math.ceil((5 * 1024 * 1024 * 4) / 3) + 1);
-    expect((await post("space-copies", { envelope: await envelope({ op: "save" }), file: big })).status).toBe(422);
+    const save = await envelope({ op: "save" });
+    expect((await post("space-copies", { envelope: save, file: big, keyCount: 1 })).status).toBe(422);
     expect(kept.size).toBe(0);
   });
 });

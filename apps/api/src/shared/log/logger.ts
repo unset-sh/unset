@@ -77,6 +77,9 @@ const EVENTS = [
   // A chat key reset's or history deletion's email notice was not sent (main.ts chat `tell`); the inbox has it. The
   // notice as reason only.
   "chat.notice_mail_failed",
+  // Deleting an account could not delete the encrypted chat key copy in the member's own space (domains/chat/
+  // lifecycle.ts); the erase goes on. No field.
+  "chat.space_copy_delete_failed",
   // Better Auth (src/adapters/auth/): a message from the library at warn or above (its level as kind, never the
   // message, which can carry request data), and an idle connection of its pg pool that failed (the class as kind).
   "auth.library",

@@ -5941,6 +5941,7 @@ declare function routes(): {
                 body: {
                     envelope: string;
                     file: string;
+                    keyCount: number;
                 };
                 params: {};
                 query: {};
@@ -6077,7 +6078,9 @@ declare function routes(): {
                     response: {
                         200: {
                             available: boolean;
+                            writable: boolean;
                             savedAt: string | null;
+                            keyCount: number | null;
                         };
                         400: {
                             type: "about:blank";

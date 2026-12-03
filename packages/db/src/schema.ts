@@ -103,6 +103,8 @@ export const chatAccount = app.table(
     doorPasskey: boolean("door_passkey").notNull().default(false),
     /** What the door last reported of the member's chat setup; ready is this plus a chat passkey (doorPasskey). */
     chatSetup: text("chat_setup").notNull().default("not_started"),
+    /** The last "Delete chat history": a key copy from a session that started before it would bring old keys back. */
+    historyDeletedAt: timestamp("history_deleted_at", { withTimezone: true, mode: "date" }),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
       .notNull()
       .default(sql`now()`),

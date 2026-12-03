@@ -35,6 +35,10 @@ export const PICTURE_SCOPES = ["blob:image/webp", "repo:sh.unset.embed.image"] a
  */
 export const KEY_COPY_BLOB_SCOPE = "blob:application/json";
 
+/** Whether `granted` (a token's scope) lets the key copy's file be uploaded, so a grant without it uploads nothing. */
+export const allowsKeyCopy = (granted: string): boolean =>
+  new ScopePermissions(granted.split(" ").filter((token) => token !== "")).allowsBlob({ mime: "application/json" });
+
 /** The space type that holds a member's private cards and their private page (adapters/atproto/pds/space-repo.ts). */
 export const PRIVATE_SPACE = "sh.unset.space.private";
 

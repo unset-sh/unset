@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { isAtprotoOauthScope, ScopePermissions } from "@atproto/oauth-scopes";
 import {
   ACCOUNT_EMAIL_SCOPE,
+  allowsKeyCopy,
   AVATAR_BLOB_SCOPE,
   grantCovers,
   PICTURE_SCOPES,
@@ -51,6 +52,12 @@ describe("scopes", () => {
         REPORT_SCOPE,
     );
     expect(new ScopePermissions(SCOPE.split(" ")).allowsBlob({ mime: "application/json" })).toBe(true);
+  });
+
+  test("allowsKeyCopy_only_with_a_json_blob_scope", () => {
+    expect(allowsKeyCopy(SCOPE)).toBe(true);
+    expect(allowsKeyCopy(`atproto ${SPACES_SCOPE} blob:image/webp`)).toBe(false);
+    expect(allowsKeyCopy("")).toBe(false);
   });
 
   test("the_report_scope_allows_createReport_to_any_service_and_no_other_call", () => {

@@ -80,11 +80,17 @@ export function parseDoorAsk(body: Readonly<Record<string, string | number>>, cm
   return LOCALPART.test(localpart) ? { cmd, viewer, sessionRef: ref, localpart: localpart as Localpart } : null;
 }
 
-/** The ids of a member's unset.sh sessions that have not expired (adapters/auth). */
-export type LiveSessions = (did: Did) => Promise<string[]>;
+/** A member's unset.sh sessions that have not expired, with when each began (adapters/auth). */
+export type LiveSessions = (did: Did) => Promise<{ readonly id: string; readonly createdAt: Date }[]>;
+
+/** When the ask's session began, or null when it is not one of its viewer's live unset.sh sessions. */
+export async function signedInAt(liveSessions: LiveSessions, ask: DoorAsk): Promise<Date | null> {
+  for (const session of await liveSessions(ask.viewer)) {
+    if ((await sessionRef(session.id)) === ask.sessionRef) return session.createdAt;
+  }
+  return null;
+}
 
 /** Whether the ask's session reference is one of its viewer's live unset.sh sessions. */
-export async function askedAsSignedIn(liveSessions: LiveSessions, ask: DoorAsk): Promise<boolean> {
-  const refs = await Promise.all((await liveSessions(ask.viewer)).map(sessionRef));
-  return refs.includes(ask.sessionRef);
-}
+export const askedAsSignedIn = async (liveSessions: LiveSessions, ask: DoorAsk): Promise<boolean> =>
+  (await signedInAt(liveSessions, ask)) !== null;

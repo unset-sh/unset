@@ -4,6 +4,7 @@ import type {
   ChatAccount,
   ChatAccountState,
   ChatAccountStore,
+  ChatHistoryMarks,
   ChatSetupReport,
   ChatSetups,
   DoorPasskeyFlags,
@@ -66,6 +67,21 @@ export function createChatAccountStore(pool: Pool): ChatAccountStore & PendingCh
         SELECT did FROM app.chat_account WHERE localpart = ${localpart} AND state = 'ready'
       `) as { did: string }[];
       return row === undefined ? null : (row.did as Did);
+    },
+  };
+}
+
+/** The member's last history deletion (migration 20261203082118_chat_history_deleted). */
+export function createChatHistoryMarks(pool: Pool): ChatHistoryMarks {
+  return {
+    async mark(did, at) {
+      await pool`UPDATE app.chat_account SET history_deleted_at = ${at} WHERE did = ${did}`;
+    },
+    async deletedAt(did) {
+      const [row] = (await pool`SELECT history_deleted_at FROM app.chat_account WHERE did = ${did}`) as {
+        history_deleted_at: Date | null;
+      }[];
+      return row?.history_deleted_at ?? null;
     },
   };
 }

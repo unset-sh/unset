@@ -32,21 +32,21 @@ export function createChatAccountLifecycle(
   server: Pick<ChatServer, "deactivate" | "endDevices">,
   eraseAtDoor: EraseAtDoor,
   sleep: (ms: number) => Promise<unknown> = Bun.sleep,
-  /** Deletes the encrypted key copy in the member's own space; absent, none is kept. */
-  forgetSpaceCopy?: (did: Did) => Promise<boolean>,
+  /** Deletes the key copy in the member's own space (true once gone) and reports one left; absent, none is kept. */
+  spaceCopy?: { readonly forget: (did: Did) => Promise<boolean>; readonly left: () => void },
 ): ChatAccountLifecycle {
   return {
     async erase(did) {
       const account = await store.find(did);
       if (account === null) return true;
       await store.close(did, "deleted");
-      // Tried, not required: the copy is ciphertext in the member's own PDS, useless once the Matrix user is erased,
-      // and a PDS that never answers must not keep the member from deleting their unset.sh account.
-      await forgetSpaceCopy?.(did).catch(() => false);
       const [deactivated, erased] = await Promise.all([
         server.deactivate(account.localpart),
         eraseAtDoor(account.localpart),
       ]);
+      // After the door's rows, so no open tab copies the keys back. Tried, not required: a PDS that never answers must
+      // not keep the member from deleting their unset.sh account.
+      if (spaceCopy !== undefined && !(await spaceCopy.forget(did).catch(() => false))) spaceCopy.left();
       return deactivated && erased;
     },
     async lock(did) {

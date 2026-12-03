@@ -1707,7 +1707,7 @@ describe("route access", () => {
     "POST /chat-door/blocks": { envelope: "a.b" },
     "POST /chat-door/reports": { envelope: "a.b", reason: "spam", earlier: [] },
     "POST /chat-door/space-copies/status": { envelope: "a.b" },
-    "POST /chat-door/space-copies": { envelope: "a.b", file: "AAAA" },
+    "POST /chat-door/space-copies": { envelope: "a.b", file: "AAAA", keyCount: 1 },
     "POST /chat-door/space-copies/read": { envelope: "a.b" },
   };
   const call = (app: ReturnType<typeof internalApi>, route: string) => {

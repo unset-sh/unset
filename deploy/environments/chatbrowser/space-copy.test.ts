@@ -11,6 +11,7 @@ import { readFileSync } from "node:fs";
 import { createChatKeyCopies } from "../../../apps/api/src/adapters/atproto/pds/space-repo.ts";
 import type { PdsCall } from "../../../apps/api/src/adapters/atproto/pds/repo-record.ts";
 import type { Did } from "../../../apps/api/src/domains/identity/index.ts";
+import { SCOPE } from "../../../apps/api/src/adapters/atproto/oauth/scopes.ts";
 
 const PDS = "https://pds.local.unset.sh";
 const admin = `Basic ${btoa(`admin:${readFileSync("/run/secrets/pds_admin_password", "utf8").trim()}`)}`;
@@ -25,7 +26,10 @@ async function post(method: string, body: unknown, authorization: string): Promi
   return (await response.json()) as Record<string, unknown>;
 }
 
-/** A new account and the one call the adapter makes on an agent, `fetchHandler`, with its password session. */
+/**
+ * A new account and the calls the adapter makes on an agent: `fetchHandler`, with its password session, and the
+ * grant's scope as an OAuth session reports it, here one that holds the copy's blob scope.
+ */
 async function newAccount() {
   const { code } = await post("com.atproto.server.createInviteCode", { useCount: 1 }, admin);
   const handle = `copy-${crypto.randomUUID().slice(0, 8)}.pds.local.unset.sh`;
@@ -41,7 +45,8 @@ async function newAccount() {
       ...init,
       headers: { ...Object.fromEntries(new Headers(init.headers)), authorization: bearer },
     });
-  return { did: String(made.did) as Did, agent: { fetchHandler } };
+  const sessionManager = { getTokenInfo: () => Promise.resolve({ scope: SCOPE }) };
+  return { did: String(made.did) as Did, agent: { fetchHandler, sessionManager } };
 }
 
 /** A file like the page's: JSON around ciphertext, `kib` KiB of it. */
@@ -64,19 +69,24 @@ test("a key copy goes into the member's private space, comes back whole, is repl
   }) as PdsCall;
   const copies = createChatKeyCopies(pdsCall);
 
-  expect(await copies.status(did)).toEqual({ available: true, savedAt: null });
+  expect(await copies.status(did)).toEqual({ available: true, writable: true, savedAt: null, keyCount: null });
   expect(await copies.read(did)).toBeNull();
 
   const first = fileOf(2048);
   const at = new Date();
-  expect(await copies.save(did, first, at)).toBe(true);
-  expect(await copies.status(did)).toEqual({ available: true, savedAt: at.toISOString() });
+  expect(await copies.save(did, first, 40, at)).toBe(true);
+  expect(await copies.status(did)).toEqual({
+    available: true,
+    writable: true,
+    savedAt: at.toISOString(),
+    keyCount: 40,
+  });
   expect(await copies.read(did)).toEqual(first);
 
   // Up to a stock PDS's 5 MiB upload limit, the lexicon's maxSize.
   const largest = fileOf(5 * 1024 - 1);
   expect(largest.byteLength).toBeLessThanOrEqual(5 * 1024 * 1024);
-  expect(await copies.save(did, largest, new Date())).toBe(true);
+  expect(await copies.save(did, largest, 41, new Date())).toBe(true);
   expect(await copies.read(did)).toEqual(largest);
 
   expect(await copies.remove(did)).toBe(true);

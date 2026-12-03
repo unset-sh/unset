@@ -2,6 +2,7 @@
 // stays inside the API; the ticket carries only its one-way reference.
 import {
   type ChatAccountStore,
+  type ChatHistoryMarks,
   type ChatServer,
   type ChatSetups,
   type ChatSetupState,
@@ -15,6 +16,7 @@ import {
   type DoorAsk,
   type LiveSessions,
   type ReadDoorAsk,
+  signedInAt,
   type SpaceCopyOp,
 } from "../../domains/chat/door-ask.ts";
 import {
@@ -48,11 +50,22 @@ export type DoorPasskeysPort = {
  * read and written with their own grant. The file is ciphertext only their recovery key opens.
  */
 export type SpaceCopyPort = {
-  status(did: Did): Promise<{ readonly available: boolean; readonly savedAt: string | null } | "unavailable">;
-  save(did: Did, file: Uint8Array, now: Date): Promise<boolean>;
+  status(did: Did): Promise<SpaceCopyStatus | "unavailable">;
+  save(did: Did, file: Uint8Array, keyCount: number, now: Date): Promise<boolean>;
   read(did: Did): Promise<Uint8Array | null | "unavailable">;
   /** True once there is no copy left, or no space that could hold one. */
   remove(did: Did): Promise<boolean>;
+};
+
+/**
+ * Whether the member's space keeps a copy, whether this session may write one (the grant's scope, an account not
+ * erased, no history deletion since the session began), and the last copy's time and key count.
+ */
+export type SpaceCopyStatus = {
+  readonly available: boolean;
+  readonly writable: boolean;
+  readonly savedAt: string | null;
+  readonly keyCount: number | null;
 };
 
 /** The door's count of conversations with new messages for a member, or null when it has none to give. */
@@ -117,10 +130,9 @@ export type ChatPort = {
    * The door's `space_copy` ask for `op`, as the member a live unset.sh session of theirs signed in: whether their space
    * keeps a copy and when it was made, a new copy, or the one kept. Null when the envelope is refused.
    */
-  spaceCopyStatus(
-    token: string,
-  ): Promise<{ readonly available: boolean; readonly savedAt: string | null } | null | "unavailable">;
-  saveSpaceCopy(token: string, file: Uint8Array): Promise<true | null | "unavailable">;
+  spaceCopyStatus(token: string): Promise<SpaceCopyStatus | null | "unavailable">;
+  /** Null too for a session that began before the member's last history deletion, or an erased account. */
+  saveSpaceCopy(token: string, file: Uint8Array, keyCount: number): Promise<true | null | "unavailable">;
   readSpaceCopy(token: string): Promise<Uint8Array | "not_found" | null | "unavailable">;
 };
 
@@ -175,6 +187,8 @@ export function createChat(deps: {
   readonly doorPasskeyList?: DoorPasskeysPort;
   /** Absent, no member's space keeps a key copy. */
   readonly spaceCopies?: SpaceCopyPort;
+  /** Absent, no history deletion is recorded, and a session's copies are never refused for one. */
+  readonly historyMarks?: ChatHistoryMarks;
   readonly now?: () => Date;
 }): ChatPort {
   const now = deps.now ?? (() => new Date());
@@ -184,10 +198,17 @@ export function createChat(deps: {
   const copyAsker = async (op: SpaceCopyOp, token: string) => {
     if (deps.doorAsk === undefined) return "unavailable" as const;
     const ask = await deps.doorAsk.read("space_copy", token);
+    if (ask?.cmd !== "space_copy" || ask.op !== op) return null;
     // Only the live session that signed the browser in, as for the lookups: it writes and reads the member's PDS.
-    if (ask?.cmd !== "space_copy" || ask.op !== op || !(await askedAsSignedIn(deps.doorAsk.liveSessions, ask)))
-      return null;
-    return { did: ask.viewer };
+    const since = await signedInAt(deps.doorAsk.liveSessions, ask);
+    return since === null ? null : { did: ask.viewer, since };
+  };
+  /** An open tab still holds the keys an erase or a history deletion meant to end, so it may not copy them back. */
+  const mayCopy = async ({ did, since }: { readonly did: Did; readonly since: Date }) => {
+    const account = await deps.accounts.find(did);
+    if (account === null || account.state === "deleted") return false;
+    const deleted = (await deps.historyMarks?.deletedAt(did)) ?? null;
+    return deleted === null || deleted < since;
   };
   const forceReset = async (viewer: ChatViewer): Promise<TicketOutcome> => {
     if (deps.server === undefined) return { ok: false, reason: "unavailable" };
@@ -288,6 +309,8 @@ export function createChat(deps: {
       if (stepUp !== "fresh") return stepUp;
       const account = await deps.accounts.find(viewer.did);
       if (account === null || account.state === "deleted") return "not_found";
+      // Marked first, so a tab already open cannot copy the old keys back once the copy below is gone.
+      await deps.historyMarks?.mark(viewer.did, now());
       // The copy in the member's space holds the old keys too, so it goes first; a later copy holds only what remains.
       if ((await deps.spaceCopies?.remove(viewer.did)) === false) return "unavailable";
       if (deps.server === undefined || !(await deps.server.deleteHistory(account.localpart))) return "unavailable";
@@ -297,12 +320,15 @@ export function createChat(deps: {
     async spaceCopyStatus(token) {
       const asker = await copyAsker("status", token);
       if (asker === null || asker === "unavailable") return asker;
-      return deps.spaceCopies === undefined ? { available: false, savedAt: null } : deps.spaceCopies.status(asker.did);
+      if (deps.spaceCopies === undefined) return { available: false, writable: false, savedAt: null, keyCount: null };
+      const status = await deps.spaceCopies.status(asker.did);
+      return status === "unavailable" ? status : { ...status, writable: status.writable && (await mayCopy(asker)) };
     },
-    async saveSpaceCopy(token, file) {
+    async saveSpaceCopy(token, file, keyCount) {
       const asker = await copyAsker("save", token);
       if (asker === null || asker === "unavailable") return asker;
-      return (await deps.spaceCopies?.save(asker.did, file, now())) === true ? true : "unavailable";
+      if (!(await mayCopy(asker))) return null;
+      return (await deps.spaceCopies?.save(asker.did, file, keyCount, now())) === true ? true : "unavailable";
     },
     async readSpaceCopy(token) {
       const asker = await copyAsker("read", token);

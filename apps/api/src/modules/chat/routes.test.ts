@@ -451,6 +451,10 @@ describe("the lost-everything reset and its history", () => {
         read: async () => expect.unreachable(),
         remove: async (did) => (deleted.push(`copy ${did}`), copyGoes),
       },
+      historyMarks: {
+        mark: async (did, at) => void deleted.push(`mark ${did} ${at.toISOString()}`),
+        deletedAt: async () => expect.unreachable(),
+      },
       now: () => new Date("2026-12-03T03:15:42.000Z"),
     });
     const app = internalApi(testDeps({ sessions: signedIn, chat }));
@@ -501,14 +505,14 @@ describe("the lost-everything reset and its history", () => {
     expect([...otherMethod.deleted, ...noPasskey.deleted, ...otherMethod.told]).toEqual([]);
     const withPasskey = world(() => "fresh");
     expect(await withPasskey.deleteHistory()).toEqual({ status: 204, code: null });
-    expect(withPasskey.deleted).toEqual([`copy ${ME}`, LOCAL]);
+    expect(withPasskey.deleted).toEqual([`mark ${ME} 2026-12-03T03:15:42.000Z`, `copy ${ME}`, LOCAL]);
     expect(withPasskey.told).toEqual([`${ME} chat_history_deleted 2026-12-03 03:15 UTC`]);
   });
 
   test("the key copy in the member's space goes first; while their PDS keeps it, nothing else is deleted", async () => {
     const pdsDown = world(() => "fresh", false);
     expect(await pdsDown.deleteHistory()).toEqual({ status: 503, code: "chat_unavailable" });
-    expect(pdsDown.deleted).toEqual([`copy ${ME}`]);
+    expect(pdsDown.deleted).toEqual([`mark ${ME} 2026-12-03T03:15:42.000Z`, `copy ${ME}`]);
     expect(pdsDown.told).toEqual([]);
   });
 });

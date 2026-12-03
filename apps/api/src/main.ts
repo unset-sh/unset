@@ -79,6 +79,7 @@ import {
 import { createLiveSessions } from "./adapters/auth/live-sessions.ts";
 import {
   createChatAccountStore,
+  createChatHistoryMarks,
   createChatSetups,
   createDoorPasskeyFlags,
 } from "./adapters/postgres/chat-account-store.ts";
@@ -490,7 +491,10 @@ const chatLifecycle =
         chatServer,
         createEraseAtDoor({ origin: doorCount, fetch: doorFetch, sign: ticketSigner }),
         Bun.sleep,
-        (did) => chatKeyCopies.remove(did),
+        {
+          forget: (did) => chatKeyCopies.remove(did),
+          left: () => log.warn("chat.space_copy_delete_failed"),
+        },
       )
     : undefined;
 const chat = createChat({
@@ -525,6 +529,7 @@ const chat = createChat({
         },
         doorPasskeys: createDoorPasskeyFlags(pool),
         setups: createChatSetups(pool),
+        historyMarks: createChatHistoryMarks(pool),
         spaceCopies: chatKeyCopies,
         // A list can hold many credential ids, so it gets more room than the count's 1 KiB.
         ...(doorCount && ticketSigner

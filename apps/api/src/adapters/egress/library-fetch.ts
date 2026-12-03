@@ -50,21 +50,25 @@ export function guardedFetch(guard: NetGuard, policy: Policy, defaults: FetchDef
 const BLOB_UPLOAD_PATH = "/xrpc/com.atproto.repo.uploadBlob";
 /** The one call that reads a file back from a member's space (a private picture, their key copy). */
 const SPACE_BLOB_PATH = "/xrpc/com.atproto.space.getBlob";
+/** Marks the key copy's read, the one space blob read allowed 5 MiB; stripped here, so it never leaves. */
+export const KEY_COPY_READ = "x-unset-key-copy";
 
 /**
  * The one fetch handed to atproto libraries; our own PDS is reached through the guard's internal hosts. A POST
- * to uploadBlob goes under atprotoBlobUpload, whose body may reach 5 MiB, and a GET of a space's blob may answer as
- * much; every other request keeps atproto's 1 MiB.
+ * to uploadBlob goes under atprotoBlobUpload, whose body may reach 5 MiB, and the key copy's getBlob (KEY_COPY_READ)
+ * may answer as much; every other request, a private picture's read included, keeps atproto's 1 MiB.
  */
 export function libraryFetch(guard: NetGuard): Fetch {
   const defaults = { timeoutMs: 10_000, maxBytes: 1024 * 1024 };
   const plain = guardedFetch(guard, atproto, defaults);
   const upload = guardedFetch(guard, atprotoBlobUpload, defaults);
-  const download = guardedFetch(guard, atproto, { ...defaults, maxBytes: PICTURE_HOP_BYTES });
+  const keyCopy = guardedFetch(guard, atproto, { ...defaults, maxBytes: PICTURE_HOP_BYTES });
   return (input, init) => {
     const req = toRequest(input, init);
     const path = URL.canParse(req.url) ? new URL(req.url).pathname : "";
     if (req.method === "POST" && path === BLOB_UPLOAD_PATH) return upload(req);
-    return req.method === "GET" && path === SPACE_BLOB_PATH ? download(req) : plain(req);
+    const marked = req.headers.has(KEY_COPY_READ);
+    req.headers.delete(KEY_COPY_READ);
+    return marked && req.method === "GET" && path === SPACE_BLOB_PATH ? keyCopy(req) : plain(req);
   };
 }

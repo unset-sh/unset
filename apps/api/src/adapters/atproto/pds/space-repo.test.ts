@@ -4,6 +4,8 @@
 import { describe, expect, test } from "bun:test";
 import type { Agent } from "@atproto/api";
 import type { Did } from "../../../domains/identity/index.ts";
+import { KEY_COPY_READ } from "../../egress/library-fetch.ts";
+import { SCOPE, SPACES_SCOPE } from "../oauth/scopes.ts";
 import { createChatKeyCopies, createSpaceCardRepo } from "./space-repo.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
@@ -120,13 +122,17 @@ async function cidOf(bytes: Uint8Array): Promise<string> {
 
 describe("a member's chat key copy in their private space", () => {
   /** uploadBlob, then the space's record and blob calls, as @atproto/pds 0.6.0 answers them. */
-  function keyPds(spaces = true) {
+  function keyPds(spaces = true, scope = SCOPE) {
     const state = {
       space: null as string | null,
       record: null as Record<string, unknown> | null,
       blobs: new Map<string, Uint8Array>(),
       tamper: false,
       uploadedAs: "",
+      uploads: 0,
+      refuseSpace: false,
+      refuseDelete: false,
+      keyCopyReads: 0,
     };
     const json = (body: unknown, status = 200) => Response.json(body, { status });
     const fetchHandler = async (path: string, init: RequestInit) => {
@@ -139,12 +145,14 @@ describe("a member's chat key copy in their private space", () => {
           const bytes = init.body as Uint8Array;
           const cid = await cidOf(bytes);
           state.blobs.set(cid, bytes);
+          state.uploads += 1;
           state.uploadedAs = new Headers(init.headers).get("content-type") ?? "";
           return json({ blob: { $type: "blob", ref: { $link: cid }, mimeType: state.uploadedAs, size: bytes.length } });
         }
         case "com.atproto.space.listSpaces":
           return json({ spaces: state.space === null ? [] : [{ space: state.space }] });
         case "com.atproto.space.createSpace":
+          if (state.refuseSpace) return json({ error: "InvalidRequest", message: "space-write-day" }, 400);
           state.space = SPACE;
           return json({ space: SPACE });
         case "com.atproto.space.putRecord":
@@ -155,18 +163,20 @@ describe("a member's chat key copy in their private space", () => {
             ? json({ error: "RecordNotFound", message: "no record" }, 400)
             : json({ value: state.record, cid: "bafyreicid" });
         case "com.atproto.space.getBlob": {
+          if (new Headers(init.headers).has(KEY_COPY_READ)) state.keyCopyReads += 1;
           const bytes = state.blobs.get(url.searchParams.get("cid") ?? "");
           if (bytes === undefined) return json({ error: "BlobNotFound" }, 400);
           return new Response(state.tamper ? new Uint8Array([...bytes, 0]) : bytes);
         }
         case "com.atproto.space.deleteRecord":
+          if (state.refuseDelete) return json({ error: "InvalidRequest", message: "refused" }, 400);
           state.record = null;
           return json({});
         default:
           return json({ error: "MethodNotImplemented" }, 501);
       }
     };
-    const agent = { fetchHandler } as unknown as Agent;
+    const agent = { fetchHandler, sessionManager: { getTokenInfo: async () => ({ scope }) } } as unknown as Agent;
     const pdsCall = (async (_ctx: unknown, _did: unknown, op: (agent: Agent) => Promise<unknown>) => {
       try {
         return { kind: "ok", value: await op(agent) };
@@ -181,18 +191,29 @@ describe("a member's chat key copy in their private space", () => {
 
   test("a copy is a blob the record names, read back only when its bytes match; a new one replaces it", async () => {
     const { state, copies } = keyPds();
-    expect(await copies.status(DID)).toEqual({ available: true, savedAt: null });
+    expect(await copies.status(DID)).toEqual({ available: true, writable: true, savedAt: null, keyCount: null });
     expect(await copies.read(DID)).toBeNull();
-    expect(await copies.save(DID, file, NOW)).toBe(true);
+    expect(await copies.save(DID, file, 12, NOW)).toBe(true);
     expect(state.uploadedAs).toBe("application/json");
-    expect(state.record).toMatchObject({ $type: "sh.unset.chat.keyBackup", version: 1, createdAt: NOW.toISOString() });
-    expect(await copies.status(DID)).toEqual({ available: true, savedAt: NOW.toISOString() });
+    expect(state.record).toMatchObject({
+      $type: "sh.unset.chat.keyBackup",
+      version: 1,
+      keyCount: 12,
+      createdAt: NOW.toISOString(),
+    });
+    expect(await copies.status(DID)).toEqual({
+      available: true,
+      writable: true,
+      savedAt: NOW.toISOString(),
+      keyCount: 12,
+    });
     expect(await copies.read(DID)).toEqual(file);
+    expect(state.keyCopyReads).toBe(1);
     state.tamper = true;
     expect(await copies.read(DID)).toBe("unavailable");
     state.tamper = false;
     const next = new TextEncoder().encode('{"v":1,"roomKeys":"newer"}');
-    expect(await copies.save(DID, next, new Date(NOW.getTime() + 3_600_000))).toBe(true);
+    expect(await copies.save(DID, next, 13, new Date(NOW.getTime() + 3_600_000))).toBe(true);
     expect(await copies.read(DID)).toEqual(next);
     expect(await copies.remove(DID)).toBe(true);
     expect(state.record).toBeNull();
@@ -201,8 +222,28 @@ describe("a member's chat key copy in their private space", () => {
 
   test("a PDS without spaces keeps no copy: not available, and nothing to delete", async () => {
     const { copies } = keyPds(false);
-    expect(await copies.status(DID)).toEqual({ available: false, savedAt: null });
-    expect(await copies.save(DID, file, NOW)).toBe(false);
+    expect(await copies.status(DID)).toEqual({ available: false, writable: false, savedAt: null, keyCount: null });
+    expect(await copies.save(DID, file, 1, NOW)).toBe(false);
     expect(await copies.remove(DID)).toBe(true);
+  });
+
+  test("a grant without the JSON blob scope reaches the space but may not write a copy", async () => {
+    const { copies } = keyPds(true, `atproto ${SPACES_SCOPE}`);
+    expect(await copies.status(DID)).toEqual({ available: true, writable: false, savedAt: null, keyCount: null });
+  });
+
+  test("a space the PDS will not make stops the save before any file is uploaded", async () => {
+    const { state, copies } = keyPds();
+    state.refuseSpace = true;
+    expect(await copies.save(DID, file, 1, NOW)).toBe(false);
+    expect(state.uploads).toBe(0);
+  });
+
+  test("a delete the PDS refuses is not reported as gone", async () => {
+    const { state, copies } = keyPds();
+    expect(await copies.save(DID, file, 1, NOW)).toBe(true);
+    state.refuseDelete = true;
+    expect(await copies.remove(DID)).toBe(false);
+    expect(state.record).not.toBeNull();
   });
 });

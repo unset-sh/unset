@@ -51,6 +51,12 @@ export type ChatAccountStore = {
   readyOwner(localpart: Localpart): Promise<Did | null>;
 };
 
+/** When the member last deleted their chat history (app.chat_account.history_deleted_at), or null. */
+export type ChatHistoryMarks = {
+  mark(did: Did, at: Date): Promise<void>;
+  deletedAt(did: Did): Promise<Date | null>;
+};
+
 /** Up to `limit` pending rows, for the sweep that makes their Matrix users. */
 export type PendingChatAccounts = {
   pending(limit: number): Promise<{ readonly did: Did; readonly localpart: Localpart }[]>;

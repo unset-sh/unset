@@ -8,9 +8,9 @@ import { session } from "./schema.ts";
 export function createLiveSessions(database: AuthDatabase): LiveSessions {
   return async (did) => {
     const rows = await database.db
-      .select({ id: session.id })
+      .select({ id: session.id, createdAt: session.createdAt })
       .from(session)
       .where(and(eq(session.did, did), gt(session.expiresAt, sql`now()`)));
-    return rows.map((row) => row.id);
+    return rows;
   };
 }

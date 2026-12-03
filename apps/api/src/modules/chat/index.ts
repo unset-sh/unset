@@ -368,8 +368,10 @@ export function chatRoutes({ sessions, chat, authorizer, graph, report }: ChatDe
             "The envelope is signed as for contacts; its fields are exactly `cmd: space_copy`, `viewer`, `sessionRef` " +
             "(one of `viewer`'s live unset.sh sessions) and `op: status`. `available` is whether the member's grant " +
             "reaches their private space (`sh.unset.space.private`): a PDS without spaces, or a grant without them, " +
-            "is false. `savedAt` is when the copy there (`sh.unset.chat.keyBackup`) was made, or null with none. " +
-            "Their PDS not answering is `chat_unavailable`.",
+            "is false. `writable` is whether this session may write a copy: its grant holds `blob:application/json`, " +
+            "the account is not erased, and the member has not deleted their chat history since the session began. " +
+            "`savedAt` is when the copy there (`sh.unset.chat.keyBackup`) was made and `keyCount` how many keys it " +
+            "holds, each null with none. Their PDS not answering is `chat_unavailable`.",
           tags: ["chat"],
         },
       },
@@ -390,14 +392,17 @@ export function chatRoutes({ sessions, chat, authorizer, graph, report }: ChatDe
           summary: "Writes a member's encrypted chat key copy into their own atproto space, asked by the chat door",
           description:
             "The envelope is as for the status, with `op: save`; beside it, `file`, the copy the member's browser " +
-            "encrypted (base64url, at most 5 MiB), which only their recovery key opens. It is uploaded to their PDS " +
-            "as a blob and named by their `sh.unset.chat.keyBackup` record, replacing the last one, with their own " +
-            "grant. Their PDS refusing or not answering is `chat_unavailable`.",
+            "encrypted (base64url, at most 5 MiB), which only their recovery key opens, and `keyCount`, how many keys " +
+            "it holds. It is uploaded to their PDS as a blob and named by their `sh.unset.chat.keyBackup` record, " +
+            "replacing the last one, with their own grant. A session that began before the member last deleted their " +
+            "chat history, or an erased account, is `door_refused`. Their PDS refusing or not answering is " +
+            "`chat_unavailable`.",
           tags: ["chat"],
         },
       },
       async ({ body, status }) => {
-        const saved = await chat.saveSpaceCopy(body.envelope, new Uint8Array(Buffer.from(body.file, "base64url")));
+        const file = new Uint8Array(Buffer.from(body.file, "base64url"));
+        const saved = await chat.saveSpaceCopy(body.envelope, file, body.keyCount);
         if (saved === null) return status(401, problem(401, "door_refused"));
         return saved === true ? { saved: true as const } : status(503, problem(503, "chat_unavailable"));
       },

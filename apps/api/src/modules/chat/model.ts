@@ -86,11 +86,18 @@ export const DoorSafetyRefused = {
 /** A key copy's file is at most 5 MiB (lexicons/sh/unset/chat/keyBackup.json), carried as base64url. */
 export const SPACE_COPY_FILE_LENGTH = Math.ceil((5 * 1024 * 1024 * 4) / 3);
 const SpaceCopyFile = t.String({ pattern: "^[A-Za-z0-9_-]+$", minLength: 1, maxLength: SPACE_COPY_FILE_LENGTH });
-/** The door's `space_copy` ask to save, and beside it the file the member's browser encrypted. */
-export const DoorSpaceCopy = closed({ envelope: t.String({ minLength: 1, maxLength: 4096 }), file: SpaceCopyFile });
+const KeyCount = t.Integer({ minimum: 0, maximum: 10_000_000 });
+/** The door's `space_copy` ask to save, and beside it the file the member's browser encrypted with its key count. */
+export const DoorSpaceCopy = closed({
+  envelope: t.String({ minLength: 1, maxLength: 4096 }),
+  file: SpaceCopyFile,
+  keyCount: KeyCount,
+});
 export const SpaceCopyStatus = closed({
   available: t.Boolean(),
+  writable: t.Boolean(),
   savedAt: t.Nullable(t.String({ format: "date-time" })),
+  keyCount: t.Nullable(KeyCount),
 });
 export const SpaceCopySaved = closed({ saved: t.Literal(true) });
 export const SpaceCopyFileBody = closed({ file: SpaceCopyFile });
