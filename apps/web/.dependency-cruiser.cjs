@@ -24,7 +24,7 @@ const SDK_HOMES = [
   // The code block's syntax highlighter. Replacing it replaces this folder.
   { sdk: "shiki", home: "^src/lib/highlight/" },
   // The command palette, which reuses the scoring of the headless components under @unset-sh/ui's shadcn-svelte copies.
-  { sdk: "bits-ui", home: "^src/lib/(components/shell/search-dialog\\.svelte$|shell/commands\\.ts$)" },
+  { sdk: "bits-ui", home: "^src/lib/(components/shell/search-palette\\.svelte$|shell/commands\\.ts$)" },
 ];
 
 /**
