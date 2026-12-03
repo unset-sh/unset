@@ -2,7 +2,7 @@
 // (apps/chat-server-policy ticket_login.py, `org.unset.door`, the browser's ticket inside the door's envelope),
 // `/logout` and a reset's vault check on its client listener, and the API's lookups and device ends for the member a browser signed in as
 // (apps/api `POST /chat-door/contacts`, `/chat-door/names`, `/chat-door/devices/end`, `/chat-door/passkeys`, `/chat-door/setup`,
-// `/chat-door/blocks` and `/chat-door/reports`). Both are fixed, configured
+// `/chat-door/blocks`, `/chat-door/reports` and `/chat-door/space-copies`). Both are fixed, configured
 // origins on internal networks, the API's over mutual TLS outside dev and test, each call capped at 5 s. No token,
 // localpart or DID is logged here.
 import { createPrivateKey } from "node:crypto";
@@ -13,6 +13,8 @@ import type { Lookup, Lookups, SafetyOutcome } from "./routes.ts";
 const KID = "door";
 const LIFETIME_S = 60;
 const TIMEOUT_MS = 5_000;
+/** A key copy goes to or comes from the member's own PDS, up to 5 MiB: the API gives that call 30 s. */
+const SPACE_COPY_TIMEOUT_MS = 45_000;
 
 export type Tls = { readonly cert: string; readonly key: string; readonly ca: string };
 type Caller = {
@@ -44,7 +46,7 @@ function sealer(options: Caller, aud: string) {
 }
 
 /** POSTs `body` as JSON to `path`; the response, or null when nothing answered in time. */
-function poster(options: Caller) {
+function poster(options: Caller, timeoutMs = TIMEOUT_MS) {
   const send = options.fetcher ?? fetch;
   return async (path: string, body: object, headers: Record<string, string> = {}): Promise<Response | null> => {
     try {
@@ -53,7 +55,7 @@ function poster(options: Caller) {
         headers: { "content-type": "application/json", ...headers },
         body: JSON.stringify(body),
         redirect: "error",
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal: AbortSignal.timeout(timeoutMs),
         ...(options.tls === undefined ? {} : { tls: { ...options.tls } }),
       });
     } catch {
@@ -163,6 +165,9 @@ export function createLookups(options: Caller): Lookups {
   const post = caller(options, "api");
   const seal = sealer(options, "api");
   const send = poster(options);
+  const sendCopy = poster(options, SPACE_COPY_TIMEOUT_MS);
+  const copyAsk = async (viewer: { did: string; sessionRef: string }, op: string) =>
+    seal({ cmd: "space_copy", viewer: viewer.did, sessionRef: viewer.sessionRef, op });
   const ask = async (path: string, fields: Record<string, string>, field: string): Promise<Lookup> => {
     const response = await post(path, fields);
     if (response?.status === 404) return null;
@@ -197,6 +202,28 @@ export function createLookups(options: Caller): Lookups {
     async report(viewer, localpart, report) {
       const fields = { cmd: "report", viewer: viewer.did, sessionRef: viewer.sessionRef, localpart };
       return safety(await send("/chat-door/reports", { envelope: await seal(fields), ...report }));
+    },
+    async spaceCopyStatus(viewer) {
+      const response = await post("/chat-door/space-copies/status", {
+        cmd: "space_copy",
+        viewer: viewer.did,
+        sessionRef: viewer.sessionRef,
+        op: "status",
+      });
+      const body = response?.status === 200 ? await json(response) : null;
+      if (typeof body?.available !== "boolean") return null;
+      return { available: body.available, savedAt: typeof body.savedAt === "string" ? body.savedAt : null };
+    },
+    async saveSpaceCopy(viewer, file) {
+      const response = await sendCopy("/chat-door/space-copies", { envelope: await copyAsk(viewer, "save"), file });
+      await response?.body?.cancel();
+      return response?.status === 200;
+    },
+    async readSpaceCopy(viewer) {
+      const response = await sendCopy("/chat-door/space-copies/read", { envelope: await copyAsk(viewer, "read") });
+      if (response?.status === 404) return null;
+      const file = response?.status === 200 ? (await json(response))?.file : undefined;
+      return typeof file === "string" ? { value: file } : "unavailable";
     },
     async setup(viewer, state) {
       const fields = { cmd: "setup", viewer: viewer.did, sessionRef: viewer.sessionRef, state };

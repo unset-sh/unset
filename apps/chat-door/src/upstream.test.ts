@@ -162,3 +162,39 @@ test("the API's lookups name the viewer and its session reference; 404 is no ans
   status = 502;
   expect(await lookups.report(viewer, local, report)).toBe("unavailable");
 });
+
+test("the key copy asks name the viewer and what to do; the file rides beside the envelope", async () => {
+  const now = new Date();
+  let answer: () => Response = () => Response.json({ available: true, savedAt: null });
+  const { sent, fetcher } = recorder(() => answer());
+  const lookups = createLookups({ origin: "https://api.internal", key: door.privateKey, fetcher });
+  const viewer = { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", sessionRef: "R".repeat(43) };
+  expect(await lookups.spaceCopyStatus(viewer)).toEqual({ available: true, savedAt: null });
+  answer = () => Response.json({ saved: true });
+  expect(await lookups.saveSpaceCopy(viewer, "AAAA")).toBe(true);
+  answer = () => Response.json({ file: "AAAA" });
+  expect(await lookups.readSpaceCopy(viewer)).toEqual({ value: "AAAA" });
+  answer = () => Response.json({ code: "not_found" }, { status: 404 });
+  expect(await lookups.readSpaceCopy(viewer)).toBeNull();
+  answer = () => Response.json({}, { status: 503 });
+  expect(await lookups.readSpaceCopy(viewer)).toBe("unavailable");
+  expect(await lookups.spaceCopyStatus(viewer)).toBeNull();
+  expect(sent.map((s) => new URL(s.url).pathname)).toEqual([
+    "/chat-door/space-copies/status",
+    "/chat-door/space-copies",
+    "/chat-door/space-copies/read",
+    "/chat-door/space-copies/read",
+    "/chat-door/space-copies/read",
+    "/chat-door/space-copies/status",
+  ]);
+  expect(sent[1]?.body.file).toBe("AAAA");
+  for (const [index, op] of [
+    [0, "status"],
+    [1, "save"],
+    [2, "read"],
+  ] as const) {
+    const body = await verifyEnvelope(keys, sent[index]?.envelope ?? "", "api", now);
+    expect(Object.keys(body).sort()).toEqual(["aud", "cmd", "exp", "jti", "kid", "op", "sessionRef", "viewer"]);
+    expect(body).toMatchObject({ cmd: "space_copy", viewer: viewer.did, sessionRef: viewer.sessionRef, op });
+  }
+});

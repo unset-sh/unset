@@ -8,7 +8,7 @@ import { configSchema } from "./config.ts";
 import { createCountDoor, NOTIFY_PATH } from "./count.ts";
 import type { BrowserRow } from "./domain/browser.ts";
 import { loadChatPage } from "./page.ts";
-import { createDoor, createLogger } from "./routes.ts";
+import { createDoor, createLogger, MAX_BODY_BYTES } from "./routes.ts";
 import { createStore } from "./store.ts";
 import { createLookups, createSignIn, importSigningKey } from "./upstream.ts";
 
@@ -65,7 +65,7 @@ const door = createDoor({
   log,
 });
 
-door.listen({ hostname: "0.0.0.0", port: config.LISTEN_PORT, maxRequestBodySize: 8192 });
+door.listen({ hostname: "0.0.0.0", port: config.LISTEN_PORT, maxRequestBodySize: MAX_BODY_BYTES });
 createCountDoor({
   keys: store.pushKeys,
   apiKeys,

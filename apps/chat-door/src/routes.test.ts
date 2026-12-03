@@ -145,7 +145,21 @@ function memory() {
       asked.push(`report ${viewer.did} ${localpart} ${JSON.stringify(report)}`);
       return done(localpart === LOCAL ? ("done" as const) : ("not_found" as const));
     },
+    spaceCopyStatus: (viewer) => {
+      asked.push(`copy status ${viewer.did} ${viewer.sessionRef}`);
+      return done({ available: true, savedAt: copy.file === null ? null : "2026-12-03T12:00:00.000Z" });
+    },
+    saveSpaceCopy: (viewer, file) => {
+      asked.push(`copy save ${viewer.did} ${file.length}`);
+      copy.file = file;
+      return done(true);
+    },
+    readSpaceCopy: (viewer) => {
+      asked.push(`copy read ${viewer.did}`);
+      return done(copy.file === null ? null : { value: copy.file });
+    },
   };
+  const copy = { file: null as string | null };
   const kept = new Map<string, StoredPasskey>();
   const challenges = new Map<string, Uint8Array>();
   const passkeys: Passkeys = {
@@ -720,6 +734,45 @@ describe("the routes behind the browser cookie", () => {
     }
     const third = await signedIn();
     expect((await post("/block", { deviceId: third.deviceId, chatId }, third.browser)).status).toBe(429);
+  });
+
+  test("the key copy goes to the API as this browser's member and comes back; a body past its size is refused", async () => {
+    const { browser, deviceId } = await signedIn();
+    world.asked.length = 0;
+    expect(await (await post("/space-copy/status", { deviceId }, browser)).json()).toEqual({
+      available: true,
+      savedAt: null,
+    });
+    expect((await post("/space-copy/read", { deviceId }, browser)).status).toBe(404);
+    const file = "A".repeat(5_000_000);
+    expect(await (await post("/space-copy", { deviceId, file }, browser)).json()).toEqual({ saved: true });
+    expect(await (await post("/space-copy/read", { deviceId }, browser)).json()).toEqual({ file });
+    expect(world.asked).toEqual([
+      `copy status ${DID} ${SESSION_REF}`,
+      `copy read ${DID}`,
+      `copy save ${DID} 5000000`,
+      `copy read ${DID}`,
+    ]);
+    expect((await post("/space-copy", { deviceId, file: "A".repeat(7_000_000) }, browser)).status).toBe(400);
+    expect((await post("/space-copy", { deviceId, file: "not base64url!" }, browser)).status).toBe(400);
+    expect((await post("/space-copy", { deviceId, file }, { [BROWSER_COOKIE]: "Z".repeat(43) })).status).toBe(401);
+    const sized = (path: string, length: number, extra: Record<string, string> = {}) =>
+      app.handle(
+        new Request(`${ORIGIN}${path}`, {
+          method: "POST",
+          headers: { "content-type": "application/json", origin: ORIGIN, "content-length": `${length}`, ...extra },
+          body: "{}",
+        }),
+      );
+    expect((await sized("/space-copy/read", 8193)).status).toBe(413);
+    expect((await sized("/space-copy", 8_000_000)).status).toBe(413);
+    expect((await sized("/log-out", 2, { "transfer-encoding": "chunked" })).status).toBe(411);
+  });
+
+  test("a member's pages write at most 3 key copies a minute", async () => {
+    const { browser, deviceId } = await signedIn();
+    for (let i = 0; i < 3; i++) expect((await post("/space-copy", { deviceId, file: "AA" }, browser)).status).toBe(200);
+    expect((await post("/space-copy", { deviceId, file: "AA" }, browser)).status).toBe(429);
   });
 
   test("earlier messages without the reported one are refused", async () => {
