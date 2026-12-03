@@ -3,16 +3,24 @@
 // rewrites only the card's page entry. A change across stores writes the card and its entry in the new store
 // first, then deletes them from the old one, so a failure part way leaves the card in both places, never in neither;
 // the next change of its level keeps the copy where that level puts it and deletes the other.
-// shortcut: a card's pictures (library image records) stay where they were published, so a picture in a card made
-// private stays public on the network; move them with the card once private pictures are read through the owner's grant.
+// A card's pictures go with it: each library image record it names gets a record of the same file in the new store,
+// written in the same commit as the card, and the card names that one. Leaving the repo, a picture no other public
+// card names leaves it too, so a picture is public on the network exactly while a public card shows it; the space
+// keeps its copy for the member's pictures page.
 import type { Did } from "../identity/index.ts";
 import type { CardRepo } from "./card-repo.ts";
-import type { DocumentWrite } from "./page-commit.ts";
+import { type DocumentWrite, IMAGE_COLLECTION } from "./page-commit.ts";
+import { fileOf, imageUri, imageUris, withImages } from "./pictures.ts";
 import { CARD_COLLECTION, cardRef, parsedPage } from "./public-page.ts";
 import type { StoreFailure } from "./store.ts";
 import { cardVisibility, MAIN_PAGE, PAGE_COLLECTION, readVisibility, type Visibility } from "./visibility.ts";
 
 export type Stores = { readonly public: CardRepo; readonly private: CardRepo };
+
+/** A picture's file, read from the store holding library image record `rkey` at `cid`; undefined when unreadable. */
+export type PictureFiles = {
+  read(store: keyof Stores, did: Did, rkey: string, cid: string): Promise<Uint8Array | undefined>;
+};
 
 export type VisibilityChange =
   | { readonly ok: true; readonly cid: string; readonly visibility?: Visibility }
@@ -68,6 +76,76 @@ async function dropCopy(repo: CardRepo, did: Did, rkey: string, now: string) {
   ]);
 }
 
+type Carried =
+  | { readonly ok: true; readonly value: Readonly<Record<string, unknown>>; readonly creates: readonly DocumentWrite[] }
+  | { readonly ok: false; readonly reason: StoreFailure };
+
+/**
+ * Card `value` as it is written to `to`: every picture it names in `from` named by a record of the same file in `to`,
+ * the one already there or a copy made here (its file sent to `to`, its record among `creates`).
+ */
+async function carryPictures(
+  stores: Stores,
+  files: PictureFiles,
+  from: keyof Stores,
+  did: Did,
+  value: Readonly<Record<string, unknown>>,
+): Promise<Carried> {
+  const named = [...imageUris(value.content)].filter((uri) => uri.startsWith(imageUri(did, "")));
+  if (named.length === 0) return { ok: true, value, creates: [] };
+  const to = from === "public" ? stores.private : stores.public;
+  const [held, there] = await Promise.all([
+    stores[from].listRecords(did, IMAGE_COLLECTION),
+    to.listRecords(did, IMAGE_COLLECTION),
+  ]);
+  if (!held.ok) return { ok: false, reason: held.failure };
+  if (!there.ok) return { ok: false, reason: there.failure };
+  const moved = new Map<string, { uri: string; cid: string }>();
+  const creates: DocumentWrite[] = [];
+  for (const uri of named) {
+    const record = held.records.find((each) => imageUri(did, each.rkey) === uri);
+    const file = record === undefined ? undefined : fileOf(record);
+    // A use of a record that is gone, or that breaks the lexicon, shows nothing wherever the card is.
+    if (record === undefined || file === undefined) continue;
+    const same = there.records.find((each) => fileOf(each)?.file === file.file);
+    if (same !== undefined) {
+      moved.set(uri, { uri: imageUri(did, same.rkey), cid: same.cid });
+      continue;
+    }
+    const bytes = await files.read(from, did, record.rkey, record.cid);
+    if (bytes === undefined) return { ok: false, reason: "failed" };
+    const sent = await to.uploadPicture(did, bytes);
+    if (!sent.ok) return { ok: false, reason: sent.failure };
+    if (sent.file.ref.$link !== file.file) return { ok: false, reason: "failed" };
+    const copy = { ...(record.value as Readonly<Record<string, unknown>>), image: sent.file };
+    const rkey = to.allocateRkey();
+    moved.set(uri, { uri: imageUri(did, rkey), cid: await to.recordCid(copy) });
+    creates.push({ op: "create", collection: IMAGE_COLLECTION, rkey, record: copy });
+  }
+  return { ok: true, value: { ...value, content: withImages(value.content, moved) }, creates };
+}
+
+/** The repo's image records card `rkey` names and no other card in the repo does, to delete with it. */
+async function onlyUsedBy(repo: CardRepo, did: Did, rkey: string, value: unknown) {
+  const named = imageUris(
+    typeof value === "object" && value !== null ? (value as { content?: unknown }).content : null,
+  );
+  if (named.size === 0) return { ok: true as const, writes: [] };
+  const cards = await repo.listRecords(did, CARD_COLLECTION);
+  if (!cards.ok) return { ok: false as const, reason: cards.failure };
+  const kept = new Set<string>();
+  for (const card of cards.records) {
+    if (card.rkey === rkey) continue;
+    const content =
+      typeof card.value === "object" && card.value !== null ? (card.value as { content?: unknown }).content : null;
+    for (const uri of imageUris(content)) kept.add(uri);
+  }
+  const writes: DocumentWrite[] = [...named]
+    .filter((uri) => uri.startsWith(imageUri(did, "")) && !kept.has(uri))
+    .map((uri) => ({ op: "delete", collection: IMAGE_COLLECTION, rkey: uri.slice(imageUri(did, "").length) }));
+  return { ok: true as const, writes };
+}
+
 /**
  * Sets card `rkey`'s own level (null: the same as the page) when it is still at `cid`, moving it between the repo and
  * the personal space when its place changes. Answers the card's CID where it now is.
@@ -79,6 +157,7 @@ export async function setCardVisibility(
   cid: string,
   level: Visibility | null,
   now: string,
+  files: PictureFiles,
 ): Promise<VisibilityChange> {
   const publicPage = await stores.public.loadPage(did);
   if (!publicPage.ok) return { ok: false, reason: publicPage.failure };
@@ -138,9 +217,17 @@ export async function setCardVisibility(
     now,
   );
   if (placed === null) return { ok: false, reason: "page_invalid" };
-  const value = card.value as Readonly<Record<string, unknown>>;
+  const carried = await carryPictures(
+    stores,
+    files,
+    from === stores.public ? "public" : "private",
+    did,
+    card.value as Readonly<Record<string, unknown>>,
+  );
+  if (!carried.ok) return carried;
   const written = await commit(to, did, target.cid, [
-    { op: "create", collection: CARD_COLLECTION, rkey, record: value },
+    ...carried.creates,
+    { op: "create", collection: CARD_COLLECTION, rkey, record: carried.value },
     {
       op: targetPage.value === null ? "create" : "update",
       collection: PAGE_COLLECTION,
@@ -156,9 +243,13 @@ export async function setCardVisibility(
     now,
   );
   if (left === null) return { ok: false, reason: "page_invalid" };
+  const pictures =
+    from === stores.public ? await onlyUsedBy(from, did, rkey, card.value) : { ok: true as const, writes: [] };
+  if (!pictures.ok) return pictures;
   const removed = await commit(from, did, head.cid, [
     { op: "delete", collection: CARD_COLLECTION, rkey },
     { op: "update", collection: PAGE_COLLECTION, rkey: MAIN_PAGE, record: left },
+    ...pictures.writes,
   ]);
   if (!removed.ok) return removed;
   const moved = written.records.find((record) => record.rkey === rkey)?.cid;
@@ -174,6 +265,7 @@ export async function rehomeCards(
   stores: Stores,
   did: Did,
   now: string,
+  files: PictureFiles,
   read: (
     repo: CardRepo,
     did: Did,
@@ -193,7 +285,7 @@ export async function rehomeCards(
   let unmoved = (open.ok ? 0 : 1) + (closed.ok ? 0 : 1);
   // One at a time: each move swaps on both stores' heads, which the one before it changed.
   for (const card of misplaced) {
-    const moved = await setCardVisibility(stores, did, card.rkey, card.cid, card.visibility ?? null, now);
+    const moved = await setCardVisibility(stores, did, card.rkey, card.cid, card.visibility ?? null, now, files);
     if (!moved.ok) unmoved += 1;
   }
   return unmoved;

@@ -4,7 +4,8 @@ import { authz } from "../../server/authz.ts";
 import type { Authorizer } from "../../domains/authz/index.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import type { CardRepo } from "../../domains/profile/card-repo.ts";
-import { rehomeCards, setCardVisibility } from "../../domains/profile/card-visibility.ts";
+import { type PictureFiles, rehomeCards, setCardVisibility } from "../../domains/profile/card-visibility.ts";
+import type { LibraryImagesPort, PrivateImagesPort } from "../images/index.ts";
 import { addPicture, deletePicture, listPictures } from "../../domains/profile/pictures.ts";
 import {
   type DraftPictures,
@@ -53,9 +54,29 @@ export type PageDeps = {
    * the others (domains/profile/audience.ts). False when it could not; the next save tries again.
    */
   readonly audiences: { publish(did: Did): Promise<boolean> };
+  /** A card's pictures move with it between the repo and the space, read from wherever they are now. */
+  readonly libraryImages: Pick<LibraryImagesPort, "read">;
+  readonly privateImages: PrivateImagesPort;
 };
 
-export function pageRoutes({ sessions, pages, cards, privateCards, images, authorizer, audiences }: PageDeps) {
+export function pageRoutes({
+  sessions,
+  pages,
+  cards,
+  privateCards,
+  images,
+  authorizer,
+  audiences,
+  libraryImages,
+  privateImages,
+}: PageDeps) {
+  const pictureFiles: PictureFiles = {
+    async read(store, did, rkey, cid) {
+      const read =
+        store === "public" ? await libraryImages.read(did, rkey, cid) : await privateImages.read(did, rkey, cid);
+      return read.ok ? read.bytes : undefined;
+    },
+  };
   return new Elysia({ name: "page" })
     .use(authz({ sessions, authorizer }))
     .get(
@@ -126,7 +147,8 @@ export function pageRoutes({ sessions, pages, cards, privateCards, images, autho
           description:
             "Sets the card's own level (`public`, `signed-in`, `owner-only`, or null to follow the page's). A card " +
             "whose level, against the page's, is not public is moved into the caller's personal space; a public one " +
-            "back into their repo: written in the new place first, then deleted from the old. `conflict`: the card " +
+            "back into their repo: written in the new place first, then deleted from the old. Its pictures go with it, " +
+            "and a picture no other public card shows leaves the repo. `failed`: a picture could not be read. `conflict`: the card " +
             "is no longer at `cid`. `scope_missing`: the sign-in predates the space permission; sign in again.",
           tags: ["page"],
         },
@@ -139,6 +161,7 @@ export function pageRoutes({ sessions, pages, cards, privateCards, images, autho
           body.cid,
           body.visibility,
           new Date().toISOString(),
+          pictureFiles,
         );
         if (result.ok) {
           // A card for signed-in members reaches them through the page's viewer tuples, recorded here if never before.
@@ -330,6 +353,7 @@ export function pageRoutes({ sessions, pages, cards, privateCards, images, autho
             { public: cards, private: privateCards },
             session.did,
             new Date().toISOString(),
+            pictureFiles,
             readOwnedDocuments,
           );
           await audiences.publish(session.did);

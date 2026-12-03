@@ -53,6 +53,21 @@ export function imageUris(value: unknown, found = new Set<string>()): Set<string
   return found;
 }
 
+/** `value` with every image use whose URI `moved` maps naming that record instead. */
+export function withImages(
+  value: unknown,
+  moved: ReadonlyMap<string, { readonly uri: string; readonly cid: string }>,
+): unknown {
+  const uri = refUri(value);
+  if (uri !== undefined) {
+    const to = moved.get(uri);
+    return to === undefined ? value : { ...(value as Json), image: { uri: to.uri, cid: to.cid } };
+  }
+  if (Array.isArray(value)) return value.map((item) => withImages(item, moved));
+  if (!isObject(value)) return value;
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, withImages(item, moved)]));
+}
+
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
@@ -114,10 +129,10 @@ async function readBoth(stores: Stores, did: Did): Promise<{ readonly ok: true; 
   return { ok: true, reads };
 }
 
-const imageUri = (did: Did, rkey: string) => `at://${did}/${IMAGE_COLLECTION}/${rkey}`;
+export const imageUri = (did: Did, rkey: string) => `at://${did}/${IMAGE_COLLECTION}/${rkey}`;
 
 /** The record's file and pixel size, or undefined for a record that breaks the lexicon. */
-function fileOf(record: ListedRecord) {
+export function fileOf(record: ListedRecord) {
   const parsed = parseImageRecord(record.value);
   if (!parsed.ok) return undefined;
   const { aspectRatio, createdAt, image } = parsed.record;
