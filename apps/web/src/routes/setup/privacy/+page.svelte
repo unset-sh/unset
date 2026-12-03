@@ -15,6 +15,7 @@
 
 <SetupPage
   eyebrow="Profile · Privacy"
+  step="profile"
   title="Your privacy"
   description="Choose who can see your page. You can change it later in Settings."
 >

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { after, nextStep, reminder, requiredLeft, steps } from "./steps.ts";
+import { after, nextStep, position, reminder, requiredLeft, steps } from "./steps.ts";
 
 const states = (saved: Parameters<typeof steps>[0]) => steps(saved).map((step) => `${step.id}:${step.state}`);
 
@@ -49,5 +49,10 @@ describe("setup steps", () => {
     expect(requiredLeft(steps({ ...done, passkey: false }))).toBe(false);
     expect(after({ ...done, chatSetup: "not_started" })).toBe("/setup/messages");
     expect(reminder(steps({ ...done, chat: false }))).toBeNull();
+  });
+
+  test("pages_count_the_numbered_steps_without_optional_messages", () => {
+    expect(position("account")).toEqual({ index: 1, of: 3 });
+    expect(position("confirmations")).toEqual({ index: 3, of: 3 });
   });
 });

@@ -42,7 +42,9 @@ export function steps(saved: Saved): readonly Step[] {
     if (step.id === "messages") {
       const state =
         saved.chatSetup === "ready" ? "done" : saved.chatSetup === "needs_attention" ? "attention" : "optional";
-      return { ...step, state };
+      // Chat's setup stopped where no browser can finish it on its own: say so rather than offering it as new.
+      const hint = state === "attention" ? "Setup stopped part-way. Open it to see what's left." : step.hint;
+      return { ...step, hint, state };
     }
     if (done[step.id]) return { ...step, state: "done" };
     const state = nextTaken ? "to-do" : "next";
@@ -59,6 +61,12 @@ export function after(saved: Saved): string {
   const list = steps(saved);
   const messages = list.find((step) => step.id === "messages" && step.state !== "done");
   return nextStep(list)?.href ?? messages?.href ?? "/home";
+}
+
+/** Where a step sits among the numbered ones (all but optional Messages), for a page's "2 of 3". */
+export function position(id: Exclude<StepId, "messages">): { index: number; of: number } {
+  const numbered = STEPS.filter((step) => step.id !== "messages");
+  return { index: numbered.findIndex((step) => step.id === id) + 1, of: numbered.length };
 }
 
 /** Whether a step a member cannot skip is left: the terms and the profile. A passkey can wait (Alex, 2026-12-02). */

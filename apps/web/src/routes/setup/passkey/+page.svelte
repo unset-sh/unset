@@ -64,6 +64,7 @@
 
 <SetupPage
   eyebrow="Confirmations"
+  step="confirmations"
   title="Make confirmations easier"
   description="Use a passkey to confirm sensitive actions on Unset. Your device checks it's you with your face, fingerprint or screen lock."
 >

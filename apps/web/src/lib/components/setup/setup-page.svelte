@@ -3,20 +3,33 @@
   own content, and its actions. On a phone the actions sit at the bottom of the screen, within thumb reach.
 -->
 <script lang="ts">
+  import { position, type StepId } from "#lib/setup/steps.ts";
   import type { Snippet } from "svelte";
 
   let {
     eyebrow,
+    step,
     title,
     description,
     children,
     actions,
-  }: { eyebrow: string; title: string; description: string; children?: Snippet; actions: Snippet } = $props();
+  }: {
+    eyebrow: string;
+    /** The numbered step this page belongs to, shown as "2 of 3" after the eyebrow. */
+    step?: Exclude<StepId, "messages">;
+    title: string;
+    description: string;
+    children?: Snippet;
+    actions: Snippet;
+  } = $props();
+  const where = $derived(step === undefined ? null : position(step));
 </script>
 
 <svelte:head><title>{title} · Unset</title></svelte:head>
 
-<p class="m-0 text-xs font-medium tracking-wide text-muted-foreground uppercase">{eyebrow}</p>
+<p class="m-0 text-xs font-medium tracking-wide text-muted-foreground uppercase">
+  {eyebrow}{#if where !== null}<span> · {where.index} of {where.of}</span>{/if}
+</p>
 <h1 class="mt-3 font-heading text-3xl font-semibold tracking-tight">{title}</h1>
 <p class="mt-3 text-muted-foreground">{description}</p>
 <div class="mt-6 grid gap-4">{@render children?.()}</div>

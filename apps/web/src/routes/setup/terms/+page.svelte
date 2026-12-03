@@ -10,13 +10,14 @@
   let { data, form }: PageProps = $props();
   const focus: Attachment<HTMLElement> = (node) => node.focus();
   const DOCUMENTS = [
-    { document: "terms", label: "Terms of service" },
-    { document: "privacy", label: "Privacy notice" },
+    { document: "terms", label: "Terms of service", summary: "What you and Unset agree to when you use it." },
+    { document: "privacy", label: "Privacy notice", summary: "What Unset keeps about you, where, and for how long." },
   ] as const;
 </script>
 
 <SetupPage
   eyebrow="Account"
+  step="account"
   title={data.changed ? "Our terms have changed" : "A few things to agree to"}
   description="Please read our terms and privacy notice before continuing."
 >
@@ -25,8 +26,12 @@
       <li>
         <a
           href={resolve("/legal/[document=legal]", { document: item.document })}
-          class="flex min-h-14 items-center justify-between rounded-lg border px-4 py-3 font-medium hover:bg-muted"
-          >{item.label}<span class="text-sm font-normal text-muted-foreground">Read</span></a
+          class="flex min-h-14 items-center justify-between gap-3 rounded-lg border px-4 py-3 hover:bg-muted"
+          ><span class="grid"
+            ><span class="font-medium">{item.label}</span><span class="text-sm text-muted-foreground"
+              >{item.summary}</span
+            ></span
+          ><span class="text-sm text-muted-foreground">Read</span></a
         >
       </li>
     {/each}
