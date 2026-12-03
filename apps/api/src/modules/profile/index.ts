@@ -26,8 +26,8 @@ import {
 } from "./model.ts";
 import type { AudiencePagesPort, MembersPort, PrivatePagesPort, ProfilesPort, PublicProfilesPort } from "./service.ts";
 import { isAudience } from "../../domains/profile/audience.ts";
-import type { PublicCard } from "../../domains/profile/public-page.ts";
 import type { GraphPort } from "../graph/service.ts";
+import type { PublicCard } from "../../domains/profile/public-page.ts";
 
 export type ProfileDeps = {
   readonly sessions: Pick<SessionsPort, "current">;
@@ -40,8 +40,11 @@ export type ProfileDeps = {
   readonly authorizer: Authorizer;
   readonly members: MembersPort;
   readonly audiencePages: AudiencePagesPort;
-  /** Whether the owner blocked the viewer, read from the owner's private space with the owner's grant. */
-  readonly graph: Pick<GraphPort, "safety">;
+  /**
+   * Whether the owner blocked the viewer (read from the owner's private space with the owner's grant), and the viewer's
+   * own side of a follow or friendship, which a follower or friend page also asks for.
+   */
+  readonly graph: Pick<GraphPort, "safety" | "side">;
 };
 
 export function profileRoutes({
@@ -55,6 +58,19 @@ export function profileRoutes({
   audiencePages,
   graph,
 }: ProfileDeps) {
+  /**
+   * An audience page as `viewer` reads it. The space host decides first; for followers and friends the viewer's own
+   * record must also say accepted, so a request still waiting, or a friendship the viewer ended, shows nothing even
+   * before the owner's side has caught up.
+   */
+  const audienceRead = async (viewer: Did, owner: Did, audience: "followers" | "friends" | "chosen") => {
+    if (audience !== "chosen") {
+      const side = await graph.side(viewer, owner, audience === "followers" ? "follow" : "friend");
+      if (!side.ok) return { ok: false as const, reason: "unavailable" as const };
+      if (side.value !== "accepted") return { ok: false as const, reason: "forbidden" as const };
+    }
+    return audiencePages.read(viewer, owner, audience);
+  };
   return new Elysia({ name: "profile" })
     .use(authz({ sessions, authorizer }))
     .get(
@@ -231,7 +247,7 @@ export function profileRoutes({
           // owner's space host admits them or not. The owner reads their own below.
           if (isAudience(visibility) && !isOwner) {
             if (viewer === null) return { ...shown, cards: [], restricted: true as const };
-            const page = await audiencePages.read(viewer.did as Did, owner, visibility);
+            const page = await audienceRead(viewer.did as Did, owner, visibility);
             if (page.ok) return { ...shown, cards: [...page.cards] };
             if (page.reason === "unavailable") return status(503, problem(503, "pds_unreachable"));
             return { ...shown, cards: [], restricted: true as const };
@@ -251,7 +267,7 @@ export function profileRoutes({
           const audienceCards: PublicCard[] = [];
           if (visibility === "public" && !isOwner) {
             for (const audience of ["followers", "friends", "chosen"] as const) {
-              const page = await audiencePages.read(viewer.did as Did, owner, audience);
+              const page = await audienceRead(viewer.did as Did, owner, audience);
               if (page.ok) audienceCards.push(...page.cards);
             }
           }

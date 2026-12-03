@@ -43,8 +43,9 @@ function context(): PdsContext {
 export function createSpaceReader(options: SpaceReaderOptions) {
   const guarded = Object.assign(boundAtprotoFetch(options.fetch), { preconnect: () => undefined });
   const dids = createDidResolver({ fetch: guarded, plcDirectoryUrl: options.plcUrl });
-  // shortcut: one credential per (viewer, space) for 5 minutes in this process, under the space host's 10-minute
-  // default; share it across instances when there is more than one API process.
+  // One credential per (viewer, space) for 10 seconds, long enough for one page's reads. A space host checks the
+  // member list when it issues a credential, not on each read, so a longer hold would let someone just removed (an
+  // ended friendship) keep reading until it ran out.
   const credentials = new Map<string, { readonly token: string; readonly key: P256Keypair; readonly until: number }>();
 
   const doc = async (did: string) => dids.resolve(did as Parameters<typeof dids.resolve>[0]);
@@ -82,7 +83,7 @@ export function createSpaceReader(options: SpaceReaderOptions) {
         reason: authorized.status >= 500 ? ("unavailable" as const) : ("forbidden" as const),
       };
     }
-    const fresh = { token: body.credential, key: keypair, until: Date.now() + 5 * 60_000 };
+    const fresh = { token: body.credential, key: keypair, until: Date.now() + 10_000 };
     credentials.set(key, fresh);
     return { ok: true as const, ...fresh };
   }

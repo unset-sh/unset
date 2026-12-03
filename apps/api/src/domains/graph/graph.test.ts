@@ -10,6 +10,7 @@ function world(open = false) {
   const own = new Map<string, unknown>(); // did collection rkey
   const spaces = new Map<string, unknown>(); // space writer collection rkey
   const lists = new Map<string, Set<string>>(); // did type
+  const told: string[] = [];
   let clock = 0;
   let key = 0;
   const ok = <T>(value: T) => Promise.resolve({ ok: true as const, value });
@@ -60,10 +61,12 @@ function world(open = false) {
       }),
     },
     followsOpen: async () => open,
+    isMember: async () => true,
+    tell: async (to, reason, about) => void told.push(`${reason} ${about} -> ${to}`),
     newKey: () => `k${key++}`,
     now: () => `2026-12-02T00:00:${String(clock++).padStart(2, "0")}Z`,
   };
-  return { graph: createGraph(ports), list, own };
+  return { graph: createGraph(ports), list, own, told };
 }
 
 describe("follows", () => {
@@ -176,5 +179,24 @@ describe("blocks and mutes", () => {
     const { graph } = world();
     expect(await graph.block(A, A)).toEqual({ ok: false, failure: "self" });
     expect(await graph.mute(A, A, true)).toEqual({ ok: false, failure: "self" });
+  });
+});
+
+describe("telling the other member", () => {
+  test("a request, its approval and an unfollow each leave a pointer in the other's notifications", async () => {
+    const { graph, told } = world();
+    await graph.ask(A, B, "follow");
+    await graph.answer(B, A, "follow", true);
+    await graph.inbox(A);
+    await graph.end(A, B, "follow");
+    expect(told).toEqual([`follow_request ${A} -> ${B}`, `follow_accepted ${B} -> ${A}`, `follow_ended ${A} -> ${B}`]);
+  });
+
+  test("a member's follow shows accepted from the other's notice alone, without reading the whole inbox", async () => {
+    const { graph } = world();
+    await graph.ask(A, B, "follow");
+    await graph.answer(B, A, "follow", true);
+    await graph.sync(A, B);
+    expect(await graph.side(A, B, "follow")).toEqual({ ok: true, value: "accepted" });
   });
 });

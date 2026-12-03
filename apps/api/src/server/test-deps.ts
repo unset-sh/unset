@@ -194,7 +194,9 @@ export function testDeps(
     audiences: { publish: async () => true },
     preferences: { get: unused("preferences.get"), edit: unused("preferences.edit") },
     graph: {
-      side: unused("graph.side"),
+      // No follow or friendship unless a test says so.
+      side: async () => ({ ok: true, value: "none" }),
+      sync: unused("graph.sync"),
       ask: unused("graph.ask"),
       end: unused("graph.end"),
       answer: unused("graph.answer"),

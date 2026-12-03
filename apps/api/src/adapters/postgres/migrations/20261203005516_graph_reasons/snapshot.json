@@ -1,0 +1,39 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "f8f3e185-7d98-42f6-8b46-c88a909ae0ad",
+  "prevIds": [
+    "1246210c-a560-40a3-a442-6532c0e4a733",
+    "2d77c40d-da98-4364-af75-d0cbe3008984"
+  ],
+  "footprints": [
+    {
+      "statementType": "alter_check",
+      "statementTarget": [
+        "table",
+        "app",
+        "notification"
+      ],
+      "writes": [
+        "s|ck|app.notification.notification_reason"
+      ],
+      "reads": [
+        "n|tbl|app.notification",
+        "n|sch|app",
+        "n|col|app.notification.reason",
+        "e|col|app.notification.reason"
+      ],
+      "sqlHash": "f39e79a4a5e13e90"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"app\",\"notification\",\"notification_reason\"]",
+      "set": {
+        "value": "\"reason\" IN ('sign_in', 'follow_request', 'friend_request', 'follow_accepted', 'friend_accepted', 'follow_ended', 'friend_ended', 'follower_removed')"
+      }
+    }
+  ]
+}

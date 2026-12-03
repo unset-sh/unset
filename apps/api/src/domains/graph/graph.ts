@@ -29,6 +29,14 @@ export const spaceOf = (did: string, type: ListSpace) => `at:space/${did}/${type
 export type Kind = "follow" | "friend";
 export type State = "none" | "pending" | "accepted";
 export type NoticeKind = "follow-accepted" | "follow-ended" | "friend-accepted" | "friend-ended" | "follower-removed";
+export type TellReason =
+  | "follow_request"
+  | "friend_request"
+  | "follow_accepted"
+  | "friend_accepted"
+  | "follow_ended"
+  | "friend_ended"
+  | "follower_removed";
 
 type Done<T> = Promise<
   { readonly ok: true; readonly value: T } | { readonly ok: false; readonly failure: StoreFailure }
@@ -87,6 +95,13 @@ export type GraphPorts = {
   };
   /** Whether the member takes followers at once. */
   readonly followsOpen: (did: Did) => Promise<boolean>;
+  /** Whether the account uses unset, so it has an inbox a request can reach. */
+  readonly isMember: (did: Did) => Promise<boolean>;
+  /**
+   * Tells `to` in unset's own notification list that `about` did something they should see (a request, an answer, an
+   * ending). Only a pointer: the inbox stays the record. Never fails the step that sent it.
+   */
+  readonly tell: (to: Did, reason: TellReason, about: Did) => Promise<void>;
   readonly newKey: () => string;
   readonly now: () => string;
 };
@@ -112,13 +127,16 @@ export function createGraph(ports: GraphPorts) {
   const REQUEST = { follow: FOLLOW_REQUEST, friend: FRIEND_REQUEST } as const;
   const SIDE = { follow: FOLLOW, friend: FRIEND } as const;
 
-  const notify = (from: Did, to: Did, kind: NoticeKind) =>
-    foreign.put(from, spaceOf(to, INBOX), NOTICE, ports.newKey(), {
+  const notify = async (from: Did, to: Did, kind: NoticeKind) => {
+    const left = await foreign.put(from, spaceOf(to, INBOX), NOTICE, ports.newKey(), {
       $type: NOTICE,
       subject: to,
       kind,
       createdAt: now(),
     });
+    if (left.ok) await ports.tell(to, kind.replaceAll("-", "_") as TellReason, from).catch(() => undefined);
+    return left;
+  };
 
   /** The member's side of a relationship with `other`. */
   async function side(me: Did, other: Did, kind: Kind): Promise<Outcome<State>> {
@@ -142,6 +160,8 @@ export function createGraph(ports: GraphPorts) {
     /** Asks `other` to accept a follow or a friendship; writes the member's own side as pending. */
     async ask(me: Did, other: Did, kind: Kind): Promise<Outcome<State>> {
       if (me === other) return fail("self");
+      // An account that never used unset has no inbox: the request would be kept but never read.
+      if (!(await ports.isMember(other))) return fail("inbox_missing");
       const current = await side(me, other, kind);
       if (!current.ok) return current;
       if (current.value === "accepted") return current;
@@ -159,7 +179,9 @@ export function createGraph(ports: GraphPorts) {
         state: "pending",
         createdAt,
       });
-      return kept.ok ? { ok: true, value: "pending" } : fail(kept.failure);
+      if (!kept.ok) return fail(kept.failure);
+      await ports.tell(other, kind === "follow" ? "follow_request" : "friend_request", me).catch(() => undefined);
+      return { ok: true, value: "pending" };
     },
 
     /** Withdraws a request, or ends a follow or a friendship, telling the other account when it had accepted. */
@@ -300,6 +322,22 @@ export function createGraph(ports: GraphPorts) {
         if (current.value === "accepted") await notify(me, other, kind === "follow" ? "follow-ended" : "friend-ended");
         const removed = await own.remove(me, SIDE[kind], other);
         if (!removed.ok) return fail(removed.failure);
+      }
+      return OK;
+    },
+
+    /**
+     * Brings the member's side with `other` up to date from the notices `other` left in the member's inbox, without
+     * reading the rest of it: a profile shows the follow accepted, or ended, as soon as it is.
+     */
+    async sync(me: Did, other: Did): Promise<Outcome> {
+      const left = await reader.list(me, spaceOf(me, INBOX), other, NOTICE);
+      if (!left.ok) return left.reason === "unavailable" ? fail("pds_unreachable") : OK;
+      for (const record of left.records) {
+        const createdAt = field(record.value, "createdAt");
+        if (field(record.value, "subject") === me && typeof createdAt === "string") {
+          await apply(me, other, field(record.value, "kind"), createdAt);
+        }
       }
       return OK;
     },

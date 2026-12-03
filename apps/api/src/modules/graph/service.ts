@@ -4,6 +4,7 @@ import type { Graph } from "../../domains/graph/graph.ts";
 export type GraphPort = Pick<
   Graph,
   | "side"
+  | "sync"
   | "ask"
   | "end"
   | "answer"

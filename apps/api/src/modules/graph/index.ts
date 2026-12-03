@@ -79,10 +79,17 @@ export function graphRoutes({ sessions, graph, publicProfiles, authorizer }: Gra
         authz: { resource: "profile", action: "read" },
         params: ActorParams,
         response: { 200: RelationshipBody, ...refusals },
-        detail: { summary: "The caller's follow and friendship with an account", tags: ["graph"] },
+        detail: {
+          summary: "The caller's follow and friendship with an account",
+          description: "Applies the notices that account left in the caller's inbox first, so an answer shows at once.",
+          tags: ["graph"],
+        },
       },
       async ({ session, params, status }) => {
         const did = params.actor as Did;
+        // The notices this account left the caller first, so an approval or an ending shows at once; a failed read
+        // leaves the caller's side as it was.
+        await graph.sync(session.did, did);
         const [follow, friend, safety] = await Promise.all([
           graph.side(session.did, did, "follow"),
           graph.side(session.did, did, "friend"),

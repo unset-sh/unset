@@ -22,7 +22,9 @@ import {
 import { createAccountReports } from "./adapters/atproto/pds/report.ts";
 import { createSpaceReader } from "./adapters/atproto/space-reader.ts";
 import { createAudiencePages } from "./adapters/atproto/audience-pages.ts";
-import { createGraph } from "./domains/graph/graph.ts";
+import { createGraph, INBOX } from "./domains/graph/graph.ts";
+import { notify } from "./domains/notifications/notifications.ts";
+import { createMemberUser } from "./adapters/auth/member-user.ts";
 import { AUDIENCE_SPACES, publishAudience } from "./domains/profile/audience.ts";
 import { createPageStore } from "./adapters/atproto/pds/page-store.ts";
 import { createProfileStore } from "./adapters/atproto/pds/profile-store.ts";
@@ -374,6 +376,8 @@ const publicProfiles = createPublicProfiles({
   index: appview,
 });
 // Follows, friendships and requests over the members' own spaces; the space host decides who reads what.
+const memberUser = createMemberUser(authDatabase);
+const memberLists = createMemberLists(pdsCall);
 const spaceReader = createSpaceReader({ pdsCall, fetch: libraryFetch(guard), plcUrl });
 const memberPreferences = createPreferences(createPrivateRecord(pdsCall, PREFERENCES_COLLECTION, PREFERENCES_KEY), () =>
   new Date().toISOString(),
@@ -381,11 +385,23 @@ const memberPreferences = createPreferences(createPrivateRecord(pdsCall, PREFERE
 const graph = createGraph({
   own: createPrivateRecords(pdsCall),
   foreign: createForeignSpaceWrites(pdsCall),
-  members: createMemberLists(pdsCall),
+  members: memberLists,
   reader: spaceReader,
   followsOpen: async (did) => {
     const read = await memberPreferences.get(did);
     return read.ok && read.preferences.follows === "anyone";
+  },
+  isMember: (did) => createMembers(pool).has(did),
+  // A pointer in the other member's notification list, named by the actor's verified handle (else their DID).
+  tell: async (to, reason, about) => {
+    const userId = await memberUser(to);
+    if (userId === null) return;
+    const verdict = await handles.verifyHandle(about);
+    const topic = verdict.status === "verified" && verdict.handle.length <= 64 ? verdict.handle : about;
+    await notify(
+      { insert: (notification) => notificationStore.insert(userId, notification, undefined) },
+      { reason, topic },
+    );
   },
   newKey: newRecordKey,
   now: () => new Date().toISOString(),
@@ -524,6 +540,9 @@ serve(
           else {
             // Not awaited: the homeserver never slows a sign-in; a failed try is the sweep's.
             void chatAccountMaker?.now(viewer.did);
+            // The member's inbox, so a follow or friend request reaches them from their first sign-in; not awaited,
+            // and the next sign-in or their first visit to Notifications makes it if this fails.
+            void memberLists.ensure(viewer.did, INBOX).catch(() => undefined);
             await notifications.recordSignIn(viewer, userAgent);
           }
         } catch {

@@ -1,10 +1,21 @@
 // The notification inbox. A source sends with `notify`, and that is the only way in. The list, the badge and dismissing know nothing
-// about any source. The sign-in alert is its one source; devices and the sign-in history tab are not part of this inbox.
+// about any source. Its sources are the sign-in alert and follows and friendships; devices and the sign-in history
+// tab are not part of this inbox.
 // The shape follows Bluesky's app.bsky.notification: a list per account, newest first, a reason per item, and no
 // PDS record. The rows are private server state.
 
 /** Every reason a notification may have. Closed: the table's CHECK holds the same list. */
-export const REASONS = ["sign_in"] as const;
+export const REASONS = [
+  "sign_in",
+  // Follows and friendships (domains/graph): a pointer to the inbox, which holds the request or notice itself.
+  "follow_request",
+  "friend_request",
+  "follow_accepted",
+  "friend_accepted",
+  "follow_ended",
+  "friend_ended",
+  "follower_removed",
+] as const;
 export type Reason = (typeof REASONS)[number];
 
 declare const notificationIdBrand: unique symbol;
