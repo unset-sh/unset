@@ -45,6 +45,7 @@
     "@unset-sh/chat-envelope": "workspace:*",
     "@unset-sh/db": "workspace:*",
     "@unset-sh/lexicons": "workspace:*",
+    "@unset-sh/picture-metadata": "workspace:*",
     "@unset-sh/rendering": "workspace:*",
     "@unset-sh/seal": "workspace:*",
     "@unset-sh/server-kit": "workspace:*",

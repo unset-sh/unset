@@ -10,7 +10,20 @@ import {
 } from "./upload.ts";
 
 const did = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
-const image = { webp: new Uint8Array([1]), width: 10, height: 20 };
+const text = (value: string) => new TextEncoder().encode(value);
+const le32 = (n: number) => Uint8Array.of(n & 255, (n >> 8) & 255, (n >> 16) & 255, n >>> 24);
+const chunk = (type: string, data: Uint8Array) =>
+  Buffer.concat([
+    text(type),
+    le32(data.byteLength),
+    data,
+    data.byteLength % 2 === 1 ? Uint8Array.of(0) : new Uint8Array(),
+  ]);
+function webp(...chunks: Uint8Array[]): Uint8Array {
+  const body = Buffer.concat([text("WEBP"), ...chunks]);
+  return new Uint8Array(Buffer.concat([text("RIFF"), le32(body.byteLength), body]));
+}
+const image = { webp: webp(chunk("VP8L", text("pixels"))), width: 10, height: 20 };
 const converts: ImageConverter = () => Promise.resolve({ ok: true, image });
 const keeps: DraftStore = {
   put: () => Promise.resolve({ ok: true, id: "11111111-1111-4111-8111-111111111111" }),
@@ -81,6 +94,20 @@ describe("createImageUploads", () => {
     expect(await run(() => Promise.resolve("unavailable"))).toEqual({ ok: false, code: "unavailable" });
     expect(await run(() => Promise.reject(new Error("down")))).toEqual({ ok: false, code: "unavailable" });
     expect(converted).toBe(0);
+  });
+
+  test("a_library_picture_another_app_left_metadata_in_is_converted", async () => {
+    const tagged = webp(
+      chunk("VP8X", Uint8Array.of(8, 0, 0, 0, 1, 0, 0, 1, 0, 0)),
+      chunk("VP8L", text("pixels")),
+      chunk("EXIF", text("Exif\0\0GPS")),
+    );
+    const sent: Uint8Array[] = [];
+    const counts: ImageConverter = (bytes) => (sent.push(bytes), converts(bytes));
+    const uploads = createImageUploads({ check: clears, convert: counts, drafts: keeps });
+    expect((await uploads.reuse(did, { ...image, webp: tagged })).ok).toBe(true);
+    expect((await uploads.reuse(did, { ...image, webp: text("not a picture") })).ok).toBe(true);
+    expect(sent).toEqual([tagged, text("not a picture")]);
   });
 
   test("a_library_picture_is_checked_and_kept_as_it_is", async () => {

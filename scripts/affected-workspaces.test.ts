@@ -117,6 +117,7 @@ describe("this repository", () => {
           "@unset-sh/chat-envelope",
           "@unset-sh/db",
           "@unset-sh/lexicons",
+          "@unset-sh/picture-metadata",
           "@unset-sh/rendering",
           "@unset-sh/seal",
           "@unset-sh/server-kit",
@@ -198,6 +199,7 @@ describe("this repository", () => {
     expect(sorted(affectedIds(["packages/rendering/src/render.ts"], workspaces))).toEqual(["api", "rendering", "web"]);
     expect(sorted(affectedIds(["packages/avatar/src/ascii-framed.ts"], workspaces))).toEqual(["api", "avatar", "web"]);
     expect(sorted(affectedIds(["packages/picture-metadata/src/jpeg.ts"], workspaces))).toEqual([
+      "api",
       "image-worker",
       "picture-metadata",
       "web",

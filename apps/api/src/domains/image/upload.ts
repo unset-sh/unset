@@ -7,6 +7,7 @@
 // fails closed: no check mounted means no uploads, and a check that throws or cannot answer refuses. Without Ozone
 // configured, the only check is `skipCheckForTestAccounts`, mounted only on the closed list of web origins whose
 // accounts are all test accounts; that list never grows by configuration.
+import { stripMetadata } from "@unset-sh/picture-metadata";
 import type { Did } from "../identity/index.ts";
 
 /** sh.unset.embed.image `image.maxSize`: no draft is ever larger. */
@@ -65,6 +66,11 @@ export function uploadsAllowed(webOrigin: string): boolean {
 // shortcut: inspects nothing, so it is mounted only on test origins; replace with the chosen provider before real members upload.
 export const skipCheckForTestAccounts: PictureCheck = () => Promise.resolve("clear");
 
+function bare(file: Uint8Array): boolean {
+  const stripped = stripMetadata(file);
+  return stripped.ok && stripped.type === "image/webp" && Buffer.from(stripped.bytes).equals(file);
+}
+
 export function createImageUploads(deps: {
   readonly check: PictureCheck | undefined;
   readonly convert: ImageConverter | undefined;
@@ -72,6 +78,27 @@ export function createImageUploads(deps: {
 }) {
   const { check, convert, drafts } = deps;
   const open = check !== undefined && convert !== undefined && drafts !== undefined;
+  async function upload(
+    did: Did,
+    bytes: Uint8Array,
+  ): Promise<{ readonly ok: true; readonly draft: Draft } | { readonly ok: false; readonly code: UploadCode }> {
+    if (!open || check === undefined || convert === undefined || drafts === undefined) {
+      return { ok: false, code: "uploads_off" };
+    }
+    const checked = await check(did, bytes).catch(() => "unavailable" as const);
+    if (checked !== "clear") return { ok: false, code: checked };
+    const converted = await convert(bytes).catch(() => ({ ok: false, code: "unavailable" }) as const);
+    if (!converted.ok) return converted;
+    try {
+      const kept = await drafts.put(did, converted.image);
+      if (!kept.ok) return { ok: false, code: "too_many" };
+      const { width, height } = converted.image;
+      return { ok: true, draft: { id: kept.id, width, height } };
+    } catch {
+      return { ok: false, code: "unavailable" };
+    }
+  }
+
   return {
     /** Whether this process takes uploads at all: checked before the body is read. */
     open,
@@ -88,14 +115,16 @@ export function createImageUploads(deps: {
       }
     },
     /**
-     * A draft of a picture already in the member's library: the stored WebP, checked again but not converted, so a
-     * save that publishes it stores the very same file (and the PDS the same blob).
+     * A draft of a picture already in the member's library: the stored WebP, checked again, and kept as it is when it
+     * carries no metadata, so a save that publishes it stores the very same file (and the PDS the same blob). A file
+     * another app wrote, with metadata or in another format, is converted as an upload is.
      */
     async reuse(
       did: Did,
       image: ConvertedImage,
     ): Promise<{ readonly ok: true; readonly draft: Draft } | { readonly ok: false; readonly code: UploadCode }> {
       if (!open || check === undefined || drafts === undefined) return { ok: false, code: "uploads_off" };
+      if (!bare(image.webp)) return upload(did, image.webp);
       const checked = await check(did, image.webp).catch(() => "unavailable" as const);
       if (checked !== "clear") return { ok: false, code: checked };
       try {
@@ -106,26 +135,7 @@ export function createImageUploads(deps: {
         return { ok: false, code: "unavailable" };
       }
     },
-    async upload(
-      did: Did,
-      bytes: Uint8Array,
-    ): Promise<{ readonly ok: true; readonly draft: Draft } | { readonly ok: false; readonly code: UploadCode }> {
-      if (!open || check === undefined || convert === undefined || drafts === undefined) {
-        return { ok: false, code: "uploads_off" };
-      }
-      const checked = await check(did, bytes).catch(() => "unavailable" as const);
-      if (checked !== "clear") return { ok: false, code: checked };
-      const converted = await convert(bytes).catch(() => ({ ok: false, code: "unavailable" }) as const);
-      if (!converted.ok) return converted;
-      try {
-        const kept = await drafts.put(did, converted.image);
-        if (!kept.ok) return { ok: false, code: "too_many" };
-        const { width, height } = converted.image;
-        return { ok: true, draft: { id: kept.id, width, height } };
-      } catch {
-        return { ok: false, code: "unavailable" };
-      }
-    },
+    upload,
   };
 }
 export type ImageUploads = ReturnType<typeof createImageUploads>;

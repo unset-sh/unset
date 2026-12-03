@@ -258,8 +258,9 @@ export function imageRoutes({ sessions, images, libraryImages, privateImages, au
           summary: "A draft of one of the caller's own pictures, for a card",
           description:
             "Reads the caller's `sh.unset.embed.image` record `rkey` at version `cid` from their repo, or else their " +
-            "personal space, and keeps its WebP file as a draft (as POST /me/images answers one), checked again but " +
-            "not converted, so a save stores the very same file and reuses the store's record of it. " +
+            "personal space, and keeps its WebP file as a draft (as POST /me/images answers one), checked again. A file " +
+            "with no metadata is not converted, so a save stores the very same file and reuses the store's record of " +
+            "it; one with metadata, or not a WebP, is converted as an upload is. " +
             "`not_found`: no such record of the caller's, or the picture check refused it. `refused`: the check " +
             "refused it now. `uploads_off`, `too_many`, `unavailable`: as for an upload.",
           tags: ["images"],

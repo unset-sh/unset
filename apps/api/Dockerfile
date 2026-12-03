@@ -73,6 +73,8 @@ COPY packages/chat-envelope/src /app/packages/chat-envelope/src
 COPY packages/seal/src /app/packages/seal/src
 # The generated lexicon code the domains import (@unset-sh/lexicons, linked into node_modules by the install).
 COPY packages/lex/src /app/packages/lex/src
+# The metadata check a picture reused from the library passes (@unset-sh/picture-metadata).
+COPY packages/picture-metadata/src /app/packages/picture-metadata/src
 # The generated avatar the profile's first save draws (src/adapters/avatar): @unset-sh/avatar's sources, and
 # @unset-sh/rendering's build with the brand files it reads at run time (its colours, fonts and marks). The install
 # above holds rendering's own dependencies, the Takumi renderer's native binary for this platform among them.
