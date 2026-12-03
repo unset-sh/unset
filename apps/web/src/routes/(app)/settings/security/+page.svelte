@@ -48,6 +48,8 @@
    * a second `stepUp` in a row is shown as the refusal it is.
    */
   let stepping = false;
+  /** While the passkey step runs, the remove dialog steps aside, so its overlay never covers the step's own dialog. */
+  let confirming = $state(false);
   async function steppedUp(
     result: ActionResult,
     form: HTMLFormElement | undefined,
@@ -58,7 +60,9 @@
       return false;
     }
     stepping = true;
+    confirming = true;
     const problem = await ask();
+    confirming = false;
     busy = false;
     if (problem !== null) {
       show(problem);
@@ -404,7 +408,7 @@
   </Card.Content>
 </Card.Root>
 
-<AlertDialog.Root open={removing !== null} onOpenChange={(open) => !open && !sending && (removing = null)}>
+<AlertDialog.Root open={removing !== null && !confirming} onOpenChange={(open) => !open && !sending && (removing = null)}>
   <AlertDialog.Content>
     <AlertDialog.Header>
       <AlertDialog.Title>Remove {removing?.name ?? "this passkey"}?</AlertDialog.Title>
