@@ -36,4 +36,12 @@ describe("LegalDocument", () => {
       "<table",
     );
   });
+
+  test("the privacy notice renders its chat section", () => {
+    const out = html(legalDocument("privacy", { privacyContact: undefined, supportContact: undefined }).markdown);
+    expect(out).toMatch(/<h2[^>]*>\s*Chat\s*</);
+    for (const lead of ["What our chat server stores:", "What it cannot read:", "Third parties:"])
+      expect(out).toContain(lead);
+    expect(out).toContain("Delete my message history");
+  });
 });
