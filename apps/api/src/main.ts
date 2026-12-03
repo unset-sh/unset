@@ -494,13 +494,16 @@ const chat = createChat({
   stepUp: (headers) => passkeys.stepUp(headers),
   takeChatReset: (headers, state) => passkeys.takeChatReset(headers, state),
   accounts: chatAccounts,
-  // The inbox, and the proven security email when mail is configured: a reset nobody asked for is seen either way.
-  tell: async (did, reason, topic) => {
+  // The inbox, and the security email when mail is configured. Only an address proven a day before: one a stolen
+  // session just added would carry the only warning to the thief.
+  tell: async (did, reason, topic, requesterSessionId) => {
     const userId = await memberUser(did);
     if (userId === null) return;
-    const told = await notify({ insert: (n) => notificationStore.insert(userId, n, undefined) }, { reason, topic });
+    const notice = { reason, topic, ...(requesterSessionId === undefined ? {} : { requesterSessionId }) };
+    const told = await notify({ insert: (n) => notificationStore.insert(userId, n, undefined) }, notice);
     if (!told.ok) throw new Error(`notification.${reason}_refused`);
-    const to = sendMail === undefined ? null : await memberEmail(userId);
+    const dayAgo = new Date(Date.now() - 86_400_000);
+    const to = sendMail === undefined ? null : await memberEmail(userId, dayAgo);
     if (sendMail === undefined || to === null) return;
     const sent = await sendMail(chatNoticeMail(to, reason, topic, config.WEB_ORIGIN), AbortSignal.timeout(10_000));
     if (sent !== "sent") log.warn("chat.notice_mail_failed", { reason });

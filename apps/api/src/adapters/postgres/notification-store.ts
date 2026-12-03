@@ -8,6 +8,7 @@ import {
   type Entry,
   KEEP_DAYS,
   type NotificationId,
+  REQUESTER_HIDDEN_HOURS,
   type Reason,
   REASONS,
 } from "../../domains/notifications/notifications.ts";
@@ -58,13 +59,15 @@ export function createNotificationStore(pool: Pool) {
     async insert(userId, notification, sentAt): Promise<void> {
       const at = sentAt?.toISOString() ?? null;
       await pool`
-        INSERT INTO app.notification (user_id, reason, topic, dedupe_key, older_sessions_only, created_at)
+        INSERT INTO app.notification
+          (user_id, reason, topic, dedupe_key, older_sessions_only, requester_session_id, created_at)
         VALUES (
           ${userId}::uuid,
           ${notification.reason},
           ${notification.topic ?? null},
           ${notification.dedupeKey ?? null},
           ${notification.olderSessionsOnly ?? false},
+          ${notification.requesterSessionId ?? null}::uuid,
           COALESCE(${at}::timestamptz, now())
         )
         ON CONFLICT (user_id, dedupe_key) DO NOTHING
@@ -82,6 +85,8 @@ export function createNotificationStore(pool: Pool) {
           LEFT JOIN app.notification_account_seen ac ON ac.user_id = n.user_id
          WHERE n.user_id = ${viewer.userId}::uuid
            AND (NOT n.older_sessions_only OR n.created_at > ${viewer.sessionCreatedAt.toISOString()}::timestamptz)
+           AND (n.requester_session_id IS DISTINCT FROM ${viewer.sessionId}::uuid
+                OR n.created_at <= now() - make_interval(hours => ${REQUESTER_HIDDEN_HOURS}::int))
            -- The keep window holds even while the sweep is paused (server/cleanup.ts).
            AND n.created_at > now() - make_interval(days => ${KEEP_DAYS}::int)
            -- Keyset paging on the sort order below; a cursor that names none of this member's entries matches nothing.
@@ -102,6 +107,8 @@ export function createNotificationStore(pool: Pool) {
          WHERE n.user_id = ${viewer.userId}::uuid
            AND n.id = ANY(${ids}::uuid[])
            AND (NOT n.older_sessions_only OR n.created_at > ${viewer.sessionCreatedAt.toISOString()}::timestamptz)
+           AND (n.requester_session_id IS DISTINCT FROM ${viewer.sessionId}::uuid
+                OR n.created_at <= now() - make_interval(hours => ${REQUESTER_HIDDEN_HOURS}::int))
         RETURNING n.id, n.reason, n.topic, n.created_at, false AS seen
       `;
       return rowsOf(rows);
@@ -113,10 +120,14 @@ export function createNotificationStore(pool: Pool) {
         DELETE FROM app.notification n
          WHERE n.user_id = ${viewer.userId}::uuid
            AND (NOT n.older_sessions_only OR n.created_at > ${at}::timestamptz)
+           AND (n.requester_session_id IS DISTINCT FROM ${viewer.sessionId}::uuid
+                OR n.created_at <= now() - make_interval(hours => ${REQUESTER_HIDDEN_HOURS}::int))
            AND n.created_at <= (
              SELECT u.created_at FROM app.notification u
               WHERE u.id = ${upTo}::uuid AND u.user_id = ${viewer.userId}::uuid
                 AND (NOT u.older_sessions_only OR u.created_at > ${at}::timestamptz)
+                AND (u.requester_session_id IS DISTINCT FROM ${viewer.sessionId}::uuid
+                     OR u.created_at <= now() - make_interval(hours => ${REQUESTER_HIDDEN_HOURS}::int))
            )
         RETURNING n.id, n.reason, n.topic, n.created_at, false AS seen
       `;
@@ -135,6 +146,8 @@ export function createNotificationStore(pool: Pool) {
           SELECT n.created_at FROM app.notification n
            WHERE n.user_id = ${viewer.userId}::uuid AND n.id = ${upTo}::uuid
              AND (NOT n.older_sessions_only OR n.created_at > ${at}::timestamptz)
+             AND (n.requester_session_id IS DISTINCT FROM ${viewer.sessionId}::uuid
+                  OR n.created_at <= now() - make_interval(hours => ${REQUESTER_HIDDEN_HOURS}::int))
         ), session_mark AS (
           INSERT INTO app.notification_session_seen (session_id, seen_at)
           SELECT ${viewer.sessionId}::uuid, shown.created_at FROM shown

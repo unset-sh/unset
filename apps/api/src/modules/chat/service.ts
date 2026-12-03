@@ -131,8 +131,8 @@ export function createChat(deps: {
   readonly sign?: TicketSigner;
   /** The homeserver's client API; absent where chat is not configured. */
   readonly server?: Pick<ChatServer, "endDevice" | "forceResetTicket" | "deleteHistory">;
-  /** Writes a notice to the member's inbox; absent, none is written. */
-  readonly tell?: (did: Did, notice: ChatNotice, topic: string) => Promise<void>;
+  /** Writes a notice to the member's inbox, which `requesterSessionId`'s session cannot hide; absent, none is written. */
+  readonly tell?: (did: Did, notice: ChatNotice, topic: string, requesterSessionId?: string) => Promise<void>;
   readonly count: ChatCountPort;
   /** The door's lookups and the viewers' live sessions they are checked against; absent where chat is not configured. */
   readonly doorAsk?: { readonly read: ReadDoorAsk; readonly liveSessions: LiveSessions };
@@ -149,14 +149,14 @@ export function createChat(deps: {
   const now = deps.now ?? (() => new Date());
   /** The time a notice names: minutes, UTC, as its 64-character topic holds it. */
   const when = () => `${now().toISOString().slice(0, 16).replace("T", " ")} UTC`;
-  const forceReset = async (did: Did): Promise<TicketOutcome> => {
+  const forceReset = async (viewer: ChatViewer): Promise<TicketOutcome> => {
     if (deps.server === undefined) return { ok: false, reason: "unavailable" };
-    const account = await ensureAccount(deps.accounts, did);
+    const account = await ensureAccount(deps.accounts, viewer.did);
     if (!account.ok) return account;
     const ticket = await deps.server.forceResetTicket(account.localpart);
     if (ticket === null) return { ok: false, reason: "unavailable" };
     // Told before the page can use it, so a reset the member did not ask for never goes unannounced.
-    await deps.tell?.(did, "chat_key_reset", when());
+    await deps.tell?.(viewer.did, "chat_key_reset", when(), viewer.sessionId);
     return { ok: true, ticket };
   };
   return {
@@ -177,7 +177,7 @@ export function createChat(deps: {
       if (second !== undefined) {
         if (stepUp === "no_session" || stepUp === "passkey_missing") return { ok: false, reason: stepUp };
         if ((await deps.takeChatReset?.(headers, state)) !== true) return { ok: false, reason: "passkey_required" };
-        if (second === "force_reset") return forceReset(viewer.did);
+        if (second === "force_reset") return forceReset(viewer);
         gate = "reset";
       } else if (stepUp !== "no_session" && !stepUpAsked && (await deps.doorPasskeys?.has(viewer.did)) === true)
         gate = "door";

@@ -58,7 +58,14 @@ export type Notification = {
    * that signed in cannot clear the alert from the member's other browsers.
    */
   readonly olderSessionsOnly?: boolean;
+  /**
+   * The session whose action this reports. For REQUESTER_HIDDEN_HOURS it neither sees nor dismisses the entry, so a
+   * stolen session cannot hide what it did from the member's other browsers.
+   */
+  readonly requesterSessionId?: string;
 };
+
+export const REQUESTER_HIDDEN_HOURS = 24;
 
 /** One entry as the store lists it: only those this browser may see. */
 export type Entry = {
@@ -94,6 +101,9 @@ export async function notify(outbox: Outbox, notification: Notification): Promis
     return { ok: false, error: "notification_invalid" };
   }
   if (!fits(notification.topic, 64, TOPIC) || !fits(notification.dedupeKey, 128)) {
+    return { ok: false, error: "notification_invalid" };
+  }
+  if (notification.requesterSessionId !== undefined && !UUID.test(notification.requesterSessionId)) {
     return { ok: false, error: "notification_invalid" };
   }
   await outbox.insert(notification);

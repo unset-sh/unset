@@ -67,6 +67,32 @@ describe("notification store", () => {
     expect(await store.list(alice, 10, crypto.randomUUID() as NotificationId)).toEqual([]);
   });
 
+  test("a chat key reset is hidden from the session that asked for it for a day, and shown to every other", async () => {
+    const store = createNotificationStore(backend);
+    const requester = member(at(0));
+    const other = member(at(0), requester.userId);
+    const later = member(at(30), requester.userId);
+    const reset = { reason: "chat_key_reset", topic: "2026-12-03 03:15 UTC" } as const;
+    await store.insert(requester.userId, { ...reset, requesterSessionId: requester.sessionId }, at(10));
+    const [entry] = await store.list(other, 10);
+    if (entry === undefined) throw new Error("the notice was not listed to another session");
+    expect((await store.list(later, 10)).map((e) => e.id)).toEqual([entry.id]);
+    expect(await store.list(requester, 10)).toEqual([]);
+    expect(await store.dismiss(requester, [entry.id])).toEqual([]);
+    expect(await store.dismissUpTo(requester, entry.id)).toEqual([]);
+    // Dismiss all from the requester, up to an entry of its own sent after, leaves the notice too.
+    const mine = (await sent(requester, [20])).at(-1);
+    if (mine === undefined) throw new Error("not stored");
+    expect((await store.dismissUpTo(requester, mine)).map((e) => e.id)).toEqual([mine]);
+    expect((await store.list(other, 10)).map((e) => e.id)).toEqual([entry.id]);
+    // After a day the requester may see it like any other session; and another session may dismiss it at once.
+    await admin(`UPDATE app.notification SET created_at = now() - interval '25 hours' WHERE id = '${entry.id}'`);
+    expect((await store.list(requester, 10)).map((e) => e.id)).toEqual([entry.id]);
+    await admin(`UPDATE app.notification SET created_at = now() - interval '1 hour' WHERE id = '${entry.id}'`);
+    expect((await store.dismiss(other, [entry.id])).map((e) => e.id)).toEqual([entry.id]);
+    expect(await store.list(later, 10)).toEqual([]);
+  });
+
   test("a sign-in alert is hidden from the browser that signed in and shown to older ones", async () => {
     const store = createNotificationStore(backend);
     const old = member(at(0));

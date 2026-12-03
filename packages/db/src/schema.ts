@@ -60,6 +60,8 @@ export const notification = app.table(
       .notNull()
       .default(sql`now()`),
     seenAt: timestamp("seen_at", { withTimezone: true, mode: "date" }),
+    /** The session whose action sent it, which neither sees nor dismisses it for its first day. */
+    requesterSessionId: uuid("requester_session_id"),
   },
   (table) => [
     uniqueIndex("notification_user_dedupe").on(table.userId, table.dedupeKey),

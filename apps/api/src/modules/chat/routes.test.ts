@@ -458,7 +458,8 @@ describe("the lost-everything reset and its history", () => {
         forceResetTicket: async (localpart) => `force-reset-${localpart}`,
         deleteHistory: async (localpart) => Boolean(deleted.push(localpart)),
       },
-      tell: async (did, notice, topic) => void told.push(`${did} ${notice} ${topic}`),
+      tell: async (did, notice, topic, requester) =>
+        void told.push(`${did} ${notice} ${topic}${requester === undefined ? "" : ` from ${requester}`}`),
       count: async () => null,
       now: () => new Date("2026-12-03T03:15:42.000Z"),
     });
@@ -486,7 +487,8 @@ describe("the lost-everything reset and its history", () => {
   test("a force reset ticket takes the hop's own assertion once, is the erase key's, and is told to the inbox", async () => {
     const { told, ticket } = world(() => "fresh");
     expect(await ticket({ forceReset: true })).toEqual({ status: 201, body: { ticket: `force-reset-${LOCAL}` } });
-    expect(told).toEqual([`${ME} chat_key_reset 2026-12-03 03:15 UTC`]);
+    // Named with the requesting session, which then cannot hide it.
+    expect(told).toEqual([`${ME} chat_key_reset 2026-12-03 03:15 UTC from ${SESSION_ID}`]);
     // Used up: a second one needs a new assertion, and nothing more is told.
     expect((await ticket({ forceReset: true })).body.code).toBe("passkey_required");
     expect(told).toHaveLength(1);

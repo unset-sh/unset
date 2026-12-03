@@ -72,6 +72,7 @@ describe("notifications", () => {
       { reason: "sign_in", topic: "x".repeat(65) },
       { reason: "sign_in", dedupeKey: "x".repeat(129) },
       { reason: "sign_in", dedupeKey: "é" },
+      { reason: "chat_key_reset", requesterSessionId: "not-a-session" },
     ] as Notification[];
     for (const notification of bad) {
       expect(await notify(outbox, notification)).toEqual({ ok: false, error: "notification_invalid" });

@@ -16,14 +16,14 @@ export function createMemberUser(database: AuthDatabase) {
   };
 }
 
-/** The member's proven security email, or null: where a notice about their chat keys also goes. */
+/** The member's security email if proven no later than `provenBy`, or null: where a chat key notice also goes. */
 export function createMemberEmail(database: AuthDatabase) {
-  return async (userId: string): Promise<string | null> => {
+  return async (userId: string, provenBy: Date): Promise<string | null> => {
     const [row] = await database.db
       .select({ email: user.securityEmail, verifiedAt: user.securityEmailVerifiedAt })
       .from(user)
       .where(eq(user.id, userId))
       .limit(1);
-    return row?.verifiedAt == null ? null : row.email;
+    return row?.verifiedAt == null || row.verifiedAt > provenBy ? null : row.email;
   };
 }
