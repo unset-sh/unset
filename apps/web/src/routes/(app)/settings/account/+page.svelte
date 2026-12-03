@@ -2,7 +2,11 @@
   // Settings › Account: who the member is, where their password lives, signing out, and deleting their unset.sh
   // account; deleting the AT Protocol account itself is the sign-in server's. There is no "sign out everywhere".
   // Sign out and Delete are plain forms that post with no script. Deleting asks the member to type their handle (or
-  // their DID when no handle verifies), which the server checks again.
+  // their DID when no handle verifies), which the server checks again. A member with a passkey confirms it first: on
+  // `stepUp` the page runs that step (#lib/passkey/confirm.ts) and sends the same form once more.
+  import { enhance } from "$app/forms";
+  import type { SubmitFunction } from "$app/forms";
+  import { confirmPasskey } from "#lib/passkey/confirm.ts";
   import { confirmationOf } from "#lib/account/confirm-delete.ts";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
@@ -15,7 +19,29 @@
   let { data, form }: PageProps = $props();
 
   const confirmation = $derived(data.account === null ? null : confirmationOf(data.account));
-  const deleteError = $derived(form?.deleteError ?? null);
+  /** Set by the passkey step when it did not finish; the server's own refusal otherwise. */
+  let prompt = $state<string | null>(null);
+  const deleteError = $derived(prompt ?? form?.deleteError ?? null);
+  let deleteForm = $state<HTMLFormElement>();
+  // A second `stepUp` in a row is shown as the refusal it is, never another prompt.
+  let stepping = false;
+  const deleting: SubmitFunction = () => {
+    prompt = null;
+    return async ({ result, update }) => {
+      if (result.type !== "failure" || result.data?.["stepUp"] !== true || stepping) {
+        stepping = false;
+        return update();
+      }
+      stepping = true;
+      const problem = await confirmPasskey();
+      if (problem !== null) {
+        prompt = problem;
+        stepping = false;
+        return;
+      }
+      deleteForm?.requestSubmit();
+    };
+  };
 
   const row = "grid gap-1 py-3 first:pt-0 last:pb-0 sm:grid-cols-[7rem_minmax(0,1fr)] sm:gap-4";
   const term = "font-mono text-xs leading-6 tracking-wider text-muted-foreground uppercase";
@@ -109,7 +135,7 @@
       This cannot be undone. Signing in again later starts a new, empty unset.sh account.
     </p>
     {#if confirmation !== null}
-      <form method="POST" action="?/delete" class="flex flex-col gap-4">
+      <form method="POST" action="?/delete" class="flex flex-col gap-4" bind:this={deleteForm} use:enhance={deleting}>
         <Field.Field data-invalid={deleteError !== null ? true : undefined}>
           <Field.Label for="delete-confirm">
             To confirm, type <code class="font-mono [overflow-wrap:anywhere]">{confirmation}</code>

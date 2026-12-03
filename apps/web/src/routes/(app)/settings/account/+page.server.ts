@@ -1,12 +1,14 @@
 // GET /settings/account: the member's handle and DID, read with their profile; a session that has ended sends the
 // member to sign in again. POST ?/delete: deletes their unset.sh account once they typed their handle (or DID) to
-// confirm; backend erases what unset.sh keeps and ends its grant, and this browser's cookie goes with it. A plain form
-// action, so it works with no script.
+// confirm; backend erases what unset.sh keeps and ends its grant, and this browser's cookie goes with it. A member with
+// a passkey confirms it first (`passkey_required`): the page's script runs that step and sends the form again.
+// Without a passkey it is a plain form action, so it works with no script.
 import { type Cookies, fail, redirect } from "@sveltejs/kit";
 import { confirmsDeletion, type ShownAccount } from "#lib/account/confirm-delete.ts";
 import { ERROR_CODES, type ErrorCode, messageOf, withErrorParam } from "#lib/errors/index.ts";
 import type { Refusal } from "#lib/server/accounts/index.ts";
 import { services } from "#lib/server/compose.ts";
+import { passkeyCheck, passkeyOptions } from "#lib/server/passkey-check.ts";
 import { dropCookie } from "#lib/server/sign-in/cookies.ts";
 import type { Member } from "#lib/server/sign-in/session.ts";
 import { single } from "#lib/server/sign-in/sign-in.ts";
@@ -44,11 +46,19 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
 };
 
 export const actions: Actions = {
+  // The passkey step deleting needs first (lib/server/passkey-check.ts).
+  passkeyOptions,
+  passkeyCheck,
+
   /** Deletes the member's unset.sh account, once the typed confirmation names it. */
   delete: async ({ request, locals, cookies, setHeaders }) => {
     const member = memberOf(locals);
     const refused = (code: ErrorCode) =>
-      fail(ERROR_CODES[code].status, { deleteError: messageOf(code), signInAgain: code === "account.sign_in_again" });
+      fail(ERROR_CODES[code].status, {
+        deleteError: messageOf(code),
+        signInAgain: code === "account.sign_in_again",
+        stepUp: code === "security.passkey_required",
+      });
     // The account is read again here rather than taken from the form, so the confirmation is checked against the
     // account this session belongs to.
     const account = await accountOf(member, locals, cookies);

@@ -766,7 +766,7 @@ declare function routes(): {
                         type: "about:blank";
                         title: "Forbidden";
                         status: 403;
-                        code: "forbidden" | "sign_in_again" | "untrusted_origin";
+                        code: "forbidden" | "passkey_required" | "sign_in_again" | "untrusted_origin";
                     } | {
                         readonly type: "about:blank";
                         readonly title: "Forbidden";

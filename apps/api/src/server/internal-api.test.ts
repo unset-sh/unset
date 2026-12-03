@@ -1367,6 +1367,7 @@ describe("deleting the caller's account", () => {
         testDeps({
           sessions: signedIn,
           authorizer: { may: async () => "allow" },
+          passkeys: { stepUp: async () => "fresh" },
           accounts: {
             delete: async (headers) => {
               seen.push(headers.get("authorization"));
@@ -1383,6 +1384,26 @@ describe("deleting the caller's account", () => {
         expect(response.headers.get("content-type")).toBe("application/problem+json");
         expect(((await problemOf(response)) as { code: string }).code).toBe(code);
       }
+    }
+  });
+
+  test("a member with a passkey confirms it first; one without has only the fresh-session check", async () => {
+    for (const [stepUp, status, code] of [
+      ["passkey_required", 403, "passkey_required"],
+      ["no_session", 401, "no_session"],
+      ["passkey_missing", 204, undefined],
+    ] as const) {
+      const app = internalApi(
+        testDeps({
+          sessions: signedIn,
+          authorizer: { may: async () => "allow" },
+          passkeys: { stepUp: async () => stepUp },
+          accounts: { delete: async () => "ok" },
+        }),
+      );
+      const response = await remove(app);
+      expect(response.status).toBe(status);
+      if (code !== undefined) expect(((await problemOf(response)) as { code: string }).code).toBe(code);
     }
   });
 

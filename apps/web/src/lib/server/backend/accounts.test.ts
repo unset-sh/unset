@@ -240,6 +240,7 @@ describe("backend accounts", () => {
     ]);
     for (const [status, code, expected] of [
       [403, "sign_in_again", "account.sign_in_again"],
+      [403, "passkey_required", "security.passkey_required"],
       [403, "forbidden", "account.forbidden"],
       [503, "authorization_unavailable", "account.unavailable"],
       [503, "failed", "account.delete_failed"],

@@ -70,7 +70,7 @@ describe("deleting the account", () => {
       const { outcome, dropped } = await run(typed);
       expect(isActionFailure(outcome) && [outcome.status, outcome.data]).toEqual([
         400,
-        { deleteError: messageOf("account.confirm_mismatch"), signInAgain: false },
+        { deleteError: messageOf("account.confirm_mismatch"), signInAgain: false, stepUp: false },
       ]);
       expect(dropped).toEqual([]);
     }
@@ -84,12 +84,19 @@ describe("deleting the account", () => {
   });
 
   test("a refusal keeps the session and says why; an old sign-in offers to sign in again", async () => {
-    for (const code of ["account.sign_in_again", "account.delete_failed", "account.unavailable"] as const) {
+    for (const code of [
+      "account.sign_in_again",
+      "account.delete_failed",
+      "account.unavailable",
+      "security.passkey_required",
+    ] as const) {
       deleted = { ok: false, code };
       const { outcome, dropped } = await run("alice.example.com");
       expect(isActionFailure(outcome) && outcome.data).toEqual({
         deleteError: messageOf(code),
         signInAgain: code === "account.sign_in_again",
+        // The page's script runs the passkey step on this one, then sends the form again.
+        stepUp: code === "security.passkey_required",
       });
       expect(dropped).toEqual([]);
     }

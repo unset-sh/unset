@@ -336,6 +336,7 @@ const ACCOUNT_DELETE = {
   no_session: "login.session_ended",
   forbidden: "account.forbidden",
   sign_in_again: "account.sign_in_again",
+  passkey_required: "security.passkey_required",
   authorization_unavailable: "account.unavailable",
   // A step of the erasure did not finish; trying again is safe (apps/api domains/account/erasure.ts).
   failed: "account.delete_failed",
