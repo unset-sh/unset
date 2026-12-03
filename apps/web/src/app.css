@@ -46,3 +46,24 @@
     color: var(--link-visited);
   }
 }
+
+/* Bits UI hides its Command label and the form inputs behind Checkbox, Switch, RadioGroup and Select with a style
+   attribute, which the page's CSP refuses (vite.config.ts, `style-src-attr`), so they showed as visible text and
+   native controls. Hidden here instead. */
+[data-command-input-label],
+input[aria-hidden="true"][tabindex="-1"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border-width: 0;
+}
+
+/* The Command root takes focus (tabindex -1) on a click inside it; its field draws the focus ring, not the root. */
+[data-command-root]:focus-visible {
+  outline: none;
+}
