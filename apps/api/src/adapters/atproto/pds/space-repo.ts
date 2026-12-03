@@ -167,7 +167,7 @@ export function createSpaceCardRepo(pdsCall: PdsCall, type: SpaceType = PRIVATE_
       const result = await call(
         did,
         async (agent) => {
-          const space = await findSpace(agent, did);
+          const space = await findSpace(agent, did, type);
           const records: ListedRecord[] = [];
           if (space === undefined) return records;
           let cursor: string | undefined;

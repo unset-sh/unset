@@ -83,7 +83,9 @@ export function createSpaceReader(options: SpaceReaderOptions) {
         reason: authorized.status >= 500 ? ("unavailable" as const) : ("forbidden" as const),
       };
     }
-    const fresh = { token: body.credential, key: keypair, until: Date.now() + 10_000 };
+    const now = Date.now();
+    for (const [held, { until }] of credentials) if (until <= now) credentials.delete(held);
+    const fresh = { token: body.credential, key: keypair, until: now + 10_000 };
     credentials.set(key, fresh);
     return { ok: true as const, ...fresh };
   }
