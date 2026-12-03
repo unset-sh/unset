@@ -164,11 +164,6 @@ export function createAuth(options: AuthOptions) {
     // `verifyPasskeyAuthentication`, after the counter update). An assertion here is a step-up within the caller's
     // session, so that session is never made; the plugin then answers UNABLE_TO_CREATE_SESSION (passkeys.ts).
     databaseHooks: {
-      // The two-factor plugin swaps the caller's session for a new one when it first sees `twoFactorEnabled` false
-      // (better-auth 1.7.25 dist/plugins/two-factor/totp verifyTOTP). Web holds that session's token and the step-up
-      // is kept under its id, so every member starts with it true; it gates nothing here, since the plugin's sign-in
-      // hook only watches sign-in paths this app does not have (two-factor/index.mjs `signInPaths`).
-      user: { create: { before: async (user) => ({ data: { ...user, twoFactorEnabled: true } }) } },
       account: {
         create: {
           after: async (account) => {

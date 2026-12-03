@@ -137,6 +137,17 @@ export function createConfirmations(auth: Auth, sendMail: SendMail | undefined):
     },
   };
 
+  /**
+   * The two-factor plugin swaps the caller's session for a new one when it sees `twoFactorEnabled` false (better-auth
+   * 1.7.25 dist/plugins/two-factor/totp `verifyTOTP`). Web holds that session's token and the step-up is kept under its
+   * id, so the flag is set true before any plugin call. It gates nothing here: the plugin's sign-in hook only watches
+   * sign-in paths this app does not have (two-factor/index.mjs `signInPaths`).
+   */
+  async function noSessionSwap(found: Found): Promise<void> {
+    if ((found.user as { twoFactorEnabled?: boolean | null }).twoFactorEnabled === true) return;
+    await (await context).internalAdapter.updateUser(found.user.id, { twoFactorEnabled: true });
+  }
+
   /** Runs one code check under the lockout: a wrong code counts, a right one clears the count. */
   async function counted(userId: string, check: () => Promise<boolean | CodeRefusal>) {
     if (await lockout.locked(userId)) return "locked" as const;
@@ -226,6 +237,7 @@ export function createConfirmations(auth: Auth, sendMail: SendMail | undefined):
       const result = await gated(headers, async (found) => {
         if ((await twoFactorOf(await context, found.user.id))?.verified === true) return "already_set" as const;
         // An app started and never proven is started again: the plugin replaces its secret and codes.
+        await noSessionSwap(found);
         const started = await auth.api.enableTwoFactor({ headers, body: { method: "totp" } });
         if (started.method !== "totp" || started.totpURI === undefined || started.backupCodes === undefined)
           throw new Error("confirmations: the plugin enabled no authenticator");
@@ -239,6 +251,7 @@ export function createConfirmations(auth: Auth, sendMail: SendMail | undefined):
         const row = await twoFactorOf(await context, found.user.id);
         if (row === null) return "not_started" as const;
         if (row.verified === true) return "ok" as const;
+        await noSessionSwap(found);
         return counted(found.user.id, async () => {
           try {
             await auth.api.verifyTOTP({ headers, body: { code } });
@@ -325,6 +338,7 @@ export function createConfirmations(auth: Auth, sendMail: SendMail | undefined):
       if (method === "email") {
         if (verifiedEmailOf(found) === null) return "method_missing";
       } else if ((await twoFactorOf(ctx, found.user.id))?.verified !== true) return "method_missing";
+      else await noSessionSwap(found);
       const result = await counted(found.user.id, async () => {
         if (method === "email") {
           const checked = await checkEmailCode(found, code, "confirm");

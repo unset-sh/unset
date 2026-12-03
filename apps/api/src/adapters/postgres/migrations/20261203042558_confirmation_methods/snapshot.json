@@ -2,7 +2,7 @@
   "type": "diff",
   "version": "10",
   "dialect": "postgres",
-  "id": "4522ba9e-c61d-41ed-a715-c1d8cc619a5e",
+  "id": "a10b8d2b-4f62-494f-80dc-6202d88fb208",
   "prevIds": [
     "f8f3e185-7d98-42f6-8b46-c88a909ae0ad"
   ],
@@ -102,25 +102,6 @@
         "n|col|auth.twoFactor.userId",
         "n|col|auth.user.id",
         "e|uniqueness|auth.user.id"
-      ]
-    },
-    {
-      "statementType": "add_check",
-      "statementTarget": [
-        "table",
-        "auth",
-        "user"
-      ],
-      "writes": [
-        "s|ck|auth.user.user_twoFactorEnabled_check",
-        "n|ck|auth.user.user_twoFactorEnabled_check",
-        "e|ck|auth.user.user_twoFactorEnabled_check",
-        "n|con|auth.user.user_twoFactorEnabled_check"
-      ],
-      "reads": [
-        "n|tbl|auth.user",
-        "n|sch|auth",
-        "n|col|auth.user.twoFactorEnabled"
       ]
     },
     {
@@ -358,16 +339,6 @@
         ],
         "nullsNotDistinct": false,
         "entityType": "uniques"
-      }
-    },
-    {
-      "op": "create",
-      "row": {
-        "schema": "auth",
-        "table": "user",
-        "name": "user_twoFactorEnabled_check",
-        "value": "\"twoFactorEnabled\"",
-        "entityType": "checks"
       }
     },
     {

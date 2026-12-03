@@ -50,7 +50,6 @@ export const user = authSchema.table(
   },
   (table) => [
     unique("user_email_key").on(table.email),
-    check("user_twoFactorEnabled_check", sql`${table.twoFactorEnabled}`),
     check("user_securityEmail_check", sql`char_length(${table.securityEmail}) BETWEEN 3 AND 254`),
     check("user_email_check", sql`${table.email} ~ '^[0-9a-f]{64}@did\\.invalid$'`),
   ],

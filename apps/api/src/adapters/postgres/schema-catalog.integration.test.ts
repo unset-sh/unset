@@ -74,7 +74,8 @@ function expected(table: PgTable) {
 
 /** The same shape, read from the migrated database. */
 async function catalog(schema: string, name: string): Promise<ReturnType<typeof expected>> {
-  const rel = `'${schema}.${name}'::regclass`;
+  // Quoted, so a camel-case name (Better Auth's `twoFactor`) is not folded to lower case.
+  const rel = `'${schema}."${name}"'::regclass`;
   const rows = async (query: string) =>
     (await postgres.sql(database, query))
       .split("\n")

@@ -50,11 +50,12 @@ describe("Better Auth's tables", () => {
     const ids = await admin(`SELECT table_name, data_type, column_default FROM information_schema.columns
       WHERE table_schema = 'auth' AND column_name = 'id' ORDER BY table_name`);
     expect(ids.split("\n")).toEqual(
-      ["account", "passkey", "session", "user", "verification"].map((t) => `${t}|uuid|gen_random_uuid()`),
+      ["account", "passkey", "session", "twoFactor", "user", "verification"].map((t) => `${t}|uuid|gen_random_uuid()`),
     );
     const checks = await admin(`SELECT conrelid::regclass, pg_get_constraintdef(oid) FROM pg_constraint
       WHERE connamespace = 'auth'::regnamespace AND contype = 'c' ORDER BY conrelid, pg_get_constraintdef(oid) COLLATE "C"`);
     expect(checks.split("\n")).toEqual([
+      `auth."user"|CHECK (((char_length("securityEmail") >= 3) AND (char_length("securityEmail") <= 254)))`,
       `auth."user"|CHECK ((email ~ '^[0-9a-f]{64}@did\\.invalid$'::text))`,
       `auth.session|CHECK ((("ipAddress" IS NULL) OR ("ipAddress" = ''::text)))`,
       `auth.account|CHECK (("accessToken" IS NULL))`,
