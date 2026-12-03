@@ -510,3 +510,29 @@ test("9. A member whose page is only theirs cannot be messaged, even from a page
   await expect(frame.getByText("This member cannot be messaged.")).toBeVisible({ timeout: 15_000 });
   await shot(b.page, "9-b-owner-only-refused");
 });
+
+test("12. Settings › Security: Remove closes its dialog and removes only the passkey it was opened for", async () => {
+  const { page } = a;
+  await page.goto(`${WEB}/settings/security`);
+  const passkeys = page.getByRole("region", { name: "Passkeys and security keys" });
+  const removeButtons = passkeys.getByRole("button", { name: /^Remove / });
+  await page.getByRole("button", { name: "Add a passkey or security key" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Passkey added." })).toBeVisible();
+  await expect(removeButtons).toHaveCount(2);
+  const dialog = page.getByRole("alertdialog");
+  await removeButtons.first().click();
+  await dialog.getByRole("button", { name: "Remove" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole("status").filter({ hasText: "Passkey removed." })).toBeVisible();
+  await expect(removeButtons).toHaveCount(1);
+
+  const chat = page.getByRole("region", { name: "Chat passkeys" });
+  await chat
+    .getByRole("button", { name: /^Remove the chat passkey/ })
+    .first()
+    .click();
+  await dialog.getByRole("button", { name: "Remove" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(chat.getByRole("status")).toHaveText("Chat passkey removed.");
+  await expect(removeButtons).toHaveCount(1);
+});

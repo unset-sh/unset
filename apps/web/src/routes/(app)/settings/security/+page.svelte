@@ -46,7 +46,7 @@
   async function steppedUp(
     result: ActionResult,
     form: HTMLFormElement | undefined,
-    show = (problem: string) => (prompt = problem),
+    show: (problem: string) => void = (problem) => (prompt = problem),
   ): Promise<boolean> {
     if (result.type !== "failure" || result.data?.["stepUp"] !== true || stepping || form === undefined) {
       stepping = false;
@@ -100,29 +100,43 @@
     };
 
   // Removing a passkey asks first. The Remove button stays a submit button of its rename form, so with no script it
-  // still removes; with script its click opens the dialog instead, and the dialog posts `?/remove` itself.
+  // still removes; with script its click opens the dialog instead, and the dialog posts `?/remove` itself. The dialog
+  // acts only on the passkey it was opened for, sent as `id` (also after the passkey step), and closes once the
+  // answer is in, so a second click can never reach another row.
   let removing = $state<{ id: string; name: string; chat?: true } | null>(null);
-  // Kept after the dialog closes, so sending the form again after the passkey step names the same passkey.
-  let removeId = $state("");
+  let sending = $state(false);
   let removeForm = $state<HTMLFormElement>();
-  const removed: SubmitFunction = () => {
-    prompt = null;
-    return async ({ result, update }) => {
-      if (await steppedUp(result, removeForm)) return;
-      await update();
-    };
-  };
-  // A chat passkey asks the same way; its form, its step-up problem and its errors are the chat card's own.
   let removeChatForm = $state<HTMLFormElement>();
+  const closeRemove = () => {
+    removing = null;
+    sending = false;
+  };
+  function removal(form: () => HTMLFormElement | undefined, show: (problem: string | null) => void): SubmitFunction {
+    return ({ formData, cancel }) => {
+      if (removing === null) return cancel();
+      formData.set("id", removing.id);
+      sending = true;
+      show(null);
+      return async ({ result, update }) => {
+        const handled = await steppedUp(result, form(), show);
+        // `stepping` stays set while the same form goes again after the passkey step.
+        if (handled && stepping) return;
+        closeRemove();
+        if (!handled) await update();
+      };
+    };
+  }
+  const removed = removal(
+    () => removeForm,
+    (problem) => (prompt = problem),
+  );
+  // A chat passkey asks the same way; its form, its step-up problem and its errors are the chat card's own.
   let chatPrompt = $state<string | null>(null);
   const chatError = $derived(chatPrompt ?? form?.chatError ?? data.chatError);
-  const removedChat: SubmitFunction = () => {
-    chatPrompt = null;
-    return async ({ result, update }) => {
-      if (await steppedUp(result, removeChatForm, (problem) => (chatPrompt = problem))) return;
-      await update();
-    };
-  };
+  const removedChat = removal(
+    () => removeChatForm,
+    (problem) => (chatPrompt = problem),
+  );
 
   const day = (iso: string) => new Date(iso).toLocaleDateString("en", { dateStyle: "medium", timeZone: "UTC" });
   const row = "flex flex-col gap-3 py-4 first:pt-0 last:pb-0";
@@ -189,7 +203,6 @@
                     onclick={(event: MouseEvent) => {
                       event.preventDefault();
                       removing = { id: passkey.id, name: passkey.name ?? passkey.provider ?? "Passkey" };
-                      removeId = passkey.id;
                     }}
                   />
                 </div>
@@ -222,9 +235,7 @@
     <form method="POST" action="?/start" use:enhance={starting} bind:this={startForm}>
       <Button type="submit" disabled={busy}><Icon name="add" size={16} />Add a passkey or security key</Button>
     </form>
-    <form method="POST" action="?/remove" hidden bind:this={removeForm} use:enhance={removed}>
-      <input type="hidden" name="id" value={removeId} />
-    </form>
+    <form method="POST" action="?/remove" hidden bind:this={removeForm} use:enhance={removed}></form>
     <form method="POST" action="?/add" hidden bind:this={addForm} use:enhance={finished}>
       <input type="hidden" name="response" bind:this={answer} />
     </form>
@@ -276,7 +287,6 @@
                         name: `the chat passkey added ${day(passkey.createdAt)}`,
                         chat: true,
                       };
-                      removeId = passkey.id;
                     }}
                   />
                 </form>
@@ -289,9 +299,7 @@
           ><Alert.Description>{chatError}</Alert.Description></Alert.Root
         >{/if}
       <p role="status" class="empty:hidden mt-4">{form?.chatRemoved ? "Chat passkey removed." : ""}</p>
-      <form method="POST" action="?/removeChat" hidden bind:this={removeChatForm} use:enhance={removedChat}>
-        <input type="hidden" name="id" value={removeId} />
-      </form>
+      <form method="POST" action="?/removeChat" hidden bind:this={removeChatForm} use:enhance={removedChat}></form>
     </Card.Content>
     <Card.Footer class="flex flex-col items-start gap-2">
       <Button variant="outline" href="{data.shell.chat}/setup?step=new-key&return=/settings/security"
@@ -361,7 +369,7 @@
   </Card.Content>
 </Card.Root>
 
-<AlertDialog.Root open={removing !== null} onOpenChange={(open) => !open && (removing = null)}>
+<AlertDialog.Root open={removing !== null} onOpenChange={(open) => !open && !sending && (removing = null)}>
   <AlertDialog.Content>
     <AlertDialog.Header>
       <AlertDialog.Title>Remove {removing?.name ?? "this passkey"}?</AlertDialog.Title>
@@ -374,9 +382,10 @@
       </AlertDialog.Description>
     </AlertDialog.Header>
     <AlertDialog.Footer>
-      <AlertDialog.Cancel>Keep it</AlertDialog.Cancel>
+      <AlertDialog.Cancel disabled={sending}>Keep it</AlertDialog.Cancel>
       <AlertDialog.Action
         variant="destructive"
+        disabled={sending}
         onclick={() => (removing?.chat ? removeChatForm : removeForm)?.requestSubmit()}>Remove</AlertDialog.Action
       >
     </AlertDialog.Footer>
