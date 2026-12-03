@@ -6,6 +6,7 @@ import type { Did } from "../../domains/identity/index.ts";
 import type { CardRepo } from "../../domains/profile/card-repo.ts";
 import { type PictureFiles, rehomeCards, setCardVisibility } from "../../domains/profile/card-visibility.ts";
 import type { LibraryImagesPort, PrivateImagesPort } from "../images/index.ts";
+import type { ProfilesPort } from "../profile/service.ts";
 import { addPicture, deletePicture, listPictures } from "../../domains/profile/pictures.ts";
 import {
   type DraftPictures,
@@ -57,6 +58,8 @@ export type PageDeps = {
   /** A card's pictures move with it between the repo and the space, read from wherever they are now. */
   readonly libraryImages: Pick<LibraryImagesPort, "read">;
   readonly privateImages: PrivateImagesPort;
+  /** A picture deleted while it is the avatar takes the avatar back to the generated one first. */
+  readonly profiles: Pick<ProfilesPort, "get" | "edit">;
 };
 
 export function pageRoutes({
@@ -69,6 +72,7 @@ export function pageRoutes({
   audiences,
   libraryImages,
   privateImages,
+  profiles,
 }: PageDeps) {
   const pictureFiles: PictureFiles = {
     async read(store, did, rkey, cid) {
@@ -510,11 +514,34 @@ export function pageRoutes({
             "`not_found`: no record of that file. `card_kept`: a card's text names the picture in a form not " +
             "removed here; nothing was written. `conflict`: the repo or space changed during the delete; read " +
             "again. A commit that failed after the other store's landed leaves the picture listed; deleting again " +
-            "finishes it.",
+            "finishes it. A picture that is the caller's avatar stops being it first: the profile goes back to the " +
+            "generated avatar, and a failure there deletes nothing.",
           tags: ["page"],
         },
       },
       async ({ session, params, status }) => {
+        const own = await profiles.get(session.did);
+        const reset =
+          own.ok && own.profile.avatar !== params.file
+            ? own
+            : own.ok
+              ? await profiles.edit(session.did, { avatar: null })
+              : own;
+        if (!reset.ok) {
+          const { reason } = reset;
+          switch (reason) {
+            case "session_ended":
+              return status(401, problem(401, reason));
+            case "scope_missing":
+              return status(403, problem(403, reason));
+            case "conflict":
+              return status(409, problem(409, reason));
+            case "pds_unreachable":
+              return status(503, problem(503, reason));
+            default:
+              return status(502, problem(502, "failed"));
+          }
+        }
         const result = await deletePicture({ public: cards, private: privateCards }, session.did, params.file);
         if (result.ok) return status(204, undefined);
         if ("code" in result) {

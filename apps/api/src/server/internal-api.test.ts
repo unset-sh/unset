@@ -2195,3 +2195,43 @@ describe("sending an email code", () => {
     }
   });
 });
+
+describe("deleting a picture", () => {
+  const ME = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+  const FILE = "bafkreibme22gw2h7y2h7tg2fhqotaqjucnbc24deqo72b6mkl2egezxhvy";
+  const remove = (app: ReturnType<typeof internalApi>) =>
+    app.handle(new Request(`http://backend/me/pictures/${FILE}`, { method: "DELETE" }));
+
+  test("the avatar's picture takes the avatar back to the generated one first, and a failed reset deletes nothing", async () => {
+    const steps: string[] = [];
+    const app = (avatar: string | undefined, reset: "ok" | "pds_unreachable") =>
+      internalApi(
+        testDeps({
+          sessions: { current: async () => ({ did: ME, expiresAt: new Date() }) as never },
+          authorizer: { may: async () => "allow" },
+          profiles: {
+            get: async () => ({ ok: true, profile: { did: ME, ...(avatar === undefined ? {} : { avatar }) } }),
+            edit: async (_did, edit) => {
+              steps.push(`edit ${JSON.stringify(edit)}`);
+              return reset === "ok" ? { ok: true, profile: { did: ME } } : { ok: false, reason: reset };
+            },
+          },
+          cards: {
+            listRecords: async (_did, collection) => {
+              if (collection === "sh.unset.embed.image") steps.push("delete");
+              return { ok: true, records: [] };
+            },
+          },
+          privateCards: { listRecords: async () => ({ ok: true, records: [] }) },
+        }),
+      );
+    expect((await remove(app(FILE, "ok"))).status).toBe(404);
+    expect(steps).toEqual(['edit {"avatar":null}', "delete"]);
+    steps.length = 0;
+    expect((await remove(app("bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku", "ok"))).status).toBe(404);
+    expect(steps).toEqual(["delete"]);
+    steps.length = 0;
+    expect((await remove(app(FILE, "pds_unreachable"))).status).toBe(503);
+    expect(steps).toEqual(['edit {"avatar":null}']);
+  });
+});
