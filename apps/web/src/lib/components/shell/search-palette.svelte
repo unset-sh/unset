@@ -71,7 +71,6 @@
   let search = $state("");
   let count = $state(0);
   const help = $derived(parseSearch(search).group === "help");
-  const forms: Record<string, HTMLFormElement | undefined> = $state({});
 
   type Person = { did: string; handle?: string; displayName?: string; avatar?: string };
   /** What to search for: a member's search with no prefix. */
@@ -137,7 +136,8 @@
 
   function run(command: Action): void {
     close();
-    forms[command.id]?.requestSubmit();
+    const form = document.getElementById(`palette-${command.id}`);
+    if (form instanceof HTMLFormElement) form.requestSubmit();
   }
 
   /**
@@ -184,16 +184,18 @@
   }
 </script>
 
-<!-- Forms outlive the dialog. Sign out navigates; theme actions stay on the current page. -->
-{#each actions as command (command.id)}
-  {#if "theme" in command}
-    <form method="POST" action={command.action} hidden bind:this={forms[command.id]} use:enhance={submitted}>
-      <input type="hidden" name="theme" value={command.theme} />
-    </form>
-  {:else}
-    <form method="POST" action={command.action} hidden bind:this={forms[command.id]}></form>
-  {/if}
-{/each}
+<!-- Forms outlive the dialog, and the bar submits the dialog's. Sign out navigates; theme actions stay on the page. -->
+{#if variant === "dialog"}
+  {#each actions as command (command.id)}
+    {#if "theme" in command}
+      <form method="POST" action={command.action} hidden id="palette-{command.id}" use:enhance={submitted}>
+        <input type="hidden" name="theme" value={command.theme} />
+      </form>
+    {:else}
+      <form method="POST" action={command.action} hidden id="palette-{command.id}"></form>
+    {/if}
+  {/each}
+{/if}
 
 {#snippet item(command: Cmd)}
   {#if "route" in command}

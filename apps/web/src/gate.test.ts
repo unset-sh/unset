@@ -255,10 +255,11 @@ describe("the app shell", () => {
   });
 
   test("search_still_answers_without_script", async () => {
-    // With script the palette opens instead; without it, each search button opens a panel that says it is coming.
+    // Without script the bar is a GET form that finds people on /explore, and the phone's button opens a panel.
     const answer = await call("/home");
+    expect(answer.body).toMatch(/<form[^>]*method="GET"[^>]*action="[^"]*explore"[^>]*role="search"[\s\S]*?name="q"/);
     const buttons = answer.body.match(/<button[^>]*popovertarget="search-menu" popovertargetaction="toggle"/g) ?? [];
-    expect(buttons.length).toBe(2);
+    expect(buttons.length).toBe(1);
     expect(answer.body).toMatch(/<section id="search-menu" popover="auto"[^>]*>[\s\S]*?Search is coming soon/);
   });
 

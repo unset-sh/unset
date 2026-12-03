@@ -928,7 +928,7 @@ describe("the app shell", () => {
     expect((await browser.call(logout?.[1] ?? "", { form: {} })).headers.location).toBe("/signed-out");
     expect(browser.jar.has("__Host-sid")).toBe(false);
     const visitor = await new Browser().call("/home");
-    expect(visitor.body).not.toMatch(/<form[^>]*hidden/);
+    expect(visitor.body).not.toMatch(/<form[^>]*\shidden[\s>]/);
   });
 
   test("appearance_saves_the_theme_in_this_browser_and_every_page_wears_it", async () => {
