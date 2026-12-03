@@ -1,7 +1,8 @@
 # Server kit package
 
 Apply the [root instructions](../../AGENTS.md). This package owns what every server process shares: the typed config
-loader (`defineEntrypointConfig`, `bootOrExit`, `Secret`) and the structured logger (`defineLogger`, `scrub`). Each app
+loader (`defineEntrypointConfig`, `bootOrExit`, `Secret`), the Postgres keys every process that connects reads
+(`postgresFields`, `poolFields`, `connectionOf`), and the structured logger (`defineLogger`, `scrub`). Each app
 keeps only its own log events and error codes, in its `log/logger.ts`.
 
 ## Local rules

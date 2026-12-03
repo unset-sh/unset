@@ -5,9 +5,10 @@ import { sealFields } from "@unset-sh/seal";
 import {
   defineEntrypointConfig,
   int,
-  oneOf,
   optionalSecretFile,
   origin,
+  poolFields,
+  postgresFields,
   secretFile,
   str,
   url,
@@ -24,9 +25,6 @@ const tlsHolds = (config: Readonly<Record<string, unknown>>): boolean => {
   return (set === TLS_KEYS.length && https) || (set === 0 && dev(config));
 };
 const tlsFile = () => withRule(optionalSecretFile({ minBytes: 64 }), tlsHolds);
-
-/** A Compose service name or loopback, where plain TCP to Postgres is allowed; anything else needs verify-full. */
-const PLAIN_PG_HOST = /^([a-z][a-z0-9-]{0,62}|127\.0\.0\.1|::1)$/;
 
 export const configSchema = defineEntrypointConfig("chat-door", {
   /** The door's own origin (https://unset.cc), for the page's CSP and the POST origin check. */
@@ -52,17 +50,7 @@ export const configSchema = defineEntrypointConfig("chat-door", {
   INTERNAL_TLS_CERT: tlsFile(),
   INTERNAL_TLS_KEY: tlsFile(),
   API_CA: tlsFile(),
-  // shortcut: the door reads its own four Postgres keys rather than apps/api's adapters/postgres/config.ts; move that
-  // file to packages/db when a third app connects.
-  PG_HOST: str({ pattern: /[a-z0-9.:-]{1,253}/ }),
-  PG_PORT: int({ min: 1, max: 65535, default: 5432 }),
-  PG_DATABASE: str({ pattern: /[a-z_][a-z0-9_]{0,62}/ }),
-  PG_USER: str({ pattern: /[a-z_][a-z0-9_]{0,62}/, default: "door" }),
-  PG_PASSWORD: secretFile({ minBytes: 16 }),
-  PG_SSLMODE: withRule(
-    oneOf(["disable", "verify-full"]),
-    (config) => config.PG_SSLMODE !== "disable" || PLAIN_PG_HOST.test(String(config.PG_HOST)),
-  ),
-  PG_POOL_MAX: int({ min: 1, max: 10, default: 5 }),
+  ...postgresFields({ user: "door" }),
+  ...poolFields({ max: 10, default: 5 }),
   ...sealFields,
 });

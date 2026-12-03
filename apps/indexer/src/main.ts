@@ -1,6 +1,6 @@
 // The indexer's process: one reader of Tap's channel writing members' public sh.unset records into appview. Run as many
 // as load needs; Tap shares its channel among them and keeps each repo's events in order.
-import { bootOrExit, defineLogger } from "@unset-sh/server-kit";
+import { bootOrExit, connectionOf, defineLogger } from "@unset-sh/server-kit";
 import { SQL } from "bun";
 import { configSchema } from "./config.ts";
 import { consume } from "./consume.ts";
@@ -13,14 +13,9 @@ const createLogger = defineLogger(["event_refused", "store_failed", "channel_ope
 const log = createLogger({ service: "indexer", commit: config.UNSET_COMMIT, env: config.UNSET_ENV });
 const pool = new SQL({
   adapter: "postgres",
-  hostname: config.PG_HOST,
-  port: config.PG_PORT,
-  database: config.PG_DATABASE,
-  username: config.PG_USER,
-  password: config.PG_PASSWORD.reveal(),
-  tls: config.PG_SSLMODE === "disable" ? false : { rejectUnauthorized: true },
+  ...connectionOf(config),
   max: config.PG_POOL_MAX,
-  connectionTimeout: 5,
+  connectionTimeout: config.PG_CONNECT_TIMEOUT_S,
   idleTimeout: 30,
   connection: { application_name: "indexer" },
 });

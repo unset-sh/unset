@@ -2,7 +2,7 @@
 // listener on the one internal address Synapse may push to, and GET /health in plain HTTP on loopback for the image.
 import { randomBytes } from "node:crypto";
 import { createSealer } from "@unset-sh/seal";
-import { bootOrExit } from "@unset-sh/server-kit";
+import { bootOrExit, connectionOf } from "@unset-sh/server-kit";
 import { SQL } from "bun";
 import { configSchema } from "./config.ts";
 import { createCountDoor, NOTIFY_PATH } from "./count.ts";
@@ -16,14 +16,9 @@ const config = bootOrExit(configSchema);
 const log = createLogger({ service: "chat-door", commit: config.UNSET_COMMIT, env: config.UNSET_ENV });
 const pool = new SQL({
   adapter: "postgres",
-  hostname: config.PG_HOST,
-  port: config.PG_PORT,
-  database: config.PG_DATABASE,
-  username: config.PG_USER,
-  password: config.PG_PASSWORD.reveal(),
-  tls: config.PG_SSLMODE === "disable" ? false : { rejectUnauthorized: true },
+  ...connectionOf(config),
   max: config.PG_POOL_MAX,
-  connectionTimeout: 5,
+  connectionTimeout: config.PG_CONNECT_TIMEOUT_S,
   idleTimeout: 30,
   connection: { application_name: "chat-door" },
 });
