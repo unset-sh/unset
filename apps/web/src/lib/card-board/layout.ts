@@ -55,20 +55,28 @@ function clamped(layout: CardLayout, rules: CardRules): CardLayout {
   return { x, y: layout.y, w: Math.min(w, COLUMNS - x), h };
 }
 
-/** Rows no card covers are dropped, so a stored gap or a row far down the grid does not draw empty space. */
-function compacted(places: readonly CardLayout[]): CardLayout[] {
-  const used = new Set<number>();
-  for (const place of places) for (let row = place.y; row < place.y + place.h; row += 1) used.add(row);
-  const rows = [...used].sort((a, b) => a - b);
-  const rank = new Map(rows.map((row, at) => [row, at]));
-  return places.map((place) => ({ ...place, y: rank.get(place.y) ?? 0 }));
-}
-
 const byPlace = (a: CardLayout, b: CardLayout) => a.y - b.y || a.x - b.x;
 
 /**
+ * Every card slides straight up, top row first, until a card above it blocks any of its columns, so a page never
+ * shows a hole above a card. A card keeps its column and size.
+ */
+function compacted(places: readonly CardLayout[]): CardLayout[] {
+  const cells = new Cells();
+  const next = [...places];
+  const order = places.map((place, index) => ({ place, index })).sort((a, b) => byPlace(a.place, b.place));
+  for (const { place, index } of order) {
+    let y = place.y;
+    while (y > 0 && cells.free({ ...place, y: y - 1, h: 1 })) y -= 1;
+    next[index] = { ...place, y };
+    cells.take(next[index]);
+  }
+  return next;
+}
+
+/**
  * Every item's place on the grid, in the page's reading order, which `items` are in; `index` is each item's place.
- * `rulesOf` names each item's type limits. A full-width row is as wide as the type allows and as tall as its least.
+ * `rulesOf` names each item's type limits. A full-width row is as wide as the type allows and as tall as a new card of its type.
  */
 export function arrange<T>(
   items: readonly T[],
@@ -83,7 +91,7 @@ export function arrange<T>(
     const stored = layoutOf(item);
     let place = stored === null ? null : clamped(stored, rules);
     if (place === null || !cells.free(place)) {
-      const { w, h } = clampedSize({ w: COLUMNS, h: rules.min.h }, rules, COLUMNS);
+      const { w, h } = clampedSize({ w: COLUMNS, h: rules.initial.h }, rules, COLUMNS);
       let row = cursor;
       while (!cells.free({ x: 0, y: row, w: COLUMNS, h })) row += 1;
       place = { x: 0, y: row, w, h };
