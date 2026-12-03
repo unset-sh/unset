@@ -113,6 +113,7 @@ docker create --name unset-local-backend-1 --restart=unless-stopped --tmpfs=/tmp
   --env=PLC_URL=https://plc.local.unset.sh/ --env=NODE_EXTRA_CA_CERTS=/run/secrets/pds_ca_cert \
   --env=INTERNAL_HOSTS=pds.local.unset.sh,plc.local.unset.sh,tester-01.pds.local.unset.sh,tester-02.pds.local.unset.sh,tester-03.pds.local.unset.sh,tester-04.pds.local.unset.sh,tester-05.pds.local.unset.sh \
   --env=SEARXNG_URL=http://searxng:8080 \
+  --env=MODERATION_SERVICE_DID=did:plc:4ngex5buz33z3wmgznkempms \
   --env=CHAT_SERVER_URL=http://synapse:8008 --env=CHAT_DOOR_COUNT_URL=http://10.250.39.19:8090 \
   --env=CHAT_TICKET_SIGNING_KEY_FILE=/run/secrets/chat_ticket_signing_key \
   --env=CHAT_ERASE_SIGNING_KEY_FILE=/run/secrets/chat_erase_signing_key \
