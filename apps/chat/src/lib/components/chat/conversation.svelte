@@ -428,8 +428,8 @@
                           class="text-lg pointer-coarse:size-12"
                           aria-label={name}
                           aria-pressed={message.reactions.some((r) => r.key === key && r.mine)}
-                          onclick={(event) => {
-                            closePicker(event.currentTarget);
+                          onclick={(event: MouseEvent) => {
+                            closePicker(event.currentTarget as Element);
                             void react(message.id, key as QuickReaction);
                           }}
                         >
