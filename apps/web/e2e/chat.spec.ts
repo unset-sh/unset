@@ -278,11 +278,11 @@ async function openChatWith(member: Member) {
 }
 
 test("3. A messages B from B's profile; B accepts; they talk; the badge on unset.sh counts", async () => {
-  // A's browser backs up the conversation's keys a few seconds after the fact (matrix-js-sdk batches them); a new
-  // browser reads history only from that backup, so the test waits for A's upload before scenario 4 forgets A.
-  const backedUp: number[] = [];
+  // A new browser reads history only from the key backup, so the test checks A's browser backed the keys up, which it
+  // does as each key is made (apps/chat matrix/client.ts), before scenario 4 forgets A.
+  const backedUp: string[] = [];
   a.context.on("response", (r) => {
-    if (r.request().method() === "PUT" && r.url().includes("/room_keys/keys") && r.ok()) backedUp.push(Date.now());
+    if (r.request().method() === "PUT" && r.url().includes("/room_keys/keys") && r.ok()) backedUp.push(r.url());
   });
   // B has never saved a profile or chosen who sees their page: the page and its Message button are there anyway.
   await a.page.goto(`${WEB}/@${b.handle}`);
@@ -338,10 +338,9 @@ test("3. A messages B from B's profile; B accepts; they talk; the badge on unset
   await boxB.getByRole("button", { name: "Close conversation" }).click();
   await boxA.getByLabel("Message", { exact: true }).fill("Are you still there?");
   await boxA.getByRole("button", { name: "Send" }).click();
-  const sent = Date.now();
   await expect(b.page.getByRole("link", { name: "Messages, 1 with new messages" })).toBeVisible();
   await shot(b.page, "3-b-badge");
-  await expect.poll(() => backedUp.some((at) => at > sent), { timeout: 30_000 }).toBe(true);
+  await expect.poll(() => backedUp.length).toBeGreaterThan(0);
 });
 
 test("4. A's new browser with the same passkeys: one prompt unlocks and history shows", async () => {

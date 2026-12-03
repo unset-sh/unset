@@ -20,6 +20,7 @@ import {
   RoomEvent,
   SyncState,
 } from "matrix-js-sdk/lib/matrix.js";
+import { RustBackupManager } from "matrix-js-sdk/lib/rust-crypto/backup.js";
 import { VerificationMethod } from "matrix-js-sdk/lib/types.js";
 import type { ChatSession, ChatState, ErrorCode, UnlockOutcome } from "../core/chat.ts";
 import type { SafetyDoor } from "../core/conversations.ts";
@@ -41,6 +42,10 @@ import {
   unlockArchived,
 } from "./recovery.ts";
 import { encryptVerification } from "./verification.ts";
+
+// Every room key goes to the backup as soon as it is made or received, not after the SDK's random wait of up to 10 s
+// (spread for big rooms' many devices): a browser closed within it never backed up what it sent or read there.
+Object.assign(RustBackupManager, { maxBackupLoopStartDelayMillis: 0 });
 
 /** The account's own key store: another account in this browser opens other databases (old ADR 0095 decision 4). */
 export const storePrefix = (userId: string): string => `unset-chat:${userId}`;
@@ -398,7 +403,7 @@ function followBackup(client: MatrixClient) {
   };
   client.on(CryptoEvent.KeyBackupStatus, set);
   client.on(CryptoEvent.KeyBackupSessionsRemaining, (count) => set(count > 0));
-  // A room key made here (a send) or received restarts the upload loop, which waits up to 10 s before it reports.
+  // A room key made here (a send) or received restarts the upload loop.
   client.on(RoomEvent.LocalEchoUpdated, () => set(true));
   client.on(ClientEvent.ReceivedToDeviceMessage, ({ message }) => message.type.includes("room_key") && set(true));
   return {

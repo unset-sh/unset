@@ -678,5 +678,50 @@ describe("block and report from chat", () => {
   }, 120_000);
 });
 
+describe("history in a new browser (report #3)", () => {
+  test("13. a browser that sent and received, then never came back: the next one reads it all with the recovery key", async () => {
+    const [ken, amy] = [newMember(), newMember()];
+    const [kenOld, amyDevice] = await Promise.all([signIn(ken), signIn(amy)]);
+    const [{ key, conversations: kenChat }, { conversations: amyChat }] = await Promise.all([
+      setUp(kenOld),
+      setUp(amyDevice),
+    ]);
+    const id = await conversationBetween(kenChat, amyChat, amy.userId);
+    expect(await amyChat.accept(id)).toBe(true);
+    await viewUntil(kenChat, id, "K's composer is on", (v) => v.composer === "on");
+    expect(await kenChat.send(id, "sent by the old browser")).toBe(true);
+    await viewUntil(amyChat, id, "A reads K", hasText("sent by the old browser"));
+    expect(await amyChat.send(id, "received by the old browser")).toBe(true);
+    await viewUntil(kenChat, id, "K reads A", hasText("received by the old browser"));
+
+    // Both keys reach the sender's own backup at once, not after the SDK's random wait of up to 10 s.
+    const sessions = new Set(
+      rawEvents(kenOld, id)
+        .filter((e) => e.getWireType() === "m.room.encrypted")
+        .map((e) => String(e.getWireContent().session_id)),
+    );
+    expect(sessions.size).toBe(2);
+    const version = await kenOld.client.getCrypto()?.getActiveSessionBackupVersion();
+    await until(
+      "K's old browser backs up both keys",
+      async () => {
+        const path = `/_matrix/client/v3/room_keys/keys/${encodeURIComponent(id)}?version=${version}`;
+        const res = await realFetch(`${SYNAPSE}${path}`, { headers: { authorization: `Bearer ${kenOld.token}` } });
+        const held = Object.keys(((await res.json()) as { sessions?: object }).sessions ?? {});
+        return [...sessions].every((s) => held.includes(s)) || undefined;
+      },
+      3_000,
+    );
+    kenOld.chat.stop();
+
+    const kenNew = await signIn(ken);
+    expect(await (await stateOf(kenNew, "locked")).unlock(key)).toBe("unlocked");
+    const ready = await stateOf(kenNew, "ready");
+    await viewUntil(ready.conversations, id, "K's new browser reads the history", (v) =>
+      ["sent by the old browser", "received by the old browser"].every((t) => texts(v).includes(t)),
+    );
+  }, 120_000);
+});
+
 // Every call the page made here is one the edge lets through (deploy/services/synapse/client-allowlist.json).
 afterAll(() => expect(refusedCalls()).toEqual([]));
