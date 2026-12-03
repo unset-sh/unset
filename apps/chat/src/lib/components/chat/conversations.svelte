@@ -1,8 +1,9 @@
 <!--
   The conversations: the recent-chat rows and one open conversation. A Message link (`/dm/<did>`, `?with=<did>`, or
   the shell's open) opens the conversation already had with that person, or offers to send them a request, which makes
-  the room only on that press. A member the door does not answer for reads the same as one who cannot be messaged, so
-  the page never says whether someone has chat.
+  the room only on that press. The request can carry one short intro, the only text before it is accepted. A member
+  the door does not answer for reads the same as one who cannot be messaged, so the page never says whether someone
+  has chat.
   In the box (`dock`, Figma 18:6267–18:10579) the rows are the menu (dock-menu.svelte), which the shell's chat icon
   opens and closes through `menu`, and the conversation is one window (dock-window.svelte) that the menu opens over,
   that minimises to a 288×64 tab (wider than Figma's 228, Alex: it names the draft or the new messages), and that keeps each conversation's unsent text while the member switches. The
@@ -20,12 +21,15 @@
     type Conversation as Item,
     type ConversationId,
     type Conversations,
+    INTRO_MAX,
     type Safety,
   } from "../../../core/conversations.ts";
   import type { DockLayout, DockWindow as WindowState } from "../../../core/dock.ts";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
+  import { Label } from "@unset-sh/ui/components/ui/label/index.js";
+  import { Textarea } from "@unset-sh/ui/components/ui/textarea/index.js";
   import Avatar from "./avatar.svelte";
   import Conversation from "./conversation.svelte";
   import DockMenu from "./dock-menu.svelte";
@@ -63,6 +67,7 @@
   let asking: string | null = $state(null);
   let minimised = $state(false);
   let starting = $state(false);
+  let intro = $state("");
   let problem: string | null = $state(null);
   let now = $state(Date.now());
   let windowRef: HTMLElement | undefined = $state();
@@ -158,10 +163,13 @@
   async function sendRequest() {
     if (asking === null || starting) return;
     starting = true;
-    const started = await conversations.start(asking);
+    const started = await conversations.start(asking, intro);
     starting = false;
     if (started === null) problem = "The request could not be sent. Try again in a moment.";
-    else select(started);
+    else {
+      intro = "";
+      select(started);
+    }
   }
 
   async function verify() {
@@ -325,6 +333,11 @@
   {:else if asking !== null}
     <div class="flex flex-1 flex-col gap-4 p-4">
       <p>Messages are end-to-end encrypted. Send a request first; you can write to each other once it is accepted.</p>
+      <div class="flex flex-col gap-2">
+        <Label for="intro">Say what it's about (optional)</Label>
+        <Textarea id="intro" bind:value={intro} maxlength={INTRO_MAX} rows={3} aria-describedby="intro-count" />
+        <p id="intro-count" class="self-end text-xs text-muted-foreground">{intro.length}/{INTRO_MAX}</p>
+      </div>
       {#if problem !== null}
         <Alert.Root><Alert.Description>{problem}</Alert.Description></Alert.Root>
       {/if}

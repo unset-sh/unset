@@ -150,6 +150,12 @@
     "source": "e2e"
   },
   {
+    "methods": ["GET"],
+    "path": "^/_synapse/client/unset/intro$",
+    "example": "/_synapse/client/unset/intro",
+    "source": "code: apps/chat/src/matrix/conversations.ts introOf (the room policy module's intro)"
+  },
+  {
     "methods": ["POST"],
     "path": "^/_matrix/client/v3/pushers/set$",
     "example": "/_matrix/client/v3/pushers/set",

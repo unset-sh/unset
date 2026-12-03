@@ -19,8 +19,11 @@ An allowlist, failing closed: an exception in a callback rejects the request too
   this callback (synapse/handlers/message.py:1435), in the 1.165.0 image. It takes an m.room.member event only with
   keys from MEMBER_KEYS, so no `reason` or other text reaches an invitee before they accept.
 - `check_event_for_spam` runs for every non-member event a local client sends (/send, /state but m.room.member,
-  /redact). It refuses every state event after creation and, while the room does not have both people joined,
-  every message and reaction: a request carries no text until it is accepted. Then it takes only:
+  /redact), inside Synapse's per-room event creation lock, which also covers persisting it (handlers/message.py:1093,
+  max_count 1), so a check that reads the room's events sees every earlier send. It refuses every state event after
+  creation. While the invitee is only invited it takes one intro from the inviter: their first m.room.encrypted, bare
+  Megolm with at most INTRO_CIPHERTEXT characters of ciphertext. Every other message and reaction waits until both
+  people have joined. Then it takes only:
   - m.room.encrypted with exactly Megolm's keys, optionally a reply `{m.in_reply_to: {event_id}}` to a message here,
     or a reference `{rel_type: m.reference, event_id}` to one: the in-room verification of a partner (spec v1.18
     "Key verification framework"), whose m.key.verification.* events relate to the request by reference and which
@@ -29,13 +32,29 @@ An allowlist, failing closed: an exception in a callback rejects the request too
     would be text in the clear;
   - a redaction, with no reason, of the sender's own encrypted message or reaction here.
 
+`GET /_synapse/client/unset/intro?room_id=` (`register_web_resource`) gives an invitee that intro before they join,
+which Synapse's client API does not: an invited member reads no room event (rest/client/room.py
+check_user_in_room_or_world_readable, visibility.py under `shared`), and since MSC4319 their sync's own invite carries
+no event id to anchor /context on. It answers only the room's invitee, with the joined inviter's intro as Synapse
+stored it (ciphertext), or 404. No module callback sees a to-device send (handlers/devicemessage.py), so an Olm intro
+could be neither counted nor capped.
+
 Not covered, by Synapse's design: a server admin skips the invite, join and create checks. No chat account is an admin.
 """
 
+import json
 from collections.abc import Mapping, Sequence
 from typing import Any, Literal, Protocol
 
-from synapse.module_api import NOT_SPAM, EventBase, JsonDict, ModuleApi, Requester
+from synapse.module_api import (
+    NOT_SPAM,
+    DirectServeJsonResource,
+    EventBase,
+    JsonDict,
+    ModuleApi,
+    Requester,
+    SynapseRequest,
+)
 from synapse.module_api.errors import Codes, SynapseError
 
 MEGOLM = "m.megolm.v1.aes-sha2"
@@ -52,6 +71,9 @@ REACTION = "m.reaction"
 REDACTION = "m.room.redaction"
 ROOM_SIZE = 2
 REDACTABLE = frozenset({ENCRYPTED, REACTION})
+INTRO_PATH = "/_synapse/client/unset/intro"
+# Base64 Megolm of 500 UTF-16 units at 3 UTF-8 bytes each, plus the event's JSON, padding, MAC and signature.
+INTRO_CIPHERTEXT = 2400
 # element-web v1.12.35 packages/shared-components/src/core/EmojiPicker/QuickReactions.tsx:22, as code points.
 QUICK_REACTIONS = frozenset(
     {
@@ -70,6 +92,12 @@ EVENT_ROW = (
     "SELECT type, sender FROM events WHERE event_id = ? AND room_id = ?"
     " AND state_key IS NULL AND rejection_reason IS NULL"
 )
+ANY_ENCRYPTED = "SELECT 1 FROM events WHERE room_id = ? AND type = 'm.room.encrypted' LIMIT 1"
+INTRO_ROW = (
+    "SELECT e.event_id, j.json FROM events e JOIN event_json j ON j.event_id = e.event_id"
+    " WHERE e.room_id = ? AND e.sender = ? AND e.type = 'm.room.encrypted' AND e.rejection_reason IS NULL"
+    " AND NOT EXISTS (SELECT 1 FROM redactions r WHERE r.redacts = e.event_id) ORDER BY e.stream_ordering LIMIT 1"
+)
 DAY_SECONDS = 24 * 60 * 60
 YOUNG_ACCOUNT_SECONDS = 7 * DAY_SECONDS
 YOUNG_INVITES_PER_DAY = 10
@@ -83,7 +111,7 @@ Verdict = Literal["NOT_SPAM"] | Codes
 
 
 class Cursor(Protocol):
-    def execute(self, sql: str, parameters: tuple[str, str]) -> None: ...
+    def execute(self, sql: str, parameters: tuple[str, ...]) -> None: ...
 
     def fetchall(self) -> list[tuple[Any, ...]]: ...
 
@@ -134,6 +162,17 @@ def select_event(txn: Cursor, event_id: str, room_id: str) -> Sequence[tuple[str
     return list(txn.fetchall())
 
 
+def has_encrypted(txn: Cursor, room_id: str) -> bool:
+    txn.execute(ANY_ENCRYPTED, (room_id,))
+    return txn.fetchone() is not None
+
+
+def select_intro(txn: Cursor, room_id: str, sender: str) -> tuple[str, str] | None:
+    txn.execute(INTRO_ROW, (room_id, sender))
+    row = txn.fetchone()
+    return (str(row[0]), str(row[1])) if row is not None else None
+
+
 def count_invites(txn: Cursor, since_ms: int, sender: str) -> int:
     txn.execute(INVITES_SENT, (since_ms, sender))
     row = txn.fetchone()
@@ -160,6 +199,7 @@ class RoomPolicy:
             user_may_invite=self.user_may_invite,
             user_may_join_room=self.user_may_join_room,
         )
+        api.register_web_resource(INTRO_PATH, Intro(self))
 
     async def on_create_room(
         self, requester: Requester, request_content: dict[str, Any], is_requester_admin: bool
@@ -217,8 +257,10 @@ class RoomPolicy:
         encryption = state.get((ENCRYPTION, ""))
         if encryption is None or encryption.content.get("algorithm") != MEGOLM:
             return Codes.FORBIDDEN
-        joined = [key for (kind, key), member in state.items() if kind == MEMBER and member.membership == "join"]
-        if len(joined) != ROOM_SIZE:
+        members = {key: member.membership for (kind, key), member in state.items() if kind == MEMBER}
+        if sorted(members.values()) == ["invite", "join"] and members.get(event.sender) == "join":
+            return await self.check_intro(event)
+        if list(members.values()).count("join") != ROOM_SIZE:
             return Codes.FORBIDDEN
         if event.type == REACTION:
             return await self.message_here(reaction_target(event.content), event.room_id)
@@ -227,6 +269,30 @@ class RoomPolicy:
                 return NOT_SPAM
             return await self.message_here(reply_target(event.content), event.room_id)
         return Codes.FORBIDDEN
+
+    async def check_intro(self, event: EventBase) -> Verdict:
+        """The inviter's one intro to a pending request: bare Megolm, its ciphertext at most INTRO_CIPHERTEXT long."""
+        content = event.content
+        if event.type != ENCRYPTED or not is_megolm_content(content) or "m.relates_to" in content:
+            return Codes.FORBIDDEN
+        if len(content["ciphertext"]) > INTRO_CIPHERTEXT:
+            return Codes.FORBIDDEN
+        sent = await self.api.run_db_interaction("unset_chat_policy_intro", has_encrypted, event.room_id)
+        return Codes.FORBIDDEN if sent else NOT_SPAM
+
+    async def intro_for(self, user_id: str, room_id: str) -> JsonDict | None:
+        """The intro of the request `user_id` is invited to in `room_id`, as a client event; None for anyone else."""
+        state = await self.api.get_room_state(room_id, [(MEMBER, None)])
+        members = {key: member.membership for (kind, key), member in state.items() if kind == MEMBER}
+        inviters = [key for key, membership in members.items() if membership == "join"]
+        if members.get(user_id) != "invite" or len(members) != ROOM_SIZE or len(inviters) != 1:
+            return None
+        found = await self.api.run_db_interaction("unset_chat_policy_intro", select_intro, room_id, inviters[0])
+        if found is None:
+            return None
+        pdu = json.loads(found[1])
+        keys = ("room_id", "sender", "type", "content", "origin_server_ts")
+        return {"event_id": found[0], **{key: pdu[key] for key in keys}}
 
     async def check_redaction(self, event: EventBase) -> Verdict:
         """Only the sender's own encrypted message or reaction here, with no reason."""
@@ -244,3 +310,19 @@ class RoomPolicy:
     async def event_here(self, event_id: str, room_id: str) -> tuple[str, str] | None:
         rows = await self.api.run_db_interaction("unset_chat_policy_event", select_event, event_id, room_id)
         return rows[0] if len(rows) == 1 else None
+
+
+class Intro(DirectServeJsonResource):
+    """`GET ?room_id=`: the intro of the request the caller is invited to there (RoomPolicy.intro_for), else 404."""
+
+    def __init__(self, policy: RoomPolicy) -> None:
+        super().__init__()
+        self.policy = policy
+
+    async def _async_render_GET(self, request: SynapseRequest) -> tuple[int, JsonDict]:
+        requester = await self.policy.api.get_user_by_req(request)
+        room_id = request.args.get(b"room_id", [b""])[0].decode("utf-8", "replace")
+        intro = await self.policy.intro_for(requester.user.to_string(), room_id) if room_id else None
+        if intro is None:
+            return 404, {"errcode": "M_NOT_FOUND", "error": "No intro"}
+        return 200, intro

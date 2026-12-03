@@ -60,7 +60,19 @@ API empties it, after deleting every backup version below the current one by num
 
 - A room is created only as `{preset: trusted_private_chat, is_direct: true, invite: [one user]}`, and gets Megolm
   `m.room.encryption` (`encryption_enabled_by_default_for_room_type: all`). No plain room, no retention.
-- No message before the request is accepted: messages and reactions are refused until both people have joined.
+- A request carries one intro and nothing else before it is accepted: while the invitee is only invited, the inviter
+  may send one `m.room.encrypted` event, bare Megolm (no relation) with at most 2400 characters of ciphertext, about
+  500 characters of text, which the chat page's field also caps. A second one, a reply, a reaction, or anything from
+  the invitee is refused; everything else waits until both people have joined. The module looks for an earlier
+  encrypted event inside Synapse's per-room send lock, so two sends at once cannot both be first. The intro is
+  end-to-end encrypted like any message: matrix-js-sdk shares its Megolm key with invited members unless history is
+  `joined` (`Room.shouldEncryptForInvitedMembers`), and nothing goes in an invite `reason` or stripped state.
+- The invitee reads the intro before joining at `GET /_synapse/client/unset/intro?room_id=` with their chat token:
+  the module answers only the room's invitee, with the joined inviter's first encrypted event, unredacted, as stored,
+  or 404. Synapse's own client API shows an invitee no room event under `shared` history (`/messages` and `/context`
+  check membership or peeking), and their sync's invite carries no event id to anchor on (MSC4319). Chosen over an Olm
+  to-device intro, which no Synapse module callback sees, so the server could neither count nor cap it; the edge
+  passes any `m.room.encrypted` to-device message, and the page shows none as an intro.
 - Only `m.room.encrypted` with exactly Megolm's keys, a reply to a message in the room or a reference to one (the
   partner verification's `m.key.verification.*` events, which the chat page sends encrypted), a reaction with one of
   the eight quick reactions, and a redaction of one's own message or reaction. No state after creation.
@@ -71,8 +83,8 @@ API empties it, after deleting every backup version below the current one by num
   2026-12-03). The request still needs their acceptance, and a block refuses it: the API's contact lookup
   (`GET /users/:actor/chat-contact`, the door's `/chat-door/contacts` and `/chat-door/names`) answers a member who
   blocked the asker with the same `not_found` as a stranger, and the invite check below holds besides.
-- Message requests: `rc_invites.per_issuer` lets one person send 10 at once, then one every 10 minutes; an account
-  younger than 7 days sends at most 10 in any 24 hours (the module).
+- Message requests: `rc_invites.per_issuer` lets one person send 5 at once, then one every 30 minutes, since each
+  can carry an intro; an account younger than 7 days sends at most 10 in any 24 hours (the module).
 - No request from someone the invitee blocked reaches them: Synapse keeps an invite from anyone on the invitee's
   `m.ignored_user_list` out of their sync and push. It is taken as Synapse alone takes it, so the sender cannot tell a
   block from a request nobody answered.
@@ -106,8 +118,9 @@ The edge lets through to Synapse only the client-server calls the chat page make
 path pattern in [`client-allowlist.json`](client-allowlist.json), and refuses everything else: it falls through to
 the chat door, which answers 404. A chat token reaches no other part of Synapse's client API. Refused among the rest:
 
-- `/login` and every `/_synapse/*` path, admin included: only the chat door and the API sign in, from network `chat`,
-  and the chat page never logs in, so a public `/login` would only let anyone fill a member's login buckets;
+- `/login` and every `/_synapse/*` path but the module's `GET /_synapse/client/unset/intro`, admin included: only
+  the chat door and the API sign in, from network `chat`, and the chat page never logs in, so a public `/login` would
+  only let anyone fill a member's login buckets;
 - every `DELETE` under `room_keys`, and `PUT` of a backup version: Synapse lets any of a member's tokens delete a key
   backup version, and an old version is the only copy of the history an old recovery key locked. Only the API deletes
   one ("Delete my message history", on a fresh unset.sh passkey); the chat page keeps old versions, and the door

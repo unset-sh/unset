@@ -86,14 +86,73 @@ describe("only an encrypted DM can be created", () => {
   });
 });
 
-describe("no message before the request is accepted", () => {
-  test("m.room.encrypted is refused before the invitee joins, from either side, and taken after", async () => {
+describe("a request carries one intro, and nothing else before it is accepted", () => {
+  // room_policy.py's INTRO_CIPHERTEXT.
+  const INTRO_CIPHERTEXT = 2400;
+  const sized = (length: number) => ({ ...MEGOLM, ciphertext: "A".repeat(length) });
+  const intro = async (user: User, id: string): Promise<Answer> =>
+    json(
+      await fetch(`${SYNAPSE}/_synapse/client/unset/intro?room_id=${encodeURIComponent(id)}`, {
+        headers: { authorization: `Bearer ${user.token}` },
+      }),
+    );
+
+  test("the inviter's intro is taken, and only the invitee reads it, before joining", async () => {
     const id = await request();
-    expect(outcome(await send(alice, id, "m.room.encrypted", MEGOLM))).toEqual(refused);
+    expect((await intro(bob, id)).status).toBe(404);
+    const sent = await send(alice, id, "m.room.encrypted", sized(INTRO_CIPHERTEXT));
+    expect(sent.status).toBe(200);
+    // Synapse itself shows an invitee no room event.
+    expect(
+      (await call(bob, "GET", `${room(id)}/event/${encodeURIComponent(sent.body.event_id as string)}`)).status,
+    ).toBe(404);
+    const read = await intro(bob, id);
+    expect(read).toEqual({
+      status: 200,
+      body: {
+        event_id: sent.body.event_id,
+        room_id: id,
+        sender: alice.userId,
+        type: "m.room.encrypted",
+        content: sized(INTRO_CIPHERTEXT),
+        origin_server_ts: expect.any(Number),
+      },
+    });
+    for (const user of [alice, carol]) expect((await intro(user, id)).status).toBe(404);
+    expect((await join(bob, id)).status).toBe(200);
+    expect((await intro(bob, id)).status).toBe(404);
+  });
+
+  test("a second or oversize intro, a reply, a reaction, or the invitee's message is refused", async () => {
+    const oversize = await request();
+    expect(outcome(await send(alice, oversize, "m.room.encrypted", sized(INTRO_CIPHERTEXT + 1)))).toEqual(refused);
+
+    const id = await request();
     expect(outcome(await send(bob, id, "m.room.encrypted", MEGOLM))).toEqual(refused);
+    const intro = await send(alice, id, "m.room.encrypted", MEGOLM);
+    expect(intro.status).toBe(200);
+    const introId = intro.body.event_id as string;
+    expect(outcome(await send(alice, id, "m.room.encrypted", MEGOLM))).toEqual(refused);
+    const reply = { ...MEGOLM, "m.relates_to": { "m.in_reply_to": { event_id: introId } } };
+    expect(outcome(await send(alice, id, "m.room.encrypted", reply))).toEqual(refused);
+    const react = { "m.relates_to": { rel_type: "m.annotation", event_id: introId, key: "\u{1F44D}" } };
+    expect(outcome(await send(alice, id, "m.reaction", react))).toEqual(refused);
+    expect(outcome(await send(bob, id, "m.reaction", react))).toEqual(refused);
+  });
+
+  test("a plain intro is refused, and after the accept both people write", async () => {
+    const id = await request();
+    expect(outcome(await send(alice, id, "m.room.message", { msgtype: "m.text", body: "hi" }))).toEqual(refused);
+    expect((await send(alice, id, "m.room.encrypted", MEGOLM)).status).toBe(200);
     expect((await join(bob, id)).status).toBe(200);
     expect((await send(alice, id, "m.room.encrypted", MEGOLM)).status).toBe(200);
     expect((await send(bob, id, "m.room.encrypted", { ...MEGOLM, device_id: "BOB" })).status).toBe(200);
+  });
+
+  test("no intro once the invitee declined", async () => {
+    const id = await request();
+    expect((await call(bob, "POST", `${room(id)}/leave`, {})).status).toBe(200);
+    expect(outcome(await send(alice, id, "m.room.encrypted", MEGOLM))).toEqual(refused);
   });
 
   test("a third person can't be invited", async () => {

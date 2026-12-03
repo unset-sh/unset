@@ -20,6 +20,9 @@ export type Conversation = {
   readonly verified: boolean;
 };
 
+/** The most UTF-16 units a request's intro holds; the server caps its ciphertext to match (apps/chat-server-policy). */
+export const INTRO_MAX = 500;
+
 /** Where one of this member's messages stands; another person's message is always "sent". */
 export type Delivery = "sending" | "sent" | "failed";
 
@@ -32,7 +35,7 @@ export type Message = {
 } & ({ readonly kind: "text"; readonly text: string } | { readonly kind: "unreadable" });
 
 /**
- * - request: this member is invited; accept or decline first, and no text shows before that;
+ * - request: this member is invited; accept or decline first, and only the intro shows before that;
  * - waiting: the other person has not accepted this member's request yet; nothing can be sent until both are in;
  * - they_left: the other person left, or declined;
  * - waiting_for_encryption: this browser's encryption is not on for the room yet;
@@ -130,8 +133,10 @@ export type ConversationView = {
   readonly conversation: Conversation;
   /** A verification with the other person under way here, or its outcome; null for none. */
   readonly verification: Verification | null;
-  /** Empty while the composer is a request: the invitee sees accept or decline before any text. */
+  /** Empty while the composer is a request: the invitee sees accept or decline, and the intro, before any text. */
   readonly messages: readonly Message[];
+  /** The request's one intro, as this browser decrypted it, while the composer is a request; null for none (yet). */
+  readonly intro: string | null;
   readonly composer: Composer;
   readonly hasOlder: boolean;
 };
@@ -144,8 +149,11 @@ export type Conversations = {
   readonly watch: (id: ConversationId, onView: (view: ConversationView | null) => void) => () => void;
   /** The conversation already had with this person, or null; it makes nothing. */
   readonly find: (chatId: string) => Promise<ConversationId | null>;
-  /** Sends a request: a new encrypted room with this person invited, and nothing else. Null when it failed. */
-  readonly start: (chatId: string) => Promise<ConversationId | null>;
+  /**
+   * Sends a request: a new encrypted room with this person invited and, unless blank, `intro` (at most INTRO_MAX) as
+   * its one message, whose delivery shows on it. Null when the room was not made.
+   */
+  readonly start: (chatId: string, intro?: string) => Promise<ConversationId | null>;
   readonly accept: (id: ConversationId) => Promise<boolean>;
   readonly decline: (id: ConversationId) => Promise<boolean>;
   /** Accepts the other person's changed security key (key_changed); only the member's own press calls it. */

@@ -19,9 +19,15 @@ import {
   signIn as ticketSignIn,
 } from "../../chat-server-policy/test/ticket.ts";
 import type { ChatSession, ChatState } from "../src/core/chat.ts";
-import type { ChatReport, ConversationId, Conversations, ConversationView } from "../src/core/conversations.ts";
+import {
+  type ChatReport,
+  type ConversationId,
+  type Conversations,
+  type ConversationView,
+  INTRO_MAX,
+} from "../src/core/conversations.ts";
 import type { CryptoCallbacks } from "matrix-js-sdk/lib/crypto-api/index.js";
-import { Method } from "matrix-js-sdk/lib/matrix.js";
+import { EventStatus, Method } from "matrix-js-sdk/lib/matrix.js";
 import { type Chat, chatClient, openChat } from "../src/matrix/client.ts";
 import { ARCHIVE_TYPE } from "../src/matrix/recovery.ts";
 import { refusedCalls, watchMatrix } from "./matrix-calls.ts";
@@ -203,9 +209,9 @@ const hasText = (text: string) => (view: ConversationView) => texts(view).includ
 /** The raw room events a device holds for a room, as Synapse sent them. */
 const rawEvents = (device: Device, id: string) => device.client.getRoom(id)?.getLiveTimeline().getEvents() ?? [];
 
-/** A request from one member, accepted by the other, until the sender's composer is on. */
-async function conversationBetween(from: Conversations, to: Conversations, toId: string) {
-  const id = await from.start(toId);
+/** A request from one member, until it reaches the other. */
+async function conversationBetween(from: Conversations, to: Conversations, toId: string, intro?: string) {
+  const id = await from.start(toId, intro);
   if (id === null) throw new Error("start returned null");
   let found: true | undefined;
   const stop = to.watchList((list) => (found ||= list.some((c) => c.id === id && c.request) || undefined));
@@ -312,22 +318,29 @@ describe("two members chat end to end", () => {
     }
   }, 120_000);
 
-  test("2 and 7. a request carries no text: the invitee sees no message, and a send before the accept is refused", async () => {
-    firstRoom = await conversationBetween(aChat, bChat, bob.userId);
-    const { view } = await viewUntil(bChat, firstRoom, "B sees the request", (v) => v.composer === "request");
+  test("2 and 7. a request carries one intro, which the invitee decrypts before accepting; nothing more goes before", async () => {
+    // INTRO_MAX characters of three UTF-8 bytes each: the most the policy's ciphertext cap must take.
+    const tail = "\nabout the flat";
+    const intro = "€".repeat(INTRO_MAX - tail.length) + tail;
+    firstRoom = await conversationBetween(aChat, bChat, bob.userId, intro);
+    const { view } = await viewUntil(bChat, firstRoom, "B reads the intro", (v) => v.intro === intro);
+    expect(view.composer).toBe("request");
     expect(view.messages).toEqual([]);
     expect(view.conversation.request).toBe(true);
+    // A sees their intro sent, and waits.
+    await viewUntil(aChat, firstRoom, "A's intro is sent", (v) => v.composer === "waiting" && hasText(intro)(v));
 
     // The page itself will not send while the other person has not joined.
     expect(await aChat.send(firstRoom, "before the accept")).toBe(false);
-    // The SDK, made to send anyway, is refused by Synapse.
+    // The SDK, made to send anyway, is refused by Synapse: the intro was the one message.
     const refused = await a.client.sendTextMessage(firstRoom, "before the accept").then(
       () => null,
       (error: { errcode?: string; httpStatus?: number }) => ({ status: error.httpStatus, errcode: error.errcode }),
     );
     expect(refused).toEqual({ status: 403, errcode: "M_FORBIDDEN" });
-    for (const event of rawEvents(a, firstRoom)) if (event.status !== null) a.client.cancelPendingEvent(event);
-    // Nothing but state reached the invitee.
+    for (const event of rawEvents(a, firstRoom))
+      if (event.status === EventStatus.NOT_SENT) a.client.cancelPendingEvent(event);
+    // Nothing but state reached the invitee's timeline.
     expect(
       rawEvents(b1, firstRoom)
         .filter((e) => !e.isState())
@@ -335,6 +348,7 @@ describe("two members chat end to end", () => {
     ).toEqual([]);
 
     expect(await bChat.accept(firstRoom)).toBe(true);
+    await viewUntil(bChat, firstRoom, "B has the intro in the conversation", hasText(intro));
   }, 60_000);
 
   test(`3. ${ROUNDS} fresh requests: the inviter's first message after the accept decrypts on the other side`, async () => {

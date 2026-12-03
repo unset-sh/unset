@@ -15,8 +15,8 @@ Use `svelte-file-editor` for its screens, `web-designer` for their design and ac
   (`.dependency-cruiser.cjs`, fixture in `scripts/`). Screens see only `core/` types.
 - The client runs `OnlySignedDevicesIsolationMode`: a browser not cross-signed by the recovery key is locked and shows
   no messages. Never `AllDevicesIsolationMode`, and no dehydrated device.
-- Rooms are made only as `{preset: "trusted_private_chat", is_direct: true, invite: [one]}`. Nothing is sent before
-  both people have joined.
+- Rooms are made only as `{preset: "trusted_private_chat", is_direct: true, invite: [one]}`. Nothing but the
+  request's one intro (`INTRO_MAX`) is sent before both people have joined.
 - The token, lock key, ticket and recovery key live in page memory only: never web storage, a cookie, IndexedDB other
   than the SDK's own key store, the URL or a log. Stores are named `unset-chat:<chat id>`.
 - The box posts to and takes messages from `WEB_ORIGIN` only, which the door writes into the page (`core/dock.ts`).

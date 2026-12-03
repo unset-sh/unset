@@ -16,7 +16,7 @@ export function watchMatrix(client: MatrixClient): void {
   opts.fetchFn = Object.assign((input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
     const method = (init?.method ?? "GET").toUpperCase();
-    if (url.pathname.startsWith("/_matrix/")) {
+    if (/^\/_(matrix|synapse)\//u.test(url.pathname)) {
       if (process.env.MATRIX_CALLS_OUT) appendFileSync(process.env.MATRIX_CALLS_OUT, `${method} ${url.pathname}\n`);
       if (!allowed(method, url.pathname)) unlisted.add(`${method} ${url.pathname}`);
     }

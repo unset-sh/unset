@@ -57,7 +57,7 @@ const refused = new Set<string>();
 function watchMatrix(context: BrowserContext) {
   context.on("response", (response) => {
     const url = new URL(response.url());
-    if (url.origin !== CHAT || !url.pathname.startsWith("/_matrix/")) return;
+    if (url.origin !== CHAT || !/^\/_(matrix|synapse)\//u.test(url.pathname)) return;
     const call = `${response.request().method()} ${url.pathname}`;
     matrixCalls.add(call);
     if (!response.headers()["server"]?.startsWith("Synapse/")) refused.add(call);
@@ -286,13 +286,20 @@ test("3. A messages B from B's profile; B accepts; they talk; the badge on unset
   await openChatWith(a);
   const boxA = box(a.page);
   const request = boxA.getByRole("button", { name: "Send a request" });
+  const intro = "Hi B, it's A from the climbing group.";
+  await boxA.getByLabel("Say what it's about (optional)").fill(intro);
+  await expect(boxA.getByText(`${intro.length}/500`)).toBeVisible();
   await request.click();
+  await expect(boxA.getByRole("list", { name: "Messages" })).toContainText(intro);
   await shot(a.page, "3-a-request-sent");
 
   await b.page.goto(`${WEB}/home`);
   await openBox(b.page);
   const boxB = box(b.page);
   await boxB.getByRole("button", { name: /wants to message you/i }).click();
+  // The intro, decrypted on B's side, before B answers.
+  await expect(boxB.getByRole("blockquote")).toHaveText(intro);
+  await shot(b.page, "3-b-request-with-intro");
   await boxB.getByRole("button", { name: "Accept" }).click();
   await boxB.getByLabel("Message", { exact: true }).fill("Hello A, request accepted.");
   await boxB.getByRole("button", { name: "Send" }).click();

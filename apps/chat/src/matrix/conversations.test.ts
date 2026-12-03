@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import { EventEmitter } from "node:events";
 import type { CryptoApi } from "matrix-js-sdk/lib/crypto-api/index.js";
 import { ClientEvent, type MatrixClient, type MatrixEvent } from "matrix-js-sdk/lib/matrix.js";
-import type { ConversationId, ConversationView } from "../core/conversations.ts";
+import { type ConversationId, type ConversationView, INTRO_MAX } from "../core/conversations.ts";
 import { createConversations, directRooms, toMessages, withDirect } from "./conversations.ts";
 
 const ME = "@aaaaaaaaaaaaaaaaaaaaaaaa:unset.cc";
@@ -82,6 +82,9 @@ function standIn(mine: "join" | "invite", other: "join" | "invite", trust: Trust
     sendTextMessage: (...args: unknown[]) => (sent.push(args), Promise.resolve({})),
     isUserIgnored: (id: string) => ignored.includes(id),
     leave: (id: string) => (left.push(id), Promise.resolve({})),
+    // The policy module's intro: one from the inviter, as the client maps and decrypts it.
+    http: { authedRequest: () => Promise.resolve({ room_id: ROOM, sender: THEM }) },
+    getEventMapper: () => () => event({ id: "$intro", sender: THEM, body: "about the flat" }),
   }) as unknown as MatrixClient;
   const pinned: string[] = [];
   const withdrawn: string[] = [];
@@ -122,6 +125,14 @@ test("a request makes exactly the room the server takes, and sends nothing", asy
   expect(sent).toEqual([]);
 });
 
+test("a request's intro is its one message, cut to INTRO_MAX; a blank one sends nothing", async () => {
+  const { conversations, sent } = standIn("join", "invite");
+  expect(await conversations.start(THEM, "  ")).toBe(ROOM as ConversationId);
+  expect(sent).toEqual([]);
+  expect(await conversations.start(THEM, "x".repeat(INTRO_MAX + 1))).toBe(ROOM as ConversationId);
+  expect(sent).toEqual([[ROOM, "x".repeat(INTRO_MAX)]]);
+});
+
 test("the inviter waits, with nothing to send, until the other person joins", async () => {
   const { conversations, sent } = standIn("join", "invite");
   expect((await viewOf(conversations))?.composer).toBe("waiting");
@@ -129,11 +140,16 @@ test("the inviter waits, with nothing to send, until the other person joins", as
   expect(sent).toEqual([]);
 });
 
-test("the invitee sees accept or decline before any text", async () => {
+test("the invitee sees accept or decline before any text but the request's intro", async () => {
   const { conversations } = standIn("invite", "join");
   const view = await viewOf(conversations);
   expect(view?.composer).toBe("request");
   expect(view?.messages).toEqual([]);
+  let intro = null as string | null;
+  const stop = conversations.watch(ROOM as ConversationId, (next) => (intro = next?.intro ?? null));
+  await Bun.sleep(10);
+  stop();
+  expect(intro).toBe("about the flat");
 });
 
 test("once both have joined, text goes", async () => {

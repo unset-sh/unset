@@ -5,8 +5,18 @@
 // - find: a joined, available room from m.direct with exactly this person (Element's findDMForUser).
 // - start: createRoom with exactly {preset: trusted_private_chat, is_direct: true, invite: [them]} and no
 //   initial_state, the only shape the Synapse policy takes (it adds Megolm itself), then m.direct (Element's
-//   Rooms.setDMRoom). Nothing is sent: the policy refuses every message until both people have joined, so a request
-//   shows "waiting" to its sender (private chat design, fix 3).
+//   Rooms.setDMRoom), then the intro, if any, once sync shows the room encrypted. The policy takes that one message and
+//   refuses every other until both people have joined, so a request shows "waiting" to its sender (private chat
+//   design, fix 3). The SDK shares its key with the invitee, since history is not `joined`
+//   (Room.shouldEncryptForInvitedMembers).
+// - intro: an invitee reads no room event before joining, so the request's intro comes from the policy module's
+//   GET /_synapse/client/unset/intro (deploy/services/synapse/README.md), mapped and decrypted as any event, and shown
+//   only when it is encrypted text from the inviter. OnlySignedDevicesIsolationMode decrypts only from a device the
+//   SDK knows to be cross-signed, and the SDK tracks the devices of joined rooms' members only (the sync loop's
+//   onCryptoEvent makes a room's RoomEncryptor, which tracks them), so the invite room's m.room.encryption is handed to
+//   that same callback first, then onSyncCompleted sends the key query it queued, as after a sync. Looked for again,
+//   a few times, while it is missing or not yet decrypted: the inviter sends it a moment after the invite, and the
+//   inviter's keys arrive after the first try.
 // - accept: joinRoom, then m.direct (RoomView.updateDMState); decline: leave.
 // - watch: re-read on the client's room and event changes, and mark the newest message from the other person read
 //   with a public m.read receipt while the page is seen (TimelinePanel's read marker).
@@ -25,14 +35,17 @@
 // - Verified people (matrix/verification.ts): getUserVerificationStatus(other).isCrossSigningVerified() marks the row
 //   and header; wasCrossSigningVerified() without it is a verified person's changed identity, the stronger hold
 //   (verified_changed), which only withdrawVerificationRequirement lifts, as Element's UserIdentityWarning offers.
+import type { SyncCryptoCallbacks } from "matrix-js-sdk/lib/common-crypto/CryptoBackend.js";
 import { CryptoEvent, type CryptoApi } from "matrix-js-sdk/lib/crypto-api/index.js";
 import {
   ClientEvent,
   EventStatus,
   EventType,
+  type IEvent,
   type MatrixClient,
   type MatrixEvent,
   MatrixEventEvent,
+  Method,
   NotificationCountType,
   Preset,
   type Room,
@@ -48,6 +61,7 @@ import {
   type ConversationView,
   composerOf,
   type Delivery,
+  INTRO_MAX,
   type Message,
   REPORT_CONTEXT,
   type ReportedLine,
@@ -58,6 +72,11 @@ import { createVerifications } from "./verification.ts";
 /** How long a new room may take to arrive from sync. */
 const ARRIVAL_MS = 30_000;
 const OLDER_PAGE = 30;
+const INTRO_PREFIX = "/_synapse/client/unset";
+// shortcut: an intro sent after the last try shows only after a reload, raise INTRO_TRIES if inviters retry late.
+/** How often, and how many times, a request's missing intro is looked for again. */
+const INTRO_RETRY_MS = 3_000;
+const INTRO_TRIES = 10;
 
 /** Client events after which a list or a view is read again (each is re-emitted by the client). */
 const CHANGES = [
@@ -197,6 +216,7 @@ export function createConversations(
   const changes = changeFeed(client);
   const verifications = createVerifications(client, crypto, changes.changed);
   const readSent = new Map<string, string>();
+  const intros = new Map<string, { event: MatrixEvent | null; tries: number; at: number }>();
   /** A status that cannot be read is null, and holds sending (fail closed). */
   const statusOf = (userId: string) => crypto.getUserVerificationStatus(userId).catch(() => null);
 
@@ -232,6 +252,32 @@ export function createConversations(
     return { room, conversation: { ...found, verified }, composer };
   };
 
+  /** The request's intro text once read and decrypted; null meanwhile, while a lookup runs or is due again. */
+  const introOf = (room: Room, inviter: string): string | null => {
+    const known = intros.get(room.roomId) ?? { event: null, tries: 0, at: 0 };
+    const [message] = known.event === null ? [] : toMessages([known.event], me);
+    if (message?.kind === "text") return message.text;
+    if (known.tries >= INTRO_TRIES || Date.now() - known.at < INTRO_RETRY_MS) return null;
+    intros.set(room.roomId, { event: known.event, tries: known.tries + 1, at: Date.now() });
+    const encryption = room.currentState.getStateEvents(EventType.RoomEncryption, "");
+    const sync = crypto as CryptoApi & Partial<SyncCryptoCallbacks>;
+    if (known.tries === 0 && encryption !== null)
+      sync
+        .onCryptoEvent?.(room, encryption)
+        .then(() => sync.onSyncCompleted?.({}))
+        .catch(() => undefined);
+    client.http
+      .authedRequest<IEvent>(Method.Get, "/intro", { room_id: room.roomId }, undefined, { prefix: INTRO_PREFIX })
+      .then((raw) => {
+        if (raw.room_id !== room.roomId || raw.sender !== inviter) throw new Error("not this request's intro");
+        intros.set(room.roomId, { event: client.getEventMapper()(raw), tries: known.tries + 1, at: Date.now() });
+        changes.changed();
+      })
+      .catch(() => undefined)
+      .finally(() => setTimeout(changes.changed, INTRO_RETRY_MS));
+    return null;
+  };
+
   const viewOf = async (id: ConversationId): Promise<ConversationView | null> => {
     const found = await facts(id);
     if (found === null) return null;
@@ -240,6 +286,7 @@ export function createConversations(
       conversation,
       verification: verifications.viewOf(room.roomId, conversation.with),
       messages: composer === "request" ? [] : toMessages(room.getLiveTimeline().getEvents(), me),
+      intro: composer === "request" ? introOf(room, conversation.with) : null,
       composer,
       hasOlder: hasOlder(room),
     };
@@ -296,7 +343,7 @@ export function createConversations(
         .sort((a, b) => b.getLastActiveTimestamp() - a.getLastActiveTimestamp())[0];
       return found === undefined ? null : (found.roomId as ConversationId);
     },
-    async start(chatId) {
+    async start(chatId, intro = "") {
       try {
         const { room_id: roomId } = await client.createRoom({
           preset: Preset.TrustedPrivateChat,
@@ -304,7 +351,12 @@ export function createConversations(
           invite: [chatId],
         });
         await recordDirect(roomId, chatId);
-        return (await arrived(client, roomId)) ? (roomId as ConversationId) : null;
+        if (!(await arrived(client, roomId))) return null;
+        const room = client.getRoom(roomId);
+        // Only once sync shows Megolm: the SDK sends a room it does not know encrypted as plaintext.
+        if (intro.trim() !== "" && room !== null && isAvailable(room))
+          client.sendTextMessage(roomId, intro.slice(0, INTRO_MAX)).catch(() => undefined);
+        return roomId as ConversationId;
       } catch {
         return null;
       }

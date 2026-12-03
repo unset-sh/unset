@@ -97,11 +97,11 @@ push:
   include_content: false
   group_unread_count_by_room: true
 
-# Message requests (every invite starts a DM): one person sends 10 at once, then one every 10 minutes, and receives
-# at most 5 at once, then one every 5 minutes (Synapse's per_user default, kept). The room policy module also caps an
-# account younger than 7 days at 10 a day.
+# Message requests (every invite starts a DM, and can carry one intro): one person sends 5 at once, then one every 30
+# minutes, and receives at most 5 at once, then one every 5 minutes (Synapse's per_user default, kept). The room
+# policy module also caps an account younger than 7 days at 10 a day.
 rc_invites:
-  per_issuer: { per_second: 0.0017, burst_count: 10 }
+  per_issuer: { per_second: 0.00056, burst_count: 5 }
 
 # Encrypted direct messages only, and sign-in only by the API's tickets (apps/chat-server-policy). The ticket login
 # reads the API's ticket and erase keys' and the chat door's raw Ed25519 public keys from the configs compose.yaml

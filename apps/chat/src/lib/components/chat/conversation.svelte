@@ -1,7 +1,7 @@
 <!--
-  One conversation's body, under the window's header (dock-window.svelte). The invitee sees accept or decline before
-  any text; the inviter sees that the request waits, and no composer, until both have joined, since the server takes no
-  message before that (private chat design, fix 3). Text only; a message this browser cannot decrypt says so. When the
+  One conversation's body, under the window's header (dock-window.svelte). The invitee sees accept or decline, with the
+  request's one intro, before any other text; the inviter sees their intro and that the request waits, and no
+  composer, until both have joined, since the server takes no other message before that (private chat design, fix 3). Text only; a message this browser cannot decrypt says so. When the
   other person's security key changed, nothing is sent until the member accepts it here: a server could have reset it
   to read what they send next; when the member had verified them, the warning is stronger and only withdrawing that
   verification lets sending go on. A verification under way (the header's "Verify <name>", or the other person's
@@ -160,6 +160,12 @@
         {/snippet}
       </RequestCard>
     {/await}
+    {#if view.intro !== null}
+      <figure class="mt-3 flex flex-col gap-1">
+        <figcaption class="text-xs text-muted-foreground">Their message</figcaption>
+        <blockquote class="rounded-lg bg-muted p-3 text-sm whitespace-pre-wrap">{view.intro}</blockquote>
+      </figure>
+    {/if}
   </div>
 {:else}
   <div bind:this={scroller} onscroll={scrolled} class="min-h-0 flex-1 overflow-y-auto p-4">
