@@ -31,6 +31,7 @@
 !packages/brand/fonts/
 !packages/brand/icons/
 !packages/chat-envelope/src/
+!packages/picture-metadata/src/
 !packages/seal/src/
 !packages/server-kit/src/
 !packages/ui/src/

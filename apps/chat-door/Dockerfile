@@ -42,6 +42,7 @@ COPY packages/brand/fonts packages/brand/fonts
 COPY packages/brand/icons packages/brand/icons
 COPY packages/ui/src packages/ui/src
 COPY packages/ui/tsconfig.json packages/ui/
+COPY packages/picture-metadata/src packages/picture-metadata/src
 RUN bun run --filter @unset-sh/ui build
 COPY apps/chat/index.html apps/chat/vite.config.ts apps/chat/
 COPY apps/chat/src apps/chat/src

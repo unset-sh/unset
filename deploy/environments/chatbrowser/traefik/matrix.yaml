@@ -98,7 +98,7 @@ http:
       service: synapse
   middlewares:
     matrix-30-in-flight:
-      inFlightReq: { amount: 2, sourceCriterion: { ipStrategy: {} } }
+      inFlightReq: { amount: 2, sourceCriterion: { ipStrategy: { depth: 0 } } }
     matrix-signed-in:
       forwardAuth:
         { address: "http://synapse:8008/_matrix/client/v3/account/whoami", authRequestHeaders: [Authorization] }

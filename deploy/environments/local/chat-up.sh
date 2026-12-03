@@ -88,8 +88,11 @@ done
 # ones (ip_range) never take, as in deploy/services/synapse/compose.yaml.
 docker network inspect unset-local_chat > /dev/null 2>&1 ||
   docker network create --internal --subnet=10.250.39.16/28 --ip-range=10.250.39.24/29 unset-local_chat > /dev/null
-for network in unset-local_synapse-db unset-local_synapse-media unset-local_media-delete; do
-  docker network inspect "$network" > /dev/null 2>&1 || docker network create --internal "$network" > /dev/null
+docker network inspect unset-local_synapse-db > /dev/null 2>&1 || docker network create --internal unset-local_synapse-db > /dev/null
+# Fixed subnets beside unset-local_chat's, so they never wait on Docker's address pools, which other stacks fill.
+for network in synapse-media:10.250.39.32/28 media-delete:10.250.39.48/28; do
+  docker network inspect "unset-local_${network%%:*}" > /dev/null 2>&1 ||
+    docker network create --internal --subnet="${network#*:}" "unset-local_${network%%:*}" > /dev/null
 done
 mount() { printf -- "--volume=%s:%s:ro" "$1" "$2"; }
 hardened=(--read-only --cap-drop=ALL --security-opt=no-new-privileges)

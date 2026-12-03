@@ -53,7 +53,7 @@ export function traefikRoutes(host: string | null): string {
       ? []
       : [
           `    matrix-${String(index + 1).padStart(2, "0")}-in-flight:`,
-          `      inFlightReq: { amount: ${entry.inFlightPerClient}, sourceCriterion: { ipStrategy: {} } }`,
+          `      inFlightReq: { amount: ${entry.inFlightPerClient}, sourceCriterion: { ipStrategy: { depth: 0 } } }`,
         ],
   );
   const signedIn = [
