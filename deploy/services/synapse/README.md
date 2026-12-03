@@ -72,16 +72,32 @@ No MSC3814 offline device: `experimental_features` is absent.
 The chat door must take `ipv4_address: 10.250.38.19` on `chat`: Synapse's pusher whitelist (`ip_range_whitelist`)
 takes addresses, not names. The network's `ip_range` (10.250.38.24/29) keeps dynamic addresses off the fixed lower
 half, so no container takes it first. The whitelist cannot limit the port, so the door answers notify on its count port only.
-The edge must route only `/_matrix/client/*` from the internet, and refuse `/_matrix/client/*/login`, every `DELETE`
-under `/_matrix/client/*/room_keys/` and every `/_synapse/*` path: only the chat door and the API sign in, from network
-`chat`. The chat page never logs in, so a public `/login` would only let anyone fill a member's login buckets. Synapse
-lets any of a member's tokens delete a key backup version, and an old version is the only copy of the history an old
-recovery key locked: only the API deletes one ("Delete my message history", on a fresh unset.sh passkey), from network
-`chat`, and the chat page never does (`apps/chat` keeps old versions and archives their vaults). In Traefik, the one
-route to Synapse is
-``PathPrefix(`/_matrix/client/`) && !PathRegexp(`^/_matrix/client/[^/]+/login`) && !(Method(`DELETE`) && PathRegexp(`^/_matrix/client/[^/]+/room_keys/`))``;
-`apps/chat-server-policy/test/edge.test.ts` fails for any other route to Synapse in the repository's Traefik files, and
-for a Synapse port published beyond loopback.
+The edge lets through to Synapse only the client-server calls the chat page makes, each a method and an anchored
+path pattern in [`client-allowlist.json`](client-allowlist.json), and refuses everything else: it falls through to
+the chat door, which answers 404. A chat token reaches no other part of Synapse's client API. Refused among the rest:
+
+- `/login` and every `/_synapse/*` path, admin included: only the chat door and the API sign in, from network `chat`,
+  and the chat page never logs in, so a public `/login` would only let anyone fill a member's login buckets;
+- every `DELETE` under `room_keys`, and `PUT` of a backup version: Synapse lets any of a member's tokens delete a key
+  backup version, and an old version is the only copy of the history an old recovery key locked. Only the API deletes
+  one ("Delete my message history", on a fresh unset.sh passkey); the chat page keeps old versions and archives their
+  vaults;
+- deactivation, `delete_devices` and device changes, password and 3PID changes, the user and room directories,
+  `publicRooms`, media, `logout`, state events, a plain `m.room.message`, invites outside `createRoom`, and account
+  data other than the vault's, `m.direct` and `sh.unset.chat.archived_vaults`.
+
+The chat door and the API reach Synapse inside network `chat`, so the edge does not limit them.
+
+Each entry says where it comes from: `e2e` when the chat end-to-end tests saw the page make it, else the page code
+that makes it. `bun deploy/services/synapse/client-routes.ts` writes each environment's Traefik routers from the
+list (`deploy/environments/local/traefik/chat-matrix.yaml`, `deploy/environments/chatbrowser/traefik/matrix.yaml`);
+never edit those by hand. Two tests keep the list honest:
+
+- `apps/chat-server-policy/test/edge.test.ts` fails when a generated file is stale, when any other Traefik file routes
+  to Synapse, when an allowlisted call does not reach Synapse or a dangerous one does, routing each request through
+  the environment's rules as Traefik does, and for a Synapse port published beyond loopback;
+- the chat end-to-end tests (`apps/chat/test`, `matrix-calls.ts`) fail when the page makes a call the list lacks. To
+  rebuild the list from evidence, run them with `MATRIX_CALLS_OUT=<file>`, which records every call.
 
 Sign-in limits (`rc_login` in `homeserver.yaml`): per account 30 at once, then one every 10 seconds, which a dozen box
 loads and a lock's two sweeps fit; failed attempts set never to fill, since every login type is a signed single-use

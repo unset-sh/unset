@@ -13,6 +13,7 @@ import {
 } from "../../chat-server-policy/test/ticket.ts";
 import type { ChatState } from "../src/core/chat.ts";
 import { type Chat, chatClient, openChat } from "../src/matrix/client.ts";
+import { refusedCalls, watchMatrix } from "./matrix-calls.ts";
 
 const SYNAPSE = process.env.SYNAPSE_URL ?? "";
 if (SYNAPSE === "") throw new Error("SYNAPSE_URL is required: see deploy/services/synapse/README.md");
@@ -77,6 +78,7 @@ async function browser(localpart: string, resetEnvelope: string | null = null) {
     },
     (session, baseUrl, own) => {
       const made = chatClient(session, baseUrl, own);
+      watchMatrix(made);
       const init = made.initRustCrypto.bind(made);
       made.initRustCrypto = (options) => init({ ...options, useIndexedDB: false });
       client = made;
@@ -159,3 +161,6 @@ test("a setup that lost its browser's data half-way starts again from scratch, a
   // The identity the restart made is still the account's.
   expect(await later.masterKey()).toBe(restarted);
 }, 180_000);
+
+// Every call the page made here is one the edge lets through (deploy/services/synapse/client-allowlist.json).
+afterAll(() => expect(refusedCalls()).toEqual([]));

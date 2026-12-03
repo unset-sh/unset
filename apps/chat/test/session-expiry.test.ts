@@ -12,6 +12,7 @@ import { newDeviceId, newLocalpart, signIn as ticketSignIn } from "../../chat-se
 import type { ChatSession, ChatState } from "../src/core/chat.ts";
 import type { ConversationId, Conversations, ConversationView } from "../src/core/conversations.ts";
 import { type Chat, chatClient, openChat } from "../src/matrix/client.ts";
+import { refusedCalls, watchMatrix } from "./matrix-calls.ts";
 
 const SYNAPSE = process.env.SYNAPSE_EXPIRY_URL ?? "";
 if (SYNAPSE === "") throw new Error("session-expiry.test.ts needs SYNAPSE_EXPIRY_URL (chat-server-policy/test)");
@@ -87,6 +88,7 @@ async function open(browser: Browser): Promise<void> {
         return browser.client;
       }
       const made = chatClient(...args);
+      watchMatrix(made);
       const init = made.initRustCrypto.bind(made);
       made.initRustCrypto = (options) => init({ ...options, useIndexedDB: false });
       const stop = made.stopClient.bind(made);
@@ -160,3 +162,6 @@ test("after session_lifetime both members sign in again on the same devices and 
   expect(await aAgain.send(room, "after the session ended")).toBe(true);
   await reads(bAgain, room, ["before the session ended", "after the session ended"]);
 }, 300_000);
+
+// Every call the page made here is one the edge lets through (deploy/services/synapse/client-allowlist.json).
+afterAll(() => expect(refusedCalls()).toEqual([]));

@@ -15,6 +15,7 @@ import type { CryptoCallbacks } from "matrix-js-sdk/lib/crypto-api/index.js";
 import { Method } from "matrix-js-sdk/lib/matrix.js";
 import { type Chat, chatClient, openChat } from "../src/matrix/client.ts";
 import { ARCHIVE_TYPE } from "../src/matrix/recovery.ts";
+import { refusedCalls, watchMatrix } from "./matrix-calls.ts";
 
 const env = (key: string) => {
   const value = process.env[key];
@@ -127,6 +128,7 @@ async function signIn(member: Member, callbacks?: CryptoCallbacks): Promise<Devi
     },
     (session, baseUrl, own) => {
       const made = chatClient(session, baseUrl, callbacks ?? own);
+      watchMatrix(made);
       const init = made.initRustCrypto.bind(made);
       made.initRustCrypto = (options) => init({ ...options, useIndexedDB: false });
       client = made;
@@ -534,3 +536,6 @@ describe("two members chat end to end", () => {
     expect(await cChat.send(fresh, "hello from C")).toBe(true);
   }, 240_000);
 });
+
+// Every call the page made here is one the edge lets through (deploy/services/synapse/client-allowlist.json).
+afterAll(() => expect(refusedCalls()).toEqual([]));

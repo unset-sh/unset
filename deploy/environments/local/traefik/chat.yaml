@@ -1,15 +1,12 @@
-# chat-up.sh's edge on 127.0.0.1:3010 (http://chat.localhost:3010): the client API to Synapse with every /login and
-# every DELETE under /room_keys/ cut out (only the door and the API sign in, and only the API deletes a key backup,
-# from unset-local_chat), and the rest, /_synapse/* included, to the chat door.
+# chat-up.sh's edge on 127.0.0.1:3010 (http://chat.localhost:3010): the client-server calls the chat page makes to
+# Synapse are chat-matrix.yaml, generated from deploy/services/synapse/client-allowlist.json; everything else, /login,
+# /_synapse/* and every other /_matrix/ path included, goes to the chat door, which answers 404 for those (only the
+# door and the API reach Synapse itself, from unset-local_chat).
 http:
   routers:
-    matrix:
-      rule: "PathPrefix(`/_matrix/client/`) && !PathRegexp(`^/_matrix/client/[^/]+/login`) && !(Method(`DELETE`) && PathRegexp(`^/_matrix/client/[^/]+/room_keys/`))"
-      service: synapse
     door:
       rule: "PathPrefix(`/`)"
       priority: 1
       service: door
   services:
-    synapse: { loadBalancer: { servers: [{ url: "http://synapse:8008" }] } }
     door: { loadBalancer: { servers: [{ url: "http://chat-door:8080" }] } }

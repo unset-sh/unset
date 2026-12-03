@@ -16,6 +16,7 @@ import {
 import type { ChatState } from "../src/core/chat.ts";
 import type { ConversationId, Conversations, ConversationView, Verification } from "../src/core/conversations.ts";
 import { type Chat, chatClient, openChat } from "../src/matrix/client.ts";
+import { refusedCalls, watchMatrix } from "./matrix-calls.ts";
 
 const SYNAPSE = process.env.SYNAPSE_URL ?? "";
 if (SYNAPSE === "") throw new Error("SYNAPSE_URL is required: see deploy/services/synapse/README.md");
@@ -83,6 +84,7 @@ async function browser(member: Member, forceResetTicket: string | null = null) {
     },
     (session, baseUrl, own) => {
       const made = chatClient(session, baseUrl, own);
+      watchMatrix(made);
       const init = made.initRustCrypto.bind(made);
       made.initRustCrypto = (options) => init({ ...options, useIndexedDB: false });
       client = made;
@@ -217,3 +219,6 @@ test("bob resets his identity: alice gets the strong warning and her send is hel
   );
   expect(await aliceChat.send(room, "after withdrawing")).toBe(true);
 }, 300_000);
+
+// Every call the page made here is one the edge lets through (deploy/services/synapse/client-allowlist.json).
+afterAll(() => expect(refusedCalls()).toEqual([]));

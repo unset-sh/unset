@@ -32,6 +32,7 @@ import {
   unwrapKey,
 } from "../src/core/passkey-unlock.ts";
 import { type Chat, chatClient, openChat } from "../src/matrix/client.ts";
+import { refusedCalls, watchMatrix } from "./matrix-calls.ts";
 
 const SYNAPSE = process.env.SYNAPSE_URL ?? "";
 if (SYNAPSE === "") throw new Error("passkey-unlock.test.ts needs SYNAPSE_URL: see deploy/services/synapse/README.md");
@@ -136,6 +137,7 @@ function newBrowser() {
       return client;
     }
     const made = chatClient(...args);
+    watchMatrix(made);
     const init = made.initRustCrypto.bind(made);
     made.initRustCrypto = (options) => init({ ...options, useIndexedDB: false });
     const stop = made.stopClient.bind(made);
@@ -312,3 +314,6 @@ test("a new browser unlocks with the chat passkey alone; the recovery key stays 
     expect(posted.join("\n")).not.toContain(output);
   }
 }, 300_000);
+
+// Every call the page made here is one the edge lets through (deploy/services/synapse/client-allowlist.json).
+afterAll(() => expect(refusedCalls()).toEqual([]));

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs unset.cc chat beside unset-local (swap-app.sh) as http://chat.localhost:3010: Synapse and its database, the chat
-# door with the chat page, and an edge on 127.0.0.1:3010 (traefik/chat.yaml). chat.localhost is its own site, apart
-# from localhost, and Chrome treats *.localhost as a secure context, so the door's __Host- cookies and WebAuthn work
+# door with the chat page, and an edge on 127.0.0.1:3010 (traefik/chat.yaml, and chat-matrix.yaml generated from
+# deploy/services/synapse/client-allowlist.json). chat.localhost is its own site, apart from localhost, and Chrome treats *.localhost as a secure context, so the door's __Host- cookies and WebAuthn work
 # over http. Web and the API get their chat settings from swap-app.sh, which needs this run first.
 # It touches no existing container: it replaces only the four below, built from this checkout's HEAD. Synapse's data
 # stays in the volume unset-local-synapse-data. The door's tables come from the API's migrations (swap-app.sh --migrate).
@@ -158,9 +158,10 @@ healthy unset-local-chat-door-1
 replace unset-local-chat-edge-1
 docker create --name unset-local-chat-edge-1 --restart=unless-stopped --user=65534:65534 "${hardened[@]}" \
   --network=unset-local_published --publish=127.0.0.1:3010:3010 \
-  "$(mount "$PWD/$here/traefik/chat.yaml" /etc/traefik/chat.yaml)" \
+  "$(mount "$PWD/$here/traefik/chat.yaml" /etc/traefik/dynamic/chat.yaml)" \
+  "$(mount "$PWD/$here/traefik/chat-matrix.yaml" /etc/traefik/dynamic/chat-matrix.yaml)" \
   traefik@sha256:8301d6f60957a422f98918aacf2b01482abde3e74ead3719aabdb7c64045fe28 \
-  traefik --entrypoints.web.address=:3010 --providers.file.filename=/etc/traefik/chat.yaml --log.level=WARN \
+  traefik --entrypoints.web.address=:3010 --providers.file.directory=/etc/traefik/dynamic --log.level=WARN \
   --global.checknewversion=false --global.sendanonymoususage=false > /dev/null
 docker network connect unset-local_chat unset-local-chat-edge-1
 docker start unset-local-chat-edge-1 > /dev/null
