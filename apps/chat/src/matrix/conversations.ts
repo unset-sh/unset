@@ -706,8 +706,15 @@ export function createConversations(
       if (messageId === null) return safety.report(found.conversation.with, { reason, earlier: [] });
       const messages = toMessages(found.room.getLiveTimeline().getEvents(), me, found.conversation.with);
       const at = messages.findIndex((m) => m.id === messageId);
+      // A file goes by its name only: its bytes stay encrypted, out of the report.
       const lineOf = (m: Message | undefined): ReportedLine | null =>
-        m?.kind === "text" && m.delivery === "sent" ? { mine: m.mine, at: m.at, text: m.text } : null;
+        m?.delivery !== "sent"
+          ? null
+          : m.kind === "text"
+            ? { mine: m.mine, at: m.at, text: m.text }
+            : m.kind === "file"
+              ? { mine: m.mine, at: m.at, text: `${m.image ? "Picture" : "File"}: ${m.name}` }
+              : null;
       const message = lineOf(messages[at]);
       if (message === null) return "failed";
       const count = Math.min(REPORT_CONTEXT, Math.max(0, Math.trunc(earlier)));

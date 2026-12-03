@@ -481,6 +481,22 @@ test("a report carries the chosen message's decrypted text and the readable mess
   ]);
 });
 
+test("a file is reported by its name only, never its bytes", async () => {
+  const file = {
+    url: "mxc://unset.cc/abc",
+    key: { k: "k", alg: "A256CTR", kty: "oct" },
+    iv: "iv",
+    v: "v2",
+    hashes: { sha256: "h" },
+  };
+  const photo = event({ id: "$5", sender: THEM, content: { msgtype: "m.file", body: "a.pdf", file } });
+  const { conversations, door } = standIn("join", "join", "tofu", true, false, [photo]);
+  expect(await conversations.report(ROOM as ConversationId, "spam", "$5", 0)).toBe("reported");
+  expect(door).toEqual([
+    { chatId: THEM, report: { reason: "spam", message: { mine: false, at: 1, text: "File: a.pdf" }, earlier: [] } },
+  ]);
+});
+
 test("deleting a message with a file deletes the file at the door first; while it stays, the message stays", async () => {
   const MEDIA = "AbCdEfGhIjKlMnOpQrStUvWx";
   const file = {

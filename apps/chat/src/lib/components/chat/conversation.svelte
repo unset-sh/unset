@@ -451,7 +451,7 @@
                   </Button>
                 {/if}
               {/if}
-              {#if !message.mine && message.kind === "text"}
+              {#if !message.mine && (message.kind === "text" || message.kind === "file")}
                 <Button
                   variant="link"
                   size="sm"
