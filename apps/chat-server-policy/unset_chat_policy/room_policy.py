@@ -18,7 +18,10 @@ An allowlist, failing closed: an exception in a callback rejects the request too
 - `check_event_for_spam` runs for every non-member event a local client sends (/send, /state but m.room.member,
   /redact). It refuses every state event after creation and, while the room does not have both people joined,
   every message and reaction: a request carries no text until it is accepted. Then it takes only:
-  - m.room.encrypted with exactly Megolm's keys, optionally a reply `{m.in_reply_to: {event_id}}` to a message here;
+  - m.room.encrypted with exactly Megolm's keys, optionally a reply `{m.in_reply_to: {event_id}}` to a message here,
+    or a reference `{rel_type: m.reference, event_id}` to one: the in-room verification of a partner (spec v1.18
+    "Key verification framework"), whose m.key.verification.* events relate to the request by reference and which
+    the chat page sends Megolm-encrypted (apps/chat matrix/verification.ts), the relation staying in the clear;
   - m.reaction, exactly an annotation of a message here with one of the eight quick reactions, since a free key
     would be text in the clear;
   - a redaction, with no reason, of the sender's own encrypted message or reaction here.
@@ -95,7 +98,13 @@ def is_megolm_content(content: Mapping[str, Any]) -> bool:
 
 
 def reply_target(content: Mapping[str, Any]) -> str | None:
+    """The event a reply or a reference points at, or None for any other relation."""
     relates_to = content.get("m.relates_to")
+    if isinstance(relates_to, dict) and frozenset(relates_to) == {"rel_type", "event_id"}:
+        if relates_to["rel_type"] != "m.reference":
+            return None
+        event_id = relates_to["event_id"]
+        return event_id if isinstance(event_id, str) and event_id != "" else None
     if not isinstance(relates_to, dict) or frozenset(relates_to) != {"m.in_reply_to"}:
         return None
     in_reply_to = relates_to["m.in_reply_to"]

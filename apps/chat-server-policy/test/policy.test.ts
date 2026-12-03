@@ -146,6 +146,29 @@ describe("an accepted DM takes only ciphertext, quick reactions and own redactio
     expect((await send(bob, id, "m.room.encrypted", reply)).status).toBe(200);
   });
 
+  test("a reference to a message here is taken (in-room verification), any other relation refused", async () => {
+    const relates = (relation: unknown) => ({ ...MEGOLM, "m.relates_to": relation });
+    expect(
+      (await send(bob, id, "m.room.encrypted", relates({ rel_type: "m.reference", event_id: fromAlice }))).status,
+    ).toBe(200);
+    for (const relation of [
+      { rel_type: "m.reference", event_id: "$not-here" },
+      { rel_type: "m.replace", event_id: fromAlice },
+      { rel_type: "m.thread", event_id: fromAlice },
+      { rel_type: "m.reference", event_id: fromAlice, key: "meet at 6" },
+    ])
+      // Synapse's own relation checks refuse some first (400), the policy the rest (403).
+      expect([400, 403]).toContain((await send(bob, id, "m.room.encrypted", relates(relation))).status);
+    // The SDK's own form, a plain m.room.message and m.key.verification.*, stays refused: the page encrypts them.
+    expect(
+      outcome(
+        await send(bob, id, "m.key.verification.ready", {
+          "m.relates_to": { rel_type: "m.reference", event_id: fromAlice },
+        }),
+      ),
+    ).toEqual(refused);
+  });
+
   test("a reaction is taken only with one of the eight quick keys", async () => {
     const react = (key: string) => ({ "m.relates_to": { rel_type: "m.annotation", event_id: fromAlice, key } });
     expect((await send(bob, id, "m.reaction", react("\u{1F44D}"))).status).toBe(200);

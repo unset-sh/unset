@@ -16,6 +16,8 @@ export type Conversation = {
   readonly lastActiveAt: number;
   /** The last message's text, for the recent-chat menu; null for a request, which shows no text before it is answered. */
   readonly preview: string | null;
+  /** This member compared security codes with the other person and they matched, for the identity they have now. */
+  readonly verified: boolean;
 };
 
 /** Where one of this member's messages stands; another person's message is always "sent". */
@@ -34,21 +36,28 @@ export type Message = {
  * - waiting: the other person has not accepted this member's request yet; nothing can be sent until both are in;
  * - they_left: the other person left, or declined;
  * - waiting_for_encryption: this browser's encryption is not on for the room yet;
+ * - verified_changed: the member verified the other person, and their identity changed since: nothing is sent until
+ *   the member withdraws that verification on purpose (withdrawVerification), which accepts the new identity unverified;
+ *   they can verify it again after. The SDK will not encrypt to the new identity before (OnlySignedDevicesIsolationMode),
+ *   so a new verification cannot start first;
  * - key_changed: the other person's security key (their cryptographic identity) changed since this member's browsers
  *   first saw it; nothing is sent until the member accepts the new one, since a server of ours could have reset it;
  * - on: the composer sends.
  */
-export type Composer = "request" | "waiting" | "they_left" | "waiting_for_encryption" | "key_changed" | "on";
+export type Composer =
+  "request" | "waiting" | "they_left" | "waiting_for_encryption" | "verified_changed" | "key_changed" | "on";
 
 export function composerOf(facts: {
   readonly mine: "join" | "invite";
   readonly other: "join" | "invite" | "out";
   readonly encryptionOn: boolean;
+  readonly verifiedChanged: boolean;
   readonly keyChanged: boolean;
 }): Composer {
   if (facts.mine === "invite") return "request";
   if (facts.other === "out") return "they_left";
   if (facts.other === "invite") return "waiting";
+  if (facts.verifiedChanged) return "verified_changed";
   if (facts.keyChanged) return "key_changed";
   return facts.encryptionOn ? "on" : "waiting_for_encryption";
 }
@@ -60,8 +69,36 @@ export const availableOf = (facts: {
   readonly algorithm: unknown;
 }): boolean => facts.joinRule === "invite" && facts.people <= 2 && facts.algorithm === "m.megolm.v1.aes-sha2";
 
+/** One of the 7 emoji both people compare, with its name (spec v1.18 "SAS method: emoji"). */
+export type SasEmoji = { readonly symbol: string; readonly name: string };
+
+/**
+ * Verifying the other person, in this conversation (spec v1.18 "Key verification framework", SAS):
+ * - waiting: for the other person to accept this member's request, or, once accepted, for the codes;
+ * - incoming: the other person asks; `accept` or `decline`;
+ * - compare: both sides show the same 7 emoji, or the same three 4-digit numbers; `match` or `mismatch`;
+ * - confirmed: this member said they match, and the other person is still to say so;
+ * - done: verified; `dismiss` clears the note;
+ * - cancelled: it stopped, `mismatch` when the codes differed (a warning sign); `dismiss` clears the note.
+ */
+export type Verification =
+  | { readonly kind: "waiting"; readonly cancel: () => void }
+  | { readonly kind: "incoming"; readonly accept: () => void; readonly decline: () => void }
+  | {
+      readonly kind: "compare";
+      readonly emoji: readonly SasEmoji[] | null;
+      readonly decimal: readonly [number, number, number] | null;
+      readonly match: () => void;
+      readonly mismatch: () => void;
+    }
+  | { readonly kind: "confirmed"; readonly cancel: () => void }
+  | { readonly kind: "done"; readonly dismiss: () => void }
+  | { readonly kind: "cancelled"; readonly mismatch: boolean; readonly dismiss: () => void };
+
 export type ConversationView = {
   readonly conversation: Conversation;
+  /** A verification with the other person under way here, or its outcome; null for none. */
+  readonly verification: Verification | null;
   /** Empty while the composer is a request: the invitee sees accept or decline before any text. */
   readonly messages: readonly Message[];
   readonly composer: Composer;
@@ -82,6 +119,11 @@ export type Conversations = {
   readonly decline: (id: ConversationId) => Promise<boolean>;
   /** Accepts the other person's changed security key (key_changed); only the member's own press calls it. */
   readonly acceptKey: (id: ConversationId) => Promise<boolean>;
+  /** Asks the other person to compare security codes (a joined conversation, composer on or key_changed). */
+  readonly verify: (id: ConversationId) => Promise<boolean>;
+  /** Withdraws this member's verification of a person whose identity changed (verified_changed), accepting the new one
+   * unverified; only their press calls it. */
+  readonly withdrawVerification: (id: ConversationId) => Promise<boolean>;
   /**
    * Sends only while the composer is on. True once the message is in the conversation as "sending"; its delivery then
    * shows on the message. False when nothing was sent.

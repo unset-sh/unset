@@ -211,11 +211,10 @@ test("a member with a vault loses everything twice; every old era stays on the s
   const id = await aliceChat.start(bob.userId);
   if (id === null) throw new Error("start returned null");
   room = id;
-  await until("bob sees the request", () => {
-    let seen: true | undefined;
-    bobChat.watchList((list) => (seen ||= list.some((c) => c.id === room) || undefined))();
-    return seen;
-  });
+  let seen: true | undefined;
+  // The list is read asynchronously (each partner's verification status), so the watch stays until it has come.
+  const stop = bobChat.watchList((list) => (seen ||= list.some((c) => c.id === room) || undefined));
+  await until("bob sees the request", () => seen).finally(stop);
   expect(await bobChat.accept(room)).toBe(true);
   await viewUntil(aliceChat, room, "alice's composer is on", (v) => v.composer === "on");
   await writeEra(1, aliceChat);

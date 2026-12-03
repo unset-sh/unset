@@ -51,8 +51,9 @@ and the door's raw Ed25519 public keys from the configs `chat_ticket_public_key`
 - A room is created only as `{preset: trusted_private_chat, is_direct: true, invite: [one user]}`, and gets Megolm
   `m.room.encryption` (`encryption_enabled_by_default_for_room_type: all`). No plain room, no retention.
 - No message before the request is accepted: messages and reactions are refused until both people have joined.
-- Only `m.room.encrypted` with exactly Megolm's keys, a reply to a message in the room, a reaction with one of the
-  eight quick reactions, and a redaction of one's own message or reaction. No state after creation.
+- Only `m.room.encrypted` with exactly Megolm's keys, a reply to a message in the room or a reference to one (the
+  partner verification's `m.key.verification.*` events, which the chat page sends encrypted), a reaction with one of
+  the eight quick reactions, and a redaction of one's own message or reaction. No state after creation.
 - Never a third person in a room.
 - A membership event carries only `membership`, `is_direct: true` and the global profile's `displayname` and
   `avatar_url`: no `reason` or other text on an invite, join or leave.

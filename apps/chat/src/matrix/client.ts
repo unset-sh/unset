@@ -20,6 +20,7 @@ import {
   RoomEvent,
   SyncState,
 } from "matrix-js-sdk/lib/matrix.js";
+import { VerificationMethod } from "matrix-js-sdk/lib/types.js";
 import type { ChatSession, ChatState, ErrorCode, UnlockOutcome } from "../core/chat.ts";
 import type { ClaimOutcome, PushTarget } from "../core/door.ts";
 import { createConversations } from "./conversations.ts";
@@ -39,6 +40,7 @@ import {
   unlock,
   unlockArchived,
 } from "./recovery.ts";
+import { encryptVerification } from "./verification.ts";
 
 /** The account's own key store: another account in this browser opens other databases (old ADR 0095 decision 4). */
 export const storePrefix = (userId: string): string => `unset-chat:${userId}`;
@@ -109,6 +111,8 @@ export const chatClient = (session: ChatSession, baseUrl: string, cryptoCallback
     deviceId: session.deviceId,
     cryptoCallbacks,
     localTimeoutMs: REQUEST_DEADLINE_MS,
+    // SAS only: emoji and decimal (matrix/verification.ts says why not QR).
+    verificationMethods: [VerificationMethod.Sas],
   });
 
 /** Starts the client for this session. Every outcome reaches `onState` until it is stopped; nothing is thrown. */
@@ -119,6 +123,7 @@ export async function openChat(
 ): Promise<Chat> {
   const holder = createKeyHolder();
   const client = makeClient(session, options.baseUrl, holder.callbacks);
+  encryptVerification(client);
   const prefix = storePrefix(session.userId);
   let stopped = false;
   // While a setup or an unlock runs its own steps, the trust events it causes do not repaint the page.

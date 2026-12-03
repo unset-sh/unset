@@ -20,8 +20,11 @@
 //   composer is then key_changed until the member's press pins it (pinCurrentUserIdentity), as Element's
 //   UserIdentityWarning does. matrix-js-sdk 43's OnlySignedDevicesIsolationMode shares keys by identity
 //   (CollectStrategy.identityBasedStrategy, rust-crypto/RoomEncryptor.ts) and refuses only for a verified user who
-//   changed identity; nobody here is verified, so without this hold a send reaches the new identity's devices
+//   changed identity; an unverified one's send reaches the new identity's devices without this hold
 //   (apps/chat/test/two-members.test.ts, test 8).
+// - Verified people (matrix/verification.ts): getUserVerificationStatus(other).isCrossSigningVerified() marks the row
+//   and header; wasCrossSigningVerified() without it is a verified person's changed identity, the stronger hold
+//   (verified_changed), which only withdrawVerificationRequirement lifts, as Element's UserIdentityWarning offers.
 import { CryptoEvent, type CryptoApi } from "matrix-js-sdk/lib/crypto-api/index.js";
 import {
   ClientEvent,
@@ -47,6 +50,7 @@ import {
   type Delivery,
   type Message,
 } from "../core/conversations.ts";
+import { createVerifications } from "./verification.ts";
 
 /** How long a new room may take to arrive from sync. */
 const ARRIVAL_MS = 30_000;
@@ -100,7 +104,11 @@ export function isAvailable(room: Room): boolean {
 }
 
 /** An available direct room this member is in or invited to; null for any other room. */
-export function toConversation(room: Room, direct: ReadonlyMap<string, string>): Conversation | null {
+export function toConversation(
+  room: Room,
+  direct: ReadonlyMap<string, string>,
+  verified: (userId: string) => boolean = () => false,
+): Conversation | null {
   const mine = room.getMyMembership();
   if (mine !== "join" && mine !== "invite") return null;
   const other = otherPerson(room, direct);
@@ -113,6 +121,7 @@ export function toConversation(room: Room, direct: ReadonlyMap<string, string>):
     unread: room.getUnreadNotificationCount(NotificationCountType.Total),
     lastActiveAt: room.getLastActiveTimestamp(),
     preview: mine === "invite" ? null : previewOf(room),
+    verified: verified(other),
   };
 }
 
@@ -178,37 +187,41 @@ export function createConversations(
 ): Conversations {
   const direct = () => directRooms(client.getAccountData(EventType.Direct)?.getContent());
   const changes = changeFeed(client);
+  const verifications = createVerifications(client, crypto, changes.changed);
   const readSent = new Map<string, string>();
+  /** A status that cannot be read is null, and holds sending (fail closed). */
+  const statusOf = (userId: string) => crypto.getUserVerificationStatus(userId).catch(() => null);
 
-  const list = (): Conversation[] =>
-    client
-      .getVisibleRooms()
-      .map((room) => toConversation(room, direct()))
+  const list = async (): Promise<Conversation[]> => {
+    const rooms = client.getVisibleRooms();
+    const verified = new Set<string>();
+    for (const other of new Set(rooms.map((room) => otherPerson(room, direct()))))
+      if (other !== undefined && (await statusOf(other))?.isCrossSigningVerified()) verified.add(other);
+    return rooms
+      .map((room) => toConversation(room, direct(), (userId) => verified.has(userId)))
       .filter((c): c is Conversation => c !== null)
       .sort((a, b) => b.lastActiveAt - a.lastActiveAt);
+  };
 
   /** The room, its other person and its composer; null for a room that is not an available conversation. */
   const facts = async (id: string) => {
     const room = client.getRoom(id);
-    const conversation = room === null ? null : toConversation(room, direct());
-    if (room === null || conversation === null) return null;
+    const found = room === null ? null : toConversation(room, direct());
+    if (room === null || found === null) return null;
     const mine = room.getMyMembership() === "join" ? "join" : "invite";
     // Lazy loading leaves out members who have sent nothing; loaded once, as Element's RoomView does.
     if (mine === "join") await room.loadMembersIfNeeded().catch(() => undefined);
-    const other = otherMembership(room, conversation.with);
+    const other = otherMembership(room, found.with);
+    const status = other === "join" ? await statusOf(found.with) : null;
+    const verified = status?.isCrossSigningVerified() === true;
     const composer = composerOf({
       mine,
       other,
       encryptionOn: await crypto.isEncryptionEnabledInRoom(room.roomId),
-      // A status that cannot be read holds sending too (fail closed).
-      keyChanged:
-        other === "join" &&
-        (await crypto.getUserVerificationStatus(conversation.with).then(
-          (status) => status.needsUserApproval,
-          () => true,
-        )),
+      verifiedChanged: status !== null && status.wasCrossSigningVerified() && !verified,
+      keyChanged: other === "join" && (status === null || status.needsUserApproval),
     });
-    return { room, conversation, composer };
+    return { room, conversation: { ...found, verified }, composer };
   };
 
   const viewOf = async (id: ConversationId): Promise<ConversationView | null> => {
@@ -217,6 +230,7 @@ export function createConversations(
     const { room, conversation, composer } = found;
     return {
       conversation,
+      verification: verifications.viewOf(room.roomId, conversation.with),
       messages: composer === "request" ? [] : toMessages(room.getLiveTimeline().getEvents(), me),
       composer,
       hasOlder: hasOlder(room),
@@ -243,7 +257,14 @@ export function createConversations(
     );
 
   return {
-    watchList: (onList) => changes.watch(() => onList(list())),
+    watchList(onList) {
+      let latest = 0;
+      return changes.watch(async () => {
+        const mine = ++latest;
+        const next = await list();
+        if (mine === latest) onList(next);
+      });
+    },
     watch(id, onView) {
       let latest = 0;
       return changes.watch(async () => {
@@ -310,6 +331,21 @@ export function createConversations(
         return false;
       }
     },
+    async verify(id) {
+      const found = await facts(id);
+      if (found?.composer !== "on" && found?.composer !== "key_changed") return false;
+      return verifications.start(id, found.conversation.with);
+    },
+    async withdrawVerification(id) {
+      const found = await facts(id);
+      if (found?.composer !== "verified_changed") return false;
+      try {
+        await crypto.withdrawVerificationRequirement(found.conversation.with);
+        return true;
+      } catch {
+        return false;
+      }
+    },
     async send(id, text) {
       const found = await facts(id);
       if (text.trim() === "" || found?.composer !== "on" || !isAvailable(found.room)) return false;
@@ -352,6 +388,7 @@ function changeFeed(client: MatrixClient) {
     });
   };
   return {
+    changed,
     watch(watcher: () => unknown): () => void {
       const run = () => void watcher();
       if (watchers.size === 0) for (const name of CHANGES) emitter.on(name, changed);

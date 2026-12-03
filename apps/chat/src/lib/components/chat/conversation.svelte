@@ -3,7 +3,10 @@
   any text; the inviter sees that the request waits, and no composer, until both have joined, since the server takes no
   message before that (private chat design, fix 3). Text only; a message this browser cannot decrypt says so. When the
   other person's security key changed, nothing is sent until the member accepts it here: a server could have reset it
-  to read what they send next. Only the messages scroll; the newest stays in view while the member is at the bottom.
+  to read what they send next; when the member had verified them, the warning is stronger and only withdrawing that
+  verification lets sending go on. A verification under way (the header's "Verify <name>", or the other person's
+  request) shows above the composer: both compare the same 7 emoji or numbers over a call, in person or another app,
+  never in this chat, whose server could be the one lying. Only the messages scroll; the newest stays in view while the member is at the bottom.
   Message text is the sender's own: Svelte escapes it, and nothing renders markup.
   Sending clears the composer at once: the message shows "Sending…", then "Sent" while it is the newest, or "Not
   sent." with Try again (Figma desktop_sending, desktop_sent, desktop_failed). The unsent text lives in `drafts`, which
@@ -83,6 +86,10 @@
     if (!(await conversations.acceptKey(id))) problem = "That did not go through. Try again in a moment.";
   }
 
+  async function withdraw() {
+    if (!(await conversations.withdrawVerification(id))) problem = "That did not go through. Try again in a moment.";
+  }
+
   async function send(event: SubmitEvent) {
     event.preventDefault();
     const text = drafts.get(id) ?? "";
@@ -155,7 +162,90 @@
     </ol>
   </div>
   <p class="sr-only" aria-live="polite">{delivery}</p>
-  {#if view.composer === "key_changed"}
+  {#if view.verification !== null}
+    {@const verification = view.verification}
+    <section aria-labelledby="verification-title" class="m-3 flex flex-col gap-3 rounded-md border p-3 text-sm">
+      {#if verification.kind === "incoming"}
+        <h3 id="verification-title" class="font-medium">
+          <PersonName {names} chatId={view.conversation.with} /> wants to verify you
+        </h3>
+        <p>
+          You'll both see the same emoji. Compare them over a call, in person or in another app you both use, not in
+          this chat.
+        </p>
+        <div class="flex gap-2">
+          <Button size="sm" onclick={verification.accept}>Verify</Button>
+          <Button size="sm" variant="outline" onclick={verification.decline}>Not now</Button>
+        </div>
+      {:else if verification.kind === "waiting"}
+        <h3 id="verification-title" class="font-medium" aria-live="polite">
+          Waiting for <PersonName {names} chatId={view.conversation.with} />…
+        </h3>
+        <p>Once they accept, you'll both see the same emoji to compare over a call, in person or another app.</p>
+        <Button size="sm" variant="outline" class="self-start" onclick={verification.cancel}>Cancel</Button>
+      {:else if verification.kind === "compare"}
+        <h3 id="verification-title" class="font-medium">
+          Compare with <PersonName {names} chatId={view.conversation.with} />
+        </h3>
+        <p>
+          Check they see the same, in the same order, over a call, in person or another app. Don't compare in this chat.
+        </p>
+        {#if verification.emoji !== null}
+          <ol class="grid grid-cols-4 gap-2" aria-label="Emoji to compare">
+            {#each verification.emoji as emoji, index (index)}
+              <li class="flex flex-col items-center gap-1 text-center text-xs">
+                <span class="text-2xl" aria-hidden="true">{emoji.symbol}</span>{emoji.name}
+              </li>
+            {/each}
+          </ol>
+        {/if}
+        {#if verification.decimal !== null}
+          <p>Or the numbers: <span class="font-medium tabular-nums">{verification.decimal.join(" ")}</span></p>
+        {/if}
+        <div class="flex gap-2">
+          <Button size="sm" onclick={verification.match}>They match</Button>
+          <Button size="sm" variant="outline" onclick={verification.mismatch}>They don't match</Button>
+        </div>
+      {:else if verification.kind === "confirmed"}
+        <h3 id="verification-title" class="font-medium" aria-live="polite">
+          Waiting for <PersonName {names} chatId={view.conversation.with} /> to confirm…
+        </h3>
+        <Button size="sm" variant="outline" class="self-start" onclick={verification.cancel}>Cancel</Button>
+      {:else if verification.kind === "done"}
+        <h3 id="verification-title" class="font-medium" aria-live="polite">
+          <PersonName {names} chatId={view.conversation.with} /> is verified
+        </h3>
+        <p>If their identity changes, you'll be warned before anything is sent.</p>
+        <Button size="sm" variant="outline" class="self-start" onclick={verification.dismiss}>Done</Button>
+      {:else}
+        <h3 id="verification-title" class="font-medium" aria-live="polite">
+          {verification.mismatch ? "The emoji didn't match" : "Verification stopped"}
+        </h3>
+        {#if verification.mismatch}
+          <p>
+            Someone may be between you. Don't share anything sensitive until you check with
+            <PersonName {names} chatId={view.conversation.with} /> another way.
+          </p>
+        {/if}
+        <Button size="sm" variant="outline" class="self-start" onclick={verification.dismiss}>Done</Button>
+      {/if}
+    </section>
+  {/if}
+  {#if view.composer === "verified_changed"}
+    <Alert.Root variant="destructive" class="m-3 w-auto">
+      <Alert.Title
+        ><PersonName {names} chatId={view.conversation.with} />'s identity changed since you verified them.</Alert.Title
+      >
+      <Alert.Description>
+        <p>
+          Nothing you write is sent until you decide. Someone else may be using their account, or they reset their chat
+          key. Ask them over a call, in person or another app first.
+        </p>
+        <p>If they reset it, withdraw your verification. You can verify them again after.</p>
+        <Button variant="outline" size="sm" onclick={withdraw}>Withdraw verification</Button>
+      </Alert.Description>
+    </Alert.Root>
+  {:else if view.composer === "key_changed"}
     <Alert.Root variant="destructive" class="m-3 w-auto">
       <Alert.Title><PersonName {names} chatId={view.conversation.with} />'s security key changed.</Alert.Title>
       <Alert.Description>

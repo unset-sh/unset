@@ -5,7 +5,9 @@
   the page never says whether someone has chat.
   In the box (`dock`, Figma 18:6267–18:10579) the rows are the menu (dock-menu.svelte), which the shell's chat icon
   opens and closes through `menu`, and the conversation is one window (dock-window.svelte) that the menu opens over,
-  that minimises to a 288×64 tab (wider than Figma's 228, Alex: it names the draft or the new messages), and that keeps each conversation's unsent text while the member switches. This
+  that minimises to a 288×64 tab (wider than Figma's 228, Alex: it names the draft or the new messages), and that keeps each conversation's unsent text while the member switches. The
+  window's options menu holds "Verify <name>", which starts the comparison of security codes that conversation.svelte
+  then shows; a verified person carries a check in the rows and the header. This
   component reports what it shows to the shell (`box.layout`); nothing of a conversation crosses. In a tab, the rows
   and the conversation sit side by side, one at a time on a narrow screen.
 -->
@@ -62,6 +64,9 @@
   let problem: string | null = $state(null);
   let now = $state(Date.now());
   let windowRef: HTMLElement | undefined = $state();
+  /** The window's options menu: open, and whether its last Verify could not start. */
+  let options = $state(false);
+  let verifyFailed = $state(false);
   let tabRef: HTMLElement | undefined = $state();
   const drafts = new SvelteMap<ConversationId, string>();
 
@@ -103,6 +108,7 @@
   });
 
   function select(id: ConversationId) {
+    options = false;
     open = id;
     asking = null;
     problem = null;
@@ -152,6 +158,12 @@
     else select(started);
   }
 
+  async function verify() {
+    if (open === null) return;
+    verifyFailed = !(await conversations.verify(open));
+    if (!verifyFailed) options = false;
+  }
+
   const other = $derived(openItem?.with ?? asking);
   /** The minimised tab's note (Alex): "N new" first, then "Draft", else none ("Open conversation" below the name). */
   const tabNote = $derived(
@@ -185,8 +197,13 @@
             <Avatar {names} chatId={item.with} />
             <span class="flex min-w-0 flex-1 flex-col gap-1">
               <span class="flex items-center gap-2">
-                <span class="min-w-0 flex-1 truncate text-sm font-medium"
-                  ><PersonName {names} chatId={item.with} /></span
+                <span class="flex min-w-0 flex-1 items-center gap-1 text-sm font-medium"
+                  ><span class="truncate"><PersonName {names} chatId={item.with} /></span>{#if item.verified}<Icon
+                      name="tabler:circle-check"
+                      size={16}
+                      class="shrink-0 text-muted-foreground"
+                      label="Verified"
+                    />{/if}</span
                 >
                 {#if item.lastActiveAt > 0}
                   <time
@@ -218,10 +235,54 @@
   {#if other !== null}
     <Avatar {names} chatId={other} />
     <span class="flex min-w-0 flex-col">
-      <span class="truncate font-medium"><PersonName {names} chatId={other} /></span>
+      <span class="flex items-center gap-1 font-medium"
+        ><span class="truncate"><PersonName {names} chatId={other} /></span>{#if openItem?.verified}<Icon
+            name="tabler:circle-check"
+            size={16}
+            class="shrink-0"
+            label="Verified"
+          />{/if}</span
+      >
       {#if !phone}<span class="text-xs font-normal text-muted-foreground">Messages</span>{/if}
     </span>
   {/if}
+{/snippet}
+
+{#snippet windowActions()}
+  {#if openItem !== undefined && !openItem.request}
+    <!-- A plain disclosure: ui's dropdown menu sets inline styles, which this page's rules refuse. -->
+    <div class="relative" onkeydown={(event) => event.key === "Escape" && (options = false)} role="presentation">
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        class="pointer-coarse:size-12"
+        aria-expanded={options}
+        aria-controls="conversation-options"
+        onclick={() => {
+          options = !options;
+          verifyFailed = false;
+        }}
+      >
+        <Icon name="more" size={20} label="Conversation options" />
+      </Button>
+      {#if options}
+        <div
+          id="conversation-options"
+          class="absolute top-full right-0 z-30 mt-1 flex w-60 flex-col gap-1 rounded-md border bg-popover p-1 text-popover-foreground shadow-md"
+        >
+          <Button variant="ghost" size="sm" class="justify-start" onclick={verify}>
+            <Icon name="tabler:circle-check" size={16} />Verify <PersonName {names} chatId={openItem.with} />
+          </Button>
+          {#if verifyFailed}
+            <p class="px-2 pb-1 text-xs text-muted-foreground" role="status">
+              Verifying can't start now. Try again once you can write to each other.
+            </p>
+          {/if}
+        </div>
+      {/if}
+    </div>
+  {/if}
+  {@render openInTab()}
 {/snippet}
 
 {#snippet openInTab()}
@@ -282,7 +343,7 @@
       <DockWindow
         bind:ref={windowRef}
         title={windowTitle}
-        actions={openInTab}
+        actions={windowActions}
         floating={menu}
         hidden={minimised}
         {phone}
@@ -305,7 +366,7 @@
     </nav>
     {#if windowState !== "none"}
       <div class="flex min-h-[min(35rem,80dvh)] flex-1">
-        <DockWindow title={windowTitle} onBack={back}>{@render windowBody()}</DockWindow>
+        <DockWindow title={windowTitle} actions={windowActions} onBack={back}>{@render windowBody()}</DockWindow>
       </div>
     {:else}
       <p class="hidden flex-1 items-center justify-center text-sm md:flex">Choose a conversation.</p>
