@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { cn, type WithElementRef } from "#lib/utils.js";
+	import { cn, inlineStyle, type WithElementRef } from "#lib/utils.js";
 	import CodeBlockLine from "./code-block-line.svelte";
 	import type { HTMLAttributes } from "svelte/elements";
 
@@ -53,7 +53,7 @@
 	data-numbered={lineNumbers || undefined}
 	dir="ltr"
 	tabindex={0}
-	style={startLine === 1 ? style : `counter-reset: line ${startLine - 1};${style ?? ""}`}
+	{@attach inlineStyle(startLine === 1 ? style : `counter-reset: line ${startLine - 1};${style ?? ""}`)}
 	class={cn(
 		"cn-code-block-content [counter-reset:line] min-h-0 min-w-0 scroll-fade-x scrollbar-thin overflow-auto text-start font-mono outline-none data-wrap:scroll-fade-y data-wrap:wrap-break-word data-wrap:whitespace-pre-wrap",
 		className
