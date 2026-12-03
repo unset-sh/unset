@@ -685,13 +685,13 @@
       "type": "color",
       "kind": "primitive",
       "status": "working",
-      "usage": "Raw value backing color.primary: the soft ink fill of the one primary action.",
+      "usage": "Raw value backing color.primary: the soft ink fill of the one primary action. Dark is full ink: #abb1b3 matched muted text and read as disabled.",
       "sourceIds": [
         "design-system-2026-12"
       ],
       "values": {
         "light": "#555c5e",
-        "dark": "#abb1b3"
+        "dark": "#e8eeef"
       }
     },
     {

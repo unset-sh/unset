@@ -5,6 +5,7 @@
 Brand is no longer published (Alex, 2026-12-02): `packages/brand` is the source of truth and the
 workspace apps read it directly. These are the changes since v0.1.1, gathered from the retired changesets.
 
+- Dark primary is full ink (`#e8eeef`) instead of `#abb1b3`, which matched muted text and made a primary button look disabled.
 - Add nine Tabler 3.52.0 drawings, copied from the pinned archive, for the requests, blocking, security and handle
   flows: `user-plus`, `user-check`, `user-minus`, `ban`, `flag`, `key`, `fingerprint`, `at` and `arrows-exchange`, with
   the aliases `follow`, `following`, `unfollow`, `block`, `report`, `handle` and `move`.
