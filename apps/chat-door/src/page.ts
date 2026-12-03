@@ -16,6 +16,8 @@ const TYPES: Readonly<Record<string, string>> = {
   ".css": "text/css; charset=utf-8",
   ".wasm": "application/wasm",
   ".woff2": "font/woff2",
+  // Brand's favicon; asset responses carry `default-src 'none'`, so an SVG's script never runs.
+  ".svg": "image/svg+xml",
 };
 
 const PLACEHOLDER =

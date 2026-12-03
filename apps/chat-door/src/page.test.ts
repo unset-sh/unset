@@ -20,6 +20,8 @@ test("a build serves its document and assets, and a file of another kind stops t
   const page = loadChatPage(dir, true, WEB);
   expect(page.html).toContain(`content="${WEB}"`);
   expect(page.files.get("/assets/app-1a2b.js")?.type).toBe("text/javascript; charset=utf-8");
+  writeFileSync(join(dir, "assets", "unset-favicon-1a2b.svg"), "<svg/>");
+  expect(loadChatPage(dir, true, WEB).files.get("/assets/unset-favicon-1a2b.svg")?.type).toBe("image/svg+xml");
   writeFileSync(join(dir, "assets", "notes.txt"), "x");
   expect(() => loadChatPage(dir, true, WEB)).toThrow("notes.txt");
 });
