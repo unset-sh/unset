@@ -12,6 +12,7 @@ import * as GraphFriend from '../graph/friend.defs.ts'
 import * as GraphBlock from '../graph/block.defs.ts'
 import * as GraphAnswer from '../graph/answer.defs.ts'
 import * as GraphMute from '../graph/mute.defs.ts'
+import * as ChatKeyBackup from '../chat/keyBackup.defs.ts'
 
 const $nsid = 'sh.unset.space.private'
 
@@ -19,7 +20,7 @@ type $nsid = typeof $nsid
 
 export { $nsid }
 
-/** The account's private space, under the personal policy: only the account and the apps it allows read or write it. Drafts and "Only me" pages, preferences, and the account's own side of its relationships. */
+/** The account's private space, under the personal policy: only the account and the apps it allows read or write it. Drafts and "Only me" pages, preferences, and the account's own side of its relationships, and its encrypted copy of its chat keys. */
 const main = /*#__PURE__*/ l.space('literal:self', $nsid, [
   /*#__PURE__*/ l.typedRef(() => UnsetCard.main),
   /*#__PURE__*/ l.typedRef(() => ActorPage.main),
@@ -30,6 +31,7 @@ const main = /*#__PURE__*/ l.space('literal:self', $nsid, [
   /*#__PURE__*/ l.typedRef(() => GraphBlock.main),
   /*#__PURE__*/ l.typedRef(() => GraphAnswer.main),
   /*#__PURE__*/ l.typedRef(() => GraphMute.main),
+  /*#__PURE__*/ l.typedRef(() => ChatKeyBackup.main),
 ])
 
 export { main }

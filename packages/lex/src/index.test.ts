@@ -87,3 +87,20 @@ describe("bytesMatchCid", () => {
     expect(blobCid(record.image)).toBe(HELLO);
   });
 });
+
+describe("sh.unset.chat.keyBackup", () => {
+  const backup = sh.unset.chat.keyBackup;
+  const record = (blob: Record<string, unknown>, version = 1) =>
+    fromJson({ $type: backup.$nsid, backup: blob, version, createdAt: "2026-12-03T12:00:00.000Z" });
+  const file = (mimeType: string, size: number) => ({ $type: "blob", ref: { $link: CID }, mimeType, size });
+
+  test("takes an encrypted file up to a stock PDS's 5 MiB upload limit", () => {
+    expect(backup.$safeParse(record(file("application/json", 5_242_880))).success).toBe(true);
+    expect(backup.$safeParse(record(file("application/json", 5_242_881))).success).toBe(false);
+  });
+
+  test("refuses another file type and a format it does not know", () => {
+    expect(backup.$safeParse(record(file("image/webp", 10))).success).toBe(false);
+    expect(backup.$safeParse(record(file("application/json", 10), 2)).success).toBe(false);
+  });
+});
