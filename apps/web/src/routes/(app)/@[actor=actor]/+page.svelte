@@ -15,6 +15,15 @@
 
   let { data, form }: PageProps = $props();
   const rulesOf = (card: PublicCard) => CARD_TYPES[card.kind];
+  // What the last block, mute or report did, read out from the status line below.
+  const status = $derived.by(() => {
+    if (!form || "error" in form) return "";
+    if ("reported" in form) return "Thanks. Your report was sent to unset's moderators.";
+    if (!("on" in form)) return "";
+    if (form.kind === "mute") return form.on ? `${data.name} is muted.` : `${data.name} is unmuted.`;
+    if (form.kind === "block") return form.on ? `${data.name} is blocked.` : `${data.name} is unblocked.`;
+    return "";
+  });
   const blocked = $derived(data.relations?.blocked === true);
   // A member the viewer blocked is hidden from them: their page shows no cards until they unblock.
   const placed = $derived(arrange(blocked ? [] : data.cards, (card) => card.layout ?? null, rulesOf));
@@ -62,7 +71,7 @@
       </div>
     </div>
     <p role="status" class="empty:hidden text-sm">
-      {form && "reported" in form ? "Thanks. Your report was sent to unset's moderators." : ""}
+      {status}
     </p>
   {/if}
   {#if blocked}
