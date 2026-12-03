@@ -26,8 +26,9 @@ import {
 /** Ten wrong codes in a row, of any method, lock codes for fifteen minutes (NIST SP 800-63B rev 4 §3.2.2). */
 const LOCK_AFTER = 10;
 const LOCK_S = 15 * 60;
-/** An email code counts for ten minutes and five tries. */
+/** An email code counts for ten minutes and five tries, and the next one can be sent a minute after it. */
 const EMAIL_CODE_S = 10 * 60;
+const EMAIL_RESEND_S = 60;
 const EMAIL_CODE_TRIES = 5;
 const MAIL_DEADLINE_MS = 10_000;
 
@@ -177,10 +178,13 @@ export function createConfirmations(
     return sent === "sent" ? "sent" : "mail_failed";
   }
 
-  /** Sends a new code for `purpose`, replacing any code this session had. */
+  /** Sends a new code for `purpose`, replacing any code this session had, unless that one went out under a minute ago. */
   async function sendEmailCode(found: Found, email: string, purpose: EmailCode["purpose"]) {
-    const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
     const adapter = (await context).internalAdapter;
+    const last = await adapter.findVerificationValue(emailCodeKey(found.session.id));
+    const sentAt = last === null ? 0 : new Date(last.expiresAt).getTime() - EMAIL_CODE_S * 1000;
+    if (Date.now() < sentAt + EMAIL_RESEND_S * 1000) return "too_soon" as const;
+    const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
     await adapter.consumeVerificationValue(emailCodeKey(found.session.id));
     const value: EmailCode = { hash: sha256(code).toString("hex"), tries: 0, purpose, email };
     await adapter.createVerificationValue({

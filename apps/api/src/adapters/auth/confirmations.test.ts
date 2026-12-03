@@ -88,6 +88,16 @@ describe("confirming by email", () => {
     expect(user["securityEmail"]).toBe("new@example.com");
   });
 
+  test("a second code waits a minute after the first", async () => {
+    const { confirmations, kept, sent } = world({ email: "me@example.com" });
+    expect(await confirmations.sendCode(h)).toBe("sent");
+    expect(await confirmations.sendCode(h)).toBe("too_soon");
+    expect(sent).toHaveLength(1);
+    for (const row of kept.values()) row.expiresAt = new Date(row.expiresAt.getTime() - 61_000);
+    expect(await confirmations.sendCode(h)).toBe("sent");
+    expect(sent).toHaveLength(2);
+  });
+
   test("no proven address: nothing is sent", async () => {
     const { confirmations, sent } = world();
     expect(await confirmations.sendCode(h)).toBe("method_missing");

@@ -20,6 +20,7 @@ import {
   ConfirmAnswer,
   EmailBody,
   Locked,
+  TooSoon,
   MailRefused,
   MethodMissing,
   MethodsBody,
@@ -226,12 +227,20 @@ export function confirmationRoutes({ sessions, confirmations, profiles, authoriz
         authz: MANAGE,
         parse: "json",
         body: EmailBody,
-        response: { 204: t.Undefined(), 401: ChangeRefused[401], 403: ChangeRefused[403], ...ALWAYS, 503: MailRefused },
+        response: {
+          204: t.Undefined(),
+          401: ChangeRefused[401],
+          403: ChangeRefused[403],
+          ...ALWAYS,
+          429: TooSoon,
+          503: MailRefused,
+        },
         detail: {
           summary: "Send a code to a new address for confirmation codes",
           description:
             "The address replaces the member's current one once `PUT /me/security-email` takes the code, sent now " +
             "and good for ten minutes. It does not change the member's sign-in server or its email. " +
+            "`too_soon`: a code went out under a minute ago. " +
             `\`mail_unavailable\`: no mail server is configured; \`mail_failed\`: it did not take the message. ${GATE}`,
           tags: ["confirmation"],
         },
@@ -245,6 +254,8 @@ export function confirmationRoutes({ sessions, confirmations, profiles, authoriz
           case "sign_in_again":
           case "passkey_required":
             return status(403, problem(403, result));
+          case "too_soon":
+            return status(429, problem(429, result));
           case "mail_unavailable":
           case "mail_failed":
             return status(503, problem(503, result));
@@ -328,12 +339,19 @@ export function confirmationRoutes({ sessions, confirmations, profiles, authoriz
       "/me/confirmation-codes",
       {
         authz: MANAGE,
-        response: { 204: t.Undefined(), 401: ReadRefused[401], 403: MethodMissing, ...ALWAYS, 503: MailRefused },
+        response: {
+          204: t.Undefined(),
+          401: ReadRefused[401],
+          403: MethodMissing,
+          ...ALWAYS,
+          429: TooSoon,
+          503: MailRefused,
+        },
         detail: {
           summary: "Email a confirmation code to the caller's proven address",
           description:
             "Good for ten minutes and five tries; a new one replaces it. `method_missing`: no proven address. " +
-            "`mail_unavailable`, `mail_failed` as on `POST /me/security-email-registrations`.",
+            "`too_soon`, `mail_unavailable`, `mail_failed` as on `POST /me/security-email-registrations`.",
           tags: ["confirmation"],
         },
       },
@@ -345,6 +363,8 @@ export function confirmationRoutes({ sessions, confirmations, profiles, authoriz
             return status(401, problem(401, result));
           case "method_missing":
             return status(403, problem(403, result));
+          case "too_soon":
+            return status(429, problem(429, result));
           case "mail_unavailable":
           case "mail_failed":
             return status(503, problem(503, result));

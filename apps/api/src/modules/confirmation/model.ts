@@ -44,6 +44,7 @@ export const ChangeRefused = {
 } as const;
 export const CodeRefused = Problem(400, ["invalid_request", "code_refused", "code_expired"]);
 export const Locked = Problem(429, ["locked"]);
+export const TooSoon = Problem(429, ["too_soon"]);
 export const MailRefused = Problem(503, ["authorization_unavailable", "mail_unavailable", "mail_failed"]);
 export const NotFound = Problem(404, ["not_found"]);
 export const AlreadySet = Problem(409, ["already_set"]);

@@ -4629,6 +4629,12 @@ declare function routes(): {
                         readonly status: 422;
                         readonly code: "invalid_request";
                     };
+                    429: {
+                        type: "about:blank";
+                        title: "Too Many Requests";
+                        status: 429;
+                        code: "too_soon";
+                    };
                     500: {
                         type: "about:blank";
                         title: "Internal Server Error";
@@ -4972,6 +4978,12 @@ declare function routes(): {
                         readonly title: "Unprocessable Content";
                         readonly status: 422;
                         readonly code: "invalid_request";
+                    };
+                    429: {
+                        type: "about:blank";
+                        title: "Too Many Requests";
+                        status: 429;
+                        code: "too_soon";
                     };
                     500: {
                         type: "about:blank";

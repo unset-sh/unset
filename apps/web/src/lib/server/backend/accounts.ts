@@ -350,6 +350,7 @@ const CONFIRM = {
   code_refused: "security.code_refused",
   code_expired: "security.code_expired",
   locked: "security.locked",
+  too_soon: "security.too_soon",
   not_found: "security.not_found",
   already_set: "security.already_set",
   method_missing: "security.method_missing",

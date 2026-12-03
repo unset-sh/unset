@@ -47,11 +47,11 @@ export type ConfirmationsPort = {
     headers: Headers,
   ): Promise<{ ok: true; backupCodes: string[] } | { ok: false; reason: Gate | "not_found" }>;
   /** Sends a code to `email`, which becomes the member's address once `verifyEmail` takes the code. */
-  startEmail(headers: Headers, email: string): Promise<"sent" | Gate | MailRefusal>;
+  startEmail(headers: Headers, email: string): Promise<"sent" | "too_soon" | Gate | MailRefusal>;
   verifyEmail(headers: Headers, code: string): Promise<"ok" | "no_session" | CodeRefusal>;
   removeEmail(headers: Headers): Promise<"ok" | Gate | "not_found">;
   /** Sends a confirmation code to the member's proven address; `method_missing` without one. */
-  sendCode(headers: Headers): Promise<"sent" | "no_session" | "method_missing" | MailRefusal>;
+  sendCode(headers: Headers): Promise<"sent" | "too_soon" | "no_session" | "method_missing" | MailRefusal>;
   /**
    * Checks a code and keeps the confirmation against this session for five minutes, as a passkey assertion does.
    * With `chatReset`, it also counts, once and for a minute, for that chat hop's reset ticket.
