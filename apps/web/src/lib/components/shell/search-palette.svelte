@@ -314,7 +314,14 @@
       <InputGroup.Root class="h-8 rounded-md border-input bg-muted pointer-coarse:h-11">
         <CommandPrimitive.Input value={search} class="text-sm">
           {#snippet child({ props })}
-            <InputGroup.Input {...props} name="q" placeholder={T.search} bind:value={search} bind:ref={barInput} />
+            <InputGroup.Input
+              {...props}
+              id="search-field"
+              name="q"
+              placeholder={T.search}
+              bind:value={search}
+              bind:ref={barInput}
+            />
           {/snippet}
         </CommandPrimitive.Input>
         <InputGroup.Addon><Icon name="search" size={16} /></InputGroup.Addon>

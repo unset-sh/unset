@@ -1,5 +1,6 @@
 <script lang="ts">
   import { flushSync, tick, untrack } from "svelte";
+  import { goPending, singleKeysOn } from "#lib/shell/shortcuts.ts";
   import { createAttachmentKey } from "svelte/attachments";
   import { prefersReducedMotion } from "svelte/motion";
   import { SvelteSet } from "svelte/reactivity";
@@ -427,18 +428,29 @@
   }
 
   /**
-   * N opens the add dialog while focus is on the board, outside a field or the words: a one-key shortcut that works
-   * only where it is focused (WCAG 2.2 SC 2.1.4). Ctrl+N and Command+N stay the browser's.
+   * N opens the add dialog while focus is on the page or the board, outside a field, the words or a dialog. Ctrl+N and
+   * Command+N stay the browser's.
    */
   function addShortcut(event: KeyboardEvent) {
     if (event.defaultPrevented || event.isComposing || event.repeat) return;
     if (event.shiftKey || event.ctrlKey || event.metaKey || event.altKey || event.key.toLowerCase() !== "n") return;
     const target = event.target;
-    if (data.asPublic || dragging !== null || !(target instanceof HTMLElement)) return;
-    if (target.closest("[data-card-board]") === null || target.isContentEditable) return;
-    if (target.matches("input, textarea, select")) return;
+    if (data.asPublic || dragging !== null || !(target instanceof HTMLElement) || !singleKeysOn()) return;
+    if (goPending()) return;
+    if (target !== document.body && target.closest("[data-card-board]") === null) return;
+    if (target.isContentEditable || target.matches("input, textarea, select")) return;
     event.preventDefault();
     adding = true;
+  }
+
+  /** Ctrl+Z or Command+Z undoes the last change to the board, outside a field or the words, where it undoes typing. */
+  function undoShortcut(event: KeyboardEvent) {
+    if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey) return;
+    if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "z" || data.asPublic || !canUndo) return;
+    const target = event.target;
+    if (target instanceof HTMLElement && (target.isContentEditable || target.matches("input, textarea, select"))) return;
+    event.preventDefault();
+    void undo();
   }
 
   /**
@@ -1085,20 +1097,13 @@
       ownPage={page.params.actor}
       origin={page.url.origin}
       shared={data.pageLevel === "public"}
+      previewAs={PREVIEWS.map(([audience, label]) => ({
+        label,
+        href: `?view=public&as=${audience}`,
+        current: data.previewAs === audience,
+      }))}
     />
     {#if data.asPublic}
-      <!-- "Preview as": the API answers what each audience reads. -->
-      <nav aria-label="Preview as" class="flex flex-wrap items-center gap-1 text-sm">
-        <span class="text-muted-foreground me-1">Preview as</span>
-        {#each PREVIEWS as [audience, label] (audience)}
-          <Button
-            href="?view=public&as={audience}"
-            variant={data.previewAs === audience ? "secondary" : "ghost"}
-            size="sm"
-            aria-current={data.previewAs === audience ? "page" : undefined}>{label}</Button
-          >
-        {/each}
-      </nav>
       {#if data.restricted}
         <p role="status">Your page is for {levelName(data.pageLevel).toLowerCase()}, so this audience sees no cards.</p>
       {/if}
@@ -1129,7 +1134,7 @@
         {rulesOf}
         keyOf={(draft: Draft) => draft.id}
         editing
-        help="Select a card, then press Alt and an arrow to move it, Shift and an arrow to resize it, Enter to write in a text card, edit a code card or reach a card's links, buttons, skills, projects, pictures or article title, and Escape to come back, or Delete to delete it. Shift F10 or its actions button opens its menu. Press N to add a card."
+        help="Select a card, then press Alt and an arrow to move it, Shift and an arrow to resize it, Enter to write in a text card, edit a code card or reach a card's links, buttons, skills, projects, pictures or article title, and Escape to come back, or Delete to delete it. Shift F10 or its actions button opens its menu. Press N to add a card, Control or Command Z to undo, and question mark for every shortcut."
         labelOf={({ item, position, count, place }: Shown<Draft>) =>
           `${cardName(item.card.kind)}, ${position + 1} of ${count}, ${place.w} wide, ${place.h} tall${problemOf(item) === undefined ? "" : ", not saved"}`}
         attributesOf={(entry: Shown<Draft>) => {
@@ -1429,6 +1434,7 @@
     saveShortcut(event);
     addShortcut(event);
     deleteShortcut(event);
+    undoShortcut(event);
   }}
 />
 

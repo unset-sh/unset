@@ -20,6 +20,7 @@
     avatar,
     message,
     shared = true,
+    previewAs,
   }: {
     name: string;
     handle?: string;
@@ -37,6 +38,8 @@
     message?: string;
     /** False when the member's page is not shown to everyone: the copied address then says it adds no one. */
     shared?: boolean;
+    /** While previewing, who the preview is for, as links: each audience and its address. */
+    previewAs?: { readonly label: string; readonly href: string; readonly current: boolean }[];
   } = $props();
 
   // The public page's address names the handle, as profilePath (routes/(app)/@[actor=actor]/path.ts) does.
@@ -99,6 +102,7 @@
     {#if ownPage !== undefined}
       <!-- The two views of the member's own page: each is a link, and the one showing is marked as the current page.
            A segmented control: the current view rises off its track as brand's tabs do (accent/card track, card/muted segment), never secondary on muted. -->
+      <div class="flex shrink-0 flex-col items-end gap-1.5">
       <nav
         aria-label="Page view"
         data-view-switch
@@ -119,6 +123,20 @@
           aria-current={previewing ? "page" : undefined}><Icon name="show" size={16} />Preview</Button
         >
       </nav>
+      {#if previewing && previewAs !== undefined}
+        <nav aria-label="Preview as" class="flex flex-wrap items-center justify-end gap-0.5 text-xs">
+          <span class="text-muted-foreground me-1">As</span>
+          {#each previewAs as option (option.href)}
+            <a
+              href={option.href}
+              aria-current={option.current ? "page" : undefined}
+              class="rounded px-1.5 py-0.5 text-muted-foreground no-underline hover:text-foreground aria-[current=page]:bg-muted aria-[current=page]:font-medium aria-[current=page]:text-foreground"
+              >{option.label}</a
+            >
+          {/each}
+        </nav>
+      {/if}
+      </div>
     {/if}
   </header>
   {#if description}

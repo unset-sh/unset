@@ -16,12 +16,15 @@
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import ChatDock from "./chat-dock.svelte";
   import SearchPalette from "./search-palette.svelte";
+  import ShortcutsDialog from "./shortcuts-dialog.svelte";
+  import { offerPageAction } from "#lib/shell/commands.ts";
+  import { bareKey, goKey, type GoTarget, singleKeysOn } from "#lib/shell/shortcuts.ts";
   import { enhance } from "$app/forms";
   import { badgeText, timeText } from "#lib/notifications/view.ts";
   import type { NotificationView } from "#lib/notifications/view.ts";
   import { type ChatSetup, type Destination, type Shell, SHELL_TEXT as T } from "#lib/shell/nav.ts";
   import { resolve } from "$app/paths";
-  import { afterNavigate } from "$app/navigation";
+  import { afterNavigate, goto } from "$app/navigation";
   import { onMount } from "svelte";
   import { page } from "$app/state";
   import type { RouteId } from "$app/types";
@@ -92,8 +95,9 @@
   });
 
   /**
-   * The search palette is open: from either search button, or Ctrl+K / Cmd+K. A bare "/" does not open it: a
-   * shortcut made of one character needs an off switch, a remap or a modifier (WCAG 2.2 SC 2.1.4).
+   * The search palette is open: from the phone's search button, or Ctrl+K / Cmd+K. The keys of one character ("/" for
+   * the search field, "?" for the shortcuts, G and a letter to go somewhere) have the off switch WCAG 2.2 SC 2.1.4 asks
+   * for, in the shortcuts dialog (#lib/shell/shortcuts.ts).
    */
   let searching = $state(false);
   /** The modifier the hint names: ⌘ on Apple devices, Ctrl everywhere else. */
@@ -103,10 +107,48 @@
   });
   function shortcut(event: KeyboardEvent): void {
     if (event.isComposing || event.defaultPrevented) return;
-    if (event.key.toLowerCase() !== "k" || !(event.metaKey || event.ctrlKey) || event.altKey) return;
-    event.preventDefault();
-    searching = !searching;
+    if (event.key.toLowerCase() === "k" && (event.metaKey || event.ctrlKey) && !event.altKey) {
+      event.preventDefault();
+      searching = !searching;
+      return;
+    }
+    if (event.repeat || !bareKey(event) || !singleKeysOn()) return;
+    const target = goKey(event.key);
+    if (target !== undefined) {
+      event.preventDefault();
+      go(target);
+    } else if (event.key === "?") {
+      event.preventDefault();
+      showingShortcuts = true;
+    } else if (event.key === "/" && !event.shiftKey) {
+      event.preventDefault();
+      const field = document.getElementById("search-field");
+      if (field !== null && field.offsetParent !== null) field.focus();
+      else searching = true;
+    }
   }
+
+  let showingShortcuts = $state(false);
+  function go(target: GoTarget): void {
+    if (target === "home") void goto(resolve("/(app)/home"));
+    else if (target === "explore") void goto(resolve("/(app)/explore"));
+    else if (!shell.signedIn) return;
+    else if (target === "notifications") void goto(resolve("/(app)/notifications"));
+    else if (target === "pictures") void goto(resolve("/(app)/me/pictures"));
+    else if (target === "settings") void goto(resolve("/(app)/settings"));
+    else if (target === "page" && ownActor !== null) void goto(resolve("/(app)/me/@[actor=actor]", { actor: ownActor }));
+    else if (target === "messages" && shell.chat !== null) window.location.assign(`${shell.chat}/`);
+  }
+  $effect(() =>
+    offerPageAction({
+      id: "shortcuts",
+      group: "do",
+      label: "Keyboard shortcuts",
+      icon: "help",
+      keywords: ["keys", "hotkeys", "keyboard"],
+      run: () => (showingShortcuts = true),
+    }),
+  );
   /**
    * With script, the phone's search button opens the palette. Cancelling the click stops the button's own action, which
    * without script opens the plain search panel (https://html.spec.whatwg.org/multipage/popover.html).
@@ -324,6 +366,7 @@
   <p class="px-3 pt-1 pb-3 text-sm text-muted-foreground">{T.searchSoon}</p>
 </section>
 <SearchPalette bind:open={searching} signedIn={shell.signedIn} />
+<ShortcutsDialog bind:open={showingShortcuts} {modifier} signedIn={shell.signedIn} />
 {#if shell.chat !== null}<ChatDock bind:this={dock} origin={shell.chat} serverCount={chatUnread} />{/if}
 {#if shell.signedIn}
   <section
