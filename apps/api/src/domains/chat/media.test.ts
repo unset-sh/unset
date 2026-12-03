@@ -7,7 +7,8 @@ const id = (letter: string) => letter.repeat(24) as MediaId;
 const upload = (mediaId: MediaId): ChatUpload => ({ mediaId, key: `local_content/${mediaId.slice(0, 2)}/x` });
 
 /** A homeserver holding `held` for the member, and a bucket that answers `bucketUp`. */
-function fakes(held: MediaId[], options: { bucketUp?: boolean; forgets?: boolean; others?: MediaId[] } = {}) {
+function fakes(initial: MediaId[], options: { bucketUp?: boolean; forgets?: boolean; others?: MediaId[] } = {}) {
+  let held = [...initial];
   const steps: string[] = [];
   const server: Pick<ChatServer, "listMedia" | "forgetMedia"> = {
     async listMedia(_localpart, media) {

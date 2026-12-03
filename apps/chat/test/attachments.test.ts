@@ -65,7 +65,6 @@ const deleteChatMedia = createDeleteChatMedia(
   }),
 );
 const keyOf = (media: string) => `local_content/${media.slice(0, 2)}/${media.slice(2, 4)}/${media.slice(4)}`;
-const localOf = (userId: string) => userId.slice(1, userId.indexOf(":")) as Localpart;
 
 // eslint-disable-next-line no-console -- the SDK and the Rust crypto log every request and room key at these levels.
 console.debug = console.info = () => undefined;
