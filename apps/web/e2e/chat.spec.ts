@@ -115,7 +115,7 @@ async function addWebPasskey(member: Member) {
   await expect(page.getByRole("button", { name: "Remove" })).toBeVisible();
 }
 
-const IFRAME = 'iframe[title="Messages, from unset.cc"]';
+const IFRAME = 'iframe[title="Messages"]';
 const box = (page: Page): FrameLocator => page.frameLocator(IFRAME);
 const FIGMA = `${SHOTS}figma/`;
 
@@ -499,7 +499,7 @@ test("10. The window: Figma's menu, minimised tab, drafts and delivery", async (
   await page.screenshot({ path: `${FIGMA}desktop_minimized.png` });
   await frame.getByRole("button", { name: /Open conversation/ }).click();
   await frame.getByRole("button", { name: "Close conversation" }).click();
-  await expect(page.locator('iframe[title="Messages, from unset.cc"]')).toBeHidden();
+  await expect(page.locator('iframe[title="Messages"]')).toBeHidden();
   await expect(icon).toBeFocused();
 });
 
