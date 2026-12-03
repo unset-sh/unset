@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { ago, availableOf, composerOf, dayLabel, initials, unreadChats } from "./conversations.ts";
+import { ago, availableOf, composerOf, dayLabel, initials, linkParts, unreadChats } from "./conversations.ts";
 
 test("nothing is sent before both people have joined, or while the other's key changed unaccepted", () => {
   const facts = { encryptionOn: true, verifiedChanged: false, keyChanged: false, blocked: false };
@@ -56,4 +56,29 @@ test("an avatar takes up to two initials", () => {
   expect(initials("  robin  park  lee ")).toBe("RP");
   expect(initials("Ünset")).toBe("Ü");
   expect(initials("")).toBe("");
+});
+
+test("only http and https addresses become links, without the sentence's punctuation", () => {
+  const text = (value: string) => ({ text: value, href: null });
+  expect(linkParts("see https://example.com/a?b=1, then http://x.test.")).toEqual([
+    text("see "),
+    { text: "https://example.com/a?b=1", href: "https://example.com/a?b=1" },
+    text(", then "),
+    { text: "http://x.test", href: "http://x.test/" },
+    text("."),
+  ]);
+  for (const plain of [
+    "javascript:alert(1)",
+    "data:text/html,<b>x</b>",
+    '<a href="https://x.test">x</a> is markup',
+    "ftp://x.test",
+    "no links",
+    "",
+  ])
+    expect(linkParts(plain).every((part) => part.href === null || part.href.startsWith("https://x.test"))).toBe(true);
+  expect(linkParts("JavaScript:https://x.test")).toEqual([
+    text("JavaScript:"),
+    { text: "https://x.test", href: "https://x.test/" },
+  ]);
+  expect(linkParts("http://")).toEqual([text("http://")]);
 });

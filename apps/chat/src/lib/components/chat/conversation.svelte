@@ -7,7 +7,8 @@
   verification lets sending go on. A verification under way (the header's "Verify <name>", or the other person's
   request) shows above the composer: both compare the same 7 emoji or numbers over a call, in person or another app,
   never in this chat, whose server could be the one lying. Only the messages scroll; the newest stays in view while the member is at the bottom.
-  Message text is the sender's own: Svelte escapes it, and nothing renders markup.
+  Message text is the sender's own: Svelte escapes it, and nothing renders markup. Its http(s) addresses are links that
+  open in a new tab with no referrer (core linkParts); no other scheme is.
   Sending clears the composer at once: the message shows "Sending…", then "Sent" while it is the newest, or "Not
   sent." with Try again (Figma desktop_sending, desktop_sent, desktop_failed). The unsent text lives in `drafts`, which
   the list keeps per conversation, so it outlasts a switch, a minimise and the menu.
@@ -25,6 +26,7 @@
     type Conversations,
     type ConversationView,
     dayLabel,
+    linkParts,
     MESSAGE_MAX,
     REPORT_CONTEXT,
     REPORT_REASONS,
@@ -200,7 +202,14 @@
             <Bubble.Content class="max-w-65 text-sm">
               <span class="sr-only">{message.mine ? "You" : "Them"}:</span>
               {#if message.kind === "text"}
-                <p class="whitespace-pre-wrap">{message.text}</p>
+                <p class="wrap-anywhere whitespace-pre-wrap">
+                  {#each linkParts(message.text) as part, index (index)}{#if part.href === null}{part.text}{:else}<a
+                        class="underline"
+                        href={part.href}
+                        target="_blank"
+                        rel="noopener noreferrer nofollow">{part.text}</a
+                      >{/if}{/each}
+                </p>
               {:else}
                 <p><em>This message cannot be read in this browser.</em></p>
               {/if}

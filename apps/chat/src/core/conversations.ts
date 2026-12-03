@@ -198,6 +198,38 @@ export type Conversations = {
   ) => Promise<ReportOutcome>;
 };
 
+/** A run of a message's text: plain, or an http(s) link with the address to open. */
+export type TextPart = { readonly text: string; readonly href: string | null };
+
+const LINK = /https?:\/\/[^\s<>"]+/giu;
+// Punctuation that ends a sentence, not the address it follows.
+const TRAILING = /[.,;:!?)\]}'"]+$/u;
+
+function webHref(raw: string): string | null {
+  try {
+    const url = new URL(raw);
+    return url.protocol === "http:" || url.protocol === "https:" ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+/** `text` cut into plain runs and http(s) links; no other scheme is ever a link, and nothing is markup. */
+export function linkParts(text: string): TextPart[] {
+  const parts: TextPart[] = [];
+  let at = 0;
+  for (const match of text.matchAll(LINK)) {
+    const raw = match[0].replace(TRAILING, "");
+    const href = webHref(raw);
+    if (href === null || match.index < at) continue;
+    if (match.index > at) parts.push({ text: text.slice(at, match.index), href: null });
+    parts.push({ text: raw, href });
+    at = match.index + raw.length;
+  }
+  if (at < text.length) parts.push({ text: text.slice(at), href: null });
+  return parts;
+}
+
 /** The chat icon's number: conversations with new messages, and requests waiting for an answer. */
 export const unreadChats = (list: readonly Conversation[]): number =>
   list.filter((c) => c.request || c.unread > 0).length;

@@ -318,6 +318,16 @@ test("3. A messages B from B's profile; B accepts; they talk; the badge on unset
   await expect(boxB.getByRole("list", { name: "Messages" })).toContainText("Hello B, nice to meet you.");
   await shot(b.page, "3-b-conversation");
 
+  // An http(s) address is a link that opens apart; any other scheme and any markup stay text.
+  await composerA.fill("Map: https://example.com/hall. Not javascript:alert(1) or <b>bold</b>");
+  await composerA.press("Enter");
+  const link = boxB.getByRole("link", { name: "https://example.com/hall" });
+  await expect(link).toHaveAttribute("href", "https://example.com/hall");
+  await expect(link).toHaveAttribute("target", "_blank");
+  await expect(link).toHaveAttribute("rel", "noopener noreferrer nofollow");
+  await expect(boxB.getByRole("list", { name: "Messages" })).toContainText("javascript:alert(1) or <b>bold</b>");
+  await expect(boxB.getByRole("list", { name: "Messages" }).getByRole("link")).toHaveCount(1);
+
   // Past 4,000 characters the composer says so and will not send, rather than cut the message.
   await composerA.fill("x".repeat(4001));
   await expect(boxA.getByText("4,001 of 4,000 characters. Shorten it to send.")).toBeVisible();
