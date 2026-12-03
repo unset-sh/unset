@@ -80,6 +80,8 @@
   const newest = $derived(bell?.state === "ready" ? bell.entries[0] : undefined);
   const waiting = $derived(hidden?.count === serverCount && hidden.newestId === newest?.id ? 0 : serverCount);
   const bellLabel = $derived(waiting > 0 ? `Notifications, ${badgeText(waiting)} waiting` : "Notifications");
+  // On a phone Messages and Notifications sit under More, so More carries a dot while either has something waiting.
+  const moreWaiting = $derived(waiting > 0 || chatBadge !== null);
   let seenForm = $state<HTMLFormElement | undefined>();
   function holdForm(node: HTMLFormElement) {
     seenForm = node;
@@ -305,11 +307,15 @@
           variant="outline"
           popovertarget={ACTIONS}
           popovertargetaction="toggle"
-          class="{control} sm:hidden"
+          class="{control} relative sm:hidden"
           icon="more"
           iconSize={20}
-          label={T.moreActions}
-        />
+          label={moreWaiting ? T.moreActionsWaiting : T.moreActions}
+        >
+          {#if moreWaiting}
+            <span class="absolute -top-1 -right-1 size-3 rounded-full bg-primary" aria-hidden="true"></span>
+          {/if}
+        </IconButton>
         <Button
           variant="outline"
           size="icon-sm"

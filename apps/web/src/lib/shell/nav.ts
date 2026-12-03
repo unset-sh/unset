@@ -64,6 +64,7 @@ export const SHELL_TEXT = {
   back: "Back",
   create: "Create",
   moreActions: "More actions",
+  moreActionsWaiting: "More actions, something new waiting",
   account: "Your account",
   accountMenu: "Account menu",
   yourProfile: "Your profile",
