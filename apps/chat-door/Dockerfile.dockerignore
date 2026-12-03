@@ -29,6 +29,7 @@
 !apps/chat/src/
 !packages/brand/dist/
 !packages/brand/fonts/
+!packages/brand/icons/
 !packages/chat-envelope/src/
 !packages/seal/src/
 !packages/server-kit/src/

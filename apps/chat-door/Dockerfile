@@ -28,7 +28,7 @@ COPY packages/server-kit/package.json packages/server-kit/
 COPY packages/ui/package.json packages/ui/
 RUN bun install --frozen-lockfile --ignore-scripts --production --filter @unset-sh/chat-door
 
-# The page's build: its full tree (Vite and its plugins are dev dependencies), brand's built styles, fonts and favicon, and
+# The page's build: its full tree (Vite and its plugins are dev dependencies), brand's built styles, fonts and icons, and
 # @unset-sh/ui's components, packaged to the dist/ its exports name.
 FROM oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 AS page
 WORKDIR /app
@@ -39,7 +39,7 @@ RUN rm -rf node_modules apps/*/node_modules packages/*/node_modules \
   && bun install --frozen-lockfile --ignore-scripts --filter @unset-sh/chat
 COPY packages/brand/dist packages/brand/dist
 COPY packages/brand/fonts packages/brand/fonts
-COPY packages/brand/icons/unset-favicon.svg packages/brand/icons/
+COPY packages/brand/icons packages/brand/icons
 COPY packages/ui/src packages/ui/src
 COPY packages/ui/tsconfig.json packages/ui/
 RUN bun run --filter @unset-sh/ui build
