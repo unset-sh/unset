@@ -80,6 +80,8 @@ describe("a door sign-in", () => {
     expect(await attempt(await signInTicket(localpart, { aud: "chat-server" }))).toEqual(refused);
     expect(await attempt(await signInTicket(localpart, { extra: "x" }))).toEqual(refused);
     expect(await attempt(await signInTicket(localpart), newLocalpart())).toEqual(refused);
+    // A reset ticket passes only the cross-signing reset's stage, never a sign-in.
+    expect(await attempt(await signInTicket(localpart, { gate: "reset" }))).toEqual(refused);
     // The door's own envelope is held to the same rules.
     const stale = await doorEnvelope(await signInTicket(localpart), { exp: now() - 1 });
     expect(outcome(await login(await doorLogin(localpart, newDeviceId(), stale)))).toEqual(refused);

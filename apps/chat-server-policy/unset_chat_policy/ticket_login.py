@@ -270,7 +270,10 @@ class TicketLogin:
         if login_dict.get("session") != DOOR_SESSION:
             return None
         ticket = self.door_ticket(login_dict, now)
-        return None if ticket is None else await self.sign_in(username, ticket, now)
+        # A `reset` ticket passes only the cross-signing reset's UIA (check_reset), never a sign-in.
+        if ticket is None or ticket["gate"] == "reset":
+            return None
+        return await self.sign_in(username, ticket, now)
 
     async def check_reset(self, username: str, login_type: str, login_dict: dict[str, Any]) -> LoginResult:
         now = int(time.time())
