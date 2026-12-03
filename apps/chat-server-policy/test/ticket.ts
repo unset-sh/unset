@@ -53,6 +53,10 @@ export const serverTicket = (localpart: string, fields: Partial<EnvelopeBody> = 
 export const eraseTicket = (localpart: string, fields: Partial<EnvelopeBody> = {}): Promise<string> =>
   signEnvelope(ERASE_KEY, "erase", { ...claims("chat-server"), localpart, ...fields });
 
+/** The API's lost-everything reset ticket (apps/api modules/chat): the erase key, `cmd` force_reset. */
+export const forceResetTicket = (localpart: string, fields: Partial<EnvelopeBody> = {}): Promise<string> =>
+  signEnvelope(ERASE_KEY, "erase", { ...claims("chat-server"), localpart, cmd: "force_reset", ...fields });
+
 /** The login bodies, as `POST /_matrix/client/v3/login` and user-interactive auth take them. */
 export const identifier = (localpart: string) => ({ type: "m.id.user", user: localpart });
 export const doorLogin = async (localpart: string, deviceId: string, envelope?: string) => ({
@@ -67,6 +71,13 @@ export const resetAuth = async (localpart: string, session: unknown, gate = "res
   type: "org.unset.reset",
   identifier: identifier(localpart),
   envelope: await doorEnvelope(await signInTicket(localpart, { gate })),
+  session,
+});
+/** The lost-everything reset's stage: a force_reset ticket, for the UIA session it names. */
+export const forceResetAuth = (localpart: string, session: unknown, ticket: string) => ({
+  type: "org.unset.force_reset",
+  identifier: identifier(localpart),
+  ticket,
   session,
 });
 /** A server ticket offered as a login type, as it was before the server-login resource: Synapse refuses it. */

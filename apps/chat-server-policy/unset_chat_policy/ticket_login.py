@@ -1,6 +1,6 @@
 """Sign-in to unset.cc chat by the API's Ed25519 tickets: no MAS, no admin credential, no other way in.
 
-Three login types, which are also the only user-interactive auth (UIA) stages a chat user is offered, registered with
+Four login types, which are also the only user-interactive auth (UIA) stages a chat user is offered, registered with
 `register_password_auth_provider_callbacks(auth_checkers=...)` (docs/modules/password_auth_provider_callbacks.md at
 element-hq/synapse v1.165.0):
 
@@ -18,6 +18,12 @@ element-hq/synapse v1.165.0):
   `m.secret_storage.default_key`, whatever its content): an identity nothing was ever locked under.
 - `org.unset.erase {identifier, ticket, session}`: the API's erase ticket (kid `erase`, its own key, aud
   `chat-server`, exactly `localpart`), which passes only the UIA of `POST /account/deactivate`.
+- `org.unset.force_reset {identifier, ticket, session}`: a member who lost both their recovery key and every chat
+  passkey starts over. The API signs it with the erase key too (kid `erase`, aud `chat-server`, exactly `localpart`
+  and `cmd` `force_reset`), only with an unset.sh step-up made for that hop, and tells the member in their inbox. It
+  passes only the UIA of `POST /keys/device_signing/upload`, and it skips the reset type's vault check: it replaces
+  the cross-signing identity and nothing else. Neither it nor any other path here deletes a key backup or account
+  data; the old backup versions stay readable.
 
 The API's server ticket (kid `api`, aud `chat-server`, exactly `localpart`) is not a login type, so it passes no UIA:
 an auth checker is told only the user and its declared fields (handlers/auth.py:1332-1361), the same at /login and in
@@ -27,11 +33,12 @@ two-minute `m.login.token` (`create_login_token`); /login takes that type uncond
 and it is no UIA stage (handlers/auth.py:398-425, 702-722). The API signs in with it to end a device (`/logout`) or
 to make the user. The edge refuses `/_synapse/*` from the internet.
 
-The erase and reset types are told which operation they authorise only through the UIA session they name: the
-documented exceptions to ModuleApi alone are reads of Synapse's `ui_auth_sessions` (schema
-main/delta/58/03persist_ui_auth.sql, unchanged to 1.165.0) and, for a reset, `e2e_room_keys_versions` (`deleted` 0
-for a live version) and `account_data` (main/full_schemas), through `run_db_interaction` in one transaction, never a
-cache. A changed table makes the read fail, which refuses.
+The erase, reset and force_reset types are told which operation they authorise only through the UIA session they
+name: the documented exceptions to ModuleApi alone are reads of Synapse's `ui_auth_sessions` (schema
+main/delta/58/03persist_ui_auth.sql, unchanged to 1.165.0) and, for a reset (not a force_reset),
+`e2e_room_keys_versions` (`deleted` 0 for a live version) and `account_data` (main/full_schemas), through
+`run_db_interaction` in one transaction, never a cache. Every one of them is a read. A changed table makes the read
+fail, which refuses.
 
 All are JWS compact tokens as packages/chat-envelope signs them: protected header exactly {alg: Ed25519, kid}, a flat
 payload, exp at most 65 s ahead. The identifier must name the ticket's localpart. The ticket's jti is burnt in the
@@ -59,6 +66,7 @@ from synapse.module_api.errors import SynapseError
 DOOR_LOGIN = "org.unset.door"
 RESET_LOGIN = "org.unset.reset"
 ERASE_LOGIN = "org.unset.erase"
+FORCE_RESET_LOGIN = "org.unset.force_reset"
 # The door's `session` at /login: never a UIA session id (see the module docstring).
 DOOR_SESSION = "login"
 SERVER_LOGIN_PATH = "/_synapse/client/unset/server-login"
@@ -87,6 +95,11 @@ SIGN_IN_TICKET = (
 )
 SERVER_TICKET = ("api", "chat-server", {"localpart": LOCALPART})
 ERASE_TICKET = ("erase", "chat-server", {"localpart": LOCALPART})
+FORCE_RESET_TICKET = (
+    "erase",
+    "chat-server",
+    {"localpart": LOCALPART, "cmd": re.compile(r"force_reset")},
+)
 Form = tuple[str, str, Mapping[str, re.Pattern[str]]]
 
 JTI_TABLE = "CREATE TABLE IF NOT EXISTS unset_chat_ticket_jti (jti TEXT PRIMARY KEY, expires_at BIGINT NOT NULL)"
@@ -204,6 +217,7 @@ class TicketLogin:
                 (DOOR_LOGIN, ("envelope", "session")): self.check_door,
                 (RESET_LOGIN, ("envelope", "session")): self.check_reset,
                 (ERASE_LOGIN, ("ticket", "session")): self.check_erase,
+                (FORCE_RESET_LOGIN, ("ticket", "session")): self.check_force_reset,
             }
         )
         api.register_web_resource(SERVER_LOGIN_PATH, ServerLogin(self))
@@ -239,6 +253,19 @@ class TicketLogin:
         if ticket is None or not isinstance(session, str) or len(session) > 64:
             return None
         if not await self.api.run_db_interaction("unset_chat_erase_session", deactivates, session):
+            return None
+        return await self.sign_in(username, ticket, now, register=False)
+
+    async def check_force_reset(self, username: str, login_type: str, login_dict: dict[str, Any]) -> LoginResult:
+        now = int(time.time())
+        ticket = read_token(self.keys, login_dict.get("ticket"), FORCE_RESET_TICKET, now)
+        session = login_dict.get("session")
+        if ticket is None or not isinstance(session, str) or len(session) > 64:
+            return None
+        uploads = await self.api.run_db_interaction(
+            "unset_chat_force_reset_session", uia_posts, session, DEVICE_SIGNING_UPLOAD
+        )
+        if not uploads:
             return None
         return await self.sign_in(username, ticket, now, register=False)
 

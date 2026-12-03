@@ -3,11 +3,15 @@
 // and which tickets pass user-interactive auth. Ending devices and deleting accounts are the API's adapter's
 // (apps/api adapters/chat-server).
 import { describe, expect, test } from "bun:test";
+import { signEnvelope } from "../../../packages/chat-envelope/src/index.ts";
 import {
+  API_KEY,
   doorEnvelope,
   doorLogin,
   eraseAuth,
   eraseTicket,
+  forceResetAuth,
+  forceResetTicket,
   matrix,
   newDeviceId,
   newLocalpart,
@@ -95,6 +99,7 @@ describe("a door sign-in", () => {
       "m.login.application_service",
       "org.unset.door",
       "org.unset.erase",
+      "org.unset.force_reset",
       "org.unset.reset",
     ]);
     const password = {
@@ -165,7 +170,12 @@ describe("user-interactive auth", () => {
   test("a cross-signing reset passes only a reset ticket: no server, erase, sign-in or door envelope", async () => {
     const { me, asked, session, attempt } = await uploaded();
     const flows = asked.body.flows as { stages: string[] }[];
-    expect(flows.map((f) => f.stages.join()).sort()).toEqual(["org.unset.door", "org.unset.erase", "org.unset.reset"]);
+    expect(flows.map((f) => f.stages.join()).sort()).toEqual([
+      "org.unset.door",
+      "org.unset.erase",
+      "org.unset.force_reset",
+      "org.unset.reset",
+    ]);
     // The API's keys cannot pass it: the server ticket is no stage, and an erase ticket opens only deactivation.
     expect(await attempt(await serverAuth(me.localpart))).toBe(400);
     expect(await attempt(await eraseAuth(me.localpart, session))).toBe(401);
@@ -226,6 +236,67 @@ describe("user-interactive auth", () => {
     expect((await deactivate({ erase: true, auth: await resetAuth(me.localpart, session) })).status).toBe(401);
     expect((await deactivate({ erase: true, auth: await eraseAuth(me.localpart, session) })).status).toBe(200);
     expect((await call("GET", "/account/whoami", undefined, me.token)).status).toBe(401);
+  });
+
+  test("a lost-everything reset passes even with a vault, once, and keeps the old backup", async () => {
+    const { me, session, attempt } = await uploaded();
+    const token = me.token;
+    // A vault and a backup with a room key in it: what a member who lost their key leaves behind.
+    const keyPath = `/user/${encodeURIComponent(me.userId)}/account_data/m.secret_storage.default_key`;
+    expect((await call("PUT", keyPath, { key: "K" }, token)).status).toBe(200);
+    const backup = { algorithm: "m.megolm_backup.v1.curve25519-aes-sha2", auth_data: { public_key: "a".repeat(43) } };
+    const made = await call("POST", "/room_keys/version", backup, token);
+    expect(made.status).toBe(200);
+    const version = String(made.body.version);
+    const sessionData = { ephemeral: "e", ciphertext: "c", mac: "m" };
+    const roomKey = { first_message_index: 0, forwarded_count: 0, is_verified: false, session_data: sessionData };
+    const keysPath = `/room_keys/keys/${encodeURIComponent("!room:unset.test")}/s1?version=${version}`;
+    expect((await call("PUT", keysPath, roomKey, token)).status).toBe(200);
+
+    const forced = (ticket: string) => attempt(forceResetAuth(me.localpart, session, ticket));
+    // Another member's ticket, the erase key's deletion ticket, or a field more than the form: refused.
+    expect(await forced(await forceResetTicket(newLocalpart()))).toBe(401);
+    expect(await forced(await eraseTicket(me.localpart))).toBe(401);
+    expect(await forced(await forceResetTicket(me.localpart, { requested_at: String(now() - 3600) }))).toBe(401);
+    // The same body under the API's ticket key: as its own kid, and passed off as the erase key's.
+    const body = {
+      aud: "chat-server",
+      jti: Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64url"),
+      exp: now() + 60,
+      localpart: me.localpart,
+      cmd: "force_reset",
+    };
+    expect(await forced(await signEnvelope(API_KEY, "api", body))).toBe(401);
+    expect(await forced(await signEnvelope(API_KEY, "erase", body))).toBe(401);
+
+    const ticket = await forceResetTicket(me.localpart);
+    expect(await forced(ticket)).toBe(200);
+    // Used once: the same ticket for the next reset's session is refused.
+    const again = await call("POST", "/keys/device_signing/upload", { master_key: masterKey(me.userId) }, token);
+    expect(again.status).toBe(401);
+    const replay = { master_key: masterKey(me.userId), auth: forceResetAuth(me.localpart, again.body.session, ticket) };
+    expect((await call("POST", "/keys/device_signing/upload", replay, token)).status).toBe(401);
+
+    // Nothing was deleted: the old backup version and its key still answer, and the vault key is still there.
+    expect((await call("GET", `/room_keys/version/${version}`, undefined, token)).status).toBe(200);
+    const kept = await call("GET", `/room_keys/keys?version=${version}`, undefined, token);
+    expect(kept.status).toBe(200);
+    expect(Object.keys(kept.body.rooms ?? {})).toEqual(["!room:unset.test"]);
+    expect((await call("GET", keyPath, undefined, token)).body).toEqual({ key: "K" });
+  });
+
+  test("a force_reset ticket opens no deactivation, and an erase ticket no reset", async () => {
+    const me = await signIn(SYNAPSE);
+    const asked = await call("POST", "/account/deactivate", { erase: true }, me.token);
+    expect(asked.status).toBe(401);
+    const ticket = await forceResetTicket(me.localpart);
+    const auth = forceResetAuth(me.localpart, asked.body.session, ticket);
+    expect((await call("POST", "/account/deactivate", { erase: true, auth }, me.token)).status).toBe(401);
+    // And a force_reset ticket is no sign-in either, whatever session it names.
+    expect(
+      outcome(await login(forceResetAuth(me.localpart, "no-such-session", await forceResetTicket(me.localpart)))),
+    ).toEqual(refused);
+    expect((await call("GET", "/account/whoami", undefined, me.token)).status).toBe(200);
   });
 
   test("the API's server sign-in passes no user-interactive auth for its own device either", async () => {

@@ -18,15 +18,22 @@ module's (`ticket_login.py`), each taking a ticket the API signed (Ed25519, sing
   `e2e_room_keys_versions` and `account_data` in Synapse's database, with the UIA session from `ui_auth_sessions`).
 - `org.unset.erase`: the API's erase ticket (its own key, kid `erase`), which passes the UIA of `POST
 /account/deactivate` and nothing else: the module reads the UIA session it names from `ui_auth_sessions`.
+- `org.unset.force_reset`: a member who lost both their recovery key and every chat passkey starts over. The API signs
+  it with the erase key (kid `erase`, exactly `localpart` and `cmd` `force_reset`) only with an unset.sh step-up made
+  for that hop, and puts a notice in the member's inbox; it passes the UIA of `POST /keys/device_signing/upload` and
+  nothing else, whatever the vault holds. It replaces the identity only: the old key backup versions and the vault's
+  account data stay on the server.
 
 The API's server ticket (kid `api`) is no login type. The API trades it at `POST /_synapse/client/unset/server-login`
 for a two-minute `m.login.token`, which `/login` takes and UIA does not, and signs in with that to make an account or
 end a device (a sign-in on it, then `/logout`; ending every device is that for each).
 
 The UIA rule: a cross-signing reset takes a reset ticket, and only for an account with no vault key and no key
-backup, an identity nothing was ever locked under; deactivation takes an erase ticket; nothing else passes UIA, so a
-device deletion is refused (the API ends devices with `/logout`). So once a member has a vault, nothing here resets
-their cross-signing: not the API's keys, not the door, not a stolen unset.sh session. The door checks the same two
+backup, an identity nothing was ever locked under, or a force_reset ticket; deactivation takes an erase ticket;
+nothing else passes UIA, so a device deletion is refused (the API ends devices with `/logout`). So once a member has a
+vault, only the erase key resets their cross-signing, and the API signs that only after a step-up made for the hop:
+not the API's ticket key, not the door, not a stolen unset.sh session on its own. Nothing in the module deletes a key
+backup. The door checks the same two
 facts with the member's token before it gives the page a reset envelope (apps/chat-door `resetAuth`).
 
 What is left: Synapse itself, or anyone with its database, can still replace a member's keys (deleting the vault rows
