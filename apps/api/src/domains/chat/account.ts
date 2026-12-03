@@ -3,7 +3,7 @@
 // localpart mapping. Where chat is configured, the row is drawn right after the unset.sh account (createChatAccountMaker
 // `draw`, from Better Auth's account hook) and the API then
 // makes the Matrix user with a server sign-in (apps/chat-server-policy ticket_login.py), so others can send a message
-// request before the member opens chat; a member from before that gets the row from their first chat ticket. Lock, unlock and erase follow the unset.sh account: a locked or deleted
+// request before the member opens chat; a member from before that gets the row from the sweep or their first chat ticket. Lock, unlock and erase follow the unset.sh account: a locked or deleted
 // account gets no ticket, so no new sign-in, and its devices are ended through the homeserver's client API.
 import type { Did } from "../identity/index.ts";
 
@@ -54,6 +54,8 @@ export type ChatAccountStore = {
 /** Up to `limit` pending rows, for the sweep that makes their Matrix users. */
 export type PendingChatAccounts = {
   pending(limit: number): Promise<{ readonly did: Did; readonly localpart: Localpart }[]>;
+  /** Up to `limit` members (a stored sign-in) with no row: those from before chat was configured. */
+  unassigned(limit: number): Promise<Did[]>;
 };
 
 /**
@@ -190,8 +192,12 @@ export function createChatAccountMaker(
         // Still pending; the sweep tries again.
       }
     },
-    /** The accounts made this run. */
+    /** The accounts made this run; members without a row get one first, so others can message them. */
     async sweep(options: { readonly signal?: AbortSignal } = {}): Promise<number> {
+      for (const did of await store.unassigned(PER_SWEEP)) {
+        if (options.signal?.aborted) break;
+        await store.draw(did, newLocalpart());
+      }
       let made = 0;
       for (const { did, localpart } of await store.pending(PER_SWEEP)) {
         if (options.signal?.aborted) break;

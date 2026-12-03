@@ -88,10 +88,16 @@ describe("ensureAccount", () => {
 
 describe("making the Matrix users of accounts drawn at sign-up", () => {
   const LOCAL = "b".repeat(24) as Localpart;
-  function maker(state: ChatAccount["state"], answers: boolean[]) {
-    const rows = store({ localpart: LOCAL, state });
+  function maker(state: ChatAccount["state"] | null, answers: boolean[]) {
+    const rows = store(state === null ? null : { localpart: LOCAL, state });
     const made: Localpart[] = [];
-    const pending = { pending: async () => (rows.row()?.state === "pending" ? [{ did: DID, localpart: LOCAL }] : []) };
+    const pending = {
+      pending: async () => {
+        const row = rows.row();
+        return row?.state === "pending" ? [{ did: DID, localpart: row.localpart }] : [];
+      },
+      unassigned: async () => (rows.row() === null ? [DID] : []),
+    };
     const make = createChatAccountMaker(
       { ...rows.port, ...pending },
       { create: async (localpart) => (made.push(localpart), answers.shift() ?? true) },
@@ -109,6 +115,15 @@ describe("making the Matrix users of accounts drawn at sign-up", () => {
     expect(await make.sweep()).toBe(0);
   });
 
+  test("a member from before chat has no row; the sweep draws one and makes it ready, so a lookup finds them", async () => {
+    const { make, rows, made } = maker(null, []);
+    expect(await make.sweep()).toBe(1);
+    expect(rows.row()?.state).toBe("ready");
+    expect(made).toHaveLength(1);
+    expect(made[0]).toBe(rows.row()?.localpart);
+    expect(await rows.port.readyLocalpart(DID)).toBe(rows.row()?.localpart ?? null);
+  });
+
   test("only a pending account is made; a ready, locked or deleted one is left alone", async () => {
     for (const state of ["ready", "locked", "deleted"] as const) {
       const { make, rows, made } = maker(state, []);
@@ -122,7 +137,12 @@ describe("making the Matrix users of accounts drawn at sign-up", () => {
   test("an error never reaches the sign-in, and an aborted sweep stops", async () => {
     const rows = store({ localpart: LOCAL, state: "pending" });
     const failing = createChatAccountMaker(
-      { ...rows.port, find: () => Promise.reject(new Error("db down")), pending: async () => [] },
+      {
+        ...rows.port,
+        find: () => Promise.reject(new Error("db down")),
+        pending: async () => [],
+        unassigned: async () => [],
+      },
       { create: async () => expect.unreachable() },
     );
     expect(await failing.now(DID)).toBeUndefined();

@@ -39,6 +39,19 @@ describe("chat account store", () => {
     expect(await store.readyOwner(localpart)).toBe(did);
   });
 
+  test("a member who signed in before chat has no row until drawn; then they are no longer unassigned", async () => {
+    const store = createChatAccountStore(backend);
+    // Not newDid(): its digits fold to "b", so its first DIDs repeat.
+    const did = `did:plc:${"o".repeat(24)}` as Did;
+    await postgres.sql(
+      database,
+      `INSERT INTO app.oauth_session (did, sealed, client_kid, updated_at) VALUES ('${did}', 's1.k1.x', 'k1', now())`,
+    );
+    expect(await store.unassigned(1000)).toContain(did);
+    await store.draw(did, newLocalpart());
+    expect(await store.unassigned(1000)).not.toContain(did);
+  });
+
   test("the door's word on chat passkeys: none until it says yes, and no again after", async () => {
     const flags = createDoorPasskeyFlags(backend);
     const did = newDid();

@@ -54,6 +54,13 @@ export function createChatAccountStore(pool: Pool): ChatAccountStore & PendingCh
       `) as { did: string; localpart: string }[];
       return rows.map((row) => ({ did: row.did as Did, localpart: row.localpart as Localpart }));
     },
+    async unassigned(limit) {
+      const rows = (await pool`
+        SELECT s.did FROM app.oauth_session s
+         WHERE NOT EXISTS (SELECT 1 FROM app.chat_account c WHERE c.did = s.did) LIMIT ${limit}
+      `) as { did: string }[];
+      return rows.map((row) => row.did as Did);
+    },
     async readyOwner(localpart) {
       const [row] = (await pool`
         SELECT did FROM app.chat_account WHERE localpart = ${localpart} AND state = 'ready'
