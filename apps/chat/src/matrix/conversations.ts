@@ -694,6 +694,9 @@ export function createConversations(
       const found = await facts(id);
       if (found === null || !(await safety.block(found.conversation.with))) return false;
       try {
+        // A request of ours they never answered is withdrawn first, or it waits for them with no one in the room.
+        if (otherMembership(found.room, found.conversation.with) === "invite")
+          await client.kick(id, found.conversation.with);
         await client.leave(id);
         return true;
       } catch {

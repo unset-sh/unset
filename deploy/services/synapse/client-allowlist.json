@@ -120,6 +120,12 @@
     "source": "code: apps/chat/src/matrix/conversations.ts decline (client.leave)"
   },
   {
+    "methods": ["POST"],
+    "path": "^/_matrix/client/v3/rooms/[^/]+/kick$",
+    "example": "/_matrix/client/v3/rooms/!r:unset.test/kick",
+    "source": "code: apps/chat/src/matrix/conversations.ts block (client.kick withdraws an unanswered request)"
+  },
+  {
     "methods": ["GET"],
     "path": "^/_matrix/client/v3/rooms/[^/]+/members$",
     "example": "/_matrix/client/v3/rooms/!r:unset.test/members",

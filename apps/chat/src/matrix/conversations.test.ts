@@ -115,6 +115,7 @@ function standIn(
     redactEvent: (...args: unknown[]) => (sent.push(args), Promise.resolve({})),
     isUserIgnored: (id: string) => ignored.includes(id),
     leave: (id: string) => (left.push(id), Promise.resolve({})),
+    kick: (id: string, user: string) => (left.push(`${id} ${user}`), Promise.resolve({})),
     scrollback: (r: { roomId: string }) => (scrolled.push(r.roomId), Promise.resolve(r)),
     decryptEventIfNeeded: () => Promise.resolve(),
     // The policy module's intro: one from the inviter, as the client maps and decrypts it.
@@ -418,6 +419,12 @@ test("m.direct records a room for one person only", () => {
     "@c:unset.cc": ["!other"],
     [THEM]: [ROOM],
   });
+});
+
+test("blocking someone who never answered our request withdraws it before leaving", async () => {
+  const { conversations, left } = standIn("join", "invite");
+  expect(await conversations.block(ROOM as ConversationId)).toBe(true);
+  expect(left).toEqual([`${ROOM} ${THEM}`, ROOM]);
 });
 
 test("block asks the app for the block, which ignores the other person, then leaves; their request is not listed", async () => {
