@@ -131,9 +131,9 @@ const gate: Handle = async ({ event, resolve }) => {
  * https://svelte.dev/docs/kit/hooks#Server-hooks-handle). Only a page that is private and varies on Cookie reads the
  * cookie (an `app` page, or one that reads the session; withGroupHeaders), so a page a shared cache may keep is always
  * dark. Only "dark", "light" or "system" reaches the HTML: a cookie that is missing, repeated or anything else means dark,
- * brand's default theme. The welcome page defaults to the system appearance.
+ * brand's default theme.
  */
-function themed(policy: RoutePolicy, { request, cookies, route }: RequestEvent): (input: { html: string }) => string {
+function themed(policy: RoutePolicy, { request, cookies }: RequestEvent): (input: { html: string }) => string {
   const personal = policy.group === "app" || policy.session !== undefined;
   // Kit's cookie reader keeps only the first duplicate. Clear an invalid incoming choice before the action, so
   // its cookies.set can replace it; shared-cache pages neither read nor change this personal preference.
@@ -147,7 +147,7 @@ function themed(policy: RoutePolicy, { request, cookies, route }: RequestEvent):
   return ({ html }) => {
     // Actions run inside resolve. Read their updated cookie now, when Kit renders the document, not before them.
     const value = personal ? cookies.get("__Host-theme") : undefined;
-    const theme = isTheme(value) ? value : route.id === "/" ? "system" : "dark";
+    const theme = isTheme(value) ? value : "dark";
     const scheme = theme === "system" ? "light dark" : theme;
     return html.replace("%unset.theme%", theme).replace("%unset.scheme%", scheme);
   };

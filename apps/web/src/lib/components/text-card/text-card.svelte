@@ -35,8 +35,10 @@
       <Card.Title id={titleId}>{title}</Card.Title>
     </Card.Header>
   {/if}
-  <Card.Content data-board-scroll>
+  <!-- The words fill the card, so a press anywhere on it puts the caret in them. -->
+  <Card.Content data-board-scroll class="flex flex-col">
     <MarkdownBody
+      class="flex flex-1 flex-col [&_.milkdown]:flex [&_.milkdown]:flex-1 [&_.milkdown]:flex-col [&_.ProseMirror]:flex-1"
       bind:value
       bind:actions
       {...images === undefined ? {} : { images }}

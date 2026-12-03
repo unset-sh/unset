@@ -1142,10 +1142,28 @@ describe("appearance POST responses", () => {
   test("shared_cache_pages_neither_apply_nor_change_the_theme_cookie", async () => {
     const browser = new Browser();
     browser.jar.set("__Host-theme", "light; __Host-theme=system");
-    const page = await browser.call("/unmatched-theme-review");
-    expect(page.status).toBe(404);
+    const page = await browser.call("/legal/terms");
+    expect(page.status).toBe(200);
     expect(page.body).toContain('data-theme="dark"');
     expect(setCookies(page).some((cookie) => cookie.startsWith("__Host-theme="))).toBe(false);
+  });
+
+  test("the_welcome_page_keeps_its_appearance_choice_for_the_app", async () => {
+    const browser = new Browser();
+    expect((await browser.call("/")).body).toContain('data-theme="dark"');
+    expect((await browser.call("/?/theme", { form: { theme: "light" } })).status).toBe(200);
+    expect(browser.jar.get("__Host-theme")).toBe("light");
+    expect((await browser.call("/")).body).toContain('data-theme="light"');
+    expect((await browser.call("/home")).body).toContain('data-theme="light"');
+    expect((await browser.call("/?/theme", { form: { theme: "blue" } })).status).toBe(400);
+  });
+
+  test("a_signed_in_member's_404_offers_no_sign_in", async () => {
+    const browser = await signedIn();
+    const page = await browser.call("/no-such-page");
+    expect(page.status).toBe(404);
+    expect(page.body).not.toContain("Sign in");
+    expect((await new Browser().call("/no-such-page")).body).toContain("Sign in");
   });
 });
 

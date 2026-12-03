@@ -262,10 +262,11 @@
           size="icon-sm"
           popovertarget={ACCOUNT}
           popovertargetaction="toggle"
+          aria-labelledby="{ACCOUNT}-name"
           class="{control} relative rounded-full bg-muted"
         >
-          <!-- Named by hidden text, not aria-label: with an aria-label, axe compares it to the avatar's glyphs. -->
-          <span class="sr-only">{T.accountMenu}</span>
+          <!-- Named by this text alone, so no reader that walks the content reads the avatar's glyphs as the name. -->
+          <span id="{ACCOUNT}-name" class="sr-only">{T.accountMenu}</span>
           {#if ownActor === null}
             <Icon name="profile" size={20} />
           {:else}

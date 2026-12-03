@@ -17,7 +17,7 @@ The operator of unset.sh decides why the personal information in this notice is 
 - **Your chat account**, if you open chat: a random account name that is not derived from your identifier or handle, and the browsers you signed in to chat with.
 - **Your Search and AI choices**, if you make them under Settings › Privacy: whether search engines and AI search may show your public page, and the search title and description you typed. Both are off until you turn them on.
 
-Your page, its cards and your pictures are records in your own AT Protocol account on your sign-in server, not on unset.sh. Cards you limit to signed-in members or to yourself are kept in a private space on that server, which unset.sh reads with your permission.
+Your page, its cards and your pictures are records in your own AT Protocol account on your sign-in server, not on unset.sh. Cards you show to fewer than everyone are kept in a private space on that server, which unset.sh reads with your permission.
 
 # Who else receives it
 

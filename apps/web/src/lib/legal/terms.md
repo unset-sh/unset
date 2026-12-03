@@ -8,7 +8,7 @@ You sign in to unset.sh with an AT Protocol account from any sign-in server (PDS
 
 # Your page
 
-You choose who sees your page and each card on it: everyone, signed-in members, or only you. Public cards are records in your own AT Protocol account, so other AT Protocol apps can show them too, and copies other people make may not be recallable. Cards you limit to signed-in members or to yourself are kept in a private space on your sign-in server, not on unset.sh.
+You choose who sees your page and each card on it: everyone, your followers, your friends, people you choose, or only you. Public cards are records in your own AT Protocol account, so other AT Protocol apps can show them too, and copies other people make may not be recallable. Cards you show to fewer than everyone are kept in a private space on your sign-in server, not on unset.sh.
 
 # Pictures
 

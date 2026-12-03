@@ -301,7 +301,7 @@ describe("requests", () => {
   });
 
   test("a_route_that_takes_no_body_refuses_a_post", async () => {
-    const answer = await call("/", {
+    const answer = await call("/signed-out", {
       method: "POST",
       headers: { origin: ORIGIN, "content-type": "application/x-www-form-urlencoded", "content-length": "0" },
     });

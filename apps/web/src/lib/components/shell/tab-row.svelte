@@ -33,10 +33,12 @@
         <Icon name={item.icon} size={16} class="text-muted-foreground" /><span>{item.label}</span>
       </a>
     {:else}
-      <!-- Muted text with no extra fading: unlike a disabled button, plain text is held to 4.5:1 (WCAG 1.4.3). -->
+      <!-- Muted text with no extra fading: unlike a disabled button, plain text is held to 4.5:1 (WCAG 1.4.3). A phone
+           drops the Soon badge so every tab fits; the muted text and the screen-reader text still say it. -->
       <span class="flex shrink-0 items-center gap-2 px-3 text-sm whitespace-nowrap text-muted-foreground max-sm:px-2.5"
         ><Icon name={item.icon} size={16} /><span aria-hidden="true">{item.label}</span><Badge
           variant="outline"
+          class="max-sm:hidden"
           aria-hidden="true">{T.soon}</Badge
         ><span class="sr-only">{item.label}, {T.comingSoon}</span></span
       >

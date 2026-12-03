@@ -1,7 +1,7 @@
 <script lang="ts">
   import markLight from "@unset-sh/brand/logo/unset-mark-onyx.svg";
   import markDark from "@unset-sh/brand/logo/unset-mark-platinum.svg";
-  import { onMount } from "svelte";
+  import { enhance } from "$app/forms";
   import { resolve } from "$app/paths";
   import { THEMES, type Theme } from "#lib/theme.ts";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
@@ -12,16 +12,11 @@
   let { data }: PageProps = $props();
   let choice = $state<Theme>();
   const theme = $derived(choice ?? data.theme);
-  let interactive = $state(false);
 
   function setTheme(value: Theme) {
     choice = value;
     document.documentElement.dataset.theme = value;
   }
-
-  onMount(() => {
-    interactive = true;
-  });
 </script>
 
 {#snippet mark()}
@@ -38,17 +33,29 @@
     </a>
     <nav aria-label="Main navigation">
       <a class="about-link" href="#about">About unset</a>
-      <div class="theme-controls" role="group" aria-label="Appearance">
+      <!-- Kept in the theme cookie, so the app wears it too; without script the post reloads this page in it. -->
+      <form
+        method="POST"
+        action="?/theme"
+        use:enhance={() =>
+          ({ update }) =>
+            update({ reset: false })}
+        class="theme-controls"
+        role="group"
+        aria-label="Appearance"
+      >
         {#each THEMES as option (option.value)}
           <Button
+            type="submit"
+            name="theme"
+            value={option.value}
             variant={theme === option.value ? "secondary" : "ghost"}
             size="sm"
             aria-pressed={theme === option.value}
-            disabled={!interactive}
             onclick={() => setTheme(option.value)}>{option.label}</Button
           >
         {/each}
-      </div>
+      </form>
     </nav>
   </header>
 
