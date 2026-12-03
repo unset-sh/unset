@@ -127,6 +127,18 @@ export type Notice = { readonly did: Did; readonly kind: NoticeKind; readonly cr
 /** Whom the member blocked and muted, by DID. */
 export type Hidden = { readonly blocked: ReadonlySet<string>; readonly muted: ReadonlySet<string> };
 
+/** How many inbox writers are read at once. */
+const READ_BATCH = 8;
+
+/** `read` for each item, READ_BATCH at a time, in the items' order. */
+async function inBatches<T, R>(items: readonly T[], read: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = [];
+  for (let at = 0; at < items.length; at += READ_BATCH) {
+    out.push(...(await Promise.all(items.slice(at, at + READ_BATCH).map(read))));
+  }
+  return out;
+}
+
 export function createGraph(ports: GraphPorts) {
   const { own, foreign, members, reader, now } = ports;
   const REQUEST = { follow: FOLLOW_REQUEST, friend: FRIEND_REQUEST } as const;
@@ -309,26 +321,34 @@ export function createGraph(ports: GraphPorts) {
       const { blocked, muted } = shut.value;
       const requests: Request[] = [];
       const notices: Notice[] = [];
-      // shortcut: one writer at a time; read them in parallel once inboxes hold more than a few dozen.
-      for (const writer of writers.repos) {
-        // A blocked account's records stay unread, written before the block or past a host that does not bar them.
-        if (writer === me || blocked.has(writer)) continue;
-        for (const kind of ["follow", "friend"] as const) {
-          const asked = await reader.read(me, space, writer, REQUEST[kind], "self");
-          const createdAt = asked.ok ? field(asked.value, "createdAt") : undefined;
-          if (!asked.ok || typeof createdAt !== "string" || field(asked.value, "subject") !== me) continue;
-          const answered = await own.get(me, ANSWER, `${kind}:${writer}`);
-          const at = answered.ok && answered.value !== null ? field(answered.value.value, "createdAt") : undefined;
-          if (typeof at === "string" && at >= createdAt) continue;
-          if (kind === "follow") {
+      // A blocked account's records stay unread, written before the block or past a host that does not bar them.
+      const open = writers.repos.filter((writer) => writer !== me && !blocked.has(writer));
+      // Reads run READ_BATCH writers at a time; what they lead to (an approval, a notice applied) is written one
+      // after another, since each write is a commit to the member's own repo.
+      const read = await inBatches(open, async (writer) => {
+        const asked = await Promise.all(
+          (["follow", "friend"] as const).map(async (kind) => {
+            const request = await reader.read(me, space, writer, REQUEST[kind], "self");
+            const createdAt = request.ok ? field(request.value, "createdAt") : undefined;
+            if (!request.ok || typeof createdAt !== "string" || field(request.value, "subject") !== me) return null;
+            const answered = await own.get(me, ANSWER, `${kind}:${writer}`);
+            const at = answered.ok && answered.value !== null ? field(answered.value.value, "createdAt") : undefined;
+            return typeof at === "string" && at >= createdAt ? null : { kind, createdAt };
+          }),
+        );
+        const left = await reader.list(me, space, writer, NOTICE);
+        return { writer, asked, left: left.ok ? left.records : [] };
+      });
+      for (const { writer, asked, left } of read) {
+        for (const request of asked) {
+          if (request === null) continue;
+          if (request.kind === "follow") {
             await this.answer(me, writer, "follow", true);
             continue;
           }
-          if (!muted.has(writer)) requests.push({ did: writer, kind, createdAt });
+          if (!muted.has(writer)) requests.push({ did: writer, kind: request.kind, createdAt: request.createdAt });
         }
-        const left = await reader.list(me, space, writer, NOTICE);
-        if (!left.ok) continue;
-        for (const record of left.records) {
+        for (const record of left) {
           const kind = field(record.value, "kind");
           const createdAt = field(record.value, "createdAt");
           if (field(record.value, "subject") !== me || typeof createdAt !== "string") continue;
