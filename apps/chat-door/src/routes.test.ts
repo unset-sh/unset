@@ -424,6 +424,11 @@ describe("chat passkeys", () => {
     const gated = await ticket({ gate: "door" });
     const bare = await post("/sign-in/redeem", { ticket: gated }, { [STATE_COOKIE]: STATE });
     expect([bare.status, await bare.json()]).toEqual([401, { code: "passkey_refused" }]);
+    // The member's passkeys, read without spending the ticket: the prompt offers only these.
+    const listed = await post("/sign-in/passkeys", { ticket: gated });
+    expect([listed.status, await listed.json()]).toEqual([200, { credentials: [key.id] }]);
+    const stepUp = await post("/sign-in/passkeys", { ticket: await ticket() });
+    expect(stepUp.status).toBe(401);
     // The refusal came before the ticket and the one-time value were spent: with the assertion the same ticket redeems.
     expect(bare.headers.get("set-cookie") ?? "").not.toContain(STATE_COOKIE);
     const assertion = key.get(PAGE, signInChallenge(jtiOf(gated)), SALT).response;

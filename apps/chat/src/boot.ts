@@ -25,6 +25,7 @@ import {
   releaseSetup,
   reportPartner,
   setupInterrupted,
+  signInPasskeys,
 } from "./core/door.ts";
 import {
   addPasskey,
@@ -124,7 +125,7 @@ async function run(
     );
     if (!usePasskey) return start.renew("step-up");
     onState({ kind: "signing_in" });
-    answer = await passkeySignIn(authenticator, gate.jti);
+    answer = await passkeySignIn(authenticator, gate.jti, await signInPasskeys(door, ticket));
     if (answer === null) return onState({ kind: "error", code: "passkey_refused" });
     redeemed = null;
   }

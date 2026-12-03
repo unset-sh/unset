@@ -16,7 +16,8 @@ export type PasskeyAnswer = {
 
 /** navigator.credentials as the page uses it (core/webauthn.ts); null when the person cancelled or it failed. */
 export type Authenticator = {
-  get(challenge: Uint8Array, salt: Uint8Array): Promise<PasskeyAnswer | null>;
+  /** `allow`: the base64url ids of the only passkeys to offer; none offers any. */
+  get(challenge: Uint8Array, salt: Uint8Array, allow?: readonly string[]): Promise<PasskeyAnswer | null>;
   create(
     challenge: Uint8Array,
     user: { readonly id: Uint8Array; readonly name: string },
@@ -103,9 +104,16 @@ export async function unwrapKey(prf: Uint8Array, credentialId: string, userId: s
   }
 }
 
-/** The answer to a door-gated ticket: the assertion over its challenge, and its PRF output for the wrapped key. */
-export async function passkeySignIn(authenticator: Authenticator, jti: string): Promise<PasskeyAnswer | null> {
-  return authenticator.get(await signInChallenge(jti), await prfSalt());
+/**
+ * The answer to a door-gated ticket: the assertion over its challenge, and its PRF output for the wrapped key. Only the
+ * passkeys in `allow`, the door's own list, are offered, so one removed at a key reset is not.
+ */
+export async function passkeySignIn(
+  authenticator: Authenticator,
+  jti: string,
+  allow: readonly string[] = [],
+): Promise<PasskeyAnswer | null> {
+  return authenticator.get(await signInChallenge(jti), await prfSalt(), allow);
 }
 
 /** How adding a passkey ended: `no_prf` is kept but cannot unlock, so the recovery key stays this browser's unlock. */

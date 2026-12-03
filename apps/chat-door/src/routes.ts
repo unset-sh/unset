@@ -299,6 +299,19 @@ export function createDoor(deps: DoorDeps) {
         cookie[STATE_COOKIE]?.set({ value: state, ...cookieFor(true, HOP_S, "lax") });
         return { state };
       })
+      // The member's passkeys for a door-gated ticket, read without spending it, so the prompt offers only these and
+      // never one a key reset removed. The ticket the API signed is the asker's proof.
+      .post(
+        "/sign-in/passkeys",
+        { body: t.Object({ ticket: t.String({ minLength: 1, maxLength: 4096 }) }, { additionalProperties: false }) },
+        async ({ body, cookie, status }) => {
+          const by = cookieValue(cookie[BROWSER_COOKIE]?.value) ?? cookieValue(cookie[STATE_COOKIE]?.value);
+          if (!redeemLimit(by === null ? "none" : hex(browserHashOf(by)))) return status(429, limited);
+          const ticket = await readTicket(deps.apiKeys, body.ticket, deps.now());
+          if (ticket?.gate !== "door") return status(401, { code: "ticket_refused" });
+          return { credentials: (await deps.passkeys.list(ticket.localpart)).map((passkey) => passkey.id) };
+        },
+      )
       .post(
         "/sign-in/redeem",
         {

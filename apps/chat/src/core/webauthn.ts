@@ -3,7 +3,7 @@
 // extension with the fixed salt. The answer the door gets is built here field by field, so its extension results stay
 // empty: the PRF output is returned apart and never sent. The box needs the shell's `allow` for both calls; Safari
 // refuses `create` in a cross-origin frame, so there the box offers a tab instead (app.svelte).
-import { type Authenticator, type PasskeyAnswer, toBase64url } from "./passkey-unlock.ts";
+import { type Authenticator, fromBase64url, type PasskeyAnswer, toBase64url } from "./passkey-unlock.ts";
 
 type Prf = { enabled?: boolean; results?: { first?: BufferSource } };
 
@@ -17,14 +17,18 @@ const prfOf = (credential: PublicKeyCredential): Prf | undefined =>
 const first = (prf: Prf | undefined) => (prf?.results?.first === undefined ? null : bytes(prf.results.first).slice());
 
 export function browserAuthenticator(credentials: CredentialsContainer, rpId: string): Authenticator {
-  const get = async (challenge: Uint8Array, salt: Uint8Array, only?: ArrayBuffer): Promise<PasskeyAnswer | null> => {
+  const get = async (
+    challenge: Uint8Array,
+    salt: Uint8Array,
+    only: readonly BufferSource[],
+  ): Promise<PasskeyAnswer | null> => {
     try {
       const credential = (await credentials.get({
         publicKey: {
           challenge: new Uint8Array(challenge),
           rpId,
           userVerification: "required",
-          ...(only === undefined ? {} : { allowCredentials: [{ type: "public-key", id: only }] }),
+          ...(only.length === 0 ? {} : { allowCredentials: only.map((id) => ({ type: "public-key", id })) }),
           extensions: { prf: { eval: { first: new Uint8Array(salt) } } },
         },
       })) as PublicKeyCredential | null;
@@ -50,7 +54,12 @@ export function browserAuthenticator(credentials: CredentialsContainer, rpId: st
     }
   };
   return {
-    get: (challenge, salt) => get(challenge, salt),
+    get: (challenge, salt, allow = []) =>
+      get(
+        challenge,
+        salt,
+        allow.flatMap((id) => fromBase64url(id) ?? []),
+      ),
     async create(challenge, user, salt) {
       let credential: PublicKeyCredential | null;
       try {
@@ -76,7 +85,7 @@ export function browserAuthenticator(credentials: CredentialsContainer, rpId: st
       const prf = prfOf(credential);
       // Some authenticators evaluate PRF only on an assertion: one more prompt, at setup only, gets the output.
       const output =
-        first(prf) ?? (prf?.enabled === true ? ((await get(challenge, salt, credential.rawId))?.prf ?? null) : null);
+        first(prf) ?? (prf?.enabled === true ? ((await get(challenge, salt, [credential.rawId]))?.prf ?? null) : null);
       return {
         response: {
           id: credential.id,

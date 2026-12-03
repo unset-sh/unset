@@ -19,7 +19,15 @@ import { createStore } from "../../chat-door/src/store.ts";
 import { createSignIn } from "../../chat-door/src/upstream.ts";
 import { DOOR_KEY, newLocalpart, signInTicket } from "../../chat-server-policy/test/ticket.ts";
 import type { ChatState } from "../src/core/chat.ts";
-import { claimSetup, type Fetch, forgetPasskeys, keepPasskey, redeem, releaseSetup } from "../src/core/door.ts";
+import {
+  claimSetup,
+  type Fetch,
+  forgetPasskeys,
+  keepPasskey,
+  redeem,
+  releaseSetup,
+  signInPasskeys,
+} from "../src/core/door.ts";
 import {
   type AddOutcome,
   addPasskey,
@@ -168,9 +176,11 @@ async function signIn(browser: Browser, member: Member, passkey?: ReturnType<typ
   const ticket = await signInTicket(member.localpart, { did: member.did, state, gate });
   const read = ticketGate(ticket);
   let answer: PasskeyAnswer | null = null;
-  if (read?.gate === "door" && passkey !== undefined) answer = await passkeySignIn(asAuthenticator(passkey), read.jti);
+  const listed = read?.gate === "door" ? await signInPasskeys(browser.fetchFn, ticket) : null;
+  if (read?.gate === "door" && passkey !== undefined)
+    answer = await passkeySignIn(asAuthenticator(passkey), read.jti, listed ?? []);
   const redeemed = await redeem(browser.fetchFn, ticket, false, answer?.response);
-  return { redeemed, answer };
+  return { redeemed, answer, listed };
 }
 
 /** openChat on the redeemed session, with boot.ts's unlock by the unwrapped key and its offer after a key. */
@@ -303,7 +313,9 @@ test("a new browser unlocks with the chat passkey alone; the recovery key stays 
   // The old copies went with their passkeys; passkey 1 now opens nothing, and passkey 3 unlocks a new browser.
   expect([await store.passkeys.find(p1.id), await store.passkeys.find(p2.id)]).toEqual([null, null]);
   const b5 = newBrowser();
-  expect((await signIn(b5, member, p1)).redeemed).toEqual({ kind: "refused", code: "passkey_refused" });
+  // The prompt is offered passkey 3 alone, never the removed ones the authenticator still holds.
+  const stale = await signIn(b5, member, p1);
+  expect([stale.listed, stale.redeemed]).toEqual([[p3.id], { kind: "refused", code: "passkey_refused" }]);
   const fifth = await open(b5, await signIn(b5, member, p3), { keys: [] });
   expect(fifth.unwrapped).toBe(newKey);
   await fifth.at("ready");

@@ -119,6 +119,15 @@ export async function redeem(
   };
 }
 
+/**
+ * POST /sign-in/passkeys: the ids of the member's chat passkeys for a door-gated ticket, which it does not spend, so
+ * the prompt offers only those; empty when the door does not answer, and then the prompt offers any.
+ */
+export async function signInPasskeys(fetchFn: Fetch, ticket: string): Promise<string[]> {
+  const ids = (await post(fetchFn, "/sign-in/passkeys", { ticket }))?.body.credentials;
+  return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
+}
+
 /** POST /passkeys: keeps a new chat passkey and its wrapped key; `sign_in_again` once the sign-in's challenge ran out. */
 export async function keepPasskey(
   fetchFn: Fetch,
