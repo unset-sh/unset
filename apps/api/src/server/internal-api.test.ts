@@ -1322,8 +1322,8 @@ describe("the caller's signed-in browsers", () => {
 describe("deleting the caller's account", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
   const signedIn = { current: async () => ({ did: ME, expiresAt: new Date() }) };
-  const remove = (app: ReturnType<typeof internalApi>, headers: Record<string, string> = {}) =>
-    app.handle(new Request("http://backend/me/account", { method: "DELETE", headers }));
+  const remove = (app: ReturnType<typeof internalApi>, headers: Record<string, string> = {}, search = "") =>
+    app.handle(new Request(`http://backend/me/account${search}`, { method: "DELETE", headers }));
 
   test("asks to delete the caller's own account, and a refusal deletes nothing", async () => {
     for (const [decision, status, code] of [
@@ -1367,7 +1367,7 @@ describe("deleting the caller's account", () => {
         testDeps({
           sessions: signedIn,
           authorizer: { may: async () => "allow" },
-          passkeys: { stepUp: async () => "fresh" },
+          passkeys: { gate: async () => null },
           accounts: {
             delete: async (headers) => {
               seen.push(headers.get("authorization"));
@@ -1387,22 +1387,54 @@ describe("deleting the caller's account", () => {
     }
   });
 
-  test("a member with a passkey confirms it first; one without has only the fresh-session check", async () => {
-    for (const [stepUp, status, code] of [
+  test("a member confirms first, or signs in again when they have no way to confirm", async () => {
+    for (const [gate, status, code] of [
       ["passkey_required", 403, "passkey_required"],
+      ["sign_in_again", 403, "sign_in_again"],
       ["no_session", 401, "no_session"],
-      ["passkey_missing", 204, undefined],
+      [null, 204, undefined],
     ] as const) {
       const app = internalApi(
         testDeps({
           sessions: signedIn,
           authorizer: { may: async () => "allow" },
-          passkeys: { stepUp: async () => stepUp },
+          passkeys: { gate: async () => gate },
           accounts: { delete: async () => "ok" },
         }),
       );
       const response = await remove(app);
       expect(response.status).toBe(status);
+      if (code !== undefined) expect(((await problemOf(response)) as { code: string }).code).toBe(code);
+    }
+  });
+
+  test("records=delete clears the member's PDS first, and a failure there deletes nothing", async () => {
+    for (const [cleared, status, code, deleted] of [
+      ["ok", 204, undefined, 1],
+      ["failed", 503, "records_failed", 0],
+      ["session_ended", 401, "no_session", 0],
+    ] as const) {
+      const asked: string[] = [];
+      let deletes = 0;
+      const app = internalApi(
+        testDeps({
+          sessions: signedIn,
+          authorizer: { may: async () => "allow" },
+          passkeys: { gate: async () => null },
+          clearRecords: async (did) => {
+            asked.push(did);
+            return cleared;
+          },
+          accounts: {
+            delete: async () => {
+              deletes += 1;
+              return "ok";
+            },
+          },
+        }),
+      );
+      const response = await remove(app, {}, "?records=delete");
+      expect([response.status, asked.length, deletes]).toEqual([status, 1, deleted]);
       if (code !== undefined) expect(((await problemOf(response)) as { code: string }).code).toBe(code);
     }
   });

@@ -38,6 +38,11 @@ export type StepUpOptions = { readonly passkeyOnly?: boolean };
 
 export type PasskeysPort = {
   stepUp(headers: Headers, options?: StepUpOptions): Promise<StepUp>;
+  /**
+   * The check an action that cannot be undone makes: a confirmation from the last five minutes, or, for a member with
+   * no way to confirm, a sign-in from the last ten. Null when it passes.
+   */
+  gate(headers: Headers): Promise<"no_session" | "sign_in_again" | "passkey_required" | null>;
   /** Starts an assertion with one of the caller's own passkeys; it must verify its user. */
   startAssertion(
     headers: Headers,

@@ -91,8 +91,8 @@ async function ensureSpace(agent: Agent, did: Did, type: SpaceType = PRIVATE_SPA
   return created.space;
 }
 
-function context(): PdsContext {
-  return { memo: new Map(), deadline: AbortSignal.timeout(15_000), deadlineAt: performance.now() + 15_000 };
+function context(ms = 15_000): PdsContext {
+  return { memo: new Map(), deadline: AbortSignal.timeout(ms), deadlineAt: performance.now() + ms };
 }
 
 function failureOf(result: Exclude<PdsResult<unknown>, { kind: "ok" }>): StoreFailure {
@@ -527,5 +527,110 @@ export function createPrivateRecords(pdsCall: PdsCall) {
         },
         { idempotent: true },
       ).then((result) => done(result)),
+  };
+}
+
+/** Every sh.unset record type (lexicons/sh/unset, type "record"); space-repo.test.ts keeps it in step. */
+export const UNSET_RECORD_COLLECTIONS = [
+  "sh.unset.actor.page",
+  "sh.unset.actor.preferences",
+  "sh.unset.actor.profile",
+  "sh.unset.card",
+  "sh.unset.embed.image",
+  "sh.unset.gallery",
+  "sh.unset.graph.answer",
+  "sh.unset.graph.block",
+  "sh.unset.graph.follow",
+  "sh.unset.graph.followRequest",
+  "sh.unset.graph.friend",
+  "sh.unset.graph.friendRequest",
+  "sh.unset.graph.mute",
+  "sh.unset.graph.notice",
+] as const;
+
+/** How long the whole cleanup may take: a member with many cards and pictures needs many calls. */
+const CLEANUP_MS = 60_000;
+
+/** Deletes in one applyWrites call at most this many records (com.atproto.repo.applyWrites `writes.maxLength`). */
+const WRITES_PER_CALL = 200;
+
+const chunks = <T>(items: readonly T[]): T[][] =>
+  Array.from({ length: Math.ceil(items.length / WRITES_PER_CALL) }, (_, at) =>
+    items.slice(at * WRITES_PER_CALL, (at + 1) * WRITES_PER_CALL),
+  );
+
+/** Every record key the member wrote to `collection` in `space`. */
+async function spaceKeys(agent: Agent, did: Did, space: string, collection: string): Promise<string[]> {
+  const keys: string[] = [];
+  let cursor: string | undefined;
+  do {
+    const data = await xrpc(agent, "com.atproto.space.listRecords", {
+      query: { space, repo: did, collection, limit: 100, ...(cursor === undefined ? {} : { cursor }) },
+    });
+    const listed = Array.isArray(data.records) ? (data.records as Json[]) : [];
+    for (const record of listed) if (typeof record.rkey === "string") keys.push(record.rkey);
+    cursor = listed.length > 0 && typeof data.cursor === "string" ? data.cursor : undefined;
+  } while (cursor !== undefined);
+  return keys;
+}
+
+/** Every record key of `collection` in the member's public repo. */
+async function repoKeys(agent: Agent, did: Did, collection: string): Promise<string[]> {
+  const keys: string[] = [];
+  let cursor: string | undefined;
+  do {
+    const { data } = await agent.com.atproto.repo.listRecords({
+      repo: did,
+      collection,
+      limit: 100,
+      ...(cursor === undefined ? {} : { cursor }),
+    });
+    for (const record of data.records) keys.push(record.uri.slice(record.uri.lastIndexOf("/") + 1));
+    cursor = data.records.length > 0 ? data.cursor : undefined;
+  } while (cursor !== undefined);
+  return keys;
+}
+
+/**
+ * Deletes every record Unset wrote on the member's PDS: each sh.unset.* collection of their public repo, and their own
+ * records in each of their spaces. Records others left in their inbox are the writers' own and stay. Pictures go with
+ * the records: a blob no record names is the PDS's to drop. Safe to run again; a run that stopped part-way leaves only
+ * what it did not reach.
+ */
+export function createMemberRecordsCleanup(pdsCall: PdsCall) {
+  return async (did: Did): Promise<"ok" | "session_ended" | "failed"> => {
+    const result = await pdsCall(
+      context(CLEANUP_MS),
+      did,
+      async (agent) => {
+        const { data } = await agent.com.atproto.repo.describeRepo({ repo: did });
+        for (const collection of data.collections.filter((name) => name.startsWith("sh.unset."))) {
+          for (const keys of chunks(await repoKeys(agent, did, collection))) {
+            await agent.com.atproto.repo.applyWrites({
+              repo: did,
+              writes: keys.map((rkey) => ({ $type: "com.atproto.repo.applyWrites#delete", collection, rkey })),
+            });
+          }
+        }
+        for (const type of Object.keys(SPACE_POLICIES) as SpaceType[]) {
+          const space = await findSpace(agent, did, type);
+          if (space === undefined) continue;
+          for (const collection of UNSET_RECORD_COLLECTIONS) {
+            for (const keys of chunks(await spaceKeys(agent, did, space, collection))) {
+              await xrpc(agent, "com.atproto.space.applyWrites", {
+                body: {
+                  space,
+                  repo: did,
+                  writes: keys.map((rkey) => ({ $type: "com.atproto.space.applyWrites#delete", collection, rkey })),
+                },
+              });
+            }
+          }
+        }
+      },
+      { idempotent: true, timeoutMs: CLEANUP_MS },
+    );
+    if (result.kind === "ok") return "ok";
+    return result.kind === "auth_dead" ? "session_ended" : "failed";
   };
 }

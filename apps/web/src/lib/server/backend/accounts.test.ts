@@ -250,33 +250,37 @@ describe("backend accounts", () => {
 
   test("delete_account_sends_the_session_and_maps_every_refusal", async () => {
     const deleted = over(204);
-    expect(await deleted.accounts.deleteAccount(TOKEN, deadline())).toEqual({ ok: true });
+    expect(await deleted.accounts.deleteAccount(TOKEN, deadline(), false)).toEqual({ ok: true });
     expect([deleted.seen[0]?.method, deleted.seen[0]?.url, deleted.seen[0]?.headers.get("authorization")]).toEqual([
       "DELETE",
       "http://backend.internal:3000/me/account",
       `Bearer ${TOKEN}`,
     ]);
+    const withRecords = over(204);
+    await withRecords.accounts.deleteAccount(TOKEN, deadline(), true);
+    expect(withRecords.seen[0]?.url).toBe("http://backend.internal:3000/me/account?records=delete");
     for (const [status, code, expected] of [
       [403, "sign_in_again", "account.sign_in_again"],
       [403, "passkey_required", "security.passkey_required"],
       [403, "forbidden", "account.forbidden"],
       [503, "authorization_unavailable", "account.unavailable"],
       [503, "failed", "account.delete_failed"],
+      [503, "records_failed", "account.records_failed"],
       [422, "invalid_request", "account.unavailable"],
     ] as const) {
       const refused = over(status, problem(status, code)).accounts;
-      expect(await refused.deleteAccount(TOKEN, deadline())).toEqual({ ok: false, code: expected });
+      expect(await refused.deleteAccount(TOKEN, deadline(), false)).toEqual({ ok: false, code: expected });
     }
-    expect(await over(401, problem(401, "no_session")).accounts.deleteAccount(TOKEN, deadline())).toEqual({
+    expect(await over(401, problem(401, "no_session")).accounts.deleteAccount(TOKEN, deadline(), false)).toEqual({
       ok: false,
       code: "login.session_ended",
       sessionEnded: true,
     });
     // A code outside the route's contract, or no answer at all, is unavailable.
-    await expect(over(403, problem(403, "untrusted_origin")).accounts.deleteAccount(TOKEN, deadline())).rejects.toThrow(
+    await expect(over(403, problem(403, "untrusted_origin")).accounts.deleteAccount(TOKEN, deadline(), false)).rejects.toThrow(
       "service.unavailable",
     );
-    await expect(over(500).accounts.deleteAccount(TOKEN, deadline())).rejects.toThrow("service.unavailable");
+    await expect(over(500).accounts.deleteAccount(TOKEN, deadline(), false)).rejects.toThrow("service.unavailable");
   });
 
   test("notifications_reads_the_inbox_and_marks_and_dismisses_by_id", async () => {

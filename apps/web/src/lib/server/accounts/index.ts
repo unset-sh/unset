@@ -523,7 +523,8 @@ export type Accounts = {
    * Deletes the member's unset.sh account and everything unset.sh keeps about them; their AT Protocol account stays on
    * their sign-in server. Refused with `account.sign_in_again` when the sign-in is more than a day old.
    */
-  deleteAccount(token: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
+  /** With `records`, every record Unset wrote on the member's PDS goes first; if that fails, nothing is deleted. */
+  deleteAccount(token: string, deadline: AbortSignal, records: boolean): Promise<{ ok: true } | Refusal>;
   /** The caller's notifications, newest first, at most `limit`. */
   notifications(
     token: string,

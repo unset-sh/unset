@@ -116,6 +116,7 @@ export const ERROR_CODES = {
   "account.forbidden": { status: 403, public: true },
   "account.unavailable": { status: 503, public: true },
   "account.delete_failed": { status: 503, public: true },
+  "account.records_failed": { status: 503, public: true },
   // The notification inbox.
   "notifications.forbidden": { status: 403, public: true },
   "notifications.unavailable": { status: 503, public: true },

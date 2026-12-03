@@ -146,6 +146,7 @@ export function testDeps(
   const passkeys: PasskeysPort = {
     list: unused("passkeys.list"),
     stepUp: unused("passkeys.stepUp"),
+    gate: unused("passkeys.gate"),
     startAssertion: unused("passkeys.startAssertion"),
     finishAssertion: unused("passkeys.finishAssertion"),
     takeChatReset: unused("passkeys.takeChatReset"),
@@ -204,6 +205,7 @@ export function testDeps(
     searchWeb: unused("searchWeb"),
     searchPeople: unused("searchPeople"),
     report: unused("report"),
+    clearRecords: unused("clearRecords"),
     webOrigin: WEB_ORIGIN,
     members: { has: unused("members.has") },
     // No audience space admits a viewer unless a test says so.

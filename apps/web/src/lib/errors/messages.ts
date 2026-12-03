@@ -103,9 +103,11 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "devices.unavailable": "Your devices could not be read or signed out right now. Try again.",
   "account.confirm_mismatch": "That does not match. Type it exactly as shown to delete your account.",
   "account.sign_in_again":
-    "To delete your account, you need to have signed in within the last day. Sign out, sign in again, then come back.",
+    "To delete your account, sign out and sign in again, then come back within ten minutes.",
   "account.forbidden": "Your account is not allowed to delete itself.",
   "account.unavailable": "Your account could not be deleted right now. Nothing was deleted. Try again.",
+  "account.records_failed":
+    "Not everything Unset saved on your sign-in server could be deleted. Your unset.sh account is still here. Try again.",
   "account.delete_failed":
     "Your account could not be fully deleted just now. Try again. If you are signed out, sign in and try again.",
   "notifications.forbidden": "Your account is not allowed to see its notifications.",

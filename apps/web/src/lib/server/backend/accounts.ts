@@ -405,7 +405,8 @@ const ACCOUNT_DELETE = {
   authorization_unavailable: "account.unavailable",
   // A step of the erasure did not finish; trying again is safe (apps/api domains/account/erasure.ts).
   failed: "account.delete_failed",
-  // The route takes no body or parameter, so web never sends what these answer.
+  records_failed: "account.records_failed",
+  // Web sends only the one `records` value the route takes, so it never gets this.
   invalid_request: "account.unavailable",
 } as const satisfies Record<AccountDeleteCodes, ErrorCode>;
 const NOTIFICATIONS = {
@@ -1069,9 +1070,12 @@ export function createBackendAccounts(options: {
         return { ok: true };
       }),
 
-    deleteAccount: (token, deadline) =>
+    deleteAccount: (token, deadline, records) =>
       call(async () => {
-        const result = await api.me.account.delete(undefined, as(token, deadline));
+        const result = await api.me.account.delete(undefined, {
+          ...as(token, deadline),
+          query: records ? { records: "delete" } : {},
+        });
         if (result.error) return mapped(result.error, ACCOUNT_DELETE);
         return { ok: true };
       }),

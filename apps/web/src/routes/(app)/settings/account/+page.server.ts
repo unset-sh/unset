@@ -1,6 +1,8 @@
-// GET /settings/account: the member's handle and DID, read with their profile; a session that has ended sends the
-// member to sign in again. POST ?/delete: deletes their unset.sh account once they typed their handle (or DID) to
-// confirm; backend erases what unset.sh keeps and ends its grant, and this browser's cookie goes with it. A member with
+// GET /settings/account: the member's handle and DID, read with their profile, and their sign-in server, where they
+// change their password and email; a session that has ended sends the member to sign in again. POST ?/delete: deletes
+// their unset.sh account once they typed their handle (or DID) to confirm; backend erases what unset.sh keeps and ends
+// its grant, and this browser's cookie goes with it. With `records=delete` it first deletes what Unset saved on their
+// PDS, which only works while the grant lasts. A member with
 // a passkey confirms it first (`passkey_required`): the page's script runs that step and sends the form again.
 // Without a passkey it is a plain form action, so it works with no script.
 import { type Cookies, fail, redirect } from "@sveltejs/kit";
@@ -40,9 +42,16 @@ async function accountOf(member: Member, locals: App.Locals, cookies: Cookies): 
 }
 
 export const load: PageServerLoad = async ({ locals, cookies }) => {
-  const [account, confirm] = await Promise.all([accountOf(memberOf(locals), locals, cookies), confirmMethods(locals)]);
-  if (typeof account === "string") return { account: null, error: messageOf(account), confirm };
-  return { account, error: null, confirm };
+  const member = memberOf(locals);
+  const [account, confirm, server] = await Promise.all([
+    accountOf(member, locals, cookies),
+    confirmMethods(locals),
+    services()
+      .accounts.signInServer(member.token, locals.deadline)
+      .catch(() => null),
+  ]);
+  if (typeof account === "string") return { account: null, error: messageOf(account), confirm, server };
+  return { account, error: null, confirm, server };
 };
 
 export const actions: Actions = {
@@ -65,10 +74,12 @@ export const actions: Actions = {
     // account this session belongs to.
     const account = await accountOf(member, locals, cookies);
     if (typeof account === "string") return refused(account);
-    if (!confirmsDeletion(single(await request.formData(), "confirm") ?? "", account)) {
+    const form = await request.formData();
+    if (!confirmsDeletion(single(form, "confirm") ?? "", account)) {
       return refused("account.confirm_mismatch");
     }
-    const deleted = await services().accounts.deleteAccount(member.token, locals.deadline);
+    const records = single(form, "records") === "delete";
+    const deleted = await services().accounts.deleteAccount(member.token, locals.deadline, records);
     if (!deleted.ok) return refused(shown(deleted, cookies));
     services().log.info("auth.account_deleted", {});
     // As at sign-out (routes/logout): the browser clears this origin's storage too (Clear-Site-Data "storage").

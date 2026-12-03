@@ -1,13 +1,17 @@
 <script lang="ts">
-  // Settings › Account: who the member is, where their password lives, signing out, and deleting their unset.sh
-  // account; deleting the AT Protocol account itself is the sign-in server's. There is no "sign out everywhere".
-  // Sign out and Delete are plain forms that post with no script. Deleting asks the member to type their handle (or
-  // their DID when no handle verifies), which the server checks again. A member with a passkey confirms it first: on
-  // `stepUp` the page runs that step (#lib/passkey/confirm.ts) and sends the same form once more.
+  // Settings › Account: who the member is, a link to their sign-in server for their password and email, signing out,
+  // and deleting their unset.sh account; deleting the AT Protocol account itself is the sign-in server's. There is no
+  // "sign out everywhere". Sign out and Delete are plain forms that post with no script. Deleting asks the member to
+  // type their handle (or their DID when no handle verifies), which the server checks again, and can also delete what
+  // Unset saved on their PDS. With script, Delete stays off until the text matches and asks once more in a dialog. A
+  // member with a way to confirm uses it first: on `stepUp` the page runs that step and sends the same form once more.
   import { enhance } from "$app/forms";
   import type { SubmitFunction } from "$app/forms";
   import ConfirmDialog from "#lib/components/confirm/confirm-dialog.svelte";
-  import { confirmationOf } from "#lib/account/confirm-delete.ts";
+  import { confirmationOf, confirmsDeletion } from "#lib/account/confirm-delete.ts";
+  import * as AlertDialog from "@unset-sh/ui/components/ui/alert-dialog/index.js";
+  import { Checkbox } from "@unset-sh/ui/components/ui/checkbox/index.js";
+  import { Label } from "@unset-sh/ui/components/ui/label/index.js";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
@@ -24,9 +28,21 @@
   let prompt = $state<string | null>(null);
   const deleteError = $derived(prompt ?? form?.deleteError ?? null);
   let deleteForm = $state<HTMLFormElement>();
+  let typed = $state("");
+  let clearRecords = $state(false);
+  let asking = $state(false);
+  let sure = false;
+  const matches = $derived(data.account !== null && confirmsDeletion(typed, data.account));
+  const serverHost = $derived(data.server === null ? null : new URL(data.server).host);
   // A second `stepUp` in a row is shown as the refusal it is, never another prompt.
   let stepping = false;
-  const deleting: SubmitFunction = () => {
+  const deleting: SubmitFunction = ({ cancel }) => {
+    if (!sure && !stepping) {
+      cancel();
+      asking = true;
+      return;
+    }
+    sure = false;
     prompt = null;
     return async ({ result, update }) => {
       if (result.type !== "failure" || result.data?.["stepUp"] !== true || stepping) {
@@ -91,7 +107,15 @@
     </Card.Description>
   </Card.Header>
   <Card.Content>
-    <Button variant="outline" disabled><Icon name="external" size={16} />Your sign-in server, coming soon</Button>
+    {#if data.server !== null}
+      <Button variant="outline" href="{data.server}/account" target="_blank" rel="noopener noreferrer"
+        ><Icon name="external" size={16} />Change them on {serverHost}</Button
+      >
+    {:else}
+      <p class="m-0 text-sm text-muted-foreground">
+        Your sign-in server could not be found just now. It is the site where you type your password when you sign in.
+      </p>
+    {/if}
   </Card.Content>
 </Card.Root>
 
@@ -128,8 +152,12 @@
         <h3 class="font-medium">Kept on your sign-in server</h3>
         <ul class="mt-1 list-disc ps-5 text-muted-foreground">
           <li>Your AT Protocol account, handle and password</li>
-          <li>Your profile, pages and cards, public and private</li>
-          <li>Your pictures</li>
+          {#if clearRecords}
+            <li>Anything other apps saved there</li>
+          {:else}
+            <li>Your profile, pages and cards, public and private</li>
+            <li>Your pictures, follows and friends</li>
+          {/if}
         </ul>
       </div>
     </div>
@@ -138,6 +166,16 @@
     </p>
     {#if confirmation !== null}
       <form method="POST" action="?/delete" class="flex flex-col gap-4" bind:this={deleteForm} use:enhance={deleting}>
+        <div class="flex items-start gap-3 rounded-lg border p-3">
+          <Checkbox id="delete-records" name="records" value="delete" bind:checked={clearRecords} class="mt-0.5" />
+          <div class="flex flex-col gap-1">
+            <Label for="delete-records">Also delete what Unset saved on your sign-in server</Label>
+            <p class="m-0 text-sm text-muted-foreground">
+              Your profile, pages, cards, pictures, follows and friends, public and private. Your AT Protocol account
+              and what other apps saved stay.
+            </p>
+          </div>
+        </div>
         <Field.Field data-invalid={deleteError !== null ? true : undefined}>
           <Field.Label for="delete-confirm">
             To confirm, type <code class="font-mono [overflow-wrap:anywhere]">{confirmation}</code>
@@ -151,6 +189,7 @@
             spellcheck={false}
             maxlength={512}
             required
+            bind:value={typed}
             aria-invalid={deleteError !== null ? true : undefined}
             aria-describedby={deleteError !== null ? "delete-error" : undefined}
           />
@@ -159,7 +198,8 @@
           {/if}
         </Field.Field>
         <div>
-          <Button type="submit" variant="destructive"><Icon name="delete" size={16} />Delete my unset.sh account</Button
+          <Button type="submit" variant="destructive" disabled={!matches}
+            ><Icon name="delete" size={16} />Delete my unset.sh account</Button
           >
         </div>
       </form>
@@ -171,3 +211,27 @@
     {/if}
   </Card.Content>
 </Card.Root>
+
+<AlertDialog.Root bind:open={asking}>
+  <AlertDialog.Content>
+    <AlertDialog.Header>
+      <AlertDialog.Title>Delete your unset.sh account for good?</AlertDialog.Title>
+      <AlertDialog.Description>
+        {clearRecords
+          ? "Your unset.sh account goes, and so does everything Unset saved on your sign-in server: your profile, pages, cards and pictures. Nobody can bring them back."
+          : "Your unset.sh account goes. Your profile, pages, cards and pictures stay on your sign-in server."}
+      </AlertDialog.Description>
+    </AlertDialog.Header>
+    <AlertDialog.Footer>
+      <AlertDialog.Cancel>Keep my account</AlertDialog.Cancel>
+      <AlertDialog.Action
+        variant="destructive"
+        onclick={() => {
+          asking = false;
+          sure = true;
+          deleteForm?.requestSubmit();
+        }}>Delete for good</AlertDialog.Action
+      >
+    </AlertDialog.Footer>
+  </AlertDialog.Content>
+</AlertDialog.Root>

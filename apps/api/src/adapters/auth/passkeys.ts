@@ -100,6 +100,8 @@ export function createPasskeys(auth: Auth): PasskeysPort {
   };
 
   return {
+    gate: (headers) => changeGate(auth, headers),
+
     stepUp: async (headers, options) => (await confirmationState(auth, headers, options?.passkeyOnly === true)).state,
 
     // The plugin's options carry only the session's own credentials (`allowCredentials`) and the configured
