@@ -95,8 +95,12 @@
         if (credential === null || answer === undefined) throw new Error("no credential");
         answer.value = JSON.stringify(credential.toJSON());
         addForm?.requestSubmit();
-      } catch {
-        prompt = "No passkey was added. Try again when you're ready, or use another passkey or security key.";
+      } catch (cause) {
+        // InvalidStateError: the authenticator already holds one of this account's passkeys (excludeCredentials).
+        prompt =
+          cause instanceof DOMException && cause.name === "InvalidStateError"
+            ? "This device already has a passkey for your account. To add another, use a different device."
+            : "No passkey was added. Try again when you're ready, or use another passkey or security key.";
         busy = false;
       }
     };
