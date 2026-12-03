@@ -3,7 +3,10 @@
 import type { SessionEndQueue } from "../../domains/chat/session-end.ts";
 import type { Pool } from "./pool.ts";
 
-export function createChatSessionEndStore(pool: Pool): SessionEndQueue {
+export function createChatSessionEndStore(pool: Pool): SessionEndQueue & {
+  /** Deletes the rows queued before `before`, for a stack with no door to send them to; how many it deleted. */
+  forgetBefore(before: Date): Promise<number>;
+} {
   return {
     async pending(limit) {
       const rows: { session_id: string }[] = await pool`
@@ -12,6 +15,11 @@ export function createChatSessionEndStore(pool: Pool): SessionEndQueue {
     },
     async done(sessionId) {
       await pool`DELETE FROM app.chat_session_end WHERE session_id = ${sessionId}`;
+    },
+    async forgetBefore(before) {
+      const rows: unknown[] = await pool`
+        DELETE FROM app.chat_session_end WHERE queued_at < ${before} RETURNING session_id`;
+      return rows.length;
     },
   };
 }

@@ -467,12 +467,16 @@ const chatServer =
         ...(eraseSigner ? { signErase: eraseSigner } : {}),
       })
     : undefined;
-// shortcut: without the door's URL and the ticket key, ended sessions stay queued (nothing to end them on); they are
-// sent once chat is configured.
+/** How long an ended session waits for a door that is not configured: 30 days. */
+const SESSION_END_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
+const sessionEndStore = createChatSessionEndStore(pool);
+// Without the door's URL and the ticket key there is nothing to end the queued sessions on: rows older than
+// SESSION_END_KEEP_MS go in the hourly sweep, so a stack without chat keeps no unbounded list of ended sessions, and one
+// whose door is only briefly misconfigured still sends what it queued meanwhile.
 const sessionEnds =
   doorCount && doorFetch && ticketSigner
     ? createSessionEnds(
-        createChatSessionEndStore(pool),
+        sessionEndStore,
         createEndDoorSessions({ origin: doorCount, fetch: doorFetch, sign: ticketSigner }),
       )
     : undefined;
@@ -572,7 +576,7 @@ const sessionCleanup = startCleanup({
     // The chat accounts drawn at sign-up whose Matrix user is not made yet are retried here too.
     const [swept, ended, made] = await Promise.all([
       sessionSweep(options),
-      sessionEnds?.sweep(options) ?? 0,
+      sessionEnds?.sweep(options) ?? sessionEndStore.forgetBefore(new Date(Date.now() - SESSION_END_KEEP_MS)),
       chatAccountMaker?.sweep(options) ?? 0,
     ]);
     return swept + ended + made;
