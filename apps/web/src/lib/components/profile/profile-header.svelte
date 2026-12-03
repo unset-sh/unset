@@ -47,7 +47,7 @@
   const term = "font-mono text-xs leading-[22px] tracking-wider text-muted-foreground uppercase";
   const row = "flex items-baseline justify-between gap-3 border-t py-2 first:border-t-0 first:pt-0";
   const segment =
-    "rounded-[calc(var(--radius-md)-2px)] border border-transparent aria-[current=page]:bg-card aria-[current=page]:text-foreground aria-[current=page]:shadow-sm dark:aria-[current=page]:border-input dark:aria-[current=page]:bg-input/30";
+    "rounded-[calc(var(--radius-md)-2px)] border border-transparent aria-[current=page]:bg-card aria-[current=page]:text-foreground aria-[current=page]:shadow-sm dark:aria-[current=page]:bg-muted";
 </script>
 
 <div class="group/profile">
@@ -98,8 +98,12 @@
     {/if}
     {#if ownPage !== undefined}
       <!-- The two views of the member's own page: each is a link, and the one showing is marked as the current page.
-           A segmented control: the current view rises off the muted track (brand rule), never secondary on muted. -->
-      <nav aria-label="Page view" data-view-switch class="bg-muted flex shrink-0 gap-0.5 rounded-md p-0.5">
+           A segmented control: the current view rises off its track as brand's tabs do (accent/card track, card/muted segment), never secondary on muted. -->
+      <nav
+        aria-label="Page view"
+        data-view-switch
+        class="bg-accent dark:bg-card flex shrink-0 gap-0.5 rounded-md p-0.5"
+      >
         <Button
           href={resolve("/(app)/me/@[actor=actor]", { actor: ownPage })}
           variant="ghost"
