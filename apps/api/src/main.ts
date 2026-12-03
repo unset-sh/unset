@@ -490,7 +490,7 @@ const chatLifecycle =
     : undefined;
 const chat = createChat({
   viewerOf: (headers) => sessions.viewer(headers),
-  stepUp: (headers) => passkeys.stepUp(headers),
+  stepUp: passkeys.stepUp,
   takeChatReset: (headers, state) => passkeys.takeChatReset(headers, state),
   accounts: chatAccounts,
   // The inbox, and the security email when mail is configured. Only an address proven a day before: one a stolen
