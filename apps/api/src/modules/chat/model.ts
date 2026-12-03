@@ -31,9 +31,8 @@ export const ActorDidParam = t.Object({ actor: t.String({ maxLength: 2048 }) });
 export const NoSession = Problem(401, ["no_session"]);
 export const TicketForbidden = Problem(403, ["untrusted_origin", "chat_closed", "passkey_missing", "passkey_required"]);
 export const ChatUnavailable = Problem(503, ["chat_unavailable"]);
-/** A private member, an unknown DID and a member with no ready chat account all answer this, byte for byte. */
+/** An unknown DID and a member with no ready chat account both answer this, byte for byte. */
 export const NoContact = Problem(404, ["not_found"]);
-export const NoDecision = Problem(503, ["authorization_unavailable"]);
 
 /** The door's signed lookup (domains/chat/door-ask.ts); chat-envelope refuses anything longer. */
 export const DoorEnvelope = closed({ envelope: t.String({ minLength: 1, maxLength: 4096 }) });

@@ -238,41 +238,25 @@ describe("POST /me/chat/tickets", () => {
 });
 
 describe("GET /users/:actor/chat-contact", () => {
-  type Safety = Awaited<ReturnType<ReturnType<typeof testDeps>["graph"]["safety"]>>;
-  const unblocked: Safety = { ok: true, value: { blocked: false, muted: false } };
-  const lookup = (safety: Safety, localpart: Localpart | null, did = OTHER) => {
-    const asked: string[] = [];
+  const lookup = (localpart: Localpart | null, did = OTHER) => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
-        // Page privacy plays no part: neither the page nor the authorizer is read.
-        graph: { ...testDeps().graph, safety: async (me, other) => (asked.push(`${me} ${other}`), safety) },
+        // Neither page privacy nor a block plays a part: a blocked caller's request stays pending in chat.
+        graph: { ...testDeps().graph, safety: async () => expect.unreachable() },
         chat: { contact: async () => localpart },
       }),
     );
-    return { asked, response: app.handle(new Request(`http://backend/users/${did}/chat-contact`)) };
+    return app.handle(new Request(`http://backend/users/${did}/chat-contact`));
   };
 
-  test("answers any member's localpart, whatever their page privacy, after reading whether they blocked the caller", async () => {
-    const { asked, response } = lookup(unblocked, LOCAL);
-    expect(await (await response).json()).toEqual({ localpart: LOCAL });
-    expect(asked).toEqual([`${OTHER} ${ME}`]);
+  test("answers any member's localpart, whatever their page privacy or blocks", async () => {
+    expect(await (await lookup(LOCAL)).json()).toEqual({ localpart: LOCAL });
   });
 
-  test("a block that cannot be read for want of the member's grant is left to chat's own check", async () => {
-    for (const failure of ["session_ended", "scope_missing"] as const) {
-      const { response } = lookup({ ok: false, failure }, LOCAL);
-      expect(await (await response).json()).toEqual({ localpart: LOCAL });
-    }
-  });
-
-  test("a member who blocked the caller, a DID that is no member and a member without chat answer the same bytes", async () => {
+  test("a DID that is no member and a member without chat answer the same bytes", async () => {
     const answers = await Promise.all(
-      [
-        lookup({ ok: true, value: { blocked: true, muted: false } }, LOCAL),
-        lookup(unblocked, null),
-        lookup(unblocked, null, "not-a-did"),
-      ].map(async ({ response }) => {
+      [lookup(null), lookup(null, "not-a-did")].map(async (response) => {
         const answer = await response;
         return { status: answer.status, type: answer.headers.get("content-type"), body: await answer.text() };
       }),
@@ -283,11 +267,9 @@ describe("GET /users/:actor/chat-contact", () => {
       body: '{"type":"about:blank","title":"Not Found","status":404,"code":"not_found"}',
     });
     expect(answers[1]).toEqual(answers[0]);
-    expect(answers[2]).toEqual(answers[0]);
   });
 
-  test("a PDS that cannot answer is 503, and no session 401", async () => {
-    expect((await lookup({ ok: false, failure: "pds_unreachable" }, LOCAL).response).status).toBe(503);
+  test("no session is 401", async () => {
     const app = internalApi(testDeps({ sessions: { current: async () => null } }));
     expect((await app.handle(new Request(`http://backend/users/${OTHER}/chat-contact`))).status).toBe(401);
   });

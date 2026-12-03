@@ -120,7 +120,8 @@ export function dmTarget(href: string, chatOrigin: string): string | null {
 
 /**
  * A profile's Message link, or null: only for a signed-in member, with chat on, on a profile that is not their own,
- * whatever its privacy (anyone can be sent a request, Alex 2026-12-03). The API refuses a member who blocked them.
+ * whatever its privacy (anyone can be sent a request, Alex 2026-12-03). A request to a member who blocked them stays
+ * pending, never shown to that member.
  */
 export function messageHref(page: {
   readonly chat: string | null;

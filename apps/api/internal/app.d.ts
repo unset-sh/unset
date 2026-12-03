@@ -6404,12 +6404,6 @@ declare function routes(): {
                             readonly status: 500;
                             readonly code: "failed";
                         };
-                        503: {
-                            type: "about:blank";
-                            title: "Service Unavailable";
-                            status: 503;
-                            code: "authorization_unavailable";
-                        };
                     };
                     error: never;
                 };

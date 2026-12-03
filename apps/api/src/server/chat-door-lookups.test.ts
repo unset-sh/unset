@@ -73,7 +73,7 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
     const app = internalApi(
       testDeps({
         sessions: { current: async () => null },
-        // Whether the member blocked the viewer; page privacy plays no part.
+        // Neither a block nor page privacy plays a part: a read here is recorded, and none is expected.
         graph: {
           ...testDeps().graph,
           safety: async (me, other) => (asked.push(`${me} ${other}`), { ok: true, value: { blocked, muted: false } }),
@@ -102,10 +102,9 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
   };
 
   test("a contact is answered for the viewer the envelope names, once", async () => {
-    const { asked, envelope, post } = await setup();
+    const { envelope, post } = await setup();
     const token = await envelope({ cmd: "contact", viewer: VIEWER, sessionRef: REF, did: OTHER });
     expect(await post("contacts", token)).toEqual({ status: 200, body: JSON.stringify({ localpart: LOCAL }) });
-    expect(asked).toEqual([`${OTHER} ${VIEWER}`]);
     expect((await post("contacts", token)).status).toBe(401);
   });
 
@@ -131,16 +130,19 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
     expect(asked).toEqual([]);
   });
 
-  test("a viewer the member blocked gets the same 404 bytes as the session route", async () => {
-    const { envelope, post } = await setup(true);
-    const denied = await post(
+  test("a viewer the member blocked gets their contact and name as anyone does, and no block is read", async () => {
+    const { asked, envelope, post } = await setup(true);
+    const contact = await post(
       "contacts",
       await envelope({ cmd: "contact", viewer: VIEWER, sessionRef: REF, did: OTHER }),
     );
-    expect(denied).toEqual({
-      status: 404,
-      body: '{"type":"about:blank","title":"Not Found","status":404,"code":"not_found"}',
-    });
+    expect(contact).toEqual({ status: 200, body: JSON.stringify({ localpart: LOCAL }) });
+    const name = await post(
+      "names",
+      await envelope({ cmd: "name", viewer: VIEWER, sessionRef: REF, localpart: LOCAL }),
+    );
+    expect(name).toEqual({ status: 200, body: JSON.stringify({ name: "Other Member" }) });
+    expect(asked).toEqual([]);
   });
 
   test("another signer, another command, an extra field or a wrong audience is door_refused", async () => {
@@ -158,13 +160,12 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
   });
 
   test("a partner's public name by localpart; an unknown localpart is not_found", async () => {
-    const { asked, envelope, post } = await setup();
+    const { envelope, post } = await setup();
     const found = await post(
       "names",
       await envelope({ cmd: "name", viewer: VIEWER, sessionRef: REF, localpart: LOCAL }),
     );
     expect(found).toEqual({ status: 200, body: JSON.stringify({ name: "Other Member" }) });
-    expect(asked).toEqual([`${OTHER} ${VIEWER}`]);
     const unknown = await post(
       "names",
       await envelope({ cmd: "name", viewer: VIEWER, sessionRef: REF, localpart: "f".repeat(24) }),

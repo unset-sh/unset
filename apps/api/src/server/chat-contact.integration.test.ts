@@ -1,6 +1,6 @@
 // GET /users/:actor/chat-contact on real Postgres (as `backend`). Any member whose chat is ready is found, whatever
-// their page privacy (Alex, 2026-12-03: anyone can be sent a request, which they must accept). A member who blocked the
-// caller, a DID nobody signed in with and a member without chat answer the same bytes. A member who just signed up,
+// their page privacy (Alex, 2026-12-03: anyone can be sent a request, which they must accept), and a member who blocked
+// the caller too, whose request then stays pending in chat. A DID nobody signed in with answers 404. A member who just signed up,
 // and one who signed in before chat was configured (no chat row at all), are found once the sweep has run.
 // Fails, never skips, without Postgres.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
@@ -93,14 +93,13 @@ const lookup = async (member: Did) => {
 };
 
 describe("the chat contact lookup", () => {
-  test("a member who blocked the caller and an unknown DID give byte-identical 404s", async () => {
-    const [blocked, unknown] = [await lookup(BLOCKER), await lookup(UNKNOWN)];
-    expect(blocked).toEqual({
+  test("an unknown DID is not_found, and a member who blocked the caller is found as anyone is", async () => {
+    expect(await lookup(UNKNOWN)).toEqual({
       status: 404,
       type: "application/problem+json",
       body: '{"type":"about:blank","title":"Not Found","status":404,"code":"not_found"}',
     });
-    expect(unknown).toEqual(blocked);
+    expect((await lookup(BLOCKER)).status).toBe(200);
   });
 
   test("a member whose chat is ready is found, whatever their page privacy", async () => {

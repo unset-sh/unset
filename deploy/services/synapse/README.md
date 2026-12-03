@@ -80,9 +80,9 @@ API empties it, after deleting every backup version below the current one by num
 - A membership event carries only `membership`, `is_direct: true` and the global profile's `displayname` and
   `avatar_url`: no `reason` or other text on an invite, join or leave.
 - Who can be asked: any member with chat can receive a message request, whatever their page privacy (Alex,
-  2026-12-03). The request still needs their acceptance, and a block refuses it: the API's contact lookup
-  (`GET /users/:actor/chat-contact`, the door's `/chat-door/contacts` and `/chat-door/names`) answers a member who
-  blocked the asker with the same `not_found` as a stranger, and the invite check below holds besides.
+  2026-12-03). The request still needs their acceptance. The API's contact and name lookups
+  (`GET /users/:actor/chat-contact`, the door's `/chat-door/contacts` and `/chat-door/names`) answer a member who
+  blocked the asker as anyone: their request then stays pending, as below, so the block is never told.
 - Message requests: `rc_invites.per_issuer` lets one person send 5 at once, then one every 30 minutes, since each
   can carry an intro; an account younger than 7 days sends at most 10 in any 24 hours (the module).
 - No request from someone the invitee blocked reaches them: Synapse keeps an invite from anyone on the invitee's
