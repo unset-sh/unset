@@ -49,6 +49,14 @@ for network in unset-local_internal unset-local_data unset-local_egress unset-lo
   docker network inspect "$network" > /dev/null 2>&1 || { echo "Missing network $network: is its stack up?" >&2 && exit 1; }
 done
 mount() { printf -- "--volume=%s:/run/secrets/%s:ro" "$1" "$2"; }
+# Confirmation codes go to Mailpit (deploy/services/mailpit, inbox on 127.0.0.1:8025) when its network is up; without
+# it the API answers `mail_unavailable` for email codes. The URL is no secret, but the API reads it from a file.
+mail=()
+if docker network inspect unset-local_mail > /dev/null 2>&1; then
+  [[ -r $secrets/mail_smtp_url ]] || printf 'smtp://mailpit:1025\n' > "$secrets/mail_smtp_url"
+  mail=(--env=MAIL_SMTP_URL_FILE=/run/secrets/mail_smtp_url "--env=MAIL_FROM=Unset <codes@local.unset.sh>"
+    "$(mount "$secrets/mail_smtp_url" mail_smtp_url)")
+fi
 
 # What every app container shares: no writable image, no added privileges. The images set the user (65532), the
 # entrypoint (bun), the working folder and the health check (apps/api/Dockerfile, apps/web/Dockerfile).
@@ -113,6 +121,7 @@ docker create --name unset-local-backend-1 --restart=unless-stopped --tmpfs=/tmp
   --env=PLC_URL=https://plc.local.unset.sh/ --env=NODE_EXTRA_CA_CERTS=/run/secrets/pds_ca_cert \
   --env=INTERNAL_HOSTS=pds.local.unset.sh,plc.local.unset.sh,tester-01.pds.local.unset.sh,tester-02.pds.local.unset.sh,tester-03.pds.local.unset.sh,tester-04.pds.local.unset.sh,tester-05.pds.local.unset.sh \
   --env=SEARXNG_URL=http://searxng:8080 \
+  "${mail[@]}" \
   --env=MODERATION_SERVICE_DID=did:plc:4ngex5buz33z3wmgznkempms \
   --env=CHAT_SERVER_URL=http://synapse:8008 --env=CHAT_DOOR_COUNT_URL=http://10.250.39.19:8090 \
   --env=CHAT_TICKET_SIGNING_KEY_FILE=/run/secrets/chat_ticket_signing_key \
@@ -135,6 +144,7 @@ docker create --name unset-local-backend-1 --restart=unless-stopped --tmpfs=/tmp
 for network in unset-local_data unset-local_egress unset-local_images pdstest_pds local_search unset-local_chat; do
   docker network connect "$network" unset-local-backend-1
 done
+[[ ${#mail[@]} -eq 0 ]] || docker network connect unset-local_mail unset-local-backend-1
 docker start unset-local-backend-1 > /dev/null
 healthy unset-local-backend-1
 

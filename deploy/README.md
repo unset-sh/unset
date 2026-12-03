@@ -58,7 +58,9 @@ The testers' stack (`unset-local-*`: the API, web and the indexer, web on `http:
 project. `deploy/environments/local/swap-app.sh [--migrate]` rebuilds its API and web from the committed HEAD and
 swaps them in, keeping each old container stopped as `<name>-before-<tag>`; Postgres, Tap and the indexer keep
 running. It mounts the secret files from `~/.unset/local` read-only and never reads them, and joins the API to
-`local_search` with `SEARXNG_URL=http://searxng:8080`, so web search reaches this project's SearXNG.
+`local_search` with `SEARXNG_URL=http://searxng:8080`, so web search reaches this project's SearXNG. When this
+project's Mailpit is up (network `unset-local_mail`), it also sends the API's confirmation codes there; read them at
+`http://127.0.0.1:8025`.
 
 ## Run web on this machine
 

@@ -7,6 +7,7 @@ include:
   - path: ../../services/traefik/compose.yaml
   - path: ../../services/rustfs/compose.yaml
   - path: ../../services/searxng/compose.yaml
+  - path: ../../services/mailpit/compose.yaml
   - path: ../../services/pds/compose.yaml
   - path: ../../services/ozone/compose.yaml
   - path: ../../services/synapse/compose.yaml
@@ -32,6 +33,10 @@ services:
   # Published for the API on this machine (SEARXNG_URL=http://127.0.0.1:8888).
   searxng:
     ports: ["127.0.0.1:8888:8080"]
+  # Mailpit's web inbox on this machine (http://127.0.0.1:8025), to read the codes the API mails; SMTP for an API
+  # run outside the stack (MAIL_SMTP_URL=smtp://127.0.0.1:1025).
+  mailpit:
+    ports: ["127.0.0.1:8025:8025", "127.0.0.1:1025:1025"]
   # The PDS and PLC directory over HTTPS for the testers' browser, which maps their names to 127.0.0.1:8444.
   # Ozone is the PDS's moderation service once OZONE_SERVER_DID is set (deploy/services/ozone/README.md); both stay
   # empty until then, because the PDS refuses a moderation URL without its DID.
