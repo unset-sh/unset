@@ -44,7 +44,7 @@ packages
 | `apps/web/src/routes/<feature>/`     | The page. Decodes the form and presents the result.                                                                            |
 | `apps/web/src/lib/`                  | Shared browser code: `components/`, `errors/`, `shell/` and `theme.ts`. The shadcn-svelte components come from `@unset-sh/ui`. |
 | `apps/web/src/lib/server/<feature>/` | Web-server code for that feature. Never imported by a page. Sign-in is `lib/server/sign-in/`.                                  |
-| `apps/web/src/lib/server/backend/`   | The Eden client. The only web code that calls the server.                                                                      |
+| `apps/web/src/lib/server/backend/`   | The accounts adapter: capability modules share one Eden client and response helpers. The only web code that calls the server.  |
 | `apps/api/src/modules/<feature>/`    | `index.ts` the Elysia route, `model.ts` the schema, `service.ts` the port. No business rule here.                              |
 | `apps/api/src/domains/<feature>/`    | The rule. Profile checks a display name here. It does not import Elysia or a database.                                         |
 | `apps/api/src/adapters/atproto/`     | OAuth, handle and DID resolution, and reads and writes on the member's PDS.                                                    |
@@ -61,7 +61,7 @@ Changing the display name is the path a new feature follows. The browser posts t
 ```mermaid
 flowchart TD
   page["routes/(app)/settings/profile/+page.server.ts"]
-  eden["lib/server/backend/accounts.ts"]
+  eden["lib/server/backend/accounts.ts → profile.ts"]
   route["modules/profile"]
   rule["domains/profile"]
   authz["packages/authz may()"]
@@ -70,13 +70,15 @@ flowchart TD
   route --> rule --> pds
 ```
 
-`routes/(app)/settings/profile/+page.server.ts` reads the form and calls the accounts port. `lib/server/backend/accounts.ts` sends it to `PATCH /me/profile` with Eden. `modules/profile` checks the session, asks `may()` if this member can update their own profile, then calls the domain. `domains/profile` checks the name and builds the new `sh.unset.actor.profile` record. When the record has no generated avatar yet, the domain first has `adapters/avatar/draw.ts` draw it and `adapters/atproto/pds/blob-upload.ts` upload its four PNGs to the member's PDS, and the record names them; if that fails, the edit is saved without them. `adapters/atproto/pds/profile-store.ts` writes that record to the member's PDS, collection `sh.unset.actor.profile`, key `self`.
+`routes/(app)/settings/profile/+page.server.ts` reads the form and calls the accounts port. `lib/server/backend/accounts.ts` composes that adapter; its `profile.ts` sends the edit to `PATCH /me/profile` with Eden. `modules/profile` checks the session, asks `may()` if this member can update their own profile, then calls the domain. `domains/profile` checks the name and builds the new `sh.unset.actor.profile` record. When the record has no generated avatar yet, the domain first has `adapters/avatar/draw.ts` draw it and `adapters/atproto/pds/blob-upload.ts` upload its four PNGs to the member's PDS, and the record names them; if that fails, the edit is saved without them. `adapters/atproto/pds/profile-store.ts` writes that record to the member's PDS, collection `sh.unset.actor.profile`, key `self`.
+
+The backend adapter's `client.ts` owns the shared Eden client and fetch setup for the capability modules composed by `accounts.ts`: session, notifications, search, pictures, cards, profile, relationships, chat and security. `responses.ts` holds their shared refusal and error helpers; each capability owns its calls and problem-code mappings.
 
 A new feature adds the same folders, named for the concept:
 
 1. The screen in `apps/web/src/routes/<feature>/`.
 2. Browser-only helpers in `apps/web/src/lib/<feature>/`, when the page must run code before it posts.
-3. The call to the server in `apps/web/src/lib/server/backend/`, next to the accounts client.
+3. The call to the server in the matching capability module under `apps/web/src/lib/server/backend/`.
 4. The route in `apps/api/src/modules/<feature>/`.
 5. The rule in `apps/api/src/domains/<feature>/`.
 6. A new outside system only if one is needed, as `apps/api/src/adapters/<system>/`.

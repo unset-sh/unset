@@ -192,15 +192,25 @@ A save can fail in these ways; in each, your changes stay on the page.
 
 | Path                                                             | What it holds                                                                                                                 |
 | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `src/routes/(app)/me/@[actor=actor]/+page.svelte`                | The editor: selection, keyboard, drag, add dialog, save bar.                                                                  |
+| `src/routes/(app)/me/@[actor=actor]/+page.svelte`                | Shared editor state, selection, keyboard, drag, forms, navigation, uploads and focus.                                         |
 | `…/+page.server.ts`, `save-form.ts`                              | The load, and the `save` action that reads the form.                                                                          |
 | `…/drafts.ts`                                                    | The drafts, and `toSend`, which turns them into the entries of a save.                                                        |
 | `…/refusals.ts`, `limits.ts`, `selection.ts`, `policy.ts`        | Refusal wording, size limits, what keeps a selection, the route's body limit.                                                 |
-| `src/lib/card-board/`                                            | Pure board logic: `layout.ts`, `packing.ts`, `placement.ts`, `drag.ts`, and `content.ts` (items, limits, validation).         |
+| `src/lib/card-board/`                                            | Pure board logic: `layout.ts`, `packing.ts`, `placement.ts`, `drag.ts`, and the `content.ts` entry point described below.     |
 | `src/lib/image-library/upload.ts`, `src/routes/(app)/me/images/` | Adding a picture: the page's call and its messages, and web's `POST /me/images`, which sends the file on to the API.          |
 | `src/lib/image-library/library-image.ts`, `src/routes/images/`   | Drawing a saved picture: `drawingOf` gives a library image's `/images/<did>/<rkey>/<cid>` address, served by web.             |
 | `src/lib/components/profile/`                                    | The board, its menu and handles (`card-actions.ts` is the one list of menu rows), and `cards/` for each kind's body and form. |
 | `src/lib/components/markdown-editor/`                            | The text card's editor (Milkdown Crepe). `blocks.ts`: selecting a block by its box, Alt + Up/Down and adding a line.          |
+
+Within `src/lib/components/profile/`, `add-card-dialog.svelte` draws the card picker,
+`editor-card-body.svelte` chooses the editable body for each kind, and `editor-save-bar.svelte` draws save notices
+and controls. `editor-content-actions.ts` builds the content-specific menu actions. The route supplies their state
+and callbacks, including form submission, uploads and focus restoration.
+
+Card-content callers import from `content.ts`, which re-exports the types and helpers. `content-model.ts` owns
+content types, limits and item operations; `content-json.ts` parses the save form's JSON; `content-images.ts` updates
+image uses and reconciles published drafts; `content-forms.ts` owns field values, validation and conversion back
+to card content.
 
 ### Drawing pictures
 
@@ -249,15 +259,16 @@ The API takes one entry per card. An answer lists `conflicts` and `refused` entr
 An image use is either a library image already on the card (`{image: {uri, cid}, alt, crop?}`) or a picture added
 since (`{draft, alt, crop?}`), in a pictures card's `images`, a project's `image` or an article's `cover`. The save
 publishes each draft where it was sent; the answer names no images, so `draftsAfterSave` reads the reloaded card and
-takes the library image at each draft's place (`publishedDrafts` and `withPublished` in `content.ts`). From then on
-the content names that library image, so the next save never publishes the draft again. The API does not remove a
-published draft: it keeps every draft until its day is out.
+takes the library image at each draft's place (`publishedDrafts` and `withPublished` in `content-images.ts`, exported
+through `content.ts`). From then on the content names that library image, so the next save never publishes the
+draft again. The API does not remove a published draft: it keeps every draft until its day is out.
 
 The browser sends a picture to web's own `POST /me/images` as `multipart/form-data`, never to the API. That route
 takes up to 30 MB plus 64 KiB for the form's envelope, the largest body of any route, so it sets adapter-node's
 `BODY_SIZE_LIMIT` (`src/lib/server/http/body-cap.ts`); every other route keeps its own limit. It sends the file's bytes
-on to the API's `POST /me/images` as `application/octet-stream` (`uploadImage` in `src/lib/server/backend/
-accounts.ts`). Eden Treaty 2.0.0-rc.1 sends any object body as JSON, so that one call uses the same fetch directly.
+on to the API's `POST /me/images` as `application/octet-stream` (`uploadImage` in `src/lib/server/backend/pictures.ts`,
+composed into the accounts adapter by `accounts.ts`). Eden Treaty 2.0.0-rc.1 sends any object body as JSON, so that
+one call uses the shared `client.ts` fetch directly.
 Each refusal is a catalog code (`picture.*`), answered as plain text like the gate's own. See
 `apps/api/src/domains/profile/own-documents.ts` and `save-content.ts`.
 
