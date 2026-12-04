@@ -10,6 +10,7 @@ import { type Api, type BackendClient, type BackendTls, createBackendClient } fr
 import { createNotifications } from "./notifications.ts";
 import { createPictures } from "./pictures.ts";
 import { createProfile } from "./profile.ts";
+import { createRelationships } from "./relationships.ts";
 import { call, type CodesOf, mapped, refusal } from "./responses.ts";
 import { createSearch } from "./search.ts";
 
@@ -17,21 +18,6 @@ export { type BackendTls, mutualTlsFetch } from "./client.ts";
 
 type StartCodes = CodesOf<Api["auth"]["sign-in"]["atproto"]["post"]>;
 type CompleteCodes = CodesOf<Api["auth"]["sign-in"]["atproto"]["callback"]["post"]>;
-type GraphCodes =
-  | CodesOf<Api["users"][":actor"]["relationship"]["get"]>
-  | CodesOf<Api["users"][":actor"][":kind"]["put"]>
-  | CodesOf<Api["users"][":actor"][":kind"]["delete"]>
-  | CodesOf<Api["me"]["inbox"]["get"]>
-  | CodesOf<Api["me"]["inbox"]["answers"]["post"]>
-  | CodesOf<Api["users"][":actor"]["block"]["put"]>
-  | CodesOf<Api["users"][":actor"]["block"]["delete"]>
-  | CodesOf<Api["users"][":actor"]["mute"]["put"]>
-  | CodesOf<Api["users"][":actor"]["mute"]["delete"]>
-  | CodesOf<Api["me"]["hidden"]["get"]>
-  | CodesOf<Api["me"]["chosen"]["get"]>
-  | CodesOf<Api["users"][":actor"]["identity"]["get"]>
-  | CodesOf<Api["me"]["chosen"]["put"]>;
-type ReportCodes = CodesOf<Api["reports"]["post"]>;
 type PasskeyCodes =
   | CodesOf<Api["me"]["passkeys"]["get"]>
   | CodesOf<Api["me"]["passkeys"]["post"]>
@@ -82,34 +68,6 @@ const COMPLETE = {
   scope_missing: "login.scope_insufficient",
   invalid_request: "login.expired",
 } as const satisfies Record<CompleteCodes, ErrorCode>;
-const GRAPH = {
-  no_session: "login.session_ended",
-  session_ended: "login.session_ended",
-  scope_missing: "login.scope_insufficient",
-  forbidden: "profile.forbidden",
-  untrusted_origin: "profile.forbidden",
-  invalid_request: "graph.unavailable",
-  self: "graph.unavailable",
-  inbox_missing: "graph.inbox_missing",
-  blocked: "graph.blocked",
-  not_found: "http.not_found",
-  failed: "graph.unavailable",
-  pds_unreachable: "graph.unavailable",
-  authorization_unavailable: "graph.unavailable",
-} as const satisfies Record<GraphCodes, ErrorCode>;
-
-const REPORT = {
-  no_session: "login.session_ended",
-  session_ended: "login.session_ended",
-  scope_missing: "report.sign_in_again",
-  forbidden: "profile.forbidden",
-  invalid_request: "report.unavailable",
-  self: "report.unavailable",
-  failed: "report.unavailable",
-  pds_unreachable: "report.unavailable",
-  authorization_unavailable: "report.unavailable",
-  reports_unavailable: "report.unavailable",
-} as const satisfies Record<ReportCodes, ErrorCode>;
 const PASSKEY = {
   no_session: "login.session_ended",
   forbidden: "security.forbidden",
@@ -295,89 +253,6 @@ export function createBackendAccounts(options: {
         if (result.error) return mapped(result.error, EMAIL);
         if (!isEmailStatus(result.data.email)) throw new AppError("service.unavailable");
         return { ok: true, email: result.data.email };
-      }),
-
-    relationship: (token, did, deadline) =>
-      call(async () => {
-        const result = await api.users({ actor: did }).relationship.get(as(token, deadline));
-        if (result.error) return mapped(result.error, GRAPH);
-        const { follow, friend, blocked, muted } = result.data;
-        return { ok: true, follow, friend, blocked, muted };
-      }),
-
-    relate: (token, did, kind, ask, deadline) =>
-      call(async () => {
-        const at = api.users({ actor: did })({ kind });
-        const result = ask
-          ? await at.put(undefined, as(token, deadline))
-          : await at.delete(undefined, as(token, deadline));
-        if (result.error) return mapped(result.error, GRAPH);
-        return { ok: true, state: result.data.state };
-      }),
-
-    setSafety: (token, did, which, on, deadline) =>
-      call(async () => {
-        const at = api.users({ actor: did })[which];
-        const result = on
-          ? await at.put(undefined, as(token, deadline))
-          : await at.delete(undefined, as(token, deadline));
-        if (result.error) return mapped(result.error, GRAPH);
-        return { ok: true, on: result.data.on };
-      }),
-
-    hidden: (token, deadline) =>
-      call(async () => {
-        const result = await api.me.hidden.get(as(token, deadline));
-        if (result.error) return mapped(result.error, GRAPH);
-        return { ok: true, blocked: result.data.blocked, muted: result.data.muted };
-      }),
-
-    report: (token, did, reason, details, deadline) =>
-      call(async () => {
-        const result = await api.reports.post(
-          { subject: did, reason, ...(details === undefined ? {} : { details }) },
-          as(token, deadline),
-        );
-        if (result.error) return mapped(result.error, REPORT);
-        return { ok: true };
-      }),
-
-    inbox: (token, deadline) =>
-      call(async () => {
-        const result = await api.me.inbox.get(as(token, deadline));
-        if (result.error) return mapped(result.error, GRAPH);
-        return { ok: true, inbox: result.data };
-      }),
-
-    identity: (actor, token, deadline) =>
-      call(async () => {
-        const result = await api.users({ actor }).identity.get(as(token, deadline));
-        if (result.error) return mapped(result.error, GRAPH);
-        return { ok: true, did: result.data.did, handle: result.data.handle };
-      }),
-
-    chosen: (token, deadline) =>
-      call(async () => {
-        const result = await api.me.chosen.get(as(token, deadline));
-        if (result.error) return mapped(result.error, GRAPH);
-        return { ok: true, members: result.data.members };
-      }),
-
-    setChosen: (token, members, deadline) =>
-      call(async () => {
-        const result = await api.me.chosen.put({ members: [...members] }, as(token, deadline));
-        if (result.error) return mapped(result.error, GRAPH);
-        return { ok: true, members: result.data.members };
-      }),
-
-    answer: (token, did, kind, approved, deadline) =>
-      call(async () => {
-        const result = await api.me.inbox.answers.post(
-          { did, kind, answer: approved ? "approved" : "denied" },
-          as(token, deadline),
-        );
-        if (result.error) return mapped(result.error, GRAPH);
-        return { ok: true };
       }),
 
     passkeys: (token, deadline) =>
@@ -576,5 +451,6 @@ export function createBackendAccounts(options: {
     ...createPictures(client),
     ...createCards(client),
     ...createProfile(client),
+    ...createRelationships(client),
   };
 }
