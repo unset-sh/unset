@@ -34,6 +34,7 @@
     uploadPicture,
   } from "#lib/image-library/upload.ts";
   import { arrange, COLUMNS, layoutField, type Move, sameLayout, type Shown } from "#lib/card-board/layout.ts";
+  import AddCardDialog from "#lib/components/profile/add-card-dialog.svelte";
   import BoardHandles from "#lib/components/profile/board-handles.svelte";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import IconButton from "#lib/components/icon-button.svelte";
@@ -48,7 +49,7 @@
   import PicturesBody from "#lib/components/profile/cards/pictures-body.svelte";
   import ProjectsBody from "#lib/components/profile/cards/projects-body.svelte";
   import SkillsBody from "#lib/components/profile/cards/skills-body.svelte";
-  import { CARD_KINDS, cardName, KIND_ORDER } from "#lib/components/profile/cards/registry.ts";
+  import { cardName, KIND_ORDER } from "#lib/components/profile/cards/registry.ts";
   import {
     type CardActions,
     type CardPrivacy,
@@ -72,7 +73,6 @@
   import * as AlertDialog from "@unset-sh/ui/components/ui/alert-dialog/index.js";
   import { Badge } from "@unset-sh/ui/components/ui/badge/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
-  import * as Dialog from "@unset-sh/ui/components/ui/dialog/index.js";
   import { Kbd } from "@unset-sh/ui/components/ui/kbd/index.js";
   import type { WordsActions } from "#lib/components/markdown-body/index.ts";
   import { TextCard } from "#lib/components/text-card/index.ts";
@@ -1417,15 +1417,6 @@
   </form>
 {/if}
 
-{#snippet kindRow(kind: Kind)}
-  {@const { icon, name, description } = CARD_KINDS[kind]}
-  <Icon name={icon} />
-  <span class="flex min-w-0 flex-col">
-    <span class="font-semibold">{name}</span>
-    <span class="truncate text-sm font-normal text-muted-foreground">{description}</span>
-  </span>
-{/snippet}
-
 {#snippet saveButton(disabled: boolean)}
   <Button type="submit" size="xs" {disabled} aria-keyshortcuts="Control+S Meta+S"
     >Save <Kbd aria-hidden="true">{saveKeys}</Kbd></Button
@@ -1446,29 +1437,7 @@
   }}
 />
 
-<Dialog.Root bind:open={adding}>
-  <Dialog.Content onCloseAutoFocus={focusAdded}>
-    <Dialog.Header>
-      <Dialog.Title>Add a card</Dialog.Title>
-      <Dialog.Description>
-        Pick a type. It appears on your page as a draft; change its size and style there, then save.
-      </Dialog.Description>
-    </Dialog.Header>
-    <!-- Brand has no list-row recipe, so each kind is a ghost Button laid out as a row: icon, name, description. -->
-    <div class="grid gap-1">
-      {#each KIND_ORDER as kind (kind)}
-        <Button
-          type="button"
-          variant="ghost"
-          class="h-auto justify-start gap-3 py-2 text-left"
-          onclick={() => addCard(kind)}
-        >
-          {@render kindRow(kind)}
-        </Button>
-      {/each}
-    </div>
-  </Dialog.Content>
-</Dialog.Root>
+<AddCardDialog bind:open={adding} onadd={addCard} onCloseAutoFocus={focusAdded} />
 
 <MarkdownDialog
   bind:this={markdownDialog}
