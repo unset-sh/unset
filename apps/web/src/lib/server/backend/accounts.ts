@@ -4,32 +4,19 @@
 // here, and a backend that cannot be reached or answers out of contract is `service.unavailable`.
 import { AppError, type ErrorCode } from "../../errors/index.ts";
 import { CHAT_SETUP } from "../../shell/nav.ts";
-import {
-  type Accounts,
-  type Device,
-  type EmailStatus,
-  isSessionToken,
-  type Passkey,
-  type ProfileField,
-  type SearchField,
-} from "../accounts/index.ts";
+import { type Accounts, type Device, type EmailStatus, isSessionToken, type Passkey } from "../accounts/index.ts";
 import { createCards } from "./cards.ts";
 import { type Api, type BackendClient, type BackendTls, createBackendClient } from "./client.ts";
 import { createNotifications } from "./notifications.ts";
 import { createPictures } from "./pictures.ts";
-import { call, type CodesOf, fieldOf, mapped, refusal } from "./responses.ts";
+import { createProfile } from "./profile.ts";
+import { call, type CodesOf, mapped, refusal } from "./responses.ts";
 import { createSearch } from "./search.ts";
 
 export { type BackendTls, mutualTlsFetch } from "./client.ts";
 
 type StartCodes = CodesOf<Api["auth"]["sign-in"]["atproto"]["post"]>;
 type CompleteCodes = CodesOf<Api["auth"]["sign-in"]["atproto"]["callback"]["post"]>;
-type ProfileCodes = CodesOf<Api["me"]["profile"]["get"]> | CodesOf<Api["me"]["profile"]["patch"]>;
-type PublicProfileCodes = CodesOf<Api["users"][":actor"]["profile"]["get"]>;
-type SearchChoiceCodes = CodesOf<Api["me"]["discoverability"]["get"]> | CodesOf<Api["me"]["discoverability"]["put"]>;
-type ListingCodes = CodesOf<Api["discoverable-profiles"]["get"]>;
-type PageCodes = CodesOf<Api["me"]["page"]["get"]> | CodesOf<Api["me"]["page"]["patch"]>;
-type PreferencesCodes = CodesOf<Api["me"]["preferences"]["get"]> | CodesOf<Api["me"]["preferences"]["patch"]>;
 type GraphCodes =
   | CodesOf<Api["users"][":actor"]["relationship"]["get"]>
   | CodesOf<Api["users"][":actor"][":kind"]["put"]>
@@ -95,53 +82,6 @@ const COMPLETE = {
   scope_missing: "login.scope_insufficient",
   invalid_request: "login.expired",
 } as const satisfies Record<CompleteCodes, ErrorCode>;
-const PROFILE = {
-  session_ended: "login.session_ended",
-  no_session: "login.session_ended",
-  scope_missing: "login.scope_insufficient",
-  pds_unreachable: "profile.pds_unavailable",
-  failed: "profile.pds_unavailable",
-  text_invalid: "profile.invalid",
-  text_too_long: "profile.too_long",
-  invalid_request: "profile.invalid",
-  conflict: "profile.conflict",
-  record_invalid: "profile.invalid",
-  forbidden: "profile.forbidden",
-  authorization_unavailable: "service.unavailable",
-  // A chosen avatar's draft expired, or the draft store did not answer: upload it again.
-  image_draft_missing: "picture.unavailable",
-  image_too_large: "picture.too_large",
-  drafts_unavailable: "picture.unavailable",
-} as const satisfies Record<ProfileCodes, ErrorCode>;
-const PUBLIC_PROFILE = {
-  not_found: "http.not_found",
-  authorization_unavailable: "service.unavailable",
-  pds_unreachable: "service.unavailable",
-  failed: "service.unavailable",
-  invalid_request: "http.not_found",
-} as const satisfies Record<PublicProfileCodes, ErrorCode>;
-const PAGE = {
-  session_ended: "login.session_ended",
-  no_session: "login.session_ended",
-  scope_missing: "login.scope_insufficient",
-  forbidden: "profile.forbidden",
-  conflict: "privacy.conflict",
-  record_invalid: "profile.invalid",
-  invalid_request: "profile.invalid",
-  pds_unreachable: "privacy.unavailable",
-  failed: "privacy.unavailable",
-  authorization_unavailable: "privacy.unavailable",
-} as const satisfies Record<PageCodes, ErrorCode>;
-const PREFERENCES = {
-  session_ended: "login.session_ended",
-  no_session: "login.session_ended",
-  scope_missing: "privacy.sign_in_again",
-  forbidden: "profile.forbidden",
-  invalid_request: "profile.invalid",
-  pds_unreachable: "privacy.unavailable",
-  failed: "privacy.unavailable",
-  authorization_unavailable: "privacy.unavailable",
-} as const satisfies Record<PreferencesCodes, ErrorCode>;
 const GRAPH = {
   no_session: "login.session_ended",
   session_ended: "login.session_ended",
@@ -170,21 +110,6 @@ const REPORT = {
   authorization_unavailable: "report.unavailable",
   reports_unavailable: "report.unavailable",
 } as const satisfies Record<ReportCodes, ErrorCode>;
-const SEARCH_CHOICES = {
-  no_session: "login.session_ended",
-  forbidden: "profile.forbidden",
-  // Turning a listing on records the page's level first; that failed and nothing was saved.
-  authorization_unavailable: "discoverability.unavailable",
-  text_invalid: "profile.invalid",
-  text_too_long: "profile.too_long",
-  invalid_request: "profile.invalid",
-  failed: "discoverability.unavailable",
-} as const satisfies Record<SearchChoiceCodes, ErrorCode>;
-/** Every listing refusal leaves robots.txt and the sitemap unbuilt: the routes answer 503. */
-const LISTING = {
-  invalid_request: "service.unavailable",
-  failed: "service.unavailable",
-} as const satisfies Record<ListingCodes, ErrorCode>;
 const PASSKEY = {
   no_session: "login.session_ended",
   forbidden: "security.forbidden",
@@ -274,8 +199,6 @@ const EMAIL = {
   invalid_request: "email.unavailable",
   failed: "email.unavailable",
 } as const satisfies Record<EmailCodes, ErrorCode>;
-const FIELDS: ReadonlySet<string> = new Set<ProfileField>(["displayName", "description"]);
-const SEARCH_FIELDS: ReadonlySet<string> = new Set<SearchField>(["title", "description"]);
 
 /** Both session responses publish four-digit-year UTC Date.toISOString() values. Reject missing, malformed or
  * elapsed expiry before replacing a session; cookie 2.0.2 also refuses years above 9999 during serialization. */
@@ -374,48 +297,6 @@ export function createBackendAccounts(options: {
         return { ok: true, email: result.data.email };
       }),
 
-    publicProfile: (actor, deadline, token, previewAs) =>
-      call(async () => {
-        const query = previewAs === undefined ? {} : { as: previewAs };
-        const result = await api
-          .users({ actor })
-          .profile.get(
-            token === undefined ? { query, fetch: { signal: deadline } } : { query, ...as(token, deadline) },
-          );
-        if (result.error) return mapped(result.error, PUBLIC_PROFILE);
-        const { cards, restricted, search, ...profile } = result.data;
-        if (!cards.every((card) => card.kind !== "text" || card.text.trim() !== "")) {
-          throw new AppError("service.unavailable");
-        }
-        return { ok: true, profile, cards, search, ...(restricted === true ? { restricted } : {}) };
-      }),
-
-    profile: (token, deadline) =>
-      call(async () => {
-        const result = await api.me.profile.get(as(token, deadline));
-        if (result.error) return mapped(result.error, PROFILE);
-        return { ok: true, profile: result.data };
-      }),
-
-    editProfile: (token, edit, deadline) =>
-      call(async () => {
-        const result = await api.me.profile.patch(edit, as(token, deadline));
-        if (result.error) {
-          const refused = mapped(result.error, PROFILE);
-          const field = fieldOf<ProfileField>(result.error, FIELDS);
-          return field === null ? refused : { ...refused, field };
-        }
-        return { ok: true, profile: result.data };
-      }),
-
-    visibility: (token, deadline) =>
-      call(async () => {
-        const result = await api.me.page.get(as(token, deadline));
-        if (result.error) return mapped(result.error, PAGE);
-        const { visibility, chosen } = result.data;
-        return { ok: true, visibility, ...(chosen === undefined ? {} : { chosen }) };
-      }),
-
     relationship: (token, did, deadline) =>
       call(async () => {
         const result = await api.users({ actor: did }).relationship.get(as(token, deadline));
@@ -497,60 +378,6 @@ export function createBackendAccounts(options: {
         );
         if (result.error) return mapped(result.error, GRAPH);
         return { ok: true };
-      }),
-
-    setVisibility: (token, visibility, deadline) =>
-      call(async () => {
-        const result = await api.me.page.patch({ visibility }, as(token, deadline));
-        if (result.error) return mapped(result.error, PAGE);
-        return {
-          ok: true,
-          visibility: result.data.visibility,
-          ...(result.data.unmoved === undefined ? {} : { unmoved: result.data.unmoved }),
-        };
-      }),
-
-    preferences: (token, deadline) =>
-      call(async () => {
-        const result = await api.me.preferences.get(as(token, deadline));
-        if (result.error) return mapped(result.error, PREFERENCES);
-        return { ok: true, preferences: result.data };
-      }),
-
-    setPreferences: (token, edit, deadline) =>
-      call(async () => {
-        const result = await api.me.preferences.patch(edit, as(token, deadline));
-        if (result.error) return mapped(result.error, PREFERENCES);
-        return { ok: true, preferences: result.data };
-      }),
-
-    searchChoices: (token, deadline) =>
-      call(async () => {
-        const result = await api.me.discoverability.get(as(token, deadline));
-        if (result.error) return mapped(result.error, SEARCH_CHOICES);
-        return { ok: true, choices: result.data };
-      }),
-
-    setSearchChoices: (token, choices, deadline) =>
-      call(async () => {
-        const result = await api.me.discoverability.put({ ...choices }, as(token, deadline));
-        if (result.error) {
-          const refused = mapped(result.error, SEARCH_CHOICES);
-          const field = fieldOf<SearchField>(result.error, SEARCH_FIELDS);
-          return field === null ? refused : { ...refused, field };
-        }
-        return { ok: true, choices: result.data };
-      }),
-
-    listedMembers: (kind, deadline) =>
-      call(async () => {
-        const result = await api["discoverable-profiles"].get({ query: { for: kind }, fetch: { signal: deadline } });
-        if (result.error) {
-          // Every refusal is mapped (LISTING) so a new code fails the type check; each one is a list web cannot use.
-          const refused = mapped(result.error, LISTING);
-          throw new AppError(refused.code);
-        }
-        return result.data.data.map((member) => ({ ...member }));
       }),
 
     passkeys: (token, deadline) =>
@@ -748,5 +575,6 @@ export function createBackendAccounts(options: {
     ...createSearch(client),
     ...createPictures(client),
     ...createCards(client),
+    ...createProfile(client),
   };
 }
