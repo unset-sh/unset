@@ -2,19 +2,18 @@
 // generates from its routes (apps/api/internal/app.d.ts, exported as `@unset-sh/api/app`). Server-side only: the session token travels as a bearer header, never a
 // cookie, so backend's Origin rule for cookies does not apply. Backend's problem codes become catalog codes
 // here, and a backend that cannot be reached or answers out of contract is `service.unavailable`.
-import { isOwnedKind } from "../../card-board/cards.ts";
 import { AppError, type ErrorCode } from "../../errors/index.ts";
 import { CHAT_SETUP } from "../../shell/nav.ts";
 import {
   type Accounts,
   type Device,
-  type DocumentDraft,
   type EmailStatus,
   isSessionToken,
   type Passkey,
   type ProfileField,
   type SearchField,
 } from "../accounts/index.ts";
+import { createCards } from "./cards.ts";
 import { type Api, type BackendClient, type BackendTls, createBackendClient } from "./client.ts";
 import { createNotifications } from "./notifications.ts";
 import { createPictures } from "./pictures.ts";
@@ -46,10 +45,6 @@ type GraphCodes =
   | CodesOf<Api["users"][":actor"]["identity"]["get"]>
   | CodesOf<Api["me"]["chosen"]["put"]>;
 type ReportCodes = CodesOf<Api["reports"]["post"]>;
-type DocumentCodes =
-  | CodesOf<Api["me"]["page"]["documents"]["get"]>
-  | CodesOf<Api["me"]["page"]["documents"]["patch"]>
-  | CodesOf<Api["me"]["page"]["cards"][":rkey"]["visibility"]["put"]>;
 type PasskeyCodes =
   | CodesOf<Api["me"]["passkeys"]["get"]>
   | CodesOf<Api["me"]["passkeys"]["post"]>
@@ -76,42 +71,6 @@ type ChatHistoryCodes = CodesOf<Api["me"]["chat"]["history"]["delete"]>;
 type DeviceCodes = CodesOf<Api["me"]["sessions"]["get"]> | CodesOf<Api["me"]["sessions"][":id"]["delete"]>;
 type AccountDeleteCodes = CodesOf<Api["me"]["account"]["delete"]>;
 type EmailCodes = CodesOf<Api["me"]["email"]["check"]["post"]>;
-
-/** A save's entry as the request's body takes it, a content entry's list copied into one the body may own. */
-function documentBody(document: DocumentDraft) {
-  if (!("content" in document)) return document;
-  const { content } = document;
-  switch (content.kind) {
-    case "links":
-      return {
-        ...document,
-        content: { ...content, items: [...content.items] },
-      };
-    case "contact":
-      return {
-        ...document,
-        content: { ...content, buttons: [...content.buttons] },
-      };
-    case "skills":
-      return {
-        ...document,
-        content: { ...content, items: [...content.items] },
-      };
-    case "projects":
-      return {
-        ...document,
-        content: { ...content, items: [...content.items] },
-      };
-    case "pictures":
-      return {
-        ...document,
-        content: { ...content, images: [...content.images] },
-      };
-    case "code":
-    case "article":
-      return { ...document, content };
-  }
-}
 
 /**
  * The server's codes for each operation, as the catalog's. Each table names exactly the codes the server's type
@@ -226,20 +185,6 @@ const LISTING = {
   invalid_request: "service.unavailable",
   failed: "service.unavailable",
 } as const satisfies Record<ListingCodes, ErrorCode>;
-const DOCUMENT = {
-  no_session: "login.session_ended",
-  session_ended: "login.session_ended",
-  scope_missing: "profile.sign_in_again",
-  forbidden: "profile.forbidden",
-  authorization_unavailable: "service.unavailable",
-  pds_unreachable: "profile.pds_unavailable",
-  failed: "profile.pds_unavailable",
-  invalid_request: "profile.invalid",
-  // A card's level: the card changed since the editor read it, or is gone.
-  conflict: "profile.conflict",
-  not_found: "profile.conflict",
-  record_invalid: "profile.invalid",
-} as const satisfies Record<DocumentCodes, ErrorCode>;
 const PASSKEY = {
   no_session: "login.session_ended",
   forbidden: "security.forbidden",
@@ -579,35 +524,6 @@ export function createBackendAccounts(options: {
         return { ok: true, preferences: result.data };
       }),
 
-    ownCards: (token, deadline) =>
-      call(async () => {
-        const result = await api.me.page.documents.get(as(token, deadline));
-        if (result.error) return mapped(result.error, DOCUMENT);
-        // A card of a kind web cannot draw, or without the keys a save names it by, is not a page web can edit safely.
-        const { cards } = result.data;
-        if (!cards.every((card) => isOwnedKind(card.kind) && card.rkey !== "" && card.cid !== "")) {
-          throw new AppError("service.unavailable");
-        }
-        return { ok: true, cards };
-      }),
-
-    setCardVisibility: (token, rkey, cid, visibility, deadline) =>
-      call(async () => {
-        const result = await api.me.page.cards({ rkey }).visibility.put({ cid, visibility }, as(token, deadline));
-        if (result.error) return mapped(result.error, DOCUMENT);
-        return { ok: true, card: result.data };
-      }),
-
-    saveDocuments: (token, documents, deadline) =>
-      call(async () => {
-        const result = await api.me.page.documents.patch(
-          { documents: documents.map(documentBody) },
-          as(token, deadline),
-        );
-        if (result.error) return mapped(result.error, DOCUMENT);
-        return { ok: true, save: result.data };
-      }),
-
     searchChoices: (token, deadline) =>
       call(async () => {
         const result = await api.me.discoverability.get(as(token, deadline));
@@ -831,5 +747,6 @@ export function createBackendAccounts(options: {
     ...createNotifications(client),
     ...createSearch(client),
     ...createPictures(client),
+    ...createCards(client),
   };
 }
