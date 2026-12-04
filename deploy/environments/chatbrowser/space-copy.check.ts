@@ -5,7 +5,7 @@
 // test's (apps/web/e2e/chat.spec.ts). It runs in the API image on network `pds`, as pds-setup does, once up.sh is done:
 //   UNSET_COMMIT="$(git rev-parse HEAD)" docker compose run --rm -T --entrypoint bun \
 //     -v "$PWD/space-copy.check.ts:/app/deploy/environments/chatbrowser/space-copy.check.ts:ro" \
-//     -w /app pds-setup run --shell=bun check:pds
+//     -w /app pds-setup test ./deploy/environments/chatbrowser/space-copy.check.ts
 // `check:pds` explicitly runs this environment check; ordinary `bun test` discovery does not provision its PDS.
 // It fails, not skips, without the PDS. Rebuild the API image with up.sh after changing this checkout's runner.
 import { expect, test } from "bun:test";
