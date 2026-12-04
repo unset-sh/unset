@@ -17,6 +17,7 @@ import {
 } from "../accounts/index.ts";
 import { type Api, type BackendClient, type BackendTls, createBackendClient } from "./client.ts";
 import { createNotifications } from "./notifications.ts";
+import { createPictures } from "./pictures.ts";
 import { call, type CodesOf, fieldOf, mapped, refusal } from "./responses.ts";
 import { createSearch } from "./search.ts";
 
@@ -26,8 +27,6 @@ type StartCodes = CodesOf<Api["auth"]["sign-in"]["atproto"]["post"]>;
 type CompleteCodes = CodesOf<Api["auth"]["sign-in"]["atproto"]["callback"]["post"]>;
 type ProfileCodes = CodesOf<Api["me"]["profile"]["get"]> | CodesOf<Api["me"]["profile"]["patch"]>;
 type PublicProfileCodes = CodesOf<Api["users"][":actor"]["profile"]["get"]>;
-type LibraryImageCodes =
-  CodesOf<Api["users"][":actor"]["images"][":rkey"][":cid"]["get"]> | CodesOf<Api["users"][":actor"]["avatar"]["get"]>;
 type SearchChoiceCodes = CodesOf<Api["me"]["discoverability"]["get"]> | CodesOf<Api["me"]["discoverability"]["put"]>;
 type ListingCodes = CodesOf<Api["discoverable-profiles"]["get"]>;
 type PageCodes = CodesOf<Api["me"]["page"]["get"]> | CodesOf<Api["me"]["page"]["patch"]>;
@@ -51,11 +50,6 @@ type DocumentCodes =
   | CodesOf<Api["me"]["page"]["documents"]["get"]>
   | CodesOf<Api["me"]["page"]["documents"]["patch"]>
   | CodesOf<Api["me"]["page"]["cards"][":rkey"]["visibility"]["put"]>;
-type PictureCodes =
-  | CodesOf<Api["me"]["pictures"]["get"]>
-  | CodesOf<Api["me"]["pictures"]["post"]>
-  | CodesOf<Api["me"]["pictures"][":file"]["delete"]>;
-type LibraryDraftCodes = CodesOf<Api["me"]["images"]["from-library"]["post"]>;
 type PasskeyCodes =
   | CodesOf<Api["me"]["passkeys"]["get"]>
   | CodesOf<Api["me"]["passkeys"]["post"]>
@@ -79,8 +73,6 @@ type ChatTicketCodes = CodesOf<Api["me"]["chat"]["tickets"]["post"]>;
 type ChatPasskeyCodes =
   CodesOf<Api["me"]["chat"]["passkeys"]["get"]> | CodesOf<Api["me"]["chat"]["passkeys"][":id"]["delete"]>;
 type ChatHistoryCodes = CodesOf<Api["me"]["chat"]["history"]["delete"]>;
-type ImageCodes = CodesOf<Api["me"]["images"]["post"]>;
-type ImageAnswer = Api["me"]["images"]["post"]["response"][201];
 type DeviceCodes = CodesOf<Api["me"]["sessions"]["get"]> | CodesOf<Api["me"]["sessions"][":id"]["delete"]>;
 type AccountDeleteCodes = CodesOf<Api["me"]["account"]["delete"]>;
 type EmailCodes = CodesOf<Api["me"]["email"]["check"]["post"]>;
@@ -169,12 +161,6 @@ const PUBLIC_PROFILE = {
   failed: "service.unavailable",
   invalid_request: "http.not_found",
 } as const satisfies Record<PublicProfileCodes, ErrorCode>;
-const LIBRARY_IMAGE = {
-  not_found: "http.not_found",
-  pds_unreachable: "service.unavailable",
-  failed: "service.unavailable",
-  invalid_request: "http.not_found",
-} as const satisfies Record<LibraryImageCodes, ErrorCode>;
 const PAGE = {
   session_ended: "login.session_ended",
   no_session: "login.session_ended",
@@ -254,60 +240,6 @@ const DOCUMENT = {
   not_found: "profile.conflict",
   record_invalid: "profile.invalid",
 } as const satisfies Record<DocumentCodes, ErrorCode>;
-const PICTURES = {
-  no_session: "login.session_ended",
-  session_ended: "login.session_ended",
-  scope_missing: "profile.sign_in_again",
-  forbidden: "profile.forbidden",
-  authorization_unavailable: "service.unavailable",
-  pds_unreachable: "pictures.unavailable",
-  failed: "pictures.unavailable",
-  not_found: "pictures.not_found",
-  conflict: "pictures.changed",
-  card_kept: "pictures.in_text",
-  record_invalid: "pictures.unavailable",
-  // A picture draft expired before it was kept: add it again.
-  image_draft_missing: "picture.unavailable",
-  unavailable: "pictures.unavailable",
-  invalid_request: "pictures.not_found",
-} as const satisfies Record<PictureCodes, ErrorCode>;
-const LIBRARY_DRAFT = {
-  no_session: "login.session_ended",
-  session_ended: "login.session_ended",
-  forbidden: "picture.forbidden",
-  authorization_unavailable: "picture.unavailable",
-  uploads_off: "picture.off",
-  invalid_request: "pictures.not_found",
-  not_found: "pictures.not_found",
-  unsupported: "picture.unsupported",
-  animated: "picture.animated",
-  unreadable: "picture.unreadable",
-  too_detailed: "picture.too_detailed",
-  refused: "picture.refused",
-  too_many: "picture.too_many",
-  busy: "picture.busy",
-  unavailable: "picture.unavailable",
-  failed: "picture.unavailable",
-} as const satisfies Record<LibraryDraftCodes, ErrorCode>;
-const IMAGES = {
-  no_session: "login.session_ended",
-  session_ended: "login.session_ended",
-  forbidden: "picture.forbidden",
-  authorization_unavailable: "picture.unavailable",
-  uploads_off: "picture.off",
-  payload_too_large: "picture.too_large",
-  too_large: "picture.too_large",
-  invalid_request: "picture.unsupported",
-  unsupported: "picture.unsupported",
-  animated: "picture.animated",
-  unreadable: "picture.unreadable",
-  too_detailed: "picture.too_detailed",
-  refused: "picture.refused",
-  too_many: "picture.too_many",
-  busy: "picture.busy",
-  unavailable: "picture.unavailable",
-  failed: "picture.unavailable",
-} as const satisfies Record<ImageCodes, ErrorCode>;
 const PASSKEY = {
   no_session: "login.session_ended",
   forbidden: "security.forbidden",
@@ -400,16 +332,6 @@ const EMAIL = {
 const FIELDS: ReadonlySet<string> = new Set<ProfileField>(["displayName", "description"]);
 const SEARCH_FIELDS: ReadonlySet<string> = new Set<SearchField>(["title", "description"]);
 
-/** Whether `value` is a draft as POST /me/images answers it (apps/api src/modules/images/model.ts `DraftBody`). */
-function isDraft(value: unknown): value is ImageAnswer {
-  if (typeof value !== "object" || value === null) return false;
-  const { id, width, height } = value as Record<string, unknown>;
-  const side = (n: unknown) => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= 2560;
-  return (
-    typeof id === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) && side(width) && side(height)
-  );
-}
-
 /** Both session responses publish four-digit-year UTC Date.toISOString() values. Reject missing, malformed or
  * elapsed expiry before replacing a session; cookie 2.0.2 also refuses years above 9999 during serialization. */
 function futureExpiry(value: unknown): value is string {
@@ -428,7 +350,7 @@ export function createBackendAccounts(options: {
   readonly fetcher?: typeof fetch;
 }): Accounts {
   const client: BackendClient = createBackendClient(options);
-  const { api, fetcher, url, as } = client;
+  const { api, as } = client;
 
   return {
     oauthClientMetadata: (deadline) =>
@@ -521,30 +443,6 @@ export function createBackendAccounts(options: {
           throw new AppError("service.unavailable");
         }
         return { ok: true, profile, cards, search, ...(restricted === true ? { restricted } : {}) };
-      }),
-
-    libraryImage: ({ did, rkey, cid }, deadline, token) =>
-      call(async () => {
-        const result = await api
-          .users({ actor: did })
-          .images({ rkey })({ cid })
-          .get(token === undefined ? { fetch: { signal: deadline } } : as(token, deadline));
-        if (result.error) return mapped(result.error, LIBRARY_IMAGE);
-        // Backend answers application/octet-stream, which Eden reads as an ArrayBuffer.
-        if (!(result.data instanceof ArrayBuffer)) throw new AppError("service.unavailable");
-        return { ok: true, bytes: result.data };
-      }),
-
-    avatarImage: (did, cid, deadline) =>
-      call(async () => {
-        const result = await api.users({ actor: did }).avatar.get({
-          query: cid === undefined ? {} : { cid },
-          fetch: { signal: deadline },
-        });
-        if (result.error) return mapped(result.error, LIBRARY_IMAGE);
-        // Backend answers application/octet-stream, which Eden reads as an ArrayBuffer.
-        if (!(result.data instanceof ArrayBuffer)) throw new AppError("service.unavailable");
-        return { ok: true, bytes: result.data };
       }),
 
     profile: (token, deadline) =>
@@ -693,34 +591,6 @@ export function createBackendAccounts(options: {
         return { ok: true, cards };
       }),
 
-    pictures: (token, deadline) =>
-      call(async () => {
-        const result = await api.me.pictures.get(as(token, deadline));
-        if (result.error) return mapped(result.error, PICTURES);
-        return { ok: true, pictures: result.data.data };
-      }),
-
-    addPicture: (token, draft, deadline) =>
-      call(async () => {
-        const result = await api.me.pictures.post({ draft }, as(token, deadline));
-        if (result.error) return mapped(result.error, PICTURES);
-        return { ok: true };
-      }),
-
-    deletePicture: (token, file, deadline) =>
-      call(async () => {
-        const result = await api.me.pictures({ file }).delete(undefined, as(token, deadline));
-        if (result.error) return mapped(result.error, PICTURES);
-        return { ok: true };
-      }),
-
-    libraryDraft: (token, { rkey, cid }, deadline) =>
-      call(async () => {
-        const result = await api.me.images["from-library"].post({ rkey, cid }, as(token, deadline));
-        if (result.error) return mapped(result.error, LIBRARY_DRAFT);
-        return { ok: true, draft: result.data };
-      }),
-
     setCardVisibility: (token, rkey, cid, visibility, deadline) =>
       call(async () => {
         const result = await api.me.page.cards({ rkey }).visibility.put({ cid, visibility }, as(token, deadline));
@@ -736,31 +606,6 @@ export function createBackendAccounts(options: {
         );
         if (result.error) return mapped(result.error, DOCUMENT);
         return { ok: true, save: result.data };
-      }),
-
-    // Eden Treaty 2.0.0-rc.1 sends any object body as JSON (dist/chunk-THXYEBIY.mjs: `typeof body == "object"` sets
-    // application/json and JSON.stringify), so a picture's bytes would reach the API as "{"0":…}". This one call is
-    // made with the same fetch, mutual TLS included, and read against the route's own type.
-    uploadImage: (token, picture, deadline) =>
-      call(async () => {
-        const response = await fetcher(`${url.replace(/\/$/, "")}/me/images`, {
-          method: "POST",
-          headers: {
-            authorization: `Bearer ${token}`,
-            "content-type": "application/octet-stream",
-          },
-          body: picture,
-          signal: deadline,
-        });
-        const value: unknown = await response.json().catch(() => null);
-        if (response.status === 201 && isDraft(value)) {
-          return {
-            ok: true,
-            draft: { id: value.id, width: value.width, height: value.height },
-          };
-        }
-        if (response.ok) throw new AppError("service.unavailable");
-        return mapped({ value }, IMAGES);
       }),
 
     searchChoices: (token, deadline) =>
@@ -985,5 +830,6 @@ export function createBackendAccounts(options: {
 
     ...createNotifications(client),
     ...createSearch(client),
+    ...createPictures(client),
   };
 }
