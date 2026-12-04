@@ -39,16 +39,11 @@
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import IconButton from "#lib/components/icon-button.svelte";
   import CardBoard from "#lib/components/profile/card-board.svelte";
+  import EditorCardBody from "#lib/components/profile/editor-card-body.svelte";
   import ProfileCard from "#lib/components/profile/cards/profile-card.svelte";
   import { NEW_TAB_NOTE } from "#lib/components/profile/cards/bodies.ts";
   import { type ItemEditor, itemId, pictureFileId } from "#lib/components/profile/cards/item-editor.ts";
-  import ArticleBody from "#lib/components/profile/cards/article-body.svelte";
   import CodeDialog from "#lib/components/profile/cards/code-dialog.svelte";
-  import ContactBody from "#lib/components/profile/cards/contact-body.svelte";
-  import LinksBody from "#lib/components/profile/cards/links-body.svelte";
-  import PicturesBody from "#lib/components/profile/cards/pictures-body.svelte";
-  import ProjectsBody from "#lib/components/profile/cards/projects-body.svelte";
-  import SkillsBody from "#lib/components/profile/cards/skills-body.svelte";
   import { cardName, KIND_ORDER } from "#lib/components/profile/cards/registry.ts";
   import {
     type CardActions,
@@ -68,14 +63,11 @@
   import MarkdownDialog from "#lib/components/profile/markdown-dialog.svelte";
   import ProfileHeader from "#lib/components/profile/profile-header.svelte";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
-  import * as Card from "@unset-sh/ui/components/ui/card/index.js";
-  import * as Empty from "@unset-sh/ui/components/ui/empty/index.js";
   import * as AlertDialog from "@unset-sh/ui/components/ui/alert-dialog/index.js";
   import { Badge } from "@unset-sh/ui/components/ui/badge/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import { Kbd } from "@unset-sh/ui/components/ui/kbd/index.js";
   import type { WordsActions } from "#lib/components/markdown-body/index.ts";
-  import { TextCard } from "#lib/components/text-card/index.ts";
   import { offerPageAction } from "#lib/shell/commands.ts";
   import { contextActions } from "#lib/shell/context-menu.ts";
   import type { PageProps, SubmitFunction } from "./$types";
@@ -1187,100 +1179,17 @@
             >
           {/if}
           <CardMenu label={name} groups={cardGroups(actions)} cell={actions.cell} afterClose={actions.closeFocus}>
-            {#if card.kind === "text"}
-              <TextCard
-                bind:value={draft.text}
-                bind:actions={() => words[draft.id] ?? null, (value) => (words[draft.id] = value)}
-                surface={draft.surface}
-                label={name}
-                placeholder="Write…"
-              />
-            {:else if card.kind === "unknown"}
-              <!-- Another app's card, or one that breaks Unset's rules: the editor can only move, size or delete it. -->
-              <Card.Root data-surface={draft.surface}>
-                <Empty.Root>
-                  <Empty.Header>
-                    <Empty.Media variant="icon"><Icon name="apps" /></Empty.Media>
-                    <Empty.Title>{cardName(card.kind)}</Empty.Title>
-                    <Empty.Description>Unset can't show it. You can move, resize or delete it here.</Empty.Description>
-                  </Empty.Header>
-                </Empty.Root>
-              </Card.Root>
-            {:else if card.kind === "links" && draft.content?.kind === "links"}
-              <!-- Its links open their forms here, so it is not inert. -->
-              <Card.Root data-surface={draft.surface}>
-                <LinksBody
-                  card={{ ...card, ...draft.content }}
-                  label={name}
-                  size={place}
-                  editor={itemEditor(draft, draft.content)}
-                />
-              </Card.Root>
-            {:else if card.kind === "contact" && draft.content?.kind === "contact"}
-              <!-- Its buttons open their forms here, so it is not inert. -->
-              <Card.Root data-surface={draft.surface}>
-                <ContactBody
-                  card={{ ...card, ...draft.content }}
-                  label={name}
-                  size={place}
-                  editor={itemEditor(draft, draft.content)}
-                />
-              </Card.Root>
-            {:else if card.kind === "skills" && draft.content?.kind === "skills"}
-              <!-- Its skills open their forms here, so it is not inert. -->
-              <Card.Root data-surface={draft.surface}>
-                <SkillsBody
-                  card={{ ...card, ...draft.content }}
-                  label={name}
-                  size={place}
-                  editor={itemEditor(draft, draft.content)}
-                />
-              </Card.Root>
-            {:else if card.kind === "projects" && draft.content?.kind === "projects"}
-              <!-- Its projects open their forms here, so it is not inert. -->
-              <Card.Root data-surface={draft.surface}>
-                <ProjectsBody
-                  card={{ ...card, ...draft.content }}
-                  label={name}
-                  {owner}
-                  editor={itemEditor(draft, draft.content)}
-                />
-              </Card.Root>
-            {:else if card.kind === "pictures" && draft.content?.kind === "pictures"}
-              <!-- Its pictures open their forms here, so it is not inert. It runs to its edge, as ProfileCard draws it. -->
-              <Card.Root data-surface={draft.surface} data-bleed>
-                <PicturesBody
-                  card={{ ...card, ...draft.content }}
-                  label={name}
-                  {owner}
-                  size={place}
-                  editor={itemEditor(draft, draft.content)}
-                />
-              </Card.Root>
-            {:else if card.kind === "article" && draft.content?.kind === "article"}
-              <!-- Its title opens its form here, so it is not inert. -->
-              <Card.Root data-surface={draft.surface}>
-                <ArticleBody
-                  card={{ ...card, ...draft.content }}
-                  label={name}
-                  {owner}
-                  editor={itemEditor(draft, draft.content)}
-                />
-              </Card.Root>
-            {:else if card.kind === "code" && draft.content?.kind === "code"}
-              <!-- Drawn as it stands now, inert: its form opens from its menu or Enter on its cell (CodeDialog). -->
-              <ProfileCard
-                card={{ ...card, ...draft.content }}
-                label={name}
-                size={place}
-                {owner}
-                surface={draft.surface}
-                editing
-              />
-            {:else}
-              <!-- Drawn as the public page draws it, inert, until its items can be edited here. -->
-              <ProfileCard {card} label={name} size={place} {owner} surface={draft.surface} editing />
-            {/if}
+            <EditorCardBody
+              {card}
+              content={draft.content}
+              surface={draft.surface}
+              label={name}
+              size={place}
+              {owner}
+              bind:value={draft.text}
+              bind:actions={() => words[draft.id] ?? null, (value) => (words[draft.id] = value)}
+              editorOf={<C extends ItemContent>(content: C): ItemEditor<C> => itemEditor(draft, content)}
+            />
           </CardMenu>
         {/snippet}
         {#snippet add(classes: string)}
