@@ -11,10 +11,12 @@
 // the API's schema counts.
 
 export {
+  /** @public Retained at the existing entry point for compatibility. */
   type LinkFields,
   linkFields,
   linkErrors,
   linkOf,
+  /** @public Retained at the existing entry point for compatibility. */
   type ButtonFields,
   buttonFields,
   buttonErrors,
@@ -39,6 +41,7 @@ export { withAlt, withCrop, draftUse, publishedDrafts, withPublished } from "./c
 export { parseContent } from "./content-json.ts";
 
 export {
+  /** @public Retained at the existing entry point for compatibility. */
   type DraftImage,
   type ImageWrite,
   isDraftImage,
@@ -51,6 +54,7 @@ export {
   type ArticleContent,
   type PicturesContent,
   type ItemContent,
+  /** @public Retained at the existing entry point for compatibility. */
   type TextLimit,
   LINKS_LIMITS,
   CONTACT_LIMITS,
@@ -59,10 +63,13 @@ export {
   CODE_LIMITS,
   ARTICLE_LIMITS,
   PICTURES_LIMITS,
+  /** @public Retained at the existing entry point for compatibility. */
   PICTURES_SHOWS,
+  /** @public Retained at the existing entry point for compatibility. */
   PROJECTS_SHOWS,
   CONTACT_PRESETS,
   LINK_ICON_NAMES,
+  /** @public Retained at the existing entry point for compatibility. */
   LINKS_SHOWS,
   withinLimit,
   contentOf,

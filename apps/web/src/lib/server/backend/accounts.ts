@@ -14,7 +14,11 @@ import { createSearch } from "./search.ts";
 import { createSecurity } from "./security.ts";
 import { createSession } from "./session.ts";
 
-export { type BackendTls, mutualTlsFetch } from "./client.ts";
+export {
+  type BackendTls,
+  /** @public Retained at the existing entry point for compatibility. */
+  mutualTlsFetch,
+} from "./client.ts";
 
 export function createBackendAccounts(options: {
   readonly url: string;
