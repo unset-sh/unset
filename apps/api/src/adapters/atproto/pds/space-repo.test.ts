@@ -6,6 +6,8 @@ import type { Agent } from "@atproto/api";
 import type { Did } from "../../../domains/identity/index.ts";
 import { KEY_COPY_READ } from "../../egress/library-fetch.ts";
 import { SCOPE, SPACES_SCOPE } from "../oauth/scopes.ts";
+import type { PdsResult } from "./pds-call.ts";
+import type { PdsCall } from "./repo-record.ts";
 import { createChatKeyCopies, createMemberRecordsCleanup, createSpaceCardRepo } from "./space-repo.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
@@ -122,7 +124,7 @@ async function cidOf(bytes: Uint8Array): Promise<string> {
 
 describe("a member's chat key copy in their private space", () => {
   /** uploadBlob, then the space's record and blob calls, as @atproto/pds 0.6.0 answers them. */
-  function keyPds(spaces = true, scope = SCOPE) {
+  function keyPds(spaces = true, scope = SCOPE, failure?: Exclude<PdsResult<never>, { kind: "ok" }>) {
     const state = {
       space: null as string | null,
       record: null as Record<string, unknown> | null,
@@ -132,12 +134,16 @@ describe("a member's chat key copy in their private space", () => {
       uploads: 0,
       refuseSpace: false,
       refuseDelete: false,
+      refusePut: false,
       keyCopyReads: 0,
+      requests: [] as string[],
+      retryable: [] as boolean[],
     };
     const json = (body: unknown, status = 200) => Response.json(body, { status });
     const fetchHandler = async (path: string, init: RequestInit) => {
       const url = new URL(path, "https://pds.example");
       const nsid = url.pathname.slice("/xrpc/".length);
+      state.requests.push(nsid);
       if (!spaces && nsid.startsWith("com.atproto.space."))
         return json({ error: "MethodNotImplemented", message: "Method Not Implemented" }, 501);
       switch (nsid) {
@@ -156,6 +162,7 @@ describe("a member's chat key copy in their private space", () => {
           state.space = SPACE;
           return json({ space: SPACE });
         case "com.atproto.space.putRecord":
+          if (state.refusePut) return json({ error: "InvalidRequest", message: "refused" }, 400);
           state.record = (JSON.parse(String(init.body)) as { record: Record<string, unknown> }).record;
           return json({ uri: `${SPACE}/x`, cid: "bafyreicid" });
         case "com.atproto.space.getRecord":
@@ -177,13 +184,15 @@ describe("a member's chat key copy in their private space", () => {
       }
     };
     const agent = { fetchHandler, sessionManager: { getTokenInfo: async () => ({ scope }) } } as unknown as Agent;
-    const pdsCall = (async (_ctx: unknown, _did: unknown, op: (agent: Agent) => Promise<unknown>) => {
+    const pdsCall: PdsCall = async (_ctx, _did, op, opts) => {
+      state.retryable.push(opts.idempotent);
+      if (failure !== undefined) return failure;
       try {
         return { kind: "ok", value: await op(agent) };
       } catch {
-        return { kind: "rejected" };
+        return { kind: "rejected", xrpcError: "InvalidRequest", status: 400 };
       }
-    }) as never;
+    };
     return { state, copies: createChatKeyCopies(pdsCall) };
   }
   const file = new TextEncoder().encode('{"v":1,"roomKeys":"ciphertext"}');
@@ -245,6 +254,40 @@ describe("a member's chat key copy in their private space", () => {
     state.refuseDelete = true;
     expect(await copies.remove(DID)).toBe(false);
     expect(state.record).not.toBeNull();
+  });
+
+  test.each(["transient", "auth_dead", "scope_missing"] as const)(
+    "%s keeps a copy unreadable and never reports it saved or deleted",
+    async (kind) => {
+      const failure = kind === "transient" ? { kind, code: "pds_unavailable" as const } : { kind };
+      const { state, copies } = keyPds(true, SCOPE, failure);
+      expect(await copies.status(DID)).toEqual(
+        kind === "transient" ? "unavailable" : { available: false, writable: false, savedAt: null, keyCount: null },
+      );
+      expect(await copies.read(DID)).toBe("unavailable");
+      expect(await copies.save(DID, file, 1, NOW)).toBe(false);
+      expect(await copies.remove(DID)).toBe(false);
+      expect(state.requests).toEqual([]);
+      expect(state.retryable).toEqual([true, true, false, true]);
+    },
+  );
+
+  test("a refused replacement keeps the old copy and does not retry the upload or delete its record", async () => {
+    const { state, copies } = keyPds();
+    expect(await copies.save(DID, file, 1, NOW)).toBe(true);
+    state.requests.length = 0;
+    state.retryable.length = 0;
+    state.refusePut = true;
+    const next = new TextEncoder().encode('{"v":1,"roomKeys":"newer"}');
+    expect(await copies.save(DID, next, 2, NOW)).toBe(false);
+    expect(state.requests).toEqual([
+      "com.atproto.space.listSpaces",
+      "com.atproto.repo.uploadBlob",
+      "com.atproto.space.putRecord",
+    ]);
+    expect(state.retryable).toEqual([false]);
+    expect(state.uploads).toBe(2);
+    expect(await copies.read(DID)).toEqual(file);
   });
 });
 
