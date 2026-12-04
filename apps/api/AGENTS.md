@@ -36,9 +36,10 @@ against source. Select profiles from [tool setup](../../.agents/tools/README.md)
 ## Elysia, Eden and contracts
 
 - Elysia v2 is explicitly approved. Use the exact Elysia/Eden/OpenAPI versions in the manifests. Route options precede the handler in three-argument calls; verify hook scope, class-based error mapping and schema composition against the installed release. Further upgrades remain deliberate changes.
-- Features live in `src/modules/<feature>/`: `index.ts` the controller, `model.ts` validation schemas and
-  `service.ts` the framework-free port, only when the feature needs one. Product rules belong in `src/domains/`; SDKs in `src/adapters/`.
-  `src/main.ts` wires dependencies.
+- Features live in `src/modules/<feature>/`: `index.ts` the controller, `model.ts` HTTP validation schemas and
+  `service.ts` framework-free operations when needed. Chat keeps its contracts in `contracts.ts`; other modules
+  currently keep contracts in `service.ts`. Product rules belong in `src/domains/`; SDKs in
+  `src/adapters/`. `src/main.ts` wires dependencies.
 - Each route group accepts its ports and returns one specific `new Elysia({ name })` chain. Avoid generic
   factories that widen Eden types. `src/server/internal-api.ts` mounts groups/hooks. Each group `.use()`s the
   `authz` plugin (`src/server/authz.ts`), and every route declares one of its macros: `public: true`,

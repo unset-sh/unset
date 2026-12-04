@@ -50,7 +50,7 @@ import {
 import type { GraphPort } from "../graph/service.ts";
 import { ReportedBody } from "../reports/model.ts";
 import type { ReportPort } from "../reports/service.ts";
-import type { ChatPort } from "./service.ts";
+import type { ChatPort } from "./contracts.ts";
 
 export type ChatDeps = {
   readonly sessions: Pick<SessionsPort, "current">;

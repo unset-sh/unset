@@ -4,7 +4,7 @@ import type { ImageUploads } from "../domains/image/upload.ts";
 import type { Authorizer } from "../domains/authz/index.ts";
 import type { CardRepo } from "../domains/profile/card-repo.ts";
 import type { AccountsPort } from "../modules/account/service.ts";
-import type { ChatPort } from "../modules/chat/service.ts";
+import type { ChatPort } from "../modules/chat/contracts.ts";
 import type { ConfirmationsPort } from "../modules/confirmation/service.ts";
 import type { DiscoverabilityPort } from "../modules/discoverability/service.ts";
 import type { LibraryImagesPort, PrivateImagesPort } from "../modules/images/index.ts";

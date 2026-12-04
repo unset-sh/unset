@@ -110,7 +110,8 @@ import {
 } from "./domains/identity/index.ts";
 import { createDiscoverability } from "./domains/profile/discoverability.ts";
 import { createProfiles, createProfileVisibility } from "./domains/profile/operations.ts";
-import { chatNoticeMail, createChat } from "./modules/chat/service.ts";
+import { createChat } from "./modules/chat/service.ts";
+import { chatNoticeMail } from "./modules/chat/notices.ts";
 import { createChatAccountMaker, createChatBlocks, type Localpart } from "./domains/chat/account.ts";
 import { createSessionEnds, endingChatDevices } from "./domains/chat/session-end.ts";
 import { createNotifications } from "./modules/notifications/service.ts";
