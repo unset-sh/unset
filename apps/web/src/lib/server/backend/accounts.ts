@@ -2,10 +2,6 @@
 // generates from its routes (apps/api/internal/app.d.ts, exported as `@unset-sh/api/app`). Server-side only: the session token travels as a bearer header, never a
 // cookie, so backend's Origin rule for cookies does not apply. Backend's problem codes become catalog codes
 // here, and a backend that cannot be reached or answers out of contract is `service.unavailable`.
-// Eden Treaty 2.0.0-rc.1 (node_modules/@elysia/eden/dist/treaty2): every call answers `{ data, error }`,
-// with `error.status` and `error.value` typed per status. A fetch that fails (backend down, the deadline) does not
-// reject: it answers status 503 with the thrown error as its value, which carries no code, so it is unavailable here.
-import { treaty } from "@elysia/eden";
 import { isOwnedKind } from "../../card-board/cards.ts";
 import { AppError, type ErrorCode } from "../../errors/index.ts";
 import { CHAT_SETUP } from "../../shell/nav.ts";
@@ -18,20 +14,13 @@ import {
   type NotificationPage,
   type Passkey,
   type ProfileField,
-  type Refusal,
   type SearchField,
 } from "../accounts/index.ts";
-import type { App } from "@unset-sh/api/app";
+import { type Api, type BackendClient, type BackendTls, createBackendClient } from "./client.ts";
+import { call, type CodesOf, fieldOf, mapped, refusal } from "./responses.ts";
 
-/**
- * The problem codes a route's refusals can carry, read from the server's type, so a new or dropped code fails here.
- * `untrusted_origin` is left out: web sends the session as a bearer header and no cookie, so the server's Origin rule
- * for cookies never applies, and that answer is out of contract, unavailable like any other.
- */
-type CodesOf<Route> = Route extends { response: infer Responses }
-  ? Exclude<Extract<Responses[keyof Responses], { readonly code: string }>["code"], "untrusted_origin">
-  : never;
-type Api = App["~Routes"];
+export { type BackendTls, mutualTlsFetch } from "./client.ts";
+
 type StartCodes = CodesOf<Api["auth"]["sign-in"]["atproto"]["post"]>;
 type CompleteCodes = CodesOf<Api["auth"]["sign-in"]["atproto"]["callback"]["post"]>;
 type ProfileCodes = CodesOf<Api["me"]["profile"]["get"]> | CodesOf<Api["me"]["profile"]["patch"]>;
@@ -136,9 +125,6 @@ function documentBody(document: DocumentDraft) {
       return { ...document, content };
   }
 }
-
-const refusal = (code: ErrorCode, sessionEnded = false): Refusal =>
-  sessionEnded ? { ok: false, code, sessionEnded: true } : { ok: false, code };
 
 /**
  * The server's codes for each operation, as the catalog's. Each table names exactly the codes the server's type
@@ -435,31 +421,8 @@ const EMAIL = {
   invalid_request: "email.unavailable",
   failed: "email.unavailable",
 } as const satisfies Record<EmailCodes, ErrorCode>;
-/** The codes after which the session cannot be used again: the cookie goes and the member signs in. */
-const ENDED = new Set(["no_session", "session_ended"]);
-
-/** The problem code of a refusal, or null when the body is not one of backend's problem documents. */
-function codeOf(error: { value: unknown }): string | null {
-  const value = error.value as { code?: unknown } | null;
-  return typeof value?.code === "string" ? value.code : null;
-}
-
 const FIELDS: ReadonlySet<string> = new Set<ProfileField>(["displayName", "description"]);
 const SEARCH_FIELDS: ReadonlySet<string> = new Set<SearchField>(["title", "description"]);
-
-/** The field a refusal names (its problem's `field` member) from `fields`, or null when it names none of them. */
-function fieldOf<F extends string>(error: { value: unknown }, fields: ReadonlySet<string>): F | null {
-  const value = error.value as { field?: unknown } | null;
-  return typeof value?.field === "string" && fields.has(value.field) ? (value.field as F) : null;
-}
-
-/** A refusal for `error` from `table`, or unavailable for anything outside it. */
-function mapped(error: { value: unknown }, table: Readonly<Record<string, ErrorCode>>): Refusal {
-  const code = codeOf(error);
-  const known = code !== null && Object.hasOwn(table, code) ? table[code] : undefined;
-  if (known === undefined) throw new AppError("service.unavailable");
-  return refusal(known, code !== null && ENDED.has(code));
-}
 
 /** Whether `value` is a draft as POST /me/images answers it (apps/api src/modules/images/model.ts `DraftBody`). */
 function isDraft(value: unknown): value is ImageAnswer {
@@ -469,34 +432,6 @@ function isDraft(value: unknown): value is ImageAnswer {
   return (
     typeof id === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) && side(width) && side(height)
   );
-}
-
-/** Runs one call; anything that throws on the way (a body Eden cannot read) is `service.unavailable`, cause kept. */
-async function call<T>(run: () => Promise<T>): Promise<T> {
-  try {
-    return await run();
-  } catch (cause) {
-    if (cause instanceof AppError) throw cause;
-    throw new AppError("service.unavailable", { cause });
-  }
-}
-
-/** PEM text for mutual TLS with backend: web's client certificate and key, and the CA that signed backend's. */
-export type BackendTls = {
-  readonly cert: string;
-  readonly key: string;
-  readonly ca: string;
-};
-
-/**
- * `fetch` that shows web's certificate and trusts only `tls.ca` for backend's (Bun 1.4.5 `fetch` option `tls`,
- * bun-types globals.d.ts `BunFetchRequestInitTLS`: `ca` replaces the public CAs, and the host name is checked
- * against backend's certificate as usual).
- */
-export function mutualTlsFetch(tls: BackendTls, base: typeof fetch = fetch): typeof fetch {
-  const withTls = (input: RequestInfo | URL, init?: BunFetchRequestInit) =>
-    base(input, { ...init, tls: { cert: tls.cert, key: tls.key, ca: tls.ca } });
-  return Object.assign(withTls, { preconnect: base.preconnect });
 }
 
 /** Both session responses publish four-digit-year UTC Date.toISOString() values. Reject missing, malformed or
@@ -516,17 +451,7 @@ export function createBackendAccounts(options: {
   readonly tls?: BackendTls;
   readonly fetcher?: typeof fetch;
 }): Accounts {
-  const base = options.fetcher ?? fetch;
-  const fetcher = options.tls === undefined ? base : mutualTlsFetch(options.tls, base);
-  const api = treaty<App>(options.url, {
-    fetcher,
-    // Eden turns any string that looks like a date into a Date, a display name included, unless told not to.
-    parseDate: false,
-  });
-  const as = (token: string, deadline: AbortSignal) => ({
-    headers: { authorization: `Bearer ${token}` },
-    fetch: { signal: deadline },
-  });
+  const { api, fetcher, url, as }: BackendClient = createBackendClient(options);
 
   return {
     oauthClientMetadata: (deadline) =>
@@ -841,7 +766,7 @@ export function createBackendAccounts(options: {
     // made with the same fetch, mutual TLS included, and read against the route's own type.
     uploadImage: (token, picture, deadline) =>
       call(async () => {
-        const response = await fetcher(`${options.url.replace(/\/$/, "")}/me/images`, {
+        const response = await fetcher(`${url.replace(/\/$/, "")}/me/images`, {
           method: "POST",
           headers: {
             authorization: `Bearer ${token}`,

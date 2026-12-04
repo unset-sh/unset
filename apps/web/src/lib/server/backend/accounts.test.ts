@@ -292,7 +292,8 @@ describe("backend accounts", () => {
       seen: false,
     };
     const listed = over(200, { data: [entry], count: 1, cursor: entry.id });
-    expect(await listed.accounts.notifications(TOKEN, deadline(), 5)).toEqual({
+    const signal = deadline();
+    expect(await listed.accounts.notifications(TOKEN, signal, 5)).toEqual({
       ok: true,
       list: { entries: [entry], count: 1, more: true },
     });
@@ -302,6 +303,7 @@ describe("backend accounts", () => {
       `Bearer ${TOKEN}`,
     ]);
     expect(listed.seen[0]?.headers.has("cookie")).toBe(false);
+    expect(listed.seen[0]?.signal).toBe(signal);
     expect(await over(200, { data: [], count: 0 }).accounts.notifications(TOKEN, deadline(), 50)).toEqual({
       ok: true,
       list: { entries: [], count: 0, more: false },
@@ -310,17 +312,17 @@ describe("backend accounts", () => {
       [
         "seen",
         { upTo: entry.id },
-        (a: ReturnType<typeof over>["accounts"]) => a.markNotificationsSeen(TOKEN, deadline(), entry.id),
+        (a: ReturnType<typeof over>["accounts"]) => a.markNotificationsSeen(TOKEN, signal, entry.id),
       ],
       [
         "dismissals",
         { ids: [entry.id] },
-        (a: ReturnType<typeof over>["accounts"]) => a.dismissNotifications(TOKEN, deadline(), [entry.id]),
+        (a: ReturnType<typeof over>["accounts"]) => a.dismissNotifications(TOKEN, signal, [entry.id]),
       ],
       [
         "dismissals",
         { upTo: entry.id },
-        (a: ReturnType<typeof over>["accounts"]) => a.dismissNotificationsUpTo(TOKEN, deadline(), entry.id),
+        (a: ReturnType<typeof over>["accounts"]) => a.dismissNotificationsUpTo(TOKEN, signal, entry.id),
       ],
     ] as const;
     for (const [path, body, run] of calls) {
@@ -332,7 +334,34 @@ describe("backend accounts", () => {
         body,
       });
       expect(sent.seen[0]?.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
+      expect(sent.seen[0]?.headers.has("cookie")).toBe(false);
+      expect(sent.seen[0]?.signal).toBe(signal);
     }
+  });
+
+  test.each([
+    ["list", (a: ReturnType<typeof createBackendAccounts>, signal: AbortSignal) => a.notifications(TOKEN, signal, 5)],
+    [
+      "seen",
+      (a: ReturnType<typeof createBackendAccounts>, signal: AbortSignal) =>
+        a.markNotificationsSeen(TOKEN, signal, "00000000-0000-4000-8000-000000000001"),
+    ],
+    [
+      "dismissals_by_id",
+      (a: ReturnType<typeof createBackendAccounts>, signal: AbortSignal) =>
+        a.dismissNotifications(TOKEN, signal, ["00000000-0000-4000-8000-000000000001"]),
+    ],
+    [
+      "dismissals_up_to",
+      (a: ReturnType<typeof createBackendAccounts>, signal: AbortSignal) =>
+        a.dismissNotificationsUpTo(TOKEN, signal, "00000000-0000-4000-8000-000000000001"),
+    ],
+  ] as const)("notification_%s_transport_failure_is_unavailable", async (_operation, run) => {
+    const fetcher = Object.assign(async () => Promise.reject(new TypeError("synthetic backend unavailable")), {
+      preconnect: fetch.preconnect,
+    });
+    const accounts = createBackendAccounts({ url: "http://backend.internal:3000", fetcher });
+    await expect(run(accounts, deadline())).rejects.toThrow("service.unavailable");
   });
 
   test("notification_refusals_are_mapped_and_say_when_the_session_is_gone", async () => {
@@ -651,6 +680,81 @@ describe("backend accounts", () => {
     await expect(refused).rejects.toThrow("service.unavailable");
     await expect(down.memberOf(TOKEN, deadline())).rejects.toThrow("service.unavailable");
     expect(await down.signOut(TOKEN, deadline())).toEqual({ ok: false, code: "logout.failed" });
+  });
+
+  test("malformed_json_is_unavailable_without_exposing_the_parser_error", async () => {
+    const fetcher = Object.assign(
+      async () => new Response("{", { status: 200, headers: { "content-type": "application/json" } }),
+      { preconnect: fetch.preconnect },
+    );
+    const accounts = createBackendAccounts({ url: "http://backend.internal:3000", fetcher });
+    const refused = accounts.profile(TOKEN, deadline());
+    await expect(refused).rejects.toThrow(AppError);
+    await expect(refused).rejects.toMatchObject({ code: "service.unavailable", message: "service.unavailable" });
+  });
+
+  test("a_cancelled_request_is_unavailable_without_exposing_the_abort_reason", async () => {
+    const signal = AbortSignal.abort(new Error("synthetic backend cancellation"));
+    let received: AbortSignal | null | undefined;
+    const fetcher = Object.assign(
+      async (_input: RequestInfo | URL, init?: RequestInit) => {
+        received = init?.signal;
+        return Promise.reject(init?.signal?.reason);
+      },
+      { preconnect: fetch.preconnect },
+    );
+    const accounts = createBackendAccounts({ url: "http://backend.internal:3000", fetcher });
+    const refused = accounts.profile(TOKEN, signal);
+    await expect(refused).rejects.toThrow(AppError);
+    await expect(refused).rejects.toMatchObject({ code: "service.unavailable", message: "service.unavailable" });
+    expect(received).toBe(signal);
+  });
+
+  test("eden_and_raw_upload_share_the_supplied_tls_and_keep_their_request_options", async () => {
+    const tls = { cert: "synthetic-cert", key: "synthetic-key", ca: "synthetic-ca" };
+    const draft = { id: "0b9c4f9e-3a52-4d8e-9a7f-1c2d3e4f5a6b", width: 2560, height: 1440 };
+    const seen: (Seen & { tls: BunFetchRequestInit["tls"] })[] = [];
+    const fetcher = Object.assign(
+      async (input: RequestInfo | URL, init?: BunFetchRequestInit) => {
+        seen.push({
+          url: String(input),
+          method: init?.method ?? "GET",
+          headers: new Headers(init?.headers),
+          body: init?.body,
+          signal: init?.signal,
+          tls: init?.tls,
+        });
+        return String(input).endsWith("/me/images")
+          ? Response.json(draft, { status: 201 })
+          : Response.json({ data: [], count: 0 });
+      },
+      { preconnect: fetch.preconnect },
+    );
+    const accounts = createBackendAccounts({ url: "https://backend.invalid/", fetcher, tls });
+    const notificationSignal = deadline();
+    expect(await accounts.notifications(TOKEN, notificationSignal, 5)).toEqual({
+      ok: true,
+      list: { entries: [], count: 0, more: false },
+    });
+    const bytes = new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])], { type: "image/jpeg" });
+    const uploadSignal = deadline();
+    expect(await accounts.uploadImage(TOKEN, bytes, uploadSignal)).toEqual({ ok: true, draft });
+    expect(seen).toHaveLength(2);
+    expect(seen[0]).toMatchObject({
+      url: "https://backend.invalid/me/notifications?limit=5",
+      method: "GET",
+    });
+    expect(seen[0]?.body).toBeUndefined();
+    expect(seen[0]?.signal).toBe(notificationSignal);
+    expect(seen[1]).toMatchObject({ url: "https://backend.invalid/me/images", method: "POST" });
+    expect(seen[1]?.signal).toBe(uploadSignal);
+    expect(seen[1]?.body).toBe(bytes);
+    expect(seen[1]?.headers.get("content-type")).toBe("application/octet-stream");
+    for (const request of seen) {
+      expect(request.tls).toEqual(tls);
+      expect(request.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
+      expect(request.headers.has("cookie")).toBe(false);
+    }
   });
 
   test("a_picture_goes_as_its_bytes_with_the_bearer_and_comes_back_as_a_draft", async () => {
