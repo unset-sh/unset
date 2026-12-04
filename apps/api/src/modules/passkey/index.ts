@@ -7,7 +7,7 @@ import { authz } from "../../server/authz.ts";
 import type { Authorizer } from "../../domains/authz/index.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
-import type { ProfilesPort } from "../profile/service.ts";
+import type { ProfilesPort } from "../profile/contracts.ts";
 import type { SessionsPort } from "../session/service.ts";
 import {
   AddRefused,
@@ -24,7 +24,7 @@ import {
   RegistrationAnswer,
   RegistrationStarted,
 } from "./model.ts";
-import type { PasskeySummary, PasskeysPort } from "./service.ts";
+import type { PasskeySummary, PasskeysPort } from "./contracts.ts";
 
 export type PasskeyDeps = {
   readonly sessions: Pick<SessionsPort, "current">;

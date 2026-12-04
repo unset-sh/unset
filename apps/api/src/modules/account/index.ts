@@ -6,10 +6,10 @@ import type { Authorizer } from "../../domains/authz/index.ts";
 import { authz } from "../../server/authz.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
-import type { PasskeysPort } from "../passkey/service.ts";
+import type { PasskeysPort } from "../passkey/contracts.ts";
 import type { SessionsPort } from "../session/service.ts";
 import { DeleteRefused } from "./model.ts";
-import type { AccountsPort, MemberRecordsPort } from "./service.ts";
+import type { AccountsPort, MemberRecordsPort } from "./contracts.ts";
 
 export type AccountDeps = {
   readonly sessions: Pick<SessionsPort, "current">;

@@ -19,7 +19,7 @@ import {
 } from "../../domains/chat/ticket.ts";
 import type { DeleteChatMedia } from "../../domains/chat/media.ts";
 import type { Did } from "../../domains/identity/index.ts";
-import type { StepUp, StepUpOptions } from "../passkey/service.ts";
+import type { StepUp, StepUpOptions } from "../passkey/contracts.ts";
 import type { ChatNotice } from "./notices.ts";
 import { createChatKeyCopy } from "./key-copy.ts";
 import type {

@@ -5,8 +5,8 @@ import type { Did } from "../../domains/identity/index.ts";
 import { isAudience } from "../../domains/profile/audience.ts";
 import type { PublicCard } from "../../domains/profile/public-page.ts";
 import { cardVisibility, type Visibility } from "../../domains/profile/visibility.ts";
-import type { GraphPort } from "../graph/service.ts";
-import type { AudiencePagesPort, PrivatePagesPort } from "./service.ts";
+import type { GraphPort } from "../graph/contracts.ts";
+import type { AudiencePagesPort, PrivatePagesPort } from "./contracts.ts";
 
 export type VisibleCardsDeps = {
   readonly privatePages: PrivatePagesPort;

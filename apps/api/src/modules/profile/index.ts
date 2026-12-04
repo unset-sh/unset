@@ -6,7 +6,7 @@ import type { Authorizer } from "../../domains/authz/index.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import { cardVisibility } from "../../domains/profile/visibility.ts";
 import { DISCOVERABILITY_OFF, searchPresence } from "../../domains/profile/discoverability.ts";
-import type { DiscoverabilityPort } from "../discoverability/service.ts";
+import type { DiscoverabilityPort } from "../discoverability/contracts.ts";
 import { createVisibleCards } from "./visible-cards.ts";
 import { ALWAYS, fieldProblem, problem, UNTRUSTED_ORIGIN } from "../../server/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
@@ -25,8 +25,14 @@ import {
   WriteConflict,
   WriteFailed,
 } from "./model.ts";
-import type { AudiencePagesPort, MembersPort, PrivatePagesPort, ProfilesPort, PublicProfilesPort } from "./service.ts";
-import type { GraphPort } from "../graph/service.ts";
+import type {
+  AudiencePagesPort,
+  MembersPort,
+  PrivatePagesPort,
+  ProfilesPort,
+  PublicProfilesPort,
+} from "./contracts.ts";
+import type { GraphPort } from "../graph/contracts.ts";
 
 export type ProfileDeps = {
   readonly sessions: Pick<SessionsPort, "current">;

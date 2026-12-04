@@ -6,7 +6,7 @@ import type { Did } from "../../domains/identity/index.ts";
 import type { CardRepo } from "../../domains/profile/card-repo.ts";
 import { type PictureFiles, rehomeCards, setCardVisibility } from "../../domains/profile/card-visibility.ts";
 import type { LibraryImagesPort, PrivateImagesPort } from "../images/index.ts";
-import type { ProfilesPort } from "../profile/service.ts";
+import type { ProfilesPort } from "../profile/contracts.ts";
 import { addPicture, deletePicture, listPictures } from "../../domains/profile/pictures.ts";
 import {
   type DraftPictures,
@@ -39,7 +39,7 @@ import {
   WriteConflict,
   WriteFailed,
 } from "./model.ts";
-import type { PagesPort } from "./service.ts";
+import type { PagesPort } from "./contracts.ts";
 
 export type PageDeps = {
   readonly sessions: Pick<SessionsPort, "current">;

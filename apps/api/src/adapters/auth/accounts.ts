@@ -3,7 +3,7 @@
 // leaves this file.
 import { APIError } from "better-auth/api";
 import { ErasureIncomplete } from "../../domains/account/erasure.ts";
-import type { AccountsPort } from "../../modules/account/service.ts";
+import type { AccountsPort } from "../../modules/account/contracts.ts";
 import type { Logger } from "../../shared/log/index.ts";
 import type { Auth } from "./better-auth.ts";
 

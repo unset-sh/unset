@@ -3,15 +3,15 @@
 import type { ImageUploads } from "../domains/image/upload.ts";
 import type { Authorizer } from "../domains/authz/index.ts";
 import type { CardRepo } from "../domains/profile/card-repo.ts";
-import type { AccountsPort } from "../modules/account/service.ts";
+import type { AccountsPort } from "../modules/account/contracts.ts";
 import type { ChatPort } from "../modules/chat/contracts.ts";
-import type { ConfirmationsPort } from "../modules/confirmation/service.ts";
-import type { DiscoverabilityPort } from "../modules/discoverability/service.ts";
+import type { ConfirmationsPort } from "../modules/confirmation/contracts.ts";
+import type { DiscoverabilityPort } from "../modules/discoverability/contracts.ts";
 import type { LibraryImagesPort, PrivateImagesPort } from "../modules/images/index.ts";
 import type { NotificationsPort } from "../modules/notifications/service.ts";
-import type { PagesPort } from "../modules/page/service.ts";
-import type { PasskeysPort } from "../modules/passkey/service.ts";
-import type { ProfilesPort, PrivatePagesPort, PublicProfilesPort } from "../modules/profile/service.ts";
+import type { PagesPort } from "../modules/page/contracts.ts";
+import type { PasskeysPort } from "../modules/passkey/contracts.ts";
+import type { ProfilesPort, PrivatePagesPort, PublicProfilesPort } from "../modules/profile/contracts.ts";
 import type { SessionsPort } from "../modules/session/service.ts";
 import type { InternalApiDeps } from "./internal-api.ts";
 

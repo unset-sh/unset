@@ -1,6 +1,6 @@
 // Whether an account is an unset member, for a public page that holds no unset record yet: it signed in (its OAuth
 // grant is stored) or it holds a chat account. As `backend`, which reads both tables.
-import type { MembersPort } from "../../modules/profile/service.ts";
+import type { MembersPort } from "../../modules/profile/contracts.ts";
 import type { Pool } from "./pool.ts";
 
 export function createMembers(pool: Pool): MembersPort {

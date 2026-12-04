@@ -8,7 +8,7 @@ import { ALWAYS, problem } from "../../server/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
 import type { SessionsPort } from "../session/service.ts";
 import { BadBody, PreferencesBody, PreferencesEditBody, PreferencesFailed, PreferencesRefused } from "./model.ts";
-import type { PreferencesPort } from "./service.ts";
+import type { PreferencesPort } from "./contracts.ts";
 
 export type PreferencesDeps = {
   readonly sessions: Pick<SessionsPort, "current">;
