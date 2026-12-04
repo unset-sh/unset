@@ -11,12 +11,12 @@ import {
   type DocumentDraft,
   type EmailStatus,
   isSessionToken,
-  type NotificationPage,
   type Passkey,
   type ProfileField,
   type SearchField,
 } from "../accounts/index.ts";
 import { type Api, type BackendClient, type BackendTls, createBackendClient } from "./client.ts";
+import { createNotifications } from "./notifications.ts";
 import { call, type CodesOf, fieldOf, mapped, refusal } from "./responses.ts";
 
 export { type BackendTls, mutualTlsFetch } from "./client.ts";
@@ -82,10 +82,6 @@ type ImageCodes = CodesOf<Api["me"]["images"]["post"]>;
 type ImageAnswer = Api["me"]["images"]["post"]["response"][201];
 type DeviceCodes = CodesOf<Api["me"]["sessions"]["get"]> | CodesOf<Api["me"]["sessions"][":id"]["delete"]>;
 type AccountDeleteCodes = CodesOf<Api["me"]["account"]["delete"]>;
-type NotificationCodes =
-  | CodesOf<Api["me"]["notifications"]["get"]>
-  | CodesOf<Api["me"]["notifications"]["seen"]["post"]>
-  | CodesOf<Api["me"]["notifications"]["dismissals"]["post"]>;
 type SearchCodes = CodesOf<Api["search"]["web"]["get"]>;
 type PeopleCodes = CodesOf<Api["search"]["people"]["get"]>;
 type EmailCodes = CodesOf<Api["me"]["email"]["check"]["post"]>;
@@ -396,13 +392,6 @@ const ACCOUNT_DELETE = {
   // Web sends only the one `records` value the route takes, so it never gets this.
   invalid_request: "account.unavailable",
 } as const satisfies Record<AccountDeleteCodes, ErrorCode>;
-const NOTIFICATIONS = {
-  no_session: "login.session_ended",
-  forbidden: "notifications.forbidden",
-  authorization_unavailable: "notifications.unavailable",
-  invalid_request: "http.bad_request",
-  failed: "notifications.unavailable",
-} as const satisfies Record<NotificationCodes, ErrorCode>;
 const SEARCH = {
   no_session: "login.session_ended",
   search_unavailable: "search.unavailable",
@@ -451,7 +440,8 @@ export function createBackendAccounts(options: {
   readonly tls?: BackendTls;
   readonly fetcher?: typeof fetch;
 }): Accounts {
-  const { api, fetcher, url, as }: BackendClient = createBackendClient(options);
+  const client: BackendClient = createBackendClient(options);
+  const { api, fetcher, url, as } = client;
 
   return {
     oauthClientMetadata: (deadline) =>
@@ -1006,50 +996,7 @@ export function createBackendAccounts(options: {
         return { ok: true };
       }),
 
-    notifications: (token, deadline, limit) =>
-      call(async () => {
-        const result = await api.me.notifications.get({
-          query: { limit },
-          ...as(token, deadline),
-        });
-        if (result.error) return mapped(result.error, NOTIFICATIONS);
-        const entries = result.data.data.map((entry) => ({
-          id: entry.id,
-          reason: entry.reason,
-          topic: entry.topic,
-          sentAt: entry.sentAt,
-          seen: entry.seen,
-        }));
-        return {
-          ok: true,
-          list: {
-            entries,
-            count: result.data.count,
-            more: result.data.cursor !== undefined,
-          } satisfies NotificationPage,
-        };
-      }),
-
-    markNotificationsSeen: (token, deadline, upTo) =>
-      call(async () => {
-        const result = await api.me.notifications.seen.post({ upTo }, as(token, deadline));
-        if (result.error) return mapped(result.error, NOTIFICATIONS);
-        return { ok: true };
-      }),
-
-    dismissNotifications: (token, deadline, ids) =>
-      call(async () => {
-        const result = await api.me.notifications.dismissals.post({ ids: [...ids] }, as(token, deadline));
-        if (result.error) return mapped(result.error, NOTIFICATIONS);
-        return { ok: true };
-      }),
-
-    dismissNotificationsUpTo: (token, deadline, upTo) =>
-      call(async () => {
-        const result = await api.me.notifications.dismissals.post({ upTo }, as(token, deadline));
-        if (result.error) return mapped(result.error, NOTIFICATIONS);
-        return { ok: true };
-      }),
+    ...createNotifications(client),
 
     searchWeb: (token, deadline, query) =>
       call(async () => {
