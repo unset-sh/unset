@@ -12,19 +12,7 @@
   import { isErrorCode, messageOf } from "#lib/errors/index.ts";
   import { CARD_TYPES, type CardSize, type Surface } from "@unset-sh/card-grid";
   import type { OwnedCard, PublicCard } from "#lib/card-board/cards.ts";
-  import {
-    type ArticleContent,
-    type CodeContent,
-    CONTACT_LIMITS,
-    type ItemContent,
-    LINKS_LIMITS,
-    PICTURES_LIMITS,
-    PROJECTS_LIMITS,
-    SKILLS_LIMITS,
-    withPicturesShow,
-    withProjectsShow,
-    withShow,
-  } from "#lib/card-board/content.ts";
+  import type { CodeContent, ItemContent } from "#lib/card-board/content.ts";
   import type { Gesture } from "#lib/card-board/drag.ts";
   import {
     LibraryFile,
@@ -39,6 +27,7 @@
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import CardBoard from "#lib/components/profile/card-board.svelte";
   import EditorCardBody from "#lib/components/profile/editor-card-body.svelte";
+  import { contentActions } from "#lib/components/profile/editor-content-actions.ts";
   import EditorSaveBar from "#lib/components/profile/editor-save-bar.svelte";
   import ProfileCard from "#lib/components/profile/cards/profile-card.svelte";
   import { NEW_TAB_NOTE } from "#lib/components/profile/cards/bodies.ts";
@@ -50,13 +39,8 @@
     type CardPrivacy,
     levelName,
     cardContribution,
-    type ItemsActions,
     cardGroups,
-    LINKS_SHOW_OPTIONS,
-    PICTURES_SHOW_OPTIONS,
-    PROJECTS_SHOW_OPTIONS,
     PRIVACY_NAMES,
-    showChoices,
     SURFACE_NAMES,
   } from "#lib/components/profile/card-actions.ts";
   import CardMenu from "#lib/components/profile/card-menu.svelte";
@@ -999,71 +983,20 @@
           }),
       // Only a text card has words to open as Markdown.
       ...(draft.card.kind === "text" ? { onmarkdown: (from: "words" | "file") => editMarkdown(draft, from) } : {}),
-      ...contentActions(draft),
+      ...contentActions(draft.content, {
+        openForm: (which) => openForm(draft, which, true),
+        editCode: () => editCode(draft),
+        addPicture: () => {
+          selected = draft.id;
+          document.getElementById(pictureFileId({ id: cellId(draft) }))?.click();
+        },
+        changeContent: (content, change) => changeContent(draft, content, change),
+        addingPicture: addingTo.has(draft.id),
+      }),
       onnote: (message: string) => void announce(message),
       cell: cellId(draft),
       closeFocus: takeFocusAfterMenu,
     };
-  }
-  /**
-   * A card's menu rows for what it holds: "Edit code…" or "Edit article…" for a card with one form, else its items'.
-   */
-  function contentActions(draft: Draft): Pick<CardActions, "items" | "edit"> {
-    const { content } = draft;
-    if (content === null) return {};
-    if (content.kind === "code") return { edit: { label: "Edit code…", onedit: () => editCode(draft) } };
-    if (content.kind === "article") return { edit: { label: "Edit article…", onedit: () => openForm(draft, 0, true) } };
-    return { items: itemsActions(draft, content) };
-  }
-
-  /**
-   * A card's menu rows for its items: add one (a link, a button, a skill, a project), and how a links, projects or
-   * pictures card shows them. A card that has as many as it can take keeps the row, disabled.
-   */
-  function itemsActions(draft: Draft, content: Exclude<ItemContent, CodeContent | ArticleContent>): ItemsActions {
-    const add = (label: string, canAdd: boolean) => ({ label, canAdd, onadd: () => openForm(draft, "add", true) });
-    switch (content.kind) {
-      case "contact":
-        return { add: add("Add button", content.buttons.length < CONTACT_LIMITS.buttons) };
-      case "skills":
-        return { add: add("Add skill", content.items.length < SKILLS_LIMITS.items) };
-      case "projects":
-        return {
-          add: add("Add project", content.items.length < PROJECTS_LIMITS.items),
-          show: showChoices(PROJECTS_SHOW_OPTIONS, content.show ?? "full", (show) =>
-            changeContent(draft, withProjectsShow(content, show), {
-              message: `Projects shown ${show === "full" ? "with descriptions" : "as titles only"}`,
-            }),
-          ),
-        };
-      case "pictures":
-        // Its add row clicks the card's file field in the row's own select handler, so the browser still counts the
-        // member's action and opens the chooser (pictures-body.svelte); the file goes to web's POST /me/images.
-        return {
-          add: {
-            label: "Add picture",
-            canAdd: content.images.length < PICTURES_LIMITS.images && !addingTo.has(draft.id),
-            onadd: () => {
-              selected = draft.id;
-              document.getElementById(pictureFileId({ id: cellId(draft) }))?.click();
-            },
-          },
-          show: showChoices(PICTURES_SHOW_OPTIONS, content.show ?? "carousel", (show) =>
-            changeContent(draft, withPicturesShow(content, show), {
-              message: `Pictures shown as ${show === "one" ? "one picture" : `a ${show}`}`,
-            }),
-          ),
-        };
-      case "links":
-        return {
-          add: add("Add link", content.items.length < LINKS_LIMITS.items),
-          show: showChoices(LINKS_SHOW_OPTIONS, content.show ?? "list", (show) =>
-            changeContent(draft, withShow(content, show), {
-              message: `Links shown as ${show === "list" ? "a list" : "icons"}`,
-            }),
-          ),
-        };
-    }
   }
 
   /** The cell's right-click menu, Shift+F10 and the menu key included, as an attachment spread with its attributes. */
