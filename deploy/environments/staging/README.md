@@ -90,6 +90,7 @@ Do not put secrets in `staging.env`, shell arguments, Compose values or captured
 | `openfga-db-password`                                                 | OpenFGA database-role password; matches its datastore URI                                               |
 | `pg-migrator-password`                                                | Product database owner's password, at least 16 bytes                                                    |
 | `pg-backend-password`, `pg-backend-auth-password`, `pg-door-password` | Separate runtime-role passwords (`pg-door-password`: the chat door); printable ASCII, at least 16 bytes |
+| `pg-indexer-password`                                                 | Indexer runtime-role password; printable ASCII, at least 16 bytes; required by product migration        |
 | `openfga-config.yaml`                                                 | OpenFGA datastore URI and preshared-key configuration, described below                                  |
 | `openfga-key`                                                         | The same preshared key for API and first-boot administration, at least 16 bytes                         |
 | `better-auth-secret`                                                  | Application-session signing secret, at least 32 bytes                                                   |
@@ -189,25 +190,64 @@ before relying on that gate. Do not require public client certificates on the me
 
 ## Deploy through Coolify
 
-The "Deploy to Staging" workflow (`.github/workflows/deploy-staging.yml`) writes `UNSET_COMMIT`,
-`API_IMAGE_DIGEST` and `WEB_IMAGE_DIGEST` into the Coolify application, starts its deploy and waits. Everything
-else is set in Coolify once and stays. This is the one-time setup; none of it has been verified on Coolify yet.
+The "Deploy to Staging" workflow (`.github/workflows/deploy-staging.yml`) first pins the Coolify
+application's `git_commit_sha` to the selected image source commit. It then writes `UNSET_COMMIT`,
+`API_IMAGE_DIGEST` and `WEB_IMAGE_DIGEST`, starts the deploy and waits. If Coolify rejects the source
+update, the workflow stops before updating variables or starting a deployment. The Compose file and
+repository scripts therefore come from the same commit as the selected images, rather than a moving
+branch HEAD. A later manual Coolify deploy retains that pinned commit until the workflow updates it.
+Configure the remaining settings once. This setup targets Coolify 4.7.10; a successful live deployment
+still needs the checks in [Verify and recover](#verify-and-recover).
 
-- **Application:** Docker Compose build pack from this repository's `staging` branch, compose file
-  `deploy/environments/staging/compose.yaml`. Coolify's [compose guide](https://coolify.io/docs/applications/builds/docker-compose)
-  does not mention `extends`, `!override`, file-backed `secrets:` or `internal: true` networks. Use "Raw (deploy
-  file as-is)" so Coolify leaves networks and labels alone, and read the first deployment's rendered file before
-  trusting it. A one-shot service needs `restart: "no"`, which `migrate` has: Coolify sets
-  `restart: unless-stopped` on a service without one.
+Coolify's YAML loader rejects the `!override` tags in the canonical [compose.yaml](compose.yaml), even in
+raw mode. Use the generated [compose.coolify.yaml](compose.coolify.yaml), which resolves `extends` and
+Compose overrides before Coolify reads it. Edit the canonical configuration, then regenerate and check
+its adapter from the repository root:
+
+```sh
+python3 deploy/environments/staging/generate-coolify.py
+python3 deploy/environments/staging/generate-coolify.py --check
+```
+
+The generator requires Python 3 and Docker Compose. It leaves environment references unresolved and
+checks semantic equivalence, including bootstrap services. Commit the generated file alongside source
+changes. Its repository bind mounts are relative to the repository root, where Coolify writes its working
+`docker-compose.yaml`; it is not a replacement for the canonical file in the manual commands above.
+
+Set these application options before loading the Compose file:
+
+| Setting                         | Value                                               |
+| ------------------------------- | --------------------------------------------------- |
+| Build pack                      | Docker Compose                                      |
+| Repository and branch           | This repository, `staging`                          |
+| Base directory                  | `/`                                                 |
+| Docker Compose location         | `/deploy/environments/staging/compose.coolify.yaml` |
+| Raw Compose deployment          | On                                                  |
+| Preserve repository             | On                                                  |
+| Custom build and start commands | Leave unset                                         |
+
+Raw mode preserves the reviewed networks and the `unset-staging` project name. **Preserve repository**
+keeps the checked-in Postgres init scripts and service configuration available for bind mounts. The adapter explicitly retains the existing `unset-staging_postgres-data` volume name and staging
+network names. Before the first deployment, inspect the loaded file and confirm these names, internal
+network isolation and bind sources. Do not rename or remove the existing database volume to adopt Coolify.
+
+Both `migrate` and `openfga-migrate` set `restart: "no"`. They must exit successfully before their dependent
+services start; a successful exited migration container is expected. Provision `pg-indexer-password` before
+deploying: the product migration synchronizes every role in its roster, including indexer, even though this
+stack does not run an indexer service.
+
+Complete these prerequisites:
+
 - **Variables to set in Coolify (not written by the workflow):** `STAGING_SECRETS_DIR`, `ACME_EMAIL`,
   `ACME_STORAGE_DIR`, `ACME_CA_SERVER` (optional), `OPENFGA_STORE_ID` and `OPENFGA_MODEL_ID`. The workflow
   owns the other three. Compose refuses to start while a required one is empty.
-- **On the Coolify server, by hand:** the secret files under `STAGING_SECRETS_DIR` (table above), the ACME
-  directory, the `unset-staging-connector` network with the Pangolin connector attached, and a `docker login
-ghcr.io` with a read-only token for the private staging images. Coolify keeps no registry token of its own.
-- **First boot:** run the commands in [Initialize and start](#initialize-and-start) once, in that order, on the
-  server. Store and model IDs go into the Coolify variables before the first workflow run. Later deploys only
-  change the three digest/commit variables.
+- **On the Coolify server, by hand:** the secret files under `STAGING_SECRETS_DIR` (table above), the existing
+  persistent ACME directory, the `unset-staging-connector` network with the Pangolin connector attached, and
+  `docker login ghcr.io` with a read-only token for private staging images.
+- **First boot only:** run [Initialize and start](#initialize-and-start) once, in that order, on the server.
+  Put the store and model IDs in Coolify before the first workflow run. When adopting an existing deployment,
+  reuse its IDs and ACME directory; do not create another OpenFGA store. Later workflow deploys update the source pin and the three
+  digest/commit variables.
 - **GitHub:** the `COOLIFY_TOKEN` secret (deploy and write permissions) in the `staging` environment.
 
 ## Verify and recover
