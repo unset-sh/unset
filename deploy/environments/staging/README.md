@@ -190,8 +190,12 @@ before relying on that gate. Do not require public client certificates on the me
 
 ## Deploy through Coolify
 
-The "Deploy to Staging" workflow (`.github/workflows/deploy-staging.yml`) writes `UNSET_COMMIT`,
-`API_IMAGE_DIGEST` and `WEB_IMAGE_DIGEST` into the Coolify application, starts its deploy and waits.
+The "Deploy to Staging" workflow (`.github/workflows/deploy-staging.yml`) first pins the Coolify
+application's `git_commit_sha` to the selected image source commit. It then writes `UNSET_COMMIT`,
+`API_IMAGE_DIGEST` and `WEB_IMAGE_DIGEST`, starts the deploy and waits. If Coolify rejects the source
+update, the workflow stops before updating variables or starting a deployment. The Compose file and
+repository scripts therefore come from the same commit as the selected images, rather than a moving
+branch HEAD. A later manual Coolify deploy retains that pinned commit until the workflow updates it.
 Configure the remaining settings once. This setup targets Coolify 4.7.10; a successful live deployment
 still needs the checks in [Verify and recover](#verify-and-recover).
 
@@ -242,7 +246,7 @@ Complete these prerequisites:
   `docker login ghcr.io` with a read-only token for private staging images.
 - **First boot only:** run [Initialize and start](#initialize-and-start) once, in that order, on the server.
   Put the store and model IDs in Coolify before the first workflow run. When adopting an existing deployment,
-  reuse its IDs and ACME directory; do not create another OpenFGA store. Later deploys change the three
+  reuse its IDs and ACME directory; do not create another OpenFGA store. Later workflow deploys update the source pin and the three
   digest/commit variables.
 - **GitHub:** the `COOLIFY_TOKEN` secret (deploy and write permissions) in the `staging` environment.
 
