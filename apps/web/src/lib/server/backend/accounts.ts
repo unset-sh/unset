@@ -18,6 +18,7 @@ import {
 import { type Api, type BackendClient, type BackendTls, createBackendClient } from "./client.ts";
 import { createNotifications } from "./notifications.ts";
 import { call, type CodesOf, fieldOf, mapped, refusal } from "./responses.ts";
+import { createSearch } from "./search.ts";
 
 export { type BackendTls, mutualTlsFetch } from "./client.ts";
 
@@ -82,8 +83,6 @@ type ImageCodes = CodesOf<Api["me"]["images"]["post"]>;
 type ImageAnswer = Api["me"]["images"]["post"]["response"][201];
 type DeviceCodes = CodesOf<Api["me"]["sessions"]["get"]> | CodesOf<Api["me"]["sessions"][":id"]["delete"]>;
 type AccountDeleteCodes = CodesOf<Api["me"]["account"]["delete"]>;
-type SearchCodes = CodesOf<Api["search"]["web"]["get"]>;
-type PeopleCodes = CodesOf<Api["search"]["people"]["get"]>;
 type EmailCodes = CodesOf<Api["me"]["email"]["check"]["post"]>;
 
 /** A save's entry as the request's body takes it, a content entry's list copied into one the body may own. */
@@ -392,18 +391,6 @@ const ACCOUNT_DELETE = {
   // Web sends only the one `records` value the route takes, so it never gets this.
   invalid_request: "account.unavailable",
 } as const satisfies Record<AccountDeleteCodes, ErrorCode>;
-const SEARCH = {
-  no_session: "login.session_ended",
-  search_unavailable: "search.unavailable",
-  invalid_request: "http.bad_request",
-  failed: "search.unavailable",
-} as const satisfies Record<SearchCodes, ErrorCode>;
-const PEOPLE = {
-  no_session: "login.session_ended",
-  search_unavailable: "people.unavailable",
-  invalid_request: "http.bad_request",
-  failed: "people.unavailable",
-} as const satisfies Record<PeopleCodes, ErrorCode>;
 const EMAIL = {
   no_session: "login.session_ended",
   pds_unreachable: "email.unavailable",
@@ -997,32 +984,6 @@ export function createBackendAccounts(options: {
       }),
 
     ...createNotifications(client),
-
-    searchWeb: (token, deadline, query) =>
-      call(async () => {
-        const result = await api.search.web.get({
-          query: { q: query },
-          ...as(token, deadline),
-        });
-        if (result.error) return mapped(result.error, SEARCH);
-        return {
-          ok: true,
-          results: result.data.data.map((r) => ({
-            title: r.title,
-            url: r.url,
-            snippet: r.snippet,
-          })),
-        };
-      }),
-
-    searchPeople: (token, deadline, query) =>
-      call(async () => {
-        const result = await api.search.people.get({
-          query: query === null ? {} : { q: query },
-          ...as(token, deadline),
-        });
-        if (result.error) return mapped(result.error, PEOPLE);
-        return { ok: true, results: result.data.data };
-      }),
+    ...createSearch(client),
   };
 }
