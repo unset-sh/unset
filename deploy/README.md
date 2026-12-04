@@ -62,6 +62,28 @@ running. It mounts the secret files from `~/.unset/local` read-only and never re
 project's Mailpit is up (network `unset-local_mail`), it also sends the API's confirmation codes there; read them at
 `http://127.0.0.1:8025`.
 
+## Run the real-PDS check
+
+From the repository root, `bun run check` runs the standard product checks and unit/integration tests using
+the disposable services in the root `compose.yaml`. That stack does not include a PDS. The separate
+[`check:pds` scenario](environments/chatbrowser/space-copy.check.ts) verifies key-copy storage, replacement
+and removal in a member's private space against a real PDS; a passing root check does not verify this scenario.
+
+Run it after owner-authorized setup of the [chat browser environment](environments/chatbrowser/compose.yaml),
+including its PDS/PLC services, TLS proxy, lexicon bootstrap and an API image built from the current checkout.
+The `pds-setup` service supplies the existing PDS admin credential and trusted CA on the environment's `pds`
+network. The scenario creates a test account there. From `deploy/environments/chatbrowser`:
+
+```sh
+UNSET_COMMIT="$(git rev-parse HEAD)" docker compose run --rm -T --entrypoint bun \
+  -v "$PWD/space-copy.check.ts:/app/deploy/environments/chatbrowser/space-copy.check.ts:ro" \
+  -w /app pds-setup run --shell=bun check:pds
+```
+
+This runs the root `check:pds` script inside the API image; `--shell=bun` supports its distroless runtime.
+The check fails if its required environment is unavailable. It does not provision that environment or skip its
+assertions. Record its result separately from the root checks.
+
 ## Run web on this machine
 
 Web binds to `127.0.0.1` by default. For local server development, build web and use its direct loopback URL:
