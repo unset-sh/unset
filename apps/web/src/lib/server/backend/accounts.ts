@@ -3,9 +3,9 @@
 // cookie, so backend's Origin rule for cookies does not apply. Backend's problem codes become catalog codes
 // here, and a backend that cannot be reached or answers out of contract is `service.unavailable`.
 import { AppError, type ErrorCode } from "../../errors/index.ts";
-import { CHAT_SETUP } from "../../shell/nav.ts";
 import { type Accounts, type Device, type EmailStatus, isSessionToken, type Passkey } from "../accounts/index.ts";
 import { createCards } from "./cards.ts";
+import { createChat } from "./chat.ts";
 import { type Api, type BackendClient, type BackendTls, createBackendClient } from "./client.ts";
 import { createNotifications } from "./notifications.ts";
 import { createPictures } from "./pictures.ts";
@@ -37,10 +37,6 @@ type ConfirmCodes =
   | CodesOf<Api["me"]["security-email"]["delete"]>
   | CodesOf<Api["me"]["confirmation-codes"]["post"]>
   | CodesOf<Api["me"]["confirmations"]["post"]>;
-type ChatTicketCodes = CodesOf<Api["me"]["chat"]["tickets"]["post"]>;
-type ChatPasskeyCodes =
-  CodesOf<Api["me"]["chat"]["passkeys"]["get"]> | CodesOf<Api["me"]["chat"]["passkeys"][":id"]["delete"]>;
-type ChatHistoryCodes = CodesOf<Api["me"]["chat"]["history"]["delete"]>;
 type DeviceCodes = CodesOf<Api["me"]["sessions"]["get"]> | CodesOf<Api["me"]["sessions"][":id"]["delete"]>;
 type AccountDeleteCodes = CodesOf<Api["me"]["account"]["delete"]>;
 type EmailCodes = CodesOf<Api["me"]["email"]["check"]["post"]>;
@@ -99,36 +95,6 @@ const CONFIRM = {
   mail_failed: "security.mail_failed",
   failed: "security.unavailable",
 } as const satisfies Record<ConfirmCodes, ErrorCode>;
-const CHAT_TICKET = {
-  no_session: "login.session_ended",
-  passkey_required: "security.passkey_required",
-  passkey_missing: "security.passkey_missing",
-  chat_closed: "chat.closed",
-  chat_unavailable: "chat.unavailable",
-  // web checks the state's form before asking, so either is the API out of step: chat cannot open now.
-  invalid_request: "chat.unavailable",
-  failed: "chat.unavailable",
-} as const satisfies Record<ChatTicketCodes, ErrorCode>;
-const CHAT_PASSKEY = {
-  no_session: "login.session_ended",
-  passkey_required: "security.passkey_required",
-  not_found: "security.not_found",
-  // web sends only an id the list gave, so a refused one is the passkey gone.
-  invalid_request: "security.not_found",
-  chat_unavailable: "chat.unavailable",
-  failed: "chat.unavailable",
-} as const satisfies Record<ChatPasskeyCodes, ErrorCode>;
-const CHAT_HISTORY = {
-  no_session: "login.session_ended",
-  passkey_required: "security.passkey_required",
-  // Only a passkey confirms this, so a member with other ways but no passkey is told to add one.
-  passkey_missing: "chat.history_needs_passkey",
-  not_found: "chat.no_history",
-  // web sends no body, so a refused request is the API out of step: chat cannot do it now.
-  invalid_request: "chat.unavailable",
-  chat_unavailable: "chat.unavailable",
-  failed: "chat.unavailable",
-} as const satisfies Record<ChatHistoryCodes, ErrorCode>;
 const DEVICE = {
   no_session: "login.session_ended",
   forbidden: "devices.forbidden",
@@ -377,27 +343,6 @@ export function createBackendAccounts(options: {
         return { ok: true };
       }),
 
-    chatTicket: (token, state, flags, deadline) =>
-      call(async () => {
-        const result = await api.me.chat.tickets.post({ state, ...flags }, as(token, deadline));
-        if (result.error) return mapped(result.error, CHAT_TICKET);
-        return { ok: true, ticket: result.data.ticket };
-      }),
-
-    // The count never fails a page: any refusal, a malformed answer or a backend that is down is "not known".
-    chatCount: async (token, deadline) => {
-      const result = await api.me.chat.count.get(as(token, deadline)).catch(() => null);
-      const unread: unknown = result?.data?.unread;
-      return Number.isSafeInteger(unread) && (unread as number) >= 0 ? (unread as number) : null;
-    },
-
-    // The reminder never fails a page either: any refusal, an unknown state or a backend that is down is "not known".
-    chatSetup: async (token, deadline) => {
-      const result = await api.me.chat.setup.get(as(token, deadline)).catch(() => null);
-      const state: unknown = result?.data?.state;
-      return CHAT_SETUP.find((known) => known === state) ?? null;
-    },
-
     devices: (token, deadline) =>
       call(async () => {
         const result = await api.me.sessions.get(as(token, deadline));
@@ -412,27 +357,6 @@ export function createBackendAccounts(options: {
       call(async () => {
         const result = await api.me.sessions({ id }).delete(undefined, as(token, deadline));
         if (result.error) return mapped(result.error, DEVICE);
-        return { ok: true };
-      }),
-
-    chatPasskeys: (token, deadline) =>
-      call(async () => {
-        const result = await api.me.chat.passkeys.get(as(token, deadline));
-        if (result.error) return mapped(result.error, CHAT_PASSKEY);
-        return { ok: true, passkeys: result.data.data };
-      }),
-
-    removeChatPasskey: (token, id, deadline) =>
-      call(async () => {
-        const result = await api.me.chat.passkeys({ id }).delete(undefined, as(token, deadline));
-        if (result.error) return mapped(result.error, CHAT_PASSKEY);
-        return { ok: true };
-      }),
-
-    deleteChatHistory: (token, deadline) =>
-      call(async () => {
-        const result = await api.me.chat.history.delete(undefined, as(token, deadline));
-        if (result.error) return mapped(result.error, CHAT_HISTORY);
         return { ok: true };
       }),
 
@@ -452,5 +376,6 @@ export function createBackendAccounts(options: {
     ...createCards(client),
     ...createProfile(client),
     ...createRelationships(client),
+    ...createChat(client),
   };
 }
