@@ -37,9 +37,9 @@
   import AddCardDialog from "#lib/components/profile/add-card-dialog.svelte";
   import BoardHandles from "#lib/components/profile/board-handles.svelte";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
-  import IconButton from "#lib/components/icon-button.svelte";
   import CardBoard from "#lib/components/profile/card-board.svelte";
   import EditorCardBody from "#lib/components/profile/editor-card-body.svelte";
+  import EditorSaveBar from "#lib/components/profile/editor-save-bar.svelte";
   import ProfileCard from "#lib/components/profile/cards/profile-card.svelte";
   import { NEW_TAB_NOTE } from "#lib/components/profile/cards/bodies.ts";
   import { type ItemEditor, itemId, pictureFileId } from "#lib/components/profile/cards/item-editor.ts";
@@ -62,10 +62,8 @@
   import CardMenu from "#lib/components/profile/card-menu.svelte";
   import MarkdownDialog from "#lib/components/profile/markdown-dialog.svelte";
   import ProfileHeader from "#lib/components/profile/profile-header.svelte";
-  import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import * as AlertDialog from "@unset-sh/ui/components/ui/alert-dialog/index.js";
   import { Badge } from "@unset-sh/ui/components/ui/badge/index.js";
-  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import { Kbd } from "@unset-sh/ui/components/ui/kbd/index.js";
   import type { WordsActions } from "#lib/components/markdown-body/index.ts";
   import { offerPageAction } from "#lib/shell/commands.ts";
@@ -1210,127 +1208,36 @@
       </CardBoard>
     {/if}
     {#if showNotice}
-      <!-- Room at the page's end, so the last row of cards and their handles scroll clear of the bar. -->
-      <div aria-hidden="true" class="h-(--save-bar-space)"></div>
-      <!-- A bar that floats at the bottom of the window, so it is in view wherever the member is on the page. It
-           slides in (tw-animate-css 1.4.0 animate-in and slide-in-from-bottom), and appears at once when motion is
-           unwelcome (Tailwind's motion-reduce variant, prefers-reduced-motion: reduce). -->
-      <div
-        id="save-bar"
-        class="fixed inset-x-0 bottom-5 z-10 mx-auto w-[min(36rem,calc(100vw-1.5rem))] animate-in duration-250 slide-in-from-bottom motion-reduce:animate-none"
-        bind:offsetHeight={barHeight}
+      <EditorSaveBar
+        status={{
+          tooLarge,
+          sessionEnded,
+          signInAgain,
+          canUndo,
+          unsaved,
+          dirty,
+          saved,
+          saveDisabled: changed.length === 0 || saving !== null,
+          failure,
+          undoTitle: undoable?.what ?? null,
+          unwritten,
+        }}
+        bind:barHeight
+        {saveKeys}
+        {undo}
+        {discard}
+        confirmDiscard={() => (confirmingDiscard = true)}
       >
-        {#if tooLarge || sessionEnded || signInAgain || failure !== ""}
-          <Alert.Root id="save-notice" tabindex={-1} data-tone="danger" data-elevated>
-            <Alert.Title>Not saved</Alert.Title>
-            <Alert.Description>
-              {#if tooLarge}
-                That is too large to save at once. Shorten a card, then save again. Your words are still here.
-              {:else if sessionEnded}
-                That sign-in ended. <a href={resolve("/login")}>Sign in</a> again. Your words are still here.
-              {:else if signInAgain}
-                Your sign-in is from before pictures could be added. <a href={resolve("/login")}>Sign in</a> again, then save.
-              {:else}
-                {failure}
-              {/if}
-            </Alert.Description>
-            <Alert.Action>
-              <!-- A card deleted after the failure can still come back. -->
-              {#if canUndo}
-                <IconButton
-                  type="button"
-                  variant="outline"
-                  size="icon-xs"
-                  icon="tabler:arrow-back-up"
-                  label="Undo"
-                  onclick={undo}
-                />
-              {/if}
-              <IconButton
-                type="button"
-                variant="outline"
-                size="icon-xs"
-                icon="delete"
-                label="Discard changes"
-                onclick={() => (confirmingDiscard = true)}
-              />
-              {@render saveButton(changed.length === 0 || saving !== null)}
-            </Alert.Action>
-          </Alert.Root>
-        {:else if unsaved || canUndo}
-          <Alert.Root id="save-notice" tabindex={-1} role="group" data-tone="warning" data-elevated>
-            <Alert.Title>{canUndo && undoable !== null ? undoable.what : "Unsaved changes"}</Alert.Title>
-            <Alert.Description>
-              {#if unwritten.length > 0}
-                <ul>
-                  {#each unwritten as line (line)}<li>{line}</li>{/each}
-                </ul>
-                Your changes are still here.
-              {:else if unsaved}
-                Your page has changes to save.
-              {:else}
-                Nothing to save.
-              {/if}
-            </Alert.Description>
-            <Alert.Action>
-              {#if canUndo}
-                <IconButton
-                  type="button"
-                  variant="outline"
-                  size="icon-xs"
-                  icon="tabler:arrow-back-up"
-                  label="Undo"
-                  onclick={undo}
-                />
-              {/if}
-              {#if unsaved}
-                <IconButton
-                  type="button"
-                  variant="outline"
-                  size="icon-xs"
-                  icon="delete"
-                  label="Discard changes"
-                  onclick={() => (confirmingDiscard = true)}
-                />
-                {@render saveButton(saving !== null)}
-              {/if}
-            </Alert.Action>
-          </Alert.Root>
-        {:else if dirty}
-          <Alert.Root id="save-notice" tabindex={-1} role="group" data-tone="info" data-elevated>
-            <Alert.Title>Nothing to save</Alert.Title>
-            <Alert.Description>An empty card isn't saved, and emptying a card doesn't remove it.</Alert.Description>
-            <Alert.Action>
-              <IconButton
-                type="button"
-                variant="outline"
-                size="icon-xs"
-                icon="delete"
-                label="Discard changes"
-                onclick={discard}
-              />
-            </Alert.Action>
-          </Alert.Root>
-        {:else if saved}
-          <Alert.Root id="save-notice" tabindex={-1} role="group" data-tone="success" data-elevated>
-            <Alert.Title>Saved</Alert.Title>
-            <Alert.Description
-              >Your page is live at <a href={resolve("/(app)/@[actor=actor]", { actor: owner })}
-                >{page.url.host}/@{page.params.actor}</a
-              >.</Alert.Description
-            >
-          </Alert.Root>
-        {/if}
-      </div>
+        {#snippet loginLink()}
+          <a href={resolve("/login")}>Sign in</a>
+        {/snippet}
+        {#snippet publicLink()}
+          <a href={resolve("/(app)/@[actor=actor]", { actor: owner })}>{page.url.host}/@{page.params.actor}</a>
+        {/snippet}
+      </EditorSaveBar>
     {/if}
   </form>
 {/if}
-
-{#snippet saveButton(disabled: boolean)}
-  <Button type="submit" size="xs" {disabled} aria-keyshortcuts="Control+S Meta+S"
-    >Save <Kbd aria-hidden="true">{saveKeys}</Kbd></Button
-  >
-{/snippet}
 
 <svelte:document onpointerdown={deselectOutside} />
 <svelte:window
