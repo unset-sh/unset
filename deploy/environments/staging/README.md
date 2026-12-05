@@ -231,6 +231,11 @@ keeps the checked-in Postgres init scripts and service configuration available f
 network names. Before the first deployment, inspect the loaded file and confirm these names, internal
 network isolation and bind sources. Do not rename or remove the existing database volume to adopt Coolify.
 
+Coolify's security validator also rejects environment-variable expressions in bind-mount sources.
+Traefik therefore mounts the existing `/var/lib/unset-staging/acme-production-20261203` directory through
+a concrete path in Compose. `ACME_STORAGE_DIR` no longer overrides it. Retain that directory and its
+permissions; this change does not move or recreate the existing ACME account, certificates or private keys.
+
 Both `migrate` and `openfga-migrate` set `restart: "no"`. They must exit successfully before their dependent
 services start; a successful exited migration container is expected. Provision `pg-indexer-password` before
 deploying: the product migration synchronizes every role in its roster, including indexer, even though this
@@ -239,7 +244,7 @@ stack does not run an indexer service.
 Complete these prerequisites:
 
 - **Variables to set in Coolify (not written by the workflow):** `STAGING_SECRETS_DIR`, `ACME_EMAIL`,
-  `ACME_STORAGE_DIR`, `ACME_CA_SERVER` (optional), `OPENFGA_STORE_ID` and `OPENFGA_MODEL_ID`. The workflow
+  `ACME_CA_SERVER` (optional), `OPENFGA_STORE_ID` and `OPENFGA_MODEL_ID`. The workflow
   owns the other three. Compose refuses to start while a required one is empty.
 - **On the Coolify server, by hand:** the secret files under `STAGING_SECRETS_DIR` (table above), the existing
   persistent ACME directory, the `unset-staging-connector` network with the Pangolin connector attached, and

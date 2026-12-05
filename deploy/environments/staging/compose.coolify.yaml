@@ -499,7 +499,7 @@ services:
         type: bind
       - bind:
           create_host_path: false
-        source: ${ACME_STORAGE_DIR:?Set the private ACME state directory}
+        source: /var/lib/unset-staging/acme-production-20261203
         target: /var/lib/traefik
         type: bind
   web:
