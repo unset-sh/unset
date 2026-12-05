@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "version": "0.1.1",
   "authority": "src/contract.json",
-  "contractSha256": "040300caee6780a6458aff9ee4cb3e6ad18bf6e900048d745accdc580d68820d",
+  "contractSha256": "509ebfba5799005730d58c1a5eef89ba3add60db437e393cf347d14a937f6a00",
   "historical": "provenance/design-sheet-0.1.0.json",
   "files": [
     {
@@ -32,7 +32,7 @@
     },
     {
       "path": "icons/simple-icons/icons.json",
-      "sha256": "bac831c92a53b8cc4ff2aba5532101a05422f90fca059a8de353cfaf510d14fc",
+      "sha256": "8762df0530035fb72b257771e48b8d8d6b128e057ea52e9b7a1f1ca6a32e3355",
       "origin": "simple-icons@16.38.1"
     },
     {
@@ -132,7 +132,7 @@
     },
     {
       "path": "dist/contract.json",
-      "sha256": "5597d331de3378b30aaa6dea197597a39ceef46f0c2a38fb6a11a729ddc5d846",
+      "sha256": "d140111feb4cc220ab19d88ed43dfe690cadaa22e312d2dc3989bb4ec90dfd78",
       "origin": "repository-build"
     },
     {

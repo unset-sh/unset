@@ -5220,6 +5220,131 @@ declare function routes(): {
     };
 } & {
     search: {
+        capabilities: {
+            get: {
+                body: {};
+                params: {};
+                query: {};
+                headers: {};
+                response: {
+                    200: {
+                        categories: ("images" | "news" | "videos" | "web")[];
+                        media: boolean;
+                    };
+                    400: {
+                        type: "about:blank";
+                        title: "Bad Request";
+                        status: 400;
+                        code: "invalid_request";
+                    };
+                    401: {
+                        type: "about:blank";
+                        title: "Unauthorized";
+                        status: 401;
+                        code: "no_session";
+                    };
+                    403: {
+                        type: "about:blank";
+                        title: "Forbidden";
+                        status: 403;
+                        code: "untrusted_origin";
+                    } | {
+                        readonly type: "about:blank";
+                        readonly title: "Forbidden";
+                        readonly status: 403;
+                        readonly code: "untrusted_origin";
+                    };
+                    422: {
+                        type: "about:blank";
+                        title: "Unprocessable Content";
+                        status: 422;
+                        code: "invalid_request";
+                    } | {
+                        readonly type: "about:blank";
+                        readonly title: "Unprocessable Content";
+                        readonly status: 422;
+                        readonly code: "invalid_request";
+                    };
+                    500: {
+                        type: "about:blank";
+                        title: "Internal Server Error";
+                        status: 500;
+                        code: "failed";
+                    } | {
+                        readonly type: "about:blank";
+                        readonly title: "Internal Server Error";
+                        readonly status: 500;
+                        readonly code: "failed";
+                    };
+                };
+                error: never;
+            };
+        };
+        media: {
+            get: {
+                body: {};
+                params: {};
+                query: {
+                    path: string;
+                };
+                headers: {};
+                response: {
+                    200: ArrayBuffer;
+                    400: {
+                        type: "about:blank";
+                        title: "Bad Request";
+                        status: 400;
+                        code: "invalid_request";
+                    };
+                    401: {
+                        type: "about:blank";
+                        title: "Unauthorized";
+                        status: 401;
+                        code: "no_session";
+                    };
+                    403: {
+                        type: "about:blank";
+                        title: "Forbidden";
+                        status: 403;
+                        code: "untrusted_origin";
+                    } | {
+                        readonly type: "about:blank";
+                        readonly title: "Forbidden";
+                        readonly status: 403;
+                        readonly code: "untrusted_origin";
+                    };
+                    422: {
+                        type: "about:blank";
+                        title: "Unprocessable Content";
+                        status: 422;
+                        code: "invalid_request";
+                    } | {
+                        readonly type: "about:blank";
+                        readonly title: "Unprocessable Content";
+                        readonly status: 422;
+                        readonly code: "invalid_request";
+                    };
+                    500: {
+                        type: "about:blank";
+                        title: "Internal Server Error";
+                        status: 500;
+                        code: "failed";
+                    } | {
+                        readonly type: "about:blank";
+                        readonly title: "Internal Server Error";
+                        readonly status: 500;
+                        readonly code: "failed";
+                    };
+                    503: {
+                        type: "about:blank";
+                        title: "Service Unavailable";
+                        status: 503;
+                        code: "search_unavailable";
+                    };
+                };
+                error: never;
+            };
+        };
         people: {
             get: {
                 body: {};
@@ -5298,7 +5423,9 @@ declare function routes(): {
                 body: {};
                 params: {};
                 query: {
+                    category?: "images" | "news" | "videos" | "web";
                     q: string;
+                    page?: string | number;
                 };
                 headers: {};
                 response: {
@@ -5307,7 +5434,19 @@ declare function routes(): {
                             title: string;
                             url: string;
                             snippet: string;
+                            engines: string[];
+                            author?: string;
+                            publishedAt?: string;
+                            imageUrl?: string;
+                            thumbnailUrl?: string;
+                            thumbnailProxy?: string;
+                            previewProxy?: string;
+                            width?: number;
+                            height?: number;
+                            format?: string;
+                            duration?: string;
                         }[];
+                        partial: boolean;
                     };
                     400: {
                         type: "about:blank";

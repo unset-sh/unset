@@ -207,6 +207,8 @@ export function testDeps(
     oauthClientMetadata: unused("oauthClientMetadata"),
     signInServer: unused("signInServer"),
     searchWeb: unused("searchWeb"),
+    searchCapabilities: unused("searchCapabilities"),
+    searchMedia: unused("searchMedia"),
     searchPeople: unused("searchPeople"),
     report: unused("report"),
     clearRecords: unused("clearRecords"),

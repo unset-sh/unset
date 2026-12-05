@@ -148,6 +148,14 @@ search buttons open a panel that says search is coming. The shell's pages run Sv
 Content-Security-Policy; the menus themselves are native popovers. Sign-in, the sign-in callback, sign-out and
 `/health` sit outside the shell, and run no script.
 
+The [search results page](<../../src/routes/(app)/search/+page.svelte>) keeps the submitted query, category and page in the URL. Enter or the search button submits; editing or clearing the field makes no provider request. **Web**, **Images**, **Videos** and **News** replace the shell’s usual navigation row when the configured instance enables them. Results show the source, linked title, excerpt and **Found via** engine names and local logos when supplied. Each text result’s options menu opens **Result details** with its supplied author, date, excerpt and source link.
+
+**Previous page** and **Next page** preserve the query and category; Next requests another page without promising more results or a total page count. A partial source failure keeps usable results and offers **Retry**. A failed new search keeps earlier results labelled with their original query, category and page. A valid empty response shows no matches; provider failures do not. The [search load function](<../../src/routes/(app)/search/+page.server.ts>) uses the existing authenticated API boundary for capability discovery and retrieval.
+
+Images use a grid with a desktop side preview or a mobile dialog. Videos and News use text results with the supplied duration or publication date. When media is enabled, the first three Web results can show thumbnails and Videos can show thumbnails throughout the page. Browser image requests use the authenticated same-origin `/search/media` relay to SearXNG’s native signed image endpoint; original image destinations remain explicit links. Remote favicons are not loaded.
+
+Media defaults to disabled through `SEARXNG_IMAGE_PROXY=false`. The page then shows an image-preview notice and keeps source and original-image links usable. Before enabling media, the deployment must enforce public-only outbound connections for SearXNG, including DNS resolutions and redirect targets. The current Docker network does not provide that restriction. The [SearXNG service guide](../../../../deploy/services/searxng/README.md) explains the native plugin, response limits and verification steps. Unsupported category URLs show an unavailable state with a Web alternative.
+
 Right-clicking (or the Menu key, or Shift + F10) anywhere in the shell opens one site menu: on a link, **Open in new tab** and
 **Copy link address**; on selected text, **Copy**; on a card's frame or words, the card's actions, with the editor's cut, copy, paste
 and block types inside the words; elsewhere, **Back**, **Reload** and **Copy link to this page**. Shift + right-click always opens the

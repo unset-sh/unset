@@ -3,6 +3,7 @@
   (app) layout and the error page both draw it, so the navigation is the same wherever a visitor or a member lands.
 -->
 <script lang="ts">
+  import { page } from "$app/state";
   import type { ComponentProps, Snippet } from "svelte";
   import ContextMenu from "#lib/components/shell/context-menu.svelte";
   import TabRow from "#lib/components/shell/tab-row.svelte";
@@ -31,7 +32,14 @@
     <TopBar {shell} {ownActor} {ownAvatar} {bell} {chatUnread} {chatSetup} />
     <main id="main" tabindex="-1" class="flex w-full flex-1 flex-col">
       <TabRow tabs={shell.tabs} />
-      <div class="mx-auto w-full max-w-5xl flex-1 px-4 py-8">{@render children()}</div>
+      <div
+        class={[
+          "mx-auto w-full flex-1 px-4 py-8",
+          page.route.id === "/(app)/search" && page.data.category === "images" ? "max-w-7xl" : "max-w-5xl",
+        ]}
+      >
+        {@render children()}
+      </div>
     </main>
   </div>
 </ContextMenu>

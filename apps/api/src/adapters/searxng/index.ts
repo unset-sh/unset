@@ -2,8 +2,18 @@
 // (https://docs.searxng.org/dev/search_api.html, read 2026-12-02). The fetch it is given is the egress guard's, under
 // an internal policy for SearXNG's one origin, so the time, size, no-redirect and content-type limits are the guard's.
 // SearXNG is trusted to search, not to be right: every result is checked before it leaves this adapter.
-import type { Fetch } from "../egress/index.ts";
-import { MAX_QUERY, MAX_RESULTS, type WebResult, type WebSearchPort } from "../../modules/search/service.ts";
+import { classifyAddress, isInternalName, type Fetch } from "../egress/index.ts";
+import {
+  MAX_QUERY,
+  MAX_RESULTS,
+  MAX_MEDIA_BYTES,
+  SEARCH_CATEGORIES,
+  type SearchCategory,
+  type SearchCapabilitiesPort,
+  type SearchMediaPort,
+  type WebResult,
+  type WebSearchPort,
+} from "../../modules/search/service.ts";
 
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", "#39": "'", nbsp: " " };
 
@@ -27,43 +37,242 @@ function link(value: unknown): URL | null {
   if (typeof value !== "string" || !URL.canParse(value)) return null;
   const url = new URL(value);
   if (url.protocol !== "http:" && url.protocol !== "https:") return null;
-  if (!url.hostname.includes(".") || url.hostname.endsWith(".")) return null;
+  if (!url.hostname.includes(".") || url.hostname.endsWith(".") || url.username || url.password) return null;
   return url.href.length <= 2048 ? url : null;
 }
+
+/** Native paths only; SearXNG authenticates the HMAC. No secret leaves that service. */
+export function imageProxy(value: unknown): { path: string; original: URL } | null {
+  if (
+    typeof value !== "string" ||
+    value.length > 8192 ||
+    !value.startsWith("/image?") ||
+    [...value].some((char) => char.charCodeAt(0) <= 32 || char.charCodeAt(0) === 127 || char === "\\")
+  )
+    return null;
+  const url = new URL(value, "https://searxng.invalid");
+  if (url.pathname !== "/image" || url.hash || [...url.searchParams.keys()].length !== 2) return null;
+  if (!/^[a-f0-9]{64}$/.test(url.searchParams.get("h") ?? "")) return null;
+  const original = link(url.searchParams.get("url"));
+  if (
+    !original ||
+    isInternalName(original.hostname) ||
+    (/^[\d.]+$/.test(original.hostname) && classifyAddress(original.hostname) !== "public")
+  )
+    return null;
+  // This is syntax/literal validation. SearXNG's outbound network must separately deny private DNS/redirect targets.
+  return { path: url.pathname + url.search, original };
+}
+
+const dimension = (value: unknown): number | undefined =>
+  typeof value === "number" && Number.isInteger(value) && value > 0 && value <= 100000 ? value : undefined;
 
 /** Two engines often find the same page, with or without www., a trailing slash, or a fragment. */
 const samePage = (url: URL): string =>
   `${url.hostname.replace(/^www\./, "")}${url.pathname.replace(/\/+$/, "")}${url.search}`;
 
+/** ASVS 2.2.1: validate each upstream field without discarding usable neighbours for optional bad data. */
+function record(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function engineNames(merged: unknown, fallback?: unknown): string[] {
+  const names = new Map<string, string>();
+  for (const value of Array.isArray(merged) ? merged : []) {
+    if (typeof value !== "string") continue;
+    const name = value.trim();
+    if (name && name.length <= 100 && !names.has(name.toLowerCase())) names.set(name.toLowerCase(), name);
+    if (names.size === 50) break;
+  }
+  if (names.size === 0 && typeof fallback === "string" && fallback.trim().length <= 100 && fallback.trim()) {
+    names.set(fallback.trim().toLowerCase(), fallback.trim());
+  }
+  return [...names.values()];
+}
+
+function publishedAt(value: unknown): string | undefined {
+  // The pinned JSON encoder emits datetime.isoformat(), including naive UTC timestamps.
+  if (
+    typeof value !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})?)?$/.test(value)
+  )
+    return;
+  const day = value.slice(0, 10);
+  const calendarDate = new Date(`${day}T00:00:00Z`);
+  if (!Number.isFinite(calendarDate.getTime()) || calendarDate.toISOString().slice(0, 10) !== day) return;
+  const date = new Date(
+    value.length === 10 ? `${value}T00:00:00Z` : /(?:Z|[+-]\d{2}:\d{2})$/.test(value) ? value : `${value}Z`,
+  );
+  return Number.isFinite(date.getTime()) ? date.toISOString() : undefined;
+}
+
 /** The checked results of one SearXNG answer, at most MAX_RESULTS, or null when the answer is out of contract. */
-export function resultsOf(body: unknown): WebResult[] | null {
-  const results = (body as { results?: unknown } | null)?.results;
+export function resultsOf(body: unknown, category: SearchCategory = "web"): WebResult[] | null {
+  const results = record(body)?.results;
   if (!Array.isArray(results)) return null;
   const kept: WebResult[] = [];
-  const seen = new Set<string>();
-  for (const entry of results as { title?: unknown; url?: unknown; content?: unknown }[]) {
-    const url = link(entry?.url);
-    const title = text(entry?.title, 200);
-    if (url === null || title === null || title === "" || seen.has(samePage(url))) continue;
-    seen.add(samePage(url));
-    kept.push({ title, url: url.href, snippet: text(entry?.content, 500) ?? "" });
-    if (kept.length === MAX_RESULTS) break;
+  const seen = new Map<string, number>();
+  for (const value of results) {
+    const entry = record(value);
+    if (entry === null) continue;
+    const url = link(entry.url);
+    const title = text(entry.title, 200);
+    if (url === null || title === null || title === "") continue;
+    const engines = engineNames(entry.engines, entry.engine);
+    const key = category === "images" ? `${samePage(url)}|${String(entry.img_src ?? "")}` : samePage(url);
+    const previous = seen.get(key);
+    if (previous !== undefined) {
+      const first = kept[previous];
+      if (first) kept[previous] = { ...first, engines: engineNames([...first.engines, ...engines]) };
+      continue;
+    }
+    // Once the display limit is reached, still merge provenance for already-kept results.
+    if (kept.length === MAX_RESULTS) continue;
+    seen.set(key, kept.length);
+    const author = text(entry.author, 200);
+    const date = publishedAt(entry.publishedDate);
+    const previewProxy = imageProxy(entry.img_src);
+    const thumbnailSource = entry.thumbnail_src || entry.thumbnail;
+    const thumbnailProxy = imageProxy(thumbnailSource);
+    const image = previewProxy?.original ?? link(entry.img_src);
+    const thumbnail = thumbnailProxy?.original ?? link(thumbnailSource);
+    const resolution =
+      typeof entry.resolution === "string" ? /^(\d{1,6})\s*x\s*(\d{1,6})$/.exec(entry.resolution) : null;
+    const width = dimension(entry.width) ?? dimension(resolution ? Number(resolution[1]) : undefined);
+    const height = dimension(entry.height) ?? dimension(resolution ? Number(resolution[2]) : undefined);
+    const format = text(entry.img_format, 30);
+    const duration =
+      text(entry.duration ?? entry.length, 40) ??
+      (typeof entry.length === "number" && Number.isFinite(entry.length) && entry.length >= 0 && entry.length <= 864000
+        ? `${Math.floor(entry.length / 60)}:${String(Math.floor(entry.length % 60)).padStart(2, "0")}`
+        : null);
+    kept.push({
+      title,
+      url: url.href,
+      snippet: text(entry.content, 500) ?? "",
+      engines,
+      ...(author ? { author } : {}),
+      ...(date ? { publishedAt: date } : {}),
+      ...(image ? { imageUrl: image.href } : {}),
+      ...(thumbnail ? { thumbnailUrl: thumbnail.href } : {}),
+      ...(previewProxy ? { previewProxy: previewProxy.path } : {}),
+      ...(thumbnailProxy ? { thumbnailProxy: thumbnailProxy.path } : {}),
+      ...(width ? { width } : {}),
+      ...(height ? { height } : {}),
+      ...(format ? { format } : {}),
+      ...(duration ? { duration } : {}),
+    });
   }
-  return kept;
+  return results.length > 0 && kept.length === 0 ? null : kept;
 }
 
 export function createWebSearch(options: { readonly origin: string; readonly fetch: Fetch }): WebSearchPort {
-  return async (query) => {
-    if (query.length === 0 || query.length > MAX_QUERY) return { ok: false, reason: "unavailable" };
+  return async (query, page = 1, category = "web") => {
+    if (!SEARCH_CATEGORIES.includes(category)) return { ok: false, reason: "unavailable" };
+    if (query.trim().length === 0 || query.length > MAX_QUERY || !Number.isInteger(page) || page < 1 || page > 100)
+      return { ok: false, reason: "unavailable" };
     const url = new URL("/search", options.origin);
-    url.search = new URLSearchParams({ q: query, format: "json" }).toString();
+    url.search = new URLSearchParams({
+      q: query,
+      format: "json",
+      categories: category === "web" ? "general" : category,
+    }).toString();
+    if (page > 1) url.searchParams.set("pageno", String(page));
     try {
       const response = await options.fetch(url.href);
       if (response.status !== 200) return { ok: false, reason: "unavailable" };
-      const results = resultsOf(await response.json());
-      return results === null ? { ok: false, reason: "unavailable" } : { ok: true, results };
+      const body: unknown = await response.json();
+      const results = resultsOf(body, category);
+      // Pinned SearXNG 21ec6283b webutils.get_json_response emits [engine, translated-error] pairs.
+      // https://github.com/searxng/searxng/blob/21ec6283b/searx/webutils.py (checked 2026-12-04).
+      // Do not expose those errors or claim no matches when sources could not answer.
+      const failures = record(body)?.unresponsive_engines;
+      if (
+        failures !== undefined &&
+        (!Array.isArray(failures) ||
+          !failures.every(
+            (failure: unknown) =>
+              Array.isArray(failure) &&
+              failure.length === 2 &&
+              failure.every((part: unknown) => typeof part === "string"),
+          ))
+      )
+        return { ok: false, reason: "unavailable" };
+      const partial = Array.isArray(failures) && failures.length > 0;
+      return results === null || (partial && results.length === 0)
+        ? { ok: false, reason: "unavailable" }
+        : { ok: true, results, partial };
     } catch {
       // A refusal of the guard (time, size, type) or a body that is not JSON. The query is not logged.
+      return { ok: false, reason: "unavailable" };
+    }
+  };
+}
+
+/** Read only enabled native engines; unavailable configuration advertises no capabilities. */
+export function createSearchCapabilities(options: {
+  readonly origin: string;
+  readonly fetch: Fetch;
+}): SearchCapabilitiesPort {
+  return async () => {
+    try {
+      const response = await options.fetch(new URL("/config", options.origin));
+      if (response.status !== 200) return { categories: [], media: false };
+      const body: unknown = await response.json();
+      const engines = record(body)?.engines;
+      if (!Array.isArray(engines)) return { categories: [], media: false };
+      const categories = new Set<string>();
+      for (const value of engines) {
+        const engine = record(value);
+        if (engine?.enabled !== true || !Array.isArray(engine.categories)) continue;
+        for (const category of engine.categories)
+          if (typeof category === "string") categories.add(category === "general" ? "web" : category);
+      }
+      return {
+        categories: SEARCH_CATEGORIES.filter((category) => categories.has(category)),
+        media: response.headers.get("x-unset-image-proxy") === "true",
+      };
+    } catch {
+      return { categories: [], media: false };
+    }
+  };
+}
+
+const RASTER_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"] as const;
+export const SEARCH_MEDIA_TYPES: readonly string[] = RASTER_TYPES;
+
+/** Check bytes as well as MIME: SVG/HTML and generic octet streams never reach the browser as images. */
+function raster(bytes: Uint8Array, contentType: string): boolean {
+  const starts = (...prefix: number[]) => prefix.every((value, index) => bytes[index] === value);
+  if (contentType === "image/jpeg") return starts(0xff, 0xd8, 0xff);
+  if (contentType === "image/png") return starts(137, 80, 78, 71, 13, 10, 26, 10);
+  if (contentType === "image/gif")
+    return starts(71, 73, 70, 56) && (bytes[4] === 55 || bytes[4] === 57) && bytes[5] === 97;
+  return (
+    contentType === "image/webp" &&
+    starts(82, 73, 70, 70) &&
+    bytes[8] === 87 &&
+    bytes[9] === 69 &&
+    bytes[10] === 66 &&
+    bytes[11] === 80
+  );
+}
+
+export function createSearchMedia(options: { readonly origin: string; readonly fetch: Fetch }): SearchMediaPort {
+  return async (path) => {
+    const proxy = imageProxy(path);
+    if (!proxy) return { ok: false, reason: "unavailable" };
+    try {
+      const response = await options.fetch(new URL(proxy.path, options.origin));
+      const contentType = response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() ?? "";
+      if (response.status !== 200 || !SEARCH_MEDIA_TYPES.includes(contentType))
+        return { ok: false, reason: "unavailable" };
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      if (bytes.length > MAX_MEDIA_BYTES || !raster(bytes, contentType)) return { ok: false, reason: "unavailable" };
+      return { ok: true, bytes, contentType };
+    } catch {
       return { ok: false, reason: "unavailable" };
     }
   };

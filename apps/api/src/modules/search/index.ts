@@ -5,19 +5,79 @@
 import { Elysia } from "elysia";
 import { authz, type AuthzDeps } from "../../server/authz.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
-import { PeopleQuery, PeopleResults, SearchRefused, WebResults, WebSearchQuery } from "./model.ts";
-import type { PeopleSearchPort, WebSearchPort } from "./service.ts";
+import {
+  PeopleQuery,
+  PeopleResults,
+  SearchCapabilities,
+  SearchMedia,
+  SearchMediaQuery,
+  SearchRefused,
+  WebResults,
+  WebSearchQuery,
+} from "./model.ts";
+import type { PeopleSearchPort, SearchCapabilitiesPort, SearchMediaPort, WebSearchPort } from "./service.ts";
 import type { GraphPort } from "../graph/service.ts";
 
 export type SearchDeps = AuthzDeps & {
   readonly searchWeb: WebSearchPort;
+  readonly searchCapabilities: SearchCapabilitiesPort;
+  readonly searchMedia: SearchMediaPort;
   readonly searchPeople: PeopleSearchPort;
   readonly graph: Pick<GraphPort, "hidden">;
 };
 
-export function searchRoutes({ sessions, searchWeb, searchPeople, graph, authorizer }: SearchDeps) {
+export function searchRoutes({
+  sessions,
+  searchWeb,
+  searchCapabilities,
+  searchMedia,
+  searchPeople,
+  graph,
+  authorizer,
+}: SearchDeps) {
   return new Elysia({ name: "search" })
     .use(authz({ sessions, authorizer }))
+    .get(
+      "/search/capabilities",
+      {
+        caller: true,
+        response: { 200: SearchCapabilities, 401: SearchRefused[401], 403: SearchRefused[403], ...ALWAYS },
+        detail: { summary: "Available search categories", tags: ["search"] },
+      },
+      async () => {
+        const found = await searchCapabilities();
+        return { categories: [...found.categories], media: found.media };
+      },
+    )
+    .get(
+      "/search/media",
+      {
+        caller: true,
+        query: SearchMediaQuery,
+        response: {
+          200: SearchMedia,
+          401: SearchRefused[401],
+          403: SearchRefused[403],
+          503: SearchRefused[503],
+          ...ALWAYS,
+        },
+        detail: {
+          summary: "Read a signed search image",
+          description:
+            "A native signed image path from a search result. Returns bounded raster bytes, with x-image-content-type naming their MIME type.",
+          tags: ["search"],
+        },
+      },
+      async ({ query, set, status }) => {
+        const found = await searchMedia(query.path);
+        if (!found.ok) return status(503, problem(503, "search_unavailable"));
+        set.headers["content-type"] = "application/octet-stream";
+        set.headers["x-image-content-type"] = found.contentType;
+        set.headers["cache-control"] = "private, no-store";
+        set.headers["x-content-type-options"] = "nosniff";
+        return found.bytes.slice().buffer;
+      },
+    )
     .get(
       "/search/web",
       {
@@ -33,15 +93,19 @@ export function searchRoutes({ sessions, searchWeb, searchPeople, graph, authori
         detail: {
           summary: "Search the web",
           description:
-            "Up to 10 results from the wider web for `q`, for a signed-in member. Each `url` is http or https. " +
+            "Up to 10 results for `q`, optional `category` (web, images, videos, news), and `page` (1–100), for a signed-in member. " +
+            "Each `url` is http or https. Signed media paths may be relayed through /search/media; original image URLs are destinations only. `partial` means some sources failed; no total page count is known. " +
             "`search_unavailable` when the search provider is off, down or too slow.",
           tags: ["search"],
         },
       },
       async ({ query, status }) => {
-        const found = await searchWeb(query.q);
+        const found = await searchWeb(query.q, query.page ?? 1, query.category ?? "web");
         if (!found.ok) return status(503, problem(503, "search_unavailable"));
-        return { data: found.results.map((result) => ({ ...result })) };
+        return {
+          data: found.results.map((result) => ({ ...result, engines: [...result.engines] })),
+          partial: found.partial,
+        };
       },
     )
     .get(

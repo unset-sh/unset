@@ -2133,7 +2133,7 @@ describe("web search", () => {
   const signedIn = { current: async () => ({ did: ME, expiresAt: new Date() }) };
   const search = (app: ReturnType<typeof internalApi>, q: string) =>
     app.handle(new Request(`http://backend/search/web?${new URLSearchParams({ q })}`));
-  const RESULT = { title: "Bun", url: "https://bun.sh/", snippet: "A runtime" };
+  const RESULT = { title: "Bun", url: "https://bun.sh/", snippet: "A runtime", engines: ["brave"] };
 
   test("a member gets the provider's results for the query", async () => {
     const asked: string[] = [];
@@ -2142,13 +2142,13 @@ describe("web search", () => {
         sessions: signedIn,
         searchWeb: async (query) => {
           asked.push(query);
-          return { ok: true, results: [RESULT] };
+          return { ok: true, results: [RESULT], partial: false };
         },
       }),
     );
     const response = await search(app, "bun runtime");
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ data: [RESULT] });
+    expect(await response.json()).toEqual({ data: [RESULT], partial: false });
     expect(asked).toEqual(["bun runtime"]);
   });
 
@@ -2172,6 +2172,89 @@ describe("web search", () => {
     const response = await search(app, "x");
     expect(response.status).toBe(503);
     expect(((await problemOf(response)) as { code: string }).code).toBe("search_unavailable");
+  });
+  test("forwards a validated page and exposes partial success", async () => {
+    const asked: unknown[] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        searchWeb: async (query, page, category) => {
+          asked.push([query, page, category]);
+          return { ok: true, results: [RESULT], partial: true };
+        },
+      }),
+    );
+    const response = await app.handle(new Request("http://backend/search/web?q=garden&page=3&category=images"));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ data: [RESULT], partial: true });
+    expect(asked).toEqual([["garden", 3, "images"]]);
+    expect((await app.handle(new Request("http://backend/search/web?q=x&category=music"))).status).toBe(422);
+    for (const page of ["0", "-1", "1.5", "101", "abc"]) {
+      expect((await app.handle(new Request(`http://backend/search/web?q=garden&page=${page}`))).status).toBe(422);
+    }
+    expect(asked).toHaveLength(1);
+  });
+});
+
+describe("search capabilities and media", () => {
+  const signedIn = {
+    current: async () => ({ did: parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did, expiresAt: new Date() }),
+  };
+  test("both endpoints require a session before invoking providers", async () => {
+    let calls = 0;
+    const app = internalApi(
+      testDeps({
+        sessions: { current: async () => null },
+        searchCapabilities: async () => {
+          calls++;
+          return { categories: ["web"], media: false };
+        },
+        searchMedia: async () => {
+          calls++;
+          return { ok: false, reason: "unavailable" };
+        },
+      }),
+    );
+    for (const path of [
+      "/search/capabilities",
+      "/search/media?path=" + encodeURIComponent("/image?url=https://example.com/a&h=" + "a".repeat(64)),
+    ])
+      expect((await app.handle(new Request("http://backend" + path))).status).toBe(401);
+    expect(calls).toBe(0);
+  });
+  test("returns enabled categories and explicitly disabled media", async () => {
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        searchCapabilities: async () => ({ categories: ["web", "images"], media: false }),
+      }),
+    );
+    expect(await (await app.handle(new Request("http://backend/search/capabilities"))).json()).toEqual({
+      categories: ["web", "images"],
+      media: false,
+    });
+  });
+  test("relays authenticated bytes privately and maps provider refusal", async () => {
+    const bytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+    const path = "/image?url=https://example.com/a&h=" + "a".repeat(64);
+    for (const ok of [true, false]) {
+      const app = internalApi(
+        testDeps({
+          sessions: signedIn,
+          searchMedia: async (asked) => {
+            expect(asked).toBe(path);
+            return ok ? { ok: true, bytes, contentType: "image/png" } : { ok: false, reason: "unavailable" };
+          },
+        }),
+      );
+      const response = await app.handle(new Request("http://backend/search/media?" + new URLSearchParams({ path })));
+      expect(response.status).toBe(ok ? 200 : 503);
+      if (ok) {
+        expect(response.headers.get("x-image-content-type")).toBe("image/png");
+        expect(response.headers.get("cache-control")).toBe("private, no-store");
+        expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
+      }
+    }
   });
 });
 
