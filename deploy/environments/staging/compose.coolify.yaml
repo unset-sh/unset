@@ -725,6 +725,8 @@ services:
       - /bin/sh
       - -c
       - SEARXNG_SECRET="$$(od -An -tx1 -N32 /dev/urandom | tr -d ' \n')" exec /usr/local/searxng/entrypoint.sh
+    environment:
+      SEARXNG_IMAGE_PROXY: ${SEARXNG_IMAGE_PROXY:-false}
     healthcheck:
       interval: 10s
       retries: 6
@@ -758,6 +760,12 @@ services:
         read_only: true
         source: ./deploy/services/searxng/settings.yml
         target: /etc/searxng/settings.yml
+        type: bind
+      - bind:
+          create_host_path: true
+        read_only: true
+        source: ./deploy/services/searxng/unset_json_images.py
+        target: /usr/local/searxng/searx/plugins/unset_json_images.py
         type: bind
   synapse:
     cap_drop:
