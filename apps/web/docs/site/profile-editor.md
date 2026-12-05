@@ -13,7 +13,7 @@ change the editor. It describes what the code does today; "What isn't possible y
 The editor is the page at `/me/@<actor>`, in
 `apps/web/src/routes/(app)/me/@[actor=actor]/+page.svelte`.
 
-## Edit mode and the public view
+## Edit mode and previews
 
 The header shows your name with your page's public address under it (`/@your-handle`, with a button that copies
 it), and at the far end of the row two links, **Edit** (with a pencil) and **Preview** (with an eye) (`src/lib/components/profile/profile-header.svelte`). The links appear only on
@@ -21,17 +21,33 @@ your own page; a visitor's header has the name and handle alone. Brand's profile
 
 - Your avatar opens the About panel. In edit mode it has **Change picture**, which makes a picture of yours your
   avatar in every frame, round or square, and **Use generated avatar** to go back. Settings › Profile has the same.
-- Each saved card's menu has **Who sees this**: Same as page, Everyone, Signed-in members, or Only me. A card shows
-  only to viewers both its own level and the page's allow. A card that is not public moves into your private space
-  on your own PDS at once, where nobody but you and unset can read it. Save a card's other changes first.
-- **Edit** shows your cards as drafts. Nothing you change is stored until you save, and a save is public at once:
-  there is no separate publish step. The editor's own address is `/me/@your-handle`; `/me/@<your DID>` goes there.
-- **Preview** (`?view=public`) shows only what the public read returns, as a visitor would see it. It never uses your
-  own read of the page, so a card a visitor can't see is not shown there. You can't edit in this view, and your
-  drafts are kept while you look.
+- Each saved card's menu has **Who sees this**: Same as page, Everyone, Followers, Friends, Close friends, or Only me. A card cannot reach a wider audience than its page. Save a card's other changes before changing its audience.
+- **Edit** shows all your cards as drafts, including **Only me** cards. Nothing you change is stored until you save. Saved changes reach the card's audience without a separate publish step. The editor's address is `/me/@your-handle`; `/me/@<your DID>` goes there.
+- **Preview** lets you choose Public, Followers, Friends, Close friends or Me. Each view shows the cards that audience may read, using saved content rather than unsaved drafts. Your drafts stay in the editor while you look.
 
-The board has five columns on a desktop, three on a tablet and two on a phone. On a tablet or a phone cards move only
-up and down.
+## Choosing who sees your cards
+
+Choose your page's audience in **Settings › Privacy**, then narrow individual cards through **Who sees this**. The audiences include the levels above them in this table:
+
+| Viewer       | Cards they can see                           |
+| ------------ | -------------------------------------------- |
+| Anyone       | Public                                       |
+| Follower     | Public and Followers                         |
+| Friend       | Public, Followers and Friends                |
+| Close friend | Public, Followers, Friends and Close friends |
+| You          | Every card, including Only me                |
+
+Anyone can follow you without approval. Friendship requires acceptance; your close-friends list is yours to choose in **Settings › Privacy**. Adding someone to close friends gives them the lower audiences' content without making them a follower or creating a friendship.
+
+The more restrictive of the page and card settings wins. For example, on a **Followers** page, a **Friends** card is visible to friends, close friends and you. A **Close friends** page keeps all its cards within close friends and you. **Same as page** inherits the page's current setting.
+
+The public-list settings are separate preferences about publishing your follow or friend list. They do not control who can follow you or which cards someone can read.
+
+## How the cards arrange themselves
+
+The board has five columns on a desktop, three on a tablet and two on a phone. In the editor, your saved desktop positions remain in place. On a tablet or phone, cards pack into the available width and move only up or down while editing.
+
+Visitor views and audience previews pack the visible cards on desktop too. A hidden card reserves no space, and the remaining cards fill the first positions where their sizes fit. The packing respects each card kind's size limits, so some shapes can still leave small gaps. This display arrangement does not change the saved layout.
 
 ## Selecting a card
 
@@ -167,7 +183,7 @@ Changes appear in a bar at the bottom of the window. It always stays in view, an
   a save goes through.
 - Leaving the page with unsaved changes asks first. Switching to the public view does not.
 
-A save can fail in these ways; in each, your changes stay on the page.
+A save can fail or finish only partly. Your unsaved changes stay on the page.
 
 - **Too large.** One save can hold about 24 KB. The bar says so before sending anything. Shorten a card, or save in
   smaller steps.
@@ -178,6 +194,7 @@ A save can fail in these ways; in each, your changes stay on the page.
   change again on the new version.
 - **Signed out.** The bar links to sign-in. Your words are still on the page.
 - **Sign in again for pictures.** Your sign-in is older than picture saving. The bar links to sign-in.
+- **Save incomplete.** Some cards may already be saved while their audience copies still need updating. Choose **Retry** to finish, even if no cards remain marked as changed. The editor keeps saved card identities so the retry does not create those cards again.
 - **No connection or a server error.** "That didn't go through. Try again in a moment."
 
 ## What isn't possible yet
@@ -201,6 +218,16 @@ A save can fail in these ways; in each, your changes stay on the page.
 | `src/lib/image-library/library-image.ts`, `src/routes/images/`   | Drawing a saved picture: `drawingOf` gives a library image's `/images/<did>/<rkey>/<cid>` address, served by web.             |
 | `src/lib/components/profile/`                                    | The board, its menu and handles (`card-actions.ts` is the one list of menu rows), and `cards/` for each kind's body and form. |
 | `src/lib/components/markdown-editor/`                            | The text card's editor (Milkdown Crepe). `blocks.ts`: selecting a block by its box, Alt + Up/Down and adding a line.          |
+
+### Audience copies and recovery
+
+The shared `@unset-sh/authz/visibility` policy defines the audience order used by the editor, API and owner previews. **Close friends** keeps the stored identifier `chosen`. The API copies follower cards into follower, friend and chosen spaces, friend cards into friend and chosen spaces, and chosen cards into the chosen space. Public cards remain in the public repository; **Only me** cards are never copied to an audience space. Existing space membership still decides who may read each copy with their own credentials.
+
+In `apps/api/src/domains/profile/audience.ts`, withdrawal removes existing audience copies before a change can narrow access or remove content. If withdrawal fails, the canonical change does not run. Publication then reads the current canonical records and page visibility, removing forbidden copies before adding permitted ones. A later failure can leave fewer cards visible until retry. A document-save response retains saved keys and CIDs with `stopped: pds_unreachable`, which the editor presents as **Save incomplete**. A failed privacy change can already have changed the canonical record: reload its current state before retrying.
+
+App saves and sign-in republication use the same per-owner PostgreSQL transaction lock in `apps/api/src/main.ts`. The lock disables its transaction's idle timeout while the operation runs and logs long holds. Detected lock loss prevents subsequent writes, but cannot cancel a PDS request already in flight. Writes from other apps also remain outside this lock, and space writes have no server-side compare-and-swap: these operations are not atomic across stores.
+
+Existing audience copies need republication after changing the audience policy. A save or sign-in retries from current canonical state; sign-in does not wait for this work. There is no persistent retry queue or automatic backfill for inactive owners. Verify their audience copies before declaring the new policy available for every account; this guide does not establish that a deployment or backfill has run.
 
 ### Drawing pictures
 

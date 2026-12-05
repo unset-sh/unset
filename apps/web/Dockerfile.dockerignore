@@ -11,6 +11,7 @@
 !apps/indexer/package.json
 !apps/web/package.json
 !packages/authz/package.json
+!packages/authz/src/visibility.ts
 !packages/avatar/package.json
 !packages/brand/package.json
 !packages/card-grid/package.json

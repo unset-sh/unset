@@ -1,5 +1,7 @@
 // The backend process's composition root: load the configuration (refusing to start on a missing or invalid key),
 // build each dependency once, and hand them to the server. Nothing else constructs a dependency.
+import { AsyncLocalStorage } from "node:async_hooks";
+import type { CardRepo } from "./domains/profile/card-repo.ts";
 import { createIdentityNetwork } from "./adapters/atproto/identity-network.ts";
 import { createGrant } from "./adapters/atproto/oauth/grant.ts";
 import type { SavedSession, SavedState } from "./adapters/atproto/oauth/oauth-client.ts";
@@ -27,7 +29,7 @@ import { createAudiencePages } from "./adapters/atproto/audience-pages.ts";
 import { createGraph, INBOX } from "./domains/graph/graph.ts";
 import { notify } from "./domains/notifications/notifications.ts";
 import { createMemberEmail, createMemberUser } from "./adapters/auth/member-user.ts";
-import { AUDIENCE_SPACES, publishAudience } from "./domains/profile/audience.ts";
+import { AUDIENCE_SPACES, publishAudience, withdrawAudience } from "./domains/profile/audience.ts";
 import { createPageStore } from "./adapters/atproto/pds/page-store.ts";
 import { createProfileStore } from "./adapters/atproto/pds/profile-store.ts";
 import { createPublicImages } from "./adapters/atproto/public-image.ts";
@@ -394,20 +396,50 @@ const publicProfiles = createPublicProfiles({
   dnsTimeoutMs: config.IDENTITY_DNS_TIMEOUT_MS,
   index: appview,
 });
-/** Copies the member's cards for followers, friends or the people chosen into those spaces (domains/profile/audience.ts). */
+// The database lock serializes app writers. Losing it stops subsequent replica/source writes; a PDS request
+// already in flight cannot be fenced because space.applyWrites has no server-side compare-and-swap.
+const pageLease = new AsyncLocalStorage<{ active: boolean }>();
+const guardedPageRepo = (repo: CardRepo): CardRepo => ({
+  ...repo,
+  uploadPicture: (...args) =>
+    pageLease.getStore()?.active === false
+      ? Promise.resolve({ ok: false, failure: "pds_unreachable" })
+      : repo.uploadPicture(...args),
+  applyWrites: (...args) =>
+    pageLease.getStore()?.active === false
+      ? Promise.resolve({ ok: false, failure: "pds_unreachable" })
+      : repo.applyWrites(...args),
+});
+const audienceStores = {
+  followers: guardedPageRepo(createSpaceCardRepo(pdsCall, AUDIENCE_SPACES.followers)),
+  friends: guardedPageRepo(createSpaceCardRepo(pdsCall, AUDIENCE_SPACES.friends)),
+  chosen: guardedPageRepo(createSpaceCardRepo(pdsCall, AUDIENCE_SPACES.chosen)),
+};
+const runPageMutation = <T>(did: Did, operation: () => Promise<T>) => {
+  const lease = { active: true };
+  return pageLease.run(lease, () =>
+    withAdvisoryLock({ pool: lockPool, log }, LockNamespace.pageAudience, did, operation, {
+      keepAlive: true,
+      onLost: () => {
+        lease.active = false;
+      },
+    }),
+  );
+};
+/** Caller holds the same owner lock for a source mutation or sign-in backfill. */
 const publishAudiences = async (did: Did): Promise<boolean> => {
   const level = await pages.get(did);
   if (!level.ok) return false;
   const published = await publishAudience(did, level.visibility, {
     private: createSpaceCardRepo(pdsCall),
-    audiences: {
-      followers: createSpaceCardRepo(pdsCall, AUDIENCE_SPACES.followers),
-      friends: createSpaceCardRepo(pdsCall, AUDIENCE_SPACES.friends),
-      chosen: createSpaceCardRepo(pdsCall, AUDIENCE_SPACES.chosen),
+    audiences: audienceStores,
+    currentVisibility: async () => {
+      const current = await pages.get(did);
+      return current.ok ? current.visibility : null;
     },
   });
   if (!published) log.warn("page.audience_unpublished");
-  return published;
+  return published && pageLease.getStore()?.active !== false;
 };
 // Follows, friendships and requests over the members' own spaces; the space host decides who reads what.
 const memberUser = createMemberUser(authDatabase);
@@ -647,7 +679,7 @@ serve(
             // and the next sign-in or their first visit to Notifications makes it if this fails.
             void memberLists.ensure(viewer.did, INBOX).catch(() => undefined);
             // A page for an audience made before pages were copied to its space gets copied now; not awaited.
-            void publishAudiences(viewer.did).catch(() => undefined);
+            void runPageMutation(viewer.did, () => publishAudiences(viewer.did)).catch(() => undefined);
             await notifications.recordSignIn(viewer, userAgent);
           }
         } catch {
@@ -661,19 +693,39 @@ serve(
     confirmations,
     accounts,
     clearRecords: createMemberRecordsCleanup(pdsCall),
-    profiles,
+    profiles: {
+      ...profiles,
+      edit: (...args) =>
+        pageLease.getStore()?.active === false
+          ? Promise.resolve({ ok: false, reason: "pds_unreachable" })
+          : profiles.edit(...args),
+    },
     publicProfiles,
     members: createMembers(pool),
     graph,
     audiencePages: createAudiencePages(spaceReader),
-    audiences: { publish: publishAudiences },
+    audiences: {
+      publish: publishAudiences,
+      withdraw: async (did) => {
+        const withdrawn = await withdrawAudience(did, audienceStores);
+        return withdrawn && pageLease.getStore()?.active !== false;
+      },
+      run: runPageMutation,
+    },
     preferences: memberPreferences,
     privatePages: createPrivatePages(pdsCall),
     privateImages: createPrivateImages(pdsCall),
-    pages,
+    pages: {
+      ...pages,
+      sync: (did) => (pageLease.getStore()?.active === false ? Promise.resolve(false) : pages.sync(did)),
+      set: (did, visibility) =>
+        pageLease.getStore()?.active === false
+          ? Promise.resolve({ ok: false, reason: "pds_unreachable" })
+          : pages.set(did, visibility),
+    },
     discoverability,
-    cards: createCardRepo(pdsCall),
-    privateCards: createSpaceCardRepo(pdsCall),
+    cards: guardedPageRepo(createCardRepo(pdsCall)),
+    privateCards: guardedPageRepo(createSpaceCardRepo(pdsCall)),
     images,
     libraryImages: {
       // Ozone labels the record that holds a picture: the library image, or the profile that holds the avatar.

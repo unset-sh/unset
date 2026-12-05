@@ -134,6 +134,9 @@ export const actions = {
         save,
       });
     }
-    return { error: null, save: saved.save };
+    return {
+      error: saved.save.stopped === "pds_unreachable" ? messageOf("profile.pds_unavailable") : null,
+      save: saved.save,
+    };
   },
 } satisfies Actions;

@@ -77,7 +77,7 @@
         <AlertDialog.Title>Block {name}?</AlertDialog.Title>
         <AlertDialog.Description>
           You stop following each other and stop being friends, and they can't send you requests or see your pages for
-          followers, friends or people you choose. You won't see them on unset. They aren't told. Your public page stays
+          followers, friends or close friends. You won't see them on unset. They aren't told. Your public page stays
           public.
         </AlertDialog.Description>
       </AlertDialog.Header>

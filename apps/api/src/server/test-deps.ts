@@ -215,7 +215,7 @@ export function testDeps(
     // No audience space admits a viewer unless a test says so.
     audiencePages: { read: async () => ({ ok: false, reason: "forbidden" }) },
     // Pages are not for an audience unless a test says so: nothing to publish.
-    audiences: { publish: async () => true },
+    audiences: { publish: async () => true, withdraw: async () => true, run: async (_did, operation) => operation() },
     preferences: { get: unused("preferences.get"), edit: unused("preferences.edit") },
     graph: {
       // No follow or friendship unless a test says so.

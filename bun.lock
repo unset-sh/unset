@@ -147,6 +147,7 @@
         "@types/trusted-types": "2.0.7",
         "@typescript/native": "npm:typescript@7.0.2",
         "@unset-sh/api": "workspace:*",
+        "@unset-sh/authz": "workspace:*",
         "@unset-sh/avatar": "workspace:*",
         "@unset-sh/brand": "workspace:*",
         "@unset-sh/card-grid": "workspace:*",

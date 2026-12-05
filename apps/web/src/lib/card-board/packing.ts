@@ -1,5 +1,5 @@
-// How the board packs its cards on a tablet (three columns) and a phone (two), where the desktop's places do not fit.
-// Never stored: the page record holds the desktop places only (sh.unset.actor.page#gridPlace), and both narrower
+// How read-only boards pack their visible cards on five, three or two columns; editors use it only at narrower widths.
+// Never stored: the page record holds the owner's desktop places (sh.unset.actor.page#gridPlace), and these
 // packings are derived from them here. The cards go in the desktop's display order; each hole takes the first card in that order that fits it,
 // so a later card may fill an earlier hole, and a hole no card fits stays. Then the cards whose content reflows stretch
 // into the holes beside and below them, within their type's limits, so the board ends square. A card's saved size
@@ -8,12 +8,12 @@
 import type { CardRules } from "@unset-sh/card-grid";
 import { type CardLayout, Cells, type Placed } from "./layout.ts";
 
-/** The columns the board packs for: three on a tablet, two on a phone. */
-export type Columns = 3 | 2;
+/** Five columns on a desktop, three on a tablet, two on a phone. */
+export type Columns = 5 | 3 | 2;
 
 /** The cells a card's desktop size covers on `columns`. */
 function spanned({ w, h }: CardLayout, columns: Columns): { w: number; h: number } {
-  return columns === 3 ? { w: Math.min(w, 3), h } : { w: w === 1 ? 1 : 2, h: Math.min(h, 2) };
+  return columns === 2 ? { w: w === 1 ? 1 : 2, h: Math.min(h, 2) } : { w: Math.min(w, columns), h };
 }
 
 /**

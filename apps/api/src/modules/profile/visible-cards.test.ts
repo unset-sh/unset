@@ -1,0 +1,155 @@
+import { describe, expect, test } from "bun:test";
+import type { Did } from "../../domains/identity/index.ts";
+import type { PublicCard } from "../../domains/profile/public-page.ts";
+import type { Visibility } from "../../domains/profile/visibility.ts";
+import { createVisibleCards, showsImage, type VisibleCardsDeps } from "./visible-cards.ts";
+
+const OWNER = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
+const VIEWER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
+const PUBLIC: PublicCard = { sourceUri: `at://${OWNER}/sh.unset.card/public`, kind: "text", text: "Public" };
+const FOLLOWER: PublicCard = { sourceUri: `at://${OWNER}/sh.unset.card/follower`, kind: "text", text: "Followers" };
+const FRIEND: PublicCard = { sourceUri: `at://${OWNER}/sh.unset.card/friend`, kind: "text", text: "Friends" };
+const CLOSE: PublicCard = { sourceUri: `at://${OWNER}/sh.unset.card/close`, kind: "text", text: "Close friends" };
+const OWN: PublicCard = { sourceUri: `at://${OWNER}/sh.unset.card/own`, kind: "text", text: "Only me" };
+const SIGNED: PublicCard = { sourceUri: `at://${OWNER}/sh.unset.card/signed`, kind: "text", text: "Signed in" };
+const privateCards: readonly [Visibility, PublicCard][] = [
+  ["signed-in", SIGNED],
+  ["followers", FOLLOWER],
+  ["friends", FRIEND],
+  ["chosen", CLOSE],
+  ["only-me", OWN],
+];
+
+function world(
+  options: {
+    follow?: "none" | "pending" | "accepted";
+    friend?: "none" | "pending" | "accepted";
+    close?: boolean;
+    blocked?: boolean;
+    unavailable?: boolean;
+    signedIn?: boolean;
+  } = {},
+) {
+  const reads: string[] = [];
+  const deps: VisibleCardsDeps = {
+    authorizer: { ready: async () => true, may: async () => (options.signedIn ? "allow" : "deny") },
+    privatePages: {
+      read: async (_owner, keep) => ({
+        ok: true,
+        cards: privateCards.filter(([visibility]) => keep({ visibility })).map(([, card]) => card),
+      }),
+    },
+    graph: {
+      safety: async () => ({ ok: true, value: { blocked: options.blocked ?? false, muted: false } }),
+      side: async (_viewer, _owner, kind) =>
+        options.unavailable
+          ? { ok: false, failure: "pds_unreachable" }
+          : { ok: true, value: (kind === "follow" ? options.follow : options.friend) ?? "none" },
+      sync: async () => ({ ok: true, value: undefined }),
+    },
+    audiencePages: {
+      read: async (_viewer, _owner, audience) => {
+        reads.push(audience);
+        if (options.unavailable) return { ok: false, reason: "unavailable" };
+        if (audience === "chosen")
+          return options.close ? { ok: true, cards: [FOLLOWER, FRIEND, CLOSE] } : { ok: false, reason: "forbidden" };
+        if (audience === "friends") return { ok: true, cards: [FOLLOWER, FRIEND] };
+        return { ok: true, cards: [FOLLOWER] };
+      },
+    },
+  };
+  const visible = createVisibleCards(deps);
+  return {
+    reads,
+    deps,
+    visible,
+    seen: (visibility: Visibility = "public", viewer: Did | null = VIEWER) =>
+      visible.seen(viewer, OWNER, { visibility, cards: visibility === "public" ? [PUBLIC] : [] }),
+  };
+}
+
+describe("cumulative audience reads", () => {
+  test("an accepted friend without a follow sees follower cards on a followers-only page", async () => {
+    expect(await world({ friend: "accepted" }).seen("followers")).toMatchObject({
+      ok: true,
+      cards: [FOLLOWER, FRIEND],
+    });
+  });
+
+  test("a close friend without follow or friendship sees all three audience levels", async () => {
+    expect(await world({ close: true }).seen("followers")).toMatchObject({
+      ok: true,
+      cards: [FOLLOWER, FRIEND, CLOSE],
+    });
+    expect(await world({ close: true }).seen("friends")).toMatchObject({ ok: true, cards: [FOLLOWER, FRIEND, CLOSE] });
+  });
+
+  test("overlapping memberships never duplicate the inherited cards", async () => {
+    expect(await world({ follow: "accepted", friend: "accepted", close: true }).seen()).toMatchObject({
+      ok: true,
+      cards: [PUBLIC, FOLLOWER, FRIEND, CLOSE],
+    });
+  });
+
+  test("distinct cards with identical contents remain separate while replicated identities deduplicate", async () => {
+    const first: PublicCard = { sourceUri: `at://${OWNER}/sh.unset.card/first`, kind: "text", text: "Same words" };
+    const second: PublicCard = { ...first, sourceUri: `at://${OWNER}/sh.unset.card/second` };
+    const w = world({ follow: "accepted", friend: "accepted", close: true });
+    w.deps.audiencePages.read = async () => ({ ok: true, cards: [first, second] });
+    expect(await w.seen()).toMatchObject({ ok: true, cards: [PUBLIC, first, second] });
+  });
+
+  test("a follower cannot read a friends-only or close-friends-only page", async () => {
+    const w = world({ follow: "accepted" });
+    for (const visibility of ["friends", "chosen", "only-me"] as const)
+      expect(await w.seen(visibility)).toMatchObject({ ok: true, cards: [], restricted: true });
+  });
+
+  test("pending and ended relationships do not admit a viewer through stale audience membership", async () => {
+    for (const state of ["pending", "none"] as const) {
+      const w = world({ follow: state, friend: state });
+      expect(await w.seen("followers")).toMatchObject({ ok: true, cards: [], restricted: true });
+      expect(w.reads).not.toContain("followers");
+      expect(w.reads).not.toContain("friends");
+    }
+  });
+
+  test("a blocked viewer and an anonymous visitor receive only public cards", async () => {
+    const w = world({ close: true, friend: "accepted", blocked: true });
+    expect(await w.seen()).toMatchObject({ ok: true, cards: [PUBLIC] });
+    expect(await w.seen("friends")).toMatchObject({ ok: true, cards: [], restricted: true });
+    expect(await world({ close: true }).seen("public", null)).toMatchObject({ ok: true, cards: [PUBLIC] });
+    expect(w.reads).toEqual([]);
+  });
+
+  test("unavailable relationship or space checks never grant the requested private page", async () => {
+    const result = await world({ unavailable: true }).seen("friends");
+    expect(result).toEqual({ ok: false, reason: "pds_unreachable" });
+  });
+
+  test("the owner sees every level, including only-me, without relationship checks", async () => {
+    const result = await world({ unavailable: true }).seen("only-me", OWNER);
+    expect(result).toMatchObject({ ok: true, cards: [SIGNED, FOLLOWER, FRIEND, CLOSE, OWN] });
+  });
+
+  test("legacy signed-in cards remain visible alongside cumulative relationship cards", async () => {
+    expect(await world({ friend: "accepted", signedIn: true }).seen()).toMatchObject({
+      ok: true,
+      cards: [PUBLIC, FOLLOWER, FRIEND, SIGNED],
+    });
+  });
+
+  test("a private image is visible only if an admitted card names that exact version", async () => {
+    const image = { image: { uri: `at://${OWNER}/sh.unset.embed.image/photo`, cid: "version-1" }, alt: "Synthetic" };
+    const w = world({ friend: "accepted" });
+    w.deps.audiencePages.read = async (_viewer, _owner, audience) =>
+      audience === "friends"
+        ? { ok: true, cards: [{ ...FRIEND, images: [image] }] }
+        : { ok: false, reason: "forbidden" };
+    const friend = await w.seen("followers");
+    expect(friend.ok && showsImage(friend.cards, OWNER, "photo", "version-1")).toBe(true);
+    expect(friend.ok && showsImage(friend.cards, OWNER, "photo", "version-2")).toBe(false);
+    const anonymous = await w.seen("followers", null);
+    expect(anonymous.ok && showsImage(anonymous.cards, OWNER, "photo", "version-1")).toBe(false);
+  });
+});

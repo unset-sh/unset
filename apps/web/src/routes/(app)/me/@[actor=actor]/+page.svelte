@@ -134,7 +134,7 @@
     ["public", "Public"],
     ["followers", "Followers"],
     ["friends", "Friends"],
-    ["chosen", "People I choose"],
+    ["chosen", "Close friends"],
     ["me", "Me"],
   ] as const;
   /** The cards on the grid, in reading order, which a move keeps the same as the order they show in. */
@@ -193,13 +193,18 @@
   /** The member signed in before pictures could be added (`scope_missing`): signing in again grants them. */
   let signInAgain = $derived(form?.save?.stopped === "scope_missing");
   let failure = $derived(sessionEnded || signInAgain ? "" : (form?.error ?? ""));
-  const saved = $derived(justSaved && !dirty);
+  // A partial save can have committed every card but still need its audience copies published. Keep that retry
+  // available across failed requests, even when canonical saved refs leave no dirty drafts to send again.
+  let retryPending = $state(untrack(() => form?.save?.stopped === "pds_unreachable"));
+  const saveIncomplete = $derived(retryPending || form?.save?.stopped === "pds_unreachable");
+  const saved = $derived(justSaved && !dirty && !saveIncomplete);
   const showNotice = $derived(
-    !data.asPublic && (tooLarge || sessionEnded || signInAgain || failure !== "" || dirty || saved || canUndo),
+    !data.asPublic &&
+      (tooLarge || sessionEnded || signInAgain || saveIncomplete || failure !== "" || dirty || saved || canUndo),
   );
   /** What the notice says now. The region below is always on the page, so a change of its text is read out. */
   const noticeText = $derived(
-    tooLarge || sessionEnded || signInAgain || failure !== ""
+    tooLarge || sessionEnded || signInAgain || saveIncomplete || failure !== ""
       ? "" // The "Not saved" alert is role="alert" and says it itself.
       : unsaved
         ? unwritten.length > 0
@@ -277,7 +282,7 @@
       event.preventDefault();
       return;
     }
-    if (changed.length === 0 || saving !== null) return;
+    if ((changed.length === 0 && !saveIncomplete) || saving !== null) return;
     event.preventDefault();
     saveForm?.requestSubmit();
   }
@@ -348,7 +353,8 @@
           const deleted = new Set(form?.save?.deleted.map((entry) => entry.rkey));
           documents = draftsAfterSave(data.cards, $state.snapshot(documents), sent, deleted, form?.save?.saved ?? []);
           problems = form?.save ? problemsOf(form.save, sent) : new Map();
-          justSaved = problems.size === 0;
+          retryPending = form?.save?.stopped === "pds_unreachable";
+          justSaved = problems.size === 0 && form?.save?.stopped === undefined;
         }
       } finally {
         saving = null;
@@ -1123,7 +1129,7 @@
         </CardBoard>
         <p id={NEW_TAB_NOTE} class="sr-only">Opens in a new tab.</p>
       {:else}
-        <p>No cards saved yet. The cards you save show here, to everyone.</p>
+        <p>No cards are visible to this audience.</p>
       {/if}
     {:else}
       {#each changed as entry (entry.id)}
@@ -1311,9 +1317,9 @@
         class="fixed inset-x-0 bottom-5 z-10 mx-auto w-[min(36rem,calc(100vw-1.5rem))] animate-in duration-250 slide-in-from-bottom motion-reduce:animate-none"
         bind:offsetHeight={barHeight}
       >
-        {#if tooLarge || sessionEnded || signInAgain || failure !== ""}
+        {#if tooLarge || sessionEnded || signInAgain || saveIncomplete || failure !== ""}
           <Alert.Root id="save-notice" tabindex={-1} data-tone="danger" data-elevated>
-            <Alert.Title>Not saved</Alert.Title>
+            <Alert.Title>{saveIncomplete ? "Save incomplete" : "Not saved"}</Alert.Title>
             <Alert.Description>
               {#if tooLarge}
                 That is too large to save at once. Shorten a card, then save again. Your words are still here.
@@ -1321,6 +1327,9 @@
                 That sign-in ended. <a href={resolve("/login")}>Sign in</a> again. Your words are still here.
               {:else if signInAgain}
                 Your sign-in is from before pictures could be added. <a href={resolve("/login")}>Sign in</a> again, then save.
+              {:else if saveIncomplete}
+                Some changes may already be saved. Retry to finish saving and update who can see your cards. Your
+                unsaved changes are still here.
               {:else}
                 {failure}
               {/if}
@@ -1345,7 +1354,7 @@
                 label="Discard changes"
                 onclick={() => (confirmingDiscard = true)}
               />
-              {@render saveButton(changed.length === 0 || saving !== null)}
+              {@render saveButton((changed.length === 0 && !saveIncomplete) || saving !== null)}
             </Alert.Action>
           </Alert.Root>
         {:else if unsaved || canUndo}
@@ -1428,7 +1437,7 @@
 
 {#snippet saveButton(disabled: boolean)}
   <Button type="submit" size="xs" {disabled} aria-keyshortcuts="Control+S Meta+S"
-    >Save <Kbd aria-hidden="true">{saveKeys}</Kbd></Button
+    >{saveIncomplete ? "Retry" : "Save"} <Kbd aria-hidden="true">{saveKeys}</Kbd></Button
   >
 {/snippet}
 

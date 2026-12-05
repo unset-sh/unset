@@ -78,9 +78,10 @@
 
   <Card.Root class="w-full" role="region" aria-labelledby="chosen-title">
     <Card.Header>
-      <Card.Title><h2 id="chosen-title">People I choose</h2></Card.Title>
+      <Card.Title><h2 id="chosen-title">Close friends</h2></Card.Title>
       <Card.Description>
-        The people who see what you share with "People I choose": anyone on the AT Protocol network, picked by you.
+        People you pick from the AT Protocol network. They can see your close-friends cards and anything you share with
+        friends, followers or everyone.
       </Card.Description>
     </Card.Header>
     <Card.Content class="grid gap-4">
