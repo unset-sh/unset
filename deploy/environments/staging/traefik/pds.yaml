@@ -1,15 +1,16 @@
-# Handles resolve to this PDS over public DNS. No catch-all for unrelated hostnames.
+# Handles resolve to this PDS over public DNS. Keep the old .ac alias for the existing account;
+# newly offered handles use .name. No catch-all for unrelated hostnames.
 http:
   routers:
     pds:
       entryPoints: [pdssecure]
-      rule: Host(`staging.unset.ac`) || HostRegexp(`^[a-z0-9-]+\.staging\.unset\.ac$`)
+      rule: Host(`staging.unset.ac`) || HostRegexp(`^[a-z0-9-]+\.staging\.unset\.(ac|name)$`)
       service: pds
       tls:
         certResolver: letsencrypt
         domains:
           - main: staging.unset.ac
-            sans: ["*.staging.unset.ac"]
+            sans: ["*.staging.unset.name", "*.staging.unset.ac"]
   services:
     pds:
       loadBalancer:

@@ -265,6 +265,8 @@ services:
     security_opt: ["no-new-privileges:true"]
     environment:
       PDS_HOSTNAME: staging.unset.ac
+      # PDS 0.6.0 requires a leading dot; identity issuer and offered handle suffix are separate.
+      PDS_SERVICE_HANDLE_DOMAINS: .staging.unset.name
       PDS_PORT: "2583"
       PDS_DATA_DIRECTORY: /home/node
       PDS_BLOBSTORE_DISK_LOCATION: /home/node/blocks

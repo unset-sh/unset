@@ -23,7 +23,11 @@ form is opened and checks itself; a sign-in step without it is refused before an
 ceiling stays as a backstop. The cookie is not an identity, so a per-address limit at the edge is still wanted: see
 [the Traefik guide](traefik/README.md#limit-requests-per-client-address) for what is and is not verifiable. Before using header mode, verify the
 actual forwarding chain and configure exclusive proxy addresses. Add shared TLS Valkey before scaling web.
-Chat uses `https://staging.unset.cc`; the PDS uses `https://staging.unset.ac` and handles beneath that name.
+Chat uses `https://staging.unset.cc`. The PDS service and OAuth issuer remain `https://staging.unset.ac`;
+new handles use `<name>.staging.unset.name`. `PDS_SERVICE_HANDLE_DOMAINS=.staging.unset.name` overrides the
+pinned PDS's default handle suffix without changing its issuer or data. The existing `.staging.unset.ac`
+account keeps its route and wildcard certificate alias, but identity resolution also requires the DNS bridge
+below before deployment. This change does not rename accounts or reset invites.
 The door authenticates to API with its own client certificate. Synapse, its dedicated Postgres, and RustFS
 have isolated networks; private chat/media HTTP has no published port. RustFS has no console or egress.
 PDS retains public PLC discovery and SSRF protection, with its own egress network. No VM315 data is copied
@@ -153,15 +157,31 @@ writer key files. The idempotent `synapse-media-account` one-shot applies the wr
 Synapse starts; recreating the one-shot reapplies them. Keep all signing keys, media credentials, PDS secrets and
 volumes together in protected backups; replacing them is not a restart or rollback procedure.
 
-Before public cutover, verify DNS for `staging.unset.cc`, `staging.unset.ac` and `*.staging.unset.ac`, DNS-01
-permission for their zones, and Pangolin's verified upstream TLS for both names. The PDS wildcard certificate
-is requested explicitly. The PDS router listens only on `pdssecure` (`:8444` inside the connector network).
+Before deploying the `.name`-only handle setting, publish a DNS TXT bridge for the existing account:
+`_atproto.<existing-handle>` must contain `did=<existingDID>`. Verify that exact mapping through public DNS
+and verify the DID document still claims the existing handle in `alsoKnownAs` (`at://<existing-handle>`).
+Do not deploy this setting until both checks pass. Use the account's existing DID; do not create a new
+identity, change its handle, reset its invite, or overwrite an unexpected TXT record.
+
+The pinned PDS 0.6.0 uses the same domain list for signup choices and HTTP `/.well-known/atproto-did`
+discovery. Removing `.staging.unset.ac` from that list makes old-domain HTTP discovery return 404, even
+though the old host still routes to PDS. Retaining its route/certificate alone does not preserve identity;
+the publicly verified DNS TXT bridge does. PDS XRPC `resolveHandle` still finds an existing local account,
+but that is not a substitute for the external DNS/DID checks.
+
+Before public cutover, verify DNS for `staging.unset.cc`, `staging.unset.ac`, `*.staging.unset.name` and the
+retained `*.staging.unset.ac` alias. Verify DNS-01 permission and compatible CAA records for each zone,
+including `unset.name`, and Pangolin's verified upstream TLS. The PDS certificate covers the issuer and both
+handle wildcards and is requested explicitly. The PDS router listens only on `pdssecure` (`:8444` inside the connector network).
 Its apex Pangolin HTTPS resource verifies the upstream certificate chain and `staging.unset.ac` name;
 the gate Traefik TCP passthrough route passes the original TLS bytes through the raw tunnel to that same listener, so the
-browser verifies Traefik's wildcard certificate. No host port is published. Web and chat remain on
+browser verifies Traefik's wildcard certificate for the requested handle domain. No host port is published. Web and chat remain on
 `websecure` (`:8443`), the sole default entrypoint for the generated Matrix routers. Keeping these listeners
 separate prevents a wildcard PDS connection with a different HTTP Host from reaching web/chat routes.
-Verify those cross-host requests are rejected before cutover. Do not set `PDS_LEXICON_AUTHORITY_DID`: the API requests explicit space scopes
+Verify those cross-host requests are rejected before cutover. Check public `com.atproto.server.describeServer`
+advertises only `.staging.unset.name`, issuer discovery remains `https://staging.unset.ac`, and existing `.ac`
+handle resolution still succeeds. Add the `.name` gate passthrough route before offering new handles; retain
+the old route until existing handles have been separately migrated. Do not set `PDS_LEXICON_AUTHORITY_DID`: the API requests explicit space scopes
 supported by the pinned PDS, without unpublished lexicon-authority records. Create tester accounts only
 through the operator's invite/admin procedure after public discovery works.
 
