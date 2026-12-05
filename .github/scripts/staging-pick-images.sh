@@ -20,15 +20,16 @@ runs() {
     --jq '.workflow_runs[] | "\(.head_sha):\(.id)"'
 }
 
-# The pushed digest, read from the publish job log of a run.
+# Read the attested image subject, not the OCI digest of the attestation itself.
+# gh run view handles log transport; raw gh api output rejects terminal escape sequences.
 digest_of() {
   local job
   job="$(gh api "repos/$REPO/actions/runs/$1/jobs" --jq '.jobs[] | select(.name | test("Push and attest")) | .id' | head -n1)"
   if [ -z "$job" ]; then
     return 0
   fi
-  gh api "repos/$REPO/actions/jobs/$job/logs" \
-    | grep -oE "ghcr\.io/unset-sh/staging/$2@sha256:[0-9a-f]{64}" | sort -u | sed 's/.*@//' | head -n1
+  gh run view "$1" --repo "$REPO" --job "$job" --log \
+    | sed -nE "s|.*Attestation created for ghcr\.io/unset-sh/staging/$2@(sha256:[0-9a-f]{64})$|\\1|p" | sort -u
 }
 
 if [ -n "$IN_API$IN_WEB" ]; then
