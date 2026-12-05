@@ -24,7 +24,7 @@
     <Card.Title><h1 id="blocked-title">Blocked and muted</h1></Card.Title>
     <Card.Description>
       Only you see these lists. People you block can't send you requests or see your pages for followers, friends or
-      people you choose. People you mute are only hidden from you.
+      close friends. People you mute are only hidden from you.
     </Card.Description>
   </Card.Header>
   <Card.Content class="flex flex-col gap-6">

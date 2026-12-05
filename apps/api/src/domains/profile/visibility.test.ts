@@ -218,16 +218,20 @@ describe("a card's visibility", () => {
 });
 
 describe("audiences", () => {
-  test("moving between followers, friends and the people chosen may drop someone, so it narrows", () => {
+  test("moving inward narrows access and moving outward broadens it", () => {
     expect(narrows("followers", "friends")).toBe(true);
     expect(narrows("friends", "chosen")).toBe(true);
     expect(narrows("public", "followers")).toBe(true);
     expect(narrows("followers", "public")).toBe(false);
+    expect(narrows("chosen", "friends")).toBe(false);
+    expect(narrows("friends", "followers")).toBe(false);
     expect(narrows("owner-only", "only-me")).toBe(false);
   });
 
-  test("a card for one group on a page for another is for the member alone", () => {
-    expect(cardVisibility("friends", "chosen")).toBe("only-me");
+  test("a card uses the stricter level of the cumulative page and card audiences", () => {
+    expect(cardVisibility("friends", "chosen")).toBe("chosen");
+    expect(cardVisibility("followers", "friends")).toBe("friends");
+    expect(cardVisibility("chosen", "friends")).toBe("chosen");
     expect(cardVisibility("public", "followers")).toBe("followers");
     expect(cardVisibility("followers", "public")).toBe("followers");
   });

@@ -65,8 +65,8 @@ export const REASON_SCREENS = {
   follow_ended: {
     title: "Someone unfollowed you",
     topicTitle: "{topic} unfollowed you",
-    hint: "They no longer see what you share with followers.",
-    body: "Someone stopped following you. They no longer see what you share with followers.",
+    hint: "They stopped following you.",
+    body: "Someone stopped following you. They may still see your cards through other audience access.",
     action: "Open Notifications",
     icon: "tabler:user-minus",
     href: "/(app)/notifications",
@@ -74,8 +74,8 @@ export const REASON_SCREENS = {
   friend_ended: {
     title: "A friendship ended",
     topicTitle: "{topic} ended your friendship",
-    hint: "You no longer see each other's friends-only cards.",
-    body: "A friendship ended. Neither of you sees what the other shares with friends any more.",
+    hint: "You are no longer friends.",
+    body: "A friendship ended. You may still see each other's cards through other audience access.",
     action: "Open Notifications",
     icon: "tabler:user-minus",
     href: "/(app)/notifications",
@@ -83,8 +83,8 @@ export const REASON_SCREENS = {
   follower_removed: {
     title: "You were removed as a follower",
     topicTitle: "{topic} removed you as a follower",
-    hint: "You no longer see what they share with followers.",
-    body: "You no longer follow this member, and you no longer see what they share with followers.",
+    hint: "You no longer follow this member.",
+    body: "You no longer follow this member. You may still see their cards through other audience access.",
     action: "Open Notifications",
     icon: "tabler:user-minus",
     href: "/(app)/notifications",

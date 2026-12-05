@@ -12,6 +12,7 @@ export const LockNamespace = {
   oauth: 1,
   codeAttempts: 2,
   chatIgnore: 3,
+  pageAudience: 4,
 } as const;
 export type LockNamespace = (typeof LockNamespace)[keyof typeof LockNamespace];
 
@@ -38,7 +39,8 @@ type Outcome<T> = { readonly ok: true; readonly value: T } | { readonly ok: fals
 /**
  * Runs `fn` while holding the lock on (`namespace`, `key`) in every replica. Waits at most `waitMs` for the lock
  * (`lock.timeout`). `fn` past `holdMs` is logged, not aborted; the transaction's idle timeout (`holdMs` + 5 s) ends
- * it, which releases the lock. When the connection or the commit fails once `fn` has started, `fn`'s outcome still
+ * it, which releases the lock. `keepAlive` disables that idle timeout for bounded multi-call operations.
+ * When the connection or the commit fails once `fn` has started, `fn`'s outcome still
  * stands and `lock.lost` is logged: the lock was released with the transaction either way.
  */
 export async function withAdvisoryLock<T>(
@@ -46,17 +48,23 @@ export async function withAdvisoryLock<T>(
   namespace: LockNamespace,
   key: string,
   fn: () => Promise<T>,
-  options: { waitMs?: number; holdMs?: number } = {},
+  options: { waitMs?: number; holdMs?: number; keepAlive?: boolean; onLost?: () => void } = {},
 ): Promise<T> {
   const waitMs = milliseconds(options.waitMs ?? 10_000);
   const holdMs = milliseconds(options.holdMs ?? 30_000);
   let running: Promise<Outcome<T>> | undefined;
+  let lost = false;
+  const markLost = () => {
+    if (lost) return;
+    lost = true;
+    options.onLost?.();
+  };
   try {
     await lock.pool.begin(async (tx) => {
       // The role's own statement_timeout (2 s on `backend`) would cancel a longer wait first with 57014, so the wait
       // gets `waitMs` + 1 s, and the role's value comes back once the lock is held. set_config takes bound values.
       await tx`SELECT set_config('lock_timeout', ${`${waitMs}ms`}, true),
-                      set_config('idle_in_transaction_session_timeout', ${`${holdMs + 5000}ms`}, true)`;
+                      set_config('idle_in_transaction_session_timeout', ${options.keepAlive ? "0" : `${holdMs + 5000}ms`}, true)`;
       const roleTimeout = await tx`SELECT current_setting('statement_timeout') AS value`;
       await tx`SELECT set_config('statement_timeout', ${`${waitMs + 1000}ms`}, true)`;
       try {
@@ -68,6 +76,9 @@ export async function withAdvisoryLock<T>(
           : error;
       }
       await tx`SELECT set_config('statement_timeout', ${String(roleTimeout[0]?.value ?? "0")}, true)`;
+      // Page saves can make many bounded PDS calls. PostgreSQL's local idle timeout is disabled for
+      // this opt-in operation, so the transaction lock lives until fn finishes or the connection is lost.
+      // The watchdog still reports long holds; other lock users retain their existing idle timeout.
       running = runWatched(lock.log, namespace, fn, holdMs);
       await running;
     });
@@ -76,9 +87,11 @@ export async function withAdvisoryLock<T>(
     // connection drops, even while `fn` still runs, so `fn` is waited for and its outcome stands. The lock went with
     // the connection, so the line says the lock was lost (never the key, usually a DID).
     if (running === undefined) throw error;
+    markLost();
     lock.log.warn("lock.lost", { kind: namespaceName(namespace) });
   }
-  return settle(await (running as Promise<Outcome<T>>));
+  const outcome = await (running as Promise<Outcome<T>>);
+  return settle(outcome);
 }
 
 /** The OAuth client's `requestLock` (@atproto/oauth-client 0.9.8 `RuntimeLock`, dist/runtime-implementation.d.ts). */

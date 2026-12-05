@@ -1,10 +1,6 @@
-// Cards for followers, friends or the people chosen, published where the protocol enforces who reads them: each
-// audience's member space (sh.unset.space.followers, .friends, .chosen) holds a copy of the page listing the cards
-// that audience sees, whether the whole page is for it or only some cards are, and the space host checks its member
-// list on every read. The member edits in their private space as for any card that is not public; this copies the
-// result. A card's pictures stay in the private space: unset shows them to whoever the audience space shows the card
-// (GET /users/:actor/images). shortcut: another app reading the audience space gets the card without its pictures;
-// copy the image records into the audience space when another app shows these pages.
+// Audience spaces hold cumulative copies: close friends see friends' and followers' cards, friends see followers'.
+// Membership stays independent, and each PDS space still authorizes reads with the viewer's own grant.
+import { audienceIncludes } from "@unset-sh/authz/visibility";
 import type { Did } from "../identity/index.ts";
 import type { CardRepo } from "./card-repo.ts";
 import type { DocumentWrite } from "./page-commit.ts";
@@ -17,39 +13,25 @@ export const AUDIENCE_SPACES = {
   chosen: "sh.unset.space.chosen",
 } as const;
 export type Audience = keyof typeof AUDIENCE_SPACES;
-
+export type AudienceStores = Readonly<Record<Audience, CardRepo>>;
 export const isAudience = (visibility: Visibility): visibility is Audience => visibility in AUDIENCE_SPACES;
-
+const AUDIENCES = Object.keys(AUDIENCE_SPACES) as Audience[];
 type Entry = Readonly<Record<string, unknown>>;
 
-/** The writes that make `target` hold exactly `page` and `cards`, given what it holds now. */
-function replacement(
-  page: Readonly<Record<string, unknown>>,
-  cards: ReadonlyMap<string, Readonly<Record<string, unknown>>>,
-  held: unknown,
-  heldCards: ReadonlySet<string>,
-): DocumentWrite[] {
-  const writes: DocumentWrite[] = [];
-  for (const [rkey, record] of cards) {
-    writes.push({ op: heldCards.has(rkey) ? "update" : "create", collection: CARD_COLLECTION, rkey, record });
-  }
-  for (const rkey of heldCards) if (!cards.has(rkey)) writes.push({ op: "delete", collection: CARD_COLLECTION, rkey });
-  writes.push({ op: held === null ? "create" : "update", collection: PAGE_COLLECTION, rkey: MAIN_PAGE, record: page });
-  return writes;
-}
+const entriesOf = (page: unknown): readonly Entry[] => (parsedPage(page)?.cards ?? []) as readonly Entry[];
+const keysOf = (did: Did, entries: readonly Entry[]) =>
+  new Set(
+    entries.flatMap((entry) => {
+      const ref = typeof entry.uri === "string" ? cardRef(did, entry.uri) : undefined;
+      return ref === undefined ? [] : [ref.rkey];
+    }),
+  );
 
-/**
- * Copies into each audience's space the cards whose level, against the page's `visibility`, is that audience, and
- * empties a space that has none. Answers false when a store could not be read or written; the next save tries again.
- */
-export async function publishAudience(
-  did: Did,
-  visibility: Visibility,
-  stores: { readonly private: CardRepo; readonly audiences: Readonly<Record<Audience, CardRepo>> },
-): Promise<boolean> {
+/** Remove readable copies before a mutation can narrow or delete their canonical source. No source write follows failure. */
+export async function withdrawAudience(did: Did, stores: AudienceStores): Promise<boolean> {
   let ok = true;
-  for (const audience of Object.keys(AUDIENCE_SPACES) as Audience[]) {
-    const target = stores.audiences[audience];
+  for (const audience of AUDIENCES) {
+    const target = stores[audience];
     const head = await target.latestCommit(did);
     if (!head.ok) {
       ok = false;
@@ -60,42 +42,121 @@ export async function publishAudience(
       ok = false;
       continue;
     }
-    const heldCards = new Set(
-      ((parsedPage(held.value)?.cards ?? []) as readonly { uri?: string }[]).flatMap((entry) => {
-        const ref = entry.uri === undefined ? undefined : cardRef(did, String(entry.uri));
-        return ref === undefined ? [] : [ref.rkey];
-      }),
-    );
-    const source = await stores.private.loadPage(did);
-    if (!source.ok) return false;
-    const entries: readonly Entry[] = ((parsedPage(source.value)?.cards ?? []) as readonly Entry[]).filter(
-      (entry) => cardVisibility(visibility, entry.visibility) === audience,
-    );
-    let writes: DocumentWrite[];
-    if (entries.length === 0 && audience !== visibility) {
-      if (held.value === null) continue;
-      writes = [...heldCards].map((rkey): DocumentWrite => ({ op: "delete", collection: CARD_COLLECTION, rkey }));
-      writes.push({ op: "delete", collection: PAGE_COLLECTION, rkey: MAIN_PAGE });
-    } else {
-      const cards = new Map<string, Readonly<Record<string, unknown>>>();
-      for (const entry of entries) {
-        const ref = entry.uri === undefined ? undefined : cardRef(did, String(entry.uri));
-        if (ref === undefined) continue;
-        const card = await stores.private.loadCard(did, ref.rkey);
-        if (card.ok) cards.set(ref.rkey, card.value as Readonly<Record<string, unknown>>);
-      }
-      const base = typeof source.value === "object" && source.value !== null ? (source.value as Entry) : {};
-      const page = {
-        ...base,
-        cards: entries.filter((entry) => {
-          const ref = entry.uri === undefined ? undefined : cardRef(did, String(entry.uri));
-          return ref !== undefined && cards.has(ref.rkey);
-        }),
-      };
-      writes = replacement(page, cards, held.value, heldCards);
-    }
-    const written = await target.applyWrites(did, writes, head.cid);
-    if (!written.ok) ok = false;
+    if (held.value === null) continue;
+    const writes: DocumentWrite[] = [...keysOf(did, entriesOf(held.value))].map((rkey) => ({
+      op: "delete",
+      collection: CARD_COLLECTION,
+      rkey,
+    }));
+    writes.push({ op: "delete", collection: PAGE_COLLECTION, rkey: MAIN_PAGE });
+    if (!(await target.applyWrites(did, writes, head.cid)).ok) ok = false;
   }
   return ok;
+}
+
+/**
+ * Reconcile from the current canonical private page. Removals finish across all spaces before any additions.
+ * Callers serialize this with source mutations; a space does not support server-side CAS, so external writers
+ * remain outside that guarantee. False means incomplete publication: a retry reads canonical state afresh.
+ */
+export async function publishAudience(
+  did: Did,
+  visibility: Visibility,
+  stores: {
+    readonly private: CardRepo;
+    readonly audiences: AudienceStores;
+    /** Recheck the separately stored page level before any write; supplied by the composition root. */
+    readonly currentVisibility?: () => Promise<Visibility | null>;
+  },
+): Promise<boolean> {
+  const sourceHead = await stores.private.latestCommit(did);
+  if (!sourceHead.ok) return false;
+  const source = await stores.private.loadPage(did);
+  if (!source.ok) return false;
+  const all = entriesOf(source.value);
+  const sourceCards = new Map<string, Readonly<Record<string, unknown>>>();
+  for (const entry of all) {
+    const level = cardVisibility(visibility, entry.visibility);
+    if (level === "public" || !AUDIENCES.some((audience) => audienceIncludes(audience, level))) continue;
+    const ref = typeof entry.uri === "string" ? cardRef(did, entry.uri) : undefined;
+    if (ref === undefined || sourceCards.has(ref.rkey)) continue;
+    const card = await stores.private.loadCard(did, ref.rkey);
+    if (!card.ok) return false;
+    sourceCards.set(ref.rkey, card.value as Readonly<Record<string, unknown>>);
+  }
+  const current = async () => {
+    const head = await stores.private.latestCommit(did);
+    return (
+      head.ok &&
+      head.cid === sourceHead.cid &&
+      (stores.currentVisibility === undefined || (await stores.currentVisibility()) === visibility)
+    );
+  };
+  const plans = [];
+  for (const audience of AUDIENCES) {
+    const target = stores.audiences[audience];
+    const entries = all.filter((entry) => {
+      const level = cardVisibility(visibility, entry.visibility);
+      // Public cards already live in the public repo. Legacy signed-in cards may be inherited here.
+      return level !== "public" && audienceIncludes(audience, level);
+    });
+    const desired = keysOf(did, entries);
+    const head = await target.latestCommit(did);
+    if (!head.ok) return false;
+    const held = await target.loadPage(did);
+    if (!held.ok) return false;
+    const heldEntries = entriesOf(held.value);
+    const heldKeys = keysOf(did, heldEntries);
+    const keepPage = entries.length > 0 || (isAudience(visibility) && audienceIncludes(audience, visibility));
+    const removed = [...heldKeys].filter((rkey) => !desired.has(rkey));
+    const writes: DocumentWrite[] = removed.map((rkey) => ({ op: "delete", collection: CARD_COLLECTION, rkey }));
+    if (held.value !== null && (!keepPage || removed.length > 0)) {
+      writes.push(
+        keepPage
+          ? {
+              op: "update",
+              collection: PAGE_COLLECTION,
+              rkey: MAIN_PAGE,
+              record: {
+                ...(held.value as Entry),
+                cards: heldEntries.filter((entry) => {
+                  const ref = typeof entry.uri === "string" ? cardRef(did, entry.uri) : undefined;
+                  return ref !== undefined && desired.has(ref.rkey);
+                }),
+              },
+            }
+          : { op: "delete", collection: PAGE_COLLECTION, rkey: MAIN_PAGE },
+      );
+    }
+    if (writes.length > 0) {
+      if (!(await current()) || !(await target.applyWrites(did, writes, head.cid)).ok) return false;
+    }
+    plans.push({ target, entries, desired, heldKeys, keepPage, hadPage: held.value !== null });
+  }
+  for (const { target, entries, desired, heldKeys, keepPage, hadPage } of plans) {
+    if (!keepPage) continue;
+    if (!(await current())) return false;
+    const head = await target.latestCommit(did);
+    if (!head.ok) return false;
+    const writes: DocumentWrite[] = [];
+    for (const rkey of desired) {
+      const record = sourceCards.get(rkey);
+      if (record === undefined) return false;
+      writes.push({ op: heldKeys.has(rkey) ? "update" : "create", collection: CARD_COLLECTION, rkey, record });
+    }
+    writes.push({
+      op: hadPage ? "update" : "create",
+      collection: PAGE_COLLECTION,
+      rkey: MAIN_PAGE,
+      record: {
+        $type: PAGE_COLLECTION,
+        createdAt: new Date().toISOString(),
+        ...(source.value as Entry),
+        visibility,
+        cards: entries,
+      },
+    });
+    if (!(await target.applyWrites(did, writes, head.cid)).ok) return false;
+  }
+  return true;
 }

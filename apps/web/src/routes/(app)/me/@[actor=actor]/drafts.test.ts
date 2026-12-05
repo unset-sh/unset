@@ -710,11 +710,11 @@ describe("a new card of another kind", () => {
     expect(toSend(drafts, cards)).toEqual([]);
   });
 
-  test("keeps no rkey when the card the answer names holds something else", () => {
+  test("an unconfirmed identity is not adopted when its card holds something else", () => {
     const skills = addedDraft([], "draft-1", "skills");
     const sent = new Map(toSend([skills], []).map((entry) => [entry.id, entry]));
     const other: OwnedCard = { kind: "skills", items: ["Rust"], rkey: "3s1", cid: "cid-1" };
-    const answer = [{ rkey: "3s1", cid: "cid-1", index: 0 }];
+    const answer = [{ rkey: "3s1", index: 0 }];
     expect(draftsAfterSave([other], [skills], sent, new Set(), answer)).toEqual([skills, openedDraft(other)]);
   });
 
@@ -970,4 +970,67 @@ describe("a picture added as a draft", () => {
       ),
     ).toEqual([openedDraft(writtenArticle)]);
   });
+});
+
+describe("retrying incomplete audience publication", () => {
+  test("a confirmed create keeps its identity even when the following reload returns no card", () => {
+    const local = [{ ...addedDraft([], "draft-1", "text"), text: "Already committed" }];
+    const sent = new Map(toSend(local, []).map((entry) => [entry.id, entry]));
+    const reconciled = draftsAfterSave([], local, sent, new Set(), [{ rkey: "3saved", cid: "cid-saved", index: 0 }]);
+    expect(reconciled.map(({ rkey, cid }) => [rkey, cid])).toEqual([["3saved", "cid-saved"]]);
+    expect(toSend(reconciled, []).some((entry) => entry.rkey === "")).toBe(false);
+  });
+
+  test("a confirmed create preserves words typed during the request on its saved identity", () => {
+    const original = { ...addedDraft([], "draft-1", "text"), text: "Committed" };
+    const sent = new Map(toSend([original], []).map((entry) => [entry.id, entry]));
+    const local = [{ ...original, text: "Committed, then more" }];
+    const reconciled = draftsAfterSave([], local, sent, new Set(), [{ rkey: "3saved", cid: "cid-saved", index: 0 }]);
+    expect(reconciled[0]).toMatchObject({ rkey: "3saved", cid: "cid-saved", text: "Committed, then more" });
+    const retry = toSend(reconciled, []);
+    expect(retry).toHaveLength(1);
+    expect(retry[0]).toMatchObject({ rkey: "3saved", cid: "cid-saved", text: "Committed, then more" });
+  });
+});
+
+test("two identical new text cards keep their distinct confirmed IDs after a partial reload", () => {
+  const one = { ...addedDraft([], "draft-a", "text"), text: "Same words" };
+  const two = { ...addedDraft([one], "draft-b", "text"), text: "Same words" };
+  const local = [one, two];
+  const sent = new Map(toSend(local, []).map((entry) => [entry.id, entry]));
+  const second: OwnedCard = { kind: "text", rkey: "3b", cid: "cid-b", text: "Same words" };
+  const result = draftsAfterSave([second], local, sent, new Set(), [
+    { rkey: "3a", cid: "cid-a", index: 0 },
+    { rkey: "3b", cid: "cid-b", index: 1 },
+  ]);
+  expect(result.map(({ id, rkey, cid }) => [id, rkey, cid])).toEqual([
+    ["draft-a", "3a", "cid-a"],
+    ["draft-b", "3b", "cid-b"],
+  ]);
+  expect(toSend(result, [second]).some((entry) => entry.rkey === "")).toBe(false);
+});
+
+test("an unconfirmed same-text draft cannot consume another draft's confirmed identity", () => {
+  const one = { ...addedDraft([], "draft-a", "text"), text: "Same words" };
+  const two = { ...addedDraft([one], "draft-b", "text"), text: "Same words" };
+  const local = [two, one];
+  const sent = new Map(toSend(local, []).map((entry) => [entry.id, entry]));
+  const confirmedIndex = [...sent.keys()].indexOf("draft-a");
+  const first: OwnedCard = { kind: "text", rkey: "3a", cid: "cid-a", text: "Same words" };
+  const result = draftsAfterSave([first], local, sent, new Set(), [
+    { rkey: "3a", cid: "cid-a", index: confirmedIndex },
+  ]);
+  expect(result.find(({ id }) => id === "draft-a")).toMatchObject({ rkey: "3a", cid: "cid-a" });
+  expect(result.find(({ id }) => id === "draft-b")).toMatchObject({ rkey: "", cid: "" });
+  expect(result.filter(({ rkey }) => rkey === "3a")).toHaveLength(1);
+});
+
+test("confirmed identity survives a changed reload while the member's edited content stays local", () => {
+  const skills = { ...addedDraft([], "draft-1", "skills"), content: { kind: "skills" as const, items: ["Go"] } };
+  const sent = new Map(toSend([skills], []).map((entry) => [entry.id, entry]));
+  const other: OwnedCard = { kind: "skills", items: ["Rust"], rkey: "3s1", cid: "cid-newer" };
+  const result = draftsAfterSave([other], [skills], sent, new Set(), [{ rkey: "3s1", cid: "cid-saved", index: 0 }]);
+  expect(result).toHaveLength(1);
+  expect(result[0]).toMatchObject({ rkey: "3s1", cid: "cid-saved", content: { kind: "skills", items: ["Go"] } });
+  expect(toSend(result, [other])[0]).toMatchObject({ rkey: "3s1", cid: "cid-saved" });
 });

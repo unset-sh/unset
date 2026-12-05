@@ -1,3 +1,5 @@
+import { audienceIncludes } from "@unset-sh/authz/visibility";
+import { presentCards, uniqueCards } from "../../domains/profile/public-page.ts";
 // The caller's own profile: read it, and edit its display name and description. Each route asks the authorizer before it acts.
 // Anyone's public profile record, which needs no session and no decision.
 import { Elysia } from "elysia";
@@ -215,15 +217,24 @@ export function profileRoutes({
           // the space hosts follow, so the preview cannot show more than they would.
           if (isOwner && query.as !== undefined && query.as !== "me") {
             const as = query.as;
-            if (visibility !== "public" && visibility !== as) return { ...shown, cards: [], restricted: true as const };
-            if (as === "public") return { ...shown, cards: [...result.cards] };
-            const extra = await privatePages.read(owner, (ref) => cardVisibility(visibility, ref.visibility) === as);
+            if (!audienceIncludes(as, visibility)) return { ...shown, cards: [], restricted: true as const };
+            if (as === "public") return { ...shown, cards: presentCards(result.cards) };
+            const extra = await privatePages.read(owner, (ref) =>
+              audienceIncludes(as, cardVisibility(visibility, ref.visibility)),
+            );
             if (!extra.ok) return status(503, problem(503, "pds_unreachable"));
-            return { ...shown, cards: [...(visibility === "public" ? result.cards : []), ...extra.cards] };
+            return {
+              ...shown,
+              cards: presentCards(uniqueCards([...(visibility === "public" ? result.cards : []), ...extra.cards])),
+            };
           }
           const seen = await visible.seen(viewer === null ? null : (viewer.did as Did), owner, result);
           if (!seen.ok) return status(503, problem(503, seen.reason));
-          return { ...shown, cards: [...seen.cards], ...(seen.restricted ? { restricted: true as const } : {}) };
+          return {
+            ...shown,
+            cards: presentCards(seen.cards),
+            ...(seen.restricted ? { restricted: true as const } : {}),
+          };
         }
         // A member who has not saved a profile or a page yet still has one: their handle, nothing else, and public.
         if (result.reason === "no_records") {

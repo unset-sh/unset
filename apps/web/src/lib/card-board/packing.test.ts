@@ -47,11 +47,11 @@ const page = [
 
 describe("pack", () => {
   test("gives the same answer every time", () => {
-    for (const columns of [3, 2] as const) expect(packed(page, columns)).toEqual(packed(page, columns));
+    for (const columns of [5, 3, 2] as const) expect(packed(page, columns)).toEqual(packed(page, columns));
   });
 
-  test("never overlaps two cards, on either board", () => {
-    for (const columns of [3, 2] as const)
+  test("never overlaps two cards, at any board width", () => {
+    for (const columns of [5, 3, 2] as const)
       expect(
         apart(
           packed(page, columns).map(([, place]) => place),
@@ -82,7 +82,7 @@ describe("pack", () => {
   });
 
   test("a card whose content reflows stretches into the holes beside it, within its type's limits", () => {
-    for (const columns of [3, 2] as const)
+    for (const columns of [5, 3, 2] as const)
       for (const [name, place] of packed(page, columns)) {
         const rules = page.find((each) => each.name === name)?.rules ?? text;
         expect(place.w, name).toBeLessThanOrEqual(Math.min(rules.max.w, columns));
@@ -115,5 +115,45 @@ describe("pack on a phone", () => {
         2,
       ),
     ).toBe(true);
+  });
+});
+
+describe("pack a filtered desktop board", () => {
+  test("visible cards fill the first available cells without reserving hidden cards' places", () => {
+    const cards = [card("hidden", text, 0, 0, 3, 2), card("visible", text, 3, 0, 2, 2), card("more", text, 2, 2, 3, 3)];
+    const visible = cards.filter(({ name }) => name !== "hidden");
+    expect(packed(visible, 5)).toEqual([
+      ["visible", { x: 0, y: 0, w: 2, h: 2 }],
+      ["more", { x: 2, y: 0, w: 3, h: 3 }],
+    ]);
+  });
+
+  test("preserves desktop card sizes and leaves the saved editor layout untouched", () => {
+    const cards = [card("tall", text, 3, 0, 2, 4), card("wide", text, 2, 4, 3, 2)];
+    const desktop = inDisplayOrder(
+      arrange(
+        cards,
+        (each) => each.layout,
+        (each) => each.rules,
+      ),
+    );
+    const saved = structuredClone(cards);
+    const arranged = structuredClone(desktop);
+    const result = pack(desktop, 5, (each) => each.rules);
+
+    expect(result.map(({ item, place }) => [item.name, place])).toEqual([
+      ["tall", { x: 0, y: 0, w: 2, h: 4 }],
+      ["wide", { x: 2, y: 0, w: 3, h: 2 }],
+    ]);
+    expect(cards).toEqual(saved);
+    expect(desktop).toEqual(arranged);
+  });
+
+  test("does not stretch fixed-size cards merely to fill an unfillable gap", () => {
+    expect(packed([card("first", text, 0, 0, 3, 2), card("second", text, 0, 2, 3, 2)], 5)).toEqual([
+      ["first", { x: 0, y: 0, w: 3, h: 2 }],
+      ["second", { x: 0, y: 2, w: 3, h: 2 }],
+    ]);
+    expect(packed([], 5)).toEqual([]);
   });
 });

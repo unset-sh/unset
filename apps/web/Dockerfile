@@ -45,6 +45,8 @@ WORKDIR /app/apps/web
 COPY apps/web/tsconfig.json apps/web/vite.config.ts apps/web/server.ts ./
 COPY apps/web/static static
 COPY apps/web/src src
+# The shared audience policy has no server dependencies and is bundled into the editor.
+COPY packages/authz/src/visibility.ts /app/packages/authz/src/visibility.ts
 # @unset-sh/avatar is the workspace's packages/avatar, imported as source; its tests stay out.
 COPY packages/avatar/src /app/packages/avatar/src
 # @unset-sh/brand is the workspace's packages/brand: the files its exports name, which the build bundles.

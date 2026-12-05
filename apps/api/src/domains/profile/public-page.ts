@@ -21,7 +21,27 @@ export const DOCUMENT_TYPE = "sh.unset.md.defs#document";
 export type CardLayout = Readonly<Omit<sh.unset.actor.page.GridPlace, "$type">>;
 
 /** One card as a reader shows it, with its cell on the page when it has one. */
-export type PublicCard = CardBody & { readonly layout?: CardLayout };
+export type PublicCard = CardBody & {
+  readonly layout?: CardLayout;
+  /** Internal identity for merging the same card from several audience spaces; never sent by the profile API. */
+  readonly sourceUri?: string;
+};
+
+/** The public response shape, without the internal identity used while merging authorized sources. */
+export function presentCards(cards: readonly PublicCard[]) {
+  return cards.map(({ sourceUri: _sourceUri, ...card }) => card);
+}
+
+/** Stable identity deduplication; equal content in two different cards is still two cards. First source wins. */
+export function uniqueCards(cards: readonly PublicCard[]): PublicCard[] {
+  const seen = new Set<string>();
+  return cards.filter((card) => {
+    if (card.sourceUri === undefined) return true;
+    if (seen.has(card.sourceUri)) return false;
+    seen.add(card.sourceUri);
+    return true;
+  });
+}
 export type PublicRecordRead =
   | { readonly ok: true; readonly value: unknown }
   | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "failed" };
@@ -125,7 +145,7 @@ function publicCards(
     const record = parsedCard(cards.get(ref.uri));
     const body = record === undefined ? undefined : cardBody(record);
     if (body === undefined || !showsOwnImages(did, body)) continue;
-    shown.push(ref.layout === undefined ? body : { ...body, layout: ref.layout });
+    shown.push({ ...body, sourceUri: ref.uri, ...(ref.layout === undefined ? {} : { layout: ref.layout }) });
   }
   return shown;
 }
