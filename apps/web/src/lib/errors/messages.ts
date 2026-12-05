@@ -38,7 +38,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "profile.too_long": "Part of your profile is too long.",
   "profile.conflict": "Your profile changed somewhere else since you opened it. Reload to see it, then save again.",
   "profile.forbidden": "Your account is not allowed to see or change this profile.",
-  "profile.pds_unavailable": "Your sign-in server is not answering, so your profile was not saved. Try again.",
+  "profile.pds_unavailable": "Your server is not answering. The save may be incomplete. Try again.",
   "profile.sign_in_again":
     "Your sign-in is from before pictures could be added, so they were not saved. Sign in again, then save.",
   "picture.off": "Pictures can't be added here yet.",

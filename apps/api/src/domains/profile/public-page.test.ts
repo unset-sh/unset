@@ -1,7 +1,14 @@
 // Which cards on the main page an unsigned visitor sees, whatever the visibility setting: every kind this version
 // knows as `cards`.
 import { describe, expect, test } from "bun:test";
-import { CARD_COLLECTION, cardRefs, publicMember, publicPage, type PublicRecordRead } from "./public-page.ts";
+import {
+  CARD_COLLECTION,
+  cardRefs,
+  presentCards,
+  publicMember,
+  publicPage,
+  type PublicRecordRead,
+} from "./public-page.ts";
 import { PAGE_COLLECTION } from "./visibility.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -62,7 +69,7 @@ describe("publicPage markdown cards", () => {
     const { read } = readOf(records);
     expect(await textCards(DID, read)).toEqual({
       ok: true,
-      cards: [{ kind: "text", text: "A day on the coast." }],
+      cards: [{ sourceUri: NOTE, kind: "text", text: "A day on the coast." }],
     });
   });
 
@@ -97,7 +104,7 @@ describe("publicPage markdown cards", () => {
       [NOTE, note("Once.")],
     ]);
     const { read, seen } = readOf(records);
-    expect(await textCards(DID, read)).toEqual({ ok: true, cards: [{ kind: "text", text: "Once." }] });
+    expect(await textCards(DID, read)).toEqual({ ok: true, cards: [{ sourceUri: NOTE, kind: "text", text: "Once." }] });
     expect(seen.filter((call) => call.startsWith(CARD_COLLECTION))).toEqual([`${CARD_COLLECTION}/3jzfcijpj2z2a`]);
   });
 
@@ -127,10 +134,10 @@ describe("publicPage markdown cards", () => {
     expect(await textCards(DID, read)).toEqual({
       ok: true,
       cards: [
-        { kind: "text", text: "First.", layout: { x: 0, y: 0, w: 3, h: 2 } },
+        { sourceUri: NOTE, kind: "text", text: "First.", layout: { x: 0, y: 0, w: 3, h: 2 } },
         // Past the grid's 5 columns: kept as stored, for the reader to clamp.
-        { kind: "text", text: "Under.", layout: { x: 9, y: 0, w: 8, h: 1 } },
-        { kind: "text", text: "Last." },
+        { sourceUri: MORE, kind: "text", text: "Under.", layout: { x: 9, y: 0, w: 8, h: 1 } },
+        { sourceUri: LAST, kind: "text", text: "Last." },
       ],
     });
   });
@@ -147,7 +154,7 @@ describe("publicPage markdown cards", () => {
       ]);
       expect(await textCards(DID, readOf(records).read)).toEqual({
         ok: true,
-        cards: [{ kind: "text", text: "Shown." }],
+        cards: [{ sourceUri: NOTE, kind: "text", text: "Shown." }],
       });
     }
   });
@@ -165,7 +172,10 @@ describe("publicPage markdown cards", () => {
         [NOTE, note("After the gap.")],
       ]),
     );
-    expect(await textCards(DID, later.read)).toEqual({ ok: true, cards: [{ kind: "text", text: "After the gap." }] });
+    expect(await textCards(DID, later.read)).toEqual({
+      ok: true,
+      cards: [{ sourceUri: NOTE, kind: "text", text: "After the gap." }],
+    });
   });
 
   test("other kinds of card are skipped, a kind this version does not know included, and so is a document that does not parse", async () => {
@@ -196,7 +206,10 @@ describe("publicPage markdown cards", () => {
       [card("3jzfcijpj2z2h"), body({ $type: "com.example.card.weather", city: "Lisbon" })],
       [NOTE, note("Kept.")],
     ]);
-    expect(await textCards(DID, readOf(records).read)).toEqual({ ok: true, cards: [{ kind: "text", text: "Kept." }] });
+    expect(await textCards(DID, readOf(records).read)).toEqual({
+      ok: true,
+      cards: [{ sourceUri: NOTE, kind: "text", text: "Kept." }],
+    });
   });
 
   test("a handle-form address names no card and is not read", async () => {
@@ -241,7 +254,8 @@ describe("publicPage cards", () => {
     ]);
     const result = await publicPage(DID, readOf(records).read);
     if (!result.ok) throw new Error(result.reason);
-    return result.cards;
+    // The following cases assert the public body shape; identity behavior has its own regression below.
+    return presentCards(result.cards);
   };
 
   test("every kind the lexicon defines, in page order, with its layout and surface", async () => {
@@ -260,8 +274,14 @@ describe("publicPage cards", () => {
     expect(result).toEqual({
       ok: true,
       cards: [
-        { kind: "pictures", surface: "outlined", images: [use], layout: { x: 0, y: 0, w: 2, h: 1 } },
-        { kind: "text", surface: "plain", text: `![Shore](${SHORE})`, images: [use] },
+        {
+          sourceUri: PICTURES,
+          kind: "pictures",
+          surface: "outlined",
+          images: [use],
+          layout: { x: 0, y: 0, w: 2, h: 1 },
+        },
+        { sourceUri: NOTE, kind: "text", surface: "plain", text: `![Shore](${SHORE})`, images: [use] },
       ],
       visibility: "public",
     });
@@ -492,4 +512,18 @@ describe("the entries a reader keeps", () => {
     expect(result.ok && result.visibility).toBe("signed-in");
     expect(seen).not.toContain(`${CARD_COLLECTION}/3jzfcijpj2z2a`);
   });
+});
+
+test("internal card identities preserve distinct records with identical content", async () => {
+  const records = new Map<string, unknown>([
+    ["page", page([NOTE, PICTURES])],
+    [NOTE, note("Same words")],
+    [PICTURES, note("Same words")],
+  ]);
+  const result = await publicPage(DID, readOf(records).read);
+  expect(result.ok && result.cards.map((card) => card.sourceUri)).toEqual([NOTE, PICTURES]);
+  expect(result.ok && presentCards(result.cards)).toEqual([
+    { kind: "text", text: "Same words" },
+    { kind: "text", text: "Same words" },
+  ]);
 });

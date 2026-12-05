@@ -48,7 +48,7 @@
     <div class="flex flex-wrap items-center gap-2">
       {#if blocked}
         <p class="text-muted-foreground text-sm">
-          You blocked {data.name}. They can't see your pages for followers, friends or people you choose.
+          You blocked {data.name}. They can't see your pages for followers, friends or close friends.
         </p>
       {:else}
         {#if data.relations.muted}

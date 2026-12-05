@@ -553,6 +553,7 @@ services:
       PDS_HOSTNAME: staging.unset.ac
       PDS_INVITE_REQUIRED: "true"
       PDS_PORT: "2583"
+      PDS_SERVICE_HANDLE_DOMAINS: .staging.unset.name
     healthcheck:
       interval: 10s
       retries: 6

@@ -2,6 +2,7 @@
 // the card's More button (card-menu.svelte). Both menus read this one list, so a mouse, the keyboard and touch reach
 // the same rows. The page decides what each row does.
 
+import { allowedOn } from "@unset-sh/authz/visibility";
 import type { CardRules, CardSize } from "@unset-sh/card-grid";
 import { COLUMNS, type Move } from "#lib/card-board/layout.ts";
 import type { Surface } from "@unset-sh/card-grid";
@@ -113,7 +114,7 @@ export const PRIVACY_NAMES: readonly (readonly [CardPrivacy | null, string])[] =
   ["public", "Everyone"],
   ["followers", "Followers"],
   ["friends", "Friends"],
-  ["chosen", "People I choose"],
+  ["chosen", "Close friends"],
   ["only-me", "Only me"],
 ];
 
@@ -125,12 +126,8 @@ export const levelName = (level: string): string =>
       ? "Only me"
       : (PRIVACY_NAMES.find(([value]) => value === level)?.[1] ?? "Only me");
 
-/**
- * Whether a card on a page at `page` can be for `level`: never more people than the page. A public page allows any;
- * a page for one audience allows that audience or only the member; another group would reach nobody.
- */
-export const allowedOn = (page: string, level: CardPrivacy | null): boolean =>
-  level === null || page === "public" || level === page || level === "only-me";
+// The API and editor use the same cumulative audience rule.
+export { allowedOn };
 
 /** What the menu and the page's announcements call each surface. */
 export const SURFACE_NAMES: Record<Surface, string> = { filled: "Filled", outlined: "Outlined", plain: "Plain" };

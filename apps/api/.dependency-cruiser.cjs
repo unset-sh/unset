@@ -54,9 +54,9 @@ module.exports = {
       name: "access-home",
       severity: "error",
       comment:
-        "packages/authz (the workspace link resolves to its folder) is reached only through the OpenFGA adapter.",
+        "The authz engine is reached only through the OpenFGA adapter; its pure visibility policy is shared with web.",
       from: { path: "^(src|scripts)/", pathNot: "^src/adapters/openfga/" },
-      to: { path: "^\\.\\./\\.\\./packages/authz/" },
+      to: { path: "^\\.\\./\\.\\./packages/authz/", pathNot: "^\\.\\./\\.\\./packages/authz/src/visibility\\.ts$" },
     },
     {
       name: "db-home",

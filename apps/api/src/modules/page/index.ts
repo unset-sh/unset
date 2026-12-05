@@ -51,10 +51,15 @@ export type PageDeps = {
   readonly images: DraftPictures;
   readonly authorizer: Authorizer;
   /**
-   * Copies the page into its audience's space when it is for followers, friends or the people chosen, and empties
-   * the others (domains/profile/audience.ts). False when it could not; the next save tries again.
+   * Reconciles cumulative audience copies (domains/profile/audience.ts). Withdrawal precedes source changes
+   * that may remove data. False is reported to the caller; a retry uses current canonical records.
    */
-  readonly audiences: { publish(did: Did): Promise<boolean> };
+  readonly audiences: {
+    publish(did: Did): Promise<boolean>;
+    withdraw(did: Did): Promise<boolean>;
+    /** Same owner lock as sign-in backfill; held across withdrawal, source mutation and publication. */
+    run<T>(did: Did, operation: () => Promise<T>): Promise<T>;
+  };
   /** A card's pictures move with it between the repo and the space, read from wherever they are now. */
   readonly libraryImages: Pick<LibraryImagesPort, "read">;
   readonly privateImages: PrivateImagesPort;
@@ -149,50 +154,55 @@ export function pageRoutes({
         detail: {
           summary: "Choose who sees one of the caller's cards",
           description:
-            "Sets the card's own level (`public`, `signed-in`, `owner-only`, or null to follow the page's). A card " +
+            "Sets the card's own level (public, followers, friends, chosen/close friends, only-me, the legacy levels, " +
+            "or null to follow the page). Higher audiences include lower ones. A card " +
             "whose level, against the page's, is not public is moved into the caller's personal space; a public one " +
             "back into their repo: written in the new place first, then deleted from the old. Its pictures go with it, " +
             "and a picture no other public card shows leaves the repo. `failed`: a picture could not be read. `conflict`: the card " +
-            "is no longer at `cid`. `scope_missing`: the sign-in predates the space permission; sign in again.",
+            "is no longer at `cid`. `scope_missing`: the sign-in predates the space permission; sign in again. " +
+            "Audience copies are withdrawn before the change. An incomplete republication returns 503; reload " +
+            "the card before retrying because the canonical change may have landed.",
           tags: ["page"],
         },
       },
-      async ({ session, params, body, status }) => {
-        const result = await setCardVisibility(
-          { public: cards, private: privateCards },
-          session.did,
-          params.rkey,
-          body.cid,
-          body.visibility,
-          new Date().toISOString(),
-          pictureFiles,
-        );
-        if (result.ok) {
-          // A card for signed-in members reaches them through the page's viewer tuples, recorded here if never before.
-          if (result.visibility === "signed-in") await pages.sync(session.did);
-          await audiences.publish(session.did);
-          return { cid: result.cid, ...(result.visibility === undefined ? {} : { visibility: result.visibility }) };
-        }
-        const { reason } = result;
-        switch (reason) {
-          case "session_ended":
-            return status(401, problem(401, reason));
-          case "scope_missing":
-            return status(403, problem(403, reason));
-          case "not_found":
-            return status(404, problem(404, reason));
-          case "conflict":
-            return status(409, problem(409, reason));
-          case "failed":
-          case "page_invalid":
-          case "unconfirmed":
-            return status(502, problem(502, "failed"));
-          case "pds_unreachable":
-            return status(503, problem(503, reason));
-          default:
-            return unreachable(reason);
-        }
-      },
+      async ({ session, params, body, status }) =>
+        audiences.run(session.did, async () => {
+          if (!(await audiences.withdraw(session.did))) return status(503, problem(503, "pds_unreachable"));
+          const result = await setCardVisibility(
+            { public: cards, private: privateCards },
+            session.did,
+            params.rkey,
+            body.cid,
+            body.visibility,
+            new Date().toISOString(),
+            pictureFiles,
+          );
+          if (result.ok) {
+            // A card for signed-in members reaches them through the page's viewer tuples, recorded here if never before.
+            if (result.visibility === "signed-in") await pages.sync(session.did);
+            if (!(await audiences.publish(session.did))) return status(503, problem(503, "pds_unreachable"));
+            return { cid: result.cid, ...(result.visibility === undefined ? {} : { visibility: result.visibility }) };
+          }
+          const { reason } = result;
+          switch (reason) {
+            case "session_ended":
+              return status(401, problem(401, reason));
+            case "scope_missing":
+              return status(403, problem(403, reason));
+            case "not_found":
+              return status(404, problem(404, reason));
+            case "conflict":
+              return status(409, problem(409, reason));
+            case "failed":
+            case "page_invalid":
+            case "unconfirmed":
+              return status(502, problem(502, "failed"));
+            case "pds_unreachable":
+              return status(503, problem(503, reason));
+            default:
+              return unreachable(reason);
+          }
+        }),
     )
     .patch(
       "/me/page/documents",
@@ -247,37 +257,45 @@ export function pageRoutes({
             "400. Empty text is refused and omitted. A missing card is a conflict and is not created. Every entry " +
             "carries the draft's index, and a new card's rkey stays empty until saved. A " +
             "commit that may have landed (a timeout, a server error, an unreadable answer) is reported as conflicts, so the editor " +
-            "reloads rather than creating cards twice. The commit is not retried.",
+            "reloads rather than creating cards twice. The commit is not retried. Incomplete audience publication " +
+            "preserves the saved keys and CIDs and sets `stopped: pds_unreachable`; retry from those identities.",
           tags: ["page"],
         },
       },
-      async ({ session, body, status }) => {
-        const seen = new Set<string>();
-        // A new card (empty rkey) has no CID yet; a known card names the CID the editor opened, once, so a card is
-        // never both edited and deleted.
-        for (const { rkey, cid } of body.documents) {
-          if ((rkey === "") !== (cid === "") || (rkey !== "" && seen.has(rkey))) {
-            return status(400, problem(400, "invalid_request"));
+      async ({ session, body, status }) =>
+        audiences.run(session.did, async () => {
+          const seen = new Set<string>();
+          // A new card (empty rkey) has no CID yet; a known card names the CID the editor opened, once, so a card is
+          // never both edited and deleted.
+          for (const { rkey, cid } of body.documents) {
+            if ((rkey === "") !== (cid === "") || (rkey !== "" && seen.has(rkey))) {
+              return status(400, problem(400, "invalid_request"));
+            }
+            seen.add(rkey);
           }
-          seen.add(rkey);
-        }
-        const result = await saveOwnedPages(
-          { public: cards, private: privateCards },
-          session.did,
-          body.documents,
-          new Date().toISOString(),
-          images,
-        );
-        await audiences.publish(session.did);
-        return {
-          saved: result.saved.map((document) => ({ ...document })),
-          deleted: result.deleted.map((document) => ({ ...document })),
-          conflicts: result.conflicts.map((document) => ({ ...document })),
-          refused: result.refused.map((document) => ({ ...document })),
-          unsaved: result.unsaved.map((document) => ({ ...document })),
-          ...(result.stopped === undefined ? {} : { stopped: result.stopped }),
-        };
-      },
+          // Existing content and deletions can revoke readable data; layout-only saves need no withdrawal.
+          const changesContent = body.documents.some((document) => document.rkey !== "" && !("place" in document));
+          if (changesContent && !(await audiences.withdraw(session.did)))
+            return status(503, problem(503, "pds_unreachable"));
+          const result = await saveOwnedPages(
+            { public: cards, private: privateCards },
+            session.did,
+            body.documents,
+            new Date().toISOString(),
+            images,
+          );
+          const published = await audiences.publish(session.did);
+          return {
+            saved: result.saved.map((document) => ({ ...document })),
+            deleted: result.deleted.map((document) => ({ ...document })),
+            conflicts: result.conflicts.map((document) => ({ ...document })),
+            refused: result.refused.map((document) => ({ ...document })),
+            unsaved: result.unsaved.map((document) => ({ ...document })),
+            ...(result.stopped === undefined && published
+              ? {}
+              : { stopped: result.stopped ?? ("pds_unreachable" as const) }),
+          };
+        }),
     )
     .get(
       "/me/page",
@@ -349,38 +367,40 @@ export function pageRoutes({
           tags: ["page"],
         },
       },
-      async ({ session, body, status }) => {
-        const result = await pages.set(session.did, body.visibility);
-        if (result.ok) {
-          // The page's level bounds every card's: cards it now makes private, or public again, move to match.
-          const unmoved = await rehomeCards(
-            { public: cards, private: privateCards },
-            session.did,
-            new Date().toISOString(),
-            pictureFiles,
-            readOwnedDocuments,
-          );
-          await audiences.publish(session.did);
-          return { visibility: result.visibility, ...(unmoved === 0 ? {} : { unmoved }) };
-        }
-        const { reason } = result;
-        switch (reason) {
-          case "session_ended":
-            return status(401, problem(401, reason));
-          case "scope_missing":
-            return status(403, problem(403, reason));
-          case "conflict":
-            return status(409, problem(409, reason));
-          case "record_invalid":
-          case "failed":
-            return status(502, problem(502, reason));
-          case "pds_unreachable":
-          case "authorization_unavailable":
-            return status(503, problem(503, reason));
-          default:
-            return unreachable(reason);
-        }
-      },
+      async ({ session, body, status }) =>
+        audiences.run(session.did, async () => {
+          if (!(await audiences.withdraw(session.did))) return status(503, problem(503, "pds_unreachable"));
+          const result = await pages.set(session.did, body.visibility);
+          if (result.ok) {
+            // The page's level bounds every card's: cards it now makes private, or public again, move to match.
+            const unmoved = await rehomeCards(
+              { public: cards, private: privateCards },
+              session.did,
+              new Date().toISOString(),
+              pictureFiles,
+              readOwnedDocuments,
+            );
+            if (!(await audiences.publish(session.did))) return status(503, problem(503, "pds_unreachable"));
+            return { visibility: result.visibility, ...(unmoved === 0 ? {} : { unmoved }) };
+          }
+          const { reason } = result;
+          switch (reason) {
+            case "session_ended":
+              return status(401, problem(401, reason));
+            case "scope_missing":
+              return status(403, problem(403, reason));
+            case "conflict":
+              return status(409, problem(409, reason));
+            case "record_invalid":
+            case "failed":
+              return status(502, problem(502, reason));
+            case "pds_unreachable":
+            case "authorization_unavailable":
+              return status(503, problem(503, reason));
+            default:
+              return unreachable(reason);
+          }
+        }),
     )
     .get(
       "/me/pictures",
@@ -519,58 +539,61 @@ export function pageRoutes({
           tags: ["page"],
         },
       },
-      async ({ session, params, status }) => {
-        const own = await profiles.get(session.did);
-        const reset =
-          own.ok && own.profile.avatar !== params.file
-            ? own
-            : own.ok
-              ? await profiles.edit(session.did, { avatar: null })
-              : own;
-        if (!reset.ok) {
-          const { reason } = reset;
-          switch (reason) {
+      async ({ session, params, status }) =>
+        audiences.run(session.did, async () => {
+          if (!(await audiences.withdraw(session.did))) return status(503, problem(503, "pds_unreachable"));
+          const own = await profiles.get(session.did);
+          const reset =
+            own.ok && own.profile.avatar !== params.file
+              ? own
+              : own.ok
+                ? await profiles.edit(session.did, { avatar: null })
+                : own;
+          if (!reset.ok) {
+            const { reason } = reset;
+            switch (reason) {
+              case "session_ended":
+                return status(401, problem(401, reason));
+              case "scope_missing":
+                return status(403, problem(403, reason));
+              case "conflict":
+                return status(409, problem(409, reason));
+              case "pds_unreachable":
+                return status(503, problem(503, reason));
+              default:
+                return status(502, problem(502, "failed"));
+            }
+          }
+          const result = await deletePicture({ public: cards, private: privateCards }, session.did, params.file);
+          if (!(await audiences.publish(session.did))) return status(503, problem(503, "pds_unreachable"));
+          if (result.ok) return status(204, undefined);
+          if ("code" in result) {
+            const { code } = result;
+            switch (code) {
+              case "not_found":
+                return status(404, problem(404, code));
+              case "card_kept":
+              case "conflict":
+                return status(409, problem(409, code));
+              case "unconfirmed":
+                return status(502, problem(502, "failed"));
+              default:
+                return unreachable(code);
+            }
+          }
+          const { failure } = result;
+          switch (failure) {
             case "session_ended":
-              return status(401, problem(401, reason));
+              return status(401, problem(401, failure));
             case "scope_missing":
-              return status(403, problem(403, reason));
-            case "conflict":
-              return status(409, problem(409, reason));
+              return status(403, problem(403, failure));
+            case "failed":
+              return status(502, problem(502, failure));
             case "pds_unreachable":
-              return status(503, problem(503, reason));
+              return status(503, problem(503, failure));
             default:
-              return status(502, problem(502, "failed"));
+              return unreachable(failure);
           }
-        }
-        const result = await deletePicture({ public: cards, private: privateCards }, session.did, params.file);
-        if (result.ok) return status(204, undefined);
-        if ("code" in result) {
-          const { code } = result;
-          switch (code) {
-            case "not_found":
-              return status(404, problem(404, code));
-            case "card_kept":
-            case "conflict":
-              return status(409, problem(409, code));
-            case "unconfirmed":
-              return status(502, problem(502, "failed"));
-            default:
-              return unreachable(code);
-          }
-        }
-        const { failure } = result;
-        switch (failure) {
-          case "session_ended":
-            return status(401, problem(401, failure));
-          case "scope_missing":
-            return status(403, problem(403, failure));
-          case "failed":
-            return status(502, problem(502, failure));
-          case "pds_unreachable":
-            return status(503, problem(503, failure));
-          default:
-            return unreachable(failure);
-        }
-      },
+        }),
     );
 }

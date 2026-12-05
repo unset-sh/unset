@@ -40,6 +40,20 @@ describe("GET /users/:actor/profile", () => {
     });
   });
 
+  test("internal source identities never appear in the public response", async () => {
+    const response = await get(DID, async () => ({
+      ok: true,
+      profile: { did: DID, handle: "ada.example.com" },
+      visibility: "public",
+      cards: [{ kind: "text", text: "Public", sourceUri: `at://${DID}/sh.unset.card/internal` }],
+    }));
+    expect(response.status).toBe(200);
+    const body = await response.text();
+    expect(body).not.toContain("sourceUri");
+    expect(body).not.toContain("/sh.unset.card/internal");
+    expect(JSON.parse(body).cards).toEqual([{ kind: "text", text: "Public" }]);
+  });
+
   test("returns the markdown cards in order, as source text", async () => {
     const response = await get(DID, async () => ({
       ok: true,
@@ -335,11 +349,14 @@ describe("the owner's Preview as", () => {
   test("followers see the public cards and theirs; the public sees only the public ones", async () => {
     expect((await preview("public", "followers")).cards).toEqual([PUBLIC, FOLLOWERS]);
     expect((await preview("public", "public")).cards).toEqual([PUBLIC]);
-    expect((await preview("public", "friends")).cards).toEqual([PUBLIC]);
+    expect((await preview("public", "friends")).cards).toEqual([PUBLIC, FOLLOWERS]);
+    expect((await preview("public", "chosen")).cards).toEqual([PUBLIC, FOLLOWERS]);
   });
 
-  test("a page for followers is locked to any other audience", async () => {
-    expect(await preview("followers", "friends")).toMatchObject({ cards: [], restricted: true });
+  test("a page for followers also admits friends and close friends, but not the public", async () => {
+    expect((await preview("followers", "friends")).cards).toEqual([FOLLOWERS]);
+    expect((await preview("followers", "chosen")).cards).toEqual([FOLLOWERS]);
+    expect(await preview("followers", "public")).toMatchObject({ cards: [], restricted: true });
     expect((await preview("followers", "followers")).cards).toEqual([FOLLOWERS]);
   });
 });

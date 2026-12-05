@@ -1,7 +1,7 @@
 <!--
   A page's card board (brand's "Card board" recipe): five columns on a desktop, three on a tablet and two on a phone,
   by the board's own width. `placed` is where `arrange` (#lib/card-board/layout.ts) puts each card on the desktop; the
-  tablet and phone packings come from #lib/card-board/packing.ts. Every cell carries the classes for all three
+  read-only desktop, tablet and phone packings come from #lib/card-board/packing.ts. Hidden cards leave no reserved cells. Every cell carries the classes for all three
   (#lib/card-board/placement.ts), so the server's page is placed right at any width before any script runs.
 
   The cells are written in the order the board shows them, so Tab and a screen reader follow the screen: the desktop's
@@ -48,9 +48,10 @@
   } = $props();
 
   const helpId = $props.id();
-  const desktop = $derived(inDisplayOrder(placed));
-  const tablet = $derived(pack(desktop, 3, rulesOf));
-  const phone = $derived(pack(desktop, 2, rulesOf));
+  const ordered = $derived(inDisplayOrder(placed));
+  const desktop = $derived(editing ? ordered : pack(ordered, COLUMNS, rulesOf));
+  const tablet = $derived(pack(ordered, 3, rulesOf));
+  const phone = $derived(pack(ordered, 2, rulesOf));
   /** Each card's classes, by its place in `placed`. */
   const classes = $derived.by(() => {
     const tabletAt = new Map(tablet.map(({ index, place }) => [index, place]));

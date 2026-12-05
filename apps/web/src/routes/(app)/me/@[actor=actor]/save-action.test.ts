@@ -1,0 +1,80 @@
+import { isActionFailure } from "@sveltejs/kit";
+import { expect, test, vi } from "vitest";
+import type { Accounts, DocumentSave } from "#lib/server/accounts/index.ts";
+import { messageOf } from "#lib/errors/index.ts";
+
+let answer: Awaited<ReturnType<Accounts["saveDocuments"]>>;
+const received: unknown[] = [];
+vi.mock("#lib/server/compose.ts", () => ({
+  services: () => ({
+    accounts: {
+      saveDocuments: async (_token: string, documents: unknown) => {
+        received.push(documents);
+        return answer;
+      },
+    },
+  }),
+}));
+vi.mock("#lib/server/runtime.ts", () => ({ config: { UNSET_ENV: "test" } }));
+const { actions } = await import("./+page.server.ts");
+
+function event(): Parameters<typeof actions.save>[0] {
+  return {
+    request: new Request("http://web/me/@ada.example?/save", { method: "POST", body: new URLSearchParams() }),
+    locals: {
+      reqId: "synthetic",
+      deadline: AbortSignal.timeout(5000),
+      member: {
+        did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
+        token: "synthetic-session",
+        email: "confirmed",
+        legal: null,
+      },
+    },
+    params: { actor: "ada.example" },
+    route: { id: "/(app)/me/@[actor=actor]" },
+    url: new URL("http://web/me/@ada.example?/save"),
+    platform: undefined,
+    isDataRequest: false,
+    isSubRequest: false,
+    isRemoteRequest: false,
+    get cookies(): never {
+      throw new Error("cookies unused");
+    },
+    get tracing(): never {
+      throw new Error("tracing unused");
+    },
+    get fetch(): never {
+      throw new Error("fetch unused");
+    },
+    getClientAddress: () => "127.0.0.1",
+    setHeaders: () => undefined,
+  };
+}
+const saved: DocumentSave = {
+  saved: [{ rkey: "3created", cid: "cid-created", index: 0 }],
+  deleted: [],
+  conflicts: [],
+  refused: [],
+  unsaved: [],
+  stopped: "pds_unreachable",
+};
+
+test("partial publication keeps canonical saved identities and reports an incomplete save", async () => {
+  answer = { ok: true, save: saved };
+  expect(await actions.save(event())).toEqual({ error: messageOf("profile.pds_unavailable"), save: saved });
+});
+
+test("an empty retry reaches publication without recreating any card and clears the error on success", async () => {
+  const complete: DocumentSave = { saved: [], deleted: [], conflicts: [], refused: [], unsaved: [] };
+  answer = { ok: true, save: complete };
+  received.length = 0;
+  expect(await actions.save(event())).toEqual({ error: null, save: complete });
+  expect(received).toEqual([[]]);
+});
+
+test("a failed retry remains an action failure rather than a saved confirmation", async () => {
+  answer = { ok: false, code: "profile.pds_unavailable" };
+  const result = await actions.save(event());
+  expect(isActionFailure(result) && result.data).toEqual({ error: messageOf("profile.pds_unavailable"), save: null });
+});
