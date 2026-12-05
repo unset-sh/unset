@@ -308,8 +308,13 @@ services:
     command:
       - traefik
       - --entrypoints.websecure.address=:8443
+      # Implicit Matrix routers must stay on 8443 when the dedicated PDS listener is added.
+      - --entrypoints.websecure.asdefault=true
       - --entrypoints.websecure.http.tls=true
       - --entrypoints.websecure.http.aliasheadersstrategy=delete
+      - --entrypoints.pdssecure.address=:8444
+      - --entrypoints.pdssecure.http.tls=true
+      - --entrypoints.pdssecure.http.aliasheadersstrategy=delete
       - --providers.file.directory=/etc/traefik/dynamic
       - --providers.file.watch=true
       - --certificatesresolvers.letsencrypt.acme.email=${ACME_EMAIL:?Set your certificate contact email}
