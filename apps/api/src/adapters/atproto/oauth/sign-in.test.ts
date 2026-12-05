@@ -172,7 +172,7 @@ async function setup(world: World = {}) {
     return new URLSearchParams({ state: pars.at(-1)?.get("state") ?? "", ...extra });
   };
   const complete = (query: URLSearchParams) => completeAuthorization(client, query, log);
-  return { run, started, complete, pars, posts, tokenBodies, states, sessions, logged, hosts, registration };
+  return { client, run, started, complete, pars, posts, tokenBodies, states, sessions, logged, hosts, registration };
 }
 
 describe("authorize", () => {
@@ -232,9 +232,12 @@ describe("authorize", () => {
       url.pathname === "/.well-known/oauth-authorization-server"
         ? json({ ...withoutPar, require_pushed_authorization_requests: false })
         : (advertisedMetadata(url) ?? json({ error: "not_found" }, 404));
-    const { run, logged } = await setup({ server });
+    const { client, run, logged } = await setup({ server });
+    // Explicit space collections exceed the SDK's fallback URL limit, so it rejects before our PAR URL guard.
+    // Pin that exact SDK failure; a generic error alone would hide a broken discovery or authorization request.
+    await expect(client.authorize(PDS, { scope: SCOPE })).rejects.toThrow("Login URL too long");
     expect(await run(PDS)).toEqual({ ok: false, reason: "failed" });
-    expect(logged).toContainEqual({ event: "oauth.authorize_failed", fields: { kind: "ParMissingError" } });
+    expect(logged).toContainEqual({ event: "oauth.authorize_failed", fields: { kind: "Error" } });
   });
 
   test("authorize_without_par_is_refused_even_if_the_endpoint_names_a_request_uri", async () => {

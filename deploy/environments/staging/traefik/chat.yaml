@@ -1,0 +1,14 @@
+# The generated Matrix allowlist has more specific rules; all remaining chat paths reach the door.
+http:
+  routers:
+    chat-door:
+      entryPoints: [websecure]
+      rule: Host(`staging.unset.cc`)
+      service: chat-door
+      tls:
+        certResolver: letsencrypt
+  services:
+    chat-door:
+      loadBalancer:
+        servers:
+          - url: http://chat-door:8080

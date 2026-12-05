@@ -1,6 +1,6 @@
 // What the client asks for and what a sign-in must have been granted.
 import { describe, expect, test } from "bun:test";
-import { isAtprotoOauthScope, ScopePermissions } from "@atproto/oauth-scopes";
+import { isAtprotoOauthScope, ScopePermissions, SpacePermission } from "@atproto/oauth-scopes";
 import {
   ACCOUNT_EMAIL_SCOPE,
   allowsKeyCopy,
@@ -18,6 +18,96 @@ describe("scopes", () => {
     // request-manager.ts), so a token the pinned parser refuses would silently never be granted.
     expect(SCOPE.split(" ").filter((token) => !isAtprotoOauthScope(token))).toEqual([]);
     expect(SCOPE).not.toMatch(/transition:/);
+  });
+
+  test("space_grants_have_explicit_collections_and_no_network_permission_set", () => {
+    expect(SCOPE).not.toContain("include:");
+    const grants = SPACES_SCOPE.split(" ").map((scope) => SpacePermission.fromString(scope));
+    expect(grants).toHaveLength(9);
+    expect(grants.filter((grant) => grant?.authority === "*")).toHaveLength(4);
+    for (const grant of grants) {
+      expect(grant).not.toBeNull();
+      expect(grant?.hasCollections).toBe(true);
+      expect(grant?.spaceType).not.toBe("*");
+      expect(grant?.collection).not.toContain("*");
+    }
+  });
+
+  test("space_grants_preserve_own_private_and_shared_read_boundaries", () => {
+    const self = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+    const other = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+    const permissions = new ScopePermissions(
+      SPACES_SCOPE.split(" ").map((scope) => {
+        const grant = SpacePermission.fromString(scope);
+        if (!grant) throw new Error("Invalid space scope");
+        return grant.withResolvedAuthority(self).toString();
+      }),
+    );
+    for (const authority of [self, other] as const) {
+      const target = { authority, spaceType: "sh.unset.space.private", skey: "self" } as const;
+      expect(permissions.allowsSpace(target, { action: "read" })).toBe(authority === self);
+      for (const action of ["create", "update", "delete"] as const) {
+        expect(permissions.allowsSpace(target, { action, collection: "sh.unset.chat.keyBackup" })).toBe(
+          authority === self,
+        );
+        expect(permissions.allowsSpace(target, { action, collection: "app.bsky.feed.post" })).toBe(false);
+      }
+      expect(permissions.allowsSpace(target, { manage: "create" })).toBe(authority === self);
+      expect(permissions.allowsSpace(target, { manage: "update" })).toBe(false);
+      expect(permissions.allowsSpace(target, { manage: "delete" })).toBe(false);
+    }
+    for (const spaceType of ["sh.unset.space.followers", "sh.unset.space.friends", "sh.unset.space.chosen"] as const) {
+      for (const authority of [self, other] as const) {
+        const target = { authority, spaceType, skey: "self" };
+        expect(permissions.allowsSpace(target, { action: "read" })).toBe(true);
+        for (const action of ["create", "update", "delete"] as const) {
+          for (const collection of ["sh.unset.card", "sh.unset.actor.page", "sh.unset.embed.image"] as const) {
+            expect(permissions.allowsSpace(target, { action, collection })).toBe(authority === self);
+          }
+          expect(permissions.allowsSpace(target, { action, collection: "sh.unset.chat.keyBackup" })).toBe(false);
+        }
+        expect(permissions.allowsSpace(target, { manage: "create" })).toBe(authority === self);
+        expect(permissions.allowsSpace(target, { manage: "update" })).toBe(authority === self);
+        expect(permissions.allowsSpace(target, { manage: "delete" })).toBe(false);
+      }
+    }
+    for (const authority of [self, other] as const) {
+      const target = { authority, spaceType: "sh.unset.space.inbox", skey: "self" } as const;
+      expect(permissions.allowsSpace(target, { action: "read" })).toBe(authority === self);
+      for (const action of ["create", "update", "delete"] as const) {
+        for (const collection of [
+          "sh.unset.graph.followRequest",
+          "sh.unset.graph.friendRequest",
+          "sh.unset.graph.notice",
+        ] as const) {
+          // The existing authority=* write grant also applies to the member's own inbox.
+          expect(permissions.allowsSpace(target, { action, collection })).toBe(true);
+        }
+        expect(permissions.allowsSpace(target, { action, collection: "sh.unset.card" })).toBe(false);
+      }
+      expect(permissions.allowsSpace(target, { manage: "create" })).toBe(authority === self);
+      expect(permissions.allowsSpace(target, { manage: "update" })).toBe(authority === self);
+      expect(permissions.allowsSpace(target, { manage: "delete" })).toBe(false);
+    }
+    expect(
+      permissions.allowsSpace(
+        { authority: self, spaceType: "sh.unset.space.unknown", skey: "self" },
+        { action: "read" },
+      ),
+    ).toBe(false);
+    expect(
+      new ScopePermissions("atproto").allowsSpace(
+        { authority: self, spaceType: "sh.unset.space.private", skey: "self" },
+        { action: "read" },
+      ),
+    ).toBe(false);
+    expect(
+      grantCovers(
+        SCOPE.split(" ")
+          .filter((scope) => !scope.startsWith("space:"))
+          .join(" "),
+      ),
+    ).toEqual({ ok: true });
   });
 
   test("grantCovers_what_we_ask_for", () => {

@@ -68,6 +68,8 @@ def main() -> int:
         print("Coolify Compose matches staging (including bootstrap profiles).")
     else:
         TARGET.write_text(HEADER + render("-", "yaml", expected))
+        # Compose's YAML serializer does not follow the repository's formatting rules.
+        subprocess.run(["bun", "fmt", str(TARGET)], cwd=ROOT, check=True, capture_output=True, text=True)
         print("Generated deploy/environments/staging/compose.coolify.yaml")
     return 0
 
