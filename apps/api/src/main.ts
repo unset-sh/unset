@@ -93,7 +93,12 @@ import { createMemberRows } from "./adapters/postgres/member-rows.ts";
 import { createNotificationStore } from "./adapters/postgres/notification-store.ts";
 import { createPool } from "./adapters/postgres/pool.ts";
 import { createSealer } from "@unset-sh/seal";
-import { createWebSearch } from "./adapters/searxng/index.ts";
+import {
+  createWebSearch,
+  createSearchCapabilities,
+  createSearchMedia,
+  SEARCH_MEDIA_TYPES,
+} from "./adapters/searxng/index.ts";
 import { createSmtpMailer, parseSmtpUrl } from "./adapters/mail/index.ts";
 import { createCheckVerdicts, createDraftStore } from "./adapters/valkey/image-drafts.ts";
 import { backendConfig, oauthRedirectUri } from "./config.ts";
@@ -116,7 +121,15 @@ import { chatNoticeMail, createChat } from "./modules/chat/service.ts";
 import { createChatAccountMaker, createChatBlocks, type Localpart } from "./domains/chat/account.ts";
 import { createSessionEnds, endingChatDevices } from "./domains/chat/session-end.ts";
 import { createNotifications } from "./modules/notifications/service.ts";
-import { MAX_PEOPLE, type PeopleSearchPort, type WebSearchPort } from "./modules/search/service.ts";
+import {
+  MAX_PEOPLE,
+  MAX_MEDIA_BYTES,
+  NO_SEARCH_CAPABILITIES,
+  type PeopleSearchPort,
+  type SearchCapabilitiesPort,
+  type SearchMediaPort,
+  type WebSearchPort,
+} from "./modules/search/service.ts";
 import { personOf } from "./domains/profile/people.ts";
 import { serve } from "./server/serve.ts";
 import { startCleanup } from "./server/cleanup.ts";
@@ -384,6 +397,28 @@ const searchWeb: WebSearchPort =
           timeoutMs: 5_000,
           maxBytes: 1024 * 1024,
           accept: ["application/json"],
+        }),
+      });
+const searchCapabilities: SearchCapabilitiesPort =
+  searxng === undefined
+    ? async () => NO_SEARCH_CAPABILITIES
+    : createSearchCapabilities({
+        origin: searxng,
+        fetch: guardedFetch(guard, internalPolicy("searxng", [searxng]), {
+          timeoutMs: 5000,
+          maxBytes: 1024 * 1024,
+          accept: ["application/json"],
+        }),
+      });
+const searchMedia: SearchMediaPort =
+  searxng === undefined
+    ? async () => ({ ok: false, reason: "unavailable" })
+    : createSearchMedia({
+        origin: searxng,
+        fetch: guardedFetch(guard, internalPolicy("searxng", [searxng]), {
+          timeoutMs: 5000,
+          maxBytes: MAX_MEDIA_BYTES,
+          accept: SEARCH_MEDIA_TYPES,
         }),
       });
 // Chat: the homeserver and both keys are configured together or not at all (config.ts); the count is the door's,
@@ -744,6 +779,8 @@ serve(
     },
     notifications,
     searchWeb,
+    searchCapabilities,
+    searchMedia,
     searchPeople,
     report:
       config.MODERATION_SERVICE_DID === undefined

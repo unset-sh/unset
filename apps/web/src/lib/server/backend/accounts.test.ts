@@ -729,11 +729,15 @@ describe("backend accounts", () => {
   });
 
   test("search_web_sends_the_query_and_maps_its_refusals", async () => {
-    const result = { title: "Bun", url: "https://bun.sh/", snippet: "A runtime" };
-    const found = over(200, { data: [result] });
-    expect(await found.accounts.searchWeb(TOKEN, deadline(), "a&b c")).toEqual({ ok: true, results: [result] });
+    const result = { title: "Bun", url: "https://bun.sh/", snippet: "A runtime", engines: ["brave"], author: "Ada" };
+    const found = over(200, { data: [result], partial: false });
+    expect(await found.accounts.searchWeb(TOKEN, deadline(), "a&b c")).toEqual({
+      ok: true,
+      results: [result],
+      partial: false,
+    });
     expect([found.seen[0]?.url, found.seen[0]?.headers.get("authorization")]).toEqual([
-      "http://backend.internal:3000/search/web?q=a%26b%20c",
+      "http://backend.internal:3000/search/web?q=a%26b%20c&page=1&category=web",
       `Bearer ${TOKEN}`,
     ]);
     expect(await over(503, problem(503, "search_unavailable")).accounts.searchWeb(TOKEN, deadline(), "x")).toEqual({
@@ -744,6 +748,72 @@ describe("backend accounts", () => {
       ok: false,
       code: "login.session_ended",
       sessionEnded: true,
+    });
+  });
+  test("search_web_preserves_page_query_and_partial_provenance", async () => {
+    const result = { title: "Garden", url: "https://garden.example/", snippet: "", engines: ["brave", "mojeek"] };
+    const found = over(200, { data: [result], partial: true });
+    expect(await found.accounts.searchWeb(TOKEN, deadline(), '日本 + "a&b"', 3, "news")).toEqual({
+      ok: true,
+      results: [result],
+      partial: true,
+    });
+    const url = new URL(found.seen[0]?.url ?? "");
+    expect(url.searchParams.get("q")).toBe('日本 + "a&b"');
+    expect(url.searchParams.get("page")).toBe("3");
+    expect(url.searchParams.get("category")).toBe("news");
+    expect(found.seen[0]?.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
+  });
+  test("search_capabilities_preserves_the_operator_media_gate", async () => {
+    const found = over(200, { categories: ["web", "images", "news"], media: false });
+    expect(await found.accounts.searchCapabilities(TOKEN, deadline())).toEqual({
+      ok: true,
+      categories: ["web", "images", "news"],
+      media: false,
+    });
+    expect(found.seen[0]?.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
+  });
+  test("search_media_reads_binary_only_with_an_image_type_and_session", async () => {
+    const bytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+    const path = "/image?url=https://example.com/a&h=" + "a".repeat(64);
+    const accounts = createBackendAccounts({
+      url: "http://backend.internal:3000",
+      fetcher: (async (input, init) => {
+        expect(new URL(String(input)).searchParams.get("path")).toBe(path);
+        expect(new Headers(init?.headers).get("authorization")).toBe(`Bearer ${TOKEN}`);
+        return new Response(bytes, {
+          headers: { "content-type": "application/octet-stream", "x-image-content-type": "image/png" },
+        });
+      }) as typeof fetch,
+    });
+    expect(await accounts.searchMedia(TOKEN, deadline(), path)).toEqual({
+      ok: true,
+      bytes: bytes.buffer,
+      contentType: "image/png",
+    });
+    expect(await over(503, problem(503, "search_unavailable")).accounts.searchMedia(TOKEN, deadline(), path)).toEqual({
+      ok: false,
+      code: "search.unavailable",
+    });
+    await expect(over(200, { fake: true }).accounts.searchMedia(TOKEN, deadline(), path)).rejects.toMatchObject({
+      code: "service.unavailable",
+    });
+  });
+  test("search_filters_are_encoded_without_losing_explicit_zero", async () => {
+    const found = over(200, { data: [], partial: false });
+    await found.accounts.searchWeb(TOKEN, deadline(), "gardens", 3, "news", {
+      language: "fr",
+      freshness: "month",
+      safeSearch: 0,
+    });
+    const params = new URL(found.seen[0]?.url ?? "").searchParams;
+    expect(Object.fromEntries(params)).toEqual({
+      q: "gardens",
+      page: "3",
+      category: "news",
+      language: "fr",
+      freshness: "month",
+      safeSearch: "0",
     });
   });
 });

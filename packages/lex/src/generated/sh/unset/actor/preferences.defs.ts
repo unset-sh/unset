@@ -49,6 +49,26 @@ type Main = {
    * When the record was last written.
    */
   updatedAt?: l.DatetimeString
+
+  /**
+   * The default search category. Absent or unknown means web. Availability depends on the configured search instance.
+   */
+  searchCategory?: 'web' | 'images' | 'videos' | 'news' | l.UnknownString
+
+  /**
+   * The default search language tag, or default to use the search instance language. Absent or malformed means default; an unavailable language requires the member to choose another.
+   */
+  searchLanguage?: string
+
+  /**
+   * The default search time range. Absent or unknown means anytime. Engine support varies.
+   */
+  searchFreshness?: 'anytime' | 'day' | 'month' | 'year' | l.UnknownString
+
+  /**
+   * Default search filtering: 0 off, 1 moderate, 2 strict. Absent means 1. Readers treat an invalid present value as 2 rather than weakening filtering. Explicit request options override this preference.
+   */
+  searchSafeSearch?: number
 }
 
 export type { Main }
@@ -86,6 +106,24 @@ const main = /*#__PURE__*/ l.record<'literal:self', Main>(
     ),
     updatedAt: /*#__PURE__*/ l.optional(
       /*#__PURE__*/ l.string({ format: 'datetime' }),
+    ),
+    searchCategory: /*#__PURE__*/ l.optional(
+      /*#__PURE__*/ l.string<{
+        maxLength: 32
+        knownValues: ['web', 'images', 'videos', 'news']
+      }>({ maxLength: 32 }),
+    ),
+    searchLanguage: /*#__PURE__*/ l.optional(
+      /*#__PURE__*/ l.string({ maxLength: 35 }),
+    ),
+    searchFreshness: /*#__PURE__*/ l.optional(
+      /*#__PURE__*/ l.string<{
+        maxLength: 32
+        knownValues: ['anytime', 'day', 'month', 'year']
+      }>({ maxLength: 32 }),
+    ),
+    searchSafeSearch: /*#__PURE__*/ l.optional(
+      /*#__PURE__*/ l.integer({ minimum: 0, maximum: 2 }),
     ),
   }),
 )

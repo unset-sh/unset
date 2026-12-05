@@ -37,7 +37,9 @@ export function preferencesRoutes({ sessions, preferences, authorizer }: Prefere
           description:
             "Read from the caller's `sh.unset.actor.preferences/self` in their private space. No record, or no " +
             "field, means the lexicon's default: anyone may send a friend request, the " +
-            "follower count is shown to the member alone, and follows and friendships stay private.",
+            "follower count is shown to the member alone, and follows and friendships stay private. " +
+            "Search defaults are Web, instance language, Anytime and Moderate. Malformed present SafeSearch values read as Strict. " +
+            "Search requests can override these defaults without saving them.",
           tags: ["preferences"],
         },
       },
@@ -70,7 +72,7 @@ export function preferencesRoutes({ sessions, preferences, authorizer }: Prefere
           summary: "Change the caller's preferences",
           description:
             "Sets the fields given and keeps the rest, including fields this version does not manage. Answers " +
-            "every preference as stored.",
+            "every normalized preference. Search settings share the private preference record; no search history is stored.",
           tags: ["preferences"],
         },
       },

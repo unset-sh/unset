@@ -61,3 +61,90 @@ describe("/me/preferences", () => {
     expect(response.status).toBe(422);
   });
 });
+
+describe("private search defaults", () => {
+  const patch = (body: unknown) =>
+    new Request("http://backend/me/preferences", {
+      method: "PATCH",
+      headers: { "content-type": "application/json", origin: WEB, cookie: "s=1" },
+      body: JSON.stringify(body),
+    });
+  test("roundtrips explicit Off and preserves unrelated fields across a privacy update", async () => {
+    const { api, stored } = app({ theme: "dark", publicFriends: true });
+    expect(
+      (
+        await api.handle(
+          patch({ searchCategory: "news", searchLanguage: "fr", searchFreshness: "month", searchSafeSearch: 0 }),
+        )
+      ).status,
+    ).toBe(200);
+    expect((await api.handle(patch({ followerCount: "friends" }))).status).toBe(200);
+    expect(await (await api.handle(new Request("http://backend/me/preferences"))).json()).toMatchObject({
+      searchCategory: "news",
+      searchLanguage: "fr",
+      searchFreshness: "month",
+      searchSafeSearch: 0,
+      publicFriends: true,
+      followerCount: "friends",
+    });
+    expect(stored()).toMatchObject({ theme: "dark" });
+  });
+  test("invalid search settings are refused without replacing stored data", async () => {
+    const old = { searchSafeSearch: 2 };
+    const { api, stored } = app(old);
+    for (const body of [
+      { searchCategory: "maps" },
+      { searchLanguage: "en&x=1" },
+      { searchFreshness: "week" },
+      { searchSafeSearch: 3 },
+      { searchSafeSearch: "0" },
+    ])
+      expect((await api.handle(patch(body))).status).toBe(422);
+    expect(stored()).toEqual(old);
+  });
+  test("anonymous and denied callers never reach private preference operations", async () => {
+    let calls = 0;
+    const preferences = {
+      get: async () => {
+        calls++;
+        return { ok: true as const, preferences: readPreferences(null) };
+      },
+      edit: async () => {
+        calls++;
+        return { ok: true as const, preferences: readPreferences(null) };
+      },
+    };
+    for (const signedIn of [false, true]) {
+      const api = internalApi(
+        testDeps({
+          sessions: { current: async () => (signedIn ? { did: DID, expiresAt: new Date() } : null) },
+          authorizer: { may: async () => "deny" },
+          preferences,
+        }),
+      );
+      for (const request of [new Request("http://backend/me/preferences"), patch({ searchSafeSearch: 0 })])
+        expect((await api.handle(request)).status).toBe(signedIn ? 403 : 401);
+    }
+    expect(calls).toBe(0);
+  });
+  test("private store scope and session failures retain their HTTP meaning", async () => {
+    for (const [reason, status] of [
+      ["scope_missing", 403],
+      ["session_ended", 401],
+      ["pds_unreachable", 503],
+    ] as const) {
+      const api = internalApi(
+        testDeps({
+          sessions: { current: async () => ({ did: DID, expiresAt: new Date() }) },
+          authorizer: { may: async () => "allow" },
+          preferences: { get: async () => ({ ok: false, reason }), edit: async () => ({ ok: false, reason }) },
+        }),
+      );
+      for (const request of [new Request("http://backend/me/preferences"), patch({ searchSafeSearch: 0 })]) {
+        const response = await api.handle(request);
+        expect(response.status).toBe(status);
+        expect(await response.json()).toMatchObject({ code: reason });
+      }
+    }
+  });
+});

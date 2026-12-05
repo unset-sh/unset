@@ -1,3 +1,4 @@
+import type { SearchCategory, SearchFilters, SearchCapabilities } from "#lib/search.ts";
 // What web needs from the member's account: signing in and out, who a session belongs to, and the profile. Routes see
 // this contract only; backend/accounts.ts is its one adapter, over backend's internal API. Every refusal is a catalog code a
 // page may show, so no backend word reaches a route.
@@ -113,6 +114,10 @@ export type ListedMember = { readonly did: string; readonly handle?: string };
 /** A passkey or security key, as the Security page lists it. */
 /** The member's preferences (GET /me/preferences); unset fields read as the lexicon's defaults. */
 export type Preferences = {
+  readonly searchCategory: SearchCategory;
+  readonly searchLanguage: string;
+  readonly searchFreshness: SearchFilters["freshness"];
+  readonly searchSafeSearch: SearchFilters["safeSearch"];
   readonly friendRequests: "anyone" | "followers" | "nobody";
   readonly followerCount: "public" | "followers" | "friends" | "chosen" | "only-me";
   readonly publicFollows: boolean;
@@ -182,7 +187,22 @@ export type Person = {
 };
 
 /** One web search result. `url` is an http(s) link the API has already checked. */
-export type WebResult = { readonly title: string; readonly url: string; readonly snippet: string };
+export type WebResult = {
+  readonly title: string;
+  readonly url: string;
+  readonly snippet: string;
+  readonly engines: string[];
+  readonly author?: string;
+  readonly publishedAt?: string;
+  readonly imageUrl?: string;
+  readonly thumbnailUrl?: string;
+  readonly thumbnailProxy?: string;
+  readonly previewProxy?: string;
+  readonly width?: number;
+  readonly height?: number;
+  readonly format?: string;
+  readonly duration?: string;
+};
 
 /** One of the member's pictures: one file, its library image records in either store, and the cards that use them. */
 export type Picture = {
@@ -538,7 +558,20 @@ export type Accounts = {
   /** Deletes every visible entry sent no later than `upTo`. */
   dismissNotificationsUpTo(token: string, deadline: AbortSignal, upTo: string): Promise<{ ok: true } | Refusal>;
   /** Up to 10 results from the wider web for `query` (1 to 256 characters). */
-  searchWeb(token: string, deadline: AbortSignal, query: string): Promise<{ ok: true; results: WebResult[] } | Refusal>;
+  searchWeb(
+    token: string,
+    deadline: AbortSignal,
+    query: string,
+    page?: number,
+    category?: SearchCategory,
+    filters?: Partial<SearchFilters>,
+  ): Promise<{ ok: true; results: WebResult[]; partial: boolean } | Refusal>;
+  searchCapabilities(token: string, deadline: AbortSignal): Promise<({ ok: true } & SearchCapabilities) | Refusal>;
+  searchMedia(
+    token: string,
+    deadline: AbortSignal,
+    path: string,
+  ): Promise<{ ok: true; bytes: ArrayBuffer; contentType: string } | Refusal>;
   /** Up to 24 members whose handle or name holds `query`; null lists the latest profile edits. */
   searchPeople(
     token: string,

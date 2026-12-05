@@ -2,7 +2,24 @@
 # SearXNG's default.
 use_default_settings:
   engines:
-    keep_only: [duckduckgo, brave, mojeek, wikipedia]
+    keep_only:
+      - duckduckgo
+      - brave
+      - mojeek
+      - wikipedia
+      - duckduckgo images
+      - duckduckgo videos
+      - duckduckgo news
+      - brave.images
+      - brave.videos
+      - brave.news
+
+# Native engine categories; the application labels general as Web. No unsupported More tabs.
+categories_as_tabs:
+  general:
+  images:
+  videos:
+  news:
 
 general:
   instance_name: unset
@@ -21,6 +38,8 @@ server:
   # secret_key comes from SEARXNG_SECRET, made at each start (compose.yaml).
   limiter: false
   public_instance: false
+  # Native SEARXNG_IMAGE_PROXY may enable this only after public-only outbound
+  # enforcement is installed; Docker's egress network alone does not provide it.
   image_proxy: false
   method: GET
 
@@ -36,3 +55,8 @@ engines:
   - name: mojeek
     disabled: false
     inactive: false
+
+# Standard SearXNG plugin hook; no fork and no shared signing secret.
+plugins:
+  searx.plugins.unset_json_images.SXNGPlugin:
+    active: true
