@@ -1,0 +1,22 @@
+name: staging chat-server-policy image
+
+# Each app has its own workflow run because tooling names the image artifact by run id.
+on:
+  push:
+    branches: [staging]
+
+permissions: {}
+
+jobs:
+  image:
+    uses: unset-sh/tooling/.github/workflows/image-staging.yml@b779ee50512ff9d93559a664b9d755116171d85c
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    with:
+      image-name: chat-server-policy
+      context: apps/chat-server-policy
+      dockerfile: apps/chat-server-policy/Dockerfile
+      platform: linux/amd64

@@ -5,13 +5,14 @@
 // (adapters/atproto/pds: profile-store, page-store, card-repo). A feature adds its collection's scope in the same pull
 // request as its first write; a member signed in earlier then consents once more, which `grantCovers` reports as
 // missing. A grant wider than this one still covers it. Coverage is decided by the pinned
-// @atproto/oauth-scopes 0.5.16 matcher (`ScopePermissions`), never by comparing strings.
+// @atproto/oauth-scopes 0.6.0 matcher (`ScopePermissions`), never by comparing strings.
 //
 // `blob:image/png` lets the API upload the member's generated avatar pictures (adapters/atproto/pds/blob-upload.ts).
-// A blob scope names MIME types only (@atproto/oauth-scopes 0.5.16 BlobPermission: `blob:<accept>`, matched by
+// A blob scope names MIME types only (@atproto/oauth-scopes 0.6.0 BlobPermission: `blob:<accept>`, matched by
 // `allowsBlob({ mime })`). It is asked for but not required: a member signed in before it was asked for keeps their
 // session, and the profile is saved without the avatar when the PDS refuses the upload as scope_missing.
-import { ScopePermissions } from "@atproto/oauth-scopes";
+import { IncludeScope, ScopePermissions, SpacePermission } from "@atproto/oauth-scopes";
+import { sh } from "@unset-sh/lexicons";
 
 /** Our profile record's collection. */
 export const PROFILE_NSID = "sh.unset.actor.profile";
@@ -43,20 +44,35 @@ export const allowsKeyCopy = (granted: string): boolean =>
 export const PRIVATE_SPACE = "sh.unset.space.private";
 
 /**
- * Every unset.sh space, through the permission set the PDS resolves from the published lexicon
- * (lexicons/sh/unset/authSpaces.json): the member's own private, inbox, followers and friends spaces, writing requests
- * into others' inboxes, and reading the followers and friends spaces others admit them to. The PDS resolves the set
- * at each token, so a space type added to it later reaches a member at their next refresh. Asked for, not part of
- * REQUIRED_GRANT: without it, making a card private stops with `scope_missing`. A PDS refuses the whole sign-in while
- * the set does not resolve, so the lexicons and their `_lexicon` DNS records are published before this ships.
+ * Materialize the checked-in permission set and space collections through the SDK. Explicit collections let the
+ * PDS grant these scopes without fetching unpublished draft lexicons. No include scope leaves this client.
+ * ASVS 10.2.3: preserve the set's exact actions, management permissions and authority restrictions; never widen
+ * a missing declaration to wildcard collections. The existing authority "*" grants still require space membership.
+ * Asked for, not part of REQUIRED_GRANT. Changes to these declarations require renewed consent, not just refresh.
  */
-export const SPACES_SCOPE = "include:sh.unset.authSpaces";
+const spaceDeclarations = Object.values(sh.unset.space).map((declaration) => declaration.main);
+export const SPACES_SCOPE = new IncludeScope(sh.unset.authSpaces.main.nsid)
+  .toPermissions({
+    type: "permission-set",
+    permissions: sh.unset.authSpaces.main.permissions.map((permission) => ({
+      type: "permission",
+      resource: permission.resource,
+      ...permission.options,
+    })),
+  })
+  .map((permission) => {
+    if (!(permission instanceof SpacePermission)) throw new Error("Expected a space permission");
+    const declaration = spaceDeclarations.find((space) => space.spaceType === permission.spaceType);
+    if (!declaration) throw new Error("Missing space declaration");
+    return permission.withDefaultCollections(declaration.collections.map((collection) => collection.$type)).toString();
+  })
+  .join(" ");
 
 /**
  * Whether the member's email is confirmed (domains/identity/email.ts, adapters/atproto/pds/email-check.ts): reading it
  * from the PDS's com.atproto.server.getSession, which leaves `email` and `emailConfirmed` out of its answer unless the
  * grant allows `account:email` read (bluesky-social/atproto packages/pds/src/api/com/atproto/server/getSession.ts
- * `output()`, `allowsAccount({ attr: 'email', action: 'read' })`). @atproto/oauth-scopes 0.5.16 AccountPermission
+ * `output()`, `allowsAccount({ attr: 'email', action: 'read' })`). @atproto/oauth-scopes 0.6.0 AccountPermission
  * parses it, with `action` read by default. Asked for, not part of REQUIRED_GRANT: a member signed in before it was asked
  * for keeps their session, and their email reads as unknown until they sign in again. The address itself is never
  * kept or logged; only the confirmation is.

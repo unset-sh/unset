@@ -33,7 +33,7 @@
     "@atproto/did": "0.5.6",
     "@atproto/jwk-jose": "0.2.4",
     "@atproto/oauth-client": "0.9.8",
-    "@atproto/oauth-scopes": "0.5.16",
+    "@atproto/oauth-scopes": "0.6.0",
     "@atproto/oauth-types": "0.8.0",
     "@atproto/space": "0.1.0",
     "@better-auth/drizzle-adapter": "1.7.25",

@@ -1,6 +1,7 @@
 # Run staging on the homelab VM
 
-This environment runs one web process and one API on an Ubuntu 24.04 LTS x86-64 VM, using Docker Engine
+This environment runs web/API, the chat door and policy Synapse, dedicated chat storage, and a fresh public PDS
+on VM646, an Ubuntu 24.04 LTS x86-64 VM, using Docker Engine
 and Compose 2.24.4 or newer. Pangolin's separately managed connector runs on the same VM. The public
 origin is `https://staging.unset.sh`. All app settings use `UNSET_ENV=prod`, which enables deployed TLS
 requirements; `SEARCH_LISTING=off` keeps staging out of search indexes.
@@ -20,8 +21,15 @@ form is opened and checks itself; a sign-in step without it is refused before an
 ceiling stays as a backstop. The cookie is not an identity, so a per-address limit at the edge is still wanted: see
 [the Traefik guide](traefik/README.md#limit-requests-per-client-address) for what is and is not verifiable. Before using header mode, verify the
 actual forwarding chain and configure exclusive proxy addresses. Add shared TLS Valkey before scaling web.
-RustFS is not a current API startup
-dependency and is not included in this first environment.
+Chat uses `https://staging.unset.cc`; the PDS uses `https://staging.unset.ac` and handles beneath that name.
+The door authenticates to API with its own client certificate. Synapse, its dedicated Postgres, and RustFS
+have isolated networks; private chat/media HTTP has no published port. RustFS has no console or egress.
+PDS retains public PLC discovery and SSRF protection, with its own egress network. No VM315 data is copied
+or deleted. Its existing services remain available until the operator verifies and switches the edge routes.
+
+The pinned RustFS deployment is a staging choice, not a final production-provider decision. The required
+MinIO maintenance recheck on 2026-12-04 found its [official repository](https://github.com/minio/minio)
+archived and explicitly unmaintained, so this change retains the existing pinned RustFS integration.
 
 ## Before first boot
 
@@ -29,8 +37,8 @@ The files prepare a deployment; they do not provision the VM, DNS, Pangolin or c
 staging secrets and certificates by hand, as required by this repository's rules.
 
 - Review the environment configuration before merging it. Use the exact app commit that passed Linux CI,
-  including HTTPS OAuth support and the session-boundary changes. The two staging image workflows run
-  after merge and produce `ghcr.io/unset-sh/staging/api` and `ghcr.io/unset-sh/staging/web` by digest.
+  including HTTPS OAuth support and the session-boundary changes. The four staging image workflows run
+  after merge and produce `ghcr.io/unset-sh/staging/{api,web,chat-door,chat-server-policy}` by digest.
 - Complete the registry's first-push repository-link/access/visibility setup described by
   [the pinned image workflow guide](https://github.com/unset-sh/tooling/blob/b779ee50512ff9d93559a664b9d755116171d85c/docs/build-staging-images.md).
   A private package needs a read-only pull credential on the VM, supplied by Alex.
@@ -41,12 +49,13 @@ staging secrets and certificates by hand, as required by this repository's rules
   by Pangolin. Traefik obtains a separate Let's Encrypt certificate using deSEC DNS-01 for the upstream hop.
 
 Copy `staging.env.example` to `staging.env` and fill in its non-secret values. The file is ignored by Git.
-`API_IMAGE_DIGEST` and `WEB_IMAGE_DIGEST` contain only the 64 hex characters after `sha256:`; record the
-correct service for each output. `UNSET_COMMIT` is the full source SHA shared by both images. The OpenFGA
+`API_IMAGE_DIGEST`, `WEB_IMAGE_DIGEST`, `CHAT_DOOR_IMAGE_DIGEST` and `SYNAPSE_IMAGE_DIGEST` contain only
+the 64 hex characters after `sha256:`. Record the correct service for each output; all four must be built
+from the same reviewed source SHA set as `UNSET_COMMIT`. The OpenFGA
 IDs may remain empty while initializing infrastructure; API startup refuses them until populated.
 
 Verify each image before pulling it into the running environment. Replace the placeholders with the
-chosen image reference, source SHA and the caller's pinned tooling revision; API and web each need a check:
+chosen image reference, source SHA and the caller's pinned tooling revision; all four application images need a check:
 
 ```sh
 gh attestation verify oci://ghcr.io/unset-sh/staging/APP@sha256:IMAGE_DIGEST \
@@ -80,7 +89,7 @@ Traefik's DNS-01 challenge.
 `STAGING_SECRETS_DIR` defaults in the example to `/etc/unset/staging/secrets`. Keep that host directory
 restricted to the operator; mount only the files a service needs. Compose file-backed secrets retain host
 file permissions, so provision files readable by each container's UID. API, web, migration and OpenFGA run
-as 65532; Traefik runs as 65534. Check the pinned infrastructure images' runtime UIDs when provisioning
+as 65532; chat-door also uses 65532, Synapse 991, RustFS/media-account 10001, PDS 1000, and Traefik 65534. Check the pinned infrastructure images' runtime UIDs when provisioning
 their files.
 Do not put secrets in `staging.env`, shell arguments, Compose values or captured logs.
 
@@ -97,12 +106,56 @@ Do not put secrets in `staging.env`, shell arguments, Compose values or captured
 | `seal-keyring.json`                                                   | Sealing keyring accepted by the [seal keyring parser](../../../../packages/seal/src/keyring.ts)         |
 | `atproto-oauth-keyset.json`                                           | API-only private JWKS for confidential OAuth; unique `kid`, active ES256/P-256 key                      |
 | `api.crt`, `api.key`                                                  | API server certificate/key, DNS SAN `api`, server-auth usage                                            |
-| `server-ca.crt`                                                       | CA trusted by web for the API server certificate                                                        |
+| `server-ca.crt`                                                       | CA trusted by web and the door for the API server certificate                                           |
 | `web.crt`, `web.key`                                                  | Web's separate client certificate/key, client-auth usage                                                |
-| `client-ca.crt`                                                       | CA trusted by API for web's client certificate                                                          |
+| `client-ca.crt`                                                       | CA trusted by API for web and door client certificates                                                  |
 | `openfga.crt`, `openfga.key`                                          | OpenFGA HTTPS server certificate/key, DNS SAN `openfga`                                                 |
 | `openfga-ca.crt`                                                      | Dedicated internal CA trusted by API and OpenFGA bootstrap commands                                     |
 | `desec-token`                                                         | Restricted DNS-01 credential, read by Traefik through `DESEC_TOKEN_FILE`                                |
+
+Chat and PDS additionally require these files in the same restricted directory:
+
+| Files                                                                               | Content and consumer                                                                                 |
+| ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `door.crt`, `door.key`                                                              | Separate client-auth identity for chat-door, signed by the existing client CA                        |
+| `door-seal-keyring.json`                                                            | Separate door seal keyring using the same schema as `seal-keyring.json`                              |
+| `chat-ticket-signing-key`, `chat-erase-signing-key`                                 | Ed25519 PKCS #8 PEM private keys; API only                                                           |
+| `chat-door-signing-key`                                                             | Ed25519 PKCS #8 PEM private key; door only                                                           |
+| `chat-ticket-public-key`, `chat-door-public-key`, `chat-erase-public-key`           | Corresponding raw Ed25519 public keys as unpadded base64url; mounted as Synapse configs              |
+| `synapse-signing-key`                                                               | `ed25519 a_staging BASE64_SEED` line, with a random 32-byte seed encoded as unpadded standard base64 |
+| `synapse-macaroon-secret-key`, `synapse-form-secret`                                | Independent random secrets for Synapse                                                               |
+| `synapse-db-password`, `synapse-database.yaml`                                      | Matching password and Synapse `database` config below                                                |
+| `rustfs-access-key`, `rustfs-secret-key`                                            | Root credentials, only RustFS and its one-shot account provisioner                                   |
+| `synapse-media-access-key`, `synapse-media-secret-key`, `synapse-media-credentials` | Dedicated media writer credentials and matching AWS shared credentials INI for Synapse               |
+| `synapse-media-deleter-access-key`, `synapse-media-deleter-secret-key`              | Dedicated API delete-only credentials; provisioner applies the restricted policy                     |
+| `pds-jwt-secret`, `pds-admin-password`                                              | Independent random 32-byte hex secrets                                                               |
+| `pds-plc-rotation-key`                                                              | Valid secp256k1 private scalar, 64 hex characters; PDS only                                          |
+
+The public ticket and door key values also populate `CHAT_TICKET_PUBLIC_KEY` and `CHAT_DOOR_PUBLIC_KEY`
+in Coolify. These are public settings, never private keys. The Synapse database file has this shape, with
+its password matching `synapse-db-password`:
+
+```yaml
+database:
+  name: psycopg2
+  args:
+    host: synapse-db
+    dbname: synapse
+    user: synapse
+    password: PASSWORD
+    sslmode: disable
+```
+
+`synapse-media-credentials` uses `[default]`, `aws_access_key_id` and `aws_secret_access_key`, matching the
+writer key files. The idempotent `synapse-media-account` one-shot applies the writer and delete-only policies before
+Synapse starts; recreating the one-shot reapplies them. Keep all signing keys, media credentials, PDS secrets and
+volumes together in protected backups; replacing them is not a restart or rollback procedure.
+
+Before public cutover, verify DNS for `staging.unset.cc`, `staging.unset.ac` and `*.staging.unset.ac`, DNS-01
+permission for their zones, and Pangolin's verified upstream TLS for both names. The PDS wildcard certificate
+is requested explicitly. Do not set `PDS_LEXICON_AUTHORITY_DID`: the API requests explicit space scopes
+supported by the pinned PDS, without unpublished lexicon-authority records. Create tester accounts only
+through the operator's invite/admin procedure after public discovery works.
 
 Provision the internal certificates with your existing PKI procedure and renew them before expiry.
 Traefik's Let's Encrypt certificate does not replace these mTLS and internal-service certificates.
@@ -172,7 +225,7 @@ compatible rollback. Now run the product migration and start the app:
 
 ```sh
 dc run --rm migrate
-dc up -d api web traefik
+dc up -d
 dc ps
 ```
 
@@ -190,14 +243,15 @@ before relying on that gate. Do not require public client certificates on the me
 
 ## Deploy through Coolify
 
-The "Deploy to Staging" workflow (`.github/workflows/deploy-staging.yml`) first pins the Coolify
-application's `git_commit_sha` to the selected image source commit. It then writes `UNSET_COMMIT`,
-`API_IMAGE_DIGEST` and `WEB_IMAGE_DIGEST`, starts the deploy and waits. If Coolify rejects the source
-update, the workflow stops before updating variables or starting a deployment. The Compose file and
-repository scripts therefore come from the same commit as the selected images, rather than a moving
-branch HEAD. A later manual Coolify deploy retains that pinned commit until the workflow updates it.
-Configure the remaining settings once. This setup targets Coolify 4.7.10; a successful live deployment
-still needs the checks in [Verify and recover](#verify-and-recover).
+Use the native Coolify **Deploy** action for the complete stack. Before deploying, set its source commit
+(`git_commit_sha`) and `UNSET_COMMIT` to the reviewed full SHA, and set all four image digests built and
+attested for that same SHA. Configure these values together; do not mix old chat images with a new API.
+A deployment reuses existing storage and runs the required one-shot migrations/media account setup.
+
+The optional GitHub `Deploy to Staging` helper currently selects only API/web and is **not ready for this
+expanded stack**. Do not use it to deploy these services; its repair is separate work. Native Coolify does
+not require a GitHub deployment API token. This setup targets Coolify 4.7.10; successful configuration
+validation still needs the checks in [Verify and recover](#verify-and-recover).
 
 Coolify's YAML loader rejects the `!override` tags in the canonical [compose.yaml](compose.yaml), even in
 raw mode. Use the generated [compose.coolify.yaml](compose.coolify.yaml), which resolves `extends` and
@@ -243,17 +297,15 @@ stack does not run an indexer service.
 
 Complete these prerequisites:
 
-- **Variables to set in Coolify (not written by the workflow):** `STAGING_SECRETS_DIR`, `ACME_EMAIL`,
-  `ACME_CA_SERVER` (optional), `OPENFGA_STORE_ID` and `OPENFGA_MODEL_ID`. The workflow
-  owns the other three. Compose refuses to start while a required one is empty.
-- **On the Coolify server, by hand:** the secret files under `STAGING_SECRETS_DIR` (table above), the existing
-  persistent ACME directory, the `unset-staging-connector` network with the Pangolin connector attached, and
-  `docker login ghcr.io` with a read-only token for private staging images.
-- **First boot only:** run [Initialize and start](#initialize-and-start) once, in that order, on the server.
-  Put the store and model IDs in Coolify before the first workflow run. When adopting an existing deployment,
-  reuse its IDs and ACME directory; do not create another OpenFGA store. Later workflow deploys update the source pin and the three
-  digest/commit variables.
-- **GitHub:** the `COOLIFY_TOKEN` secret (deploy and write permissions) in the `staging` environment.
+- **Variables in Coolify:** `UNSET_COMMIT`, all four image digests, `CHAT_TICKET_PUBLIC_KEY`,
+  `CHAT_DOOR_PUBLIC_KEY`, `STAGING_SECRETS_DIR`, `ACME_EMAIL`, `ACME_CA_SERVER` (optional),
+  `OPENFGA_STORE_ID` and `OPENFGA_MODEL_ID`. Compose refuses empty required values.
+- **On VM646:** the secret/config files under `STAGING_SECRETS_DIR`, the existing persistent ACME
+  directory, the `unset-staging-connector` network and connector, and read-only registry access when needed.
+- **First boot only:** initialize OpenFGA in the order above. Reuse existing store/model IDs and the ACME
+  directory. New chat/PDS named volumes are separate from the existing application database and VM315.
+- **Edge:** retain the old chat/PDS routes until the new services pass readiness and trusted-TLS checks.
+  Switch the two resources deliberately; do not move or delete the old storage during cutover.
 
 ## Verify and recover
 
@@ -264,7 +316,8 @@ restart. Confirm requests to `/`, `/robots.txt`, `/sitemap.xml` and `/sharing/un
 noindex behaviour. Test API rejection without web's client certificate and rejection of forged forwarded
 client addresses. Restart the VM to confirm restart policies, data and ACME state persist.
 
-Before an update, record source SHA, both app digests, store/model IDs and a consistent database backup.
+Before an update, record source SHA, all four app digests, store/model IDs and consistent backups of the application database,
+Synapse database, RustFS data, PDS data and their keys.
 Take backups through the operator's existing protected procedure. Keep schema, model and app versions
 compatible; the session-expiry API change must precede its web update. Run migrations before replacing API,
 then update web and confirm the same checks. Monitor readiness failures, authentication errors, migration
@@ -275,10 +328,15 @@ to UUID and explicitly assumes no earlier deployed data; an older image is not a
 There are no automatic down migrations. A database restore needs an operator decision because it can
 discard newer writes. Keep volumes and keys intact; `down -v` is not a rollback procedure.
 
-Postgres, OpenFGA, the API, web and Traefik have a memory ceiling, a process limit and size-rotated `local` logs
+The long-running services and media-account one-shot have a memory ceiling, a process limit and size-rotated `local` logs
 (`x-logging` in `compose.yaml`). The ceilings are starting points that were not measured: read `docker stats` under
 real traffic, and raise one if a container is restarted for running out of memory.
 These limits and the `local` log driver are verified for Docker only. Podman needs separate verification: the `local` log driver is not in its list of log drivers, `max-file` rotation needs conmon 2.2 or later, and rootless cgroup v1 does not apply memory limits.
+
+Verify chat sign-in, two-member encrypted messaging, attachments, session restoration, and forbidden Matrix
+routes; verify public PDS discovery, an invited tester OAuth flow, explicit space scopes and record writes.
+Test a failed media-account setup prevents Synapse from starting, then recovery after correcting its inputs.
+An image rollback cannot reverse PDS or Synapse schema changes; retain VM315 unchanged until acceptance.
 
 These instructions and configuration require live verification on the target VM. Certificate issuance,
 DNS changes, credentials, registry publication and an end-to-end OAuth login were not performed while

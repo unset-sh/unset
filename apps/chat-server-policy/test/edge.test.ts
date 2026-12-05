@@ -49,6 +49,7 @@ function matcher(rule: string): (request: Request) => boolean {
     }
     const [, name = "", arg = ""] = /^([A-Za-z]+)\(`([^`]*)`\)$/u.exec(token) ?? [];
     if (name === "Host") return (r) => r.host === arg;
+    if (name === "HostRegexp") return (r) => new RegExp(arg, "u").test(r.host);
     if (name === "Method") return (r) => r.method === arg;
     if (name === "PathPrefix") return (r) => r.path.startsWith(arg);
     if (name === "PathRegexp") return (r) => new RegExp(arg, "u").test(r.path);
@@ -103,6 +104,7 @@ async function environment(dir: string) {
 const ENVIRONMENTS = [
   { dir: "deploy/environments/local/traefik", host: "chat.localhost" },
   { dir: "deploy/environments/chatbrowser/traefik", host: "local.unset.cc" },
+  { dir: "deploy/environments/staging/traefik", host: "staging.unset.cc" },
 ] as const;
 
 const C = "/_matrix/client/v3";
@@ -215,25 +217,28 @@ async function publishedSynapse(): Promise<string[]> {
 
 test("the edge holds no body in memory and lets one address have two uploads open, on that route alone", async () => {
   const UPLOAD = "/_matrix/media/v3/upload";
-  for (const { file } of GENERATED) {
+  for (const { file, host } of GENERATED) {
     const { http } = (await parse(file)) as Dynamic;
     expect(Object.values(http?.middlewares ?? {}).filter((m) => m.buffering !== undefined)).toEqual([]);
     const limits = Object.entries(http?.routers ?? {}).map(([, router]) => {
       const [middleware] = Array.isArray(router.middlewares) ? (router.middlewares as string[]) : [];
       const amount = middleware === undefined ? null : http?.middlewares?.[middleware]?.inFlightReq?.amount;
-      return { upload: matcher(String(router.rule))({ host: "local.unset.cc", method: "POST", path: UPLOAD }), amount };
+      return {
+        upload: matcher(String(router.rule))({ host: host ?? "local.unset.cc", method: "POST", path: UPLOAD }),
+        amount,
+      };
     });
     expect(limits.filter((l) => l.amount !== null)).toEqual([{ upload: true, amount: 2 }]);
   }
 });
 
 test("an upload reaches Synapse only once its token passes whoami, so no anonymous body is spooled", async () => {
-  for (const { file } of GENERATED) {
+  for (const { file, host } of GENERATED) {
     const { http } = (await parse(file)) as Dynamic;
     const guarded = Object.values(http?.routers ?? {}).filter(
       (router) => Array.isArray(router.middlewares) && router.middlewares.includes("matrix-signed-in"),
     );
-    const upload = { host: "local.unset.cc", method: "POST", path: "/_matrix/media/v3/upload" };
+    const upload = { host: host ?? "local.unset.cc", method: "POST", path: "/_matrix/media/v3/upload" };
     expect(guarded.map((router) => matcher(String(router.rule))(upload))).toEqual([true]);
     expect(http?.middlewares?.["matrix-signed-in"]?.forwardAuth?.address).toBe(
       "http://synapse:8008/_matrix/client/v3/account/whoami",
