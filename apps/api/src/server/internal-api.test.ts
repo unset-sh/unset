@@ -1814,6 +1814,11 @@ describe("route access", () => {
         .replace(":file", "bafyfile")
         .replace(":cid", "bafyreihldkhcwijkde7gx4rpkkuw7pl6lbyu5gieunyc7ihactn5bkd2nm")
         .concat(route === "GET /search/web" ? "?q=x" : "")
+        .concat(
+          route === "GET /search/media"
+            ? "?" + new URLSearchParams({ path: "/image?url=https://example.com/a&h=" + "a".repeat(64) })
+            : "",
+        )
         .concat(route === "GET /discoverable-profiles" ? "?for=ai-search" : "");
       const response = await app.handle(
         new Request(`http://backend${sample}`, {
