@@ -195,7 +195,8 @@ services:
     volumes: !override
       - ./traefik:/etc/traefik/dynamic:ro
       - type: bind
-        source: ${ACME_STORAGE_DIR:?Set the private ACME state directory}
+        # Retain the existing live state; Coolify rejects variable interpolation in bind sources.
+        source: /var/lib/unset-staging/acme-production-20261203
         target: /var/lib/traefik
         bind:
           create_host_path: false
