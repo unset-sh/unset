@@ -5230,6 +5230,18 @@ declare function routes(): {
                     200: {
                         categories: ("images" | "news" | "videos" | "web")[];
                         media: boolean;
+                        languages: string[];
+                        freshness: ("anytime" | "day" | "month" | "year")[];
+                        safeSearch: (0 | 1 | 2)[];
+                        defaultSafeSearch: 0 | 1 | 2;
+                        engines: {
+                            name: string;
+                            categories: ("images" | "news" | "videos" | "web")[];
+                            languages: string[];
+                            language: boolean;
+                            freshness: boolean;
+                            safeSearch: boolean;
+                        }[];
                     };
                     400: {
                         type: "about:blank";
@@ -5424,6 +5436,9 @@ declare function routes(): {
                 params: {};
                 query: {
                     category?: "images" | "news" | "videos" | "web";
+                    language?: string;
+                    freshness?: "anytime" | "day" | "month" | "year";
+                    safeSearch?: 0 | 1 | 2;
                     q: string;
                     page?: string | number;
                 };

@@ -122,6 +122,7 @@ import { createNotifications } from "./modules/notifications/service.ts";
 import {
   MAX_PEOPLE,
   MAX_MEDIA_BYTES,
+  NO_SEARCH_CAPABILITIES,
   type PeopleSearchPort,
   type SearchCapabilitiesPort,
   type SearchMediaPort,
@@ -398,7 +399,7 @@ const searchWeb: WebSearchPort =
       });
 const searchCapabilities: SearchCapabilitiesPort =
   searxng === undefined
-    ? async () => ({ categories: [], media: false })
+    ? async () => NO_SEARCH_CAPABILITIES
     : createSearchCapabilities({
         origin: searxng,
         fetch: guardedFetch(guard, internalPolicy("searxng", [searxng]), {

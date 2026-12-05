@@ -2128,6 +2128,25 @@ describe("people search", () => {
   });
 });
 
+const SEARCH_CAPS = {
+  categories: ["web", "images", "videos", "news"] as const,
+  media: false,
+  languages: ["en", "fr"],
+  freshness: ["anytime", "day", "month", "year"] as const,
+  safeSearch: [0, 1, 2] as const,
+  defaultSafeSearch: 1 as const,
+  engines: [
+    {
+      name: "brave",
+      categories: ["web", "news"] as const,
+      languages: ["en", "fr"],
+      language: true,
+      freshness: true,
+      safeSearch: true,
+    },
+  ],
+};
+
 describe("web search", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
   const signedIn = { current: async () => ({ did: ME, expiresAt: new Date() }) };
@@ -2140,6 +2159,7 @@ describe("web search", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        searchCapabilities: async () => SEARCH_CAPS,
         searchWeb: async (query) => {
           asked.push(query);
           return { ok: true, results: [RESULT], partial: false };
@@ -2167,7 +2187,11 @@ describe("web search", () => {
 
   test("a provider that cannot answer is 503 search_unavailable", async () => {
     const app = internalApi(
-      testDeps({ sessions: signedIn, searchWeb: async () => ({ ok: false, reason: "unavailable" }) }),
+      testDeps({
+        sessions: signedIn,
+        searchCapabilities: async () => SEARCH_CAPS,
+        searchWeb: async () => ({ ok: false, reason: "unavailable" }),
+      }),
     );
     const response = await search(app, "x");
     expect(response.status).toBe(503);
@@ -2178,6 +2202,7 @@ describe("web search", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        searchCapabilities: async () => SEARCH_CAPS,
         searchWeb: async (query, page, category) => {
           asked.push([query, page, category]);
           return { ok: true, results: [RESULT], partial: true };
@@ -2207,7 +2232,7 @@ describe("search capabilities and media", () => {
         sessions: { current: async () => null },
         searchCapabilities: async () => {
           calls++;
-          return { categories: ["web"], media: false };
+          return SEARCH_CAPS;
         },
         searchMedia: async () => {
           calls++;
@@ -2226,10 +2251,11 @@ describe("search capabilities and media", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
-        searchCapabilities: async () => ({ categories: ["web", "images"], media: false }),
+        searchCapabilities: async () => ({ ...SEARCH_CAPS, categories: ["web", "images"], media: false }),
       }),
     );
     expect(await (await app.handle(new Request("http://backend/search/capabilities"))).json()).toEqual({
+      ...SEARCH_CAPS,
       categories: ["web", "images"],
       media: false,
     });
@@ -2241,6 +2267,7 @@ describe("search capabilities and media", () => {
       const app = internalApi(
         testDeps({
           sessions: signedIn,
+          searchCapabilities: async () => SEARCH_CAPS,
           searchMedia: async (asked) => {
             expect(asked).toBe(path);
             return ok ? { ok: true, bytes, contentType: "image/png" } : { ok: false, reason: "unavailable" };
@@ -2317,5 +2344,59 @@ describe("deleting a picture", () => {
     steps.length = 0;
     expect((await remove(app(FILE, "pds_unreachable"))).status).toBe(503);
     expect(steps).toEqual(['edit {"avatar":null}']);
+  });
+});
+
+describe("search filter validation", () => {
+  const signedIn = {
+    current: async () => ({ did: parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did, expiresAt: new Date() }),
+  };
+  test("explicit zero and all filters reach provider; unsupported values never do", async () => {
+    const asked: unknown[] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        searchCapabilities: async () => SEARCH_CAPS,
+        searchWeb: async (...args) => {
+          asked.push(args);
+          return { ok: true, results: [], partial: true };
+        },
+      }),
+    );
+    const response = await app.handle(
+      new Request("http://backend/search/web?q=garden&category=news&page=3&language=fr&freshness=month&safeSearch=0"),
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ data: [], partial: true });
+    expect(asked).toEqual([["garden", 3, "news", { language: "fr", freshness: "month", safeSearch: 0 }]]);
+    for (const query of [
+      "safeSearch=3",
+      "safeSearch=-1",
+      "safeSearch=0.5",
+      "safeSearch=off",
+      "freshness=week",
+      "language=zz",
+      "category=images&freshness=day",
+      "category=music",
+    ])
+      expect((await app.handle(new Request("http://backend/search/web?q=garden&" + query))).status).toBe(422);
+    expect(asked).toHaveLength(1);
+    expect((await app.handle(new Request("http://backend/search/web?q=garden"))).status).toBe(200);
+    expect(asked[1]).toEqual(["garden", 1, "web", {}]);
+  });
+  test("unavailable capabilities fail recoverably before search", async () => {
+    let calls = 0;
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        searchCapabilities: async () => ({ ...SEARCH_CAPS, categories: [] }),
+        searchWeb: async () => {
+          calls++;
+          return { ok: true, results: [], partial: false };
+        },
+      }),
+    );
+    expect((await app.handle(new Request("http://backend/search/web?q=garden&safeSearch=2"))).status).toBe(503);
+    expect(calls).toBe(0);
   });
 });

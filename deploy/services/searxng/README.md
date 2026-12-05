@@ -8,6 +8,14 @@ SearXNG retrieves and ranks results for Unset’s Web, Images, Videos and News s
 
 The [API adapter](../../../apps/api/src/adapters/searxng/index.ts) calls native `/search?format=json` with the category and page. It validates result links, attribution and optional metadata. Search requests use a 5-second deadline and a 1 MiB response limit.
 
+## Filter a search
+
+The authenticated API accepts optional `language`, `freshness` and `safeSearch` query fields. Language is `default` or an advertised instance language tag. Freshness is `anytime`, `day`, `month` or `year`; SafeSearch is `0` (Off), `1` (Moderate) or `2` (Strict). Omitted filters leave native defaults untouched. Explicit `default` and `anytime` omit the native language and time-range parameters; explicit SafeSearch `0` is sent as `safesearch=0`.
+
+Capabilities intersect enabled engine language and region tags with the instance’s `search.languages` allowlist, exposed by the existing plugin’s `/config` hook. They include the instance’s `safe_search` default and each enabled engine’s language, freshness and SafeSearch support. Invalid values and unadvertised languages return `422 invalid_request` before a search request reaches SearXNG.
+
+A freshness filter causes SearXNG to skip engines without time-range support. The API refuses that filter when no engine in the chosen category supports it; partial support uses fewer sources. Language and SafeSearch behaviour varies by engine, so advertised support does not guarantee that every result satisfies a filter. Retrieval and ranking remain SearXNG’s responsibility.
+
 ## Enable image previews only after outbound isolation
 
 `SEARXNG_IMAGE_PROXY` defaults to `false`. Categories and original destination links remain available, but Unset does not automatically load images from remote sites. The checked-in Docker `egress` network does **not** enforce public-only outbound access.

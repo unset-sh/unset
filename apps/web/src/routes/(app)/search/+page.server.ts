@@ -1,9 +1,10 @@
 // Route loading owns request identity; no second browser fetch is needed.
+import { redirect } from "@sveltejs/kit";
 import { resolve } from "$app/paths";
 import { messageOf } from "#lib/errors/index.ts";
-import { isSearchCategory } from "#lib/search.ts";
-import type { SearchCategory } from "#lib/search.ts";
-import { categoryOf, pageOf, queryOf, searchCapabilities, searchWeb } from "#lib/server/search.ts";
+import { isSearchCategory, NEUTRAL_SEARCH_FILTERS, searchParams } from "#lib/search.ts";
+import type { SearchCategory, SearchCapabilities } from "#lib/search.ts";
+import { categoryOf, pageOf, queryOf, filtersOf, searchCapabilities, searchWeb } from "#lib/server/search.ts";
 import type { PageServerLoad } from "./$types";
 
 // These are SearXNG-signed /image paths validated by API, not arbitrary fetch URLs.
@@ -21,21 +22,42 @@ export const load: PageServerLoad = async ({ url, locals, cookies }) => {
     partial: false,
     searchCategories: [] as SearchCategory[],
     mediaAvailable: false,
+    filters: { ...NEUTRAL_SEARCH_FILTERS },
+    filterCapabilities: null as SearchCapabilities | null,
+    filterError: null as string | null,
   };
   if (locals.member === undefined) return { ...state, results: null, error: null };
   const capabilities = await searchCapabilities(locals.member, locals.deadline, cookies);
   if (!capabilities.ok) return { ...state, results: null, error: messageOf(capabilities.code) };
-  const available = { ...state, searchCategories: capabilities.categories, mediaAvailable: capabilities.media };
+  const available = {
+    ...state,
+    searchCategories: capabilities.categories,
+    mediaAvailable: capabilities.media,
+    filterCapabilities: capabilities,
+  };
   if (capabilities.categories.length === 0)
     return { ...available, results: null, error: messageOf("search.unavailable") };
   if (!isSearchCategory(category) || !capabilities.categories.includes(category)) {
-    return { ...available, unavailableCategory: true, results: null, error: null };
+    return {
+      ...available,
+      filters: filtersOf(url, capabilities).filters,
+      unavailableCategory: true,
+      results: null,
+      error: null,
+    };
   }
-  if (query === "") return { ...available, results: null, error: null };
-  const found = await searchWeb(locals.member, locals.deadline, cookies, query, page, category);
-  if (!found.ok) return { ...available, results: null, error: messageOf(found.code) };
+  const parsed = filtersOf(url, capabilities, category);
+  if (!parsed.ok)
+    return { ...available, filters: parsed.filters, filterError: parsed.message, results: null, error: null };
+  const filtered = { ...available, filters: parsed.filters };
+  if (query === "") return { ...filtered, results: null, error: null };
+  if (["category", "page", "language", "freshness", "safeSearch"].some((name) => !url.searchParams.has(name))) {
+    redirect(307, `${resolve("/(app)/search")}?${searchParams(query, category, page, parsed.filters)}`);
+  }
+  const found = await searchWeb(locals.member, locals.deadline, cookies, query, page, category, parsed.filters);
+  if (!found.ok) return { ...filtered, results: null, error: messageOf(found.code) };
   return {
-    ...available,
+    ...filtered,
     results: found.results.map(({ thumbnailProxy, previewProxy, ...result }, index) => ({
       ...result,
       id: `${index}:${result.url}:${result.imageUrl ?? ""}`,

@@ -799,4 +799,21 @@ describe("backend accounts", () => {
       code: "service.unavailable",
     });
   });
+  test("search_filters_are_encoded_without_losing_explicit_zero", async () => {
+    const found = over(200, { data: [], partial: false });
+    await found.accounts.searchWeb(TOKEN, deadline(), "gardens", 3, "news", {
+      language: "fr",
+      freshness: "month",
+      safeSearch: 0,
+    });
+    const params = new URL(found.seen[0]?.url ?? "").searchParams;
+    expect(Object.fromEntries(params)).toEqual({
+      q: "gardens",
+      page: "3",
+      category: "news",
+      language: "fr",
+      freshness: "month",
+      safeSearch: "0",
+    });
+  });
 });

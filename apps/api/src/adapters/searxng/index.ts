@@ -8,6 +8,9 @@ import {
   MAX_RESULTS,
   MAX_MEDIA_BYTES,
   SEARCH_CATEGORIES,
+  SEARCH_FRESHNESS,
+  NO_SEARCH_CAPABILITIES,
+  type SearchEngine,
   type SearchCategory,
   type SearchCapabilitiesPort,
   type SearchMediaPort,
@@ -169,7 +172,19 @@ export function resultsOf(body: unknown, category: SearchCategory = "web"): WebR
 }
 
 export function createWebSearch(options: { readonly origin: string; readonly fetch: Fetch }): WebSearchPort {
-  return async (query, page = 1, category = "web") => {
+  return async (query, page = 1, category = "web", filters = {}) => {
+    if (
+      (filters.language !== undefined &&
+        (typeof filters.language !== "string" ||
+          filters.language.length > 35 ||
+          !/^(default|[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*)$/.test(filters.language))) ||
+      (filters.freshness !== undefined && !SEARCH_FRESHNESS.includes(filters.freshness)) ||
+      (filters.safeSearch !== undefined &&
+        filters.safeSearch !== 0 &&
+        filters.safeSearch !== 1 &&
+        filters.safeSearch !== 2)
+    )
+      return { ok: false, reason: "unavailable" };
     if (!SEARCH_CATEGORIES.includes(category)) return { ok: false, reason: "unavailable" };
     if (query.trim().length === 0 || query.length > MAX_QUERY || !Number.isInteger(page) || page < 1 || page > 100)
       return { ok: false, reason: "unavailable" };
@@ -180,6 +195,11 @@ export function createWebSearch(options: { readonly origin: string; readonly fet
       categories: category === "web" ? "general" : category,
     }).toString();
     if (page > 1) url.searchParams.set("pageno", String(page));
+    if (filters.language !== undefined && filters.language !== "default")
+      url.searchParams.set("language", filters.language);
+    if (filters.freshness !== undefined && filters.freshness !== "anytime")
+      url.searchParams.set("time_range", filters.freshness);
+    if (filters.safeSearch !== undefined) url.searchParams.set("safesearch", String(filters.safeSearch));
     try {
       const response = await options.fetch(url.href);
       if (response.status !== 200) return { ok: false, reason: "unavailable" };
@@ -211,7 +231,27 @@ export function createWebSearch(options: { readonly origin: string; readonly fet
   };
 }
 
-/** Read only enabled native engines; unavailable configuration advertises no capabilities. */
+/** Native auxiliary category "web" is not general search (Brave images also belongs to it). */
+function categoriesOf(value: unknown): SearchCategory[] {
+  const values = Array.isArray(value) ? value : typeof value === "string" ? [value] : [];
+  return SEARCH_CATEGORIES.filter((category) => values.includes(category === "web" ? "general" : category));
+}
+
+function languageTags(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return [
+    ...new Set(
+      value.filter(
+        (tag): tag is string =>
+          typeof tag === "string" && tag.length <= 35 && /^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/.test(tag),
+      ),
+    ),
+  ]
+    .sort()
+    .slice(0, 1000);
+}
+
+/** Enabled engine traits plus the instance language allowlist exposed by our native config hook. */
 export function createSearchCapabilities(options: {
   readonly origin: string;
   readonly fetch: Fetch;
@@ -219,23 +259,51 @@ export function createSearchCapabilities(options: {
   return async () => {
     try {
       const response = await options.fetch(new URL("/config", options.origin));
-      if (response.status !== 200) return { categories: [], media: false };
+      if (response.status !== 200) return NO_SEARCH_CAPABILITIES;
       const body: unknown = await response.json();
-      const engines = record(body)?.engines;
-      if (!Array.isArray(engines)) return { categories: [], media: false };
-      const categories = new Set<string>();
-      for (const value of engines) {
+      const config = record(body);
+      const entries = config?.engines;
+      if (!Array.isArray(entries)) return NO_SEARCH_CAPABILITIES;
+      const permitted = new Set(languageTags(config?.search_languages));
+      const engines: SearchEngine[] = [];
+      for (const value of entries) {
         const engine = record(value);
-        if (engine?.enabled !== true || !Array.isArray(engine.categories)) continue;
-        for (const category of engine.categories)
-          if (typeof category === "string") categories.add(category === "general" ? "web" : category);
+        const name = text(engine?.name, 100);
+        if (engine?.enabled !== true || !name) continue;
+        const categories = categoriesOf(engine.categories);
+        if (categories.length === 0) continue;
+        const language = engine.language_support === true;
+        const tags = languageTags([
+          ...(Array.isArray(engine.languages) ? engine.languages : []),
+          ...(Array.isArray(engine.regions) ? engine.regions : []),
+        ]);
+        engines.push({
+          name,
+          categories,
+          languages: language ? tags.filter((tag) => permitted.has(tag)) : [],
+          language,
+          freshness: engine.time_range_support === true,
+          safeSearch: engine.safesearch === true,
+        });
+        if (engines.length === 100) break;
       }
+      if (engines.length === 0) return NO_SEARCH_CAPABILITIES;
+      const safeSearch = config?.safe_search;
+      // A missing/invalid instance default must not silently weaken the member's selection.
+      if (safeSearch !== 0 && safeSearch !== 1 && safeSearch !== 2) return NO_SEARCH_CAPABILITIES;
       return {
-        categories: SEARCH_CATEGORIES.filter((category) => categories.has(category)),
+        categories: SEARCH_CATEGORIES.filter((category) =>
+          engines.some((engine) => engine.categories.includes(category)),
+        ),
         media: response.headers.get("x-unset-image-proxy") === "true",
+        languages: languageTags(engines.flatMap((engine) => engine.languages)),
+        freshness: engines.some((engine) => engine.freshness) ? [...SEARCH_FRESHNESS] : ["anytime"],
+        safeSearch: [0, 1, 2],
+        defaultSafeSearch: safeSearch,
+        engines,
       };
     } catch {
-      return { categories: [], media: false };
+      return NO_SEARCH_CAPABILITIES;
     }
   };
 }

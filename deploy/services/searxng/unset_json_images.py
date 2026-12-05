@@ -24,9 +24,16 @@ class SXNGPlugin(Plugin):
     def init(self, app):
         @app.after_request
         def image_proxy_capability(response):
-            from flask import request
+            from flask import current_app, request
 
-            if request.endpoint == "config":
+            if request.endpoint == "config" and response.status_code == 200:
+                # Native /config omits the instance allowlist and default language.
+                # Expose only these non-secret settings alongside its own engine traits.
+                config = response.get_json(silent=True)
+                if isinstance(config, dict):
+                    config["search_languages"] = get_setting("search.languages")
+                    config["default_search_language"] = get_setting("search.default_lang")
+                    response.set_data(current_app.json.dumps(config))
                 response.headers["X-Unset-Image-Proxy"] = (
                     "true" if get_setting("server.image_proxy") else "false"
                 )

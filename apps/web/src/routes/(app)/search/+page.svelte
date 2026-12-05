@@ -4,7 +4,15 @@
   import { resolve } from "$app/paths";
   import { untrack } from "svelte";
   import IconButton from "#lib/components/icon-button.svelte";
-  import { isSearchCategory, SEARCH_CATEGORIES } from "#lib/search.ts";
+  import {
+    isSearchCategory,
+    SEARCH_CATEGORIES,
+    NEUTRAL_SEARCH_FILTERS,
+    searchParams,
+    searchFilterSummary,
+    type SearchFilters,
+  } from "#lib/search.ts";
+  import SearchFiltersPanel from "#lib/components/search/search-filters.svelte";
   import ImageResults from "#lib/components/search/image-results.svelte";
   import WebResult from "#lib/components/search/web-result.svelte";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
@@ -39,16 +47,22 @@
     untrack(() =>
       data.results === null
         ? null
-        : { query: data.query, page: data.page, category: data.category, results: data.results },
+        : { query: data.query, page: data.page, category: data.category, filters: data.filters, results: data.results },
     ),
   );
   function rememberResults() {
     if (data.results !== null)
-      previous = { query: data.query, page: data.page, category: data.category, results: data.results };
+      previous = {
+        query: data.query,
+        page: data.page,
+        category: data.category,
+        filters: data.filters,
+        results: data.results,
+      };
   }
   const pending = $derived(navigating.to?.route.id === "/(app)/search" || retrying);
-  const href = (page: number, category = data.category) =>
-    `${resolve("/(app)/search")}?${new URLSearchParams({ q: data.query, category, page: String(page) })}`;
+  const href = (page: number, category = data.category, filters: SearchFilters = data.filters) =>
+    `${resolve("/(app)/search")}?${searchParams(data.query, category, page, filters)}`;
   beforeNavigate(() => {
     previewReset += 1;
     rememberResults();
@@ -99,6 +113,9 @@
   class={["mx-auto w-full md:pt-4", data.category !== "images" && "max-w-[800px]"]}
   aria-labelledby="search-heading"
   data-sveltekit-reset="false"
+  oninput={() => {
+    if (pending) editedWhilePending = true;
+  }}
 >
   <h1
     id="search-heading"
@@ -117,6 +134,10 @@
   >
     <label for="search-query" class="sr-only">{searchLabel}</label>
     <input type="hidden" name="category" value={isSearchCategory(data.category) ? data.category : "web"} />
+    <input type="hidden" name="page" value="1" />
+    <input type="hidden" name="language" value={data.filters.language} />
+    <input type="hidden" name="freshness" value={data.filters.freshness} />
+    <input type="hidden" name="safeSearch" value={data.filters.safeSearch} />
     <InputGroup.Root class="min-h-12 min-w-0 flex-1">
       <InputGroup.Addon><Icon name="search" /></InputGroup.Addon>
       <InputGroup.Input
@@ -148,10 +169,23 @@
     <IconButton type="submit" icon="search" label={searchLabel} size="icon" class="min-h-12 min-w-12" />
   </form>
 
+  {#if data.filterCapabilities && isSearchCategory(data.category)}
+    <SearchFiltersPanel
+      query={data.query}
+      category={data.category}
+      filters={data.filters}
+      capabilities={data.filterCapabilities}
+    />
+  {/if}
+
   <p role="status" class="mt-2 mb-6 min-h-5 text-sm text-muted-foreground">
     {#if pending}{data.results === null ? "Searching…" : "Updating results…"}{#if data.results !== null && data.query}
-        Showing previous {categoryLabel.toLowerCase()} results for “{data.query}”, page {data.page}.{/if}
-    {:else if data.results && data.results.length > 0}Results for “{data.query}” · Page {data.page}{/if}
+        Showing previous {categoryLabel.toLowerCase()} results for “{data.query}”, page {data.page}. {searchFilterSummary(
+          data.filters,
+        )}.{/if}
+    {:else if data.results && data.results.length > 0}{categoryLabel} results for “{data.query}” · Page {data.page} · {searchFilterSummary(
+        data.filters,
+      )}{/if}
   </p>
 
   <div aria-busy={pending}>
@@ -163,15 +197,21 @@
           ></Empty.Header
         ><Empty.Content><Button href={href(1, "web")} variant="outline">Search Web</Button></Empty.Content></Empty.Root
       >
-    {:else if data.error !== null}
+    {:else if data.error !== null || data.filterError !== null}
       <Alert.Root variant="destructive"
-        ><Alert.Title>Search is unavailable right now.</Alert.Title><Alert.Description
-          >{data.error}<Button variant="outline" onclick={retry} disabled={pending}>Retry</Button></Alert.Description
+        ><Alert.Title>{data.filterError ? "Check search filters" : "Search is unavailable right now."}</Alert.Title
+        ><Alert.Description
+          >{data.filterError ?? data.error}{#if data.filterError}<Button
+              href={href(1, data.category, NEUTRAL_SEARCH_FILTERS)}
+              variant="outline">Clear filters</Button
+            >{:else}<Button variant="outline" onclick={retry} disabled={pending}>Retry</Button>{/if}</Alert.Description
         ></Alert.Root
       >
       {#if previous && previous.results.length > 0}
         <p class="mt-6 mb-4 text-sm text-muted-foreground">
-          Previous {previous.category} results for “{previous.query}”, page {previous.page}.
+          Previous {previous.category} results for “{previous.query}”, page {previous.page}. {searchFilterSummary(
+            previous.filters,
+          )}.
         </p>
         {@render resultList(previous.results, previous.category)}
       {/if}
@@ -201,8 +241,15 @@
               >Try a different phrase{data.page > 1 ? " or return to the first page" : ""}.</Empty.Description
             ></Empty.Header
           >{#if data.page > 1}<Empty.Content><Button href={href(1)} variant="outline">First page</Button></Empty.Content
-            >{/if}</Empty.Root
-        >
+            >{/if}
+          {#if data.filters.language !== "default" || data.filters.freshness !== "anytime" || data.filters.safeSearch !== 1}
+            <Empty.Content
+              ><Button href={href(1, data.category, NEUTRAL_SEARCH_FILTERS)} variant="outline"
+                >Clear filters and search again</Button
+              ></Empty.Content
+            >
+          {/if}
+        </Empty.Root>
       {:else}
         {@render resultList(data.results, data.category)}
       {/if}

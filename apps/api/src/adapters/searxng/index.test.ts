@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { NO_SEARCH_CAPABILITIES } from "../../modules/search/service.ts";
 import { createWebSearch, createSearchCapabilities, createSearchMedia, resultsOf } from "./index.ts";
 
 const answer =
@@ -224,10 +225,12 @@ describe("SearXNG native categories and media", () => {
     expect(new URL(asked).searchParams.get("categories")).toBe("images");
     const body = {
       categories: ["music"],
+      safe_search: 1,
+      search_languages: ["en", "fr"],
       engines: [
-        { enabled: true, categories: ["general", "images", "images", "unknown"] },
+        { name: "fixture", enabled: true, categories: ["general", "images", "images", "unknown"] },
         { enabled: false, categories: ["videos"] },
-        { enabled: true, categories: ["news"] },
+        { name: "fixture", enabled: true, categories: ["news"] },
         { enabled: "true", categories: ["videos"] },
         null,
       ],
@@ -238,13 +241,16 @@ describe("SearXNG native categories and media", () => {
         fetch: async () =>
           new Response(JSON.stringify(body), { headers: header ? { "x-unset-image-proxy": header } : {} }),
       })();
-      expect(found).toEqual({ categories: ["web", "images", "news"], media: header === "true" });
+      expect(found).toMatchObject({
+        categories: ["web", "images", "news"],
+        media: header === "true",
+        defaultSafeSearch: 1,
+      });
     }
     for (const body of [{}, { engines: null }])
-      expect(await createSearchCapabilities({ origin: "http://searxng:8080", fetch: answer(body) })()).toEqual({
-        categories: [],
-        media: false,
-      });
+      expect(await createSearchCapabilities({ origin: "http://searxng:8080", fetch: answer(body) })()).toEqual(
+        NO_SEARCH_CAPABILITIES,
+      );
   });
 
   test("retains distinct images on one page and native thumbnail_src metadata", () => {
@@ -318,4 +324,105 @@ describe("SearXNG native categories and media", () => {
       expect((await media(nativePath())).ok).toBe(item.ok);
     }
   });
+});
+
+describe("SearXNG search filters", () => {
+  test("forwards explicit SafeSearch zero, language and freshness with category and page", async () => {
+    let asked = "";
+    const search = createWebSearch({
+      origin: "http://searxng:8080",
+      fetch: async (input) => {
+        asked = String(input);
+        return answer({ results: [], unresponsive_engines: [] })();
+      },
+    });
+    expect(await search("日本 + garden", 3, "news", { language: "en", freshness: "month", safeSearch: 0 })).toEqual({
+      ok: true,
+      results: [],
+      partial: false,
+    });
+    const params = new URL(asked).searchParams;
+    expect(Object.fromEntries(params)).toEqual({
+      q: "日本 + garden",
+      format: "json",
+      categories: "news",
+      pageno: "3",
+      language: "en",
+      time_range: "month",
+      safesearch: "0",
+    });
+  });
+  test("omitted and neutral filters leave native defaults untouched", async () => {
+    const asked: URL[] = [];
+    const search = createWebSearch({
+      origin: "http://searxng:8080",
+      fetch: async (input) => {
+        asked.push(new URL(String(input)));
+        return answer({ results: [] })();
+      },
+    });
+    await search("garden");
+    await search("garden", 1, "web", { language: "default", freshness: "anytime" });
+    for (const url of asked)
+      for (const key of ["language", "time_range", "safesearch", "pageno"])
+        expect(url.searchParams.has(key)).toBe(false);
+  });
+  test("invalid filter values never call the provider", async () => {
+    let calls = 0;
+    const search = createWebSearch({
+      origin: "http://searxng:8080",
+      fetch: async () => {
+        calls++;
+        return answer({ results: [] })();
+      },
+    });
+    for (const filters of [
+      { safeSearch: -1 },
+      { safeSearch: 3 },
+      { safeSearch: 0.5 },
+      { freshness: "week" },
+      { language: "en&engines=evil" },
+    ]) {
+      expect(await search("garden", 1, "web", filters as never)).toEqual({ ok: false, reason: "unavailable" });
+    }
+    expect(calls).toBe(0);
+  });
+});
+
+test("capabilities intersect actual instance languages with enabled engine traits and retain partial support", async () => {
+  const config = {
+    safe_search: 0,
+    search_languages: ["en", "fr", "de"],
+    engines: [
+      {
+        name: "Web",
+        enabled: true,
+        categories: ["general"],
+        languages: ["en", "es"],
+        regions: ["fr"],
+        language_support: true,
+        time_range_support: true,
+        safesearch: true,
+      },
+      {
+        name: "Images",
+        enabled: true,
+        categories: ["images", "web"],
+        languages: ["de"],
+        language_support: true,
+        time_range_support: false,
+        safesearch: false,
+      },
+      { name: "Disabled", enabled: false, categories: ["news"], languages: ["fr"], language_support: true },
+    ],
+  };
+  const caps = await createSearchCapabilities({ origin: "http://searxng:8080", fetch: answer(config) })();
+  expect(caps.languages).toEqual(["de", "en", "fr"]);
+  expect(caps.defaultSafeSearch).toBe(0);
+  expect(caps.engines[1]).toMatchObject({ categories: ["images"], freshness: false, safeSearch: false });
+  expect(caps.categories).toEqual(["web", "images"]);
+  expect(caps.freshness).toEqual(["anytime", "day", "month", "year"]);
+  expect(
+    await createSearchCapabilities({ origin: "http://searxng:8080", fetch: answer({ ...config, safe_search: 3 }) })(),
+  ).toEqual(NO_SEARCH_CAPABILITIES);
 });

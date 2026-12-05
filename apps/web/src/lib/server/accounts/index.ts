@@ -1,4 +1,4 @@
-import type { SearchCategory } from "#lib/search.ts";
+import type { SearchCategory, SearchFilters, SearchCapabilities } from "#lib/search.ts";
 // What web needs from the member's account: signing in and out, who a session belongs to, and the profile. Routes see
 // this contract only; backend/accounts.ts is its one adapter, over backend's internal API. Every refusal is a catalog code a
 // page may show, so no backend word reaches a route.
@@ -560,11 +560,9 @@ export type Accounts = {
     query: string,
     page?: number,
     category?: SearchCategory,
+    filters?: Partial<SearchFilters>,
   ): Promise<{ ok: true; results: WebResult[]; partial: boolean } | Refusal>;
-  searchCapabilities(
-    token: string,
-    deadline: AbortSignal,
-  ): Promise<{ ok: true; categories: SearchCategory[]; media: boolean } | Refusal>;
+  searchCapabilities(token: string, deadline: AbortSignal): Promise<({ ok: true } & SearchCapabilities) | Refusal>;
   searchMedia(
     token: string,
     deadline: AbortSignal,

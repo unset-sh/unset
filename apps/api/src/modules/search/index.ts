@@ -42,11 +42,22 @@ export function searchRoutes({
       {
         caller: true,
         response: { 200: SearchCapabilities, 401: SearchRefused[401], 403: SearchRefused[403], ...ALWAYS },
-        detail: { summary: "Available search categories", tags: ["search"] },
+        detail: { summary: "Available search categories and filters", tags: ["search"] },
       },
       async () => {
         const found = await searchCapabilities();
-        return { categories: [...found.categories], media: found.media };
+        return {
+          ...found,
+          categories: [...found.categories],
+          languages: [...found.languages],
+          freshness: [...found.freshness],
+          safeSearch: [...found.safeSearch],
+          engines: found.engines.map((engine) => ({
+            ...engine,
+            categories: [...engine.categories],
+            languages: [...engine.languages],
+          })),
+        };
       },
     )
     .get(
@@ -94,13 +105,31 @@ export function searchRoutes({
           summary: "Search the web",
           description:
             "Up to 10 results for `q`, optional `category` (web, images, videos, news), and `page` (1–100), for a signed-in member. " +
+            "Optional language (default or an advertised tag), freshness (anytime/day/month/year), and safeSearch (0/1/2) preserve native defaults when omitted. Unsupported choices return invalid_request. " +
             "Each `url` is http or https. Signed media paths may be relayed through /search/media; original image URLs are destinations only. `partial` means some sources failed; no total page count is known. " +
             "`search_unavailable` when the search provider is off, down or too slow.",
           tags: ["search"],
         },
       },
       async ({ query, status }) => {
-        const found = await searchWeb(query.q, query.page ?? 1, query.category ?? "web");
+        const capabilities = await searchCapabilities();
+        if (capabilities.categories.length === 0) return status(503, problem(503, "search_unavailable"));
+        const category = query.category ?? "web";
+        if (
+          !capabilities.categories.includes(category) ||
+          (query.language !== undefined &&
+            query.language !== "default" &&
+            !capabilities.languages.includes(query.language)) ||
+          (query.freshness !== undefined &&
+            query.freshness !== "anytime" &&
+            !capabilities.engines.some((engine) => engine.categories.includes(category) && engine.freshness))
+        )
+          return status(422, problem(422, "invalid_request"));
+        const found = await searchWeb(query.q, query.page ?? 1, category, {
+          ...(query.language !== undefined ? { language: query.language } : {}),
+          ...(query.freshness !== undefined ? { freshness: query.freshness } : {}),
+          ...(query.safeSearch !== undefined ? { safeSearch: query.safeSearch } : {}),
+        });
         if (!found.ok) return status(503, problem(503, "search_unavailable"));
         return {
           data: found.results.map((result) => ({ ...result, engines: [...result.engines] })),

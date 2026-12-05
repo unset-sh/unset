@@ -1126,10 +1126,10 @@ export function createBackendAccounts(options: {
         return { ok: true };
       }),
 
-    searchWeb: (token, deadline, query, page = 1, category = "web") =>
+    searchWeb: (token, deadline, query, page = 1, category = "web", filters = {}) =>
       call(async () => {
         const result = await api.search.web.get({
-          query: { q: query, page, category },
+          query: { q: query, page, category, ...filters },
           ...as(token, deadline),
         });
         if (result.error) return mapped(result.error, SEARCH);
@@ -1144,7 +1144,7 @@ export function createBackendAccounts(options: {
       call(async () => {
         const result = await api.search.capabilities.get(as(token, deadline));
         if (result.error) return mapped(result.error, SEARCH);
-        return { ok: true, categories: result.data.categories, media: result.data.media };
+        return { ok: true, ...result.data };
       }),
 
     searchMedia: (token, deadline, path) =>

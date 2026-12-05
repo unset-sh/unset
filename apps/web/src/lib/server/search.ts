@@ -1,6 +1,6 @@
 // Web search (routes/(app)/search) and people search (routes/(app)/explore) for a member: the query as the API takes
 // it, and its results or the catalog code that says why not. The query is never logged; the gate's log line names the route, not the URL.
-import type { SearchCategory } from "#lib/search.ts";
+import { isSearchFreshness, type SearchCategory, type SearchFilters, type SearchCapabilities } from "#lib/search.ts";
 import type { Cookies } from "@sveltejs/kit";
 import { redirect } from "@sveltejs/kit";
 import { AppError, type ErrorCode, withErrorParam } from "#lib/errors/index.ts";
@@ -26,9 +26,10 @@ export const searchWeb = (
   query: string,
   page = 1,
   category: SearchCategory = "web",
+  filters?: Partial<SearchFilters>,
 ) =>
   searched(cookies, "search.unavailable", () =>
-    services().accounts.searchWeb(member.token, deadline, query, page, category),
+    services().accounts.searchWeb(member.token, deadline, query, page, category, filters),
   );
 
 export const searchCapabilities = (member: Member, deadline: AbortSignal, cookies: Cookies) =>
@@ -65,3 +66,39 @@ export function pageOf(url: URL): number {
 }
 
 export const categoryOf = (url: URL): string => url.searchParams.get("category") ?? "web";
+
+/** Reject malformed options rather than quietly weakening a submitted SafeSearch choice. */
+export function filtersOf(
+  url: URL,
+  capabilities: SearchCapabilities,
+  category?: SearchCategory,
+): { ok: true; filters: SearchFilters } | { ok: false; filters: SearchFilters; message: string } {
+  const filters: SearchFilters = {
+    language: "default",
+    freshness: "anytime",
+    safeSearch: capabilities.defaultSafeSearch,
+  };
+  let message: string | undefined;
+  for (const name of ["language", "freshness", "safeSearch"]) {
+    if (url.searchParams.getAll(name).length > 1)
+      message ??= "A search filter appears more than once. Clear filters and try again.";
+  }
+  const language = url.searchParams.get("language") ?? "default";
+  if (language === "default" || capabilities.languages.includes(language)) filters.language = language;
+  else message ??= "This search language is unavailable. Choose another language or clear filters.";
+  const freshness = url.searchParams.get("freshness") ?? "anytime";
+  if (isSearchFreshness(freshness) && capabilities.freshness.includes(freshness)) {
+    filters.freshness = freshness;
+    if (
+      category !== undefined &&
+      freshness !== "anytime" &&
+      !capabilities.engines.some((engine) => engine.categories.includes(category) && engine.freshness)
+    )
+      message ??= "Date filters are unavailable in this category. Choose Anytime to search these sources.";
+  } else message ??= "This date filter is unavailable. Choose Anytime or clear filters.";
+  const safeSearch = url.searchParams.get("safeSearch") ?? String(capabilities.defaultSafeSearch);
+  if (/^[012]$/.test(safeSearch) && capabilities.safeSearch.some((value) => String(value) === safeSearch))
+    filters.safeSearch = safeSearch === "0" ? 0 : safeSearch === "1" ? 1 : 2;
+  else message ??= "This SafeSearch option is unavailable. Choose Off, Moderate or Strict.";
+  return message === undefined ? { ok: true, filters } : { ok: false, filters, message };
+}

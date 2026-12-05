@@ -9,6 +9,7 @@
   import { resolve } from "$app/paths";
   import { staticRoute } from "#lib/static-route.ts";
   import { page } from "$app/state";
+  import { SvelteURLSearchParams } from "svelte/reactivity";
   import { SEARCH_CATEGORIES, isSearchCategory, type SearchCategory } from "#lib/search.ts";
   import type { StaticRoute } from "#lib/static-route.ts";
 
@@ -30,6 +31,13 @@
       : [];
   });
 
+  const categoryParams = (category: SearchCategory) => {
+    const params = new SvelteURLSearchParams(page.url.search);
+    params.set("category", category);
+    params.set("page", "1");
+    return params;
+  };
+
   /** The route a link points to is the page's own. */
   const current = (route: StaticRoute) => (page.route.id === route ? "page" : undefined);
 
@@ -48,7 +56,7 @@
   {#if page.route.id === "/(app)/search"}
     {#each searchCategories as category (category)}
       <a
-        href={resolve(`/(app)/search?${new URLSearchParams({ q: page.url.searchParams.get("q") ?? "", category })}`)}
+        href={resolve(`/(app)/search?${categoryParams(category)}`)}
         aria-current={(page.url.searchParams.get("category") ?? "web") === category ? "page" : undefined}
         class={tab}
         data-role="nav-link"

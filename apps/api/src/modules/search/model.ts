@@ -5,12 +5,38 @@ import { closed } from "../../server/schema.ts";
 import { MAX_PEOPLE, MAX_QUERY, MAX_RESULTS } from "./service.ts";
 
 export const SearchCategory = t.Union([t.Literal("web"), t.Literal("images"), t.Literal("videos"), t.Literal("news")]);
-export const SearchCapabilities = closed({ categories: t.Array(SearchCategory, { maxItems: 4 }), media: t.Boolean() });
+export const SearchFreshness = t.Union([t.Literal("anytime"), t.Literal("day"), t.Literal("month"), t.Literal("year")]);
+export const SafeSearch = t.Union([t.Literal(0), t.Literal(1), t.Literal(2)]);
+export const SearchLanguage = t.String({
+  minLength: 2,
+  maxLength: 35,
+  pattern: "^(default|[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*)$",
+});
+export const SearchEngine = closed({
+  name: t.String({ minLength: 1, maxLength: 100 }),
+  categories: t.Array(SearchCategory, { maxItems: 4 }),
+  languages: t.Array(SearchLanguage, { maxItems: 1000 }),
+  language: t.Boolean(),
+  freshness: t.Boolean(),
+  safeSearch: t.Boolean(),
+});
+export const SearchCapabilities = closed({
+  categories: t.Array(SearchCategory, { maxItems: 4 }),
+  media: t.Boolean(),
+  languages: t.Array(SearchLanguage, { maxItems: 1000 }),
+  freshness: t.Array(SearchFreshness, { maxItems: 4 }),
+  safeSearch: t.Array(SafeSearch, { maxItems: 3 }),
+  defaultSafeSearch: SafeSearch,
+  engines: t.Array(SearchEngine, { maxItems: 100 }),
+});
 export const SearchMediaQuery = t.Object({ path: t.String({ minLength: 1, maxLength: 8192 }) });
 export const SearchMedia = t.ArrayBuffer();
 
 export const WebSearchQuery = t.Object({
   category: t.Optional(SearchCategory),
+  language: t.Optional(SearchLanguage),
+  freshness: t.Optional(SearchFreshness),
+  safeSearch: t.Optional(SafeSearch),
   q: t.String({ minLength: 1, maxLength: MAX_QUERY }),
   page: t.Optional(t.Numeric({ minimum: 1, maximum: 100, multipleOf: 1 })),
 });

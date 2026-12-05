@@ -1,6 +1,7 @@
 """Synthetic tests of the native hook contract; no network or real secret access."""
 
 import importlib.util
+import json
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 import sys
@@ -28,7 +29,7 @@ class JsonImageTests(unittest.TestCase):
         self.enabled = True
         self.signed = []
         searx = ModuleType("searx")
-        searx.get_setting = lambda key: self.enabled if key == "server.image_proxy" else None
+        searx.get_setting = lambda key: {"server.image_proxy": self.enabled, "search.languages": ["all", "en", "fr"], "search.default_lang": "fr"}.get(key)
         plugins = ModuleType("searx.plugins")
 
         class Plugin:
@@ -62,14 +63,16 @@ class JsonImageTests(unittest.TestCase):
         self.assertTrue(self.plugin.init(app))
         flask = ModuleType("flask")
         flask.request = SimpleNamespace(endpoint="config")
+        flask.current_app = SimpleNamespace(json=SimpleNamespace(dumps=json.dumps))
         with patch.dict(sys.modules, {"flask": flask}):
             for enabled in (False, True):
                 self.enabled = enabled
-                response = SimpleNamespace(headers={})
+                response = SimpleNamespace(headers={}, status_code=200, get_json=lambda **_: {"engines": []}, set_data=lambda body: setattr(response, "body", body))
                 callbacks[0](response)
                 self.assertEqual(response.headers["X-Unset-Image-Proxy"], str(enabled).lower())
+                self.assertEqual(json.loads(response.body), {"engines": [], "search_languages": ["all", "en", "fr"], "default_search_language": "fr"})
             flask.request.endpoint = "search"
-            response = SimpleNamespace(headers={})
+            response = SimpleNamespace(headers={}, status_code=200, get_json=lambda **_: {"engines": []}, set_data=lambda body: setattr(response, "body", body))
             callbacks[0](response)
             self.assertEqual(response.headers, {})
 
