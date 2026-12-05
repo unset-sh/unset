@@ -13,6 +13,10 @@ const fields = {
   publicFollows: t.Boolean(),
   /** A public copy of each accepted friendship in the member's repo. */
   publicFriends: t.Boolean(),
+  searchCategory: t.UnionEnum(["web", "images", "videos", "news"]),
+  searchLanguage: t.String({ minLength: 2, maxLength: 35, pattern: "^(default|[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*)$" }),
+  searchFreshness: t.UnionEnum(["anytime", "day", "month", "year"]),
+  searchSafeSearch: t.Union([t.Literal(0), t.Literal(1), t.Literal(2)]),
 };
 
 export const PreferencesBody = closed(fields);

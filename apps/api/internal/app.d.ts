@@ -2283,6 +2283,10 @@ declare function routes(): {
                         followerCount: "chosen" | "followers" | "friends" | "only-me" | "public";
                         publicFollows: boolean;
                         publicFriends: boolean;
+                        searchCategory: "images" | "news" | "videos" | "web";
+                        searchLanguage: string;
+                        searchFreshness: "anytime" | "day" | "month" | "year";
+                        searchSafeSearch: 0 | 1 | 2;
                     };
                     400: {
                         type: "about:blank";
@@ -2350,6 +2354,10 @@ declare function routes(): {
                     followerCount?: "chosen" | "followers" | "friends" | "only-me" | "public";
                     publicFollows?: boolean;
                     publicFriends?: boolean;
+                    searchCategory?: "images" | "news" | "videos" | "web";
+                    searchLanguage?: string;
+                    searchFreshness?: "anytime" | "day" | "month" | "year";
+                    searchSafeSearch?: 0 | 1 | 2;
                 };
                 params: {};
                 query: {};
@@ -2360,6 +2368,10 @@ declare function routes(): {
                         followerCount: "chosen" | "followers" | "friends" | "only-me" | "public";
                         publicFollows: boolean;
                         publicFriends: boolean;
+                        searchCategory: "images" | "news" | "videos" | "web";
+                        searchLanguage: string;
+                        searchFreshness: "anytime" | "day" | "month" | "year";
+                        searchSafeSearch: 0 | 1 | 2;
                     };
                     400: {
                         type: "about:blank";

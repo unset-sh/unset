@@ -33,6 +33,10 @@
 
   const categoryParams = (category: SearchCategory) => {
     const params = new SvelteURLSearchParams(page.url.search);
+    const filters = page.data.filters;
+    if (filters) {
+      for (const [key, value] of Object.entries(filters)) params.set(key, String(value));
+    }
     params.set("category", category);
     params.set("page", "1");
     return params;
@@ -57,7 +61,9 @@
     {#each searchCategories as category (category)}
       <a
         href={resolve(`/(app)/search?${categoryParams(category)}`)}
-        aria-current={(page.url.searchParams.get("category") ?? "web") === category ? "page" : undefined}
+        aria-current={(page.data.category ?? page.url.searchParams.get("category") ?? "web") === category
+          ? "page"
+          : undefined}
         class={tab}
         data-role="nav-link"
       >

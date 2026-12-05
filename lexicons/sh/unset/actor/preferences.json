@@ -48,6 +48,29 @@
             "type": "string",
             "format": "datetime",
             "description": "When the record was last written."
+          },
+          "searchCategory": {
+            "type": "string",
+            "maxLength": 32,
+            "knownValues": ["web", "images", "videos", "news"],
+            "description": "The default search category. Absent or unknown means web. Availability depends on the configured search instance."
+          },
+          "searchLanguage": {
+            "type": "string",
+            "maxLength": 35,
+            "description": "The default search language tag, or default to use the search instance language. Absent or malformed means default; an unavailable language requires the member to choose another."
+          },
+          "searchFreshness": {
+            "type": "string",
+            "maxLength": 32,
+            "knownValues": ["anytime", "day", "month", "year"],
+            "description": "The default search time range. Absent or unknown means anytime. Engine support varies."
+          },
+          "searchSafeSearch": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2,
+            "description": "Default search filtering: 0 off, 1 moderate, 2 strict. Absent means 1. Readers treat an invalid present value as 2 rather than weakening filtering. Explicit request options override this preference."
           }
         }
       }

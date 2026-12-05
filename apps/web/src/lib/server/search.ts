@@ -3,7 +3,7 @@
 import { isSearchFreshness, type SearchCategory, type SearchFilters, type SearchCapabilities } from "#lib/search.ts";
 import type { Cookies } from "@sveltejs/kit";
 import { redirect } from "@sveltejs/kit";
-import { AppError, type ErrorCode, withErrorParam } from "#lib/errors/index.ts";
+import { AppError, type ErrorCode, messageOf, withErrorParam } from "#lib/errors/index.ts";
 import type { Refusal } from "#lib/server/accounts/index.ts";
 import { services } from "#lib/server/compose.ts";
 import { dropCookie } from "#lib/server/sign-in/cookies.ts";
@@ -31,6 +31,16 @@ export const searchWeb = (
   searched(cookies, "search.unavailable", () =>
     services().accounts.searchWeb(member.token, deadline, query, page, category, filters),
   );
+
+/** Preference storage is shared with privacy settings, but these failures concern search defaults. */
+export function searchPreferencesMessage(code: ErrorCode, action: "loaded" | "saved" | "restored" = "loaded"): string {
+  if (code === "privacy.unavailable" || code === "search.unavailable")
+    return `Your search settings could not be ${action}. ${action === "loaded" ? "Try again before searching." : "Your edits are kept; try again."}`;
+  return messageOf(code);
+}
+
+export const searchPreferences = (member: Member, deadline: AbortSignal, cookies: Cookies) =>
+  searched(cookies, "search.unavailable", () => services().accounts.preferences(member.token, deadline));
 
 export const searchCapabilities = (member: Member, deadline: AbortSignal, cookies: Cookies) =>
   searched(cookies, "search.unavailable", () => services().accounts.searchCapabilities(member.token, deadline));

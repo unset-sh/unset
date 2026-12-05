@@ -33,6 +33,22 @@ type Main = {
      * When the record was last written.
      */
     updatedAt?: l.DatetimeString;
+    /**
+     * The default search category. Absent or unknown means web. Availability depends on the configured search instance.
+     */
+    searchCategory?: 'web' | 'images' | 'videos' | 'news' | l.UnknownString;
+    /**
+     * The default search language tag, or default to use the search instance language. Absent or malformed means default; an unavailable language requires the member to choose another.
+     */
+    searchLanguage?: string;
+    /**
+     * The default search time range. Absent or unknown means anytime. Engine support varies.
+     */
+    searchFreshness?: 'anytime' | 'day' | 'month' | 'year' | l.UnknownString;
+    /**
+     * Default search filtering: 0 off, 1 moderate, 2 strict. Absent means 1. Readers treat an invalid present value as 2 rather than weakening filtering. Explicit request options override this preference.
+     */
+    searchSafeSearch?: number;
 };
 export type { Main };
 /** The account's choices that every app acting for it should honour. Kept in the account's private space. A field left out means its default. */
@@ -64,7 +80,19 @@ export declare const $build: {
          * When the record was last written.
          */
          | undefined;
-        updatedAt?: l.DatetimeString | undefined;
+        updatedAt?: l.DatetimeString
+        /**
+         * The default search category. Absent or unknown means web. Availability depends on the configured search instance.
+         */
+         | undefined;
+        searchCategory?: ("web" | "images" | "videos" | "news" | l.UnknownString) | undefined;
+        searchLanguage?: string
+        /**
+         * The default search time range. Absent or unknown means anytime. Engine support varies.
+         */
+         | undefined;
+        searchFreshness?: ("anytime" | "day" | "month" | "year" | l.UnknownString) | undefined;
+        searchSafeSearch?: number | undefined;
         $type: "sh.unset.actor.preferences";
     };
     (input: Omit<Omit<Main, "$type">, "$type">): {
@@ -86,7 +114,19 @@ export declare const $build: {
          * When the record was last written.
          */
          | undefined;
-        updatedAt?: l.DatetimeString | undefined;
+        updatedAt?: l.DatetimeString
+        /**
+         * The default search category. Absent or unknown means web. Availability depends on the configured search instance.
+         */
+         | undefined;
+        searchCategory?: ("web" | "images" | "videos" | "news" | l.UnknownString) | undefined;
+        searchLanguage?: string
+        /**
+         * The default search time range. Absent or unknown means anytime. Engine support varies.
+         */
+         | undefined;
+        searchFreshness?: ("anytime" | "day" | "month" | "year" | l.UnknownString) | undefined;
+        searchSafeSearch?: number | undefined;
         $type: "sh.unset.actor.preferences";
     };
 };
@@ -109,7 +149,19 @@ export declare const $assert: (input: unknown, options?: l.ValidateOptions) => a
      * When the record was last written.
      */
      | undefined;
-    updatedAt?: l.DatetimeString | undefined;
+    updatedAt?: l.DatetimeString
+    /**
+     * The default search category. Absent or unknown means web. Availability depends on the configured search instance.
+     */
+     | undefined;
+    searchCategory?: ("web" | "images" | "videos" | "news" | l.UnknownString) | undefined;
+    searchLanguage?: string
+    /**
+     * The default search time range. Absent or unknown means anytime. Engine support varies.
+     */
+     | undefined;
+    searchFreshness?: ("anytime" | "day" | "month" | "year" | l.UnknownString) | undefined;
+    searchSafeSearch?: number | undefined;
     $type: "sh.unset.actor.preferences";
 };
 export declare const $check: (input: unknown, options?: l.ValidateOptions) => void;
@@ -132,7 +184,19 @@ export declare const $cast: <I>(input: I, options?: l.ValidateOptions) => I & {
      * When the record was last written.
      */
      | undefined;
-    updatedAt?: l.DatetimeString | undefined;
+    updatedAt?: l.DatetimeString
+    /**
+     * The default search category. Absent or unknown means web. Availability depends on the configured search instance.
+     */
+     | undefined;
+    searchCategory?: ("web" | "images" | "videos" | "news" | l.UnknownString) | undefined;
+    searchLanguage?: string
+    /**
+     * The default search time range. Absent or unknown means anytime. Engine support varies.
+     */
+     | undefined;
+    searchFreshness?: ("anytime" | "day" | "month" | "year" | l.UnknownString) | undefined;
+    searchSafeSearch?: number | undefined;
     $type: "sh.unset.actor.preferences";
 };
 export declare const $ifMatches: <I>(input: I, options?: l.ValidateOptions) => (I & {
@@ -154,7 +218,19 @@ export declare const $ifMatches: <I>(input: I, options?: l.ValidateOptions) => (
      * When the record was last written.
      */
      | undefined;
-    updatedAt?: l.DatetimeString | undefined;
+    updatedAt?: l.DatetimeString
+    /**
+     * The default search category. Absent or unknown means web. Availability depends on the configured search instance.
+     */
+     | undefined;
+    searchCategory?: ("web" | "images" | "videos" | "news" | l.UnknownString) | undefined;
+    searchLanguage?: string
+    /**
+     * The default search time range. Absent or unknown means anytime. Engine support varies.
+     */
+     | undefined;
+    searchFreshness?: ("anytime" | "day" | "month" | "year" | l.UnknownString) | undefined;
+    searchSafeSearch?: number | undefined;
     $type: "sh.unset.actor.preferences";
 }) | undefined;
 export declare const $matches: <I>(input: I, options?: l.ValidateOptions) => input is I & {
@@ -176,7 +252,19 @@ export declare const $matches: <I>(input: I, options?: l.ValidateOptions) => inp
      * When the record was last written.
      */
      | undefined;
-    updatedAt?: l.DatetimeString | undefined;
+    updatedAt?: l.DatetimeString
+    /**
+     * The default search category. Absent or unknown means web. Availability depends on the configured search instance.
+     */
+     | undefined;
+    searchCategory?: ("web" | "images" | "videos" | "news" | l.UnknownString) | undefined;
+    searchLanguage?: string
+    /**
+     * The default search time range. Absent or unknown means anytime. Engine support varies.
+     */
+     | undefined;
+    searchFreshness?: ("anytime" | "day" | "month" | "year" | l.UnknownString) | undefined;
+    searchSafeSearch?: number | undefined;
     $type: "sh.unset.actor.preferences";
 };
 export declare const $parse: (input: unknown, options?: l.ParseOptions) => {
@@ -198,7 +286,19 @@ export declare const $parse: (input: unknown, options?: l.ParseOptions) => {
      * When the record was last written.
      */
      | undefined;
-    updatedAt?: l.DatetimeString | undefined;
+    updatedAt?: l.DatetimeString
+    /**
+     * The default search category. Absent or unknown means web. Availability depends on the configured search instance.
+     */
+     | undefined;
+    searchCategory?: ("web" | "images" | "videos" | "news" | l.UnknownString) | undefined;
+    searchLanguage?: string
+    /**
+     * The default search time range. Absent or unknown means anytime. Engine support varies.
+     */
+     | undefined;
+    searchFreshness?: ("anytime" | "day" | "month" | "year" | l.UnknownString) | undefined;
+    searchSafeSearch?: number | undefined;
     $type: "sh.unset.actor.preferences";
 };
 export declare const $safeParse: (input: unknown, options?: l.ParseOptions) => l.ValidationResult<{
@@ -220,7 +320,19 @@ export declare const $safeParse: (input: unknown, options?: l.ParseOptions) => l
      * When the record was last written.
      */
      | undefined;
-    updatedAt?: l.DatetimeString | undefined;
+    updatedAt?: l.DatetimeString
+    /**
+     * The default search category. Absent or unknown means web. Availability depends on the configured search instance.
+     */
+     | undefined;
+    searchCategory?: ("web" | "images" | "videos" | "news" | l.UnknownString) | undefined;
+    searchLanguage?: string
+    /**
+     * The default search time range. Absent or unknown means anytime. Engine support varies.
+     */
+     | undefined;
+    searchFreshness?: ("anytime" | "day" | "month" | "year" | l.UnknownString) | undefined;
+    searchSafeSearch?: number | undefined;
     $type: "sh.unset.actor.preferences";
 }>;
 export declare const $validate: <I>(input: I, options?: l.ValidateOptions) => I & {
@@ -242,7 +354,19 @@ export declare const $validate: <I>(input: I, options?: l.ValidateOptions) => I 
      * When the record was last written.
      */
      | undefined;
-    updatedAt?: l.DatetimeString | undefined;
+    updatedAt?: l.DatetimeString
+    /**
+     * The default search category. Absent or unknown means web. Availability depends on the configured search instance.
+     */
+     | undefined;
+    searchCategory?: ("web" | "images" | "videos" | "news" | l.UnknownString) | undefined;
+    searchLanguage?: string
+    /**
+     * The default search time range. Absent or unknown means anytime. Engine support varies.
+     */
+     | undefined;
+    searchFreshness?: ("anytime" | "day" | "month" | "year" | l.UnknownString) | undefined;
+    searchSafeSearch?: number | undefined;
     $type: "sh.unset.actor.preferences";
 };
 export declare const $safeValidate: <I>(input: I, options?: l.ValidateOptions) => l.ValidationResult<I & {
@@ -264,7 +388,19 @@ export declare const $safeValidate: <I>(input: I, options?: l.ValidateOptions) =
      * When the record was last written.
      */
      | undefined;
-    updatedAt?: l.DatetimeString | undefined;
+    updatedAt?: l.DatetimeString
+    /**
+     * The default search category. Absent or unknown means web. Availability depends on the configured search instance.
+     */
+     | undefined;
+    searchCategory?: ("web" | "images" | "videos" | "news" | l.UnknownString) | undefined;
+    searchLanguage?: string
+    /**
+     * The default search time range. Absent or unknown means anytime. Engine support varies.
+     */
+     | undefined;
+    searchFreshness?: ("anytime" | "day" | "month" | "year" | l.UnknownString) | undefined;
+    searchSafeSearch?: number | undefined;
     $type: "sh.unset.actor.preferences";
 }>;
 /** A word or phrase the account does not want to see. */

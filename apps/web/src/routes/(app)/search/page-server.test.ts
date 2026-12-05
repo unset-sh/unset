@@ -1,10 +1,15 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { load } from "./+page.server.ts";
-const { searchCapabilities, searchWeb } = vi.hoisted(() => ({ searchCapabilities: vi.fn(), searchWeb: vi.fn() }));
+const { searchCapabilities, searchWeb, searchPreferences } = vi.hoisted(() => ({
+  searchCapabilities: vi.fn(),
+  searchWeb: vi.fn(),
+  searchPreferences: vi.fn(),
+}));
 vi.mock("#lib/server/search.ts", async (original) => ({
   ...(await original<typeof import("#lib/server/search.ts")>()),
   searchCapabilities,
   searchWeb,
+  searchPreferences,
 }));
 vi.mock("#lib/server/compose.ts", () => ({ services: vi.fn() }));
 vi.mock("$app/paths", () => ({ resolve: (route: string) => route.replace("/(app)", "") }));
@@ -47,6 +52,15 @@ const event = (
 describe("search page load", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    searchPreferences.mockResolvedValue({
+      ok: true,
+      preferences: {
+        searchCategory: "web",
+        searchLanguage: "default",
+        searchFreshness: "anytime",
+        searchSafeSearch: 1,
+      },
+    });
     searchCapabilities.mockResolvedValue({
       ok: true,
       ...filterCaps,
@@ -121,5 +135,48 @@ describe("search page load", () => {
       else expect(found?.unavailableCategory).toBe(true);
     }
     expect(searchWeb).not.toHaveBeenCalled();
+  });
+  test("saved defaults win over instance values while explicit URL values win over saved", async () => {
+    searchPreferences.mockResolvedValue({
+      ok: true,
+      preferences: { searchCategory: "news", searchLanguage: "fr", searchFreshness: "month", searchSafeSearch: 2 },
+    });
+    await expect(load(event("q=garden"))).rejects.toMatchObject({
+      status: 307,
+      location: "/search?q=garden&category=news&page=1&language=fr&freshness=month&safeSearch=2",
+    });
+    expect(searchWeb).not.toHaveBeenCalled();
+    const explicit = await load(event("q=garden&category=web&page=1&language=default&freshness=anytime&safeSearch=0"));
+    expect(explicit).toMatchObject({
+      category: "web",
+      filters: { language: "default", freshness: "anytime", safeSearch: 0 },
+    });
+  });
+  test("preference failures block retrieval even for a complete explicit URL", async () => {
+    searchPreferences.mockResolvedValue({ ok: false, code: "privacy.unavailable" });
+    expect(await load(event())).toMatchObject({
+      results: null,
+      searchReady: false,
+      error: expect.stringContaining("settings could not be loaded"),
+    });
+    expect(searchCapabilities).not.toHaveBeenCalled();
+    expect(searchWeb).not.toHaveBeenCalled();
+  });
+  test("capability outage cannot submit unresolved defaults and recovery keeps saved Strict", async () => {
+    searchPreferences.mockResolvedValue({
+      ok: true,
+      preferences: { searchCategory: "web", searchLanguage: "fr", searchFreshness: "month", searchSafeSearch: 2 },
+    });
+    searchCapabilities.mockResolvedValueOnce({ ok: false, code: "search.unavailable" });
+    expect(await load(event("q=garden"))).toMatchObject({ searchReady: false, results: null });
+    expect(searchWeb).not.toHaveBeenCalled();
+    await expect(load(event("q=garden"))).rejects.toMatchObject({
+      status: 307,
+      location: expect.stringContaining("safeSearch=2"),
+    });
+    expect(await load(event("q=garden&category=web&page=1&language=fr&freshness=month&safeSearch=2"))).toMatchObject({
+      searchReady: true,
+      filters: { safeSearch: 2 },
+    });
   });
 });

@@ -132,41 +132,43 @@
     class="flex max-w-[800px] items-center gap-2"
     data-sveltekit-reset="false"
   >
-    <label for="search-query" class="sr-only">{searchLabel}</label>
-    <input type="hidden" name="category" value={isSearchCategory(data.category) ? data.category : "web"} />
-    <input type="hidden" name="page" value="1" />
-    <input type="hidden" name="language" value={data.filters.language} />
-    <input type="hidden" name="freshness" value={data.filters.freshness} />
-    <input type="hidden" name="safeSearch" value={data.filters.safeSearch} />
-    <InputGroup.Root class="min-h-12 min-w-0 flex-1">
-      <InputGroup.Addon><Icon name="search" /></InputGroup.Addon>
-      <InputGroup.Input
-        id="search-query"
-        type="search"
-        name="q"
-        bind:value={draft}
-        bind:ref={input}
-        oninput={() => {
-          if (pending) editedWhilePending = true;
-        }}
-        maxlength={256}
-        autocomplete="off"
-        placeholder={searchLabel}
-      />
-      {#if draft}<InputGroup.Addon align="inline-end"
-          ><InputGroup.Button
-            type="button"
-            size="icon-sm"
-            aria-label="Clear search"
-            onclick={() => {
-              draft = "";
-              if (pending) editedWhilePending = true;
-              input?.focus();
-            }}><Icon name="tabler:x" /></InputGroup.Button
-          ></InputGroup.Addon
-        >{/if}
-    </InputGroup.Root>
-    <IconButton type="submit" icon="search" label={searchLabel} size="icon" class="min-h-12 min-w-12" />
+    <fieldset disabled={!data.searchReady} class="contents">
+      <label for="search-query" class="sr-only">{searchLabel}</label>
+      <input type="hidden" name="category" value={isSearchCategory(data.category) ? data.category : "web"} />
+      <input type="hidden" name="page" value="1" />
+      <input type="hidden" name="language" value={data.filters.language} />
+      <input type="hidden" name="freshness" value={data.filters.freshness} />
+      <input type="hidden" name="safeSearch" value={data.filters.safeSearch} />
+      <InputGroup.Root class="min-h-12 min-w-0 flex-1">
+        <InputGroup.Addon><Icon name="search" /></InputGroup.Addon>
+        <InputGroup.Input
+          id="search-query"
+          type="search"
+          name="q"
+          bind:value={draft}
+          bind:ref={input}
+          oninput={() => {
+            if (pending) editedWhilePending = true;
+          }}
+          maxlength={256}
+          autocomplete="off"
+          placeholder={searchLabel}
+        />
+        {#if draft}<InputGroup.Addon align="inline-end"
+            ><InputGroup.Button
+              type="button"
+              size="icon-sm"
+              aria-label="Clear search"
+              onclick={() => {
+                draft = "";
+                if (pending) editedWhilePending = true;
+                input?.focus();
+              }}><Icon name="tabler:x" /></InputGroup.Button
+            ></InputGroup.Addon
+          >{/if}
+      </InputGroup.Root>
+      <IconButton type="submit" icon="search" label={searchLabel} size="icon" class="min-h-12 min-w-12" />
+    </fieldset>
   </form>
 
   {#if data.filterCapabilities && isSearchCategory(data.category)}

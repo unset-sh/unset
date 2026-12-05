@@ -128,6 +128,7 @@
       </div>
     </form>
   </details>
+  <a href={resolve("/(app)/settings/search")} class="self-end text-sm underline underline-offset-4">Search settings</a>
   {#if active}
     <div class="flex flex-wrap items-center gap-2" aria-label="Active search filters">
       <span class="text-sm text-muted-foreground">Active filters:</span>

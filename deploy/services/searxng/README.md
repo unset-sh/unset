@@ -16,6 +16,8 @@ Capabilities intersect enabled engine language and region tags with the instance
 
 A freshness filter causes SearXNG to skip engines without time-range support. The API refuses that filter when no engine in the chosen category supports it; partial support uses fewer sources. Language and SafeSearch behaviour varies by engine, so advertised support does not guarantee that every result satisfies a filter. Retrieval and ranking remain SearXNG’s responsibility.
 
+Personal defaults live in Unset’s existing private `sh.unset.actor.preferences/self` record, not in SearXNG cookies. Web resolves explicit URL options before saved defaults; the default-language choice leaves the instance’s language unchanged. Legacy records use Moderate SafeSearch, while malformed present values read as Strict. A preference read failure stops the search with a recoverable error. The API search adapter remains independent of preference storage.
+
 ## Enable image previews only after outbound isolation
 
 `SEARXNG_IMAGE_PROXY` defaults to `false`. Categories and original destination links remain available, but Unset does not automatically load images from remote sites. The checked-in Docker `egress` network does **not** enforce public-only outbound access.
