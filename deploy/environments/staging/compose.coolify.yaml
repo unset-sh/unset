@@ -382,7 +382,7 @@ services:
       data: null
     platform: linux/amd64
     read_only: true
-    restart: 'no'
+    restart: "no"
     secrets:
       - source: pg_migrator_password
         target: /run/secrets/pg_migrator_password
@@ -455,7 +455,7 @@ services:
     networks:
       data: null
     read_only: true
-    restart: 'no'
+    restart: "no"
     secrets:
       - source: openfga_config
         target: /etc/openfga/config.yaml
@@ -484,7 +484,7 @@ services:
     profiles:
       - bootstrap
     read_only: true
-    restart: 'no'
+    restart: "no"
     secrets:
       - source: openfga_key
         target: /run/secrets/openfga_key
@@ -516,7 +516,7 @@ services:
     profiles:
       - bootstrap
     read_only: true
-    restart: 'no'
+    restart: "no"
     secrets:
       - source: openfga_key
         target: /run/secrets/openfga_key
@@ -560,8 +560,8 @@ services:
         - CMD
         - node
         - -e
-        - 'fetch(''http://127.0.0.1:2583/xrpc/_health'').then((r) => process.exit(r.ok
-          ? 0 : 1), () => process.exit(1))'
+        - "fetch('http://127.0.0.1:2583/xrpc/_health').then((r) => process.exit(r.ok
+          ? 0 : 1), () => process.exit(1))"
       timeout: 5s
     image: ghcr.io/bluesky-social/pds@sha256:56a265473c54e76aa69902f73a6ec6eb44d90b49a40526a725bcf69ec3e22f93
     logging:
@@ -896,7 +896,7 @@ services:
       synapse-media: null
     pids_limit: 64
     read_only: true
-    restart: 'no'
+    restart: "no"
     secrets:
       - source: rustfs_access_key
         target: /run/secrets/rustfs_access_key
@@ -1009,7 +1009,7 @@ services:
       LISTEN_HOST: 0.0.0.0
       LISTEN_PORT: "3000"
       PUBLIC_ORIGIN: https://staging.unset.sh
-      SEARCH_LISTING: 'off'
+      SEARCH_LISTING: "off"
       TRUSTED_PROXY_MODE: socket
       UNSET_COMMIT: ${UNSET_COMMIT:?Set UNSET_COMMIT}
       UNSET_ENV: prod

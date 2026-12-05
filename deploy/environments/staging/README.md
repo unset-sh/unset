@@ -263,7 +263,8 @@ python3 deploy/environments/staging/generate-coolify.py
 python3 deploy/environments/staging/generate-coolify.py --check
 ```
 
-The generator requires Python 3 and Docker Compose. It leaves environment references unresolved and
+The generator requires Python 3, Docker Compose and the repository-pinned Bun version on `PATH`.
+It leaves environment references unresolved and
 checks semantic equivalence, including bootstrap services. Commit the generated file alongside source
 changes. Its repository bind mounts are relative to the repository root, where Coolify writes its working
 `docker-compose.yaml`; it is not a replacement for the canonical file in the manual commands above.
