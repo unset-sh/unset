@@ -11,7 +11,7 @@ import { ALLOWLIST, allowed, GENERATED, traefikRoutes } from "../../../deploy/se
 const ROOT = new URL("../../../", import.meta.url).pathname;
 const SYNAPSE = /\bsynapse:8008\b/;
 
-type Router = { rule?: unknown; service?: unknown; priority?: unknown; middlewares?: unknown };
+type Router = { rule?: unknown; service?: unknown; priority?: unknown; middlewares?: unknown; entryPoints?: string[] };
 type Dynamic = {
   http?: {
     routers?: Record<string, Router>;
@@ -248,4 +248,41 @@ test("an upload reaches Synapse only once its token passes whoami, so no anonymo
 
 test("no Synapse publishes a port beyond loopback", async () => {
   expect(await publishedSynapse()).toEqual([]);
+});
+
+// The wildcard PDS tunnel passes TLS through. A different HTTP Host must not select web/chat on that listener.
+test("staging isolates the PDS listener from every web and chat router", async () => {
+  const compose = (await parse("deploy/environments/staging/compose.coolify.yaml")) as {
+    services: Record<string, { command?: string[]; ports?: unknown[] }>;
+  };
+  const command = compose.services.traefik?.command ?? [];
+  const defaults = command.flatMap((arg) => /^--entrypoints\.([a-z]+)\.asdefault=true$/u.exec(arg)?.slice(1) ?? []);
+  expect(defaults).toEqual(["websecure"]);
+  for (const [name, port] of [
+    ["websecure", 8443],
+    ["pdssecure", 8444],
+  ] as const) {
+    expect(command).toContain(`--entrypoints.${name}.address=:${port}`);
+    expect(command).toContain(`--entrypoints.${name}.http.tls=true`);
+    expect(command).toContain(`--entrypoints.${name}.http.aliasheadersstrategy=delete`);
+  }
+  expect(Object.values(compose.services).flatMap((service) => service.ports ?? [])).toEqual([]);
+  const routes: { name: string; entryPoints: string[]; service: unknown; match: (r: Request) => boolean }[] = [];
+  for (const file of files("deploy/environments/staging/traefik/*.yaml")) {
+    const dynamic = (await parse(file)) as Dynamic;
+    for (const [name, router] of Object.entries(dynamic.http?.routers ?? {})) {
+      const entryPoints = router.entryPoints ?? defaults;
+      expect(entryPoints).toEqual(router.service === "pds" ? ["pdssecure"] : ["websecure"]);
+      routes.push({ name, entryPoints, service: router.service, match: matcher(String(router.rule)) });
+    }
+  }
+  const selected = (entryPoint: string, host: string, path: string) =>
+    routes.filter((route) => route.entryPoints.includes(entryPoint) && route.match({ host, method: "GET", path }));
+  expect(selected("pdssecure", "tester.staging.unset.ac", "/").map((r) => r.service)).toEqual(["pds"]);
+  expect(selected("pdssecure", "staging.unset.ac", "/").map((r) => r.service)).toEqual(["pds"]);
+  expect(selected("websecure", "tester.staging.unset.ac", "/")).toEqual([]);
+  expect(selected("websecure", "staging.unset.ac", "/")).toEqual([]);
+  expect(selected("pdssecure", "staging.unset.sh", "/")).toEqual([]);
+  expect(selected("pdssecure", "staging.unset.cc", "/")).toEqual([]);
+  expect(selected("pdssecure", "staging.unset.cc", "/_matrix/client/v3/sync")).toEqual([]);
 });

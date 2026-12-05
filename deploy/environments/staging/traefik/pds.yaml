@@ -2,7 +2,7 @@
 http:
   routers:
     pds:
-      entryPoints: [websecure]
+      entryPoints: [pdssecure]
       rule: Host(`staging.unset.ac`) || HostRegexp(`^[a-z0-9-]+\.staging\.unset\.ac$`)
       service: pds
       tls:

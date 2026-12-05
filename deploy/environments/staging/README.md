@@ -10,6 +10,8 @@ requirements; `SEARCH_LISTING=off` keeps staging out of search indexes.
 Browser → HTTPS Pangolin → tunnel + HTTPS Traefik :8443 → private HTTP web :3000
                                                         web → mTLS API :8080
                                                         API → Postgres / HTTPS OpenFGA
+PDS apex → HTTPS Pangolin → verified HTTPS Traefik :8444 → private HTTP PDS :2583
+PDS handles → Pangolin TCP/TLS passthrough → Traefik :8444 (browser verifies VM646 certificate)
 ```
 
 Only Traefik joins the connector network. Web, API, Postgres and OpenFGA publish no host ports. The API has
@@ -153,7 +155,13 @@ volumes together in protected backups; replacing them is not a restart or rollba
 
 Before public cutover, verify DNS for `staging.unset.cc`, `staging.unset.ac` and `*.staging.unset.ac`, DNS-01
 permission for their zones, and Pangolin's verified upstream TLS for both names. The PDS wildcard certificate
-is requested explicitly. Do not set `PDS_LEXICON_AUTHORITY_DID`: the API requests explicit space scopes
+is requested explicitly. The PDS router listens only on `pdssecure` (`:8444` inside the connector network).
+Its apex Pangolin HTTPS resource verifies the upstream certificate chain and `staging.unset.ac` name;
+the gate Traefik TCP passthrough route passes the original TLS bytes through the raw tunnel to that same listener, so the
+browser verifies Traefik's wildcard certificate. No host port is published. Web and chat remain on
+`websecure` (`:8443`), the sole default entrypoint for the generated Matrix routers. Keeping these listeners
+separate prevents a wildcard PDS connection with a different HTTP Host from reaching web/chat routes.
+Verify those cross-host requests are rejected before cutover. Do not set `PDS_LEXICON_AUTHORITY_DID`: the API requests explicit space scopes
 supported by the pinned PDS, without unpublished lexicon-authority records. Create tester accounts only
 through the operator's invite/admin procedure after public discovery works.
 
