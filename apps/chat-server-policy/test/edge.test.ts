@@ -253,8 +253,16 @@ test("no Synapse publishes a port beyond loopback", async () => {
 // The wildcard PDS tunnel passes TLS through. A different HTTP Host must not select web/chat on that listener.
 test("staging isolates the PDS listener from every web and chat router", async () => {
   const compose = (await parse("deploy/environments/staging/compose.coolify.yaml")) as {
-    services: Record<string, { command?: string[]; ports?: unknown[] }>;
+    services: Record<string, { command?: string[]; ports?: unknown[]; environment?: Record<string, string> }>;
   };
+  expect(compose.services.pds?.environment?.PDS_HOSTNAME).toBe("staging.unset.ac");
+  expect(compose.services.pds?.environment?.PDS_SERVICE_HANDLE_DOMAINS).toBe(".staging.unset.name");
+  const pdsRoute = (await parse("deploy/environments/staging/traefik/pds.yaml")) as {
+    http: { routers: { pds: { tls: { domains: { main: string; sans: string[] }[] } } } };
+  };
+  expect(pdsRoute.http.routers.pds.tls.domains).toEqual([
+    { main: "staging.unset.ac", sans: ["*.staging.unset.name", "*.staging.unset.ac"] },
+  ]);
   const command = compose.services.traefik?.command ?? [];
   const defaults = command.flatMap((arg) => /^--entrypoints\.([a-z]+)\.asdefault=true$/u.exec(arg)?.slice(1) ?? []);
   expect(defaults).toEqual(["websecure"]);
@@ -278,9 +286,13 @@ test("staging isolates the PDS listener from every web and chat router", async (
   }
   const selected = (entryPoint: string, host: string, path: string) =>
     routes.filter((route) => route.entryPoints.includes(entryPoint) && route.match({ host, method: "GET", path }));
+  expect(selected("pdssecure", "tester.staging.unset.name", "/").map((r) => r.service)).toEqual(["pds"]);
+  // The old host remains routed; the predeployment DNS TXT bridge preserves its existing identity.
   expect(selected("pdssecure", "tester.staging.unset.ac", "/").map((r) => r.service)).toEqual(["pds"]);
   expect(selected("pdssecure", "staging.unset.ac", "/").map((r) => r.service)).toEqual(["pds"]);
+  expect(selected("websecure", "tester.staging.unset.name", "/")).toEqual([]);
   expect(selected("websecure", "tester.staging.unset.ac", "/")).toEqual([]);
+  expect(selected("pdssecure", "tester.staging.unset.name.attacker.example", "/")).toEqual([]);
   expect(selected("websecure", "staging.unset.ac", "/")).toEqual([]);
   expect(selected("pdssecure", "staging.unset.sh", "/")).toEqual([]);
   expect(selected("pdssecure", "staging.unset.cc", "/")).toEqual([]);
