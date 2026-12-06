@@ -4,6 +4,8 @@
 
 export * as answer from './graph/answer.ts'
 export * as block from './graph/block.ts'
+export * as declaration from './graph/declaration.ts'
+export * as delivery from './graph/delivery.ts'
 export * as follow from './graph/follow.ts'
 export * as followRequest from './graph/followRequest.ts'
 export * as friend from './graph/friend.ts'

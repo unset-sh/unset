@@ -1,0 +1,76 @@
+import { createIdentityNetwork } from "../adapters/atproto/identity-network.ts";
+import { createOAuthClient, type SavedSession, type SavedState } from "../adapters/atproto/oauth/oauth-client.ts";
+import { createSignInLock } from "../adapters/atproto/oauth/sign-in-lock.ts";
+import { createPdsCall } from "../adapters/atproto/pds/pds-call.ts";
+import { createNetGuard, libraryFetch } from "../adapters/egress/index.ts";
+import { createRequestLock } from "../adapters/postgres/lock.ts";
+import {
+  createOAuthSessionStore,
+  createOAuthStateStore,
+  oauthSessionExists,
+} from "../adapters/postgres/oauth-stores.ts";
+import type { Pool } from "../adapters/postgres/pool.ts";
+import { createSealer } from "@unset-sh/seal";
+import { oauthRedirectUri, type BackendConfig } from "../config.ts";
+import { createDidResolver } from "../domains/identity/index.ts";
+import type { Logger } from "../shared/log/index.ts";
+
+/** The API and graph worker share token restoration, sealing, refresh locks and network policy. */
+export async function createAtprotoRuntime(config: BackendConfig, pool: Pool, lockPool: Pool, log: Logger) {
+  const sealer = createSealer(config.SEAL_KEYRING);
+  const guard = createNetGuard({
+    internalHosts: config.INTERNAL_HOSTS,
+    allowLoopback: false,
+    commit: config.UNSET_COMMIT,
+  });
+  const plcUrl = new URL(config.PLC_URL);
+  const network = createIdentityNetwork({
+    guard,
+    plcUrl,
+    internalHosts: config.INTERNAL_HOSTS,
+    httpTimeoutMs: config.IDENTITY_HTTP_TIMEOUT_MS,
+    dnsTimeoutMs: config.IDENTITY_DNS_TIMEOUT_MS,
+  });
+  const resolveDid = createDidResolver({
+    network,
+    plcUrl,
+    cacheTtlS: config.DID_DOC_CACHE_TTL_S,
+    cacheMax: config.DID_DOC_CACHE_MAX,
+  });
+  const sessionStore = createOAuthSessionStore<SavedSession>({ pool, sealer, log });
+  const stateStore = createOAuthStateStore<SavedState>({ pool, sealer, log });
+  // The library reaches the token sets and its lock through the sign-in lock, so a sign-in replaces an account's token
+  // set in place and a last sign-out cannot race it (sign-in-lock.ts).
+  const signInLock = createSignInLock({ store: sessionStore, lock: createRequestLock({ pool: lockPool, log }) });
+  const { client, metadata: oauthClientMetadata } = await createOAuthClient({
+    redirectUri: oauthRedirectUri(config.WEB_ORIGIN),
+    ...(config.ATPROTO_OAUTH_KEYSET ? { signingKeyset: config.ATPROTO_OAUTH_KEYSET } : {}),
+    stateStore,
+    sessionStore: signInLock.tokenSets,
+    requestLock: signInLock.requestLock,
+    fetch: libraryFetch(guard),
+    network,
+    resolveDid,
+    log,
+  });
+  // Every call to a member's PDS restores their OAuth session here (pds-call.ts). A grant found dead is deleted, and
+  // the sessions on it with it (migration 0006).
+  const { pdsCall } = createPdsCall({
+    client,
+    endSessions: (did) => sessionStore.del(did),
+    tokenSetRemains: (did) => oauthSessionExists(pool, did),
+    log,
+  });
+  return {
+    guard,
+    plcUrl,
+    network,
+    resolveDid,
+    sessionStore,
+    stateStore,
+    signInLock,
+    client,
+    oauthClientMetadata,
+    pdsCall,
+  };
+}

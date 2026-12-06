@@ -1,0 +1,101 @@
+{
+  "description": "Synthetic friendship v1 consumer fixtures. Each case starts independently; record authorship and inbox subject are established by the test transport.",
+  "owner": "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
+  "peer": "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb",
+  "cases": [
+    {
+      "name": "matching acceptance activates a pending request",
+      "friend": {
+        "$type": "sh.unset.graph.friend",
+        "subject": "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb",
+        "state": "pending",
+        "requestId": "attempt-one",
+        "createdAt": "2026-12-05T00:00:00.000Z"
+      },
+      "notice": {
+        "$type": "sh.unset.graph.notice",
+        "subject": "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "friend-accepted",
+        "requestId": "attempt-one",
+        "createdAt": "2026-12-05T00:00:01.000Z"
+      },
+      "expectedState": "accepted",
+      "expectedReadAccess": true
+    },
+    {
+      "name": "unrelated acceptance cannot activate the request",
+      "friend": {
+        "$type": "sh.unset.graph.friend",
+        "subject": "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb",
+        "state": "pending",
+        "requestId": "attempt-two",
+        "createdAt": "2026-12-05T00:00:00.000Z"
+      },
+      "notice": {
+        "$type": "sh.unset.graph.notice",
+        "subject": "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "friend-accepted",
+        "requestId": "attempt-one",
+        "createdAt": "2026-12-05T00:00:01.000Z"
+      },
+      "expectedState": "pending",
+      "expectedReadAccess": false
+    },
+    {
+      "name": "unversioned acceptance cannot activate a versioned request",
+      "friend": {
+        "$type": "sh.unset.graph.friend",
+        "subject": "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb",
+        "state": "pending",
+        "requestId": "attempt-two",
+        "createdAt": "2026-12-05T00:00:00.000Z"
+      },
+      "notice": {
+        "$type": "sh.unset.graph.notice",
+        "subject": "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "friend-accepted",
+        "createdAt": "2026-12-05T00:00:01.000Z"
+      },
+      "expectedState": "pending",
+      "expectedReadAccess": false
+    },
+    {
+      "name": "matching end revokes an accepted friendship",
+      "friend": {
+        "$type": "sh.unset.graph.friend",
+        "subject": "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb",
+        "state": "accepted",
+        "requestId": "attempt-one",
+        "createdAt": "2026-12-05T00:00:00.000Z"
+      },
+      "notice": {
+        "$type": "sh.unset.graph.notice",
+        "subject": "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "friend-ended",
+        "requestId": "attempt-one",
+        "createdAt": "2026-12-05T00:00:01.000Z"
+      },
+      "expectedState": "none",
+      "expectedReadAccess": false
+    },
+    {
+      "name": "acceptance does not restore an ended attempt",
+      "friend": {
+        "$type": "sh.unset.graph.friend",
+        "subject": "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb",
+        "state": "ended",
+        "requestId": "attempt-one",
+        "createdAt": "2026-12-05T00:00:00.000Z"
+      },
+      "notice": {
+        "$type": "sh.unset.graph.notice",
+        "subject": "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "friend-accepted",
+        "requestId": "attempt-one",
+        "createdAt": "2026-12-05T00:00:01.000Z"
+      },
+      "expectedState": "none",
+      "expectedReadAccess": false
+    }
+  ]
+}

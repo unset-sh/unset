@@ -6,6 +6,7 @@ import {
   allowsKeyCopy,
   AVATAR_BLOB_SCOPE,
   grantCovers,
+  GRAPH_DECLARATION_SCOPE,
   PICTURE_SCOPES,
   REPORT_SCOPE,
   SCOPE,
@@ -138,7 +139,7 @@ describe("scopes", () => {
   test("only_the_collections_written_today_png_webp_and_key_copy_uploads_the_spaces_set_and_the_email_are_asked_for", () => {
     expect(SCOPE).toBe(
       "atproto repo:sh.unset.actor.profile repo:sh.unset.actor.page repo:sh.unset.card blob:image/png " +
-        `blob:image/webp repo:sh.unset.embed.image blob:application/json ${SPACES_SCOPE} ${ACCOUNT_EMAIL_SCOPE} ` +
+        `blob:image/webp repo:sh.unset.embed.image blob:application/json ${GRAPH_DECLARATION_SCOPE} ${SPACES_SCOPE} ${ACCOUNT_EMAIL_SCOPE} ` +
         REPORT_SCOPE,
     );
     expect(new ScopePermissions(SCOPE.split(" ")).allowsBlob({ mime: "application/json" })).toBe(true);
@@ -148,6 +149,13 @@ describe("scopes", () => {
     expect(allowsKeyCopy(SCOPE)).toBe(true);
     expect(allowsKeyCopy(`atproto ${SPACES_SCOPE} blob:image/webp`)).toBe(false);
     expect(allowsKeyCopy("")).toBe(false);
+  });
+
+  test("friendship discovery asks only for its public declaration and does not invalidate older sessions", () => {
+    const permissions = new ScopePermissions(SCOPE.split(" "));
+    expect(permissions.allowsRepo({ collection: "sh.unset.graph.declaration", action: "create" })).toBe(true);
+    expect(permissions.allowsRepo({ collection: "sh.unset.graph.friend", action: "create" })).toBe(false);
+    expect(grantCovers(SCOPE.replace(GRAPH_DECLARATION_SCOPE, ""))).toEqual({ ok: true });
   });
 
   test("the_report_scope_allows_createReport_to_any_service_and_no_other_call", () => {

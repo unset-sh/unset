@@ -10,11 +10,13 @@ import { P256Keypair } from "@atproto/crypto";
 import { createDidResolver } from "@atproto-labs/did-resolver";
 import { extractPdsUrl } from "@atproto/did";
 import { createSpaceSigHeaders, encapsulate, formatMacRequest, RECORD_MAC_PROFILE } from "@atproto/space";
+import { fromJson, sh } from "@unset-sh/lexicons";
 import type { Did } from "../../domains/identity/index.ts";
 import type { Fetch } from "../egress/library-fetch.ts";
 import { boundAtprotoFetch } from "./bounded-fetch.ts";
 import type { PdsContext } from "./pds/pds-call.ts";
 import type { PdsCall } from "./pds/repo-record.ts";
+import { readPublicRecord } from "./pds/public-record.ts";
 
 export type SpaceRead =
   | { readonly ok: true; readonly value: unknown; readonly cid: string | null }
@@ -131,6 +133,27 @@ export function createSpaceReader(options: SpaceReaderOptions) {
       : { ok: false as const, reason: response.status >= 500 ? ("unavailable" as const) : ("forbidden" as const) };
 
   return {
+    /** Public protocol discovery requires neither an Unset account nor the other person's OAuth grant. */
+    async discoverInbox(
+      did: Did,
+    ): Promise<
+      | { readonly ok: true; readonly space: string }
+      | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "unsupported" }
+    > {
+      try {
+        const host = extractPdsUrl(await doc(did));
+        const record = await readPublicRecord(guarded, host, did, sh.unset.graph.declaration.$type, "self");
+        if (!record.ok) return { ok: false, reason: record.reason === "failed" ? "unsupported" : record.reason };
+        const declaration = sh.unset.graph.declaration.$safeParse(fromJson(record.value));
+        const space = `at:space/${did}/sh.unset.space.inbox/self`;
+        if (!declaration.success || declaration.value.version !== 1 || declaration.value.inbox !== space)
+          return { ok: false, reason: "unsupported" };
+        return { ok: true, space };
+      } catch {
+        return { ok: false, reason: "unavailable" };
+      }
+    },
+
     /** Record `collection`/`rkey` that `repo` wrote in `space`, read as `viewer`. */
     async read(viewer: Did, space: string, repo: Did, collection: string, rkey: string): Promise<SpaceRead> {
       const auth = await signed(viewer, space, repo, repo);
@@ -147,7 +170,7 @@ export function createSpaceReader(options: SpaceReaderOptions) {
       return failed(response, body);
     },
 
-    /** Up to 100 records of `collection` that `repo` wrote in `space`, newest first, read as `viewer`. */
+    /** Records of `collection` that `repo` wrote in `space`; a bounded/incomplete scan is a failure. */
     async list(
       viewer: Did,
       space: string,
@@ -159,22 +182,31 @@ export function createSpaceReader(options: SpaceReaderOptions) {
     > {
       const auth = await signed(viewer, space, repo, repo);
       if (!auth.ok) return auth;
-      const response = await guarded(
-        new URL(
-          `/xrpc/com.atproto.space.listRecords?${new URLSearchParams({ space, repo, collection, limit: "100" })}`,
-          auth.repoHost,
-        ),
-        { headers: auth.headers },
-      );
-      const body = (await response.json().catch(() => ({}))) as Json;
-      if (!response.ok) return failed(response, body);
-      const records = Array.isArray(body.records) ? (body.records as { rkey?: unknown; value?: unknown }[]) : [];
-      return {
-        ok: true,
-        records: records.flatMap((record) =>
-          typeof record.rkey === "string" ? [{ rkey: record.rkey, value: record.value }] : [],
-        ),
-      };
+      const found: { rkey: string; value: unknown }[] = [];
+      const seen = new Set<string>();
+      let cursor: string | undefined;
+      for (let page = 0; page < 100; page++) {
+        const response = await guarded(
+          new URL(
+            `/xrpc/com.atproto.space.listRecords?${new URLSearchParams({ space, repo, collection, limit: "100", ...(cursor === undefined ? {} : { cursor }) })}`,
+            auth.repoHost,
+          ),
+          { headers: auth.headers },
+        );
+        const body = (await response.json().catch(() => ({}))) as Json;
+        if (!response.ok) return failed(response, body);
+        const records = Array.isArray(body.records) ? (body.records as { rkey?: unknown; value?: unknown }[]) : [];
+        found.push(
+          ...records.flatMap((record) =>
+            typeof record.rkey === "string" ? [{ rkey: record.rkey, value: record.value }] : [],
+          ),
+        );
+        cursor = typeof body.cursor === "string" && body.cursor !== "" ? body.cursor : undefined;
+        if (cursor === undefined) return { ok: true, records: found };
+        if (seen.has(cursor)) return { ok: false, reason: "unavailable" };
+        seen.add(cursor);
+      }
+      return { ok: false, reason: "unavailable" };
     },
 
     /** The repos that have written to `space` and still count there (not removed), read as `viewer`. */
@@ -190,6 +222,7 @@ export function createSpaceReader(options: SpaceReaderOptions) {
       const auth = await signed(viewer, space, authority, undefined);
       if (!auth.ok) return auth;
       const found: Did[] = [];
+      const seen = new Set<string>();
       let cursor: string | undefined;
       // At most WRITER_PAGES pages: an inbox past that many writers is read only that far.
       for (let page = 0; page < WRITER_PAGES; page++) {
@@ -206,9 +239,11 @@ export function createSpaceReader(options: SpaceReaderOptions) {
           }
         }
         cursor = repos.length > 0 && typeof body.cursor === "string" ? body.cursor : undefined;
-        if (cursor === undefined) break;
+        if (cursor === undefined) return { ok: true, repos: found };
+        if (seen.has(cursor)) return { ok: false, reason: "unavailable" };
+        seen.add(cursor);
       }
-      return { ok: true, repos: found };
+      return { ok: false, reason: "unavailable" };
     },
   };
 }

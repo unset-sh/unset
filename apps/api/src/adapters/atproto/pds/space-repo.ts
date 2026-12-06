@@ -24,6 +24,7 @@ import type { Did } from "../../../domains/identity/index.ts";
 import { createWebpUpload } from "./blob-upload.ts";
 import type { PdsContext, PdsResult } from "./pds-call.ts";
 import { isXrpcError, type PdsCall } from "./repo-record.ts";
+import { opFailure } from "./pds-errors.ts";
 import { KEY_COPY_READ } from "../../egress/library-fetch.ts";
 import { allowsKeyCopy, PRIVATE_SPACE } from "../oauth/scopes.ts";
 
@@ -371,7 +372,29 @@ export function createMemberLists(pdsCall: PdsCall) {
   return {
     /** Makes the space (or finds it), so others can write to it or be admitted; answers its address. */
     ensure: (did: Did, type: Exclude<SpaceType, typeof PRIVATE_SPACE>) =>
-      call(did, (agent) => ensureSpace(agent, did, type), true),
+      call(
+        did,
+        async (agent) => {
+          const space = await ensureSpace(agent, did, type);
+          if (type === INBOX) {
+            const inbox = `at:space/${did}/${INBOX}/self` as const;
+            if (space !== inbox) throw new Error("Unsupported inbox address");
+            try {
+              await agent.com.atproto.repo.putRecord({
+                repo: did,
+                collection: sh.unset.graph.declaration.$type,
+                rkey: "self",
+                record: sh.unset.graph.declaration.$build({ version: 1, inbox }),
+              });
+            } catch (error) {
+              // Existing grants can still synchronize their inbox before consenting to public discovery.
+              if (opFailure(error).kind !== "scope_missing") throw error;
+            }
+          }
+          return space;
+        },
+        true,
+      ),
     add: (did: Did, type: Exclude<SpaceType, typeof PRIVATE_SPACE>, members: readonly string[]) =>
       call(
         did,
@@ -491,16 +514,27 @@ export function createPrivateRecords(pdsCall: PdsCall) {
         async (agent) => {
           const space = await findSpace(agent, did);
           if (space === undefined) return [];
-          // shortcut: the first 100; page with the cursor once someone follows more.
-          const listed = await xrpc(agent, "com.atproto.space.listRecords", {
-            query: { space, repo: did, collection, limit: 100 },
-          });
-          const records = Array.isArray(listed.records)
-            ? (listed.records as { rkey?: unknown; value?: unknown }[])
-            : [];
-          return records.flatMap((record) =>
-            typeof record.rkey === "string" ? [{ rkey: record.rkey, value: record.value }] : [],
-          );
+          const found: { rkey: string; value: unknown }[] = [];
+          const seen = new Set<string>();
+          let cursor: string | undefined;
+          for (let page = 0; page < 100; page++) {
+            const listed = await xrpc(agent, "com.atproto.space.listRecords", {
+              query: { space, repo: did, collection, limit: 100, ...(cursor === undefined ? {} : { cursor }) },
+            });
+            const records = Array.isArray(listed.records)
+              ? (listed.records as { rkey?: unknown; value?: unknown }[])
+              : [];
+            found.push(
+              ...records.flatMap((record) =>
+                typeof record.rkey === "string" ? [{ rkey: record.rkey, value: record.value }] : [],
+              ),
+            );
+            cursor = typeof listed.cursor === "string" && listed.cursor !== "" ? listed.cursor : undefined;
+            if (cursor === undefined) return found;
+            if (seen.has(cursor)) throw new Error("Space record listing repeated a cursor");
+            seen.add(cursor);
+          }
+          throw new Error("Space record listing exceeded the page bound");
         },
         { idempotent: true },
       ).then((result) => done(result)),
@@ -543,6 +577,8 @@ export const UNSET_RECORD_COLLECTIONS = [
   "sh.unset.gallery",
   "sh.unset.graph.answer",
   "sh.unset.graph.block",
+  "sh.unset.graph.declaration",
+  "sh.unset.graph.delivery",
   "sh.unset.graph.follow",
   "sh.unset.graph.followRequest",
   "sh.unset.graph.friend",
@@ -619,6 +655,25 @@ async function correspondents(agent: Agent, did: Did): Promise<Set<string>> {
         if (at !== -1) found.add(rkey.slice(at));
       }
     }
+    // Delivery keys are attempt IDs, so the recipient comes from the private record's subject.
+    let cursor: string | undefined;
+    do {
+      const listed = await xrpc(agent, "com.atproto.space.listRecords", {
+        query: {
+          space: own,
+          repo: did,
+          collection: sh.unset.graph.delivery.$type,
+          limit: 100,
+          ...(cursor === undefined ? {} : { cursor }),
+        },
+      });
+      const records = Array.isArray(listed.records) ? (listed.records as { value?: unknown }[]) : [];
+      for (const record of records) {
+        const parsed = sh.unset.graph.delivery.$safeParse(fromJson(record.value));
+        if (parsed.success) found.add(parsed.value.subject);
+      }
+      cursor = records.length > 0 && typeof listed.cursor === "string" ? listed.cursor : undefined;
+    } while (cursor !== undefined);
   }
   for (const type of Object.keys(SPACE_POLICIES) as SpaceType[]) {
     if (type === PRIVATE_SPACE) continue;

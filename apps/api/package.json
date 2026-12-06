@@ -12,6 +12,7 @@
   },
   "scripts": {
     "start": "bun src/main.ts",
+    "graph:worker": "bun src/graph-worker.ts",
     "typecheck": "tsc -p tsconfig.json",
     "lint": "bun --bun depcruise --config .dependency-cruiser.cjs src scripts",
     "test": "bun test",
