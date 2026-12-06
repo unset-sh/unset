@@ -12,7 +12,7 @@ import type { NotificationsPort } from "../modules/notifications/service.ts";
 import type { PagesPort } from "../modules/page/contracts.ts";
 import type { PasskeysPort } from "../modules/passkey/contracts.ts";
 import type { ProfilesPort, PrivatePagesPort, PublicProfilesPort } from "../modules/profile/contracts.ts";
-import type { SessionsPort } from "../modules/session/service.ts";
+import type { SessionsPort } from "../modules/session/contracts.ts";
 import type { InternalApiDeps } from "./internal-api.ts";
 
 const unused = (name: string) => () => {

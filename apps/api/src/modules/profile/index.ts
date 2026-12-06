@@ -10,7 +10,7 @@ import type { DiscoverabilityPort } from "../discoverability/contracts.ts";
 import { createVisibleCards } from "./visible-cards.ts";
 import { ALWAYS, fieldProblem, problem, UNTRUSTED_ORIGIN } from "../../server/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
-import type { SessionsPort } from "../session/service.ts";
+import type { SessionsPort } from "../session/contracts.ts";
 import {
   ActorParam,
   PreviewQuery,

@@ -16,7 +16,7 @@ import {
 } from "../../domains/profile/own-documents.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
-import type { SessionsPort } from "../session/service.ts";
+import type { SessionsPort } from "../session/contracts.ts";
 import {
   BadBody,
   CardMissing,

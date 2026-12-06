@@ -2,7 +2,7 @@
 import { t } from "elysia";
 import { Problem } from "../../server/problem.ts";
 import { closed } from "../../server/schema.ts";
-import type { CompleteFailure, StartFailure } from "./service.ts";
+import type { CompleteFailure, StartFailure } from "./contracts.ts";
 
 /**
  * What binds a sign-in to the browser that started it: 32 random bytes, base64url, that web keeps in that browser's

@@ -115,7 +115,7 @@ import { chatNoticeMail } from "./modules/chat/notices.ts";
 import { createChatAccountMaker, createChatBlocks, type Localpart } from "./domains/chat/account.ts";
 import { createSessionEnds, endingChatDevices } from "./domains/chat/session-end.ts";
 import { createNotifications } from "./modules/notifications/service.ts";
-import { MAX_PEOPLE, type PeopleSearchPort, type WebSearchPort } from "./modules/search/service.ts";
+import { MAX_PEOPLE, type PeopleSearchPort, type WebSearchPort } from "./modules/search/contracts.ts";
 import { personOf } from "./domains/profile/people.ts";
 import { serve } from "./server/serve.ts";
 import { startCleanup } from "./server/cleanup.ts";

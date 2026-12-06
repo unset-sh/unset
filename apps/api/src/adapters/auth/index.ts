@@ -10,7 +10,7 @@ import {
 } from "../../domains/identity/email.ts";
 import { deviceLabel } from "../../domains/identity/device-label.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
-import type { SessionSummary } from "../../modules/session/service.ts";
+import type { SessionSummary } from "../../modules/session/contracts.ts";
 import type { Logger } from "../../shared/log/index.ts";
 import type { StartResult } from "../atproto/oauth/grant.ts";
 import type { CompleteResult } from "./atproto-plugin.ts";

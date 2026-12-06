@@ -8,7 +8,7 @@ import { routeAuthz } from "./authz.ts";
 import { internalApi } from "./internal-api.ts";
 import { MAX_REQUEST_BODY_BYTES, createServer } from "./serve.ts";
 import { testDeps, WEB_ORIGIN } from "./test-deps.ts";
-import type { OAuthClientMetadata } from "../modules/session/service.ts";
+import type { OAuthClientMetadata } from "../modules/session/contracts.ts";
 
 /** A browser nonce: 32 bytes, base64url. */
 const NONCE = `${"A".repeat(42)}Q`;

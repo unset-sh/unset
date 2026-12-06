@@ -6,7 +6,7 @@ import { Elysia } from "elysia";
 import { authz, type AuthzDeps } from "../../server/authz.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
 import { PeopleQuery, PeopleResults, SearchRefused, WebResults, WebSearchQuery } from "./model.ts";
-import type { PeopleSearchPort, WebSearchPort } from "./service.ts";
+import type { PeopleSearchPort, WebSearchPort } from "./contracts.ts";
 import type { GraphPort } from "../graph/contracts.ts";
 
 export type SearchDeps = AuthzDeps & {

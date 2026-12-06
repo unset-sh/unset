@@ -2,7 +2,7 @@
 import { t } from "elysia";
 import { Problem } from "../../server/problem.ts";
 import { closed } from "../../server/schema.ts";
-import { REASONS } from "./service.ts";
+import { REASONS } from "./contracts.ts";
 
 export const ReportBody = closed({
   subject: t.String({ minLength: 8, maxLength: 2048, pattern: "^did:[a-z]+:[A-Za-z0-9._:%-]+$" }),

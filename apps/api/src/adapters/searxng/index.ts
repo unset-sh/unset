@@ -3,7 +3,7 @@
 // an internal policy for SearXNG's one origin, so the time, size, no-redirect and content-type limits are the guard's.
 // SearXNG is trusted to search, not to be right: every result is checked before it leaves this adapter.
 import type { Fetch } from "../egress/index.ts";
-import { MAX_QUERY, MAX_RESULTS, type WebResult, type WebSearchPort } from "../../modules/search/service.ts";
+import { MAX_QUERY, MAX_RESULTS, type WebResult, type WebSearchPort } from "../../modules/search/contracts.ts";
 
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", "#39": "'", nbsp: " " };
 

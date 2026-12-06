@@ -2,7 +2,7 @@
 import { t } from "elysia";
 import { Problem } from "../../server/problem.ts";
 import { closed } from "../../server/schema.ts";
-import { MAX_PEOPLE, MAX_QUERY, MAX_RESULTS } from "./service.ts";
+import { MAX_PEOPLE, MAX_QUERY, MAX_RESULTS } from "./contracts.ts";
 
 export const WebSearchQuery = t.Object({ q: t.String({ minLength: 1, maxLength: MAX_QUERY }) });
 
