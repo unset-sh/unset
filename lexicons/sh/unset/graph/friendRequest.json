@@ -19,6 +19,11 @@
             "type": "string",
             "format": "datetime",
             "description": "When the record was written."
+          },
+          "requestId": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "Identity chosen once for a friendship request; retries reuse it. When two identified requests cross and are explicitly accepted, their canonical accepted requestId is the lexicographically smaller identity. Answers retain the incoming request identity. Notices correlate the original pending request through peerRequestId when canonicalization changes its identity. Timestamps are a legacy fallback only when both sides omit requestId."
           }
         }
       }

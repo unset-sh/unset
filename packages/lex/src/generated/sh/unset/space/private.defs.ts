@@ -13,6 +13,7 @@ import * as GraphBlock from '../graph/block.defs.ts'
 import * as GraphAnswer from '../graph/answer.defs.ts'
 import * as GraphMute from '../graph/mute.defs.ts'
 import * as ChatKeyBackup from '../chat/keyBackup.defs.ts'
+import * as GraphDelivery from '../graph/delivery.defs.ts'
 
 const $nsid = 'sh.unset.space.private'
 
@@ -32,6 +33,7 @@ const main = /*#__PURE__*/ l.space('literal:self', $nsid, [
   /*#__PURE__*/ l.typedRef(() => GraphAnswer.main),
   /*#__PURE__*/ l.typedRef(() => GraphMute.main),
   /*#__PURE__*/ l.typedRef(() => ChatKeyBackup.main),
+  /*#__PURE__*/ l.typedRef(() => GraphDelivery.main),
 ])
 
 export { main }

@@ -21,6 +21,10 @@ type Main = {
      * When the writer answered.
      */
     createdAt: l.DatetimeString;
+    /**
+     * Identity chosen once for a friendship request; retries reuse it. When two identified requests cross and are explicitly accepted, their canonical accepted requestId is the lexicographically smaller identity. Answers retain the incoming request identity. Notices correlate the original pending request through peerRequestId when canonicalization changes its identity. Timestamps are a legacy fallback only when both sides omit requestId.
+     */
+    requestId?: string;
 };
 export type { Main };
 /** The writer's answer to a follow or friend request someone left in its inbox, kept in the writer's private space so a request already answered is not shown again. The record key is `<kind>:<the requester's DID>`, so there is one answer per requester and kind; a request written after the answer is a new request. */
@@ -38,6 +42,7 @@ export declare const $build: {
         subject: l.DidString;
         kind: "follow" | "friend" | l.UnknownString;
         answer: "approved" | "denied" | l.UnknownString;
+        requestId?: string | undefined;
         $type: "sh.unset.graph.answer";
     };
     (input: Omit<Omit<Main, "$type">, "$type">): {
@@ -45,6 +50,7 @@ export declare const $build: {
         subject: l.DidString;
         kind: "follow" | "friend" | l.UnknownString;
         answer: "approved" | "denied" | l.UnknownString;
+        requestId?: string | undefined;
         $type: "sh.unset.graph.answer";
     };
 };
@@ -53,6 +59,7 @@ export declare const $assert: (input: unknown, options?: l.ValidateOptions) => a
     subject: l.DidString;
     kind: "follow" | "friend" | l.UnknownString;
     answer: "approved" | "denied" | l.UnknownString;
+    requestId?: string | undefined;
     $type: "sh.unset.graph.answer";
 };
 export declare const $check: (input: unknown, options?: l.ValidateOptions) => void;
@@ -61,6 +68,7 @@ export declare const $cast: <I>(input: I, options?: l.ValidateOptions) => I & {
     subject: l.DidString;
     kind: "follow" | "friend" | l.UnknownString;
     answer: "approved" | "denied" | l.UnknownString;
+    requestId?: string | undefined;
     $type: "sh.unset.graph.answer";
 };
 export declare const $ifMatches: <I>(input: I, options?: l.ValidateOptions) => (I & {
@@ -68,6 +76,7 @@ export declare const $ifMatches: <I>(input: I, options?: l.ValidateOptions) => (
     subject: l.DidString;
     kind: "follow" | "friend" | l.UnknownString;
     answer: "approved" | "denied" | l.UnknownString;
+    requestId?: string | undefined;
     $type: "sh.unset.graph.answer";
 }) | undefined;
 export declare const $matches: <I>(input: I, options?: l.ValidateOptions) => input is I & {
@@ -75,6 +84,7 @@ export declare const $matches: <I>(input: I, options?: l.ValidateOptions) => inp
     subject: l.DidString;
     kind: "follow" | "friend" | l.UnknownString;
     answer: "approved" | "denied" | l.UnknownString;
+    requestId?: string | undefined;
     $type: "sh.unset.graph.answer";
 };
 export declare const $parse: (input: unknown, options?: l.ParseOptions) => {
@@ -82,6 +92,7 @@ export declare const $parse: (input: unknown, options?: l.ParseOptions) => {
     subject: l.DidString;
     kind: "follow" | "friend" | l.UnknownString;
     answer: "approved" | "denied" | l.UnknownString;
+    requestId?: string | undefined;
     $type: "sh.unset.graph.answer";
 };
 export declare const $safeParse: (input: unknown, options?: l.ParseOptions) => l.ValidationResult<{
@@ -89,6 +100,7 @@ export declare const $safeParse: (input: unknown, options?: l.ParseOptions) => l
     subject: l.DidString;
     kind: "follow" | "friend" | l.UnknownString;
     answer: "approved" | "denied" | l.UnknownString;
+    requestId?: string | undefined;
     $type: "sh.unset.graph.answer";
 }>;
 export declare const $validate: <I>(input: I, options?: l.ValidateOptions) => I & {
@@ -96,6 +108,7 @@ export declare const $validate: <I>(input: I, options?: l.ValidateOptions) => I 
     subject: l.DidString;
     kind: "follow" | "friend" | l.UnknownString;
     answer: "approved" | "denied" | l.UnknownString;
+    requestId?: string | undefined;
     $type: "sh.unset.graph.answer";
 };
 export declare const $safeValidate: <I>(input: I, options?: l.ValidateOptions) => l.ValidationResult<I & {
@@ -103,5 +116,6 @@ export declare const $safeValidate: <I>(input: I, options?: l.ValidateOptions) =
     subject: l.DidString;
     kind: "follow" | "friend" | l.UnknownString;
     answer: "approved" | "denied" | l.UnknownString;
+    requestId?: string | undefined;
     $type: "sh.unset.graph.answer";
 }>;

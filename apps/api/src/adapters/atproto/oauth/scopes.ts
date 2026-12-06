@@ -43,6 +43,9 @@ export const allowsKeyCopy = (granted: string): boolean =>
 /** The space type that holds a member's private cards and their private page (adapters/atproto/pds/space-repo.ts). */
 export const PRIVATE_SPACE = "sh.unset.space.private";
 
+/** Public protocol discovery declaration. Existing grants need renewed consent before publishing it. */
+export const GRAPH_DECLARATION_SCOPE = `repo:${sh.unset.graph.declaration.$type}`;
+
 /**
  * Materialize the checked-in permission set and space collections through the SDK. Explicit collections let the
  * PDS grant these scopes without fetching unpublished draft lexicons. No include scope leaves this client.
@@ -93,6 +96,7 @@ export const SCOPE = [
   AVATAR_BLOB_SCOPE,
   ...PICTURE_SCOPES,
   KEY_COPY_BLOB_SCOPE,
+  GRAPH_DECLARATION_SCOPE,
   SPACES_SCOPE,
   ACCOUNT_EMAIL_SCOPE,
   REPORT_SCOPE,

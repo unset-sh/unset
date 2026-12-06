@@ -34,3 +34,74 @@ describe("a space's address", () => {
     expect(asked).toBe(0);
   });
 });
+
+describe("friendship inbox discovery", () => {
+  const space = `at:space/${DID}/sh.unset.space.inbox/self`;
+  const declaration = { $type: "sh.unset.graph.declaration", version: 1, inbox: space };
+  function discovery(value: unknown = declaration, status = 200) {
+    const asked: string[] = [];
+    const reader = createSpaceReader({
+      pdsCall: (async () => {
+        throw new Error("Discovery must not use anyone's OAuth grant");
+      }) as never,
+      fetch: async (input) => {
+        const url = new URL(input instanceof Request ? input.url : String(input));
+        asked.push(url.pathname);
+        if (url.host === "plc.test")
+          return Response.json({
+            "@context": ["https://www.w3.org/ns/did/v1"],
+            id: DID,
+            alsoKnownAs: ["at://alice.test"],
+            verificationMethod: [],
+            service: [{ id: "#atproto_pds", type: "AtprotoPersonalDataServer", serviceEndpoint: "https://pds.test" }],
+          });
+        expect(url.host).toBe("pds.test");
+        expect(Object.fromEntries(url.searchParams)).toEqual({
+          repo: DID,
+          collection: "sh.unset.graph.declaration",
+          rkey: "self",
+        });
+        return Response.json(
+          status === 200
+            ? {
+                uri: `at://${DID}/sh.unset.graph.declaration/self`,
+                cid: "bafyreihldkhcwijkde7gx4rpkkuw7pl6lbyu5gieunyc7ihactn5bkd2nm",
+                value,
+              }
+            : { error: status === 400 ? "RecordNotFound" : "InternalServerError" },
+          { status },
+        );
+      },
+      plcUrl: new URL("https://plc.test"),
+    });
+    return { reader, asked };
+  }
+
+  test("discovers a compatible account without local registration or remote OAuth", async () => {
+    const { reader, asked } = discovery();
+    expect(await reader.discoverInbox(DID as Did)).toEqual({ ok: true, space });
+    expect(asked).toEqual([`/${encodeURIComponent(DID)}`, "/xrpc/com.atproto.repo.getRecord"]);
+  });
+
+  test("refuses unsupported versions and another authority's inbox", async () => {
+    for (const value of [
+      { ...declaration, version: 2 },
+      { ...declaration, inbox: space.replace(DID, "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb") },
+      {},
+      { ...declaration, $type: "sh.unset.actor.profile" },
+    ]) {
+      expect(await discovery(value).reader.discoverInbox(DID as Did)).toEqual({ ok: false, reason: "unsupported" });
+    }
+  });
+
+  test("distinguishes absent protocol support from an unavailable PDS", async () => {
+    expect(await discovery(undefined, 400).reader.discoverInbox(DID as Did)).toEqual({
+      ok: false,
+      reason: "not_found",
+    });
+    expect(await discovery(undefined, 503).reader.discoverInbox(DID as Did)).toEqual({
+      ok: false,
+      reason: "unavailable",
+    });
+  });
+});

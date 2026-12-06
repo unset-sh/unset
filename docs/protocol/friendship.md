@@ -1,0 +1,107 @@
+---
+title: Portable friendships
+description: Private friendship records, inbox handshakes, and native content audiences.
+params:
+  doc_kind: reference
+---
+
+# Portable friendships
+
+This describes the friendship implementation in this working tree. It is an application protocol built on AT Protocol spaces, not an AT Protocol community standard. The Lexicons have not been published. Compatibility has been tested with synthetic accounts and fixtures; live interoperability with another app remains to be verified.
+
+## The model
+
+Each person owns their relationship records in `sh.unset.space.private`. Requests and notices travel through the recipient's `sh.unset.space.inbox`, in the **sender's** space repository. Each person separately controls read access to their content through `sh.unset.space.friends`, using `com.atproto.memberspace.policy`. Neither participant modifies the other's private records or grants.
+
+```mermaid
+sequenceDiagram
+    participant A as Alice's app
+    participant AP as Alice's PDS
+    participant BP as Bob's PDS
+    participant B as Bob's app
+    A->>BP: Discover public graph declaration
+    A->>AP: Save private pending friendship
+    A->>BP: Write request in Alice's repo within Bob's inbox
+    B->>BP: Read request and explicitly accept
+    B->>BP: Journal decision, save answer and friendship, grant content read
+    B->>AP: Write acceptance notice in Bob's repo within Alice's inbox
+    A->>AP: Synchronize matching notice, save friendship, grant content read
+```
+
+A private accepted record is local state, not publicly verifiable proof of mutual friendship. Native membership controls access; the application implements consent and synchronization. The public declaration reveals support and an inbox address, not friends or private audiences.
+
+## Discovery
+
+Read `sh.unset.graph.declaration/self` from the recipient's public repository, resolving its DID and PDS. Version 1 declares:
+
+```json
+{
+  "$type": "sh.unset.graph.declaration",
+  "version": 1,
+  "inbox": "at:space/did:plc:example/sh.unset.space.inbox/self"
+}
+```
+
+Replace the illustrative DID with the owner's real DID. Version 1 accepts only the deterministic inbox belonging to that owner. Missing declarations, unsupported versions, and unreachable hosts are separate discovery results. A compatible recipient need not have an Unset account. Creating/ensuring the inbox publishes this declaration when the OAuth grant permits it.
+
+## Records and authority
+
+| Record                           | Location and author                  | Purpose                                              |
+| -------------------------------- | ------------------------------------ | ---------------------------------------------------- |
+| `graph.declaration/self`         | Owner's public repo                  | Version and inbox discovery                          |
+| `graph.friend/<peer DID>`        | Owner's private space                | `pending`, `accepted`, or `ended` state              |
+| `graph.friendRequest/self`       | Sender's repo inside recipient inbox | Explicit request; subject is recipient               |
+| `graph.answer/friend:<peer DID>` | Owner's private space                | Approved/denied decision about incoming request      |
+| `graph.notice/<TID>`             | Sender's repo inside recipient inbox | Acceptance, decline, or ending; subject is recipient |
+| `graph.delivery/<TID>`           | Sender's private space               | Durable decision/notice awaiting completion          |
+
+All names above have the `sh.unset.` prefix. The [source Lexicons](../../lexicons/sh/unset/graph/) define exact validation. Use authenticated writer identity from the space repository to identify the sender; the notice's `subject` is not its author.
+
+## Identity and lifecycle rules
+
+1. A new request gets a nonempty `requestId`, at most 128 characters. Repeated sends of the same pending request preserve its ID and creation time. Saving pending state precedes remote delivery, so the worker can recover a failed send.
+2. Accept only a real request authored by that peer and addressed to the owner. Refuse self-requests and blocked peers. Synchronize existing notices before accepting a new request.
+3. Ordinary acceptance echoes the request identity. If both people have pending requests, explicit acceptance chooses the lexicographically smaller ID as the canonical friendship ID. Crossing requests alone do not grant access.
+4. `peerRequestId` on a notice targets the recipient's exact original pending request when it differs from the canonical ID. Store that peer identity on the accepting person's friend record and durable delivery. An unrelated ID cannot accept or end a newer attempt. An answer retains the original incoming ID; `delivery.responseTo` preserves it across recovery.
+5. Save the delivery intent before applying acceptance or withdrawal. Retry the same notice key and payload. Recovery repairs the private answer, friend state, and native membership before completing delivery. Repeating an already completed answer does not create another notice.
+6. Ending writes an `ended` tombstone and removes local friends-content membership before attempting remote delivery. Cancel queued acceptance for that attempt. An unreachable recipient does not prevent local withdrawal; failed local writes are reported and retried. A new friendship requires a new request identity.
+7. Apply ending notices before acceptances in a synchronization batch. A tombstoned attempt cannot be restored by delayed acceptance. The API displays `ended` as no friendship.
+8. Legacy records without IDs use timestamp ordering only against other unversioned records. Unversioned notices cannot mutate identified attempts. New writers always issue IDs; legacy peers do not provide the same stale-message guarantees.
+
+The delivery record is a write journal as well as an outbox. A failed response after persisting intent can still finish during recovery. Unknown delivery kinds are retained and ignored for forward compatibility. Completed deliveries are removed; ended records remain as tombstones. When withdrawal delivery completes, the sender removes its old request if it still belongs to the current attempt. Old queued endings do not remove a newer request or revoke newer local membership.
+
+## Synchronization and operation
+
+Relationship reads already synchronize a peer; inbox reads synchronize its writers. The new standalone worker also reconciles authorized accounts without anyone opening either view:
+
+```sh
+bun run --cwd apps/api graph:worker
+```
+
+Run it with the same backend configuration, OAuth keys and database access as the API. It does not start an HTTP listener. It enumerates saved grants in pages of 100, processes two accounts concurrently, and checks authorization before reconciliation. Successful complete passes wait 30 seconds; failures back off from 20 seconds to five minutes. Revoked grants cannot be used to keep synchronizing.
+
+API and worker operations share a per-account PostgreSQL advisory lock, with a separate pool to avoid starving OAuth refresh locks. This serializes Unset replicas; it is not a transaction across PDS hosts, does not fence external applications, and does not guarantee exclusivity after a database lock connection is lost. Compatible apps must preserve idempotency and identity checks. Shutdown stops scheduling accounts and waits for active reconciliation to settle.
+
+New private delivery and public declaration permissions require renewed OAuth consent. Missing declaration-publication scope is tolerated for existing grants; such an account is not newly advertised until consent permits publication. Missing required delivery permissions produce an error rather than silently dropping withdrawal. Do not enable the worker rollout without testing consent upgrade on the target host.
+
+Remote convergence is eventual, not instantaneous. If Bob's PDS/app is offline or has no valid grant, Alice can revoke Bob's access to Alice's content immediately after her local membership write succeeds; Bob's private view and grants update when his compatible app processes Alice's notice. Revocation cannot erase content already downloaded.
+
+## Compatibility checks
+
+The reusable [JSON fixtures](../../apps/api/src/domains/graph/fixtures/friendship-v1.json) cover matching acceptance, unrelated and unversioned notices, matching withdrawal, and delayed acceptance after ending. The [domain tests](../../apps/api/src/domains/graph/graph.test.ts) additionally cover discovery outside Unset, duplicate retries, failed local writes, restarts, crossed requests, re-friending, blocking, and stale queued deliveries.
+
+Run the focused tests with the repository's pinned Bun:
+
+```sh
+bun test apps/api/src/domains/graph/graph.test.ts apps/api/src/server/graph-worker.test.ts
+bun test apps/api/src/adapters/atproto/space-reader.test.ts apps/api/src/adapters/atproto/pds/space-repo.test.ts apps/api/src/adapters/atproto/oauth/scopes.test.ts
+bun run --cwd packages/lex check
+```
+
+A second application should pass these rules using its own OAuth grant and the same NSIDs, then verify live discovery, inbox writes, membership revocation, outage recovery, and consent renewal against a spaces-capable PDS.
+
+## Scope and references
+
+This keeps separate relationship records and content spaces. It does not introduce a per-pair shared space or host-level friendship policy. `sh.unset.space.chosen` still means the owner's arbitrary selected audience; it has not become a close-friends subset. The broader [profile proposal](profile.md) remains future design.
+
+The [Atmosphere Groups model](https://www.atmospheregroups.org/spec/#the-model) is a reference for explicit ownership, declarations, and consent. This protocol does not claim its group handshake or policy is interchangeable with friendship. [Native spaces](https://atproto.com/guides/spaces) provide the transport and access primitives; friendship meaning and lifecycle rules live in this application contract.

@@ -33,6 +33,11 @@ type Main = {
    * When the writer answered.
    */
   createdAt: l.DatetimeString
+
+  /**
+   * Identity chosen once for a friendship request; retries reuse it. When two identified requests cross and are explicitly accepted, their canonical accepted requestId is the lexicographically smaller identity. Answers retain the incoming request identity. Notices correlate the original pending request through peerRequestId when canonicalization changes its identity. Timestamps are a legacy fallback only when both sides omit requestId.
+   */
+  requestId?: string
 }
 
 export type { Main }
@@ -52,6 +57,9 @@ const main = /*#__PURE__*/ l.record<'any', Main>(
       knownValues: ['approved', 'denied']
     }>({ maxLength: 32 }),
     createdAt: /*#__PURE__*/ l.string({ format: 'datetime' }),
+    requestId: /*#__PURE__*/ l.optional(
+      /*#__PURE__*/ l.string({ maxLength: 128 }),
+    ),
   }),
 )
 

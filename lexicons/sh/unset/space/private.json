@@ -16,7 +16,8 @@
         "sh.unset.graph.block",
         "sh.unset.graph.answer",
         "sh.unset.graph.mute",
-        "sh.unset.chat.keyBackup"
+        "sh.unset.chat.keyBackup",
+        "sh.unset.graph.delivery"
       ],
       "description": "The account's private space, under the personal policy: only the account and the apps it allows read or write it. Drafts and \"Only me\" pages, preferences, and the account's own side of its relationships, and its encrypted copy of its chat keys."
     }

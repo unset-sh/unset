@@ -3,6 +3,13 @@
 The `sh.unset.*` lexicons and the code generated from them, for the apps in this workspace. This is where the
 lexicons are edited (Alex, 2026-11-25).
 
+The [friendship protocol](../../docs/protocol/friendship.md) documents the implemented private handshake,
+discovery, retry rules, native content audiences, and compatibility fixtures. It is not yet published.
+
+The [portable profile protocol draft](../../docs/protocol/profile.md) describes proposed cross-application
+relationships, close-friends audiences, and policy enforcement. It distinguishes the current schemas from
+the proposed contract; it is not an implemented or published protocol.
+
 ```ts
 import { fromJson, sh } from "@unset-sh/lexicons";
 
