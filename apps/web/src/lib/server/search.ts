@@ -96,15 +96,33 @@ export function filtersOf(
   const language = url.searchParams.get("language") ?? "default";
   if (language === "default" || capabilities.languages.includes(language)) filters.language = language;
   else message ??= "This search language is unavailable. Choose another language or clear filters.";
+  const categoryEngines = capabilities.engines.filter(
+    (engine) => engine.available && (category === undefined || engine.categories.includes(category)),
+  );
+  // Native checkbox forms include an empty marker so choosing no sources is not mistaken for All sources.
+  const requestedEngines = url.searchParams.getAll("engines");
+  const selectedEngines = requestedEngines.filter((name) => name !== "");
+  if (requestedEngines.length > 0) {
+    filters.engines = selectedEngines.filter((name) => categoryEngines.some((engine) => engine.name === name));
+    if (selectedEngines.length === 0)
+      message ??= "Choose at least one search source in Filters, or update your saved source choices.";
+    else if (
+      selectedEngines.length > 500 ||
+      new Set(selectedEngines).size !== selectedEngines.length ||
+      selectedEngines.some((name) => name.length > 100 || !categoryEngines.some((engine) => engine.name === name))
+    )
+      message ??=
+        "A selected search source is unavailable in this category. Choose available sources or clear filters.";
+  }
+  const effectiveEngines =
+    filters.engines === undefined
+      ? categoryEngines.filter((engine) => engine.defaultEnabled)
+      : categoryEngines.filter((engine) => filters.engines?.includes(engine.name));
   const freshness = url.searchParams.get("freshness") ?? "anytime";
   if (isSearchFreshness(freshness) && capabilities.freshness.includes(freshness)) {
     filters.freshness = freshness;
-    if (
-      category !== undefined &&
-      freshness !== "anytime" &&
-      !capabilities.engines.some((engine) => engine.categories.includes(category) && engine.freshness)
-    )
-      message ??= "Date filters are unavailable in this category. Choose Anytime to search these sources.";
+    if (category !== undefined && freshness !== "anytime" && !effectiveEngines.some((engine) => engine.freshness))
+      message ??= "Date filters are unavailable for these sources. Choose Anytime or different sources.";
   } else message ??= "This date filter is unavailable. Choose Anytime or clear filters.";
   const safeSearch = url.searchParams.get("safeSearch") ?? String(capabilities.defaultSafeSearch);
   if (/^[012]$/.test(safeSearch) && capabilities.safeSearch.some((value) => String(value) === safeSearch))

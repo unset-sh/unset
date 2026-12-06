@@ -15,7 +15,13 @@ import {
   WebResults,
   WebSearchQuery,
 } from "./model.ts";
-import type { PeopleSearchPort, SearchCapabilitiesPort, SearchMediaPort, WebSearchPort } from "./service.ts";
+import {
+  isSearchEngineSelection,
+  type PeopleSearchPort,
+  type SearchCapabilitiesPort,
+  type SearchMediaPort,
+  type WebSearchPort,
+} from "./service.ts";
 import type { GraphPort } from "../graph/service.ts";
 
 export type SearchDeps = AuthzDeps & {
@@ -104,8 +110,10 @@ export function searchRoutes({
         detail: {
           summary: "Search the web",
           description:
-            "Up to 10 results for `q`, optional `category` (web, images, videos, news), and `page` (1–100), for a signed-in member. " +
-            "Optional language (default or an advertised tag), freshness (anytime/day/month/year), and safeSearch (0/1/2) preserve native defaults when omitted. Unsupported choices return invalid_request. " +
+            "Up to 10 results for `q`, optional advertised `category`, and `page` (1–100), for a signed-in member. " +
+            "Optional language (default or an advertised tag), freshness (anytime/day/week/month/year), and safeSearch (0/1/2) preserve native defaults when omitted. Unsupported choices return invalid_request. " +
+            "Optional engines is a comma-separated list of 1–500 unique advertised names in the selected category. Omitted uses instance-default sources in that category, excluding unavailable sources; date filters require support in the selected sources. " +
+            "Typed SearXNG !engine/!category and :language shortcuts retain upstream precedence over these options. " +
             "Each `url` is http or https. Signed media paths may be relayed through /search/media; original image URLs are destinations only. `partial` means some sources failed; no total page count is known. " +
             "`search_unavailable` when the search provider is off, down or too slow.",
           tags: ["search"],
@@ -115,20 +123,42 @@ export function searchRoutes({
         const capabilities = await searchCapabilities();
         if (capabilities.categories.length === 0) return status(503, problem(503, "search_unavailable"));
         const category = query.category ?? "web";
+        const engines = query.engines?.split(",");
+        const categoryEngines = capabilities.engines.filter(
+          (engine) => engine.available && engine.categories.includes(category),
+        );
         if (
+          engines !== undefined &&
+          (!isSearchEngineSelection(engines) ||
+            engines.some((name) => !categoryEngines.some((engine) => engine.name === name)))
+        )
+          return status(422, problem(422, "invalid_request"));
+        const selectedEngines =
+          engines === undefined
+            ? categoryEngines.filter((engine) => engine.defaultEnabled)
+            : categoryEngines.filter((engine) => engines.includes(engine.name));
+        if (
+          selectedEngines.length === 0 ||
           !capabilities.categories.includes(category) ||
           (query.language !== undefined &&
             query.language !== "default" &&
             !capabilities.languages.includes(query.language)) ||
           (query.freshness !== undefined &&
             query.freshness !== "anytime" &&
-            !capabilities.engines.some((engine) => engine.categories.includes(category) && engine.freshness))
+            !selectedEngines.some((engine) => engine.freshness))
         )
           return status(422, problem(422, "invalid_request"));
         const found = await searchWeb(query.q, query.page ?? 1, category, {
           ...(query.language !== undefined ? { language: query.language } : {}),
           ...(query.freshness !== undefined ? { freshness: query.freshness } : {}),
           ...(query.safeSearch !== undefined ? { safeSearch: query.safeSearch } : {}),
+          ...(engines !== undefined
+            ? { engines }
+            : capabilities.engines.some(
+                  (engine) => !engine.available && engine.defaultEnabled && engine.categories.includes(category),
+                )
+              ? { engines: selectedEngines.map((engine) => engine.name) }
+              : {}),
         });
         if (!found.ok) return status(503, problem(503, "search_unavailable"));
         return {

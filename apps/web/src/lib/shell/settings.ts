@@ -1,16 +1,73 @@
-// The settings pages, in the order the settings frame lists them (routes/(app)/settings/+layout.svelte). The command
-// palette's Go to list reads the same list (#lib/shell/commands.ts), so a new settings page appears in both.
+// Settings navigation and the command palette share the same destinations.
 import type { IconName } from "@unset-sh/ui/components/icon/index.js";
 import type { RouteId } from "$app/types";
 
-export type SettingsPage = Readonly<{ label: string; route: RouteId & `/(app)/settings/${string}`; icon: IconName }>;
+export type SettingsPage = Readonly<{
+  label: string;
+  description: string;
+  route: RouteId & `/(app)/settings/${string}`;
+  icon: IconName;
+}>;
+export type SettingsGroup = Readonly<{ label: string; pages: readonly SettingsPage[] }>;
 
-export const SETTINGS_PAGES: readonly SettingsPage[] = [
-  { label: "Profile", route: "/(app)/settings/profile", icon: "profile" },
-  { label: "Privacy", route: "/(app)/settings/privacy", icon: "private" },
-  { label: "Blocked and muted", route: "/(app)/settings/blocked", icon: "tabler:user-x" },
-  { label: "Search", route: "/(app)/settings/search", icon: "search" },
-  { label: "Appearance", route: "/(app)/settings/appearance", icon: "bulb-on" },
-  { label: "Security", route: "/(app)/settings/security", icon: "tabler:shield" },
-  { label: "Account", route: "/(app)/settings/account", icon: "settings" },
+export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
+  {
+    label: "You",
+    pages: [
+      {
+        label: "Profile",
+        description: "Your picture, name and introduction.",
+        route: "/(app)/settings/profile",
+        icon: "profile",
+      },
+      {
+        label: "Account",
+        description: "Your identity, sign-in server and account management.",
+        route: "/(app)/settings/account",
+        icon: "settings",
+      },
+    ],
+  },
+  {
+    label: "Your experience",
+    pages: [
+      {
+        label: "Appearance",
+        description: "Choose how Unset looks in this browser.",
+        route: "/(app)/settings/appearance",
+        icon: "bulb-on",
+      },
+      {
+        label: "Search defaults",
+        description: "Your starting preferences for new searches.",
+        route: "/(app)/settings/search",
+        icon: "search",
+      },
+    ],
+  },
+  {
+    label: "Privacy & safety",
+    pages: [
+      {
+        label: "Privacy & visibility",
+        description: "Choose who sees your page and how it is discovered.",
+        route: "/(app)/settings/privacy",
+        icon: "private",
+      },
+      {
+        label: "Blocked & muted",
+        description: "Manage the people you block or hide from your experience.",
+        route: "/(app)/settings/blocked",
+        icon: "tabler:user-x",
+      },
+      {
+        label: "Security & access",
+        description: "Manage verification, chat recovery and signed-in browsers.",
+        route: "/(app)/settings/security",
+        icon: "tabler:shield",
+      },
+    ],
+  },
 ];
+
+export const SETTINGS_PAGES: readonly SettingsPage[] = SETTINGS_GROUPS.flatMap((group) => group.pages);

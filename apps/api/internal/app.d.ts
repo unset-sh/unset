@@ -2283,9 +2283,11 @@ declare function routes(): {
                         followerCount: "chosen" | "followers" | "friends" | "only-me" | "public";
                         publicFollows: boolean;
                         publicFriends: boolean;
-                        searchCategory: "images" | "news" | "videos" | "web";
+                        searchCategory: "files" | "images" | "it" | "map" | "music" | "news" | "other" | "science" | "social media" | "videos" | "web";
+                        searchEnabledEngines: string[];
+                        searchDisabledEngines: string[];
                         searchLanguage: string;
-                        searchFreshness: "anytime" | "day" | "month" | "year";
+                        searchFreshness: "anytime" | "day" | "month" | "week" | "year";
                         searchSafeSearch: 0 | 1 | 2;
                     };
                     400: {
@@ -2354,9 +2356,11 @@ declare function routes(): {
                     followerCount?: "chosen" | "followers" | "friends" | "only-me" | "public";
                     publicFollows?: boolean;
                     publicFriends?: boolean;
-                    searchCategory?: "images" | "news" | "videos" | "web";
+                    searchCategory?: "files" | "images" | "it" | "map" | "music" | "news" | "other" | "science" | "social media" | "videos" | "web";
+                    searchEnabledEngines?: string[];
+                    searchDisabledEngines?: string[];
                     searchLanguage?: string;
-                    searchFreshness?: "anytime" | "day" | "month" | "year";
+                    searchFreshness?: "anytime" | "day" | "month" | "week" | "year";
                     searchSafeSearch?: 0 | 1 | 2;
                 };
                 params: {};
@@ -2368,9 +2372,11 @@ declare function routes(): {
                         followerCount: "chosen" | "followers" | "friends" | "only-me" | "public";
                         publicFollows: boolean;
                         publicFriends: boolean;
-                        searchCategory: "images" | "news" | "videos" | "web";
+                        searchCategory: "files" | "images" | "it" | "map" | "music" | "news" | "other" | "science" | "social media" | "videos" | "web";
+                        searchEnabledEngines: string[];
+                        searchDisabledEngines: string[];
                         searchLanguage: string;
-                        searchFreshness: "anytime" | "day" | "month" | "year";
+                        searchFreshness: "anytime" | "day" | "month" | "week" | "year";
                         searchSafeSearch: 0 | 1 | 2;
                     };
                     400: {
@@ -5240,15 +5246,19 @@ declare function routes(): {
                 headers: {};
                 response: {
                     200: {
-                        categories: ("images" | "news" | "videos" | "web")[];
+                        categories: ("files" | "images" | "it" | "map" | "music" | "news" | "other" | "science" | "social media" | "videos" | "web")[];
                         media: boolean;
                         languages: string[];
-                        freshness: ("anytime" | "day" | "month" | "year")[];
+                        freshness: ("anytime" | "day" | "month" | "week" | "year")[];
                         safeSearch: (0 | 1 | 2)[];
                         defaultSafeSearch: 0 | 1 | 2;
                         engines: {
                             name: string;
-                            categories: ("images" | "news" | "videos" | "web")[];
+                            defaultEnabled: boolean;
+                            available: boolean;
+                            shortcut?: string;
+                            paging: boolean;
+                            categories: ("files" | "images" | "it" | "map" | "music" | "news" | "other" | "science" | "social media" | "videos" | "web")[];
                             languages: string[];
                             language: boolean;
                             freshness: boolean;
@@ -5447,9 +5457,10 @@ declare function routes(): {
                 body: {};
                 params: {};
                 query: {
-                    category?: "images" | "news" | "videos" | "web";
+                    engines?: string;
+                    category?: "files" | "images" | "it" | "map" | "music" | "news" | "other" | "science" | "social media" | "videos" | "web";
                     language?: string;
-                    freshness?: "anytime" | "day" | "month" | "year";
+                    freshness?: "anytime" | "day" | "month" | "week" | "year";
                     safeSearch?: 0 | 1 | 2;
                     q: string;
                     page?: string | number;

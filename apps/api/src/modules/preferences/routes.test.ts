@@ -69,12 +69,12 @@ describe("private search defaults", () => {
       headers: { "content-type": "application/json", origin: WEB, cookie: "s=1" },
       body: JSON.stringify(body),
     });
-  test("roundtrips explicit Off and preserves unrelated fields across a privacy update", async () => {
+  test("roundtrips weekly freshness and explicit Off while preserving unrelated fields across a privacy update", async () => {
     const { api, stored } = app({ theme: "dark", publicFriends: true });
     expect(
       (
         await api.handle(
-          patch({ searchCategory: "news", searchLanguage: "fr", searchFreshness: "month", searchSafeSearch: 0 }),
+          patch({ searchCategory: "news", searchLanguage: "fr", searchFreshness: "week", searchSafeSearch: 0 }),
         )
       ).status,
     ).toBe(200);
@@ -82,12 +82,47 @@ describe("private search defaults", () => {
     expect(await (await api.handle(new Request("http://backend/me/preferences"))).json()).toMatchObject({
       searchCategory: "news",
       searchLanguage: "fr",
-      searchFreshness: "month",
+      searchFreshness: "week",
       searchSafeSearch: 0,
       publicFriends: true,
       followerCount: "friends",
     });
     expect(stored()).toMatchObject({ theme: "dark" });
+  });
+  test("saved source overrides roundtrip without provider access and reject overlapping edits", async () => {
+    const { api, stored } = app({ theme: "dark" });
+    expect(
+      (
+        await api.handle(
+          patch({
+            searchEnabledEngines: ["default off source"],
+            searchDisabledEngines: ["brave"],
+            searchCategory: "science",
+          }),
+        )
+      ).status,
+    ).toBe(200);
+    const saved = stored();
+    expect(await (await api.handle(new Request("http://backend/me/preferences"))).json()).toMatchObject({
+      searchEnabledEngines: ["default off source"],
+      searchDisabledEngines: ["brave"],
+      searchCategory: "science",
+    });
+    expect((await api.handle(patch({ searchEnabledEngines: ["brave"] }))).status).toBe(422);
+    expect(stored()).toEqual(saved);
+    expect((await api.handle(patch({ searchEnabledEngines: ["brave"], searchDisabledEngines: [] }))).status).toBe(200);
+    for (const names of [
+      ["brave", "brave"],
+      [""],
+      [" brave"],
+      ["brave "],
+      ["brave,ddg"],
+      ["\u0000x"],
+      ["x\n"],
+      ["x".repeat(101)],
+      Array.from({ length: 501 }, (_, n) => `engine${n}`),
+    ])
+      expect((await api.handle(patch({ searchEnabledEngines: names }))).status).toBe(422);
   });
   test("invalid search settings are refused without replacing stored data", async () => {
     const old = { searchSafeSearch: 2 };
@@ -95,7 +130,7 @@ describe("private search defaults", () => {
     for (const body of [
       { searchCategory: "maps" },
       { searchLanguage: "en&x=1" },
-      { searchFreshness: "week" },
+      { searchFreshness: "fortnight" },
       { searchSafeSearch: 3 },
       { searchSafeSearch: "0" },
     ])

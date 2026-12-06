@@ -9,6 +9,8 @@ describe("preferences", () => {
       publicFollows: false,
       publicFriends: false,
       searchCategory: "web",
+      searchEnabledEngines: [],
+      searchDisabledEngines: [],
       searchLanguage: "default",
       searchFreshness: "anytime",
       searchSafeSearch: 1,
@@ -52,8 +54,17 @@ describe("search preferences", () => {
     for (const value of [0, 1, 2] as const)
       expect(readPreferences({ searchSafeSearch: value }).searchSafeSearch).toBe(value);
     expect(
-      readPreferences({ searchCategory: "maps", searchLanguage: "en&x=1", searchFreshness: "week" }),
+      readPreferences({ searchCategory: "maps", searchLanguage: "en&x=1", searchFreshness: "fortnight" }),
     ).toMatchObject({ searchCategory: "web", searchLanguage: "default", searchFreshness: "anytime" });
+  });
+  test("source defaults are empty and malformed legacy conflicts keep the disabled choice", () => {
+    expect(readPreferences({})).toMatchObject({ searchEnabledEngines: [], searchDisabledEngines: [] });
+    expect(
+      readPreferences({
+        searchEnabledEngines: ["brave", "source", "source", "bad,source", 7],
+        searchDisabledEngines: ["brave", "brave"],
+      }),
+    ).toMatchObject({ searchEnabledEngines: ["source"], searchDisabledEngines: ["brave"] });
   });
   test("search and privacy edits preserve each other and unknown fields", () => {
     const old = {

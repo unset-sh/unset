@@ -10,7 +10,13 @@
   import { staticRoute } from "#lib/static-route.ts";
   import { page } from "$app/state";
   import { SvelteURLSearchParams } from "svelte/reactivity";
-  import { SEARCH_CATEGORIES, isSearchCategory, type SearchCategory } from "#lib/search.ts";
+  import {
+    SEARCH_CATEGORIES,
+    isSearchCategory,
+    searchCategoryFilters,
+    searchParams,
+    type SearchCategory,
+  } from "#lib/search.ts";
   import type { StaticRoute } from "#lib/static-route.ts";
 
   let { tabs }: { tabs: readonly Destination[] } = $props();
@@ -20,6 +26,13 @@
     images: "tabler:photo",
     videos: "tabler:player-play",
     news: "tabler:news",
+    map: "tabler:map",
+    music: "tabler:player-play",
+    it: "tabler:code",
+    science: "tabler:flask",
+    files: "tabler:file",
+    "social media": "tabler:users",
+    other: "tabler:dots",
   };
 
   const searchCategories = $derived.by(() => {
@@ -32,11 +45,17 @@
   });
 
   const categoryParams = (category: SearchCategory) => {
-    const params = new SvelteURLSearchParams(page.url.search);
-    const filters = page.data.filters;
-    if (filters) {
-      for (const [key, value] of Object.entries(filters)) params.set(key, String(value));
+    if (page.data.filters && page.data.filterCapabilities) {
+      const filters = searchCategoryFilters(
+        page.data.filters,
+        category,
+        page.data.filterCapabilities,
+        page.data.defaultEngines,
+      );
+      return searchParams(page.data.query ?? page.url.searchParams.get("q") ?? "", category, 1, filters);
     }
+    const params = new SvelteURLSearchParams(page.url.search);
+    params.delete("engines");
     params.set("category", category);
     params.set("page", "1");
     return params;

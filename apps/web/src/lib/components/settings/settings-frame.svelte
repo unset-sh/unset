@@ -1,41 +1,63 @@
-<!--
-  The settings frame: the settings pages in a list on
-  the left, the page beside it; on a phone the list is a row of tabs above the page. The current page is marked
-  aria-current.
--->
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import { Icon, type IconName } from "@unset-sh/ui/components/icon/index.js";
+  import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import { resolve } from "$app/paths";
-  import { staticRoute } from "#lib/static-route.ts";
   import { page } from "$app/state";
-  import type { StaticRoute } from "#lib/static-route.ts";
+  import { staticRoute } from "#lib/static-route.ts";
+  import { SETTINGS_GROUPS, SETTINGS_PAGES } from "#lib/shell/settings.ts";
 
-  type Item = Readonly<{ label: string; route: StaticRoute; icon: IconName }>;
-  let { label, pages, children }: { label: string; pages: readonly Item[]; children: Snippet } = $props();
+  let { children }: { children: Snippet } = $props();
+  const current = $derived(
+    SETTINGS_PAGES.find((item) => page.route.id === item.route || page.route.id?.startsWith(`${item.route}/`)),
+  );
+  const nested = $derived(current !== undefined && page.route.id !== current.route);
 </script>
 
-<div class="grid items-start gap-6 md:grid-cols-[13rem_minmax(0,40rem)] md:gap-10 lg:gap-16">
-  <!-- min-w-0, so on a phone a row of tabs wider than the screen scrolls by itself instead of widening the page; brand's scroll cue shows a soft edge where there is more. -->
-  <nav aria-label={label} class="min-w-0">
-    <p class="mb-3 font-mono text-xs tracking-wide text-muted-foreground uppercase max-md:hidden">{label}</p>
-    <ul
-      data-scroll-cue="x"
-      class="m-0 flex list-none gap-1 overflow-x-auto border-b p-0 md:flex-col md:overflow-visible md:border-b-0"
+<div
+  class="mx-auto grid w-full max-w-6xl items-start gap-8 md:grid-cols-[calc(var(--spacing)*56)_minmax(0,1fr)] md:gap-10 lg:gap-16"
+>
+  <nav aria-label="Settings" class="hidden min-w-0 md:block">
+    <a
+      href={resolve("/(app)/settings")}
+      class="mb-8 inline-flex min-h-10 items-center font-heading text-xl font-semibold">Settings</a
     >
-      {#each pages as item (item.route)}
-        <li class="m-0 shrink-0">
-          <a
-            href={resolve(...staticRoute(item.route))}
-            aria-current={page.route.id === item.route ? "page" : undefined}
-            data-role="nav-link"
-            class="-mb-px flex min-h-10 items-center gap-2.5 border-b-2 border-transparent px-3 text-sm font-medium text-muted-foreground hover:bg-accent hover:text-foreground aria-[current=page]:border-foreground aria-[current=page]:bg-accent aria-[current=page]:text-foreground pointer-coarse:min-h-11 md:mb-0 md:rounded-s-none md:rounded-e-md md:border-s-2 md:border-b-0 md:aria-[current=page]:font-semibold"
-          >
-            <Icon name={item.icon} size={16} />{item.label}
-          </a>
-        </li>
+    <div class="flex flex-col gap-7">
+      {#each SETTINGS_GROUPS as group (group.label)}
+        <div class="flex flex-col gap-2">
+          <p class="px-3 text-xs font-medium text-muted-foreground">{group.label}</p>
+          <ul class="m-0 flex list-none flex-col gap-1 p-0">
+            {#each group.pages as item (item.route)}
+              <li>
+                <a
+                  href={resolve(...staticRoute(item.route))}
+                  aria-current={current?.route === item.route ? "page" : undefined}
+                  data-role="nav-link"
+                  class="flex min-h-11 items-center gap-3 rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground aria-[current=page]:bg-accent aria-[current=page]:font-semibold aria-[current=page]:text-foreground"
+                >
+                  <Icon name={item.icon} size={20} />{item.label}
+                </a>
+              </li>
+            {/each}
+          </ul>
+        </div>
       {/each}
-    </ul>
+    </div>
   </nav>
-  <div class="grid min-w-0 gap-6">{@render children()}</div>
+  <div class="flex min-w-0 flex-col gap-8">
+    {#if current}
+      <a
+        href={resolve("/(app)/settings")}
+        class="inline-flex min-h-11 w-fit items-center gap-2 text-sm text-muted-foreground hover:text-foreground md:hidden"
+      >
+        <Icon name="tabler:arrow-left" size={20} />All settings
+      </a>
+      {#if !nested}
+        <header class="flex flex-col gap-2">
+          <h1 class="font-heading text-2xl font-semibold tracking-tight">{current.label}</h1>
+          <p class="max-w-prose text-sm leading-relaxed text-muted-foreground">{current.description}</p>
+        </header>
+      {/if}
+    {/if}
+    <div class="flex min-w-0 flex-col gap-6">{@render children()}</div>
+  </div>
 </div>

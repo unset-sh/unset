@@ -117,6 +117,8 @@ export type Preferences = {
   readonly searchCategory: SearchCategory;
   readonly searchLanguage: string;
   readonly searchFreshness: SearchFilters["freshness"];
+  readonly searchEnabledEngines: string[];
+  readonly searchDisabledEngines: string[];
   readonly searchSafeSearch: SearchFilters["safeSearch"];
   readonly friendRequests: "anyone" | "followers" | "nobody";
   readonly followerCount: "public" | "followers" | "friends" | "chosen" | "only-me";

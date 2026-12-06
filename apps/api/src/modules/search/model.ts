@@ -2,10 +2,23 @@
 import { t } from "elysia";
 import { Problem } from "../../server/problem.ts";
 import { closed } from "../../server/schema.ts";
-import { MAX_PEOPLE, MAX_QUERY, MAX_RESULTS } from "./service.ts";
+import {
+  MAX_PEOPLE,
+  MAX_QUERY,
+  MAX_RESULTS,
+  MAX_SEARCH_ENGINES,
+  MAX_SEARCH_ENGINE_NAME,
+  SEARCH_CATEGORIES,
+} from "./service.ts";
 
-export const SearchCategory = t.Union([t.Literal("web"), t.Literal("images"), t.Literal("videos"), t.Literal("news")]);
-export const SearchFreshness = t.Union([t.Literal("anytime"), t.Literal("day"), t.Literal("month"), t.Literal("year")]);
+export const SearchCategory = t.UnionEnum(SEARCH_CATEGORIES);
+export const SearchFreshness = t.Union([
+  t.Literal("anytime"),
+  t.Literal("day"),
+  t.Literal("week"),
+  t.Literal("month"),
+  t.Literal("year"),
+]);
 export const SafeSearch = t.Union([t.Literal(0), t.Literal(1), t.Literal(2)]);
 export const SearchLanguage = t.String({
   minLength: 2,
@@ -14,25 +27,30 @@ export const SearchLanguage = t.String({
 });
 export const SearchEngine = closed({
   name: t.String({ minLength: 1, maxLength: 100 }),
-  categories: t.Array(SearchCategory, { maxItems: 4 }),
+  defaultEnabled: t.Boolean(),
+  available: t.Boolean(),
+  shortcut: t.Optional(t.String({ minLength: 1, maxLength: 100 })),
+  paging: t.Boolean(),
+  categories: t.Array(SearchCategory, { maxItems: SEARCH_CATEGORIES.length }),
   languages: t.Array(SearchLanguage, { maxItems: 1000 }),
   language: t.Boolean(),
   freshness: t.Boolean(),
   safeSearch: t.Boolean(),
 });
 export const SearchCapabilities = closed({
-  categories: t.Array(SearchCategory, { maxItems: 4 }),
+  categories: t.Array(SearchCategory, { maxItems: SEARCH_CATEGORIES.length }),
   media: t.Boolean(),
   languages: t.Array(SearchLanguage, { maxItems: 1000 }),
-  freshness: t.Array(SearchFreshness, { maxItems: 4 }),
+  freshness: t.Array(SearchFreshness, { maxItems: 5 }),
   safeSearch: t.Array(SafeSearch, { maxItems: 3 }),
   defaultSafeSearch: SafeSearch,
-  engines: t.Array(SearchEngine, { maxItems: 100 }),
+  engines: t.Array(SearchEngine, { maxItems: MAX_SEARCH_ENGINES }),
 });
 export const SearchMediaQuery = t.Object({ path: t.String({ minLength: 1, maxLength: 8192 }) });
 export const SearchMedia = t.ArrayBuffer();
 
 export const WebSearchQuery = t.Object({
+  engines: t.Optional(t.String({ minLength: 1, maxLength: MAX_SEARCH_ENGINES * (MAX_SEARCH_ENGINE_NAME + 1) - 1 })),
   category: t.Optional(SearchCategory),
   language: t.Optional(SearchLanguage),
   freshness: t.Optional(SearchFreshness),

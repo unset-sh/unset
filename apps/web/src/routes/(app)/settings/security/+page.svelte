@@ -168,10 +168,9 @@
 <svelte:head><title>Security · Unset</title></svelte:head>
 
 <ConfirmDialog bind:this={confirmDialog} methods={data.confirm} />
-<h1 class="sr-only">Security</h1>
 <Card.Root class="w-full" role="region" aria-labelledby="passkeys-title">
   <Card.Header>
-    <Card.Title><h2 id="passkeys-title">Passkeys and security keys</h2></Card.Title>
+    <Card.Title><h2 id="passkeys-title">Account passkeys and security keys</h2></Card.Title>
     <Card.Description>
       A passkey confirms it's you with your face, a fingerprint or a PIN. It can live in your phone, your computer or a
       password manager. A security key is a small device you plug in or tap. Both work only on unset.sh, and we keep no
@@ -269,6 +268,8 @@
   </Card.Footer>
 </Card.Root>
 
+<ConfirmMethods methods={data.confirm} {ask} />
+
 {#if data.shell.chat !== null}
   <Card.Root class="w-full" role="region" aria-labelledby="chat-passkeys-title">
     <Card.Header>
@@ -334,29 +335,34 @@
       <p role="status" class="empty:hidden mt-4">{form?.chatRemoved ? "Chat passkey removed." : ""}</p>
       <form method="POST" action="?/removeChat" hidden bind:this={removeChatForm} use:enhance={removedChat}></form>
     </Card.Content>
-    <Card.Footer class="flex flex-col items-start gap-2">
-      <Button variant="outline" href="{data.shell.chat}/setup?step=new-key&return=/settings/security"
-        ><Icon name="tabler:key" size={16} />Get a new recovery key</Button
-      >
-      <p class="m-0 text-sm text-muted-foreground">
-        A new key locks every chat passkey again with it. Your old key stops unlocking chat, but it still opens the
-        messages it locked.
-      </p>
-      <Button variant="outline" href="{data.shell.chat}/setup?step=old-key&return=/settings/security"
-        ><Icon name="tabler:key" size={16} />Unlock older messages with an old recovery key</Button
-      >
-      <Button variant="outline" href="/settings/security/message-history"
-        ><Icon name="delete" size={16} />Delete my message history</Button
-      >
-      <p class="m-0 text-sm text-muted-foreground">
-        Older messages stay readable with the old recovery key they were locked under. Deleting your message history
-        removes them for good.
-      </p>
-    </Card.Footer>
+  </Card.Root>
+
+  <Card.Root class="w-full" role="region" aria-labelledby="recovery-title">
+    <Card.Header>
+      <Card.Title><h2 id="recovery-title">Chat recovery</h2></Card.Title>
+      <Card.Description>Your recovery key is the backup for your encrypted messages.</Card.Description>
+    </Card.Header>
+    <Card.Content class="flex flex-col gap-6">
+      <div class="flex flex-col items-start gap-3">
+        <p class="text-sm text-muted-foreground">
+          A new key locks every chat passkey again with it. Your old key stops unlocking chat, but it still opens the
+          messages it locked.
+        </p>
+        <Button variant="outline" href="{data.shell.chat}/setup?step=new-key&return=/settings/security">
+          <Icon name="tabler:key" size={16} />Get a new recovery key
+        </Button>
+      </div>
+      <div class="flex flex-col items-start gap-3">
+        <p class="text-sm text-muted-foreground">
+          Use a previous recovery key to open the older messages it protected.
+        </p>
+        <Button variant="outline" href="{data.shell.chat}/setup?step=old-key&return=/settings/security">
+          <Icon name="tabler:key" size={16} />Unlock older messages
+        </Button>
+      </div>
+    </Card.Content>
   </Card.Root>
 {/if}
-
-<ConfirmMethods methods={data.confirm} {ask} />
 
 <Card.Root class="w-full" role="region" aria-labelledby="devices-title">
   <Card.Header>
@@ -414,6 +420,23 @@
     <p role="status" class="empty:hidden mt-4">{form?.ended ? "That browser is signed out." : ""}</p>
   </Card.Content>
 </Card.Root>
+
+{#if data.shell.chat !== null}
+  <Card.Root class="w-full" role="region" aria-labelledby="message-history-title">
+    <Card.Header>
+      <Card.Title><h2 id="message-history-title">Delete message history</h2></Card.Title>
+      <Card.Description>
+        Permanently delete the old messages kept for old recovery keys, and every photo and file you sent. You can
+        review what will be removed before confirming.
+      </Card.Description>
+    </Card.Header>
+    <Card.Footer>
+      <Button variant="outline" href="/settings/security/message-history">
+        <Icon name="delete" size={16} />Review message history deletion
+      </Button>
+    </Card.Footer>
+  </Card.Root>
+{/if}
 
 <AlertDialog.Root
   open={removing !== null && !confirming}

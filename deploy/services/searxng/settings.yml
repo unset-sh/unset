@@ -1,25 +1,22 @@
 # SearXNG settings for unset (https://docs.searxng.org/admin/settings/index.html). Anything not named here keeps
 # SearXNG's default.
-use_default_settings:
-  engines:
-    keep_only:
-      - duckduckgo
-      - brave
-      - mojeek
-      - wikipedia
-      - duckduckgo images
-      - duckduckgo videos
-      - duckduckgo news
-      - brave.images
-      - brave.videos
-      - brave.news
+use_default_settings: true
 
-# Native engine categories; the application labels general as Web. No unsupported More tabs.
+# Load the pinned native catalog. Disabled engines remain opt-in; inactive engines and engines whose
+# setup is incomplete remain unavailable. The application reads the loaded catalog from native /config.
+# Native engine categories; the application labels general as Web.
 categories_as_tabs:
   general:
   images:
   videos:
   news:
+  map:
+  music:
+  it:
+  science:
+  files:
+  social media:
+  other:
 
 general:
   instance_name: unset
@@ -48,7 +45,7 @@ outgoing:
   request_timeout: 3.0
   max_request_timeout: 4.0
 
-# SearXNG ships these two switched off; keep_only above does not switch them on.
+# Preserve Unset's existing overrides; other engines keep the pinned upstream defaults.
 engines:
   - name: brave
     disabled: false

@@ -15,17 +15,31 @@ vi.mock("#lib/server/compose.ts", () => ({ services: vi.fn() }));
 vi.mock("$app/paths", () => ({ resolve: (route: string) => route.replace("/(app)", "") }));
 const filterCaps = {
   languages: ["en", "fr"],
-  freshness: ["anytime", "day", "month", "year"],
+  freshness: ["anytime", "day", "week", "month", "year"],
   safeSearch: [0, 1, 2],
   defaultSafeSearch: 1,
   engines: [
     {
       name: "brave",
+      defaultEnabled: true,
+      available: true,
+      paging: true,
       categories: ["web", "news"],
       languages: ["en", "fr"],
       language: true,
       freshness: true,
       safeSearch: true,
+    },
+    {
+      name: "duckduckgo images",
+      categories: ["images", "videos"],
+      languages: ["en", "fr"],
+      language: true,
+      freshness: false,
+      safeSearch: true,
+      defaultEnabled: true,
+      available: true,
+      paging: true,
     },
   ],
 };
@@ -59,6 +73,8 @@ describe("search page load", () => {
         searchLanguage: "default",
         searchFreshness: "anytime",
         searchSafeSearch: 1,
+        searchEnabledEngines: [],
+        searchDisabledEngines: [],
       },
     });
     searchCapabilities.mockResolvedValue({
@@ -107,7 +123,7 @@ describe("search page load", () => {
   test("canonicalizes omitted options before search and preserves explicit zero", async () => {
     await expect(load(event("q=garden&safeSearch=0"))).rejects.toMatchObject({
       status: 307,
-      location: "/search?q=garden&category=web&page=1&language=default&freshness=anytime&safeSearch=0",
+      location: "/search?q=garden&category=web&page=1&language=default&freshness=anytime&safeSearch=0&engines=brave",
     });
     expect(searchWeb).not.toHaveBeenCalled();
     await load(event("q=garden&category=news&page=3&language=fr&freshness=month&safeSearch=0"));
@@ -116,7 +132,7 @@ describe("search page load", () => {
       "garden",
       3,
       "news",
-      { language: "fr", freshness: "month", safeSearch: 0 },
+      { language: "fr", freshness: "month", safeSearch: 0, engines: ["brave"] },
     ]);
   });
   test("invalid filters produce a recoverable filter error without provider call", async () => {
@@ -139,11 +155,18 @@ describe("search page load", () => {
   test("saved defaults win over instance values while explicit URL values win over saved", async () => {
     searchPreferences.mockResolvedValue({
       ok: true,
-      preferences: { searchCategory: "news", searchLanguage: "fr", searchFreshness: "month", searchSafeSearch: 2 },
+      preferences: {
+        searchCategory: "news",
+        searchLanguage: "fr",
+        searchFreshness: "month",
+        searchSafeSearch: 2,
+        searchEnabledEngines: [],
+        searchDisabledEngines: [],
+      },
     });
     await expect(load(event("q=garden"))).rejects.toMatchObject({
       status: 307,
-      location: "/search?q=garden&category=news&page=1&language=fr&freshness=month&safeSearch=2",
+      location: "/search?q=garden&category=news&page=1&language=fr&freshness=month&safeSearch=2&engines=brave",
     });
     expect(searchWeb).not.toHaveBeenCalled();
     const explicit = await load(event("q=garden&category=web&page=1&language=default&freshness=anytime&safeSearch=0"));
@@ -165,7 +188,14 @@ describe("search page load", () => {
   test("capability outage cannot submit unresolved defaults and recovery keeps saved Strict", async () => {
     searchPreferences.mockResolvedValue({
       ok: true,
-      preferences: { searchCategory: "web", searchLanguage: "fr", searchFreshness: "month", searchSafeSearch: 2 },
+      preferences: {
+        searchCategory: "web",
+        searchLanguage: "fr",
+        searchFreshness: "month",
+        searchSafeSearch: 2,
+        searchEnabledEngines: [],
+        searchDisabledEngines: [],
+      },
     });
     searchCapabilities.mockResolvedValueOnce({ ok: false, code: "search.unavailable" });
     expect(await load(event("q=garden"))).toMatchObject({ searchReady: false, results: null });
@@ -178,5 +208,32 @@ describe("search page load", () => {
       searchReady: true,
       filters: { safeSearch: 2 },
     });
+  });
+  test("saved source opt-outs never broaden silently and explicit sources override them for one search", async () => {
+    searchPreferences.mockResolvedValue({
+      ok: true,
+      preferences: {
+        searchCategory: "web",
+        searchLanguage: "default",
+        searchFreshness: "anytime",
+        searchSafeSearch: 1,
+        searchEnabledEngines: [],
+        searchDisabledEngines: ["brave"],
+      },
+    });
+    const base = "q=%21wikipedia+%3Afr+Paris&category=web&page=1&language=default&freshness=anytime&safeSearch=1";
+    expect(await load(event(base))).toMatchObject({
+      results: null,
+      searchReady: false,
+      filters: { engines: [] },
+      filterError: expect.any(String),
+    });
+    expect(searchWeb).not.toHaveBeenCalled();
+    expect(await load(event(base + "&engines=brave"))).toMatchObject({
+      query: "!wikipedia :fr Paris",
+      searchReady: true,
+      filters: { engines: ["brave"] },
+    });
+    expect(searchWeb.mock.calls[0]?.[3]).toBe("!wikipedia :fr Paris");
   });
 });

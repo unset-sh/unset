@@ -39,7 +39,7 @@ export function preferencesRoutes({ sessions, preferences, authorizer }: Prefere
             "field, means the lexicon's default: anyone may send a friend request, the " +
             "follower count is shown to the member alone, and follows and friendships stay private. " +
             "Search defaults are Web, instance language, Anytime and Moderate. Malformed present SafeSearch values read as Strict. " +
-            "Search requests can override these defaults without saving them.",
+            "Source overrides start empty; native defaults plus enabled overrides minus disabled overrides determine sources. Disabled overrides take precedence. Search requests can override these defaults without saving them.",
           tags: ["preferences"],
         },
       },
@@ -79,6 +79,7 @@ export function preferencesRoutes({ sessions, preferences, authorizer }: Prefere
       async ({ session, body, status }) => {
         const result = await preferences.edit(session.did, body);
         if (result.ok) return result.preferences;
+        if (result.reason === "invalid_request") return status(422, problem(422, "invalid_request"));
         const { reason } = result;
         switch (reason) {
           case "session_ended":

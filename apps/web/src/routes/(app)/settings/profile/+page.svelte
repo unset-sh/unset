@@ -40,7 +40,7 @@
 
 <Card.Root class="w-full" role="region" aria-labelledby="profile-title">
   <Card.Header>
-    <Card.Title><h1 id="profile-title">{data.profile?.displayName ?? "Your profile"}</h1></Card.Title>
+    <Card.Title><h2 id="profile-title">{data.profile?.displayName ?? "Your profile"}</h2></Card.Title>
     {#if data.profile !== null}
       <Card.Description>
         {#if data.profile.handle !== undefined}@{data.profile.handle}{:else}Your handle could not be confirmed.{/if}

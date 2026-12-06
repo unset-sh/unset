@@ -53,7 +53,19 @@ type Main = {
   /**
    * The default search category. Absent or unknown means web. Availability depends on the configured search instance.
    */
-  searchCategory?: 'web' | 'images' | 'videos' | 'news' | l.UnknownString
+  searchCategory?:
+    | 'web'
+    | 'images'
+    | 'videos'
+    | 'news'
+    | 'map'
+    | 'music'
+    | 'it'
+    | 'science'
+    | 'files'
+    | 'social media'
+    | 'other'
+    | l.UnknownString
 
   /**
    * The default search language tag, or default to use the search instance language. Absent or malformed means default; an unavailable language requires the member to choose another.
@@ -63,12 +75,23 @@ type Main = {
   /**
    * The default search time range. Absent or unknown means anytime. Engine support varies.
    */
-  searchFreshness?: 'anytime' | 'day' | 'month' | 'year' | l.UnknownString
+  searchFreshness?:
+    'anytime' | 'day' | 'week' | 'month' | 'year' | l.UnknownString
 
   /**
    * Default search filtering: 0 off, 1 moderate, 2 strict. Absent means 1. Readers treat an invalid present value as 2 rather than weakening filtering. Explicit request options override this preference.
    */
   searchSafeSearch?: number
+
+  /**
+   * Canonical search engine names enabled in addition to the search instance's defaults. Absent or empty adds no overrides. Only engines available from the instance may be selected. A name also listed in searchDisabledEngines remains disabled.
+   */
+  searchEnabledEngines?: string[]
+
+  /**
+   * Canonical search engine names disabled from the search instance's defaults. Absent or empty adds no overrides. A disabled name takes precedence over the same name in searchEnabledEngines.
+   */
+  searchDisabledEngines?: string[]
 }
 
 export type { Main }
@@ -110,7 +133,19 @@ const main = /*#__PURE__*/ l.record<'literal:self', Main>(
     searchCategory: /*#__PURE__*/ l.optional(
       /*#__PURE__*/ l.string<{
         maxLength: 32
-        knownValues: ['web', 'images', 'videos', 'news']
+        knownValues: [
+          'web',
+          'images',
+          'videos',
+          'news',
+          'map',
+          'music',
+          'it',
+          'science',
+          'files',
+          'social media',
+          'other',
+        ]
       }>({ maxLength: 32 }),
     ),
     searchLanguage: /*#__PURE__*/ l.optional(
@@ -119,11 +154,23 @@ const main = /*#__PURE__*/ l.record<'literal:self', Main>(
     searchFreshness: /*#__PURE__*/ l.optional(
       /*#__PURE__*/ l.string<{
         maxLength: 32
-        knownValues: ['anytime', 'day', 'month', 'year']
+        knownValues: ['anytime', 'day', 'week', 'month', 'year']
       }>({ maxLength: 32 }),
     ),
     searchSafeSearch: /*#__PURE__*/ l.optional(
       /*#__PURE__*/ l.integer({ minimum: 0, maximum: 2 }),
+    ),
+    searchEnabledEngines: /*#__PURE__*/ l.optional(
+      /*#__PURE__*/ l.array(
+        /*#__PURE__*/ l.string({ minLength: 1, maxLength: 100 }),
+        { maxLength: 500 },
+      ),
+    ),
+    searchDisabledEngines: /*#__PURE__*/ l.optional(
+      /*#__PURE__*/ l.array(
+        /*#__PURE__*/ l.string({ minLength: 1, maxLength: 100 }),
+        { maxLength: 500 },
+      ),
     ),
   }),
 )

@@ -4,6 +4,13 @@ export const SEARCH_CATEGORIES = {
   images: "Images",
   videos: "Videos",
   news: "News",
+  map: "Maps",
+  music: "Music",
+  it: "IT",
+  science: "Science",
+  files: "Files",
+  "social media": "Social",
+  other: "Other",
 } as const;
 export type SearchCategory = keyof typeof SEARCH_CATEGORIES;
 export const isSearchCategory = (value: string): value is SearchCategory => Object.hasOwn(SEARCH_CATEGORIES, value);
@@ -11,6 +18,7 @@ export const isSearchCategory = (value: string): value is SearchCategory => Obje
 export const SEARCH_FRESHNESS = {
   anytime: "Anytime",
   day: "Past day",
+  week: "Past week",
   month: "Past month",
   year: "Past year",
 } as const;
@@ -18,7 +26,12 @@ export type SearchFreshness = keyof typeof SEARCH_FRESHNESS;
 export const isSearchFreshness = (value: string): value is SearchFreshness => Object.hasOwn(SEARCH_FRESHNESS, value);
 export const SEARCH_SAFE_SEARCH = ["Off", "Moderate", "Strict"] as const;
 export type SearchSafeSearch = 0 | 1 | 2;
-export type SearchFilters = { language: string; freshness: SearchFreshness; safeSearch: SearchSafeSearch };
+export type SearchFilters = {
+  language: string;
+  freshness: SearchFreshness;
+  safeSearch: SearchSafeSearch;
+  engines?: string[];
+};
 export const NEUTRAL_SEARCH_FILTERS: SearchFilters = { language: "default", freshness: "anytime", safeSearch: 1 };
 export type SearchCapabilities = {
   categories: SearchCategory[];
@@ -34,12 +47,16 @@ export type SearchCapabilities = {
     language: boolean;
     freshness: boolean;
     safeSearch: boolean;
+    defaultEnabled: boolean;
+    available: boolean;
+    paging: boolean;
+    shortcut?: string;
   }[];
 };
 
 /** Explicit neutral values are intentional: clearing a temporary filter must override future saved defaults. */
 export function searchParams(query: string, category: string, page: number, filters: SearchFilters): URLSearchParams {
-  return new URLSearchParams({
+  const params = new URLSearchParams({
     q: query,
     category,
     page: String(page),
@@ -47,6 +64,9 @@ export function searchParams(query: string, category: string, page: number, filt
     freshness: filters.freshness,
     safeSearch: String(filters.safeSearch),
   });
+  if (filters.engines?.length === 0) params.append("engines", "");
+  else for (const engine of filters.engines ?? []) params.append("engines", engine);
+  return params;
 }
 
 export function searchLanguageLabel(language: string): string {
@@ -60,4 +80,25 @@ export function searchLanguageLabel(language: string): string {
 
 export function searchFilterSummary(filters: SearchFilters): string {
   return `${searchLanguageLabel(filters.language)} · ${SEARCH_FRESHNESS[filters.freshness]} · ${SEARCH_SAFE_SEARCH[filters.safeSearch]} SafeSearch`;
+}
+
+/** Engine names are category-specific. Keep compatible selections; otherwise start with all sources. */
+export function searchCategoryFilters(
+  filters: SearchFilters,
+  category: SearchCategory,
+  capabilities: SearchCapabilities,
+  defaults?: readonly string[],
+): SearchFilters {
+  const { engines, ...rest } = filters;
+  if (
+    engines === undefined ||
+    (defaults !== undefined && engines.length === defaults.length && engines.every((name) => defaults.includes(name)))
+  )
+    return rest;
+  const compatible = engines.filter((name) =>
+    capabilities.engines.some(
+      (engine) => engine.name === name && engine.available && engine.categories.includes(category),
+    ),
+  );
+  return compatible.length ? { ...rest, engines: compatible } : rest;
 }
