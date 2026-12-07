@@ -27,11 +27,11 @@ export type Preferences = {
   readonly searchLanguage: string;
   readonly searchFreshness: "anytime" | "day" | "week" | "month" | "year";
   readonly searchSafeSearch: 0 | 1 | 2;
-  readonly searchPictures: (typeof SEARCH_PICTURES)[number];
+  readonly externalContent: (typeof EXTERNAL_CONTENT)[number];
 };
 
-/** Whether search results' pictures load straight from the sites that host them: never, on request, or always. */
-export const SEARCH_PICTURES = ["never", "click", "always"] as const;
+/** Whether content served by another site loads for the member: never, on their click each time, or always. */
+export const EXTERNAL_CONTENT = ["never", "click", "always"] as const;
 
 const field = (stored: unknown, key: string): unknown =>
   typeof stored === "object" && stored !== null && !Array.isArray(stored)
@@ -89,7 +89,7 @@ export function readPreferences(stored: unknown): Preferences {
     // Old records use Moderate; malformed present values fail toward Strict, never weaker filtering.
     searchSafeSearch:
       safeSearch === undefined ? 1 : safeSearch === 0 || safeSearch === 1 || safeSearch === 2 ? safeSearch : 2,
-    searchPictures: oneOf(field(stored, "searchPictures"), SEARCH_PICTURES, "never"),
+    externalContent: oneOf(field(stored, "externalContent"), EXTERNAL_CONTENT, "click"),
   };
 }
 

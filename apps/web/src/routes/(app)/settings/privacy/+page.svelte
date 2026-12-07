@@ -29,6 +29,11 @@
     { value: "chosen", label: "Close friends" },
     { value: "only-me", label: "Only me" },
   ] as const;
+  const EXTERNAL_CONTENT = [
+    { value: "click", label: "Click to load", description: "Each time, you choose to show it." },
+    { value: "always", label: "Always", description: "It shows at once." },
+    { value: "never", label: "Never", description: "It never shows." },
+  ] as const;
   const row =
     "flex min-h-12 cursor-pointer items-center gap-3 rounded-lg border px-4 py-3 has-checked:border-foreground has-focus-visible:ring-2 has-focus-visible:ring-ring";
   const error = $derived(form && "error" in form ? (form.error ?? null) : data.error);
@@ -190,6 +195,53 @@
     </Card.Content>
     {#if data.connections !== null}
       <Card.Footer><Button type="submit" form="connections-form">Save</Button></Card.Footer>
+    {/if}
+  </Card.Root>
+
+  <Card.Root class="w-full" role="region" aria-labelledby="external-title">
+    <Card.Header>
+      <Card.Title><h2 id="external-title">Content from other sites</h2></Card.Title>
+      <Card.Description
+        >Unset loads what it serves itself as usual. Content another site serves, such as pictures in search results,
+        tells that site your address and that you saw it.</Card.Description
+      >
+    </Card.Header>
+    <Card.Content>
+      {#if data.externalContent === null}
+        <p role="status" class="text-muted-foreground text-sm">{data.listsError}</p>
+      {:else}
+        <form method="POST" action="?/external" id="external-form" class="grid gap-6">
+          <input type="hidden" name="externalContentWas" value={data.externalContent} />
+          <fieldset class="m-0 grid gap-3 border-0 p-0">
+            <legend class="mb-3 text-sm font-medium">Load content from other sites</legend>
+            {#each EXTERNAL_CONTENT as choice (choice.value)}
+              <label class={row}>
+                <input
+                  type="radio"
+                  name="externalContent"
+                  value={choice.value}
+                  checked={data.externalContent === choice.value}
+                  class="size-5 shrink-0 accent-foreground"
+                />
+                <span class="grid gap-0.5"
+                  ><span class="font-medium">{choice.label}</span><span class="text-muted-foreground text-sm"
+                    >{choice.description}</span
+                  ></span
+                >
+              </label>
+            {/each}
+          </fieldset>
+          {#if form && "externalError" in form && form.externalError}
+            <Alert.Root variant="destructive" role="alert"
+              ><Alert.Description>{form.externalError}</Alert.Description></Alert.Root
+            >
+          {/if}
+          {#if form && "externalSaved" in form && form.externalSaved}<p role="status">Saved.</p>{/if}
+        </form>
+      {/if}
+    </Card.Content>
+    {#if data.externalContent !== null}
+      <Card.Footer><Button type="submit" form="external-form">Save</Button></Card.Footer>
     {/if}
   </Card.Root>
 

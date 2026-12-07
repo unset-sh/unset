@@ -116,7 +116,7 @@ export type ListedMember = { readonly did: string; readonly handle?: string };
 export type Preferences = {
   readonly searchCategory: SearchCategory;
   /** Whether results' pictures load straight from the sites that host them: never, on request, or always. */
-  readonly searchPictures: "never" | "click" | "always";
+  readonly externalContent: "never" | "click" | "always";
   readonly searchLanguage: string;
   readonly searchFreshness: SearchFilters["freshness"];
   readonly searchEnabledEngines: string[];
