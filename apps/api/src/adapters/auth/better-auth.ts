@@ -4,6 +4,7 @@
 // session token in its own cookie and sends it as `Authorization: Bearer`; Better Auth's cookies never leave backend.
 // Every option below that has a default is set anyway, so an upgrade or an environment variable cannot change it
 // (better-auth 1.7.25 dist/context/create-context.mjs; @better-auth/core dist/types/init-options.d.mts).
+import { createHash } from "node:crypto";
 import { passkey } from "@better-auth/passkey";
 import { betterAuth } from "better-auth";
 import { APIError, getSessionFromCtx } from "better-auth/api";
@@ -50,6 +51,12 @@ export const confirmedBy = (userId: string, method: "passkey" | "code"): string 
   method === "passkey" ? `${userId} passkey` : userId;
 /** The email code sent to this session, hashed, with its failed tries (confirmations.ts). */
 export const emailCodeKey = (sessionId: string) => `email-code:${sessionId}`;
+/**
+ * The email codes sent to one address for one feature today (confirmations.ts), under the address's hash: never the
+ * address itself, and not the member's, so a second account cannot reset it.
+ */
+export const codeMailKey = (feature: string, email: string) =>
+  `code-mail:${feature}:${createHash("sha256").update(email.trim().toLowerCase()).digest("hex")}`;
 /** A member's failed code tries across every code method, for the lockout (confirmations.ts). */
 export const codeFailuresKey = (userId: string) => `code-failures:${userId}`;
 /** The authenticator codes the member confirmed with lately, hashed, so none confirms twice (confirmations.ts). */

@@ -273,6 +273,7 @@ describe("backend security", () => {
     expect(seen[0]?.headers.has("cookie")).toBe(false);
     for (const [status, code, expected] of [
       [429, "too_soon", "security.too_soon"],
+      [429, "daily_limit", "security.daily_limit"],
       [503, "mail_failed", "security.mail_failed"],
     ] as const) {
       expect(

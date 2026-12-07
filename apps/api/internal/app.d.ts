@@ -4710,7 +4710,7 @@ declare function routes(): {
                         type: "about:blank";
                         title: "Too Many Requests";
                         status: 429;
-                        code: "too_soon";
+                        code: "daily_limit" | "too_soon";
                     };
                     500: {
                         type: "about:blank";
@@ -5060,7 +5060,7 @@ declare function routes(): {
                         type: "about:blank";
                         title: "Too Many Requests";
                         status: 429;
-                        code: "too_soon";
+                        code: "daily_limit" | "too_soon";
                     };
                     500: {
                         type: "about:blank";

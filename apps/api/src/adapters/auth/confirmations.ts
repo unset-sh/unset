@@ -15,6 +15,7 @@ import type { CodeAttempts } from "./code-attempts.ts";
 import {
   CHAT_RESET_S,
   chatResetKey,
+  codeMailKey,
   confirmedBy,
   emailCodeKey,
   FIRST_PASSKEY_SIGN_IN_S,
@@ -31,6 +32,9 @@ const LOCK_S = 15 * 60;
 const EMAIL_CODE_S = 10 * 60;
 const EMAIL_RESEND_S = 60;
 const EMAIL_CODE_TRIES = 5;
+/** One address gets at most five codes a day for each feature that sends them, whichever accounts ask. */
+const EMAIL_CODES_A_DAY = 5;
+const DAY_S = 24 * 60 * 60;
 const MAIL_DEADLINE_MS = 10_000;
 /** The plugin accepts a code one 30 s step either side of now, so a code lives 90 s and at most three live at once. */
 const TOTP_LIVE_S = 90;
@@ -182,12 +186,20 @@ export function createConfirmations(
     return sent === "sent" ? "sent" : "mail_failed";
   }
 
-  /** Sends a new code for `purpose`, replacing any code this session had, unless that one went out under a minute ago. */
+  /**
+   * Sends a new code for `purpose`, replacing any code this session had, unless that one went out under a minute ago
+   * or the address already had its codes for `purpose` today.
+   */
   async function sendEmailCode(found: Found, email: string, purpose: EmailCode["purpose"]) {
+    const sends = codeMailKey(purpose, email);
+    if (!(await attempts.spend(sends, EMAIL_CODES_A_DAY, DAY_S))) return "daily_limit" as const;
     const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
     const value: EmailCode = { hash: sha256(code).toString("hex"), tries: 0, purpose, email };
     const key = emailCodeKey(found.session.id);
-    if (!(await attempts.replace(key, JSON.stringify(value), EMAIL_CODE_S, EMAIL_RESEND_S))) return "too_soon" as const;
+    if (!(await attempts.replace(key, JSON.stringify(value), EMAIL_CODE_S, EMAIL_RESEND_S))) {
+      await attempts.refund(sends);
+      return "too_soon" as const;
+    }
     return mail(email, code);
   }
 

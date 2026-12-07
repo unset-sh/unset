@@ -90,6 +90,8 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "security.locked": "Too many codes didn't work. Wait 15 minutes, then try again.",
   "security.busy": "That's a lot of security changes in a short time. Wait a minute, then try again.",
   "security.too_soon": "A code was just sent. Check your email, or ask for a new one in a minute.",
+  "security.daily_limit":
+    "This address has had five codes today, so no more are sent until tomorrow. Use the newest code, or another way to confirm.",
   "security.already_set": "You already have an authenticator app. Remove it first to connect another.",
   "security.method_missing": "That way to confirm isn't set up on your account.",
   "security.mail_unavailable": "Unset can't send email right now. Use another way to confirm.",
