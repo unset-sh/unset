@@ -49,19 +49,21 @@
 </script>
 
 {#if inline}
-  <Card.Root class="w-full max-w-md basis-full" role="region" aria-labelledby="confirm-{key}-title">
-    <form method="POST" {action} class="contents">
-      {@render fields?.()}
-      <Card.Header>
-        <Card.Title id="confirm-{key}-title">{title}</Card.Title>
-        <Card.Description>{description}</Card.Description>
-      </Card.Header>
-      <Card.Footer class="flex flex-wrap gap-2">
-        <Button type="submit" variant="destructive">{confirmLabel}</Button>
-        <Button href={withoutConfirm(page.url)} variant="outline">{cancelLabel}</Button>
-      </Card.Footer>
-    </form>
-  </Card.Root>
+  <div class="order-last flex basis-full justify-end" data-confirm-inline>
+    <Card.Root class="w-full max-w-md" role="region" aria-labelledby="confirm-{key}-title">
+      <form method="POST" {action} class="contents">
+        {@render fields?.()}
+        <Card.Header>
+          <Card.Title id="confirm-{key}-title">{title}</Card.Title>
+          <Card.Description>{description}</Card.Description>
+        </Card.Header>
+        <Card.Footer class="flex flex-wrap gap-2">
+          <Button type="submit" variant="destructive">{confirmLabel}</Button>
+          <Button href={withoutConfirm(page.url)} variant="outline">{cancelLabel}</Button>
+        </Card.Footer>
+      </form>
+    </Card.Root>
+  </div>
 {/if}
 
 <AlertDialog.Root bind:open>
