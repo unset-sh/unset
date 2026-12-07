@@ -52,7 +52,7 @@ test("brand's profile header holds the name with the @handle under it, and the o
   expect(header).toMatch(
     /<div[^>]*>\s*<h1[^>]*>\s*Ada\s*<\/h1>\s*<p data-profile-handle[^>]*>@ada\.example\.com<\/p>\s*<\/div>/,
   );
-  expect(header).toMatch(/<div[^>]*data-owner-controls[^>]*>[\s\S]*<\/nav>\s*<\/header>$/);
+  expect(header).toMatch(/<div[^>]*data-owner-controls[^>]*>[\s\S]*<\/section>\s*<\/header>$/);
 });
 
 test("without a handle the header shows no handle line", () => {
@@ -88,5 +88,5 @@ test("a visitor's actions render at the far end of the header", () => {
 test("the avatar's arrow turns only when its own About panel is open", () => {
   const { body } = render(ProfileHeader, { props: { name: "Ada", did: DID, ownPage: DID } });
   expect(body).toContain("group-has-[[data-about]:popover-open]/profile:rotate-180");
-  expect(body).toMatch(/<section[^>]*data-about[^>]*popover="auto"/);
+  expect(body).toMatch(/<section[^>]*popover="auto"[^>]*data-about/);
 });

@@ -158,6 +158,7 @@ export default defineConfig(
       "packages/ui/src/lib/components/ui/**/*.svelte",
       "packages/ui/src/lib/components/ui/**/index.ts",
       "packages/ui/src/lib/components/icon-placeholder/**",
+      "packages/ui/src/lib/components/native-popover/native-popover.svelte",
       "packages/ui/src/lib/utils.ts",
       // The chat page's build and svelte-check's output, named in apps/chat/.gitignore.
       "apps/chat/dist/**",
