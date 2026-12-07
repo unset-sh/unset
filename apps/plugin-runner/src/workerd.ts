@@ -1,5 +1,5 @@
-// Plugin calls in workerd isolates instead of a container each (PLUGIN_ISOLATION=workerd, main.ts), with the same run
-// contract as docker.ts (RunOutcome, Call, deadline, cancel).
+// Plugin calls in workerd isolates (main.ts): each run's outcome (RunOutcome), the calls it makes to Core (Call), its
+// deadline and cancel.
 //
 // Each plugin gets its own workerd process, started on its first run and supervised here. Inside it, every run is a
 // new isolate with no network and no bindings (workerd/host.js). Open-source workerd enforces no CPU or memory limit
@@ -15,13 +15,15 @@ import { chmod, copyFile, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import workerdBinary from "workerd";
-import type { RunOutcome } from "../../../packages/plugin-sdk/index.ts";
-import type { Call } from "./docker.ts";
+import type { RunOutcome } from "@unset-sh/plugin-sdk";
 
 const HERE = join(import.meta.dirname, "workerd");
 const ENTRY = await Bun.file(join(HERE, "entry.js")).text();
 const MAX_ANSWER = 1 << 20;
 const READY_MS = 5_000;
+
+/** One call a plugin makes to Core: only its operation and input pass on, numbered within its run. */
+export type Call = { readonly id: number; readonly operation: unknown; readonly input: unknown };
 
 export type WorkerdSettings = {
   /**
@@ -145,7 +147,7 @@ export async function createWorkerdRunner(settings: WorkerdSettings = {}) {
     let next = 0;
     pending.set(id, (operation, input) => {
       next += 1;
-      // Only the operation and its input pass on, as in docker.ts.
+      // Only the operation and its input pass on.
       return request.onCall({ id: next, operation, input }).catch(() => ({ ok: false, error: "unavailable" }));
     });
     const stop = new AbortController();

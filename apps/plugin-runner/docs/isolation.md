@@ -11,7 +11,7 @@ its bytes, and refuses bytes that do not match. It sends the bundled backend mod
 per run, and answers each Core call the plugin makes through the broker, which checks the member's installation record,
 OpenFGA's copy of it, and the member's own permission on every call.
 
-With `PLUGIN_ISOLATION=workerd` the runner keeps one workerd process per package. Each run gets a new, unnamed isolate
+The runner keeps one workerd process per package. Each run gets a new, unnamed isolate
 loaded through workerd's Worker Loader with no bindings and `globalOutbound: null`: no network, no file system, no
 environment. Its only way out is the RpcTarget the host worker hands it for that run. A run past its deadline, or
 cancelled, kills its package's process, which ends that package's other runs in flight and no one else's.

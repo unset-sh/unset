@@ -262,7 +262,6 @@ jobs:
       packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
     with:
       install: true
-      # The sandbox tests start real containers through the runner's Docker socket and fail, never skip, without it.
       command: bun run --filter @unset-sh/plugin-runner check
 
   indexer:

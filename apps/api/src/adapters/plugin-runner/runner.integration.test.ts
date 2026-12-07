@@ -109,7 +109,6 @@ beforeAll(async () => {
     env: {
       PATH: process.env.PATH ?? "",
       LISTEN_PORT: String(port),
-      PLUGIN_ISOLATION: "workerd",
     },
     stdout: "ignore",
   });
