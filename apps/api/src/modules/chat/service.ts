@@ -116,12 +116,12 @@ export function createChat(deps: {
     },
     contact: (did) => deps.accounts.readyLocalpart(did),
     async befriend(viewer, other) {
-      if (deps.server === undefined || deps.friends === undefined || !(await deps.friends(viewer, other))) return;
+      if (deps.server === undefined || deps.friends === undefined || !(await deps.friends(viewer, other))) return false;
       const [mine, theirs] = await Promise.all([
         deps.accounts.readyLocalpart(viewer),
         deps.accounts.readyLocalpart(other),
       ]);
-      if (mine !== null && theirs !== null) await deps.server.befriend(mine, theirs);
+      return mine !== null && theirs !== null && deps.server.befriend(mine, theirs);
     },
     count: (did) => deps.count(did),
     async doorAsk(cmd, token) {

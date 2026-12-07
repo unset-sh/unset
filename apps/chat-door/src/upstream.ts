@@ -171,8 +171,10 @@ export function createLookups(options: Caller): Lookups {
   const ask = async (path: string, fields: Record<string, string>, field: string): Promise<Lookup> => {
     const response = await post(path, fields);
     if (response?.status === 404) return null;
-    const value = response?.status === 200 ? (await json(response))?.[field] : undefined;
-    return typeof value === "string" ? { value } : "unavailable";
+    const body = response?.status === 200 ? await json(response) : undefined;
+    const value = body?.[field];
+    if (typeof value !== "string") return "unavailable";
+    return body?.friend === true ? { value, friend: true } : { value };
   };
   return {
     contact: (viewer, did) =>

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   chatIdFor,
+  isFriend,
   claimSetup,
   type Fetch,
   publicNames,
@@ -149,6 +150,9 @@ test("a take-over, a saved release and the pagehide release send what the door r
 test("a chat id is taken only in its own shape", async () => {
   expect(await chatIdFor(answer(200, { chatId: `@${LOCAL}:unset.cc` }), "D", "did:plc:a")).toBe(`@${LOCAL}:unset.cc`);
   expect(await chatIdFor(answer(200, { chatId: "@admin:unset.cc" }), "D", "did:plc:a")).toBeNull();
+  expect(isFriend(`@${LOCAL}:unset.cc`)).toBe(false);
+  await chatIdFor(answer(200, { chatId: `@${LOCAL}:unset.cc`, friend: true }), "D", "did:plc:a");
+  expect(isFriend(`@${LOCAL}:unset.cc`)).toBe(true);
   expect(await chatIdFor(answer(404, { code: "not_found" }), "D", "did:plc:a")).toBeNull();
   expect(await chatIdFor(answer(429, { code: "rate_limited" }), "D", "did:plc:a")).toBe("rate_limited");
 });

@@ -5716,6 +5716,7 @@ declare function routes(): {
                 response: {
                     200: {
                         localpart: string;
+                        friend: boolean;
                     };
                     400: {
                         type: "about:blank";

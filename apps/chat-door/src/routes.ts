@@ -29,7 +29,8 @@ export const createLogger = defineLogger(["http.request", "http.failed"], (error
 export type Logger = ReturnType<typeof createLogger>;
 
 /** One answer of the API: a value, none (its one 404), or no answer at all. */
-export type Lookup = { readonly value: string } | null | "unavailable";
+/** `friend` (contacts only): the request will be accepted at once. */
+export type Lookup = { readonly value: string; readonly friend?: boolean } | null | "unavailable";
 /** Whom the door asks as: the member a browser signed in as, and the reference of the unset.sh session that did. */
 export type Viewer = { readonly did: string; readonly sessionRef: string };
 /** The API's answers for one viewer (apps/api POST /chat-door/contacts and /chat-door/names), and its end of one of
@@ -558,7 +559,9 @@ export function createDoor(deps: DoorDeps) {
           if (row === null) return status(401, { code: "no_session" });
           const localpart = await deps.lookups.contact(row, body.did);
           if (localpart === "unavailable") return status(503, { code: "unavailable" });
-          return localpart === null ? status(404, { code: "not_found" }) : { chatId: userId(localpart.value) };
+          return localpart === null
+            ? status(404, { code: "not_found" })
+            : { chatId: userId(localpart.value), friend: localpart.friend === true };
         },
       )
       // A chat partner's public name (ADR 0107), asked the same way.

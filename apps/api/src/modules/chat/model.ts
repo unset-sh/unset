@@ -21,6 +21,8 @@ export const HistoryForbidden = Problem(403, ["untrusted_origin", "passkey_missi
 /** chat-envelope refuses a token longer than 4096 characters, so none is answered. */
 export const Ticket = closed({ ticket: t.String({ minLength: 1, maxLength: 4096 }) });
 export const Contact = closed({ localpart: t.String({ pattern: LOCALPART.source }) });
+/** `friend`: the request will be accepted at once, so the page offers a message rather than a request. */
+export const DoorContact = closed({ localpart: t.String({ pattern: LOCALPART.source }), friend: t.Boolean() });
 export const Count = closed({ unread: t.Nullable(t.Integer({ minimum: 0 })) });
 export const SetupState = closed({
   state: t.Union([t.Literal("not_started"), t.Literal("key_saved"), t.Literal("ready"), t.Literal("needs_attention")]),
