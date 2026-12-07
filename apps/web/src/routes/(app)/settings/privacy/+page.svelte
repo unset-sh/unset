@@ -147,6 +147,8 @@
         <p role="status" class="text-muted-foreground text-sm">{data.listsError}</p>
       {:else}
         <form method="POST" action="?/connections" id="connections-form" class="grid gap-6">
+          <input type="hidden" name="friendRequestsWas" value={data.connections.friendRequests} />
+          <input type="hidden" name="followerCountWas" value={data.connections.followerCount} />
           <fieldset class="m-0 grid gap-3 border-0 p-0">
             <legend class="mb-3 text-sm font-medium">Who can send you friend requests</legend>
             {#each FRIEND_REQUESTS as choice (choice.value)}

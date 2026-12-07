@@ -713,7 +713,7 @@ describe("who sees the profile", () => {
     // The older owner-only reads as Only me.
     expect(page.body).toMatch(/value="only-me"[^>]*checked/);
     const saved = await browser.call("/settings/privacy?/visibility", {
-      form: { visibility: "followers", lists: "", publicFriends: "on" },
+      form: { visibility: "followers", publicFollowsWas: "false", publicFriendsWas: "false", publicFriends: "on" },
     });
     expect(saved.status).toBe(200);
     expect(saved.body).toContain("Saved.");
@@ -760,7 +760,7 @@ describe("first-run setup", () => {
     const saved = await browser.call("/setup/profile", { form: { displayName: "River", description: "" } });
     expect(saved.headers.location).toBe("/setup/privacy");
     // Saving privacy goes to the first required step left: the passkey.
-    const privacy = await browser.call("/setup/privacy?/visibility", { form: { visibility: "friends", lists: "" } });
+    const privacy = await browser.call("/setup/privacy?/visibility", { form: { visibility: "friends" } });
     expect(privacy.headers.location).toBe("/setup/passkey");
     expect((await browser.call("/setup")).body).toContain("Pick up where you left off");
     state.passkeys = [{ id: "p1", synced: true, createdAt: new Date().toISOString() }];
