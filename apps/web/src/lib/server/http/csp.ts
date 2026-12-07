@@ -51,6 +51,24 @@ export function narrowed(header: string, origin: string, chatOrigin?: string): s
 export const withChatFrames = (policy: string, origin: string, chatOrigin?: string): string =>
   chatOrigin === undefined ? policy : `${policy}; frame-src ${chatOrigin} ${origin}/chat/sign-in`;
 
+/**
+ * A plugin's UI page. `sandbox allow-scripts` gives it an opaque origin whether framed or opened alone, so it reads no
+ * cookie or storage of web's and cannot reach the page around it except by postMessage; with no connect-src, image or
+ * frame source it has no network. Its own inline script and style run, nothing else.
+ */
+export const PLUGIN_FRAME_CSP =
+  "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; " +
+  "base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
+
+/** `policy` with `source` added to its frame-src, or a frame-src of `source` alone when it has none. */
+export function withFrameSource(policy: string, source: string): string {
+  const parts = policy.split(";").map((part) => part.trim());
+  const at = parts.findIndex((part) => part.startsWith("frame-src "));
+  if (at < 0) return `${policy}; frame-src ${source}`;
+  parts[at] = `${parts[at]} ${source}`;
+  return parts.join("; ");
+}
+
 /** A page the chat box's frame may show (web's passkey step on the way to chat): framed by this origin only. */
 export const framedBySelf = (policy: string): string =>
   policy.replace("frame-ancestors 'none'", "frame-ancestors 'self'");

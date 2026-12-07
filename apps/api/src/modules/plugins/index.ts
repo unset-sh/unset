@@ -1,0 +1,141 @@
+// A member's plugins: what Core offers, installing one with the grants they choose, removing it, its UI page and
+// running it (domains/plugins). Each route acts on the caller's own installations only. Installing and removing
+// change what a plugin may read of theirs, so they need `manage_security` on the caller's account; using an installed
+// plugin needs a session, and every operation the plugin then calls is decided again by the broker.
+import { Elysia, t } from "elysia";
+import type { Authorizer } from "../../domains/authz/index.ts";
+import { isOperation, type Plugins } from "../../domains/plugins/index.ts";
+import { authz } from "../../server/authz.ts";
+import { ALWAYS, problem } from "../../server/problem.ts";
+import type { SessionsPort } from "../session/contracts.ts";
+import { InstallBody, InvokeBody, NotRequested, Outcome, PluginList, PluginParams, Refused, UiBody } from "./model.ts";
+
+export type PluginDeps = {
+  readonly sessions: Pick<SessionsPort, "current">;
+  readonly authorizer: Authorizer;
+  /** Undefined where no plugin runner is configured: the routes answer an empty list and 404. */
+  readonly plugins?: Plugins | undefined;
+};
+
+const manage = { resource: "account", action: "manage_security" } as const;
+
+export function pluginRoutes({ sessions, authorizer, plugins }: PluginDeps) {
+  return new Elysia({ name: "plugins" })
+    .use(authz({ sessions, authorizer }))
+    .get(
+      "/me/plugins",
+      {
+        authz: manage,
+        response: { 200: PluginList, 401: Refused[401], 403: Refused[403], 503: Refused[503], ...ALWAYS },
+        detail: {
+          summary: "The plugins Core offers and the caller's installations",
+          description: "Each plugin with the operations it asks for, and what the caller installed and granted.",
+          tags: ["plugins"],
+        },
+      },
+      async ({ session }) => ({
+        data: (plugins === undefined ? [] : await plugins.list(session.did)).map(({ manifest, installation }) => ({
+          name: manifest.name,
+          version: manifest.version,
+          title: manifest.title,
+          description: manifest.description,
+          operations: [...manifest.operations],
+          ...(installation === null
+            ? {}
+            : { installation: { enabled: installation.enabled, operations: [...installation.operations] } }),
+        })),
+      }),
+    )
+    .put(
+      "/me/plugins/:name",
+      {
+        authz: manage,
+        params: PluginParams,
+        parse: "json",
+        body: InstallBody,
+        response: {
+          204: t.Undefined(),
+          401: Refused[401],
+          403: Refused[403],
+          404: Refused[404],
+          503: Refused[503],
+          ...ALWAYS,
+          400: NotRequested,
+        },
+        detail: {
+          summary: "Install a plugin, or change its grants",
+          description:
+            "Enables the plugin with exactly the operations given, each one it asks for (`not_requested` otherwise). " +
+            "An operation left out is revoked. A plugin added since is `not_found`.",
+          tags: ["plugins"],
+        },
+      },
+      async ({ session, params, body, status }) => {
+        if (plugins === undefined) return status(404, problem(404, "not_found"));
+        if (!body.operations.every(isOperation)) return status(400, problem(400, "not_requested"));
+        const result = await plugins.install(session.did, params.name, body.operations);
+        if (result.ok) return status(204, undefined);
+        if (result.reason === "unknown") return status(404, problem(404, "not_found"));
+        if (result.reason === "not_requested") return status(400, problem(400, "not_requested"));
+        return status(503, problem(503, "authorization_unavailable"));
+      },
+    )
+    .delete(
+      "/me/plugins/:name",
+      {
+        authz: manage,
+        params: PluginParams,
+        response: { 204: t.Undefined(), 401: Refused[401], 403: Refused[403], 503: Refused[503], ...ALWAYS },
+        detail: {
+          summary: "Remove a plugin",
+          description: "Deletes the installation and every grant it held. Removing one not installed is harmless.",
+          tags: ["plugins"],
+        },
+      },
+      async ({ session, params, status }) => {
+        await plugins?.remove(session.did, params.name);
+        return status(204, undefined);
+      },
+    )
+    .get(
+      "/me/plugins/:name/ui",
+      {
+        caller: true,
+        params: PluginParams,
+        response: { 200: UiBody, 401: Refused[401], 403: Refused[403], 404: Refused[404], ...ALWAYS },
+        detail: {
+          summary: "An installed plugin's UI page",
+          description:
+            "The page from the plugin's own image, for the caller who has it enabled. Web shows it in a sandboxed " +
+            "frame with no origin, no network and no access to web's page.",
+          tags: ["plugins"],
+        },
+      },
+      async ({ session, params, status }) => {
+        const html = plugins === undefined ? null : await plugins.ui(session.did, params.name);
+        return html === null ? status(404, problem(404, "not_found")) : { html };
+      },
+    )
+    .post(
+      "/me/plugins/:name/invoke",
+      {
+        caller: true,
+        params: PluginParams,
+        parse: "json",
+        body: InvokeBody,
+        response: { 200: Outcome, 401: Refused[401], 403: Refused[403], 404: Refused[404], ...ALWAYS },
+        detail: {
+          summary: "Run an installed plugin's backend once",
+          description:
+            "Runs the plugin's backend in its own container for the caller. Each Core operation it calls is " +
+            "refused unless the caller granted it and may do it themselves. The outcome is the plugin's answer, " +
+            "or why it did not finish.",
+          tags: ["plugins"],
+        },
+      },
+      async ({ session, params, body, status }) => {
+        const outcome = plugins === undefined ? null : await plugins.invoke(session.did, params.name, body.input);
+        return outcome === null ? status(404, problem(404, "not_found")) : outcome;
+      },
+    );
+}

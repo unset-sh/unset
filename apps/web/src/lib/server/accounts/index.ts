@@ -271,6 +271,19 @@ export type EmailStatus = "confirmed" | "unconfirmed" | "unknown";
 /** The versions (dates) of the terms and the privacy notice a member agreed to (#lib/legal/documents.ts). */
 export type LegalVersions = { readonly terms: string; readonly privacy: string };
 
+/** A plugin Core offers, and what the member installed and granted (absent: not installed). */
+export type Plugin = {
+  readonly name: string;
+  readonly version: string;
+  readonly title: string;
+  readonly description: string;
+  readonly operations: readonly string[];
+  readonly installation?: { readonly enabled: boolean; readonly operations: readonly string[] };
+};
+/** A plugin backend's answer, or why it did not finish. */
+export type PluginOutcome =
+  { readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly error: string };
+
 export type Accounts = {
   /** The authoritative public OAuth registration document, already JSON; no browser credentials are sent. */
   oauthClientMetadata(deadline: AbortSignal): Promise<string>;
@@ -528,6 +541,24 @@ export type Accounts = {
   chatCount(token: string, deadline: AbortSignal): Promise<number | null>;
   /** Where the member's messages setup stands, for the "!" on Messages; null when it is not known (chat down included). */
   chatSetup(token: string, deadline: AbortSignal): Promise<ChatSetup | null>;
+  /** The plugins Core offers and the member's installations of them. */
+  plugins(token: string, deadline: AbortSignal): Promise<{ ok: true; plugins: Plugin[] } | Refusal>;
+  /** Installs a plugin, or changes its grants, to exactly `operations`. */
+  installPlugin(
+    token: string,
+    name: string,
+    operations: readonly string[],
+    deadline: AbortSignal,
+  ): Promise<{ ok: true } | Refusal>;
+  removePlugin(token: string, name: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
+  /** An installed plugin's UI page, to be served only into a sandboxed frame (routes/(app)/plugins). */
+  pluginUi(token: string, name: string, deadline: AbortSignal): Promise<{ ok: true; html: string } | Refusal>;
+  invokePlugin(
+    token: string,
+    name: string,
+    input: unknown,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; outcome: PluginOutcome } | Refusal>;
   /** The member's signed-in browsers, newest first. Refused with `devices.sign_in_again` after a day. */
   devices(token: string, deadline: AbortSignal): Promise<{ ok: true; devices: Device[] } | Refusal>;
   /** Signs out another of the member's browsers; this one signs out with `signOut` instead. */

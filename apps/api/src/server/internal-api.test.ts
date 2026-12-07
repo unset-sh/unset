@@ -1684,6 +1684,8 @@ describe("route access", () => {
     "PUT /me/chosen": { members: [] },
     "POST /reports": { subject: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", reason: "spam" },
     "PUT /me/discoverability": { searchEngines: true, aiSearch: false },
+    "PUT /me/plugins/:name": { operations: [] },
+    "POST /me/plugins/:name/invoke": { input: null },
     "PATCH /me/page/documents": { documents: [] },
     "PUT /me/page/cards/:rkey/visibility": { cid: "bafyreicid", visibility: null },
     "POST /me/passkeys": { ceremony: "c", response: {} },
@@ -1721,6 +1723,7 @@ describe("route access", () => {
           .replaceAll(":actor", "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa")
           .replaceAll(":did", "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa")
           .replaceAll(":kind", "follow")
+          .replaceAll(":name", "hello")
           .replace(":file", "bafyfile")}`,
         {
           method,
@@ -1812,6 +1815,7 @@ describe("route access", () => {
         .replace(":kind", "follow")
         .replace(":rkey", "3jzfcijpj2z2i")
         .replace(":file", "bafyfile")
+        .replace(":name", "hello")
         .replace(":cid", "bafyreihldkhcwijkde7gx4rpkkuw7pl6lbyu5gieunyc7ihactn5bkd2nm")
         .concat(route === "GET /search/web" ? "?q=x" : "")
         .concat(

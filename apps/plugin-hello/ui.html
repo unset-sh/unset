@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Hello</title>
+    <style>
+      body {
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        margin: 1rem;
+        color: CanvasText;
+        background: Canvas;
+      }
+      button {
+        font: inherit;
+        padding: 0.5rem 1rem;
+      }
+    </style>
+  </head>
+  <body>
+    <p>Press the button and the plugin reads your profile's name, through Core, to greet you.</p>
+    <button type="button" id="hello">Say hello</button>
+    <p id="answer" role="status" aria-live="polite"></p>
+    <script>
+      // The page runs in a sandboxed frame with no origin and no network; Core answers through the page around it.
+      const answer = document.getElementById("answer");
+      document.getElementById("hello").addEventListener("click", () => {
+        answer.textContent = "Asking…";
+        parent.postMessage({ type: "invoke", input: {} }, "*");
+      });
+      addEventListener("message", (event) => {
+        if (event.source !== parent || event.data?.type !== "result") return;
+        const outcome = event.data.outcome;
+        answer.textContent = outcome?.ok
+          ? (outcome.value.greeting ?? `Core refused: ${outcome.value.refused}.`)
+          : "The plugin could not run. Try again.";
+      });
+    </script>
+  </body>
+</html>

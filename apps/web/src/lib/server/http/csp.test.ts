@@ -1,7 +1,7 @@
 // The web's page CSPs, pinned by value: a change to any policy shows here as a changed string.
 // These are byte for byte what web sent before the Hono-era copy in shared/http/csp was deleted.
 import { describe, expect, test } from "vitest";
-import { framedBySelf, narrowed, STATIC_CSP, zeroScriptCsp } from "./csp.ts";
+import { framedBySelf, narrowed, PLUGIN_FRAME_CSP, STATIC_CSP, withFrameSource, zeroScriptCsp } from "./csp.ts";
 
 const ORIGIN = "https://unset.sh";
 /** A header shaped like the one SvelteKit builds from kit.csp in vite.config.ts. */
@@ -36,6 +36,23 @@ describe("web csp", () => {
   test("framed_by_self_allows_this_origin_only", () => {
     expect(framedBySelf("default-src 'none'; frame-ancestors 'none'")).toBe(
       "default-src 'none'; frame-ancestors 'self'",
+    );
+  });
+
+  test("a_plugin_frame_is_sandboxed_with_no_network_and_framed_by_this_origin_only", () => {
+    expect(PLUGIN_FRAME_CSP.startsWith("sandbox allow-scripts;")).toBe(true);
+    expect(PLUGIN_FRAME_CSP).not.toContain("allow-same-origin");
+    expect(PLUGIN_FRAME_CSP).toContain("default-src 'none'");
+    expect(PLUGIN_FRAME_CSP).not.toMatch(/connect-src|frame-src|form-action (?!'none')/);
+    expect(PLUGIN_FRAME_CSP).toContain("frame-ancestors 'self'");
+  });
+
+  test("a_plugin_host_frames_plugin_pages_beside_the_chat_box", () => {
+    expect(withFrameSource("default-src 'none'", "https://unset.sh/plugins/")).toBe(
+      "default-src 'none'; frame-src https://unset.sh/plugins/",
+    );
+    expect(withFrameSource("default-src 'none'; frame-src https://unset.cc", "https://unset.sh/plugins/")).toBe(
+      "default-src 'none'; frame-src https://unset.cc https://unset.sh/plugins/",
     );
   });
 

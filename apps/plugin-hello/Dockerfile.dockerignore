@@ -1,0 +1,5 @@
+*
+!packages/plugin-sdk/run.js
+!apps/plugin-hello/manifest.json
+!apps/plugin-hello/backend.js
+!apps/plugin-hello/ui.html

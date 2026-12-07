@@ -1,0 +1,5 @@
+# The plugin runner build context: its sources, without tests or test plugins.
+*
+!apps/plugin-runner/src/
+apps/plugin-runner/src/**/*.test.ts
+apps/plugin-runner/src/fixtures/

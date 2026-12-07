@@ -8,6 +8,4 @@ type installation
   relations
     define enabled: [member]
     define granted_profile_read: [member]
-    define granted_notifications_read: [member]
     define can_profile_read: granted_profile_read and enabled
-    define can_notifications_read: granted_notifications_read and enabled
