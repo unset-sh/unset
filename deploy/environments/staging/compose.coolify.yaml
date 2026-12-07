@@ -839,9 +839,10 @@ services:
     cap_drop:
       - ALL
     environment:
+      CORE_CA_FILE: /run/secrets/api_server_ca
+      CORE_URL: https://api:8082
       LISTEN_PORT: "8080"
-      PLUGIN_ISOLATION: workerd
-    image: ghcr.io/unset-sh/staging/plugin-runner@sha256:3822eb69869a2b7dfcc41bfc94bd7c1597f2d5d82904e04dbc730d13ff80c619
+    image: ghcr.io/unset-sh/staging/plugin-runner@sha256:9f9740c92ee3d2ca46be4af5ad313f4d660167ce10d6082085af461a354fd832
     logging:
       driver: local
       options:
@@ -854,6 +855,9 @@ services:
     platform: linux/amd64
     read_only: true
     restart: unless-stopped
+    secrets:
+      - source: api_server_ca
+        target: /run/secrets/api_server_ca
     security_opt:
       - no-new-privileges:true
     tmpfs:
