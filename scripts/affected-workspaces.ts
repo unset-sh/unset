@@ -33,7 +33,7 @@ const PATH_READERS: Record<string, string[]> = {
   "lexicons.json": ["lex"],
   // The door's, the indexer's and chat's store tests apply the API's migrations from their SQL files.
   "apps/api/src/adapters/postgres/migrations": ["chat", "chat-door", "indexer"],
-  // The API's runner integration test starts the runner and mounts the SDK's run.js.
+  // The API's runner integration test starts the runner.
   "apps/plugin-runner": ["api"],
   // Not a workspace: plugin-runner type-checks it.
   "apps/plugin-hello": ["plugin-runner"],

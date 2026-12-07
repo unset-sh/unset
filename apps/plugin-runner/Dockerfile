@@ -1,5 +1,5 @@
-# The plugin runner's image (src/main.ts): the Bun runtime, the sources and the workerd binary that PLUGIN_ISOLATION=workerd
-# runs. Built from the repository root, so the workspace's one lockfile applies:
+# The plugin runner's image (src/main.ts): the Bun runtime, the sources and the workerd binary it runs plugins in.
+# Built from the repository root, so the workspace's one lockfile applies:
 #   docker build -f apps/plugin-runner/Dockerfile .
 FROM oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 AS deps
 WORKDIR /app
@@ -34,8 +34,7 @@ LABEL org.opencontainers.image.licenses="AGPL-3.0-only"
 COPY --from=deps /app /app
 WORKDIR /app/apps/plugin-runner
 COPY apps/plugin-runner/src src
-# Not root: with the Docker engine, the deployment adds the socket's group (compose `group_add`) so this user can
-# reach it. workerd writes its config and sockets under /tmp, which a read-only deployment gives as a tmpfs.
+# Not root. workerd writes its config and sockets under /tmp, which a read-only deployment gives as a tmpfs.
 USER 65532:65532
 EXPOSE 8080
 HEALTHCHECK --interval=5s --timeout=3s --start-period=5s --retries=3 \

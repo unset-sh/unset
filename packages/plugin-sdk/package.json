@@ -3,8 +3,7 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./index.ts",
-    "./run.js": "./run.js"
+    ".": "./index.ts"
   },
   "scripts": {
     "check": "tsc -p ."

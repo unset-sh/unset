@@ -227,12 +227,6 @@ describe("this repository", () => {
       "plugin-runner",
       "web",
     ]);
-    expect(sorted(affectedIds(["packages/plugin-sdk/run.js"], workspaces))).toEqual([
-      "api",
-      "plugin-runner",
-      "plugin-sdk",
-      "web",
-    ]);
     expect(sorted(affectedIds(["apps/plugin-hello/backend.js"], workspaces))).toEqual(["plugin-runner"]);
     expect(sorted(affectedIds(["apps/chat-door/src/door.ts"], workspaces))).toEqual(["chat", "chat-door"]);
     expect(sorted(affectedIds(["apps/chat-server-policy/Dockerfile"], workspaces))).toEqual(["chat"]);
