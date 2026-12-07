@@ -313,6 +313,15 @@ test("a plaintext message the homeserver serves is not shown, under any sender",
   ]);
 });
 
+test("a message from anyone but the two people here is not shown", () => {
+  const events = [
+    event({ id: "$1", sender: "@cccccccccccccccccccccccc:unset.cc", body: "third" }),
+    event({ id: "$2", sender: "@cccccccccccccccccccccccc:unset.cc", failed: true }),
+    event({ id: "$3", sender: THEM, body: "sealed" }),
+  ];
+  expect(toMessages(events, ME, THEM).map((m) => m.id)).toEqual(["$3"]);
+});
+
 test("this member's own local echo shows with its delivery before it is encrypted; nobody else's does", () => {
   const events = [
     event({ id: "~1", sender: ME, body: "going", plaintext: true, status: "sending" }),

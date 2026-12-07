@@ -330,6 +330,8 @@ export function createConversations(
       .finally(() => filling.delete(room.roomId));
   };
 
+  // shortcut: m.direct is read from the synced copy and written whole, with no compare-and-swap in Matrix, so a write
+  // racing the policy's friend auto-join (room_policy.py join_friend) can drop one room; merge on read if that shows.
   const recordDirect = (roomId: string, other: string) =>
     client.setAccountData(
       EventType.Direct,
@@ -546,8 +548,9 @@ export function createConversations(
         ?.getLiveTimeline()
         .getEvents()
         .find((e) => e.getId() === messageId);
-      if (room == null || event === undefined) return null;
-      const [message] = toMessages([event], me, "");
+      const partner = room == null ? undefined : toConversation(room, direct(), undefined, ignored)?.with;
+      if (room == null || event === undefined || partner === undefined) return null;
+      const [message] = toMessages([event], me, partner);
       const content = event.getContent();
       const file = fileOf(content);
       const mxc = /^mxc:\/\/([A-Za-z0-9.:-]+)\/([A-Za-z0-9_-]+)$/u.exec(file?.url ?? "");

@@ -31,7 +31,7 @@ const MEGOLM = {
   algorithm: "m.megolm.v1.aes-sha2",
   ciphertext: "AwgAEnB5bGlrZSBjaXBoZXJ0ZXh0",
   sender_key: "c2VuZGVyLWtleQ",
-  device_id: "ALICE",
+  device_id: "ALICE0DEVICE0001",
   session_id: "c2Vzc2lvbi1pZA",
 };
 const refused = { status: 403, errcode: "M_FORBIDDEN" };
@@ -126,13 +126,14 @@ describe("a request carries one intro, and nothing else before it is accepted", 
   test("a second or oversize intro, a reply, a reaction, or the invitee's message is refused", async () => {
     const oversize = await request();
     expect(outcome(await send(alice, oversize, "m.room.encrypted", sized(INTRO_CIPHERTEXT + 1)))).toEqual(refused);
-    // Clear text in the ciphertext, or key and id fields longer than a key, are refused too.
+    // Clear text in the ciphertext, key fields longer than a key, or a device id not in the page's form, are refused too.
     for (const content of [
       { ...MEGOLM, ciphertext: "meet me at 6, bring cash" },
       { ...MEGOLM, session_id: "A".repeat(44) },
       { ...MEGOLM, sender_key: "A".repeat(44) },
       { ...MEGOLM, sender_key: "not base64!" },
-      { ...MEGOLM, device_id: "D".repeat(65) },
+      { ...MEGOLM, device_id: "D".repeat(17) },
+      { ...MEGOLM, device_id: "meet me at 6 now" },
     ])
       expect(outcome(await send(alice, oversize, "m.room.encrypted", content))).toEqual(refused);
 
@@ -155,7 +156,7 @@ describe("a request carries one intro, and nothing else before it is accepted", 
     expect((await send(alice, id, "m.room.encrypted", MEGOLM)).status).toBe(200);
     expect((await join(bob, id)).status).toBe(200);
     expect((await send(alice, id, "m.room.encrypted", MEGOLM)).status).toBe(200);
-    expect((await send(bob, id, "m.room.encrypted", { ...MEGOLM, device_id: "BOB" })).status).toBe(200);
+    expect((await send(bob, id, "m.room.encrypted", { ...MEGOLM, device_id: "BOB0DEVICE000001" })).status).toBe(200);
   });
 
   test("an intro redacted is not served, and no other takes its place", async () => {
@@ -461,7 +462,7 @@ describe("a request between friends is accepted at once", () => {
     expect(await joined(friend, id)).toBe(true);
     expect((await send(asker, id, "m.room.encrypted", MEGOLM)).status).toBe(200);
     expect((await send(asker, id, "m.room.encrypted", MEGOLM)).status).toBe(200);
-    expect((await send(friend, id, "m.room.encrypted", { ...MEGOLM, device_id: "BOB" })).status).toBe(200);
+    expect((await send(friend, id, "m.room.encrypted", { ...MEGOLM, device_id: "BOB0DEVICE000001" })).status).toBe(200);
     const direct = await call(friend, "GET", `/user/${encodeURIComponent(friend.userId)}/account_data/m.direct`);
     expect(direct.body[asker.userId]).toEqual([id]);
 

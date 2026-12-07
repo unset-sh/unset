@@ -228,6 +228,12 @@ describe("user-interactive auth", () => {
     const reset = await call("POST", "/keys/device_signing/upload", { master_key: masterKey(me.userId) }, me.token);
     expect(outcome(await login(await eraseAuth(me.localpart, reset.body.session)))).toEqual(refused);
     expect(outcome(await login(await eraseAuth(me.localpart, "no-such-session")))).toEqual(refused);
+    // Nor does another member's live deactivation: the session must be one this ticket's user started.
+    const other = await signIn(SYNAPSE);
+    const theirs = (await call("POST", "/account/deactivate", { erase: true }, other.token)).body.session;
+    expect(outcome(await login({ ...(await eraseAuth(me.localpart, theirs)), device_id: newDeviceId() }))).toEqual(
+      refused,
+    );
     expect((await deactivate({ erase: true, auth: await eraseAuth(newLocalpart(), session) })).status).toBe(401);
     const asServer = { type: "org.unset.erase", identifier: { type: "m.id.user", user: me.localpart }, session };
     expect(
