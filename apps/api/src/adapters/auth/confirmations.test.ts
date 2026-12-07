@@ -48,6 +48,13 @@ function world(options: { email?: string; app?: "proven" | "started"; signedInS?
     reserve: async (_userId: string, limit: number) => failures < limit && ++failures > 0,
     release: async () => void (failures = Math.max(0, failures - 1)),
     clear: async () => void (failures = 0),
+    // As code-attempts.ts `replace`, without its lock.
+    replace: async (key: string, value: string, ttlS: number, gapS: number) => {
+      const live = kept.get(key);
+      if (live !== undefined && Date.now() < live.expiresAt.getTime() - (ttlS - gapS) * 1000) return false;
+      kept.set(key, { value, expiresAt: new Date(Date.now() + ttlS * 1000) });
+      return true;
+    },
   };
   const confirmations = createConfirmations(
     auth,

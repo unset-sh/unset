@@ -180,18 +180,10 @@ export function createConfirmations(
 
   /** Sends a new code for `purpose`, replacing any code this session had, unless that one went out under a minute ago. */
   async function sendEmailCode(found: Found, email: string, purpose: EmailCode["purpose"]) {
-    const adapter = (await context).internalAdapter;
-    const last = await adapter.findVerificationValue(emailCodeKey(found.session.id));
-    const sentAt = last === null ? 0 : new Date(last.expiresAt).getTime() - EMAIL_CODE_S * 1000;
-    if (Date.now() < sentAt + EMAIL_RESEND_S * 1000) return "too_soon" as const;
     const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
-    await adapter.consumeVerificationValue(emailCodeKey(found.session.id));
     const value: EmailCode = { hash: sha256(code).toString("hex"), tries: 0, purpose, email };
-    await adapter.createVerificationValue({
-      identifier: emailCodeKey(found.session.id),
-      value: JSON.stringify(value),
-      expiresAt: new Date(Date.now() + EMAIL_CODE_S * 1000),
-    });
+    const key = emailCodeKey(found.session.id);
+    if (!(await attempts.replace(key, JSON.stringify(value), EMAIL_CODE_S, EMAIL_RESEND_S))) return "too_soon" as const;
     return mail(email, code);
   }
 

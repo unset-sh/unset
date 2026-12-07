@@ -1,4 +1,5 @@
-// The code lockout's count against the migrated database: attempts sent at once each take their own place.
+// The code lockout's count against the migrated database: attempts sent at once each take their own place, and
+// email codes sent at once write one code.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createLogger } from "../../shared/log/index.ts";
 import { startTestPostgres, type TestPostgres } from "../postgres/test-database.ts";
@@ -47,4 +48,12 @@ test("a released attempt is given back and a cleared count starts again", async 
 test("a count past its window no longer locks", async () => {
   for (let i = 0; i < 10; i++) await attempts.reserve("u-old", 10, 0);
   expect(await attempts.reserve("u-old", 10, 900)).toBe(true);
+});
+
+test("of ten codes sent at once, one is written; the next waits out the gap", async () => {
+  const written = await Promise.all(Array.from({ length: 10 }, (_, i) => attempts.replace("k-send", `c${i}`, 600, 60)));
+  expect(written.filter(Boolean)).toHaveLength(1);
+  expect(await attempts.replace("k-send", "later", 600, 60)).toBe(false);
+  expect(await attempts.replace("k-gapless", "a", 600, 0)).toBe(true);
+  expect(await attempts.replace("k-gapless", "b", 600, 0)).toBe(true);
 });
