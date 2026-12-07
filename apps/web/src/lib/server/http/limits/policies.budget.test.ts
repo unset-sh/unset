@@ -66,6 +66,12 @@ describe("one member", () => {
     expect(refused("socket", paced(31, 0, save))).toBe(1);
   });
 
+  test("thirty_plugin_runs_at_once_leave_the_next_profile_save_free_and_a_flood_of_runs_is_refused", () => {
+    const run = (at: number): Request => ({ at, policy: "plugins", address: EDGE, did: member(1) });
+    expect(refused("socket", [...paced(30, 0, run), save(0)])).toBe(0);
+    expect(refused("socket", paced(31, 0, run))).toBe(1);
+  });
+
   test("searching_twice_a_query_for_ten_queries_a_minute_passes_and_a_flood_does_not", () => {
     const search = (at: number): Request => ({ at, policy: "search", address: EDGE, did: member(1) });
     expect(refused("socket", paced(20, 3000, search))).toBe(0);

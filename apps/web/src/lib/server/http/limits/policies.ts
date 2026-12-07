@@ -21,6 +21,8 @@ export const policies = definePolicies({
   default: [PAGE_IP, SITE_CEILING, PAGE_DID],
   // A profile save writes to the member's PDS: the page limits, and 30 a minute for one member whatever their address.
   profile: [PAGE_IP, SITE_CEILING, { capacity: 30, refillPerSec: 30 / 60, scope: "did" }],
+  // A plugin run starts a container: the profile limits, in their own per-member bucket so runs never spend saves.
+  plugins: [PAGE_IP, SITE_CEILING, { capacity: 30, refillPerSec: 30 / 60, scope: "did" }],
   // Sending and checking confirmation codes (an email to any address, a code that confirms): the page limits, and 10
   // at once and 5 a minute for one member, however many sessions they open.
   codes: [PAGE_IP, SITE_CEILING, { capacity: 10, refillPerSec: 5 / 60, scope: "did" }],
