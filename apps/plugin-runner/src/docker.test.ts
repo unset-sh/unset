@@ -1,5 +1,5 @@
 // The runner against a fake Docker Engine on a unix socket, for what real Docker cannot be made to do on cue: an image
-// with a VOLUME, an attach that closes before its upgrade, and more runs at once than MAX_RUNS.
+// with a VOLUME, an attach that closes before its upgrade or never answers, and more runs at once than MAX_RUNS.
 import { afterEach, expect, test } from "bun:test";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -43,10 +43,10 @@ const fakeEngine = (reply: (method: string, path: string) => string | null) => {
   return { docker: { socket }, seen };
 };
 
-const engine = (image: object, attach: string | null) =>
+const engine = (image: object, attach: string | null, created: string | null = http(201, '{"Id":"c1"}')) =>
   fakeEngine((_method, path) => {
     if (path.startsWith("/images/")) return http(200, JSON.stringify(image));
-    if (path.startsWith("/containers/create")) return http(201, '{"Id":"c1"}');
+    if (path.startsWith("/containers/create")) return created;
     if (path.includes("/attach")) return attach;
     if (path.endsWith("/start")) return http(204);
     return http(204);
@@ -70,6 +70,23 @@ test("an attach closed before its upgrade ends the run, and the container is rem
   const { docker, seen } = engine({ Config: {} }, null);
   expect(await run(docker, { ...request, timeoutMs: 30_000 })).toEqual({ ok: false, error: "unavailable" });
   expect(seen).toContain("DELETE /containers/c1?force=true&v=true");
+});
+
+test("an attach the engine never answers still ends at the deadline, and the container is removed", async () => {
+  const { docker, seen } = engine({ Config: {} }, "");
+  expect(await run(docker, { ...request, timeoutMs: 200 })).toEqual({ ok: false, error: "timeout" });
+  expect(seen).toContain("DELETE /containers/c1?force=true&v=true");
+});
+
+test("a cancel while the engine is still creating the container ends the run", async () => {
+  const { docker, seen } = engine({ Config: {} }, UPGRADED, "");
+  const abort = new AbortController();
+  setTimeout(() => abort.abort(), 100);
+  expect(await run(docker, { ...request, timeoutMs: 30_000, signal: abort.signal })).toEqual({
+    ok: false,
+    error: "cancelled",
+  });
+  expect(seen.some((r) => r.startsWith("DELETE /containers/unset-plugin-"))).toBe(true);
 });
 
 test(`a run past MAX_RUNS (${MAX_RUNS}) at once answers unavailable at once`, async () => {

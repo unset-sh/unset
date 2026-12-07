@@ -20,24 +20,37 @@ export const PINNED = /^[a-z0-9./_-]+@sha256:[0-9a-f]{64}$|^sha256:[0-9a-f]{64}$
 const engine = (s: DockerSettings, path: string, init: RequestInit = {}) =>
   fetch(`http://docker${path}`, { ...init, unix: s.socket } as RequestInit);
 
-const create = async (s: DockerSettings, image: string, body: object): Promise<string | null> => {
+const containerName = () => `unset-plugin-${crypto.randomUUID()}`;
+
+/** Creates the container under `name`, which stays its handle even when the answer to the create never arrives. */
+const create = async (
+  s: DockerSettings,
+  image: string,
+  body: object,
+  name = containerName(),
+  signal: AbortSignal | null = null,
+): Promise<string | null> => {
   // An image VOLUME would mount a writable anonymous volume past ReadonlyRootfs, so such an image never runs.
-  const inspected = await engine(s, `/images/${image}/json`);
+  const inspected = await engine(s, `/images/${image}/json`, { signal });
   if (inspected.status !== 200) return null;
   const { Config } = (await inspected.json()) as { Config?: { Volumes?: object | null } };
   if (Object.keys(Config?.Volumes ?? {}).length > 0) return null;
-  const response = await engine(s, `/containers/create?name=unset-plugin-${crypto.randomUUID()}`, {
+  const response = await engine(s, `/containers/create?name=${name}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ ...body, Image: image }),
+    signal,
   });
   if (response.status !== 201) return null;
   return ((await response.json()) as { Id: string }).Id;
 };
 
+const KILL_MS = 5_000;
+
 const kill = async (s: DockerSettings, id: string) => {
-  await engine(s, `/containers/${id}/kill`, { method: "POST" }).catch(() => undefined);
-  await engine(s, `/containers/${id}?force=true&v=true`, { method: "DELETE" }).catch(() => undefined);
+  const signal = AbortSignal.timeout(KILL_MS);
+  await engine(s, `/containers/${id}/kill`, { method: "POST", signal }).catch(() => undefined);
+  await engine(s, `/containers/${id}?force=true&v=true`, { method: "DELETE", signal }).catch(() => undefined);
 };
 
 /** Reads one file of the package from the image, without starting anything. */
@@ -74,14 +87,17 @@ export type RunRequest = {
 };
 
 /** Opens the container's stdio: the raw stream Docker hands over after an HTTP upgrade on the socket. */
-const attach = (s: DockerSettings, id: string, onStdout: (bytes: Uint8Array) => void, onEnd: () => void) =>
+const attach = (
+  s: DockerSettings,
+  id: string,
+  signal: AbortSignal,
+  onStdout: (bytes: Uint8Array) => void,
+  onEnd: () => void,
+) =>
   new Promise<{ write(line: string): void; close(): void }>((resolve, reject) => {
     let head = "";
     let upgraded = false;
-    const end = () => {
-      reject(new Error("attach closed"));
-      onEnd();
-    };
+    const end = () => (upgraded ? onEnd() : reject(new Error("attach closed")));
     void Bun.connect({
       unix: s.socket,
       socket: {
@@ -105,42 +121,62 @@ const attach = (s: DockerSettings, id: string, onStdout: (bytes: Uint8Array) => 
           resolve({ write: (line) => void socket.write(line), close: () => socket.end() });
           if (rest.length > 0) onStdout(rest);
         },
-        // Closed before the upgrade, the attach is refused; after it, reject does nothing.
+        // Closed before the upgrade, the attach is refused; after it, the stream has ended.
         close: end,
         error: end,
       },
-    }).catch(reject);
+    }).then((socket) => {
+      const stop = () => {
+        socket.end();
+        reject(new Error("attach stopped"));
+      };
+      if (signal.aborted) stop();
+      else signal.addEventListener("abort", stop, { once: true });
+    }, reject);
   });
 
 export async function run(s: DockerSettings, request: RunRequest): Promise<RunOutcome> {
   if (!PINNED.test(request.image)) return { ok: false, error: "unavailable" };
-  const id = await create(s, request.image, {
-    Entrypoint: ["/usr/local/bin/bun"],
-    Cmd: ["/core/run.js", `/plugin/${request.backend}`],
-    User: "65534:65534",
-    WorkingDir: "/plugin",
-    OpenStdin: true,
-    StdinOnce: true,
-    AttachStdin: true,
-    AttachStdout: true,
-    AttachStderr: false,
-    NetworkDisabled: true,
-    HostConfig: {
-      NetworkMode: "none",
-      ReadonlyRootfs: true,
-      CapDrop: ["ALL"],
-      SecurityOpt: ["no-new-privileges"],
-      PidsLimit: 32,
-      Memory: 64 << 20,
-      MemorySwap: 64 << 20,
-      NanoCpus: 500_000_000,
-      ...(s.runtime === undefined ? {} : { Runtime: s.runtime }),
-    },
-  }).catch(() => null);
-  if (id === null) return { ok: false, error: "unavailable" };
-
   let settle: (outcome: RunOutcome) => void = () => {};
   const settled = new Promise<RunOutcome>((resolve) => (settle = resolve));
+  // Once settled, every engine call still waiting is abandoned, so a silent engine cannot hold the run.
+  const stop = new AbortController();
+  void settled.then(() => stop.abort());
+  const timer = setTimeout(() => settle({ ok: false, error: "timeout" }), request.timeoutMs);
+  const cancel = () => settle({ ok: false, error: "cancelled" });
+  if (request.signal?.aborted) cancel();
+  request.signal?.addEventListener("abort", cancel, { once: true });
+  const name = containerName();
+  const container = create(
+    s,
+    request.image,
+    {
+      Entrypoint: ["/usr/local/bin/bun"],
+      Cmd: ["/core/run.js", `/plugin/${request.backend}`],
+      User: "65534:65534",
+      WorkingDir: "/plugin",
+      OpenStdin: true,
+      StdinOnce: true,
+      AttachStdin: true,
+      AttachStdout: true,
+      AttachStderr: false,
+      NetworkDisabled: true,
+      HostConfig: {
+        NetworkMode: "none",
+        ReadonlyRootfs: true,
+        CapDrop: ["ALL"],
+        SecurityOpt: ["no-new-privileges"],
+        PidsLimit: 32,
+        Memory: 64 << 20,
+        MemorySwap: 64 << 20,
+        NanoCpus: 500_000_000,
+        ...(s.runtime === undefined ? {} : { Runtime: s.runtime }),
+      },
+    },
+    name,
+    stop.signal,
+  );
+
   // Frames on a non-TTY attach: 8-byte header (stream, 0, 0, 0, size as big-endian u32), then the payload.
   let frames = new Uint8Array(0);
   let text = "";
@@ -186,21 +222,22 @@ export async function run(s: DockerSettings, request: RunRequest): Promise<RunOu
     }
   };
 
-  const timer = setTimeout(() => settle({ ok: false, error: "timeout" }), request.timeoutMs);
-  const cancel = () => settle({ ok: false, error: "cancelled" });
-  request.signal?.addEventListener("abort", cancel, { once: true });
-  try {
-    io = await attach(s, id, onStdout, () => settle({ ok: false, error: "crashed" }));
-    const started = await engine(s, `/containers/${id}/start`, { method: "POST" });
+  const setup = async (): Promise<RunOutcome> => {
+    const id = await container;
+    if (id === null) return { ok: false, error: "unavailable" };
+    io = await attach(s, id, stop.signal, onStdout, () => settle({ ok: false, error: "crashed" }));
+    const started = await engine(s, `/containers/${id}/start`, { method: "POST", signal: stop.signal });
     if (started.status !== 204) return { ok: false, error: "unavailable" };
     send({ type: "invoke", input: request.input });
-    return await settled;
-  } catch {
-    return { ok: false, error: "unavailable" };
+    return settled;
+  };
+  try {
+    return await Promise.race([setup().catch((): RunOutcome => ({ ok: false, error: "unavailable" })), settled]);
   } finally {
     clearTimeout(timer);
     request.signal?.removeEventListener("abort", cancel);
+    stop.abort();
     io?.close();
-    await kill(s, id);
+    await kill(s, (await container.catch(() => null)) ?? name);
   }
 }
