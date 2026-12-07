@@ -18,3 +18,12 @@ export function returnTo(url: URL): string {
   const query = kept.toString();
   return query === "" ? "/notifications" : `/notifications?${query}`;
 }
+
+/** When the oldest entry not yet seen was sent, or null when every entry is seen. */
+export function oldestUnseen(entries: readonly { readonly seen: boolean; readonly sentAt: string }[]): string | null {
+  return entries.reduce<string | null>(
+    (oldest, entry) =>
+      entry.seen || (oldest !== null && Date.parse(oldest) <= Date.parse(entry.sentAt)) ? oldest : entry.sentAt,
+    null,
+  );
+}

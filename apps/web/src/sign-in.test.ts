@@ -1037,6 +1037,24 @@ describe("the app shell", () => {
     expect((await browser.call("/notifications")).body).toContain("No notifications.");
   });
 
+  test("unread_keeps_what_this_visit_found_unread_when_an_entry_is_opened_or_selecting_starts", async () => {
+    const id = "00000000-0000-4000-8000-000000000002";
+    state.notifications = [{ id, reason: "sign_in", topic: null, sentAt: "2026-11-28T06:30:25.000Z", seen: false }];
+    const browser = await signedIn();
+    const unread = await browser.call("/notifications?f=unread");
+    expect(unread.body).toContain("New sign-in to your account");
+    const decode = (href: string) => href.replace(/^\.\//, "/").replaceAll("&amp;", "&");
+    const opening = /href="(\.\/notifications\?[^"]*f=unread[^"]*n=[^"]*)"/.exec(unread.body)?.[1];
+    expect(opening).toBeDefined();
+    const opened = await browser.call(decode(opening ?? ""));
+    expect(opened.body).not.toContain("all caught up");
+    expect(opened.body).toContain("New sign-in to your account");
+    const selecting = /href="(\.\/notifications\?[^"]*select=1[^"]*)"/.exec(unread.body)?.[1];
+    expect(selecting).toBeDefined();
+    const selected = await browser.call(decode(selecting ?? ""));
+    expect(selected.body).not.toContain("all caught up");
+  });
+
   test("an_inbox_backend_cannot_answer_leaves_every_page_drawn", async () => {
     state.notificationsMissing = true;
     const browser = await signedIn();

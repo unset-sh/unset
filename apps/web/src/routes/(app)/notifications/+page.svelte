@@ -6,6 +6,7 @@
   carries when the oldest of those was sent (`u`), and a reload or a dismissal keeps listing them.
 -->
 <script lang="ts">
+  import { untrack } from "svelte";
   import { enhance } from "$app/forms";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
@@ -22,6 +23,7 @@
   import { agoText, isSecurity, timeText } from "#lib/notifications/view.ts";
   import type { NotificationView } from "#lib/notifications/view.ts";
   import type { PageProps } from "./$types";
+  import { oldestUnseen } from "./query.ts";
 
   let { data, form }: PageProps = $props();
 
@@ -37,14 +39,9 @@
   const entries = $derived(inbox?.entries ?? []);
   const requests = $derived(data.requests ?? []);
   const filter = $derived<Filter>(FILTERS.find(([key]) => key === data.filter)?.[0] ?? "all");
-  const since = $derived(
-    data.since ??
-      entries.reduce<string | null>(
-        (oldest, entry) =>
-          entry.seen || (oldest !== null && Date.parse(oldest) <= Date.parse(entry.sentAt)) ? oldest : entry.sentAt,
-        null,
-      ),
-  );
+  // Read once, when the page opens: this visit marks the entries seen, so any later load of the layout lists them seen.
+  const visitStart = untrack(() => oldestUnseen(data.inbox?.entries ?? []));
+  const since = $derived(data.since ?? visitStart);
   const isUnread = (entry: NotificationView) =>
     !entry.seen || (since !== null && Date.parse(entry.sentAt) >= Date.parse(since));
   const shown = $derived(
