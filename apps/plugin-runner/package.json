@@ -11,6 +11,9 @@
     "test": "bun test",
     "check": "bun run typecheck && bun run test"
   },
+  "dependencies": {
+    "workerd": "1.20261202.1"
+  },
   "devDependencies": {
     "@types/bun": "catalog:",
     "typescript": "7.0.2"
