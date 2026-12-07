@@ -63,7 +63,8 @@
 </fieldset>
 
 {#if lists !== null}
-  <input type="hidden" name="lists" value="" />
+  <input type="hidden" name="publicFollowsWas" value={String(lists.publicFollows)} />
+  <input type="hidden" name="publicFriendsWas" value={String(lists.publicFriends)} />
   <details class="rounded-lg border">
     <summary class="flex min-h-14 cursor-pointer items-center justify-between gap-3 px-4 py-3">
       <span class="font-medium">{summary}</span>
