@@ -3,9 +3,13 @@ import { describe, expect, test } from "vitest";
 import { commandsFor, filterFor, offerPageAction, pageActions, parseSearch, WEB_VALUE, webWords } from "./commands.ts";
 
 describe("commandsFor", () => {
-  test("a_visitor_can_only_go_home_or_sign_in", () => {
+  test("a_visitor_can_only_go_home_explore_or_sign_in", () => {
     const commands = commandsFor(false);
-    expect(commands.map((command) => ("route" in command ? command.route : null))).toEqual(["/(app)/home", "/login"]);
+    expect(commands.map((command) => ("route" in command ? command.route : null))).toEqual([
+      "/(app)/home",
+      "/(app)/explore",
+      "/login",
+    ]);
     expect(commands.some((command) => "action" in command)).toBe(false);
   });
 
@@ -13,7 +17,9 @@ describe("commandsFor", () => {
     const routes = commandsFor(true).flatMap((command) => ("route" in command ? [command.route] : []));
     expect(routes).toEqual([
       "/(app)/home",
+      "/(app)/explore",
       "/(app)/notifications",
+      "/(app)/me/pictures",
       "/(app)/settings/profile",
       "/(app)/settings/account",
       "/(app)/settings/appearance",
@@ -44,17 +50,27 @@ describe("commandsFor", () => {
 describe("palette prefixes", () => {
   const commands = commandsFor(true);
   const matches = (search: string) =>
-    commands.filter((command) => filterFor(commands)(command.label, search) > 0).map((command) => command.label);
+    commands
+      .filter((command) => filterFor(commands)(command.label, search, command.keywords) > 0)
+      .map((command) => command.label);
 
   test("a_prefix_alone_lists_its_whole_group", () => {
     expect(matches(">")).toEqual(["Dark theme", "Light theme", "System theme", "Sign out"]);
-    expect(matches("/")).toContain("Notifications");
-    expect(matches("/")).not.toContain("Sign out");
   });
 
   test("words_after_a_prefix_narrow_within_that_group", () => {
     expect(matches("> sign")).toEqual(["Sign out"]);
-    expect(matches("/ zzz")).toEqual([]);
+  });
+
+  test("slash_is_not_a_page_prefix", () => {
+    expect(parseSearch("/ settings").group).toBeUndefined();
+    expect(webWords("/ settings")).toBe("/ settings");
+  });
+
+  test("settings_pages_are_found_by_familiar_words", () => {
+    expect(matches("avatar")).toContain("Profile settings");
+    expect(matches("visibility")).toContain("Privacy & visibility settings");
+    expect(matches("passkey")).toContain("Security & access settings");
   });
 
   test("the_help_prefix_matches_no_command", () => {
@@ -71,7 +87,13 @@ describe("palette prefixes", () => {
 describe("offerPageAction", () => {
   test("a_page_action_is_offered_until_the_page_takes_it_back", () => {
     let ran = 0;
-    const action = { id: "add-card", group: "do", label: "Add a card", icon: "add", run: () => (ran += 1) } as const;
+    const action = {
+      id: "add-card",
+      group: "do",
+      label: "Add a card",
+      icon: "add",
+      run: () => (ran += 1),
+    } as const;
     const takeBack = offerPageAction(action);
     expect(pageActions()).toEqual([action]);
     pageActions()[0]?.run();
@@ -89,6 +111,6 @@ describe("web search in the palette", () => {
     expect(filter(`${WEB_VALUE}0`, "> theme")).toBe(0);
     expect(filter(`${WEB_VALUE}0`, "?")).toBe(0);
     expect(webWords("  svelte runes ")).toBe("svelte runes");
-    expect(webWords("/home")).toBe("");
+    expect(webWords("/home")).toBe("/home");
   });
 });

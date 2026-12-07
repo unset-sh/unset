@@ -76,6 +76,7 @@
   let windowRef: HTMLElement | undefined = $state();
   /** The window's options menu: open, and whether its last Verify could not start. */
   let options = $state(false);
+  let optionsTrigger: HTMLElement | null = $state(null);
   let verifyFailed = $state(false);
   /** The block or report panel in the open conversation. */
   let safety: Safety | null = $state(null);
@@ -133,6 +134,16 @@
 
   /** Back to the rows: in the box, the menu (the window closes on a phone and stays on a wider screen). */
   function back() {
+    const was = open;
+    if (!dock) {
+      // The open row, or the first one when it has gone.
+      void tick().then(() =>
+        (
+          document.querySelector<HTMLElement>(`[data-chat="${CSS.escape(was ?? "")}"]`) ??
+          document.querySelector<HTMLElement>("[data-chat]")
+        )?.focus(),
+      );
+    }
     if (!dock || phone) {
       open = null;
       asking = null;
@@ -209,6 +220,7 @@
             class="flex w-full items-center gap-3 rounded-md p-3 text-left hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none aria-[current=true]:bg-muted"
             aria-current={item.id === open ? "true" : undefined}
             data-menu-item
+            data-chat={item.id}
             onclick={() => select(item.id)}
           >
             <Avatar {names} chatId={item.with} />
@@ -268,13 +280,22 @@
 {#snippet windowActions()}
   {#if openItem !== undefined}
     <!-- A plain disclosure: ui's dropdown menu sets inline styles, which this page's rules refuse. -->
-    <div class="relative" onkeydown={(event) => event.key === "Escape" && (options = false)} role="presentation">
+    <div
+      class="relative"
+      onkeydown={(event) => {
+        if (event.key !== "Escape" || !options) return;
+        options = false;
+        optionsTrigger?.focus();
+      }}
+      role="presentation"
+    >
       <Button
         variant="ghost"
         size="icon-sm"
         class="pointer-coarse:size-12"
         aria-expanded={options}
         aria-controls="conversation-options"
+        bind:ref={optionsTrigger}
         onclick={() => {
           options = !options;
           verifyFailed = false;

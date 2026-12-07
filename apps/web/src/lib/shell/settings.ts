@@ -7,6 +7,8 @@ export type SettingsPage = Readonly<{
   description: string;
   route: RouteId & `/(app)/settings/${string}`;
   icon: IconName;
+  /** Other words people search for it by, in the command menu. */
+  keywords: readonly string[];
 }>;
 export type SettingsGroup = Readonly<{ label: string; pages: readonly SettingsPage[] }>;
 
@@ -18,12 +20,14 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
         label: "Profile",
         description: "Your picture, name and introduction.",
         route: "/(app)/settings/profile",
+        keywords: ["avatar", "picture", "bio", "display name"],
         icon: "profile",
       },
       {
         label: "Account",
         description: "Your identity, sign-in server and account management.",
         route: "/(app)/settings/account",
+        keywords: ["email", "handle", "delete account"],
         icon: "settings",
       },
     ],
@@ -35,12 +39,14 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
         label: "Appearance",
         description: "Choose how Unset looks in this browser.",
         route: "/(app)/settings/appearance",
+        keywords: ["theme", "dark mode"],
         icon: "bulb-on",
       },
       {
         label: "Search defaults",
         description: "Your starting preferences for new searches.",
         route: "/(app)/settings/search",
+        keywords: ["web search", "safe search"],
         icon: "search",
       },
     ],
@@ -52,18 +58,21 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
         label: "Privacy & visibility",
         description: "Choose who sees your page and how it is discovered.",
         route: "/(app)/settings/privacy",
+        keywords: ["visibility", "audience", "public", "friend requests"],
         icon: "private",
       },
       {
         label: "Blocked & muted",
         description: "Manage the people you block or hide from your experience.",
         route: "/(app)/settings/blocked",
+        keywords: ["block", "mute"],
         icon: "tabler:user-x",
       },
       {
         label: "Security & access",
         description: "Manage verification, chat recovery and signed-in browsers.",
         route: "/(app)/settings/security",
+        keywords: ["password", "passkey", "sessions", "recovery key"],
         icon: "tabler:shield",
       },
     ],

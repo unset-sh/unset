@@ -109,7 +109,7 @@
   });
   function shortcut(event: KeyboardEvent): void {
     if (event.isComposing || event.defaultPrevented) return;
-    if (event.key.toLowerCase() === "k" && (event.metaKey || event.ctrlKey) && !event.altKey) {
+    if (event.key.toLowerCase() === "k" && (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey) {
       event.preventDefault();
       searching = !searching;
       return;
@@ -142,6 +142,29 @@
       void goto(resolve("/(app)/me/@[actor=actor]", { actor: ownActor }));
     else if (target === "messages" && shell.chat !== null) window.location.assign(`${shell.chat}/`);
   }
+  // Pages only the shell can name: the member's own page, and Messages while chat is on.
+  $effect(() => {
+    if (!shell.signedIn || ownActor === null) return;
+    return offerPageAction({
+      id: "your-page",
+      group: "goto",
+      label: T.yourProfile,
+      icon: "profile",
+      keywords: ["my page", "profile", "cards", "edit profile"],
+      run: () => go("page"),
+    });
+  });
+  $effect(() => {
+    if (shell.chat === null) return;
+    return offerPageAction({
+      id: "messages",
+      group: "goto",
+      label: T.messages,
+      icon: "comment",
+      keywords: ["chat", "conversations", "inbox", "dm"],
+      run: () => go("messages"),
+    });
+  });
   $effect(() =>
     offerPageAction({
       id: "shortcuts",
