@@ -22,7 +22,7 @@ export type CardSize = { readonly w: number; readonly h: number };
 /**
  * One kind of card's limits: the smallest and largest size it takes, the size a new one starts at, whether it may
  * grow into empty cells beside or below it when the board packs for a tablet or a phone (its content reflows), and
- * the surfaces its menu offers. A card that fills its frame (pictures, code) has nothing to fill behind, so it offers
+ * the surfaces its menu offers. A card that fills its frame (pictures, code, embeds) has nothing to fill behind, so it offers
  * only outlined and plain, and draws a stored `filled` as outlined.
  */
 export type CardRules = {
@@ -47,6 +47,7 @@ export const CARD_TYPES = {
   projects: { min: cells(1, 1), max: cells(5, 1), initial: cells(3, 1), stretches: false, surfaces: ANY_SURFACE },
   skills: { min: cells(1, 1), max: cells(3, 2), initial: cells(2, 1), stretches: true, surfaces: ANY_SURFACE },
   article: { min: cells(2, 1), max: cells(4, 3), initial: cells(3, 1), stretches: false, surfaces: ANY_SURFACE },
+  embed: { min: cells(2, 1), max: cells(5, 3), initial: cells(3, 2), stretches: false, surfaces: FULL_BLEED },
 } as const satisfies Record<string, CardRules>;
 
 /** A kind of card the board holds. */

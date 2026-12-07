@@ -333,6 +333,27 @@ describe("saveContent for code, skills, projects, articles and pictures", () => 
     ).toEqual({ ok: false, code: "text_too_long", field: "items/0/image/alt" });
   });
 
+  test("embed: the address and title are written, and only a web address is taken", () => {
+    const stored = cardOf({ $type: "sh.unset.card.embed", uri: "https://youtu.be/dQw4w9WgXcQ", title: "A song" });
+    const read = { kind: "embed" as const, uri: "https://youtu.be/dQw4w9WgXcQ", title: "A song" };
+    expect(saveContent(stored, read)).toEqual({ ok: true, changed: false, record: stored });
+    expect(saveContent(stored, { kind: "embed", uri: "https://vimeo.com/76979871" })).toEqual({
+      ok: true,
+      changed: true,
+      record: { ...stored, content: { $type: "sh.unset.card.embed", uri: "https://vimeo.com/76979871" } },
+    });
+    expect(saveContent(stored, { ...read, uri: "javascript:alert(1)" })).toEqual({
+      ok: false,
+      code: "uri_scheme",
+      field: "uri",
+    });
+    expect(saveContent(stored, { ...read, title: "x".repeat(201) })).toEqual({
+      ok: false,
+      code: "text_too_long",
+      field: "title",
+    });
+  });
+
   test("article: the cover is kept or removed, never replaced, and the address and date are checked", () => {
     const stored = cardOf({
       $type: "sh.unset.card.article",

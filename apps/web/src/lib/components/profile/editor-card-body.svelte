@@ -8,6 +8,7 @@
   import type { WordsActions } from "#lib/components/markdown-body/index.ts";
   import { TextCard } from "#lib/components/text-card/index.ts";
   import ArticleBody from "#lib/components/profile/cards/article-body.svelte";
+  import EmbedBody from "#lib/components/profile/cards/embed-body.svelte";
   import ContactBody from "#lib/components/profile/cards/contact-body.svelte";
   import type { ItemEditor } from "#lib/components/profile/cards/item-editor.ts";
   import LinksBody from "#lib/components/profile/cards/links-body.svelte";
@@ -82,6 +83,11 @@
   <!-- Its title opens its form here, so it is not inert. -->
   <Card.Root data-surface={surface}>
     <ArticleBody card={{ ...card, ...content }} {label} {owner} editor={editorOf(content)} />
+  </Card.Root>
+{:else if card.kind === "embed" && content?.kind === "embed"}
+  <!-- Its title opens its form here, so it is not inert. It runs to its edge, as ProfileCard draws it. -->
+  <Card.Root data-surface={surface} data-bleed>
+    <EmbedBody card={{ ...card, ...content }} {label} editor={editorOf(content)} />
   </Card.Root>
 {:else if card.kind === "code" && content?.kind === "code"}
   <!-- Drawn as it stands now, inert: its form opens from its menu or Enter on its cell (CodeDialog). -->

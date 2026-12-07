@@ -8,6 +8,7 @@ import {
   type ProjectsContent,
   type CodeContent,
   type ArticleContent,
+  type EmbedContent,
   type PicturesContent,
   type ItemContent,
   LINKS_LIMITS,
@@ -16,6 +17,7 @@ import {
   PROJECTS_LIMITS,
   CODE_LIMITS,
   ARTICLE_LIMITS,
+  EMBED_LIMITS,
   PICTURES_LIMITS,
   PICTURES_SHOWS,
   PROJECTS_SHOWS,
@@ -154,6 +156,13 @@ function articleOfJson(value: Json): ArticleContent | null {
   return cover === undefined || imageUseOf(cover) !== null ? (value as ArticleContent) : null;
 }
 
+function embedOfJson(value: Json): EmbedContent | null {
+  if (!onlyKeys(value, ["kind", "uri", "title"])) return null;
+  const { uri, title } = value;
+  if (typeof uri !== "string" || !optionalString(uri, EMBED_LIMITS.uri.bytes, 1) || !isWebAddress(uri)) return null;
+  return optionalString(title, EMBED_LIMITS.title.bytes) ? (value as EmbedContent) : null;
+}
+
 /**
  * A pictures card's content. A picture listed twice, and one not already on the card, are left to the API, which
  * names the picture (`image_repeat`, `image_new`) so the editor can say which.
@@ -202,6 +211,8 @@ export function parseContent(json: string): ItemContent | null {
       return codeOfJson(value);
     case "article":
       return articleOfJson(value);
+    case "embed":
+      return embedOfJson(value);
     case "pictures":
       return picturesOfJson(value);
     default:

@@ -115,7 +115,8 @@ export type CardBody =
       readonly description?: string;
       readonly cover?: ImageUse;
       readonly publishedAt?: string;
-    };
+    }
+  | { readonly kind: "embed"; readonly surface: FramedSurface; readonly uri: string; readonly title?: string };
 
 const known = <T extends string>(values: readonly T[], value: string | undefined): T | undefined =>
   values.find((candidate) => candidate === value);
@@ -282,6 +283,16 @@ function bodyOf(record: CardRecord, keepEmpty: boolean): CardBody | "hidden" | "
       ...(content.description === undefined ? {} : { description: content.description }),
       ...(cover === undefined ? {} : { cover }),
       ...(content.publishedAt === undefined ? {} : { publishedAt: content.publishedAt }),
+    };
+  }
+  if (sh.unset.card.embed.$isTypeOf(content)) {
+    const uri = webAddress(content.uri);
+    if (uri === undefined) return "hidden";
+    return {
+      kind: "embed",
+      surface: framed,
+      uri,
+      ...(content.title === undefined ? {} : { title: content.title }),
     };
   }
   return "unknown";

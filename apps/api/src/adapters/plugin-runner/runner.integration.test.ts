@@ -13,12 +13,14 @@ import {
   type InstallationState,
   type InstallationStore,
   type Manifest,
+  type Plugins,
   parseManifest,
 } from "../../domains/plugins/index.ts";
 import { Secret } from "@unset-sh/server-kit";
 import { createLogger } from "../../shared/log/index.ts";
 import { createOpenFgaAuthz } from "../openfga/index.ts";
 import { createPluginCatalog } from "../plugin-store/catalog.ts";
+import { servePluginCalls } from "../../server/serve.ts";
 import { createPluginRunner } from "./index.ts";
 
 const url = process.env.FGA_URL ?? "http://127.0.0.1:8080";
@@ -65,8 +67,13 @@ const storePackage = async (fixture: string): Promise<string> => {
   return sha(text);
 };
 
+/** The instance the runner's Core calls reach: each test's latest, since a run's token lives in the instance that issued it. */
+let current: Plugins | undefined;
+let pluginCalls: ReturnType<typeof servePluginCalls> | undefined;
+const corePort = port + 1;
+
 const plugins = (timeoutMs = 10_000, authorizer = () => access.authorizer) =>
-  createPlugins({
+  (current = createPlugins({
     catalog: createPluginCatalog(packages, catalogIds, log),
     packages,
     store,
@@ -74,10 +81,10 @@ const plugins = (timeoutMs = 10_000, authorizer = () => access.authorizer) =>
     runner: createPluginRunner({ url: `http://127.0.0.1:${port}`, timeoutMs }),
     authorizer: authorizer(),
     core: { readProfile: (m, p) => core.readProfile(m, p) },
-  });
+  }));
 
 const readProfile = (did?: string) => ({ operation: "profile.read@1", input: did === undefined ? {} : { did } });
-const denied = { ok: false, error: "denied" };
+const denied = { ok: false, error: "denied" } as const;
 
 beforeAll(async () => {
   const created = await fetch(`${url}/stores`, {
@@ -105,10 +112,16 @@ beforeAll(async () => {
   await access.facts.recordProfileVisibility(BOB, "public");
   await access.facts.recordProfileVisibility(CAROL, "owner-only");
 
+  pluginCalls = servePluginCalls(
+    { call: (token, operation, input) => current?.call(token, operation, input) ?? Promise.resolve(denied) },
+    corePort,
+    log,
+  );
   runnerProcess = Bun.spawn(["bun", RUNNER], {
     env: {
       PATH: process.env.PATH ?? "",
       LISTEN_PORT: String(port),
+      CORE_URL: `http://127.0.0.1:${corePort}`,
     },
     stdout: "ignore",
   });
@@ -120,7 +133,10 @@ beforeAll(async () => {
   catalogIds = [await storePackage("driver")];
 }, 120_000);
 
-afterAll(() => runnerProcess?.kill());
+afterAll(async () => {
+  runnerProcess?.kill();
+  await pluginCalls?.stop();
+});
 
 describe("a plugin's manifest", () => {
   test("names an exact version, this Core contract, known operations and files inside the package", () => {

@@ -221,6 +221,8 @@ export const backendConfig = defineEntrypointConfig("backend", {
   PLUGIN_STORE_ACCESS_KEY: withRule(optionalSecretFile({ minBytes: 3 }), pluginsHold),
   PLUGIN_STORE_SECRET_KEY: withRule(optionalSecretFile({ minBytes: 8 }), pluginsHold),
   PLUGIN_PACKAGES: list(str({ pattern: /^[0-9a-f]{64}$/ }), { default: [] }),
+  /** The plugin runner's calls to Core (server/serve.ts `servePluginCalls`), when plugins are configured. */
+  PLUGIN_CALLS_PORT: int({ min: 1024, max: 65535, default: 8082 }),
   /**
    * The key the picture proxy checks links with (src/picture-proxy.ts, the same file). Unset, search results carry no
    * proxied pictures and show only what SearXNG relays or the member lets other sites send.

@@ -56,7 +56,16 @@ export const emailCodeKey = (sessionId: string) => `email-code:${sessionId}`;
  * address itself, and not the member's, so a second account cannot reset it.
  */
 export const codeMailKey = (feature: string, email: string) =>
-  `code-mail:${feature}:${createHash("sha256").update(email.trim().toLowerCase()).digest("hex")}`;
+  `code-mail:${feature}:${createHash("sha256").update(inbox(email)).digest("hex")}`;
+
+/** The inbox an address delivers to: Gmail ignores dots and a `+tag` in the local part, and googlemail.com is gmail.com. */
+function inbox(email: string): string {
+  const address = email.trim().toLowerCase();
+  const at = address.lastIndexOf("@");
+  const [local, domain] = [address.slice(0, at), address.slice(at + 1)];
+  if (domain !== "gmail.com" && domain !== "googlemail.com") return address;
+  return `${local.split("+")[0]?.replaceAll(".", "")}@gmail.com`;
+}
 /** A member's failed code tries across every code method, for the lockout (confirmations.ts). */
 export const codeFailuresKey = (userId: string) => `code-failures:${userId}`;
 /** The authenticator codes the member confirmed with lately, hashed, so none confirms twice (confirmations.ts). */
