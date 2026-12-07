@@ -5,6 +5,7 @@ import {
   MAX_CALLS,
   createPlugins,
   MAX_RUNS_PER_MEMBER,
+  type InstallationState,
   type PluginPorts,
   RUN_GRACE_MS,
   type RunOutcome,
@@ -48,8 +49,8 @@ test(`a member past ${MAX_RUNS_PER_MEMBER} runs at once is answered unavailable,
 });
 
 describe("a run token", () => {
-  const notes = { name: "notes", operations: ["profile.read@1"] } as unknown as Manifest;
-  let granted: string[] = ["profile.read@1"];
+  const notes = { name: "notes", operations: ["sh.unset.plugin.profile.read"] } as unknown as Manifest;
+  let granted: string[] = ["sh.unset.plugin.profile.read"];
   let clock = 0;
   /** A runner that keeps each run's token, and ends the run when `end` is called. */
   const runs: { token: string; end: () => void }[] = [];
@@ -58,7 +59,7 @@ describe("a run token", () => {
     packages: { file: async () => "export default () => null;" },
     store: {
       list: async () => new Map(),
-      get: async () => ({ enabled: true, operations: granted as Manifest["operations"] }),
+      get: async () => ({ enabled: true, operations: granted as InstallationState["operations"] }),
       save: async () => {},
       remove: async () => {},
     },
@@ -69,10 +70,10 @@ describe("a run token", () => {
         new Promise<RunOutcome>((done) => runs.push({ token, end: () => done({ ok: true, value: null }) })),
     },
     authorizer: { may: async () => "allow", ready: async () => true },
-    core: { readProfile: async (member) => ({ member }) },
+    core: { readProfile: async (member) => ({ did: member }) },
     now: () => clock,
   });
-  const read = { ok: true, value: { member: ALICE } } as const;
+  const read = { ok: true, value: { did: ALICE } } as const;
   const denied = { ok: false, error: "denied" } as const;
 
   test("names who the plugin acts for, and nothing the caller says does", async () => {
@@ -85,13 +86,28 @@ describe("a run token", () => {
     if (a === undefined || b === undefined) throw new Error("no runs");
     expect(a.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(a.token).not.toBe(b.token);
-    expect(await plugins.call(a.token, "profile.read@1", {})).toEqual(read);
-    expect(await plugins.call(b.token, "profile.read@1", {})).toEqual({ ok: true, value: { member: BOB } });
-    expect(await plugins.call("forged", "profile.read@1", {})).toEqual(denied);
-    expect(await plugins.call(undefined, "profile.read@1", {})).toEqual(denied);
+    expect(await plugins.call(a.token, "sh.unset.plugin.profile.read", {})).toEqual(read);
+    expect(await plugins.call(b.token, "sh.unset.plugin.profile.read", {})).toEqual({ ok: true, value: { did: BOB } });
+    expect(await plugins.call("forged", "sh.unset.plugin.profile.read", {})).toEqual(denied);
+    expect(await plugins.call(undefined, "sh.unset.plugin.profile.read", {})).toEqual(denied);
     a.end();
     b.end();
     await Promise.all([alice, bob]);
+  });
+
+  test("checks each input against the operation's lexicon, and answers only what this Core serves", async () => {
+    runs.length = 0;
+    const plugins = createPlugins({ ...ports(), core: { readProfile: async () => null } });
+    const run = plugins.invoke(ALICE, "notes", null);
+    await Bun.sleep(0);
+    const [a] = runs;
+    if (a === undefined) throw new Error("no run");
+    const call = (operation: string, input: unknown) => plugins.call(a.token, operation, input);
+    expect(await call("sh.unset.plugin.profile.read", { did: "not a did" })).toEqual({ ok: false, error: "invalid" });
+    expect(await call("sh.unset.plugin.profile.read", { did: BOB })).toEqual({ ok: false, error: "not_found" });
+    expect(await call("sh.unset.plugin.notify", { text: "hi" })).toEqual({ ok: false, error: "undeclared" });
+    a.end();
+    await run;
   });
 
   test("stops answering when its run ends or its deadline passes", async () => {
@@ -105,11 +121,11 @@ describe("a run token", () => {
     if (ended === undefined || late === undefined) throw new Error("no runs");
     ended.end();
     await first;
-    expect(await plugins.call(ended.token, "profile.read@1", {})).toEqual(denied);
+    expect(await plugins.call(ended.token, "sh.unset.plugin.profile.read", {})).toEqual(denied);
     clock = 1_000 + RUN_GRACE_MS - 1;
-    expect(await plugins.call(late.token, "profile.read@1", {})).toEqual(read);
+    expect(await plugins.call(late.token, "sh.unset.plugin.profile.read", {})).toEqual(read);
     clock = 1_000 + RUN_GRACE_MS;
-    expect(await plugins.call(late.token, "profile.read@1", {})).toEqual(denied);
+    expect(await plugins.call(late.token, "sh.unset.plugin.profile.read", {})).toEqual(denied);
     late.end();
     await second;
   });
@@ -117,14 +133,15 @@ describe("a run token", () => {
   test("stops answering once its run has made MAX_CALLS calls", async () => {
     runs.length = 0;
     clock = 0;
-    granted = ["profile.read@1"];
+    granted = ["sh.unset.plugin.profile.read"];
     const plugins = createPlugins(ports());
     const pending = plugins.invoke(ALICE, "notes", null);
     await Bun.sleep(0);
     const [run] = runs;
     if (run === undefined) throw new Error("no run");
-    for (let i = 0; i < MAX_CALLS; i++) expect(await plugins.call(run.token, "profile.read@1", {})).toEqual(read);
-    expect(await plugins.call(run.token, "profile.read@1", {})).toEqual(denied);
+    for (let i = 0; i < MAX_CALLS; i++)
+      expect(await plugins.call(run.token, "sh.unset.plugin.profile.read", {})).toEqual(read);
+    expect(await plugins.call(run.token, "sh.unset.plugin.profile.read", {})).toEqual(denied);
     run.end();
     await pending;
   });
@@ -138,8 +155,8 @@ describe("a run token", () => {
     await Bun.sleep(0);
     const [run] = runs;
     if (run === undefined) throw new Error("no run");
-    granted = ["profile.read@1"];
-    expect(await plugins.call(run.token, "profile.read@1", {})).toEqual(denied);
+    granted = ["sh.unset.plugin.profile.read"];
+    expect(await plugins.call(run.token, "sh.unset.plugin.profile.read", {})).toEqual(denied);
     run.end();
     await pending;
   });

@@ -1,0 +1,4 @@
+export * as manifest from './plugin/manifest.ts';
+export * as notify from './plugin/notify.ts';
+export * as profile from './plugin/profile.ts';
+export * as storage from './plugin/storage.ts';

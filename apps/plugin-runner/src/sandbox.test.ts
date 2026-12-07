@@ -54,7 +54,9 @@ describe("the runner server", () => {
     seen.length = 0;
     const { outcome } = await send({ type: "run", plugin: "c".repeat(64), module: forge, token: TOKEN, input: {} });
     expect(outcome).toEqual({ ok: true, value: { ok: true, value: "answer" } });
-    expect(seen).toEqual([{ authorization: `Bearer ${TOKEN}`, body: { operation: "profile.read@1", input: {} } }]);
+    expect(seen).toEqual([
+      { authorization: `Bearer ${TOKEN}`, body: { operation: "sh.unset.plugin.profile.read", input: {} } },
+    ]);
   });
 
   test("never hands the token to the plugin", async () => {

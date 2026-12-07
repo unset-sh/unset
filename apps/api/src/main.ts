@@ -703,7 +703,11 @@ const plugins =
             const read = await publicProfiles.read(did);
             if (!read.ok) return null;
             const { displayName, handle } = read.profile;
-            return { did, displayName: displayName ?? null, handle: handle === "handle.invalid" ? null : handle };
+            return {
+              did,
+              ...(displayName === undefined || displayName === null ? {} : { displayName }),
+              ...(handle === "handle.invalid" ? {} : { handle }),
+            };
           },
         },
       });

@@ -12,5 +12,8 @@
     "@types/bun": "catalog:",
     "typescript": "catalog:"
   },
-  "license": "AGPL-3.0-only"
+  "license": "AGPL-3.0-only",
+  "dependencies": {
+    "@unset-sh/plugin-contract": "workspace:*"
+  }
 }

@@ -307,7 +307,7 @@ services:
       PG_SSLMODE: disable
       PG_USER: backend
       PICTURE_PROXY_KEY_FILE: /run/secrets/picture_proxy_key
-      PLUGIN_PACKAGES: af5ca8b18fca12b198705802a65faa4bfb908badfa420eb7316c7376107d0e4e
+      PLUGIN_PACKAGES: efdcb513bb20c6fc7ca02cef410217cb5d47b68a042ab0b216261f1e8200d42e
       PLUGIN_RUNNER_URL: http://plugin-runner:8080
       PLUGIN_STORE_ACCESS_KEY_FILE: /run/secrets/plugin_packages_reader_access_key
       PLUGIN_STORE_SECRET_KEY_FILE: /run/secrets/plugin_packages_reader_secret_key
@@ -505,7 +505,7 @@ services:
       PG_SSLMODE: disable
       PG_USER: backend
       PICTURE_PROXY_KEY_FILE: /run/secrets/picture_proxy_key
-      PLUGIN_PACKAGES: af5ca8b18fca12b198705802a65faa4bfb908badfa420eb7316c7376107d0e4e
+      PLUGIN_PACKAGES: efdcb513bb20c6fc7ca02cef410217cb5d47b68a042ab0b216261f1e8200d42e
       PLUGIN_RUNNER_URL: http://plugin-runner:8080
       PLUGIN_STORE_ACCESS_KEY_FILE: /run/secrets/plugin_packages_reader_access_key
       PLUGIN_STORE_SECRET_KEY_FILE: /run/secrets/plugin_packages_reader_secret_key

@@ -36,7 +36,7 @@ async function seed(letter: string) {
     INSERT INTO app.chat_account (did, localpart, state) VALUES ('${member.did}', '${localpart}', 'ready');
     INSERT INTO app.discoverability (did, search_engines, ai_search, updated_at) VALUES ('${member.did}', true, false, now());
     INSERT INTO app.plugin_installation (did, plugin, enabled, operations, updated_at)
-      VALUES ('${member.did}', 'hello', true, '["profile.read@1"]', now());
+      VALUES ('${member.did}', 'hello', true, '["sh.unset.plugin.profile.read"]', now());
   `);
   return member;
 }

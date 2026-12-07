@@ -290,6 +290,9 @@
     },
     "packages/plugin-contract": {
       "name": "@unset-sh/plugin-contract",
+      "dependencies": {
+        "@unset-sh/lexicons": "workspace:*",
+      },
       "devDependencies": {
         "@types/bun": "catalog:",
         "typescript": "catalog:",
@@ -297,6 +300,9 @@
     },
     "packages/plugin-sdk": {
       "name": "@unset-sh/plugin-sdk",
+      "dependencies": {
+        "@unset-sh/plugin-contract": "workspace:*",
+      },
       "devDependencies": {
         "@types/bun": "catalog:",
         "typescript": "catalog:",

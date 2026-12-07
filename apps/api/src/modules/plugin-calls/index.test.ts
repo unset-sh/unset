@@ -7,7 +7,7 @@ const post = (authorization?: string) =>
   new Request("http://core/plugin-calls", {
     method: "POST",
     headers: { "content-type": "application/json", ...(authorization === undefined ? {} : { authorization }) },
-    body: JSON.stringify({ operation: "profile.read@1", input: { a: 1 } }),
+    body: JSON.stringify({ operation: "sh.unset.plugin.profile.read", input: { a: 1 } }),
   });
 
 describe("a plugin's call to Core", () => {
@@ -30,7 +30,7 @@ describe("a plugin's call to Core", () => {
     });
     const answer = await app.handle(post(`Bearer ${TOKEN}`));
     expect(await answer.json()).toEqual({ ok: true, value: "answer" });
-    expect(seen).toEqual([[TOKEN, "profile.read@1", { a: 1 }]]);
+    expect(seen).toEqual([[TOKEN, "sh.unset.plugin.profile.read", { a: 1 }]]);
   });
 
   test("answers unavailable past the cap on calls in flight, or when the domain fails", async () => {

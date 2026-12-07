@@ -12,5 +12,8 @@
     "@types/bun": "catalog:",
     "typescript": "catalog:"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "dependencies": {
+    "@unset-sh/lexicons": "workspace:*"
+  }
 }

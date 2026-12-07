@@ -1,7 +1,9 @@
 {
+  "$type": "sh.unset.plugin.manifest",
   "name": "hog",
   "version": "1.0.0",
-  "core": 1,
+  "author": "did:web:unset.sh",
+  "core": "^2.0.0",
   "title": "Hog",
   "description": "A test plugin.",
   "operations": [],

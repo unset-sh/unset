@@ -1,0 +1,61 @@
+{
+  "lexicon": 1,
+  "id": "sh.unset.plugin.manifest",
+  "description": "A plugin package's manifest.json: what the plugin is, who made it, which Unset Core versions it runs on, the Core operations it may ask its member to grant, and its two files. Not stored in any repository; Core reads it from the package.",
+  "defs": {
+    "main": {
+      "type": "object",
+      "required": ["name", "version", "author", "core", "title", "description", "operations", "backend", "ui"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "The plugin's name, unique on an Unset instance: 2 to 40 of a-z, 0-9 and '-', starting with a letter."
+        },
+        "version": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "The package's exact version, MAJOR.MINOR.PATCH."
+        },
+        "author": {
+          "type": "string",
+          "format": "did",
+          "description": "The DID of the plugin's author."
+        },
+        "core": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "The Core versions the plugin runs on, as a semver range such as '^2.0.0'."
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 400,
+          "maxGraphemes": 40,
+          "description": "The name members see."
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 2000,
+          "maxGraphemes": 200,
+          "description": "What the plugin does, in a sentence or two."
+        },
+        "operations": {
+          "type": "array",
+          "maxLength": 16,
+          "items": { "type": "string", "format": "nsid" },
+          "description": "The Core operations, by lexicon NSID, the plugin may ask its member to grant. Any other is refused unasked."
+        },
+        "backend": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "The backend's entry file, one bundled ES module, relative to the package root."
+        },
+        "ui": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "The plugin's page, an HTML file relative to the package root."
+        }
+      }
+    }
+  }
+}

@@ -34,7 +34,7 @@ test("a run sends its module and token, and answers the runner's outcome", async
 });
 
 test("a call relayed over the run's socket ends the run as protocol", async () => {
-  reply = { type: "call", id: 1, operation: "profile.read@1", input: {} };
+  reply = { type: "call", id: 1, operation: "sh.unset.plugin.profile.read", input: {} };
   const runner = createPluginRunner({ url: `http://127.0.0.1:${fake.port}`, timeoutMs: 5_000 });
   expect(await runner.run("p".repeat(64), "m", null, TOKEN)).toEqual({ ok: false, error: "protocol" });
 });

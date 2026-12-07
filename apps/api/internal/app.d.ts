@@ -7252,7 +7252,11 @@ declare function routes(): {
                             version: string;
                             title: string;
                             description: string;
-                            operations: string[];
+                            author: string;
+                            operations: {
+                                id: string;
+                                consent: string;
+                            }[];
                             ui: string;
                             installation?: {
                                 enabled: boolean;

@@ -4,8 +4,8 @@
 // plugin needs a session, and every operation the plugin then calls is decided again by the broker.
 import { Elysia, t } from "elysia";
 import type { Authorizer } from "../../domains/authz/index.ts";
-import { isOperation } from "@unset-sh/plugin-contract";
-import type { Plugins } from "../../domains/plugins/index.ts";
+import { consentOf } from "@unset-sh/plugin-contract";
+import { isServed, type Plugins } from "../../domains/plugins/index.ts";
 import { authz } from "../../server/authz.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
 import type { SessionsPort } from "../session/contracts.ts";
@@ -40,7 +40,8 @@ export function pluginRoutes({ sessions, authorizer, plugins }: PluginDeps) {
           version: manifest.version,
           title: manifest.title,
           description: manifest.description,
-          operations: [...manifest.operations],
+          author: manifest.author,
+          operations: manifest.operations.map((id) => ({ id, consent: consentOf(id) })),
           ui,
           ...(installation === null
             ? {}
@@ -74,7 +75,7 @@ export function pluginRoutes({ sessions, authorizer, plugins }: PluginDeps) {
       },
       async ({ session, params, body, status }) => {
         if (plugins === undefined) return status(404, problem(404, "not_found"));
-        if (!body.operations.every(isOperation)) return status(400, problem(400, "not_requested"));
+        if (!body.operations.every(isServed)) return status(400, problem(400, "not_requested"));
         const result = await plugins.install(session.did, params.name, body.operations);
         if (result.ok) return status(204, undefined);
         if (result.reason === "unknown") return status(404, problem(404, "not_found"));
