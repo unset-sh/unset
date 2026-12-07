@@ -147,7 +147,11 @@
         {/each}
       </NativePopover>
     {:else if actions !== undefined}
-      <div class="ms-auto flex shrink-0 flex-wrap items-center gap-1">{@render actions()}</div>
+      <div
+        class="ms-auto flex shrink-0 flex-wrap items-center gap-1 has-[[data-confirm-inline]]:basis-full has-[[data-confirm-inline]]:justify-end"
+      >
+        {@render actions()}
+      </div>
     {/if}
   </header>
   {#if description}
