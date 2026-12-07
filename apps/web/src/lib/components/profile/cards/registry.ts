@@ -9,6 +9,7 @@ import type { IconName } from "@unset-sh/ui/components/icon/index.js";
 import ArticleBody from "./article-body.svelte";
 import CodeBody from "./code-body.svelte";
 import ContactBody from "./contact-body.svelte";
+import EmbedBody from "./embed-body.svelte";
 import LinksBody from "./links-body.svelte";
 import PicturesBody from "./pictures-body.svelte";
 import ProjectsBody from "./projects-body.svelte";
@@ -47,6 +48,12 @@ export const CARD_KINDS: { readonly [K in CardKind]: Kind<K> } = {
   projects: { name: "Projects", icon: "tabler:folder", description: "Repositories, one per cell", body: ProjectsBody },
   skills: { name: "Skills", icon: "tabler:tags", description: "Tags that fold into +N", body: SkillsBody },
   article: { name: "Article", icon: "tabler:news", description: "A post with its cover", body: ArticleBody },
+  embed: {
+    name: "Embed",
+    icon: "tabler:player-play",
+    description: "A video, song or pen from another site",
+    body: EmbedBody,
+  },
 };
 
 /** The kinds in the order the add dialog lists them. */
@@ -59,6 +66,7 @@ export const KIND_ORDER = [
   "projects",
   "skills",
   "article",
+  "embed",
 ] as const satisfies readonly CardKind[];
 
 /** The component that draws a card of `kind`. */
@@ -73,4 +81,4 @@ export const cardName = (kind: CardKind | "unknown"): string =>
   kind === "unknown" ? "A card from another app" : `${CARD_KINDS[kind].name} card`;
 
 /** Pictures and code are their own surface, so they run to the card's edge (brand's data-bleed). */
-export const bleeds = (kind: CardKind): boolean => kind === "pictures" || kind === "code";
+export const bleeds = (kind: CardKind): boolean => kind === "pictures" || kind === "code" || kind === "embed";

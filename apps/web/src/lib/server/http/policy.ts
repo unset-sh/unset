@@ -43,6 +43,8 @@ export type RoutePolicy = Readonly<{
   pluginFrame?: true;
   /** A page that frames a plugin's UI page: its frame-src admits /plugins/ on this origin and nothing more. */
   pluginHost?: true;
+  /** A page that shows embed cards: its frame-src admits the known players (#lib/embeds/providers.ts) and no other. */
+  embedHost?: true;
   /** /health only: no host check and no rate limit, so the container probe always reaches it. */
   probe?: true;
 }>;

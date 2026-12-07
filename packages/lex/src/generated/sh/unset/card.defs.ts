@@ -11,6 +11,7 @@ import * as CardCode from './card/code.defs.ts'
 import * as CardProjects from './card/projects.defs.ts'
 import * as CardSkills from './card/skills.defs.ts'
 import * as CardArticle from './card/article.defs.ts'
+import * as CardEmbed from './card/embed.defs.ts'
 
 const $nsid = 'sh.unset.card'
 
@@ -23,7 +24,7 @@ type Main = {
   $type: 'sh.unset.card'
 
   /**
-   * What the card holds: a markdown document, pictures, links, contact buttons, a code snippet, projects, skills, or an article. Readers hide a card whose kind they do not know.
+   * What the card holds: a markdown document, pictures, links, contact buttons, a code snippet, projects, skills, an article, or another site's player. Readers hide a card whose kind they do not know.
    */
   content:
     | l.$Typed<MdDefs.Document>
@@ -34,10 +35,11 @@ type Main = {
     | l.$Typed<CardProjects.Main>
     | l.$Typed<CardSkills.Main>
     | l.$Typed<CardArticle.Main>
+    | l.$Typed<CardEmbed.Main>
     | l.Unknown$TypedObject
 
   /**
-   * How the card's outer surface is drawn, on every page that shows it. Absent or unknown means filled. Pictures and code have no filled surface: readers draw filled as outlined.
+   * How the card's outer surface is drawn, on every page that shows it. Absent or unknown means filled. Pictures, code and embeds have no filled surface: readers draw filled as outlined.
    */
   surface?: 'filled' | 'outlined' | 'plain' | l.UnknownString
 
@@ -76,6 +78,7 @@ const main = /*#__PURE__*/ l.record<'tid', Main>(
         /*#__PURE__*/ l.typedRef<CardArticle.Main>(
           (() => CardArticle.main) as any,
         ),
+        /*#__PURE__*/ l.typedRef<CardEmbed.Main>((() => CardEmbed.main) as any),
       ],
       false,
     ),

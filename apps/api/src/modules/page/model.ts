@@ -10,6 +10,7 @@ import {
   cardSchema,
   codeFields,
   contactFields,
+  embedFields,
   ImageWrite,
   linksFields,
   picturesFields,
@@ -81,6 +82,7 @@ const Content = t.Union([
   closed({ kind: t.Literal("skills"), ...skillsFields(0) }),
   closed({ kind: t.Literal("projects"), ...projectsFields(0, ImageWrite) }),
   closed({ kind: t.Literal("article"), ...articleFields(ImageWrite) }),
+  closed({ kind: t.Literal("embed"), ...embedFields }),
   closed({ kind: t.Literal("pictures"), ...picturesFields(0, ImageWrite) }),
 ]);
 
