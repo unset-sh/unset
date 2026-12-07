@@ -9,16 +9,19 @@ import { SETTINGS_PAGES } from "./settings.ts";
 import type { StaticRoute } from "#lib/static-route.ts";
 
 export const GROUPS = [
-  { id: "goto", heading: "Go to" },
-  { id: "do", heading: "Do" },
+  { id: "goto", heading: "Pages" },
+  { id: "do", heading: "Actions" },
 ] as const;
 
 type Base = Readonly<{ id: string; label: string; icon: IconName; keywords?: string[] }>;
 export type GoTo = Base & Readonly<{ group: "goto"; route: StaticRoute }>;
 export type Action = Base &
   Readonly<{ group: "do"; action: "/logout" } | { group: "do"; action: "/settings/appearance"; theme: Theme }>;
-/** An action the page that is open offers (the profile editor's "Add a card"): it runs on that page, never posts. */
-export type PageAction = Base & Readonly<{ group: "do"; run: () => void }>;
+/**
+ * An action the page that is open offers (the profile editor's "Add a card"), or a page only the shell can name (your
+ * own page, Messages): it runs on that page, never posts.
+ */
+export type PageAction = Base & Readonly<{ group: "goto" | "do"; run: () => void }>;
 export type Command = GoTo | Action | PageAction;
 
 /** The actions the open pages offer, in the browser only: a page offers them from an effect, which the server never runs. */
@@ -44,9 +47,19 @@ export function commandsFor(signedIn: boolean): readonly Command[] {
     icon: "tabler:layout-dashboard",
     route: "/(app)/home",
   };
-  if (!signedIn) return [home, { id: "sign-in", group: "goto", label: "Sign in", icon: "profile", route: "/login" }];
+  const explore: GoTo = {
+    id: "explore",
+    group: "goto",
+    label: "Explore",
+    icon: "explore",
+    keywords: ["people", "discover", "find"],
+    route: "/(app)/explore",
+  };
+  if (!signedIn)
+    return [home, explore, { id: "sign-in", group: "goto", label: "Sign in", icon: "profile", route: "/login" }];
   return [
     home,
+    explore,
     {
       id: "notifications",
       group: "goto",
@@ -55,12 +68,20 @@ export function commandsFor(signedIn: boolean): readonly Command[] {
       keywords: ["inbox", "alerts"],
       route: "/(app)/notifications",
     },
+    {
+      id: "pictures",
+      group: "goto",
+      label: "Your pictures",
+      icon: "carousel",
+      keywords: ["images", "photos", "uploads", "library"],
+      route: "/(app)/me/pictures",
+    },
     ...SETTINGS_PAGES.map((page): GoTo => ({
       id: `settings-${page.label.toLowerCase()}`,
       group: "goto",
       label: `${page.label} settings`,
       icon: page.icon,
-      keywords: ["preferences"],
+      keywords: ["preferences", ...page.keywords],
       route: page.route,
     })),
     ...THEMES.map((theme): Action => ({
@@ -77,14 +98,11 @@ export function commandsFor(signedIn: boolean): readonly Command[] {
 }
 
 /**
- * The palette's prefixes: the first character of a search narrows it to one group (">" the things to do, "/" the pages)
- * or asks for this list ("?"). Only prefixes that work today are offered; people, communities and tags come with the
- * features behind them. A search with no prefix also offers the web (search-palette.svelte).
+ * The palette's prefixes: ">" narrows a search to the actions, and "?" asks for this list. Pages are found by their
+ * plain names: "/" navigation was removed (Alex, 2026-12-07). A search with no prefix also offers the web
+ * (search-palette.svelte).
  */
-export const PREFIXES = [
-  { key: ">", group: "do", help: "actions" },
-  { key: "/", group: "goto", help: "pages" },
-] as const;
+export const PREFIXES = [{ key: ">", group: "do", help: "actions" }] as const;
 export const HELP_KEY = "?";
 
 /** A search split into its prefix (if any) and the words after it. */

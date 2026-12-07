@@ -313,11 +313,14 @@
             <InputGroup.Input
               {...props}
               onkeydown={(event: KeyboardEvent) => {
+                // Escape clears the list but keeps the field, so the next words can be typed straight away.
                 if (event.key === "Escape" && open) {
                   event.preventDefault();
-                  close();
+                  open = false;
+                  search = "";
                   return;
                 }
+                open = true;
                 (props.onkeydown as ((event: KeyboardEvent) => void) | undefined)?.(event);
               }}
               id="search-field"
@@ -355,7 +358,7 @@
            leave a level-2 heading in every page's reading order. -->
       <Dialog.Header class="sr-only">
         <Dialog.Title>{T.search}</Dialog.Title>
-        <Dialog.Description>{T.searchSoon}</Dialog.Description>
+        <Dialog.Description>{T.searchHelp}</Dialog.Description>
       </Dialog.Header>
       <Command
         label={T.search}
