@@ -1,7 +1,6 @@
-// The image's Dockerfile and build context, checked without building: every base is pinned by digest at the Bun
-// version the workspace runs on, the runtime runs as a non-root user and carries no secret, and the build context
-// (from the repository root) holds only what the Dockerfile copies, so no production source imports a file
-// Dockerfile.dockerignore leaves out.
+// The image's Dockerfile and build context, checked without building (scripts/dockerfiles.test.ts checks the bases and
+// the user of every app image): the runtime carries no secret, and the build context (from the repository root) holds
+// only what the Dockerfile copies, so no production source imports a file Dockerfile.dockerignore leaves out.
 import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -16,29 +15,8 @@ const instructions = dockerfile
   .split("\n")
   .map((line) => line.trim())
   .filter((line) => line !== "" && !line.startsWith("#"));
-const bunVersion = readFileSync(join(CONTEXT, ".bun-version"), "utf8").trim();
 
 describe("the Dockerfile", () => {
-  const froms = instructions.filter((line) => /^FROM\s/i.test(line));
-
-  test("pins every base to the official Bun image of .bun-version, by digest", () => {
-    expect(froms.length).toBeGreaterThan(0);
-    for (const from of froms) {
-      expect(from).toMatch(
-        new RegExp(`^FROM oven/bun:${bunVersion.replaceAll(".", "\\.")}-[a-z]+@sha256:[0-9a-f]{64} AS [a-z]+$`),
-      );
-    }
-  });
-
-  test("runs the last stage as a numeric non-root user", () => {
-    const lastStage = instructions.slice(instructions.lastIndexOf(froms.at(-1) as string));
-    const users = lastStage.filter((line) => /^USER\s/i.test(line));
-    expect(users).toHaveLength(1);
-    const [uid, gid] = (users[0] as string).replace(/^USER\s+/i, "").split(":");
-    expect(Number(uid)).toBeGreaterThan(0);
-    expect(Number(gid)).toBeGreaterThan(0);
-  });
-
   test("takes no build argument and sets no secret", () => {
     expect(instructions.filter((line) => /^ARG\s/i.test(line))).toEqual([]);
     for (const line of instructions.filter((l) => /^ENV\s/i.test(l))) {
