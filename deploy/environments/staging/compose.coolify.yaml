@@ -49,6 +49,9 @@ networks:
     name: unset-staging_pds
   pds-egress:
     name: unset-staging_pds-egress
+  plugins:
+    internal: true
+    name: unset-staging_plugins
   search:
     internal: true
     name: unset-staging_search
@@ -234,6 +237,8 @@ services:
       PG_SSLMODE: disable
       PG_USER: backend
       PICTURE_CHECK: skip
+      PLUGIN_IMAGES: ghcr.io/unset-sh/staging/plugin-hello@sha256:b222252eeb930fbe824a9b98a7d49aa9fdd91c8a650ea86e5946d83c57ebed3e
+      PLUGIN_RUNNER_URL: http://plugin-runner:8080
       SEAL_KEYRING_FILE: /run/secrets/seal_keyring
       SEARXNG_URL: http://searxng:8080
       UNSET_COMMIT: ${UNSET_COMMIT:?Set UNSET_COMMIT}
@@ -254,6 +259,7 @@ services:
       data: null
       egress: null
       media-delete: null
+      plugins: null
       search: null
     pids_limit: 256
     platform: linux/amd64
@@ -411,6 +417,8 @@ services:
       PG_SSLMODE: disable
       PG_USER: backend
       PICTURE_CHECK: skip
+      PLUGIN_IMAGES: ghcr.io/unset-sh/staging/plugin-hello@sha256:b222252eeb930fbe824a9b98a7d49aa9fdd91c8a650ea86e5946d83c57ebed3e
+      PLUGIN_RUNNER_URL: http://plugin-runner:8080
       SEAL_KEYRING_FILE: /run/secrets/seal_keyring
       SEARXNG_URL: http://searxng:8080
       UNSET_COMMIT: ${UNSET_COMMIT:?Set UNSET_COMMIT}
@@ -757,6 +765,54 @@ services:
         target: /home/node
         type: volume
         volume: {}
+  plugin-hello:
+    cap_drop:
+      - ALL
+    entrypoint:
+      - /usr/local/bin/bun
+      - -e
+      - ""
+    image: ghcr.io/unset-sh/staging/plugin-hello@sha256:b222252eeb930fbe824a9b98a7d49aa9fdd91c8a650ea86e5946d83c57ebed3e
+    logging:
+      driver: local
+      options:
+        max-file: "3"
+        max-size: 10m
+    network_mode: none
+    platform: linux/amd64
+    read_only: true
+    restart: "no"
+    security_opt:
+      - no-new-privileges:true
+    user: 65534:65534
+  plugin-runner:
+    cap_drop:
+      - ALL
+    environment:
+      DOCKER_SOCKET: /var/run/docker.sock
+      LISTEN_PORT: "8080"
+    image: ghcr.io/unset-sh/staging/plugin-runner@sha256:4d4261a0df72f1055a9f4fdc9f618b6969d335e0645b25e53523944a9ab28fe1
+    logging:
+      driver: local
+      options:
+        max-file: "3"
+        max-size: 10m
+    mem_limit: 256m
+    networks:
+      plugins: null
+    pids_limit: 64
+    platform: linux/amd64
+    read_only: true
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    user: "0:0"
+    volumes:
+      - bind:
+          create_host_path: true
+        source: /var/run/docker.sock
+        target: /var/run/docker.sock
+        type: bind
   postgres:
     cap_add:
       - CHOWN

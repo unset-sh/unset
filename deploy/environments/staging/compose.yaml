@@ -117,6 +117,9 @@ services:
       COMMUNITY_PDS_URL: https://staging.unset.ac
       COMMUNITY_HANDLE_DOMAIN: .staging.unset.name
       COMMUNITY_INVITE_CODE_FILE: /run/secrets/community_invite_code
+      PLUGIN_RUNNER_URL: http://plugin-runner:8080
+      # The plugins offered, by digest; each is pulled by its own service below, since the runner never pulls.
+      PLUGIN_IMAGES: ghcr.io/unset-sh/staging/plugin-hello@sha256:b222252eeb930fbe824a9b98a7d49aa9fdd91c8a650ea86e5946d83c57ebed3e
     secrets:
       - community_invite_code
       - pg_backend_password
@@ -133,7 +136,7 @@ services:
       - chat_erase_signing_key
       - synapse_media_deleter_access_key
       - synapse_media_deleter_secret_key
-    networks: [app, data, search, egress, chat, media-delete]
+    networks: [app, data, search, egress, chat, media-delete, plugins]
     mem_limit: 1g
     pids_limit: 256
     logging: *logging
@@ -156,6 +159,45 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+
+  # Runs plugin calls in their own containers for the API (apps/plugin-runner): no network, read-only, no
+  # capabilities, bounded. The only service with the Docker socket, which is root on this VM, so it holds no secret and
+  # only the API reaches it, on `plugins`. Root in the container only to open the socket; it has no capability.
+  # shortcut: plugins run under runc on the shared staging VM; production runs them under gVisor (PLUGIN_RUNTIME=runsc)
+  # on a host of their own.
+  plugin-runner:
+    # Built by image-staging-plugin-runner.yml from fcd568db (attested digest from its run log, 2026-12-07).
+    image: ghcr.io/unset-sh/staging/plugin-runner@sha256:4d4261a0df72f1055a9f4fdc9f618b6969d335e0645b25e53523944a9ab28fe1
+    platform: linux/amd64
+    user: "0:0"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    environment:
+      LISTEN_PORT: "8080"
+      DOCKER_SOCKET: /var/run/docker.sock
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks: [plugins]
+    mem_limit: 256m
+    pids_limit: 64
+    logging: *logging
+
+  # The Hello plugin's image (apps/plugin-hello, image-staging-plugin-hello.yml from fcd568db), pulled here so the
+  # runner finds it; this container only exits. A new version is a new digest here and in the API's PLUGIN_IMAGES, with
+  # no Core release.
+  plugin-hello:
+    image: ghcr.io/unset-sh/staging/plugin-hello@sha256:b222252eeb930fbe824a9b98a7d49aa9fdd91c8a650ea86e5946d83c57ebed3e
+    platform: linux/amd64
+    entrypoint: ["/usr/local/bin/bun", "-e", ""]
+    user: "65534:65534"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    network_mode: none
+    restart: "no"
+    logging: *logging
 
   web:
     extends:
@@ -475,6 +517,9 @@ networks:
     internal: true
   # Tap and the indexer only.
   index:
+    internal: true
+  # The API and the plugin runner only. Plugin containers join no network.
+  plugins:
     internal: true
 
 volumes:
