@@ -322,8 +322,8 @@ permissions; this change does not move or recreate the existing ACME account, ce
 
 Both `migrate` and `openfga-migrate` set `restart: "no"`. They must exit successfully before their dependent
 services start; a successful exited migration container is expected. Provision `pg-indexer-password` before
-deploying: the product migration synchronizes every role in its roster, including indexer, even though this
-stack does not run an indexer service.
+deploying: the product migration synchronizes every role in its roster, and the `indexer` service (run from the
+API image, reading Tap) connects as that role.
 
 Complete these prerequisites:
 

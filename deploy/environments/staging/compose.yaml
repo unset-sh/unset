@@ -384,6 +384,59 @@ services:
     volumes:
       - ../../services/openfga/create-store.ts:/bootstrap/create-store.ts:ro
 
+  # The AppView's index (Explore's people search reads it): Tap follows members' repos on the PDS and the indexer
+  # writes their public sh.unset records into appview, as the local stack does.
+  tap:
+    # ghcr.io/bluesky-social/indigo/tap:latest, multi-arch index digest read 2026-12-07.
+    image: ghcr.io/bluesky-social/indigo/tap@sha256:5e20bfe416d29fcd215ed8bf99f10b2ab825a6de4e5599846dd33967ade2abeb
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      TAP_DATABASE_URL: sqlite:///data/tap.db
+      TAP_RELAY_URL: http://pds:2583
+      TAP_PLC_URL: https://plc.directory
+      TAP_COLLECTION_FILTERS: sh.unset.*
+      TAP_SIGNAL_COLLECTION: sh.unset.actor.profile
+    volumes: [tap-data:/data]
+    networks: [index, pds, egress]
+    depends_on:
+      pds:
+        condition: service_healthy
+    mem_limit: 256m
+    pids_limit: 256
+    logging: *logging
+
+  indexer:
+    extends:
+      file: ../../services/api/compose.yaml
+      service: api
+    working_dir: /app/apps/indexer
+    command: ["src/main.ts"]
+    environment:
+      <<: *postgres
+      UNSET_ENV: prod
+      UNSET_SERVICE: indexer
+      UNSET_COMMIT: ${UNSET_COMMIT:?Set UNSET_COMMIT}
+      LISTEN_PORT: "8080"
+      PG_USER: indexer
+      PG_PASSWORD_FILE: /run/secrets/pg_indexer_password
+      TAP_URL: http://tap:2480
+    secrets: [pg_indexer_password]
+    networks: [index, data]
+    # The image's probe asks the API's /health, which this process does not serve.
+    healthcheck:
+      disable: true
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      tap:
+        condition: service_started
+    mem_limit: 256m
+    pids_limit: 256
+    logging: *logging
+
+
 networks:
   # The separately managed Pangolin connector attaches only here, never to app/data/edge.
   connector:
@@ -414,12 +467,16 @@ networks:
     internal: true
   media-delete:
     internal: true
+  # Tap and the indexer only.
+  index:
+    internal: true
 
 volumes:
   postgres-data:
   synapse-data:
   rustfs-data:
   pds-data:
+  tap-data:
 
 configs:
   synapse_environment:
