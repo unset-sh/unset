@@ -26,6 +26,9 @@ export const policies = definePolicies({
   // Sending and checking confirmation codes (an email to any address, a code that confirms): the page limits, and 10
   // at once and 5 a minute for one member, however many sessions they open.
   codes: [PAGE_IP, SITE_CEILING, { capacity: 10, refillPerSec: 5 / 60, scope: "did" }],
+  // The security page's other changes (passkeys, chat passkeys, signed-in browsers, the ways to confirm): the page
+  // limits, and 30 at once and 30 a minute for one member, in their own bucket so they never spend the codes limit.
+  security: [PAGE_IP, SITE_CEILING, { capacity: 30, refillPerSec: 30 / 60, scope: "did" }],
   login: [{ capacity: 10, refillPerSec: 10 / 60, scope: "ip" }],
   // Minting a sign-in key (`loginKey`, socket mode only): half the sign-in ceiling's rate, as each sign-in is two steps.
   loginKey: [{ capacity: 300, refillPerSec: 5, scope: "global" }],
@@ -49,6 +52,10 @@ export const policies = definePolicies({
 });
 
 export type PolicyName = keyof typeof policies & string;
+
+/** The catalog code a refusal by `name` answers with: its own where the generic text would mislead. */
+export const refusalOf = (name: PolicyName): "http.rate_limited" | "security.busy" =>
+  name === "security" ? "security.busy" : "http.rate_limited";
 
 /**
  * The site-wide ceiling on sign-in steps when the edge is the per-client layer: 600 at once, 10 a second,
