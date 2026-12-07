@@ -49,6 +49,10 @@
   const chosen = $derived(entries.find((entry) => entry.id === data.chosen) ?? null);
   const chosenRequest = $derived(requests.find((request) => `${request.kind}:${request.did}` === data.request) ?? null);
   const open = $derived(chosen !== null || chosenRequest !== null);
+  // A failed answer to the request on screen is shown beside it, not again at the top.
+  const answerFailed = $derived(
+    !!form && "did" in form && "kind" in form && form.did === chosenRequest?.did && form.kind === chosenRequest?.kind,
+  );
   const newest = $derived(entries[0]);
   const now = Date.now();
 
@@ -119,7 +123,7 @@
   {/each}
 </nav>
 
-{#if form?.error && !("answered" in form)}
+{#if form?.error && !("answered" in form) && !answerFailed}
   <Alert.Root variant="destructive" class="mb-4"><Alert.Description>{form.error}</Alert.Description></Alert.Root>
 {/if}
 
@@ -301,10 +305,6 @@
     form && "answered" in form && form.answered?.did === request.did && form.answered.kind === request.kind
       ? form.answered
       : null}
-  {@const failed =
-    form && "did" in form && "kind" in form && form.did === request.did && form.kind === request.kind
-      ? form.error
-      : null}
   {@render back()}
   <p class="font-mono text-xs tracking-wider text-muted-foreground uppercase">
     {request.kind === "follow" ? "Follow request" : "Friend request"}
@@ -324,9 +324,10 @@
   <a class="mt-3 inline-block text-sm" href={resolve("/(app)/@[actor=actor]", { actor: request.handle ?? request.did })}
     >View profile →</a
   >
-  {#if answered !== null}
-    <div role="status" class="mt-4">
-      <p class="font-medium">{answered.approved ? "Request accepted" : "Request declined"}</p>
+  <!-- Always on the page, so a change of its text is read out; a region inserted already filled often is not. -->
+  <div role="status">
+    {#if answered !== null}
+      <p class="mt-4 font-medium">{answered.approved ? "Request accepted" : "Request declined"}</p>
       <p class="mt-1 text-sm text-muted-foreground">
         {answered.approved
           ? request.kind === "friend"
@@ -334,14 +335,15 @@
             : `${name} now follows you and sees your public and follower content.`
           : `${name} isn't told you declined.`}
       </p>
-    </div>
-  {:else}
+    {/if}
+  </div>
+  {#if answered === null}
     <p class="mt-4 text-sm text-muted-foreground">
       {request.kind === "friend"
         ? "Accepting lets you each see content shared with friends, plus public and follower content. Close-friend content stays separate."
         : "Accepting lets them see your public and follower content."}
     </p>
-    {#if failed !== null}
+    {#if answerFailed}
       <p role="alert" class="mt-3 text-sm text-destructive">
         Couldn’t answer the request. {name}’s request is still pending. Try again.
       </p>

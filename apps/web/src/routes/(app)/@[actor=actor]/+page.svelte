@@ -18,9 +18,12 @@
 
   let { data, form }: PageProps = $props();
   const rulesOf = (card: PublicCard) => CARD_TYPES[card.kind];
-  // What the last block, mute or report did, read out from the status line below.
+  // What the last follow, friend, block, mute or report did or why it failed, read out from the status line below.
+  // A failed report shows in its own dialog.
+  const failed = $derived(!!form && "error" in form && form.kind !== "report");
   const status = $derived.by(() => {
-    if (!form || "error" in form) return "";
+    if (!form) return "";
+    if ("error" in form) return failed ? form.error : "";
     if ("reported" in form) return "Thanks. Your report was sent to unset's moderators.";
     if (!("on" in form)) return "";
     if (form.kind === "mute") return form.on ? `${data.name} is muted.` : `${data.name} is unmuted.`;
@@ -74,10 +77,7 @@
   {:else if data.relations?.muted}
     <Badge variant="secondary" class="self-start">Muted</Badge>
   {/if}
-  {#if form && "error" in form && form.kind !== "report"}
-    <p role="status" class="text-destructive text-sm">{form.error}</p>
-  {/if}
-  <p role="status" class="text-sm">{status}</p>
+  <p role="status" class={["text-sm", failed && "text-destructive"]}>{status}</p>
   {#if blocked}
     <!-- Nothing more of a blocked member is shown. -->
   {:else if data.restricted}
