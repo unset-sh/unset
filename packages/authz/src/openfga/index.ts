@@ -75,6 +75,7 @@ type Tuple = { readonly user: string; readonly relation: string; readonly object
 
 const profileOf = (did: string) => `profile:${encodeDid(did)}`;
 const accountOf = (did: string) => `account:${encodeDid(did)}`;
+const installationOf = (did: string, plugin: string) => `installation:${encodeDid(`${did}/${plugin}`)}`;
 
 /** The tuples each level of who sees a profile stands for; disjoint, so one write can swap one level for another. */
 export const visibilityTuples = (did: string, visibility: Visibility): Tuple[] => {
@@ -106,6 +107,24 @@ const changes = (fact: Fact): { writes: Tuple[]; deletes: Tuple[] } => {
     case "account-owner":
       return {
         writes: [{ user: `member:${encodeDid(fact.did)}`, relation: "owner", object: accountOf(fact.did) }],
+        deletes: [],
+      };
+    case "plugin-enabled":
+      return {
+        writes: [
+          { user: `member:${encodeDid(fact.did)}`, relation: "enabled", object: installationOf(fact.did, fact.plugin) },
+        ],
+        deletes: [],
+      };
+    case "plugin-grant":
+      return {
+        writes: [
+          {
+            user: `member:${encodeDid(fact.did)}`,
+            relation: `granted_${fact.operation}`,
+            object: installationOf(fact.did, fact.plugin),
+          },
+        ],
         deletes: [],
       };
     case "profile-visibility": {

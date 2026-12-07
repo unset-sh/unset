@@ -28,7 +28,8 @@ Load the matching guidance before the relevant work.
 
 ## Organisation-scoped grants
 
-The model holds only what the API writes today: profiles and accounts. Organisations, roles, communities, modules
+The model holds only what the API writes today: profiles, accounts and plugin installations (`plugins.fga`, written
+by apps/api domains/plugins). Organisations, roles, communities, modules
 and entitlements were drafted and removed until a feature writes them; git history has the draft. Alex's rules
 for them (2026-11-30) still hold: a grant on an organisation's object counts only for that organisation's members
 (no outside guests for now), an object's or role's organisation is fixed once created, and the first writer reads

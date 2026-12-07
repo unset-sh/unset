@@ -10,6 +10,7 @@ import type { AuthzFacts, Authorizer } from "../../domains/authz/index.ts";
 import type { Secret } from "@unset-sh/server-kit";
 import { int, secretFile, str, url, withRule } from "@unset-sh/server-kit";
 import type { Logger } from "../../shared/log/index.ts";
+import { grantOf, type PluginGrants } from "../../domains/plugins/index.ts";
 
 // The domain's port (domains/authz) and packages/authz each spell out the resources, actions and decisions: the
 // domain imports no package, so it cannot take them from there. These lines fail the type check the moment the two
@@ -22,6 +23,7 @@ export type PortsAgree = [
   Holds<Domain.Principal extends Engine.Principal ? true : false>,
   Holds<Same<Domain.Principal["kind"], Engine.Principal["kind"]>>,
   Holds<Same<Domain.ProfileVisibility, Engine.Visibility>>,
+  Holds<Same<Domain.PluginOperation, Engine.PluginOperation>>,
 ];
 
 /** An OpenFGA store or model id: a ULID (OpenFGA's `CreateStore` and `WriteAuthorizationModel` answer one). */
@@ -59,7 +61,11 @@ export type OpenFgaOptions = {
   readonly log: Logger;
 };
 
-export function createOpenFgaAuthz(options: OpenFgaOptions): { authorizer: Authorizer; facts: AuthzFacts } {
+export function createOpenFgaAuthz(options: OpenFgaOptions): {
+  authorizer: Authorizer;
+  facts: AuthzFacts;
+  plugins: PluginGrants;
+} {
   const client = openFgaClient({
     url: options.url,
     storeId: options.storeId,
@@ -97,12 +103,22 @@ export function createOpenFgaAuthz(options: OpenFgaOptions): { authorizer: Autho
       // Retracting the `public` level deletes every viewer tuple a level can write (packages/authz
       // src/openfga/index.ts `visibilityTuples`: public is the other two levels' tuples and more), whichever level was
       // recorded. Each retraction ignores a tuple already gone, so an erasure cut short finishes on its next try.
+      // shortcut: a member's plugin installations are not retracted here; the install lifecycle must keep a record of
+      // them and retract each before any member can install a plugin.
       forgetMember: (did) =>
         record(async () => {
           await writer.retract({ kind: "profile-visibility", did, visibility: "public" });
           await writer.retract({ kind: "profile-owner", did });
           await writer.retract({ kind: "account-owner", did });
         }),
+    },
+    plugins: {
+      enable: (did, plugin) => record(() => writer.record({ kind: "plugin-enabled", did, plugin })),
+      disable: (did, plugin) => record(() => writer.retract({ kind: "plugin-enabled", did, plugin })),
+      grant: (did, plugin, operation) =>
+        record(() => writer.record({ kind: "plugin-grant", did, plugin, operation: grantOf(operation) })),
+      revoke: (did, plugin, operation) =>
+        record(() => writer.retract({ kind: "plugin-grant", did, plugin, operation: grantOf(operation) })),
     },
   };
 }

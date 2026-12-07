@@ -19,7 +19,12 @@ export type Resources = {
   readonly account: {
     readonly actions: "manage_security" | "read_notifications" | "manage_notifications" | "delete";
   };
+  /** A member's installation of a plugin, id `<member DID>/<plugin name>`; each action is a Core operation it may call. */
+  readonly installation: { readonly actions: PluginOperation };
 };
+
+/** The Core operations a member can grant a plugin (domains/plugins names their versions). */
+export type PluginOperation = "profile_read" | "notifications_read";
 export type ResourceKind = keyof Resources;
 export type Resource<K extends ResourceKind = ResourceKind> = {
   readonly kind: K;

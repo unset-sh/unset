@@ -35,6 +35,9 @@
       "ignoreDependencies": ["@swc/core"],
       "entry": [
         "src/**/*.test.ts",
+        // Mounted into each plugin's container (adapters/plugin-runner), with the test plugins it loads there.
+        "src/adapters/plugin-runner/run.js",
+        "src/adapters/plugin-runner/plugin-fixtures/*/backend.js",
         // Emits internal/app.d.ts: tsconfig.app-types.json names it, bun scripts/app-types.ts compiles it.
         "scripts/app-type.ts",
         // Better Auth's CLI takes it as --config (package.json auth:generate and auth:check).
