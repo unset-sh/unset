@@ -35,6 +35,12 @@
             "knownValues": ["system", "light", "dark"],
             "description": "The account's appearance in unset.sh. Absent means dark."
           },
+          "embeds": {
+            "type": "string",
+            "maxLength": 32,
+            "knownValues": ["always", "click", "never"],
+            "description": "When apps load another site's frame in a card (sh.unset.card.embed) for the account: at once, only after the account clicks it, or never (a link instead). Loading a frame tells that site the account's address and that it viewed the card. Absent, or an unknown value, means click."
+          },
           "mutedWords": {
             "type": "array",
             "maxLength": 1000,

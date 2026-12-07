@@ -14,7 +14,14 @@ describe("preferences", () => {
       searchLanguage: "default",
       searchFreshness: "anytime",
       searchSafeSearch: 1,
+      embeds: "click",
     });
+  });
+
+  test("another site's frame loads on a click unless the member chose otherwise", () => {
+    expect(readPreferences({ embeds: "always" }).embeds).toBe("always");
+    expect(readPreferences({ embeds: "never" }).embeds).toBe("never");
+    expect(readPreferences({ embeds: "sometimes" }).embeds).toBe("click");
   });
 
   test("an unknown value reads as the narrowest choice", () => {

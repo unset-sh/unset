@@ -1166,6 +1166,17 @@ declare function routes(): {
                                     w: number;
                                     h: number;
                                 };
+                            } | {
+                                uri: string;
+                                title?: string;
+                                kind: "embed";
+                                surface: "outlined" | "plain";
+                                layout?: {
+                                    x: number;
+                                    y: number;
+                                    w: number;
+                                    h: number;
+                                };
                             })[];
                             restricted?: true;
                             search: {
@@ -1532,6 +1543,20 @@ declare function routes(): {
                                 };
                                 visibility?: "chosen" | "followers" | "friends" | "only-me" | "owner-only" | "public" | "signed-in";
                             } | {
+                                uri: string;
+                                title?: string;
+                                kind: "embed";
+                                surface: "outlined" | "plain";
+                                rkey: string;
+                                cid: string;
+                                layout?: {
+                                    x: number;
+                                    y: number;
+                                    w: number;
+                                    h: number;
+                                };
+                                visibility?: "chosen" | "followers" | "friends" | "only-me" | "owner-only" | "public" | "signed-in";
+                            } | {
                                 rkey: string;
                                 cid: string;
                                 layout?: {
@@ -1721,6 +1746,10 @@ declare function routes(): {
                                 };
                                 publishedAt?: string;
                                 kind: "article";
+                            } | {
+                                uri: string;
+                                title?: string;
+                                kind: "embed";
                             } | {
                                 images: ({
                                     image: {
@@ -2289,6 +2318,7 @@ declare function routes(): {
                         searchLanguage: string;
                         searchFreshness: "anytime" | "day" | "month" | "week" | "year";
                         searchSafeSearch: 0 | 1 | 2;
+                        embeds: "always" | "click" | "never";
                     };
                     400: {
                         type: "about:blank";
@@ -2362,6 +2392,7 @@ declare function routes(): {
                     searchLanguage?: string;
                     searchFreshness?: "anytime" | "day" | "month" | "week" | "year";
                     searchSafeSearch?: 0 | 1 | 2;
+                    embeds?: "always" | "click" | "never";
                 };
                 params: {};
                 query: {};
@@ -2378,6 +2409,7 @@ declare function routes(): {
                         searchLanguage: string;
                         searchFreshness: "anytime" | "day" | "month" | "week" | "year";
                         searchSafeSearch: 0 | 1 | 2;
+                        embeds: "always" | "click" | "never";
                     };
                     400: {
                         type: "about:blank";

@@ -49,4 +49,11 @@ describe("a tab opened before another save", () => {
     await actions.visibility?.(event({ visibility: "public", publicFollows: "on" }));
     expect(edits()).toEqual([{ publicFriends: true }, { publicFollows: false }]);
   });
+
+  test("the embeds choice is sent only when changed, and an unknown one never is", async () => {
+    expect(await actions.embeds?.(event({ embeds: "always", embedsWas: "click" }))).toEqual({ embedsSaved: true });
+    expect(await actions.embeds?.(event({ embeds: "click", embedsWas: "click" }))).toEqual({ embedsSaved: true });
+    expect(await actions.embeds?.(event({ embeds: "sometimes", embedsWas: "click" }))).toMatchObject({ status: 400 });
+    expect(edits()).toEqual([{ embeds: "always" }]);
+  });
 });

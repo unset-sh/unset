@@ -29,6 +29,11 @@
     { value: "chosen", label: "Close friends" },
     { value: "only-me", label: "Only me" },
   ] as const;
+  const EMBEDS = [
+    { value: "click", label: "When I click Play", hint: "The other site sees nothing until you choose to play." },
+    { value: "always", label: "Always", hint: "Players load with the page, so their sites see every visit." },
+    { value: "never", label: "Never", hint: "Cards show a link to the other site instead." },
+  ] as const;
   const row =
     "flex min-h-12 cursor-pointer items-center gap-3 rounded-lg border px-4 py-3 has-checked:border-foreground has-focus-visible:ring-2 has-focus-visible:ring-ring";
   const error = $derived(form && "error" in form ? (form.error ?? null) : data.error);
@@ -190,6 +195,52 @@
     </Card.Content>
     {#if data.connections !== null}
       <Card.Footer><Button type="submit" form="connections-form">Save</Button></Card.Footer>
+    {/if}
+  </Card.Root>
+
+  <Card.Root class="w-full" role="region" aria-labelledby="embeds-title">
+    <Card.Header>
+      <Card.Title><h2 id="embeds-title">Videos and music from other sites</h2></Card.Title>
+      <Card.Description>
+        Embed cards play videos, songs and pens from YouTube, Vimeo, Spotify, SoundCloud and CodePen. Playing one tells
+        that site your address and that you viewed it.
+      </Card.Description>
+    </Card.Header>
+    <Card.Content>
+      {#if data.embeds === null}
+        <p role="status" class="text-muted-foreground text-sm">{data.listsError}</p>
+      {:else}
+        <form method="POST" action="?/embeds" id="embeds-form" class="grid gap-6">
+          <input type="hidden" name="embedsWas" value={data.embeds} />
+          <fieldset class="m-0 grid gap-3 border-0 p-0">
+            <legend class="mb-3 text-sm font-medium">Load players from other sites</legend>
+            {#each EMBEDS as choice (choice.value)}
+              <label class={row}>
+                <input
+                  type="radio"
+                  name="embeds"
+                  value={choice.value}
+                  checked={data.embeds === choice.value}
+                  class="size-5 shrink-0 accent-foreground"
+                />
+                <span class="grid gap-0.5">
+                  <span class="font-medium">{choice.label}</span>
+                  <span class="text-muted-foreground text-sm">{choice.hint}</span>
+                </span>
+              </label>
+            {/each}
+          </fieldset>
+          {#if form && "embedsError" in form && form.embedsError}
+            <Alert.Root variant="destructive" role="alert"
+              ><Alert.Description>{form.embedsError}</Alert.Description></Alert.Root
+            >
+          {/if}
+          {#if form && "embedsSaved" in form && form.embedsSaved}<p role="status">Saved.</p>{/if}
+        </form>
+      {/if}
+    </Card.Content>
+    {#if data.embeds !== null}
+      <Card.Footer><Button type="submit" form="embeds-form">Save</Button></Card.Footer>
     {/if}
   </Card.Root>
 

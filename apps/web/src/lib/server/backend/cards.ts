@@ -43,6 +43,7 @@ function documentBody(document: DocumentDraft) {
       };
     case "code":
     case "article":
+    case "embed":
       return { ...document, content };
   }
 }

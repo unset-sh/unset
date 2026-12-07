@@ -41,6 +41,11 @@ type Main = {
   theme?: 'system' | 'light' | 'dark' | l.UnknownString
 
   /**
+   * When apps load another site's frame in a card (sh.unset.card.embed) for the account: at once, only after the account clicks it, or never (a link instead). Loading a frame tells that site the account's address and that it viewed the card. Absent, or an unknown value, means click.
+   */
+  embeds?: 'always' | 'click' | 'never' | l.UnknownString
+
+  /**
    * Words hidden from what apps show the account, as app.bsky.actor.defs#mutedWord.
    */
   mutedWords?: MutedWord[]
@@ -119,6 +124,12 @@ const main = /*#__PURE__*/ l.record<'literal:self', Main>(
       /*#__PURE__*/ l.string<{
         maxLength: 32
         knownValues: ['system', 'light', 'dark']
+      }>({ maxLength: 32 }),
+    ),
+    embeds: /*#__PURE__*/ l.optional(
+      /*#__PURE__*/ l.string<{
+        maxLength: 32
+        knownValues: ['always', 'click', 'never']
       }>({ maxLength: 32 }),
     ),
     mutedWords: /*#__PURE__*/ l.optional(

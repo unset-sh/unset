@@ -32,6 +32,7 @@ import { isTheme } from "#lib/theme.ts";
 import { memberOf } from "#lib/server/sign-in/session.ts";
 import { AGREED_VERSIONS } from "#lib/legal/documents.ts";
 import { emailGate, TERMS_PATH, termsGate, VERIFY_EMAIL_PATH } from "#lib/server/sign-in/email-gate.ts";
+import { FRAME_SOURCES } from "#lib/embeds/providers.ts";
 
 /** Only these bodies are accepted. SvelteKit's Origin check covers exactly the form types, so refusing every other
  * type here puts every POST under that check. */
@@ -282,6 +283,10 @@ export const handle: Handle = async (input) => {
   if (policy?.pluginHost === true) {
     const csp = out.headers.get("content-security-policy") ?? "";
     out.headers.set("content-security-policy", withFrameSource(csp, `${config.PUBLIC_ORIGIN}/plugins/`));
+  }
+  if (policy?.embedHost === true && group === "app") {
+    const csp = out.headers.get("content-security-policy") ?? "";
+    out.headers.set("content-security-policy", withFrameSource(csp, FRAME_SOURCES.join(" ")));
   }
   return out;
 };

@@ -34,6 +34,10 @@ export {
   articleFields,
   articleErrors,
   articleOf,
+  type EmbedFields,
+  embedFields,
+  embedErrors,
+  embedOf,
   altError,
 } from "./content-forms.ts";
 
@@ -52,6 +56,7 @@ export {
   type ProjectsContent,
   type CodeContent,
   type ArticleContent,
+  type EmbedContent,
   type PicturesContent,
   type ItemContent,
   /** @public Retained at the existing entry point for compatibility. */
@@ -62,6 +67,7 @@ export {
   PROJECTS_LIMITS,
   CODE_LIMITS,
   ARTICLE_LIMITS,
+  EMBED_LIMITS,
   PICTURES_LIMITS,
   /** @public Retained at the existing entry point for compatibility. */
   PICTURES_SHOWS,

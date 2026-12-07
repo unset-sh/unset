@@ -1,7 +1,8 @@
 // The member's choices every app acting for them should honour: sh.unset.actor.preferences/self in their private space
 // (lexicons/sh/unset/actor/preferences.json). Read with the lexicon's defaults, so a missing record or field means the
 // same to every app: anyone may send a friend request, the follower count is the member's
-// alone, and follows and friendships stay private.
+// alone, follows and friendships stay private, and
+// another site's frame in a card loads only on a click.
 
 import { fromJson, sh } from "@unset-sh/lexicons";
 import type { Did } from "../identity/index.ts";
@@ -27,7 +28,11 @@ export type Preferences = {
   readonly searchLanguage: string;
   readonly searchFreshness: "anytime" | "day" | "week" | "month" | "year";
   readonly searchSafeSearch: 0 | 1 | 2;
+  readonly embeds: (typeof EMBEDS)[number];
 };
+
+/** When another site's frame in a card loads for the member: at once, on their click, or never. */
+export const EMBEDS = ["always", "click", "never"] as const;
 
 const field = (stored: unknown, key: string): unknown =>
   typeof stored === "object" && stored !== null && !Array.isArray(stored)
@@ -85,6 +90,7 @@ export function readPreferences(stored: unknown): Preferences {
     // Old records use Moderate; malformed present values fail toward Strict, never weaker filtering.
     searchSafeSearch:
       safeSearch === undefined ? 1 : safeSearch === 0 || safeSearch === 1 || safeSearch === 2 ? safeSearch : 2,
+    embeds: oneOf(field(stored, "embeds"), EMBEDS, "click"),
   };
 }
 
