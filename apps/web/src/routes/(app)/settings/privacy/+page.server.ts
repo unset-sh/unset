@@ -19,6 +19,8 @@ const AUDIENCES: ReadonlySet<string> = new Set<Visibility>(["public", "followers
 
 const FRIEND_REQUESTS: ReadonlySet<string> = new Set(["anyone", "followers", "nobody"]);
 
+const EXTERNAL_CONTENT: ReadonlySet<string> = new Set(["never", "click", "always"]);
+
 const NAMED_PEOPLE = 50;
 
 export const load: PageServerLoad = async ({ locals, cookies }) => {
@@ -71,6 +73,7 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
     lists,
     listsError,
     connections,
+    externalContent: preferences?.ok === true ? preferences.preferences.externalContent : null,
     people,
     error: read.ok ? null : shown(read, cookies),
     search: search.ok ? search.choices : null,
@@ -132,6 +135,17 @@ export const actions: Actions = {
     const saved = await services().accounts.setPreferences(memberOf(locals).token, edit, locals.deadline);
     if (!saved.ok) return fail(ERROR_CODES[saved.code].status, { connectionsError: shown(saved, cookies) });
     return { connectionsSaved: true };
+  },
+  /** Whether content another site serves, such as search pictures, loads at once, on a click, or never. */
+  external: async ({ request, locals, cookies }) => {
+    const form = await request.formData();
+    const externalContent = single(form, "externalContent");
+    if (!EXTERNAL_CONTENT.has(externalContent ?? "")) return fail(400, { externalError: messageOf("profile.invalid") });
+    const edit = edited(form, { externalContent: externalContent as Preferences["externalContent"] });
+    if (Object.keys(edit).length === 0) return { externalSaved: true };
+    const saved = await services().accounts.setPreferences(memberOf(locals).token, edit, locals.deadline);
+    if (!saved.ok) return fail(ERROR_CODES[saved.code].status, { externalError: shown(saved, cookies) });
+    return { externalSaved: true };
   },
   visibility: async ({ request, locals, cookies }) => {
     const member = memberOf(locals);

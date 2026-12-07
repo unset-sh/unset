@@ -14,14 +14,14 @@ describe("preferences", () => {
       searchLanguage: "default",
       searchFreshness: "anytime",
       searchSafeSearch: 1,
-      searchPictures: "never",
+      externalContent: "click",
     });
   });
 
-  test("search pictures stay off unless the member chose otherwise", () => {
-    expect(readPreferences({ searchPictures: "click" }).searchPictures).toBe("click");
-    expect(readPreferences({ searchPictures: "always" }).searchPictures).toBe("always");
-    expect(readPreferences({ searchPictures: "sometimes" }).searchPictures).toBe("never");
+  test("content from other sites waits for a click unless the member chose otherwise", () => {
+    expect(readPreferences({ externalContent: "never" }).externalContent).toBe("never");
+    expect(readPreferences({ externalContent: "always" }).externalContent).toBe("always");
+    expect(readPreferences({ externalContent: "sometimes" }).externalContent).toBe("click");
   });
 
   test("an unknown value reads as the narrowest choice", () => {

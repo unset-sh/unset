@@ -23,31 +23,7 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
   return { preferences: preferences.preferences, capabilities, error: null };
 };
 
-const SEARCH_PICTURES = new Set(["never", "click", "always"]);
-
 export const actions: Actions = {
-  /** Whether results load pictures the proxy cannot serve from the sites that host them; unchanged sends nothing. */
-  pictures: async ({ request, locals, cookies }) => {
-    const form = await request.formData();
-    const chosen = single(form, "searchPictures") ?? "";
-    if (!SEARCH_PICTURES.has(chosen)) return fail(400, { picturesError: "Choose when pictures load." });
-    if (single(form, "searchPicturesWas") === chosen) return { picturesSaved: true };
-    try {
-      const saved = await services().accounts.setPreferences(
-        memberOf(locals).token,
-        { searchPictures: chosen as "never" | "click" | "always" },
-        locals.deadline,
-      );
-      if (!saved.ok)
-        return fail(ERROR_CODES[saved.code].status, {
-          picturesError: searchPreferencesMessage(refusalCode(saved, cookies), "saved"),
-        });
-      return { picturesSaved: true };
-    } catch (cause) {
-      if (!(cause instanceof AppError) || cause.code !== "service.unavailable") throw cause;
-      return fail(503, { picturesError: "Your picture setting could not be saved. Try again." });
-    }
-  },
   save: async ({ request, locals, cookies }) => {
     const member = memberOf(locals);
     const form = await request.formData();

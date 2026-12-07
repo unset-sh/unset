@@ -89,9 +89,9 @@ type Main = {
   searchEnabledEngines?: string[]
 
   /**
-   * Whether apps show search results' pictures loaded straight from the sites that host them: never, only after the account asks on each results page, or always. Loading one tells that site the account's address. Absent, or an unknown value, means never. Pictures an app serves through its own proxy are not loaded from those sites and are not covered.
+   * Whether apps load content served by other sites, such as pictures in search results or a video player from another site: never, only after the account asks for it each time, or always. Loading it tells that site the account's address. Absent, or an unknown value, means click. Content an app serves itself, including through its own proxy, is not covered.
    */
-  searchPictures?: 'never' | 'click' | 'always' | l.UnknownString
+  externalContent?: 'never' | 'click' | 'always' | l.UnknownString
 
   /**
    * Canonical search engine names disabled from the search instance's defaults. Absent or empty adds no overrides. A disabled name takes precedence over the same name in searchEnabledEngines.
@@ -171,7 +171,7 @@ const main = /*#__PURE__*/ l.record<'literal:self', Main>(
         { maxLength: 500 },
       ),
     ),
-    searchPictures: /*#__PURE__*/ l.optional(
+    externalContent: /*#__PURE__*/ l.optional(
       /*#__PURE__*/ l.string<{
         maxLength: 32
         knownValues: ['never', 'click', 'always']
