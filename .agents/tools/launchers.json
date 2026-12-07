@@ -360,7 +360,9 @@
       "command": "@ROOT@/.agents/tools/.runtime/bun/bun-1.4.5",
       "args": ["--no-env-file", "@ROOT@/apps/api/node_modules/drizzle-kit/bin.js", "mcp"],
       "cwd": "@ROOT@/apps/api",
-      "env": { "DOTENV_CONFIG_PATH": "/dev/null" },
+      "env": {
+        "DOTENV_CONFIG_PATH": "/dev/null"
+      },
       "default_enabled": false,
       "enabled_tools": ["check", "export"],
       "disabled_tools": ["generate", "fix_conflicts", "push", "up", "pull"]
@@ -462,6 +464,20 @@
       "requires_env": [],
       "default_enabled": false,
       "enabled_tools": ["lint-files"]
+    },
+    "deepwiki-generation": {
+      "command": "node",
+      "args": ["@ROOT@/.agents/tools/deepwiki/project-mcp.mjs"],
+      "env": {},
+      "forward_env": ["SSH_AUTH_SOCK"],
+      "default_enabled": false,
+      "enabled_tools": [
+        "prepare_generation",
+        "start_generation",
+        "generation_status",
+        "cancel_generation",
+        "generation_result"
+      ]
     }
   },
   "cli": {

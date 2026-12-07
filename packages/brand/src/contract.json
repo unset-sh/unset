@@ -2685,7 +2685,7 @@
       "id": "controls.focus",
       "kind": "authoring-rule",
       "status": "working",
-      "text": "Use a visible neutral focus outline. Current recipe is 2px with 3px offset; verify adjacent colours, clipping and obscuration in each composition.",
+      "text": "Use a visible Pacific focus outline. Current recipe is 2px with 3px offset; verify adjacent colours, clipping and obscuration in each composition.",
       "sourceIds": [
         "theme"
       ]

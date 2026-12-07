@@ -2,7 +2,8 @@
 // no policy.ts is refused (fail closed), and src/gate.test.ts checks every route folder has one.
 import type { RoutePolicy } from "./policy.ts";
 
-const files = import.meta.glob<{ policy: RoutePolicy }>("/src/routes/**/policy.ts", { eager: true });
+// `exhaustive` so dot folders (/.well-known) are searched too (Vite 8 import.meta.glob).
+const files = import.meta.glob<{ policy: RoutePolicy }>("/src/routes/**/policy.ts", { eager: true, exhaustive: true });
 
 /** "/src/routes/(app)/profile/policy.ts" → "/(app)/profile", as SvelteKit names the route (groups included); the routes root → "/". */
 export function routeIdOf(file: string): string {

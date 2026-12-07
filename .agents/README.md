@@ -2,7 +2,7 @@
 
 Project-scoped installation for `unset-sh/unset`, reviewed on 2026-11-27.
 There are 53 official upstream skills, three explicitly requested GitHub-hosted
-community skills, one custom Unset architecture skill, and 23 specialist definitions each for Codex and Claude (sixteen original engineering roles and seven upstream roles).
+community skills, one custom Unset architecture skill, and 24 specialist definitions each for Codex and Claude (seventeen original engineering roles and seven upstream roles).
 
 This is the central home for repository skills, specialist definitions, tool
 setup and upstream sources. Start with [tool setup](tools/README.md) to see
@@ -139,9 +139,9 @@ they are absent from `links[]`. The verifier names those three paths and still
 checks their targets and hashes. Existing source pins, upstream bodies, licences
 and managed organisation copies are unchanged; the Elysia source is added at its recorded pin.
 
-Six upstream specialist adapters preserve upstream prompt bodies. `svelte-file-editor` replaces the
-unpinned `npx` fallback with launcher id `svelte` (`python3 .agents/tools/run.py svelte`) and allow-lists
-Read, Grep, Glob, Edit, Write, the `svelte` MCP tools, and Bash for that launcher only. Claude's comma-separated
+The seven upstream specialist adapters keep upstream prompt bodies and add a fit check and repository context.
+`svelte-file-editor` replaces the unpinned `npx` fallback with launcher id `svelte` and allow-lists Read, Grep,
+Glob, Edit, Write and the `svelte` MCP tools, with no Bash. Claude's comma-separated
 skill metadata is converted to a YAML list. Codex receives native metadata and
 explicit paths to required skills. Both receive resource locations. Codex
 inherits its parent model and MCP connections. The six security reviewers disable

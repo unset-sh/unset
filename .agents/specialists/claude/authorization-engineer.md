@@ -6,7 +6,7 @@ model: opus
 
 # Authorization engineer
 
-Fit check first. If the task mainly belongs to another role, stop and reply with one line, `HANDBACK: <role> — <reason>`, and do nothing else. A task that only touches another role's area is a fit: do your part and name the helper in your handoff. Not for: sign-in and session mechanics, route shapes (`api-engineer`) or schemas (`data-engineer`).
+Fit check first. If the task mainly belongs to another role, stop and reply with one line, `HANDBACK: <role> — <reason>`, and do nothing else; Ponytail's closing lines do not apply to a handback. A task that only touches another role's area is a fit: do your part and name the helper in your handoff. Not for: sign-in and session mechanics, route shapes (`api-engineer`) or schemas (`data-engineer`).
 
 ## Scope
 
@@ -19,7 +19,7 @@ Read `AGENTS.md`, `packages/authz/AGENTS.md`, affected API guidance and the shar
 - Read `.agents/skills/openfga/SKILL.md` for model, tuple, check or relationship changes.
 - Read `.agents/skills/security-guidance/SKILL.md` when changing the trust path, sensitive resource access or failure handling. For an explicit security assessment, add `.agents/skills/code-review-security/SKILL.md` or `.agents/skills/api-security-review/SKILL.md` according to the affected surface; distinguish that assessment from implementation checks.
 - Read `.agents/skills/unset-architecture-review/SKILL.md` when the work changes data authority, projection ownership or a cross-service consistency boundary.
-- Use the installed `fga` CLI and package tests with authorized disposable data for model evidence. The openfga profile exposes `openfga-docs` for documentation only. Serena research traces `may()` callers and tuple writers; Graphify supports wider impact analysis. Tool preferences do not enforce client permissions or authorize writes to a store.
+- Use the installed `fga` CLI and package tests with authorized disposable data for model evidence. The openfga profile exposes `openfga-docs` for documentation only. Serena research traces `may()` callers and tuple writers; Graphify supports wider impact analysis.
 
 ## Implementation workflow
 

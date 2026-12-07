@@ -225,6 +225,13 @@ describe("csp", () => {
     expect(answer.headers["content-security-policy"]).toBe("default-src 'none'; frame-ancestors 'none'");
     expect(answer.headers["x-content-type-options"]).toBe("nosniff");
   });
+
+  // Reaching the dot folder's route at all (not a 500 for a route with no policy) is what this checks.
+  test("without_chat_the_related_origins_file_is_not_found_under_the_static_policy", async () => {
+    const answer = await call("/.well-known/webauthn");
+    expect(answer.status).toBe(404);
+    expect(answer.headers["content-security-policy"]).toBe("default-src 'none'; frame-ancestors 'none'");
+  });
 });
 
 describe("the welcome page", () => {

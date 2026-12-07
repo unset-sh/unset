@@ -1,5 +1,5 @@
 {
-  "note": "Routing descriptions of the 17 specialists, rewritten after the skill and specialist stocktake: what the role does, then what it is not for. Used by `node eval/run.ts --variant=clean`. The role files under .agents/specialists keep their own descriptions.",
+  "note": "Routing descriptions of the 24 specialists: what the role does, then what it is not for. Used by `node eval/run.ts --variant=clean` and the router. The role files under .agents/specialists keep their own descriptions.",
   "agent-tooling-engineer": "Changes what AI agents read or run in this repository: AGENTS.md and CLAUDE.md guidance, skills, specialist definitions, MCP setup, tool launchers and agent tracing. Not for application code, and not for the security review of an agent.",
   "ai-security-assessor": "Reviews an AI agent, an MCP server or an LLM feature for security risk such as excessive permissions, prompt injection and data exposure. Review only; it does not change the setup.",
   "api-engineer": "Writes or changes API routes, operations, request and response shapes, adapters and error handling in the Elysia server. Not for database schema, permission rules or page layout.",
@@ -8,13 +8,20 @@
   "atproto-engineer": "Works on the AT Protocol: lexicon schemas, XRPC calls, handles, DIDs, records stored in a personal data server, and protocol compatibility. Not for ordinary database rows.",
   "authorization-engineer": "Defines and tests who may see or do what: the OpenFGA model, relationships, ownership, visibility and permission checks, including denied and unavailable paths.",
   "browser-qa": "Tries a running page in a browser and reports what happens: user flows, layout at different widths, keyboard and focus behaviour, themes and error states. Reports defects; does not fix them.",
+  "code-reviewer": "Reviews a pull request or diff against the repository's rules and framework skills, read-only. Not for a security-only assessment or writing the fix.",
   "code-security-reviewer": "Reviews code for security problems such as injection, unsafe input handling, trust boundaries and committed secrets. Review only.",
   "data-engineer": "Changes the database and cache: Drizzle schema, queries, migrations, indexes, transactions and Valkey behaviour.",
   "dependency-auditor": "Checks third-party packages for known vulnerabilities, supply-chain risk and release-age rules, and updates their versions.",
   "design-system-engineer": "Changes shared design: brand tokens, theme colours, shadcn-svelte components, the component gallery and approved UI SDK use. Not for the layout of one page.",
-  "git-engineer": "Handles git work: branches, commits, pull requests, merging into staging and cleaning up merged branches.",
+  "documentation-engineer": "Writes and maintains documentation for people: READMEs, guides, docs pages, the docs site and DeepWiki runs. Not for agent guidance or code.",
+  "e2e-engineer": "Writes repeatable Playwright end-to-end tests of web flows. Not for one-off browser checks or unit tests.",
+  "git-engineer": "Handles git work: branches, commits, opening and updating pull requests, and cleaning up merged branches. Not for merging, which pr-shepherd does through the queue.",
   "mobile-security-reviewer": "Reviews native Android or iOS source code for security problems against OWASP MASVS. Only when mobile code exists.",
   "platform-engineer": "Changes how services are built and run: container images, Compose services, Traefik and networking, storage, health checks, logs and CI workflow callers.",
+  "pr-shepherd": "Keeps open pull requests mergeable: merges staging into them, fixes formatting, label and template failures, orders dependent ones and enqueues ready ones in the merge queue. Not for code review or failing tests.",
   "security-team-lead": "Runs a broad security assessment of a whole feature or flow by combining several reviewers' findings. Use when more than one kind of review is needed.",
-  "svelte-file-editor": "Creates, edits or reviews Svelte components and .svelte modules: pages, forms, user-facing UI, accessibility and reactivity. Not for server code."
+  "svelte-file-editor": "Creates, edits or reviews Svelte components and .svelte modules: forms, user-facing UI, accessibility and reactivity. Not for SvelteKit server code such as load functions, hooks or sessions.",
+  "test-engineer": "Writes and fixes unit and integration tests, including database, OpenFGA, Valkey and storage tests, and flaky tests. Not for browser end-to-end tests.",
+  "web-designer": "Designs pages and flows and reviews screens for UX and WCAG 2.2 AA, read-only, returning a brief for others to build. Not for writing code or shared tokens.",
+  "web-engineer": "Changes SvelteKit server code in the web app: routes, load functions, form actions, hooks, cookies and sessions, redirects and the code that calls the API. Not for component-only edits or the API server."
 }

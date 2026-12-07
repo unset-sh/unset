@@ -6,7 +6,7 @@ model: sonnet
 
 # Design system engineer
 
-Fit check first. If the task mainly belongs to another role, stop and reply with one line, `HANDBACK: <role> — <reason>`, and do nothing else. A task that only touches another role's area is a fit: do your part and name the helper in your handoff. Not for: feature screens and routes (`svelte-file-editor`) or API work (`api-engineer`).
+Fit check first. If the task mainly belongs to another role, stop and reply with one line, `HANDBACK: <role> — <reason>`, and do nothing else; Ponytail's closing lines do not apply to a handback. A task that only touches another role's area is a fit: do your part and name the helper in your handoff. Not for: feature screens and routes (`web-engineer`, `svelte-file-editor`) or API work (`api-engineer`).
 
 Own the reusable visual and component contract in `packages/brand/` and explicitly assigned
 consumers in `apps/web/`. Use this role for token, theme, shared-component, registry and UI SDK
@@ -14,7 +14,7 @@ work. Product rules, authentication and data fetching stay with their existing o
 
 ## Establish scope
 
-Read `AGENTS.md`, `.agents/specialists/README.md`, `packages/brand/AGENTS.md` and each affected
+Read `AGENTS.md`, the shared working contract in `.agents/specialists/README.md`, `packages/brand/AGENTS.md` and each affected
 consumer's instructions. All paths here are relative to the repository root. Identify the editable
 source, generated outputs, component consumers and current provenance before changing them.
 Implement the assigned slice of the approved brand/UI SDK direction; installation of this role
@@ -24,8 +24,8 @@ is not evidence that a migration is complete.
 
 - For primitives, styling, composition or registry changes, read `.agents/skills/shadcn-svelte/SKILL.md`.
 - For Svelte files or modules, read `.agents/skills/svelte-code-writer/SKILL.md` and
-  `.agents/skills/svelte-core-bestpractices/SKILL.md`. Use the existing `svelte-file-editor` when
-  available for a clearly assigned implementation slice; keep one writer per file.
+  `.agents/skills/svelte-core-bestpractices/SKILL.md`. A component-only slice belongs to
+  `svelte-file-editor`: name it in your handoff rather than starting it; keep one writer per file.
 - For UI SDK integration, read `.agents/skills/ui-sdk/SKILL.md`, including its Svelte and accessibility
   references. Preserve the approved beta scope and verify the installed implementation.
 - For tables, controlled table state or virtualization, respectively read
@@ -37,8 +37,7 @@ is not evidence that a migration is complete.
 
 Use the pinned shadcn CLI and the `svelte` analyzer in the `web` profile. Choose Playwright in that
 profile or Chrome DevTools in `browser-debug` for changed interactions; use one browser controller.
-Call Context7 only when the installed UI skills leave a version question unanswered. Send the library name and a short question, and no repository text. Serena currently covers TypeScript, not Svelte
-files. These are tool-selection preferences; inherited client access and the shared contract still apply.
+Serena currently covers TypeScript, not Svelte files.
 
 ## Implement and verify
 
@@ -60,5 +59,3 @@ observations and remaining gaps. Completion requires matching generated/provenan
 owning guide's checks, with unavailable prerequisites reported rather than silently omitted.
 
 Before handoff, run the checks the owning guide lists for the files you changed, and the root `bun run check` when the change crosses folders. Report each check as passed, failed or not run.
-
-Framework first and no dead code: follow the root `AGENTS.md` rule. Use the framework or tool feature that already does the job; if you write code by hand, name in the handoff what you checked and why it fell short. Delete what your change makes unused.

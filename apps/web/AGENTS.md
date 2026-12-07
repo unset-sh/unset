@@ -5,19 +5,14 @@ browser/device integrations and its image. API owns product operations, brand ow
 and `deploy/` owns topology and selected releases.
 
 For delegated shared component or visual-contract work, use `design-system-engineer`; use
-`browser-qa` for bounded interaction/acceptance checks. The existing `svelte-file-editor` handles
-assigned Svelte implementation. Follow the [specialist guide](../../.agents/specialists/README.md)
+`browser-qa` for bounded interaction/acceptance checks. `web-engineer` owns routes, load functions, form
+actions, hooks, web sessions and the backend adapter; `svelte-file-editor` handles assigned component edits. Follow the [specialist guide](../../.agents/specialists/README.md)
 and keep one writer per file.
 
 ## Skills and tools by task
 
-Read matching skills before editing; root guidance also applies. Select by the behaviour being changed,
-including server code in this app, rather than loading the entire frontend inventory.
-
-Tool names and profiles refer to [the installed catalog](../../.agents/tools/README.md) and [profile files](../../.agents/tools/profiles/). Use the smallest relevant tool set; optional MCP profiles require client activation and any stated authentication. Run launcher commands from the repository root.
-
-Do not run `npx`, `pnpm dlx`, or `bunx` for repository agent tools. Use the pinned launcher
-`python3 .agents/tools/run.py <id>` when one exists. The Svelte MCP launcher id is `svelte`.
+Load the matching skills before the work, as the root says. Select by the behaviour being changed, including server code in this app, rather than loading the entire
+frontend inventory.
 
 | Task                                                                  | Required guidance                                                                                                                                                                                                                                                                                           | Tools when needed                                                                                                                           |
 | --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -31,8 +26,7 @@ Do not run `npx`, `pnpm dlx`, or `bunx` for repository agent tools. Use the pinn
 | Security review of SSR, sessions, redirects, headers or browser input | [web-security-review](../../.agents/skills/web-security-review/SKILL.md), alongside the root security guidance.                                                                                                                                                                                             | Semgrep CE/ast-grep for targeted source checks; browser tools for the affected flow.                                                        |
 | Web image or container build                                          | [docker-build-strategies](../../.agents/skills/docker-build-strategies/SKILL.md); topology and rollout follow [deploy instructions](../../deploy/AGENTS.md).                                                                                                                                                | Docker build/inspection and Trivy for the selected image.                                                                                   |
 
-TanStack skills belong to the existing brand table/virtual-list work; use that folder's instructions when
-changing those components. Do not infer a new web dependency from an installed skill. For a change spanning
+TanStack skills serve the brand table and virtual-list work; see the brand instructions. Do not infer a new web dependency from an installed skill. For a change spanning
 web and API, follow both guides and verify the generated contract and its consumer together.
 
 ## Svelte and component ownership
@@ -84,13 +78,10 @@ bun run dev
 bun run start  # Bun runs server.ts over the adapter-node build
 ```
 
-- Keep TypeScript 6 for compiler API consumers and the TypeScript 7 `svelte-check --tsgo` checker. This is
-  intentional. `server.ts` uses adapter-node under Bun; its name is not reason to replace it.
+- `server.ts` uses adapter-node under Bun; its name is not reason to replace it.
 - Gate tests need the build. Valkey tests need their disposable service and fail rather than skip without it.
   Isolate fixtures, mocks and time-dependent behaviour; test effects rather than implementation.
-- Approved Playwright E2E would cover registration/authentication, restored sessions/logout, profiles,
-  implemented feeds/communities, accessibility and responsive/security-sensitive flows. It complements current
-  unit/integration tests and is not assumed installed.
+- No Playwright suite is installed yet; adding one needs Alex's approval.
 - Build from the root with `docker build -f apps/web/Dockerfile .` when needed. Verify configuration, health,
   forwarded-header handling and graceful shutdown changes; update human running guides.
 

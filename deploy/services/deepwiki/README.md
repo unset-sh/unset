@@ -66,8 +66,9 @@ remains inactive. Earlier local generation tests and thermal stops are recorded
 below as historical evidence, not the current provider state.
 
 **The reviewed DeepWiki-Open revision has no native MCP server.** Its HTTP and
-WebSocket API is different from the official hosted DeepWiki MCP. No bridge or
-native MCP entry is configured here.
+WebSocket API is different from the official hosted DeepWiki MCP. The authored
+[generation workflow](generation/README.md) connects agents through a separate private MCP controller
+and isolated workers; the serving instance retains its disabled historical generation profile.
 
 ## Before starting
 
@@ -477,3 +478,19 @@ Primary sources: [DeepWiki Ollama guide](https://github.com/AsyncFuncAI/deepwiki
 [Ollama cloud mode](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features),
 [Qwen](https://ollama.com/library/qwen3:1.7b), and
 [Nomic](https://ollama.com/library/nomic-embed-text:v1.5).
+
+## Agent access and generator runs
+
+The documentation engineer follows this section before using the instance or running the generator.
+
+DeepWiki is local only: use the self-hosted instance and nothing else. The hosted DeepWiki MCP (`deepwiki` in the docs profile) and deepwiki.com are not allowed, because they send repository names and questions to an outside service. DeepWiki output is evidence to verify against source, never the documentation itself. The instance also runs a small local model (Ollama) that answers questions about a wiki through its Ask feature; use it to find where to look, and treat its answers as leads from a small model that can be wrong or incomplete, not as facts.
+
+The self-hosted instance (`deploy/services/deepwiki/`) is reachable only through the operator's SSH tunnel on `127.0.0.1`: web `http://127.0.0.1:13010` behind Traefik basic auth (user `proxy`), API `http://127.0.0.1:8001`, which answers only requests with `Origin: http://127.0.0.1:13010`. Read the password only from the environment variable `DEEPWIKI_PROXY_PASSWORD`, which Alex provides in the session. Pass it without putting it on a command line: `printf 'user = "proxy:%s"\n' "$DEEPWIKI_PROXY_PASSWORD" | curl -sS -K - http://127.0.0.1:13010/...`. If the variable or the tunnel is missing, report that and stop; never search for, read or copy the proxy's credential or users file, and never print, log or commit the password. This path does not go through `run.py`, and its `localhost` URLs would pass the launcher's URL rule anyway.
+
+The documentation engineer owns what the generator reads and produces: `deploy/services/deepwiki/config/` (`generator.json`, `embedder.json`), `sources.json`, the snapshot selection and exclusions, `validate.py` and the run records in `deploy/services/deepwiki/README.md` and `openai/`. The platform engineer owns the containers, compose files, models, networking and host.
+
+1. Treat the wiki as generated evidence, not documentation: every page that is promoted into `docs/` is rewritten and verified by you against the source.
+2. Before any run, name the commit, the snapshot manifest and exclusions, and check that no secret, credential, private message or personal data is in the selected files. External generation stays disabled. Enabling it, sending source to a provider and spending budget each need Alex's explicit approval for that run and its allowance; an earlier approval does not carry over.
+3. After a run, audit it: pages non-empty, no generation-error placeholders, source links and line citations resolve against the approved commit, and no page contradicts the code. Record the result and its limits in the run record; say what was not checked.
+4. A wiki that opens with no valid cache starts generation upstream. Never navigate to an uncached identity with external generation enabled.
+5. Reading cached wiki pages and asking questions through the tunnel need no approval beyond the password already provided. Ask uses the local Ollama provider only: never select a cloud or OpenAI provider (cloud Ask is denied). The first question on a snapshot may build a local embedding index, which is slow on the CPU-only host; the README records local Ask for the current snapshot as unprepared and untested, so say when you trigger that and report what happened. Starting a generation, changing the generator configuration on the host, or opening the API with another `Origin` does.
