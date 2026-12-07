@@ -219,7 +219,7 @@ describe("this repository", () => {
 
   test("a path another workspace reads by file path rechecks that workspace too", () => {
     const migration = "apps/api/src/adapters/postgres/migrations/0001/migration.sql";
-    expect(sorted(affectedIds([migration], workspaces))).toEqual(["api", "chat-door", "indexer", "web"]);
+    expect(sorted(affectedIds([migration], workspaces))).toEqual(["api", "chat", "chat-door", "indexer", "web"]);
     expect(sorted(affectedIds(["apps/plugin-runner/src/main.ts"], workspaces))).toEqual([
       "api",
       "plugin-runner",
@@ -233,6 +233,41 @@ describe("this repository", () => {
     expect(sorted(affectedIds(["compose.yaml"], workspaces))).toEqual(["chat"]);
     expect(sorted(affectedIds(["apps/api/src/adapters/postgres/migrations-old.ts"], workspaces))).toEqual([
       "api",
+      "web",
+    ]);
+  });
+
+  test("a file the chat job's Synapse tests read rechecks chat", () => {
+    for (const file of [
+      "apps/api/src/adapters/chat-server/index.ts",
+      "apps/api/src/adapters/media-bucket/index.ts",
+      "apps/api/src/domains/chat/lifecycle.ts",
+      "apps/api/src/domains/identity/syntax.ts",
+    ]) {
+      expect(sorted(affectedIds([file], workspaces))).toEqual(["api", "chat", "web"]);
+    }
+    expect(sorted(affectedIds(["packages/chat-envelope/src/index.ts"], workspaces))).toEqual([
+      "api",
+      "chat",
+      "chat-door",
+      "chat-envelope",
+      "web",
+    ]);
+    for (const file of [
+      "deploy/environments/staging/traefik/chat-matrix.yaml",
+      "deploy/environments/staging/compose.coolify.yaml",
+      "deploy/services/traefik/compose.yaml",
+    ]) {
+      expect(sorted(affectedIds([file], workspaces))).toEqual(["chat"]);
+    }
+  });
+
+  test("a workspace selected through package.json also selects the workspaces that read it by file path", () => {
+    expect(sorted(affectedIds(["packages/seal/src/index.ts"], workspaces))).toEqual([
+      "api",
+      "chat",
+      "chat-door",
+      "seal",
       "web",
     ]);
   });
