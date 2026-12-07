@@ -23,6 +23,7 @@ describe("image results server rendering", () => {
     expect(body).not.toContain('src="https://media.example/full.jpg"');
     expect(body).toContain("Found via");
     expect(body).toContain("Unknown Engine");
+    expect(body).not.toMatch(/\son[a-z]+=/);
   });
 
   test("unsafe thumbnail paths preserve accessible result text without a remote request", () => {
