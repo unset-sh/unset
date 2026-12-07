@@ -442,6 +442,7 @@ test("the erasure reaches every sh.unset record type the lexicons define", async
     const lexicon = (await Bun.file(lexicons + file).json()) as { id: string; defs: { main?: { type?: string } } };
     if (lexicon.defs.main?.type === "record") records.push(lexicon.id);
   }
+  expect(records.length).toBeGreaterThan(0);
   expect([...UNSET_RECORD_COLLECTIONS].sort()).toEqual(records.sort());
 });
 
