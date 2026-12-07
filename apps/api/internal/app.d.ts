@@ -2444,65 +2444,124 @@ declare function routes(): {
 } & {
     me: {
         chosen: {
+            ":did": {
+                delete: {
+                    body: {};
+                    params: {
+                        did: string;
+                    };
+                    query: {};
+                    headers: {};
+                    response: {
+                        200: {
+                            on: boolean;
+                        };
+                        400: {
+                            type: "about:blank";
+                            title: "Bad Request";
+                            status: 400;
+                            code: "invalid_request" | "self";
+                        };
+                        401: unknown;
+                        403: unknown;
+                        409: {
+                            type: "about:blank";
+                            title: "Conflict";
+                            status: 409;
+                            code: "inbox_missing";
+                        };
+                        422: {
+                            type: "about:blank";
+                            title: "Unprocessable Content";
+                            status: 422;
+                            code: "invalid_request";
+                        } | {
+                            readonly type: "about:blank";
+                            readonly title: "Unprocessable Content";
+                            readonly status: 422;
+                            readonly code: "invalid_request";
+                        };
+                        500: {
+                            type: "about:blank";
+                            title: "Internal Server Error";
+                            status: 500;
+                            code: "failed";
+                        } | {
+                            readonly type: "about:blank";
+                            readonly title: "Internal Server Error";
+                            readonly status: 500;
+                            readonly code: "failed";
+                        };
+                        502: {
+                            type: "about:blank";
+                            title: "Bad Gateway";
+                            status: 502;
+                            code: "failed";
+                        };
+                        503: unknown;
+                    };
+                    error: never;
+                };
+                put: {
+                    body: {};
+                    params: {
+                        did: string;
+                    };
+                    query: {};
+                    headers: {};
+                    response: {
+                        200: {
+                            on: boolean;
+                        };
+                        400: {
+                            type: "about:blank";
+                            title: "Bad Request";
+                            status: 400;
+                            code: "invalid_request" | "self";
+                        };
+                        401: unknown;
+                        403: unknown;
+                        409: {
+                            type: "about:blank";
+                            title: "Conflict";
+                            status: 409;
+                            code: "inbox_missing";
+                        };
+                        422: {
+                            type: "about:blank";
+                            title: "Unprocessable Content";
+                            status: 422;
+                            code: "invalid_request";
+                        } | {
+                            readonly type: "about:blank";
+                            readonly title: "Unprocessable Content";
+                            readonly status: 422;
+                            readonly code: "invalid_request";
+                        };
+                        500: {
+                            type: "about:blank";
+                            title: "Internal Server Error";
+                            status: 500;
+                            code: "failed";
+                        } | {
+                            readonly type: "about:blank";
+                            readonly title: "Internal Server Error";
+                            readonly status: 500;
+                            readonly code: "failed";
+                        };
+                        502: {
+                            type: "about:blank";
+                            title: "Bad Gateway";
+                            status: 502;
+                            code: "failed";
+                        };
+                        503: unknown;
+                    };
+                    error: never;
+                };
+            };
             get: {
                 body: {};
-                params: {};
-                query: {};
-                headers: {};
-                response: {
-                    200: {
-                        members: string[];
-                    };
-                    400: {
-                        type: "about:blank";
-                        title: "Bad Request";
-                        status: 400;
-                        code: "invalid_request" | "self";
-                    };
-                    401: unknown;
-                    403: unknown;
-                    409: {
-                        type: "about:blank";
-                        title: "Conflict";
-                        status: 409;
-                        code: "inbox_missing";
-                    };
-                    422: {
-                        type: "about:blank";
-                        title: "Unprocessable Content";
-                        status: 422;
-                        code: "invalid_request";
-                    } | {
-                        readonly type: "about:blank";
-                        readonly title: "Unprocessable Content";
-                        readonly status: 422;
-                        readonly code: "invalid_request";
-                    };
-                    500: {
-                        type: "about:blank";
-                        title: "Internal Server Error";
-                        status: 500;
-                        code: "failed";
-                    } | {
-                        readonly type: "about:blank";
-                        readonly title: "Internal Server Error";
-                        readonly status: 500;
-                        readonly code: "failed";
-                    };
-                    502: {
-                        type: "about:blank";
-                        title: "Bad Gateway";
-                        status: 502;
-                        code: "failed";
-                    };
-                    503: unknown;
-                };
-                error: never;
-            };
-            put: {
-                body: {
-                    members: string[];
-                };
                 params: {};
                 query: {};
                 headers: {};

@@ -206,12 +206,13 @@ describe("friendships", () => {
     expect(await graph.side(A, B, "friend")).toEqual({ ok: true, value: "pending" });
   });
 
-  test("the people chosen are replaced as a whole, never the member", async () => {
+  test("people are chosen and dropped one at a time, so changes at once keep each other; never the member", async () => {
     const { graph } = world();
-    await graph.choose(A, [B, A]);
+    expect(await graph.choose(A, A, true)).toEqual({ ok: false, failure: "self" });
+    await Promise.all([graph.choose(A, B, true), graph.choose(A, C, true)]);
+    expect(await graph.chosen(A)).toEqual({ ok: true, value: [B, C] });
+    await Promise.all([graph.choose(A, C, false), graph.choose(A, C, false)]);
     expect(await graph.chosen(A)).toEqual({ ok: true, value: [B] });
-    await graph.choose(A, []);
-    expect(await graph.chosen(A)).toEqual({ ok: true, value: [] });
   });
 });
 

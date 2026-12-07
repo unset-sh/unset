@@ -79,12 +79,9 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
   };
 };
 
-/** Replaces the people picked, from the current list and one change; the page shows the outcome. */
-async function choose(locals: App.Locals, cookies: Cookies, change: (current: readonly string[]) => string[]) {
-  const member = memberOf(locals);
-  const current = await services().accounts.chosen(member.token, locals.deadline);
-  if (!current.ok) return fail(ERROR_CODES[current.code].status, { chosenError: shown(current, cookies) });
-  const saved = await services().accounts.setChosen(member.token, change(current.members), locals.deadline);
+/** Adds or takes off one person picked; the page shows the outcome. */
+async function choose(locals: App.Locals, cookies: Cookies, did: string, on: boolean) {
+  const saved = await services().accounts.setChosen(memberOf(locals).token, did, on, locals.deadline);
   if (!saved.ok) return fail(ERROR_CODES[saved.code].status, { chosenError: shown(saved, cookies) });
   return { chosenSaved: true };
 }
@@ -103,13 +100,12 @@ export const actions: Actions = {
     if (!found.ok && found.code !== "http.not_found")
       return fail(ERROR_CODES[found.code].status, { chosenError: shown(found, cookies) });
     if (!found.ok) return fail(404, { chosenError: `No account was found for ${actor}.` });
-    const did = found.did;
-    return choose(locals, cookies, (current) => [...new Set([...current, did])]);
+    return choose(locals, cookies, found.did, true);
   },
   removeChosen: async ({ request, locals, cookies }) => {
     const did = single(await request.formData(), "did");
     if (did === null || !did.startsWith("did:")) return fail(400, { chosenError: messageOf("http.bad_request") });
-    return choose(locals, cookies, (current) => current.filter((each) => each !== did));
+    return choose(locals, cookies, did, false);
   },
   /** Who may send a friend request, and who sees the follower count. */
   connections: async ({ request, locals, cookies }) => {
