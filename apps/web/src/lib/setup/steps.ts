@@ -71,10 +71,9 @@ export function after(saved: Saved): string {
   return nextStep(list)?.href ?? messages?.href ?? "/home";
 }
 
-/** Where a step sits among the numbered ones (all but optional Messages), for a page's "2 of 3". */
-export function position(id: Exclude<StepId, "messages">): { index: number; of: number } {
-  const numbered = STEPS.filter((step) => step.id !== "messages");
-  return { index: numbered.findIndex((step) => step.id === id) + 1, of: numbered.length };
+/** Where a step sits on the roadmap, for a page's "2 of 4": Messages is numbered there too. */
+export function position(id: StepId): { index: number; of: number } {
+  return { index: STEPS.findIndex((step) => step.id === id) + 1, of: STEPS.length };
 }
 
 const left = (list: readonly Step[], id: StepId): boolean =>

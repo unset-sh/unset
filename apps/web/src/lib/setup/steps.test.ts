@@ -66,8 +66,9 @@ describe("setup steps", () => {
     expect(reminder(steps({ ...done, chat: false }))).toBeNull();
   });
 
-  test("pages_count_the_numbered_steps_without_optional_messages", () => {
-    expect(position("account")).toEqual({ index: 1, of: 3 });
-    expect(position("confirmations")).toEqual({ index: 3, of: 3 });
+  test("pages_count_every_roadmap_step_including_messages", () => {
+    expect(position("account")).toEqual({ index: 1, of: 4 });
+    expect(position("confirmations")).toEqual({ index: 3, of: 4 });
+    expect(position("messages")).toEqual({ index: 4, of: 4 });
   });
 });

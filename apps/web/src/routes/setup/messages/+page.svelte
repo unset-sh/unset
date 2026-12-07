@@ -10,6 +10,7 @@
 
 <SetupPage
   eyebrow="Messages"
+  step="messages"
   title="Set up messages"
   description="Your messages are encrypted on your devices. Save your recovery key to finish setting up."
 >
