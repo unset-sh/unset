@@ -1,0 +1,1 @@
+{ "name": "hog", "version": "1.0.0", "core": 1, "operations": [], "backend": "backend.js" }

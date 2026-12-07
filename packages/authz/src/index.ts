@@ -10,7 +10,12 @@ export type Resources = {
   readonly account: {
     readonly actions: "manage_security" | "read_notifications" | "manage_notifications" | "delete";
   };
+  /** A member's installation of a plugin, id `<member DID>/<plugin name>`; each action is a Core operation it may call. */
+  readonly installation: { readonly actions: PluginOperation };
 };
+
+/** The Core operations a member can grant a plugin. */
+export type PluginOperation = "profile_read" | "notifications_read";
 export type ResourceKind = keyof Resources;
 export type Resource<K extends ResourceKind = ResourceKind> = { readonly kind: K; readonly id: string };
 
@@ -35,11 +40,19 @@ export type Visibility = "public" | "signed-in" | "owner-only";
 /**
  * The facts the server and the worker write when something happens; the engine's relationships are derived from
  * these. `profile-owner`: the member owns their profile. `account-owner`: the member owns their unset.sh account. `profile-visibility`: the one level of who sees it now;
+ * `plugin-enabled`: the member's installation of the plugin may run; `plugin-grant`: the member let it call one operation;
  * recording a level replaces any other, and retracting it leaves the profile seen by its owner only.
  */
 export type Fact =
   | { readonly kind: "profile-owner"; readonly did: string }
   | { readonly kind: "account-owner"; readonly did: string }
-  | { readonly kind: "profile-visibility"; readonly did: string; readonly visibility: Visibility };
+  | { readonly kind: "profile-visibility"; readonly did: string; readonly visibility: Visibility }
+  | { readonly kind: "plugin-enabled"; readonly did: string; readonly plugin: string }
+  | {
+      readonly kind: "plugin-grant";
+      readonly did: string;
+      readonly plugin: string;
+      readonly operation: PluginOperation;
+    };
 
 export type FactWriter = { record(fact: Fact): Promise<void>; retract(fact: Fact): Promise<void> };

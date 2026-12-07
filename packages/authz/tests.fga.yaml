@@ -77,3 +77,36 @@ tests:
       # bob's page is his alone: the page bounds the card, so only he sees it.
       - { user: member:did%3Aplc%3Aalice, object: profile:did%3Aplc%3Abob, assertions: { can_read_signed_in: false } }
       - { user: member:did%3Aplc%3Abob, object: profile:did%3Aplc%3Abob, assertions: { can_read_signed_in: true } }
+  - name: a plugin calls only the operations its member granted, while the installation is enabled
+    tuples:
+      - { user: member:did%3Aplc%3Aalice, relation: enabled, object: installation:did%3Aplc%3Aalice/notes }
+      - { user: member:did%3Aplc%3Aalice, relation: granted_profile_read, object: installation:did%3Aplc%3Aalice/notes }
+      # A grant without the installation enabled is not enough.
+      - { user: member:did%3Aplc%3Abob, relation: granted_profile_read, object: installation:did%3Aplc%3Abob/notes }
+    check:
+      - {
+          user: member:did%3Aplc%3Aalice,
+          object: installation:did%3Aplc%3Aalice/notes,
+          assertions: { can_profile_read: true, can_notifications_read: false },
+        }
+      # Another member's grant does not carry over, nor alice's to another plugin.
+      - {
+          user: member:did%3Aplc%3Acarol,
+          object: installation:did%3Aplc%3Aalice/notes,
+          assertions: { can_profile_read: false },
+        }
+      - {
+          user: member:did%3Aplc%3Aalice,
+          object: installation:did%3Aplc%3Aalice/other,
+          assertions: { can_profile_read: false },
+        }
+      - {
+          user: member:did%3Aplc%3Abob,
+          object: installation:did%3Aplc%3Abob/notes,
+          assertions: { can_profile_read: false },
+        }
+      - {
+          user: visitor:anonymous,
+          object: installation:did%3Aplc%3Aalice/notes,
+          assertions: { can_profile_read: false },
+        }

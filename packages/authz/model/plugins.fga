@@ -1,0 +1,13 @@
+module plugins
+
+# One member's installation of one plugin, id `<member DID>/<plugin name>` (both percent-encoded as DIDs are). Core
+# runs the plugin for that installation alone, so the id comes from the runner's channel, never from the plugin. A
+# plugin may call a Core operation for the member only while the installation is enabled and the member granted that
+# operation; Core also asks whether the member may do it on the resource, so a grant never reaches past the member.
+type installation
+  relations
+    define enabled: [member]
+    define granted_profile_read: [member]
+    define granted_notifications_read: [member]
+    define can_profile_read: granted_profile_read and enabled
+    define can_notifications_read: granted_notifications_read and enabled
