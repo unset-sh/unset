@@ -76,10 +76,6 @@ import { createPluginRunner } from "./adapters/plugin-runner/index.ts";
 import { createPluginCatalog } from "./adapters/plugin-runner/catalog.ts";
 import { createPluginInstallations } from "./adapters/postgres/plugin-installations.ts";
 import { createPlugins } from "./domains/plugins/index.ts";
-import { createCommunityHost } from "./adapters/atproto/community-host.ts";
-import { createCommunityAccounts } from "./adapters/postgres/community-accounts.ts";
-import { createCommunities } from "./domains/community/community.ts";
-import { sh } from "@unset-sh/lexicons";
 import { connectionOf } from "./adapters/postgres/config.ts";
 import { ping } from "@unset-sh/db";
 import { LockNamespace, withAdvisoryLock } from "./adapters/postgres/lock.ts";
@@ -182,7 +178,6 @@ const {
   client,
   oauthClientMetadata,
   pdsCall,
-  sealer,
 } = await createAtprotoRuntime(config, pool, lockPool, log).catch(exitOnConfigError);
 const grant = createGrant({
   client,
@@ -199,7 +194,6 @@ const {
   authorizer,
   facts,
   plugins: pluginProjection,
-  communities: communityFacts,
 } = createOpenFgaAuthz({
   url: config.OPENFGA_URL,
   storeId: config.OPENFGA_STORE_ID,
@@ -717,35 +711,6 @@ const sessionCleanup = startCleanup({
   events: { done: "session.sweep_done", failed: "session.sweep_failed" },
   timeoutMs: 60_000,
 });
-// Communities' own accounts, on the community PDS (docs/protocol/community.md); none configured, none can be founded.
-const communities =
-  config.COMMUNITY_PDS_URL === undefined ||
-  config.COMMUNITY_HANDLE_DOMAIN === undefined ||
-  config.COMMUNITY_INVITE_CODE === undefined
-    ? undefined
-    : createCommunities({
-        host: createCommunityHost({
-          service: new URL(config.COMMUNITY_PDS_URL),
-          inviteCode: config.COMMUNITY_INVITE_CODE.reveal().trim(),
-          fetch: libraryFetch(guard),
-          accounts: createCommunityAccounts(pool, sealer),
-          log,
-        }),
-        facts: communityFacts,
-        authorizer,
-        serialise: (community, fn) => withAdvisoryLock({ pool: lockPool, log }, LockNamespace.community, community, fn),
-        handleDomain: config.COMMUNITY_HANDLE_DOMAIN,
-        memberPages: async (viewer, community) => {
-          const read = await spaceReader.list(
-            viewer,
-            `at:space/${community}/${sh.unset.space.community.$nsid}/main`,
-            community,
-            sh.unset.actor.page.$nsid,
-          );
-          if (read.ok) return read.records.map(({ rkey, value, cid }) => ({ rkey, value, cid: cid ?? null }));
-          return read.reason === "unavailable" ? null : "forbidden";
-        },
-      });
 serve(
   {
     ready,
@@ -846,7 +811,6 @@ serve(
     chat,
     plugins,
     authorizer,
-    communities,
     webOrigin: config.WEB_ORIGIN,
   },
   log,

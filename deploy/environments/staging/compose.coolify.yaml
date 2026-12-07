@@ -86,9 +86,6 @@ secrets:
   chat_ticket_signing_key:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/chat-ticket-signing-key
     name: unset-staging_chat_ticket_signing_key
-  community_invite_code:
-    environment: COMMUNITY_INVITE_CODE
-    name: unset-staging_community_invite_code
   desec_token:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/desec-token
     name: unset-staging_desec_token
@@ -213,9 +210,6 @@ services:
       CHAT_MEDIA_URL: http://rustfs:9000
       CHAT_SERVER_URL: http://synapse:8008
       CHAT_TICKET_SIGNING_KEY_FILE: /run/secrets/chat_ticket_signing_key
-      COMMUNITY_HANDLE_DOMAIN: .staging.unset.name
-      COMMUNITY_INVITE_CODE_FILE: /run/secrets/community_invite_code
-      COMMUNITY_PDS_URL: https://staging.unset.ac
       INTERNAL_TLS_CERT_FILE: /run/secrets/api_tls_cert
       INTERNAL_TLS_CLIENT_CA_FILE: /run/secrets/api_client_ca
       INTERNAL_TLS_KEY_FILE: /run/secrets/api_tls_key
@@ -260,8 +254,6 @@ services:
     read_only: true
     restart: unless-stopped
     secrets:
-      - source: community_invite_code
-        target: /run/secrets/community_invite_code
       - source: pg_backend_password
         target: /run/secrets/pg_backend_password
       - source: pg_backend_auth_password
@@ -390,9 +382,6 @@ services:
       CHAT_MEDIA_URL: http://rustfs:9000
       CHAT_SERVER_URL: http://synapse:8008
       CHAT_TICKET_SIGNING_KEY_FILE: /run/secrets/chat_ticket_signing_key
-      COMMUNITY_HANDLE_DOMAIN: .staging.unset.name
-      COMMUNITY_INVITE_CODE_FILE: /run/secrets/community_invite_code
-      COMMUNITY_PDS_URL: https://staging.unset.ac
       INTERNAL_TLS_CERT_FILE: /run/secrets/api_tls_cert
       INTERNAL_TLS_CLIENT_CA_FILE: /run/secrets/api_client_ca
       INTERNAL_TLS_KEY_FILE: /run/secrets/api_tls_key
@@ -435,8 +424,6 @@ services:
     read_only: true
     restart: unless-stopped
     secrets:
-      - source: community_invite_code
-        target: /run/secrets/community_invite_code
       - source: pg_backend_password
         target: /run/secrets/pg_backend_password
       - source: pg_backend_auth_password

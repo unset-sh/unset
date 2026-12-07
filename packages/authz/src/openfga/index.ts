@@ -7,7 +7,7 @@ import {
   OpenFgaClient,
 } from "@openfga/sdk";
 import { type Authorizer, type Decision, type Fact, type FactWriter, PLUGIN_OPERATIONS } from "../index.ts";
-import type { CommunityRole, Principal, Visibility } from "../index.ts";
+import type { Principal, Visibility } from "../index.ts";
 
 export type OpenFgaSettings = {
   readonly url: string;
@@ -76,8 +76,6 @@ type Tuple = { readonly user: string; readonly relation: string; readonly object
 
 const profileOf = (did: string) => `profile:${encodeDid(did)}`;
 const accountOf = (did: string) => `account:${encodeDid(did)}`;
-const communityOf = (did: string) => `community:${encodeDid(did)}`;
-const COMMUNITY_ROLES: readonly CommunityRole[] = ["owner", "admin", "moderator", "member"];
 const installationOf = (did: string, plugin: string) => `installation:${encodeDid(`${did}/${plugin}`)}`;
 
 /** The tuples each level of who sees a profile stands for; disjoint, so one write can swap one level for another. */
@@ -122,17 +120,6 @@ const changes = (fact: Fact): { writes: Tuple[]; deletes: Tuple[] } => {
         deletes: all.filter((r) => !held.has(r)).map((relation) => ({ user, relation, object })),
       };
     }
-    case "community-role": {
-      const role = (relation: CommunityRole) => ({
-        user: `member:${encodeDid(fact.did)}`,
-        relation,
-        object: communityOf(fact.community),
-      });
-      return {
-        writes: [role(fact.role)],
-        deletes: COMMUNITY_ROLES.filter((other) => other !== fact.role).map(role),
-      };
-    }
     case "profile-visibility": {
       const writes = visibilityTuples(fact.did, fact.visibility);
       // Public and signed-in share the members' tuple: kept when written, and deleted once when neither is chosen.
@@ -149,13 +136,12 @@ const changes = (fact: Fact): { writes: Tuple[]; deletes: Tuple[] } => {
   }
 };
 
-/** What retracting a fact deletes. A retracted level leaves no viewer tuple: owner only. A retracted role, no role. */
+/** What retracting a fact deletes. A retracted level leaves no viewer tuple: owner only. */
 const retractions = (fact: Fact): Tuple[] => {
   switch (fact.kind) {
     case "profile-visibility":
       return visibilityTuples(fact.did, fact.visibility);
-    case "plugin-installation":
-    case "community-role": {
+    case "plugin-installation": {
       const { writes, deletes } = changes(fact);
       return [...writes, ...deletes];
     }

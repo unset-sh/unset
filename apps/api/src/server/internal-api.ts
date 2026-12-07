@@ -8,7 +8,6 @@ import { Elysia, ElysiaStatus, NotFound, ParseError, ValidationError } from "ely
 import type { Authorizer } from "../domains/authz/index.ts";
 import { type AccountDeps, accountRoutes } from "../modules/account/index.ts";
 import { type ChatDeps, chatRoutes } from "../modules/chat/index.ts";
-import { type CommunityDeps, communityRoutes } from "../modules/communities/index.ts";
 import { type ConfirmationDeps, confirmationRoutes } from "../modules/confirmation/index.ts";
 import { type DiscoverabilityDeps, discoverabilityRoutes } from "../modules/discoverability/index.ts";
 import { type GraphDeps, graphRoutes } from "../modules/graph/index.ts";
@@ -42,8 +41,7 @@ export type InternalApiDeps = HealthDeps &
   SearchDeps &
   ReportDeps &
   PluginDeps &
-  ChatDeps &
-  CommunityDeps & {
+  ChatDeps & {
     /** Web's origin: a request that carries a cookie must come from it. */
     readonly webOrigin: string;
   };
@@ -131,8 +129,7 @@ export function internalApi(deps: InternalApiDeps, log?: Logger) {
     .use(searchRoutes(given))
     .use(reportRoutes(given))
     .use(chatRoutes(given))
-    .use(pluginRoutes(given))
-    .use(communityRoutes(given));
+    .use(pluginRoutes(given));
   for (const route of app.routes) templates.add(route.path);
   return app;
 }
