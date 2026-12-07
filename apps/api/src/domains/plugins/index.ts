@@ -159,8 +159,13 @@ export type PluginPorts = {
 export type PluginListing = CatalogEntry & { readonly installation: InstallationState | null };
 type Unknown = { readonly ok: false; readonly reason: "unknown" };
 
+/** Runs one member may have going at once; past it a run answers `unavailable`. */
+export const MAX_RUNS_PER_MEMBER = 2;
+
 /** A member's plugins: what Core offers, what they installed, and running an installed one for them. */
 export function createPlugins(ports: PluginPorts) {
+  // shortcut: counted in this process only, so each API replica allows its own; move to a shared store with replicas.
+  const running = new Map<Did, number>();
   const entry = async (name: string) => (await ports.catalog.list()).find((e) => e.manifest.name === name);
   const installed = async (did: Did, name: string) => {
     const found = await entry(name);
@@ -217,8 +222,17 @@ export function createPlugins(ports: PluginPorts) {
     async invoke(did: Did, name: string, input: unknown): Promise<RunOutcome | null> {
       const found = await installed(did, name);
       if (found === undefined) return null;
-      const answer = broker(did, found.manifest, ports.authorizer, ports.store, ports.core);
-      return ports.runner.run(found.image, found.manifest, input, answer);
+      const mine = running.get(did) ?? 0;
+      if (mine >= MAX_RUNS_PER_MEMBER) return { ok: false, error: "unavailable" };
+      running.set(did, mine + 1);
+      try {
+        const answer = broker(did, found.manifest, ports.authorizer, ports.store, ports.core);
+        return await ports.runner.run(found.image, found.manifest, input, answer);
+      } finally {
+        const left = (running.get(did) ?? 1) - 1;
+        if (left === 0) running.delete(did);
+        else running.set(did, left);
+      }
     },
   };
 }
