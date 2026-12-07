@@ -4,8 +4,8 @@
 // (#lib/server/seo.ts `isSearchVisible`, hooks.server.ts).
 import { error, fail, redirect } from "@sveltejs/kit";
 import { ERROR_CODES, messageOf, withErrorParam } from "#lib/errors/index.ts";
-import { dropCookie } from "#lib/server/sign-in/cookies.ts";
 import { services } from "#lib/server/compose.ts";
+import { refusalCode } from "#lib/server/route.ts";
 import { config } from "#lib/server/runtime.ts";
 import { publicPageSeo } from "#lib/server/seo.ts";
 import type { Actions, PageServerLoad } from "./$types";
@@ -70,11 +70,8 @@ async function relate({ request, locals, cookies, params }: Parameters<Actions[s
   if (typeof did !== "string" || !did.startsWith("did:")) return fail(400, { error: messageOf("http.bad_request") });
   const done = await services().accounts.relate(member.token, did, kind, form.get("ask") === "1", locals.deadline);
   if (!done.ok) {
-    if (done.sessionEnded) {
-      dropCookie(cookies, "session");
-      redirect(303, withErrorParam("/login", done.code));
-    }
-    return fail(ERROR_CODES[done.code].status, { error: messageOf(done.code), kind });
+    const code = refusalCode(done, cookies);
+    return fail(ERROR_CODES[code].status, { error: messageOf(code), kind });
   }
   return { kind, state: done.state, actor: params.actor };
 }
@@ -95,11 +92,8 @@ async function protect(event: Parameters<Actions[string]>[0], which: "block" | "
   const on = form.get("on") === "1";
   const done = await services().accounts.setSafety(member.token, did, which, on, event.locals.deadline);
   if (!done.ok) {
-    if (done.sessionEnded) {
-      dropCookie(event.cookies, "session");
-      redirect(303, withErrorParam("/login", done.code));
-    }
-    return fail(ERROR_CODES[done.code].status, { error: messageOf(done.code), kind: which });
+    const code = refusalCode(done, event.cookies);
+    return fail(ERROR_CODES[code].status, { error: messageOf(code), kind: which });
   }
   return { kind: which, on: done.on };
 }
@@ -120,11 +114,8 @@ async function report(event: Parameters<Actions[string]>[0]) {
     event.locals.deadline,
   );
   if (!done.ok) {
-    if (done.sessionEnded) {
-      dropCookie(event.cookies, "session");
-      redirect(303, withErrorParam("/login", done.code));
-    }
-    return fail(ERROR_CODES[done.code].status, { error: messageOf(done.code), kind: "report" });
+    const code = refusalCode(done, event.cookies);
+    return fail(ERROR_CODES[code].status, { error: messageOf(code), kind: "report" });
   }
   return { kind: "report", reported: true };
 }
