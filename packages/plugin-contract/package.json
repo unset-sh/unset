@@ -1,0 +1,16 @@
+{
+  "name": "@unset-sh/plugin-contract",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./index.ts"
+  },
+  "scripts": {
+    "check": "tsc -p . && bun test"
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:",
+    "typescript": "catalog:"
+  },
+  "license": "MIT"
+}

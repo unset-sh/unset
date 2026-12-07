@@ -54,6 +54,7 @@ describe("the build context", () => {
       "!packages/db/package.json",
       "!packages/lex/package.json",
       "!packages/picture-metadata/package.json",
+      "!packages/plugin-contract/package.json",
       "!packages/plugin-sdk/package.json",
       "!packages/rendering/package.json",
       "!packages/seal/package.json",

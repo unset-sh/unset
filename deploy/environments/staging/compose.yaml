@@ -114,6 +114,12 @@ services:
       CHAT_MEDIA_URL: http://rustfs:9000
       CHAT_MEDIA_ACCESS_KEY_FILE: /run/secrets/synapse_media_deleter_access_key
       CHAT_MEDIA_SECRET_KEY_FILE: /run/secrets/synapse_media_deleter_secret_key
+      # Picture uploads (apps/api config.ts uploadsHold): the worker over mTLS, drafts in Valkey. API's
+      # INTERNAL_TLS_CERT is also its client certificate to the worker, so api.crt carries clientAuth too.
+      IMAGE_WORKER_URL: https://image-worker:8090
+      IMAGE_WORKER_CA_FILE: /run/secrets/image_worker_ca
+      VALKEY_URL: redis://valkey:6379
+      VALKEY_PASSWORD_FILE: /run/secrets/valkey_password
       PLUGIN_RUNNER_URL: http://plugin-runner:8080
       PLUGIN_STORE_URL: http://rustfs:9000
       PLUGIN_STORE_ACCESS_KEY_FILE: /run/secrets/plugin_packages_reader_access_key
@@ -138,10 +144,12 @@ services:
       - chat_erase_signing_key
       - synapse_media_deleter_access_key
       - synapse_media_deleter_secret_key
+      - image_worker_ca
+      - valkey_password
       - plugin_packages_reader_access_key
       - plugin_packages_reader_secret_key
       - picture_proxy_key
-    networks: [app, data, search, egress, chat, media-delete, plugins, plugin-store, moderation]
+    networks: [app, data, search, egress, chat, media-delete, plugins, plugin-store, moderation, images]
     mem_limit: 1g
     pids_limit: 256
     logging: *logging
@@ -232,8 +240,8 @@ services:
   # shortcut: on the shared staging VM every plugin's process shares this container's limits; production gives each
   # plugin its own pod and limits (apps/plugin-runner/docs/isolation.md).
   plugin-runner:
-    # image-staging-plugin-runner.yml at 3ad27ae9 (attested digest from its run log, 2026-12-07).
-    image: ghcr.io/unset-sh/staging/plugin-runner@sha256:3822eb69869a2b7dfcc41bfc94bd7c1597f2d5d82904e04dbc730d13ff80c619
+    # image-staging-plugin-runner.yml at 1bc43de3 (attested digest from its run log, 2026-12-07).
+    image: ghcr.io/unset-sh/staging/plugin-runner@sha256:9f9740c92ee3d2ca46be4af5ad313f4d660167ce10d6082085af461a354fd832
     platform: linux/amd64
     read_only: true
     tmpfs: [/tmp]
@@ -242,7 +250,10 @@ services:
     restart: unless-stopped
     environment:
       LISTEN_PORT: "8080"
-      PLUGIN_ISOLATION: workerd
+      # Core's plugin-call listener (apps/api PLUGIN_CALLS_PORT), over TLS with the API's server certificate.
+      CORE_URL: https://api:8082
+      CORE_CA_FILE: /run/secrets/api_server_ca
+    secrets: [api_server_ca]
     networks: [plugins]
     mem_limit: 512m
     pids_limit: 256
@@ -460,6 +471,29 @@ services:
       retries: 6
     mem_limit: 1g
     pids_limit: 256
+    logging: *logging
+
+  # Picture drafts between upload and publish; nothing on disk (deploy/services/valkey).
+  valkey:
+    extends:
+      file: ../../services/valkey/compose.yaml
+      service: valkey
+    restart: unless-stopped
+    mem_limit: 256m
+    pids_limit: 64
+    logging: *logging
+
+  # Decodes uploaded pictures; only the API reaches it, on the internal `images` network.
+  image-worker:
+    extends:
+      file: ../../services/image-worker/compose.yaml
+      service: image-worker
+    environment:
+      UNSET_ENV: prod
+      INTERNAL_TLS_CERT_FILE: /run/secrets/image_worker_tls_cert
+      INTERNAL_TLS_KEY_FILE: /run/secrets/image_worker_tls_key
+      INTERNAL_TLS_CLIENT_CA_FILE: /run/secrets/api_server_ca
+    secrets: [image_worker_tls_cert, image_worker_tls_key, api_server_ca]
     logging: *logging
 
   # Unset's own moderation service (deploy/services/ozone): the moderators' queue for members' reports, and the labels
@@ -712,6 +746,9 @@ networks:
   # The package store: RustFS, its key maker, the publishers and the API.
   plugin-store:
     internal: true
+  # The API, the picture proxy and the image worker.
+  images:
+    internal: true
   # Traefik and the picture proxy only.
   pictures:
     internal: true
@@ -783,6 +820,16 @@ secrets:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/server-ca.crt
   desec_token:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/desec-token
+  valkey_config:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/valkey.conf
+  valkey_password:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/valkey-password
+  image_worker_tls_cert:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/image-worker.crt
+  image_worker_tls_key:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/image-worker.key
+  image_worker_ca:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/image-worker-ca.crt
   door_tls_cert:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/door.crt
   door_tls_key:

@@ -55,8 +55,9 @@ staging secrets and certificates by hand, as required by this repository's rules
   by Pangolin. Traefik obtains a separate Let's Encrypt certificate using deSEC DNS-01 for the upstream hop.
 
 Copy `staging.env.example` to `staging.env` and fill in its non-secret values. The file is ignored by Git.
-`API_IMAGE_DIGEST`, `WEB_IMAGE_DIGEST`, `CHAT_DOOR_IMAGE_DIGEST` and `SYNAPSE_IMAGE_DIGEST` contain only
-the 64 hex characters after `sha256:`. Record the correct service for each output; all four must be built
+`API_IMAGE_DIGEST`, `WEB_IMAGE_DIGEST`, `CHAT_DOOR_IMAGE_DIGEST`, `SYNAPSE_IMAGE_DIGEST` and
+`IMAGE_WORKER_IMAGE_DIGEST` contain only the 64 hex characters after `sha256:`. Record the correct service for
+each output; all five must be built
 from the same reviewed source SHA set as `UNSET_COMMIT`. The OpenFGA
 IDs may remain empty while initializing infrastructure; API startup refuses them until populated.
 
@@ -118,6 +119,9 @@ Do not put secrets in `staging.env`, shell arguments, Compose values or captured
 | `openfga.crt`, `openfga.key`                                          | OpenFGA HTTPS server certificate/key, DNS SAN `openfga`                                                 |
 | `openfga-ca.crt`                                                      | Dedicated internal CA trusted by API and OpenFGA bootstrap commands                                     |
 | `desec-token`                                                         | Restricted DNS-01 credential, read by Traefik through `DESEC_TOKEN_FILE`                                |
+| `valkey-password`, `valkey.conf`                                      | Valkey password for the API (at least 32 bytes), and `requirepass` with the same value for Valkey       |
+| `image-worker.crt`, `image-worker.key`                                | Image worker server certificate/key, DNS SAN `image-worker`, server-auth usage                          |
+| `image-worker-ca.crt`                                                 | Dedicated CA that signs only `image-worker.crt`; API trusts it as `IMAGE_WORKER_CA`                     |
 
 Chat and PDS additionally require these files in the same restricted directory:
 
@@ -190,6 +194,8 @@ supported by the pinned PDS, without unpublished lexicon-authority records. Crea
 through the operator's invite/admin procedure after public discovery works.
 
 Provision the internal certificates with your existing PKI procedure and renew them before expiry.
+The image worker accepts callers whose certificate chains to `server-ca.crt`, and the API presents `api.crt`
+as its client certificate there, so `api.crt` needs both server-auth and client-auth extended key usage.
 Traefik's Let's Encrypt certificate does not replace these mTLS and internal-service certificates.
 `NODE_EXTRA_CA_CERTS` adds the OpenFGA CA to API's process-wide default trust; keep that CA dedicated and
 verify both its expected certificate and rejection of an unrelated one. The explicit web/API mTLS CA
