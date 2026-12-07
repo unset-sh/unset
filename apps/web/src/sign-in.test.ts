@@ -934,6 +934,47 @@ describe("the app shell", () => {
     expect(visitor.body).not.toMatch(/<form[^>]*\shidden[\s>]/);
   });
 
+  test("welcome_theme_saves_without_sign_in_and_survives_navigation", async () => {
+    const browser = new Browser();
+    for (const theme of ["light", "dark", "system"]) {
+      const saved = await browser.call("/?/theme", { form: { theme } });
+      expect(saved.status, theme).toBe(200);
+      expect(browser.jar.get("__Host-theme")).toBe(theme);
+      expect(cookieLine(saved, "__Host-theme")).toBe(
+        `__host-theme=${theme}; max-age=31536000; path=/; httponly; secure; samesite=lax`,
+      );
+      expect(saved.headers["cache-control"]).toBe("private, no-store");
+      expect(saved.body).toContain(`data-theme="${theme}"`);
+      for (const path of ["/", "/home", "/login"]) {
+        const page = await browser.call(path);
+        expect(page.status, path).toBe(200);
+        expect(page.body, path).toContain(`data-theme="${theme}"`);
+      }
+    }
+    expect(state.calls).toEqual([]);
+    expect(browser.jar.has("__Host-sid")).toBe(false);
+  });
+
+  test("welcome_theme_rejects_missing_unknown_and_duplicate_values", async () => {
+    const browser = new Browser();
+    await browser.call("/?/theme", { form: { theme: "light" } });
+    for (const form of [
+      new URLSearchParams(),
+      new URLSearchParams({ theme: "blue" }),
+      new URLSearchParams([
+        ["theme", "light"],
+        ["theme", "dark"],
+      ]),
+    ]) {
+      const refused = await browser.call("/?/theme", { form });
+      expect(refused.status).toBe(400);
+      expect(setCookies(refused)).toEqual([]);
+      expect(browser.jar.get("__Host-theme")).toBe("light");
+    }
+    expect((await browser.call("/home")).body).toContain('data-theme="light"');
+    expect(state.calls).toEqual([]);
+  });
+
   test("appearance_saves_the_theme_in_this_browser_and_every_page_wears_it", async () => {
     const browser = await signedIn();
     expect((await browser.call("/settings/appearance")).body).toMatch(/id="theme-dark"[^>]*checked/);
