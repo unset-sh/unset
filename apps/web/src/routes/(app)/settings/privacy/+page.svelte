@@ -8,9 +8,11 @@
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
+  import { NativeCheckbox } from "@unset-sh/ui/components/native-checkbox/index.js";
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
   import { Input } from "@unset-sh/ui/components/ui/input/index.js";
   import { Label } from "@unset-sh/ui/components/ui/label/index.js";
+  import * as NativeRadioGroup from "@unset-sh/ui/components/native-radio-group/index.js";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
   import { SEARCH_TEXT_LIMITS } from "#lib/profile/search-choices.ts";
   import type { Attachment } from "svelte/attachments";
@@ -156,33 +158,25 @@
           <input type="hidden" name="followerCountWas" value={data.connections.followerCount} />
           <fieldset class="m-0 grid gap-3 border-0 p-0">
             <legend class="mb-3 text-sm font-medium">Who can send you friend requests</legend>
-            {#each FRIEND_REQUESTS as choice (choice.value)}
-              <label class={row}>
-                <input
-                  type="radio"
-                  name="friendRequests"
-                  value={choice.value}
-                  checked={data.connections.friendRequests === choice.value}
-                  class="size-5 shrink-0 accent-foreground"
-                />
-                <span class="font-medium">{choice.label}</span>
-              </label>
-            {/each}
+            <NativeRadioGroup.Root name="friendRequests" value={data.connections.friendRequests} class="grid gap-3">
+              {#each FRIEND_REQUESTS as choice (choice.value)}
+                <label class={row}>
+                  <NativeRadioGroup.Item value={choice.value} />
+                  <span class="font-medium">{choice.label}</span>
+                </label>
+              {/each}
+            </NativeRadioGroup.Root>
           </fieldset>
           <fieldset class="m-0 grid gap-3 border-0 p-0">
             <legend class="mb-3 text-sm font-medium">Who can see how many followers you have</legend>
-            {#each FOLLOWER_COUNT as choice (choice.value)}
-              <label class={row}>
-                <input
-                  type="radio"
-                  name="followerCount"
-                  value={choice.value}
-                  checked={data.connections.followerCount === choice.value}
-                  class="size-5 shrink-0 accent-foreground"
-                />
-                <span class="font-medium">{choice.label}</span>
-              </label>
-            {/each}
+            <NativeRadioGroup.Root name="followerCount" value={data.connections.followerCount} class="grid gap-3">
+              {#each FOLLOWER_COUNT as choice (choice.value)}
+                <label class={row}>
+                  <NativeRadioGroup.Item value={choice.value} />
+                  <span class="font-medium">{choice.label}</span>
+                </label>
+              {/each}
+            </NativeRadioGroup.Root>
           </fieldset>
           {#if form && "connectionsError" in form && form.connectionsError}
             <Alert.Root variant="destructive" role="alert"
@@ -214,22 +208,18 @@
           <input type="hidden" name="externalContentWas" value={data.externalContent} />
           <fieldset class="m-0 grid gap-3 border-0 p-0">
             <legend class="mb-3 text-sm font-medium">Load content from other sites</legend>
-            {#each EXTERNAL_CONTENT as choice (choice.value)}
-              <label class={row}>
-                <input
-                  type="radio"
-                  name="externalContent"
-                  value={choice.value}
-                  checked={data.externalContent === choice.value}
-                  class="size-5 shrink-0 accent-foreground"
-                />
-                <span class="grid gap-0.5"
-                  ><span class="font-medium">{choice.label}</span><span class="text-muted-foreground text-sm"
-                    >{choice.description}</span
-                  ></span
-                >
-              </label>
-            {/each}
+            <NativeRadioGroup.Root name="externalContent" value={data.externalContent} class="grid gap-3">
+              {#each EXTERNAL_CONTENT as choice (choice.value)}
+                <label class={row}>
+                  <NativeRadioGroup.Item value={choice.value} />
+                  <span class="grid gap-0.5"
+                    ><span class="font-medium">{choice.label}</span><span class="text-muted-foreground text-sm"
+                      >{choice.description}</span
+                    ></span
+                  >
+                </label>
+              {/each}
+            </NativeRadioGroup.Root>
           </fieldset>
           {#if form && "externalError" in form && form.externalError}
             <Alert.Root variant="destructive" role="alert"
@@ -269,8 +259,7 @@
           <fieldset disabled={!searchOpen} aria-describedby={searchOpen ? "search-limits" : "search-closed"}>
             <Field.Group>
               <Field.Field orientation="horizontal">
-                <input
-                  type="checkbox"
+                <NativeCheckbox
                   id="searchEngines"
                   name="searchEngines"
                   checked={choices.searchEngines}
@@ -285,8 +274,7 @@
                 </Field.Content>
               </Field.Field>
               <Field.Field orientation="horizontal">
-                <input
-                  type="checkbox"
+                <NativeCheckbox
                   id="aiSearch"
                   name="aiSearch"
                   checked={choices.aiSearch}
