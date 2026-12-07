@@ -12,6 +12,9 @@ export const PICTURE_PROXY_PATH = "/_picture/";
 export const PICTURE_SIDES = { thumb: 512, full: 2560 } as const;
 export type PictureSize = keyof typeof PICTURE_SIDES;
 
+/** How long an expiring link lasts: a page of search results stays good for a day. */
+export const ONCE_LINK_S = 86_400;
+
 /** The longest source address a link carries. */
 const MAX_SOURCE = 2048;
 /** HMAC-SHA256's whole output, base64url. */

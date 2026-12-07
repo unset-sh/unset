@@ -71,6 +71,7 @@ import { drawAvatar } from "./adapters/avatar/draw.ts";
 import { atproto, guardedFetch, internalPolicy, libraryFetch } from "./adapters/egress/index.ts";
 import { createMediaBucket } from "./adapters/media-bucket/index.ts";
 import { createImageConverter } from "./adapters/image-worker/index.ts";
+import { ONCE_LINK_S, pictureLink } from "./domains/picture-proxy/link.ts";
 import { createOpenFgaAuthz } from "./adapters/openfga/index.ts";
 import { createPluginRunner } from "./adapters/plugin-runner/index.ts";
 import { createPackageStore, MAX_FILE as MAX_PACKAGE_FILE } from "./adapters/plugin-store/index.ts";
@@ -402,6 +403,19 @@ const searchMedia: SearchMediaPort =
           accept: SEARCH_MEDIA_TYPES,
         }),
       });
+// Search pictures go through the picture proxy (domains/picture-proxy) when it is set up, on links that last a day.
+const proxyKey = config.PICTURE_PROXY_KEY;
+const pictureLinkKey = proxyKey === undefined ? undefined : new Uint8Array(Buffer.from(proxyKey.reveal()));
+const searchPictureLink =
+  pictureLinkKey === undefined
+    ? undefined
+    : (source: string, size: "thumb" | "full") =>
+        pictureLink(pictureLinkKey, {
+          source,
+          size,
+          kept: false,
+          expires: Math.floor(Date.now() / 1000) + ONCE_LINK_S,
+        });
 // Chat: the homeserver and both keys are configured together or not at all (config.ts); the count is the door's,
 // signed with the ticket key, and without its URL or that key, or past 300 ms (adapters/chat-door), it is null.
 const { CHAT_SERVER_URL: chatServerUrl, CHAT_TICKET_SIGNING_KEY: ticketKey, CHAT_DOOR_PUBLIC_KEY: doorKey } = config;
@@ -808,6 +822,7 @@ serve(
     searchCapabilities,
     searchMedia,
     searchPeople,
+    ...(searchPictureLink === undefined ? {} : { pictureLink: searchPictureLink }),
     report:
       config.MODERATION_SERVICE_DID === undefined
         ? undefined

@@ -5541,6 +5541,8 @@ declare function routes(): {
                             thumbnailUrl?: string;
                             thumbnailProxy?: string;
                             previewProxy?: string;
+                            thumbnailPicture?: string;
+                            previewPicture?: string;
                             width?: number;
                             height?: number;
                             format?: string;

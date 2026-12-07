@@ -120,6 +120,31 @@ describe("search page load", () => {
       expect(found?.results?.[0]).not.toHaveProperty("thumbnailProxy");
     }
   });
+  test("proxied pictures come first and show even when other sites' pictures never do", async () => {
+    searchPreferences.mockResolvedValue({
+      ok: true,
+      preferences: {
+        searchCategory: "web",
+        searchLanguage: "default",
+        searchFreshness: "anytime",
+        searchSafeSearch: 1,
+        searchEnabledEngines: [],
+        searchDisabledEngines: [],
+        externalContent: "never",
+      },
+    });
+    const thumbnailPicture = "/_picture/abc/" + "s".repeat(43);
+    searchWeb.mockResolvedValue({
+      ok: true,
+      results: [{ ...result, thumbnailPicture, previewPicture: "//evil.example/x" }],
+      partial: false,
+    });
+    const found = await load(event());
+    expect(found?.results?.[0]?.thumbnailPath).toBe(thumbnailPicture);
+    expect(found?.results?.[0]?.previewPath).toBe("/search/media?" + new URLSearchParams({ path: nativePath }));
+    expect(found?.results?.[0]).not.toHaveProperty("thumbnailPicture");
+    expect(found?.results?.[0]).not.toHaveProperty("previewRemote");
+  });
   test("canonicalizes omitted options before search and preserves explicit zero", async () => {
     await expect(load(event("q=garden&safeSearch=0"))).rejects.toMatchObject({
       status: 307,

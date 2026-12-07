@@ -221,6 +221,11 @@ export const backendConfig = defineEntrypointConfig("backend", {
   PLUGIN_STORE_ACCESS_KEY: withRule(optionalSecretFile({ minBytes: 3 }), pluginsHold),
   PLUGIN_STORE_SECRET_KEY: withRule(optionalSecretFile({ minBytes: 8 }), pluginsHold),
   PLUGIN_PACKAGES: list(str({ pattern: /^[0-9a-f]{64}$/ }), { default: [] }),
+  /**
+   * The key the picture proxy checks links with (src/picture-proxy.ts, the same file). Unset, search results carry no
+   * proxied pictures and show only what SearXNG relays or the member lets other sites send.
+   */
+  PICTURE_PROXY_KEY: optionalSecretFile({ minBytes: 32 }),
   /** Our SearXNG (deploy/services/searxng), inside the stack. Unset, web search answers `search_unavailable`. */
   SEARXNG_URL: optionalUrl({ protocols: ["http:", "https:"] }),
   /**

@@ -2224,6 +2224,23 @@ describe("web search", () => {
     expect(asked).toEqual(["bun runtime"]);
   });
 
+  test("pictures get proxy links when the proxy is set up, and the originals stay destinations", async () => {
+    const pictured = { ...RESULT, thumbnailUrl: "https://i.example/t.jpg", imageUrl: "https://i.example/i.jpg" };
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        searchCapabilities: async () => SEARCH_CAPS,
+        searchWeb: async () => ({ ok: true, results: [pictured, RESULT], partial: false }),
+        pictureLink: (source, size) => (source.endsWith("t.jpg") ? `/_picture/${size}` : null),
+      }),
+    );
+    const response = await search(app, "bun");
+    expect(await response.json()).toEqual({
+      data: [{ ...pictured, thumbnailPicture: "/_picture/thumb" }, RESULT],
+      partial: false,
+    });
+  });
+
   test("without a session it is 401 and the provider is never asked", async () => {
     const app = internalApi(testDeps({ sessions: { current: async () => null } }));
     const response = await search(app, "x");
