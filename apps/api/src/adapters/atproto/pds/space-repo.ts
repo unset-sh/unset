@@ -6,6 +6,7 @@
 import { TID } from "@atproto/common-web";
 import type { Agent } from "@atproto/api";
 import { blobCid, fromJson, recordCid, sh } from "@unset-sh/lexicons";
+import { stripMetadata } from "@unset-sh/picture-metadata";
 import { isRecordFile, parseImageRecord } from "../../../domains/image/image.ts";
 import { IMAGE_COLLECTION } from "../../../domains/profile/page-commit.ts";
 import { type CardLoad, type CardRepo, type ListedRecord, MAX_LISTED } from "../../../domains/profile/card-repo.ts";
@@ -236,7 +237,8 @@ export function createPrivatePages(pdsCall: PdsCall) {
 /**
  * A library image in a member's personal space (a private card's picture), read with their own grant: its record at
  * version `cid`, then its file (com.atproto.space.getBlob), answered only when it is the WebP the record names
- * (image.ts `isRecordFile`). The caller decides first whether the viewer may see it.
+ * (image.ts `isRecordFile`), without its Exif or XMP, as public-image.ts answers a public one: another app with the
+ * member's grant may have written the file with them. The caller decides first whether the viewer may see it.
  */
 export function createPrivateImages(pdsCall: PdsCall) {
   return {
@@ -262,7 +264,9 @@ export function createPrivateImages(pdsCall: PdsCall) {
           const response = await agent.fetchHandler(path, { method: "GET" });
           if (!response.ok) return null;
           const bytes = new Uint8Array(await response.arrayBuffer());
-          return (await isRecordFile(parsed.record, bytes)) ? { bytes, pixels: parsed.record.aspectRatio } : null;
+          if (!(await isRecordFile(parsed.record, bytes))) return null;
+          const stripped = stripMetadata(bytes);
+          return stripped.ok ? { bytes: stripped.bytes, pixels: parsed.record.aspectRatio } : null;
         },
         { idempotent: true },
       );
@@ -546,20 +550,28 @@ export function createPrivateRecords(pdsCall: PdsCall) {
   };
 }
 
-const isModule = (value: unknown): value is Record<string, unknown> =>
-  Object.prototype.toString.call(value) === "[object Module]";
-
-/** The record types in a generated lexicon namespace and every namespace under it. */
-function recordTypes(tree: Record<string, unknown>): string[] {
-  const main = tree.main as { readonly type?: unknown; readonly $type?: unknown } | undefined;
-  return [
-    ...(main?.type === "record" && typeof main.$type === "string" ? [main.$type] : []),
-    ...Object.values(tree).filter(isModule).flatMap(recordTypes),
-  ];
-}
-
-/** Every sh.unset record type (lexicons/sh/unset, type "record"). */
-export const UNSET_RECORD_COLLECTIONS: readonly string[] = recordTypes(sh.unset);
+/** Every sh.unset record type (lexicons/sh/unset, type "record"), listed so a bundled build cannot lose one. */
+export const UNSET_RECORD_COLLECTIONS: readonly string[] = [
+  sh.unset.actor.page.$type,
+  sh.unset.actor.preferences.$type,
+  sh.unset.actor.profile.$type,
+  sh.unset.card.$type,
+  sh.unset.chat.keyBackup.$type,
+  sh.unset.community.declaration.$type,
+  sh.unset.community.role.$type,
+  sh.unset.embed.image.$type,
+  sh.unset.gallery.$type,
+  sh.unset.graph.answer.$type,
+  sh.unset.graph.block.$type,
+  sh.unset.graph.declaration.$type,
+  sh.unset.graph.delivery.$type,
+  sh.unset.graph.follow.$type,
+  sh.unset.graph.followRequest.$type,
+  sh.unset.graph.friend.$type,
+  sh.unset.graph.friendRequest.$type,
+  sh.unset.graph.mute.$type,
+  sh.unset.graph.notice.$type,
+];
 
 /** How long the whole cleanup may take: a member with many cards and pictures needs many calls. */
 const CLEANUP_MS = 60_000;
