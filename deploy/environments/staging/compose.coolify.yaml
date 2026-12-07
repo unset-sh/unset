@@ -47,6 +47,14 @@ networks:
   media-delete:
     internal: true
     name: unset-staging_media-delete
+  moderation:
+    internal: true
+    name: unset-staging_moderation
+  ozone:
+    internal: true
+    name: unset-staging_ozone
+  ozone-egress:
+    name: unset-staging_ozone-egress
   pds:
     internal: true
     name: unset-staging_pds
@@ -134,6 +142,15 @@ secrets:
   openfga_tls_key:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/openfga.key
     name: unset-staging_openfga_tls_key
+  ozone_admin_password:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/ozone-admin-password
+    name: unset-staging_ozone_admin_password
+  ozone_db_password:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/ozone-db-password
+    name: unset-staging_ozone_db_password
+  ozone_signing_key:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/ozone-signing-key
+    name: unset-staging_ozone_signing_key
   pds_admin_password:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/pds-admin-password
     name: unset-staging_pds_admin_password
@@ -252,11 +269,14 @@ services:
       INTERNAL_TLS_CLIENT_CA_FILE: /run/secrets/api_client_ca
       INTERNAL_TLS_KEY_FILE: /run/secrets/api_tls_key
       LISTEN_PORT: "8080"
+      MODERATION_SERVICE_DID: did:web:ozone.staging.unset.ac
       NODE_EXTRA_CA_CERTS: /run/secrets/openfga_tls_ca
       OPENFGA_KEY_FILE: /run/secrets/openfga_key
       OPENFGA_MODEL_ID: ${OPENFGA_MODEL_ID:-}
       OPENFGA_STORE_ID: ${OPENFGA_STORE_ID:-}
       OPENFGA_URL: https://openfga:8080
+      OZONE_DID: did:web:ozone.staging.unset.ac
+      OZONE_URL: http://ozone:3000
       PG_AUTH_PASSWORD_FILE: /run/secrets/pg_backend_auth_password
       PG_DATABASE: unset
       PG_HOST: postgres
@@ -265,7 +285,6 @@ services:
       PG_PORT: "5432"
       PG_SSLMODE: disable
       PG_USER: backend
-      PICTURE_CHECK: skip
       PLUGIN_PACKAGES: af5ca8b18fca12b198705802a65faa4bfb908badfa420eb7316c7376107d0e4e
       PLUGIN_RUNNER_URL: http://plugin-runner:8080
       PLUGIN_STORE_ACCESS_KEY_FILE: /run/secrets/plugin_packages_reader_access_key
@@ -294,6 +313,7 @@ services:
       egress: null
       images: null
       media-delete: null
+      moderation: null
       plugin-store: null
       plugins: null
       search: null
@@ -444,11 +464,14 @@ services:
       INTERNAL_TLS_CLIENT_CA_FILE: /run/secrets/api_client_ca
       INTERNAL_TLS_KEY_FILE: /run/secrets/api_tls_key
       LISTEN_PORT: "8080"
+      MODERATION_SERVICE_DID: did:web:ozone.staging.unset.ac
       NODE_EXTRA_CA_CERTS: /run/secrets/openfga_tls_ca
       OPENFGA_KEY_FILE: /run/secrets/openfga_key
       OPENFGA_MODEL_ID: ${OPENFGA_MODEL_ID:-}
       OPENFGA_STORE_ID: ${OPENFGA_STORE_ID:-}
       OPENFGA_URL: https://openfga:8080
+      OZONE_DID: did:web:ozone.staging.unset.ac
+      OZONE_URL: http://ozone:3000
       PG_AUTH_PASSWORD_FILE: /run/secrets/pg_backend_auth_password
       PG_DATABASE: unset
       PG_HOST: postgres
@@ -457,7 +480,6 @@ services:
       PG_PORT: "5432"
       PG_SSLMODE: disable
       PG_USER: backend
-      PICTURE_CHECK: skip
       PLUGIN_PACKAGES: af5ca8b18fca12b198705802a65faa4bfb908badfa420eb7316c7376107d0e4e
       PLUGIN_RUNNER_URL: http://plugin-runner:8080
       PLUGIN_STORE_ACCESS_KEY_FILE: /run/secrets/plugin_packages_reader_access_key
@@ -803,6 +825,109 @@ services:
         target: /bootstrap/create-store.ts
         type: bind
     working_dir: /app/packages/authz
+  ozone:
+    cap_drop:
+      - ALL
+    depends_on:
+      ozone-db:
+        condition: service_healthy
+        required: true
+      pds:
+        condition: service_healthy
+        required: true
+    entrypoint:
+      - /bin/sh
+      - -c
+      - OZONE_SIGNING_KEY_HEX="$$(cat /run/secrets/ozone_signing_key)" OZONE_ADMIN_PASSWORD="$$(cat
+        /run/secrets/ozone_admin_password)" OZONE_DB_POSTGRES_URL="postgresql://ozone:$$(cat
+        /run/secrets/ozone_db_password)@ozone-db:5432/ozone" exec dumb-init -- node
+        ./service
+    environment:
+      LOG_ENABLED: "true"
+      OZONE_ADMIN_DIDS: ${OZONE_ADMIN_DIDS:-}
+      OZONE_APPVIEW_DID: did:web:staging.unset.ac
+      OZONE_APPVIEW_URL: http://pds:2583
+      OZONE_DB_MIGRATE: "1"
+      OZONE_DID_PLC_URL: https://plc.directory
+      OZONE_PDS_DID: did:web:staging.unset.ac
+      OZONE_PDS_URL: http://pds:2583
+      OZONE_PORT: "3000"
+      OZONE_PUBLIC_URL: https://ozone.staging.unset.ac
+      OZONE_SERVER_DID: did:web:ozone.staging.unset.ac
+    healthcheck:
+      interval: 10s
+      retries: 12
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/xrpc/_health').then((r) => process.exit(r.ok
+          ? 0 : 1), () => process.exit(1))"
+      timeout: 5s
+    image: ghcr.io/bluesky-social/ozone@sha256:4d88c2f12c0e48125411d1647c30a19a4211f89ee0e44f102cabb990829b3fc4
+    logging:
+      driver: local
+      options:
+        max-file: "3"
+        max-size: 10m
+    mem_limit: 1g
+    networks:
+      moderation: null
+      ozone: null
+      ozone-egress: null
+      pds: null
+    pids_limit: 256
+    restart: unless-stopped
+    secrets:
+      - source: ozone_signing_key
+        target: /run/secrets/ozone_signing_key
+      - source: ozone_admin_password
+        target: /run/secrets/ozone_admin_password
+      - source: ozone_db_password
+        target: /run/secrets/ozone_db_password
+    security_opt:
+      - no-new-privileges:true
+  ozone-db:
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+      - DAC_OVERRIDE
+      - FOWNER
+    cap_drop:
+      - ALL
+    environment:
+      POSTGRES_DB: ozone
+      POSTGRES_PASSWORD_FILE: /run/secrets/ozone_db_password
+      POSTGRES_USER: ozone
+    healthcheck:
+      interval: 5s
+      retries: 10
+      test:
+        - CMD-SHELL
+        - pg_isready -U ozone
+      timeout: 5s
+    image: postgres:18@sha256:f5cbc081c25690710f3fc6f4c61a7565382bae01ca0d0f2028a53d7926b85a20
+    logging:
+      driver: local
+      options:
+        max-file: "3"
+        max-size: 10m
+    mem_limit: 512m
+    networks:
+      ozone: null
+    pids_limit: 256
+    restart: unless-stopped
+    secrets:
+      - source: ozone_db_password
+        target: /run/secrets/ozone_db_password
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - source: ozone-data
+        target: /var/lib/postgresql
+        type: volume
+        volume: {}
   pds:
     cap_drop:
       - ALL
@@ -820,6 +945,8 @@ services:
       PDS_DID_PLC_URL: https://plc.directory
       PDS_HOSTNAME: staging.unset.ac
       PDS_INVITE_REQUIRED: "true"
+      PDS_MOD_SERVICE_DID: did:web:ozone.staging.unset.ac
+      PDS_MOD_SERVICE_URL: http://ozone:3000
       PDS_PORT: "2583"
       PDS_SERVICE_HANDLE_DOMAINS: .staging.unset.name
     healthcheck:
@@ -908,9 +1035,10 @@ services:
     cap_drop:
       - ALL
     environment:
+      CORE_CA_FILE: /run/secrets/api_server_ca
+      CORE_URL: https://api:8082
       LISTEN_PORT: "8080"
-      PLUGIN_ISOLATION: workerd
-    image: ghcr.io/unset-sh/staging/plugin-runner@sha256:3822eb69869a2b7dfcc41bfc94bd7c1597f2d5d82904e04dbc730d13ff80c619
+    image: ghcr.io/unset-sh/staging/plugin-runner@sha256:9f9740c92ee3d2ca46be4af5ad313f4d660167ce10d6082085af461a354fd832
     logging:
       driver: local
       options:
@@ -923,6 +1051,9 @@ services:
     platform: linux/amd64
     read_only: true
     restart: unless-stopped
+    secrets:
+      - source: api_server_ca
+        target: /run/secrets/api_server_ca
     security_opt:
       - no-new-privileges:true
     tmpfs:
@@ -1546,6 +1677,8 @@ services:
       - /tmp
     user: 65532:65532
 volumes:
+  ozone-data:
+    name: unset-staging_ozone-data
   pds-data:
     name: unset-staging_pds-data
   postgres-data:

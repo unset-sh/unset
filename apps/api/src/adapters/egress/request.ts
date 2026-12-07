@@ -1,5 +1,6 @@
 // Guarded outbound requests. Every caller-influenced HTTP request names a policy, connects only to
-// addresses vetted by resolveVetted, never follows a redirect, and is capped in time, bytes and decompressed bytes.
+// addresses vetted by resolveVetted, follows a redirect only when a GET asks for it (each hop vetted again as a new
+// request), and is capped in time, bytes and decompressed bytes.
 // On Bun the connection is Bun's fetch to the vetted address itself, with the name kept for Host, SNI and the
 // certificate check (Bun 1.4.5 docs/runtime/networking/fetch.mdx, "Connecting to a specific address"). An undici Agent with a pinned lookup is not used: Bun replaces undici with a shim whose connect hooks did nothing before
 // oven-sh/bun PR 38855, so a guard built on them would silently stop guarding.
@@ -46,6 +47,8 @@ export type GuardedRequest = {
   timeoutMs?: number;
   maxBytes?: number;
   accept?: readonly string[];
+  /** How many redirects a GET may follow, at most MAX_REDIRECTS; absent or 0 refuses any redirect. */
+  redirects?: number;
   signal?: AbortSignal;
 };
 
@@ -61,6 +64,7 @@ export type NetGuardHooks = {
 
 const MAX_TIMEOUT_MS = 30_000;
 const MAX_BYTES = 64 * 1024 * 1024;
+const MAX_REDIRECTS = 5;
 const DNS_TIMEOUT_MS = 3_000;
 const ADDRESS_TIMEOUT_MS = 5_000;
 const ACCEPT_ENCODING = "gzip, br, identity";
@@ -86,6 +90,11 @@ function checkRequest(policy: Policy, req: GuardedRequest): Limits {
   if (!(Number.isInteger(maxBytes) && maxBytes > 0 && maxBytes <= MAX_BYTES)) {
     throw new RangeError("maxBytes must be an integer in (0, 64 MiB]");
   }
+  const redirects = req.redirects ?? 0;
+  if (!(Number.isInteger(redirects) && redirects >= 0 && redirects <= MAX_REDIRECTS)) {
+    throw new RangeError("redirects must be an integer in [0, 5]");
+  }
+  if (redirects > 0 && method !== "GET") throw new TypeError("net-guard follows redirects for GET only");
   return { timeoutMs, maxBytes, requestBytes: requestCap(policy) };
 }
 
@@ -172,6 +181,14 @@ function discard(body: Readable): void {
   body.destroy();
 }
 
+/** A redirect the request asked to follow: where it points, before that target is vetted. */
+class Redirected {
+  readonly location: string;
+  constructor(location: string) {
+    this.location = location;
+  }
+}
+
 function refuse(body: Readable, code: NetGuardCode): never {
   discard(body);
   throw new NetGuardError(code);
@@ -234,7 +251,12 @@ async function readBody(response: Response, req: GuardedRequest, maxBytes: numbe
     ? Readable.fromWeb(response.body as unknown as NodeReadableStream<Uint8Array>)
     : Readable.from([]);
   if (status < 200 || status > 599) refuse(body, "egress.connect");
-  if (REDIRECTS.has(status)) refuse(body, "egress.redirect"); // never followed: the caller decides
+  if (REDIRECTS.has(status)) {
+    const location = headers.location;
+    if (!req.redirects || typeof location !== "string") refuse(body, "egress.redirect");
+    discard(body);
+    throw new Redirected(location);
+  }
   if (NULL_BODY_STATUSES.has(status) || headers["content-length"] === "0") {
     discard(body); // nothing to type-check or decode, whatever content-encoding claims
     return { status, headers, body: new Uint8Array() };
@@ -377,9 +399,19 @@ async function guarded(
   const signal = req.signal ? AbortSignal.any([deadline, req.signal]) : deadline;
   try {
     if (signal.aborted) throw new NetGuardError("egress.timeout"); // before any DNS lookup
-    const target = checkTarget(policy, req.url, settings);
     const body = await bufferBody(req.body, limits.requestBytes, signal);
-    return await exchange(target, req, { limits, headers, body }, signal, settings, hooks, seen);
+    let hop = req;
+    for (;;) {
+      const target = checkTarget(policy, hop.url, settings);
+      try {
+        return await exchange(target, hop, { limits, headers, body }, signal, settings, hooks, seen);
+      } catch (error) {
+        if (!(error instanceof Redirected)) throw error;
+        // The next hop is a new request: its scheme, port, policy and addresses are all checked again.
+        if (!URL.canParse(error.location, hop.url)) throw new NetGuardError("egress.redirect");
+        hop = { ...hop, url: new URL(error.location, hop.url).href, redirects: (hop.redirects ?? 0) - 1 };
+      }
+    }
   } catch (error) {
     throw egressError(error, signal);
   }

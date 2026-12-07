@@ -11,7 +11,18 @@ http:
         domains:
           - main: staging.unset.ac
             sans: ["*.staging.unset.name", "*.staging.unset.ac"]
+    # Ozone (compose.yaml), under the same certificate's *.staging.unset.ac name; its priority beats the handle rule.
+    ozone:
+      entryPoints: [pdssecure]
+      rule: Host(`ozone.staging.unset.ac`)
+      priority: 1000
+      service: ozone
+      tls: {}
   services:
+    ozone:
+      loadBalancer:
+        servers:
+          - url: http://ozone:3000
     pds:
       loadBalancer:
         servers:

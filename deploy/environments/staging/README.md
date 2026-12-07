@@ -142,6 +142,8 @@ Chat and PDS additionally require these files in the same restricted directory:
 | `plugin-packages-publisher-access-key`, `plugin-packages-publisher-secret-key`      | Publishers' put-and-get key to the plugin package store, for the one-shot plugin services            |
 | `pds-jwt-secret`, `pds-admin-password`                                              | Independent random 32-byte hex secrets                                                               |
 | `pds-plc-rotation-key`                                                              | Valid secp256k1 private scalar, 64 hex characters; PDS only                                          |
+| `ozone-signing-key`                                                                 | Ozone's labeler key: a secp256k1 private scalar, 64 hex characters; Ozone only (UID 1000)            |
+| `ozone-admin-password`, `ozone-db-password`                                         | Independent random secrets: Ozone's admin password, and its database's (Ozone and `ozone-db`)        |
 
 The public ticket and door key values also populate `CHAT_TICKET_PUBLIC_KEY` and `CHAT_DOOR_PUBLIC_KEY`
 in Coolify. These are public settings, never private keys. The Synapse database file has this shape, with
@@ -344,6 +346,23 @@ Complete these prerequisites:
   directory. New chat/PDS named volumes are separate from the existing application database and VM315.
 - **Edge:** retain the old chat/PDS routes until the new services pass readiness and trusted-TLS checks.
   Switch the two resources deliberately; do not move or delete the old storage during cutover.
+
+## Moderation (Ozone)
+
+`ozone` is unset's own moderation service ([Ozone](../../services/ozone/README.md)): members' reports land in its
+queue and the API checks pictures against its labels. Its identity is `did:web:ozone.staging.unset.ac`; Ozone serves
+that DID document itself, with its labeler key and endpoint, so no PLC account or operation is involved. Members'
+PDSes forward reports to `https://ozone.staging.unset.ac`, which reaches Traefik's `pdssecure` listener through the
+same `*.staging.unset.ac` passthrough as handles; the PDS accepts Ozone's takedowns because `PDS_MOD_SERVICE_DID`
+names it.
+
+Before the first deployment with Ozone, create `ozone-signing-key` (`openssl rand -hex 32`), `ozone-admin-password`
+and `ozone-db-password` in `STAGING_SECRETS_DIR`, readable by UID 1000: Compose refuses to start without them.
+Set `OZONE_ADMIN_DIDS` in Coolify to the DIDs of the staging accounts that moderate (comma-separated). They sign in
+at `https://ozone.staging.unset.ac` with their staging account.
+
+After deploying, check `https://ozone.staging.unset.ac/.well-known/did.json` names the labeler endpoint, report an
+account from staging, and find the report in the queue.
 
 ## Verify and recover
 

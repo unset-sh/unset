@@ -5,6 +5,7 @@
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
+  import * as NativeRadioGroup from "@unset-sh/ui/components/native-radio-group/index.js";
   import { THEMES } from "#lib/theme.ts";
   import type { PageProps } from "./$types";
 
@@ -25,19 +26,13 @@
     <form method="POST" id="appearance-form">
       <Field.Set>
         <Field.Legend class="sr-only">Theme</Field.Legend>
-        <Field.Group class="grid gap-3 sm:grid-cols-3">
+        <NativeRadioGroup.Root name="theme" value={current} class="grid gap-3 sm:grid-cols-3">
           {#each THEMES as choice (choice.value)}
             <Field.Field
               orientation="horizontal"
               class="relative rounded-md border p-4 has-checked:border-ring has-checked:bg-accent"
             >
-              <input
-                type="radio"
-                id={`theme-${choice.value}`}
-                name="theme"
-                value={choice.value}
-                checked={current === choice.value}
-              />
+              <NativeRadioGroup.Item id={`theme-${choice.value}`} value={choice.value} />
               <Field.Label
                 for={`theme-${choice.value}`}
                 class="flex flex-1 flex-col items-start gap-1 after:absolute after:inset-0 after:content-['']"
@@ -53,7 +48,7 @@
               </Field.Label>
             </Field.Field>
           {/each}
-        </Field.Group>
+        </NativeRadioGroup.Root>
       </Field.Set>
       {#if form?.error}<Alert.Root variant="destructive" class="mt-4"
           ><Alert.Description>{form.error}</Alert.Description></Alert.Root
