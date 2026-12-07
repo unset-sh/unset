@@ -465,8 +465,8 @@ export function chatRoutes({ sessions, chat, authorizer, graph, report }: ChatDe
         detail: {
           summary: "Where the caller's chat setup stands, for unset.sh's Messages reminder",
           description:
-            "`key_saved` once their recovery key is saved, `ready` once they also have a chat passkey (one that " +
-            "cannot unlock on its own counts), `needs_attention` when a setup stopped where no browser can finish " +
+            "`ready` once their recovery key is saved (a chat passkey is optional), `needs_attention` when a " +
+            "setup stopped where no browser can finish " +
             "it, else `not_started`, which is also the answer where chat is not configured.",
           tags: ["chat"],
         },

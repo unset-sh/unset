@@ -1,9 +1,10 @@
 // The first-run setup roadmap: which steps a member has left, read from what they have saved, never from which pages
-// they visited. Required steps come first; Messages is optional and only offered when chat is on. Discovery lives on
-// home, not here.
+// they visited. Messages is only there when chat is on, and required: a saved recovery key finishes it, the chat passkey
+// stays optional (docs/discrepancies.md D001). Discovery lives on home, not here.
 // The privacy page is part of the profile step: the step is done once the member has a name and has chosen who sees
 // their page (GET /me/page `chosen`), and resumes at the privacy page when only the choice is left.
-// Messages reads chat's own answer (GET /me/chat/setup): done once ready, flagged when a setup stopped half-way.
+// Messages reads chat's own answer (GET /me/chat/setup): done once ready, flagged when a setup stopped half-way, and
+// optional when chat could not answer, so a chat outage never holds a member in setup.
 
 export type StepId = "account" | "profile" | "confirmations" | "messages";
 export type StepState = "done" | "next" | "to-do" | "optional" | "attention";
@@ -47,11 +48,11 @@ export function steps(saved: Saved): readonly Step[] {
   };
   return STEPS.filter((step) => step.id !== "messages" || saved.chat).map((step) => {
     if (step.id === "messages") {
-      const state =
-        saved.chatSetup === "ready" ? "done" : saved.chatSetup === "needs_attention" ? "attention" : "optional";
+      if (saved.chatSetup === "ready") return { ...step, state: "done" };
       // Chat's setup stopped where no browser can finish it on its own: say so rather than offering it as new.
-      const hint = state === "attention" ? "Setup stopped part-way. Open it to see what's left." : step.hint;
-      return { ...step, hint, state };
+      if (saved.chatSetup === "needs_attention")
+        return { ...step, hint: "Setup stopped part-way. Open it to see what's left.", state: "attention" };
+      return saved.chatSetup == null ? { ...step, state: "optional" } : withState(step);
     }
     if (done[step.id]) return { ...step, state: "done" };
     // A name saved and no choice yet: the step goes on at the privacy page.
@@ -76,13 +77,16 @@ export function position(id: Exclude<StepId, "messages">): { index: number; of: 
   return { index: numbered.findIndex((step) => step.id === id) + 1, of: numbered.length };
 }
 
-/** Whether a step a member cannot skip is left: the terms and the profile. A passkey can wait (Alex, 2026-12-02). */
-export const requiredLeft = (list: readonly Step[]): boolean =>
-  list.some((step) => (step.id === "account" || step.id === "profile") && step.state !== "done");
+const left = (list: readonly Step[], id: StepId): boolean =>
+  list.some((step) => step.id === id && step.state !== "done" && step.state !== "optional");
 
-/** What home asks of the member: the steps they cannot skip, then a passkey, then Messages while open, else nothing. */
+/** Whether a step a member cannot skip is left: terms, profile and Messages. A passkey can wait (Alex, 2026-12-02). */
+export const requiredLeft = (list: readonly Step[]): boolean =>
+  left(list, "account") || left(list, "profile") || left(list, "messages");
+
+/** What home asks of the member: terms and profile, then Messages, then a passkey, else nothing. */
 export function reminder(list: readonly Step[]): "setup" | "passkey" | "messages" | null {
-  if (requiredLeft(list)) return "setup";
-  if (list.some((step) => step.id === "confirmations" && step.state !== "done")) return "passkey";
-  return list.some((step) => step.id === "messages" && step.state !== "done") ? "messages" : null;
+  if (left(list, "account") || left(list, "profile")) return "setup";
+  if (left(list, "messages")) return "messages";
+  return left(list, "confirmations") ? "passkey" : null;
 }

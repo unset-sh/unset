@@ -67,21 +67,21 @@ export type PendingChatAccounts = {
 
 /**
  * Where a member's chat setup stands, for unset.sh's reminders (GET /me/chat/setup). The door reports a saved key
- * (after the vault is written) or a setup no browser can finish; `ready` is a saved key plus a chat passkey, whether or
- * not that passkey can unlock on its own (a passkey without PRF still counts, Alex 2026-12-02).
+ * (after the vault is written) or a setup no browser can finish; a saved key is `ready`, the chat passkey stays optional
+ * (docs/discrepancies.md D001). `key_saved` is only the door's word, never an answer.
  */
 export type ChatSetupState = "not_started" | "key_saved" | "ready" | "needs_attention";
 export type ChatSetupReport = "key_saved" | "needs_attention";
 
-/** The door's reports (app.chat_account.chat_setup) beside its passkey flag; null for a member without a chat account. */
+/** The door's reports (app.chat_account.chat_setup); null for a member without a chat account. */
 export type ChatSetups = {
-  read(did: Did): Promise<{ readonly reported: ChatSetupReport | "not_started"; readonly passkey: boolean } | null>;
+  read(did: Did): Promise<ChatSetupReport | "not_started" | null>;
   /** `needs_attention` never replaces a saved key: a browser that read the account mid-setup must not undo it. */
   report(did: Did, state: ChatSetupReport): Promise<void>;
 };
 
 export const setupState = (row: Awaited<ReturnType<ChatSetups["read"]>>): ChatSetupState =>
-  row === null ? "not_started" : row.reported === "key_saved" && row.passkey ? "ready" : row.reported;
+  row === null ? "not_started" : row === "key_saved" ? "ready" : row;
 
 /** Whether a member has an unset.cc chat passkey at the door, as the door last said (app.chat_account.door_passkey). */
 export type DoorPasskeyFlags = {

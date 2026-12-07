@@ -24,7 +24,7 @@
     },
     messages: {
       title: "Set up messages",
-      text: "Your account is ready. Messages can wait until you're ready.",
+      text: "Save your recovery key to finish setting up.",
       action: "Finish setup",
       route: "/setup/messages",
     },

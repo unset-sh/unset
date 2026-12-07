@@ -1,6 +1,6 @@
 <script lang="ts">
   // The setup roadmap: each step and where the member is with it. Continue goes to the first required step left; with
-  // those done the member goes back to Unset, and Messages stays open here.
+  // those done the member goes back to Unset.
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
@@ -28,7 +28,7 @@
       ? "Pick up where you left off"
       : "Make yourself at home"}
   description={data.next === null && data.steps !== null
-    ? "The required steps are done. Messages can wait until you're ready."
+    ? "The required steps are done."
     : started
       ? "Your progress is saved. Continue with your next step."
       : "A few steps to make Unset yours. You can return whenever you need."}

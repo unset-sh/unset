@@ -7,6 +7,7 @@
   import { browser } from "$app/env";
   import { enhance } from "$app/forms";
   import { beforeNavigate } from "$app/navigation";
+  import { offerSave, signOut } from "#lib/shell/unsaved.ts";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import { isErrorCode, messageOf } from "#lib/errors/index.ts";
@@ -210,7 +211,7 @@
       cancel();
       return;
     }
-    if (!dirty || samePage) return;
+    if (!dirty || samePage || signOut.leaving) return;
     // On an unload the browser asks itself (SvelteKit 3.2.0 beforeNavigate, `willUnload`).
     if (willUnload || !confirm("Leave this page? Your unsaved changes will be lost.")) cancel();
   });
@@ -260,6 +261,22 @@
     event.preventDefault();
     saveForm?.requestSubmit();
   }
+
+  /** Called once the save out answers, for Sign out's save. */
+  let afterSave: (() => void) | null = null;
+  /** Sign out's save: the save bar's own submit, true once everything sent was saved. */
+  function saveNow(): Promise<boolean> {
+    return new Promise((done) => {
+      afterSave = () => {
+        afterSave = null;
+        done(!unsaved && !saveIncomplete && problems.size === 0);
+      };
+      saveForm?.requestSubmit();
+      // The save refused to start (one already out, or too large): nothing will answer.
+      if (saving === null) afterSave();
+    });
+  }
+  $effect(() => (unsaved && !data.asPublic ? offerSave(saveNow) : undefined));
 
   /** The floating save bar's height, while it shows. */
   let barHeight = $state(0);
@@ -332,6 +349,7 @@
         }
       } finally {
         saving = null;
+        afterSave?.();
         // The Save button that had focus goes with its notice, which would leave focus on the body; the notice that
         // answers takes it then. A member who went on typing keeps the caret.
         await tick();

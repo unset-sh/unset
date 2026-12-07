@@ -10,7 +10,9 @@
   import { Separator } from "@unset-sh/ui/components/ui/separator/index.js";
   import { Textarea } from "@unset-sh/ui/components/ui/textarea/index.js";
   import { PROFILE_LIMITS } from "#lib/profile-limits.ts";
+  import { applyAction, deserialize } from "$app/forms";
   import { beforeNavigate } from "$app/navigation";
+  import { offerSave, signOut } from "#lib/shell/unsaved.ts";
   import type { Attachment } from "svelte/attachments";
   import type { PageProps } from "./$types";
 
@@ -30,10 +32,26 @@
   let edited = $state(false);
   let saving = false;
   beforeNavigate(({ cancel, willUnload }) => {
-    if (!edited || saving) return;
+    if (!edited || saving || signOut.leaving) return;
     // On an unload the browser asks itself (SvelteKit beforeNavigate, `willUnload`).
     if (willUnload || !confirm("Leave this page? Your unsaved profile changes will be lost.")) cancel();
   });
+
+  let profileForm = $state<HTMLFormElement>();
+  /** Sign out's save: the form's own action, without leaving the page, which shows a refusal as a save would. */
+  async function saveNow(): Promise<boolean> {
+    if (profileForm === undefined) return false;
+    const response = await fetch(profileForm.action, {
+      method: "POST",
+      body: new FormData(profileForm),
+      headers: { "x-sveltekit-action": "true" },
+    }).catch(() => null);
+    const result = response === null ? null : deserialize(await response.text());
+    if (result?.type === "success") return true;
+    if (result !== null) await applyAction(result);
+    return false;
+  }
+  $effect(() => (edited ? offerSave(saveNow) : undefined));
 </script>
 
 <svelte:head><title>Your profile · Unset</title></svelte:head>
@@ -59,7 +77,13 @@
         <p class="break-all text-sm">{data.profile.did}</p>
         <Separator class="my-6" />
       {/if}
-      <form method="POST" id="profile-form" oninput={() => (edited = true)} onsubmit={() => (saving = true)}>
+      <form
+        method="POST"
+        id="profile-form"
+        bind:this={profileForm}
+        oninput={() => (edited = true)}
+        onsubmit={() => (saving = true)}
+      >
         <Field.Group>
           <Field.Field data-invalid={nameError !== null ? true : undefined}>
             <Field.Label for="displayName">Display name</Field.Label>
@@ -75,7 +99,7 @@
               aria-describedby={nameError !== null ? "name-error" : "name-hint"}
             />
             <Field.Description id="name-hint"
-              >Up to {PROFILE_LIMITS.displayName.graphemes} characters. Leave it empty to remove it.</Field.Description
+              >Up to {PROFILE_LIMITS.displayName.graphemes} characters. Leave it empty to show your handle instead.</Field.Description
             >
             {#if nameError !== null}<Field.Error id="name-error">{nameError}</Field.Error>{/if}
           </Field.Field>

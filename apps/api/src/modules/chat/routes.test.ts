@@ -310,15 +310,12 @@ describe("GET /me/chat/setup", () => {
     return { status: response.status, body: (await response.json()) as { state?: string; code?: string } };
   };
 
-  test("a saved key with a chat passkey is ready; the door's own words otherwise", async () => {
+  test("a saved key is ready without a chat passkey; the door's own words otherwise", async () => {
     for (const [row, state] of [
       [null, "not_started"],
-      [{ reported: "not_started", passkey: false }, "not_started"],
-      [{ reported: "key_saved", passkey: false }, "key_saved"],
-      [{ reported: "key_saved", passkey: true }, "ready"],
-      [{ reported: "needs_attention", passkey: false }, "needs_attention"],
-      // A passkey from before a new key was saved does not make a setup ready.
-      [{ reported: "not_started", passkey: true }, "not_started"],
+      ["not_started", "not_started"],
+      ["key_saved", "ready"],
+      ["needs_attention", "needs_attention"],
     ] as const) {
       const asked: string[] = [];
       const answer = await ask(app({ read: async (did) => (asked.push(did), row), report: expect.unreachable }));

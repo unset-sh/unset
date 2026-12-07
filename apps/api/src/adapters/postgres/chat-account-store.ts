@@ -101,15 +101,14 @@ export function createDoorPasskeyFlags(pool: Pool): DoorPasskeyFlags {
   };
 }
 
-/** The door's reports on a member's chat setup (migration 20261202232028_chat_setup), read with the passkey flag. */
+/** The door's reports on a member's chat setup (migration 20261202232028_chat_setup). */
 export function createChatSetups(pool: Pool): ChatSetups {
   return {
     async read(did) {
-      const [row] = (await pool`SELECT chat_setup, door_passkey FROM app.chat_account WHERE did = ${did}`) as {
+      const [row] = (await pool`SELECT chat_setup FROM app.chat_account WHERE did = ${did}`) as {
         chat_setup: ChatSetupReport | "not_started";
-        door_passkey: boolean;
       }[];
-      return row === undefined ? null : { reported: row.chat_setup, passkey: row.door_passkey };
+      return row?.chat_setup ?? null;
     },
     async report(did, state) {
       await pool`

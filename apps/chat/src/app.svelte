@@ -605,7 +605,7 @@
     <SetupScreen
       eyebrow="Messages"
       title="Finish setting up messages"
-      text="Save your recovery key and add a chat passkey. You can finish whenever you're ready."
+      text="Save your recovery key to finish. A chat passkey is optional."
       compact
     >
       {#snippet actions()}
