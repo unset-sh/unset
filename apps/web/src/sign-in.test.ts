@@ -1038,7 +1038,7 @@ describe("signing out", () => {
     const answer = await here.call("/logout", { form: {} });
     expect(answer.status).toBe(303);
     expect(answer.headers.location).toBe("/signed-out");
-    expect(answer.headers["clear-site-data"]).toBe('"storage"');
+    expect(answer.headers["clear-site-data"]).toBe('"cache", "storage"');
     expect(here.jar.has("__Host-sid")).toBe(false);
     expect((await here.call("/settings/profile")).headers.location).toBe("/login");
     expect((await there.call("/settings/profile")).status).toBe(200);
