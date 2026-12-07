@@ -81,6 +81,11 @@ const notFresh = (): never => {
   throw new APIError("FORBIDDEN", { message: "Session is not fresh", code: "SESSION_NOT_FRESH" });
 };
 
+test("deleting the account is refused to a session older than a day, before anything else", async () => {
+  expect(await passkeysAged(SESSION_FRESH_AGE_S + 1).passkeys.gate(new Headers())).toBe("sign_in_again");
+  expect(await passkeysAged(SESSION_FRESH_AGE_S - 60).passkeys.gate(new Headers())).toBeNull();
+});
+
 describe("rename and remove", () => {
   test("a fresh session renames and removes", async () => {
     const { passkeys, called } = passkeysAged(SESSION_FRESH_AGE_S - 1);

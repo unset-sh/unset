@@ -122,8 +122,12 @@ const gate: Handle = async ({ event, resolve }) => {
         ...(client !== undefined && name === "login" ? { client } : {}),
       });
   if (byIp) return byIp;
-  if (client === null && event.request.method === "GET" && policy.writeLimit === "login")
+  if (client === null && event.request.method === "GET" && policy.writeLimit === "login") {
+    // Each key is a fresh sign-in bucket, so handing them out has a limit of its own.
+    const minting = await limited("loginKey", { ip: clientIpOf(event.request.headers, event.getClientAddress()) });
+    if (minting) return minting;
     putCookie(event.cookies, "attempt", mintLoginAttempt(attemptKey()));
+  }
   return withDeadline(
     event,
     policy,

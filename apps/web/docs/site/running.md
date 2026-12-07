@@ -102,11 +102,11 @@ Look again when adapter-bun exports a handler or a hook that runs for every resp
 - A rate limit per client address and a site-wide ceiling. In `socket` mode the site-wide and per-member limits
   remain, and forwarded addresses are not client keys. Sign-in (`POST /login` and `GET /auth/callback`) is limited per
   browser by the `__Host-login_attempt` cookie, with the shared sign-in ceiling as a backstop. Web mints that cookie
-  when the sign-in form is opened (`GET /login`, which counts only against the page limit), so a person already holds
-  a key when they submit it. A sign-in step with no valid cookie is refused with 403 `login.attempt_missing` before
+  when the sign-in form is opened (`GET /login`, which counts against the page limit, and a new cookie against a
+  site-wide `loginKey` limit below the sign-in ceiling), so a person already holds a key when they submit it. A sign-in step with no valid cookie is refused with 403 `login.attempt_missing` before
   the limiter runs, so cookieless requests spend nothing from the sign-in budget and cannot make other visitors wait.
   The cookie proves a browser came to the form, not who it is: a script can fetch the form for a new cookie each
-  time, so in `socket` mode the sign-in ceiling stays shared and the per-client edge limit is the edge's job (see
+  time up to `loginKey`, so in `socket` mode the sign-in ceiling stays shared and the per-client edge limit is the edge's job (see
   `deploy/environments/staging/traefik/README.md`). With
   `VALKEY_URL` set, the per-address, per-member and per-sign-in-client limits are shared by every copy of web, and
   each copy keeps its own site-wide ceiling. When Valkey does not answer, each copy limits from its own memory until

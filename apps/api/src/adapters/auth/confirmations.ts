@@ -20,6 +20,7 @@ import {
   FIRST_PASSKEY_SIGN_IN_S,
   STEP_UP_S,
   stepUpKey,
+  usedTotpKey,
   type Auth,
 } from "./better-auth.ts";
 
@@ -31,6 +32,9 @@ const EMAIL_CODE_S = 10 * 60;
 const EMAIL_RESEND_S = 60;
 const EMAIL_CODE_TRIES = 5;
 const MAIL_DEADLINE_MS = 10_000;
+/** The plugin accepts a code one 30 s step either side of now, so a code lives 90 s and at most three live at once. */
+const TOTP_LIVE_S = 90;
+const TOTP_LIVE_CODES = 3;
 
 type Context = Awaited<Auth["$context"]>;
 type TwoFactorRow = { readonly id: string; readonly verified: boolean | null };
@@ -180,18 +184,10 @@ export function createConfirmations(
 
   /** Sends a new code for `purpose`, replacing any code this session had, unless that one went out under a minute ago. */
   async function sendEmailCode(found: Found, email: string, purpose: EmailCode["purpose"]) {
-    const adapter = (await context).internalAdapter;
-    const last = await adapter.findVerificationValue(emailCodeKey(found.session.id));
-    const sentAt = last === null ? 0 : new Date(last.expiresAt).getTime() - EMAIL_CODE_S * 1000;
-    if (Date.now() < sentAt + EMAIL_RESEND_S * 1000) return "too_soon" as const;
     const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
-    await adapter.consumeVerificationValue(emailCodeKey(found.session.id));
     const value: EmailCode = { hash: sha256(code).toString("hex"), tries: 0, purpose, email };
-    await adapter.createVerificationValue({
-      identifier: emailCodeKey(found.session.id),
-      value: JSON.stringify(value),
-      expiresAt: new Date(Date.now() + EMAIL_CODE_S * 1000),
-    });
+    const key = emailCodeKey(found.session.id);
+    if (!(await attempts.replace(key, JSON.stringify(value), EMAIL_CODE_S, EMAIL_RESEND_S))) return "too_soon" as const;
     return mail(email, code);
   }
 
@@ -209,6 +205,28 @@ export function createConfirmations(
       expiresAt: new Date(kept.expiresAt),
     });
     return "code_refused" as const;
+  }
+
+  /**
+   * Runs `verify` for an authenticator code unless the member already confirmed with that code while it could still be
+   * live, and answers false then. The plugin keeps no used codes in session mode (totp `verifyTOTP`).
+   * shortcut: two requests with one code at the same instant can both pass, take `attempts.replace`'s lock if that matters.
+   */
+  async function usedOnce(ctx: Context, userId: string, code: string, verify: () => Promise<unknown>) {
+    const adapter = ctx.internalAdapter;
+    const kept = await adapter.findVerificationValue(usedTotpKey(userId));
+    const live = kept !== null && new Date(kept.expiresAt).getTime() > Date.now();
+    const used = live ? (JSON.parse(kept.value) as string[]) : [];
+    const hash = sha256(code).toString("hex");
+    if (used.includes(hash)) return false;
+    await verify();
+    await adapter.consumeVerificationValue(usedTotpKey(userId));
+    await adapter.createVerificationValue({
+      identifier: usedTotpKey(userId),
+      value: JSON.stringify([hash, ...used].slice(0, TOTP_LIVE_CODES)),
+      expiresAt: new Date(Date.now() + TOTP_LIVE_S * 1000),
+    });
+    return true;
   }
 
   const verifiedEmailOf = (found: Found): string | null => {
@@ -354,12 +372,14 @@ export function createConfirmations(
           return typeof checked === "string" ? checked : true;
         }
         try {
-          if (method === "authenticator") await auth.api.verifyTOTP({ headers, body: { code } });
-          else await auth.api.verifyBackupCode({ headers, body: { code, disableSession: true } });
+          if (method === "authenticator")
+            return await usedOnce(ctx, found.user.id, code, () => auth.api.verifyTOTP({ headers, body: { code } }));
+          await auth.api.verifyBackupCode({ headers, body: { code, disableSession: true } });
           return true;
         } catch (error) {
           const code = refusal(error);
-          if (code === "INVALID_CODE" || code === "INVALID_BACKUP_CODE") return false;
+          // CONFLICT: another confirmation used up the same backup code at the same moment.
+          if (code === "INVALID_CODE" || code === "INVALID_BACKUP_CODE" || code === "CONFLICT") return false;
           throw error;
         }
       });

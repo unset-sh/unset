@@ -9,31 +9,38 @@ import { definePolicies, type PolicyTable } from "../index.ts";
  */
 const SITE_CEILING = { capacity: 30_000, refillPerSec: 500, scope: "global" } as const;
 
+/** The page limit for one address. */
+const PAGE_IP = { capacity: 60, refillPerSec: 300 / 60, scope: "ip" } as const;
+/**
+ * The page limit for one signed-in member whatever their address, the only one behind the edge (socket mode): 300 at
+ * once and 10 a second, so no one member can spend more than a fiftieth of the site ceiling.
+ */
+const PAGE_DID = { capacity: 300, refillPerSec: 10, scope: "did" } as const;
+
 export const policies = definePolicies({
-  default: [{ capacity: 60, refillPerSec: 300 / 60, scope: "ip" }, SITE_CEILING],
+  default: [PAGE_IP, SITE_CEILING, PAGE_DID],
   // A profile save writes to the member's PDS: the page limits, and 30 a minute for one member whatever their address.
-  profile: [
-    { capacity: 60, refillPerSec: 300 / 60, scope: "ip" },
-    SITE_CEILING,
-    { capacity: 30, refillPerSec: 30 / 60, scope: "did" },
-  ],
+  profile: [PAGE_IP, SITE_CEILING, { capacity: 30, refillPerSec: 30 / 60, scope: "did" }],
+  // Sending and checking confirmation codes (an email to any address, a code that confirms): the page limits, and 10
+  // at once and 5 a minute for one member, however many sessions they open.
+  codes: [PAGE_IP, SITE_CEILING, { capacity: 10, refillPerSec: 5 / 60, scope: "did" }],
   login: [{ capacity: 10, refillPerSec: 10 / 60, scope: "ip" }],
+  // Minting a sign-in key (`loginKey`, socket mode only): half the sign-in ceiling's rate, as each sign-in is two steps.
+  loginKey: [{ capacity: 300, refillPerSec: 5, scope: "global" }],
   // Library image files (routes/images): a page of pictures asks for up to a hundred at once, and each read reaches
   // the owner's PDS, so 200 at once and 10 a second for one address, under their own ceiling apart from pages'.
+  // A signed-in member reading a private card's picture counts the same for their DID.
   images: [
     { capacity: 200, refillPerSec: 10, scope: "ip" },
     { capacity: 5_000, refillPerSec: 200, scope: "global" },
+    { capacity: 200, refillPerSec: 10, scope: "did" },
   ],
   // Dismissing and marking the inbox seen: the page limits, and 120 a minute for one member.
-  notifications: [
-    { capacity: 60, refillPerSec: 300 / 60, scope: "ip" },
-    SITE_CEILING,
-    { capacity: 120, refillPerSec: 120 / 60, scope: "did" },
-  ],
+  notifications: [PAGE_IP, SITE_CEILING, { capacity: 120, refillPerSec: 120 / 60, scope: "did" }],
   // Web search: each one reaches SearXNG and the engines behind it, which block an address that asks too often. 20 at
   // once and 20 a minute for one member (typing pauses about twice a query), and 5 a second for the whole site.
   search: [
-    { capacity: 60, refillPerSec: 300 / 60, scope: "ip" },
+    PAGE_IP,
     { capacity: 300, refillPerSec: 5, scope: "global" },
     { capacity: 20, refillPerSec: 20 / 60, scope: "did" },
   ],
