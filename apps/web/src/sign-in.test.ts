@@ -5,6 +5,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { createServer as createHttpServer, request as httpRequest, type Server } from "node:http";
+import { createHash } from "node:crypto";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
@@ -1615,6 +1616,18 @@ describe("chat", () => {
     }
     expect((await browser.call(hop(), { headers: { "sec-fetch-mode": "cors" } })).status).toBe(400);
     expect(state.calls.filter((c) => c.path === "/me/chat/tickets")).toEqual([]);
+  });
+
+  test("every_style_attribute_a_signed_in_page_is_drawn_with_is_one_its_csp_allows", async () => {
+    const browser = await signedIn();
+    const page = await browser.call("/notifications");
+    const allowed = /style-src-attr ([^;]*)/.exec(String(page.headers["content-security-policy"]))?.[1] ?? "";
+    const styles = new Set([...page.body.matchAll(/<[a-z][^>]* style="([^"]*)"/g)].map((m) => m[1] ?? ""));
+    expect(styles.size).toBeGreaterThan(0);
+    for (const style of styles) {
+      const value = style.replaceAll("&quot;", '"').replaceAll("&amp;", "&");
+      expect(allowed, value).toContain(`'sha256-${createHash("sha256").update(value).digest("base64")}'`);
+    }
   });
 
   test("the_confirm_page_may_be_framed_by_unset.sh_only_and_runs_the_passkey_step", async () => {
