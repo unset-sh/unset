@@ -51,6 +51,9 @@ export function narrowed(header: string, origin: string, chatOrigin?: string): s
 export const withChatFrames = (policy: string, origin: string, chatOrigin?: string): string =>
   chatOrigin === undefined ? policy : `${policy}; frame-src ${chatOrigin} ${origin}/chat/sign-in`;
 
+/** A plugin's UI page named by its hash (routes/(app)/plugins/[name]/frame/[ui]): kept privately, never revalidated. */
+export const PLUGIN_FRAME_CACHE = "private, max-age=31536000, immutable";
+
 /**
  * A plugin's UI page. `sandbox allow-scripts` gives it an opaque origin whether framed or opened alone, so it reads no
  * cookie or storage of web's and cannot reach the page around it except by postMessage; with no connect-src, image or

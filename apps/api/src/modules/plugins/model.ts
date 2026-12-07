@@ -15,6 +15,8 @@ export const PluginList = closed({
       description: t.String(),
       /** The operations it asks for; the member grants any of them. */
       operations: t.Array(Operation),
+      /** The SHA-256 of its UI page, which names the page for as long as it is the one installed. */
+      ui: t.String({ pattern: "^[0-9a-f]{64}$" }),
       /** Absent: not installed. */
       installation: t.Optional(closed({ enabled: t.Boolean(), operations: t.Array(Operation) })),
     }),
@@ -23,8 +25,8 @@ export const PluginList = closed({
 });
 
 export const InstallBody = closed({ operations: t.Array(Operation, { maxItems: 16 }) });
-/** The plugin's own UI page, served by web in a sandboxed frame with no origin and no network. */
-export const UiBody = closed({ html: t.String({ maxLength: 1 << 20 }) });
+/** The plugin's own UI page and its SHA-256, served by web in a sandboxed frame with no origin and no network. */
+export const UiBody = closed({ html: t.String({ maxLength: 1 << 20 }), hash: t.String({ pattern: "^[0-9a-f]{64}$" }) });
 export const InvokeBody = closed({ input: t.Unknown() });
 export const Outcome = t.Union([
   closed({ ok: t.Literal(true), value: t.Unknown() }),

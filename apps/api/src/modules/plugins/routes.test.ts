@@ -19,10 +19,17 @@ const HELLO: Manifest = {
   ui: "ui.html",
 };
 
+const UI = "<p>hello</p>";
+const UI_HASH = new Bun.CryptoHasher("sha256").update(UI).digest("hex");
+const BACKEND_HASH = "b".repeat(64);
+
 function app(setup: { routeDecision?: Decision; projectionFails?: boolean; signedIn?: boolean } = {}) {
   const records = new Map<string, InstallationState>();
   const plugins = createPlugins({
-    catalog: { list: async () => [{ image: `ghcr.io/x/hello@sha256:${"0".repeat(64)}`, manifest: HELLO }] },
+    catalog: { list: async () => [{ package: "0".repeat(64), manifest: HELLO, backend: BACKEND_HASH, ui: UI_HASH }] },
+    packages: {
+      file: async (hash) => (hash === UI_HASH ? UI : hash === BACKEND_HASH ? "export default (i) => i;" : null),
+    },
     store: {
       list: async () => new Map(records),
       get: async (_did, plugin) => records.get(plugin) ?? null,
@@ -34,10 +41,7 @@ function app(setup: { routeDecision?: Decision; projectionFails?: boolean; signe
         if (setup.projectionFails) throw new Error("down");
       },
     },
-    runner: {
-      run: async (_image, _manifest, input) => ({ ok: true, value: { echoed: input } }),
-      file: async (_image, path) => (path === "ui.html" ? "<p>hello</p>" : null),
-    },
+    runner: { run: async (_plugin, _module, input) => ({ ok: true, value: { echoed: input } }) },
     authorizer: { may: async () => "allow", ready: async () => true },
     core: { readProfile: async () => null },
   });
@@ -63,14 +67,21 @@ describe("/me/plugins", () => {
     const { call, records } = app();
     expect(await (await call("GET", "/me/plugins")).json()).toEqual({
       data: [
-        { name: "hello", version: "1.0.0", title: "Hello", description: "Greets you.", operations: ["profile.read@1"] },
+        {
+          name: "hello",
+          version: "1.0.0",
+          title: "Hello",
+          description: "Greets you.",
+          operations: ["profile.read@1"],
+          ui: UI_HASH,
+        },
       ],
     });
     expect((await call("GET", "/me/plugins/hello/ui")).status).toBe(404);
     expect((await call("POST", "/me/plugins/hello/invoke", { input: 1 })).status).toBe(404);
     expect((await call("PUT", "/me/plugins/hello", { operations: ["profile.read@1"] })).status).toBe(204);
     expect(records.get("hello")).toEqual({ enabled: true, operations: ["profile.read@1"] });
-    expect(await (await call("GET", "/me/plugins/hello/ui")).json()).toEqual({ html: "<p>hello</p>" });
+    expect(await (await call("GET", "/me/plugins/hello/ui")).json()).toEqual({ html: UI, hash: UI_HASH });
     expect(await (await call("POST", "/me/plugins/hello/invoke", { input: 1 })).json()).toEqual({
       ok: true,
       value: { echoed: 1 },

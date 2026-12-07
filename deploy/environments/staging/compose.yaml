@@ -113,8 +113,12 @@ services:
       CHAT_MEDIA_ACCESS_KEY_FILE: /run/secrets/synapse_media_deleter_access_key
       CHAT_MEDIA_SECRET_KEY_FILE: /run/secrets/synapse_media_deleter_secret_key
       PLUGIN_RUNNER_URL: http://plugin-runner:8080
-      # The plugins offered, by digest; each is pulled by its own service below, since the runner never pulls.
-      PLUGIN_IMAGES: ghcr.io/unset-sh/staging/plugin-hello@sha256:f22993d7233d27d0457583572140ba675f7f88bdaac7e9cc1a42e7c655ddb350
+      PLUGIN_STORE_URL: http://rustfs:9000
+      PLUGIN_STORE_ACCESS_KEY_FILE: /run/secrets/plugin_packages_reader_access_key
+      PLUGIN_STORE_SECRET_KEY_FILE: /run/secrets/plugin_packages_reader_secret_key
+      # The packages offered, each by its index's SHA-256, which its publisher below prints
+      # (`bun deploy/services/plugin-store/publish.ts apps/plugin-hello --print` gives the same from a checkout).
+      PLUGIN_PACKAGES: af5ca8b18fca12b198705802a65faa4bfb908badfa420eb7316c7376107d0e4e
     secrets:
       - pg_backend_password
       - pg_backend_auth_password
@@ -130,7 +134,9 @@ services:
       - chat_erase_signing_key
       - synapse_media_deleter_access_key
       - synapse_media_deleter_secret_key
-    networks: [app, data, search, egress, chat, media-delete, plugins]
+      - plugin_packages_reader_access_key
+      - plugin_packages_reader_secret_key
+    networks: [app, data, search, egress, chat, media-delete, plugins, plugin-store]
     mem_limit: 1g
     pids_limit: 256
     logging: *logging
@@ -154,43 +160,82 @@ services:
       migrate:
         condition: service_completed_successfully
 
-  # Runs plugin calls in their own containers for the API (apps/plugin-runner): no network, read-only, no
-  # capabilities, bounded. The only service with the Docker socket, which is root on this VM, so it holds no secret and
-  # only the API reaches it, on `plugins`. It runs as the image's non-root user and reaches the socket through the
-  # host's docker group (GID 988 on coolify-01).
-  # shortcut: plugins run under runc on the shared staging VM; production runs them under gVisor (PLUGIN_RUNTIME=runsc)
-  # on a host of their own.
+  # Runs plugin calls for the API (apps/plugin-runner), each in a new workerd isolate with no network and no bindings,
+  # one workerd process per plugin, from the module the API sends. It has no Docker socket, holds no secret, and only
+  # the API reaches it, on `plugins`.
+  # shortcut: on the shared staging VM every plugin's process shares this container's limits; production gives each
+  # plugin its own pod and limits (apps/plugin-runner/docs/isolation.md).
   plugin-runner:
     # image-staging-plugin-runner.yml at 3ad27ae9 (attested digest from its run log, 2026-12-07).
     image: ghcr.io/unset-sh/staging/plugin-runner@sha256:de0f7bd55841836c961ce5849a4d5f3b132bb5756fcc74780c4127e056a6a1bb
     platform: linux/amd64
-    group_add: ["988"]
     read_only: true
+    tmpfs: [/tmp]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
     environment:
       LISTEN_PORT: "8080"
-      DOCKER_SOCKET: /var/run/docker.sock
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
+      PLUGIN_ISOLATION: workerd
     networks: [plugins]
-    mem_limit: 256m
+    mem_limit: 512m
+    pids_limit: 256
+    logging: *logging
+
+  # The package store's keys (deploy/services/plugin-store/account.sh): the API's read-only one and the publisher's.
+  plugin-store-account:
+    image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+    entrypoint: ["/bin/sh", "/etc/plugin-store/account.sh"]
+    restart: "no"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    secrets:
+      - rustfs_access_key
+      - rustfs_secret_key
+      - plugin_packages_reader_access_key
+      - plugin_packages_reader_secret_key
+      - plugin_packages_publisher_access_key
+      - plugin_packages_publisher_secret_key
+    volumes:
+      - ../../services/plugin-store/account.sh:/etc/plugin-store/account.sh:ro
+      - ../../services/plugin-store/reader-policy.json:/etc/plugin-store/reader-policy.json:ro
+      - ../../services/plugin-store/publisher-policy.json:/etc/plugin-store/publisher-policy.json:ro
+    depends_on:
+      rustfs: { condition: service_healthy }
+    networks: [plugin-store]
+    mem_limit: 128m
     pids_limit: 64
     logging: *logging
 
-  # The Hello plugin's image (apps/plugin-hello, image-staging-plugin-hello.yml at 3ad27ae9), pulled here so the runner
-  # finds it; this container only exits. A new version is a new digest here and in the API's PLUGIN_IMAGES, with no Core
+  # The Hello plugin's package (apps/plugin-hello, image-staging-plugin-hello.yml at 3ad27ae9), published from its image
+  # into the package store by deploy/services/plugin-store/publish.ts, run with the image's Bun: the publisher key is
+  # only as safe as a first-party image, which is why marketplace packages will arrive another way. The API still
+  # checks every file against PLUGIN_PACKAGES. A new version is a new digest here and a new id there, with no Core
   # release.
   plugin-hello:
     image: ghcr.io/unset-sh/staging/plugin-hello@sha256:f22993d7233d27d0457583572140ba675f7f88bdaac7e9cc1a42e7c655ddb350
     platform: linux/amd64
-    entrypoint: ["/usr/local/bin/bun", "-e", ""]
+    entrypoint: ["/usr/local/bin/bun", "/etc/plugin-store/publish.ts", "/plugin"]
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    network_mode: none
+    environment:
+      PLUGIN_STORE_URL: http://rustfs:9000
+      PLUGIN_STORE_ACCESS_KEY_FILE: /run/secrets/plugin_packages_publisher_access_key
+      PLUGIN_STORE_SECRET_KEY_FILE: /run/secrets/plugin_packages_publisher_secret_key
+    secrets:
+      - plugin_packages_publisher_access_key
+      - plugin_packages_publisher_secret_key
+    volumes:
+      - ../../services/plugin-store/publish.ts:/etc/plugin-store/publish.ts:ro
+    depends_on:
+      plugin-store-account: { condition: service_completed_successfully }
+    networks: [plugin-store]
     restart: "no"
+    mem_limit: 128m
+    pids_limit: 64
     logging: *logging
 
   web:
@@ -299,7 +344,7 @@ services:
       file: ../../services/rustfs/compose.yaml
       service: rustfs
     restart: unless-stopped
-    networks: !override [synapse-media, media-delete]
+    networks: !override [synapse-media, media-delete, plugin-store]
     mem_limit: 1g
     pids_limit: 512
     logging: *logging
@@ -536,8 +581,11 @@ networks:
   # Tap and the indexer only.
   index:
     internal: true
-  # The API and the plugin runner only. Plugin containers join no network.
+  # The API and the plugin runner only. Plugin isolates have no network.
   plugins:
+    internal: true
+  # The package store: RustFS, its key maker, the publishers and the API.
+  plugin-store:
     internal: true
 
 volumes:
@@ -635,6 +683,14 @@ secrets:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/synapse-media-deleter-access-key
   synapse_media_deleter_secret_key:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/synapse-media-deleter-secret-key
+  plugin_packages_reader_access_key:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/plugin-packages-reader-access-key
+  plugin_packages_reader_secret_key:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/plugin-packages-reader-secret-key
+  plugin_packages_publisher_access_key:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/plugin-packages-publisher-access-key
+  plugin_packages_publisher_secret_key:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/plugin-packages-publisher-secret-key
   rustfs_access_key:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/rustfs-access-key
   rustfs_secret_key:
