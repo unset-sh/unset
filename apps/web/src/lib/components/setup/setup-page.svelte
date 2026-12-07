@@ -15,8 +15,8 @@
     actions,
   }: {
     eyebrow: string;
-    /** The numbered step this page belongs to, shown as "2 of 3" after the eyebrow. */
-    step?: Exclude<StepId, "messages">;
+    /** The numbered step this page belongs to, shown as "2 of 4" after the eyebrow. */
+    step?: StepId;
     title: string;
     description: string;
     children?: Snippet;
