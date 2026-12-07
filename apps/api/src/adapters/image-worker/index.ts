@@ -30,14 +30,17 @@ export function createImageConverter(options: {
 }): ImageConverter {
   const base = options.fetcher ?? fetch;
   const url = new URL("/convert", options.origin).href;
-  return async (bytes) => {
+  return async (bytes, longestSide) => {
     let response: Response;
     let body: Uint8Array;
     try {
       response = await base(url, {
         method: "POST",
         body: bytes,
-        headers: { "content-type": "application/octet-stream" },
+        headers: {
+          "content-type": "application/octet-stream",
+          ...(longestSide === undefined ? {} : { "longest-side": String(longestSide) }),
+        },
         redirect: "error",
         signal: AbortSignal.timeout(options.timeoutMs),
         ...(options.tls === undefined ? {} : { tls: { ...options.tls } }),

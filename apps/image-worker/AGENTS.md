@@ -12,8 +12,11 @@ Use `platform-engineer` for its image and Compose service, `code-security-review
 ## Local rules
 
 - It holds only its own TLS identity: no database role, store key, session or other secret. Never add one. It answers
-  only over mutual TLS (`src/listen.ts`; plain loopback HTTP in dev and test alone), and its only caller is the API,
-  on an internal network with no route out (`deploy/services/image-worker/compose.yaml`).
+  only over mutual TLS (`src/listen.ts`; plain loopback HTTP in dev and test alone), and its only callers are the API
+  and the picture proxy (`apps/api/src/picture-proxy.ts`), on an internal network with no route out
+  (`deploy/services/image-worker/compose.yaml`).
+- A caller may ask for a smaller picture with the `longest-side` header (64 to 2560 px), for the proxy's thumbnails;
+  everything else about the output stays the same.
 - sharp is imported only in `src/convert.ts`. Every libvips loader stays blocked except JPEG, PNG, WebP and the HEIF
   loader for AVIF; HEIC is refused before decoding. Widening the list is a security change: ask first.
 - Each conversion runs in its own process (`src/job.ts`) with an empty environment, killed after its time limit; at
