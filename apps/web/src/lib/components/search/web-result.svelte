@@ -5,7 +5,7 @@
   import * as Dialog from "@unset-sh/ui/components/ui/dialog/index.js";
   import * as DropdownMenu from "@unset-sh/ui/components/ui/dropdown-menu/index.js";
   import EngineAttribution from "./engine-attribution.svelte";
-  import { localSearchImage } from "./media-path.ts";
+  import { localSearchImage, remoteSearchImage } from "./media-path.ts";
 
   let {
     result,
@@ -19,12 +19,15 @@
       author?: string;
       publishedAt?: string;
       thumbnailPath?: string;
+      thumbnailRemote?: string;
       duration?: string;
     };
     showThumbnail?: boolean;
   } = $props();
   let failedThumbnail = $state<string | undefined>();
-  const thumbnail = $derived(showThumbnail ? localSearchImage(result.thumbnailPath) : undefined);
+  const thumbnail = $derived(
+    showThumbnail ? (localSearchImage(result.thumbnailPath) ?? remoteSearchImage(result.thumbnailRemote)) : undefined,
+  );
   const source = $derived(new URL(result.url));
   let detailsOpen = $state(false);
   let optionsButton = $state<HTMLButtonElement | null>(null);
@@ -94,6 +97,7 @@
       <img
         src={thumbnail}
         alt=""
+        referrerpolicy="no-referrer"
         width="144"
         height="104"
         loading="lazy"

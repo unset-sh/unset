@@ -11,6 +11,9 @@
     /** Approved same-origin paths only; raw provider URLs must never be passed here. */
     thumbnailPath?: string;
     previewPath?: string;
+    /** The host's own picture URLs, sent only when the member chose to load them (remoteSearchImage). */
+    thumbnailRemote?: string;
+    previewRemote?: string;
     width?: number;
     height?: number;
     format?: string;
@@ -25,7 +28,7 @@
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import * as Dialog from "@unset-sh/ui/components/ui/dialog/index.js";
   import EngineAttribution from "./engine-attribution.svelte";
-  import { localSearchImage } from "./media-path.ts";
+  import { localSearchImage, remoteSearchImage } from "./media-path.ts";
   let { results }: { results: readonly ImageResult[] } = $props();
   const desktop = new MediaQuery("(min-width: 1200px)");
   let selection = $state.raw<{ results: readonly ImageResult[]; id: string } | null>(null);
@@ -35,8 +38,8 @@
   let heading = $state<HTMLHeadingElement | null>(null);
   let panel = $state<HTMLElement | null>(null);
   let failed = $state<string[]>([]);
-  const available = (path?: string) => {
-    const normalized = localSearchImage(path);
+  const available = (path?: string, remote?: string) => {
+    const normalized = localSearchImage(path) ?? remoteSearchImage(remote);
     return normalized !== undefined && !failed.includes(normalized) ? normalized : undefined;
   };
   async function select(result: ImageResult, button: HTMLButtonElement) {
@@ -69,11 +72,13 @@
 />
 
 {#snippet preview(result: ImageResult)}
-  {@const image = available(result.previewPath) ?? available(result.thumbnailPath)}
+  {@const image =
+    available(result.previewPath, result.previewRemote) ?? available(result.thumbnailPath, result.thumbnailRemote)}
   {#if image}
     <img
       src={image}
       alt={result.title}
+      referrerpolicy="no-referrer"
       class="max-h-[45vh] w-full rounded-xl object-contain"
       onerror={() => {
         failed = [...failed, image];
@@ -131,7 +136,7 @@
     aria-label="Image results"
   >
     {#each results as result (result.id)}
-      {@const thumbnail = available(result.thumbnailPath)}
+      {@const thumbnail = available(result.thumbnailPath, result.thumbnailRemote)}
       <li class="min-w-0">
         <button
           type="button"
@@ -149,6 +154,7 @@
             {#if thumbnail}<img
                 src={thumbnail}
                 alt=""
+                referrerpolicy="no-referrer"
                 class="size-full object-cover"
                 loading="lazy"
                 decoding="async"

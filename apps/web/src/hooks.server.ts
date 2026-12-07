@@ -19,6 +19,7 @@ import {
   PLUGIN_FRAME_CSP,
   withChatFrames,
   withFrameSource,
+  withImageSource,
   zeroScriptCsp,
 } from "#lib/server/http/csp.ts";
 import { type ClientIp, createClientIpResolver } from "#lib/server/http/index.ts";
@@ -285,6 +286,10 @@ export const handle: Handle = async (input) => {
     // A plugin page named by its hash is kept by the member's browser, unless this response also sets a cookie.
     const kept = response.headers.get("cache-control");
     if (kept === PLUGIN_FRAME_CACHE && !out.headers.has("set-cookie")) out.headers.set("cache-control", kept);
+  }
+  if (event.locals.remotePictures === true && group === "app") {
+    const csp = out.headers.get("content-security-policy") ?? "";
+    out.headers.set("content-security-policy", withImageSource(csp, "https:"));
   }
   if (policy?.pluginHost === true) {
     const csp = out.headers.get("content-security-policy") ?? "";

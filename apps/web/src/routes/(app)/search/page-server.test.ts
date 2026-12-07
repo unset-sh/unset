@@ -237,4 +237,58 @@ describe("search page load", () => {
     });
     expect(searchWeb.mock.calls[0]?.[3]).toBe("!wikipedia :fr Paris");
   });
+  test("loads pictures from their sites only as the member chose, and only when the proxy cannot", async () => {
+    searchCapabilities.mockResolvedValue({ ok: true, ...filterCaps, categories: ["images"], media: false });
+    searchWeb.mockResolvedValue({
+      ok: true,
+      results: [
+        { ...result, thumbnailUrl: "https://media.example/thumb.png" },
+        { ...result, imageUrl: "http://plain.example/a.png" },
+      ],
+      partial: false,
+    });
+    const pictures = (choice: string) =>
+      searchPreferences.mockResolvedValue({
+        ok: true,
+        preferences: {
+          searchCategory: "web",
+          searchLanguage: "default",
+          searchFreshness: "anytime",
+          searchSafeSearch: 1,
+          searchEnabledEngines: [],
+          searchDisabledEngines: [],
+          searchPictures: choice,
+        },
+      });
+    const query = "q=garden&category=images&page=2&language=default&freshness=anytime&safeSearch=1";
+    const cases = [
+      ["never", query + "&pictures=show", false],
+      ["click", query, false],
+      ["click", query + "&pictures=show", true],
+      ["always", query, true],
+    ] as const;
+    for (const [choice, address, shown] of cases) {
+      pictures(choice);
+      const page = event(address);
+      const found = await load(page);
+      expect(found).toMatchObject({ pictures: { choice, shown } });
+      expect(page.locals.remotePictures).toBe(choice !== "never");
+      const [first, plain] = found?.results ?? [];
+      if (shown) {
+        expect(first).toMatchObject({
+          thumbnailRemote: "https://media.example/thumb.png",
+          previewRemote: "https://media.example/photo.png",
+        });
+        expect(plain).not.toHaveProperty("previewRemote");
+      } else {
+        expect(first).not.toHaveProperty("thumbnailRemote");
+        expect(first).not.toHaveProperty("previewRemote");
+      }
+    }
+    searchCapabilities.mockResolvedValue({ ok: true, ...filterCaps, categories: ["images"], media: true });
+    pictures("always");
+    const proxied = (await load(event()))?.results?.[0];
+    expect(proxied).toHaveProperty("thumbnailPath");
+    expect(proxied).not.toHaveProperty("previewRemote");
+  });
 });

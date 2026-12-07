@@ -14,7 +14,14 @@ describe("preferences", () => {
       searchLanguage: "default",
       searchFreshness: "anytime",
       searchSafeSearch: 1,
+      searchPictures: "never",
     });
+  });
+
+  test("search pictures stay off unless the member chose otherwise", () => {
+    expect(readPreferences({ searchPictures: "click" }).searchPictures).toBe("click");
+    expect(readPreferences({ searchPictures: "always" }).searchPictures).toBe("always");
+    expect(readPreferences({ searchPictures: "sometimes" }).searchPictures).toBe("never");
   });
 
   test("an unknown value reads as the narrowest choice", () => {

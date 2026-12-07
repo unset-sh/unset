@@ -177,3 +177,38 @@ describe("saved search settings", () => {
     expect(await actions.save?.(event({ ...values, enabledSources: [] }))).toEqual({ saved: true });
   });
 });
+
+describe("pictures in results", () => {
+  const picturesEvent = (fields: Record<string, string>) =>
+    ({
+      locals: { member: { token: "synthetic-session" }, deadline: AbortSignal.timeout(5000) },
+      cookies: {},
+      request: new Request("https://unset.example/settings/search", {
+        method: "POST",
+        body: new URLSearchParams(fields),
+      }),
+    }) as Parameters<NonNullable<typeof actions.pictures>>[0];
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setPreferences.mockResolvedValue({ ok: true });
+  });
+
+  test("sends only a changed choice, and never an unknown one", async () => {
+    expect(await actions.pictures?.(picturesEvent({ searchPictures: "click", searchPicturesWas: "never" }))).toEqual({
+      picturesSaved: true,
+    });
+    expect(await actions.pictures?.(picturesEvent({ searchPictures: "always", searchPicturesWas: "always" }))).toEqual({
+      picturesSaved: true,
+    });
+    expect(await actions.pictures?.(picturesEvent({ searchPictures: "sometimes" }))).toMatchObject({ status: 400 });
+    expect(setPreferences.mock.calls.map((call) => call[1])).toEqual([{ searchPictures: "click" }]);
+  });
+
+  test("a refused save keeps the page and says so", async () => {
+    setPreferences.mockResolvedValue({ ok: false, code: "service.unavailable" });
+    expect(await actions.pictures?.(picturesEvent({ searchPictures: "always" }))).toMatchObject({
+      status: 503,
+      data: { picturesError: expect.any(String) },
+    });
+  });
+});

@@ -1,6 +1,6 @@
 // The preferences routes' request and response schemas (lexicons/sh/unset/actor/preferences.json).
 import { t } from "elysia";
-import { AUDIENCES } from "../../domains/profile/preferences.ts";
+import { AUDIENCES, SEARCH_PICTURES } from "../../domains/profile/preferences.ts";
 import { Problem } from "../../server/problem.ts";
 import { closed } from "../../server/schema.ts";
 
@@ -42,6 +42,7 @@ const fields = {
   searchLanguage: t.String({ minLength: 2, maxLength: 35, pattern: "^(default|[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*)$" }),
   searchFreshness: t.UnionEnum(["anytime", "day", "week", "month", "year"]),
   searchSafeSearch: t.Union([t.Literal(0), t.Literal(1), t.Literal(2)]),
+  searchPictures: t.UnionEnum(SEARCH_PICTURES),
 };
 
 export const PreferencesBody = closed(fields);

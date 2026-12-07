@@ -115,6 +115,8 @@ export type ListedMember = { readonly did: string; readonly handle?: string };
 /** The member's preferences (GET /me/preferences); unset fields read as the lexicon's defaults. */
 export type Preferences = {
   readonly searchCategory: SearchCategory;
+  /** Whether results' pictures load straight from the sites that host them: never, on request, or always. */
+  readonly searchPictures: "never" | "click" | "always";
   readonly searchLanguage: string;
   readonly searchFreshness: SearchFilters["freshness"];
   readonly searchEnabledEngines: string[];
