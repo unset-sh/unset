@@ -9,6 +9,7 @@ export {
   atprotoBlobUpload,
   DEFAULT_REQUEST_BYTES,
   internalPolicy,
+  pictureSource,
   type Policy,
   plc,
   REQUEST_BODY_CEILING,

@@ -2,6 +2,7 @@
   import { resolve } from "$app/paths";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
+  import { NativeCheckbox } from "@unset-sh/ui/components/native-checkbox/index.js";
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
   import * as NativeSelect from "@unset-sh/ui/components/ui/native-select/index.js";
   import { Input } from "@unset-sh/ui/components/ui/input/index.js";
@@ -166,8 +167,7 @@
                           class="border-b py-4 last:border-b-0"
                           data-disabled={!engine.available}
                         >
-                          <input
-                            type="checkbox"
+                          <NativeCheckbox
                             id={`default-source-${encodeURIComponent(engine.name)}`}
                             name="enabledSources"
                             value={engine.name}
@@ -211,8 +211,7 @@
                 >
                 {#each unavailable as name (name)}
                   <Field.Field orientation="horizontal">
-                    <input
-                      type="checkbox"
+                    <NativeCheckbox
                       id={`remove-source-${encodeURIComponent(name)}`}
                       name="removeUnavailable"
                       value={name}
