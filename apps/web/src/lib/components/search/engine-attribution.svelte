@@ -1,5 +1,6 @@
 <script lang="ts">
   import { Icon, type IconName } from "@unset-sh/ui/components/icon/index.js";
+  import { searchEngineLabel } from "#lib/search.ts";
   let { engines }: { engines: readonly string[] } = $props();
   const known: Record<string, { label: string; icon: IconName }> = {
     brave: { label: "Brave", icon: "simple:brave" },
@@ -22,7 +23,7 @@
       {@const identity = Object.hasOwn(known, engine.toLowerCase()) ? known[engine.toLowerCase()] : undefined}
       {#if index > 0}<span aria-hidden="true">·</span>{/if}
       <span class="inline-flex items-center gap-1.5 break-all"
-        >{#if identity}<Icon name={identity.icon} size={16} />{/if}{identity?.label ?? engine}</span
+        >{#if identity}<Icon name={identity.icon} size={16} />{/if}{identity?.label ?? searchEngineLabel(engine)}</span
       >
     {/each}
   </p>

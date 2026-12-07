@@ -12,6 +12,7 @@
     NEUTRAL_SEARCH_FILTERS,
     SEARCH_FRESHNESS,
     SEARCH_SAFE_SEARCH,
+    searchEngineLabel,
     searchLanguageLabel,
     searchParams,
     type SearchFilters,
@@ -223,7 +224,8 @@
                     />
                     <Field.Label
                       class="min-w-0 flex-1 break-all"
-                      for={`search-source-${encodeURIComponent(engine.name)}`}>{engine.name}</Field.Label
+                      for={`search-source-${encodeURIComponent(engine.name)}`}
+                      >{searchEngineLabel(engine.name)}</Field.Label
                     >
                   </Field.Field>
                 {/each}
@@ -262,10 +264,9 @@
           variant="outline"
           class="min-h-11 max-w-full min-w-0 gap-2 break-all whitespace-normal"
           aria-label="Use saved search sources"
-          >{filters.engines.length === 1 ? filters.engines[0] : `${filters.engines.length} sources`}<Icon
-            name="tabler:x"
-            size={16}
-          /></Badge
+          >{filters.engines.length === 1
+            ? searchEngineLabel(filters.engines[0] ?? "")
+            : `${filters.engines.length} sources`}<Icon name="tabler:x" size={16} /></Badge
         >{/if}
       {#if filters.language !== savedFilters.language}<Badge
           href={resolve(`/(app)/search?${params({ language: savedFilters.language })}`)}

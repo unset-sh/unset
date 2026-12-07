@@ -7,7 +7,13 @@
   import { Input } from "@unset-sh/ui/components/ui/input/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import { effectiveSearchSources } from "#lib/search-sources.ts";
-  import { SEARCH_CATEGORIES, SEARCH_FRESHNESS, SEARCH_SAFE_SEARCH, searchLanguageLabel } from "#lib/search.ts";
+  import {
+    SEARCH_CATEGORIES,
+    SEARCH_FRESHNESS,
+    SEARCH_SAFE_SEARCH,
+    searchEngineLabel,
+    searchLanguageLabel,
+  } from "#lib/search.ts";
   import type { Attachment } from "svelte/attachments";
   import type { PageProps } from "./$types";
 
@@ -171,7 +177,8 @@
                           <Field.Content class="min-w-0">
                             <Field.Label
                               class="min-w-0 max-w-full break-all"
-                              for={`default-source-${encodeURIComponent(engine.name)}`}>{engine.name}</Field.Label
+                              for={`default-source-${encodeURIComponent(engine.name)}`}
+                              >{searchEngineLabel(engine.name)}</Field.Label
                             >
                             <Field.Description
                               >{engine.available
