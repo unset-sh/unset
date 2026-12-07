@@ -1,7 +1,8 @@
 <!--
-  The notifications page. A row is a link to its detail. Dismissing is a plain form, so it works with no script.
-  On a wide screen the list sits beside the detail. On a phone the detail replaces the list until Back.
-  There is no drag handle: the split is a fixed two-fifths / three-fifths grid.
+  The notifications page. A row is a link to its detail, and each filter is a link, so both work with no script.
+  On a wide screen the list sits beside the detail. On a phone the detail replaces the list until Back, which keeps
+  the filter. Pending follow and friend requests are rows too, answered in their detail; reading one answers nothing.
+  Unread is what was new when this visit opened the page: opening the page marks the list seen.
 -->
 <script lang="ts">
   import { enhance } from "$app/forms";
@@ -9,197 +10,360 @@
   import { staticRoute } from "#lib/static-route.ts";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
+  import * as AlertDialog from "@unset-sh/ui/components/ui/alert-dialog/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
+  import * as DropdownMenu from "@unset-sh/ui/components/ui/dropdown-menu/index.js";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
-  import { RequestCard } from "@unset-sh/ui/components/request-card/index.js";
   import IconButton from "#lib/components/icon-button.svelte";
   import { holdFocus } from "#lib/components/keep-focus.ts";
-  import { timeText } from "#lib/notifications/view.ts";
+  import { agoText, isSecurity, timeText } from "#lib/notifications/view.ts";
   import type { NotificationView } from "#lib/notifications/view.ts";
   import type { PageProps } from "./$types";
 
   let { data, form }: PageProps = $props();
 
+  const FILTERS = [
+    ["all", "All"],
+    ["unread", "Unread"],
+    ["requests", "Requests"],
+    ["security", "Security"],
+  ] as const;
+  type Filter = (typeof FILTERS)[number][0];
+
   const inbox = $derived(data.inbox);
   const entries = $derived(inbox?.entries ?? []);
+  const requests = $derived(data.requests ?? []);
+  const filter = $derived<Filter>(FILTERS.find(([key]) => key === data.filter)?.[0] ?? "all");
+  const shown = $derived(
+    filter === "requests"
+      ? []
+      : entries.filter((entry) =>
+          filter === "unread" ? !entry.seen : filter === "security" ? isSecurity(entry) : true,
+        ),
+  );
+  const listedRequests = $derived(filter === "all" || filter === "requests" ? requests : []);
+  const counts = $derived({
+    unread: entries.filter((entry) => !entry.seen).length,
+    requests: requests.length,
+  });
   const chosen = $derived(entries.find((entry) => entry.id === data.chosen) ?? null);
+  const chosenRequest = $derived(requests.find((request) => `${request.kind}:${request.did}` === data.request) ?? null);
+  const open = $derived(chosen !== null || chosenRequest !== null);
   const newest = $derived(entries[0]);
-  const listClass = $derived(chosen === null ? "" : "max-md:hidden");
+  const now = Date.now();
+
+  /** The query of a link that keeps the filter (and selection mode) and adds `extra`: "f=unread&n=…". */
+  const queryOf = (extra: Record<string, string>, keep = true) => {
+    const kept: Record<string, string> = {
+      ...(keep && filter !== "all" ? { f: filter } : {}),
+      ...(keep && data.selecting ? { select: "1" } : {}),
+      ...extra,
+    };
+    const query = Object.entries(kept)
+      .map(([key, value]) => `${key}=${encodeURIComponent(value)}`)
+      .join("&");
+    return query;
+  };
+
+  const nameOf = (request: { displayName?: string; handle?: string }) =>
+    request.displayName ?? (request.handle ? `@${request.handle}` : "A member");
+
+  let confirmingDismissAll = $state(false);
   /** How many entries are ticked, once the member has ticked any; null until then, so the button works with no script. */
   let selected = $state<number | null>(null);
-  const detailClass = $derived(chosen === null ? "hidden md:block" : "");
+
+  const tab =
+    "relative flex shrink-0 items-center gap-1.5 px-1 pb-2 text-sm text-muted-foreground no-underline hover:text-foreground aria-[current=page]:text-foreground aria-[current=page]:after:absolute aria-[current=page]:after:inset-x-0 aria-[current=page]:after:-bottom-px aria-[current=page]:after:h-0.5 aria-[current=page]:after:rounded-sm aria-[current=page]:after:bg-primary";
+  const row =
+    "flex min-w-0 flex-1 items-start gap-3 rounded-md px-2 py-2.5 text-inherit no-underline hover:bg-muted aria-[current=page]:bg-muted";
 </script>
 
 <svelte:head><title>Notifications · Unset</title></svelte:head>
 
-<h1 class="mb-4 text-2xl font-semibold tracking-tight">Notifications</h1>
+<div class="mb-4 flex items-center justify-between gap-2">
+  <h1 class="text-2xl font-semibold tracking-tight">Notifications</h1>
+  {#if newest !== undefined}
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger>
+        {#snippet child({ props })}
+          <IconButton {...props} type="button" variant="ghost" icon="more" label="More notification actions" />
+        {/snippet}
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Content class="w-56" align="end" collisionPadding={8}>
+        <DropdownMenu.Item>
+          {#snippet child({ props })}
+            <a {...props} href={resolve(`/(app)/notifications?${queryOf({ select: "1" })}`)}
+              ><Icon name="done" size={16} />Select notifications</a
+            >
+          {/snippet}
+        </DropdownMenu.Item>
+        <DropdownMenu.Separator />
+        <DropdownMenu.Item variant="destructive" onSelect={() => (confirmingDismissAll = true)}>
+          <Icon name="delete" size={16} />Dismiss all…
+        </DropdownMenu.Item>
+      </DropdownMenu.Content>
+    </DropdownMenu.Root>
+  {/if}
+</div>
 
-{#if data.requests === null}
-  <p role="status" class="text-muted-foreground mb-4 text-sm">
-    Follow and friend requests could not be loaded right now. Try again.
-  </p>
-{:else if data.requests.length > 0}
-  <section aria-labelledby="requests-title" class="mb-6">
-    <h2 id="requests-title" class="mb-2 text-lg font-semibold">Requests</h2>
-    <ul class="m-0 flex list-none flex-col gap-2 p-0">
-      {#each data.requests as request (`${request.kind}:${request.did}`)}
-        {@const name = request.displayName ?? (request.handle ? `@${request.handle}` : "A member")}
-        {@const answered =
-          form && "answered" in form && form.answered?.did === request.did && form.answered.kind === request.kind
-            ? form.answered
-            : null}
-        <li>
-          <RequestCard
-            {name}
-            detail={request.kind === "follow" ? "Wants to follow you." : "Wants to be friends."}
-            href={resolve("/(app)/@[actor=actor]", { actor: request.handle ?? request.did })}
-            status={answered === null ? null : `You ${answered.approved ? "approved" : "denied"} ${name}.`}
-          >
-            {#snippet media()}<MemberAvatar did={request.did} size={40} avatar={null} />{/snippet}
-            {#snippet actions()}
-              <!-- The answer stays on its card: the status line reads it out, so the list is not reloaded under it. -->
-              <form
-                method="POST"
-                action="?/answer"
-                class="flex gap-2"
-                use:enhance={({ formElement }) => {
-                  const restore = holdFocus(formElement);
-                  return async ({ update }) => {
-                    await update({ invalidateAll: false, reset: false });
-                    await restore();
-                  };
-                }}
-              >
-                <input type="hidden" name="did" value={request.did} />
-                <input type="hidden" name="kind" value={request.kind} />
-                <Button type="submit" name="answer" value="approve" size="sm">Approve</Button>
-                <Button type="submit" name="answer" value="deny" variant="outline" size="sm">Deny</Button>
-              </form>
-            {/snippet}
-          </RequestCard>
-        </li>
-      {/each}
-    </ul>
-  </section>
+<nav aria-label="Filter notifications" class="mb-5 flex gap-5 overflow-x-auto border-b">
+  {#each FILTERS as [key, label] (key)}
+    {@const count = key === "unread" ? counts.unread : key === "requests" ? counts.requests : 0}
+    <a
+      href={resolve(`/(app)/notifications?${queryOf(key === "all" ? {} : { f: key }, false)}`)}
+      aria-current={filter === key ? "page" : undefined}
+      class={tab}
+    >
+      {label}{#if count > 0}<span class="text-muted-foreground tabular-nums">{count}</span>{/if}
+    </a>
+  {/each}
+</nav>
+
+{#if form?.error && !("answered" in form)}
+  <Alert.Root variant="destructive" class="mb-4"><Alert.Description>{form.error}</Alert.Description></Alert.Root>
 {/if}
 
-{#if inbox === null}
+{#if inbox === null && data.requests === null}
   <p class="text-sm text-muted-foreground">Your notifications could not be loaded right now. Try again.</p>
-{:else}
-  {#if form?.error}
-    <Alert.Root variant="destructive" class="mb-4"><Alert.Description>{form.error}</Alert.Description></Alert.Root>
-  {/if}
-  {#if entries.length === 0}
-    <p class="text-sm text-muted-foreground">No notifications.</p>
+{:else if shown.length === 0 && listedRequests.length === 0}
+  {#if filter === "unread"}
+    <section class="max-w-md rounded-lg border p-5">
+      <h2 class="text-lg font-medium">You’re all caught up</h2>
+      <p class="mt-2 text-sm text-muted-foreground">
+        No unread notifications. You can still find read notifications in All.
+      </p>
+      <Button href={resolve(`/(app)/notifications?${queryOf({}, false)}`)} variant="outline" size="sm" class="mt-4"
+        >Show all notifications</Button
+      >
+    </section>
+  {:else if filter === "requests"}
+    <p class="text-sm text-muted-foreground">
+      {data.requests === null
+        ? "Follow and friend requests could not be loaded right now. Try again."
+        : "No pending requests."}
+    </p>
   {:else}
-    <div class="grid grid-cols-[minmax(0,1fr)] items-start gap-6 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-      <section class={listClass} aria-labelledby="notification-list-title">
-        <h2 id="notification-list-title" class="sr-only">List</h2>
-        <form
-          method="POST"
-          action="?/dismissSelected"
-          class="flex flex-col gap-2"
-          onchange={(event) => (selected = event.currentTarget.querySelectorAll("input[name=id]:checked").length)}
-        >
-          <ul class="m-0 flex list-none flex-col gap-1 p-0">
-            {#each entries as entry (entry.id)}
-              <li>
-                <div class="flex items-start gap-2 rounded-md px-1 py-2 hover:bg-muted">
-                  <input
-                    class="size-6 shrink-0"
-                    type="checkbox"
-                    name="id"
-                    value={entry.id}
-                    aria-label="Select {entry.title}"
-                  />
-                  <a
-                    class="min-w-0 flex-1 text-inherit no-underline"
-                    href="{resolve('/(app)/notifications')}?n={entry.id}"
-                    aria-current={entry.id === data.chosen ? "page" : undefined}
+    <p class="text-sm text-muted-foreground">No notifications.</p>
+  {/if}
+{:else}
+  <div class="grid grid-cols-[minmax(0,1fr)] items-start gap-6 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+    <section class={open ? "max-md:hidden" : ""} aria-labelledby="notification-list-title">
+      <h2 id="notification-list-title" class="sr-only">List</h2>
+      {#if data.requests === null && filter === "all"}
+        <p role="status" class="mb-2 text-sm text-muted-foreground">
+          Follow and friend requests could not be loaded right now. Try again.
+        </p>
+      {/if}
+      <form
+        method="POST"
+        action="?/dismissSelected"
+        class="flex flex-col gap-2"
+        onchange={(event) => (selected = event.currentTarget.querySelectorAll("input[name=id]:checked").length)}
+      >
+        <ul class="m-0 flex list-none flex-col gap-1 p-0">
+          {#each listedRequests as request (`${request.kind}:${request.did}`)}
+            {@const key = `${request.kind}:${request.did}`}
+            <li>
+              <a
+                class={row}
+                href={resolve(`/(app)/notifications?${queryOf({ r: key })}`)}
+                aria-current={data.request === key ? "page" : undefined}
+              >
+                <Icon name="tabler:users-plus" size={20} class="mt-0.5 shrink-0" />
+                <span class="min-w-0">
+                  <span class="block truncate font-medium"
+                    >{nameOf(request)}
+                    {request.kind === "follow" ? "wants to follow you" : "wants to be friends"}</span
                   >
-                    <span class="flex min-w-0 items-center gap-2">
-                      <Icon name={entry.icon} size={16} />
-                      {#if !entry.seen}
-                        <span aria-hidden="true" class="size-2 shrink-0 rounded-full bg-foreground"></span>
-                        <span class="sr-only">Unread:</span>
-                      {/if}
-                      <span class="truncate {entry.seen ? 'text-muted-foreground' : 'font-semibold'}"
-                        >{entry.title}</span
-                      >
-                    </span>
-                    <span class="mt-0.5 block truncate text-sm text-muted-foreground">{entry.hint}</span>
-                    <time class="text-xs text-muted-foreground" datetime={entry.sentAt}>{timeText(entry.sentAt)}</time>
-                  </a>
-                </div>
-              </li>
-            {/each}
-          </ul>
+                  <span class="block text-xs text-muted-foreground"
+                    >{request.kind === "follow" ? "Follow request" : "Friend request"} · {agoText(
+                      request.createdAt,
+                      now,
+                    )}</span
+                  >
+                  {#if request.description}
+                    <span class="mt-0.5 block truncate text-sm text-muted-foreground">{request.description}</span>
+                  {/if}
+                </span>
+              </a>
+            </li>
+          {/each}
+          {#each shown as entry (entry.id)}
+            <li class="flex items-start gap-2">
+              {#if data.selecting}
+                <input
+                  class="mt-3 size-5 shrink-0"
+                  type="checkbox"
+                  name="id"
+                  value={entry.id}
+                  aria-label="Select {entry.title}"
+                />
+              {/if}
+              <a
+                class={row}
+                href={resolve(`/(app)/notifications?${queryOf({ n: entry.id })}`)}
+                aria-current={entry.id === data.chosen ? "page" : undefined}
+              >
+                <Icon name={entry.icon} size={20} class="mt-0.5 shrink-0" />
+                <span class="min-w-0">
+                  <span class="block truncate {entry.seen ? '' : 'font-medium'}">{entry.title}</span>
+                  <span class="block text-xs text-muted-foreground">
+                    {#if !entry.seen}<span class="text-foreground">Unread</span> ·{/if}
+                    <time datetime={entry.sentAt} title={timeText(entry.sentAt)}>{agoText(entry.sentAt, now)}</time>
+                  </span>
+                  <span class="mt-0.5 block truncate text-sm text-muted-foreground">{entry.hint}</span>
+                </span>
+              </a>
+            </li>
+          {/each}
+        </ul>
+        {#if data.selecting && shown.length > 0}
           <div class="flex flex-wrap gap-2">
             <Button type="submit" variant="outline" size="sm" disabled={selected === 0}>Dismiss selected</Button>
-            {#if newest !== undefined}
-              <!-- Dismiss all asks first, in a popover that needs no script; its confirm button submits #dismiss-all. -->
-              <Button type="button" variant="outline" size="sm" popovertarget="dismiss-all-confirm">Dismiss all…</Button
-              >
-            {/if}
+            <Button
+              href={resolve(`/(app)/notifications?${queryOf({ ...(filter === "all" ? {} : { f: filter }) }, false)}`)}
+              variant="ghost"
+              size="sm">Cancel</Button
+            >
           </div>
-        </form>
-        {#if newest !== undefined}
-          <form id="dismiss-all" method="POST" action="?/dismissAll">
-            <input type="hidden" name="upTo" value={newest.id} />
-          </form>
-          <div
-            id="dismiss-all-confirm"
-            popover="auto"
-            role="dialog"
-            aria-labelledby="dismiss-all-title"
-            class="m-auto w-80 max-w-[calc(100vw-2rem)] flex-col gap-3 rounded-xl border bg-popover p-5 text-popover-foreground shadow-md open:flex"
+        {:else if shown.length > 0}
+          <a
+            class="self-start px-2 text-sm text-muted-foreground"
+            href={resolve(`/(app)/notifications?${queryOf({ select: "1" })}`)}>Select notifications…</a
           >
-            <h2 id="dismiss-all-title" class="text-base font-medium">Dismiss all notifications?</h2>
-            <p class="text-sm text-muted-foreground">
-              Every notification is removed, older ones included. This cannot be undone.
-            </p>
-            <div class="flex flex-wrap justify-end gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                popovertarget="dismiss-all-confirm"
-                popovertargetaction="hide">Keep notifications</Button
-              >
-              <Button type="submit" variant="destructive" size="sm" form="dismiss-all">Dismiss all</Button>
-            </div>
-          </div>
         {/if}
-        {#if inbox.more}
-          <p class="mt-3 text-xs text-muted-foreground">
-            Older notifications are not listed. Dismiss all removes those too. Each one is deleted after 30 days.
-          </p>
-        {/if}
-      </section>
-      <section class="{detailClass} rounded-lg border p-4" aria-labelledby="notification-detail-title">
-        {#if chosen === null}
-          <h2 id="notification-detail-title" class="text-base font-medium">Select a notification</h2>
-          <p class="mt-2 text-sm text-muted-foreground">Choose an entry to read it.</p>
-        {:else}
-          {@render detail(chosen)}
-        {/if}
-      </section>
-    </div>
-  {/if}
+      </form>
+      {#if inbox?.more}
+        <p class="mt-3 text-xs text-muted-foreground">
+          Older notifications are not listed. Dismiss all removes those too. Each one is deleted after 30 days.
+        </p>
+      {/if}
+    </section>
+    <section class="{open ? '' : 'hidden md:block'} rounded-lg border p-5" aria-labelledby="notification-detail-title">
+      {#if chosenRequest !== null}
+        {@render requestDetail(chosenRequest)}
+      {:else if chosen !== null}
+        {@render detail(chosen)}
+      {:else}
+        <h2 id="notification-detail-title" class="text-base font-medium">Select a notification</h2>
+        <p class="mt-2 text-sm text-muted-foreground">Choose an entry to read it.</p>
+      {/if}
+    </section>
+  </div>
 {/if}
 
+{#if newest !== undefined}
+  <AlertDialog.Root bind:open={confirmingDismissAll}>
+    <AlertDialog.Content>
+      <form method="POST" action="?/dismissAll">
+        <input type="hidden" name="upTo" value={newest.id} />
+        <AlertDialog.Header>
+          <AlertDialog.Title>Dismiss all notifications?</AlertDialog.Title>
+          <AlertDialog.Description>
+            This permanently removes all notifications, including older ones not shown. It cannot be undone. Pending
+            friend requests are not answered by dismissal.
+          </AlertDialog.Description>
+        </AlertDialog.Header>
+        <AlertDialog.Footer class="mt-4">
+          <AlertDialog.Cancel type="button">Keep notifications</AlertDialog.Cancel>
+          <Button type="submit" variant="destructive">Dismiss all</Button>
+        </AlertDialog.Footer>
+      </form>
+    </AlertDialog.Content>
+  </AlertDialog.Root>
+{/if}
+
+{#snippet back()}
+  <a class="mb-3 inline-flex items-center gap-1 text-sm md:hidden" href={resolve(`/(app)/notifications?${queryOf({})}`)}
+    ><Icon name="back" size={16} />Back</a
+  >
+{/snippet}
+
 {#snippet detail(entry: NotificationView)}
-  <h2 id="notification-detail-title" class="flex items-center gap-2 text-lg font-medium">
+  {@render back()}
+  <h2 id="notification-detail-title" class="flex items-center gap-2 text-xl font-medium">
     <Icon name={entry.icon} size={20} />{entry.title}
   </h2>
   <time class="text-sm text-muted-foreground" datetime={entry.sentAt}>{timeText(entry.sentAt)}</time>
   <p class="mt-3 text-sm">{entry.body}</p>
-  <div class="mt-4 flex flex-wrap gap-2">
+  <div class="mt-4 flex flex-wrap items-center gap-2">
     <Button href={resolve(...staticRoute(entry.href))} size="sm">{entry.action}</Button>
     <form method="POST" action="?/dismiss">
       <input type="hidden" name="id" value={entry.id} />
-      <IconButton type="submit" variant="outline" icon="close" label="Dismiss this notification" />
+      <Button type="submit" variant="ghost" size="sm">Dismiss notification</Button>
     </form>
-    <a class="self-center text-sm underline md:hidden" href={resolve("/(app)/notifications")}>Back to the list</a>
   </div>
+{/snippet}
+
+{#snippet requestDetail(request: NonNullable<typeof chosenRequest>)}
+  {@const name = nameOf(request)}
+  {@const answered =
+    form && "answered" in form && form.answered?.did === request.did && form.answered.kind === request.kind
+      ? form.answered
+      : null}
+  {@const failed =
+    form && "did" in form && "kind" in form && form.did === request.did && form.kind === request.kind
+      ? form.error
+      : null}
+  {@render back()}
+  <p class="font-mono text-xs tracking-wider text-muted-foreground uppercase">
+    {request.kind === "follow" ? "Follow request" : "Friend request"}
+  </p>
+  <div class="mt-3 flex items-center gap-3">
+    <MemberAvatar did={request.did} size={40} avatar={request.avatar ?? null} />
+    <h2 id="notification-detail-title" class="text-xl font-medium [overflow-wrap:anywhere]">
+      {name}
+      {request.kind === "follow" ? "wants to follow you" : "wants to be friends"}
+    </h2>
+  </div>
+  <p class="mt-2 text-sm text-muted-foreground">
+    {#if request.handle}@{request.handle} ·{/if}
+    <time datetime={request.createdAt} title={timeText(request.createdAt)}>{agoText(request.createdAt, now)}</time>
+  </p>
+  {#if request.description}<p class="mt-3">{request.description}</p>{/if}
+  <a class="mt-3 inline-block text-sm" href={resolve("/(app)/@[actor=actor]", { actor: request.handle ?? request.did })}
+    >View profile →</a
+  >
+  {#if answered !== null}
+    <div role="status" class="mt-4">
+      <p class="font-medium">{answered.approved ? "Request accepted" : "Request declined"}</p>
+      <p class="mt-1 text-sm text-muted-foreground">
+        {answered.approved
+          ? request.kind === "friend"
+            ? `You and ${name} are now friends. You can each see public, follower and friend content.`
+            : `${name} now follows you and sees your public and follower content.`
+          : `${name} isn't told you declined.`}
+      </p>
+    </div>
+  {:else}
+    <p class="mt-4 text-sm text-muted-foreground">
+      {request.kind === "friend"
+        ? "Accepting lets you each see content shared with friends, plus public and follower content. Close-friend content stays separate."
+        : "Accepting lets them see your public and follower content."}
+    </p>
+    {#if failed !== null}
+      <p role="alert" class="mt-3 text-sm text-destructive">
+        Couldn’t answer the request. {name}’s request is still pending. Try again.
+      </p>
+    {/if}
+    <!-- The answer stays in place: the status line reads it out, so the list is not reloaded under it. -->
+    <form
+      method="POST"
+      action="?/answer"
+      class="mt-4 flex flex-wrap gap-2"
+      use:enhance={({ formElement }) => {
+        const restore = holdFocus(formElement);
+        return async ({ update }) => {
+          await update({ invalidateAll: false, reset: false });
+          await restore();
+        };
+      }}
+    >
+      <input type="hidden" name="did" value={request.did} />
+      <input type="hidden" name="kind" value={request.kind} />
+      <Button type="submit" name="answer" value="approve">Accept request</Button>
+      <Button type="submit" name="answer" value="deny" variant="outline">Decline</Button>
+    </form>
+    <p class="mt-3 text-xs text-muted-foreground">Reading this request does not accept it.</p>
+  {/if}
 {/snippet}

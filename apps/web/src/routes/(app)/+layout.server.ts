@@ -51,6 +51,8 @@ export const load: LayoutServerLoad = async ({ locals, cookies, url, request, de
     const view = viewOf(entry);
     return view === undefined ? [] : [view];
   });
+  // The page keeps what was unseen before this visit marked it, for its Unread filter; the bell shows the marks.
+  const listed = entries;
   let count = read.list.count;
   if (onInbox && entries[0] !== undefined) {
     const marked = await services().accounts.markNotificationsSeen(locals.member.token, locals.deadline, entries[0].id);
@@ -74,7 +76,7 @@ export const load: LayoutServerLoad = async ({ locals, cookies, url, request, de
     ownActor,
     ownAvatar,
     bell,
-    inbox: onInbox ? { entries, more: read.list.more, error: null } : null,
+    inbox: onInbox ? { entries: listed, more: read.list.more, error: null } : null,
     chatUnread: await counting,
     chatSetup: await settingUp,
   };

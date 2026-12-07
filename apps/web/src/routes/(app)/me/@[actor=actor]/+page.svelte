@@ -104,14 +104,14 @@
   };
   /** A card's name, by its place in the page's reading order. */
   const nameAt = (index: number) => `Card ${index + 1}`;
-  /** The "Preview as" switch, in order. */
-  const PREVIEWS = [
-    ["public", "Public"],
-    ["followers", "Followers"],
-    ["friends", "Friends"],
-    ["chosen", "Close friends"],
-    ["me", "Me"],
-  ] as const;
+  /** The preview banner's words for each audience: who, and what they see (access is cumulative). */
+  const PREVIEWS = {
+    public: ["Public", "Public content"],
+    followers: ["Follower", "Public + Follower content"],
+    friends: ["Friend", "Public + Follower + Friend content"],
+    chosen: ["Close friend", "Public + Follower + Friend + Close-friend content"],
+    me: ["Me", "Everything, including Only me"],
+  } as const;
   /** The cards on the grid, in reading order, which a move keeps the same as the order they show in. */
   const placed = $derived(shown(documents));
   /**
@@ -1048,17 +1048,24 @@
       description={data.profile.description}
       avatar={data.profile.avatar}
       editHref={data.asPublic ? undefined : "/settings/profile"}
-      previewing={data.asPublic}
+      editing={!data.asPublic}
       ownPage={page.params.actor}
       origin={page.url.origin}
       shared={data.pageLevel === "public"}
-      previewAs={PREVIEWS.map(([audience, label]) => ({
-        label,
-        audience,
-        current: data.previewAs === audience,
-      }))}
+      viewingAs={data.previewAs ?? undefined}
     />
     {#if data.asPublic}
+      {@const [who, reach] = PREVIEWS[data.previewAs ?? "public"]}
+      <div
+        role="status"
+        class="bg-card flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md border px-3 py-2 text-sm"
+      >
+        <span class="font-medium">Viewing as {who}</span>
+        <span class="text-muted-foreground">{reach}</span>
+        <a class="ms-auto text-inherit" href={resolve("/(app)/me/@[actor=actor]", { actor: page.params.actor ?? "" })}
+          >Exit preview</a
+        >
+      </div>
       {#if data.restricted}
         <p role="status">Your page is for {levelName(data.pageLevel).toLowerCase()}, so this audience sees no cards.</p>
       {/if}

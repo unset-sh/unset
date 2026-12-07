@@ -11,6 +11,7 @@
   import RelationActions from "#lib/components/profile/relation-actions.svelte";
   import SafetyMenu from "#lib/components/profile/safety-menu.svelte";
   import ShareButton from "#lib/components/profile/share-button.svelte";
+  import IconButton from "#lib/components/icon-button.svelte";
   import { Badge } from "@unset-sh/ui/components/ui/badge/index.js";
   import { messageHref } from "#lib/shell/dock.ts";
   import type { PageProps } from "./$types";
@@ -40,30 +41,22 @@
     did={data.profile.did}
     description={data.profile.description}
     avatar={data.profile.avatar}
-    message={blocked ? undefined : (message ?? undefined)}
-  />
-  {#if data.relations === null}
-    <div class="flex items-center gap-2"><ShareButton url={page.url.href} name={data.name} /></div>
-  {:else}
-    <div class="flex flex-wrap items-center gap-2">
-      {#if blocked}
-        <p class="text-muted-foreground text-sm">
-          You blocked {data.name}. They can't see your pages for followers, friends or close friends.
-        </p>
-      {:else}
-        {#if data.relations.muted}
-          <Badge variant="secondary">Muted</Badge>
-        {/if}
+    ownPage={data.ownActor === data.profile.did ? data.profile.did : undefined}
+  >
+    {#snippet actions()}
+      {#if data.relations !== null && !blocked}
         <RelationActions
           did={data.profile.did}
           name={data.name}
           follow={data.relations.follow}
           friend={data.relations.friend}
-          error={form && "error" in form && form.kind !== "report" ? form.error : undefined}
         />
       {/if}
+      {#if message !== null && !blocked}
+        <IconButton href={message} variant="ghost" icon="comment" label="Message {data.name}" />
+      {/if}
       <ShareButton url={page.url.href} name={data.name} />
-      <div class="ms-auto">
+      {#if data.relations !== null}
         <SafetyMenu
           did={data.profile.did}
           name={data.name}
@@ -71,26 +64,37 @@
           muted={data.relations.muted}
           reportError={form && "error" in form && form.kind === "report" ? form.error : undefined}
         />
-      </div>
-    </div>
-    <p role="status" class="empty:hidden text-sm">
-      {status}
+      {/if}
+    {/snippet}
+  </ProfileHeader>
+  {#if blocked}
+    <p class="text-muted-foreground text-sm">
+      You blocked {data.name}. They can't see your pages for followers, friends or close friends.
     </p>
+  {:else if data.relations?.muted}
+    <Badge variant="secondary" class="self-start">Muted</Badge>
   {/if}
+  {#if form && "error" in form && form.kind !== "report"}
+    <p role="status" class="text-destructive text-sm">{form.error}</p>
+  {/if}
+  <p role="status" class="empty:hidden text-sm">{status}</p>
   {#if blocked}
     <!-- Nothing more of a blocked member is shown. -->
   {:else if data.restricted}
-    <p role="status">
-      {#if data.relations?.follow === "pending" || data.relations?.friend === "pending"}
-        Your request is waiting for {data.name} to approve it. Their page shows here once they do.
-      {:else if data.relations?.follow === "accepted" || data.relations?.friend === "accepted"}
-        {data.name} shares this page with a smaller group than the one you are in.
-      {:else if data.signedIn}
-        {data.name} keeps this page for some people only. If they share it with followers, following them shows it.
-      {:else}
-        {data.name} keeps this page for some people only. Signing in may show more.
-      {/if}
-    </p>
+    <section role="status" class="bg-card max-w-md rounded-lg border p-5">
+      <h2 class="mb-2 text-lg font-medium">This page is shared privately</h2>
+      <p class="text-sm">
+        {#if data.relations?.follow === "pending" || data.relations?.friend === "pending"}
+          Your request is waiting for {data.name} to approve it. Their page shows here once they do.
+        {:else if data.relations?.follow === "accepted" || data.relations?.friend === "accepted"}
+          {data.name} shares this page with a smaller group than the one you are in.
+        {:else if data.signedIn}
+          {data.name} keeps this page for some people only. If they share it with followers, following them shows it.
+        {:else}
+          {data.name} keeps this page for some people only. Signing in may show more.
+        {/if}
+      </p>
+    </section>
   {/if}
   <CardBoard {placed} {rulesOf} keyOf={(_: unknown, index: number) => index}>
     {#snippet cell({ item, position, count, place }: Shown<PublicCard>)}
