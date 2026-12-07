@@ -36,7 +36,12 @@ import { MAIN_PAGE } from "./domains/profile/visibility.ts";
 import { createPublicProfiles } from "./adapters/atproto/public-profile.ts";
 import { createAppviewIndex } from "./adapters/postgres/appview-index.ts";
 import { createMembers } from "./adapters/postgres/members.ts";
-import { createPreferences, PREFERENCES_COLLECTION, PREFERENCES_KEY } from "./domains/profile/preferences.ts";
+import {
+  createPreferences,
+  lockedPreferences,
+  PREFERENCES_COLLECTION,
+  PREFERENCES_KEY,
+} from "./domains/profile/preferences.ts";
 import {
   createAccounts,
   createAuth,
@@ -795,16 +800,11 @@ serve(
       },
       run: runPageMutation,
     },
-    preferences: {
-      ...memberPreferences,
-      // Turning a public list on or off publishes or clears its copies at once (domains/graph `publish`).
-      edit: async (did, edit) => {
-        const edited = await memberPreferences.edit(did, edit);
-        if (edited.ok && (edit.publicFollows !== undefined || edit.publicFriends !== undefined))
-          await graph.publish(did);
-        return edited;
-      },
-    },
+    preferences: lockedPreferences(
+      memberPreferences,
+      (did, fn) => withAdvisoryLock({ pool: graphLockPool, log }, LockNamespace.graph, did, fn),
+      graph.publish,
+    ),
     privatePages: createPrivatePages(pdsCall),
     privateImages: createPrivateImages(pdsCall),
     pages: {

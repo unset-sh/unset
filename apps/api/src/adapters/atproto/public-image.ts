@@ -1,10 +1,12 @@
 // A library image's file for any reader, with no session: the DID's PDS from its document (the installed DID resolver
 // on this app's egress guard, as public-profile.ts), then com.atproto.repo.getRecord at the version the use names and
 // com.atproto.sync.getBlob for its file (https://atproto.com/specs/xrpc). Only a file the record names, in WebP, within
-// the lexicon's size, is answered (domains/image/image.ts isRecordFile).
+// the lexicon's size, is answered (domains/image/image.ts isRecordFile), without its Exif or XMP: another app may have
+// written the file with them.
 import { createDidResolver } from "@atproto-labs/did-resolver";
 import { DidError, extractPdsUrl } from "@atproto/did";
 import { blobCid, bytesMatchCid } from "@unset-sh/lexicons";
+import { stripMetadata } from "@unset-sh/picture-metadata";
 import { IMAGE_COLLECTION } from "../../domains/profile/page-commit.ts";
 import { isRecordFile, isWebpFile, parseImageRecord } from "../../domains/image/image.ts";
 import type { ImageConverter } from "../../domains/image/upload.ts";
@@ -57,8 +59,9 @@ export function createPublicImages(options: PublicImageOptions) {
       } catch (error) {
         return publicReadFailure(error, "BlobNotFound");
       }
-      return (await isRecordFile(parsed.record, bytes))
-        ? { ok: true, bytes, pixels: parsed.record.aspectRatio }
+      const stripped = (await isRecordFile(parsed.record, bytes)) ? stripMetadata(bytes) : undefined;
+      return stripped?.ok
+        ? { ok: true, bytes: stripped.bytes, pixels: parsed.record.aspectRatio }
         : { ok: false, reason: "failed" };
     },
 
@@ -85,7 +88,10 @@ export function createPublicImages(options: PublicImageOptions) {
       } catch (error) {
         return publicReadFailure(error, "BlobNotFound");
       }
-      if (await isWebpFile(cid, bytes, MAX_AVATAR_BYTES)) return { ok: true, bytes };
+      if (await isWebpFile(cid, bytes, MAX_AVATAR_BYTES)) {
+        const stripped = stripMetadata(bytes);
+        return stripped.ok ? { ok: true, bytes: stripped.bytes } : { ok: false, reason: "failed" };
+      }
       if (options.convert === undefined || bytes.length > MAX_AVATAR_BYTES || !(await bytesMatchCid(cid, bytes)))
         return { ok: false, reason: "failed" };
       // shortcut: re-encodes on every read, fine while few avatars come from other apps; cache by CID if that grows.

@@ -156,7 +156,8 @@ test("the server gate accepts a full source preference payload with escaped Unic
     }),
     log,
   );
-  const names = Array.from({ length: 1000 }, (_, i) => "界".repeat(96) + String(i).padStart(4, "0"));
+  // 100 UTF-8 bytes each, the lexicon's limit.
+  const names = Array.from({ length: 1000 }, (_, i) => "界".repeat(32) + String(i).padStart(4, "0"));
   const patch = { searchEnabledEngines: names.slice(0, 500), searchDisabledEngines: names.slice(500) };
   // Escapes are valid JSON too; the byte gate must not mistake a valid full catalogue for an oversized body.
   const body = JSON.stringify(patch).replaceAll("界", "\\u754c");

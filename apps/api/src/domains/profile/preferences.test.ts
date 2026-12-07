@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { createPreferences, readPreferences, withPreferences } from "./preferences.ts";
+import { createPreferences, lockedPreferences, readPreferences, withPreferences } from "./preferences.ts";
 
 describe("preferences", () => {
   test("no record means friend requests from anyone, the count for the member alone, nothing public", () => {
@@ -122,4 +122,59 @@ test("private defaults persist per member across fresh service instances", async
     preferences: { searchSafeSearch: 1, searchLanguage: "default" },
   });
   expect(records.size).toBe(1);
+});
+
+describe("locked preferences", () => {
+  const did = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as never;
+  const memory = (value: unknown = null) => {
+    const saved: unknown[] = [];
+    const store = {
+      load: async () => ({ ok: true as const, value }),
+      save: async (_: unknown, record: unknown) => {
+        saved.push(record);
+        return { ok: true as const };
+      },
+    };
+    return { saved, preferences: createPreferences(store, () => "2026-12-07T00:00:00Z") };
+  };
+
+  test("edits run under the lock, and a public list left uncleared is not reported as saved", async () => {
+    const { preferences } = memory();
+    let locked = 0;
+    let published = 0;
+    const serialize = async <T>(_: unknown, fn: () => Promise<T>) => {
+      locked++;
+      return fn();
+    };
+    const failing = lockedPreferences(preferences, serialize, async () => {
+      published++;
+      return { ok: false };
+    });
+    expect(await failing.edit(did, { followerCount: "friends" })).toMatchObject({ ok: true });
+    expect(published).toBe(0);
+    expect(await failing.edit(did, { publicFriends: false })).toEqual({ ok: false, reason: "pds_unreachable" });
+    expect(published).toBe(1);
+    expect(locked).toBe(2);
+    const working = lockedPreferences(preferences, serialize, async () => ({ ok: true }));
+    expect(await working.edit(did, { publicFollows: false })).toMatchObject({ ok: true });
+  });
+
+  test("a lock that cannot be taken fails the edit", async () => {
+    const { preferences, saved } = memory();
+    const locked = lockedPreferences(
+      preferences,
+      async () => {
+        throw new Error("lock.timeout");
+      },
+      async () => ({ ok: true }),
+    );
+    expect(await locked.edit(did, { friendRequests: "nobody" })).toEqual({ ok: false, reason: "failed" });
+    expect(saved).toHaveLength(0);
+  });
+
+  test("a record the lexicon refuses is not written", async () => {
+    const { preferences, saved } = memory({ theme: "x".repeat(100) });
+    expect(await preferences.edit(did, { followerCount: "friends" })).toEqual({ ok: false, reason: "invalid_request" });
+    expect(saved).toHaveLength(0);
+  });
 });

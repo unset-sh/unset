@@ -3,10 +3,12 @@
 // same to every app: anyone may send a friend request, the follower count is the member's
 // alone, and follows and friendships stay private.
 
+import { fromJson, sh } from "@unset-sh/lexicons";
 import type { Did } from "../identity/index.ts";
 import type { StoreFailure } from "./store.ts";
 
-export const PREFERENCES_COLLECTION = "sh.unset.actor.preferences";
+const lexicon = sh.unset.actor.preferences;
+export const PREFERENCES_COLLECTION = lexicon.$nsid;
 export const PREFERENCES_KEY = "self";
 
 /** The audiences a member chooses among: everyone, followers, friends, the people they chose, or only themselves. */
@@ -116,12 +118,44 @@ export function createPreferences(store: Store, now: () => string) {
       const loaded = await store.load(did);
       if (!loaded.ok) return { ok: false as const, reason: failureOf(loaded.failure) };
       const record = withPreferences(edit, loaded.value, now());
-      if (record.searchEnabledEngines.some((name) => record.searchDisabledEngines.includes(name)))
+      if (record.searchEnabledEngines.some((name) => record.searchDisabledEngines.includes(name)) || !valid(record))
         return { ok: false as const, reason: "invalid_request" as const };
       const saved = await store.save(did, record);
       return saved.ok
         ? { ok: true as const, preferences: readPreferences(record) }
         : { ok: false as const, reason: failureOf(saved.failure) };
+    },
+  };
+}
+
+/** Whether the record holds what the lexicon says (the generated validator); other fields are kept, unjudged. */
+function valid(record: Readonly<Record<string, unknown>>): boolean {
+  try {
+    return lexicon.$safeParse(fromJson(record)).success;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * `preferences` with each edit under the member's graph lock, so two edits never merge over each other's stale read.
+ * A change to publicFollows or publicFriends then publishes or clears the public copies (graph `publish`, which takes
+ * the lock itself); copies it could not clear answer pds_unreachable, so the member is not told they are gone.
+ */
+export function lockedPreferences(
+  preferences: ReturnType<typeof createPreferences>,
+  serialize: <T>(did: Did, fn: () => Promise<T>) => Promise<T>,
+  publish: (did: Did) => Promise<{ readonly ok: boolean }>,
+): ReturnType<typeof createPreferences> {
+  return {
+    ...preferences,
+    async edit(did, edit) {
+      const edited = await serialize(did, () => preferences.edit(did, edit)).catch(() => ({
+        ok: false as const,
+        reason: "failed" as const,
+      }));
+      if (!edited.ok || (edit.publicFollows === undefined && edit.publicFriends === undefined)) return edited;
+      return (await publish(did)).ok ? edited : { ok: false, reason: "pds_unreachable" };
     },
   };
 }
