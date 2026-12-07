@@ -7,8 +7,6 @@ import { join } from "node:path";
 
 const ROOT = join(import.meta.dirname, "..");
 const bunVersion = readFileSync(join(ROOT, ".bun-version"), "utf8").trim();
-// shortcut: these two have no USER yet; drop them once claude/review-plugins lands its USER lines.
-const NO_USER_YET = new Set(["plugin-hello", "plugin-runner"]);
 
 const apps = readdirSync(join(ROOT, "apps")).filter((app) => existsSync(join(ROOT, "apps", app, "Dockerfile")));
 
@@ -34,7 +32,7 @@ describe.each(apps)("apps/%s/Dockerfile", (app) => {
     }
   });
 
-  test.skipIf(NO_USER_YET.has(app))("runs the last stage as a numeric non-root user", () => {
+  test("runs the last stage as a numeric non-root user", () => {
     const lastStage = instructions.slice(instructions.lastIndexOf(froms.at(-1) as string));
     const users = lastStage.filter((line) => /^USER\s/i.test(line));
     expect(users).toHaveLength(1);
