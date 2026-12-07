@@ -1,6 +1,6 @@
 // The scope the OAuth client asks for and the grant a sign-in needs: `atproto`, and write access to
 // the records a member's page is made of, each written out (`repo:sh.unset.actor.profile` and the rest): a permission
-// set (`include:` sh.unset.actor.authProfile) must resolve on the network, and our lexicons are not published yet.
+// set (`include:` sh.unset.authProfile) must resolve on the network, and our lexicons are not published yet.
 // Only collections the code writes today are asked for (least privilege): the profile, the page and the cards
 // (adapters/atproto/pds: profile-store, page-store, card-repo). A feature adds its collection's scope in the same pull
 // request as its first write; a member signed in earlier then consents once more, which `grantCovers` reports as

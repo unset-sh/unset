@@ -116,3 +116,50 @@ describe("a library image read", () => {
     });
   });
 });
+
+describe("an avatar read", () => {
+  const PNG = new TextEncoder().encode("\x89PNG\r\n\x1a\nfake");
+  const PNG_CID = "bafkreihq2ouapkad4vx6yblobxr3mjbx3xn2mpvrnbhgbkjuegpkcf7zzq";
+  const profile = {
+    $type: "sh.unset.actor.profile",
+    avatar: { $type: "blob", ref: { $link: PNG_CID }, mimeType: "image/png", size: PNG.length },
+  };
+  const fetch: Fetch = async (input) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    if (url.host === "plc.test") return json(didDocument);
+    if (url.pathname === "/xrpc/com.atproto.repo.getRecord")
+      return json({ uri: `at://${DID}/sh.unset.actor.profile/self`, cid: VERSION, value: profile });
+    if (url.pathname === "/xrpc/com.atproto.sync.getBlob") return new Response(PNG);
+    return json({ error: "NotFound" }, 404);
+  };
+  const plcUrl = new URL("https://plc.test");
+
+  test("another_apps_png_is_served_as_the_webp_the_worker_makes", async () => {
+    const sent: Uint8Array[] = [];
+    const images = createPublicImages({
+      fetch,
+      fileFetch: fetch,
+      plcUrl,
+      convert: async (bytes) => {
+        sent.push(bytes);
+        return { ok: true, image: { webp: WEBP, width: 1, height: 1 } };
+      },
+    });
+    expect(await images.readAvatar(DID, PNG_CID)).toEqual({ ok: true, bytes: WEBP });
+    expect(sent).toEqual([PNG]);
+  });
+
+  test("without_the_worker_or_when_it_refuses_the_png_is_not_served", async () => {
+    expect(await createPublicImages({ fetch, fileFetch: fetch, plcUrl }).readAvatar(DID, PNG_CID)).toEqual({
+      ok: false,
+      reason: "failed",
+    });
+    const busy = createPublicImages({
+      fetch,
+      fileFetch: fetch,
+      plcUrl,
+      convert: async () => ({ ok: false, code: "busy" }),
+    });
+    expect(await busy.readAvatar(DID, PNG_CID)).toEqual({ ok: false, reason: "unavailable" });
+  });
+});

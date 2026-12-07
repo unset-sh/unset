@@ -10,6 +10,7 @@
 // Nothing here is stored by unset: the inbox is read when the member opens it, and the notices in it bring the
 // member's own records up to date then. Every step is safe to repeat, so a failure part way is finished by the next.
 import type { Did } from "../identity/index.ts";
+import { PREFERENCES_COLLECTION, PREFERENCES_KEY, readPreferences } from "../profile/preferences.ts";
 import type { StoreFailure } from "../profile/store.ts";
 
 export const FOLLOW = "sh.unset.graph.follow";
@@ -117,7 +118,7 @@ export type GraphPorts = {
   readonly now: () => string;
 };
 
-export type Failure = StoreFailure | "inbox_missing" | "self" | "blocked";
+export type Failure = StoreFailure | "inbox_missing" | "self" | "blocked" | "requests_closed";
 export type Outcome<T = undefined> =
   { readonly ok: true; readonly value: T } | { readonly ok: false; readonly failure: Failure };
 
@@ -163,6 +164,16 @@ export function createGraph(ports: GraphPorts) {
     if (!blocked.ok || !muted.ok || blocked.value !== null || muted.value !== null) return;
     await ports.tell(to, reason, about).catch(() => undefined);
   };
+
+  /** Whether `me`'s friendRequests preference (sh.unset.actor.preferences) lets `from` ask, read with `me`'s grant. */
+  async function admits(me: Did, from: Did): Promise<Outcome<boolean>> {
+    const stored = await own.get(me, PREFERENCES_COLLECTION, PREFERENCES_KEY);
+    if (!stored.ok) return fail(stored.failure);
+    const { friendRequests } = readPreferences(stored.value?.value ?? null);
+    if (friendRequests !== "followers") return { ok: true, value: friendRequests === "anyone" };
+    const followers = await members.list(me, "sh.unset.space.followers");
+    return followers.ok ? { ok: true, value: followers.value.includes(from) } : fail(followers.failure);
+  }
 
   /** A follow, made at once on both sides unless `other` blocked the member. */
   async function follow(me: Did, other: Did): Promise<Outcome<State>> {
@@ -575,6 +586,10 @@ export function createGraph(ports: GraphPorts) {
       const discovered = await reader.discoverInbox(other);
       if (!discovered.ok) return fail(discovered.reason === "unavailable" ? "pds_unreachable" : "inbox_missing");
       if (discovered.space !== spaceOf(other, INBOX)) return fail("inbox_missing");
+      // Refused up front when `other`'s preference can be read; their inbox hides it anyway when it cannot.
+      const open = await admits(other, me);
+      if (!open.ok && !grantGone(open.failure)) return fail(open.failure);
+      if (open.ok && !open.value) return fail("requests_closed");
       const held = await own.get(me, FRIEND, other);
       if (!held.ok) return fail(held.failure);
       const value = held.value?.value;
@@ -662,6 +677,14 @@ export function createGraph(ports: GraphPorts) {
       const shut = await hidden(me);
       if (!shut.ok) return shut;
       const { blocked, muted } = shut.value;
+      const prefs = await own.get(me, PREFERENCES_COLLECTION, PREFERENCES_KEY);
+      if (!prefs.ok) return fail(prefs.failure);
+      const { friendRequests } = readPreferences(prefs.value?.value ?? null);
+      const followers = friendRequests === "followers" ? await members.list(me, "sh.unset.space.followers") : undefined;
+      if (followers !== undefined && !followers.ok) return fail(followers.failure);
+      // Requests the member's friendRequests preference shuts out stay unread, wherever they were written from.
+      const admitted = (writer: Did) =>
+        friendRequests === "anyone" || (followers?.ok === true && followers.value.includes(writer));
       const requests: Request[] = [];
       const notices: Notice[] = [];
       // A blocked account's records stay unread, written before the block or past a host that does not bar them.
@@ -721,7 +744,8 @@ export function createGraph(ports: GraphPorts) {
             sameAttempt(held.value.value, request.requestId)
           )
             continue;
-          if (!muted.has(writer)) requests.push({ did: writer, kind: request.kind, createdAt: request.createdAt });
+          if (!muted.has(writer) && admitted(writer))
+            requests.push({ did: writer, kind: request.kind, createdAt: request.createdAt });
         }
       }
       requests.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));

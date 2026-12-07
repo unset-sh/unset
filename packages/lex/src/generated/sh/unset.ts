@@ -3,6 +3,7 @@
  */
 
 export * as actor from './unset/actor.ts'
+export * as authProfile from './unset/authProfile.ts'
 export * as authSpaces from './unset/authSpaces.ts'
 export * as card from './unset/card.ts'
 export * as chat from './unset/chat.ts'

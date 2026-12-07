@@ -4,7 +4,7 @@
 
 import { l } from '@atproto/lex-schema'
 
-const $nsid = 'sh.unset.actor.authProfile'
+const $nsid = 'sh.unset.authProfile'
 
 type $nsid = typeof $nsid
 

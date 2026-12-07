@@ -68,6 +68,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "discoverability.unavailable": "Your Search and AI choices could not be read or saved right now. Try again.",
   "graph.inbox_missing": "This member can't take requests yet. They will once they next open unset.",
   "graph.blocked": "You can't follow this member.",
+  "graph.requests_closed": "This member isn't taking friend requests from you.",
   "graph.unavailable": "That could not be done right now. Try again.",
   "report.sign_in_again": "Your sign-in is from before reporting existed. Sign in again, then report.",
   "report.unavailable": "Your report could not be sent right now. Try again.",

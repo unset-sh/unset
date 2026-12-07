@@ -65,6 +65,7 @@ const FAILURE_STATUS = {
   session_ended: 401,
   scope_missing: 403,
   blocked: 403,
+  requests_closed: 403,
   inbox_missing: 409,
   failed: 502,
   pds_unreachable: 503,

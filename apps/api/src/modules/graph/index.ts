@@ -45,6 +45,7 @@ function refusal<S extends (code: never, body: never) => unknown>(status: S, fai
       return send(401, problem(401, failure));
     case "scope_missing":
     case "blocked":
+    case "requests_closed":
       return send(403, problem(403, failure));
     case "inbox_missing":
       return send(409, problem(409, failure));

@@ -1,8 +1,10 @@
 // The next sh.unset.card record for a card whose content the owner's editor sent, in the shape the owner's read gives
 // it (card-kinds.ts `ownerCardBody`, without `surface`, which a restyle changes): links, contact, code, skills,
 // projects, article or pictures. A markdown card keeps its text edit (./save-document.ts). The owner's save is the new
-// value of every field the read shows, each item, button and image whole, so a show, icon or preset value this
-// version does not know, and a field of an item, button or image it does not know, are replaced. A link, and a
+// value of every field the read shows, so a show, icon or preset value this version does not know is replaced. A
+// field of an item, button or image this version does not know is kept from the stored entry with the same identity
+// (a link's or button's address, a project's title, an image's record), so another app's nested metadata survives an
+// edit; an entry the save removes or re-addresses loses it. A link, and a
 // project item's address, that is not http or https, which the read drops and readers ignore, is dropped too. Kept as
 // stored: the record's other fields (surface, createdAt), the content's other keys, and contact buttons of a kind this
 // version does not know (another app's union member), after the written buttons in their stored order, counted toward
@@ -236,6 +238,66 @@ const imageRef = (use: ImageUse) =>
         : { aspect: use.crop.aspect, x: use.crop.x, y: use.crop.y, width: use.crop.width, height: use.crop.height },
   });
 
+/** The fields this version writes in each nested entry; any other field of the stored entry is another app's. */
+const NESTED = {
+  image: ["image", "alt", "crop"],
+  items: ["uri", "label", "description", "icon", "title", "tag", "image"],
+  buttons: ["$type", "uri", "preset", "label", "address"],
+} as const;
+
+/** What names a nested entry across an edit: its image record, else its address, else its title. */
+const identity = (entry: Record<string, unknown>): unknown =>
+  objectOf(entry.image)?.uri ?? entry.uri ?? entry.address ?? entry.title;
+
+/** `written` over the other fields of `stored`, and a project item's picture over the stored one when it is the same. */
+function merged(written: Record<string, unknown>, stored: Record<string, unknown>, owned: readonly string[]) {
+  const next: Record<string, unknown> = {
+    ...Object.fromEntries(Object.entries(stored).filter(([key]) => !owned.includes(key))),
+    ...written,
+  };
+  const image = objectOf(written.image);
+  const storedImage = objectOf(stored.image);
+  if (
+    owned === NESTED.items &&
+    image !== undefined &&
+    storedImage !== undefined &&
+    identity(image) === identity(storedImage)
+  )
+    next.image = merged(image, storedImage, NESTED.image);
+  return next;
+}
+
+/** Each written entry over the first unused stored entry with the same identity. */
+function keptList(written: unknown, stored: unknown, owned: readonly string[]): unknown {
+  if (!Array.isArray(written)) return written;
+  const pool = Array.isArray(stored) ? stored.map(objectOf) : [];
+  return written.map((entry) => {
+    const object = objectOf(entry);
+    if (object === undefined || identity(object) === undefined) return entry;
+    const at = pool.findIndex((candidate) => candidate !== undefined && identity(candidate) === identity(object));
+    const match = at === -1 ? undefined : pool[at];
+    if (match === undefined) return entry;
+    pool[at] = undefined;
+    return merged(object, match, owned);
+  });
+}
+
+/** The written fields with every nested entry's unknown fields kept from the stored content. */
+function withNestedExtras(fields: Record<string, unknown>, stored: Record<string, unknown>) {
+  const cover = objectOf(fields.cover);
+  const storedCover = objectOf(stored.cover);
+  return defined({
+    ...fields,
+    items: keptList(fields.items, stored.items, NESTED.items),
+    images: keptList(fields.images, stored.images, NESTED.image),
+    buttons: keptList(fields.buttons, stored.buttons, NESTED.buttons),
+    cover:
+      cover !== undefined && storedCover !== undefined && identity(cover) === identity(storedCover)
+        ? merged(cover, storedCover, NESTED.image)
+        : fields.cover,
+  });
+}
+
 /** The keys each kind's body owns in its content: the stored ones are replaced, absent ones removed. */
 const OWNED: Readonly<Record<CardContent["kind"], readonly string[]>> = {
   links: ["title", "show", "items"],
@@ -298,7 +360,7 @@ export function saveContent(
   const early = readerRefusal(content, new Set([...imagesOf(read), ...published]));
   if (early !== undefined) return early;
   const kept = Object.fromEntries(Object.entries(storedContent).filter(([key]) => !OWNED[content.kind].includes(key)));
-  const next = { ...record, content: { ...kept, $type, ...fields } };
+  const next = { ...record, content: { ...kept, $type, ...withNestedExtras(fields, storedContent) } };
   const invalid = lexiconRefusal(next);
   return invalid ?? { ok: true, record: next, changed: true };
 }
