@@ -85,6 +85,33 @@ describe("guardedRequest", () => {
     expect(target.requests).toHaveLength(0);
   });
 
+  test("redirects_followed_only_as_asked_and_vetted_again", async () => {
+    handler = (req, res) => {
+      if (req.url === "/a") res.writeHead(302, { location: "https://files.example/b" });
+      else if (req.url === "/b") res.writeHead(301, { location: "/c" });
+      else if (req.url === "/inside") res.writeHead(307, { location: "https://pds.example/x" });
+      res.end(req.url);
+    };
+    const { guard, dialled } = guardFor({
+      "bsky.social": [PUBLIC],
+      "files.example": [PUBLIC],
+      "pds.example": ["10.0.0.7"],
+    });
+    const followed = await guard.request(atproto, { url: "https://bsky.social/a", redirects: 2 });
+    expect(new TextDecoder().decode(followed.body)).toBe("/c");
+    expect(dialled).toHaveLength(3);
+    expect(await codeOf(guard.request(atproto, { url: "https://bsky.social/a", redirects: 1 }))).toBe(
+      "egress.redirect",
+    );
+    expect(await codeOf(guard.request(atproto, { url: "https://bsky.social/a" }))).toBe("egress.redirect");
+    expect(await codeOf(guard.request(atproto, { url: "https://bsky.social/inside", redirects: 3 }))).toBe(
+      "egress.private_address",
+    );
+    await expect(
+      guard.request(atproto, { url: "https://bsky.social/a", method: "POST", redirects: 1 }),
+    ).rejects.toThrow(TypeError);
+  });
+
   test("not_modified_is_status", async () => {
     handler = (_req, res) => {
       res.writeHead(304);
