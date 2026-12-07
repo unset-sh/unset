@@ -940,7 +940,8 @@ export function createGraph(ports: GraphPorts) {
    * Brings the public copies in the member's repo in line with their private space and their publicFollows and
    * publicFriends preferences: each accepted follow or friendship as the same lexicon's record, keyed by the other
    * account's DID (lexicons/sh/unset/graph/follow.json). The private space stays the record; a copy is redone from it.
-   * A list turned off is cleared only when `cleared` (its preference just changed), so other steps cost no reads.
+   * A list turned off is cleared only when `cleared` (its preference just changed, or a reconcile retries a clear that
+   * failed), so other steps cost no reads.
    */
   async function publish(me: Did, cleared = false): Promise<Outcome> {
     const repo = ports.published;
@@ -1017,7 +1018,11 @@ export function createGraph(ports: GraphPorts) {
     mute: locked(graph.mute),
     chosen: locked(graph.chosen),
     choose: locked(graph.choose),
-    reconcile: locked(publishing(graph.reconcile)),
+    reconcile: locked(async (me: Did) => {
+      const result = await graph.reconcile(me);
+      const published = await publish(me, true);
+      return result.ok ? published : result;
+    }),
     /** After the member changes publicFollows or publicFriends: publishes, or clears, both lists. */
     publish: locked((me: Did) => publish(me, true)),
   };
