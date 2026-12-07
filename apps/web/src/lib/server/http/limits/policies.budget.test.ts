@@ -90,6 +90,13 @@ describe("one member", () => {
     expect(refused("socket", paced(11, 0, code))).toBe(1);
   });
 
+  test("signing_out_eleven_browsers_at_once_passes_and_leaves_codes_free", () => {
+    const change = (at: number): Request => ({ at, policy: "security", address: EDGE, did: member(1) });
+    const code = (at: number): Request => ({ at, policy: "codes", address: EDGE, did: member(1) });
+    expect(refused("socket", [...paced(30, 0, change), ...paced(10, 0, code)])).toBe(0);
+    expect(refused("socket", paced(31, 0, change))).toBe(1);
+  });
+
   test("clicking_four_times_a_second_for_a_minute_passes_with_addresses_seen", () => {
     // When a trusted edge supplies client addresses, the per-address bucket holds (60 at once, 5 a second).
     const click = (at: number): Request => ({ at, policy: "default", address: address(1) });

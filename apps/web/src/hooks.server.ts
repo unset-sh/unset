@@ -21,9 +21,9 @@ import {
   zeroScriptCsp,
 } from "#lib/server/http/csp.ts";
 import { type ClientIp, createClientIpResolver } from "#lib/server/http/index.ts";
-import type { PolicyName } from "#lib/server/http/limits/policies.ts";
-import type { PageGroup, RoutePolicy } from "#lib/server/http/policy.ts";
-import { refusalPage, wantsPage } from "#lib/server/http/refusal-page.ts";
+import { type PolicyName, refusalOf } from "#lib/server/http/limits/policies.ts";
+import { limitFor, type PageGroup, type RoutePolicy } from "#lib/server/http/policy.ts";
+import { refusalAction, refusalPage, wantsPage } from "#lib/server/http/refusal-page.ts";
 import { policyOf } from "#lib/server/http/route-table.ts";
 import { config, requestNote, stylesheet } from "#lib/server/runtime.ts";
 import { cookieValue, dropCookie, putCookie } from "#lib/server/sign-in/cookies.ts";
@@ -73,9 +73,8 @@ function requestProblem(request: Request, policy: RoutePolicy): Response | undef
   return undefined;
 }
 
-/** The policy this request counts against: a POST uses the route's write policy when it has one. */
-const limitOf = (request: Request, policy: RoutePolicy): PolicyName =>
-  request.method === "POST" && policy.writeLimit !== undefined ? policy.writeLimit : policy.limit;
+const limitOf = (event: RequestEvent, policy: RoutePolicy): PolicyName =>
+  limitFor(event.request.method, event.url, policy);
 
 /**
  * The key that signs `__Host-login_attempt`. Scaled web already shares `RATE_LIMIT_KEY`; one process keeps its own.
@@ -95,7 +94,7 @@ async function limited(
   subject: { ip: ClientIp | null; client?: string | null } | { did: string },
 ): Promise<Response | undefined> {
   const verdict = await services().limiter.consume(name, subject);
-  return verdict.ok ? undefined : plain(429, "http.rate_limited", { "retry-after": String(verdict.retryAfterS) });
+  return verdict.ok ? undefined : plain(429, refusalOf(name), { "retry-after": String(verdict.retryAfterS) });
 }
 
 /** The gate, in order; a Response means the request stops there. */
@@ -111,7 +110,7 @@ const gate: Handle = async ({ event, resolve }) => {
   // counts a cookie web mints and checks. The sign-in form (GET /login, a page-limit request) hands one to a visitor
   // that has none, so a person already holds a key when they post. A sign-in step with no valid cookie is refused here,
   // before the limiter, so cookieless requests take nothing from the shared sign-in budget. Header mode keys by address.
-  const name = limitOf(event.request, policy);
+  const name = limitOf(event, policy);
   const signInClient = config.TRUSTED_PROXY_MODE === "socket" && (name === "login" || policy.writeLimit === "login");
   const client = signInClient ? loginClientFrom(event.request.headers.get("cookie")) : undefined;
   if (signInClient && name === "login" && client === null) return plain(403, "login.attempt_missing");
@@ -185,7 +184,7 @@ async function sessionProblem(
   if (termsGate(policy.session, member.legal, AGREED_VERSIONS) === "terms") redirect(303, TERMS_PATH);
   if (emailGate(policy.session, member.email) === "verify") redirect(303, VERIFY_EMAIL_PATH);
   event.locals.member = member;
-  return limited(limitOf(event.request, policy), { did: member.did });
+  return limited(limitOf(event, policy), { did: member.did });
 }
 
 /** The route runs under its deadline; past it the visitor gets 503 and a late result is logged, never sent. */
@@ -269,6 +268,8 @@ export const handle: Handle = async (input) => {
     // A styled refusal page runs no script and loads only the build's styles and our fonts: the public policy. The app
     // group's fallback (default-src 'none') would block its stylesheet.
     if (styled) return withGroupHeaders(response, group, personal, event.isDataRequest, "public");
+  } else if (refused !== undefined && event.request.headers.has("x-sveltekit-action")) {
+    response = refusalAction(refused, response.status, response.headers);
   }
   const out = withGroupHeaders(response, group, personal, event.isDataRequest);
   if (policy?.framable === true) {
