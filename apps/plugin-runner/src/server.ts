@@ -1,14 +1,18 @@
-// The plugin runner process's HTTP side (src/plugin-runner.ts): `GET /files` reads a package file from a plugin image, and the
-// WebSocket `/run` runs one call, relaying the plugin's operation calls to the API and the API's answers back. The API
-// is its only caller, on a network shared with nobody else (deploy/environments/staging/compose.yaml `plugins`).
+// The plugin runner process's HTTP side (main.ts): `GET /files` reads a package file from a plugin image, and the
+// WebSocket `/run` runs one call, relaying the plugin's operation calls to the API and the API's answers back. It
+// checks no caller: the API must be its only one, on a network shared with nobody else.
+// shortcut: no deployment gives it that network yet, give it one (or mTLS) before the runner is deployed.
 import { type DockerSettings, readFile, run } from "./docker.ts";
 
 const PATH = /^[a-z0-9-]+(\/[a-z0-9-]+)*\.(js|html|json)$/;
 const MAX_TIMEOUT_MS = 30_000;
+/** Plugin containers running at once, for every caller together; a run past it answers `unavailable`. */
+export const MAX_RUNS = 8;
 
 type Socket = Bun.ServerWebSocket<{ answers: Map<number, (result: unknown) => void>; abort: AbortController }>;
 
 export function runnerServer(docker: DockerSettings) {
+  let running = 0;
   return {
     async fetch(request: Request, server: Bun.Server<Socket["data"]>) {
       const url = new URL(request.url);
@@ -53,6 +57,11 @@ export function runnerServer(docker: DockerSettings) {
           return ws.close(1003);
         if (!PATH.test(message.backend)) return ws.close(1003);
         const timeoutMs = typeof message.timeoutMs === "number" ? Math.min(message.timeoutMs, MAX_TIMEOUT_MS) : 10_000;
+        if (running >= MAX_RUNS) {
+          ws.send(JSON.stringify({ type: "outcome", outcome: { ok: false, error: "unavailable" } }));
+          return ws.close();
+        }
+        running += 1;
         void run(docker, {
           image: message.image,
           backend: message.backend,
@@ -64,10 +73,12 @@ export function runnerServer(docker: DockerSettings) {
               ws.data.answers.set(call.id, resolve);
               ws.send(JSON.stringify({ type: "call", ...call }));
             }),
-        }).then((outcome) => {
-          ws.send(JSON.stringify({ type: "outcome", outcome }));
-          ws.close();
-        });
+        })
+          .then((outcome) => {
+            ws.send(JSON.stringify({ type: "outcome", outcome }));
+            ws.close();
+          })
+          .finally(() => (running -= 1));
       },
       close(ws: Socket) {
         ws.data.abort.abort();
