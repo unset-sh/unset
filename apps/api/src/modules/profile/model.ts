@@ -236,4 +236,4 @@ export const EditRefused = t.Union([
   Problem(400, ["invalid_request"]),
 ]);
 export const WriteConflict = Problem(409, ["conflict"]);
-export const WriteFailed = Problem(502, ["record_invalid", "failed"]);
+export const WriteFailed = Problem(502, ["failed"]);

@@ -14,7 +14,7 @@ export type ProfileView = {
 export type ProfileField = "displayName" | "description";
 export type ProfileEdit = { readonly [F in ProfileField]?: string } & { readonly avatar?: string | null };
 type ProfileReadFailure = "session_ended" | "scope_missing" | "pds_unreachable" | "failed";
-type ProfileWriteFailure = ProfileReadFailure | "conflict" | "record_invalid";
+type ProfileWriteFailure = ProfileReadFailure | "conflict";
 type EditRefusal =
   | { readonly reason: "field_refused"; readonly field: ProfileField; readonly code: "text_invalid" | "text_too_long" }
   | {

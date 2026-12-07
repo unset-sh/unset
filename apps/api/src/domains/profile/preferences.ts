@@ -29,10 +29,14 @@ export type Preferences = {
   readonly searchFreshness: "anytime" | "day" | "week" | "month" | "year";
   readonly searchSafeSearch: 0 | 1 | 2;
   readonly embeds: (typeof EMBEDS)[number];
+  readonly searchPictures: (typeof SEARCH_PICTURES)[number];
 };
 
 /** When another site's frame in a card loads for the member: at once, on their click, or never. */
 export const EMBEDS = ["always", "click", "never"] as const;
+
+/** Whether search results' pictures load straight from the sites that host them: never, on request, or always. */
+export const SEARCH_PICTURES = ["never", "click", "always"] as const;
 
 const field = (stored: unknown, key: string): unknown =>
   typeof stored === "object" && stored !== null && !Array.isArray(stored)
@@ -91,6 +95,7 @@ export function readPreferences(stored: unknown): Preferences {
     searchSafeSearch:
       safeSearch === undefined ? 1 : safeSearch === 0 || safeSearch === 1 || safeSearch === 2 ? safeSearch : 2,
     embeds: oneOf(field(stored, "embeds"), EMBEDS, "click"),
+    searchPictures: oneOf(field(stored, "searchPictures"), SEARCH_PICTURES, "never"),
   };
 }
 

@@ -100,8 +100,9 @@ export function createPasskeys(auth: Auth): PasskeysPort {
   };
 
   return {
-    // Deleting the account needs Better Auth's `freshAge` too; refused here, before records=delete clears the PDS.
-    gate: async (headers) => ((await freshness(headers)) === "stale" ? "sign_in_again" : changeGate(auth, headers)),
+    // A fresh confirmation, not the session's age, is what deleting the account needs (accounts.ts); refused here,
+    // before records=delete clears the PDS.
+    gate: (headers) => changeGate(auth, headers),
 
     stepUp: async (headers, options) => (await confirmationState(auth, headers, options?.passkeyOnly === true)).state,
 

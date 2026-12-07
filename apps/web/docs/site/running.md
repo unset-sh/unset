@@ -185,7 +185,9 @@ signed in on, named from the User-Agent each sent at sign-in, and signs another 
 the usual Sign out. It needs a sign-in from within the last day, as Better Auth's session list does. **Account** shows the handle and DID, links the sign-in server (coming soon) and signs this
 browser out. It also deletes the unset.sh account, with no script: the member types their handle (or their DID when
 no handle verifies), the form posts `?/delete`, and backend's `DELETE /me/account` erases what unset.sh keeps and ends
-its AT Protocol grant. Deleting needs a sign-in from within the last day. On success the session cookie goes, the
+its AT Protocol grant. Deleting needs a confirmation from the last five minutes (a passkey, or a code from an
+authenticator app, an email or a backup code; without script the page shows the code forms), or, for a member with no
+way to confirm, a sign-in from the last ten minutes. How long ago the session started does not matter. On success the session cookie goes, the
 browser is told to clear this origin's storage, and `/signed-out?deleted=1` says the account was deleted. The AT
 Protocol account and its records stay on the member's sign-in server.
 

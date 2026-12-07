@@ -43,6 +43,7 @@ const GRAPH = {
   inbox_missing: "graph.inbox_missing",
   requests_closed: "graph.requests_closed",
   blocked: "graph.blocked",
+  chosen_full: "graph.chosen_full",
   not_found: "http.not_found",
   failed: "graph.unavailable",
   pds_unreachable: "graph.unavailable",

@@ -9,7 +9,6 @@ import { type AvatarPorts, type StoredBlob, uploadGeneratedAvatar } from "./gene
 import {
   type FieldRefusal,
   holdsGeneratedAvatar,
-  type ProfileError,
   type ProfileField,
   type ProfileRecord,
   chosenAvatar,
@@ -21,19 +20,11 @@ import {
   withGeneratedAvatar,
 } from "./profile.ts";
 import type { RecordStore, StoreFailure } from "./store.ts";
-import {
-  authzLevel,
-  narrows,
-  type PageError,
-  type PageRecord,
-  readVisibility,
-  type Visibility,
-  withVisibility,
-} from "./visibility.ts";
+import { authzLevel, narrows, type PageRecord, readVisibility, type Visibility, withVisibility } from "./visibility.ts";
 
 export type { StoreFailure } from "./store.ts";
 
-export type ProfileStore = RecordStore<ProfileRecord, ProfileError>;
+export type ProfileStore = RecordStore<ProfileRecord, never>;
 
 export type Profile = {
   readonly did: Did;
@@ -45,7 +36,7 @@ export type Profile = {
 };
 
 export type ReadFailure = StoreFailure;
-export type WriteFailure = StoreFailure | ProfileError | "conflict";
+export type WriteFailure = StoreFailure | "conflict";
 /** A refused edit: a field it named, or why the record could not be read or written. */
 export type EditRefusal =
   | ({ readonly reason: "field_refused" } & FieldRefusal)
@@ -144,10 +135,10 @@ export function createProfiles(options: ProfilesOptions) {
 /** @public */
 export type Profiles = ReturnType<typeof createProfiles>;
 
-export type PageStore = RecordStore<PageRecord, PageError>;
+export type PageStore = RecordStore<PageRecord, never>;
 
 /** Why who sees the profile could not be changed. */
-export type VisibilityFailure = StoreFailure | PageError | "conflict" | "authorization_unavailable";
+export type VisibilityFailure = StoreFailure | "conflict" | "authorization_unavailable";
 
 export type VisibilityOptions = {
   readonly store: PageStore;

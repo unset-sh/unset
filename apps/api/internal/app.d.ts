@@ -968,7 +968,7 @@ declare function routes(): {
                         type: "about:blank";
                         title: "Bad Gateway";
                         status: 502;
-                        code: "failed" | "record_invalid";
+                        code: "failed";
                     };
                     503: {
                         type: "about:blank";
@@ -2319,6 +2319,7 @@ declare function routes(): {
                         searchFreshness: "anytime" | "day" | "month" | "week" | "year";
                         searchSafeSearch: 0 | 1 | 2;
                         embeds: "always" | "click" | "never";
+                        searchPictures: "always" | "click" | "never";
                     };
                     400: {
                         type: "about:blank";
@@ -2393,6 +2394,7 @@ declare function routes(): {
                     searchFreshness?: "anytime" | "day" | "month" | "week" | "year";
                     searchSafeSearch?: 0 | 1 | 2;
                     embeds?: "always" | "click" | "never";
+                    searchPictures?: "always" | "click" | "never";
                 };
                 params: {};
                 query: {};
@@ -2410,6 +2412,7 @@ declare function routes(): {
                         searchFreshness: "anytime" | "day" | "month" | "week" | "year";
                         searchSafeSearch: 0 | 1 | 2;
                         embeds: "always" | "click" | "never";
+                        searchPictures: "always" | "click" | "never";
                     };
                     400: {
                         type: "about:blank";
@@ -2500,7 +2503,7 @@ declare function routes(): {
                             type: "about:blank";
                             title: "Conflict";
                             status: 409;
-                            code: "inbox_missing";
+                            code: "chosen_full" | "inbox_missing";
                         };
                         422: {
                             type: "about:blank";
@@ -2557,7 +2560,7 @@ declare function routes(): {
                             type: "about:blank";
                             title: "Conflict";
                             status: 409;
-                            code: "inbox_missing";
+                            code: "chosen_full" | "inbox_missing";
                         };
                         422: {
                             type: "about:blank";
@@ -2613,7 +2616,7 @@ declare function routes(): {
                         type: "about:blank";
                         title: "Conflict";
                         status: 409;
-                        code: "inbox_missing";
+                        code: "chosen_full" | "inbox_missing";
                     };
                     422: {
                         type: "about:blank";
@@ -2673,7 +2676,7 @@ declare function routes(): {
                             type: "about:blank";
                             title: "Conflict";
                             status: 409;
-                            code: "inbox_missing";
+                            code: "chosen_full" | "inbox_missing";
                         };
                         422: {
                             type: "about:blank";
@@ -2740,7 +2743,7 @@ declare function routes(): {
                         type: "about:blank";
                         title: "Conflict";
                         status: 409;
-                        code: "inbox_missing";
+                        code: "chosen_full" | "inbox_missing";
                     };
                     422: {
                         type: "about:blank";
@@ -2804,7 +2807,7 @@ declare function routes(): {
                             type: "about:blank";
                             title: "Conflict";
                             status: 409;
-                            code: "inbox_missing";
+                            code: "chosen_full" | "inbox_missing";
                         };
                         422: {
                             type: "about:blank";
@@ -2873,7 +2876,7 @@ declare function routes(): {
                         type: "about:blank";
                         title: "Conflict";
                         status: 409;
-                        code: "inbox_missing";
+                        code: "chosen_full" | "inbox_missing";
                     };
                     422: {
                         type: "about:blank";
@@ -2936,7 +2939,7 @@ declare function routes(): {
                             type: "about:blank";
                             title: "Conflict";
                             status: 409;
-                            code: "inbox_missing";
+                            code: "chosen_full" | "inbox_missing";
                         };
                         422: {
                             type: "about:blank";
@@ -2994,7 +2997,7 @@ declare function routes(): {
                             type: "about:blank";
                             title: "Conflict";
                             status: 409;
-                            code: "inbox_missing";
+                            code: "chosen_full" | "inbox_missing";
                         };
                         422: {
                             type: "about:blank";
@@ -3053,7 +3056,7 @@ declare function routes(): {
                             type: "about:blank";
                             title: "Conflict";
                             status: 409;
-                            code: "inbox_missing";
+                            code: "chosen_full" | "inbox_missing";
                         };
                         422: {
                             type: "about:blank";
@@ -3110,7 +3113,7 @@ declare function routes(): {
                             type: "about:blank";
                             title: "Conflict";
                             status: 409;
-                            code: "inbox_missing";
+                            code: "chosen_full" | "inbox_missing";
                         };
                         422: {
                             type: "about:blank";
@@ -3176,7 +3179,7 @@ declare function routes(): {
                             type: "about:blank";
                             title: "Conflict";
                             status: 409;
-                            code: "inbox_missing";
+                            code: "chosen_full" | "inbox_missing";
                         };
                         422: {
                             type: "about:blank";
@@ -3235,7 +3238,7 @@ declare function routes(): {
                             type: "about:blank";
                             title: "Conflict";
                             status: 409;
-                            code: "inbox_missing";
+                            code: "chosen_full" | "inbox_missing";
                         };
                         422: {
                             type: "about:blank";
@@ -3292,7 +3295,7 @@ declare function routes(): {
                             type: "about:blank";
                             title: "Conflict";
                             status: 409;
-                            code: "inbox_missing";
+                            code: "chosen_full" | "inbox_missing";
                         };
                         422: {
                             type: "about:blank";
@@ -3354,7 +3357,7 @@ declare function routes(): {
                             type: "about:blank";
                             title: "Conflict";
                             status: 409;
-                            code: "inbox_missing";
+                            code: "chosen_full" | "inbox_missing";
                         };
                         422: {
                             type: "about:blank";
@@ -4742,7 +4745,7 @@ declare function routes(): {
                         type: "about:blank";
                         title: "Too Many Requests";
                         status: 429;
-                        code: "too_soon";
+                        code: "daily_limit" | "too_soon";
                     };
                     500: {
                         type: "about:blank";
@@ -5092,7 +5095,7 @@ declare function routes(): {
                         type: "about:blank";
                         title: "Too Many Requests";
                         status: 429;
-                        code: "too_soon";
+                        code: "daily_limit" | "too_soon";
                     };
                     500: {
                         type: "about:blank";
@@ -7180,6 +7183,7 @@ declare function routes(): {
                         response: {
                             200: {
                                 html: string;
+                                hash: string;
                             };
                             400: {
                                 type: "about:blank";
@@ -7250,6 +7254,7 @@ declare function routes(): {
                             title: string;
                             description: string;
                             operations: string[];
+                            ui: string;
                             installation?: {
                                 enabled: boolean;
                                 operations: string[];

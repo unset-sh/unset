@@ -42,14 +42,17 @@ describe("writing the level", () => {
     });
   });
 
-  test("a stored page another client broke is not written back", () => {
+  test("a stored page another client broke keeps its other fields as they are; only visibility is written", () => {
     for (const broken of [
       { cards: "x" },
       { cards: [{ uri: "not-a-uri" }] },
       { visibility: 7 },
       { createdAt: "soon" },
     ]) {
-      expect(withVisibility("public", broken, NOW)).toEqual({ ok: false, code: "record_invalid" });
+      expect(withVisibility("public", broken, NOW)).toEqual({
+        ok: true,
+        record: { createdAt: NOW, ...broken, visibility: "public", $type: "sh.unset.actor.page" },
+      });
     }
   });
 
@@ -180,10 +183,10 @@ describe("changing who sees the profile", () => {
     expect(w.events).toEqual(["page public", "fact public failed"]);
   });
 
-  test("a stored page another client broke is refused and the authorizer is not told", async () => {
-    const w = world({ stored: { cards: "x" } });
-    expect(await w.visibility.set(DID, "public")).toEqual({ ok: false, reason: "record_invalid" });
-    expect(w.events).toEqual([]);
+  test("a stored page another client broke still takes a new level, its other fields kept", async () => {
+    const w = world({ stored: { cards: "x", visibility: "owner-only", createdAt: NOW } });
+    expect(await w.visibility.set(DID, "public")).toEqual({ ok: true, visibility: "public" });
+    expect(w.value()).toMatchObject({ cards: "x", visibility: "public" });
   });
 
   test("reading answers the page's level, and whether the member ever chose one", async () => {

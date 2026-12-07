@@ -1,7 +1,15 @@
 // The web's page CSPs, pinned by value: a change to any policy shows here as a changed string.
 // These are byte for byte what web sent before the Hono-era copy in shared/http/csp was deleted.
 import { describe, expect, test } from "vitest";
-import { framedBySelf, narrowed, PLUGIN_FRAME_CSP, STATIC_CSP, withFrameSource, zeroScriptCsp } from "./csp.ts";
+import {
+  framedBySelf,
+  narrowed,
+  PLUGIN_FRAME_CSP,
+  STATIC_CSP,
+  withFrameSource,
+  withImageSource,
+  zeroScriptCsp,
+} from "./csp.ts";
 
 const ORIGIN = "https://unset.sh";
 /** A header shaped like the one SvelteKit builds from kit.csp in vite.config.ts. */
@@ -53,6 +61,12 @@ describe("web csp", () => {
     );
     expect(withFrameSource("default-src 'none'; frame-src https://unset.cc", "https://unset.sh/plugins/")).toBe(
       "default-src 'none'; frame-src https://unset.cc https://unset.sh/plugins/",
+    );
+  });
+
+  test("a_search_page_whose_member_chose_pictures_admits_them_from_https_only", () => {
+    expect(withImageSource("default-src 'none'; img-src 'self'; style-src 'self'", "https:")).toBe(
+      "default-src 'none'; img-src 'self' https:; style-src 'self'",
     );
   });
 

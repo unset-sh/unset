@@ -36,10 +36,12 @@ export const actions: Actions = {
       if (value !== null) values[field] = value.replace(/\r\n?/g, "\n");
     }
     const edit: { -readonly [F in ProfileField]?: string } = {};
-    // A field the form left out is left as it is; the page's form sends both.
+    // Only what the member changed is sent: a field left out, or still the `<name>Was` it was rendered with, is left as
+    // the record holds it, so a tab open while another saved cannot put back a value it did not touch.
     for (const field of fields) {
       if (!data.has(field)) continue;
       const value = values[field];
+      if (value !== undefined && single(data, `${field}Was`) === value.trim()) continue;
       if (value === undefined || !withinProfileLimit(field, value.trim())) {
         return fail(400, {
           error: messageOf(value === undefined ? "profile.invalid" : "profile.too_long"),
@@ -49,7 +51,11 @@ export const actions: Actions = {
       }
       edit[field] = value.trim();
     }
-    if (Object.keys(edit).length === 0) return fail(400, { error: messageOf("profile.invalid"), field: null, values });
+    if (Object.keys(edit).length === 0) {
+      return fields.some((field) => data.has(field))
+        ? { saved: true }
+        : fail(400, { error: messageOf("profile.invalid"), field: null, values });
+    }
     try {
       const saved = await services().accounts.editProfile(member.token, edit satisfies ProfileEdit, locals.deadline);
       if (!saved.ok) {

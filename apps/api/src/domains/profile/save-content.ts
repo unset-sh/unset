@@ -366,7 +366,7 @@ export function saveContent(
   if (early !== undefined) return early;
   const kept = Object.fromEntries(Object.entries(storedContent).filter(([key]) => !OWNED[content.kind].includes(key)));
   const next = { ...record, content: { ...kept, $type, ...withNestedExtras(fields, storedContent) } };
-  const invalid = lexiconRefusal(next);
+  const invalid = lexiconRefusal({ content: next.content });
   return invalid ?? { ok: true, record: next, changed: true };
 }
 

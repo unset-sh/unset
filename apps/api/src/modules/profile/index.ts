@@ -133,8 +133,8 @@ export function profileRoutes({
             "back with a " +
             "compare-and-swap on the CID it read: a change made in between answers `conflict` and writes nothing. " +
             "Every other field is kept. `avatar` names a picture draft (`POST /me/images`) to show as the avatar in " +
-            "every frame, sent to the caller's PDS first, or null to go back to the generated avatar. `record_invalid`: the stored record breaks the lexicon, so it is not " +
-            "written back under the caller's name.",
+            "every frame, sent to the caller's PDS first, or null to go back to the generated avatar. Only the " +
+            "fields the body names are judged; a stored field another app broke is kept as it is.",
           tags: ["profile"],
         },
       },
@@ -155,7 +155,6 @@ export function profileRoutes({
             return status(403, problem(403, reason));
           case "conflict":
             return status(409, problem(409, reason));
-          case "record_invalid":
           case "failed":
             return status(502, problem(502, reason));
           case "pds_unreachable":

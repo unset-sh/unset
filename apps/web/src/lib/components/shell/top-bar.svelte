@@ -9,16 +9,19 @@
   people on /explore and the phone's button opens a plain panel that says search is coming.
 -->
 <script lang="ts">
+  import { focusReturn } from "#lib/components/confirm/focus-return.ts";
   import IconButton from "#lib/components/icon-button.svelte";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
   import { Badge } from "@unset-sh/ui/components/ui/badge/index.js";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
+  import { NativePopover } from "@unset-sh/ui/components/native-popover/index.js";
   import * as AlertDialog from "@unset-sh/ui/components/ui/alert-dialog/index.js";
   import { pendingSave, signOut } from "#lib/shell/unsaved.ts";
   import ChatDock from "./chat-dock.svelte";
   import SearchPalette from "./search-palette.svelte";
   import ShortcutsDialog from "./shortcuts-dialog.svelte";
+  import ReadAloud from "./read-aloud.svelte";
   import { offerPageAction } from "#lib/shell/commands.ts";
   import { bareKey, goKey, type GoTarget, singleKeysOn } from "#lib/shell/shortcuts.ts";
   import { enhance } from "$app/forms";
@@ -200,8 +203,7 @@
   // The header's icon controls: 34px on a mouse, a 44px target on touch.
   const control = "pointer-coarse:size-11";
   // Every header panel: a native popover under the top bar, the popover surface, a title row, then rows.
-  const panel =
-    "fixed top-18 bottom-auto m-0 w-80 max-w-[calc(100vw-1rem)] flex-col gap-1 rounded-lg border bg-popover p-2 text-popover-foreground shadow-md open:flex max-sm:w-auto";
+  const panel = "fixed top-18 bottom-auto w-80 max-w-[calc(100vw-1rem)] gap-1 p-2 text-base max-sm:w-auto";
   // A menu row. A link row also takes brand's nav-link role, so it reads as a row, not as underlined text.
   const row =
     "flex items-center gap-3 rounded-md px-3 py-2 text-foreground hover:bg-muted aria-[current=page]:bg-muted aria-[current=page]:font-medium";
@@ -209,10 +211,12 @@
   // Sign out with unsaved edits asks first: save and sign out, sign out anyway, or keep editing (D006).
   let signOutForm = $state<HTMLFormElement>();
   let askingSave = $state(false);
+  const saveFocus = focusReturn();
   let savingFirst = $state(false);
   function signingOut(event: SubmitEvent) {
     if (signOut.leaving || pendingSave() === null) return;
     event.preventDefault();
+    saveFocus.from(document.querySelector<HTMLElement>(`[popovertarget="${ACCOUNT}"]`));
     askingSave = true;
   }
   function leave() {
@@ -301,6 +305,7 @@
         label={T.search}
       />
       {#if shell.signedIn}
+        <ReadAloud class={control} />
         <Button
           variant="outline"
           size="sm"
@@ -401,34 +406,27 @@
   </div>
 </header>
 
-<section
-  id={MENU}
-  popover="auto"
-  aria-labelledby="{MENU}-title"
-  class="{panel} right-auto left-3 max-sm:right-2 max-sm:left-2"
->
+<NativePopover id={MENU} aria-labelledby="{MENU}-title" class="{panel} right-auto left-3 max-sm:right-2 max-sm:left-2">
   {@render panelTitle(MENU, T.more, true)}
   <ul class="flex flex-col gap-1">
     {#each shell.menu as item (item.label)}{@render soonRow(item)}{/each}
   </ul>
-</section>
+</NativePopover>
 <!-- Without script: what the phone's search button opens. -->
-<section
+<NativePopover
   id={SEARCH}
-  popover="auto"
   aria-labelledby="{SEARCH}-title"
   class="{panel} right-3 left-auto max-sm:right-2 max-sm:left-2"
 >
   {@render panelTitle(SEARCH, T.search, true)}
   <p class="px-3 pt-1 pb-3 text-sm text-muted-foreground">{T.searchSoon}</p>
-</section>
+</NativePopover>
 <SearchPalette bind:open={searching} signedIn={shell.signedIn} />
 <ShortcutsDialog bind:open={showingShortcuts} {modifier} signedIn={shell.signedIn} />
 {#if shell.chat !== null}<ChatDock bind:this={dock} origin={shell.chat} serverCount={chatUnread} />{/if}
 {#if shell.signedIn}
-  <section
+  <NativePopover
     id={CREATE}
-    popover="auto"
     aria-labelledby="{CREATE}-title"
     class="{panel} right-3 left-auto max-sm:right-2 max-sm:left-2"
   >
@@ -436,12 +434,11 @@
     <ul class="flex flex-col gap-1">
       {#each shell.create as item (item.label)}{@render soonRow(item)}{/each}
     </ul>
-  </section>
+  </NativePopover>
   {#each shell.panels as button (button.id)}
     {#if button.id === "notifications-menu"}
-      <section
+      <NativePopover
         id={button.id}
-        popover="auto"
         aria-labelledby="{button.id}-title"
         class="{panel} right-3 left-auto max-sm:right-2 max-sm:left-2"
         ontoggle={(event) => {
@@ -495,26 +492,24 @@
             <input type="hidden" name="upTo" value={newest.id} />
           </form>
         {/if}
-      </section>
+      </NativePopover>
     {:else}
-      <section
+      <NativePopover
         id={button.id}
-        popover="auto"
         aria-labelledby="{button.id}-title"
         class="{panel} right-3 left-auto max-sm:right-2 max-sm:left-2"
       >
         {@render panelTitle(button.id, button.label, true)}
         <p class="px-3 pt-1 pb-3 text-sm text-muted-foreground">{button.empty}</p>
         <ul class="flex flex-col gap-1 border-t pt-1">{@render soonRow({ label: button.all, icon: "next" })}</ul>
-      </section>
+      </NativePopover>
     {/if}
   {/each}
   <!-- Figma mobile_more: Messages first and highlighted, then Create and Notifications, then Close. -->
-  <section
+  <NativePopover
     id={ACTIONS}
-    popover="auto"
     aria-labelledby="{ACTIONS}-title"
-    class="fixed top-18 right-2 bottom-auto left-auto m-0 w-60 flex-col gap-2 rounded-lg border bg-popover p-4 text-popover-foreground shadow-md open:flex"
+    class="fixed top-18 right-2 bottom-auto left-auto w-60 gap-2 text-base"
   >
     <h2 id="{ACTIONS}-title" class="pb-1 font-semibold">{T.moreActions}</h2>
     <ul class="flex flex-col gap-1">
@@ -558,10 +553,9 @@
       {/each}
     </ul>
     <Button variant="ghost" class="h-12 w-full" popovertarget={ACTIONS} popovertargetaction="hide">{T.close}</Button>
-  </section>
-  <section
+  </NativePopover>
+  <NativePopover
     id={ACCOUNT}
-    popover="auto"
     aria-labelledby="{ACCOUNT}-title"
     class="{panel} right-3 left-auto max-sm:right-2 max-sm:left-2"
   >
@@ -603,11 +597,11 @@
         <Icon name="signout" size={20} /><span>{T.signOut}</span>
       </Button>
     </form>
-  </section>
+  </NativePopover>
 {/if}
 
 <AlertDialog.Root bind:open={askingSave}>
-  <AlertDialog.Content>
+  <AlertDialog.Content onCloseAutoFocus={saveFocus.restore}>
     <AlertDialog.Header>
       <AlertDialog.Title>Save your changes before signing out?</AlertDialog.Title>
       <AlertDialog.Description>This page has changes that are not saved yet.</AlertDialog.Description>

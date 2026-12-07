@@ -125,13 +125,13 @@ describe("sign-in limits in socket mode", () => {
     const first = await call("/login");
     expect(first.status).toBe(200);
     const cookie = attemptCookie(first);
-    expect(cookie).toMatch(/^__Host-login_attempt=[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{43}$/);
+    expect(cookie).toMatch(/^__Host-login_attempt=[A-Za-z0-9_-]{43}\.[0-9]{10}\.[A-Za-z0-9_-]{43}$/);
     expect(first.headers["cache-control"]).toBe("private, no-store");
     expect(attemptCookie(await call("/login", { cookie }))).toBeUndefined();
     // A forged value is no key: the form hands out a real one.
-    const forged = `__Host-login_attempt=${"a".repeat(43)}.${"b".repeat(43)}`;
+    const forged = `__Host-login_attempt=${"a".repeat(43)}.1800000000.${"b".repeat(43)}`;
     const minted = attemptCookie(await call("/login", { cookie: forged }));
-    expect(minted).toMatch(/^__Host-login_attempt=[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{43}$/);
+    expect(minted).toMatch(/^__Host-login_attempt=[A-Za-z0-9_-]{43}\.[0-9]{10}\.[A-Za-z0-9_-]{43}$/);
     expect(minted).not.toBe(forged);
     // Nothing else mints one.
     expect(attemptCookie(await call("/"))).toBeUndefined();

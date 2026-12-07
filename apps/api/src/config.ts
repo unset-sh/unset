@@ -20,8 +20,6 @@ import {
   withRule,
 } from "@unset-sh/server-kit";
 
-/** An image named by its digest, e.g. ghcr.io/unset-sh/staging/plugin-hello@sha256:…, or a local image id. */
-const PINNED_IMAGE = /^[a-z0-9./_-]+@sha256:[0-9a-f]{64}$|^sha256:[0-9a-f]{64}$/;
 const HOSTNAME = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
 const internalHostsHold = (config: Readonly<Record<string, unknown>>): boolean =>
   config.UNSET_ENV === "dev" ||
@@ -121,6 +119,15 @@ const chatMediaHolds = (config: Readonly<Record<string, unknown>>): boolean => {
   const set = [config.CHAT_MEDIA_URL, config.CHAT_MEDIA_ACCESS_KEY, config.CHAT_MEDIA_SECRET_KEY];
   return set.every((value) => (value === undefined) === (config.CHAT_SERVER_URL === undefined));
 };
+const pluginsHold = (config: Readonly<Record<string, unknown>>): boolean => {
+  const set = [
+    config.PLUGIN_RUNNER_URL,
+    config.PLUGIN_STORE_URL,
+    config.PLUGIN_STORE_ACCESS_KEY,
+    config.PLUGIN_STORE_SECRET_KEY,
+  ];
+  return set.every((value) => value === undefined) || set.every((value) => value !== undefined);
+};
 /** A raw Ed25519 public key, base64url: 32 bytes are 43 characters. */
 const doorPublicKey: Field<string | undefined> = { ...str({ pattern: /[A-Za-z0-9_-]{43}/ }), optional: true };
 /** Our Ozone and its moderation DID, which the picture check trusts labels from: both or neither. */
@@ -206,11 +213,14 @@ export const backendConfig = defineEntrypointConfig("backend", {
   MAIL_SMTP_URL: withRule(optionalSecretFile({ minBytes: 8 }), mailHolds),
   MAIL_FROM: withRule({ ...str({ pattern: MAIL_FROM }), optional: true } as Field<string | undefined>, mailHolds),
   /**
-   * The plugin runner (apps/plugin-runner), the one process that holds the Docker socket, and the plugin images Core
-   * offers, each pinned by digest. Unset, no plugin is offered.
+   * The plugin runner (apps/plugin-runner), the package store (RustFS bucket plugin-packages) with the API's read-only
+   * key, and the packages Core offers, each by the SHA-256 of its index. All four or none; unset, no plugin is offered.
    */
-  PLUGIN_RUNNER_URL: optionalUrl({ protocols: ["http:"] }),
-  PLUGIN_IMAGES: list(str({ pattern: PINNED_IMAGE }), { default: [] }),
+  PLUGIN_RUNNER_URL: withRule(optionalUrl({ protocols: ["http:"] }), pluginsHold),
+  PLUGIN_STORE_URL: withRule(optionalUrl({ protocols: ["http:", "https:"] }), pluginsHold),
+  PLUGIN_STORE_ACCESS_KEY: withRule(optionalSecretFile({ minBytes: 3 }), pluginsHold),
+  PLUGIN_STORE_SECRET_KEY: withRule(optionalSecretFile({ minBytes: 8 }), pluginsHold),
+  PLUGIN_PACKAGES: list(str({ pattern: /^[0-9a-f]{64}$/ }), { default: [] }),
   /** Our SearXNG (deploy/services/searxng), inside the stack. Unset, web search answers `search_unavailable`. */
   SEARXNG_URL: optionalUrl({ protocols: ["http:", "https:"] }),
   /**

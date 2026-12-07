@@ -240,7 +240,7 @@ export function confirmationRoutes({ sessions, confirmations, profiles, authoriz
           description:
             "The address replaces the member's current one once `PUT /me/security-email` takes the code, sent now " +
             "and good for ten minutes. It does not change the member's sign-in server or its email. " +
-            "`too_soon`: a code went out under a minute ago. " +
+            "`too_soon`: a code went out under a minute ago. `daily_limit`: the address had five codes for this today. " +
             `\`mail_unavailable\`: no mail server is configured; \`mail_failed\`: it did not take the message. ${GATE}`,
           tags: ["confirmation"],
         },
@@ -255,6 +255,7 @@ export function confirmationRoutes({ sessions, confirmations, profiles, authoriz
           case "passkey_required":
             return status(403, problem(403, result));
           case "too_soon":
+          case "daily_limit":
             return status(429, problem(429, result));
           case "mail_unavailable":
           case "mail_failed":
@@ -351,7 +352,8 @@ export function confirmationRoutes({ sessions, confirmations, profiles, authoriz
           summary: "Email a confirmation code to the caller's proven address",
           description:
             "Good for ten minutes and five tries; a new one replaces it. `method_missing`: no proven address. " +
-            "`too_soon`, `mail_unavailable`, `mail_failed` as on `POST /me/security-email-registrations`.",
+            "`too_soon`, `daily_limit`, `mail_unavailable`, `mail_failed` as on `POST /me/security-email-registrations`; " +
+            "the daily limit counts confirmation codes apart from codes that prove an address.",
           tags: ["confirmation"],
         },
       },
@@ -364,6 +366,7 @@ export function confirmationRoutes({ sessions, confirmations, profiles, authoriz
           case "method_missing":
             return status(403, problem(403, result));
           case "too_soon":
+          case "daily_limit":
             return status(429, problem(429, result));
           case "mail_unavailable":
           case "mail_failed":

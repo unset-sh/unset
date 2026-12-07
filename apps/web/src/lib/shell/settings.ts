@@ -43,6 +43,13 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
         icon: "bulb-on",
       },
       {
+        label: "Accessibility",
+        description: "Motion, text size, contrast and reading aloud.",
+        route: "/(app)/settings/accessibility",
+        keywords: ["reduced motion", "larger text", "contrast", "read aloud", "screen reader"],
+        icon: "tabler:text-caption",
+      },
+      {
         label: "Search defaults",
         description: "Your starting preferences for new searches.",
         route: "/(app)/settings/search",

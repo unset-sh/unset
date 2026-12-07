@@ -51,6 +51,9 @@ export function narrowed(header: string, origin: string, chatOrigin?: string): s
 export const withChatFrames = (policy: string, origin: string, chatOrigin?: string): string =>
   chatOrigin === undefined ? policy : `${policy}; frame-src ${chatOrigin} ${origin}/chat/sign-in`;
 
+/** A plugin's UI page named by its hash (routes/(app)/plugins/[name]/frame/[ui]): kept privately, never revalidated. */
+export const PLUGIN_FRAME_CACHE = "private, max-age=31536000, immutable";
+
 /**
  * A plugin's UI page. `sandbox allow-scripts` gives it an opaque origin whether framed or opened alone, so it reads no
  * cookie or storage of web's and cannot reach the page around it except by postMessage; with no connect-src, image or
@@ -65,6 +68,15 @@ export function withFrameSource(policy: string, source: string): string {
   const parts = policy.split(";").map((part) => part.trim());
   const at = parts.findIndex((part) => part.startsWith("frame-src "));
   if (at < 0) return `${policy}; frame-src ${source}`;
+  parts[at] = `${parts[at]} ${source}`;
+  return parts.join("; ");
+}
+
+/** `policy` with `source` added to its img-src, or an img-src of `source` alone when it has none. */
+export function withImageSource(policy: string, source: string): string {
+  const parts = policy.split(";").map((part) => part.trim());
+  const at = parts.findIndex((part) => part.startsWith("img-src "));
+  if (at < 0) return `${policy}; img-src ${source}`;
   parts[at] = `${parts[at]} ${source}`;
   return parts.join("; ");
 }

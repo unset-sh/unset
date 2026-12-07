@@ -115,6 +115,8 @@ export type ListedMember = { readonly did: string; readonly handle?: string };
 /** The member's preferences (GET /me/preferences); unset fields read as the lexicon's defaults. */
 export type Preferences = {
   readonly searchCategory: SearchCategory;
+  /** Whether results' pictures load straight from the sites that host them: never, on request, or always. */
+  readonly searchPictures: "never" | "click" | "always";
   readonly searchLanguage: string;
   readonly searchFreshness: SearchFilters["freshness"];
   readonly searchEnabledEngines: string[];
@@ -280,6 +282,8 @@ export type Plugin = {
   readonly title: string;
   readonly description: string;
   readonly operations: readonly string[];
+  /** The SHA-256 that names its UI page (routes/(app)/plugins/[name]/frame/[ui]). */
+  readonly ui: string;
   readonly installation?: { readonly enabled: boolean; readonly operations: readonly string[] };
 };
 /** A plugin backend's answer, or why it did not finish. */
@@ -550,7 +554,11 @@ export type Accounts = {
   ): Promise<{ ok: true } | Refusal>;
   removePlugin(token: string, name: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
   /** An installed plugin's UI page, to be served only into a sandboxed frame (routes/(app)/plugins). */
-  pluginUi(token: string, name: string, deadline: AbortSignal): Promise<{ ok: true; html: string } | Refusal>;
+  pluginUi(
+    token: string,
+    name: string,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; html: string; hash: string } | Refusal>;
   invokePlugin(
     token: string,
     name: string,

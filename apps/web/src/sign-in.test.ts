@@ -990,6 +990,30 @@ describe("the app shell", () => {
     expect(browser.jar.get("__Host-theme")).toBe("light");
   });
 
+  test("accessibility_saves_its_choices_in_this_browser_and_every_signed_in_page_follows_them", async () => {
+    const browser = await signedIn();
+    expect((await browser.call("/settings/accessibility")).body).toMatch(/id="text-default"[^>]*checked/);
+    const saved = await browser.call("/settings/accessibility", {
+      form: { textSize: "text-larger", reduceMotion: "on", moreContrast: "on" },
+    });
+    expect(saved.status).toBe(200);
+    expect(browser.jar.get("__Host-access")).toBe("reduce-motion.text-larger.more-contrast");
+    expect(String(saved.headers["set-cookie"])).toMatch(
+      /__Host-access=[^;]+; Max-Age=31536000; Path=\/; HttpOnly; Secure/,
+    );
+    expect((await browser.call("/home")).body).toMatch(
+      /<html [^>]*data-access="reduce-motion text-larger more-contrast"/,
+    );
+    expect((await browser.call("/legal/terms")).body).toContain('data-access=""');
+    const refused = await browser.call("/settings/accessibility", { form: { textSize: "huge" } });
+    expect(refused.status).toBe(400);
+    expect(browser.jar.get("__Host-access")).toBe("reduce-motion.text-larger.more-contrast");
+    await browser.call("/settings/accessibility", { form: { textSize: "default" } });
+    expect(browser.jar.get("__Host-access")).toBeUndefined();
+    browser.jar.set("__Host-access", "reduce-motion.evil");
+    expect((await browser.call("/home")).body).toContain('data-access=""');
+  });
+
   test("the_bell_lists_the_inbox_and_the_notifications_page_marks_it_seen", async () => {
     const id = "00000000-0000-4000-8000-000000000001";
     state.notifications = [{ id, reason: "sign_in", topic: null, sentAt: "2026-11-28T06:30:25.000Z", seen: false }];
@@ -1020,7 +1044,8 @@ describe("the app shell", () => {
     expect(home.body).toContain("Notifications could not be loaded right now.");
     const inbox = await browser.call("/notifications");
     expect(inbox.status).toBe(200);
-    expect(inbox.body).toContain("Your notifications could not be loaded right now.");
+    expect(inbox.body).toContain("Your notifications could not be loaded");
+    expect(inbox.body).toContain("Try again");
   });
 
   test("after_signing_out_the_shell_is_a_visitor's", async () => {

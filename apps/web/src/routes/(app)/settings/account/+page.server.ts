@@ -3,8 +3,8 @@
 // their unset.sh account once they typed their handle (or DID) to confirm; backend erases what unset.sh keeps and ends
 // its grant, and this browser's cookie goes with it. With `records=delete` it first deletes what Unset saved on their
 // PDS, which only works while the grant lasts. A member with
-// a passkey confirms it first (`passkey_required`): the page's script runs that step and sends the form again.
-// Without a passkey it is a plain form action, so it works with no script.
+// a way to confirm uses it first (`passkey_required`): the page's script runs that step and sends the form again, and
+// without script the page shows the code forms (confirmCodeSend, codeCheck), so it works with no script either.
 import { type Cookies, fail, redirect } from "@sveltejs/kit";
 import { confirmsDeletion, type ShownAccount } from "#lib/account/confirm-delete.ts";
 import { ERROR_CODES, type ErrorCode, messageOf } from "#lib/errors/index.ts";

@@ -105,6 +105,51 @@ describe("graph routes", () => {
     expect(asked).toEqual([`block ${OTHER}`, `unblock ${OTHER}`, `mute true ${OTHER}`, `mute false ${OTHER}`]);
   });
 
+  test("People I choose lists, adds and drops for the caller, and refuses a blocked account or a full list", async () => {
+    const calls: unknown[] = [];
+    const answer: { current: { ok: true; value: undefined } | { ok: false; failure: string } } = {
+      current: { ok: true, value: undefined },
+    };
+    const graph = {
+      chosen: async () => ({ ok: true, value: [OTHER] }),
+      choose: async (...args: unknown[]) => (calls.push(args), answer.current),
+    } as never;
+    const app = internalApi(testDeps({ sessions: signedIn, authorizer: allowed, graph }));
+    expect(await (await app.handle(new Request("http://backend/me/chosen"))).json()).toEqual({ members: [OTHER] });
+    expect((await app.handle(send("PUT", `/me/chosen/${OTHER}`))).status).toBe(200);
+    expect((await app.handle(send("DELETE", `/me/chosen/${OTHER}`))).status).toBe(200);
+    expect(calls).toEqual([
+      [ME, OTHER, true],
+      [ME, OTHER, false],
+    ]);
+    const refused = async (failure: string) => {
+      answer.current = { ok: false, failure };
+      const response = await app.handle(send("PUT", `/me/chosen/${OTHER}`));
+      return [response.status, ((await response.json()) as { code: string }).code];
+    };
+    expect(await refused("blocked")).toEqual([403, "blocked"]);
+    expect(await refused("chosen_full")).toEqual([409, "chosen_full"]);
+    expect(await refused("self")).toEqual([400, "self"]);
+  });
+
+  test("People I choose refuses a caller with no session, or one the authorizer denies or cannot answer", async () => {
+    const choose = () => {
+      throw new Error("not reached");
+    };
+    const graph = { chosen: choose, choose } as never;
+    const signedOut = internalApi(testDeps({ sessions: { current: async () => null }, authorizer: allowed, graph }));
+    expect((await signedOut.handle(send("PUT", `/me/chosen/${OTHER}`))).status).toBe(401);
+    expect((await signedOut.handle(new Request("http://backend/me/chosen"))).status).toBe(401);
+    const denied = internalApi(
+      testDeps({ sessions: signedIn, authorizer: { may: async () => "deny" as const }, graph }),
+    );
+    expect((await denied.handle(send("PUT", `/me/chosen/${OTHER}`))).status).toBe(403);
+    const down = internalApi(
+      testDeps({ sessions: signedIn, authorizer: { may: async () => "unavailable" as const }, graph }),
+    );
+    expect((await down.handle(send("DELETE", `/me/chosen/${OTHER}`))).status).toBe(503);
+  });
+
   test("the accounts the caller blocked and muted come back named", async () => {
     const app = internalApi(
       testDeps({

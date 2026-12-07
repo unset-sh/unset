@@ -71,6 +71,7 @@ const CONFIRM = {
   code_expired: "security.code_expired",
   locked: "security.locked",
   too_soon: "security.too_soon",
+  daily_limit: "security.daily_limit",
   not_found: "security.not_found",
   already_set: "security.already_set",
   method_missing: "security.method_missing",

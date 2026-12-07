@@ -54,6 +54,13 @@
     ].filter((name) => !data.capabilities?.engines.some((engine) => engine.name === name && engine.available)),
   );
   const focus: Attachment<HTMLElement> = (node) => node.focus();
+  const PICTURE_CHOICES = [
+    { value: "never", label: "Never", description: "Results show no pictures from other sites." },
+    { value: "click", label: "Click to load", description: "Each results page offers to show its pictures." },
+    { value: "always", label: "Always", description: "Results show pictures as soon as they load." },
+  ] as const;
+  const row =
+    "flex min-h-12 cursor-pointer items-center gap-3 rounded-lg border px-4 py-3 has-checked:border-foreground has-focus-visible:ring-2 has-focus-visible:ring-ring";
 </script>
 
 <svelte:head><title>Search settings · Unset</title></svelte:head>
@@ -251,3 +258,47 @@
       </p>{/if}
   </Card.Content>
 </Card.Root>
+{#if data.preferences}
+  <Card.Root class="mt-6">
+    <Card.Header>
+      <Card.Title><h2>Pictures in results</h2></Card.Title>
+      <Card.Description
+        >Pictures in search results come from the sites that host them, so loading one tells that site your address and
+        that you saw it.</Card.Description
+      >
+    </Card.Header>
+    <Card.Content>
+      <form method="POST" action="?/pictures" class="grid gap-6">
+        <input type="hidden" name="searchPicturesWas" value={data.preferences.searchPictures} />
+        <fieldset class="m-0 grid gap-3 border-0 p-0">
+          <legend class="mb-3 text-sm font-medium">Load pictures from other sites</legend>
+          {#each PICTURE_CHOICES as choice (choice.value)}
+            <label class={row}>
+              <input
+                type="radio"
+                name="searchPictures"
+                value={choice.value}
+                checked={data.preferences.searchPictures === choice.value}
+                class="size-5 shrink-0 accent-foreground"
+              />
+              <span class="grid gap-0.5"
+                ><span class="font-medium">{choice.label}</span><span class="text-sm text-muted-foreground"
+                  >{choice.description}</span
+                ></span
+              >
+            </label>
+          {/each}
+        </fieldset>
+        {#if form && "picturesError" in form && form.picturesError}<Alert.Root
+            variant="destructive"
+            tabindex={-1}
+            {@attach focus}><Alert.Description>{form.picturesError}</Alert.Description></Alert.Root
+          >{/if}
+        <div><Button type="submit">Save</Button></div>
+        {#if form && "picturesSaved" in form}<p role="status" tabindex="-1" {@attach focus}>
+            Picture setting saved.
+          </p>{/if}
+      </form>
+    </Card.Content>
+  </Card.Root>
+{/if}

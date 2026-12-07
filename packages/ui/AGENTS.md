@@ -12,6 +12,9 @@ Use `design-system-engineer` for a change here, through the [specialist guide](.
 - Every file under `src/lib/components/ui/`, `src/lib/components/icon-placeholder/` and `src/lib/utils.ts` is brand's
   gallery file at the tag in `source.json`, with `components.json`'s import rewrites; `source.test.ts` checks each
   hash. A component changes by copying a newer pinned version and its hash, never by editing it here.
+- `src/lib/components/native-popover/` is brand's no-script popover (`packages/brand/site/gallery/src/lib/components/native-popover/`),
+  the one exception to Bits UI's script-driven Popover (Alex, 2026-12-07). Its test keeps it brand's bytes with the
+  `#lib/utils.js` rewrite; change it in brand and copy it again. Use it only where a panel must open with no script.
 - Apps import the packaged `dist/` (`exports` with `types` and `svelte`), which `svelte-package` writes and git ignores.
   Build it with `bun run --filter @unset-sh/ui build` before web's or chat's check, never from their own scripts:
   parallel builds share one temporary folder.

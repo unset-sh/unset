@@ -21,6 +21,7 @@
   import { enhance } from "$app/forms";
   import { onMount } from "svelte";
   import { page } from "$app/state";
+  import { focusReturn } from "#lib/components/confirm/focus-return.ts";
   import type { ActionResult, SubmitFunction } from "$app/forms";
   import type { PageProps } from "./$types";
 
@@ -117,6 +118,7 @@
   // acts only on the passkey it was opened for, sent as `id` (also after the passkey step), and closes once the
   // answer is in, so a second click can never reach another row.
   let removing = $state<{ id: string; name: string; chat?: true } | null>(null);
+  const removeFocus = focusReturn();
   let sending = $state(false);
   let removeForm = $state<HTMLFormElement>();
   let removeChatForm = $state<HTMLFormElement>();
@@ -223,6 +225,7 @@
                     disabled={sending}
                     onclick={(event: MouseEvent) => {
                       event.preventDefault();
+                      removeFocus.from(event.currentTarget as HTMLElement);
                       removing = { id: passkey.id, name: passkey.name ?? passkey.provider ?? "Passkey" };
                     }}
                   />
@@ -316,6 +319,7 @@
                     disabled={sending}
                     onclick={(event: MouseEvent) => {
                       event.preventDefault();
+                      removeFocus.from(event.currentTarget as HTMLElement);
                       removing = {
                         id: passkey.id,
                         name: `the chat passkey added ${moment(passkey.createdAt)}`,
@@ -442,7 +446,7 @@
   open={removing !== null && !confirming}
   onOpenChange={(open) => !open && !sending && (removing = null)}
 >
-  <AlertDialog.Content>
+  <AlertDialog.Content onCloseAutoFocus={removeFocus.restore}>
     <AlertDialog.Header>
       <AlertDialog.Title>Remove {removing?.name ?? "this passkey"}?</AlertDialog.Title>
       <AlertDialog.Description>

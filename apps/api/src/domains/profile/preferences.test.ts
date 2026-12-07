@@ -15,6 +15,7 @@ describe("preferences", () => {
       searchFreshness: "anytime",
       searchSafeSearch: 1,
       embeds: "click",
+      searchPictures: "never",
     });
   });
 
@@ -22,6 +23,12 @@ describe("preferences", () => {
     expect(readPreferences({ embeds: "always" }).embeds).toBe("always");
     expect(readPreferences({ embeds: "never" }).embeds).toBe("never");
     expect(readPreferences({ embeds: "sometimes" }).embeds).toBe("click");
+  });
+
+  test("search pictures stay off unless the member chose otherwise", () => {
+    expect(readPreferences({ searchPictures: "click" }).searchPictures).toBe("click");
+    expect(readPreferences({ searchPictures: "always" }).searchPictures).toBe("always");
+    expect(readPreferences({ searchPictures: "sometimes" }).searchPictures).toBe("never");
   });
 
   test("an unknown value reads as the narrowest choice", () => {

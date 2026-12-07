@@ -1,7 +1,8 @@
-// Plugins: a package of one name and exact version, its UI and backend in one image, that Core runs for one member's
+// Plugins: a package of one name and exact version, its UI and backend stored by hash, that Core runs for one member's
 // installation of it. The plugin reaches Core only through `broker`, which answers each operation after three checks:
 // the installation record (the authority) is enabled and holds the operation; OpenFGA's projection of it agrees; and
 // the member may do it on the resource. Nothing the plugin sends names who it acts for.
+import type { OperationResult, RunOutcome } from "@unset-sh/plugin-sdk";
 import type { Authorizer, Decision, PluginOperation } from "../authz/index.ts";
 import { type Did, parseDid } from "../identity/index.ts";
 
@@ -79,28 +80,60 @@ export type InstallationProjection = {
   project(did: Did, plugin: string, state: InstallationState | null): Promise<void>;
 };
 
-/** A plugin Core offers: its image, pinned by digest, and the manifest read from that image. */
-export type CatalogEntry = { readonly image: string; readonly manifest: Manifest };
+/** A SHA-256, lowercase hex: a package is named by its index's, and each of its files by its own. */
+export const HASH = /^[0-9a-f]{64}$/;
+
+/**
+ * A plugin Core offers: its package (PLUGIN_PACKAGES), the manifest read from it, and the hashes of the backend and UI
+ * files the manifest names, so the manifest and the code it describes are one artifact.
+ */
+export type CatalogEntry = {
+  readonly package: string;
+  readonly manifest: Manifest;
+  readonly backend: string;
+  readonly ui: string;
+};
 export type PluginCatalog = { list(): Promise<readonly CatalogEntry[]> };
 
-export type OperationResult =
-  | { readonly ok: true; readonly value: unknown }
-  | { readonly ok: false; readonly error: "undeclared" | "invalid" | "denied" | "unavailable" };
+const FILE = /^[a-z0-9-]+(\/[a-z0-9-]+)*\.(js|html|json)$/;
 
-export type RunOutcome =
-  | { readonly ok: true; readonly value: unknown }
-  | { readonly ok: false; readonly error: "failed" | "timeout" | "cancelled" | "crashed" | "protocol" | "unavailable" };
+/**
+ * A package's index, `{"files":{"<path>":"<sha256>"}}`, as the file paths and their hashes; null when it is not one.
+ * deploy/services/plugin-store/publish.ts writes it.
+ */
+export const parsePackageIndex = (text: string): ReadonlyMap<string, string> | null => {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  const files = typeof raw === "object" && raw !== null ? (raw as { files?: unknown }).files : undefined;
+  if (typeof files !== "object" || files === null || Array.isArray(files)) return null;
+  const entries = Object.entries(files);
+  if (
+    entries.length > 64 ||
+    !entries.every(([path, hash]) => FILE.test(path) && typeof hash === "string" && HASH.test(hash))
+  )
+    return null;
+  return new Map(entries as [string, string][]);
+};
+
+/** Where package files are stored (adapters/plugin-store), each by the SHA-256 of its bytes. */
+export type PackageStore = {
+  /** The file whose SHA-256 is `hash`, checked against it; null when missing, too large or not that content. */
+  file(hash: string): Promise<string | null>;
+};
 
 /** Where plugins run (adapters/plugin-runner): never in the API's own process or with its credentials. */
 export type PluginRunner = {
+  /** Runs `module`, the plugin's bundled backend, once; `plugin` names the package, whose runs share a process. */
   run(
-    image: string,
-    manifest: Manifest,
+    plugin: string,
+    module: string,
     input: unknown,
     broker: (operation: unknown, input: unknown) => Promise<OperationResult>,
   ): Promise<RunOutcome>;
-  /** A file of the package, read from the image without running it; null when it is missing or too large. */
-  file(image: string, path: string): Promise<string | null>;
 };
 
 /** What Core does for each operation once every check allows; the member is the installation's. */
@@ -154,12 +187,15 @@ export const broker =
 
 export type PluginPorts = {
   readonly catalog: PluginCatalog;
+  readonly packages: PackageStore;
   readonly store: InstallationStore;
   readonly projection: InstallationProjection;
   readonly runner: PluginRunner;
   readonly authorizer: Authorizer;
   readonly core: CoreOperations;
 };
+
+export type { OperationResult, RunOutcome };
 
 export type PluginListing = CatalogEntry & { readonly installation: InstallationState | null };
 type Unknown = { readonly ok: false; readonly reason: "unknown" };
@@ -217,10 +253,11 @@ export function createPlugins(ports: PluginPorts) {
       }
     },
 
-    /** The plugin's UI page, for a member who has it enabled; null otherwise. */
-    async ui(did: Did, name: string): Promise<string | null> {
+    /** The plugin's UI page and its hash, for a member who has it enabled; null otherwise. */
+    async ui(did: Did, name: string): Promise<{ readonly html: string; readonly hash: string } | null> {
       const found = await installed(did, name);
-      return found === undefined ? null : ports.runner.file(found.image, found.manifest.ui);
+      const html = found === undefined ? null : await ports.packages.file(found.ui);
+      return found === undefined || html === null ? null : { html, hash: found.ui };
     },
 
     /** The plugin's answer, or null when the caller has no enabled installation of it. */
@@ -231,8 +268,10 @@ export function createPlugins(ports: PluginPorts) {
       if (mine >= MAX_RUNS_PER_MEMBER) return { ok: false, error: "unavailable" };
       running.set(did, mine + 1);
       try {
+        const module = await ports.packages.file(found.backend);
+        if (module === null) return { ok: false, error: "unavailable" };
         const answer = broker(did, found.manifest, ports.authorizer, ports.store, ports.core);
-        return await ports.runner.run(found.image, found.manifest, input, answer);
+        return await ports.runner.run(found.package, module, input, answer);
       } finally {
         const left = (running.get(did) ?? 1) - 1;
         if (left === 0) running.delete(did);

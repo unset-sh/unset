@@ -1,0 +1,32 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"],
+  "baseBranchPatterns": ["staging"],
+  "enabledManagers": ["custom.regex"],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "The tooling commit the image-staging callers pin and Deploy to Staging verifies as the signer",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/image-staging-.+\\.yml$/",
+        "/^\\.github/workflows/deploy-staging\\.yml$/",
+        "/^deploy/environments/staging/README\\.md$/"
+      ],
+      "matchStrings": [
+        "unset-sh/tooling/\\.github/workflows/image-staging\\.yml@(?<currentDigest>[0-9a-f]{40})",
+        "--signer-digest (?<currentDigest>[0-9a-f]{40})"
+      ],
+      "depNameTemplate": "unset-sh/tooling image-staging",
+      "packageNameTemplate": "https://github.com/unset-sh/tooling",
+      "datasourceTemplate": "git-refs",
+      "currentValueTemplate": "main"
+    }
+  ],
+  "packageRules": [
+    {
+      "matchDepNames": ["unset-sh/tooling image-staging"],
+      "groupName": "tooling image-staging signer",
+      "commitMessageTopic": "the tooling image-staging pin and signer digest"
+    }
+  ]
+}

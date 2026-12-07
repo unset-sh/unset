@@ -1,18 +1,19 @@
 <!--
   A visitor's "More" menu on someone's page: mute or unmute, block (after a confirmation) or unblock, and report to
   unset's moderators. Each posts a form to the page, which shows the new state. Blocks and mutes are private: the other
-  member is not told. Bits UI owns the menu's and dialogs' keyboard, focus and ARIA.
+  member is not told. Bits UI owns the menu's and dialogs' keyboard, focus and ARIA; focus returns to More after each.
 -->
 <script lang="ts">
   import { enhance } from "$app/forms";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
-  import * as AlertDialog from "@unset-sh/ui/components/ui/alert-dialog/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Dialog from "@unset-sh/ui/components/ui/dialog/index.js";
   import * as DropdownMenu from "@unset-sh/ui/components/ui/dropdown-menu/index.js";
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
   import * as RadioGroup from "@unset-sh/ui/components/ui/radio-group/index.js";
   import { Textarea } from "@unset-sh/ui/components/ui/textarea/index.js";
+  import ConfirmAction from "#lib/components/confirm/confirm-action.svelte";
+  import { focusReturn } from "#lib/components/confirm/focus-return.ts";
   import IconButton from "#lib/components/icon-button.svelte";
   import { keepFocus } from "#lib/components/keep-focus.ts";
   import { REPORT_REASONS } from "#lib/profile/report.ts";
@@ -27,8 +28,10 @@
 
   let muteForm = $state<HTMLFormElement>();
   let unblockForm = $state<HTMLFormElement>();
-  let blocking = $state(false);
+  let blocking = $state<ConfirmAction>();
+  let moreButton = $state<HTMLElement | null>(null);
   let reporting = $state(false);
+  const reportFocus = focusReturn();
   let sending = $state(false);
 </script>
 
@@ -44,7 +47,7 @@
 <DropdownMenu.Root>
   <DropdownMenu.Trigger>
     {#snippet child({ props })}
-      <IconButton {...props} type="button" variant="ghost" icon="more" label="More for {name}" />
+      <IconButton {...props} bind:ref={moreButton} type="button" variant="ghost" icon="more" label="More for {name}" />
     {/snippet}
   </DropdownMenu.Trigger>
   <DropdownMenu.Content class="w-56" align="end" collisionPadding={8}>
@@ -53,44 +56,32 @@
         <Icon name={muted ? "tabler:volume" : "tabler:volume-off"} size={16} />{muted ? "Unmute" : "Mute"}
       </DropdownMenu.Item>
     {/if}
-    <DropdownMenu.Item onSelect={() => (blocked ? unblockForm?.requestSubmit() : (blocking = true))}>
+    <DropdownMenu.Item onSelect={() => (blocked ? unblockForm?.requestSubmit() : blocking?.openFrom(moreButton))}>
       <Icon name="tabler:user-x" size={16} />{blocked ? "Unblock" : "Block"}
     </DropdownMenu.Item>
     <DropdownMenu.Separator />
-    <DropdownMenu.Item variant="destructive" onSelect={() => (reporting = true)}>
+    <DropdownMenu.Item variant="destructive" onSelect={() => (reportFocus.from(moreButton), (reporting = true))}>
       <Icon name="warning" size={16} />Report
     </DropdownMenu.Item>
   </DropdownMenu.Content>
 </DropdownMenu.Root>
 
-<AlertDialog.Root bind:open={blocking}>
-  <AlertDialog.Content>
-    <form
-      method="POST"
-      action="?/block"
-      use:enhance={() =>
-        async ({ update }) => ((blocking = false), await update())}
-    >
-      <input type="hidden" name="did" value={did} />
-      <input type="hidden" name="on" value="1" />
-      <AlertDialog.Header>
-        <AlertDialog.Title>Block {name}?</AlertDialog.Title>
-        <AlertDialog.Description>
-          You stop following each other and stop being friends, and they can't send you requests or see your pages for
-          followers, friends or close friends. You won't see them on unset. They aren't told. Your public page stays
-          public.
-        </AlertDialog.Description>
-      </AlertDialog.Header>
-      <AlertDialog.Footer class="mt-4">
-        <AlertDialog.Cancel type="button">Cancel</AlertDialog.Cancel>
-        <Button type="submit" variant="destructive">Block</Button>
-      </AlertDialog.Footer>
-    </form>
-  </AlertDialog.Content>
-</AlertDialog.Root>
+<ConfirmAction
+  bind:this={blocking}
+  key="block"
+  action="?/block"
+  title="Block {name}?"
+  description="You stop following each other and stop being friends, and they can't send you requests or see your pages for followers, friends or close friends. You won't see them on unset. They aren't told. Your public page stays public."
+  confirmLabel="Block"
+>
+  {#snippet fields()}
+    <input type="hidden" name="did" value={did} />
+    <input type="hidden" name="on" value="1" />
+  {/snippet}
+</ConfirmAction>
 
 <Dialog.Root bind:open={reporting}>
-  <Dialog.Content class="sm:max-w-md">
+  <Dialog.Content class="sm:max-w-md" onCloseAutoFocus={reportFocus.restore}>
     <form
       method="POST"
       action="?/report"

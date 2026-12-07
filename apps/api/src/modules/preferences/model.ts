@@ -1,6 +1,6 @@
 // The preferences routes' request and response schemas (lexicons/sh/unset/actor/preferences.json).
 import { t } from "elysia";
-import { AUDIENCES, EMBEDS } from "../../domains/profile/preferences.ts";
+import { AUDIENCES, EMBEDS, SEARCH_PICTURES } from "../../domains/profile/preferences.ts";
 import { Problem } from "../../server/problem.ts";
 import { closed } from "../../server/schema.ts";
 
@@ -43,6 +43,7 @@ const fields = {
   searchFreshness: t.UnionEnum(["anytime", "day", "week", "month", "year"]),
   searchSafeSearch: t.Union([t.Literal(0), t.Literal(1), t.Literal(2)]),
   embeds: t.UnionEnum(EMBEDS),
+  searchPictures: t.UnionEnum(SEARCH_PICTURES),
 };
 
 export const PreferencesBody = closed(fields);
