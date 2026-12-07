@@ -173,6 +173,7 @@ describe("search page load", () => {
     expect(explicit).toMatchObject({
       category: "web",
       filters: { language: "default", freshness: "anytime", safeSearch: 0 },
+      savedFilters: { language: "fr", freshness: "month", safeSearch: 2 },
     });
   });
   test("preference failures block retrieval even for a complete explicit URL", async () => {

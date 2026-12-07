@@ -37,6 +37,7 @@ export const load: PageServerLoad = async ({ url, locals, cookies }) => {
     filterCapabilities: null as SearchCapabilities | null,
     filterError: null as string | null,
     defaultEngines: [] as string[],
+    savedFilters: { ...NEUTRAL_SEARCH_FILTERS },
   };
   if (locals.member === undefined) return { ...state, results: null, error: null };
   const preferences = await searchPreferences(locals.member, locals.deadline, cookies);
@@ -75,6 +76,11 @@ export const load: PageServerLoad = async ({ url, locals, cookies }) => {
     mediaAvailable: capabilities.media,
     filterCapabilities: capabilities,
     defaultEngines,
+    savedFilters: {
+      language: saved.searchLanguage,
+      freshness: saved.searchFreshness,
+      safeSearch: saved.searchSafeSearch,
+    },
   };
   if (capabilities.categories.length === 0)
     return { ...available, results: null, error: messageOf("search.unavailable") };
