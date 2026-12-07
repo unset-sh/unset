@@ -397,7 +397,8 @@ services:
       TAP_RELAY_URL: http://pds:2583
       TAP_PLC_URL: https://plc.directory
       TAP_COLLECTION_FILTERS: sh.unset.*
-      TAP_SIGNAL_COLLECTION: sh.unset.actor.profile
+      # The relay is the one PDS, which has no listReposByCollection, so enumerate every repo it hosts.
+      TAP_FULL_NETWORK: "true"
     volumes: [tap-data:/data]
     networks: [index, pds, egress]
     depends_on:

@@ -1105,9 +1105,9 @@ services:
     environment:
       TAP_COLLECTION_FILTERS: sh.unset.*
       TAP_DATABASE_URL: sqlite:///data/tap.db
+      TAP_FULL_NETWORK: "true"
       TAP_PLC_URL: https://plc.directory
       TAP_RELAY_URL: http://pds:2583
-      TAP_SIGNAL_COLLECTION: sh.unset.actor.profile
     image: ghcr.io/bluesky-social/indigo/tap@sha256:5e20bfe416d29fcd215ed8bf99f10b2ab825a6de4e5599846dd33967ade2abeb
     logging:
       driver: local
