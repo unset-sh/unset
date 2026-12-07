@@ -1,6 +1,7 @@
 // Members' plugin installations (migration 20261207052731_plugin_installation), as `backend`: the authority the plugin
 // broker reads on every call. Each statement names one member's DID, the caller's own.
-import { type InstallationState, type InstallationStore, isOperation } from "../../domains/plugins/index.ts";
+import { isOperation } from "@unset-sh/plugin-contract";
+import type { InstallationState, InstallationStore } from "../../domains/plugins/index.ts";
 import type { Pool } from "./pool.ts";
 
 type Row = { plugin: string; enabled: boolean; operations: string[] };

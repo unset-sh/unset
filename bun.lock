@@ -42,6 +42,7 @@
         "@unset-sh/db": "workspace:*",
         "@unset-sh/lexicons": "workspace:*",
         "@unset-sh/picture-metadata": "workspace:*",
+        "@unset-sh/plugin-contract": "workspace:*",
         "@unset-sh/plugin-sdk": "workspace:*",
         "@unset-sh/rendering": "workspace:*",
         "@unset-sh/seal": "workspace:*",
@@ -282,6 +283,13 @@
     },
     "packages/picture-metadata": {
       "name": "@unset-sh/picture-metadata",
+      "devDependencies": {
+        "@types/bun": "catalog:",
+        "typescript": "catalog:",
+      },
+    },
+    "packages/plugin-contract": {
+      "name": "@unset-sh/plugin-contract",
       "devDependencies": {
         "@types/bun": "catalog:",
         "typescript": "catalog:",
@@ -1263,6 +1271,8 @@
     "@unset-sh/lexicons": ["@unset-sh/lexicons@workspace:packages/lex"],
 
     "@unset-sh/picture-metadata": ["@unset-sh/picture-metadata@workspace:packages/picture-metadata"],
+
+    "@unset-sh/plugin-contract": ["@unset-sh/plugin-contract@workspace:packages/plugin-contract"],
 
     "@unset-sh/plugin-runner": ["@unset-sh/plugin-runner@workspace:apps/plugin-runner"],
 

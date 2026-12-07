@@ -3,7 +3,8 @@
 import { describe, expect, test } from "bun:test";
 import type { Decision } from "../../domains/authz/index.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
-import { createPlugins, type InstallationState, type Manifest } from "../../domains/plugins/index.ts";
+import type { Manifest } from "@unset-sh/plugin-contract";
+import { createPlugins, type InstallationState } from "../../domains/plugins/index.ts";
 import { internalApi } from "../../server/internal-api.ts";
 import { testDeps } from "../../server/test-deps.ts";
 

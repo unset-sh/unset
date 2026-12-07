@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import type { Manifest } from "@unset-sh/plugin-contract";
 import { type Did, parseDid } from "../identity/index.ts";
 import {
   MAX_CALLS,
   createPlugins,
   MAX_RUNS_PER_MEMBER,
-  type Manifest,
   type PluginPorts,
   RUN_GRACE_MS,
   type RunOutcome,
