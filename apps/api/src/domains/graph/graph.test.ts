@@ -352,6 +352,26 @@ describe("blocks and mutes", () => {
     expect(repo.size).toBe(0);
   });
 
+  test("a public list whose clear failed is cleared on the next reconcile", async () => {
+    const { graph, own, repo, ports } = world();
+    const prefer = (on: boolean) =>
+      own.set(`${A} sh.unset.actor.preferences self`, { publicFollows: on, publicFriends: on });
+    await graph.ask(A, B, "follow");
+    prefer(true);
+    await graph.publish(A);
+    expect(repo.size).toBe(1);
+    const published = ports.published as { remove: NonNullable<typeof ports.published>["remove"] };
+    const remove = published.remove;
+    published.remove = async () => ({ ok: false, failure: "pds_unreachable" });
+    prefer(false);
+    expect(await graph.publish(A)).toEqual({ ok: false, failure: "pds_unreachable" });
+    expect(await graph.reconcile(A)).toEqual({ ok: false, failure: "pds_unreachable" });
+    expect(repo.size).toBe(1);
+    published.remove = remove;
+    expect((await graph.reconcile(A)).ok).toBe(true);
+    expect(repo.size).toBe(0);
+  });
+
   test("no one blocks or mutes themself", async () => {
     const { graph } = world();
     expect(await graph.block(A, A)).toEqual({ ok: false, failure: "self" });
