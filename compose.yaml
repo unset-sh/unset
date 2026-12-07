@@ -105,6 +105,11 @@ configs:
         per_issuer: { per_second: 100, burst_count: 100 }
       rc_joins: { local: { per_second: 100, burst_count: 100 } }
       rc_message: { per_second: 100, burst_count: 100 }
+      # Every test signs in from this one address.
+      rc_login:
+        address: { per_second: 100, burst_count: 1000 }
+        account: { per_second: 0.1, burst_count: 30 }
+        failed_attempts: { per_second: 1000, burst_count: 100000 }
   chat_ticket_public_key:
     content: iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w
   chat_door_public_key:

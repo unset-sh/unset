@@ -328,6 +328,30 @@ describe("user-interactive auth", () => {
     expect((await call("GET", "/account/whoami", undefined, me.token)).status).toBe(200);
   });
 
+  test("a reset or force_reset ticket opens no other member's reset session", async () => {
+    const mine = await uploaded();
+    const theirs = await uploaded();
+    const force = async (localpart: string, session: unknown) =>
+      forceResetAuth(localpart, session, await forceResetTicket(localpart));
+    // My tickets, sent with their request for their session.
+    expect(await theirs.attempt(await resetAuth(mine.me.localpart, theirs.session))).toBe(401);
+    expect(await theirs.attempt(await force(mine.me.localpart, theirs.session))).toBe(401);
+    // My tickets naming their session, sent with my own request.
+    const upload = (auth: object) =>
+      call("POST", "/keys/device_signing/upload", { master_key: masterKey(mine.me.userId), auth }, mine.me.token);
+    expect((await upload(await resetAuth(mine.me.localpart, theirs.session))).status).toBe(401);
+    expect((await upload(await force(mine.me.localpart, theirs.session))).status).toBe(401);
+    // Nor at /login.
+    for (const auth of [
+      await resetAuth(mine.me.localpart, theirs.session),
+      await force(mine.me.localpart, theirs.session),
+    ])
+      expect(outcome(await login({ ...auth, device_id: newDeviceId() }))).toEqual(refused);
+    // Each session still passes with its own member's ticket.
+    expect(await theirs.attempt(await resetAuth(theirs.me.localpart, theirs.session))).toBe(200);
+    expect(await mine.attempt(await force(mine.me.localpart, mine.session))).toBe(200);
+  });
+
   test("the API's server sign-in passes no user-interactive auth for its own device either", async () => {
     const localpart = newLocalpart();
     const answer = await serverSignIn(SYNAPSE, localpart);
