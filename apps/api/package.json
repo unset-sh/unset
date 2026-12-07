@@ -47,6 +47,7 @@
     "@unset-sh/db": "workspace:*",
     "@unset-sh/lexicons": "workspace:*",
     "@unset-sh/picture-metadata": "workspace:*",
+    "@unset-sh/plugin-sdk": "workspace:*",
     "@unset-sh/rendering": "workspace:*",
     "@unset-sh/seal": "workspace:*",
     "@unset-sh/server-kit": "workspace:*",

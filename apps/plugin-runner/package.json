@@ -7,12 +7,15 @@
   "type": "module",
   "scripts": {
     "start": "bun src/main.ts",
-    "typecheck": "tsc -p tsconfig.json && tsc -p ../../packages/plugin-sdk && tsc -p ../plugin-hello",
+    "typecheck": "tsc -p tsconfig.json && tsc -p ../plugin-hello",
     "test": "bun test",
     "check": "bun run typecheck && bun run test"
   },
   "devDependencies": {
     "@types/bun": "catalog:",
     "typescript": "7.0.2"
+  },
+  "dependencies": {
+    "@unset-sh/plugin-sdk": "workspace:*"
   }
 }

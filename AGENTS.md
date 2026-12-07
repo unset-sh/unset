@@ -94,6 +94,7 @@ with [writing-for-agents](.agents/skills/writing-for-agents/SKILL.md).
 | [packages/db](packages/db/AGENTS.md)                             | Shared Drizzle schema and database helpers                              |
 | [packages/lex](packages/lex/AGENTS.md)                           | `sh.unset.*` schemas and generated AT Protocol code                     |
 | [packages/picture-metadata](packages/picture-metadata/AGENTS.md) | Stripping a picture's metadata on the device before upload              |
+| [packages/plugin-sdk](packages/plugin-sdk/AGENTS.md)             | What a plugin's backend is given, and how a run ends                    |
 | [packages/brand](packages/brand/AGENTS.md)                       | Visual contract, assets, guide and component gallery                    |
 | [packages/rendering](packages/rendering/AGENTS.md)               | Deterministic images and embeds                                         |
 | [packages/seal](packages/seal/AGENTS.md)                         | Sealing stored secrets to their column and row                          |

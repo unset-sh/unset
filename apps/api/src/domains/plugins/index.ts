@@ -2,6 +2,7 @@
 // installation of it. The plugin reaches Core only through `broker`, which answers each operation after three checks:
 // the installation record (the authority) is enabled and holds the operation; OpenFGA's projection of it agrees; and
 // the member may do it on the resource. Nothing the plugin sends names who it acts for.
+import type { OperationResult, RunOutcome } from "@unset-sh/plugin-sdk";
 import type { Authorizer, Decision, PluginOperation } from "../authz/index.ts";
 import { type Did, parseDid } from "../identity/index.ts";
 
@@ -83,14 +84,6 @@ export type InstallationProjection = {
 export type CatalogEntry = { readonly image: string; readonly manifest: Manifest };
 export type PluginCatalog = { list(): Promise<readonly CatalogEntry[]> };
 
-export type OperationResult =
-  | { readonly ok: true; readonly value: unknown }
-  | { readonly ok: false; readonly error: "undeclared" | "invalid" | "denied" | "unavailable" };
-
-export type RunOutcome =
-  | { readonly ok: true; readonly value: unknown }
-  | { readonly ok: false; readonly error: "failed" | "timeout" | "cancelled" | "crashed" | "protocol" | "unavailable" };
-
 /** Where plugins run (adapters/plugin-runner): never in the API's own process or with its credentials. */
 export type PluginRunner = {
   run(
@@ -160,6 +153,8 @@ export type PluginPorts = {
   readonly authorizer: Authorizer;
   readonly core: CoreOperations;
 };
+
+export type { OperationResult, RunOutcome };
 
 export type PluginListing = CatalogEntry & { readonly installation: InstallationState | null };
 type Unknown = { readonly ok: false; readonly reason: "unknown" };
