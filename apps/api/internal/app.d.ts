@@ -7084,6 +7084,228 @@ declare function routes(): {
                     error: never;
                 };
             };
+            pages: {
+                ":store": {
+                    ":rkey": {
+                        delete: {
+                            body: {};
+                            params: {
+                                community: string;
+                                store: "members" | "public";
+                                rkey: string;
+                            };
+                            query: {
+                                base: string;
+                            };
+                            headers: {};
+                            response: {
+                                200: {
+                                    cid: string | null;
+                                };
+                                400: {
+                                    type: "about:blank";
+                                    title: "Bad Request";
+                                    status: 400;
+                                    code: "invalid_request" | "page_invalid";
+                                };
+                                401: {
+                                    type: "about:blank";
+                                    title: "Unauthorized";
+                                    status: 401;
+                                    code: "no_session";
+                                };
+                                403: {
+                                    type: "about:blank";
+                                    title: "Forbidden";
+                                    status: 403;
+                                    code: "forbidden" | "untrusted_origin";
+                                } | {
+                                    readonly type: "about:blank";
+                                    readonly title: "Forbidden";
+                                    readonly status: 403;
+                                    readonly code: "untrusted_origin";
+                                };
+                                409: {
+                                    type: "about:blank";
+                                    title: "Conflict";
+                                    status: 409;
+                                    code: "conflict";
+                                };
+                                422: {
+                                    type: "about:blank";
+                                    title: "Unprocessable Content";
+                                    status: 422;
+                                    code: "invalid_request";
+                                } | {
+                                    readonly type: "about:blank";
+                                    readonly title: "Unprocessable Content";
+                                    readonly status: 422;
+                                    readonly code: "invalid_request";
+                                };
+                                500: {
+                                    type: "about:blank";
+                                    title: "Internal Server Error";
+                                    status: 500;
+                                    code: "failed";
+                                } | {
+                                    readonly type: "about:blank";
+                                    readonly title: "Internal Server Error";
+                                    readonly status: 500;
+                                    readonly code: "failed";
+                                };
+                                503: {
+                                    type: "about:blank";
+                                    title: "Service Unavailable";
+                                    status: 503;
+                                    code: "communities_unavailable";
+                                };
+                            };
+                            error: never;
+                        };
+                        put: {
+                            body: {
+                                base: string | null;
+                                title?: string;
+                                position?: number;
+                                cards: Record<string, unknown>[];
+                            };
+                            params: {
+                                community: string;
+                                store: "members" | "public";
+                                rkey: string;
+                            };
+                            query: {};
+                            headers: {};
+                            response: {
+                                200: {
+                                    cid: string | null;
+                                };
+                                400: {
+                                    type: "about:blank";
+                                    title: "Bad Request";
+                                    status: 400;
+                                    code: "invalid_request" | "page_invalid";
+                                };
+                                401: {
+                                    type: "about:blank";
+                                    title: "Unauthorized";
+                                    status: 401;
+                                    code: "no_session";
+                                };
+                                403: {
+                                    type: "about:blank";
+                                    title: "Forbidden";
+                                    status: 403;
+                                    code: "forbidden" | "untrusted_origin";
+                                } | {
+                                    readonly type: "about:blank";
+                                    readonly title: "Forbidden";
+                                    readonly status: 403;
+                                    readonly code: "untrusted_origin";
+                                };
+                                409: {
+                                    type: "about:blank";
+                                    title: "Conflict";
+                                    status: 409;
+                                    code: "conflict";
+                                };
+                                422: {
+                                    type: "about:blank";
+                                    title: "Unprocessable Content";
+                                    status: 422;
+                                    code: "invalid_request";
+                                } | {
+                                    readonly type: "about:blank";
+                                    readonly title: "Unprocessable Content";
+                                    readonly status: 422;
+                                    readonly code: "invalid_request";
+                                };
+                                500: {
+                                    type: "about:blank";
+                                    title: "Internal Server Error";
+                                    status: 500;
+                                    code: "failed";
+                                } | {
+                                    readonly type: "about:blank";
+                                    readonly title: "Internal Server Error";
+                                    readonly status: 500;
+                                    readonly code: "failed";
+                                };
+                                503: {
+                                    type: "about:blank";
+                                    title: "Service Unavailable";
+                                    status: 503;
+                                    code: "communities_unavailable";
+                                };
+                            };
+                            error: never;
+                        };
+                    };
+                };
+                get: {
+                    body: {};
+                    params: {
+                        community: string;
+                    };
+                    query: {};
+                    headers: {};
+                    response: {
+                        200: {
+                            public: {
+                                rkey: string;
+                                cid: string | null;
+                                value: unknown;
+                            }[];
+                            members: {
+                                rkey: string;
+                                cid: string | null;
+                                value: unknown;
+                            }[] | null;
+                        };
+                        400: {
+                            type: "about:blank";
+                            title: "Bad Request";
+                            status: 400;
+                            code: "invalid_request";
+                        };
+                        403: {
+                            readonly type: "about:blank";
+                            readonly title: "Forbidden";
+                            readonly status: 403;
+                            readonly code: "untrusted_origin";
+                        };
+                        422: {
+                            type: "about:blank";
+                            title: "Unprocessable Content";
+                            status: 422;
+                            code: "invalid_request";
+                        } | {
+                            readonly type: "about:blank";
+                            readonly title: "Unprocessable Content";
+                            readonly status: 422;
+                            readonly code: "invalid_request";
+                        };
+                        500: {
+                            type: "about:blank";
+                            title: "Internal Server Error";
+                            status: 500;
+                            code: "failed";
+                        } | {
+                            readonly type: "about:blank";
+                            readonly title: "Internal Server Error";
+                            readonly status: 500;
+                            readonly code: "failed";
+                        };
+                        503: {
+                            type: "about:blank";
+                            title: "Service Unavailable";
+                            status: 503;
+                            code: "communities_unavailable";
+                        };
+                    };
+                    error: never;
+                };
+            };
         };
         post: {
             body: {

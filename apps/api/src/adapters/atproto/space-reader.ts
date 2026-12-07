@@ -177,12 +177,12 @@ export function createSpaceReader(options: SpaceReaderOptions) {
       repo: Did,
       collection: string,
     ): Promise<
-      | { readonly ok: true; readonly records: readonly { rkey: string; value: unknown }[] }
+      | { readonly ok: true; readonly records: readonly { rkey: string; value: unknown; cid?: string }[] }
       | { readonly ok: false; readonly reason: "forbidden" | "not_found" | "unavailable" }
     > {
       const auth = await signed(viewer, space, repo, repo);
       if (!auth.ok) return auth;
-      const found: { rkey: string; value: unknown }[] = [];
+      const found: { rkey: string; value: unknown; cid?: string }[] = [];
       const seen = new Set<string>();
       let cursor: string | undefined;
       for (let page = 0; page < 100; page++) {
@@ -195,10 +195,20 @@ export function createSpaceReader(options: SpaceReaderOptions) {
         );
         const body = (await response.json().catch(() => ({}))) as Json;
         if (!response.ok) return failed(response, body);
-        const records = Array.isArray(body.records) ? (body.records as { rkey?: unknown; value?: unknown }[]) : [];
+        const records = Array.isArray(body.records)
+          ? (body.records as { rkey?: unknown; value?: unknown; cid?: unknown }[])
+          : [];
         found.push(
           ...records.flatMap((record) =>
-            typeof record.rkey === "string" ? [{ rkey: record.rkey, value: record.value }] : [],
+            typeof record.rkey === "string"
+              ? [
+                  {
+                    rkey: record.rkey,
+                    value: record.value,
+                    ...(typeof record.cid === "string" ? { cid: record.cid } : {}),
+                  },
+                ]
+              : [],
           ),
         );
         cursor = typeof body.cursor === "string" && body.cursor !== "" ? body.cursor : undefined;

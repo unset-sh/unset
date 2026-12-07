@@ -16,6 +16,13 @@ import {
   MemberParams,
   Members,
   MembersRefused,
+  PageBody,
+  PageDeleteQuery,
+  PageParams,
+  PageRefused,
+  Pages,
+  PagesRefused,
+  PageSaved,
   RoleBody,
 } from "./model.ts";
 
@@ -26,6 +33,15 @@ export type CommunityDeps = {
 };
 
 const UNAVAILABLE = problem(503, "communities_unavailable");
+const PAGE_RESPONSE = {
+  200: PageSaved,
+  401: PageRefused[401],
+  403: PageRefused[403],
+  409: PageRefused[409],
+  503: PageRefused[503],
+  ...ALWAYS,
+  400: PageRefused[400],
+};
 const CHANGE_RESPONSE = {
   204: t.Undefined(),
   401: ChangeRefused[401],
@@ -153,6 +169,95 @@ export function communityRoutes({ sessions, communities, authorizer }: Community
         if (result.ok) return status(204, undefined);
         if (result.code === "unavailable") return status(503, UNAVAILABLE);
         if (result.code === "target_not_member") return status(409, problem(409, result.code));
+        return status(403, problem(403, result.code));
+      },
+    )
+    .get(
+      "/communities/:community/pages",
+      {
+        public: true,
+        params: CommunityParams,
+        response: { 200: Pages, 503: PagesRefused[503], ...ALWAYS },
+        detail: {
+          summary: "A community's pages",
+          description:
+            "The public pages from the community's repo, for anyone, each with the version (`cid`) an edit names as " +
+            "its base. For a signed-in member, also the members-only pages, read with the caller's own credential " +
+            "from the member space: its host admits them or `members` is null.",
+          tags: ["communities"],
+        },
+      },
+      async ({ request, params, status }) => {
+        if (communities === undefined) return status(503, UNAVAILABLE);
+        const viewer = await sessions.current(request.headers);
+        const result = await communities.pages(viewer === null ? null : (viewer.did as Did), params.community as Did);
+        if (!result.ok) return status(503, UNAVAILABLE);
+        return { public: [...result.public], members: result.members === null ? null : [...result.members] };
+      },
+    )
+    .put(
+      "/communities/:community/pages/:store/:rkey",
+      {
+        caller: true,
+        parse: "json",
+        params: PageParams,
+        body: PageBody,
+        response: PAGE_RESPONSE,
+        detail: {
+          summary: "Save a community page",
+          description:
+            "For an admin or the owner. `base` is the version the editor loaded, null for a new page; a save over a " +
+            "newer one is `conflict`, and nothing is written. `self` is the Overview. `page_invalid`: a bad key, or " +
+            "a page sh.unset.actor.page does not accept.",
+          tags: ["communities"],
+        },
+      },
+      async ({ session, params, body, status }) => {
+        if (communities === undefined) return status(503, UNAVAILABLE);
+        const result = await communities.savePage(
+          session.did as Did,
+          params.community as Did,
+          { store: params.store, rkey: params.rkey, base: body.base },
+          {
+            cards: body.cards,
+            ...(body.title === undefined ? {} : { title: body.title }),
+            ...(body.position === undefined ? {} : { position: body.position }),
+          },
+        );
+        if (result.ok) return { cid: result.cid };
+        if (result.code === "unavailable") return status(503, UNAVAILABLE);
+        if (result.code === "conflict") return status(409, problem(409, result.code));
+        if (result.code === "page_invalid") return status(400, problem(400, result.code));
+        return status(403, problem(403, result.code));
+      },
+    )
+    .delete(
+      "/communities/:community/pages/:store/:rkey",
+      {
+        caller: true,
+        params: PageParams,
+        query: PageDeleteQuery,
+        response: PAGE_RESPONSE,
+        detail: {
+          summary: "Delete a community page",
+          description:
+            "For an admin or the owner, over the version `base` they loaded (`conflict` otherwise). The cards stay. " +
+            "The public Overview cannot be deleted (`page_invalid`).",
+          tags: ["communities"],
+        },
+      },
+      async ({ session, params, query, status }) => {
+        if (communities === undefined) return status(503, UNAVAILABLE);
+        const result = await communities.savePage(
+          session.did as Did,
+          params.community as Did,
+          { store: params.store, rkey: params.rkey, base: query.base },
+          null,
+        );
+        if (result.ok) return { cid: null };
+        if (result.code === "unavailable") return status(503, UNAVAILABLE);
+        if (result.code === "conflict") return status(409, problem(409, result.code));
+        if (result.code === "page_invalid") return status(400, problem(400, result.code));
         return status(403, problem(403, result.code));
       },
     );

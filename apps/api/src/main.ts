@@ -70,6 +70,7 @@ import { createOpenFgaAuthz } from "./adapters/openfga/index.ts";
 import { createCommunityHost } from "./adapters/atproto/community-host.ts";
 import { createCommunityAccounts } from "./adapters/postgres/community-accounts.ts";
 import { createCommunities } from "./domains/community/community.ts";
+import { sh } from "@unset-sh/lexicons";
 import { connectionOf } from "./adapters/postgres/config.ts";
 import { ping } from "@unset-sh/db";
 import { LockNamespace, withAdvisoryLock } from "./adapters/postgres/lock.ts";
@@ -689,6 +690,16 @@ const communities =
         authorizer,
         serialise: (community, fn) => withAdvisoryLock({ pool: lockPool, log }, LockNamespace.community, community, fn),
         handleDomain: config.COMMUNITY_HANDLE_DOMAIN,
+        memberPages: async (viewer, community) => {
+          const read = await spaceReader.list(
+            viewer,
+            `at:space/${community}/${sh.unset.space.community.$nsid}/main`,
+            community,
+            sh.unset.actor.page.$nsid,
+          );
+          if (read.ok) return read.records.map(({ rkey, value, cid }) => ({ rkey, value, cid: cid ?? null }));
+          return read.reason === "unavailable" ? null : "forbidden";
+        },
       });
 serve(
   {

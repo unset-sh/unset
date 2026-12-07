@@ -177,6 +177,70 @@ export function createCommunityHost({
       }
     },
 
+    async publicPages(community) {
+      try {
+        const agent = await agentOf(community);
+        // shortcut: one page of 100; a community has few pages.
+        const { data } = await agent.com.atproto.repo.listRecords({
+          repo: community,
+          collection: sh.unset.actor.page.$nsid,
+          limit: 100,
+        });
+        return data.records.map((record) => ({
+          rkey: record.uri.split("/").pop() ?? "",
+          cid: record.cid,
+          value: record.value,
+        }));
+      } catch {
+        return null;
+      }
+    },
+
+    async putPage(community, store, rkey, record, base) {
+      const collection = sh.unset.actor.page.$nsid;
+      try {
+        const agent = await agentOf(community);
+        if (store === "public") {
+          // The repo checks the version itself: a stale swapRecord is InvalidSwap (checked 2026-12-07, protocol doc).
+          try {
+            if (record === null) {
+              if (base === null) return { ok: true, cid: null };
+              await agent.com.atproto.repo.deleteRecord({ repo: community, collection, rkey, swapRecord: base });
+              return { ok: true, cid: null };
+            }
+            const { data } = await agent.com.atproto.repo.putRecord({
+              repo: community,
+              collection,
+              rkey,
+              record,
+              ...(base === null ? {} : { swapRecord: base }),
+            });
+            return { ok: true, cid: data.cid };
+          } catch (error) {
+            if ((error as { error?: unknown })?.error === "InvalidSwap") return { ok: false, reason: "conflict" };
+            throw error;
+          }
+        }
+        // The space has no swap; the caller holds the community's lock, so this read and the write are not interleaved.
+        const space = spaceOf(community);
+        const key = { space, repo: community, collection, rkey };
+        const stored = await xrpc(agent, "com.atproto.space.getRecord", { query: key }).catch((error: unknown) => {
+          if (isNotFound(error)) return null;
+          throw error;
+        });
+        const current = stored === null || typeof stored.cid !== "string" ? null : stored.cid;
+        if (current !== base) return { ok: false, reason: "conflict" };
+        if (record === null) {
+          if (current !== null) await xrpc(agent, "com.atproto.space.deleteRecord", { body: key });
+          return { ok: true, cid: null };
+        }
+        const put = await xrpc(agent, "com.atproto.space.putRecord", { body: { ...key, record } });
+        return { ok: true, cid: typeof put.cid === "string" ? put.cid : null };
+      } catch {
+        return { ok: false, reason: "unavailable" };
+      }
+    },
+
     async setMember(community, member, role) {
       try {
         await setMember(await agentOf(community), community, member, role);

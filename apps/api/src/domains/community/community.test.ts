@@ -17,6 +17,9 @@ function setup(decision: Decision = "allow", list: Member[] | null = []) {
     found: async ({ handle }) =>
       handle.startsWith("taken.") ? { ok: false, reason: "handle_taken" } : { ok: true, did: community },
     members: async () => members,
+    publicPages: async () => [{ rkey: "self", cid: "v1", value: { cards: [] } }],
+    putPage: async (_, __, ___, ____, base) =>
+      base === "stale" ? { ok: false, reason: "conflict" } : { ok: true, cid: "new" },
     setMember: async (_, did, role) => {
       members = (members ?? []).filter((member) => member.did !== did);
       if (role !== null) members.push({ did, role });
@@ -32,6 +35,7 @@ function setup(decision: Decision = "allow", list: Member[] | null = []) {
       forgetRole: async (_, did) => void facts.push(`${did} -`),
     },
     serialise: (_, fn) => fn(),
+    memberPages: async (viewer) => (viewer === outsider ? "forbidden" : []),
     handleDomain: ".staging.unset.name",
   });
   return { communities, facts, members: () => members };
@@ -102,5 +106,39 @@ describe("change", () => {
   test("an unreadable list is unavailable, not a guess", async () => {
     const { communities } = setup("allow", null);
     expect(await communities.change(owner, community, plain, null)).toEqual({ ok: false, code: "unavailable" });
+  });
+});
+
+describe("savePage", () => {
+  const page = (base: string | null, rkey = "events") => ({ store: "members" as const, rkey, base });
+  const edit = { title: "Events", position: 1, cards: [] };
+
+  test("an admin saves over the version they loaded", async () => {
+    const { communities } = setup("allow", [...seeded]);
+    expect(await communities.savePage(owner, community, page("v1"), edit)).toEqual({ ok: true, cid: "new" });
+  });
+
+  test("a save over a newer version is a conflict", async () => {
+    const { communities } = setup("allow", [...seeded]);
+    expect(await communities.savePage(owner, community, page("stale"), edit)).toEqual({ ok: false, code: "conflict" });
+  });
+
+  test("a moderator may not, even when the copy says yes", async () => {
+    const { communities } = setup("allow", [...seeded]);
+    expect(await communities.savePage(mod, community, page(null), edit)).toEqual({ ok: false, code: "forbidden" });
+  });
+
+  test("the public Overview is never deleted, and a bad key or page is refused", async () => {
+    const { communities } = setup("allow", [...seeded]);
+    const overview = { store: "public" as const, rkey: "self", base: "v1" };
+    expect(await communities.savePage(owner, community, overview, null)).toEqual({ ok: false, code: "page_invalid" });
+    expect(await communities.savePage(owner, community, page(null, "Bad Key"), edit)).toEqual({
+      ok: false,
+      code: "page_invalid",
+    });
+    expect(await communities.savePage(owner, community, page(null), { cards: [{ uri: 7 }] })).toEqual({
+      ok: false,
+      code: "page_invalid",
+    });
   });
 });

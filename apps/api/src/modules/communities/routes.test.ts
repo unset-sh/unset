@@ -16,6 +16,9 @@ function app(members: Member[] | null, decision: Decision = "allow", configured 
   const host: CommunityHost = {
     found: async () => ({ ok: true, did: COMMUNITY }),
     members: async () => list,
+    publicPages: async () => [{ rkey: "self", cid: "bafyreiversion1", value: { cards: [] } }],
+    putPage: async (_, __, ___, ____, base) =>
+      base === "stale" ? { ok: false, reason: "conflict" } : { ok: true, cid: "bafyreinewversion" },
     setMember: async (_, did, role) => {
       list = (list ?? []).filter((member) => member.did !== did);
       if (role !== null) list.push({ did, role });
@@ -28,6 +31,7 @@ function app(members: Member[] | null, decision: Decision = "allow", configured 
     authorizer,
     facts: { recordRole: async () => undefined, forgetRole: async () => undefined },
     serialise: (_, fn) => fn(),
+    memberPages: async (viewer) => (viewer === OTHER ? "forbidden" : []),
     handleDomain: ".staging.unset.name",
   });
   return internalApi(
@@ -91,5 +95,27 @@ describe("members", () => {
       role: "owner",
     });
     expect(response.status).toBe(422);
+  });
+});
+
+describe("pages", () => {
+  const seeded: Member[] = [{ did: ME, role: "owner" }];
+
+  test("anyone reads the public pages; a member the host admits reads the members' too", async () => {
+    const read = await call(app([...seeded]), "GET", `/communities/${COMMUNITY}/pages`);
+    expect(await read.json()).toEqual({
+      public: [{ rkey: "self", cid: "bafyreiversion1", value: { cards: [] } }],
+      members: [],
+    });
+  });
+
+  test("an owner's save over a stale version is 409", async () => {
+    const api = app([...seeded]);
+    const path = `/communities/${COMMUNITY}/pages/members/events`;
+    expect(await (await call(api, "PUT", path, { base: null, title: "Events", cards: [] })).json()).toEqual({
+      cid: "bafyreinewversion",
+    });
+    const stale = await call(api, "PUT", path, { base: "stale", cards: [] });
+    expect([stale.status, await codeOf(stale)]).toEqual([409, "conflict"]);
   });
 });
