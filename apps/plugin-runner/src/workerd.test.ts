@@ -1,4 +1,4 @@
-// Spike (claude/workerd-spike): plugin runs in workerd isolates (workerd.ts), against the real workerd binary from the
+// Plugin runs in workerd isolates (workerd.ts), against the real workerd binary from the
 // `workerd` package. The same plugins the containers run, unchanged: what passes, what is refused, and what a plugin
 // that spins can and cannot hold up.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";

@@ -1,5 +1,29 @@
-# The plugin runner build context: its sources, without tests or test plugins.
+# The plugin runner build context: the root install files, every workspace manifest, and its sources without tests or
+# test plugins.
 *
+!package.json
+!bun.lock
+!bunfig.toml
+!apps/api/package.json
+!apps/chat/package.json
+!apps/chat-door/package.json
+!apps/image-worker/package.json
+!apps/indexer/package.json
+!apps/plugin-runner/package.json
+!apps/web/package.json
+!packages/authz/package.json
+!packages/avatar/package.json
+!packages/brand/package.json
+!packages/card-grid/package.json
+!packages/chat-envelope/package.json
+!packages/db/package.json
+!packages/lex/package.json
+!packages/picture-metadata/package.json
+!packages/plugin-sdk/package.json
+!packages/rendering/package.json
+!packages/seal/package.json
+!packages/server-kit/package.json
+!packages/ui/package.json
 !apps/plugin-runner/src/
 apps/plugin-runner/src/**/*.test.ts
 apps/plugin-runner/src/fixtures/

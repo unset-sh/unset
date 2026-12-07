@@ -1,4 +1,4 @@
-// Spike (claude/workerd-spike). The plugin isolate's main module, the workerd counterpart of
+// The plugin isolate's main module, the workerd counterpart of
 // packages/plugin-sdk/run.js: it calls the backend's default export `(input, core)` once per run. The plugin can
 // rewrite all of this; the host trusts none of it (host.js).
 import { WorkerEntrypoint } from "cloudflare:workers";

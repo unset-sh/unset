@@ -1,4 +1,4 @@
-// Spike (claude/workerd-spike). The trusted worker in each plugin's workerd process (workerd.ts writes its config).
+// The trusted worker in each plugin's workerd process (workerd.ts writes its config).
 // For each run it loads the plugin's backend into a new, unnamed isolate through the Worker Loader, with no bindings
 // and no network (globalOutbound: null), and calls the plugin entry's run(input, core) over RPC. `core` is an
 // RpcTarget scoped to this run: it is the plugin's only way out, and it carries only the operation and its input to

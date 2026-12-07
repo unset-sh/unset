@@ -1,5 +1,5 @@
-// Spike (claude/workerd-spike): plugin calls in workerd isolates instead of a container each, with the same run
-// contract as docker.ts (RunOutcome, Call, deadline, cancel). Not wired into server.ts: the API still names images.
+// Plugin calls in workerd isolates instead of a container each (PLUGIN_ISOLATION=workerd, main.ts), with the same run
+// contract as docker.ts (RunOutcome, Call, deadline, cancel).
 //
 // Each plugin gets its own workerd process, started on its first run and supervised here. Inside it, every run is a
 // new isolate with no network and no bindings (workerd/host.js). Open-source workerd enforces no CPU or memory limit
@@ -197,3 +197,5 @@ export async function createWorkerdRunner(settings: WorkerdSettings = {}) {
 
   return { run, close, processes: () => processes.size };
 }
+
+export type WorkerdRunner = Awaited<ReturnType<typeof createWorkerdRunner>>;

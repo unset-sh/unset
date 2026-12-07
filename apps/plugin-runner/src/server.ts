@@ -2,7 +2,12 @@
 // WebSocket `/run` runs one call, relaying the plugin's operation calls to the API and the API's answers back. It
 // checks no caller: the API must be its only one, on a network shared with nobody else.
 // shortcut: no deployment gives it that network yet, give it one (or mTLS) before the runner is deployed.
-import { type DockerSettings, readFile, run } from "./docker.ts";
+//
+// A call runs in its own container (docker.ts), or, given `isolates`, in a workerd isolate (workerd.ts) whose backend
+// module is read from the same image, once per image and path.
+import type { RunOutcome } from "@unset-sh/plugin-sdk";
+import { type Call, type DockerSettings, readFile, run } from "./docker.ts";
+import type { WorkerdRunner } from "./workerd.ts";
 
 const PATH = /^[a-z0-9-]+(\/[a-z0-9-]+)*\.(js|html|json)$/;
 const MAX_TIMEOUT_MS = 30_000;
@@ -11,8 +16,20 @@ export const MAX_RUNS = 8;
 
 type Socket = Bun.ServerWebSocket<{ answers: Map<number, (result: unknown) => void>; abort: AbortController }>;
 
-export function runnerServer(docker: DockerSettings) {
+export function runnerServer(docker: DockerSettings, isolates?: WorkerdRunner) {
   let running = 0;
+  // An image is named by digest, so a module read from it never changes; a failed read is not kept.
+  const modules = new Map<string, Promise<string | null>>();
+  const moduleOf = (image: string, path: string) => {
+    const key = `${image}\n${path}`;
+    let found = modules.get(key);
+    if (found === undefined) {
+      found = readFile(docker, image, path);
+      modules.set(key, found);
+      void found.then((text) => text === null && modules.delete(key));
+    }
+    return found;
+  };
   return {
     async fetch(request: Request, server: Bun.Server<Socket["data"]>) {
       const url = new URL(request.url);
@@ -62,18 +79,26 @@ export function runnerServer(docker: DockerSettings) {
           return ws.close();
         }
         running += 1;
-        void run(docker, {
-          image: message.image,
-          backend: message.backend,
+        const { image, backend } = message;
+        const call = {
           input: message.input,
           timeoutMs,
           signal: ws.data.abort.signal,
-          onCall: (call) =>
-            new Promise((resolve) => {
+          onCall: (call: Call) =>
+            new Promise<unknown>((resolve) => {
               ws.data.answers.set(call.id, resolve);
               ws.send(JSON.stringify({ type: "call", ...call }));
             }),
-        })
+        };
+        const ran: Promise<RunOutcome> =
+          isolates === undefined
+            ? run(docker, { image, backend, ...call })
+            : moduleOf(image, backend).then((module) =>
+                module === null
+                  ? { ok: false, error: "unavailable" }
+                  : isolates.run({ plugin: image, backend: module, ...call }),
+              );
+        void ran
           .then((outcome) => {
             ws.send(JSON.stringify({ type: "outcome", outcome }));
             ws.close();

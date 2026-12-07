@@ -18,7 +18,7 @@
   "ignoreBinaries": ["openssl", "server.ts"],
   // SvelteKit generates ./$types beside each route (`svelte-kit sync`); `#kit/handler` and `#kit/manifest` are web's
   // build output (apps/web/package.json imports). Neither exists in a checkout that has not run the build.
-  // `../plugin/backend.js` is the plugin's module, which exists only in the isolate the workerd spike loads
+  // `../plugin/backend.js` is the plugin's module, which exists only in the isolate the runner's workerd host loads
   // (apps/plugin-runner/src/workerd/entry.js).
   "ignoreUnresolved": ["\\./\\$types", "^#kit/", "^\\.\\./plugin/backend\\.js$"],
   "workspaces": {
@@ -59,8 +59,8 @@
       "entry": ["src/**/*.test.ts", "test/**/*.test.ts"],
     },
     "apps/plugin-runner": {
-      // Built into the test plugins' images (src/sandbox.test.ts) and run there, not imported; the workerd spike's
-      // worker modules are read as text by src/workerd.ts and run inside workerd.
+      // Built into the test plugins' images (src/sandbox.test.ts) and run there, not imported; the workerd
+      // modules are read as text by src/workerd.ts and run inside workerd.
       "entry": ["src/**/*.test.ts", "src/fixtures/*/backend.js", "src/workerd/*.js"],
     },
     "apps/image-worker": {

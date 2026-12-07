@@ -1,18 +1,22 @@
 // Each plugin container's limits, against real Docker (DOCKER_SOCKET, default /var/run/docker.sock), through the runner's
 // own server: no network, host environment, secret, Docker socket or write; a deadline, a memory limit and cancel; only
-// files of a pinned image; and nothing a plugin adds to a call passes on. Fails, never skips, without Docker.
+// files of a pinned image; and nothing a plugin adds to a call passes on. The same through workerd isolates, with the
+// backend read from the image. Fails, never skips, without Docker.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { cp, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "./docker.ts";
 import { runnerServer } from "./server.ts";
+import { createWorkerdRunner, type WorkerdRunner } from "./workerd.ts";
 
 const docker = { socket: process.env.DOCKER_SOCKET ?? "/var/run/docker.sock" };
 const RUN_JS = join(import.meta.dirname, "../../../packages/plugin-sdk/run.js");
 const BASE = "oven/bun:1.4.5-distroless@sha256:3a210956422ad81cf7532e1fc1f2eb9275d6ef4c2337a9d25d530f798e80726a";
 const images: Record<string, string> = {};
 let server: ReturnType<typeof Bun.serve>;
+let isolated: ReturnType<typeof Bun.serve>;
+let isolates: WorkerdRunner;
 
 /** Builds a fixture into an image the way a plugin's Dockerfile does, and answers its id (sha256:…). */
 const build = async (fixture: string): Promise<string> => {
@@ -30,10 +34,10 @@ const build = async (fixture: string): Promise<string> => {
 };
 
 /** One run through the server's WebSocket, as the API makes it, answering each call with what it carried. */
-const viaServer = (image: string, input: unknown, timeoutMs = 10_000) =>
+const viaServer = (image: string, input: unknown, timeoutMs = 10_000, via = server) =>
   new Promise<{ outcome: unknown; calls: unknown[] }>((resolve) => {
     const calls: unknown[] = [];
-    const ws = new WebSocket(`ws://127.0.0.1:${server.port}/run`);
+    const ws = new WebSocket(`ws://127.0.0.1:${via.port}/run`);
     ws.onopen = () => ws.send(JSON.stringify({ type: "run", image, backend: "backend.js", input, timeoutMs }));
     ws.onmessage = (event) => {
       const message = JSON.parse(String(event.data)) as { type: string; id?: number; outcome?: unknown };
@@ -48,8 +52,14 @@ const viaServer = (image: string, input: unknown, timeoutMs = 10_000) =>
 beforeAll(async () => {
   for (const fixture of ["escape", "hog", "forge"]) images[fixture] = await build(fixture);
   server = Bun.serve({ port: 0, ...runnerServer(docker) });
+  isolates = await createWorkerdRunner();
+  isolated = Bun.serve({ port: 0, ...runnerServer(docker, isolates) });
 }, 120_000);
-afterAll(() => server?.stop(true));
+afterAll(async () => {
+  await server?.stop(true);
+  await isolated?.stop(true);
+  await isolates?.close();
+});
 
 describe("a plugin container", () => {
   test("has no network, no host environment, secrets or Docker socket, and cannot write", async () => {
@@ -109,5 +119,31 @@ describe("a plugin container", () => {
     expect((await file(images.escape ?? "", "missing.json")).status).toBe(404);
     expect((await file(images.escape ?? "", "../core/run.js")).status).toBe(400);
     expect((await file("oven/bun:latest", "manifest.json")).status).toBe(404);
+  });
+});
+
+describe("with workerd isolates", () => {
+  test("runs the backend read from the plugin's image in an isolate, not a container", async () => {
+    const { outcome, calls } = await viaServer(images.forge ?? "", {}, 10_000, isolated);
+    expect(outcome).toEqual({ ok: true, value: { ok: true, value: "answer" } });
+    expect(calls).toEqual([{ type: "call", id: 1, operation: "profile.read@1", input: {} }]);
+    expect(isolates.processes()).toBe(1);
+    const left = Bun.spawnSync(["docker", "ps", "-aq", "--filter", "name=unset-plugin-"]).stdout.toString().trim();
+    expect(left).toBe("");
+  });
+
+  test("gives the isolate no network, host environment, file or socket", async () => {
+    const { outcome } = await viaServer(images.escape ?? "", {}, 10_000, isolated);
+    expect(outcome).toMatchObject({
+      ok: true,
+      value: { env: [], network: "refused", dns: "refused", readHostSecret: "refused", dockerSocket: "refused" },
+    });
+  });
+
+  test("answers unavailable for an image that is not pinned", async () => {
+    expect((await viaServer("oven/bun:latest", {}, 10_000, isolated)).outcome).toEqual({
+      ok: false,
+      error: "unavailable",
+    });
   });
 });
