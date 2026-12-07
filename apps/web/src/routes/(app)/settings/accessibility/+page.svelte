@@ -5,6 +5,8 @@
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
+  import { NativeCheckbox } from "@unset-sh/ui/components/native-checkbox/index.js";
+  import * as NativeRadioGroup from "@unset-sh/ui/components/native-radio-group/index.js";
   import { TEXT_SIZES } from "#lib/accessibility.ts";
   import type { PageProps } from "./$types";
 
@@ -26,19 +28,13 @@
     <form method="POST" id="accessibility-form" class="flex flex-col gap-6">
       <Field.Set>
         <Field.Legend>Text size</Field.Legend>
-        <Field.Group class="grid gap-3 sm:grid-cols-3">
+        <NativeRadioGroup.Root name="textSize" value={current.textSize} class="grid gap-3 sm:grid-cols-3">
           {#each TEXT_SIZES as choice (choice.value)}
             <Field.Field
               orientation="horizontal"
               class="relative rounded-md border p-4 has-checked:border-ring has-checked:bg-accent"
             >
-              <input
-                type="radio"
-                id="text-{choice.value}"
-                name="textSize"
-                value={choice.value}
-                checked={current.textSize === choice.value}
-              />
+              <NativeRadioGroup.Item id="text-{choice.value}" value={choice.value} />
               <Field.Label
                 for="text-{choice.value}"
                 class="flex flex-1 flex-col items-start gap-1 after:absolute after:inset-0 after:content-['']"
@@ -48,13 +44,13 @@
               </Field.Label>
             </Field.Field>
           {/each}
-        </Field.Group>
+        </NativeRadioGroup.Root>
       </Field.Set>
       <Field.Set>
         <Field.Legend>Seeing and moving</Field.Legend>
         <Field.Group>
           <Field.Field orientation="horizontal">
-            <input type="checkbox" id="reduce-motion" name="reduceMotion" checked={current.reduceMotion} />
+            <NativeCheckbox id="reduce-motion" name="reduceMotion" checked={current.reduceMotion} />
             <Field.Content>
               <Field.Label for="reduce-motion">Reduce motion</Field.Label>
               <Field.Description
@@ -63,7 +59,7 @@
             </Field.Content>
           </Field.Field>
           <Field.Field orientation="horizontal">
-            <input type="checkbox" id="more-contrast" name="moreContrast" checked={current.moreContrast} />
+            <NativeCheckbox id="more-contrast" name="moreContrast" checked={current.moreContrast} />
             <Field.Content>
               <Field.Label for="more-contrast">More contrast</Field.Label>
               <Field.Description
@@ -72,7 +68,7 @@
             </Field.Content>
           </Field.Field>
           <Field.Field orientation="horizontal">
-            <input type="checkbox" id="read-aloud" name="readAloud" checked={current.readAloud} />
+            <NativeCheckbox id="read-aloud" name="readAloud" checked={current.readAloud} />
             <Field.Content>
               <Field.Label for="read-aloud">Read aloud button</Field.Label>
               <Field.Description

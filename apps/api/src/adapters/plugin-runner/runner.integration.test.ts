@@ -38,7 +38,15 @@ let access: ReturnType<typeof createOpenFgaAuthz>;
 const files = new Map<string, string>();
 const packages = { file: async (hash: string) => files.get(hash) ?? null };
 let catalogIds: string[] = [];
-const port = 20_000 + Math.floor(Math.random() * 20_000);
+/** A port the system has just handed out and nothing holds, for the runner, which takes its port from LISTEN_PORT. */
+const freePort = () => {
+  const probe = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response() });
+  const free = probe.port;
+  if (free === undefined) throw new Error("no free port");
+  void probe.stop(true);
+  return free;
+};
+let port = 0;
 let runnerProcess: ReturnType<typeof Bun.spawn> | undefined;
 const records = new Map<string, InstallationState>();
 const store: InstallationStore = {
@@ -70,7 +78,6 @@ const storePackage = async (fixture: string): Promise<string> => {
 /** The instance the runner's Core calls reach: each test's latest, since a run's token lives in the instance that issued it. */
 let current: Plugins | undefined;
 let pluginCalls: ReturnType<typeof servePluginCalls> | undefined;
-const corePort = port + 1;
 
 const plugins = (timeoutMs = 10_000, authorizer = () => access.authorizer) =>
   (current = createPlugins({
@@ -114,14 +121,15 @@ beforeAll(async () => {
 
   pluginCalls = servePluginCalls(
     { call: (token, operation, input) => current?.call(token, operation, input) ?? Promise.resolve(denied) },
-    corePort,
+    0,
     log,
   );
+  port = freePort();
   runnerProcess = Bun.spawn(["bun", RUNNER], {
     env: {
       PATH: process.env.PATH ?? "",
       LISTEN_PORT: String(port),
-      CORE_URL: `http://127.0.0.1:${corePort}`,
+      CORE_URL: `http://127.0.0.1:${pluginCalls.server?.port}`,
     },
     stdout: "ignore",
   });

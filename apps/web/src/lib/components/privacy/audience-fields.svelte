@@ -6,6 +6,8 @@
   Who is in "Close friends" is picked in Settings › Privacy.
 -->
 <script lang="ts">
+  import { NativeCheckbox } from "@unset-sh/ui/components/native-checkbox/index.js";
+  import * as NativeRadioGroup from "@unset-sh/ui/components/native-radio-group/index.js";
   type Lists = Readonly<{ publicFollows: boolean; publicFriends: boolean }>;
   let { current, lists, listsError }: { current: string; lists: Lists | null; listsError: string | null } = $props();
 
@@ -44,22 +46,17 @@
   <p class="m-0 text-sm text-muted-foreground">
     Friends also see what you share with followers. Close friends see both. You always see all your cards.
   </p>
-  {#each CHOICES as choice (choice.value)}
-    <label class={row}>
-      <input
-        type="radio"
-        name="visibility"
-        value={choice.value}
-        checked={current === choice.value}
-        required
-        class="size-5 shrink-0 accent-foreground"
-      />
-      <span class="grid">
-        <span class="font-medium">{choice.label}</span>
-        <span class="text-sm text-muted-foreground">{choice.hint}</span>
-      </span>
-    </label>
-  {/each}
+  <NativeRadioGroup.Root name="visibility" value={current} required class="grid gap-3">
+    {#each CHOICES as choice (choice.value)}
+      <label class={row}>
+        <NativeRadioGroup.Item value={choice.value} />
+        <span class="grid">
+          <span class="font-medium">{choice.label}</span>
+          <span class="text-sm text-muted-foreground">{choice.hint}</span>
+        </span>
+      </label>
+    {/each}
+  </NativeRadioGroup.Root>
 </fieldset>
 
 {#if lists !== null}
@@ -77,11 +74,11 @@
         control who can follow you or who can see your page.
       </p>
       <label class="flex min-h-12 cursor-pointer items-center gap-3">
-        <input type="checkbox" name="publicFollows" checked={lists.publicFollows} class="size-5 accent-foreground" />
+        <NativeCheckbox name="publicFollows" checked={lists.publicFollows} />
         Publish my follow list
       </label>
       <label class="flex min-h-12 cursor-pointer items-center gap-3">
-        <input type="checkbox" name="publicFriends" checked={lists.publicFriends} class="size-5 accent-foreground" />
+        <NativeCheckbox name="publicFriends" checked={lists.publicFriends} />
         Publish my friend list
       </label>
     </div>

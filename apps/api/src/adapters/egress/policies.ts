@@ -35,6 +35,9 @@ export const plc: Policy = { name: "plc", kind: "fixed", hosts: ["plc.directory"
 /** User PDSes and authorization servers, did:web documents and `.well-known/atproto-did`; our own PDS included. */
 export const atproto: Policy = { name: "atproto", kind: "public" };
 
+/** Pictures other sites serve, which the picture proxy fetches for a link Unset signed (domains/picture-proxy). */
+export const pictureSource: Policy = { name: "picture-source", kind: "public" };
+
 /**
  * A picture's main version, the largest object a hop carries: up to 5,000,000 bytes, so 5 MiB gives each hop a little room and nothing more.
  */

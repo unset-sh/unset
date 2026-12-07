@@ -4,9 +4,11 @@
 // ("advanced" serialization), which carries the bytes in and the result out with no format of our own.
 import { convert } from "./convert.ts";
 
+export type Job = { readonly bytes: Uint8Array; readonly longestSide: number };
+
 process.once("message", (message: unknown) => {
-  const bytes = message instanceof Uint8Array ? message : new Uint8Array();
-  void convert(bytes).then((result) => {
+  const { bytes, longestSide } = message as Job;
+  void convert(bytes instanceof Uint8Array ? bytes : new Uint8Array(), longestSide).then((result) => {
     // The parent ends this process once the answer arrives; disconnecting here could drop a large answer unsent.
     process.send?.(result);
   });

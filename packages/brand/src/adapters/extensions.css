@@ -51,7 +51,7 @@ a.cn-button-variant-link:visited:hover,.typeset a:visited:hover{color:var(--link
 .style-vega.style-vega :is(.cn-select-trigger,.cn-native-select):hover{background-color:var(--accent)}
 .style-vega.style-vega .cn-code-block-variant-default{background-color:var(--syntax-background)}
 .style-vega.style-vega [class*=syntax-language] select{background:var(--component-input-background)}
-.style-vega.style-vega :is(.cn-checkbox,.cn-radio-group-item):not([data-state=checked]):not([data-checked]):not([data-selected]){background-color:var(--component-input-background)}
+.style-vega.style-vega :is(.cn-checkbox,.cn-radio-group-item):not([data-state=checked]):not([data-checked]):not([data-selected]):not(:checked):not(:indeterminate){background-color:var(--component-input-background)}
 .style-vega.style-vega .cn-questionnaire-choice{background-color:transparent}
 .style-vega.style-vega .cn-questionnaire-choice:hover{background-color:var(--accent)}
 .style-vega.style-vega .cn-questionnaire-choice:is([data-state=checked],[data-checked]:not([data-checked=false])){background-color:var(--muted)}
