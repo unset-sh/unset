@@ -40,7 +40,8 @@
   const mediaUnavailable = $derived(
     data.results !== null &&
       data.results.length > 0 &&
-      ((data.category === "images" && !data.mediaAvailable) ||
+      data.category === "images" &&
+      (!data.mediaAvailable ||
         (data.results.some((result) => result.imageUrl || result.thumbnailUrl) &&
           !data.results.some((result) => result.thumbnailPath || result.previewPath))),
   );
@@ -233,9 +234,7 @@
       {#if mediaUnavailable}
         <Alert.Root class="mb-6"
           ><Alert.Description
-            >Image previews are unavailable. You can still open the source pages{data.category === "images"
-              ? " or original images"
-              : ""}.</Alert.Description
+            >Image previews are unavailable. You can still open the source pages or original images.</Alert.Description
           ></Alert.Root
         >
       {/if}

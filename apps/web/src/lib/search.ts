@@ -102,3 +102,35 @@ export function searchCategoryFilters(
   );
   return compatible.length ? { ...rest, engines: compatible } : rest;
 }
+
+// shortcut: brand spellings are listed by hand for common sources; others are title-cased. Extend when a label reads wrong.
+const ENGINE_WORDS: Record<string, string> = {
+  duckduckgo: "DuckDuckGo",
+  github: "GitHub",
+  gitlab: "GitLab",
+  stackoverflow: "Stack Overflow",
+  askubuntu: "Ask Ubuntu",
+  superuser: "Super User",
+  pypi: "PyPI",
+  mdn: "MDN",
+  cse: "CSE",
+  npm: "npm",
+  youtube: "YouTube",
+  wikicommons: "Wikimedia Commons",
+  openstreetmap: "OpenStreetMap",
+  soundcloud: "SoundCloud",
+  arxiv: "arXiv",
+  pubmed: "PubMed",
+};
+
+/** A SearXNG engine name ("google cse", "brave.news") as a reader-facing label ("Google CSE", "Brave News"). */
+export const searchEngineLabel = (name: string): string =>
+  name
+    .split(/[\s._]+/)
+    .filter(Boolean)
+    .map((word) =>
+      Object.hasOwn(ENGINE_WORDS, word.toLowerCase())
+        ? ENGINE_WORDS[word.toLowerCase()]
+        : word.charAt(0).toUpperCase() + word.slice(1),
+    )
+    .join(" ") || name;

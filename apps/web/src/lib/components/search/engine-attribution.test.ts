@@ -5,9 +5,9 @@ import EngineAttribution from "./engine-attribution.svelte";
 describe("search engine attribution", () => {
   test("unknown object-property names remain text rather than an icon lookup", () => {
     const { body } = render(EngineAttribution, { props: { engines: ["constructor", "__proto__", "toString"] } });
-    expect(body).toContain("constructor");
-    expect(body).toContain("__proto__");
-    expect(body).toContain("toString");
+    expect(body).toContain("Constructor");
+    expect(body).toContain("Proto");
+    expect(body).toContain("ToString");
     expect(body).not.toContain("<svg");
   });
   test("no provenance omits the entire attribution row", () => {

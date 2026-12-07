@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { NEUTRAL_SEARCH_FILTERS, searchParams, searchCategoryFilters } from "./search.ts";
+import { NEUTRAL_SEARCH_FILTERS, searchEngineLabel, searchParams, searchCategoryFilters } from "./search.ts";
 describe("search URLs", () => {
   test("paging and category links preserve every effective option", () => {
     const filters = { language: "fr", freshness: "year", safeSearch: 0 } as const;
@@ -91,4 +91,13 @@ test("source selections survive page links and only compatible sources follow ca
   expect(searchCategoryFilters(filters, "images", caps)).not.toHaveProperty("engines");
   expect(searchParams(query, "web", 1, NEUTRAL_SEARCH_FILTERS).has("engines")).toBe(false);
   expect(searchParams(query, "web", 1, { ...NEUTRAL_SEARCH_FILTERS, engines: [] }).getAll("engines")).toEqual([""]);
+});
+
+test("engine names read as labels", () => {
+  expect(searchEngineLabel("google cse")).toBe("Google CSE");
+  expect(searchEngineLabel("brave.news")).toBe("Brave News");
+  expect(searchEngineLabel("stackoverflow")).toBe("Stack Overflow");
+  expect(searchEngineLabel("wikicommons.images")).toBe("Wikimedia Commons Images");
+  expect(searchEngineLabel("constructor")).toBe("Constructor");
+  expect(searchEngineLabel("__proto__")).toBe("Proto");
 });
