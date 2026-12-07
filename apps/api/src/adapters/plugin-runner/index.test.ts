@@ -1,31 +1,40 @@
-// The runner client against a fake runner that calls Core more often than a run may, with a broker that throws.
+// The runner client against a fake runner: the run carries its token, and anything but an outcome ends the run.
 import { afterAll, expect, test } from "bun:test";
-import { createPluginRunner, MAX_CALLS } from "./index.ts";
+import { createPluginRunner } from "./index.ts";
 
-const answered: unknown[] = [];
+const TOKEN = "t".repeat(43);
+const runs: unknown[] = [];
+let reply: unknown = { type: "outcome", outcome: { ok: true, value: "done" } };
 const fake = Bun.serve({
   port: 0,
   fetch: (request, server) => (server.upgrade(request) ? undefined : new Response(null, { status: 404 })),
   websocket: {
     message(ws, raw) {
-      const message = JSON.parse(String(raw)) as { type: string; result?: unknown };
-      // One call at a time, the next once the last is answered.
-      if (message.type === "result") answered.push(message.result);
-      ws.send(JSON.stringify({ type: "call", id: answered.length + 1, operation: "x" }));
+      runs.push(JSON.parse(String(raw)));
+      ws.send(JSON.stringify(reply));
     },
   },
 });
 afterAll(() => fake.stop(true));
 
-test(`a run past ${MAX_CALLS} Core calls ends as protocol, and a broker that throws answers unavailable`, async () => {
-  let calls = 0;
+test("a run sends its module and token, and answers the runner's outcome", async () => {
   const runner = createPluginRunner({ url: `http://127.0.0.1:${fake.port}`, timeoutMs: 5_000 });
-  const outcome = await runner.run("plugin", "export default () => null;", null, async () => {
-    calls += 1;
-    if (calls === 1) throw new Error("down");
-    return { ok: true, value: null };
+  expect(await runner.run("p".repeat(64), "export default () => null;", { a: 1 }, TOKEN)).toEqual({
+    ok: true,
+    value: "done",
   });
-  expect(outcome).toEqual({ ok: false, error: "protocol" });
-  expect(calls).toBe(MAX_CALLS);
-  expect(answered[0]).toEqual({ ok: false, error: "unavailable" });
+  expect(runs.at(-1)).toEqual({
+    type: "run",
+    plugin: "p".repeat(64),
+    module: "export default () => null;",
+    token: TOKEN,
+    input: { a: 1 },
+    timeoutMs: 5_000,
+  });
+});
+
+test("a call relayed over the run's socket ends the run as protocol", async () => {
+  reply = { type: "call", id: 1, operation: "profile.read@1", input: {} };
+  const runner = createPluginRunner({ url: `http://127.0.0.1:${fake.port}`, timeoutMs: 5_000 });
+  expect(await runner.run("p".repeat(64), "m", null, TOKEN)).toEqual({ ok: false, error: "protocol" });
 });

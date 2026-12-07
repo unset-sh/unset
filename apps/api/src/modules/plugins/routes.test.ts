@@ -41,7 +41,7 @@ function app(setup: { routeDecision?: Decision; projectionFails?: boolean; signe
         if (setup.projectionFails) throw new Error("down");
       },
     },
-    runner: { run: async (_plugin, _module, input) => ({ ok: true, value: { echoed: input } }) },
+    runner: { timeoutMs: 1_000, run: async (_plugin, _module, input) => ({ ok: true, value: { echoed: input } }) },
     authorizer: { may: async () => "allow", ready: async () => true },
     core: { readProfile: async () => null },
   });

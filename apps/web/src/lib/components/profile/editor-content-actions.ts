@@ -1,6 +1,7 @@
 import {
   type ArticleContent,
   type CodeContent,
+  type EmbedContent,
   CONTACT_LIMITS,
   type ItemContent,
   LINKS_LIMITS,
@@ -39,6 +40,7 @@ export function contentActions(
   if (content === null) return {};
   if (content.kind === "code") return { edit: { label: "Edit code…", onedit: () => operations.editCode() } };
   if (content.kind === "article") return { edit: { label: "Edit article…", onedit: () => operations.openForm(0) } };
+  if (content.kind === "embed") return { edit: { label: "Edit embed…", onedit: () => operations.openForm(0) } };
   return { items: itemsActions(content, operations) };
 }
 
@@ -47,7 +49,7 @@ export function contentActions(
  * pictures card shows them. A card that has as many as it can take keeps the row, disabled.
  */
 function itemsActions(
-  content: Exclude<ItemContent, CodeContent | ArticleContent>,
+  content: Exclude<ItemContent, CodeContent | ArticleContent | EmbedContent>,
   { openForm, addPicture, changeContent, addingPicture }: ContentOperations,
 ): ItemsActions {
   const add = (label: string, canAdd: boolean) => ({ label, canAdd, onadd: () => openForm("add") });

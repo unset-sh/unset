@@ -10,4 +10,6 @@ export const policy = definePolicy({
   // A signed-in visitor's follow and friend forms: a DID and a flag.
   writeLimit: "profile",
   maxBody: 1_024,
+  // Embed cards frame their players, once the viewer lets them.
+  embedHost: true,
 });

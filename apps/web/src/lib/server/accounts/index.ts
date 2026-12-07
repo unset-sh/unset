@@ -126,6 +126,7 @@ export type Preferences = {
   readonly followerCount: "public" | "followers" | "friends" | "chosen" | "only-me";
   readonly publicFollows: boolean;
   readonly publicFriends: boolean;
+  /** When another site's player in an embed card loads: at once, on a click, or never. */
 };
 
 export type Passkey = {

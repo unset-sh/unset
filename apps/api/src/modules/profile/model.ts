@@ -58,7 +58,7 @@ export const ImageWrite = t.Union([
 type ImageSchema = typeof ImageUse | typeof ImageWrite;
 const Images = t.Array(ImageUse, { maxItems: 100 });
 const Surface = t.Optional(t.UnionEnum(SURFACES));
-/** Pictures and code are never filled: a filled, absent or unknown surface arrives as outlined. */
+/** Pictures, code and embeds are never filled: a filled, absent or unknown surface arrives as outlined. */
 const FramedSurface = t.UnionEnum(FRAMED_SURFACES);
 
 /**
@@ -142,6 +142,12 @@ export const articleFields = <U extends ImageSchema = typeof ImageUse>(use: U = 
   publishedAt: t.Optional(t.String({ minLength: 1, maxLength: 64 })),
 });
 
+/** An embed card's body (sh.unset.card.embed) without its surface. */
+export const embedFields = {
+  uri: Uri,
+  title: t.Optional(t.String({ maxLength: 2000 })),
+};
+
 /**
  * One card as a reader shows it, by `kind` (the content's lexicon type, named for web), with `placed`'s fields on
  * every kind: the layout on a public page, and the record key and CID too for the owner (src/modules/page/model.ts).
@@ -169,6 +175,7 @@ export const cardSchema = <P extends Parameters<typeof t.Object>[0]>(
     closed({ kind: t.Literal("projects"), ...placed, surface: Surface, ...projectsFields(least) }),
     closed({ kind: t.Literal("skills"), ...placed, surface: Surface, ...skillsFields(least) }),
     closed({ kind: t.Literal("article"), ...placed, surface: Surface, ...articleFields() }),
+    closed({ kind: t.Literal("embed"), ...placed, surface: FramedSurface, ...embedFields }),
   ]);
 };
 const PublicCard = cardSchema({ layout: t.Optional(Layout) }, { keepEmpty: false });
