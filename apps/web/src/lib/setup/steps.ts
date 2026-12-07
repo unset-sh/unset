@@ -33,6 +33,8 @@ const STEPS: readonly Omit<Step, "state">[] = [
   { id: "messages", title: "Messages", hint: "Set up encrypted chat", href: "/setup/messages" },
 ];
 
+const shown = (chat: boolean) => STEPS.filter((step) => step.id !== "messages" || chat);
+
 export function steps(saved: Saved): readonly Step[] {
   const done: Record<StepId, boolean> = {
     account: saved.legal,
@@ -46,7 +48,7 @@ export function steps(saved: Saved): readonly Step[] {
     nextTaken = true;
     return { ...step, state };
   };
-  return STEPS.filter((step) => step.id !== "messages" || saved.chat).map((step) => {
+  return shown(saved.chat).map((step) => {
     if (step.id === "messages") {
       if (saved.chatSetup === "ready") return { ...step, state: "done" };
       // Chat's setup stopped where no browser can finish it on its own: say so rather than offering it as new.
@@ -71,9 +73,10 @@ export function after(saved: Saved): string {
   return nextStep(list)?.href ?? messages?.href ?? "/home";
 }
 
-/** Where a step sits on the roadmap, for a page's "2 of 4": Messages is numbered there too. */
-export function position(id: StepId): { index: number; of: number } {
-  return { index: STEPS.findIndex((step) => step.id === id) + 1, of: STEPS.length };
+/** Where a step sits on the roadmap, for a page's "2 of 4": Messages is numbered there only when chat is on. */
+export function position(id: StepId, chat: boolean): { index: number; of: number } {
+  const list = shown(chat);
+  return { index: list.findIndex((step) => step.id === id) + 1, of: list.length };
 }
 
 const left = (list: readonly Step[], id: StepId): boolean =>

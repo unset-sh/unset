@@ -3,6 +3,7 @@
   own content, and its actions. On a phone the actions sit at the bottom of the screen, within thumb reach.
 -->
 <script lang="ts">
+  import { page } from "$app/state";
   import { position, type StepId } from "#lib/setup/steps.ts";
   import type { Snippet } from "svelte";
 
@@ -22,7 +23,7 @@
     children?: Snippet;
     actions: Snippet;
   } = $props();
-  const where = $derived(step === undefined ? null : position(step));
+  const where = $derived(step === undefined ? null : position(step, page.data.chat === true));
 </script>
 
 <svelte:head><title>{title} · Unset</title></svelte:head>
