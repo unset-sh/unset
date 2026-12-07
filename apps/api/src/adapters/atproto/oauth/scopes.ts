@@ -47,6 +47,15 @@ export const PRIVATE_SPACE = "sh.unset.space.private";
 export const GRAPH_DECLARATION_SCOPE = `repo:${sh.unset.graph.declaration.$type}`;
 
 /**
+ * Public copies of accepted follows and friendships, published only when the member's preferences ask (domains/graph
+ * `publish`). Asked for, not part of REQUIRED_GRANT: an earlier grant publishes nothing until the member signs in again.
+ */
+export const GRAPH_PUBLIC_SCOPES = [
+  `repo:${sh.unset.graph.follow.$type}`,
+  `repo:${sh.unset.graph.friend.$type}`,
+] as const;
+
+/**
  * Materialize the checked-in permission set and space collections through the SDK. Explicit collections let the
  * PDS grant these scopes without fetching unpublished draft lexicons. No include scope leaves this client.
  * ASVS 10.2.3: preserve the set's exact actions, management permissions and authority restrictions; never widen
@@ -97,6 +106,7 @@ export const SCOPE = [
   ...PICTURE_SCOPES,
   KEY_COPY_BLOB_SCOPE,
   GRAPH_DECLARATION_SCOPE,
+  ...GRAPH_PUBLIC_SCOPES,
   SPACES_SCOPE,
   ACCOUNT_EMAIL_SCOPE,
   REPORT_SCOPE,

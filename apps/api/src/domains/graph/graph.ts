@@ -105,6 +105,15 @@ export type GraphPorts = {
       | { readonly ok: false; readonly reason: "forbidden" | "not_found" | "unavailable" }
     >;
   };
+  /**
+   * The member's public repo, for the copies of their follows and friendships their preferences publish. Absent, none
+   * are published.
+   */
+  readonly published?: {
+    list(did: Did, collection: string): Done<readonly { readonly rkey: string }[]>;
+    put(did: Did, collection: string, rkey: string, record: Readonly<Record<string, unknown>>): Done<unknown>;
+    remove(did: Did, collection: string, rkey: string): Done<unknown>;
+  };
   /** Whether the account uses unset, so it has an inbox a request can reach. */
   readonly isMember: (did: Did) => Promise<boolean>;
   /**
@@ -901,6 +910,62 @@ export function createGraph(ports: GraphPorts) {
     },
   };
 
+  /**
+   * Brings the public copies in the member's repo in line with their private space and their publicFollows and
+   * publicFriends preferences: each accepted follow or friendship as the same lexicon's record, keyed by the other
+   * account's DID (lexicons/sh/unset/graph/follow.json). The private space stays the record; a copy is redone from it.
+   * A list turned off is cleared only when `cleared` (its preference just changed), so other steps cost no reads.
+   */
+  async function publish(me: Did, cleared = false): Promise<Outcome> {
+    const repo = ports.published;
+    if (repo === undefined) return OK;
+    const stored = await own.get(me, PREFERENCES_COLLECTION, PREFERENCES_KEY);
+    if (!stored.ok) return fail(stored.failure);
+    const preferences = readPreferences(stored.value?.value ?? null);
+    for (const kind of ["follow", "friend"] as const) {
+      const collection = SIDE[kind];
+      const on = kind === "follow" ? preferences.publicFollows : preferences.publicFriends;
+      if (!on && !cleared) continue;
+      const held = on ? await own.list(me, collection) : { ok: true as const, value: [] };
+      if (!held.ok) return fail(held.failure);
+      const wanted = new Map(
+        held.value
+          .filter((record) =>
+            kind === "follow" ? stateOf(record.value) === "accepted" : field(record.value, "state") === "accepted",
+          )
+          .map((record) => {
+            const at = field(record.value, "createdAt");
+            const createdAt = typeof at === "string" ? at : now();
+            const copy = { $type: collection, subject: record.rkey, createdAt };
+            return [record.rkey, kind === "friend" ? { ...copy, state: "accepted" } : copy] as const;
+          }),
+      );
+      const listed = await repo.list(me, collection);
+      if (!listed.ok) return fail(listed.failure);
+      const present = new Set(listed.value.map((record) => record.rkey));
+      for (const rkey of present) {
+        if (wanted.has(rkey)) continue;
+        const removed = await repo.remove(me, collection, rkey);
+        if (!removed.ok) return fail(removed.failure);
+      }
+      for (const [rkey, record] of wanted) {
+        if (present.has(rkey)) continue;
+        const put = await repo.put(me, collection, rkey, record);
+        if (!put.ok) return fail(put.failure);
+      }
+    }
+    return OK;
+  }
+
+  /** `operation`, then the member's public copies brought up to date; a copy that fails is redone on the next change. */
+  const publishing =
+    <Args extends readonly unknown[], T>(operation: (me: Did, ...args: Args) => Promise<Outcome<T>>) =>
+    async (me: Did, ...args: Args): Promise<Outcome<T>> => {
+      const result = await operation(me, ...args);
+      if (result.ok) await publish(me);
+      return result;
+    };
+
   // The composition root supplies a cross-replica actor lock. Internal calls use `graph`, avoiding nested locks.
   const locked =
     <Args extends readonly unknown[], T>(operation: (me: Did, ...args: Args) => Promise<Outcome<T>>) =>
@@ -913,20 +978,22 @@ export function createGraph(ports: GraphPorts) {
     };
   return {
     side: locked(graph.side),
-    ask: locked(graph.ask),
-    end: locked(graph.end),
-    answer: locked(graph.answer),
-    removeFollower: locked(graph.removeFollower),
-    inbox: locked(graph.inbox),
+    ask: locked(publishing(graph.ask)),
+    end: locked(publishing(graph.end)),
+    answer: locked(publishing(graph.answer)),
+    removeFollower: locked(publishing(graph.removeFollower)),
+    inbox: locked(publishing(graph.inbox)),
     hidden: locked(graph.hidden),
     safety: locked(graph.safety),
-    block: locked(graph.block),
+    block: locked(publishing(graph.block)),
     sync: locked(graph.sync),
     unblock: locked(graph.unblock),
     mute: locked(graph.mute),
     chosen: locked(graph.chosen),
     choose: locked(graph.choose),
-    reconcile: locked(graph.reconcile),
+    reconcile: locked(publishing(graph.reconcile)),
+    /** After the member changes publicFollows or publicFriends: publishes, or clears, both lists. */
+    publish: locked((me: Did) => publish(me, true)),
   };
 
   /** Whom the member blocked and muted. The adapter reads every page or returns a failure. */

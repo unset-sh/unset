@@ -7,7 +7,7 @@
 import { type Cookies, fail } from "@sveltejs/kit";
 import { ERROR_CODES, messageOf } from "#lib/errors/index.ts";
 import { parseSearchForm } from "#lib/profile/search-choices.ts";
-import type { SearchChoices, Visibility } from "#lib/server/accounts/index.ts";
+import type { Preferences, SearchChoices, Visibility } from "#lib/server/accounts/index.ts";
 import { services } from "#lib/server/compose.ts";
 import { config } from "#lib/server/runtime.ts";
 import { single } from "#lib/server/sign-in/sign-in.ts";
@@ -16,6 +16,8 @@ import { memberOf, shown } from "#lib/server/route.ts";
 
 /** The audiences a member can choose; `signed-in` and `owner-only` are older values the API still reads. */
 const AUDIENCES: ReadonlySet<string> = new Set<Visibility>(["public", "followers", "friends", "chosen", "only-me"]);
+
+const FRIEND_REQUESTS: ReadonlySet<string> = new Set(["anyone", "followers", "nobody"]);
 
 const NAMED_PEOPLE = 50;
 
@@ -52,6 +54,13 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
     preferences?.ok === true
       ? { publicFollows: preferences.preferences.publicFollows, publicFriends: preferences.preferences.publicFriends }
       : null;
+  const connections =
+    preferences?.ok === true
+      ? {
+          friendRequests: preferences.preferences.friendRequests,
+          followerCount: preferences.preferences.followerCount,
+        }
+      : null;
   const listsError =
     preferences === null ? messageOf("privacy.unavailable") : preferences.ok ? null : shown(preferences, cookies);
   // Search and AI listing off for the whole site (staging): the choices are kept and do nothing yet, and the page says so.
@@ -61,6 +70,7 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
     visibility: read.ok ? (read.visibility === "owner-only" ? "only-me" : read.visibility) : null,
     lists,
     listsError,
+    connections,
     people,
     error: read.ok ? null : shown(read, cookies),
     search: search.ok ? search.choices : null,
@@ -100,6 +110,24 @@ export const actions: Actions = {
     const did = single(await request.formData(), "did");
     if (did === null || !did.startsWith("did:")) return fail(400, { chosenError: messageOf("http.bad_request") });
     return choose(locals, cookies, (current) => current.filter((each) => each !== did));
+  },
+  /** Who may send a friend request, and who sees the follower count. */
+  connections: async ({ request, locals, cookies }) => {
+    const form = await request.formData();
+    const friendRequests = single(form, "friendRequests");
+    const followerCount = single(form, "followerCount");
+    if (!FRIEND_REQUESTS.has(friendRequests ?? "") || !AUDIENCES.has(followerCount ?? ""))
+      return fail(400, { connectionsError: messageOf("profile.invalid") });
+    const saved = await services().accounts.setPreferences(
+      memberOf(locals).token,
+      {
+        friendRequests: friendRequests as Preferences["friendRequests"],
+        followerCount: followerCount as Preferences["followerCount"],
+      },
+      locals.deadline,
+    );
+    if (!saved.ok) return fail(ERROR_CODES[saved.code].status, { connectionsError: shown(saved, cookies) });
+    return { connectionsSaved: true };
   },
   visibility: async ({ request, locals, cookies }) => {
     const member = memberOf(locals);

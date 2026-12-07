@@ -41,7 +41,9 @@ Anyone can follow you without approval. Friendship requires acceptance; your clo
 
 The more restrictive of the page and card settings wins. For example, on a **Followers** page, a **Friends** card is visible to friends, close friends and you. A **Close friends** page keeps all its cards within close friends and you. **Same as page** inherits the page's current setting.
 
-The public-list settings are separate preferences about publishing your follow or friend list. They do not control who can follow you or which cards someone can read.
+The public-list settings are separate preferences about publishing your follow or friend list. They do not control who can follow you or which cards someone can read. Turned on, unset.sh puts a public copy of each accepted follow (`sh.unset.graph.follow`) or friendship (`sh.unset.graph.friend`, `state: accepted`) in your repository, keyed by the other account's DID; your private space stays the source of truth and the copies follow it. Turned off, the copies are deleted from your repository, but apps that already read them may keep them. A sign-in from before this was asked for publishes nothing until you sign in again.
+
+**Settings › Privacy** also sets who can send you friend requests (anyone, people who follow you, or nobody) and who may see your follower count (its own audience choice, Only me by default). unset.sh refuses a request your setting shuts out, and your inbox hides any that another app delivers.
 
 ## How the cards arrange themselves
 
