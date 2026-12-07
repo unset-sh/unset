@@ -5,7 +5,7 @@ import { definePolicy } from "#lib/server/http/policy.ts";
 export const policy = definePolicy({
   group: "app",
   limit: "default",
-  writeLimit: "profile",
+  writeLimit: "plugins",
   maxBody: 16_384,
   session: "required",
   pluginHost: true,
