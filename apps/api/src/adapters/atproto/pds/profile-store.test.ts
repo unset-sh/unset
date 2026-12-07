@@ -364,10 +364,13 @@ describe("editing the profile", () => {
     });
   });
 
-  test("a stored record another client broke is not written back", async () => {
+  test("a stored record another client broke keeps the broken field and saves the edited one", async () => {
     const w = world();
     w.repo.value = { $type: "sh.unset.actor.profile", description: 7, createdAt: NOW };
-    expect(await w.profiles.edit(DID, { displayName: "Alice" })).toEqual({ ok: false, reason: "record_invalid" });
-    expect(w.puts).toEqual([]);
+    expect(await w.profiles.edit(DID, { displayName: "Alice" })).toMatchObject({
+      ok: true,
+      profile: { displayName: "Alice" },
+    });
+    expect(w.repo.value).toMatchObject({ description: 7, displayName: "Alice", createdAt: NOW });
   });
 });

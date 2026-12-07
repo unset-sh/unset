@@ -201,10 +201,10 @@ describe("saveContent", () => {
     });
   });
 
-  test("a stored record that breaks the lexicon elsewhere is kind_mismatch: the editor could not have read it", () => {
-    expect(saveContent({ ...links, createdAt: "yesterday" }, { kind: "links", items: [site] })).toEqual({
-      ok: false,
-      code: "kind_mismatch",
+  test("a stored record that breaks the lexicon elsewhere keeps that field, and only the content is judged", () => {
+    expect(saveContent({ ...links, createdAt: "yesterday" }, { kind: "links", items: [site] })).toMatchObject({
+      ok: true,
+      record: { createdAt: "yesterday" },
     });
   });
 });
@@ -515,13 +515,13 @@ describe("saveContent for code, skills, projects, articles and pictures", () => 
     expect(saveContent(stored, { kind: "pictures", images: [use("3jzfcijpj2z2i")] }).ok).toBe(true);
   });
 
-  test("content for a markdown card, or for a card that breaks the lexicon, is kind_mismatch", () => {
+  test("content for a markdown card is kind_mismatch; a stored image's broken crop is read as none", () => {
     const markdown = cardOf({ $type: "sh.unset.md.defs#document", text: "Shore" });
     expect(saveContent(markdown, { kind: "skills", items: [] })).toEqual({ ok: false, code: "kind_mismatch" });
     const broken = cardOf({
       $type: "sh.unset.card.pictures",
       images: [{ ...use("3jzfcijpj2z2i"), crop: { ...crop, aspect: "4:3" } }],
     });
-    expect(saveContent(broken, { kind: "pictures", images: [] })).toEqual({ ok: false, code: "kind_mismatch" });
+    expect(saveContent(broken, { kind: "pictures", images: [] })).toMatchObject({ ok: true, changed: true });
   });
 });

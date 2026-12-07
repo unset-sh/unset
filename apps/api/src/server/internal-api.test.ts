@@ -493,7 +493,6 @@ describe("the caller's profile", () => {
       ["session_ended", 401],
       ["scope_missing", 403],
       ["conflict", 409],
-      ["record_invalid", 502],
       ["failed", 502],
       ["pds_unreachable", 503],
     ] as const;
@@ -651,7 +650,6 @@ describe("who sees the caller's profile", () => {
       ["session_ended", 401],
       ["scope_missing", 403],
       ["conflict", 409],
-      ["record_invalid", 502],
       ["failed", 502],
       ["pds_unreachable", 503],
       ["authorization_unavailable", 503],
