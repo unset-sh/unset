@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "sshHost": "10.10.0.81",
+  "sshUser": "root",
+  "hostKeyAlias": "unset-deepwiki-631",
+  "knownHostsSha256": "83a5c89018ed7fd0a26ec8a855253803ec4311f081a6dc3a12ed91153fe07470",
+  "controller": "/opt/unset-agent-services/deepwiki/generation/controller.py",
+  "identityFile": "~/.ssh/id_ed25519",
+  "sdkVersion": "1.32.2",
+  "sourceCommit": "9c28366cf43345e570a2440e008942b29dba9a20"
+}

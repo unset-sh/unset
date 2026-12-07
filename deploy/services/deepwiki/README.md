@@ -66,8 +66,9 @@ remains inactive. Earlier local generation tests and thermal stops are recorded
 below as historical evidence, not the current provider state.
 
 **The reviewed DeepWiki-Open revision has no native MCP server.** Its HTTP and
-WebSocket API is different from the official hosted DeepWiki MCP. No bridge or
-native MCP entry is configured here.
+WebSocket API is different from the official hosted DeepWiki MCP. The authored
+[generation workflow](generation/README.md) connects agents through a separate private MCP controller
+and isolated workers; the serving instance retains its disabled historical generation profile.
 
 ## Before starting
 

@@ -54,12 +54,15 @@ Read the role body for conditional skill paths and completion checks.
 | [test-engineer](claude/test-engineer.md)                   | Unit and integration tests on the disposable Postgres, OpenFGA, Valkey and RustFS stack   | `openfga`, `drizzle`, `postgresql-best-practices`, `valkey`, `elysiajs`, `typescript-strict`         | Bun and Vitest, `fga` read-only wrapper, root `compose.yaml`                          |
 | [e2e-engineer](claude/e2e-engineer.md)                     | Repeatable Playwright tests of web flows; asks before adding the dependency               | `playwright-cli`, Svelte, `shadcn-svelte`, `web-security-review`                                      | Playwright MCP or CLI, local stack. One controller per session                        |
 | [web-designer](claude/web-designer.md)                     | Page and flow design, UX and WCAG 2.2 AA review; read-only, hands brand gaps to design-system-engineer | `shadcn-svelte`, `ui-sdk`; design stack `frontend-design`, `impeccable`, `ui-ux-pro-max`, `writing-guidelines`, `web-design-guidelines` | Playwright or Chrome DevTools to observe; Figma MCP and the design skills where the client has them |
-| [documentation-engineer](claude/documentation-engineer.md)| READMEs, guides, `docs/`, docs-site pages, the Starlight site and its deployment, and the DeepWiki generator            | `.claude/skills/org-documentation`, `writing-guidelines`, `writing-for-agents`                                            | Format and link checks, Serena; self-hosted DeepWiki only, through the tunnel with `DEEPWIKI_PROXY_PASSWORD` including its local-model Ask (the hosted `deepwiki` MCP is disallowed). No external generation without Alex's approval |
+| [documentation-engineer](claude/documentation-engineer.md)| READMEs, guides, `docs/`, docs-site pages, the Starlight site and its deployment, and the DeepWiki generator            | `.claude/skills/org-documentation`, `writing-guidelines`, `writing-for-agents`                                            | Format and link checks, Serena; self-hosted DeepWiki only, through the tunnel with `DEEPWIKI_PROXY_PASSWORD` including its local-model Ask (the hosted `deepwiki` MCP is disallowed). No external generation without Alex's approval; `deepwiki-generation` MCP to prepare, start within an approved budget, monitor and read runs |
+
 
 API owns the operation; authorization owns permission semantics; data owns persistence mechanics.
 Each changed API route still follows OpenFGA guidance. Design-system engineering owns shared contracts;
 the existing Svelte editor handles assigned component implementation and framework validation. The architect
-reviews consequential decisions; the main agent retains coordination.
+reviews consequential decisions; the main agent retains coordination. Documentation engineering owns
+page plans, selected documentation/source inputs and their improvement from output reviews; agent tooling
+owns the MCP implementation.
 
 ## Existing upstream roles
 

@@ -225,7 +225,12 @@
       "mcp__better-auth-docs__search_docs",
       "mcp__better-auth-docs__get_doc",
       "mcp__openfga-docs__search_open_fga_knowledge_sources",
-      "mcp__eslint__lint-files"
+      "mcp__eslint__lint-files",
+      "mcp__deepwiki-generation__prepare_generation",
+      "mcp__deepwiki-generation__start_generation",
+      "mcp__deepwiki-generation__generation_status",
+      "mcp__deepwiki-generation__cancel_generation",
+      "mcp__deepwiki-generation__generation_result"
     ],
     "ask": [
       "Bash(playwright-cli:*)",

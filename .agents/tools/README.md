@@ -43,6 +43,11 @@ Verification below describes what actually ran, not a claim that every integrati
 | Better Auth docs / OpenFGA docs / Vercel                         | Optional remote integrations. OpenFGA OAuth completed in Codex and native discovery passed; only documentation search is enabled, feedback is denied. Claude needs its own sign-in. Vercel remains inactive and is unnecessary for the current homelab deployment.                                                                                                                                                                                                                                                             |
 | AWS API MCP `1.6.1`                                              | Installed but inactive and absent from launchers. Unset is not using AWS; retain architecture guidance only. No cloud operational connection is wanted.                                                                                                                                                                                                                                                                                                                                                                        |
 
+The authored [`deepwiki-generation` MCP](deepwiki/README.md) provides the private generation workflow
+for `documentation-engineer`: prepare an explicit source/page plan, start within an authorized budget,
+monitor/cancel the worker and review its results. The specialist improves configuration and source
+selection from output reviews. This is separate from the hosted public `deepwiki` MCP.
+
 ## Running and maintaining the setup
 
 Use the repository root as the working directory:
@@ -106,7 +111,7 @@ and the cache were preserved, and Ollama is unchanged. **Local Ask/search for th
 unprepared and untested**; the cached authoring provider remains selected initially and cloud Ask is denied.
 The service guide records the current five-file overlay and nonsecret private settings file. Its browser
 tunnel is <http://127.0.0.1:13010> and targets the Traefik tunnel proxy (`deploy/services/deepwiki/traefik.yaml`); no host container ports
-are published. Close that SSH tunnel when it is idle. Closing it stays on the host. No native MCP exists in the reviewed DeepWiki-Open source, and DeepWiki-to-Langfuse tracing has
+are published. Close that SSH tunnel when it is idle. Closing it stays on the host. No native MCP exists in the reviewed DeepWiki-Open source; the authored generation adapter is described above. DeepWiki-to-Langfuse tracing has
 not been integrated. Model output quality requires a representative review, not just a successful health check.
 
 The old Hermes workload/model in CT631 and Hermes runtime on the shared Paperclip VM622 were removed.

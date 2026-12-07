@@ -8,7 +8,7 @@
     "commit_date": "2026-11-15T04:25:04Z",
     "license": "MIT",
     "license_file": "LICENSE.deepwiki",
-    "mcp": "No native MCP server found in reviewed routes, source tree and dependencies; no bridge installed"
+    "mcp": "No native MCP server in reviewed upstream; the first-party generation MCP and isolated worker are documented in generation/README.md."
   },
   "ollama": {
     "version": "0.40.16",

@@ -5,6 +5,8 @@ launchers/profiles and upstream provenance. Hosted services belong in `deploy/se
 packages remain outside tool runtimes.
 
 Use `agent-tooling-engineer` for delegated first-party prompt, discovery or MCP integration work.
+Use `documentation-engineer` for the wiki page plan, documentation/source selection and output-driven
+input improvements; its [generation MCP](tools/deepwiki/README.md) separates preparation from paid work.
 Use `ai-security-assessor` for an independent trust-boundary review. The
 [specialist guide](specialists/README.md) defines ownership and handoffs.
 
