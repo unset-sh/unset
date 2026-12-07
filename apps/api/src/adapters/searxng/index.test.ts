@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { NO_SEARCH_CAPABILITIES } from "../../modules/search/service.ts";
+import { NO_SEARCH_CAPABILITIES } from "../../modules/search/contracts.ts";
 import { createWebSearch, createSearchCapabilities, createSearchMedia, resultsOf } from "./index.ts";
 
 const answer =

@@ -11,6 +11,7 @@ import {
   newLocalpart,
 } from "../../api/src/domains/chat/account.ts";
 import { createChatAccountLifecycle } from "../../api/src/domains/chat/lifecycle.ts";
+import { createDeleteChatMedia } from "../../api/src/domains/chat/media.ts";
 import type { Did } from "../../api/src/domains/identity/index.ts";
 import { API_KEY, ERASE_KEY, matrix, serverSignIn, signIn } from "./ticket.ts";
 
@@ -18,12 +19,19 @@ const SYNAPSE = process.env.SYNAPSE_URL ?? "";
 if (SYNAPSE === "")
   throw new Error("server-ops.test.ts needs Synapse: set SYNAPSE_URL (root compose.yaml, profile chat)");
 
-const server = createChatServer({
+const chatServer = createChatServer({
   origin: SYNAPSE,
   fetch,
   sign: createTicketSigner(API_KEY),
   signErase: createTicketSigner(ERASE_KEY, ERASE_KID),
 });
+const server = {
+  ...chatServer,
+  deleteMedia: createDeleteChatMedia(chatServer, {
+    // These account fixtures upload nothing; a nonempty listing must not claim a bucket deletion succeeded.
+    delete: () => Promise.reject(new Error("server-ops fixtures must not contain uploads")),
+  }),
+};
 const whoami = async (token: string) => (await matrix(SYNAPSE, "GET", "/account/whoami", undefined, token)).status;
 const masterKey = (userId: string) => {
   const key = Buffer.from(crypto.getRandomValues(new Uint8Array(32)))
@@ -131,7 +139,9 @@ describe("lock and unlock", () => {
 
 describe("erase", () => {
   test("deactivates and erases the Matrix user: its tokens die and it never signs in again", async () => {
-    const me = await signIn(SYNAPSE);
+    const localpart = newLocalpart();
+    const me = await signIn(SYNAPSE, localpart);
+    expect(await server.listMedia(localpart, "all")).toEqual([]);
     const store = memoryStore(DID, me.localpart);
     const life = createChatAccountLifecycle(store, server, doorUp, () => Promise.resolve());
     expect(await life.erase(DID)).toBe(true);

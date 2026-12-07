@@ -1,0 +1,93 @@
+import {
+  type ArticleContent,
+  type CodeContent,
+  CONTACT_LIMITS,
+  type ItemContent,
+  LINKS_LIMITS,
+  PICTURES_LIMITS,
+  PROJECTS_LIMITS,
+  SKILLS_LIMITS,
+  withPicturesShow,
+  withProjectsShow,
+  withShow,
+} from "#lib/card-board/content.ts";
+import {
+  type CardActions,
+  type ItemsActions,
+  LINKS_SHOW_OPTIONS,
+  PICTURES_SHOW_OPTIONS,
+  PROJECTS_SHOW_OPTIONS,
+  showChoices,
+} from "#lib/components/profile/card-actions.ts";
+import type { ItemEditor } from "#lib/components/profile/cards/item-editor.ts";
+
+type ContentOperations = {
+  openForm: (which: 0 | "add") => void;
+  editCode: () => void;
+  addPicture: () => void;
+  changeContent: ItemEditor["onchange"];
+  addingPicture: boolean;
+};
+
+/**
+ * A card's menu rows for what it holds: "Edit code…" or "Edit article…" for a card with one form, else its items'.
+ */
+export function contentActions(
+  content: ItemContent | null,
+  operations: ContentOperations,
+): Pick<CardActions, "items" | "edit"> {
+  if (content === null) return {};
+  if (content.kind === "code") return { edit: { label: "Edit code…", onedit: () => operations.editCode() } };
+  if (content.kind === "article") return { edit: { label: "Edit article…", onedit: () => operations.openForm(0) } };
+  return { items: itemsActions(content, operations) };
+}
+
+/**
+ * A card's menu rows for its items: add one (a link, a button, a skill, a project), and how a links, projects or
+ * pictures card shows them. A card that has as many as it can take keeps the row, disabled.
+ */
+function itemsActions(
+  content: Exclude<ItemContent, CodeContent | ArticleContent>,
+  { openForm, addPicture, changeContent, addingPicture }: ContentOperations,
+): ItemsActions {
+  const add = (label: string, canAdd: boolean) => ({ label, canAdd, onadd: () => openForm("add") });
+  switch (content.kind) {
+    case "contact":
+      return { add: add("Add button", content.buttons.length < CONTACT_LIMITS.buttons) };
+    case "skills":
+      return { add: add("Add skill", content.items.length < SKILLS_LIMITS.items) };
+    case "projects":
+      return {
+        add: add("Add project", content.items.length < PROJECTS_LIMITS.items),
+        show: showChoices(PROJECTS_SHOW_OPTIONS, content.show ?? "full", (show) =>
+          changeContent(withProjectsShow(content, show), {
+            message: `Projects shown ${show === "full" ? "with descriptions" : "as titles only"}`,
+          }),
+        ),
+      };
+    case "pictures":
+      // Its add row clicks the card's file field in the row's own select handler, so the browser still counts the
+      // member's action and opens the chooser (pictures-body.svelte); the file goes to web's POST /me/images.
+      return {
+        add: {
+          label: "Add picture",
+          canAdd: content.images.length < PICTURES_LIMITS.images && !addingPicture,
+          onadd: () => addPicture(),
+        },
+        show: showChoices(PICTURES_SHOW_OPTIONS, content.show ?? "carousel", (show) =>
+          changeContent(withPicturesShow(content, show), {
+            message: `Pictures shown as ${show === "one" ? "one picture" : `a ${show}`}`,
+          }),
+        ),
+      };
+    case "links":
+      return {
+        add: add("Add link", content.items.length < LINKS_LIMITS.items),
+        show: showChoices(LINKS_SHOW_OPTIONS, content.show ?? "list", (show) =>
+          changeContent(withShow(content, show), {
+            message: `Links shown as ${show === "list" ? "a list" : "icons"}`,
+          }),
+        ),
+      };
+  }
+}

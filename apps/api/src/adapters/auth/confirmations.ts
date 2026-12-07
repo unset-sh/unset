@@ -1,5 +1,5 @@
 // Confirming a sensitive action, whatever the method: the step-up every gated action reads (`confirmationState`),
-// and the methods beside a passkey (modules/confirmation/service.ts). An authenticator app and backup codes are
+// and the methods beside a passkey (modules/confirmation/contracts.ts). An authenticator app and backup codes are
 // Better Auth's two-factor plugin (better-auth 1.7.25 dist/plugins/two-factor), called through `auth.api.*` with the
 // caller's own session; in that mode the plugin keeps no failure count and does not check that an app was proven
 // (`verifyTwoFactor` session branch; totp `verifyTOTP`), so both are checked here. Email codes are this file's own:
@@ -8,8 +8,8 @@
 // method confirmed.
 import { createHash, randomInt, timingSafeEqual } from "node:crypto";
 import { APIError } from "better-auth/api";
-import type { StepUp } from "../../modules/passkey/service.ts";
-import type { CodeRefusal, ConfirmationsPort, Gate } from "../../modules/confirmation/service.ts";
+import type { StepUp } from "../../modules/passkey/contracts.ts";
+import type { CodeRefusal, ConfirmationsPort, Gate } from "../../modules/confirmation/contracts.ts";
 import type { SendMail } from "../mail/index.ts";
 import type { CodeAttempts } from "./code-attempts.ts";
 import {

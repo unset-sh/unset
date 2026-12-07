@@ -1,0 +1,229 @@
+import { describe, expect, test } from "vitest";
+import { TOKEN, deadline, over, problem, respondWith } from "./accounts-test-fixtures.ts";
+
+const DID = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+const OTHER_DID = "did:plc:cccccccccccccccccccccccc";
+const PERSON = { did: DID, handle: "fixture.invalid", displayName: "Fixture" };
+const AT = "2026-12-02T01:00:00.000Z";
+
+describe("backend relationships characterization", () => {
+  test("relationship reads pending, accepted and false states from the encoded actor path", async () => {
+    const body = { follow: "pending", friend: "accepted", blocked: true, muted: false };
+    const { accounts, seen } = over(200, body);
+    const signal = deadline();
+    expect(await accounts.relationship(TOKEN, DID, signal)).toEqual({ ok: true, ...body });
+    expect(seen[0]).toMatchObject({
+      url: `http://backend.internal:3000/users/${encodeURIComponent(DID)}/relationship`,
+      method: "GET",
+      body: undefined,
+    });
+    expect(seen[0]?.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
+    expect(seen[0]?.headers.has("cookie")).toBe(false);
+    expect(seen[0]?.signal).toBe(signal);
+  });
+
+  test("relate asks with PUT and withdraws the other relationship kind with DELETE", async () => {
+    const signal = deadline();
+    const asked = over(200, { state: "pending" });
+    expect(await asked.accounts.relate(TOKEN, DID, "follow", true, signal)).toEqual({ ok: true, state: "pending" });
+    expect(asked.seen[0]).toMatchObject({
+      url: `http://backend.internal:3000/users/${encodeURIComponent(DID)}/follow`,
+      method: "PUT",
+      body: undefined,
+    });
+    expect(asked.seen[0]?.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
+    expect(asked.seen[0]?.headers.has("cookie")).toBe(false);
+    expect(asked.seen[0]?.signal).toBe(signal);
+    const withdrawn = over(200, { state: "none" });
+    expect(await withdrawn.accounts.relate(TOKEN, DID, "friend", false, signal)).toEqual({ ok: true, state: "none" });
+    expect(withdrawn.seen[0]).toMatchObject({
+      url: `http://backend.internal:3000/users/${encodeURIComponent(DID)}/friend`,
+      method: "DELETE",
+      body: undefined,
+    });
+    expect(withdrawn.seen[0]?.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
+    expect(withdrawn.seen[0]?.headers.has("cookie")).toBe(false);
+    expect(withdrawn.seen[0]?.signal).toBe(signal);
+  });
+
+  test("setSafety puts a block and deletes a mute while retaining false", async () => {
+    const signal = deadline();
+    const blocked = over(200, { on: true });
+    expect(await blocked.accounts.setSafety(TOKEN, DID, "block", true, signal)).toEqual({ ok: true, on: true });
+    expect(blocked.seen[0]).toMatchObject({
+      url: `http://backend.internal:3000/users/${encodeURIComponent(DID)}/block`,
+      method: "PUT",
+      body: undefined,
+    });
+    expect(blocked.seen[0]?.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
+    expect(blocked.seen[0]?.headers.has("cookie")).toBe(false);
+    expect(blocked.seen[0]?.signal).toBe(signal);
+    const unmuted = over(200, { on: false });
+    expect(await unmuted.accounts.setSafety(TOKEN, DID, "mute", false, signal)).toEqual({ ok: true, on: false });
+    expect(unmuted.seen[0]).toMatchObject({
+      url: `http://backend.internal:3000/users/${encodeURIComponent(DID)}/mute`,
+      method: "DELETE",
+      body: undefined,
+    });
+    expect(unmuted.seen[0]?.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
+    expect(unmuted.seen[0]?.headers.has("cookie")).toBe(false);
+    expect(unmuted.seen[0]?.signal).toBe(signal);
+  });
+
+  test("hidden keeps list order and people whose optional names are absent", async () => {
+    const body = { blocked: [PERSON, { did: OTHER_DID }], muted: [] };
+    const { accounts, seen } = over(200, body);
+    const signal = deadline();
+    expect(await accounts.hidden(TOKEN, signal)).toEqual({ ok: true, ...body });
+    expect(seen[0]).toMatchObject({ url: "http://backend.internal:3000/me/hidden", method: "GET", body: undefined });
+    expect(seen[0]?.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
+    expect(seen[0]?.headers.has("cookie")).toBe(false);
+    expect(seen[0]?.signal).toBe(signal);
+  });
+
+  test("report posts a subject and preserves present or absent details", async () => {
+    for (const details of ["Synthetic example", undefined]) {
+      const { accounts, seen } = over(201, { reported: true });
+      const signal = deadline();
+      expect(await accounts.report(TOKEN, DID, "spam", details, signal)).toEqual({ ok: true });
+      expect(seen[0]).toMatchObject({ url: "http://backend.internal:3000/reports", method: "POST" });
+      expect(seen[0]?.body).toEqual({ subject: DID, reason: "spam", ...(details === undefined ? {} : { details }) });
+      expect(seen[0]?.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
+      expect(seen[0]?.headers.has("cookie")).toBe(false);
+      expect(seen[0]?.signal).toBe(signal);
+    }
+  });
+
+  test("inbox retains requests and notices without converting their dates", async () => {
+    const inbox = {
+      requests: [
+        { ...PERSON, kind: "friend", createdAt: AT },
+        { did: OTHER_DID, kind: "follow", createdAt: AT },
+      ],
+      notices: [{ ...PERSON, kind: "follow-ended", createdAt: AT }],
+    };
+    const { accounts, seen } = over(200, inbox);
+    const signal = deadline();
+    expect(await accounts.inbox(TOKEN, signal)).toEqual({ ok: true, inbox });
+    expect(seen[0]).toMatchObject({ url: "http://backend.internal:3000/me/inbox", method: "GET", body: undefined });
+    expect(seen[0]?.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
+    expect(seen[0]?.headers.has("cookie")).toBe(false);
+    expect(seen[0]?.signal).toBe(signal);
+  });
+
+  test("identity resolves a handle with the viewer's session", async () => {
+    const body = { did: DID, handle: "fixture.invalid" };
+    const { accounts, seen } = over(200, body);
+    const signal = deadline();
+    expect(await accounts.identity("fixture.invalid", TOKEN, signal)).toEqual({ ok: true, ...body });
+    expect(seen[0]).toMatchObject({
+      url: "http://backend.internal:3000/users/fixture.invalid/identity",
+      method: "GET",
+      body: undefined,
+    });
+    expect(seen[0]?.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
+    expect(seen[0]?.headers.has("cookie")).toBe(false);
+    expect(seen[0]?.signal).toBe(signal);
+  });
+
+  test("chosen reads members in backend order", async () => {
+    const members = [DID, OTHER_DID];
+    const { accounts, seen } = over(200, { members });
+    const signal = deadline();
+    expect(await accounts.chosen(TOKEN, signal)).toEqual({ ok: true, members });
+    expect(seen[0]).toMatchObject({ url: "http://backend.internal:3000/me/chosen", method: "GET", body: undefined });
+    expect(seen[0]?.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
+    expect(seen[0]?.headers.has("cookie")).toBe(false);
+    expect(seen[0]?.signal).toBe(signal);
+  });
+
+  test("setChosen puts exactly the supplied member list", async () => {
+    const members = [OTHER_DID, DID];
+    const { accounts, seen } = over(200, { members });
+    const signal = deadline();
+    expect(await accounts.setChosen(TOKEN, members, signal)).toEqual({ ok: true, members });
+    expect(seen[0]).toMatchObject({ url: "http://backend.internal:3000/me/chosen", method: "PUT" });
+    expect(seen[0]?.body).toEqual({ members });
+    expect(seen[0]?.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
+    expect(seen[0]?.headers.has("cookie")).toBe(false);
+    expect(seen[0]?.signal).toBe(signal);
+  });
+
+  test("answer translates approval and denial into the request body", async () => {
+    for (const approved of [true, false]) {
+      const body = { did: DID, kind: "friend", answer: approved ? "approved" : "denied" };
+      const { accounts, seen } = over(200, body);
+      const signal = deadline();
+      expect(await accounts.answer(TOKEN, DID, "friend", approved, signal)).toEqual({ ok: true });
+      expect(seen[0]).toMatchObject({ url: "http://backend.internal:3000/me/inbox/answers", method: "POST" });
+      expect(seen[0]?.body).toEqual(body);
+      expect(seen[0]?.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
+      expect(seen[0]?.headers.has("cookie")).toBe(false);
+      expect(seen[0]?.signal).toBe(signal);
+    }
+  });
+
+  test("every relationship method identifies an ended session", async () => {
+    const { accounts } = over(401, problem(401, "no_session"));
+    const expected = { ok: false, code: "login.session_ended", sessionEnded: true };
+    expect(await accounts.relationship(TOKEN, DID, deadline())).toEqual(expected);
+    expect(await accounts.relate(TOKEN, DID, "follow", true, deadline())).toEqual(expected);
+    expect(await accounts.setSafety(TOKEN, DID, "block", true, deadline())).toEqual(expected);
+    expect(await accounts.hidden(TOKEN, deadline())).toEqual(expected);
+    expect(await accounts.report(TOKEN, DID, "spam", undefined, deadline())).toEqual(expected);
+    expect(await accounts.inbox(TOKEN, deadline())).toEqual(expected);
+    expect(await accounts.identity("fixture.invalid", TOKEN, deadline())).toEqual(expected);
+    expect(await accounts.chosen(TOKEN, deadline())).toEqual(expected);
+    expect(await accounts.setChosen(TOKEN, [DID], deadline())).toEqual(expected);
+    expect(await accounts.answer(TOKEN, DID, "friend", true, deadline())).toEqual(expected);
+  });
+
+  test("every relationship method throws when the backend cannot answer", async () => {
+    const { accounts } = respondWith(() => {
+      throw new TypeError("synthetic backend unavailable");
+    });
+    await expect(accounts.relationship(TOKEN, DID, deadline())).rejects.toThrow("service.unavailable");
+    await expect(accounts.relate(TOKEN, DID, "follow", true, deadline())).rejects.toThrow("service.unavailable");
+    await expect(accounts.setSafety(TOKEN, DID, "block", true, deadline())).rejects.toThrow("service.unavailable");
+    await expect(accounts.hidden(TOKEN, deadline())).rejects.toThrow("service.unavailable");
+    await expect(accounts.report(TOKEN, DID, "spam", undefined, deadline())).rejects.toThrow("service.unavailable");
+    await expect(accounts.inbox(TOKEN, deadline())).rejects.toThrow("service.unavailable");
+    await expect(accounts.identity("fixture.invalid", TOKEN, deadline())).rejects.toThrow("service.unavailable");
+    await expect(accounts.chosen(TOKEN, deadline())).rejects.toThrow("service.unavailable");
+    await expect(accounts.setChosen(TOKEN, [DID], deadline())).rejects.toThrow("service.unavailable");
+    await expect(accounts.answer(TOKEN, DID, "friend", true, deadline())).rejects.toThrow("service.unavailable");
+  });
+
+  test("relationship refusals keep endpoint-specific meanings", async () => {
+    expect(
+      await over(409, problem(409, "inbox_missing")).accounts.relate(TOKEN, DID, "follow", true, deadline()),
+    ).toEqual({ ok: false, code: "graph.inbox_missing" });
+    expect(await over(403, problem(403, "blocked")).accounts.setSafety(TOKEN, DID, "block", true, deadline())).toEqual({
+      ok: false,
+      code: "graph.blocked",
+    });
+    expect(await over(404, problem(404, "not_found")).accounts.identity("fixture.invalid", TOKEN, deadline())).toEqual({
+      ok: false,
+      code: "http.not_found",
+    });
+    expect(
+      await over(503, problem(503, "authorization_unavailable")).accounts.relationship(TOKEN, DID, deadline()),
+    ).toEqual({ ok: false, code: "graph.unavailable" });
+    expect(
+      await over(403, problem(403, "scope_missing")).accounts.report(TOKEN, DID, "spam", undefined, deadline()),
+    ).toEqual({ ok: false, code: "report.sign_in_again" });
+    expect(
+      await over(503, problem(503, "reports_unavailable")).accounts.report(TOKEN, DID, "spam", undefined, deadline()),
+    ).toEqual({ ok: false, code: "report.unavailable" });
+  });
+
+  test("GRAPH maps untrusted_origin while rejecting unknown refusal codes", async () => {
+    expect(await over(403, problem(403, "untrusted_origin")).accounts.relationship(TOKEN, DID, deadline())).toEqual({
+      ok: false,
+      code: "profile.forbidden",
+    });
+    await expect(over(403, problem(403, "made_up")).accounts.relationship(TOKEN, DID, deadline())).rejects.toThrow(
+      "service.unavailable",
+    );
+  });
+});

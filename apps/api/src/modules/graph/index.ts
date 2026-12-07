@@ -7,8 +7,8 @@ import type { Did } from "../../domains/identity/index.ts";
 import { authz } from "../../server/authz.ts";
 import { ALWAYS, Problem, problem } from "../../server/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
-import type { PublicProfilesPort } from "../profile/service.ts";
-import type { SessionsPort } from "../session/service.ts";
+import type { PublicProfilesPort } from "../profile/contracts.ts";
+import type { SessionsPort } from "../session/contracts.ts";
 import {
   ActorParams,
   ActorText,
@@ -24,7 +24,7 @@ import {
   SafetyBody,
   StateBody,
 } from "./model.ts";
-import type { GraphPort } from "./service.ts";
+import type { GraphPort } from "./contracts.ts";
 
 export type GraphDeps = {
   readonly sessions: Pick<SessionsPort, "current">;

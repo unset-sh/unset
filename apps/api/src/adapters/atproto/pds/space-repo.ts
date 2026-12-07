@@ -5,7 +5,7 @@
 // own fetch handler (its OAuth session and DPoP), and a failure is thrown in the shape pds-errors.ts reads.
 import { TID } from "@atproto/common-web";
 import type { Agent } from "@atproto/api";
-import { blobCid, bytesMatchCid, fromJson, recordCid, sh } from "@unset-sh/lexicons";
+import { blobCid, fromJson, recordCid, sh } from "@unset-sh/lexicons";
 import { isRecordFile, parseImageRecord } from "../../../domains/image/image.ts";
 import { IMAGE_COLLECTION } from "../../../domains/profile/page-commit.ts";
 import { type CardLoad, type CardRepo, type ListedRecord, MAX_LISTED } from "../../../domains/profile/card-repo.ts";
@@ -22,81 +22,36 @@ import { MAIN_PAGE, PAGE_COLLECTION } from "../../../domains/profile/visibility.
 import { INBOX, spaceOf } from "../../../domains/graph/graph.ts";
 import type { Did } from "../../../domains/identity/index.ts";
 import { createWebpUpload } from "./blob-upload.ts";
-import type { PdsContext, PdsResult } from "./pds-call.ts";
-import { isXrpcError, type PdsCall } from "./repo-record.ts";
+import type { PdsResult } from "./pds-call.ts";
 import { opFailure } from "./pds-errors.ts";
-import { KEY_COPY_READ } from "../../egress/library-fetch.ts";
-import { allowsKeyCopy, PRIVATE_SPACE } from "../oauth/scopes.ts";
+import type { PdsCall } from "./repo-record.ts";
+import { PRIVATE_SPACE } from "../oauth/scopes.ts";
+import {
+  context,
+  ensureSpace,
+  findSpace,
+  getRecord,
+  isNotFound,
+  type Json,
+  SPACE_POLICIES,
+  type SpaceType,
+  xrpc,
+} from "./space-client.ts";
 
-type Json = Record<string, unknown>;
-
-/** One XRPC call through the agent's session. A refusal throws with `status`, `error` and `headers`, as XRPCError does. */
-async function xrpc(agent: Agent, nsid: string, input: { readonly query: Json } | { readonly body: Json }) {
-  const path =
-    "query" in input
-      ? `/xrpc/${nsid}?${new URLSearchParams(Object.entries(input.query).map(([k, v]): [string, string] => [k, String(v)]))}`
-      : `/xrpc/${nsid}`;
-  const response = await agent.fetchHandler(
-    path,
-    "query" in input
-      ? { method: "GET" }
-      : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input.body) },
-  );
-  const json = (await response.json().catch(() => ({}))) as Json;
-  if (response.ok) return json;
-  const error = typeof json.error === "string" ? json.error : "";
-  throw Object.assign(new Error(typeof json.message === "string" ? json.message : nsid), {
-    name: error === "" ? "Error" : error,
-    error,
-    status: response.status,
-    headers: response.headers,
-  });
-}
+export {
+  /** @public Retained at the existing entry point for compatibility. */
+  SPACE_POLICIES,
+  type SpaceType,
+} from "./space-client.ts";
+export {
+  createChatKeyCopies,
+  /** @public Retained at the existing entry point for compatibility. */
+  type KeyCopyStatus,
+} from "./chat-key-copies.ts";
 
 /** The member's spaces: the private one is personal; the others are member lists the member keeps. */
 /** A new record key (a TID), for writers outside this file that name their own records. */
 export const newRecordKey = (): string => TID.nextStr();
-
-export const SPACE_POLICIES = {
-  [PRIVATE_SPACE]: { $type: "com.atproto.personalspace.policy" },
-  // Anyone signed in may leave a request or a notice; only the member reads them.
-  "sh.unset.space.inbox": { $type: "com.atproto.memberspace.policy", publicWrite: true },
-  "sh.unset.space.followers": { $type: "com.atproto.memberspace.policy" },
-  "sh.unset.space.friends": { $type: "com.atproto.memberspace.policy" },
-  "sh.unset.space.chosen": { $type: "com.atproto.memberspace.policy" },
-} as const;
-export type SpaceType = keyof typeof SPACE_POLICIES;
-
-/**
- * The member's space of `type`, or undefined when they have none yet. An OAuth grant lists only the spaces it names, so
- * the query names the type and the authority (@atproto/pds 0.6.0 listSpaces: an unfiltered listing needs a wildcard).
- */
-async function findSpace(agent: Agent, did: Did, type: SpaceType = PRIVATE_SPACE): Promise<string | undefined> {
-  const listed = await xrpc(agent, "com.atproto.space.listSpaces", {
-    query: { spaceType: type, spaceDid: did },
-  });
-  const spaces = Array.isArray(listed.spaces) ? (listed.spaces as { space?: unknown }[]) : [];
-  const found = spaces.map((entry) => entry.space).find((space) => typeof space === "string");
-  return typeof found === "string" ? found : undefined;
-}
-
-async function ensureSpace(agent: Agent, did: Did, type: SpaceType = PRIVATE_SPACE): Promise<string> {
-  const found = await findSpace(agent, did, type);
-  if (found !== undefined) return found;
-  const created = await xrpc(agent, "com.atproto.space.createSpace", {
-    body: {
-      spaceType: type,
-      ...(type === PRIVATE_SPACE ? {} : { skey: "self" }),
-      policy: SPACE_POLICIES[type],
-    },
-  });
-  if (typeof created.space !== "string") throw new Error("createSpace answered no space");
-  return created.space;
-}
-
-function context(ms = 15_000): PdsContext {
-  return { memo: new Map(), deadline: AbortSignal.timeout(ms), deadlineAt: performance.now() + ms };
-}
 
 function failureOf(result: Exclude<PdsResult<unknown>, { kind: "ok" }>): StoreFailure {
   switch (result.kind) {
@@ -108,24 +63,6 @@ function failureOf(result: Exclude<PdsResult<unknown>, { kind: "ok" }>): StoreFa
       return "scope_missing";
     case "rejected":
       return "failed";
-  }
-}
-
-const isNotFound = (error: unknown) =>
-  typeof error === "object" &&
-  error !== null &&
-  ["RecordNotFound", "RepoNotFound"].includes(String((error as Json).error));
-
-/** One record of the member's own repo in their space, or null when it, or the space, is not there. */
-async function getRecord(agent: Agent, did: Did, collection: string, rkey: string, type: SpaceType = PRIVATE_SPACE) {
-  const space = await findSpace(agent, did, type);
-  if (space === undefined) return null;
-  try {
-    const data = await xrpc(agent, "com.atproto.space.getRecord", { query: { space, repo: did, collection, rkey } });
-    return { value: data.value, cid: typeof data.cid === "string" ? data.cid : null };
-  } catch (error) {
-    if (isNotFound(error)) return null;
-    throw error;
   }
 }
 
@@ -793,142 +730,4 @@ export function createMemberRecordsCleanup(pdsCall: PdsCall) {
     if (result.kind === "ok") return "ok";
     return result.kind === "auth_dead" ? "session_ended" : "failed";
   };
-}
-const KEY_COPY = { collection: "sh.unset.chat.keyBackup", rkey: "self" } as const;
-
-/** Whether the session's grant may upload the copy's file; read from the stored token, so nothing is sent. */
-async function grantWritesKeyCopy(agent: Agent): Promise<boolean> {
-  const session = agent.sessionManager as { getTokenInfo?: (refresh: false) => Promise<{ scope: string }> };
-  const info = await session.getTokenInfo?.(false).catch(() => null);
-  return info != null && allowsKeyCopy(info.scope);
-}
-
-/** What `status` tells the page: whether the space can keep a copy, the grant can write one, and the last one's facts. */
-export type KeyCopyStatus = {
-  readonly available: boolean;
-  readonly writable: boolean;
-  readonly savedAt: string | null;
-  readonly keyCount: number | null;
-};
-
-/**
- * The member's encrypted copy of their chat keys (lexicons/sh/unset/chat/keyBackup.json) in their personal space, with
- * their own grant: one record that names the file, replaced by each new copy. The file is ciphertext the chat page made
- * (apps/chat matrix/recovery.ts spaceCopy); nothing here can read it. `status` says whether the grant reaches the
- * space (a PDS without spaces, or a grant without them, does not), whether it may upload the file, and when the copy
- * was made with how many keys.
- */
-export function createChatKeyCopies(pdsCall: PdsCall) {
-  return {
-    async status(did: Did): Promise<KeyCopyStatus | "unavailable"> {
-      const result = await pdsCall(
-        context(),
-        did,
-        async (agent) => ({
-          record: await getRecord(agent, did, KEY_COPY.collection, KEY_COPY.rkey),
-          writable: await grantWritesKeyCopy(agent),
-        }),
-        { idempotent: true },
-      );
-      if (result.kind === "transient") return "unavailable";
-      if (result.kind !== "ok") return { available: false, writable: false, savedAt: null, keyCount: null };
-      const { record, writable } = result.value;
-      const parsed = record === null ? null : sh.unset.chat.keyBackup.$safeParse(fromJson(record.value));
-      const saved = parsed?.success === true ? parsed.value : null;
-      return { available: true, writable, savedAt: saved?.createdAt ?? null, keyCount: saved?.keyCount ?? null };
-    },
-    /**
-     * Points the record at a newly uploaded file; the PDS drops the last copy's file it no longer names. The space comes
-     * first and the call is never repeated, so a refusal rarely follows an upload.
-     * shortcut: a file uploaded before putRecord fails stays in the PDS's temporary store, which atproto offers no call
-     * to delete (a stock PDS keeps it unserved); upload after putRecord if a PDS ever takes a record before its blob.
-     */
-    async save(did: Did, file: Uint8Array, keyCount: number, now: Date): Promise<boolean> {
-      const result = await pdsCall(
-        context(),
-        did,
-        async (agent) => {
-          const space = await ensureSpace(agent, did);
-          const uploaded = await agent.fetchHandler("/xrpc/com.atproto.repo.uploadBlob", {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: file,
-          });
-          const answer = (await uploaded.json().catch(() => ({}))) as Json;
-          if (!uploaded.ok || typeof answer.blob !== "object" || answer.blob === null)
-            throw uploadRefused(uploaded, answer);
-          const record = {
-            $type: KEY_COPY.collection,
-            backup: answer.blob,
-            version: 1,
-            keyCount,
-            createdAt: now.toISOString(),
-          };
-          if (!sh.unset.chat.keyBackup.$safeParse(fromJson(record)).success) throw new Error("key copy record");
-          await xrpc(agent, "com.atproto.space.putRecord", { body: { space, repo: did, ...KEY_COPY, record } });
-        },
-        { idempotent: false },
-      );
-      return result.kind === "ok";
-    },
-    /** The file the record names, only when its bytes are the ones its CID names; null when there is no copy. */
-    async read(did: Did): Promise<Uint8Array | null | "unavailable"> {
-      const result = await pdsCall(
-        context(),
-        did,
-        async (agent) => {
-          const space = await findSpace(agent, did);
-          if (space === undefined) return null;
-          const record = await getRecord(agent, did, KEY_COPY.collection, KEY_COPY.rkey);
-          if (record === null) return null;
-          const parsed = sh.unset.chat.keyBackup.$safeParse(fromJson(record.value));
-          if (!parsed.success) return null;
-          const cid = blobCid(parsed.value.backup);
-          const path = `/xrpc/com.atproto.space.getBlob?${new URLSearchParams({ space, repo: did, cid })}`;
-          const response = await agent.fetchHandler(path, { method: "GET", headers: { [KEY_COPY_READ]: "1" } });
-          if (!response.ok) throw new Error("key copy file unreadable");
-          const bytes = new Uint8Array(await response.arrayBuffer());
-          if (!(await bytesMatchCid(cid, bytes))) throw new Error("key copy file does not match its record");
-          return bytes;
-        },
-        { idempotent: true },
-      );
-      return result.kind === "ok" ? result.value : "unavailable";
-    },
-    /**
-     * Deletes the copy; true when it is gone, or the PDS has no spaces to hold one. False when the PDS refused, the grant
-     * lacks the scope, or the PDS could not be reached or the grant ended: the copy may still be there.
-     */
-    async remove(did: Did): Promise<boolean> {
-      const result = await pdsCall(
-        context(),
-        did,
-        async (agent) => {
-          const space = await findSpace(agent, did).catch((error: unknown) => {
-            if (isXrpcError(error, "MethodNotImplemented")) return undefined;
-            throw error;
-          });
-          if (space === undefined) return;
-          try {
-            await xrpc(agent, "com.atproto.space.deleteRecord", { body: { space, repo: did, ...KEY_COPY } });
-          } catch (error) {
-            if (!isNotFound(error)) throw error;
-          }
-        },
-        { idempotent: true },
-      );
-      return result.kind === "ok";
-    },
-  };
-}
-
-/** An uploadBlob refusal in the shape pds-errors.ts reads, as xrpc() throws one. */
-function uploadRefused(response: Response, body: Json): Error {
-  const error = typeof body.error === "string" ? body.error : "";
-  return Object.assign(new Error("com.atproto.repo.uploadBlob"), {
-    name: error === "" ? "Error" : error,
-    error,
-    status: response.status,
-    headers: response.headers,
-  });
 }

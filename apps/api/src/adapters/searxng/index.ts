@@ -18,7 +18,7 @@ import {
   type SearchMediaPort,
   type WebResult,
   type WebSearchPort,
-} from "../../modules/search/service.ts";
+} from "../../modules/search/contracts.ts";
 
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", "#39": "'", nbsp: " " };
 

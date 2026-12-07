@@ -2,7 +2,7 @@
 // the moderation service named in the atproto-proxy header (Ozone, deploy/services/ozone), with service auth.
 import type { StoreFailure } from "../../../domains/profile/store.ts";
 import type { Did } from "../../../domains/identity/index.ts";
-import type { Reason, ReportPort } from "../../../modules/reports/service.ts";
+import type { Reason, ReportPort } from "../../../modules/reports/contracts.ts";
 import type { PdsResult } from "./pds-call.ts";
 import type { PdsCall } from "./repo-record.ts";
 import type { Logger } from "../../../shared/log/index.ts";

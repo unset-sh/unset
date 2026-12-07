@@ -5,7 +5,7 @@ import type { Did } from "../../domains/identity/index.ts";
 import { authz, type AuthzDeps } from "../../server/authz.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
 import { ReportBody, ReportedBody, ReportRefused } from "./model.ts";
-import type { ReportPort } from "./service.ts";
+import type { ReportPort } from "./contracts.ts";
 
 export type ReportDeps = AuthzDeps & { readonly report: ReportPort };
 

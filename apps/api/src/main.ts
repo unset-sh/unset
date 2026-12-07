@@ -101,7 +101,8 @@ import { MAX_FILE_BYTES } from "./domains/image/image.ts";
 import { createHandleVerifier, type Did, parseHandle, resolveHandle } from "./domains/identity/index.ts";
 import { createDiscoverability } from "./domains/profile/discoverability.ts";
 import { createProfiles, createProfileVisibility } from "./domains/profile/operations.ts";
-import { chatNoticeMail, createChat } from "./modules/chat/service.ts";
+import { createChat } from "./modules/chat/service.ts";
+import { chatNoticeMail } from "./modules/chat/notices.ts";
 import { createChatAccountMaker, createChatBlocks, type Localpart } from "./domains/chat/account.ts";
 import { createSessionEnds, endingChatDevices } from "./domains/chat/session-end.ts";
 import { createNotifications } from "./modules/notifications/service.ts";
@@ -113,7 +114,7 @@ import {
   type SearchCapabilitiesPort,
   type SearchMediaPort,
   type WebSearchPort,
-} from "./modules/search/service.ts";
+} from "./modules/search/contracts.ts";
 import { personOf } from "./domains/profile/people.ts";
 import { serve } from "./server/serve.ts";
 import { createAtprotoRuntime } from "./server/atproto-runtime.ts";

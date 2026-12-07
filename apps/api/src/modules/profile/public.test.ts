@@ -5,7 +5,7 @@ import { testDeps } from "../../server/test-deps.ts";
 import type { PublicCard } from "../../domains/profile/public-page.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import { DISCOVERABILITY_OFF, type Discoverability } from "../../domains/profile/discoverability.ts";
-import type { PublicProfilesPort } from "./service.ts";
+import type { PublicProfilesPort } from "./contracts.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 

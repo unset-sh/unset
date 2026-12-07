@@ -21,8 +21,8 @@ import {
   type SearchCapabilitiesPort,
   type SearchMediaPort,
   type WebSearchPort,
-} from "./service.ts";
-import type { GraphPort } from "../graph/service.ts";
+} from "./contracts.ts";
+import type { GraphPort } from "../graph/contracts.ts";
 
 export type SearchDeps = AuthzDeps & {
   readonly searchWeb: WebSearchPort;

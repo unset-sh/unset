@@ -4,7 +4,7 @@
 // idempotent requests try vetted addresses in order; the environment's proxy is never used.
 
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { createServer } from "node:net";
+import { createServer, type Socket } from "node:net";
 import type { TLSSocket } from "node:tls";
 import { atproto, internalPolicy, plc } from "./policies.ts";
 import {
@@ -70,13 +70,13 @@ describe("dial", () => {
 
   test("each_vetted_address_tried_in_order", async () => {
     const dialled: string[] = [];
-    // The first address lands on a loopback address nothing listens on, so it cannot connect.
+    // The TLS server listens only on IPv4; standard IPv6 loopback refuses the first connection without extra aliases.
     const hooks: NetGuardHooks = {
       lookup: fakeResolver({ "plc.directory": [PUBLIC, PUBLIC_2] }).lookup,
       port: server.port,
       dial: (address) => {
         dialled.push(address);
-        return address === PUBLIC ? "127.0.0.3" : "127.0.0.1";
+        return address === PUBLIC ? "::1" : "127.0.0.1";
       },
     };
     expect((await guardWith(hooks).request(plc, { url: "https://plc.directory/" })).status).toBe(200);
@@ -85,8 +85,15 @@ describe("dial", () => {
 
   test("silent_address_gives_way_to_the_next", async () => {
     // A listener that accepts and never answers: without a per-address limit the deadline would end the request.
-    const silent = createServer(() => undefined);
-    await new Promise<void>((resolve) => silent.listen(server.port, "127.0.0.4", resolve));
+    const sockets = new Set<Socket>();
+    const silent = createServer((socket) => {
+      sockets.add(socket);
+      socket.once("close", () => sockets.delete(socket));
+    });
+    await new Promise<void>((resolve, reject) => {
+      silent.once("error", reject);
+      silent.listen({ port: server.port, host: "::1", ipv6Only: true }, resolve);
+    });
     try {
       const dialled: string[] = [];
       const hooks: NetGuardHooks = {
@@ -94,14 +101,15 @@ describe("dial", () => {
         port: server.port,
         dial: (address) => {
           dialled.push(address);
-          return address === PUBLIC ? "127.0.0.4" : "127.0.0.1";
+          return address === PUBLIC ? "::1" : "127.0.0.1";
         },
       };
       const response = await guardWith(hooks).request(plc, { url: "https://plc.directory/", timeoutMs: 15_000 });
       expect(response.status).toBe(200);
       expect(dialled).toEqual([PUBLIC, PUBLIC_2]);
     } finally {
-      silent.close();
+      for (const socket of sockets) socket.destroy();
+      await new Promise<void>((resolve, reject) => silent.close((error) => (error ? reject(error) : resolve())));
     }
   }, 12_000);
 

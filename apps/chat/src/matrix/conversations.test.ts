@@ -3,7 +3,7 @@
 import { expect, test } from "bun:test";
 import { EventEmitter } from "node:events";
 import type { CryptoApi } from "matrix-js-sdk/lib/crypto-api/index.js";
-import { ClientEvent, type MatrixClient, type MatrixEvent } from "matrix-js-sdk/lib/matrix.js";
+import { ClientEvent, EventStatus, type MatrixClient, MatrixEvent } from "matrix-js-sdk/lib/matrix.js";
 import { type ConversationId, type ConversationView, INTRO_MAX, MESSAGE_MAX } from "../core/conversations.ts";
 import { createConversations, directRooms, toMessages, withDirect } from "./conversations.ts";
 
@@ -411,6 +411,66 @@ test("a deleted message shows as deleted, without its text or reactions; a reply
     { id: "$1", mine: true, at: 1, delivery: "sent", reactions: [], replyTo: null, kind: "deleted" },
     { id: "$2", mine: false, at: 1, delivery: "sent", reactions: [], replyTo: "$1", kind: "text", text: "what?" },
   ]);
+});
+
+test("a pending local deletion hides the message's text, reply and reactions until it is cancelled", () => {
+  const message = new MatrixEvent({
+    event_id: "$local-delete",
+    sender: ME,
+    type: "m.room.message",
+    origin_server_ts: 1,
+    content: { msgtype: "m.text", body: "withdraw this", "m.relates_to": { "m.in_reply_to": { event_id: "$1" } } },
+  });
+  message.makeEncrypted(
+    "m.room.encrypted",
+    { "m.relates_to": { "m.in_reply_to": { event_id: "$1" } } },
+    "synthetic-sender",
+    "synthetic-claimed",
+  );
+  const deletion = new MatrixEvent({ type: "m.room.redaction", redacts: "$local-delete", sender: ME });
+  deletion.status = EventStatus.SENDING;
+  const events = [message, reaction("$reaction", THEM, "$local-delete", THUMBS)];
+  const before = toMessages(events, ME, THEM);
+  expect(before).toEqual([
+    {
+      id: "$local-delete",
+      mine: true,
+      at: 1,
+      delivery: "sent",
+      reactions: [{ key: THUMBS, mine: false, others: [THEM] }],
+      replyTo: "$1",
+      kind: "text",
+      text: "withdraw this",
+    },
+  ]);
+  message.markLocallyRedacted(deletion);
+  expect(toMessages(events, ME, THEM)).toEqual([
+    { id: "$local-delete", mine: true, at: 1, delivery: "sent", reactions: [], replyTo: null, kind: "deleted" },
+  ]);
+  message.unmarkLocallyRedacted();
+  expect(toMessages(events, ME, THEM)).toEqual(before);
+});
+
+test("a pending local reaction removal stops counting it and lets the next press send a new reaction", async () => {
+  const given = new MatrixEvent({
+    event_id: "$given",
+    sender: ME,
+    type: "m.reaction",
+    content: { "m.relates_to": { rel_type: "m.annotation", event_id: "$1", key: THUMBS } },
+  });
+  const deletion = new MatrixEvent({ type: "m.room.redaction", redacts: "$given", sender: ME });
+  deletion.status = EventStatus.SENDING;
+  const events = [event({ id: "$1", sender: THEM, body: "hello" }), given];
+  expect(toMessages(events, ME, THEM)[0]?.reactions).toEqual([{ key: THUMBS, mine: true, others: [] }]);
+  given.markLocallyRedacted(deletion);
+  expect(toMessages(events, ME, THEM)[0]?.reactions).toEqual([]);
+  const { conversations, sent } = standIn("join", "join", "tofu", true, false, [given]);
+  expect(await conversations.react(ROOM as ConversationId, "$1", THUMBS)).toBe(true);
+  expect(sent).toEqual([
+    [ROOM, "m.reaction", { "m.relates_to": { rel_type: "m.annotation", event_id: "$1", key: THUMBS } }],
+  ]);
+  given.unmarkLocallyRedacted();
+  expect(toMessages(events, ME, THEM)[0]?.reactions).toEqual([{ key: THUMBS, mine: true, others: [] }]);
 });
 
 test("m.direct records a room for one person only", () => {

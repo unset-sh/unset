@@ -5,20 +5,11 @@ import {
   type ChatHistoryMarks,
   type ChatServer,
   type ChatSetups,
-  type ChatSetupState,
   type DoorPasskeyFlags,
   ensureAccount,
-  type Localpart,
   setupState,
 } from "../../domains/chat/account.ts";
-import {
-  askedAsSignedIn,
-  type DoorAsk,
-  type LiveSessions,
-  type ReadDoorAsk,
-  signedInAt,
-  type SpaceCopyOp,
-} from "../../domains/chat/door-ask.ts";
+import { askedAsSignedIn, type LiveSessions, type ReadDoorAsk } from "../../domains/chat/door-ask.ts";
 import {
   type DoorState,
   sessionRef,
@@ -28,144 +19,17 @@ import {
 } from "../../domains/chat/ticket.ts";
 import type { DeleteChatMedia } from "../../domains/chat/media.ts";
 import type { Did } from "../../domains/identity/index.ts";
-import type { StepUp, StepUpOptions } from "../passkey/service.ts";
-
-/** A chat passkey as the member's Security settings show it (the door's door.passkey, no key material). */
-export type ListedChatPasskey = {
-  readonly id: string;
-  readonly createdAt: string;
-  readonly lastUsedAt: string | null;
-  /** It holds a wrapped recovery key; false for a passkey without PRF, which cannot unlock on its own. */
-  readonly unlocks: boolean;
-};
-
-/** The door's chat passkeys of one member, over its internal listener (adapters/chat-door createDoorPasskeys). */
-export type DoorPasskeysPort = {
-  list(localpart: Localpart): Promise<ListedChatPasskey[] | "unavailable">;
-  /** Deletes one of the member's passkeys and its wrapped key: how many are left, or not_found when not theirs. */
-  forget(localpart: Localpart, id: string): Promise<{ readonly left: number } | "not_found" | "unavailable">;
-};
-
-/**
- * The member's encrypted key copy in their own atproto space (adapters/atproto/pds/space-repo.ts createChatKeyCopies),
- * read and written with their own grant. The file is ciphertext only their recovery key opens.
- */
-export type SpaceCopyPort = {
-  status(did: Did): Promise<SpaceCopyStatus | "unavailable">;
-  save(did: Did, file: Uint8Array, keyCount: number, now: Date): Promise<boolean>;
-  read(did: Did): Promise<Uint8Array | null | "unavailable">;
-  /** True once there is no copy left, or no space that could hold one. */
-  remove(did: Did): Promise<boolean>;
-};
-
-/**
- * Whether the member's space keeps a copy, whether this session may write one (the grant's scope, an account not
- * erased, no history deletion since the session began), and the last copy's time and key count.
- */
-export type SpaceCopyStatus = {
-  readonly available: boolean;
-  readonly writable: boolean;
-  readonly savedAt: string | null;
-  readonly keyCount: number | null;
-};
-
-/** The door's count of conversations with new messages for a member, or null when it has none to give. */
-export type ChatCountPort = (did: Did) => Promise<number | null>;
-
-export type ChatViewer = { readonly did: Did; readonly sessionId: string };
-
-export type TicketOutcome =
-  | { readonly ok: true; readonly ticket: string }
-  | {
-      readonly ok: false;
-      readonly reason: "no_session" | "passkey_missing" | "passkey_required" | "closed" | "unavailable";
-    };
-
-export type ChatPort = {
-  /**
-   * `stepUp`: the member chose their recovery key over their chat passkey, so the unset.sh step-up gates. `second`,
-   * the hop's second ticket, each only by an assertion made for this `state` alone, which it uses up: `reset`, "Start
-   * setup again", gated `reset`; `force_reset`, "Lost your passkey and recovery key?", the erase key's ticket that
-   * replaces the chat identity whatever vault it has, told to the member's inbox.
-   */
-  ticket(headers: Headers, state: DoorState, stepUp: boolean, second?: "reset" | "force_reset"): Promise<TicketOutcome>;
-  /** The localpart of a member's ready chat account, or null; the caller has already been allowed to read them. */
-  contact(did: Did): Promise<Localpart | null>;
-  count(did: Did): Promise<number | null>;
-  /**
-   * The door's signed lookup, verified, its jti burnt and its session reference one of the viewer's live sessions;
-   * null when refused, "unavailable" when chat is off.
-   */
-  doorAsk(cmd: DoorAsk["cmd"], token: string): Promise<DoorAsk | null | "unavailable">;
-  /** The member whose ready chat account has this localpart, or null. */
-  owner(localpart: Localpart): Promise<Did | null>;
-  /**
-   * The door's Log out of one of its browsers: that device of the member it names ends. True once the homeserver
-   * confirmed it, or when the member has no chat account left; null when the envelope is refused.
-   */
-  endDevice(token: string): Promise<boolean | null | "unavailable">;
-  /** The member's public name for a chat partner (ADR 0107): their display name, else their handle; null when neither. */
-  name(did: Did): Promise<string | null>;
-  /** The door's word on whether the member has a chat passkey: true once kept, null when the envelope is refused. */
-  doorPasskeys(token: string): Promise<true | null | "unavailable">;
-  /** Where the member's chat setup stands; `not_started` where chat is not configured or they have no account. */
-  setup(did: Did): Promise<ChatSetupState>;
-  /** The door's report on a member's setup: true once kept, null when the envelope is refused. */
-  doorSetup(token: string): Promise<true | null | "unavailable">;
-  /** The member's chat passkeys; empty where chat is not configured or they have no chat account. */
-  passkeys(did: Did): Promise<ListedChatPasskey[] | "unavailable">;
-  /** Deletes one of the caller's chat passkeys, after a fresh unset.sh passkey step-up. */
-  forgetPasskey(
-    headers: Headers,
-    did: Did,
-    id: string,
-  ): Promise<"forgotten" | "no_session" | "passkey_required" | "not_found" | "unavailable">;
-  /**
-   * Deletes the history the member's chat resets kept (ChatServer deleteHistory): old messages become unreadable for
-   * good, and every file the member sent is deleted from the homeserver and the media bucket. Only after a fresh
-   * unset.sh passkey assertion: no other confirmation method counts.
-   */
-  deleteHistory(
-    headers: Headers,
-  ): Promise<"deleted" | "no_session" | "passkey_missing" | "passkey_required" | "not_found" | "unavailable">;
-  /**
-   * The door's `space_copy` ask for `op`, as the member a live unset.sh session of theirs signed in: whether their space
-   * keeps a copy and when it was made, a new copy, or the one kept. Null when the envelope is refused.
-   */
-  spaceCopyStatus(token: string): Promise<SpaceCopyStatus | null | "unavailable">;
-  /**
-   * The door's `delete_media` ask, after the member's page deleted the message: the file goes from the homeserver and
-   * the media bucket. Null when the envelope is refused; not_found for a file that is not the member's.
-   */
-  deleteMedia(token: string): Promise<true | null | "not_found" | "unavailable">;
-  /** Null too for a session that began before the member's last history deletion, or an erased account. */
-  saveSpaceCopy(token: string, file: Uint8Array, keyCount: number): Promise<true | null | "unavailable">;
-  readSpaceCopy(token: string): Promise<Uint8Array | "not_found" | null | "unavailable">;
-};
-
-/** What the chat tells a member's notification inbox (domains/notifications REASONS), with the time as its topic. */
-export type ChatNotice = "chat_key_reset" | "chat_history_deleted";
-
-/** The same notice as an email to the member's proven security address: no name, no message, only what happened. */
-export function chatNoticeMail(to: string, notice: ChatNotice, time: string, webOrigin: string | undefined) {
-  const security = webOrigin === undefined ? "Settings > Security" : `${webOrigin}/settings/security`;
-  return notice === "chat_key_reset"
-    ? {
-        to,
-        subject: "Your unset.sh chat key was reset",
-        text:
-          `Your unset.sh chat key was reset on ${time}. Your old messages stay locked until you enter your old ` +
-          `recovery key.\n\nNot you? Review your signed-in browsers and passkeys now: ${security}\n`,
-      }
-    : {
-        to,
-        subject: "Your old unset.sh messages were deleted",
-        text:
-          `The old messages kept for your old recovery keys and every photo and file you sent were deleted on ` +
-          `${time}. No old recovery key can open them any more. Text your current key opens is untouched.\n\n` +
-          `Not you? Review Security now: ${security}\n`,
-      };
-}
+import type { StepUp, StepUpOptions } from "../passkey/contracts.ts";
+import type { ChatNotice } from "./notices.ts";
+import { createChatKeyCopy } from "./key-copy.ts";
+import type {
+  ChatCountPort,
+  ChatPort,
+  ChatViewer,
+  DoorPasskeysPort,
+  SpaceCopyPort,
+  TicketOutcome,
+} from "./contracts.ts";
 
 export function createChat(deps: {
   readonly viewerOf: (headers: Headers) => Promise<ChatViewer | null>;
@@ -204,22 +68,6 @@ export function createChat(deps: {
   const now = deps.now ?? (() => new Date());
   /** The time a notice names: minutes, UTC, as its 64-character topic holds it. */
   const when = () => `${now().toISOString().slice(0, 16).replace("T", " ")} UTC`;
-  /** The member a `space_copy` ask for `op` speaks for, or null when it is refused. */
-  const copyAsker = async (op: SpaceCopyOp, token: string) => {
-    if (deps.doorAsk === undefined) return "unavailable" as const;
-    const ask = await deps.doorAsk.read("space_copy", token);
-    if (ask?.cmd !== "space_copy" || ask.op !== op) return null;
-    // Only the live session that signed the browser in, as for the lookups: it writes and reads the member's PDS.
-    const since = await signedInAt(deps.doorAsk.liveSessions, ask);
-    return since === null ? null : { did: ask.viewer, since };
-  };
-  /** An open tab still holds the keys an erase or a history deletion meant to end, so it may not copy them back. */
-  const mayCopy = async ({ did, since }: { readonly did: Did; readonly since: Date }) => {
-    const account = await deps.accounts.find(did);
-    if (account === null || account.state === "deleted") return false;
-    const deleted = (await deps.historyMarks?.deletedAt(did)) ?? null;
-    return deleted === null || deleted < since;
-  };
   const forceReset = async (viewer: ChatViewer): Promise<TicketOutcome> => {
     if (deps.server === undefined) return { ok: false, reason: "unavailable" };
     const account = await ensureAccount(deps.accounts, viewer.did);
@@ -328,25 +176,7 @@ export function createChat(deps: {
       await deps.tell?.(viewer.did, "chat_history_deleted", when());
       return "deleted";
     },
-    async spaceCopyStatus(token) {
-      const asker = await copyAsker("status", token);
-      if (asker === null || asker === "unavailable") return asker;
-      if (deps.spaceCopies === undefined) return { available: false, writable: false, savedAt: null, keyCount: null };
-      const status = await deps.spaceCopies.status(asker.did);
-      return status === "unavailable" ? status : { ...status, writable: status.writable && (await mayCopy(asker)) };
-    },
-    async saveSpaceCopy(token, file, keyCount) {
-      const asker = await copyAsker("save", token);
-      if (asker === null || asker === "unavailable") return asker;
-      if (!(await mayCopy(asker))) return null;
-      return (await deps.spaceCopies?.save(asker.did, file, keyCount, now())) === true ? true : "unavailable";
-    },
-    async readSpaceCopy(token) {
-      const asker = await copyAsker("read", token);
-      if (asker === null || asker === "unavailable") return asker;
-      const file = deps.spaceCopies === undefined ? null : await deps.spaceCopies.read(asker.did);
-      return file ?? "not_found";
-    },
+    ...createChatKeyCopy(deps, now),
     async deleteMedia(token) {
       if (deps.doorAsk === undefined || deps.deleteMedia === undefined) return "unavailable";
       const ask = await deps.doorAsk.read("delete_media", token);

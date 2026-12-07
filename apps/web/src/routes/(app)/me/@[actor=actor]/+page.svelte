@@ -12,19 +12,7 @@
   import { isErrorCode, messageOf } from "#lib/errors/index.ts";
   import { CARD_TYPES, type CardSize, type Surface } from "@unset-sh/card-grid";
   import type { OwnedCard, PublicCard } from "#lib/card-board/cards.ts";
-  import {
-    type ArticleContent,
-    type CodeContent,
-    CONTACT_LIMITS,
-    type ItemContent,
-    LINKS_LIMITS,
-    PICTURES_LIMITS,
-    PROJECTS_LIMITS,
-    SKILLS_LIMITS,
-    withPicturesShow,
-    withProjectsShow,
-    withShow,
-  } from "#lib/card-board/content.ts";
+  import type { CodeContent, ItemContent } from "#lib/card-board/content.ts";
   import type { Gesture } from "#lib/card-board/drag.ts";
   import {
     LibraryFile,
@@ -34,48 +22,34 @@
     uploadPicture,
   } from "#lib/image-library/upload.ts";
   import { arrange, COLUMNS, layoutField, type Move, sameLayout, type Shown } from "#lib/card-board/layout.ts";
+  import AddCardDialog from "#lib/components/profile/add-card-dialog.svelte";
   import BoardHandles from "#lib/components/profile/board-handles.svelte";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
-  import IconButton from "#lib/components/icon-button.svelte";
   import CardBoard from "#lib/components/profile/card-board.svelte";
+  import EditorCardBody from "#lib/components/profile/editor-card-body.svelte";
+  import { contentActions } from "#lib/components/profile/editor-content-actions.ts";
+  import EditorSaveBar from "#lib/components/profile/editor-save-bar.svelte";
   import ProfileCard from "#lib/components/profile/cards/profile-card.svelte";
   import { NEW_TAB_NOTE } from "#lib/components/profile/cards/bodies.ts";
   import { type ItemEditor, itemId, pictureFileId } from "#lib/components/profile/cards/item-editor.ts";
-  import ArticleBody from "#lib/components/profile/cards/article-body.svelte";
   import CodeDialog from "#lib/components/profile/cards/code-dialog.svelte";
-  import ContactBody from "#lib/components/profile/cards/contact-body.svelte";
-  import LinksBody from "#lib/components/profile/cards/links-body.svelte";
-  import PicturesBody from "#lib/components/profile/cards/pictures-body.svelte";
-  import ProjectsBody from "#lib/components/profile/cards/projects-body.svelte";
-  import SkillsBody from "#lib/components/profile/cards/skills-body.svelte";
-  import { CARD_KINDS, cardName, KIND_ORDER } from "#lib/components/profile/cards/registry.ts";
+  import { cardName, KIND_ORDER } from "#lib/components/profile/cards/registry.ts";
   import {
     type CardActions,
     type CardPrivacy,
     levelName,
     cardContribution,
-    type ItemsActions,
     cardGroups,
-    LINKS_SHOW_OPTIONS,
-    PICTURES_SHOW_OPTIONS,
-    PROJECTS_SHOW_OPTIONS,
     PRIVACY_NAMES,
-    showChoices,
     SURFACE_NAMES,
   } from "#lib/components/profile/card-actions.ts";
   import CardMenu from "#lib/components/profile/card-menu.svelte";
   import MarkdownDialog from "#lib/components/profile/markdown-dialog.svelte";
   import ProfileHeader from "#lib/components/profile/profile-header.svelte";
-  import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
-  import * as Card from "@unset-sh/ui/components/ui/card/index.js";
-  import * as Empty from "@unset-sh/ui/components/ui/empty/index.js";
   import * as AlertDialog from "@unset-sh/ui/components/ui/alert-dialog/index.js";
   import { Badge } from "@unset-sh/ui/components/ui/badge/index.js";
-  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
-  import * as Dialog from "@unset-sh/ui/components/ui/dialog/index.js";
   import { Kbd } from "@unset-sh/ui/components/ui/kbd/index.js";
   import type { WordsActions } from "#lib/components/markdown-body/index.ts";
-  import { TextCard } from "#lib/components/text-card/index.ts";
   import { offerPageAction } from "#lib/shell/commands.ts";
   import { contextActions } from "#lib/shell/context-menu.ts";
   import type { PageProps, SubmitFunction } from "./$types";
@@ -1015,71 +989,20 @@
           }),
       // Only a text card has words to open as Markdown.
       ...(draft.card.kind === "text" ? { onmarkdown: (from: "words" | "file") => editMarkdown(draft, from) } : {}),
-      ...contentActions(draft),
+      ...contentActions(draft.content, {
+        openForm: (which) => openForm(draft, which, true),
+        editCode: () => editCode(draft),
+        addPicture: () => {
+          selected = draft.id;
+          document.getElementById(pictureFileId({ id: cellId(draft) }))?.click();
+        },
+        changeContent: (content, change) => changeContent(draft, content, change),
+        addingPicture: addingTo.has(draft.id),
+      }),
       onnote: (message: string) => void announce(message),
       cell: cellId(draft),
       closeFocus: takeFocusAfterMenu,
     };
-  }
-  /**
-   * A card's menu rows for what it holds: "Edit code…" or "Edit article…" for a card with one form, else its items'.
-   */
-  function contentActions(draft: Draft): Pick<CardActions, "items" | "edit"> {
-    const { content } = draft;
-    if (content === null) return {};
-    if (content.kind === "code") return { edit: { label: "Edit code…", onedit: () => editCode(draft) } };
-    if (content.kind === "article") return { edit: { label: "Edit article…", onedit: () => openForm(draft, 0, true) } };
-    return { items: itemsActions(draft, content) };
-  }
-
-  /**
-   * A card's menu rows for its items: add one (a link, a button, a skill, a project), and how a links, projects or
-   * pictures card shows them. A card that has as many as it can take keeps the row, disabled.
-   */
-  function itemsActions(draft: Draft, content: Exclude<ItemContent, CodeContent | ArticleContent>): ItemsActions {
-    const add = (label: string, canAdd: boolean) => ({ label, canAdd, onadd: () => openForm(draft, "add", true) });
-    switch (content.kind) {
-      case "contact":
-        return { add: add("Add button", content.buttons.length < CONTACT_LIMITS.buttons) };
-      case "skills":
-        return { add: add("Add skill", content.items.length < SKILLS_LIMITS.items) };
-      case "projects":
-        return {
-          add: add("Add project", content.items.length < PROJECTS_LIMITS.items),
-          show: showChoices(PROJECTS_SHOW_OPTIONS, content.show ?? "full", (show) =>
-            changeContent(draft, withProjectsShow(content, show), {
-              message: `Projects shown ${show === "full" ? "with descriptions" : "as titles only"}`,
-            }),
-          ),
-        };
-      case "pictures":
-        // Its add row clicks the card's file field in the row's own select handler, so the browser still counts the
-        // member's action and opens the chooser (pictures-body.svelte); the file goes to web's POST /me/images.
-        return {
-          add: {
-            label: "Add picture",
-            canAdd: content.images.length < PICTURES_LIMITS.images && !addingTo.has(draft.id),
-            onadd: () => {
-              selected = draft.id;
-              document.getElementById(pictureFileId({ id: cellId(draft) }))?.click();
-            },
-          },
-          show: showChoices(PICTURES_SHOW_OPTIONS, content.show ?? "carousel", (show) =>
-            changeContent(draft, withPicturesShow(content, show), {
-              message: `Pictures shown as ${show === "one" ? "one picture" : `a ${show}`}`,
-            }),
-          ),
-        };
-      case "links":
-        return {
-          add: add("Add link", content.items.length < LINKS_LIMITS.items),
-          show: showChoices(LINKS_SHOW_OPTIONS, content.show ?? "list", (show) =>
-            changeContent(draft, withShow(content, show), {
-              message: `Links shown as ${show === "list" ? "a list" : "icons"}`,
-            }),
-          ),
-        };
-    }
   }
 
   /** The cell's right-click menu, Shift+F10 and the menu key included, as an attachment spread with its attributes. */
@@ -1193,100 +1116,17 @@
             >
           {/if}
           <CardMenu label={name} groups={cardGroups(actions)} cell={actions.cell} afterClose={actions.closeFocus}>
-            {#if card.kind === "text"}
-              <TextCard
-                bind:value={draft.text}
-                bind:actions={() => words[draft.id] ?? null, (value) => (words[draft.id] = value)}
-                surface={draft.surface}
-                label={name}
-                placeholder="Write…"
-              />
-            {:else if card.kind === "unknown"}
-              <!-- Another app's card, or one that breaks Unset's rules: the editor can only move, size or delete it. -->
-              <Card.Root data-surface={draft.surface}>
-                <Empty.Root>
-                  <Empty.Header>
-                    <Empty.Media variant="icon"><Icon name="apps" /></Empty.Media>
-                    <Empty.Title>{cardName(card.kind)}</Empty.Title>
-                    <Empty.Description>Unset can't show it. You can move, resize or delete it here.</Empty.Description>
-                  </Empty.Header>
-                </Empty.Root>
-              </Card.Root>
-            {:else if card.kind === "links" && draft.content?.kind === "links"}
-              <!-- Its links open their forms here, so it is not inert. -->
-              <Card.Root data-surface={draft.surface}>
-                <LinksBody
-                  card={{ ...card, ...draft.content }}
-                  label={name}
-                  size={place}
-                  editor={itemEditor(draft, draft.content)}
-                />
-              </Card.Root>
-            {:else if card.kind === "contact" && draft.content?.kind === "contact"}
-              <!-- Its buttons open their forms here, so it is not inert. -->
-              <Card.Root data-surface={draft.surface}>
-                <ContactBody
-                  card={{ ...card, ...draft.content }}
-                  label={name}
-                  size={place}
-                  editor={itemEditor(draft, draft.content)}
-                />
-              </Card.Root>
-            {:else if card.kind === "skills" && draft.content?.kind === "skills"}
-              <!-- Its skills open their forms here, so it is not inert. -->
-              <Card.Root data-surface={draft.surface}>
-                <SkillsBody
-                  card={{ ...card, ...draft.content }}
-                  label={name}
-                  size={place}
-                  editor={itemEditor(draft, draft.content)}
-                />
-              </Card.Root>
-            {:else if card.kind === "projects" && draft.content?.kind === "projects"}
-              <!-- Its projects open their forms here, so it is not inert. -->
-              <Card.Root data-surface={draft.surface}>
-                <ProjectsBody
-                  card={{ ...card, ...draft.content }}
-                  label={name}
-                  {owner}
-                  editor={itemEditor(draft, draft.content)}
-                />
-              </Card.Root>
-            {:else if card.kind === "pictures" && draft.content?.kind === "pictures"}
-              <!-- Its pictures open their forms here, so it is not inert. It runs to its edge, as ProfileCard draws it. -->
-              <Card.Root data-surface={draft.surface} data-bleed>
-                <PicturesBody
-                  card={{ ...card, ...draft.content }}
-                  label={name}
-                  {owner}
-                  size={place}
-                  editor={itemEditor(draft, draft.content)}
-                />
-              </Card.Root>
-            {:else if card.kind === "article" && draft.content?.kind === "article"}
-              <!-- Its title opens its form here, so it is not inert. -->
-              <Card.Root data-surface={draft.surface}>
-                <ArticleBody
-                  card={{ ...card, ...draft.content }}
-                  label={name}
-                  {owner}
-                  editor={itemEditor(draft, draft.content)}
-                />
-              </Card.Root>
-            {:else if card.kind === "code" && draft.content?.kind === "code"}
-              <!-- Drawn as it stands now, inert: its form opens from its menu or Enter on its cell (CodeDialog). -->
-              <ProfileCard
-                card={{ ...card, ...draft.content }}
-                label={name}
-                size={place}
-                {owner}
-                surface={draft.surface}
-                editing
-              />
-            {:else}
-              <!-- Drawn as the public page draws it, inert, until its items can be edited here. -->
-              <ProfileCard {card} label={name} size={place} {owner} surface={draft.surface} editing />
-            {/if}
+            <EditorCardBody
+              {card}
+              content={draft.content}
+              surface={draft.surface}
+              label={name}
+              size={place}
+              {owner}
+              bind:value={draft.text}
+              bind:actions={() => words[draft.id] ?? null, (value) => (words[draft.id] = value)}
+              editorOf={<C extends ItemContent>(content: C): ItemEditor<C> => itemEditor(draft, content)}
+            />
           </CardMenu>
         {/snippet}
         {#snippet add(classes: string)}
@@ -1307,139 +1147,37 @@
       </CardBoard>
     {/if}
     {#if showNotice}
-      <!-- Room at the page's end, so the last row of cards and their handles scroll clear of the bar. -->
-      <div aria-hidden="true" class="h-(--save-bar-space)"></div>
-      <!-- A bar that floats at the bottom of the window, so it is in view wherever the member is on the page. It
-           slides in (tw-animate-css 1.4.0 animate-in and slide-in-from-bottom), and appears at once when motion is
-           unwelcome (Tailwind's motion-reduce variant, prefers-reduced-motion: reduce). -->
-      <div
-        id="save-bar"
-        class="fixed inset-x-0 bottom-5 z-10 mx-auto w-[min(36rem,calc(100vw-1.5rem))] animate-in duration-250 slide-in-from-bottom motion-reduce:animate-none"
-        bind:offsetHeight={barHeight}
+      <EditorSaveBar
+        status={{
+          tooLarge,
+          sessionEnded,
+          signInAgain,
+          saveIncomplete,
+          canUndo,
+          unsaved,
+          dirty,
+          saved,
+          saveDisabled: (changed.length === 0 && !saveIncomplete) || saving !== null,
+          failure,
+          undoTitle: undoable?.what ?? null,
+          unwritten,
+        }}
+        bind:barHeight
+        {saveKeys}
+        {undo}
+        {discard}
+        confirmDiscard={() => (confirmingDiscard = true)}
       >
-        {#if tooLarge || sessionEnded || signInAgain || saveIncomplete || failure !== ""}
-          <Alert.Root id="save-notice" tabindex={-1} data-tone="danger" data-elevated>
-            <Alert.Title>{saveIncomplete ? "Save incomplete" : "Not saved"}</Alert.Title>
-            <Alert.Description>
-              {#if tooLarge}
-                That is too large to save at once. Shorten a card, then save again. Your words are still here.
-              {:else if sessionEnded}
-                That sign-in ended. <a href={resolve("/login")}>Sign in</a> again. Your words are still here.
-              {:else if signInAgain}
-                Your sign-in is from before pictures could be added. <a href={resolve("/login")}>Sign in</a> again, then save.
-              {:else if saveIncomplete}
-                Some changes may already be saved. Retry to finish saving and update who can see your cards. Your
-                unsaved changes are still here.
-              {:else}
-                {failure}
-              {/if}
-            </Alert.Description>
-            <Alert.Action>
-              <!-- A card deleted after the failure can still come back. -->
-              {#if canUndo}
-                <IconButton
-                  type="button"
-                  variant="outline"
-                  size="icon-xs"
-                  icon="tabler:arrow-back-up"
-                  label="Undo"
-                  onclick={undo}
-                />
-              {/if}
-              <IconButton
-                type="button"
-                variant="outline"
-                size="icon-xs"
-                icon="delete"
-                label="Discard changes"
-                onclick={() => (confirmingDiscard = true)}
-              />
-              {@render saveButton((changed.length === 0 && !saveIncomplete) || saving !== null)}
-            </Alert.Action>
-          </Alert.Root>
-        {:else if unsaved || canUndo}
-          <Alert.Root id="save-notice" tabindex={-1} role="group" data-tone="warning" data-elevated>
-            <Alert.Title>{canUndo && undoable !== null ? undoable.what : "Unsaved changes"}</Alert.Title>
-            <Alert.Description>
-              {#if unwritten.length > 0}
-                <ul>
-                  {#each unwritten as line (line)}<li>{line}</li>{/each}
-                </ul>
-                Your changes are still here.
-              {:else if unsaved}
-                Your page has changes to save.
-              {:else}
-                Nothing to save.
-              {/if}
-            </Alert.Description>
-            <Alert.Action>
-              {#if canUndo}
-                <IconButton
-                  type="button"
-                  variant="outline"
-                  size="icon-xs"
-                  icon="tabler:arrow-back-up"
-                  label="Undo"
-                  onclick={undo}
-                />
-              {/if}
-              {#if unsaved}
-                <IconButton
-                  type="button"
-                  variant="outline"
-                  size="icon-xs"
-                  icon="delete"
-                  label="Discard changes"
-                  onclick={() => (confirmingDiscard = true)}
-                />
-                {@render saveButton(saving !== null)}
-              {/if}
-            </Alert.Action>
-          </Alert.Root>
-        {:else if dirty}
-          <Alert.Root id="save-notice" tabindex={-1} role="group" data-tone="info" data-elevated>
-            <Alert.Title>Nothing to save</Alert.Title>
-            <Alert.Description>An empty card isn't saved, and emptying a card doesn't remove it.</Alert.Description>
-            <Alert.Action>
-              <IconButton
-                type="button"
-                variant="outline"
-                size="icon-xs"
-                icon="delete"
-                label="Discard changes"
-                onclick={discard}
-              />
-            </Alert.Action>
-          </Alert.Root>
-        {:else if saved}
-          <Alert.Root id="save-notice" tabindex={-1} role="group" data-tone="success" data-elevated>
-            <Alert.Title>Saved</Alert.Title>
-            <Alert.Description
-              >Your page is live at <a href={resolve("/(app)/@[actor=actor]", { actor: owner })}
-                >{page.url.host}/@{page.params.actor}</a
-              >.</Alert.Description
-            >
-          </Alert.Root>
-        {/if}
-      </div>
+        {#snippet loginLink()}
+          <a href={resolve("/login")}>Sign in</a>
+        {/snippet}
+        {#snippet publicLink()}
+          <a href={resolve("/(app)/@[actor=actor]", { actor: owner })}>{page.url.host}/@{page.params.actor}</a>
+        {/snippet}
+      </EditorSaveBar>
     {/if}
   </form>
 {/if}
-
-{#snippet kindRow(kind: Kind)}
-  {@const { icon, name, description } = CARD_KINDS[kind]}
-  <Icon name={icon} />
-  <span class="flex min-w-0 flex-col">
-    <span class="font-semibold">{name}</span>
-    <span class="truncate text-sm font-normal text-muted-foreground">{description}</span>
-  </span>
-{/snippet}
-
-{#snippet saveButton(disabled: boolean)}
-  <Button type="submit" size="xs" {disabled} aria-keyshortcuts="Control+S Meta+S"
-    >{saveIncomplete ? "Retry" : "Save"} <Kbd aria-hidden="true">{saveKeys}</Kbd></Button
-  >
-{/snippet}
 
 <svelte:document onpointerdown={deselectOutside} />
 <svelte:window
@@ -1455,29 +1193,7 @@
   }}
 />
 
-<Dialog.Root bind:open={adding}>
-  <Dialog.Content onCloseAutoFocus={focusAdded}>
-    <Dialog.Header>
-      <Dialog.Title>Add a card</Dialog.Title>
-      <Dialog.Description>
-        Pick a type. It appears on your page as a draft; change its size and style there, then save.
-      </Dialog.Description>
-    </Dialog.Header>
-    <!-- Brand has no list-row recipe, so each kind is a ghost Button laid out as a row: icon, name, description. -->
-    <div class="grid gap-1">
-      {#each KIND_ORDER as kind (kind)}
-        <Button
-          type="button"
-          variant="ghost"
-          class="h-auto justify-start gap-3 py-2 text-left"
-          onclick={() => addCard(kind)}
-        >
-          {@render kindRow(kind)}
-        </Button>
-      {/each}
-    </div>
-  </Dialog.Content>
-</Dialog.Root>
+<AddCardDialog bind:open={adding} onadd={addCard} onCloseAutoFocus={focusAdded} />
 
 <MarkdownDialog
   bind:this={markdownDialog}

@@ -32,7 +32,7 @@ import {
 } from "./model.ts";
 import { unreachable } from "../../shared/unreachable.ts";
 import type { Did } from "../../domains/identity/index.ts";
-import type { OAuthClientMetadata, SessionSummary, SessionsPort } from "./service.ts";
+import type { OAuthClientMetadata, SessionSummary, SessionsPort } from "./contracts.ts";
 
 export type SessionDeps = {
   readonly sessions: SessionsPort;
