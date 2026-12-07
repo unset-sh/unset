@@ -134,7 +134,7 @@ profiles and Context7 rules are in [.agents/tools/README.md](.agents/tools/READM
 
 - Framework first (Alex, 2026-11-30): use what the framework, library or tool already does before writing code by
   hand, and when you do write it, name in the PR the feature you checked. Delete what your change makes unused;
-  `bun run lint` finds it. Use kebab-case paths except framework, protocol and upstream names.
+  `bun run lint` and `bun run unused` (unused files, exports and dependencies) find it. Use kebab-case paths except framework, protocol and upstream names.
 - Code two workspaces need lives once, in a package under `packages/` that each depends on with `workspace:*`. Never
   copy a file between apps; move it to an existing package that owns that concern, or add one (CI job, Dockerfiles,
   knip and the scope table above), as `packages/server-kit` does for the config loader and logger.
