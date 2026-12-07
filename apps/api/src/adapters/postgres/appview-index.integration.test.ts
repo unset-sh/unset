@@ -56,12 +56,15 @@ describe("the AppView index", () => {
                  VALUES ('${did}', 'sh.unset.actor.page', 'self', 'bafy', '3n3pfgfshrz2d', '{"visibility":"${visibility}"}')`),
       );
     }
-    const handles = async (words: string | null) => (await index.people(words, 10)).map((row) => row.handle);
+    const handles = async (words: string | null, excluded: string[] = []) =>
+      (await index.people(words, 10, excluded)).map((row) => row.handle);
     // Handle prefixes come first; among them, the latest edit.
     expect(await handles("ada")).toEqual(["adafriends.test", "ada.test", "grace.test"]);
     // A LIKE wildcard in the words is a plain character.
     expect(await handles("a_")).toEqual(["grace.test"]);
     expect(await handles(null)).toHaveLength(3);
+    // Blocked or muted people are left out before the limit, so they never take a result's place.
+    expect(await handles(null, ["did:plc:cccccccccccccccccccccccc"])).toEqual(["grace.test", "ada.test"]);
     // Someone who deleted their unset.sh account is no longer listed, though the index still holds their profile.
     await postgres.sql(database, `INSERT INTO app.erased_member (did) VALUES ('did:plc:aaaaaaaaaaaaaaaaaaaaaaaa')`);
     expect(await handles("ada")).toEqual(["adafriends.test", "grace.test"]);

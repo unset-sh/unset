@@ -24,11 +24,15 @@ export function createAppviewIndex(pool: Pool) {
 
     /**
      * Up to `limit` active accounts with a profile and an unset.sh account they have not deleted (app.erased_member), whose handle or display name holds `words` (every one, when null),
-     * handle prefixes first, then the latest profile edits.
+     * handle prefixes first, then the latest profile edits. DIDs in `excluded` are left out before the limit.
      * Throws when the database cannot answer.
      * shortcut: ILIKE scans every profile row; add a pg_trgm index on handle and displayName once a search is slow.
      */
-    async people(words: string | null, limit: number): Promise<readonly PersonCandidate[]> {
+    async people(
+      words: string | null,
+      limit: number,
+      excluded: readonly string[],
+    ): Promise<readonly PersonCandidate[]> {
       const escaped = words?.replace(/[\\%_]/g, "\\$&") ?? null;
       const contains = escaped === null ? null : `%${escaped}%`;
       const prefix = escaped === null ? null : `${escaped}%`;
@@ -37,6 +41,7 @@ export function createAppviewIndex(pool: Pool) {
         LEFT JOIN appview.account a ON a.did = p.did
         WHERE p.collection = 'sh.unset.actor.profile' AND p.rkey = 'self' AND a.active IS NOT FALSE
           AND NOT EXISTS (SELECT 1 FROM app.erased_member e WHERE e.did = p.did)
+          AND p.did <> ALL(${excluded}::text[])
           AND (${contains}::text IS NULL OR a.handle ILIKE ${contains} OR p.value->>'displayName' ILIKE ${contains})
         ORDER BY coalesce(a.handle ILIKE ${prefix}, false) DESC, p.indexed_at DESC, p.did
         LIMIT ${limit}`) as PersonCandidate[];
