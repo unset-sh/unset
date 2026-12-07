@@ -5,7 +5,7 @@
     "main": {
       "type": "record",
       "key": "any",
-      "description": "One page of an account on unset.sh: the cards it shows, in order, under the account's profile (sh.unset.actor.profile). The page under the record key self is the account's main page, shown at its profile's address. An account may hold other pages under other keys; readers show none of them until they know where it goes. Deleting self leaves the profile shown to everyone, with no cards.",
+      "description": "One page of an account on unset.sh: the cards it shows, in order, under the account's profile (sh.unset.actor.profile). The page under the record key self is the account's main page, shown at its profile's address. An account may hold other pages under other keys; readers show none of them until they know where it goes, except in a community (an account with sh.unset.community.declaration), where every page is one of its pages: self is its Overview, the others its named pages, in the order of `position`. A community's page in its repo is public; one in its member space (sh.unset.space.community) is for members. Deleting self leaves the profile shown to everyone, with no cards.",
       "record": {
         "type": "object",
         "properties": {
@@ -17,6 +17,17 @@
               "ref": "#cardRef"
             },
             "description": "The cards shown on the page, in reading order; each entry's layout places it on the page's grid. Writers should list the cards in the order the grid shows them, top row first and then left to right, so the reading order and the grid agree. Only the cards named here are shown: a card not named here is not shown on this page, a reference to a missing card is skipped, and a card named more than once is shown once, at its first place. A card may be named on more than one page."
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200,
+            "maxGraphemes": 64,
+            "description": "The page's name in a community's navigation. Readers name a community page without one by its record key; an account's main page is not named."
+          },
+          "position": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Where a community's page sits in its navigation: lower first, then by record key. The Overview (self) always comes first."
           },
           "visibility": {
             "type": "string",
