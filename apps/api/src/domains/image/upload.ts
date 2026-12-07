@@ -3,6 +3,10 @@
 // their PDS (sh.unset.embed.image) or it expires. Nothing reaches the PDS here: a blob no record uses is never removed
 // by the PDS, so an abandoned upload must stay on our side.
 //
+// The device strips a picture's metadata before sending it (@unset-sh/picture-metadata); the same strip runs here again
+// in memory, so neither the check nor the worker ever sees a file that still carries it, and only the converted WebP is
+// kept. A file that cannot be stripped is refused with the code the device would have given.
+//
 // Every picture passes a check (`PictureCheck`: our Ozone's labels, adapters/ozone) before the worker sees it. The check
 // fails closed: no check mounted means no uploads, and a check that throws or cannot answer refuses. Without Ozone
 // configured, the only check is `skipCheckForTestAccounts`, mounted only on the closed list of web origins whose
@@ -88,9 +92,11 @@ export function createImageUploads(deps: {
     if (!open || check === undefined || convert === undefined || drafts === undefined) {
       return { ok: false, code: "uploads_off" };
     }
-    const checked = await check(did, bytes).catch(() => "unavailable" as const);
+    const stripped = stripMetadata(bytes);
+    if (!stripped.ok) return { ok: false, code: stripped.reason };
+    const checked = await check(did, stripped.bytes).catch(() => "unavailable" as const);
     if (checked !== "clear") return { ok: false, code: checked };
-    const converted = await convert(bytes).catch(() => ({ ok: false, code: "unavailable" }) as const);
+    const converted = await convert(stripped.bytes).catch(() => ({ ok: false, code: "unavailable" }) as const);
     if (!converted.ok) return converted;
     try {
       const kept = await drafts.put(did, converted.image);

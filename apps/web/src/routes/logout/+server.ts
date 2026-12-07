@@ -21,9 +21,9 @@ export const POST: RequestHandler = async ({ request, cookies, locals, setHeader
     if (typeof ended === "object") error(ERROR_CODES[ended.code].status, { message: ended.code });
     services().log.info("auth.logout_this_browser", {});
   }
-  // The browser is told to clear this origin's storage too, once the session is gone (Clear-Site-Data "storage",
-  // https://w3c.github.io/webappsec-clear-site-data/#grammardef-storage).
-  setHeaders({ "clear-site-data": '"storage"' });
+  // The browser is told to clear this origin's cache and storage too, once the session is gone (Clear-Site-Data "cache" and "storage",
+  // https://w3c.github.io/webappsec-clear-site-data/#grammardef-cache).
+  setHeaders({ "clear-site-data": '"cache", "storage"' });
   dropCookie(cookies, "session");
   dropCookie(cookies, "nonce");
   dropCookie(cookies, "target");

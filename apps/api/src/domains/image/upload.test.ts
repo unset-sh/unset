@@ -54,7 +54,7 @@ describe("createImageUploads", () => {
   test("a_picture_becomes_a_draft", async () => {
     const uploads = createImageUploads({ check: clears, convert: converts, drafts: keeps });
     expect(uploads.open).toBe(true);
-    expect(await uploads.upload(did, new Uint8Array([9]))).toEqual({
+    expect(await uploads.upload(did, image.webp)).toEqual({
       ok: true,
       draft: { id: "11111111-1111-4111-8111-111111111111", width: 10, height: 20 },
     });
@@ -67,7 +67,7 @@ describe("createImageUploads", () => {
       createImageUploads({ check: clears, convert: converts, drafts: undefined }),
     ]) {
       expect(uploads.open).toBe(false);
-      expect(await uploads.upload(did, new Uint8Array([9]))).toEqual({ ok: false, code: "uploads_off" });
+      expect(await uploads.upload(did, image.webp)).toEqual({ ok: false, code: "uploads_off" });
     }
   });
 
@@ -76,7 +76,7 @@ describe("createImageUploads", () => {
     const full: DraftStore = { ...keeps, put: () => Promise.resolve({ ok: false }) };
     const down: DraftStore = { ...keeps, put: () => Promise.reject(new Error("down")) };
     const run = (convert: ImageConverter, drafts: DraftStore) =>
-      createImageUploads({ check: clears, convert, drafts }).upload(did, new Uint8Array([9]));
+      createImageUploads({ check: clears, convert, drafts }).upload(did, image.webp);
     expect(await run(refuses, keeps)).toEqual({ ok: false, code: "animated" });
     expect(await run(converts, full)).toEqual({ ok: false, code: "too_many" });
     expect(await run(converts, down)).toEqual({ ok: false, code: "unavailable" });
@@ -87,7 +87,7 @@ describe("createImageUploads", () => {
     let converted = 0;
     const counts: ImageConverter = (bytes) => (converted++, converts(bytes));
     const run = (check: PictureCheck) =>
-      createImageUploads({ check, convert: counts, drafts: keeps }).upload(did, new Uint8Array([9]));
+      createImageUploads({ check, convert: counts, drafts: keeps }).upload(did, image.webp);
     expect(await run(() => Promise.resolve("refused"))).toEqual({ ok: false, code: "refused" });
     expect(await run(() => Promise.resolve("unavailable"))).toEqual({ ok: false, code: "unavailable" });
     expect(await run(() => Promise.reject(new Error("down")))).toEqual({ ok: false, code: "unavailable" });
@@ -104,8 +104,39 @@ describe("createImageUploads", () => {
     const counts: ImageConverter = (bytes) => (sent.push(bytes), converts(bytes));
     const uploads = createImageUploads({ check: clears, convert: counts, drafts: keeps });
     expect((await uploads.reuse(did, { ...image, webp: tagged })).ok).toBe(true);
-    expect((await uploads.reuse(did, { ...image, webp: text("not a picture") })).ok).toBe(true);
-    expect(sent).toEqual([tagged, text("not a picture")]);
+    expect(await uploads.reuse(did, { ...image, webp: text("not a picture") })).toEqual({
+      ok: false,
+      code: "unsupported",
+    });
+    expect(sent).toHaveLength(1);
+    expect(Buffer.from(sent[0] ?? []).includes("GPS")).toBe(false);
+  });
+
+  test("an_upload_reaches_the_check_and_the_worker_without_its_metadata", async () => {
+    const tagged = webp(
+      chunk("VP8X", Uint8Array.of(8, 0, 0, 0, 1, 0, 0, 1, 0, 0)),
+      chunk("VP8L", text("pixels")),
+      chunk("EXIF", text("Exif\0\0GPS")),
+    );
+    const seen: Uint8Array[] = [];
+    const check: PictureCheck = (_did, bytes) => (seen.push(bytes), clears(_did, bytes));
+    const convert: ImageConverter = (bytes) => (seen.push(bytes), converts(bytes));
+    const uploads = createImageUploads({ check, convert, drafts: keeps });
+    expect((await uploads.upload(did, tagged)).ok).toBe(true);
+    expect(seen).toHaveLength(2);
+    for (const bytes of seen) {
+      expect(Buffer.from(bytes).includes("GPS")).toBe(false);
+      expect(Buffer.from(bytes).includes("pixels")).toBe(true);
+    }
+  });
+
+  test("an_upload_that_cannot_be_stripped_is_refused_before_the_check", async () => {
+    let checked = 0;
+    const check: PictureCheck = (...args) => (checked++, clears(...args));
+    const uploads = createImageUploads({ check, convert: converts, drafts: keeps });
+    expect(await uploads.upload(did, text("not a picture"))).toEqual({ ok: false, code: "unsupported" });
+    expect(await uploads.upload(did, text("RIFF\0\0\0\0WEBP"))).toEqual({ ok: false, code: "unreadable" });
+    expect(checked).toBe(0);
   });
 
   test("a_library_picture_is_checked_and_kept_as_it_is", async () => {
