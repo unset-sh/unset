@@ -7,19 +7,59 @@ import type { Person } from "../../domains/profile/people.ts";
 export const MAX_QUERY = 256;
 /** At most this many results come back. */
 export const MAX_RESULTS = 10;
-export const SEARCH_CATEGORIES = ["web", "images", "videos", "news"] as const;
+/** A temporary selection of search sources, using their advertised names. */
+export const MAX_SEARCH_ENGINES = 500;
+export const MAX_SEARCH_ENGINE_NAME = 100;
+export const SEARCH_CATEGORIES = [
+  "web",
+  "images",
+  "videos",
+  "news",
+  "map",
+  "music",
+  "it",
+  "science",
+  "files",
+  "social media",
+  "other",
+] as const;
 export type SearchCategory = (typeof SEARCH_CATEGORIES)[number];
 export const MAX_MEDIA_BYTES = 5 * 1024 * 1024;
-export const SEARCH_FRESHNESS = ["anytime", "day", "month", "year"] as const;
+// Native ranges in pinned SearXNG 21ec6283b webadapter.parse_time_range include week (checked 2026-12-05).
+// https://github.com/searxng/searxng/blob/21ec6283b/searx/webadapter.py
+export const SEARCH_FRESHNESS = ["anytime", "day", "week", "month", "year"] as const;
 export type SearchFreshness = (typeof SEARCH_FRESHNESS)[number];
 export type SafeSearch = 0 | 1 | 2;
 export type SearchFilters = {
   readonly language?: string;
   readonly freshness?: SearchFreshness;
   readonly safeSearch?: SafeSearch;
+  readonly engines?: readonly string[];
 };
+/** Shared boundary check; membership in the current category is checked against capabilities by the route. */
+export function isSearchEngineSelection(value: unknown): value is readonly string[] {
+  return (
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.length <= MAX_SEARCH_ENGINES &&
+    value.every(
+      (name: unknown) =>
+        typeof name === "string" &&
+        name.length > 0 &&
+        name.length <= MAX_SEARCH_ENGINE_NAME &&
+        name === name.trim() &&
+        ![...name].some((char) => char === "," || char.charCodeAt(0) <= 31 || char.charCodeAt(0) === 127),
+    ) &&
+    new Set(value).size === value.length
+  );
+}
+
 export type SearchEngine = {
   readonly name: string;
+  readonly defaultEnabled: boolean;
+  readonly available: boolean;
+  readonly shortcut?: string;
+  readonly paging: boolean;
   readonly categories: readonly SearchCategory[];
   readonly languages: readonly string[];
   readonly language: boolean;

@@ -12,12 +12,31 @@ vi.mock("#lib/server/search.ts", async (original) => ({
 }));
 vi.mock("#lib/server/runtime.ts", () => ({ config: {} }));
 vi.mock("#lib/server/compose.ts", () => ({ services: () => ({ accounts: { setPreferences } }) }));
-const values = { category: "news", language: "fr", freshness: "month", safeSearch: "0" };
+const values = {
+  category: "news",
+  language: "fr",
+  freshness: "month",
+  safeSearch: "0",
+  enabledSources: ["brave"],
+  removeUnavailable: [] as string[],
+};
+const body = (data: typeof values) => {
+  const params = new URLSearchParams({
+    category: data.category,
+    language: data.language,
+    freshness: data.freshness,
+    safeSearch: data.safeSearch,
+    sourcesPresent: "1",
+  });
+  for (const name of data.enabledSources) params.append("enabledSources", name);
+  for (const name of data.removeUnavailable) params.append("removeUnavailable", name);
+  return params;
+};
 const event = (data = values) =>
   ({
     locals: { member: { token: "synthetic-session" }, deadline: AbortSignal.timeout(5000) },
     cookies: {},
-    request: new Request("https://unset.example/settings/search", { method: "POST", body: new URLSearchParams(data) }),
+    request: new Request("https://unset.example/settings/search", { method: "POST", body: body(data) }),
   }) as Parameters<NonNullable<typeof actions.save>>[0];
 describe("saved search settings", () => {
   beforeEach(() => {
@@ -29,6 +48,8 @@ describe("saved search settings", () => {
         searchLanguage: "default",
         searchFreshness: "anytime",
         searchSafeSearch: 1,
+        searchEnabledEngines: [],
+        searchDisabledEngines: [],
       },
     });
     capabilities.mockResolvedValue({
@@ -39,15 +60,34 @@ describe("saved search settings", () => {
       freshness: ["anytime", "month"],
       safeSearch: [0, 1, 2],
       defaultSafeSearch: 1,
-      engines: [{ categories: ["web", "news"], freshness: true }],
+      engines: [
+        {
+          name: "brave",
+          categories: ["web", "news"],
+          languages: ["fr"],
+          language: true,
+          safeSearch: true,
+          freshness: true,
+          defaultEnabled: true,
+          available: true,
+          paging: true,
+        },
+      ],
     });
     setPreferences.mockResolvedValue({ ok: true });
   });
-  test("save patches only the four search fields with numeric zero", async () => {
+  test("save patches only search defaults and source overrides with numeric zero", async () => {
     expect(await actions.save?.(event())).toEqual({ saved: true });
     expect(setPreferences).toHaveBeenCalledWith(
       "synthetic-session",
-      { searchCategory: "news", searchLanguage: "fr", searchFreshness: "month", searchSafeSearch: 0 },
+      {
+        searchCategory: "news",
+        searchLanguage: "fr",
+        searchFreshness: "month",
+        searchSafeSearch: 0,
+        searchEnabledEngines: [],
+        searchDisabledEngines: [],
+      },
       expect.any(AbortSignal),
     );
   });
@@ -61,7 +101,14 @@ describe("saved search settings", () => {
     expect(await actions.restore?.(event())).toEqual({ restored: true });
     expect(setPreferences).toHaveBeenCalledWith(
       "synthetic-session",
-      { searchCategory: "web", searchLanguage: "default", searchFreshness: "anytime", searchSafeSearch: 1 },
+      {
+        searchCategory: "web",
+        searchLanguage: "default",
+        searchFreshness: "anytime",
+        searchSafeSearch: 1,
+        searchEnabledEngines: [],
+        searchDisabledEngines: [],
+      },
       expect.any(AbortSignal),
     );
   });
@@ -76,5 +123,57 @@ describe("saved search settings", () => {
       preferences: null,
       error: expect.any(String),
     });
+  });
+  test("preserves unavailable saved overrides and removes them only when explicitly checked", async () => {
+    preferences.mockResolvedValue({
+      ok: true,
+      preferences: {
+        searchCategory: "web",
+        searchLanguage: "default",
+        searchFreshness: "anytime",
+        searchSafeSearch: 1,
+        searchEnabledEngines: ["gone"],
+        searchDisabledEngines: ["old"],
+      },
+    });
+    expect(await actions.save?.(event())).toEqual({ saved: true });
+    expect(setPreferences.mock.calls[0]?.[1]).toMatchObject({
+      searchEnabledEngines: ["gone"],
+      searchDisabledEngines: ["old"],
+    });
+    expect(await actions.save?.(event({ ...values, removeUnavailable: ["gone"] }))).toEqual({ saved: true });
+    expect(setPreferences.mock.calls[1]?.[1]).toMatchObject({
+      searchEnabledEngines: [],
+      searchDisabledEngines: ["old"],
+    });
+  });
+  test("allows an intentional all-off choice and refuses forged catalog names", async () => {
+    expect(await actions.save?.(event({ ...values, enabledSources: [] }))).toEqual({ saved: true });
+    expect(setPreferences.mock.calls[0]?.[1]).toMatchObject({
+      searchEnabledEngines: [],
+      searchDisabledEngines: ["brave"],
+    });
+    expect(await actions.save?.(event({ ...values, enabledSources: ["not-loaded"] }))).toMatchObject({ status: 400 });
+    expect(setPreferences).toHaveBeenCalledTimes(1);
+  });
+  test("date defaults are checked against selected sources, including default-off opt-ins", async () => {
+    const current = await capabilities();
+    capabilities.mockResolvedValue({
+      ...current,
+      engines: [
+        { ...current.engines[0], name: "brave", defaultEnabled: true, freshness: false },
+        { ...current.engines[0], name: "optional", defaultEnabled: false, freshness: true },
+      ],
+    });
+    expect(await actions.save?.(event({ ...values, enabledSources: ["optional"] }))).toEqual({ saved: true });
+    expect(setPreferences.mock.calls[0]?.[1]).toMatchObject({
+      searchEnabledEngines: ["optional"],
+      searchDisabledEngines: ["brave"],
+    });
+    expect(await actions.save?.(event({ ...values, enabledSources: ["brave"] }))).toMatchObject({
+      status: 400,
+      data: { error: expect.stringContaining("Date filters") },
+    });
+    expect(await actions.save?.(event({ ...values, enabledSources: [] }))).toEqual({ saved: true });
   });
 });

@@ -27,12 +27,23 @@ class SXNGPlugin(Plugin):
             from flask import current_app, request
 
             if request.endpoint == "config" and response.status_code == 200:
+                from searx.engines import engines
+
                 # Native /config omits the instance allowlist and default language.
                 # Expose only these non-secret settings alongside its own engine traits.
+                # Non-online engines need specialised inputs or answer rendering Unset does not provide yet.
                 config = response.get_json(silent=True)
                 if isinstance(config, dict):
                     config["search_languages"] = get_setting("search.languages")
                     config["default_search_language"] = get_setting("search.default_lang")
+                    entries = config.get("engines")
+                    for entry in entries if isinstance(entries, list) else []:
+                        if not isinstance(entry, dict):
+                            continue
+                        name = entry.get("name")
+                        engine = engines.get(name) if isinstance(name, str) else None
+                        if engine is not None:
+                            entry["engine_type"] = getattr(engine, "engine_type", "online")
                     response.set_data(current_app.json.dumps(config))
                 response.headers["X-Unset-Image-Proxy"] = (
                     "true" if get_setting("server.image_proxy") else "false"

@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { createLogger } from "../shared/log/index.ts";
+import type { Did } from "../domains/identity/index.ts";
+import { createPreferences } from "../domains/profile/preferences.ts";
+import { MAX_PREFERENCES_BODY_BYTES } from "../modules/preferences/model.ts";
 import { MAX_UPLOAD_BYTES } from "../modules/images/model.ts";
 import { MAX_REQUEST_BODY_BYTES, apiListen, createServer } from "./serve.ts";
-import { testDeps } from "./test-deps.ts";
+import { testDeps, WEB_ORIGIN } from "./test-deps.ts";
 
 function capture() {
   const lines: string[] = [];
@@ -59,7 +62,7 @@ describe("api listen", () => {
   });
 });
 
-test("only the upload and key copy routes take a body past 32 KiB, each to its own cap", async () => {
+test("larger body routes each have their own cap; other routes retain 32 KiB", async () => {
   const { log } = capture();
   const app = createServer(testDeps({ sessions: { current: () => Promise.resolve(null) } }), log);
   const declared = (path: string, method: string, bytes: number) =>
@@ -109,7 +112,7 @@ test("an oversized body is a problem document", async () => {
 test("termination drains housekeeping once and releases the server", async () => {
   const code = `
     import { serve } from ${JSON.stringify(new URL("./serve.ts", import.meta.url).href)};
-    import { testDeps } from ${JSON.stringify(new URL("./test-deps.ts", import.meta.url).href)};
+    import { testDeps, WEB_ORIGIN } from ${JSON.stringify(new URL("./test-deps.ts", import.meta.url).href)};
     import { createLogger } from ${JSON.stringify(new URL("../shared/log/index.ts", import.meta.url).href)};
     const log = createLogger({service:"test",commit:"a".repeat(40),env:"test",write:()=>{}});
     serve(testDeps(), log, {api:0,probe:0}, undefined, async () => {
@@ -130,4 +133,60 @@ test("termination drains housekeeping once and releases the server", async () =>
     clearTimeout(timeout);
     child.kill();
   }
+});
+
+test("the server gate accepts a full source preference payload with escaped Unicode", async () => {
+  const { log } = capture();
+  let saved: unknown;
+  const preferences = createPreferences(
+    {
+      load: async () => ({ ok: true, value: null }),
+      save: async (_did, value) => {
+        saved = value;
+        return { ok: true };
+      },
+    },
+    () => "2026-12-05T00:00:00Z",
+  );
+  const app = createServer(
+    testDeps({
+      sessions: { current: async () => ({ did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did, expiresAt: new Date() }) },
+      authorizer: { may: async () => "allow" },
+      preferences,
+    }),
+    log,
+  );
+  const names = Array.from({ length: 1000 }, (_, i) => "界".repeat(96) + String(i).padStart(4, "0"));
+  const patch = { searchEnabledEngines: names.slice(0, 500), searchDisabledEngines: names.slice(500) };
+  // Escapes are valid JSON too; the byte gate must not mistake a valid full catalogue for an oversized body.
+  const body = JSON.stringify(patch).replaceAll("界", "\\u754c");
+  expect(new TextEncoder().encode(body).length).toBeGreaterThan(MAX_REQUEST_BODY_BYTES);
+  expect(new TextEncoder().encode(body).length).toBeLessThan(MAX_PREFERENCES_BODY_BYTES);
+  const response = await app.handle(
+    new Request("http://backend/me/preferences", {
+      method: "PATCH",
+      headers: { "content-type": "application/json", origin: WEB_ORIGIN, cookie: "s=1" },
+      body,
+    }),
+  );
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject(patch);
+  expect(saved).toMatchObject(patch);
+});
+
+test("preferences byte exception is bounded and applies only to PATCH", async () => {
+  const { log } = capture();
+  const app = createServer(testDeps({ sessions: { current: async () => null } }), log);
+  const request = (method: string, bytes: number) =>
+    app.handle(
+      new Request("http://backend/me/preferences", {
+        method,
+        headers: { "content-type": "application/json" },
+        body: "{}" + " ".repeat(bytes - 2),
+      }),
+    );
+  expect((await request("PATCH", MAX_PREFERENCES_BODY_BYTES)).status).toBe(401);
+  expect((await request("PATCH", MAX_PREFERENCES_BODY_BYTES + 1)).status).toBe(413);
+  expect((await request("POST", MAX_REQUEST_BODY_BYTES + 1)).status).toBe(413);
+  expect((await request("PUT", MAX_REQUEST_BODY_BYTES + 1)).status).toBe(413);
 });

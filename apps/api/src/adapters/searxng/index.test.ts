@@ -213,7 +213,7 @@ const nativePath = (url = "https://images.example/photo.png") =>
 const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
 
 describe("SearXNG native categories and media", () => {
-  test("uses native category selection and enabled engines only for capabilities", async () => {
+  test("uses native category selection and valid catalog entries for capabilities", async () => {
     let asked = "";
     await createWebSearch({
       origin: "http://searxng:8080",
@@ -230,7 +230,7 @@ describe("SearXNG native categories and media", () => {
       engines: [
         { name: "fixture", enabled: true, categories: ["general", "images", "images", "unknown"] },
         { enabled: false, categories: ["videos"] },
-        { name: "fixture", enabled: true, categories: ["news"] },
+        { name: "fixture news", enabled: true, categories: ["news"] },
         { enabled: "true", categories: ["videos"] },
         null,
       ],
@@ -352,6 +352,41 @@ describe("SearXNG search filters", () => {
       safesearch: "0",
     });
   });
+  test("selected engines are exact native sources without category union or query rewriting", async () => {
+    let asked = "";
+    const search = createWebSearch({
+      origin: "http://searxng:8080",
+      fetch: async (input) => {
+        asked = String(input);
+        return answer({ results: [] })();
+      },
+    });
+    expect((await search("!wp :fr garden", 2, "web", { engines: ["duckduckgo", "brave"], freshness: "week" })).ok).toBe(
+      true,
+    );
+    expect(Object.fromEntries(new URL(asked).searchParams)).toEqual({
+      q: "!wp :fr garden",
+      format: "json",
+      engines: "duckduckgo,brave",
+      pageno: "2",
+      time_range: "week",
+    });
+    expect((await search("garden", 1, "images", { engines: ["duckduckgo images"] })).ok).toBe(true);
+    expect(new URL(asked).searchParams.get("engines")).toBe("duckduckgo images");
+    expect(new URL(asked).searchParams.has("categories")).toBe(false);
+  });
+  test("forwards Past week as the native week time range", async () => {
+    let asked = "";
+    const search = createWebSearch({
+      origin: "http://searxng:8080",
+      fetch: async (input) => {
+        asked = String(input);
+        return answer({ results: [] })();
+      },
+    });
+    expect((await search("garden", 1, "web", { freshness: "week" })).ok).toBe(true);
+    expect(new URL(asked).searchParams.get("time_range")).toBe("week");
+  });
   test("omitted and neutral filters leave native defaults untouched", async () => {
     const asked: URL[] = [];
     const search = createWebSearch({
@@ -380,7 +415,15 @@ describe("SearXNG search filters", () => {
       { safeSearch: -1 },
       { safeSearch: 3 },
       { safeSearch: 0.5 },
-      { freshness: "week" },
+      { freshness: "fortnight" },
+      { engines: [] },
+      { engines: "brave" },
+      { engines: ["brave", "brave"] },
+      { engines: ["brave,duckduckgo"] },
+      { engines: [" brave"] },
+      { engines: ["brave\n"] },
+      { engines: ["b".repeat(101)] },
+      { engines: Array.from({ length: 501 }, (_, index) => `engine${index}`) },
       { language: "en&engines=evil" },
     ]) {
       expect(await search("garden", 1, "web", filters as never)).toEqual({ ok: false, reason: "unavailable" });
@@ -420,9 +463,54 @@ test("capabilities intersect actual instance languages with enabled engine trait
   expect(caps.languages).toEqual(["de", "en", "fr"]);
   expect(caps.defaultSafeSearch).toBe(0);
   expect(caps.engines[1]).toMatchObject({ categories: ["images"], freshness: false, safeSearch: false });
-  expect(caps.categories).toEqual(["web", "images"]);
-  expect(caps.freshness).toEqual(["anytime", "day", "month", "year"]);
+  expect(caps.categories).toEqual(["web", "images", "news"]);
+  expect(caps.freshness).toEqual(["anytime", "day", "week", "month", "year"]);
   expect(
     await createSearchCapabilities({ origin: "http://searxng:8080", fetch: answer({ ...config, safe_search: 3 }) })(),
   ).toEqual(NO_SEARCH_CAPABILITIES);
+});
+
+test("catalog retains default-disabled and unsupported sources with native metadata", async () => {
+  const config = {
+    safe_search: 1,
+    search_languages: ["en", "fr"],
+    engines: [
+      {
+        name: "maps source",
+        enabled: false,
+        engine_type: "online",
+        categories: ["map"],
+        shortcut: "maps",
+        paging: true,
+      },
+      {
+        name: "answer source",
+        enabled: true,
+        engine_type: "offline",
+        categories: ["other"],
+        languages: ["fr"],
+        language_support: true,
+        time_range_support: true,
+      },
+      { name: "maps source", enabled: true, categories: ["map"] },
+    ],
+  };
+  const caps = await createSearchCapabilities({ origin: "http://searxng:8080", fetch: answer(config) })();
+  expect(caps.engines).toHaveLength(2);
+  expect(caps.engines[0]).toMatchObject({
+    name: "maps source",
+    defaultEnabled: false,
+    available: true,
+    shortcut: "maps",
+    paging: true,
+  });
+  expect(caps.engines[1]).toMatchObject({
+    name: "answer source",
+    defaultEnabled: true,
+    available: false,
+    paging: false,
+  });
+  expect(caps.categories).toEqual(["map"]);
+  expect(caps.languages).toEqual([]);
+  expect(caps.freshness).toEqual(["anytime"]);
 });

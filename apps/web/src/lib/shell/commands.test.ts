@@ -15,12 +15,12 @@ describe("commandsFor", () => {
       "/(app)/home",
       "/(app)/notifications",
       "/(app)/settings/profile",
+      "/(app)/settings/account",
+      "/(app)/settings/appearance",
+      "/(app)/settings/search",
       "/(app)/settings/privacy",
       "/(app)/settings/blocked",
-      "/(app)/settings/search",
-      "/(app)/settings/appearance",
       "/(app)/settings/security",
-      "/(app)/settings/account",
     ]);
   });
 

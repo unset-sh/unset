@@ -1128,8 +1128,15 @@ export function createBackendAccounts(options: {
 
     searchWeb: (token, deadline, query, page = 1, category = "web", filters = {}) =>
       call(async () => {
+        const { engines, ...options } = filters;
         const result = await api.search.web.get({
-          query: { q: query, page, category, ...filters },
+          query: {
+            q: query,
+            page,
+            category,
+            ...options,
+            ...(engines === undefined ? {} : { engines: engines.join(",") }),
+          },
           ...as(token, deadline),
         });
         if (result.error) return mapped(result.error, SEARCH);

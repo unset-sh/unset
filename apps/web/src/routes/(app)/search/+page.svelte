@@ -1,6 +1,7 @@
 <script lang="ts">
   import { beforeNavigate, afterNavigate, invalidateAll } from "$app/navigation";
   import { navigating } from "$app/state";
+  import { browser } from "$app/env";
   import { resolve } from "$app/paths";
   import { untrack } from "svelte";
   import IconButton from "#lib/components/icon-button.svelte";
@@ -134,11 +135,19 @@
   >
     <fieldset disabled={!data.searchReady} class="contents">
       <label for="search-query" class="sr-only">{searchLabel}</label>
-      <input type="hidden" name="category" value={isSearchCategory(data.category) ? data.category : "web"} />
       <input type="hidden" name="page" value="1" />
-      <input type="hidden" name="language" value={data.filters.language} />
-      <input type="hidden" name="freshness" value={data.filters.freshness} />
-      <input type="hidden" name="safeSearch" value={data.filters.safeSearch} />
+      <!-- A new query starts from saved defaults. Without script, query submissions always do so. -->
+      {#if browser && draft.trim() === data.query}
+        <input type="hidden" name="category" value={isSearchCategory(data.category) ? data.category : "web"} />
+        <input type="hidden" name="language" value={data.filters.language} />
+        <input type="hidden" name="freshness" value={data.filters.freshness} />
+        <input type="hidden" name="safeSearch" value={data.filters.safeSearch} />
+        {#each data.filters.engines ?? [] as engine (engine)}<input
+            type="hidden"
+            name="engines"
+            value={engine}
+          />{/each}
+      {/if}
       <InputGroup.Root class="min-h-12 min-w-0 flex-1">
         <InputGroup.Addon><Icon name="search" /></InputGroup.Addon>
         <InputGroup.Input
@@ -174,9 +183,11 @@
   {#if data.filterCapabilities && isSearchCategory(data.category)}
     <SearchFiltersPanel
       query={data.query}
+      queryDraft={draft}
       category={data.category}
       filters={data.filters}
       capabilities={data.filterCapabilities}
+      defaultEngines={data.defaultEngines}
     />
   {/if}
 
@@ -244,7 +255,7 @@
             ></Empty.Header
           >{#if data.page > 1}<Empty.Content><Button href={href(1)} variant="outline">First page</Button></Empty.Content
             >{/if}
-          {#if data.filters.language !== "default" || data.filters.freshness !== "anytime" || data.filters.safeSearch !== 1}
+          {#if data.filters.language !== "default" || data.filters.freshness !== "anytime" || data.filters.safeSearch !== 1 || data.filters.engines?.length}
             <Empty.Content
               ><Button href={href(1, data.category, NEUTRAL_SEARCH_FILTERS)} variant="outline"
                 >Clear filters and search again</Button

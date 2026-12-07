@@ -21,7 +21,7 @@
 
 <Card.Root class="w-full" role="region" aria-labelledby="blocked-title">
   <Card.Header>
-    <Card.Title><h1 id="blocked-title">Blocked and muted</h1></Card.Title>
+    <Card.Title><h2 id="blocked-title">People you manage</h2></Card.Title>
     <Card.Description>
       Only you see these lists. People you block can't send you requests or see your pages for followers, friends or
       close friends. People you mute are only hidden from you.
@@ -30,7 +30,7 @@
   <Card.Content class="flex flex-col gap-6">
     {#each sections as section (section.which)}
       <section aria-labelledby="{section.which}-title" class="flex flex-col gap-2">
-        <h2 id="{section.which}-title" class="font-medium">{section.title}</h2>
+        <h3 id="{section.which}-title" class="font-medium">{section.title}</h3>
         {#if section.people.length === 0}
           <p class="text-muted-foreground text-sm">{section.empty}</p>
         {:else}

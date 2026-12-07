@@ -21,48 +21,122 @@
 
   let {
     query,
+    queryDraft = query,
     category,
     filters,
     capabilities,
-  }: { query: string; category: SearchCategory; filters: SearchFilters; capabilities: SearchCapabilities } = $props();
+    defaultEngines = capabilities.engines
+      .filter((engine) => engine.available && engine.defaultEnabled && engine.categories.includes(category))
+      .map((engine) => engine.name),
+  }: {
+    query: string;
+    queryDraft?: string;
+    category: SearchCategory;
+    filters: SearchFilters;
+    capabilities: SearchCapabilities;
+    defaultEngines?: string[];
+  } = $props();
   let draft = $state(untrack(() => ({ ...filters })));
   let editedWhilePending = false;
-  const engines = $derived(capabilities.engines.filter((engine) => engine.categories.includes(category)));
-  const supportsFreshness = $derived(engines.some((engine) => engine.freshness));
-  const noLanguage = $derived(engines.filter((engine) => !engine.language).map((engine) => engine.name));
-  const noSafeSearch = $derived(engines.filter((engine) => !engine.safeSearch).map((engine) => engine.name));
+  let panel = $state<HTMLElement | null>(null);
+  const queryTooLong = $derived(queryDraft.length > 256);
+  const engines = $derived(
+    capabilities.engines.filter((engine) => engine.available && engine.categories.includes(category)),
+  );
+  let selectedSources = $state<string[]>(untrack(() => filters.engines ?? defaultEngines));
+  const selectedEngines = $derived(engines.filter((engine) => selectedSources.includes(engine.name)));
+  const noSources = $derived(engines.length > 0 && selectedEngines.length === 0);
+  const supportsFreshness = $derived(selectedEngines.some((engine) => engine.freshness));
+  const noLanguage = $derived(selectedEngines.filter((engine) => !engine.language).map((engine) => engine.name));
+  const noSafeSearch = $derived(selectedEngines.filter((engine) => !engine.safeSearch).map((engine) => engine.name));
+  const sourceOverride = $derived(
+    filters.engines !== undefined &&
+      (filters.engines.length !== defaultEngines.length ||
+        filters.engines.some((name) => !defaultEngines.includes(name))),
+  );
   const active = $derived(
-    filters.language !== "default" || filters.freshness !== "anytime" || filters.safeSearch !== 1,
+    filters.language !== "default" || filters.freshness !== "anytime" || filters.safeSearch !== 1 || sourceOverride,
   );
   const params = (patch: Partial<SearchFilters>) => searchParams(query, category, 1, { ...filters, ...patch });
   beforeNavigate(() => {
     editedWhilePending = false;
   });
   afterNavigate(() => {
-    if (!editedWhilePending) draft = { ...filters };
+    if (!editedWhilePending) {
+      draft = { ...filters };
+      selectedSources = filters.engines ?? [...defaultEngines];
+    }
+    panel?.hidePopover();
   });
 </script>
 
 <div class="mt-4 flex max-w-[800px] flex-col gap-3">
-  <details class="rounded-md border">
-    <summary class="cursor-pointer px-4 py-3 text-sm font-medium">Filters</summary>
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <Button
+      type="button"
+      variant="outline"
+      popovertarget="search-filters"
+      class="search-filters-trigger min-h-11"
+      aria-haspopup="dialog"
+    >
+      <Icon name="settings" data-icon="inline-start" />Filters{#if active}<span class="sr-only">, filters active</span
+        >{/if}
+    </Button>
+    <a
+      href={resolve("/(app)/settings/search")}
+      class="inline-flex min-h-11 items-center text-sm underline underline-offset-4">Edit search defaults</a
+    >
+  </div>
+  <!-- Native popover follows the shell's CSP-safe pattern: no floating inline styles. -->
+  <div
+    bind:this={panel}
+    id="search-filters"
+    popover="auto"
+    role="dialog"
+    aria-labelledby="search-filters-title"
+    aria-describedby="search-filters-description"
+    class="search-filters-panel rounded-lg border bg-popover p-5 text-popover-foreground shadow-md"
+    onbeforetoggle={(event) => {
+      if (event.newState === "open") {
+        draft = { ...filters };
+        selectedSources = filters.engines ?? [...defaultEngines];
+      }
+    }}
+  >
+    <div class="mb-5 flex items-start justify-between gap-3">
+      <div class="flex flex-col gap-1">
+        <h2 id="search-filters-title" class="text-base font-semibold">Filters for this search</h2>
+        <p id="search-filters-description" class="text-sm text-muted-foreground">
+          Changes here won’t change your saved defaults.
+        </p>
+      </div>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        popovertarget="search-filters"
+        popovertargetaction="hide"
+        aria-label="Close search filters"><Icon name="tabler:x" /></Button
+      >
+    </div>
     <form
       method="GET"
       action={resolve("/(app)/search")}
-      class="flex flex-col gap-4 border-t p-4"
+      class="flex min-h-0 flex-1 flex-col gap-5"
       data-sveltekit-reset="false"
       oninput={() => {
         if (navigating.to !== null) editedWhilePending = true;
       }}
     >
-      <input type="hidden" name="q" value={query} />
+      <input type="hidden" name="q" value={queryDraft} />
       <input type="hidden" name="category" value={category} />
       <input type="hidden" name="page" value="1" />
-      <Field.Group class="grid gap-4 sm:grid-cols-3">
+      <Field.Group class="min-h-0 gap-5 overflow-y-auto px-1 [overflow-wrap:anywhere]">
         <Field.Field>
           <Field.Label for="search-language">Language</Field.Label>
           <NativeSelect.Root
             id="search-language"
+            autofocus
             name="language"
             bind:value={draft.language}
             class="w-full"
@@ -97,7 +171,7 @@
           <Field.Description id="search-date-support"
             >{supportsFreshness
               ? "Date filters use only sources that support them."
-              : "Date filters are unavailable in this category."}</Field.Description
+              : "Date filters are unavailable for the selected sources."}</Field.Description
           >
         </Field.Field>
         <Field.Field>
@@ -119,19 +193,75 @@
               : "Applied by the search sources."}</Field.Description
           >
         </Field.Field>
+        {#if engines.length}
+          <details class="rounded-md border">
+            <summary class="cursor-pointer px-3 py-3 font-medium"
+              >Search sources <span class="text-sm text-muted-foreground">({selectedSources.length} selected)</span
+              ></summary
+            >
+            <Field.Set class="border-t p-3" aria-describedby="search-sources-help">
+              <Field.Legend class="sr-only">Search sources</Field.Legend>
+              <Field.Description id="search-sources-help"
+                >Choose sources for this category. Your saved source choices are selected by default. Typed !engine and
+                :language shortcuts can override these choices.</Field.Description
+              >
+              <input type="hidden" name="engines" value="" />
+              <Field.Group class="gap-1">
+                {#each engines as engine (engine.name)}
+                  <Field.Field orientation="horizontal" class="min-h-11">
+                    <input
+                      type="checkbox"
+                      id={`search-source-${encodeURIComponent(engine.name)}`}
+                      name="engines"
+                      value={engine.name}
+                      bind:group={selectedSources}
+                    />
+                    <Field.Label
+                      class="min-w-0 flex-1 break-all"
+                      for={`search-source-${encodeURIComponent(engine.name)}`}>{engine.name}</Field.Label
+                    >
+                  </Field.Field>
+                {/each}
+              </Field.Group>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onclick={() => {
+                  selectedSources = engines.map((engine) => engine.name);
+                }}>Select all sources</Button
+              >
+            </Field.Set>
+          </details>
+        {/if}
       </Field.Group>
-      <div class="flex flex-wrap gap-2">
-        <Button type="submit">Apply filters</Button><Button
+      {#if noSources}<p role="alert" class="text-sm text-destructive">Choose at least one search source.</p>{/if}
+      {#if queryTooLong}<p role="alert" class="text-sm text-destructive">
+          Shorten your query. Searches can contain up to 256 characters.
+        </p>{/if}
+      <div class="flex shrink-0 flex-wrap gap-2 border-t bg-popover pt-4">
+        <Button type="submit" disabled={queryTooLong}>Apply filters</Button><Button
           href={resolve(`/(app)/search?${searchParams(query, category, 1, NEUTRAL_SEARCH_FILTERS)}`)}
           variant="ghost">Clear filters</Button
         >
       </div>
     </form>
-  </details>
-  <a href={resolve("/(app)/settings/search")} class="self-end text-sm underline underline-offset-4">Search settings</a>
+  </div>
   {#if active}
     <div class="flex flex-wrap items-center gap-2" aria-label="Active search filters">
-      <span class="text-sm text-muted-foreground">Active filters:</span>
+      <span class="text-sm text-muted-foreground">This search:</span>
+      {#if sourceOverride && filters.engines}<Badge
+          href={resolve(
+            `/(app)/search?${searchParams(query, category, 1, { language: filters.language, freshness: filters.freshness, safeSearch: filters.safeSearch })}`,
+          )}
+          variant="outline"
+          class="min-h-11 max-w-full min-w-0 gap-2 break-all whitespace-normal"
+          aria-label="Use saved search sources"
+          >{filters.engines.length === 1 ? filters.engines[0] : `${filters.engines.length} sources`}<Icon
+            name="tabler:x"
+            size={16}
+          /></Badge
+        >{/if}
       {#if filters.language !== "default"}<Badge
           href={resolve(`/(app)/search?${params({ language: "default" })}`)}
           variant="outline"
@@ -161,3 +291,27 @@
     </div>
   {/if}
 </div>
+
+<style>
+  :global(.search-filters-trigger) {
+    anchor-name: --search-filters;
+  }
+  .search-filters-panel {
+    width: min(calc(13 * var(--space-8)), calc(100vw - 2 * var(--space-4)));
+    max-height: calc(100dvh - 2 * var(--space-4));
+    overflow: hidden;
+  }
+  .search-filters-panel:popover-open {
+    display: flex;
+    flex-direction: column;
+  }
+  @supports (position-area: bottom) {
+    .search-filters-panel {
+      position-anchor: --search-filters;
+      position-area: bottom span-right;
+      position-try-fallbacks: flip-block, flip-inline;
+      margin: var(--space-2) 0;
+      max-height: min(calc(21 * var(--space-8)), calc(100dvh - 2 * var(--space-4)));
+    }
+  }
+</style>

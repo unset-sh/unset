@@ -3,6 +3,7 @@
 import { Elysia } from "elysia";
 import { SPACE_COPY_FILE_LENGTH } from "../modules/chat/model.ts";
 import { MAX_UPLOAD_BYTES } from "../modules/images/model.ts";
+import { MAX_PREFERENCES_BODY_BYTES } from "../modules/preferences/model.ts";
 import type { Logger } from "../shared/log/index.ts";
 import { type InternalApiDeps, internalApi } from "./internal-api.ts";
 import { apiDocumentation } from "./openapi.ts";
@@ -13,7 +14,7 @@ type Method = typeof METHODS extends Set<infer M> ? M : never;
 const isMethod = (value: string): value is Method => (METHODS as Set<string>).has(value);
 
 /**
- * Every JSON body the API accepts fits in 32 KiB. The largest schema-limited body is the OAuth callback query
+ * Ordinary JSON bodies fit in 32 KiB. Larger schema-limited bodies have route-specific caps below. The OAuth callback query
  * (4096 bytes) plus a nonce. A passkey answer is the other large one: web allows 8 KiB for that form, and the
  * WebAuthn JSON field is capped at 16 KiB, so 32 KiB covers the field, the ceremony and the name together.
  * That replaces Bun's 128 MiB default (`maxRequestBodySize`, Bun 1.4). A declared Content-Length above this is a
@@ -22,11 +23,12 @@ const isMethod = (value: string): value is Method => (METHODS as Set<string>).ha
 export const MAX_REQUEST_BODY_BYTES = 32 * 1024;
 
 /**
- * The two routes that take a larger body: a picture upload (modules/images), up to MAX_UPLOAD_BYTES, and the chat
- * door's key copy (modules/chat), a 5 MiB file in base64url beside its envelope. Bun's socket cap is the larger, so
+ * Larger bodies: a picture upload (modules/images), preferences source overrides (modules/preferences), and the chat
+ * door's key copy (modules/chat), a 5 MiB file in base64url beside its envelope. Bun's socket cap is the largest, so
  * each can arrive at all; the gate below holds every other route to MAX_REQUEST_BODY_BYTES.
  */
 const LARGE_BODIES: Readonly<Record<string, number>> = {
+  "PATCH /me/preferences": MAX_PREFERENCES_BODY_BYTES,
   "POST /me/images": MAX_UPLOAD_BYTES,
   "POST /chat-door/space-copies": SPACE_COPY_FILE_LENGTH + 8192,
 };

@@ -1,6 +1,7 @@
 // Route loading owns request identity; no second browser fetch is needed.
 import { redirect } from "@sveltejs/kit";
 import { resolve } from "$app/paths";
+import { effectiveSearchSources } from "#lib/search-sources.ts";
 import { messageOf } from "#lib/errors/index.ts";
 import { isSearchCategory, NEUTRAL_SEARCH_FILTERS, searchParams } from "#lib/search.ts";
 import type { SearchCategory, SearchCapabilities } from "#lib/search.ts";
@@ -35,6 +36,7 @@ export const load: PageServerLoad = async ({ url, locals, cookies }) => {
     filters: { ...NEUTRAL_SEARCH_FILTERS },
     filterCapabilities: null as SearchCapabilities | null,
     filterError: null as string | null,
+    defaultEngines: [] as string[],
   };
   if (locals.member === undefined) return { ...state, results: null, error: null };
   const preferences = await searchPreferences(locals.member, locals.deadline, cookies);
@@ -57,12 +59,22 @@ export const load: PageServerLoad = async ({ url, locals, cookies }) => {
   category = categoryOf(effectiveUrl);
   const capabilities = await searchCapabilities(locals.member, locals.deadline, cookies);
   if (!capabilities.ok) return { ...state, results: null, error: messageOf(capabilities.code) };
+  const defaultEngines = effectiveSearchSources(capabilities, saved).filter((name) =>
+    capabilities.engines.some(
+      (engine) => engine.name === name && isSearchCategory(category) && engine.categories.includes(category),
+    ),
+  );
+  if (!effectiveUrl.searchParams.has("engines")) {
+    if (defaultEngines.length === 0) effectiveUrl.searchParams.append("engines", "");
+    else for (const name of defaultEngines) effectiveUrl.searchParams.append("engines", name);
+  }
   const available = {
     ...state,
     category,
     searchCategories: capabilities.categories,
     mediaAvailable: capabilities.media,
     filterCapabilities: capabilities,
+    defaultEngines,
   };
   if (capabilities.categories.length === 0)
     return { ...available, results: null, error: messageOf("search.unavailable") };

@@ -48,7 +48,7 @@
 <div class="flex w-full flex-col gap-6">
   <Card.Root class="w-full" role="region" aria-labelledby="privacy-title">
     <Card.Header>
-      <Card.Title><h1 id="privacy-title">Who sees your page</h1></Card.Title>
+      <Card.Title><h2 id="privacy-title">Page audience</h2></Card.Title>
       <Card.Description>
         Your name, picture and description stay public on the AT Protocol network. Each card can also have its own level
         from its menu in the editor; the stricter of the two wins.
@@ -72,7 +72,7 @@
       {/if}
     </Card.Content>
     <Card.Footer>
-      {#if current !== null}<Button type="submit" form="privacy-form">Save</Button>{/if}
+      {#if current !== null}<Button type="submit" form="privacy-form">Save audience</Button>{/if}
     </Card.Footer>
   </Card.Root>
 
@@ -126,7 +126,7 @@
 
   <Card.Root class="w-full" role="region" aria-labelledby="search-title">
     <Card.Header>
-      <Card.Title><h2 id="search-title">Search and AI</h2></Card.Title>
+      <Card.Title><h2 id="search-title">Discovery through search and AI</h2></Card.Title>
       <Card.Description>
         Whether search engines and AI search may show your page. Both are off until you turn them on. AI training is
         refused on all of unset.sh, for everyone.
@@ -179,46 +179,56 @@
                   </Field.Description>
                 </Field.Content>
               </Field.Field>
-              <Field.Field data-invalid={titleError !== null ? true : undefined}>
-                <Field.Label for="search-title-input">Search title (optional)</Field.Label>
-                <Input
-                  id="search-title-input"
-                  name="title"
-                  type="text"
-                  value={choices.title}
-                  {@attach titleError !== null ? focus : undefined}
-                  aria-invalid={titleError !== null ? true : undefined}
-                  aria-describedby={titleError !== null ? "search-title-error" : "search-title-hint"}
-                />
-                <Field.Description id="search-title-hint">
-                  Up to {SEARCH_TEXT_LIMITS.title} characters, one line. Empty uses your name. Shown only once you turn on
-                  search engines or AI search.
-                </Field.Description>
-                {#if titleError !== null}<Field.Error id="search-title-error">{titleError}</Field.Error>{/if}
-              </Field.Field>
-              <Field.Field data-invalid={descriptionError !== null ? true : undefined}>
-                <Field.Label for="search-description-input">Search description (optional)</Field.Label>
-                <Input
-                  id="search-description-input"
-                  name="description"
-                  type="text"
-                  value={choices.description}
-                  {@attach descriptionError !== null ? focus : undefined}
-                  aria-invalid={descriptionError !== null ? true : undefined}
-                  aria-describedby={descriptionError !== null ? "search-description-error" : "search-description-hint"}
-                />
-                <Field.Description id="search-description-hint">
-                  Up to {SEARCH_TEXT_LIMITS.description} characters, one line. Empty uses your description.
-                </Field.Description>
-                {#if descriptionError !== null}<Field.Error id="search-description-error"
-                    >{descriptionError}</Field.Error
-                  >{/if}
-              </Field.Field>
+              <details class="rounded-md border p-4" open={titleError !== null || descriptionError !== null}>
+                <summary class="cursor-pointer text-sm font-medium">Custom search title and description</summary>
+                <p class="mt-2 text-sm text-muted-foreground">
+                  Optional. Leave these empty to use your profile name and description.
+                </p>
+                <Field.Group class="mt-4">
+                  <Field.Field data-invalid={titleError !== null ? true : undefined}>
+                    <Field.Label for="search-title-input">Search title (optional)</Field.Label>
+                    <Input
+                      id="search-title-input"
+                      name="title"
+                      type="text"
+                      value={choices.title}
+                      {@attach titleError !== null ? focus : undefined}
+                      aria-invalid={titleError !== null ? true : undefined}
+                      aria-describedby={titleError !== null ? "search-title-error" : "search-title-hint"}
+                    />
+                    <Field.Description id="search-title-hint">
+                      Up to {SEARCH_TEXT_LIMITS.title} characters, one line. Empty uses your name. Shown only once you turn
+                      on search engines or AI search.
+                    </Field.Description>
+                    {#if titleError !== null}<Field.Error id="search-title-error">{titleError}</Field.Error>{/if}
+                  </Field.Field>
+                  <Field.Field data-invalid={descriptionError !== null ? true : undefined}>
+                    <Field.Label for="search-description-input">Search description (optional)</Field.Label>
+                    <Input
+                      id="search-description-input"
+                      name="description"
+                      type="text"
+                      value={choices.description}
+                      {@attach descriptionError !== null ? focus : undefined}
+                      aria-invalid={descriptionError !== null ? true : undefined}
+                      aria-describedby={descriptionError !== null
+                        ? "search-description-error"
+                        : "search-description-hint"}
+                    />
+                    <Field.Description id="search-description-hint">
+                      Up to {SEARCH_TEXT_LIMITS.description} characters, one line. Empty uses your description.
+                    </Field.Description>
+                    {#if descriptionError !== null}<Field.Error id="search-description-error"
+                        >{descriptionError}</Field.Error
+                      >{/if}
+                  </Field.Field>
+                </Field.Group>
+              </details>
             </Field.Group>
           </fieldset>
-          <div id="search-limits" class="mt-6 text-sm">
-            <h3 class="font-medium">What this can and cannot do</h3>
-            <ul class="mt-2 list-disc space-y-1 pl-5">
+          <div id="search-limits" class="mt-6 flex flex-col gap-2 text-sm text-muted-foreground">
+            <h3 class="font-medium text-foreground">What these choices mean</h3>
+            <ul class="flex list-disc flex-col gap-2 pl-5">
               <li>
                 These are requests. Search engines and AI services that follow the rules honour them; others may not.
               </li>
@@ -247,7 +257,8 @@
       {/if}
     </Card.Content>
     <Card.Footer>
-      {#if choices !== null && searchOpen}<Button type="submit" form="search-form">Save</Button>{/if}
+      {#if choices !== null && searchOpen}<Button type="submit" form="search-form">Save discovery preferences</Button
+        >{/if}
     </Card.Footer>
   </Card.Root>
 </div>

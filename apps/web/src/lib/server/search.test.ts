@@ -29,11 +29,32 @@ describe("search filters", () => {
     categories: ["web", "images"],
     media: false,
     languages: ["en", "fr"],
-    freshness: ["anytime", "day", "month", "year"],
+    freshness: ["anytime", "day", "week", "month", "year"],
     safeSearch: [0, 1, 2],
     defaultSafeSearch: 2,
     engines: [
-      { name: "brave", categories: ["web"], languages: ["en"], language: true, freshness: true, safeSearch: true },
+      {
+        name: "brave",
+        defaultEnabled: true,
+        available: true,
+        paging: true,
+        categories: ["web"],
+        languages: ["en"],
+        language: true,
+        freshness: true,
+        safeSearch: true,
+      },
+      {
+        name: "wikipedia",
+        defaultEnabled: true,
+        available: true,
+        paging: false,
+        categories: ["web"],
+        languages: ["en"],
+        language: true,
+        freshness: false,
+        safeSearch: false,
+      },
     ],
   } satisfies import("#lib/search.ts").SearchCapabilities;
   test("omitted SafeSearch uses the configured default and explicit zero survives", () => {
@@ -46,6 +67,32 @@ describe("search filters", () => {
       filters: { language: "fr", freshness: "month", safeSearch: 0 },
     });
   });
+  test("sources are validated against the category and all selection uses provider defaults", () => {
+    expect(filtersOf(url("engines=&engines=brave"), caps, "web")).toMatchObject({
+      ok: true,
+      filters: { engines: ["brave"] },
+    });
+    expect(filtersOf(url("engines=&engines=brave&engines=wikipedia"), caps, "web").filters.engines).toEqual([
+      "brave",
+      "wikipedia",
+    ]);
+    for (const query of ["engines=", "engines=missing", "engines=brave&engines=brave"])
+      expect(filtersOf(url(query), caps, "web").ok).toBe(false);
+    expect(filtersOf(url("engines=brave"), caps, "images").ok).toBe(false);
+    expect(filtersOf(url("engines=wikipedia&freshness=week"), caps, "web")).toMatchObject({
+      ok: false,
+      filters: { engines: ["wikipedia"] },
+    });
+    expect(filtersOf(url("engines=brave&freshness=week"), caps, "web").ok).toBe(true);
+  });
+  test("week is accepted only when the provider advertises it for a supported category", () => {
+    expect(filtersOf(url("freshness=week"), caps, "web")).toEqual({
+      ok: true,
+      filters: { language: "default", freshness: "week", safeSearch: 2 },
+    });
+    expect(filtersOf(url("freshness=week"), { ...caps, freshness: ["anytime", "day"] }, "web").ok).toBe(false);
+    expect(filtersOf(url("freshness=week"), caps, "images").ok).toBe(false);
+  });
   test("malformed duplicate and unsupported filters never silently fall back", () => {
     for (const query of [
       "safeSearch=",
@@ -53,7 +100,7 @@ describe("search filters", () => {
       "safeSearch=3",
       "safeSearch=2&safeSearch=0",
       "language=zz",
-      "freshness=week",
+      "freshness=fortnight",
     ])
       expect(filtersOf(url(query), caps, "web").ok).toBe(false);
     expect(filtersOf(url("freshness=day"), caps, "images").ok).toBe(false);

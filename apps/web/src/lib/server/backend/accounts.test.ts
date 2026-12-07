@@ -799,6 +799,14 @@ describe("backend accounts", () => {
       code: "service.unavailable",
     });
   });
+  test("search_sources_are_encoded_as_the_native_API_csv_without_changing_query", async () => {
+    const found = over(200, { data: [], partial: false });
+    const query = "!wikipedia :fr Paris";
+    await found.accounts.searchWeb(TOKEN, deadline(), query, 2, "web", { engines: ["brave", "duckduckgo"] });
+    const params = new URL(found.seen[0]?.url ?? "").searchParams;
+    expect(params.get("q")).toBe(query);
+    expect(params.get("engines")).toBe("brave,duckduckgo");
+  });
   test("search_filters_are_encoded_without_losing_explicit_zero", async () => {
     const found = over(200, { data: [], partial: false });
     await found.accounts.searchWeb(TOKEN, deadline(), "gardens", 3, "news", {

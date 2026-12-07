@@ -5,10 +5,12 @@
 import { classifyAddress, isInternalName, type Fetch } from "../egress/index.ts";
 import {
   MAX_QUERY,
+  MAX_SEARCH_ENGINES,
   MAX_RESULTS,
   MAX_MEDIA_BYTES,
   SEARCH_CATEGORIES,
   SEARCH_FRESHNESS,
+  isSearchEngineSelection,
   NO_SEARCH_CAPABILITIES,
   type SearchEngine,
   type SearchCategory,
@@ -174,6 +176,7 @@ export function resultsOf(body: unknown, category: SearchCategory = "web"): WebR
 export function createWebSearch(options: { readonly origin: string; readonly fetch: Fetch }): WebSearchPort {
   return async (query, page = 1, category = "web", filters = {}) => {
     if (
+      (filters.engines !== undefined && !isSearchEngineSelection(filters.engines)) ||
       (filters.language !== undefined &&
         (typeof filters.language !== "string" ||
           filters.language.length > 35 ||
@@ -192,7 +195,11 @@ export function createWebSearch(options: { readonly origin: string; readonly fet
     url.search = new URLSearchParams({
       q: query,
       format: "json",
-      categories: category === "web" ? "general" : category,
+      // Native parse_generic unions categories with explicit engines. Omit categories for an exact source selection.
+      // https://github.com/searxng/searxng/blob/21ec6283b/searx/webadapter.py (checked 2026-12-05).
+      ...(filters.engines === undefined
+        ? { categories: category === "web" ? "general" : category }
+        : { engines: filters.engines.join(",") }),
     }).toString();
     if (page > 1) url.searchParams.set("pageno", String(page));
     if (filters.language !== undefined && filters.language !== "default")
@@ -266,10 +273,12 @@ export function createSearchCapabilities(options: {
       if (!Array.isArray(entries)) return NO_SEARCH_CAPABILITIES;
       const permitted = new Set(languageTags(config?.search_languages));
       const engines: SearchEngine[] = [];
+      const names = new Set<string>();
       for (const value of entries) {
         const engine = record(value);
         const name = text(engine?.name, 100);
-        if (engine?.enabled !== true || !name) continue;
+        if (typeof engine?.enabled !== "boolean" || !name || !isSearchEngineSelection([name]) || names.has(name))
+          continue;
         const categories = categoriesOf(engine.categories);
         if (categories.length === 0) continue;
         const language = engine.language_support === true;
@@ -277,27 +286,34 @@ export function createSearchCapabilities(options: {
           ...(Array.isArray(engine.languages) ? engine.languages : []),
           ...(Array.isArray(engine.regions) ? engine.regions : []),
         ]);
+        names.add(name);
+        const shortcut = text(engine.shortcut, 100);
         engines.push({
           name,
+          defaultEnabled: engine.enabled,
+          available: engine.engine_type === undefined || engine.engine_type === "online",
+          paging: engine.paging === true,
+          ...(shortcut ? { shortcut } : {}),
           categories,
           languages: language ? tags.filter((tag) => permitted.has(tag)) : [],
           language,
           freshness: engine.time_range_support === true,
           safeSearch: engine.safesearch === true,
         });
-        if (engines.length === 100) break;
+        if (engines.length === MAX_SEARCH_ENGINES) break;
       }
       if (engines.length === 0) return NO_SEARCH_CAPABILITIES;
       const safeSearch = config?.safe_search;
       // A missing/invalid instance default must not silently weaken the member's selection.
       if (safeSearch !== 0 && safeSearch !== 1 && safeSearch !== 2) return NO_SEARCH_CAPABILITIES;
+      const available = engines.filter((engine) => engine.available);
       return {
         categories: SEARCH_CATEGORIES.filter((category) =>
-          engines.some((engine) => engine.categories.includes(category)),
+          available.some((engine) => engine.categories.includes(category)),
         ),
         media: response.headers.get("x-unset-image-proxy") === "true",
-        languages: languageTags(engines.flatMap((engine) => engine.languages)),
-        freshness: engines.some((engine) => engine.freshness) ? [...SEARCH_FRESHNESS] : ["anytime"],
+        languages: languageTags(available.flatMap((engine) => engine.languages)),
+        freshness: available.some((engine) => engine.freshness) ? [...SEARCH_FRESHNESS] : ["anytime"],
         safeSearch: [0, 1, 2],
         defaultSafeSearch: safeSearch,
         engines,

@@ -38,6 +38,11 @@ class JsonImageTests(unittest.TestCase):
 
         plugins.Plugin = Plugin
         plugins.PluginInfo = lambda **values: SimpleNamespace(**values)
+        engines = ModuleType("searx.engines")
+        engines.engines = {
+            "normal": SimpleNamespace(api_key="synthetic-do-not-export"),
+            "dictionary": SimpleNamespace(engine_type="online_dictionary", password="synthetic-do-not-export"),
+        }
         webapp = ModuleType("searx.webapp")
 
         def image_proxify(url):
@@ -45,7 +50,7 @@ class JsonImageTests(unittest.TestCase):
             return "/image_proxy?native-signed=" + str(len(self.signed))
 
         webapp.image_proxify = image_proxify
-        self.modules = patch.dict(sys.modules, {"searx": searx, "searx.plugins": plugins, "searx.webapp": webapp})
+        self.modules = patch.dict(sys.modules, {"searx": searx, "searx.plugins": plugins, "searx.engines": engines, "searx.webapp": webapp})
         self.modules.start()
         self.addCleanup(self.modules.stop)
         spec = importlib.util.spec_from_file_location("unset_json_images", Path(__file__).with_name("unset_json_images.py"))
@@ -75,6 +80,27 @@ class JsonImageTests(unittest.TestCase):
             response = SimpleNamespace(headers={}, status_code=200, get_json=lambda **_: {"engines": []}, set_data=lambda body: setattr(response, "body", body))
             callbacks[0](response)
             self.assertEqual(response.headers, {})
+
+    def test_native_catalog_exposes_only_engine_type_from_registered_engine(self):
+        callbacks = []
+        self.plugin.init(SimpleNamespace(after_request=lambda callback: callbacks.append(callback)))
+        flask = ModuleType("flask")
+        flask.request = SimpleNamespace(endpoint="config")
+        flask.current_app = SimpleNamespace(json=SimpleNamespace(dumps=json.dumps))
+        config = {"engines": [
+            {"name": "normal", "enabled": False},
+            {"name": "dictionary", "enabled": True},
+            {"name": "unknown", "enabled": False},
+        ]}
+        response = SimpleNamespace(headers={}, status_code=200, get_json=lambda **_: config, set_data=lambda body: setattr(response, "body", body))
+        with patch.dict(sys.modules, {"flask": flask}):
+            callbacks[0](response)
+        self.assertEqual(json.loads(response.body)["engines"], [
+            {"name": "normal", "enabled": False, "engine_type": "online"},
+            {"name": "dictionary", "enabled": True, "engine_type": "online_dictionary"},
+            {"name": "unknown", "enabled": False},
+        ])
+        self.assertNotIn("synthetic-do-not-export", response.body)
 
     def test_signs_existing_fields_and_retains_destination(self):
         result = Result(url="https://page.example/", img_src="https://media.example/full.jpg", thumbnail="//media.example/thumb.jpg")
