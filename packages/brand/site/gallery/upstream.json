@@ -2701,91 +2701,6 @@
       "sha256": "60526aafd7a2a0b23ed565581b5b01dda6c2a4f0d9dde86f996fc90364ca1ceb"
     },
     {
-      "path": "src/primitives/message-scroller/fixtures/message-scroller-browser-host.svelte",
-      "upstreamPath": "packages/primitives/src/lib/message-scroller/fixtures/message-scroller-browser-host.svelte",
-      "sha256": "0a6dd4a9261e4fcac910922f5b453cd3003c4019fc5b5e7a703241c1e2312850"
-    },
-    {
-      "path": "src/primitives/message-scroller/fixtures/message-scroller-browser-jump.svelte",
-      "upstreamPath": "packages/primitives/src/lib/message-scroller/fixtures/message-scroller-browser-jump.svelte",
-      "sha256": "efbc268a20d2f1cd3999884e6fab578070feff37d35cdd0d1e360abc986f0b4b"
-    },
-    {
-      "path": "src/primitives/message-scroller/fixtures/message-scroller-browser-memo-item.svelte",
-      "upstreamPath": "packages/primitives/src/lib/message-scroller/fixtures/message-scroller-browser-memo-item.svelte",
-      "sha256": "94755b9f9fb055636e74f85abffc5f4a1c3deb329d8f94d6dc3240ff2797856e"
-    },
-    {
-      "path": "src/primitives/message-scroller/fixtures/message-scroller-browser-memo-tree.svelte",
-      "upstreamPath": "packages/primitives/src/lib/message-scroller/fixtures/message-scroller-browser-memo-tree.svelte",
-      "sha256": "85d5462e0c7660f33e139251a19db8454b817448e6b5a983d22b7b97c72d30e4"
-    },
-    {
-      "path": "src/primitives/message-scroller/fixtures/message-scroller-browser-thread.svelte",
-      "upstreamPath": "packages/primitives/src/lib/message-scroller/fixtures/message-scroller-browser-thread.svelte",
-      "sha256": "60a3f782cd159d522aa0ad559930a0d02c7ff57442760e51abf82828d2057453"
-    },
-    {
-      "path": "src/primitives/message-scroller/fixtures/message-scroller-browser-virtualizer-host.svelte",
-      "upstreamPath": "packages/primitives/src/lib/message-scroller/fixtures/message-scroller-browser-virtualizer-host.svelte",
-      "sha256": "eb44c401732abf30549d56e09eb8f7dae213dfcc74955c28fc5beeb530268239"
-    },
-    {
-      "path": "src/primitives/message-scroller/fixtures/message-scroller-browser-visibility.svelte",
-      "upstreamPath": "packages/primitives/src/lib/message-scroller/fixtures/message-scroller-browser-visibility.svelte",
-      "sha256": "860ca504e2b7cff451fb3520e0f30043b4d8f07f7d5a72ba7f91bc9169ae0f55"
-    },
-    {
-      "path": "src/primitives/message-scroller/fixtures/message-scroller-docs-virtualizer.svelte",
-      "upstreamPath": "packages/primitives/src/lib/message-scroller/fixtures/message-scroller-docs-virtualizer.svelte",
-      "sha256": "7c82fe06c968cb7d9e253889b62d138232ac265b3a559daee4afdb09a6130c27"
-    },
-    {
-      "path": "src/primitives/message-scroller/fixtures/message-scroller-test-api-probe.svelte",
-      "upstreamPath": "packages/primitives/src/lib/message-scroller/fixtures/message-scroller-test-api-probe.svelte",
-      "sha256": "169f22742446af37386af411cf3cf8368bfb2091318d86370e7b679decc3652f"
-    },
-    {
-      "path": "src/primitives/message-scroller/fixtures/message-scroller-test-host.svelte",
-      "upstreamPath": "packages/primitives/src/lib/message-scroller/fixtures/message-scroller-test-host.svelte",
-      "sha256": "7570e925428dfedc21cbce54bbe6ba62958abaad81e06d96c1f255f79c92fe92"
-    },
-    {
-      "path": "src/primitives/message-scroller/fixtures/message-scroller-test-pending.svelte",
-      "upstreamPath": "packages/primitives/src/lib/message-scroller/fixtures/message-scroller-test-pending.svelte",
-      "sha256": "b8324de763bbeab2924c34ad72af5e47e376860a9c10d2ec069b69a901c8a26b"
-    },
-    {
-      "path": "src/primitives/message-scroller/fixtures/message-scroller-test-restore.svelte",
-      "upstreamPath": "packages/primitives/src/lib/message-scroller/fixtures/message-scroller-test-restore.svelte",
-      "sha256": "48ba5d9290bc587ad4b590268224805891f86ddaeb0ed86670bd7c35c21fa84c"
-    },
-    {
-      "path": "src/primitives/message-scroller/fixtures/message-scroller-test-scroller.svelte",
-      "upstreamPath": "packages/primitives/src/lib/message-scroller/fixtures/message-scroller-test-scroller.svelte",
-      "sha256": "da0a7a14dfae66ae35f83a299a6ae58d311a85775bca9ac22be69b2bca421707"
-    },
-    {
-      "path": "src/primitives/message-scroller/fixtures/message-scroller-test-state-probe.svelte",
-      "upstreamPath": "packages/primitives/src/lib/message-scroller/fixtures/message-scroller-test-state-probe.svelte",
-      "sha256": "cd91c388d972a57987cb8c657e44bab5b61c635fcf1373340bd88b77260df8fc"
-    },
-    {
-      "path": "src/primitives/message-scroller/fixtures/message-scroller-test-types.ts",
-      "upstreamPath": "packages/primitives/src/lib/message-scroller/fixtures/message-scroller-test-types.ts",
-      "sha256": "0659e994997e85c89c93206acb7b159b67c712178b84b212da0a0ed9a6ab249f"
-    },
-    {
-      "path": "src/primitives/message-scroller/fixtures/message-scroller-test-visibility-probe.svelte",
-      "upstreamPath": "packages/primitives/src/lib/message-scroller/fixtures/message-scroller-test-visibility-probe.svelte",
-      "sha256": "43ccbd3cca83943fc7cf15173b17e9500cf093975808dd14afbd4030d720bc0f"
-    },
-    {
-      "path": "src/primitives/message-scroller/geometry.test.ts",
-      "upstreamPath": "packages/primitives/src/lib/message-scroller/geometry.test.ts",
-      "sha256": "2fa7e147564b8b931a4b351574efce9042ea4d2b9a5c6f3d9ce3e922acf0e679"
-    },
-    {
       "path": "src/primitives/message-scroller/geometry.ts",
       "upstreamPath": "packages/primitives/src/lib/message-scroller/geometry.ts",
       "sha256": "35e13d3bbb7bc4cedb29809da1401fc02576ec4632947ec6919446f749e619a5"
@@ -2794,16 +2709,6 @@
       "path": "src/primitives/message-scroller/index.ts",
       "upstreamPath": "packages/primitives/src/lib/message-scroller/index.ts",
       "sha256": "ac3e576807f25a0772a45291091c98955a00f1365e06e58b2f88f6c1cea3a5da"
-    },
-    {
-      "path": "src/primitives/message-scroller/message-scroller-virtualizer.browser.test.ts",
-      "upstreamPath": "packages/primitives/src/lib/message-scroller/message-scroller-virtualizer.browser.test.ts",
-      "sha256": "03f84e34788093b48ab05ac0c6e1574c9c008f1a8eeaf8fffd5ddf275f8f40c7"
-    },
-    {
-      "path": "src/primitives/message-scroller/message-scroller.browser.test.ts",
-      "upstreamPath": "packages/primitives/src/lib/message-scroller/message-scroller.browser.test.ts",
-      "sha256": "f842d6108672eba3df512fc0dfc6422c77f2837aa6d985e41f1011a72462e03a"
     },
     {
       "path": "src/primitives/message-scroller/message-scroller.svelte.ts",
@@ -2816,11 +2721,6 @@
           "reason": "Resolve copied primitive internals through the gallery alias."
         }
       ]
-    },
-    {
-      "path": "src/primitives/message-scroller/message-scroller.test.ts",
-      "upstreamPath": "packages/primitives/src/lib/message-scroller/message-scroller.test.ts",
-      "sha256": "028e24180a4d48f0c7096f6e86432bc9576da2792f8331788866479b814923fe"
     },
     {
       "path": "src/primitives/message-scroller/types.ts",
@@ -2967,49 +2867,9 @@
       "sha256": "ac6d0ee86412aef2a8e3dfa35d8e1a99d17427ff8df4b4672c2b095d5d0a6421"
     },
     {
-      "path": "src/primitives/questionnaire/fixtures/questionnaire-cases.svelte",
-      "upstreamPath": "packages/primitives/src/lib/questionnaire/fixtures/questionnaire-cases.svelte",
-      "sha256": "15e1cd1474feee749bce0ff880fe576862ff9472eefbefc35fa6e20b48c690b5"
-    },
-    {
-      "path": "src/primitives/questionnaire/fixtures/questionnaire-ssr-vite.ts",
-      "upstreamPath": "packages/primitives/src/lib/questionnaire/fixtures/questionnaire-ssr-vite.ts",
-      "sha256": "190d7d03f73007e4ca4ea7bb276757ed212c3524d273856238f6e9553f099976"
-    },
-    {
-      "path": "src/primitives/questionnaire/fixtures/questionnaire-test-choice.svelte",
-      "upstreamPath": "packages/primitives/src/lib/questionnaire/fixtures/questionnaire-test-choice.svelte",
-      "sha256": "145470b1be33bce3e19d7d150bd602cff436f666bae51bf766f068b2874e3b32"
-    },
-    {
-      "path": "src/primitives/questionnaire/fixtures/questionnaire-test-item.svelte",
-      "upstreamPath": "packages/primitives/src/lib/questionnaire/fixtures/questionnaire-test-item.svelte",
-      "sha256": "8df83137c2d304f471f276200cad727029383d1e8964a7827b7a960827dbdce4"
-    },
-    {
-      "path": "src/primitives/questionnaire/fixtures/questionnaire-test-model.svelte.ts",
-      "upstreamPath": "packages/primitives/src/lib/questionnaire/fixtures/questionnaire-test-model.svelte.ts",
-      "sha256": "484b28781cea2ea87c52f043bf4de05d88ef586d11b9036a698060e12d8ba4d7"
-    },
-    {
-      "path": "src/primitives/questionnaire/fixtures/questionnaire-test-utils.ts",
-      "upstreamPath": "packages/primitives/src/lib/questionnaire/fixtures/questionnaire-test-utils.ts",
-      "sha256": "a8435c2cb56dfc5d61e51a0c19dd42c847a35704dfb554b404dc7d505d159a92"
-    },
-    {
       "path": "src/primitives/questionnaire/index.ts",
       "upstreamPath": "packages/primitives/src/lib/questionnaire/index.ts",
       "sha256": "2b5581a85d1f1141faa40384e5b0f645b19f08209072d389590da109d6836810"
-    },
-    {
-      "path": "src/primitives/questionnaire/questionnaire-ssr.test.ts",
-      "upstreamPath": "packages/primitives/src/lib/questionnaire/questionnaire-ssr.test.ts",
-      "sha256": "961336147b109dd7d76cbd99c959768919f16a90beef362aeb85fc981b0677ba"
-    },
-    {
-      "path": "src/primitives/questionnaire/questionnaire.browser.test.ts",
-      "upstreamPath": "packages/primitives/src/lib/questionnaire/questionnaire.browser.test.ts",
-      "sha256": "22c50410449e8df41a6cfbc10ac6c07b18c85a46f722330d27a3b1849ff96ce2"
     },
     {
       "path": "src/primitives/questionnaire/questionnaire.svelte.ts",
@@ -3022,11 +2882,6 @@
           "reason": "Resolve copied primitive internals through the gallery alias."
         }
       ]
-    },
-    {
-      "path": "src/primitives/questionnaire/questionnaire.test.ts",
-      "upstreamPath": "packages/primitives/src/lib/questionnaire/questionnaire.test.ts",
-      "sha256": "6e7d5bd50b6f64b40074417d6f649b8daec0409cdaf0e973f4e306fa3998b5a5"
     },
     {
       "path": "src/primitives/questionnaire/types.ts",

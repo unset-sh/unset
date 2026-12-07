@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Picks the staging commit and the API/web image digests pushed for it.
-# Inputs (env): REPO, GH_TOKEN, IN_REF, IN_API, IN_WEB. Writes sha/api/web to $GITHUB_OUTPUT.
+# Picks the staging commit and the digests of the four images staging runs, pushed for it.
+# Inputs (env): REPO, GH_TOKEN, IN_REF, IN_API, IN_WEB, IN_CHAT_DOOR, IN_SYNAPSE.
+# Writes sha/api/web/chat_door/synapse to $GITHUB_OUTPUT.
 set -euo pipefail
 
 hex='^sha256:[0-9a-f]{64}$'
@@ -14,77 +15,73 @@ full_sha() {
   gh api "repos/$REPO/commits/$1" --jq .sha
 }
 
-# Successful staging image runs as "<sha>:<run id>", newest first.
-runs() {
-  gh api "repos/$REPO/actions/workflows/$1/runs?branch=staging&event=push&status=success&per_page=50" \
-    --jq '.workflow_runs[] | "\(.head_sha):\(.id)"'
+# The id of a successful push run of a workflow on staging at a commit, or nothing.
+run_at() {
+  gh api "repos/$REPO/actions/workflows/$1/runs?branch=staging&event=push&status=success&head_sha=$2&per_page=1" \
+    --jq '.workflow_runs[0].id // empty'
 }
 
-# The pushed digest, read from the publish job log of a run.
+# The pushed digest, which each image workflow's "pushed" job carries in its name.
 digest_of() {
-  local job
-  job="$(gh api "repos/$REPO/actions/runs/$1/jobs" --jq '.jobs[] | select(.name | test("Push and attest")) | .id' | head -n1)"
-  if [ -z "$job" ]; then
-    return 0
-  fi
-  # Logs carry ANSI colour codes, which gh refuses to print without this flag. Only the attested digest is the
-  # pushed image; the log also names other digests, which an alphabetical pick could return.
-  gh api --allow-escape-sequences "repos/$REPO/actions/jobs/$job/logs" \
-    | grep -oE "Attestation created for ghcr\.io/unset-sh/staging/$2@sha256:[0-9a-f]{64}" | sed 's/.*@//' | head -n1
+  gh api "repos/$REPO/actions/runs/$1/jobs" --jq '.jobs[].name' | sed -nE 's/^pushed (sha256:[0-9a-f]{64})$/\1/p' | head -n1
 }
 
-if [ -n "$IN_API$IN_WEB" ]; then
-  if [ -z "$IN_REF" ]; then
-    die "Give ref with the digest overrides, so UNSET_COMMIT matches the images."
-  fi
-  sha="$(full_sha "$IN_REF")"
-  api="$IN_API"
-  web="$IN_WEB"
+if [ -n "$IN_REF" ]; then
+  candidates="$(full_sha "$IN_REF")"
 else
-  want=""
-  if [ -n "$IN_REF" ]; then
-    want="$(full_sha "$IN_REF")"
-  fi
-  api_runs="$(runs image-staging-api.yml)"
-  web_runs="$(runs image-staging-web.yml)"
-  sha=""
-  api_run=""
-  web_run=""
-  for a in $api_runs; do
-    candidate="${a%%:*}"
-    if [ -n "$want" ] && [ "$candidate" != "$want" ]; then
-      continue
-    fi
-    for w in $web_runs; do
-      if [ "${w%%:*}" = "$candidate" ]; then
-        sha="$candidate"
-        api_run="${a##*:}"
-        web_run="${w##*:}"
-        break 2
-      fi
-    done
-  done
-  if [ -z "$sha" ]; then
-    die "No commit ${want:-on staging} has successful API and web staging image builds."
-  fi
-  api="$(digest_of "$api_run" api)"
-  web="$(digest_of "$web_run" web)"
+  candidates="$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?branch=staging&event=push&status=success&per_page=50" \
+    --jq '.workflow_runs[].head_sha')"
 fi
 
-if ! [[ "$api" =~ $hex ]]; then
-  die "The API digest '$api' is not sha256:<64 hex>."
+overrides="$IN_API$IN_WEB$IN_CHAT_DOOR$IN_SYNAPSE"
+if [ -n "$overrides" ] && [ -z "$IN_REF" ]; then
+  die "Give ref with the digest overrides, so UNSET_COMMIT matches the images."
 fi
-if ! [[ "$web" =~ $hex ]]; then
-  die "The web digest '$web' is not sha256:<64 hex>."
+
+sha=""
+for candidate in $candidates; do
+  if [ -z "$(run_at ci.yml "$candidate")" ]; then
+    continue
+  fi
+  if [ -n "$overrides" ]; then
+    sha="$candidate"
+    api="$IN_API" web="$IN_WEB" chat_door="$IN_CHAT_DOOR" synapse="$IN_SYNAPSE"
+    break
+  fi
+  api_run="$(run_at image-staging-api.yml "$candidate")"
+  web_run="$(run_at image-staging-web.yml "$candidate")"
+  door_run="$(run_at image-staging-chat-door.yml "$candidate")"
+  synapse_run="$(run_at image-staging-chat-server-policy.yml "$candidate")"
+  if [ -n "$api_run" ] && [ -n "$web_run" ] && [ -n "$door_run" ] && [ -n "$synapse_run" ]; then
+    sha="$candidate"
+    api="$(digest_of "$api_run")"
+    web="$(digest_of "$web_run")"
+    chat_door="$(digest_of "$door_run")"
+    synapse="$(digest_of "$synapse_run")"
+    break
+  fi
+done
+if [ -z "$sha" ]; then
+  die "No commit ${IN_REF:-on staging} has a successful push ci run and, unless overridden, successful API, web, chat-door and chat-server-policy staging image builds."
 fi
+
+for pair in "API:$api" "web:$web" "chat-door:$chat_door" "chat-server-policy:$synapse"; do
+  if ! [[ "${pair#*:}" =~ $hex ]]; then
+    die "The ${pair%%:*} digest '${pair#*:}' is not sha256:<64 hex>."
+  fi
+done
 
 {
   echo "sha=$sha"
   echo "api=${api#sha256:}"
   echo "web=${web#sha256:}"
+  echo "chat_door=${chat_door#sha256:}"
+  echo "synapse=${synapse#sha256:}"
 } >> "$GITHUB_OUTPUT"
 {
   echo "## Deploying \`$sha\` to staging"
   echo "- API: \`ghcr.io/unset-sh/staging/api@$api\`"
   echo "- web: \`ghcr.io/unset-sh/staging/web@$web\`"
+  echo "- chat-door: \`ghcr.io/unset-sh/staging/chat-door@$chat_door\`"
+  echo "- chat-server-policy: \`ghcr.io/unset-sh/staging/chat-server-policy@$synapse\`"
 } >> "$GITHUB_STEP_SUMMARY"

@@ -1,5 +1,6 @@
 // Which workspaces a change rechecks, and whether the final `ci` job should fail.
-// Dependency edges are read from each workspace package.json (`workspace:` specs). Nothing here lists them.
+// Dependency edges are read from each workspace package.json (`workspace:` specs); PATH_READERS adds only the reads
+// by file path that no package.json records.
 // A push, or a change to the root install and the shared lint setup, rechecks every workspace.
 
 import { existsSync, readFileSync, readdirSync } from "node:fs";
@@ -25,6 +26,25 @@ export type JobReport = {
 const ROOT_FILES = new Set(["package.json", "bun.lock", "bunfig.toml", ".bun-version"]);
 const DEPENDENCY_FIELDS = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"] as const;
 const ALWAYS_JOBS = ["changes", "root"] as const;
+/** Paths that workspaces read by file path, which no package.json records: a change there also rechecks these. */
+const PATH_READERS: Record<string, string[]> = {
+  // The schemas sit at the root, and packages/lex generates their code.
+  lexicons: ["lex"],
+  "lexicons.json": ["lex"],
+  // The door's and the indexer's store tests apply the API's migrations from their SQL files.
+  "apps/api/src/adapters/postgres/migrations": ["chat-door", "indexer"],
+  // The API's runner integration test starts the runner and mounts the SDK's run.js.
+  "apps/plugin-runner": ["api"],
+  // Not workspaces: plugin-runner type-checks both, and its sandbox tests run the SDK.
+  "packages/plugin-sdk": ["api", "plugin-runner"],
+  "apps/plugin-hello": ["plugin-runner"],
+  // chat's job runs the Synapse black-box tests: the real door, the policy image, and the compose that starts them.
+  "apps/chat-door": ["chat"],
+  "apps/chat-server-policy": ["chat"],
+  "deploy/services/synapse": ["chat"],
+  "deploy/services/rustfs": ["chat"],
+  "compose.yaml": ["chat"],
+};
 
 type JsonRecord = Record<string, unknown>;
 
@@ -81,10 +101,12 @@ export function affectedIds(files: readonly string[], workspaces: readonly Works
   const affected = new Set<string>();
   const queue: string[] = [];
   for (const file of files) {
-    const id = workspaceFor(normalizePath(file), workspaces);
-    if (id !== undefined && !affected.has(id)) {
-      affected.add(id);
-      queue.push(id);
+    const path = normalizePath(file);
+    for (const id of [workspaceFor(path, workspaces), ...readersOf(path)]) {
+      if (id !== undefined && !affected.has(id)) {
+        affected.add(id);
+        queue.push(id);
+      }
     }
   }
   let next = queue.shift();
@@ -164,12 +186,16 @@ function dependentsById(workspaces: readonly Workspace[]): Map<string, string[]>
   return dependents;
 }
 
-function workspaceFor(file: string, workspaces: readonly Workspace[]): string | undefined {
-  // The schemas sit at the root (lexicons/, lexicons.json), and packages/lex generates their code.
-  const path = file === "lexicons.json" || file.startsWith("lexicons/") ? "packages/lex" : file;
+const within = (path: string, dir: string): boolean => path === dir || path.startsWith(`${dir}/`);
+
+function readersOf(path: string): string[] {
+  return Object.entries(PATH_READERS).flatMap(([dir, ids]) => (within(path, dir) ? ids : []));
+}
+
+function workspaceFor(path: string, workspaces: readonly Workspace[]): string | undefined {
   let found: Workspace | undefined;
   for (const workspace of workspaces) {
-    if (path === workspace.dir || path.startsWith(`${workspace.dir}/`)) {
+    if (within(path, workspace.dir)) {
       if (found === undefined || workspace.dir.length > found.dir.length) found = workspace;
     }
   }

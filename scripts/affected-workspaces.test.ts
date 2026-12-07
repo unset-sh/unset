@@ -216,6 +216,26 @@ describe("this repository", () => {
       "web",
     ]);
   });
+
+  test("a path another workspace reads by file path rechecks that workspace too", () => {
+    const migration = "apps/api/src/adapters/postgres/migrations/0001/migration.sql";
+    expect(sorted(affectedIds([migration], workspaces))).toEqual(["api", "chat-door", "indexer", "web"]);
+    expect(sorted(affectedIds(["apps/plugin-runner/src/main.ts"], workspaces))).toEqual([
+      "api",
+      "plugin-runner",
+      "web",
+    ]);
+    expect(sorted(affectedIds(["packages/plugin-sdk/run.js"], workspaces))).toEqual(["api", "plugin-runner", "web"]);
+    expect(sorted(affectedIds(["apps/plugin-hello/backend.js"], workspaces))).toEqual(["plugin-runner"]);
+    expect(sorted(affectedIds(["apps/chat-door/src/door.ts"], workspaces))).toEqual(["chat", "chat-door"]);
+    expect(sorted(affectedIds(["apps/chat-server-policy/Dockerfile"], workspaces))).toEqual(["chat"]);
+    expect(sorted(affectedIds(["deploy/services/synapse/homeserver.yaml"], workspaces))).toEqual(["chat"]);
+    expect(sorted(affectedIds(["compose.yaml"], workspaces))).toEqual(["chat"]);
+    expect(sorted(affectedIds(["apps/api/src/adapters/postgres/migrations-old.ts"], workspaces))).toEqual([
+      "api",
+      "web",
+    ]);
+  });
 });
 
 describe("script output", () => {
@@ -396,7 +416,7 @@ describe("ci.yml", () => {
     expect(jobBlock(yml, "ci")).toContain("ROOT:");
   });
 
-  test("api starts Postgres, OpenFGA and Valkey, authz starts OpenFGA, web starts Valkey, and the other folders start none of them", () => {
+  test("api starts Postgres, OpenFGA and Valkey, authz starts OpenFGA, web starts Valkey, chat, chat-door and indexer start Postgres, and the other folders start none of them", () => {
     const imagesByJob = {
       api: ["openfga", "postgres", "valkey"],
       authz: ["openfga"],
@@ -404,7 +424,7 @@ describe("ci.yml", () => {
       web: ["valkey"],
       brand: [],
       "card-grid": [],
-      chat: [],
+      chat: ["postgres"],
       "chat-door": ["postgres"],
       "chat-envelope": [],
       indexer: ["postgres"],

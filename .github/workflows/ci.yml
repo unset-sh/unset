@@ -95,7 +95,9 @@ jobs:
       # `bun test ./scripts` runs only the root scripts/ tests (release-age, advisories, agent assets, affected workspaces);
       # a bare `scripts` is a substring filter that also matches apps/*/scripts. The workspace jobs run their own tests;
       # a bare root `bun test` would need Postgres, OpenFGA and Valkey, which this job lacks.
-      command: bun fmt --check && bun --bun eslint . --max-warnings 0 && bun run boundaries && bun run unused && bun scripts/audit-advisories.ts && bun scripts/release-age.ts && bun test ./scripts && bun .claude/agent-kit/sync.mjs --check && bun scripts/verify-agent-assets.ts && python3 .agents/tools/export-clients.py --check
+      # generate-coolify.py --check runs on every change: staging's compose extends deploy/services/, so a change there
+      # can leave the Coolify copy stale too. It only renders (`docker compose config`); no daemon is needed.
+      command: bun fmt --check && bun --bun eslint . --max-warnings 0 && bun run boundaries && bun run unused && bun scripts/audit-advisories.ts && bun scripts/release-age.ts && bun test ./scripts && bun .claude/agent-kit/sync.mjs --check && bun scripts/verify-agent-assets.ts && python3 .agents/tools/export-clients.py --check && python3 deploy/environments/staging/generate-coolify.py --check
 
   api:
     needs: changes
@@ -190,8 +192,19 @@ jobs:
     with:
       install: true
       # @unset-sh/ui's packaged dist/, which the page imports; then svelte-check, boundaries, the core and matrix
-      # tests, and the page's Vite build that the door serves.
-      command: bun run --filter @unset-sh/ui build && bun run --filter @unset-sh/chat check
+      # tests, and the page's Vite build that the door serves. Then the Synapse black-box tests: the policy's
+      # (apps/chat-server-policy/test) and the page's end to end (apps/chat/test), against the root compose `chat`
+      # profile and the 90-second Synapse, built from this commit (apps/chat-server-policy/AGENTS.md). Project
+      # unset-fulltest is the database container name the tests exec into. The CLI ignore list replaces bunfig's,
+      # which keeps these out of a bare root `bun test`. The door's store in passkey-unlock needs Postgres.
+      postgres-image: postgres:18@sha256:f5cbc081c25690710f3fc6f4c61a7565382bae01ca0d0f2028a53d7926b85a20
+      timeout-minutes: 40
+      command: >-
+        bun run --filter @unset-sh/ui build && bun run --filter @unset-sh/chat check &&
+        docker compose -p unset-fulltest --profile chat up -d --build --wait synapse rustfs &&
+        docker compose -f apps/chat-server-policy/test/compose.yaml up -d --wait &&
+        SYNAPSE_URL=http://127.0.0.1:8008 SYNAPSE_EXPIRY_URL=http://127.0.0.1:8009 RUSTFS_URL=http://127.0.0.1:9100
+        bun test --path-ignore-patterns='**/node_modules/**' ./apps/chat-server-policy/test ./apps/chat/test
 
   chat-door:
     needs: changes

@@ -28,9 +28,9 @@ data and shared CSS from the package; none requires a runtime CDN.
   [shadcn-svelte](https://github.com/huntabyte/shadcn-svelte).
 - `src/lib/components/` adapts upstream icon names to root-owned Tabler data.
 - `src/primitives/` contains the supporting pinned shadcn primitives.
-- `upstream.json` covers all 564 copied inputs: the UI tree, 69 primitive files,
+- `upstream.json` covers all 535 copied inputs: the UI tree, 40 primitive files,
   30 registry examples/helpers and the three upstream CSS inputs in
-  `../../src/adapters/`. Each record names its upstream path and SHA-256. The 19
+  `../../src/adapters/`. Each record names its upstream path and SHA-256. The 24
   adapted files list exact import/icon/avatar replacements and their reasons.
   The offline check reverses those replacements before comparing upstream hashes,
   then reapplies them and compares the exact local bytes. It rejects missing
