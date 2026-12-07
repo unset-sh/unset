@@ -222,13 +222,13 @@ services:
     pids_limit: 64
     logging: *logging
 
-  # The Hello plugin's package (apps/plugin-hello, image-staging-plugin-hello.yml at 3ad27ae9), published from its image
+  # The Hello plugin's package (apps/plugin-hello, image-staging-plugin-hello.yml at 76997fe), published from its image
   # into the package store by deploy/services/plugin-store/publish.ts, run with the image's Bun: the publisher key is
   # only as safe as a first-party image, which is why marketplace packages will arrive another way. The API still
   # checks every file against PLUGIN_PACKAGES. A new version is a new digest here and a new id there, with no Core
   # release.
   plugin-hello:
-    image: ghcr.io/unset-sh/staging/plugin-hello@sha256:f22993d7233d27d0457583572140ba675f7f88bdaac7e9cc1a42e7c655ddb350
+    image: ghcr.io/unset-sh/staging/plugin-hello@sha256:29b12c1bbda270813ab40aac1a65f2969417f9d3336350fb240ceba9c1b9e50f
     platform: linux/amd64
     entrypoint: ["/usr/local/bin/bun", "/etc/plugin-store/publish.ts", "/plugin"]
     read_only: true
