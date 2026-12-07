@@ -141,7 +141,7 @@ services:
       migrate:
         condition: service_completed_successfully
       openfga:
-        condition: service_started
+        condition: service_healthy
 
   # Same image, configuration and roles as the API; it only reaches Postgres and members' PDSes.
   graph-worker:
@@ -281,6 +281,9 @@ services:
         exec dumb-init -- node --enable-source-maps index.ts
     restart: unless-stopped
     user: "1000:1000"
+    # Data and blob temp files (blobstore default <location>/tempt) live on pds-data.
+    read_only: true
+    tmpfs: [/tmp]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     environment:
@@ -392,10 +395,28 @@ services:
 
   # The AppView's index (Explore's people search reads it): Tap follows members' repos on the PDS and the indexer
   # writes their public sh.unset records into appview, as the local stack does.
-  tap:
+  # Tap's image runs as root and ships /data root-owned, so this one-shot hands the volume to tap's user. nocopy on
+  # both mounts stops Docker resetting an empty volume's owner to the image's /data on the next mount.
+  tap-data-owner:
     # ghcr.io/bluesky-social/indigo/tap:latest, multi-arch index digest read 2026-12-07.
-    image: ghcr.io/bluesky-social/indigo/tap@sha256:5e20bfe416d29fcd215ed8bf99f10b2ab825a6de4e5599846dd33967ade2abeb
+    image: &tap-image ghcr.io/bluesky-social/indigo/tap@sha256:5e20bfe416d29fcd215ed8bf99f10b2ab825a6de4e5599846dd33967ade2abeb
+    entrypoint: ["chown", "-R", "65532:65532", "/data"]
+    user: "0:0"
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [CHOWN]
+    security_opt: ["no-new-privileges:true"]
+    network_mode: none
+    volumes: &tap-data
+      - { type: volume, source: tap-data, target: /data, volume: { nocopy: true } }
+    logging: *logging
+
+  tap:
+    image: *tap-image
     restart: unless-stopped
+    user: "65532:65532"
+    read_only: true
+    tmpfs: [/tmp]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     environment:
@@ -405,9 +426,11 @@ services:
       TAP_COLLECTION_FILTERS: sh.unset.*
       # The relay is the one PDS, which has no listReposByCollection, so enumerate every repo it hosts.
       TAP_FULL_NETWORK: "true"
-    volumes: [tap-data:/data]
+    volumes: *tap-data
     networks: [index, pds, egress]
     depends_on:
+      tap-data-owner:
+        condition: service_completed_successfully
       pds:
         condition: service_healthy
     mem_limit: 256m

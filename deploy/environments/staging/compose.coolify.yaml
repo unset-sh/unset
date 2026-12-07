@@ -200,7 +200,7 @@ services:
         condition: service_completed_successfully
         required: true
       openfga:
-        condition: service_started
+        condition: service_healthy
         required: true
     environment:
       ATPROTO_OAUTH_KEYSET_FILE: /run/secrets/atproto_oauth_keyset
@@ -377,7 +377,7 @@ services:
         condition: service_completed_successfully
         required: true
       openfga:
-        condition: service_started
+        condition: service_healthy
         required: true
     environment:
       ATPROTO_OAUTH_KEYSET_FILE: /run/secrets/atproto_oauth_keyset
@@ -583,6 +583,14 @@ services:
       OPENFGA_AUTHN_METHOD: preshared
       OPENFGA_DATASTORE_ENGINE: postgres
       OPENFGA_PLAYGROUND_ENABLED: "false"
+    healthcheck:
+      interval: 10s
+      retries: 6
+      test:
+        - CMD
+        - /usr/local/bin/grpc_health_probe
+        - -addr=127.0.0.1:8081
+      timeout: 5s
     image: openfga/openfga:v1.23.0@sha256:2a1b4ef95f2f27e6d420f11cf14390b4f537e699de8d18b6a07d8b355e11cf02
     logging:
       driver: local
@@ -741,6 +749,7 @@ services:
       pds: null
       pds-egress: null
     pids_limit: 256
+    read_only: true
     restart: unless-stopped
     secrets:
       - source: pds_jwt_secret
@@ -751,6 +760,8 @@ services:
         target: /run/secrets/pds_plc_rotation_key
     security_opt:
       - no-new-privileges:true
+    tmpfs:
+      - /tmp
     user: 1000:1000
     volumes:
       - source: pds-data
@@ -1115,6 +1126,9 @@ services:
       pds:
         condition: service_healthy
         required: true
+      tap-data-owner:
+        condition: service_completed_successfully
+        required: true
     environment:
       TAP_COLLECTION_FILTERS: sh.unset.*
       TAP_DATABASE_URL: sqlite:///data/tap.db
@@ -1133,14 +1147,46 @@ services:
       index: null
       pds: null
     pids_limit: 256
+    read_only: true
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    user: 65532:65532
     volumes:
       - source: tap-data
         target: /data
         type: volume
-        volume: {}
+        volume:
+          nocopy: true
+  tap-data-owner:
+    cap_add:
+      - CHOWN
+    cap_drop:
+      - ALL
+    entrypoint:
+      - chown
+      - -R
+      - 65532:65532
+      - /data
+    image: ghcr.io/bluesky-social/indigo/tap@sha256:5e20bfe416d29fcd215ed8bf99f10b2ab825a6de4e5599846dd33967ade2abeb
+    logging:
+      driver: local
+      options:
+        max-file: "3"
+        max-size: 10m
+    network_mode: none
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    user: "0:0"
+    volumes:
+      - source: tap-data
+        target: /data
+        type: volume
+        volume:
+          nocopy: true
   traefik:
     cap_drop:
       - ALL
