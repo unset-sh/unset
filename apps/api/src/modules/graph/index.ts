@@ -316,21 +316,33 @@ export function graphRoutes({ sessions, graph, publicProfiles, authorizer }: Gra
       },
     )
     .put(
-      "/me/chosen",
+      "/me/chosen/:did",
       {
         authz: { resource: "profile", action: "update" },
-        parse: "json",
-        body: ChosenBody,
-        response: { 200: ChosenBody, ...refusals },
+        params: DidParams,
+        response: { 200: SafetyBody, ...refusals },
         detail: {
-          summary: 'Replace who the caller picked for their "People I choose" pages',
-          description: "Anyone on the network; the space host admits exactly these accounts to read those pages.",
+          summary: 'Add an account to the caller\'s "People I choose"',
+          description: "Anyone on the network; the space host admits them to read those pages.",
           tags: ["graph"],
         },
       },
-      async ({ session, body, status }) => {
-        const chosen = await graph.choose(session.did, body.members as Did[]);
-        return chosen.ok ? { members: [...chosen.value] } : refusal(status, chosen.failure);
+      async ({ session, params, status }) => {
+        const done = await graph.choose(session.did, params.did as Did, true);
+        return done.ok ? { on: true } : refusal(status, done.failure);
+      },
+    )
+    .delete(
+      "/me/chosen/:did",
+      {
+        authz: { resource: "profile", action: "update" },
+        params: DidParams,
+        response: { 200: SafetyBody, ...refusals },
+        detail: { summary: 'Take an account off the caller\'s "People I choose"', tags: ["graph"] },
+      },
+      async ({ session, params, status }) => {
+        const done = await graph.choose(session.did, params.did as Did, false);
+        return done.ok ? { on: false } : refusal(status, done.failure);
       },
     );
 }

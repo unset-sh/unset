@@ -926,23 +926,13 @@ export function createGraph(ports: GraphPorts) {
     /** The people the member picked for their "People I choose" pages. */
     chosen: (me: Did) => members.list(me, "sh.unset.space.chosen"),
 
-    /** Replaces the people the member picked: adds the new ones, removes the others. */
-    async choose(me: Did, dids: readonly Did[]): Promise<Outcome<readonly string[]>> {
-      const held = await members.list(me, "sh.unset.space.chosen");
-      if (!held.ok) return fail(held.failure);
-      const wanted = new Set<string>(dids.filter((did) => did !== me));
-      const added = await members.add(
-        me,
-        "sh.unset.space.chosen",
-        [...wanted].filter((did) => !held.value.includes(did)),
-      );
-      if (!added.ok) return fail(added.failure);
-      const removed = await members.remove(
-        me,
-        "sh.unset.space.chosen",
-        held.value.filter((did) => !wanted.has(did)),
-      );
-      return removed.ok ? { ok: true, value: [...wanted] } : fail(removed.failure);
+    /** Adds `other` to the people the member picked (`on`), or takes them off; never the member themself. */
+    async choose(me: Did, other: Did, on: boolean): Promise<Outcome> {
+      if (me === other) return fail("self");
+      const done = on
+        ? await members.add(me, "sh.unset.space.chosen", [other])
+        : await members.remove(me, "sh.unset.space.chosen", [other]);
+      return done.ok ? OK : fail(done.failure);
     },
   };
 
