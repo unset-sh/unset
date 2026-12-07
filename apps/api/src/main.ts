@@ -595,6 +595,10 @@ const chat = createChat({
   },
   ...(chatServer && ticketSigner ? { sign: ticketSigner, server: chatServer } : {}),
   ...(deleteChatMedia ? { deleteMedia: deleteChatMedia } : {}),
+  friends: async (one, other) => {
+    const sides = await Promise.all([graph.side(one, other, "friend"), graph.side(other, one, "friend")]);
+    return sides.every((side) => side.ok && side.value === "accepted");
+  },
   syncBlocks: async (did) => {
     const hidden = await graph.hidden(did);
     if (hidden.ok) await chatBlocks.sync(did, hidden.value.blocked);

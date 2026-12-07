@@ -157,6 +157,8 @@ const REFUSED: readonly [string, string][] = [
   ["POST", "/_synapse/client/unset/archive-vault"],
   // Only the API deletes a member's uploads, with its erase key.
   ["POST", "/_synapse/client/unset/media/delete"],
+  // Only the API vouches that two members are friends.
+  ["POST", "/_synapse/client/unset/friend"],
   ["PUT", `${C}/sendToDevice/m.secret.send/m1`],
   ["GET", "/_matrix/client/r0/sync"],
   ["GET", "/_matrix/federation/v1/version"],

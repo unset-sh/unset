@@ -41,6 +41,12 @@ An allowlist, failing closed: an exception in a callback rejects the request too
     would be text in the clear;
   - a redaction, with no reason, of the sender's own encrypted message or reaction here.
 
+- `on_new_event` skips the request between friends: an invite whose inviter the API vouched for as the invitee's
+  friend in the last FRIEND_GRANT_SECONDS (ticket_login.py `friend`, asked when the inviter looked them up) joins
+  the invitee at once, unless they ignore the inviter, and lists the room in their m.direct, as Synapse's own
+  auto_accept_invites does (synapse/events/auto_accept_invites.py). Every rule above still holds: the invite was
+  taken first, and the join is checked like any other.
+
 `GET /_synapse/client/unset/intro?room_id=` (`register_web_resource`) gives an invitee that intro before they join,
 which Synapse's client API does not: an invited member reads no room event (rest/client/room.py
 check_user_in_room_or_world_readable, visibility.py under `shared`), and since MSC4319 their sync's own invite carries
@@ -54,6 +60,7 @@ Not covered, by Synapse's design: a server admin skips the invite, join and crea
 
 import json
 import re
+import time
 from collections.abc import Mapping, Sequence
 from typing import Any, Literal, Protocol
 
@@ -68,6 +75,8 @@ from synapse.module_api import (
 )
 from synapse.module_api.errors import Codes, SynapseError
 
+from unset_chat_policy.ticket_login import plain, take_grant
+
 MEGOLM = "m.megolm.v1.aes-sha2"
 MEGOLM_REQUIRED = frozenset({"algorithm", "ciphertext", "session_id"})
 MEGOLM_OPTIONAL = frozenset({"sender_key", "device_id"})
@@ -79,6 +88,7 @@ MEMBER = "m.room.member"
 # displayname and avatar_url are the global profile: with allow_per_room_profiles off Synapse drops a client's own and
 # adds the profile's (synapse/handlers/room_member.py:806-812, 850-865). is_direct comes from /createRoom (room.py:1345).
 MEMBER_KEYS = frozenset({"membership", "is_direct", "displayname", "avatar_url"})
+DIRECT = "m.direct"
 ENCRYPTION = "m.room.encryption"
 ENCRYPTED = "m.room.encrypted"
 REACTION = "m.reaction"
@@ -235,7 +245,9 @@ class RoomPolicy:
             raise ValueError("unset_chat_policy.RoomPolicy takes no config")
         self.api = api
         api.register_third_party_rules_callbacks(
-            check_event_allowed=self.check_event_allowed, on_create_room=self.on_create_room
+            check_event_allowed=self.check_event_allowed,
+            on_create_room=self.on_create_room,
+            on_new_event=self.on_new_event,
         )
         api.register_spam_checker_callbacks(
             check_event_for_spam=self.check_event_for_spam,
@@ -263,6 +275,28 @@ class RoomPolicy:
             return True, None
         content = event.content
         return frozenset(content) <= MEMBER_KEYS and content.get("is_direct", True) is True, None
+
+    async def on_new_event(self, event: EventBase, *args: Any) -> None:
+        if event.type != MEMBER or not event.is_state() or event.content.get("membership") != "invite":
+            return
+        inviter, invitee = event.sender, event.state_key
+        now = int(time.time())
+        if not await self.api.run_db_interaction("unset_chat_friend_take", take_grant, inviter, invitee, now):
+            return
+        if await self.ignoring(invitee, inviter):
+            return
+        # In the background, as auto_accept_invites does: this callback runs inside the notifier.
+        self.api.run_as_background_process(
+            "unset_chat_friend_join", self.join_friend, invitee, inviter, event.room_id
+        )
+
+    async def join_friend(self, invitee: str, inviter: str, room_id: str) -> None:
+        await self.api.update_room_membership(invitee, invitee, room_id, "join")
+        data = self.api.account_data_manager
+        direct = plain(await data.get_global(invitee, DIRECT) or {})
+        rooms = direct.get(inviter) if isinstance(direct.get(inviter), list) else []
+        if room_id not in rooms:
+            await data.put_global(invitee, DIRECT, {**direct, inviter: [*rooms, room_id]})
 
     async def user_may_create_room(self, user_id: str, room_config: JsonDict) -> Verdict:
         return NOT_SPAM if frozenset(room_config) <= CREATE_ROOM_KEYS else Codes.FORBIDDEN

@@ -110,6 +110,8 @@ export type ChatServer = {
    * one, then the archive itself. True once done, or when there was none.
    */
   deleteHistory(localpart: Localpart): Promise<boolean>;
+  /** Lets the member's next invite to `friend`, in the next ten minutes, join them at once (the module's friend grant). */
+  befriend(localpart: Localpart, friend: Localpart): Promise<boolean>;
   /** Adds `others` to the member's ignored users (`on`) or takes them off; true once the homeserver kept it. */
   ignore(localpart: Localpart, others: readonly Localpart[], on: boolean): Promise<boolean>;
   /**

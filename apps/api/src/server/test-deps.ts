@@ -180,6 +180,7 @@ export function testDeps(
   const chat: ChatPort = {
     ticket: unused("chat.ticket"),
     contact: unused("chat.contact"),
+    befriend: unused("chat.befriend"),
     count: unused("chat.count"),
     doorAsk: unused("chat.doorAsk"),
     owner: unused("chat.owner"),
