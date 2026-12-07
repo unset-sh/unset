@@ -20,7 +20,7 @@ body="$(jq -n --arg c "$SHA" --arg a "$API" --arg w "$WEB" \
 api_call PATCH "/applications/$APP_UUID/envs/bulk" "$body"
 [ "${code:0:1}" = 2 ] || fail "Coolify refused the env update"
 
-api_call GET "/deploy?uuid=$APP_UUID&force=false"
+api_call POST "/deploy?uuid=$APP_UUID&force=false"
 [ "${code:0:1}" = 2 ] || fail "Coolify refused the deploy"
 id="$(jq -r '.deployments[0].deployment_uuid // empty' <<<"$out")"
 [ -n "$id" ] || fail "Coolify returned no deployment id"
