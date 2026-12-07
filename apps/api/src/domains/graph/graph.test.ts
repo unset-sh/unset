@@ -11,6 +11,7 @@ const C = "did:plc:cccccccccccccccccccccccc" as Did;
 
 function world(chatKeeps = true) {
   const own = new Map<string, unknown>(); // did collection rkey
+  const repo = new Map<string, unknown>(); // did collection rkey, the public repo
   const spaces = new Map<string, unknown>(); // space writer collection rkey
   const lists = new Map<string, Set<string>>(); // did type
   const told: string[] = [];
@@ -75,13 +76,35 @@ function world(chatKeeps = true) {
         ],
       }),
     },
+    published: {
+      list: (did, c) =>
+        ok(
+          [...repo.keys()]
+            .filter((k) => k.startsWith(`${did} ${c} `))
+            .map((k) => ({ rkey: k.split(" ")[2] as string })),
+        ),
+      put: (did, c, r, v) => ok(repo.set(`${did} ${c} ${r}`, v)),
+      remove: (did, c, r) => ok(repo.delete(`${did} ${c} ${r}`)),
+    },
     isMember: async (did) => localMembers.has(did),
     tell: async (to, reason, about) => void told.push(`${reason} ${about} -> ${to}`),
     chat: async (me, other, on) => (chat.push(`${me} ${on ? "ignores" : "unignores"} ${other}`), chatKeeps),
     newKey: () => `k${key++}`,
     now: () => `2026-12-02T00:00:${String(clock++).padStart(2, "0")}Z`,
   };
-  return { graph: createGraph(ports), list, own, spaces, ports, told, chat, gone, localMembers, discoveryFailures };
+  return {
+    graph: createGraph(ports),
+    list,
+    own,
+    repo,
+    spaces,
+    ports,
+    told,
+    chat,
+    gone,
+    localMembers,
+    discoveryFailures,
+  };
 }
 
 function object(value: unknown): Record<string, unknown> {
@@ -287,6 +310,27 @@ describe("blocks and mutes", () => {
     prefer("anyone");
     const open = await graph.inbox(A);
     expect(open.ok && open.value.requests.map((r) => r.did).sort()).toEqual([B, C]);
+  });
+
+  test("public copies follow the preferences: published when on, kept current, cleared when off", async () => {
+    const { graph, own, repo } = world();
+    const prefer = (on: boolean) =>
+      own.set(`${A} sh.unset.actor.preferences self`, { publicFollows: on, publicFriends: on });
+    await graph.ask(A, B, "follow");
+    expect(repo.size).toBe(0);
+    prefer(true);
+    await graph.publish(A);
+    expect([...repo.keys()]).toEqual([`${A} sh.unset.graph.follow ${B}`]);
+    expect(repo.get(`${A} sh.unset.graph.follow ${B}`)).toMatchObject({ $type: "sh.unset.graph.follow", subject: B });
+    await graph.ask(A, C, "friend");
+    await graph.answer(C, A, "friend", true);
+    await graph.inbox(A);
+    expect(repo.get(`${A} sh.unset.graph.friend ${C}`)).toMatchObject({ subject: C, state: "accepted" });
+    await graph.end(A, B, "follow");
+    expect(repo.has(`${A} sh.unset.graph.follow ${B}`)).toBe(false);
+    prefer(false);
+    await graph.publish(A);
+    expect(repo.size).toBe(0);
   });
 
   test("no one blocks or mutes themself", async () => {

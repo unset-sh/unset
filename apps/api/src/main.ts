@@ -15,6 +15,7 @@ import {
   createMemberRecordsCleanup,
   createPrivateRecord,
   createPrivateRecords,
+  createPublicRecords,
   createSpaceCardRepo,
   newRecordKey,
 } from "./adapters/atproto/pds/space-repo.ts";
@@ -450,6 +451,7 @@ const graph = createGraph({
   serialize: (did, fn) =>
     withAdvisoryLock({ pool: graphLockPool, log }, LockNamespace.graph, did, fn, { keepAlive: true }),
   own: createPrivateRecords(pdsCall),
+  published: createPublicRecords(pdsCall),
   foreign: createForeignSpaceWrites(pdsCall),
   members: memberLists,
   reader: spaceReader,
@@ -711,7 +713,16 @@ serve(
       },
       run: runPageMutation,
     },
-    preferences: memberPreferences,
+    preferences: {
+      ...memberPreferences,
+      // Turning a public list on or off publishes or clears its copies at once (domains/graph `publish`).
+      edit: async (did, edit) => {
+        const edited = await memberPreferences.edit(did, edit);
+        if (edited.ok && (edit.publicFollows !== undefined || edit.publicFriends !== undefined))
+          await graph.publish(did);
+        return edited;
+      },
+    },
     privatePages: createPrivatePages(pdsCall),
     privateImages: createPrivateImages(pdsCall),
     pages: {

@@ -434,6 +434,39 @@ export function createForeignSpaceWrites(pdsCall: PdsCall) {
 }
 
 /** Any record of the member's own in their private space (their follows, friendships, answers), with their own grant. */
+/** Records in the member's public repo, for the graph's public copies (domains/graph `published`). */
+export function createPublicRecords(pdsCall: PdsCall) {
+  const call = <T>(did: Did, op: (agent: Agent) => Promise<T>) =>
+    pdsCall(context(), did, op, { idempotent: true }).then((result) =>
+      result.kind === "ok"
+        ? { ok: true as const, value: result.value }
+        : { ok: false as const, failure: failureOf(result) },
+    );
+  return {
+    list: (did: Did, collection: string) =>
+      call(did, async (agent) => {
+        const found: { rkey: string }[] = [];
+        let cursor: string | undefined;
+        for (let page = 0; page < 100; page++) {
+          const { data } = await agent.com.atproto.repo.listRecords({
+            repo: did,
+            collection,
+            limit: 100,
+            ...(cursor === undefined ? {} : { cursor }),
+          });
+          found.push(...data.records.map((record) => ({ rkey: record.uri.split("/").pop() ?? "" })));
+          if (data.cursor === undefined || data.cursor === "" || data.cursor === cursor) return found;
+          cursor = data.cursor;
+        }
+        throw new Error("Repo record listing exceeded the page bound");
+      }),
+    put: (did: Did, collection: string, rkey: string, record: Readonly<Record<string, unknown>>) =>
+      call(did, (agent) => agent.com.atproto.repo.putRecord({ repo: did, collection, rkey, record: { ...record } })),
+    remove: (did: Did, collection: string, rkey: string) =>
+      call(did, (agent) => agent.com.atproto.repo.deleteRecord({ repo: did, collection, rkey })),
+  };
+}
+
 export function createPrivateRecords(pdsCall: PdsCall) {
   const done = <T>(result: PdsResult<T>) =>
     result.kind === "ok"

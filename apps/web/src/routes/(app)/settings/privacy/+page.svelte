@@ -17,6 +17,20 @@
   import type { PageProps } from "./$types";
 
   let { data, form }: PageProps = $props();
+  const FRIEND_REQUESTS = [
+    { value: "anyone", label: "Anyone" },
+    { value: "followers", label: "People who follow you" },
+    { value: "nobody", label: "Nobody" },
+  ] as const;
+  const FOLLOWER_COUNT = [
+    { value: "public", label: "Everyone" },
+    { value: "followers", label: "Followers" },
+    { value: "friends", label: "Friends" },
+    { value: "chosen", label: "Close friends" },
+    { value: "only-me", label: "Only me" },
+  ] as const;
+  const row =
+    "flex min-h-12 cursor-pointer items-center gap-3 rounded-lg border px-4 py-3 has-checked:border-foreground has-focus-visible:ring-2 has-focus-visible:ring-ring";
   const error = $derived(form && "error" in form ? (form.error ?? null) : data.error);
   const current = $derived(form && "saved" in form ? (form.saved ?? null) : data.visibility);
   const searchError = $derived(form && "searchError" in form ? (form.searchError ?? null) : data.searchError);
@@ -122,6 +136,59 @@
       {/if}
       {#if form && "chosenSaved" in form && form.chosenSaved}<p role="status">Saved.</p>{/if}
     </Card.Content>
+  </Card.Root>
+
+  <Card.Root class="w-full" role="region" aria-labelledby="connections-title">
+    <Card.Header>
+      <Card.Title><h2 id="connections-title">Friend requests and follower count</h2></Card.Title>
+    </Card.Header>
+    <Card.Content>
+      {#if data.connections === null}
+        <p role="status" class="text-muted-foreground text-sm">{data.listsError}</p>
+      {:else}
+        <form method="POST" action="?/connections" id="connections-form" class="grid gap-6">
+          <fieldset class="m-0 grid gap-3 border-0 p-0">
+            <legend class="mb-3 text-sm font-medium">Who can send you friend requests</legend>
+            {#each FRIEND_REQUESTS as choice (choice.value)}
+              <label class={row}>
+                <input
+                  type="radio"
+                  name="friendRequests"
+                  value={choice.value}
+                  checked={data.connections.friendRequests === choice.value}
+                  class="size-5 shrink-0 accent-foreground"
+                />
+                <span class="font-medium">{choice.label}</span>
+              </label>
+            {/each}
+          </fieldset>
+          <fieldset class="m-0 grid gap-3 border-0 p-0">
+            <legend class="mb-3 text-sm font-medium">Who can see how many followers you have</legend>
+            {#each FOLLOWER_COUNT as choice (choice.value)}
+              <label class={row}>
+                <input
+                  type="radio"
+                  name="followerCount"
+                  value={choice.value}
+                  checked={data.connections.followerCount === choice.value}
+                  class="size-5 shrink-0 accent-foreground"
+                />
+                <span class="font-medium">{choice.label}</span>
+              </label>
+            {/each}
+          </fieldset>
+          {#if form && "connectionsError" in form && form.connectionsError}
+            <Alert.Root variant="destructive" role="alert"
+              ><Alert.Description>{form.connectionsError}</Alert.Description></Alert.Root
+            >
+          {/if}
+          {#if form && "connectionsSaved" in form && form.connectionsSaved}<p role="status">Saved.</p>{/if}
+        </form>
+      {/if}
+    </Card.Content>
+    {#if data.connections !== null}
+      <Card.Footer><Button type="submit" form="connections-form">Save</Button></Card.Footer>
+    {/if}
   </Card.Root>
 
   <Card.Root class="w-full" role="region" aria-labelledby="search-title">

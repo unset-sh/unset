@@ -71,16 +71,17 @@
     </summary>
     <div class="grid gap-3 px-4 pb-4">
       <p class="m-0 text-sm text-muted-foreground">
-        Choose whether apps may publish a public copy of each list. These settings don't control who can follow you or
-        who can see your page.
+        A published list is a public copy of each follow or friendship in your AT Protocol account, which any app can
+        read. Turning a list off removes the copies; apps that already read them may keep them. These settings don't
+        control who can follow you or who can see your page.
       </p>
       <label class="flex min-h-12 cursor-pointer items-center gap-3">
         <input type="checkbox" name="publicFollows" checked={lists.publicFollows} class="size-5 accent-foreground" />
-        Allow my follow list to be published
+        Publish my follow list
       </label>
       <label class="flex min-h-12 cursor-pointer items-center gap-3">
         <input type="checkbox" name="publicFriends" checked={lists.publicFriends} class="size-5 accent-foreground" />
-        Allow my friend list to be published
+        Publish my friend list
       </label>
     </div>
   </details>
