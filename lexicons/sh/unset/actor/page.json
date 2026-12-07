@@ -74,21 +74,25 @@
         "x": {
           "type": "integer",
           "minimum": 0,
+          "maximum": 999,
           "description": "The first column the card covers, counted from 0 at the left."
         },
         "y": {
           "type": "integer",
           "minimum": 0,
+          "maximum": 999,
           "description": "The first row the card covers, counted from 0 at the top."
         },
         "w": {
           "type": "integer",
           "minimum": 1,
+          "maximum": 999,
           "description": "How many columns the card covers."
         },
         "h": {
           "type": "integer",
           "minimum": 1,
+          "maximum": 999,
           "description": "How many rows the card covers."
         }
       }

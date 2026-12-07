@@ -48,6 +48,13 @@ function world(options: { email?: string; app?: "proven" | "started"; signedInS?
     reserve: async (_userId: string, limit: number) => failures < limit && ++failures > 0,
     release: async () => void (failures = Math.max(0, failures - 1)),
     clear: async () => void (failures = 0),
+    // As code-attempts.ts `replace`, without its lock.
+    replace: async (key: string, value: string, ttlS: number, gapS: number) => {
+      const live = kept.get(key);
+      if (live !== undefined && Date.now() < live.expiresAt.getTime() - (ttlS - gapS) * 1000) return false;
+      kept.set(key, { value, expiresAt: new Date(Date.now() + ttlS * 1000) });
+      return true;
+    },
   };
   const confirmations = createConfirmations(
     auth,
@@ -113,6 +120,21 @@ describe("confirming with an authenticator app", () => {
     const started = world({ app: "started" });
     expect(await started.confirmations.confirm(h, { method: "authenticator", code: TOTP })).toBe("method_missing");
     expect(started.kept.has(stepUpKey("s1"))).toBe(false);
+  });
+
+  test("a code confirms once, however often it is sent again while live", async () => {
+    const { confirmations, kept } = world({ app: "proven" });
+    expect(await confirmations.confirm(h, { method: "authenticator", code: TOTP })).toBe("ok");
+    kept.delete(stepUpKey("s1"));
+    expect(await confirmations.confirm(h, { method: "authenticator", code: TOTP })).toBe("code_refused");
+    expect(kept.has(stepUpKey("s1"))).toBe(false);
+  });
+
+  test("a backup code used up by a confirmation at the same moment is a wrong try, not an error", async () => {
+    const { auth, confirmations } = world({ app: "proven" });
+    const conflict = new APIError("CONFLICT", { message: "Failed to verify backup code. Please try again." });
+    Object.assign(auth.api, { verifyBackupCode: () => Promise.reject(conflict) });
+    expect(await confirmations.confirm(h, { method: "backup", code: "aaaaa-bbbbb" })).toBe("code_refused");
   });
 
   test("ten wrong codes lock codes, the right one included", async () => {

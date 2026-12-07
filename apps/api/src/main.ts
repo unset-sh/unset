@@ -36,7 +36,12 @@ import { MAIN_PAGE } from "./domains/profile/visibility.ts";
 import { createPublicProfiles } from "./adapters/atproto/public-profile.ts";
 import { createAppviewIndex } from "./adapters/postgres/appview-index.ts";
 import { createMembers } from "./adapters/postgres/members.ts";
-import { createPreferences, PREFERENCES_COLLECTION, PREFERENCES_KEY } from "./domains/profile/preferences.ts";
+import {
+  createPreferences,
+  lockedPreferences,
+  PREFERENCES_COLLECTION,
+  PREFERENCES_KEY,
+} from "./domains/profile/preferences.ts";
 import {
   createAccounts,
   createAuth,
@@ -93,6 +98,7 @@ import { createNotificationStore } from "./adapters/postgres/notification-store.
 import { createPool } from "./adapters/postgres/pool.ts";
 import {
   createWebSearch,
+  cacheCapabilities,
   createSearchCapabilities,
   createSearchMedia,
   SEARCH_MEDIA_TYPES,
@@ -379,14 +385,17 @@ const searchWeb: WebSearchPort =
 const searchCapabilities: SearchCapabilitiesPort =
   searxng === undefined
     ? async () => NO_SEARCH_CAPABILITIES
-    : createSearchCapabilities({
-        origin: searxng,
-        fetch: guardedFetch(guard, internalPolicy("searxng", [searxng]), {
-          timeoutMs: 5000,
-          maxBytes: 1024 * 1024,
-          accept: ["application/json"],
+    : cacheCapabilities(
+        createSearchCapabilities({
+          origin: searxng,
+          fetch: guardedFetch(guard, internalPolicy("searxng", [searxng]), {
+            timeoutMs: 5000,
+            maxBytes: 1024 * 1024,
+            accept: ["application/json"],
+          }),
         }),
-      });
+        60_000,
+      );
 const searchMedia: SearchMediaPort =
   searxng === undefined
     ? async () => ({ ok: false, reason: "unavailable" })
@@ -485,7 +494,8 @@ const graph = createGraph({
   newKey: newRecordKey,
   now: () => new Date().toISOString(),
 });
-const searchPeople: PeopleSearchPort = async (words) => (await appview.people(words, MAX_PEOPLE)).map(personOf);
+const searchPeople: PeopleSearchPort = async (words, excluded) =>
+  (await appview.people(words, MAX_PEOPLE, excluded)).map(personOf);
 const doorCount = config.CHAT_DOOR_COUNT_URL === undefined ? undefined : new URL(config.CHAT_DOOR_COUNT_URL).origin;
 const doorFetch =
   doorCount === undefined
@@ -790,16 +800,11 @@ serve(
       },
       run: runPageMutation,
     },
-    preferences: {
-      ...memberPreferences,
-      // Turning a public list on or off publishes or clears its copies at once (domains/graph `publish`).
-      edit: async (did, edit) => {
-        const edited = await memberPreferences.edit(did, edit);
-        if (edited.ok && (edit.publicFollows !== undefined || edit.publicFriends !== undefined))
-          await graph.publish(did);
-        return edited;
-      },
-    },
+    preferences: lockedPreferences(
+      memberPreferences,
+      (did, fn) => withAdvisoryLock({ pool: graphLockPool, log }, LockNamespace.graph, did, fn),
+      graph.publish,
+    ),
     privatePages: createPrivatePages(pdsCall),
     privateImages: createPrivateImages(pdsCall),
     pages: {

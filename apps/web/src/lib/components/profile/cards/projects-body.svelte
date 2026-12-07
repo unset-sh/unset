@@ -135,7 +135,7 @@
       aria-labelledby={card.title === undefined ? undefined : titleId}
       aria-label={card.title === undefined ? label : undefined}
     >
-      {#each card.items as item, index (index)}
+      {#each card.items as item (item)}
         {@const href = item.uri === undefined ? undefined : httpHref(item.uri)}
         <li data-project>
           {@render picture(item)}
@@ -168,7 +168,7 @@
       aria-labelledby={card.title === undefined ? undefined : titleId}
       aria-label={card.title === undefined ? label : undefined}
     >
-      {#each card.items as item, index (index)}
+      {#each card.items as item, index (item)}
         <li data-project>
           {@render picture(item)}
           <strong>

@@ -1394,16 +1394,21 @@ describe("deleting the caller's account", () => {
       ["no_session", 401, "no_session"],
       [null, 204, undefined],
     ] as const) {
+      let cleared = 0;
       const app = internalApi(
         testDeps({
           sessions: signedIn,
           authorizer: { may: async () => "allow" },
           passkeys: { gate: async () => gate },
+          clearRecords: async () => {
+            cleared += 1;
+            return "ok";
+          },
           accounts: { delete: async () => "ok" },
         }),
       );
-      const response = await remove(app);
-      expect(response.status).toBe(status);
+      const response = await remove(app, {}, "?records=delete");
+      expect([response.status, cleared]).toEqual([status, gate === null ? 1 : 0]);
       if (code !== undefined) expect(((await problemOf(response)) as { code: string }).code).toBe(code);
     }
   });
@@ -2139,7 +2144,16 @@ describe("people search", () => {
 
   test("people the member blocked or muted are left out, and unreadable blocks show no one", async () => {
     const found = (graph: never) =>
-      find(internalApi(testDeps({ sessions: signedIn, graph, searchPeople: async () => [ADA, BEA] })), "?q=a");
+      find(
+        internalApi(
+          testDeps({
+            sessions: signedIn,
+            graph,
+            searchPeople: async (_, excluded) => [ADA, BEA].filter((person) => !excluded.includes(person.did)),
+          }),
+        ),
+        "?q=a",
+      );
     expect(await (await found(hiding([ADA.did]))).json()).toEqual({ data: [BEA] });
     expect(await (await found(hiding([], [BEA.did]))).json()).toEqual({ data: [ADA] });
     const down = await found({ hidden: async () => ({ ok: false, failure: "pds_unreachable" }) } as never);

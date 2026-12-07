@@ -130,7 +130,9 @@ describe("sign-in limits in socket mode", () => {
     expect(attemptCookie(await call("/login", { cookie }))).toBeUndefined();
     // A forged value is no key: the form hands out a real one.
     const forged = `__Host-login_attempt=${"a".repeat(43)}.${"b".repeat(43)}`;
-    expect(attemptCookie(await call("/login", { cookie: forged }))).toBeDefined();
+    const minted = attemptCookie(await call("/login", { cookie: forged }));
+    expect(minted).toMatch(/^__Host-login_attempt=[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{43}$/);
+    expect(minted).not.toBe(forged);
     // Nothing else mints one.
     expect(attemptCookie(await call("/"))).toBeUndefined();
   });
@@ -158,5 +160,14 @@ describe("sign-in limits in socket mode", () => {
     // It passed the gate and reached the route; backend is not running, so the route answers in its own way.
     expect(posted.status).not.toBe(403);
     expect(posted.status).not.toBe(429);
+  });
+
+  // Last: it spends the site-wide key budget (policies.ts `loginKey`, 300 at once).
+  test("handing_out_keys_has_a_limit_of_its_own", async () => {
+    let answer: Answer | undefined;
+    for (let i = 0; i < 400 && answer?.status !== 429; i += 1) answer = await call("/login");
+    expect(answer?.status).toBe(429);
+    expect(answer?.headers["retry-after"]).toBeDefined();
+    expect(attemptCookie(answer as Answer)).toBeUndefined();
   });
 });

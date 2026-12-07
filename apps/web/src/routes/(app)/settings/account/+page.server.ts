@@ -13,7 +13,7 @@ import { codeCheck, confirmCodeSend, confirmMethods, passkeyCheck, passkeyOption
 import { dropCookie } from "#lib/server/sign-in/cookies.ts";
 import type { Member } from "#lib/server/sign-in/session.ts";
 import { single } from "#lib/server/sign-in/sign-in.ts";
-import { memberOf, refusalCode as shown } from "#lib/server/route.ts";
+import { memberOf, refusalCode } from "#lib/server/route.ts";
 import type { Actions, PageServerLoad } from "./$types";
 
 /** Where a deleted account lands: the signed-out page, told to say the account is gone. */
@@ -22,7 +22,7 @@ const DELETED_PATH = "/signed-out?deleted=1";
 /** The member's account as the page shows it, or the refusal's code. */
 async function accountOf(member: Member, locals: App.Locals, cookies: Cookies): Promise<ShownAccount | ErrorCode> {
   const read = await services().accounts.profile(member.token, locals.deadline);
-  if (!read.ok) return shown(read, cookies);
+  if (!read.ok) return refusalCode(read, cookies);
   return { did: read.profile.did, handle: read.profile.handle ?? null };
 }
 
@@ -65,7 +65,7 @@ export const actions: Actions = {
     }
     const records = single(form, "records") === "delete";
     const deleted = await services().accounts.deleteAccount(member.token, locals.deadline, records);
-    if (!deleted.ok) return refused(shown(deleted, cookies));
+    if (!deleted.ok) return refused(refusalCode(deleted, cookies));
     services().log.info("auth.account_deleted", {});
     // As at sign-out (routes/logout): the browser clears this origin's storage too (Clear-Site-Data "storage").
     setHeaders({ "clear-site-data": '"storage"' });

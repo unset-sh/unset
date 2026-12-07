@@ -52,6 +52,8 @@ export const confirmedBy = (userId: string, method: "passkey" | "code"): string 
 export const emailCodeKey = (sessionId: string) => `email-code:${sessionId}`;
 /** A member's failed code tries across every code method, for the lockout (confirmations.ts). */
 export const codeFailuresKey = (userId: string) => `code-failures:${userId}`;
+/** The authenticator codes the member confirmed with lately, hashed, so none confirms twice (confirmations.ts). */
+export const usedTotpKey = (userId: string) => `totp-used:${userId}`;
 /** An assertion made for one chat "Start setup again" hop, whose one-time value it holds, and how long it counts. */
 export const chatResetKey = (sessionId: string) => `chat-reset-step-up:${sessionId}`;
 export const CHAT_RESET_S = 60;
@@ -149,6 +151,7 @@ export function createAuth(options: AuthOptions) {
           const keys = [
             ...member.sessionIds.flatMap((id) => [stepUpKey(id), chatResetKey(id), emailCodeKey(id)]),
             codeFailuresKey(user.id),
+            usedTotpKey(user.id),
           ];
           if (keys.length > 0)
             await db.delete(schema.verification).where(inArray(schema.verification.identifier, keys));

@@ -290,6 +290,24 @@ describe("blocks and mutes", () => {
     expect(again.ok && again.value.requests.map((r) => r.kind)).toEqual(["friend"]);
   });
 
+  test("inbox records that break their lexicon are read as absent, and never copied into the member's side", async () => {
+    const { graph, own, spaces } = world();
+    await graph.ask(A, B, "friend");
+    const asked = `${inboxOf(B)} ${A} sh.unset.graph.friendRequest self`;
+    spaces.set(asked, { ...object(spaces.get(asked)), createdAt: "not a date" });
+    const inbox = await graph.inbox(B);
+    expect(inbox.ok && inbox.value.requests).toEqual([]);
+    spaces.set(`${inboxOf(A)} ${B} sh.unset.graph.notice bad`, {
+      $type: "sh.unset.graph.notice",
+      subject: A,
+      kind: "friend-accepted",
+      createdAt: "not a date",
+      requestId: friendOf(own, A, B).requestId,
+    });
+    await graph.sync(A, B);
+    expect(friendOf(own, A, B).state).toBe("pending");
+  });
+
   test("the friendRequests preference refuses senders up front and hides their requests in the inbox", async () => {
     const { graph, own, spaces, gone } = world();
     const prefer = (friendRequests: string) =>

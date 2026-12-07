@@ -72,6 +72,18 @@ describe("one member", () => {
     expect(refused("socket", paced(21, 0, search))).toBe(1);
   });
 
+  test("a_signed_in_member_clicking_four_times_a_second_passes_and_a_flood_from_behind_the_edge_does_not", () => {
+    const click = (at: number): Request => ({ at, policy: "default", address: EDGE, did: member(1) });
+    expect(refused("socket", paced(240, 250, click))).toBe(0);
+    expect(refused("socket", paced(301, 0, click))).toBe(1);
+  });
+
+  test("sending_and_checking_codes_five_a_minute_passes_and_eleven_at_once_do_not", () => {
+    const code = (at: number): Request => ({ at, policy: "codes", address: EDGE, did: member(1) });
+    expect(refused("socket", paced(20, 12_000, code))).toBe(0);
+    expect(refused("socket", paced(11, 0, code))).toBe(1);
+  });
+
   test("clicking_four_times_a_second_for_a_minute_passes_with_addresses_seen", () => {
     // When a trusted edge supplies client addresses, the per-address bucket holds (60 at once, 5 a second).
     const click = (at: number): Request => ({ at, policy: "default", address: address(1) });
@@ -133,6 +145,13 @@ describe("the whole site behind the edge", () => {
     expect(refused("socket", omitted)).toBe(1);
     const named = { at: 0, policy: "login" as const, address: EDGE, client: "browser-a" };
     expect(refused("socket", [...omitted, named])).toBe(1);
+  });
+
+  test("sign_in_keys_are_handed_out_for_three_hundred_sign_ins_a_minute_and_no_faster", () => {
+    const keys = (count: number, everyMs: number) =>
+      paced(count, everyMs, (at) => ({ at, policy: "loginKey", address: EDGE }));
+    expect(refused("socket", keys(300, 200))).toBe(0);
+    expect(refused("socket", keys(301, 0))).toBe(1);
   });
 
   test("a_sign_in_flood_past_the_ceiling_is_refused", () => {

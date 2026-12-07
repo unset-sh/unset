@@ -9,22 +9,28 @@
 //   blocked account is also barred from the inbox (lexicons/sh/unset/graph/block.json) and ignored in chat.
 // Nothing here is stored by unset: the inbox is read when the member opens it, and the notices in it bring the
 // member's own records up to date then. Every step is safe to repeat, so a failure part way is finished by the next.
+import { fromJson, sh } from "@unset-sh/lexicons";
 import type { Did } from "../identity/index.ts";
 import { PREFERENCES_COLLECTION, PREFERENCES_KEY, readPreferences } from "../profile/preferences.ts";
 import type { StoreFailure } from "../profile/store.ts";
 
-export const FOLLOW = "sh.unset.graph.follow";
-export const FRIEND = "sh.unset.graph.friend";
-export const FOLLOW_REQUEST = "sh.unset.graph.followRequest";
-export const FRIEND_REQUEST = "sh.unset.graph.friendRequest";
-export const NOTICE = "sh.unset.graph.notice";
-export const ANSWER = "sh.unset.graph.answer";
-export const BLOCK = "sh.unset.graph.block";
-export const MUTE = "sh.unset.graph.mute";
-export const DELIVERY = "sh.unset.graph.delivery";
+const lex = sh.unset.graph;
+export const FOLLOW = lex.follow.$nsid;
+export const FRIEND = lex.friend.$nsid;
+export const FOLLOW_REQUEST = lex.followRequest.$nsid;
+export const FRIEND_REQUEST = lex.friendRequest.$nsid;
+export const NOTICE = lex.notice.$nsid;
+export const ANSWER = lex.answer.$nsid;
+export const BLOCK = lex.block.$nsid;
+export const MUTE = lex.mute.$nsid;
+export const DELIVERY = lex.delivery.$nsid;
 
-export const INBOX = "sh.unset.space.inbox";
-export type ListSpace = typeof INBOX | "sh.unset.space.followers" | "sh.unset.space.friends" | "sh.unset.space.chosen";
+export const INBOX = sh.unset.space.inbox.$nsid;
+export type ListSpace =
+  | typeof INBOX
+  | typeof sh.unset.space.followers.$nsid
+  | typeof sh.unset.space.friends.$nsid
+  | typeof sh.unset.space.chosen.$nsid;
 /** A member's list space, which anyone can address: every one is made under the key `self`. */
 export const spaceOf = (did: string, type: ListSpace) => `at:space/${did}/${type}/self`;
 
@@ -147,6 +153,23 @@ export type Notice = { readonly did: Did; readonly kind: NoticeKind; readonly cr
 /** Whom the member blocked and muted, by DID. */
 export type Hidden = { readonly blocked: ReadonlySet<string>; readonly muted: ReadonlySet<string> };
 
+const INBOX_LEXICONS: Readonly<Record<string, { $safeParse(value: unknown): { success: boolean } }>> = {
+  [FOLLOW_REQUEST]: lex.followRequest,
+  [FRIEND_REQUEST]: lex.friendRequest,
+  [NOTICE]: lex.notice,
+};
+
+/** Whether an inbox record keeps its lexicon. Anyone writes the inbox, so a record that does not is read as absent. */
+function lexical(collection: string, value: unknown): boolean {
+  const lexicon = INBOX_LEXICONS[collection];
+  if (lexicon === undefined || typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  try {
+    return lexicon.$safeParse(fromJson({ ...value, $type: collection })).success;
+  } catch {
+    return false;
+  }
+}
+
 /** How many inbox writers are read at once. */
 const READ_BATCH = 8;
 
@@ -160,7 +183,20 @@ async function inBatches<T, R>(items: readonly T[], read: (item: T) => Promise<R
 }
 
 export function createGraph(ports: GraphPorts) {
-  const { own, foreign, members, reader, now } = ports;
+  const { own, foreign, members, now } = ports;
+  const reader: GraphPorts["reader"] = {
+    ...ports.reader,
+    async read(viewer, space, repo, collection, rkey) {
+      const read = await ports.reader.read(viewer, space, repo, collection, rkey);
+      return !read.ok || lexical(collection, read.value) ? read : { ok: false, reason: "not_found" };
+    },
+    async list(viewer, space, repo, collection) {
+      const listed = await ports.reader.list(viewer, space, repo, collection);
+      return listed.ok
+        ? { ok: true, records: listed.records.filter((record) => lexical(collection, record.value)) }
+        : listed;
+    },
+  };
   const REQUEST = { follow: FOLLOW_REQUEST, friend: FRIEND_REQUEST } as const;
   const SIDE = { follow: FOLLOW, friend: FRIEND } as const;
 

@@ -3,9 +3,8 @@
 // through the `Grant` port. Every endpoint is server-only (better-auth 1.7.25 `createAuthEndpoint.serverOnly`,
 // @better-auth/core dist/api/index.mjs): it is called through `auth.api.*` by the internal API and has no URL.
 //
-// Two-factor authentication is not on. When it is, this plugin must start Better Auth's pending
-// second-factor step itself, because the two-factor plugin gates only the email, username and phone-number sign-in
-// paths (better-auth 1.7.25 `plugins/two-factor`), not a session created here.
+// TOTP is a step-up method only (confirmations.ts), never a sign-in factor: the two-factor plugin gates only the
+// email, username and phone-number sign-in paths (better-auth 1.7.25 `plugins/two-factor`), not a session made here.
 import { createHash } from "node:crypto";
 import type { BetterAuthPlugin, StandardSchemaV1 } from "better-auth";
 import { createAuthEndpoint, sessionMiddleware } from "better-auth/api";

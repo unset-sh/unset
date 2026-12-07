@@ -121,6 +121,6 @@ export const MAX_PEOPLE = 24;
 
 /**
  * Members with an unset profile (domains/profile/people.ts) whose handle or name holds `words`, or the latest
- * profile edits when it is null. Throws when the index cannot answer.
+ * profile edits when it is null, leaving out the DIDs in `excluded`. Throws when the index cannot answer.
  */
-export type PeopleSearchPort = (words: string | null) => Promise<readonly Person[]>;
+export type PeopleSearchPort = (words: string | null, excluded: readonly string[]) => Promise<readonly Person[]>;

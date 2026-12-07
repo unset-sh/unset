@@ -4,10 +4,7 @@
 // killed at its deadline or on cancel, and removed when it stops. Its stdin and stdout are the only channel. This
 // process has no egress guard and needs none: its one `fetch` goes to the Docker socket.
 // Engine API v1.47+: https://docs.docker.com/reference/api/engine/version/v1.47/ (create, attach, start, kill, archive).
-/** How a run ended: the plugin's answer, or why there is none. apps/api domains/plugins reads the same shape. */
-export type RunOutcome =
-  | { readonly ok: true; readonly value: unknown }
-  | { readonly ok: false; readonly error: "failed" | "timeout" | "cancelled" | "crashed" | "protocol" | "unavailable" };
+import type { RunOutcome } from "../../../packages/plugin-sdk/index.ts";
 
 export type DockerSettings = {
   readonly socket: string;
@@ -23,11 +20,16 @@ export const PINNED = /^[a-z0-9./_-]+@sha256:[0-9a-f]{64}$|^sha256:[0-9a-f]{64}$
 const engine = (s: DockerSettings, path: string, init: RequestInit = {}) =>
   fetch(`http://docker${path}`, { ...init, unix: s.socket } as RequestInit);
 
-const create = async (s: DockerSettings, body: object): Promise<string | null> => {
+const create = async (s: DockerSettings, image: string, body: object): Promise<string | null> => {
+  // An image VOLUME would mount a writable anonymous volume past ReadonlyRootfs, so such an image never runs.
+  const inspected = await engine(s, `/images/${image}/json`);
+  if (inspected.status !== 200) return null;
+  const { Config } = (await inspected.json()) as { Config?: { Volumes?: object | null } };
+  if (Object.keys(Config?.Volumes ?? {}).length > 0) return null;
   const response = await engine(s, `/containers/create?name=unset-plugin-${crypto.randomUUID()}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
+    body: JSON.stringify({ ...body, Image: image }),
   });
   if (response.status !== 201) return null;
   return ((await response.json()) as { Id: string }).Id;
@@ -35,13 +37,13 @@ const create = async (s: DockerSettings, body: object): Promise<string | null> =
 
 const kill = async (s: DockerSettings, id: string) => {
   await engine(s, `/containers/${id}/kill`, { method: "POST" }).catch(() => undefined);
-  await engine(s, `/containers/${id}?force=true`, { method: "DELETE" }).catch(() => undefined);
+  await engine(s, `/containers/${id}?force=true&v=true`, { method: "DELETE" }).catch(() => undefined);
 };
 
 /** Reads one file of the package from the image, without starting anything. */
 export async function readFile(s: DockerSettings, image: string, path: string): Promise<string | null> {
   if (!PINNED.test(image)) return null;
-  const id = await create(s, { Image: image, Entrypoint: ["/nonexistent"], NetworkDisabled: true });
+  const id = await create(s, image, { Entrypoint: ["/nonexistent"], NetworkDisabled: true }).catch(() => null);
   if (id === null) return null;
   try {
     const response = await engine(s, `/containers/${id}/archive?path=${encodeURIComponent(`/plugin/${path}`)}`);
@@ -76,6 +78,10 @@ const attach = (s: DockerSettings, id: string, onStdout: (bytes: Uint8Array) => 
   new Promise<{ write(line: string): void; close(): void }>((resolve, reject) => {
     let head = "";
     let upgraded = false;
+    const end = () => {
+      reject(new Error("attach closed"));
+      onEnd();
+    };
     void Bun.connect({
       unix: s.socket,
       socket: {
@@ -99,16 +105,16 @@ const attach = (s: DockerSettings, id: string, onStdout: (bytes: Uint8Array) => 
           resolve({ write: (line) => void socket.write(line), close: () => socket.end() });
           if (rest.length > 0) onStdout(rest);
         },
-        close: onEnd,
-        error: onEnd,
+        // Closed before the upgrade, the attach is refused; after it, reject does nothing.
+        close: end,
+        error: end,
       },
     }).catch(reject);
   });
 
 export async function run(s: DockerSettings, request: RunRequest): Promise<RunOutcome> {
   if (!PINNED.test(request.image)) return { ok: false, error: "unavailable" };
-  const id = await create(s, {
-    Image: request.image,
+  const id = await create(s, request.image, {
     Entrypoint: ["/usr/local/bin/bun"],
     Cmd: ["/core/run.js", `/plugin/${request.backend}`],
     User: "65534:65534",

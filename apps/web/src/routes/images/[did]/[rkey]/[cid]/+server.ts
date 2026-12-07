@@ -3,7 +3,7 @@
 // picture may be deleted, taken down by moderation, or leave the cards the reader may see, so an answer is kept five
 // minutes, the time moderation promises a takedown in (deploy/services/ozone). A signed-in member's session goes along,
 // so backend can answer a private card's picture from the owner's personal space when they may see it; that answer is
-// kept only in their own browser.
+// never stored, so it is not left in a shared device's cache after sign-out.
 import { error } from "@sveltejs/kit";
 import { libraryImageAddress } from "#lib/image-library/library-image.ts";
 import { AppError, ERROR_CODES } from "#lib/errors/index.ts";
@@ -23,7 +23,7 @@ export const GET: RequestHandler = async ({ params, locals }) => {
   return new Response(read.bytes, {
     headers: {
       "content-type": "image/webp",
-      "cache-control": `${locals.member === undefined ? "public" : "private"}, max-age=300`,
+      "cache-control": locals.member === undefined ? "public, max-age=300" : "private, no-store",
       "content-disposition": "inline",
     },
   });
