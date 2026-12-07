@@ -66,17 +66,15 @@ const EVENTS = [
   // scope_missing or draw_failed. No DID.
   "profile.avatar_skipped",
   "page.audience_unpublished",
-  // Founding a community failed at the PDS (adapters/atproto/community-host.ts): the XRPC error name as reason and
-  // the status, or the error class as kind. No DID or handle.
-  "community.found_refused",
-  "community.setup_failed",
   // A revocation that failed when a grant ended (adapters/atproto/oauth/grant.ts: the last browser's sign-out, a
   // refused callback's stray grant, or a lock or count that failed). `kind` is the class name. No DID.
   "oauth.revoke_failed",
   // Recording an owner fact failed. `kind` is the error class. No DID, URL or store id.
   "openfga.fact_failed",
-  // A plugin image's manifest that Core refused (domains/plugins parseManifest): which field, as reason. No image name.
-  "plugin.manifest_refused",
+  // One call from the plugin runner (server/serve.ts servePluginCalls): status and ms only. No token, operation or DID.
+  "plugin.call",
+  // A plugin package's manifest that Core refused (domains/plugins parseManifest): which field, as reason. No name.
+  "plugin.package_refused",
   // Deleting an account stopped part-way (domains/account/erasure.ts): the step that did not finish as reason (chat,
   // rows, grant or facts) only. No DID, user id or localpart.
   "account.erase_incomplete",

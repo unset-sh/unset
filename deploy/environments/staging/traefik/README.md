@@ -83,24 +83,21 @@ certificate issuance require the deployment environment and have not been perfor
 
 ## Limit requests per client address
 
-This edge has no `rateLimit` middleware, on purpose. Traefik's
-[`rateLimit` source criterion](https://doc.traefik.io/traefik/v3.7/reference/routing-configuration/http/middlewares/ratelimit/)
-defaults to the request's remote address, or, with `ipStrategy.depth`, to an entry of `X-Forwarded-For`. Here that
-header is only as good as the entry point's trust setting: `websecure` has no `forwardedHeaders.trustedIPs`, so Traefik
-should treat its peer, the Pangolin connector, as untrusted and ignore or replace a forwarded address (unverified here
-until observed on a running edge). Every visitor would therefore share one bucket, and a limit meant to stop one client would block all
-of them. Nothing in this repository shows Pangolin's source address as Traefik receives it (through the tunnel, or
-rewritten by rootless Podman's port forwarding), or that Pangolin sets the real client address in `X-Forwarded-For`,
-so no correct value can be written down yet. Do not add a limit keyed on an unverified source.
+The `login` router in `web.yaml` sends `/login` and `/login/...` through the `login-per-address`
+[`rateLimit`](https://doc.traefik.io/traefik/v3.7/reference/routing-configuration/http/middlewares/ratelimit/)
+middleware: 20 at once and 30 a minute for one visitor address (an IPv6 address counts by its /64). Opening the form
+mints a sign-in key, so this caps how many keys one address can fetch, as well as its sign-in steps. Traefik answers
+429 past it. Web's own limits stay: the per-browser sign-in key, the sign-in ceiling and the site-wide limits
+(`apps/web/docs/site/running.md`).
 
-What web does without it: it keeps the site-wide limits, a per-member limit on every signed-in request, mints a
-per-browser sign-in key when the sign-in form is opened, and refuses a sign-in step that has no key before it takes
-anything from the shared sign-in budget (`apps/web/docs/site/running.md`). Handing out keys has its own site-wide
-limit, below the sign-in ceiling. Anonymous requests meet only the site-wide limits, so one actor can still spend them,
-and a script can still fetch the form for new keys up to that limit; closing that needs a per-address limit at the edge.
+The limit keys on the rightmost `X-Forwarded-For` entry (`ipStrategy.depth: 1`). The rate limiter runs before
+Traefik appends its own peer, so that entry is the address Pangolin saw. It is kept only because `websecure` trusts
+the connector network (`forwardedHeaders.trustedIPs` in `compose.yaml`). Observed on 2026-12-07: every request
+reaches Traefik from the connector, and without that trust Traefik replaces the forwarded address with the
+connector's, so every visitor would share one bucket. The connector network holds only Traefik and the connector,
+and Docker assigns their addresses, so the whole subnet is trusted rather than one address. If the network is
+recreated with another subnet, update the flag: until then every visitor shares the sign-in bucket.
 
-To add it, first observe on the connector network which address and `X-Forwarded-For` a request through Pangolin
-carries, and confirm the connector's address is stable and exclusive. Then set `forwardedHeaders.trustedIPs` on
-`websecure` to that address only, add a `rateLimit` middleware to `web.yaml` with `ipStrategy.depth: 1`, attach it to
-the `web` router, and test that two clients get separate buckets and a forged `X-Forwarded-For` does not. Changing
-the trusted proxy setting is a decision for Alex.
+Not yet observed: two visitors from different addresses getting separate buckets (the 2026-12-07 check had one
+public address), and that a visitor's own `X-Forwarded-For` cannot move the rightmost entry (Pangolin must append
+or overwrite it). `pdssecure` keeps no forwarded trust and no limit.

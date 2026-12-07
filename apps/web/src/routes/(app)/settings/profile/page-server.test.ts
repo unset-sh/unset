@@ -1,0 +1,45 @@
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import { actions } from "./+page.server.ts";
+const { editProfile } = vi.hoisted(() => ({ editProfile: vi.fn() }));
+vi.mock("#lib/server/runtime.ts", () => ({ config: {} }));
+vi.mock("#lib/server/compose.ts", () => ({ services: () => ({ accounts: { editProfile } }) }));
+const event = (fields: Record<string, string>) =>
+  ({
+    locals: { member: { token: "synthetic-session" }, deadline: AbortSignal.timeout(5000) },
+    cookies: {},
+    request: new Request("https://unset.example/settings/profile", {
+      method: "POST",
+      body: new URLSearchParams(fields),
+    }),
+  }) as Parameters<NonNullable<typeof actions.default>>[0];
+const edits = () => editProfile.mock.calls.map((call) => call[1]);
+
+describe("a profile save sends only the fields the member changed", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    editProfile.mockResolvedValue({ ok: true });
+  });
+
+  test("a changed description leaves the display name as another tab set it", async () => {
+    const shown = { displayName: "Alice", displayNameWas: "Alice", descriptionWas: "Old" };
+    expect(await actions.default?.(event({ ...shown, description: " New " }))).toEqual({ saved: true });
+    expect(edits()).toEqual([{ description: "New" }]);
+  });
+
+  test("an unchanged form sends nothing, and a field with no rendered value is sent", async () => {
+    const same = { displayName: "Alice ", displayNameWas: "Alice", description: "Hi", descriptionWas: "Hi" };
+    expect(await actions.default?.(event(same))).toEqual({ saved: true });
+    expect(edits()).toEqual([]);
+    await actions.default?.(event({ displayName: "Bea" }));
+    expect(edits()).toEqual([{ displayName: "Bea" }]);
+  });
+
+  test("an unchanged field is not judged, a changed one is", async () => {
+    const long = "a".repeat(65);
+    await actions.default?.(event({ displayName: long, displayNameWas: long, description: "Hi", descriptionWas: "" }));
+    expect(edits()).toEqual([{ description: "Hi" }]);
+    expect(await actions.default?.(event({ displayName: long, displayNameWas: "Alice" }))).toMatchObject({
+      status: 400,
+    });
+  });
+});

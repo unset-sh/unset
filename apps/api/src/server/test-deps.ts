@@ -237,7 +237,6 @@ export function testDeps(
       mute: unused("graph.mute"),
       hidden: unused("graph.hidden"),
     },
-    communities: undefined,
     ...overrides,
     sessions,
     accounts,

@@ -62,7 +62,7 @@ describe("deleting the account", () => {
     expect(calls).toEqual([`delete ${TOKEN}`]);
     expect(isRedirect(outcome) && [outcome.status, outcome.location]).toEqual([303, "/signed-out?deleted=1"]);
     expect(dropped).toEqual(["__Host-sid", "__Host-oauth_nonce", "__Host-login_target"]);
-    expect(headers).toEqual({ "clear-site-data": '"storage"' });
+    expect(headers).toEqual({ "clear-site-data": '"cache", "storage"' });
   });
 
   test("asked to, it deletes what Unset saved on the member's PDS too", async () => {

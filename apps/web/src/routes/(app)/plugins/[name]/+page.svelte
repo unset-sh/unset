@@ -2,8 +2,8 @@
   // A plugin's page: its own UI in a sandboxed frame with no origin and no network. The frame asks this page to run
   // the plugin's backend by postMessage; this page sends that through the `invoke` action and posts the outcome back.
   // Only messages from this frame's window are read. The result echoes the message's `id`, so the frame can tell which
-  // of its requests it answers.
-  import { deserialize } from "$app/forms";
+  // of its requests it answers. A session that ended sends the member to sign in again, as any form would.
+  import { applyAction, deserialize } from "$app/forms";
   import { resolve } from "$app/paths";
   import type { PageProps } from "./$types";
 
@@ -20,6 +20,7 @@
     try {
       const response = await fetch("?/invoke", { method: "POST", body, headers: { "x-sveltekit-action": "true" } });
       const result = deserialize(await response.text());
+      if (result.type === "redirect") return await applyAction(result);
       if (result.type === "success" && result.data !== undefined && "outcome" in result.data)
         outcome = result.data.outcome;
     } catch {
@@ -41,7 +42,7 @@
   <iframe
     bind:this={frame}
     title="{data.title} plugin"
-    src={resolve("/(app)/plugins/[name]/frame", { name: data.name })}
+    src={resolve("/(app)/plugins/[name]/frame/[ui]", { name: data.name, ui: data.ui })}
     sandbox="allow-scripts"
     class="h-96 w-full rounded-md border"
   ></iframe>

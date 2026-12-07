@@ -201,10 +201,10 @@ describe("saveContent", () => {
     });
   });
 
-  test("a stored record that breaks the lexicon elsewhere is kind_mismatch: the editor could not have read it", () => {
-    expect(saveContent({ ...links, createdAt: "yesterday" }, { kind: "links", items: [site] })).toEqual({
-      ok: false,
-      code: "kind_mismatch",
+  test("a stored record that breaks the lexicon elsewhere keeps that field, and only the content is judged", () => {
+    expect(saveContent({ ...links, createdAt: "yesterday" }, { kind: "links", items: [site] })).toMatchObject({
+      ok: true,
+      record: { createdAt: "yesterday" },
     });
   });
 });
@@ -331,6 +331,27 @@ describe("saveContent for code, skills, projects, articles and pictures", () => 
         items: [{ title: "Shore", image: use("3jzfcijpj2z2i", "x".repeat(2001)) }],
       }),
     ).toEqual({ ok: false, code: "text_too_long", field: "items/0/image/alt" });
+  });
+
+  test("embed: the address and title are written, and only a web address is taken", () => {
+    const stored = cardOf({ $type: "sh.unset.card.embed", uri: "https://youtu.be/dQw4w9WgXcQ", title: "A song" });
+    const read = { kind: "embed" as const, uri: "https://youtu.be/dQw4w9WgXcQ", title: "A song" };
+    expect(saveContent(stored, read)).toEqual({ ok: true, changed: false, record: stored });
+    expect(saveContent(stored, { kind: "embed", uri: "https://vimeo.com/76979871" })).toEqual({
+      ok: true,
+      changed: true,
+      record: { ...stored, content: { $type: "sh.unset.card.embed", uri: "https://vimeo.com/76979871" } },
+    });
+    expect(saveContent(stored, { ...read, uri: "javascript:alert(1)" })).toEqual({
+      ok: false,
+      code: "uri_scheme",
+      field: "uri",
+    });
+    expect(saveContent(stored, { ...read, title: "x".repeat(201) })).toEqual({
+      ok: false,
+      code: "text_too_long",
+      field: "title",
+    });
   });
 
   test("article: the cover is kept or removed, never replaced, and the address and date are checked", () => {
@@ -515,13 +536,13 @@ describe("saveContent for code, skills, projects, articles and pictures", () => 
     expect(saveContent(stored, { kind: "pictures", images: [use("3jzfcijpj2z2i")] }).ok).toBe(true);
   });
 
-  test("content for a markdown card, or for a card that breaks the lexicon, is kind_mismatch", () => {
+  test("content for a markdown card is kind_mismatch; a stored image's broken crop is read as none", () => {
     const markdown = cardOf({ $type: "sh.unset.md.defs#document", text: "Shore" });
     expect(saveContent(markdown, { kind: "skills", items: [] })).toEqual({ ok: false, code: "kind_mismatch" });
     const broken = cardOf({
       $type: "sh.unset.card.pictures",
       images: [{ ...use("3jzfcijpj2z2i"), crop: { ...crop, aspect: "4:3" } }],
     });
-    expect(saveContent(broken, { kind: "pictures", images: [] })).toEqual({ ok: false, code: "kind_mismatch" });
+    expect(saveContent(broken, { kind: "pictures", images: [] })).toMatchObject({ ok: true, changed: true });
   });
 });

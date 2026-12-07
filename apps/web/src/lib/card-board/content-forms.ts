@@ -4,18 +4,21 @@ import {
   type ProjectWrite,
   type CodeContent,
   type ArticleContent,
+  type EmbedContent,
   LINKS_LIMITS,
   CONTACT_LIMITS,
   SKILLS_LIMITS,
   PROJECTS_LIMITS,
   CODE_LIMITS,
   ARTICLE_LIMITS,
+  EMBED_LIMITS,
   PICTURES_LIMITS,
   CONTACT_PRESETS,
   withinLimit,
   isWebAddress,
   isPlainAddress,
 } from "./content-model.ts";
+import { FRAME_SITES, frameOf } from "#lib/embeds/providers.ts";
 
 /** What a link's form holds while the member edits it. Automatic leaves the icon to the address. */
 export type LinkFields = { uri: string; label: string; icon: LinkIconName | "automatic" };
@@ -267,6 +270,31 @@ export function articleOf(fields: ArticleFields, was: ArticleContent, cover: Ima
     ...(cover === undefined ? {} : { cover }),
     ...(publishedAt === undefined ? {} : { publishedAt }),
   };
+}
+
+/** What an embed's form holds while the member edits it. */
+export type EmbedFields = { uri: string; title: string };
+
+export const embedFields = (content: EmbedContent): EmbedFields => ({ uri: content.uri, title: content.title ?? "" });
+
+/** What is wrong with each field of an embed's form, by field; empty when it can be saved. */
+export function embedErrors(fields: EmbedFields): Partial<Record<keyof EmbedFields, string>> {
+  const errors: Partial<Record<keyof EmbedFields, string>> = {};
+  const uri = fields.uri.trim();
+  if (uri === "") errors.uri = "Paste the share link.";
+  else if (!isWebAddress(uri)) errors.uri = "Use an address that starts with https://.";
+  else if (!withinLimit(uri, EMBED_LIMITS.uri)) errors.uri = "That address is too long.";
+  else if (frameOf(uri) === undefined) errors.uri = `Use a share link from ${FRAME_SITES.join(", ")}.`;
+  if (!withinLimit(fields.title.trim(), EMBED_LIMITS.title)) {
+    errors.title = `Use at most ${EMBED_LIMITS.title.graphemes} characters.`;
+  }
+  return errors;
+}
+
+/** The embed the form makes, in the read's key order: kind, uri, title. An empty title is none. */
+export function embedOf(fields: EmbedFields): EmbedContent {
+  const title = fields.title.trim();
+  return { kind: "embed", uri: fields.uri.trim(), ...(title === "" ? {} : { title }) };
 }
 
 /** What is wrong with a picture's description as typed, or undefined when it can be saved. */

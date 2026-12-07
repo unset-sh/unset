@@ -32,6 +32,12 @@ export type CodeRefusal = "code_refused" | "code_expired" | "locked";
 /** Sending mail: `mail_unavailable`, none is configured; `mail_failed`, the server refused or did not answer. */
 export type MailRefusal = "mail_unavailable" | "mail_failed";
 
+/**
+ * Why no code was sent yet: `too_soon`, one went out under a minute ago; `daily_limit`, the address had five codes
+ * for this feature today.
+ */
+export type SendRefusal = "too_soon" | "daily_limit";
+
 export type ConfirmationsPort = {
   methods(headers: Headers): Promise<{ ok: true; methods: Methods } | { ok: false; reason: "no_session" }>;
   /** Starts an authenticator app: its `otpauth:` URI, labelled `label`, and the backup codes, shown once. */
@@ -47,11 +53,11 @@ export type ConfirmationsPort = {
     headers: Headers,
   ): Promise<{ ok: true; backupCodes: string[] } | { ok: false; reason: Gate | "not_found" }>;
   /** Sends a code to `email`, which becomes the member's address once `verifyEmail` takes the code. */
-  startEmail(headers: Headers, email: string): Promise<"sent" | "too_soon" | Gate | MailRefusal>;
+  startEmail(headers: Headers, email: string): Promise<"sent" | SendRefusal | Gate | MailRefusal>;
   verifyEmail(headers: Headers, code: string): Promise<"ok" | "no_session" | CodeRefusal>;
   removeEmail(headers: Headers): Promise<"ok" | Gate | "not_found">;
   /** Sends a confirmation code to the member's proven address; `method_missing` without one. */
-  sendCode(headers: Headers): Promise<"sent" | "too_soon" | "no_session" | "method_missing" | MailRefusal>;
+  sendCode(headers: Headers): Promise<"sent" | SendRefusal | "no_session" | "method_missing" | MailRefusal>;
   /**
    * Checks a code and keeps the confirmation against this session for five minutes, as a passkey assertion does.
    * With `chatReset`, it also counts, once and for a minute, for that chat hop's reset ticket.

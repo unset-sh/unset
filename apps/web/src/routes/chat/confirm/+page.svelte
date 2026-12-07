@@ -55,7 +55,7 @@
       <Card.Footer class="flex flex-col items-start gap-3">
         <Button onclick={confirm} disabled={busy}><Icon name="private" size={16} />Confirm it's you</Button>
         <!-- Always on the page, so a change of its text is read out. -->
-        <p role="status" class="m-0 text-sm empty:hidden">{problem ?? ""}</p>
+        <p role="status" class="m-0 text-sm">{problem ?? ""}</p>
         <noscript><p class="m-0 text-sm text-muted-foreground">Confirming needs JavaScript.</p></noscript>
       </Card.Footer>
     {:else if data.code === "security.passkey_missing"}

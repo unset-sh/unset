@@ -3,6 +3,8 @@
 // runs (History API replaceState). A Message link is `/dm/<did>` or `/?with=<did>`: the door keeps that path through
 // the hop and hands it back at redeem as `returnTo`.
 
+import { DID } from "./dock.ts";
+
 type Tab = {
   readonly location: { readonly pathname: string; readonly search: string; readonly hash: string };
   readonly history: { replaceState(data: unknown, unused: string, url: string): void };
@@ -44,8 +46,6 @@ const MAX_TIMER_MS = 2 ** 31 - 1;
 
 export const renewDelayMs = (expiresAtMs: number, nowMs: number): number =>
   Math.min(MAX_TIMER_MS, Math.max(0, expiresAtMs - RENEW_AHEAD_MS - nowMs));
-
-const DID = /^did:[a-z]+:[A-Za-z0-9._:%-]{1,2048}$/;
 
 /** The DID a Message link names, `/dm/<did>` or `?with=<did>`, or null. */
 export function messageTarget(path: string): string | null {

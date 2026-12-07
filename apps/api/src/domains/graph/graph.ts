@@ -24,6 +24,8 @@ export const ANSWER = lex.answer.$nsid;
 export const BLOCK = lex.block.$nsid;
 export const MUTE = lex.mute.$nsid;
 export const DELIVERY = lex.delivery.$nsid;
+/** The most people one member picks for "People I choose": as many as a read of the list returns. */
+export const CHOSEN_LIMIT = 1000;
 
 export const INBOX = sh.unset.space.inbox.$nsid;
 export type ListSpace =
@@ -133,7 +135,7 @@ export type GraphPorts = {
   readonly now: () => string;
 };
 
-export type Failure = StoreFailure | "inbox_missing" | "self" | "blocked" | "requests_closed";
+export type Failure = StoreFailure | "inbox_missing" | "self" | "blocked" | "requests_closed" | "chosen_full";
 export type Outcome<T = undefined> =
   { readonly ok: true; readonly value: T } | { readonly ok: false; readonly failure: Failure };
 
@@ -926,23 +928,25 @@ export function createGraph(ports: GraphPorts) {
     /** The people the member picked for their "People I choose" pages. */
     chosen: (me: Did) => members.list(me, "sh.unset.space.chosen"),
 
-    /** Replaces the people the member picked: adds the new ones, removes the others. */
-    async choose(me: Did, dids: readonly Did[]): Promise<Outcome<readonly string[]>> {
-      const held = await members.list(me, "sh.unset.space.chosen");
-      if (!held.ok) return fail(held.failure);
-      const wanted = new Set<string>(dids.filter((did) => did !== me));
-      const added = await members.add(
-        me,
-        "sh.unset.space.chosen",
-        [...wanted].filter((did) => !held.value.includes(did)),
-      );
-      if (!added.ok) return fail(added.failure);
-      const removed = await members.remove(
-        me,
-        "sh.unset.space.chosen",
-        held.value.filter((did) => !wanted.has(did)),
-      );
-      return removed.ok ? { ok: true, value: [...wanted] } : fail(removed.failure);
+    /**
+     * Adds `other` to the people the member picked (`on`), or takes them off. Never the member themself, nor someone
+     * they blocked, and at most CHOSEN_LIMIT people; adding someone already there changes nothing.
+     */
+    async choose(me: Did, other: Did, on: boolean): Promise<Outcome> {
+      if (me === other) return fail("self");
+      if (!on) {
+        const removed = await members.remove(me, "sh.unset.space.chosen", [other]);
+        return removed.ok ? OK : fail(removed.failure);
+      }
+      const blocked = await own.get(me, BLOCK, other);
+      if (!blocked.ok) return fail(blocked.failure);
+      if (blocked.value !== null) return fail("blocked");
+      const chosen = await members.list(me, "sh.unset.space.chosen");
+      if (!chosen.ok) return fail(chosen.failure);
+      if (chosen.value.includes(other)) return OK;
+      if (chosen.value.length >= CHOSEN_LIMIT) return fail("chosen_full");
+      const added = await members.add(me, "sh.unset.space.chosen", [other]);
+      return added.ok ? OK : fail(added.failure);
     },
   };
 
@@ -950,7 +954,8 @@ export function createGraph(ports: GraphPorts) {
    * Brings the public copies in the member's repo in line with their private space and their publicFollows and
    * publicFriends preferences: each accepted follow or friendship as the same lexicon's record, keyed by the other
    * account's DID (lexicons/sh/unset/graph/follow.json). The private space stays the record; a copy is redone from it.
-   * A list turned off is cleared only when `cleared` (its preference just changed), so other steps cost no reads.
+   * A list turned off is cleared only when `cleared` (its preference just changed, or a reconcile retries a clear that
+   * failed), so other steps cost no reads.
    */
   async function publish(me: Did, cleared = false): Promise<Outcome> {
     const repo = ports.published;
@@ -1027,7 +1032,11 @@ export function createGraph(ports: GraphPorts) {
     mute: locked(graph.mute),
     chosen: locked(graph.chosen),
     choose: locked(graph.choose),
-    reconcile: locked(publishing(graph.reconcile)),
+    reconcile: locked(async (me: Did) => {
+      const result = await graph.reconcile(me);
+      const published = await publish(me, true);
+      return result.ok ? published : result;
+    }),
     /** After the member changes publicFollows or publicFriends: publishes, or clears, both lists. */
     publish: locked((me: Did) => publish(me, true)),
   };

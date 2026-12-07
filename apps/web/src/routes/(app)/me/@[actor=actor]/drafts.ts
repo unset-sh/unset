@@ -113,8 +113,8 @@ export function openedDraft({ rkey, cid, layout: stored, visibility, ...card }: 
 }
 
 /**
- * What a new card of `kind` holds before the member fills it: no words, empty lists, no code, and an article with no
- * address or title, which its form asks for before it can be saved. A pictures or code card runs to its edge, so it
+ * What a new card of `kind` holds before the member fills it: no words, empty lists, no code, and an article or embed with no
+ * address, which its form asks for before it can be saved. A pictures, code or embed card runs to its edge, so it
  * takes the first surface its kind allows (@unset-sh/card-grid CARD_TYPES: outlined), as the API checks.
  */
 function emptyBody(kind: CardKind): CardBody {
@@ -135,6 +135,8 @@ function emptyBody(kind: CardKind): CardBody {
       return { kind, items: [] };
     case "article":
       return { kind, uri: "", title: "" };
+    case "embed":
+      return { kind, surface: "outlined", uri: "" };
   }
 }
 
@@ -156,11 +158,14 @@ export function addedDraft(drafts: readonly Draft[], id: string, kind: CardKind 
 }
 
 /**
- * A new article card whose form has not yet given it an address and a title, which the lexicon requires: it is not
+ * A new article card whose form has not yet given it an address and a title, or an embed card with no address, which
+ * the lexicon requires: it is not
  * sent, and closing its form without them takes it away.
  */
 export const unfinished = (draft: Draft): boolean =>
-  draft.rkey === "" && draft.content?.kind === "article" && (draft.content.uri === "" || draft.content.title === "");
+  draft.rkey === "" &&
+  ((draft.content?.kind === "article" && (draft.content.uri === "" || draft.content.title === "")) ||
+    (draft.content?.kind === "embed" && draft.content.uri === ""));
 
 /** Whether the draft's items, or what else its content holds, differ from its card's. */
 const contentChanged = (draft: Draft): boolean =>

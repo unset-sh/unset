@@ -115,6 +115,8 @@ export type ListedMember = { readonly did: string; readonly handle?: string };
 /** The member's preferences (GET /me/preferences); unset fields read as the lexicon's defaults. */
 export type Preferences = {
   readonly searchCategory: SearchCategory;
+  /** Whether results' pictures load straight from the sites that host them: never, on request, or always. */
+  readonly externalContent: "never" | "click" | "always";
   readonly searchLanguage: string;
   readonly searchFreshness: SearchFilters["freshness"];
   readonly searchEnabledEngines: string[];
@@ -124,6 +126,7 @@ export type Preferences = {
   readonly followerCount: "public" | "followers" | "friends" | "chosen" | "only-me";
   readonly publicFollows: boolean;
   readonly publicFriends: boolean;
+  /** When another site's player in an embed card loads: at once, on a click, or never. */
 };
 
 export type Passkey = {
@@ -278,6 +281,8 @@ export type Plugin = {
   readonly title: string;
   readonly description: string;
   readonly operations: readonly string[];
+  /** The SHA-256 that names its UI page (routes/(app)/plugins/[name]/frame/[ui]). */
+  readonly ui: string;
   readonly installation?: { readonly enabled: boolean; readonly operations: readonly string[] };
 };
 /** A plugin backend's answer, or why it did not finish. */
@@ -446,12 +451,8 @@ export type Accounts = {
   ): Promise<{ ok: true; did: string; handle: string } | Refusal>;
   /** Who the member picked for their "People I choose" pages, by DID. */
   chosen(token: string, deadline: AbortSignal): Promise<{ ok: true; members: readonly string[] } | Refusal>;
-  /** Replaces who the member picked; anyone on the network. */
-  setChosen(
-    token: string,
-    members: readonly string[],
-    deadline: AbortSignal,
-  ): Promise<{ ok: true; members: readonly string[] } | Refusal>;
+  /** Adds `did` to who the member picked (`on: true`), or takes it off; anyone on the network. */
+  setChosen(token: string, did: string, on: boolean, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
   /** Requests and notices others left for the member, read now. */
   inbox(token: string, deadline: AbortSignal): Promise<{ ok: true; inbox: Inbox } | Refusal>;
   /** Approves or denies one request. */
@@ -552,7 +553,11 @@ export type Accounts = {
   ): Promise<{ ok: true } | Refusal>;
   removePlugin(token: string, name: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
   /** An installed plugin's UI page, to be served only into a sandboxed frame (routes/(app)/plugins). */
-  pluginUi(token: string, name: string, deadline: AbortSignal): Promise<{ ok: true; html: string } | Refusal>;
+  pluginUi(
+    token: string,
+    name: string,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; html: string; hash: string } | Refusal>;
   invokePlugin(
     token: string,
     name: string,

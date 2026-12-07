@@ -57,3 +57,13 @@ test("of ten codes sent at once, one is written; the next waits out the gap", as
   expect(await attempts.replace("k-gapless", "a", 600, 0)).toBe(true);
   expect(await attempts.replace("k-gapless", "b", 600, 0)).toBe(true);
 });
+
+test("a daily cap counts uses at once and keeps the window its first use started", async () => {
+  const taken = await Promise.all(Array.from({ length: 20 }, () => attempts.spend("k-day", 5, 86_400)));
+  expect(taken.filter(Boolean)).toHaveLength(5);
+  await attempts.refund("k-day");
+  expect(await attempts.spend("k-day", 5, 86_400)).toBe(true);
+  expect(await attempts.spend("k-day", 5, 86_400)).toBe(false);
+  for (let i = 0; i < 5; i++) await attempts.spend("k-gone", 5, 0);
+  expect(await attempts.spend("k-gone", 5, 86_400)).toBe(true);
+});

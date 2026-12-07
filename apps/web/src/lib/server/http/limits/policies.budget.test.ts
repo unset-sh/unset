@@ -66,6 +66,12 @@ describe("one member", () => {
     expect(refused("socket", paced(31, 0, save))).toBe(1);
   });
 
+  test("thirty_plugin_runs_at_once_leave_the_next_profile_save_free_and_a_flood_of_runs_is_refused", () => {
+    const run = (at: number): Request => ({ at, policy: "plugins", address: EDGE, did: member(1) });
+    expect(refused("socket", [...paced(30, 0, run), save(0)])).toBe(0);
+    expect(refused("socket", paced(31, 0, run))).toBe(1);
+  });
+
   test("searching_twice_a_query_for_ten_queries_a_minute_passes_and_a_flood_does_not", () => {
     const search = (at: number): Request => ({ at, policy: "search", address: EDGE, did: member(1) });
     expect(refused("socket", paced(20, 3000, search))).toBe(0);
@@ -82,6 +88,13 @@ describe("one member", () => {
     const code = (at: number): Request => ({ at, policy: "codes", address: EDGE, did: member(1) });
     expect(refused("socket", paced(20, 12_000, code))).toBe(0);
     expect(refused("socket", paced(11, 0, code))).toBe(1);
+  });
+
+  test("signing_out_eleven_browsers_at_once_passes_and_leaves_codes_free", () => {
+    const change = (at: number): Request => ({ at, policy: "security", address: EDGE, did: member(1) });
+    const code = (at: number): Request => ({ at, policy: "codes", address: EDGE, did: member(1) });
+    expect(refused("socket", [...paced(30, 0, change), ...paced(10, 0, code)])).toBe(0);
+    expect(refused("socket", paced(31, 0, change))).toBe(1);
   });
 
   test("clicking_four_times_a_second_for_a_minute_passes_with_addresses_seen", () => {

@@ -31,8 +31,8 @@ An allowlist, failing closed: an exception in a callback rejects the request too
   constraint) before adding event-creator workers. It refuses every state event after
   creation. While the invitee is only invited it takes one intro from the inviter: their first m.room.encrypted, bare
   Megolm with at most INTRO_CIPHERTEXT characters of ciphertext. Megolm here, intro or not, is unpadded base64 with
-  key and id fields no longer than a key's. Every other message and reaction waits until both
-  people have joined. Then it takes only:
+  key fields of exactly one 32-byte key each, and a device id, if any, that is the sending device's own. Every
+  other message and reaction waits until both people have joined. Then it takes only:
   - m.room.encrypted with exactly Megolm's keys, optionally a reply `{m.in_reply_to: {event_id}}` to a message here,
     or a reference `{rel_type: m.reference, event_id}` to one: the in-room verification of a partner (spec v1.18
     "Key verification framework"), whose m.key.verification.* events relate to the request by reference and which
@@ -58,6 +58,7 @@ could be neither counted nor capped.
 Not covered, by Synapse's design: a server admin skips the invite, join and create checks. No chat account is an admin.
 """
 
+import binascii
 import json
 import re
 import time
@@ -80,9 +81,10 @@ from unset_chat_policy.ticket_login import plain, take_grant
 MEGOLM = "m.megolm.v1.aes-sha2"
 MEGOLM_REQUIRED = frozenset({"algorithm", "ciphertext", "session_id"})
 MEGOLM_OPTIONAL = frozenset({"sender_key", "device_id"})
-# Unpadded base64; a Curve25519 or Ed25519 key in it is 43 characters, and a device id is short.
 BASE64 = re.compile(r"[A-Za-z0-9+/]+")
-MEGOLM_MAX = {"session_id": 43, "sender_key": 43, "device_id": 64}
+# A Curve25519 or Ed25519 key: 32 bytes, so 43 characters of unpadded base64.
+KEY_BYTES = 32
+KEY_FIELDS = ("session_id", "sender_key")
 CREATE_ROOM_KEYS = frozenset({"preset", "is_direct", "invite"})
 MEMBER = "m.room.member"
 # displayname and avatar_url are the global profile: with allow_per_room_profiles off Synapse drops a client's own and
@@ -157,18 +159,37 @@ class Cursor(Protocol):
     def fetchone(self) -> tuple[Any, ...] | None: ...
 
 
-def is_megolm_content(content: Mapping[str, Any]) -> bool:
-    """Exactly Megolm's keys as non-empty strings, a reply's pointer aside."""
+def is_key(value: str) -> bool:
+    """Exactly one 32-byte key in canonical unpadded base64, so the field holds no other bytes."""
+    if not BASE64.fullmatch(value):
+        return False
+    try:
+        raw = binascii.a2b_base64(value + "=" * (-len(value) % 4), strict_mode=True)
+    except binascii.Error:
+        return False
+    return len(raw) == KEY_BYTES and binascii.b2a_base64(raw, newline=False).decode().rstrip("=") == value
+
+
+def is_megolm_content(content: Mapping[str, Any], device_id: str | None) -> bool:
+    """Exactly Megolm's keys as non-empty strings, a reply's pointer aside, from the sending device `device_id`."""
     keys = frozenset(content) - {"m.relates_to"}
     if not MEGOLM_REQUIRED <= keys <= MEGOLM_REQUIRED | MEGOLM_OPTIONAL:
         return False
     if not all(isinstance(content[key], str) and content[key] != "" for key in keys):
         return False
-    if any(len(content[key]) > limit for key, limit in MEGOLM_MAX.items() if key in keys):
+    if not BASE64.fullmatch(content["ciphertext"]):
         return False
-    if not all(BASE64.fullmatch(content[key]) for key in ("ciphertext", "session_id", "sender_key") if key in keys):
+    if not all(is_key(content[key]) for key in KEY_FIELDS if key in keys):
+        return False
+    if "device_id" in keys and content["device_id"] != device_id:
         return False
     return bool(content["algorithm"] == MEGOLM)
+
+
+def sending_device(event: EventBase) -> str | None:
+    """The device that sent a local client's event: Synapse sets it when it builds one (handlers/message.py:739)."""
+    device_id = getattr(event.internal_metadata, "device_id", None)
+    return device_id if isinstance(device_id, str) and device_id != "" else None
 
 
 def reply_target(content: Mapping[str, Any]) -> str | None:
@@ -293,6 +314,8 @@ class RoomPolicy:
     async def join_friend(self, invitee: str, inviter: str, room_id: str) -> None:
         await self.api.update_room_membership(invitee, invitee, room_id, "join")
         data = self.api.account_data_manager
+        # shortcut: read-modify-write with no compare-and-swap, so the invitee's page writing m.direct at the same
+        # moment (apps/chat recordDirect) can drop one room; serialise per user if that shows.
         direct = plain(await data.get_global(invitee, DIRECT) or {})
         rooms = direct.get(inviter) if isinstance(direct.get(inviter), list) else []
         if room_id not in rooms:
@@ -354,7 +377,7 @@ class RoomPolicy:
             return Codes.FORBIDDEN
         if event.type == REACTION:
             return await self.message_here(reaction_target(event.content), event.room_id)
-        if event.type == ENCRYPTED and is_megolm_content(event.content):
+        if event.type == ENCRYPTED and is_megolm_content(event.content, sending_device(event)):
             if "m.relates_to" not in event.content:
                 return NOT_SPAM
             return await self.message_here(reply_target(event.content), event.room_id)
@@ -363,7 +386,9 @@ class RoomPolicy:
     async def check_intro(self, event: EventBase, invitee: str) -> Verdict:
         """The inviter's one intro to a pending request: bare Megolm, its ciphertext at most INTRO_CIPHERTEXT long."""
         content = event.content
-        if event.type != ENCRYPTED or not is_megolm_content(content) or "m.relates_to" in content:
+        if event.type != ENCRYPTED or not is_megolm_content(content, sending_device(event)):
+            return Codes.FORBIDDEN
+        if "m.relates_to" in content:
             return Codes.FORBIDDEN
         if len(content["ciphertext"]) > INTRO_CIPHERTEXT or await self.ignoring(event.sender, invitee):
             return Codes.FORBIDDEN

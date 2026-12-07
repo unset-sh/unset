@@ -1,5 +1,6 @@
 // Which workspaces a change rechecks, and whether the final `ci` job should fail.
-// Dependency edges are read from each workspace package.json (`workspace:` specs). Nothing here lists them.
+// Dependency edges are read from each workspace package.json (`workspace:` specs); PATH_READERS adds only the reads
+// by file path that no package.json records.
 // A push, or a change to the root install and the shared lint setup, rechecks every workspace.
 
 import { existsSync, readFileSync, readdirSync } from "node:fs";
@@ -25,6 +26,29 @@ export type JobReport = {
 const ROOT_FILES = new Set(["package.json", "bun.lock", "bunfig.toml", ".bun-version"]);
 const DEPENDENCY_FIELDS = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"] as const;
 const ALWAYS_JOBS = ["changes", "root"] as const;
+/** Paths that workspaces read by file path, which no package.json records: a change there also rechecks these. */
+const PATH_READERS: Record<string, string[]> = {
+  // The schemas sit at the root, and packages/lex generates their code.
+  lexicons: ["lex"],
+  "lexicons.json": ["lex"],
+  // The door's, the indexer's and chat's store tests apply the API's migrations from their SQL files.
+  "apps/api/src/adapters/postgres/migrations": ["chat", "chat-door", "indexer"],
+  // The API's runner integration test starts the runner.
+  "apps/plugin-runner": ["api"],
+  // Not a workspace: plugin-runner type-checks it.
+  "apps/plugin-hello": ["plugin-runner"],
+  // chat's job runs the Synapse black-box tests: the real door, the policy image, the API's chat-server code and the
+  // envelope that signs its tickets, and the compose files and Traefik routes that start and expose Synapse.
+  "apps/chat-door": ["chat"],
+  "apps/chat-server-policy": ["chat"],
+  "apps/api/src/adapters/chat-server": ["chat"],
+  "apps/api/src/adapters/media-bucket": ["chat"],
+  "apps/api/src/domains/chat": ["chat"],
+  "apps/api/src/domains/identity": ["chat"],
+  "packages/chat-envelope": ["chat"],
+  deploy: ["chat"],
+  "compose.yaml": ["chat"],
+};
 
 type JsonRecord = Record<string, unknown>;
 
@@ -71,7 +95,7 @@ export function loadWorkspaces(root: string): Workspace[] {
 
 /**
  * Workspaces a change rechecks: the folders of the changed files, plus every workspace that depends on one of
- * those, directly or further out. `all` is a push to `staging` or `main`.
+ * those or reads its folder by file path, directly or further out. `all` is a push to `staging` or `main`.
  */
 export function affectedIds(files: readonly string[], workspaces: readonly Workspace[], all = false): Set<string> {
   const dependents = dependentsById(workspaces);
@@ -79,24 +103,29 @@ export function affectedIds(files: readonly string[], workspaces: readonly Works
     return new Set(workspaces.map((workspace) => workspace.id));
   }
   const affected = new Set<string>();
-  const queue: string[] = [];
+  // Workspaces whose own files, or a workspace they depend on, changed: only their readers recheck too.
+  const changed = new Set<string>();
+  const queue: { id: string; code: boolean }[] = [];
+  const select = (id: string, code: boolean): void => {
+    if (code ? changed.has(id) : affected.has(id)) return;
+    affected.add(id);
+    if (code) changed.add(id);
+    queue.push({ id, code });
+  };
   for (const file of files) {
-    const id = workspaceFor(normalizePath(file), workspaces);
-    if (id !== undefined && !affected.has(id)) {
-      affected.add(id);
-      queue.push(id);
-    }
+    const path = normalizePath(file);
+    const owner = workspaceFor(path, workspaces);
+    if (owner !== undefined) select(owner, true);
+    for (const id of readersOf(path)) select(id, false);
   }
+  const dirs = new Map(workspaces.map((workspace) => [workspace.id, workspace.dir]));
   let next = queue.shift();
   while (next !== undefined) {
-    const after = dependents.get(next);
-    if (after === undefined) throw new Error(`No dependent list for ${next}`);
-    for (const id of after) {
-      if (!affected.has(id)) {
-        affected.add(id);
-        queue.push(id);
-      }
-    }
+    const after = dependents.get(next.id);
+    const dir = dirs.get(next.id);
+    if (after === undefined || dir === undefined) throw new Error(`No dependent list for ${next.id}`);
+    for (const id of after) select(id, true);
+    if (next.code) for (const id of readersOf(dir)) select(id, false);
     next = queue.shift();
   }
   return affected;
@@ -164,12 +193,16 @@ function dependentsById(workspaces: readonly Workspace[]): Map<string, string[]>
   return dependents;
 }
 
-function workspaceFor(file: string, workspaces: readonly Workspace[]): string | undefined {
-  // The schemas sit at the root (lexicons/, lexicons.json), and packages/lex generates their code.
-  const path = file === "lexicons.json" || file.startsWith("lexicons/") ? "packages/lex" : file;
+const within = (path: string, dir: string): boolean => path === dir || path.startsWith(`${dir}/`);
+
+function readersOf(path: string): string[] {
+  return Object.entries(PATH_READERS).flatMap(([dir, ids]) => (within(path, dir) ? ids : []));
+}
+
+function workspaceFor(path: string, workspaces: readonly Workspace[]): string | undefined {
   let found: Workspace | undefined;
   for (const workspace of workspaces) {
-    if (path === workspace.dir || path.startsWith(`${workspace.dir}/`)) {
+    if (within(path, workspace.dir)) {
       if (found === undefined || workspace.dir.length > found.dir.length) found = workspace;
     }
   }

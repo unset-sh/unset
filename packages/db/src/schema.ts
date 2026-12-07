@@ -158,19 +158,6 @@ export const erasedMember = app.table("erased_member", {
 });
 
 /**
- * A community's account on unset's PDS (docs/protocol/community.md): unset is its only writer, so its password is
- * kept here, sealed to the row, and never shown to anyone, the founder included. Who founded it is a role record in
- * the community's space, not here.
- */
-export const communityAccount = app.table("community_account", {
-  did: did().primaryKey(),
-  password: sealed().notNull(),
-  createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
-    .notNull()
-    .default(sql`now()`),
-});
-
-/**
  * A member's "Search and AI" choices (Settings › Privacy): may search engines list their public page, may the named AI
  * search crawlers show it, and an optional title and description for search results. How unset.sh serves the page to
  * crawlers, not who may read it, and the override must not be public before the member opts in, so it is app data

@@ -23,6 +23,7 @@ describe("commandsFor", () => {
       "/(app)/settings/profile",
       "/(app)/settings/account",
       "/(app)/settings/appearance",
+      "/(app)/settings/accessibility",
       "/(app)/settings/search",
       "/(app)/settings/plugins",
       "/(app)/settings/privacy",

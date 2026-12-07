@@ -17,15 +17,12 @@ minimumReleaseAge = 259200
 
 [test]
 # Product tests run from the root with `bun test`; build output and vendored agent knowledge are skipped.
-# Brand's gallery component tests (packages/brand/site/gallery/src/) need a browser and Vitest's browser mode; brand's
-# own CI never ran them, and its check runs the gallery checks it did run (site/gallery/checks/).
 pathIgnorePatterns = [
   "**/node_modules/**",
   "**/.svelte-kit/**",
   "**/build/**",
   # packages/ui's built copy (svelte-package also copies the tests); bun test runs them from src/.
   "packages/ui/dist/**",
-  "packages/brand/site/gallery/src/**",
   # Web's tests are Vitest's (`bun run --filter @unset-sh/web test`): its Vite config compiles .svelte and resolves
   # web-only packages, which bun's runner cannot.
   "apps/web/**",
@@ -35,6 +32,9 @@ pathIgnorePatterns = [
   ".cursor/skills/**",
   # Standalone Node/Python tools use their isolated developer runtimes and explicit checks.
   ".agents/tools/**",
+  # Black-box tests against Synapse from the root compose `chat` profile; ci's chat job starts it and runs them.
+  "apps/chat/test/**",
+  "apps/chat-server-policy/test/**",
 ]
 
 # bun fmt: Prettier's output and options (docs/format/index.mdx, bun-v1.4.5). One width for the whole repository.
@@ -65,6 +65,7 @@ ignorePatterns = [
   "packages/ui/src/lib/components/ui/**/index.ts",
   "packages/ui/src/lib/components/ui/UPSTREAM-LICENSE.md",
   "packages/ui/src/lib/components/icon-placeholder/",
+  "packages/ui/src/lib/components/native-popover/native-popover.svelte",
   "packages/ui/src/lib/utils.ts",
   "apps/api/internal/",
   "apps/api/src/adapters/auth/schema.ts",

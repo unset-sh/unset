@@ -1,0 +1,25 @@
+{
+  "lexicon": 1,
+  "id": "sh.unset.card.embed",
+  "defs": {
+    "main": {
+      "type": "object",
+      "required": ["uri"],
+      "description": "A card body: one video, song or pen from another site, played in a frame that site serves. Readers load the frame only from a site they know, and only as the viewer chose (always, on a click, or never); otherwise they show a link to the address.",
+      "properties": {
+        "uri": {
+          "type": "string",
+          "format": "uri",
+          "maxLength": 2000,
+          "description": "The page on the other site, as its own share link gives it. An http or https URL; readers ignore any other scheme and show a plain link for a site or address they cannot frame."
+        },
+        "title": {
+          "type": "string",
+          "maxGraphemes": 200,
+          "maxLength": 2000,
+          "description": "What the frame holds, shown before it loads and given to the frame as its accessible name. Absent means readers name the site."
+        }
+      }
+    }
+  }
+}

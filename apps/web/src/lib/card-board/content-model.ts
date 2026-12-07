@@ -37,6 +37,9 @@ export type CodeContent = Omit<CardOf<"code">, "surface" | "layout">;
 /** An article card's content: what a save sends for it. */
 export type ArticleContent = Omit<CardOf<"article">, "surface" | "layout" | "cover"> & { readonly cover?: ImageWrite };
 
+/** An embed card's content: what a save sends for it. */
+export type EmbedContent = Omit<CardOf<"embed">, "surface" | "layout">;
+
 /** A pictures card's content: what a save sends for it. */
 export type PicturesContent = Omit<CardOf<"pictures">, "surface" | "layout" | "images"> & {
   readonly images: readonly ImageWrite[];
@@ -44,7 +47,14 @@ export type PicturesContent = Omit<CardOf<"pictures">, "surface" | "layout" | "i
 
 /** The content of a card the editor changes in place: its items, a code card's file, or an article's words. */
 export type ItemContent =
-  LinksContent | ContactContent | SkillsContent | ProjectsContent | PicturesContent | CodeContent | ArticleContent;
+  | LinksContent
+  | ContactContent
+  | SkillsContent
+  | ProjectsContent
+  | PicturesContent
+  | CodeContent
+  | ArticleContent
+  | EmbedContent;
 
 /** A limit on a text field: at most `bytes` UTF-8 bytes and, when given, `graphemes` user-perceived characters. */
 export type TextLimit = { readonly bytes: number; readonly graphemes?: number };
@@ -99,6 +109,12 @@ export const ARTICLE_LIMITS = {
   publishedAt: { bytes: 64 },
 } as const satisfies Record<string, TextLimit>;
 
+/** The lexicon's limits for an embed card (embed.json). */
+export const EMBED_LIMITS = {
+  uri: { bytes: 2000 },
+  title: { graphemes: 200, bytes: 2000 },
+} as const satisfies Record<string, TextLimit>;
+
 /** The lexicon's limits for a pictures card (pictures.json, sh.unset.embed.defs#imageRef `alt`). */
 export const PICTURES_LIMITS = {
   images: 100,
@@ -147,7 +163,8 @@ export function contentOf(body: OwnedBody): ItemContent | null {
     case "projects":
     case "pictures":
     case "code":
-    case "article": {
+    case "article":
+    case "embed": {
       const { surface: _surface, ...content } = body;
       return content;
     }

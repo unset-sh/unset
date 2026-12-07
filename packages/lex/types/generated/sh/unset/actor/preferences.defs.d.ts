@@ -54,6 +54,10 @@ type Main = {
      */
     searchEnabledEngines?: string[];
     /**
+     * Whether apps load content served by other sites, such as pictures in search results or a video player from another site: never, only after the account asks for it each time, or always. Loading it tells that site the account's address. Absent, or an unknown value, means click. Content an app serves itself, including through its own proxy, is not covered.
+     */
+    externalContent?: 'never' | 'click' | 'always' | l.UnknownString;
+    /**
      * Canonical search engine names disabled from the search instance's defaults. Absent or empty adds no overrides. A disabled name takes precedence over the same name in searchEnabledEngines.
      */
     searchDisabledEngines?: string[];
@@ -107,9 +111,10 @@ export declare const $build: {
          | undefined;
         searchEnabledEngines?: string[]
         /**
-         * Canonical search engine names disabled from the search instance's defaults. Absent or empty adds no overrides. A disabled name takes precedence over the same name in searchEnabledEngines.
+         * Whether apps load content served by other sites, such as pictures in search results or a video player from another site: never, only after the account asks for it each time, or always. Loading it tells that site the account's address. Absent, or an unknown value, means click. Content an app serves itself, including through its own proxy, is not covered.
          */
          | undefined;
+        externalContent?: ("never" | "click" | "always" | l.UnknownString) | undefined;
         searchDisabledEngines?: string[] | undefined;
         $type: "sh.unset.actor.preferences";
     };
@@ -151,9 +156,10 @@ export declare const $build: {
          | undefined;
         searchEnabledEngines?: string[]
         /**
-         * Canonical search engine names disabled from the search instance's defaults. Absent or empty adds no overrides. A disabled name takes precedence over the same name in searchEnabledEngines.
+         * Whether apps load content served by other sites, such as pictures in search results or a video player from another site: never, only after the account asks for it each time, or always. Loading it tells that site the account's address. Absent, or an unknown value, means click. Content an app serves itself, including through its own proxy, is not covered.
          */
          | undefined;
+        externalContent?: ("never" | "click" | "always" | l.UnknownString) | undefined;
         searchDisabledEngines?: string[] | undefined;
         $type: "sh.unset.actor.preferences";
     };
@@ -196,9 +202,10 @@ export declare const $assert: (input: unknown, options?: l.ValidateOptions) => a
      | undefined;
     searchEnabledEngines?: string[]
     /**
-     * Canonical search engine names disabled from the search instance's defaults. Absent or empty adds no overrides. A disabled name takes precedence over the same name in searchEnabledEngines.
+     * Whether apps load content served by other sites, such as pictures in search results or a video player from another site: never, only after the account asks for it each time, or always. Loading it tells that site the account's address. Absent, or an unknown value, means click. Content an app serves itself, including through its own proxy, is not covered.
      */
      | undefined;
+    externalContent?: ("never" | "click" | "always" | l.UnknownString) | undefined;
     searchDisabledEngines?: string[] | undefined;
     $type: "sh.unset.actor.preferences";
 };
@@ -241,9 +248,10 @@ export declare const $cast: <I>(input: I, options?: l.ValidateOptions) => I & {
      | undefined;
     searchEnabledEngines?: string[]
     /**
-     * Canonical search engine names disabled from the search instance's defaults. Absent or empty adds no overrides. A disabled name takes precedence over the same name in searchEnabledEngines.
+     * Whether apps load content served by other sites, such as pictures in search results or a video player from another site: never, only after the account asks for it each time, or always. Loading it tells that site the account's address. Absent, or an unknown value, means click. Content an app serves itself, including through its own proxy, is not covered.
      */
      | undefined;
+    externalContent?: ("never" | "click" | "always" | l.UnknownString) | undefined;
     searchDisabledEngines?: string[] | undefined;
     $type: "sh.unset.actor.preferences";
 };
@@ -285,9 +293,10 @@ export declare const $ifMatches: <I>(input: I, options?: l.ValidateOptions) => (
      | undefined;
     searchEnabledEngines?: string[]
     /**
-     * Canonical search engine names disabled from the search instance's defaults. Absent or empty adds no overrides. A disabled name takes precedence over the same name in searchEnabledEngines.
+     * Whether apps load content served by other sites, such as pictures in search results or a video player from another site: never, only after the account asks for it each time, or always. Loading it tells that site the account's address. Absent, or an unknown value, means click. Content an app serves itself, including through its own proxy, is not covered.
      */
      | undefined;
+    externalContent?: ("never" | "click" | "always" | l.UnknownString) | undefined;
     searchDisabledEngines?: string[] | undefined;
     $type: "sh.unset.actor.preferences";
 }) | undefined;
@@ -329,9 +338,10 @@ export declare const $matches: <I>(input: I, options?: l.ValidateOptions) => inp
      | undefined;
     searchEnabledEngines?: string[]
     /**
-     * Canonical search engine names disabled from the search instance's defaults. Absent or empty adds no overrides. A disabled name takes precedence over the same name in searchEnabledEngines.
+     * Whether apps load content served by other sites, such as pictures in search results or a video player from another site: never, only after the account asks for it each time, or always. Loading it tells that site the account's address. Absent, or an unknown value, means click. Content an app serves itself, including through its own proxy, is not covered.
      */
      | undefined;
+    externalContent?: ("never" | "click" | "always" | l.UnknownString) | undefined;
     searchDisabledEngines?: string[] | undefined;
     $type: "sh.unset.actor.preferences";
 };
@@ -373,9 +383,10 @@ export declare const $parse: (input: unknown, options?: l.ParseOptions) => {
      | undefined;
     searchEnabledEngines?: string[]
     /**
-     * Canonical search engine names disabled from the search instance's defaults. Absent or empty adds no overrides. A disabled name takes precedence over the same name in searchEnabledEngines.
+     * Whether apps load content served by other sites, such as pictures in search results or a video player from another site: never, only after the account asks for it each time, or always. Loading it tells that site the account's address. Absent, or an unknown value, means click. Content an app serves itself, including through its own proxy, is not covered.
      */
      | undefined;
+    externalContent?: ("never" | "click" | "always" | l.UnknownString) | undefined;
     searchDisabledEngines?: string[] | undefined;
     $type: "sh.unset.actor.preferences";
 };
@@ -417,9 +428,10 @@ export declare const $safeParse: (input: unknown, options?: l.ParseOptions) => l
      | undefined;
     searchEnabledEngines?: string[]
     /**
-     * Canonical search engine names disabled from the search instance's defaults. Absent or empty adds no overrides. A disabled name takes precedence over the same name in searchEnabledEngines.
+     * Whether apps load content served by other sites, such as pictures in search results or a video player from another site: never, only after the account asks for it each time, or always. Loading it tells that site the account's address. Absent, or an unknown value, means click. Content an app serves itself, including through its own proxy, is not covered.
      */
      | undefined;
+    externalContent?: ("never" | "click" | "always" | l.UnknownString) | undefined;
     searchDisabledEngines?: string[] | undefined;
     $type: "sh.unset.actor.preferences";
 }>;
@@ -461,9 +473,10 @@ export declare const $validate: <I>(input: I, options?: l.ValidateOptions) => I 
      | undefined;
     searchEnabledEngines?: string[]
     /**
-     * Canonical search engine names disabled from the search instance's defaults. Absent or empty adds no overrides. A disabled name takes precedence over the same name in searchEnabledEngines.
+     * Whether apps load content served by other sites, such as pictures in search results or a video player from another site: never, only after the account asks for it each time, or always. Loading it tells that site the account's address. Absent, or an unknown value, means click. Content an app serves itself, including through its own proxy, is not covered.
      */
      | undefined;
+    externalContent?: ("never" | "click" | "always" | l.UnknownString) | undefined;
     searchDisabledEngines?: string[] | undefined;
     $type: "sh.unset.actor.preferences";
 };
@@ -505,9 +518,10 @@ export declare const $safeValidate: <I>(input: I, options?: l.ValidateOptions) =
      | undefined;
     searchEnabledEngines?: string[]
     /**
-     * Canonical search engine names disabled from the search instance's defaults. Absent or empty adds no overrides. A disabled name takes precedence over the same name in searchEnabledEngines.
+     * Whether apps load content served by other sites, such as pictures in search results or a video player from another site: never, only after the account asks for it each time, or always. Loading it tells that site the account's address. Absent, or an unknown value, means click. Content an app serves itself, including through its own proxy, is not covered.
      */
      | undefined;
+    externalContent?: ("never" | "click" | "always" | l.UnknownString) | undefined;
     searchDisabledEngines?: string[] | undefined;
     $type: "sh.unset.actor.preferences";
 }>;

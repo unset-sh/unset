@@ -118,6 +118,7 @@ describe("this repository", () => {
           "@unset-sh/db",
           "@unset-sh/lexicons",
           "@unset-sh/picture-metadata",
+          "@unset-sh/plugin-sdk",
           "@unset-sh/rendering",
           "@unset-sh/seal",
           "@unset-sh/server-kit",
@@ -135,7 +136,8 @@ describe("this repository", () => {
       ["indexer", ["@unset-sh/server-kit"]],
       ["lex", []],
       ["picture-metadata", []],
-      ["plugin-runner", []],
+      ["plugin-runner", ["@unset-sh/plugin-sdk"]],
+      ["plugin-sdk", []],
       ["rendering", ["@unset-sh/brand"]],
       ["seal", ["@unset-sh/server-kit"]],
       ["server-kit", []],
@@ -216,6 +218,60 @@ describe("this repository", () => {
       "web",
     ]);
   });
+
+  test("a path another workspace reads by file path rechecks that workspace too", () => {
+    const migration = "apps/api/src/adapters/postgres/migrations/0001/migration.sql";
+    expect(sorted(affectedIds([migration], workspaces))).toEqual(["api", "chat", "chat-door", "indexer", "web"]);
+    expect(sorted(affectedIds(["apps/plugin-runner/src/main.ts"], workspaces))).toEqual([
+      "api",
+      "plugin-runner",
+      "web",
+    ]);
+    expect(sorted(affectedIds(["apps/plugin-hello/backend.js"], workspaces))).toEqual(["plugin-runner"]);
+    expect(sorted(affectedIds(["apps/chat-door/src/door.ts"], workspaces))).toEqual(["chat", "chat-door"]);
+    expect(sorted(affectedIds(["apps/chat-server-policy/Dockerfile"], workspaces))).toEqual(["chat"]);
+    expect(sorted(affectedIds(["deploy/services/synapse/homeserver.yaml"], workspaces))).toEqual(["chat"]);
+    expect(sorted(affectedIds(["compose.yaml"], workspaces))).toEqual(["chat"]);
+    expect(sorted(affectedIds(["apps/api/src/adapters/postgres/migrations-old.ts"], workspaces))).toEqual([
+      "api",
+      "web",
+    ]);
+  });
+
+  test("a file the chat job's Synapse tests read rechecks chat", () => {
+    for (const file of [
+      "apps/api/src/adapters/chat-server/index.ts",
+      "apps/api/src/adapters/media-bucket/index.ts",
+      "apps/api/src/domains/chat/lifecycle.ts",
+      "apps/api/src/domains/identity/syntax.ts",
+    ]) {
+      expect(sorted(affectedIds([file], workspaces))).toEqual(["api", "chat", "web"]);
+    }
+    expect(sorted(affectedIds(["packages/chat-envelope/src/index.ts"], workspaces))).toEqual([
+      "api",
+      "chat",
+      "chat-door",
+      "chat-envelope",
+      "web",
+    ]);
+    for (const file of [
+      "deploy/environments/staging/traefik/chat-matrix.yaml",
+      "deploy/environments/staging/compose.coolify.yaml",
+      "deploy/services/traefik/compose.yaml",
+    ]) {
+      expect(sorted(affectedIds([file], workspaces))).toEqual(["chat"]);
+    }
+  });
+
+  test("a workspace selected through package.json also selects the workspaces that read it by file path", () => {
+    expect(sorted(affectedIds(["packages/seal/src/index.ts"], workspaces))).toEqual([
+      "api",
+      "chat",
+      "chat-door",
+      "seal",
+      "web",
+    ]);
+  });
 });
 
 describe("script output", () => {
@@ -238,6 +294,7 @@ describe("script output", () => {
         "lex=false",
         "picture-metadata=false",
         "plugin-runner=false",
+        "plugin-sdk=false",
         "rendering=true",
         "seal=false",
         "server-kit=false",
@@ -266,6 +323,7 @@ describe("script output", () => {
         "lex=false",
         "picture-metadata=false",
         "plugin-runner=false",
+        "plugin-sdk=false",
         "rendering=false",
         "seal=false",
         "server-kit=false",
@@ -305,6 +363,7 @@ describe("script output", () => {
         "lex=true",
         "picture-metadata=true",
         "plugin-runner=true",
+        "plugin-sdk=true",
         "rendering=true",
         "seal=true",
         "server-kit=true",
@@ -396,7 +455,7 @@ describe("ci.yml", () => {
     expect(jobBlock(yml, "ci")).toContain("ROOT:");
   });
 
-  test("api starts Postgres, OpenFGA and Valkey, authz starts OpenFGA, web starts Valkey, and the other folders start none of them", () => {
+  test("api starts Postgres, OpenFGA and Valkey, authz starts OpenFGA, web starts Valkey, chat, chat-door and indexer start Postgres, and the other folders start none of them", () => {
     const imagesByJob = {
       api: ["openfga", "postgres", "valkey"],
       authz: ["openfga"],
@@ -404,7 +463,7 @@ describe("ci.yml", () => {
       web: ["valkey"],
       brand: [],
       "card-grid": [],
-      chat: [],
+      chat: ["postgres"],
       "chat-door": ["postgres"],
       "chat-envelope": [],
       indexer: ["postgres"],

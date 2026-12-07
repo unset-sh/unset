@@ -94,6 +94,12 @@
             },
             "description": "Canonical search engine names enabled in addition to the search instance's defaults. Absent or empty adds no overrides. Only engines available from the instance may be selected. A name also listed in searchDisabledEngines remains disabled."
           },
+          "externalContent": {
+            "type": "string",
+            "maxLength": 32,
+            "knownValues": ["never", "click", "always"],
+            "description": "Whether apps load content served by other sites, such as pictures in search results or a video player from another site: never, only after the account asks for it each time, or always. Loading it tells that site the account's address. Absent, or an unknown value, means click. Content an app serves itself, including through its own proxy, is not covered."
+          },
           "searchDisabledEngines": {
             "type": "array",
             "maxLength": 500,

@@ -31,13 +31,20 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals }) 
   const indexable = read.restricted !== true && read.search.indexable;
   // The viewer's follow and friendship with this member, for the header's actions; none signed out or on their own.
   const member = locals.member;
-  const relations =
+  const [relations, preferences] = await Promise.all([
     member === undefined || member.did === read.profile.did
       ? null
       : // No answer leaves the actions out, never the page.
-        await services()
+        services()
           .accounts.relationship(member.token, read.profile.did, locals.deadline)
-          .catch(() => null);
+          .catch(() => null),
+    // When another site's player in an embed card loads for this viewer; a visitor, or no answer, clicks first.
+    member === undefined || !read.cards.some((card) => card.kind === "embed")
+      ? null
+      : services()
+          .accounts.preferences(member.token, locals.deadline)
+          .catch(() => null),
+  ]);
   locals.searchVisible = indexable;
   return {
     profile: read.profile,
@@ -45,6 +52,7 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals }) 
     cards: read.cards,
     restricted: read.restricted === true,
     signedIn: locals.member !== undefined,
+    externalContent: preferences?.ok === true ? preferences.preferences.externalContent : "click",
     relations: relations?.ok
       ? { follow: relations.follow, friend: relations.friend, blocked: relations.blocked, muted: relations.muted }
       : null,

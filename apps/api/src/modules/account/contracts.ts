@@ -4,11 +4,10 @@
 import type { Did } from "../../domains/identity/index.ts";
 
 /**
- * `no_session`: no live session. `sign_in_again`: the session started more than a day ago (Better Auth's `freshAge`,
- * which its `deleteUser` requires without a password). `failed`: a step of the erasure did not finish
- * (domains/account/erasure.ts); nothing that remains is lost by trying again.
+ * `no_session`: no live session. `failed`: a step of the erasure did not finish (domains/account/erasure.ts); nothing
+ * that remains is lost by trying again.
  */
-export type DeleteOutcome = "ok" | "no_session" | "sign_in_again" | "failed";
+export type DeleteOutcome = "ok" | "no_session" | "failed";
 
 /**
  * Deletes every record Unset wrote on the member's own PDS, the requests and notices in others' inboxes included
@@ -17,6 +16,9 @@ export type DeleteOutcome = "ok" | "no_session" | "sign_in_again" | "failed";
 export type MemberRecordsPort = (did: Did) => Promise<"ok" | "session_ended" | "failed">;
 
 export type AccountsPort = {
-  /** Deletes the account the session belongs to, and everything unset.sh keeps about its member. */
+  /**
+   * Deletes the account the session belongs to, and everything unset.sh keeps about its member. It checks no
+   * confirmation itself: its one caller, the account route, passes `PasskeysPort.gate` first.
+   */
   delete(headers: Headers): Promise<DeleteOutcome>;
 };

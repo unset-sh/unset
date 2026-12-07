@@ -16,6 +16,8 @@ import {
   searchWeb,
 } from "#lib/server/search.ts";
 import type { PageServerLoad } from "./$types";
+import type { Preferences } from "#lib/server/accounts/index.ts";
+import { remoteSearchImage, SHOW_PICTURES } from "#lib/components/search/media-path.ts";
 
 // These are SearXNG-signed /image paths validated by API, not arbitrary fetch URLs.
 const mediaPath = (path: string) => `${resolve("/(app)/search/media")}?${new URLSearchParams({ path })}`;
@@ -38,6 +40,8 @@ export const load: PageServerLoad = async ({ url, locals, cookies }) => {
     filterError: null as string | null,
     defaultEngines: [] as string[],
     savedFilters: { ...NEUTRAL_SEARCH_FILTERS },
+    /** Pictures from the sites that host them: the member's choice, and whether this page shows them. */
+    pictures: { choice: "never" as Preferences["externalContent"], shown: false },
   };
   if (locals.member === undefined) return { ...state, results: null, error: null };
   const preferences = await searchPreferences(locals.member, locals.deadline, cookies);
@@ -49,6 +53,9 @@ export const load: PageServerLoad = async ({ url, locals, cookies }) => {
     };
   const effectiveUrl = new URL(url);
   const saved = preferences.preferences;
+  // A page that may show pictures from their sites admits them before any are shown, so the client's own navigation
+  // to the next results page, which keeps this document and its policy, can show them too.
+  locals.remotePictures = saved.externalContent !== "never";
   for (const [name, value] of Object.entries({
     category: saved.searchCategory,
     language: saved.searchLanguage,
@@ -103,14 +110,28 @@ export const load: PageServerLoad = async ({ url, locals, cookies }) => {
   }
   const found = await searchWeb(locals.member, locals.deadline, cookies, query, page, category, parsed.filters);
   if (!found.ok) return { ...filtered, results: null, error: messageOf(found.code) };
-  return {
-    ...filtered,
-    results: found.results.map(({ thumbnailProxy, previewProxy, ...result }, index) => ({
+  // A picture the proxy cannot serve loads from its own site only as the member chose; it never sends this page.
+  const choice = saved.externalContent;
+  const shown = choice === "always" || (choice === "click" && url.searchParams.get(SHOW_PICTURES) === "show");
+  const remote = (address: string | undefined) => (shown ? remoteSearchImage(address) : undefined);
+  const results = found.results.map(({ thumbnailProxy, previewProxy, ...result }, index) => {
+    const thumbnail = capabilities.media && thumbnailProxy !== undefined ? mediaPath(thumbnailProxy) : undefined;
+    const preview = capabilities.media && previewProxy !== undefined ? mediaPath(previewProxy) : undefined;
+    const thumbnailRemote = thumbnail === undefined ? remote(result.thumbnailUrl) : undefined;
+    const previewRemote = preview === undefined ? remote(result.imageUrl) : undefined;
+    return {
       ...result,
       id: `${index}:${result.url}:${result.imageUrl ?? ""}`,
-      ...(!capabilities.media || thumbnailProxy === undefined ? {} : { thumbnailPath: mediaPath(thumbnailProxy) }),
-      ...(!capabilities.media || previewProxy === undefined ? {} : { previewPath: mediaPath(previewProxy) }),
-    })),
+      ...(thumbnail === undefined ? {} : { thumbnailPath: thumbnail }),
+      ...(preview === undefined ? {} : { previewPath: preview }),
+      ...(thumbnailRemote === undefined ? {} : { thumbnailRemote }),
+      ...(previewRemote === undefined ? {} : { previewRemote }),
+    };
+  });
+  return {
+    ...filtered,
+    pictures: { choice, shown },
+    results,
     partial: found.partial,
     error: null,
   };

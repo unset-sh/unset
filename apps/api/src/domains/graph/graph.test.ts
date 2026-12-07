@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { fromJson, sh } from "@unset-sh/lexicons";
 import type { Did } from "../identity/index.ts";
-import { createGraph, type GraphPorts } from "./graph.ts";
+import { CHOSEN_LIMIT, createGraph, type GraphPorts } from "./graph.ts";
 import friendshipFixtures from "./fixtures/friendship-v1.json";
 
 const A = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
@@ -206,12 +206,26 @@ describe("friendships", () => {
     expect(await graph.side(A, B, "friend")).toEqual({ ok: true, value: "pending" });
   });
 
-  test("the people chosen are replaced as a whole, never the member", async () => {
+  test("people are chosen and dropped one at a time, so changes at once keep each other; never the member", async () => {
     const { graph } = world();
-    await graph.choose(A, [B, A]);
+    expect(await graph.choose(A, A, true)).toEqual({ ok: false, failure: "self" });
+    await Promise.all([graph.choose(A, B, true), graph.choose(A, C, true)]);
+    expect(await graph.chosen(A)).toEqual({ ok: true, value: [B, C] });
+    await Promise.all([graph.choose(A, C, false), graph.choose(A, C, false)]);
     expect(await graph.chosen(A)).toEqual({ ok: true, value: [B] });
-    await graph.choose(A, []);
-    expect(await graph.chosen(A)).toEqual({ ok: true, value: [] });
+  });
+
+  test("no one blocked is chosen, and at most CHOSEN_LIMIT people are", async () => {
+    const { graph, list } = world();
+    await graph.block(A, B);
+    expect(await graph.choose(A, B, true)).toEqual({ ok: false, failure: "blocked" });
+    const chosen = list(A, "sh.unset.space.chosen");
+    for (let at = 0; at < CHOSEN_LIMIT; at += 1) chosen.add(`did:plc:${String(at).padStart(24, "0")}`);
+    expect(await graph.choose(A, C, true)).toEqual({ ok: false, failure: "chosen_full" });
+    expect((await graph.choose(A, `did:plc:${"0".repeat(24)}` as Did, true)).ok).toBe(true);
+    expect((await graph.choose(A, `did:plc:${"0".repeat(24)}` as Did, false)).ok).toBe(true);
+    expect((await graph.choose(A, C, true)).ok).toBe(true);
+    expect(chosen.size).toBe(CHOSEN_LIMIT);
   });
 });
 
@@ -348,6 +362,26 @@ describe("blocks and mutes", () => {
     expect(repo.has(`${A} sh.unset.graph.follow ${B}`)).toBe(false);
     prefer(false);
     await graph.publish(A);
+    expect(repo.size).toBe(0);
+  });
+
+  test("a public list whose clear failed is cleared on the next reconcile", async () => {
+    const { graph, own, repo, ports } = world();
+    const prefer = (on: boolean) =>
+      own.set(`${A} sh.unset.actor.preferences self`, { publicFollows: on, publicFriends: on });
+    await graph.ask(A, B, "follow");
+    prefer(true);
+    await graph.publish(A);
+    expect(repo.size).toBe(1);
+    const published = ports.published as { remove: NonNullable<typeof ports.published>["remove"] };
+    const remove = published.remove;
+    published.remove = async () => ({ ok: false, failure: "pds_unreachable" });
+    prefer(false);
+    expect(await graph.publish(A)).toEqual({ ok: false, failure: "pds_unreachable" });
+    expect(await graph.reconcile(A)).toEqual({ ok: false, failure: "pds_unreachable" });
+    expect(repo.size).toBe(1);
+    published.remove = remove;
+    expect((await graph.reconcile(A)).ok).toBe(true);
     expect(repo.size).toBe(0);
   });
 

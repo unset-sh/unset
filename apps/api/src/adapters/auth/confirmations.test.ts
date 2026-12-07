@@ -44,7 +44,15 @@ function world(options: { email?: string; app?: "proven" | "started"; signedInS?
     }),
   } as unknown as Auth;
   let failures = 0;
+  const spent = new Map<string, number>();
   const attempts = {
+    spend: async (key: string, limit: number) => {
+      const used = spent.get(key) ?? 0;
+      if (used >= limit) return false;
+      spent.set(key, used + 1);
+      return true;
+    },
+    refund: async (key: string) => void spent.set(key, Math.max(0, (spent.get(key) ?? 0) - 1)),
     reserve: async (_userId: string, limit: number) => failures < limit && ++failures > 0,
     release: async () => void (failures = Math.max(0, failures - 1)),
     clear: async () => void (failures = 0),
@@ -66,7 +74,7 @@ function world(options: { email?: string; app?: "proven" | "started"; signedInS?
   );
   const lastCode = () => /\b([0-9]{6})\b/.exec(sent.at(-1)?.subject ?? "")?.[1] ?? "";
   const state = async () => (await confirmationState(auth, new Headers())).state;
-  return { auth, confirmations, kept, user, sent, lastCode, state };
+  return { auth, confirmations, kept, user, sent, lastCode, state, spent };
 }
 
 const h = new Headers();
@@ -103,6 +111,52 @@ describe("confirming by email", () => {
     for (const row of kept.values()) row.expiresAt = new Date(row.expiresAt.getTime() - 61_000);
     expect(await confirmations.sendCode(h)).toBe("sent");
     expect(sent).toHaveLength(2);
+  });
+
+  test("an address gets five codes a day for each feature, whichever account asks", async () => {
+    const { confirmations, kept, sent, spent } = world({ email: "Me@Example.com" });
+    const later = () => {
+      for (const row of kept.values()) row.expiresAt = new Date(row.expiresAt.getTime() - 61_000);
+    };
+    for (let i = 0; i < 5; i++) {
+      expect(await confirmations.sendCode(h)).toBe("sent");
+      later();
+    }
+    expect(await confirmations.sendCode(h)).toBe("daily_limit");
+    expect(sent).toHaveLength(5);
+    const other = world({ email: " me@example.COM", signedInS: 1 });
+    for (const [key, used] of spent) other.spent.set(key, used);
+    expect(await other.confirmations.sendCode(h)).toBe("daily_limit");
+    const setup = world({ signedInS: 1 });
+    for (const [key, used] of spent) setup.spent.set(key, used);
+    expect(await setup.confirmations.startEmail(h, "me@example.com")).toBe("sent");
+    for (const key of setup.spent.keys()) expect(key).not.toContain("example");
+  });
+
+  test("a Gmail inbox counts once however its address is written", async () => {
+    const first = world({ email: "Me.Name+one@gmail.com" });
+    const later = () => {
+      for (const row of first.kept.values()) row.expiresAt = new Date(row.expiresAt.getTime() - 61_000);
+    };
+    for (let i = 0; i < 5; i++) {
+      expect(await first.confirmations.sendCode(h)).toBe("sent");
+      later();
+    }
+    for (const email of ["mename@googlemail.com", "m.e.n.a.m.e+two@GMAIL.com"]) {
+      const other = world({ email, signedInS: 1 });
+      for (const [key, used] of first.spent) other.spent.set(key, used);
+      expect(await other.confirmations.sendCode(h)).toBe("daily_limit");
+    }
+    const elsewhere = world({ email: "me.name+one@example.com", signedInS: 1 });
+    for (const [key, used] of first.spent) elsewhere.spent.set(key, used);
+    expect(await elsewhere.confirmations.sendCode(h)).toBe("sent");
+  });
+
+  test("a send refused as too soon is not counted against the day", async () => {
+    const { confirmations, spent } = world({ email: "me@example.com" });
+    expect(await confirmations.sendCode(h)).toBe("sent");
+    for (let i = 0; i < 10; i++) expect(await confirmations.sendCode(h)).toBe("too_soon");
+    expect([...spent.values()]).toEqual([1]);
   });
 
   test("no proven address: nothing is sent", async () => {

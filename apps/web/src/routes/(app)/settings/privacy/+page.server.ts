@@ -19,6 +19,8 @@ const AUDIENCES: ReadonlySet<string> = new Set<Visibility>(["public", "followers
 
 const FRIEND_REQUESTS: ReadonlySet<string> = new Set(["anyone", "followers", "nobody"]);
 
+const EXTERNAL_CONTENT: ReadonlySet<string> = new Set(["never", "click", "always"]);
+
 const NAMED_PEOPLE = 50;
 
 export const load: PageServerLoad = async ({ locals, cookies }) => {
@@ -71,6 +73,7 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
     lists,
     listsError,
     connections,
+    externalContent: preferences?.ok === true ? preferences.preferences.externalContent : null,
     people,
     error: read.ok ? null : shown(read, cookies),
     search: search.ok ? search.choices : null,
@@ -79,12 +82,19 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
   };
 };
 
-/** Replaces the people picked, from the current list and one change; the page shows the outcome. */
-async function choose(locals: App.Locals, cookies: Cookies, change: (current: readonly string[]) => string[]) {
-  const member = memberOf(locals);
-  const current = await services().accounts.chosen(member.token, locals.deadline);
-  if (!current.ok) return fail(ERROR_CODES[current.code].status, { chosenError: shown(current, cookies) });
-  const saved = await services().accounts.setChosen(member.token, change(current.members), locals.deadline);
+/**
+ * The fields the member changed: each form field carries the value it was rendered with as `<name>Was`, so a tab left
+ * open while another saved sends only what was edited in it and cannot put back a setting it did not touch.
+ */
+function edited<T extends Record<string, string>>(form: FormData, fields: T): Partial<T> {
+  return Object.fromEntries(
+    Object.entries(fields).filter(([name, value]) => form.get(`${name}Was`) !== value),
+  ) as Partial<T>;
+}
+
+/** Adds or takes off one person picked; the page shows the outcome. */
+async function choose(locals: App.Locals, cookies: Cookies, did: string, on: boolean) {
+  const saved = await services().accounts.setChosen(memberOf(locals).token, did, on, locals.deadline);
   if (!saved.ok) return fail(ERROR_CODES[saved.code].status, { chosenError: shown(saved, cookies) });
   return { chosenSaved: true };
 }
@@ -103,13 +113,12 @@ export const actions: Actions = {
     if (!found.ok && found.code !== "http.not_found")
       return fail(ERROR_CODES[found.code].status, { chosenError: shown(found, cookies) });
     if (!found.ok) return fail(404, { chosenError: `No account was found for ${actor}.` });
-    const did = found.did;
-    return choose(locals, cookies, (current) => [...new Set([...current, did])]);
+    return choose(locals, cookies, found.did, true);
   },
   removeChosen: async ({ request, locals, cookies }) => {
     const did = single(await request.formData(), "did");
     if (did === null || !did.startsWith("did:")) return fail(400, { chosenError: messageOf("http.bad_request") });
-    return choose(locals, cookies, (current) => current.filter((each) => each !== did));
+    return choose(locals, cookies, did, false);
   },
   /** Who may send a friend request, and who sees the follower count. */
   connections: async ({ request, locals, cookies }) => {
@@ -118,16 +127,25 @@ export const actions: Actions = {
     const followerCount = single(form, "followerCount");
     if (!FRIEND_REQUESTS.has(friendRequests ?? "") || !AUDIENCES.has(followerCount ?? ""))
       return fail(400, { connectionsError: messageOf("profile.invalid") });
-    const saved = await services().accounts.setPreferences(
-      memberOf(locals).token,
-      {
-        friendRequests: friendRequests as Preferences["friendRequests"],
-        followerCount: followerCount as Preferences["followerCount"],
-      },
-      locals.deadline,
-    );
+    const edit: Partial<Preferences> = edited(form, {
+      friendRequests: friendRequests as Preferences["friendRequests"],
+      followerCount: followerCount as Preferences["followerCount"],
+    });
+    if (Object.keys(edit).length === 0) return { connectionsSaved: true };
+    const saved = await services().accounts.setPreferences(memberOf(locals).token, edit, locals.deadline);
     if (!saved.ok) return fail(ERROR_CODES[saved.code].status, { connectionsError: shown(saved, cookies) });
     return { connectionsSaved: true };
+  },
+  /** Whether content another site serves, such as search pictures, loads at once, on a click, or never. */
+  external: async ({ request, locals, cookies }) => {
+    const form = await request.formData();
+    const externalContent = single(form, "externalContent");
+    if (!EXTERNAL_CONTENT.has(externalContent ?? "")) return fail(400, { externalError: messageOf("profile.invalid") });
+    const edit = edited(form, { externalContent: externalContent as Preferences["externalContent"] });
+    if (Object.keys(edit).length === 0) return { externalSaved: true };
+    const saved = await services().accounts.setPreferences(memberOf(locals).token, edit, locals.deadline);
+    if (!saved.ok) return fail(ERROR_CODES[saved.code].status, { externalError: shown(saved, cookies) });
+    return { externalSaved: true };
   },
   visibility: async ({ request, locals, cookies }) => {
     const member = memberOf(locals);
@@ -136,14 +154,18 @@ export const actions: Actions = {
     if (chosen === null || !AUDIENCES.has(chosen)) return fail(400, { error: messageOf("profile.invalid") });
     const saved = await services().accounts.setVisibility(member.token, chosen as Visibility, locals.deadline);
     if (!saved.ok) return fail(ERROR_CODES[saved.code].status, { error: shown(saved, cookies) });
-    // The form sends the opt-ins only when it showed them; unchecked boxes send nothing, so `lists` marks them shown.
-    if (form.has("lists")) {
-      const lists = await services().accounts.setPreferences(
-        member.token,
-        { publicFollows: form.has("publicFollows"), publicFriends: form.has("publicFriends") },
-        locals.deadline,
-      );
-      if (!lists.ok) return fail(ERROR_CODES[lists.code].status, { error: shown(lists, cookies) });
+    // Unchecked boxes send nothing; each box shown sends what it was rendered with, so one not shown is left alone.
+    const boxes = Object.fromEntries(
+      ["publicFollows", "publicFriends"]
+        .filter((name) => form.has(`${name}Was`))
+        .map((name) => [name, String(form.has(name))]),
+    );
+    const lists = Object.fromEntries(
+      Object.entries(edited(form, boxes)).map(([name, on]) => [name, on === "true"]),
+    ) as Partial<Pick<Preferences, "publicFollows" | "publicFriends">>;
+    if (Object.keys(lists).length > 0) {
+      const listsSaved = await services().accounts.setPreferences(member.token, lists, locals.deadline);
+      if (!listsSaved.ok) return fail(ERROR_CODES[listsSaved.code].status, { error: shown(listsSaved, cookies) });
     }
     return { saved: saved.visibility, unmoved: saved.unmoved ?? 0 };
   },

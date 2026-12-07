@@ -493,7 +493,6 @@ describe("the caller's profile", () => {
       ["session_ended", 401],
       ["scope_missing", 403],
       ["conflict", 409],
-      ["record_invalid", 502],
       ["failed", 502],
       ["pds_unreachable", 503],
     ] as const;
@@ -651,7 +650,6 @@ describe("who sees the caller's profile", () => {
       ["session_ended", 401],
       ["scope_missing", 403],
       ["conflict", 409],
-      ["record_invalid", 502],
       ["failed", 502],
       ["pds_unreachable", 503],
       ["authorization_unavailable", 503],
@@ -1359,7 +1357,6 @@ describe("deleting the caller's account", () => {
     for (const [outcome, status, code] of [
       ["ok", 204, undefined],
       ["no_session", 401, "no_session"],
-      ["sign_in_again", 403, "sign_in_again"],
       ["failed", 503, "failed"],
     ] as const) {
       const seen: (string | null)[] = [];
@@ -1411,6 +1408,25 @@ describe("deleting the caller's account", () => {
       expect([response.status, cleared]).toEqual([status, gate === null ? 1 : 0]);
       if (code !== undefined) expect(((await problemOf(response)) as { code: string }).code).toBe(code);
     }
+  });
+
+  test("only the caller's own records are cleared, whatever the request names", async () => {
+    const cleared: Did[] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: { may: async () => "allow" },
+        passkeys: { gate: async () => null },
+        clearRecords: async (did) => {
+          cleared.push(did);
+          return "ok";
+        },
+        accounts: { delete: async () => "ok" },
+      }),
+    );
+    const other = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+    expect((await remove(app, {}, `?records=delete&did=${other}&actor=${other}`)).status).toBe(204);
+    expect(cleared).toEqual([ME]);
   });
 
   test("records=delete clears the member's PDS first, and a failure there deletes nothing", async () => {
@@ -1686,7 +1702,6 @@ describe("route access", () => {
     "PUT /me/legal": { terms: "2026-12-01", privacy: "2026-12-01" },
     "PATCH /me/preferences": { friendRequests: "anyone" },
     "POST /me/inbox/answers": { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", kind: "follow", answer: "approved" },
-    "PUT /me/chosen": { members: [] },
     "POST /reports": { subject: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", reason: "spam" },
     "PUT /me/discoverability": { searchEngines: true, aiSearch: false },
     "PUT /me/plugins/:name": { operations: [] },
@@ -1717,9 +1732,6 @@ describe("route access", () => {
     "POST /chat-door/space-copies": { envelope: "a.b", file: "AAAA", keyCount: 1 },
     "POST /chat-door/space-copies/read": { envelope: "a.b" },
     "POST /chat-door/media/delete": { envelope: "a.b" },
-    "POST /communities": { name: "Hikers", handle: "hikers" },
-    "PUT /communities/:community/members/:member": { role: "member" },
-    "PUT /communities/:community/pages/:store/:rkey": { base: null, cards: [] },
   };
   const call = (app: ReturnType<typeof internalApi>, route: string) => {
     const [method, path] = route.split(" ") as [string, string];
@@ -1730,9 +1742,6 @@ describe("route access", () => {
           .replaceAll(":rkey", "3jzfcijpj2z2a")
           .replaceAll(":actor", "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa")
           .replaceAll(":did", "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa")
-          .replaceAll(":community", "did:plc:cccccccccccccccccccccccc")
-          .replaceAll(":member", "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa")
-          .replaceAll(":store", "members")
           .replaceAll(":kind", "follow")
           .replaceAll(":name", "hello")
           .replace(":file", "bafyfile")}`,
@@ -1823,9 +1832,6 @@ describe("route access", () => {
       const sample = path
         .replace(":actor", "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa")
         .replace(":did", "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa")
-        .replace(":community", "did:plc:cccccccccccccccccccccccc")
-        .replace(":member", "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa")
-        .replace(":store", "members")
         .replace(":kind", "follow")
         .replace(":rkey", "3jzfcijpj2z2i")
         .replace(":file", "bafyfile")
@@ -1837,8 +1843,7 @@ describe("route access", () => {
             ? "?" + new URLSearchParams({ path: "/image?url=https://example.com/a&h=" + "a".repeat(64) })
             : "",
         )
-        .concat(route === "GET /discoverable-profiles" ? "?for=ai-search" : "")
-        .concat(route === "DELETE /communities/:community/pages/:store/:rkey" ? "?base=bafyreicidcid" : "");
+        .concat(route === "GET /discoverable-profiles" ? "?for=ai-search" : "");
       const response = await app.handle(
         new Request(`http://backend${sample}`, {
           method,

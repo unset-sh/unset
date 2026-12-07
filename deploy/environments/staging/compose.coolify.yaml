@@ -52,6 +52,12 @@ networks:
     name: unset-staging_pds
   pds-egress:
     name: unset-staging_pds-egress
+  plugin-store:
+    internal: true
+    name: unset-staging_plugin-store
+  plugins:
+    internal: true
+    name: unset-staging_plugins
   search:
     internal: true
     name: unset-staging_search
@@ -89,9 +95,6 @@ secrets:
   chat_ticket_signing_key:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/chat-ticket-signing-key
     name: unset-staging_chat_ticket_signing_key
-  community_invite_code:
-    environment: COMMUNITY_INVITE_CODE
-    name: unset-staging_community_invite_code
   desec_token:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/desec-token
     name: unset-staging_desec_token
@@ -155,6 +158,18 @@ secrets:
   pg_migrator_password:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/pg-migrator-password
     name: unset-staging_pg_migrator_password
+  plugin_packages_publisher_access_key:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/plugin-packages-publisher-access-key
+    name: unset-staging_plugin_packages_publisher_access_key
+  plugin_packages_publisher_secret_key:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/plugin-packages-publisher-secret-key
+    name: unset-staging_plugin_packages_publisher_secret_key
+  plugin_packages_reader_access_key:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/plugin-packages-reader-access-key
+    name: unset-staging_plugin_packages_reader_access_key
+  plugin_packages_reader_secret_key:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/plugin-packages-reader-secret-key
+    name: unset-staging_plugin_packages_reader_secret_key
   postgres_password:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/postgres-password
     name: unset-staging_postgres_password
@@ -218,7 +233,7 @@ services:
         condition: service_completed_successfully
         required: true
       openfga:
-        condition: service_started
+        condition: service_healthy
         required: true
     environment:
       ATPROTO_OAUTH_KEYSET_FILE: /run/secrets/atproto_oauth_keyset
@@ -231,9 +246,6 @@ services:
       CHAT_MEDIA_URL: http://rustfs:9000
       CHAT_SERVER_URL: http://synapse:8008
       CHAT_TICKET_SIGNING_KEY_FILE: /run/secrets/chat_ticket_signing_key
-      COMMUNITY_HANDLE_DOMAIN: .staging.unset.name
-      COMMUNITY_INVITE_CODE_FILE: /run/secrets/community_invite_code
-      COMMUNITY_PDS_URL: https://staging.unset.ac
       IMAGE_WORKER_CA_FILE: /run/secrets/image_worker_ca
       IMAGE_WORKER_URL: https://image-worker:8090
       INTERNAL_TLS_CERT_FILE: /run/secrets/api_tls_cert
@@ -254,6 +266,11 @@ services:
       PG_SSLMODE: disable
       PG_USER: backend
       PICTURE_CHECK: skip
+      PLUGIN_PACKAGES: af5ca8b18fca12b198705802a65faa4bfb908badfa420eb7316c7376107d0e4e
+      PLUGIN_RUNNER_URL: http://plugin-runner:8080
+      PLUGIN_STORE_ACCESS_KEY_FILE: /run/secrets/plugin_packages_reader_access_key
+      PLUGIN_STORE_SECRET_KEY_FILE: /run/secrets/plugin_packages_reader_secret_key
+      PLUGIN_STORE_URL: http://rustfs:9000
       SEAL_KEYRING_FILE: /run/secrets/seal_keyring
       SEARXNG_URL: http://searxng:8080
       UNSET_COMMIT: ${UNSET_COMMIT:?Set UNSET_COMMIT}
@@ -277,14 +294,14 @@ services:
       egress: null
       images: null
       media-delete: null
+      plugin-store: null
+      plugins: null
       search: null
     pids_limit: 256
     platform: linux/amd64
     read_only: true
     restart: unless-stopped
     secrets:
-      - source: community_invite_code
-        target: /run/secrets/community_invite_code
       - source: pg_backend_password
         target: /run/secrets/pg_backend_password
       - source: pg_backend_auth_password
@@ -317,6 +334,10 @@ services:
         target: /run/secrets/image_worker_ca
       - source: valkey_password
         target: /run/secrets/valkey_password
+      - source: plugin_packages_reader_access_key
+        target: /run/secrets/plugin_packages_reader_access_key
+      - source: plugin_packages_reader_secret_key
+        target: /run/secrets/plugin_packages_reader_secret_key
     security_opt:
       - no-new-privileges:true
     stop_grace_period: 30s
@@ -404,7 +425,7 @@ services:
         condition: service_completed_successfully
         required: true
       openfga:
-        condition: service_started
+        condition: service_healthy
         required: true
     environment:
       ATPROTO_OAUTH_KEYSET_FILE: /run/secrets/atproto_oauth_keyset
@@ -417,9 +438,6 @@ services:
       CHAT_MEDIA_URL: http://rustfs:9000
       CHAT_SERVER_URL: http://synapse:8008
       CHAT_TICKET_SIGNING_KEY_FILE: /run/secrets/chat_ticket_signing_key
-      COMMUNITY_HANDLE_DOMAIN: .staging.unset.name
-      COMMUNITY_INVITE_CODE_FILE: /run/secrets/community_invite_code
-      COMMUNITY_PDS_URL: https://staging.unset.ac
       IMAGE_WORKER_CA_FILE: /run/secrets/image_worker_ca
       IMAGE_WORKER_URL: https://image-worker:8090
       INTERNAL_TLS_CERT_FILE: /run/secrets/api_tls_cert
@@ -440,6 +458,11 @@ services:
       PG_SSLMODE: disable
       PG_USER: backend
       PICTURE_CHECK: skip
+      PLUGIN_PACKAGES: af5ca8b18fca12b198705802a65faa4bfb908badfa420eb7316c7376107d0e4e
+      PLUGIN_RUNNER_URL: http://plugin-runner:8080
+      PLUGIN_STORE_ACCESS_KEY_FILE: /run/secrets/plugin_packages_reader_access_key
+      PLUGIN_STORE_SECRET_KEY_FILE: /run/secrets/plugin_packages_reader_secret_key
+      PLUGIN_STORE_URL: http://rustfs:9000
       SEAL_KEYRING_FILE: /run/secrets/seal_keyring
       SEARXNG_URL: http://searxng:8080
       UNSET_COMMIT: ${UNSET_COMMIT:?Set UNSET_COMMIT}
@@ -466,8 +489,6 @@ services:
     read_only: true
     restart: unless-stopped
     secrets:
-      - source: community_invite_code
-        target: /run/secrets/community_invite_code
       - source: pg_backend_password
         target: /run/secrets/pg_backend_password
       - source: pg_backend_auth_password
@@ -500,6 +521,10 @@ services:
         target: /run/secrets/image_worker_ca
       - source: valkey_password
         target: /run/secrets/valkey_password
+      - source: plugin_packages_reader_access_key
+        target: /run/secrets/plugin_packages_reader_access_key
+      - source: plugin_packages_reader_secret_key
+        target: /run/secrets/plugin_packages_reader_secret_key
     security_opt:
       - no-new-privileges:true
     stop_grace_period: 30s
@@ -652,6 +677,14 @@ services:
       OPENFGA_AUTHN_METHOD: preshared
       OPENFGA_DATASTORE_ENGINE: postgres
       OPENFGA_PLAYGROUND_ENABLED: "false"
+    healthcheck:
+      interval: 10s
+      retries: 6
+      test:
+        - CMD
+        - /usr/local/bin/grpc_health_probe
+        - -addr=127.0.0.1:8081
+      timeout: 5s
     image: openfga/openfga:v1.23.0@sha256:2a1b4ef95f2f27e6d420f11cf14390b4f537e699de8d18b6a07d8b355e11cf02
     logging:
       driver: local
@@ -810,6 +843,7 @@ services:
       pds: null
       pds-egress: null
     pids_limit: 256
+    read_only: true
     restart: unless-stopped
     secrets:
       - source: pds_jwt_secret
@@ -820,12 +854,137 @@ services:
         target: /run/secrets/pds_plc_rotation_key
     security_opt:
       - no-new-privileges:true
+    tmpfs:
+      - /tmp
     user: 1000:1000
     volumes:
       - source: pds-data
         target: /home/node
         type: volume
         volume: {}
+  plugin-hello:
+    cap_drop:
+      - ALL
+    depends_on:
+      plugin-store-account:
+        condition: service_completed_successfully
+        required: true
+    entrypoint:
+      - /usr/local/bin/bun
+      - /etc/plugin-store/publish.ts
+      - /plugin
+    environment:
+      PLUGIN_STORE_ACCESS_KEY_FILE: /run/secrets/plugin_packages_publisher_access_key
+      PLUGIN_STORE_SECRET_KEY_FILE: /run/secrets/plugin_packages_publisher_secret_key
+      PLUGIN_STORE_URL: http://rustfs:9000
+    image: ghcr.io/unset-sh/staging/plugin-hello@sha256:f22993d7233d27d0457583572140ba675f7f88bdaac7e9cc1a42e7c655ddb350
+    logging:
+      driver: local
+      options:
+        max-file: "3"
+        max-size: 10m
+    mem_limit: 128m
+    networks:
+      plugin-store: null
+    pids_limit: 64
+    platform: linux/amd64
+    read_only: true
+    restart: "no"
+    secrets:
+      - source: plugin_packages_publisher_access_key
+        target: /run/secrets/plugin_packages_publisher_access_key
+      - source: plugin_packages_publisher_secret_key
+        target: /run/secrets/plugin_packages_publisher_secret_key
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - bind:
+          create_host_path: true
+        read_only: true
+        source: ./deploy/services/plugin-store/publish.ts
+        target: /etc/plugin-store/publish.ts
+        type: bind
+  plugin-runner:
+    cap_drop:
+      - ALL
+    environment:
+      LISTEN_PORT: "8080"
+      PLUGIN_ISOLATION: workerd
+    image: ghcr.io/unset-sh/staging/plugin-runner@sha256:3822eb69869a2b7dfcc41bfc94bd7c1597f2d5d82904e04dbc730d13ff80c619
+    logging:
+      driver: local
+      options:
+        max-file: "3"
+        max-size: 10m
+    mem_limit: 512m
+    networks:
+      plugins: null
+    pids_limit: 256
+    platform: linux/amd64
+    read_only: true
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+  plugin-store-account:
+    cap_drop:
+      - ALL
+    depends_on:
+      rustfs:
+        condition: service_healthy
+        required: true
+    entrypoint:
+      - /bin/sh
+      - /etc/plugin-store/account.sh
+    image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+    logging:
+      driver: local
+      options:
+        max-file: "3"
+        max-size: 10m
+    mem_limit: 128m
+    networks:
+      plugin-store: null
+    pids_limit: 64
+    read_only: true
+    restart: "no"
+    secrets:
+      - source: rustfs_access_key
+        target: /run/secrets/rustfs_access_key
+      - source: rustfs_secret_key
+        target: /run/secrets/rustfs_secret_key
+      - source: plugin_packages_reader_access_key
+        target: /run/secrets/plugin_packages_reader_access_key
+      - source: plugin_packages_reader_secret_key
+        target: /run/secrets/plugin_packages_reader_secret_key
+      - source: plugin_packages_publisher_access_key
+        target: /run/secrets/plugin_packages_publisher_access_key
+      - source: plugin_packages_publisher_secret_key
+        target: /run/secrets/plugin_packages_publisher_secret_key
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    volumes:
+      - bind:
+          create_host_path: true
+        read_only: true
+        source: ./deploy/services/plugin-store/account.sh
+        target: /etc/plugin-store/account.sh
+        type: bind
+      - bind:
+          create_host_path: true
+        read_only: true
+        source: ./deploy/services/plugin-store/reader-policy.json
+        target: /etc/plugin-store/reader-policy.json
+        type: bind
+      - bind:
+          create_host_path: true
+        read_only: true
+        source: ./deploy/services/plugin-store/publisher-policy.json
+        target: /etc/plugin-store/publisher-policy.json
+        type: bind
   postgres:
     cap_add:
       - CHOWN
@@ -917,6 +1076,7 @@ services:
     mem_limit: 1g
     networks:
       media-delete: null
+      plugin-store: null
       synapse-media: null
     pids_limit: 512
     read_only: true
@@ -1184,6 +1344,9 @@ services:
       pds:
         condition: service_healthy
         required: true
+      tap-data-owner:
+        condition: service_completed_successfully
+        required: true
     environment:
       TAP_COLLECTION_FILTERS: sh.unset.*
       TAP_DATABASE_URL: sqlite:///data/tap.db
@@ -1202,14 +1365,47 @@ services:
       index: null
       pds: null
     pids_limit: 256
+    read_only: true
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    user: 65532:65532
     volumes:
       - source: tap-data
         target: /data
         type: volume
-        volume: {}
+        volume:
+          nocopy: true
+  tap-data-owner:
+    cap_add:
+      - CHOWN
+    cap_drop:
+      - ALL
+    entrypoint:
+      - chown
+      - -R
+      - 65532:65532
+      - /data
+    image: ghcr.io/bluesky-social/indigo/tap@sha256:5e20bfe416d29fcd215ed8bf99f10b2ab825a6de4e5599846dd33967ade2abeb
+    logging:
+      driver: local
+      options:
+        max-file: "3"
+        max-size: 10m
+    network_mode: none
+    read_only: true
+    restart: "no"
+    security_opt:
+      - no-new-privileges:true
+    user: "0:0"
+    volumes:
+      - source: tap-data
+        target: /data
+        type: volume
+        volume:
+          nocopy: true
   traefik:
     cap_drop:
       - ALL
@@ -1219,6 +1415,7 @@ services:
       - --entrypoints.websecure.asdefault=true
       - --entrypoints.websecure.http.tls=true
       - --entrypoints.websecure.http.aliasheadersstrategy=delete
+      - --entrypoints.websecure.forwardedheaders.trustedips=172.21.0.0/16
       - --entrypoints.pdssecure.address=:8444
       - --entrypoints.pdssecure.http.tls=true
       - --entrypoints.pdssecure.http.aliasheadersstrategy=delete

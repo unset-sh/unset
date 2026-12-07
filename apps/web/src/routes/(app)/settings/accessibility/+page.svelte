@@ -1,0 +1,92 @@
+<script lang="ts">
+  // Settings › Accessibility: motion, text size, contrast and a Read aloud button, as a plain form, so it works with no
+  // script. The page the save reloads already follows the new choices: the server names them on the html element.
+  import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
+  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
+  import * as Card from "@unset-sh/ui/components/ui/card/index.js";
+  import * as Field from "@unset-sh/ui/components/ui/field/index.js";
+  import { TEXT_SIZES } from "#lib/accessibility.ts";
+  import type { PageProps } from "./$types";
+
+  let { data, form }: PageProps = $props();
+  const current = $derived(form?.saved ?? data.access);
+</script>
+
+<svelte:head><title>Accessibility · Unset</title></svelte:head>
+
+<Card.Root class="w-full" role="region" aria-labelledby="accessibility-title">
+  <Card.Header>
+    <Card.Title><h2 id="accessibility-title">Accessibility</h2></Card.Title>
+    <Card.Description
+      >Make Unset easier to see, read and use. These choices are saved in this browser and apply to the pages you see
+      signed in.</Card.Description
+    >
+  </Card.Header>
+  <Card.Content>
+    <form method="POST" id="accessibility-form" class="flex flex-col gap-6">
+      <Field.Set>
+        <Field.Legend>Text size</Field.Legend>
+        <Field.Group class="grid gap-3 sm:grid-cols-3">
+          {#each TEXT_SIZES as choice (choice.value)}
+            <Field.Field
+              orientation="horizontal"
+              class="relative rounded-md border p-4 has-checked:border-ring has-checked:bg-accent"
+            >
+              <input
+                type="radio"
+                id="text-{choice.value}"
+                name="textSize"
+                value={choice.value}
+                checked={current.textSize === choice.value}
+              />
+              <Field.Label
+                for="text-{choice.value}"
+                class="flex flex-1 flex-col items-start gap-1 after:absolute after:inset-0 after:content-['']"
+              >
+                <span>{choice.label}</span>
+                <span class="text-xs text-muted-foreground">{choice.hint}</span>
+              </Field.Label>
+            </Field.Field>
+          {/each}
+        </Field.Group>
+      </Field.Set>
+      <Field.Set>
+        <Field.Legend>Seeing and moving</Field.Legend>
+        <Field.Group>
+          <Field.Field orientation="horizontal">
+            <input type="checkbox" id="reduce-motion" name="reduceMotion" checked={current.reduceMotion} />
+            <Field.Content>
+              <Field.Label for="reduce-motion">Reduce motion</Field.Label>
+              <Field.Description
+                >Stop animations and sliding transitions, even if your device allows them.</Field.Description
+              >
+            </Field.Content>
+          </Field.Field>
+          <Field.Field orientation="horizontal">
+            <input type="checkbox" id="more-contrast" name="moreContrast" checked={current.moreContrast} />
+            <Field.Content>
+              <Field.Label for="more-contrast">More contrast</Field.Label>
+              <Field.Description
+                >Draw secondary text and borders darker in light mode, brighter in dark mode.</Field.Description
+              >
+            </Field.Content>
+          </Field.Field>
+          <Field.Field orientation="horizontal">
+            <input type="checkbox" id="read-aloud" name="readAloud" checked={current.readAloud} />
+            <Field.Content>
+              <Field.Label for="read-aloud">Read aloud button</Field.Label>
+              <Field.Description
+                >Add a button to the top bar that reads the page, or the text you select, with a voice on your device.
+                Nothing is sent anywhere. Needs JavaScript.</Field.Description
+              >
+            </Field.Content>
+          </Field.Field>
+        </Field.Group>
+      </Field.Set>
+      {#if form?.error}<Alert.Root variant="destructive"><Alert.Description>{form.error}</Alert.Description></Alert.Root
+        >{/if}
+      {#if form?.saved}<p role="status">Saved.</p>{/if}
+    </form>
+  </Card.Content>
+  <Card.Footer><Button type="submit" form="accessibility-form">Save accessibility</Button></Card.Footer>
+</Card.Root>

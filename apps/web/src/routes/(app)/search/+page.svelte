@@ -1,9 +1,16 @@
+<script lang="ts" module>
+  // A page's policy is fixed when its document loads, so pictures from their sites show only in a document that
+  // admitted them; a search reached by in-app navigation from a page that did not reloads once.
+  const pictureDocument = { admits: false };
+</script>
+
 <script lang="ts">
   import { beforeNavigate, afterNavigate, invalidateAll } from "$app/navigation";
   import { navigating } from "$app/state";
   import { browser } from "$app/env";
   import { resolve } from "$app/paths";
   import { untrack } from "svelte";
+  import { SHOW_PICTURES } from "#lib/components/search/media-path.ts";
   import IconButton from "#lib/components/icon-button.svelte";
   import {
     isSearchCategory,
@@ -37,13 +44,20 @@
       ? "Search the web"
       : `Search ${categoryLabel.toLowerCase()}`,
   );
+  const shownPicture = (result: NonNullable<PageProps["data"]["results"]>[number]) =>
+    Boolean(result.thumbnailPath || result.previewPath || result.thumbnailRemote || result.previewRemote);
+  const picturesOffered = $derived(
+    data.pictures.choice === "click" &&
+      !data.pictures.shown &&
+      (data.results ?? []).some((result) => (result.imageUrl || result.thumbnailUrl) && !shownPicture(result)),
+  );
   const mediaUnavailable = $derived(
     data.results !== null &&
       data.results.length > 0 &&
       data.category === "images" &&
-      (!data.mediaAvailable ||
-        (data.results.some((result) => result.imageUrl || result.thumbnailUrl) &&
-          !data.results.some((result) => result.thumbnailPath || result.previewPath))),
+      !picturesOffered &&
+      (data.results.some((result) => result.imageUrl || result.thumbnailUrl) || !data.mediaAvailable) &&
+      !data.results.some(shownPicture),
   );
   let previous = $state.raw(
     untrack(() =>
@@ -72,6 +86,9 @@
     initiatingControl = document.activeElement;
   });
   afterNavigate(({ type }) => {
+    if (type === "enter") pictureDocument.admits = data.pictures.choice !== "never";
+    else if (!pictureDocument.admits && data.results?.some((result) => result.thumbnailRemote || result.previewRemote))
+      location.reload();
     rememberResults();
     if (!editedWhilePending) draft = data.query;
     if (
@@ -231,6 +248,17 @@
         {@render resultList(previous.results, previous.category)}
       {/if}
     {:else if data.results !== null}
+      {#if picturesOffered}
+        <Alert.Root class="mb-6"
+          ><Alert.Title>Pictures are hidden</Alert.Title><Alert.Description
+            >Showing them loads each picture from the site that hosts it, which sees your address. <Button
+              href={`${href(data.page)}&${SHOW_PICTURES}=show`}
+              variant="outline"
+              size="sm">Show pictures</Button
+            ></Alert.Description
+          ></Alert.Root
+        >
+      {/if}
       {#if mediaUnavailable}
         <Alert.Root class="mb-6"
           ><Alert.Description

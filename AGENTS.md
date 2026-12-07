@@ -77,31 +77,32 @@ The Superpowers plugin, also on for everyone, supplies the process skills. Use t
 `AGENTS.md` is the shared instruction source; each `CLAUDE.md` imports its adjacent `AGENTS.md`. Edit instructions
 with [writing-for-agents](.agents/skills/writing-for-agents/SKILL.md).
 
-| Scope                                                            | Ownership                                                               |
-| ---------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| [apps/web](apps/web/AGENTS.md)                                   | SvelteKit screens, SSR, web sessions and browser/device integrations    |
-| [apps/api](apps/api/AGENTS.md)                                   | Product operations, Elysia contracts, adapters and migrations           |
-| [apps/chat](apps/chat/AGENTS.md)                                 | The chat page on unset.cc: its screens and in-browser encryption        |
-| [apps/chat-door](apps/chat-door/AGENTS.md)                       | unset.cc's sign-in, browser list, lock keys, chat page and count        |
-| [apps/chat-server-policy](apps/chat-server-policy/AGENTS.md)     | The Synapse image, its encrypted-DM room policy and ticket sign-in      |
-| [apps/image-worker](apps/image-worker/AGENTS.md)                 | Decoding uploaded pictures into library WebP, apart from every secret   |
-| [apps/indexer](apps/indexer/AGENTS.md)                           | The AppView's index of members' public records, fed by Tap              |
-| [apps/plugin-runner](apps/plugin-runner/AGENTS.md)               | Running plugin calls in locked-down containers; holds the Docker socket |
-| [packages/authz](packages/authz/AGENTS.md)                       | OpenFGA model and `may()`                                               |
-| [packages/avatar](packages/avatar/AGENTS.md)                     | Generated `ascii-framed-v1` avatar from a DID                           |
-| [packages/card-grid](packages/card-grid/AGENTS.md)               | Card board columns and per-kind card size limits                        |
-| [packages/chat-envelope](packages/chat-envelope/AGENTS.md)       | Signed, single-use envelopes between the chat services                  |
-| [packages/db](packages/db/AGENTS.md)                             | Shared Drizzle schema and database helpers                              |
-| [packages/lex](packages/lex/AGENTS.md)                           | `sh.unset.*` schemas and generated AT Protocol code                     |
-| [packages/picture-metadata](packages/picture-metadata/AGENTS.md) | Stripping a picture's metadata on the device before upload              |
-| [packages/brand](packages/brand/AGENTS.md)                       | Visual contract, assets, guide and component gallery                    |
-| [packages/rendering](packages/rendering/AGENTS.md)               | Deterministic images and embeds                                         |
-| [packages/seal](packages/seal/AGENTS.md)                         | Sealing stored secrets to their column and row                          |
-| [packages/server-kit](packages/server-kit/AGENTS.md)             | Config loader and structured logger the API and web share               |
-| [packages/ui](packages/ui/AGENTS.md)                             | The shadcn-svelte components web and chat share, pinned to brand        |
-| [deploy](deploy/AGENTS.md)                                       | Services, environment topology and rollout                              |
-| [.github/workflows](.github/workflows/AGENTS.md)                 | Project CI callers; shared implementation belongs to tooling            |
-| [.agents](.agents/AGENTS.md)                                     | Skills, specialists, MCP setup and pinned sources                       |
+| Scope                                                            | Ownership                                                             |
+| ---------------------------------------------------------------- | --------------------------------------------------------------------- |
+| [apps/web](apps/web/AGENTS.md)                                   | SvelteKit screens, SSR, web sessions and browser/device integrations  |
+| [apps/api](apps/api/AGENTS.md)                                   | Product operations, Elysia contracts, adapters and migrations         |
+| [apps/chat](apps/chat/AGENTS.md)                                 | The chat page on unset.cc: its screens and in-browser encryption      |
+| [apps/chat-door](apps/chat-door/AGENTS.md)                       | unset.cc's sign-in, browser list, lock keys, chat page and count      |
+| [apps/chat-server-policy](apps/chat-server-policy/AGENTS.md)     | The Synapse image, its encrypted-DM room policy and ticket sign-in    |
+| [apps/image-worker](apps/image-worker/AGENTS.md)                 | Decoding uploaded pictures into library WebP, apart from every secret |
+| [apps/indexer](apps/indexer/AGENTS.md)                           | The AppView's index of members' public records, fed by Tap            |
+| [apps/plugin-runner](apps/plugin-runner/AGENTS.md)               | Running plugin calls in workerd isolates                              |
+| [packages/authz](packages/authz/AGENTS.md)                       | OpenFGA model and `may()`                                             |
+| [packages/avatar](packages/avatar/AGENTS.md)                     | Generated `ascii-framed-v1` avatar from a DID                         |
+| [packages/card-grid](packages/card-grid/AGENTS.md)               | Card board columns and per-kind card size limits                      |
+| [packages/chat-envelope](packages/chat-envelope/AGENTS.md)       | Signed, single-use envelopes between the chat services                |
+| [packages/db](packages/db/AGENTS.md)                             | Shared Drizzle schema and database helpers                            |
+| [packages/lex](packages/lex/AGENTS.md)                           | `sh.unset.*` schemas and generated AT Protocol code                   |
+| [packages/picture-metadata](packages/picture-metadata/AGENTS.md) | Stripping a picture's metadata on the device before upload            |
+| [packages/plugin-sdk](packages/plugin-sdk/AGENTS.md)             | What a plugin's backend is given, and how a run ends                  |
+| [packages/brand](packages/brand/AGENTS.md)                       | Visual contract, assets, guide and component gallery                  |
+| [packages/rendering](packages/rendering/AGENTS.md)               | Deterministic images and embeds                                       |
+| [packages/seal](packages/seal/AGENTS.md)                         | Sealing stored secrets to their column and row                        |
+| [packages/server-kit](packages/server-kit/AGENTS.md)             | Config loader and structured logger the API and web share             |
+| [packages/ui](packages/ui/AGENTS.md)                             | The shadcn-svelte components web and chat share, pinned to brand      |
+| [deploy](deploy/AGENTS.md)                                       | Services, environment topology and rollout                            |
+| [.github/workflows](.github/workflows/AGENTS.md)                 | Project CI callers; shared implementation belongs to tooling          |
+| [.agents](.agents/AGENTS.md)                                     | Skills, specialists, MCP setup and pinned sources                     |
 
 Worker and mobile apps are planned. Create a folder with its first real responsibility. PDS image
 customization, shared automation and organisation policy have other owners; identify cross-repository

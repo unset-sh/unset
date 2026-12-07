@@ -18,17 +18,20 @@
   "ignoreBinaries": ["openssl", "server.ts"],
   // SvelteKit generates ./$types beside each route (`svelte-kit sync`); `#kit/handler` and `#kit/manifest` are web's
   // build output (apps/web/package.json imports). Neither exists in a checkout that has not run the build.
-  "ignoreUnresolved": ["\\./\\$types", "^#kit/"],
+  // `../plugin/backend.js` is the plugin's module, which exists only in the isolate the runner's workerd host loads
+  // (apps/plugin-runner/src/workerd/entry.js).
+  "ignoreUnresolved": ["\\./\\$types", "^#kit/", "^\\.\\./plugin/backend\\.js$"],
   "workspaces": {
     ".": {
       "entry": [
         "scripts/**/*.ts",
         // The staging compose file mounts it as the OpenFGA store bootstrap command.
         "deploy/services/openfga/create-store.ts",
+        // Each plugin's one-shot staging service runs it to publish its package (deploy/services/plugin-store).
+        "deploy/services/plugin-store/publish.ts",
         // The chat browser stack's compose file mounts it as its PDS setup command (pds-setup).
         "deploy/environments/chatbrowser/pds-accounts.ts",
-        // Copied into each plugin's image (apps/plugin-hello/Dockerfile) and run there as /core/run.js and its backend.
-        "packages/plugin-sdk/run.js",
+        // Copied into the Hello plugin's image (apps/plugin-hello/Dockerfile) and run there as its backend.
         "apps/plugin-hello/backend.js",
       ],
     },
@@ -58,8 +61,9 @@
       "entry": ["src/**/*.test.ts", "test/**/*.test.ts"],
     },
     "apps/plugin-runner": {
-      // Built into the test plugins' images (src/sandbox.test.ts) and run there, not imported.
-      "entry": ["src/**/*.test.ts", "src/fixtures/*/backend.js"],
+      // Built into the test plugins' images (src/sandbox.test.ts) and run there, not imported; the workerd
+      // modules are read as text by src/workerd.ts and run inside workerd.
+      "entry": ["src/**/*.test.ts", "src/fixtures/*/backend.js", "src/workerd/*.js"],
     },
     "apps/image-worker": {
       "entry": ["src/job.ts", "src/**/*.test.ts"],

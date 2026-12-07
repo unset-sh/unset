@@ -36,7 +36,12 @@ import { MAIN_PAGE } from "./domains/profile/visibility.ts";
 import { createPublicProfiles } from "./adapters/atproto/public-profile.ts";
 import { createAppviewIndex } from "./adapters/postgres/appview-index.ts";
 import { createMembers } from "./adapters/postgres/members.ts";
-import { createPreferences, PREFERENCES_COLLECTION, PREFERENCES_KEY } from "./domains/profile/preferences.ts";
+import {
+  createPreferences,
+  lockedPreferences,
+  PREFERENCES_COLLECTION,
+  PREFERENCES_KEY,
+} from "./domains/profile/preferences.ts";
 import {
   createAccounts,
   createAuth,
@@ -68,13 +73,10 @@ import { createMediaBucket } from "./adapters/media-bucket/index.ts";
 import { createImageConverter } from "./adapters/image-worker/index.ts";
 import { createOpenFgaAuthz } from "./adapters/openfga/index.ts";
 import { createPluginRunner } from "./adapters/plugin-runner/index.ts";
-import { createPluginCatalog } from "./adapters/plugin-runner/catalog.ts";
+import { createPackageStore, MAX_FILE as MAX_PACKAGE_FILE } from "./adapters/plugin-store/index.ts";
+import { createPluginCatalog } from "./adapters/plugin-store/catalog.ts";
 import { createPluginInstallations } from "./adapters/postgres/plugin-installations.ts";
 import { createPlugins } from "./domains/plugins/index.ts";
-import { createCommunityHost } from "./adapters/atproto/community-host.ts";
-import { createCommunityAccounts } from "./adapters/postgres/community-accounts.ts";
-import { createCommunities } from "./domains/community/community.ts";
-import { sh } from "@unset-sh/lexicons";
 import { connectionOf } from "./adapters/postgres/config.ts";
 import { ping } from "@unset-sh/db";
 import { LockNamespace, withAdvisoryLock } from "./adapters/postgres/lock.ts";
@@ -125,7 +127,7 @@ import {
   type WebSearchPort,
 } from "./modules/search/contracts.ts";
 import { personOf } from "./domains/profile/people.ts";
-import { serve } from "./server/serve.ts";
+import { serve, servePluginCalls } from "./server/serve.ts";
 import { createAtprotoRuntime } from "./server/atproto-runtime.ts";
 import { startCleanup } from "./server/cleanup.ts";
 import { bootOrExit, ConfigError, exitOnConfigError } from "@unset-sh/server-kit";
@@ -177,7 +179,6 @@ const {
   client,
   oauthClientMetadata,
   pdsCall,
-  sealer,
 } = await createAtprotoRuntime(config, pool, lockPool, log).catch(exitOnConfigError);
 const grant = createGrant({
   client,
@@ -194,7 +195,6 @@ const {
   authorizer,
   facts,
   plugins: pluginProjection,
-  communities: communityFacts,
 } = createOpenFgaAuthz({
   url: config.OPENFGA_URL,
   storeId: config.OPENFGA_STORE_ID,
@@ -660,25 +660,28 @@ const chat = createChat({
       ? async () => null
       : createChatCount({ origin: doorCount, fetch: doorFetch, sign: ticketSigner }),
 });
-const pluginRunner =
-  config.PLUGIN_RUNNER_URL === undefined
-    ? undefined
-    : createPluginRunner({
-        url: config.PLUGIN_RUNNER_URL,
-        timeoutMs: 10_000,
-        fetch: guardedFetch(guard, internalPolicy("plugin-runner", [new URL(config.PLUGIN_RUNNER_URL).origin]), {
-          timeoutMs: 10_000,
-          maxBytes: 1 << 20,
+// Plugins run in the plugin runner, from packages in RustFS read with the API's read-only key; all of it or none.
+const pluginStore =
+  config.PLUGIN_STORE_URL && config.PLUGIN_STORE_ACCESS_KEY && config.PLUGIN_STORE_SECRET_KEY
+    ? createPackageStore({
+        endpoint: new URL(config.PLUGIN_STORE_URL).origin,
+        accessKeyId: config.PLUGIN_STORE_ACCESS_KEY,
+        secretAccessKey: config.PLUGIN_STORE_SECRET_KEY,
+        fetch: guardedFetch(guard, internalPolicy("plugin-store", [new URL(config.PLUGIN_STORE_URL).origin]), {
+          timeoutMs: 5_000,
+          maxBytes: MAX_PACKAGE_FILE,
         }),
-      });
+      })
+    : undefined;
 const plugins =
-  pluginRunner === undefined
+  config.PLUGIN_RUNNER_URL === undefined || pluginStore === undefined
     ? undefined
     : createPlugins({
-        catalog: createPluginCatalog(pluginRunner, config.PLUGIN_IMAGES, log),
+        catalog: createPluginCatalog(pluginStore, config.PLUGIN_PACKAGES, log),
+        packages: pluginStore,
         store: createPluginInstallations(pool),
         projection: pluginProjection,
-        runner: pluginRunner,
+        runner: createPluginRunner({ url: config.PLUGIN_RUNNER_URL, timeoutMs: 10_000 }),
         authorizer,
         core: {
           // The public name, the same any member reads; the broker has already checked the member may read it.
@@ -690,6 +693,8 @@ const plugins =
           },
         },
       });
+// The runner's calls to Core, admitted by run token on their own listener.
+const pluginCalls = plugins === undefined ? undefined : servePluginCalls(plugins, config.PLUGIN_CALLS_PORT, log, tls);
 const noteCleanup = startCleanup({
   sweep: (options) => notificationStore.sweep(options),
   log,
@@ -712,35 +717,6 @@ const sessionCleanup = startCleanup({
   events: { done: "session.sweep_done", failed: "session.sweep_failed" },
   timeoutMs: 60_000,
 });
-// Communities' own accounts, on the community PDS (docs/protocol/community.md); none configured, none can be founded.
-const communities =
-  config.COMMUNITY_PDS_URL === undefined ||
-  config.COMMUNITY_HANDLE_DOMAIN === undefined ||
-  config.COMMUNITY_INVITE_CODE === undefined
-    ? undefined
-    : createCommunities({
-        host: createCommunityHost({
-          service: new URL(config.COMMUNITY_PDS_URL),
-          inviteCode: config.COMMUNITY_INVITE_CODE.reveal().trim(),
-          fetch: libraryFetch(guard),
-          accounts: createCommunityAccounts(pool, sealer),
-          log,
-        }),
-        facts: communityFacts,
-        authorizer,
-        serialise: (community, fn) => withAdvisoryLock({ pool: lockPool, log }, LockNamespace.community, community, fn),
-        handleDomain: config.COMMUNITY_HANDLE_DOMAIN,
-        memberPages: async (viewer, community) => {
-          const read = await spaceReader.list(
-            viewer,
-            `at:space/${community}/${sh.unset.space.community.$nsid}/main`,
-            community,
-            sh.unset.actor.page.$nsid,
-          );
-          if (read.ok) return read.records.map(({ rkey, value, cid }) => ({ rkey, value, cid: cid ?? null }));
-          return read.reason === "unavailable" ? null : "forbidden";
-        },
-      });
 serve(
   {
     ready,
@@ -795,16 +771,11 @@ serve(
       },
       run: runPageMutation,
     },
-    preferences: {
-      ...memberPreferences,
-      // Turning a public list on or off publishes or clears its copies at once (domains/graph `publish`).
-      edit: async (did, edit) => {
-        const edited = await memberPreferences.edit(did, edit);
-        if (edited.ok && (edit.publicFollows !== undefined || edit.publicFriends !== undefined))
-          await graph.publish(did);
-        return edited;
-      },
-    },
+    preferences: lockedPreferences(
+      memberPreferences,
+      (did, fn) => withAdvisoryLock({ pool: graphLockPool, log }, LockNamespace.graph, did, fn),
+      graph.publish,
+    ),
     privatePages: createPrivatePages(pdsCall),
     privateImages: createPrivateImages(pdsCall),
     pages: {
@@ -846,13 +817,12 @@ serve(
     chat,
     plugins,
     authorizer,
-    communities,
     webOrigin: config.WEB_ORIGIN,
   },
   log,
   { api: config.LISTEN_PORT, probe: config.PROBE_PORT },
   tls,
   async () => {
-    await Promise.all([stateCleanup.stop(), noteCleanup.stop(), sessionCleanup.stop()]);
+    await Promise.all([stateCleanup.stop(), noteCleanup.stop(), sessionCleanup.stop(), pluginCalls?.stop()]);
   },
 );

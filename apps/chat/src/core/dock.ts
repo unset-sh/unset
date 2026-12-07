@@ -26,7 +26,7 @@
 //   shell -> box  unset.dock.log_out                  unset.sh's Log out, before it ends the web session
 
 export const DOCK = "unset.dock.";
-const DID = /^did:[a-z]+:[A-Za-z0-9._:%-]{1,2048}$/;
+export const DID = /^did:[a-z]+:[A-Za-z0-9._:%-]{1,2048}$/;
 
 export type Theme = "light" | "dark" | "system";
 export type DockWindow = "none" | "open" | "minimised";

@@ -81,7 +81,7 @@ describe("withDisplayName", () => {
     });
   });
 
-  test("a stored record another client broke is refused, never written back", () => {
+  test("a stored record another client broke keeps its other fields as they are; only the edit is judged", () => {
     for (const broken of [
       { description: 7 },
       { description: "x".repeat(257) },
@@ -98,7 +98,10 @@ describe("withDisplayName", () => {
       },
       { createdAt: "yesterday" },
     ]) {
-      expect(withDisplayName("Alice", broken, NOW)).toEqual({ ok: false, code: "record_invalid" });
+      expect(withDisplayName("Alice", broken, NOW)).toEqual({
+        ok: true,
+        record: { createdAt: NOW, ...broken, displayName: "Alice", $type: "sh.unset.actor.profile" },
+      });
     }
   });
 });

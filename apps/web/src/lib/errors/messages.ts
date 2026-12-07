@@ -69,6 +69,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "graph.inbox_missing": "This member can't take requests yet. They will once they next open unset.",
   "graph.blocked": "You can't follow this member.",
   "graph.requests_closed": "This member isn't taking friend requests from you.",
+  "graph.chosen_full": "You've chosen as many people as you can. Take someone off to add another.",
   "graph.unavailable": "That could not be done right now. Try again.",
   "report.sign_in_again": "Your sign-in is from before reporting existed. Sign in again, then report.",
   "report.unavailable": "Your report could not be sent right now. Try again.",
@@ -87,7 +88,10 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "security.code_refused": "That code didn't work. Check it and try again.",
   "security.code_expired": "That code has run out. Send another code, or use the newest one.",
   "security.locked": "Too many codes didn't work. Wait 15 minutes, then try again.",
+  "security.busy": "That's a lot of security changes in a short time. Wait a minute, then try again.",
   "security.too_soon": "A code was just sent. Check your email, or ask for a new one in a minute.",
+  "security.daily_limit":
+    "This address has had five codes today, so no more are sent until tomorrow. Use the newest code, or another way to confirm.",
   "security.already_set": "You already have an authenticator app. Remove it first to connect another.",
   "security.method_missing": "That way to confirm isn't set up on your account.",
   "security.mail_unavailable": "Unset can't send email right now. Use another way to confirm.",

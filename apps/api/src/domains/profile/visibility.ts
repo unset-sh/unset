@@ -8,7 +8,7 @@
 import { isVisibility } from "@unset-sh/authz/visibility";
 export { VISIBILITIES, type Visibility, cardVisibility, narrows } from "@unset-sh/authz/visibility";
 import type { Visibility } from "@unset-sh/authz/visibility";
-import { fromJson, sh } from "@unset-sh/lexicons";
+import { sh } from "@unset-sh/lexicons";
 import type { ProfileVisibility } from "../authz/index.ts";
 
 const page = sh.unset.actor.page;
@@ -23,9 +23,6 @@ export const MAIN_PAGE = "self";
  */
 export const authzLevel = (visibility: Visibility): ProfileVisibility =>
   visibility === "public" || visibility === "signed-in" ? visibility : "owner-only";
-
-/** The stored page breaks the lexicon, so it is not written back under the member's name. */
-export type PageError = "record_invalid";
 
 export type PageRecord = { readonly $type: "sh.unset.actor.page"; readonly createdAt: string } & Readonly<
   Record<string, unknown>
@@ -44,27 +41,18 @@ export function readVisibility(stored: unknown): Visibility {
   return isVisibility(value) ? value : "owner-only";
 }
 
-/** Whether the stored page holds what the lexicon says (the generated validator); other fields are kept, unjudged. */
-function valid(record: Readonly<Record<string, unknown>>): boolean {
-  try {
-    return page.$safeParse(fromJson({ ...record, $type: PAGE_COLLECTION })).success;
-  } catch {
-    return false;
-  }
-}
-
 /**
  * The page to write over `existing` (the stored value, or null for none yet) with `visibility` set. Its cards and
- * every other field are kept, createdAt too; a first page gets `now`. Public is written out rather than left absent,
- * so the member's choice reads the same to every app.
+ * every other field are kept, createdAt too, and are not judged (Alex, 2026-12-07: on save, validate only edited
+ * fields); a first page gets `now`. Public is written out rather than left absent, so the member's choice reads the
+ * same to every app.
  */
 export function withVisibility(
   visibility: Visibility,
   existing: unknown,
   now: string,
-): { readonly ok: true; readonly record: PageRecord } | { readonly ok: false; readonly code: PageError } {
+): { readonly ok: true; readonly record: PageRecord } {
   const stored = storedObject(existing);
-  if (!valid(stored)) return { ok: false, code: "record_invalid" };
   const { $type: _type, ...kept } = stored;
   const createdAt = typeof stored.createdAt === "string" ? stored.createdAt : now;
   return { ok: true, record: { ...kept, visibility, $type: PAGE_COLLECTION, createdAt } };

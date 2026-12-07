@@ -129,7 +129,7 @@ services:
     networks: [app, data, pds, chat, media-delete]
     depends_on:
       migrate: { condition: service_completed_successfully }
-      openfga: { condition: service_started }
+      openfga: { condition: service_healthy }
 
   web:
     image: unset-chatbrowser-web:dev

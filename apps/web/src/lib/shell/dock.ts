@@ -7,6 +7,7 @@
 //   box -> shell  unset.dock.sign_in { state, stepUp? } | layout { menu, window } | count { unread } | close
 //                 | logged_out { done } | setup (the box's "Continue setup": the shell opens the setup tab, since only
 //                 it knows the path to come back to; posted inside the member's click, so the popup is allowed)
+//                 | blocked (the member blocked someone in the box: the shell reloads its data)
 //   shell -> box  unset.dock.open { did } | menu { open } | shown { shown } | theme { theme } | log_out
 
 export const DOCK = "unset.dock.";

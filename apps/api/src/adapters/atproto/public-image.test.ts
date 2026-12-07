@@ -6,9 +6,12 @@ import { createPublicImages } from "./public-image.ts";
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 const RKEY = "3jzfcijpj2z2i";
 const VERSION = "bafyreihldkhcwijkde7gx4rpkkuw7pl6lbyu5gieunyc7ihactn5bkd2nm";
-const WEBP = new TextEncoder().encode("RIFF\x08\x00\x00\x00WEBPVP8 ");
+// A WebP that carries an XMP chunk naming its author.
+const WEBP = new TextEncoder().encode(
+  "RIFF8\x00\x00\x00WEBPVP8X\n\x00\x00\x00\x04\x00\x00\x00\x00\x00\x00\x00\x00\x00VP8L\x06\x00\x00\x00pixelsXMP \x0b\x00\x00\x00<x>Jane</x>\x00",
+);
 // The raw sha256 CID of WEBP (@atproto/lex-data 0.1.11 cidForRawBytes).
-const WEBP_CID = "bafkreifektxrk3oi2to6zz5mv4dpwmy5wzgopqzhy7fl4be5kwzf66lq6m";
+const WEBP_CID = "bafkreih4j5i765zcp45qgcgt4eprrhjytufkk6xtshmulofcf7tju7dlum";
 
 const didDocument = {
   "@context": ["https://www.w3.org/ns/did/v1"],
@@ -59,7 +62,11 @@ describe("a library image read", () => {
   test("answers_the_file_the_record_version_names", async () => {
     const { images, asked } = network();
     const result = await images.read(DID, RKEY, VERSION);
-    expect(result).toEqual({ ok: true, bytes: WEBP, pixels: { width: 1, height: 1 } });
+    expect(result).toEqual({ ok: true, bytes: expect.any(Uint8Array), pixels: { width: 1, height: 1 } });
+    const served = new TextDecoder().decode(result.ok ? result.bytes : undefined);
+    expect(served).toStartWith("RIFF");
+    expect(served).toContain("pixels");
+    expect(served).not.toContain("Jane");
     expect(asked).toEqual([
       `plc.test/${encodeURIComponent(DID)}`,
       "pds.test/xrpc/com.atproto.repo.getRecord",

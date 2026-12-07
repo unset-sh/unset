@@ -18,6 +18,11 @@ export type RoutePolicy = Readonly<{
   /** The policy a POST counts against instead of `limit`, address and member buckets both (a page whose writes cost
    * more than its reads). */
   writeLimit?: PolicyName;
+  /**
+   * The policy a POST to one of the page's named form actions (`?/name`) counts against, in place of `writeLimit`, so
+   * a page can keep a strict limit for some actions only.
+   */
+  actionLimits?: Readonly<Record<string, PolicyName>>;
   /** Largest POST body accepted, in bytes (Content-Length). Absent means the route takes no body. */
   maxBody?: number;
   /** This route's own deadline; otherwise REQUEST_DEADLINE_MS. */
@@ -32,15 +37,31 @@ export type RoutePolicy = Readonly<{
   /** A page unset.sh's own chat box frame may show (`frame-ancestors 'self'`); every other page refuses any frame. */
   framable?: true;
   /**
-   * A plugin's own UI page (routes/(app)/plugins/[name]/frame): served under PLUGIN_FRAME_CSP, a sandbox with no
+   * A plugin's own UI page (routes/(app)/plugins/[name]/frame/[ui]): served under PLUGIN_FRAME_CSP, a sandbox with no
    * origin and no network, framed by this origin only.
    */
   pluginFrame?: true;
   /** A page that frames a plugin's UI page: its frame-src admits /plugins/ on this origin and nothing more. */
   pluginHost?: true;
+  /** A page that shows embed cards: its frame-src admits the known players (#lib/embeds/providers.ts) and no other. */
+  embedHost?: true;
   /** /health only: no host check and no rate limit, so the container probe always reaches it. */
   probe?: true;
 }>;
+
+/**
+ * The policy this request counts against: a POST uses its form action's policy when the route names one, else the
+ * route's write policy when it has one, else `limit`. The action is the query's first key starting with `/`, as
+ * SvelteKit picks it (kit 3.2.0 src/runtime/server/page/actions.js).
+ */
+export function limitFor(method: string, url: URL, policy: RoutePolicy): PolicyName {
+  if (method !== "POST") return policy.limit;
+  const action = [...url.searchParams.keys()].find((key) => key.startsWith("/"))?.slice(1);
+  const limits = policy.actionLimits;
+  const named =
+    action !== undefined && limits !== undefined && Object.hasOwn(limits, action) ? limits[action] : undefined;
+  return named ?? policy.writeLimit ?? policy.limit;
+}
 
 /** Typed helper for a route's policy.ts: `export const policy = definePolicy({ ... })`. */
 export const definePolicy = (policy: RoutePolicy): RoutePolicy => policy;

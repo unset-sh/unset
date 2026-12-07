@@ -77,6 +77,12 @@ export default defineConfig(
     extends: [ts.configs.disableTypeChecked],
   },
   {
+    // The plugin runner's workerd modules: plain JavaScript read as text by src/workerd.ts and run inside workerd, whose
+    // `cloudflare:workers` types are not installed, outside every TypeScript project.
+    files: ["apps/plugin-runner/src/workerd/*.js"],
+    extends: [ts.configs.disableTypeChecked],
+  },
+  {
     // Isolated Node developer tools are plain JavaScript outside the application TypeScript projects.
     files: [".agents/tools/**/*.mjs"],
     extends: [ts.configs.disableTypeChecked],
@@ -158,6 +164,7 @@ export default defineConfig(
       "packages/ui/src/lib/components/ui/**/*.svelte",
       "packages/ui/src/lib/components/ui/**/index.ts",
       "packages/ui/src/lib/components/icon-placeholder/**",
+      "packages/ui/src/lib/components/native-popover/native-popover.svelte",
       "packages/ui/src/lib/utils.ts",
       // The chat page's build and svelte-check's output, named in apps/chat/.gitignore.
       "apps/chat/dist/**",

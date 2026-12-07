@@ -24,7 +24,7 @@ Personal defaults live in Unset’s existing private `sh.unset.actor.preferences
 
 ## Enable image previews only after outbound isolation
 
-`SEARXNG_IMAGE_PROXY` defaults to `false`. Categories and original destination links remain available, but Unset does not automatically load images from remote sites. The checked-in Docker `egress` network does **not** enforce public-only outbound access.
+`SEARXNG_IMAGE_PROXY` defaults to `false`. Categories and original destination links remain available, but Unset does not automatically load images from remote sites. Pictures follow the member's Settings > Privacy > Content from other sites choice: click to load (the default) shows a Show pictures link on each results page, always loads them at once, and never hides them. The browser then fetches each picture from its own site with no referrer, and the site sees its address; only those search pages admit `https:` images in their content security policy. The checked-in Docker `egress` network does **not** enforce public-only outbound access.
 
 Before setting `SEARXNG_IMAGE_PROXY=true`, enforce and verify an outbound policy for SearXNG that rejects loopback, private, link-local and reserved destinations, including DNS resolutions and redirect targets. This protection must cover the connection SearXNG actually opens. No such enforcement is configured by this service definition. Keep the setting false until that prerequisite is met; deployment remains a separate operation.
 

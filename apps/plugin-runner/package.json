@@ -2,17 +2,21 @@
   "name": "@unset-sh/plugin-runner",
   "version": "0.0.0",
   "private": true,
-  "description": "Runs plugin calls for the API, each in its own locked-down container; the only service with the Docker socket.",
+  "description": "Runs plugin calls for the API, each in its own workerd isolate.",
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
     "start": "bun src/main.ts",
-    "typecheck": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json && tsc -p ../plugin-hello",
     "test": "bun test",
     "check": "bun run typecheck && bun run test"
   },
   "devDependencies": {
     "@types/bun": "catalog:",
     "typescript": "7.0.2"
+  },
+  "dependencies": {
+    "@unset-sh/plugin-sdk": "workspace:*",
+    "workerd": "1.20261202.1"
   }
 }

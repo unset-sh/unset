@@ -1,5 +1,5 @@
 <!--
-  One card on a profile, of any kind: brand's card with the card's surface (data-surface) and, for pictures and code,
+  One card on a profile, of any kind: brand's card with the card's surface (data-surface) and, for pictures, code and embeds,
   no padding (data-bleed), around the body its kind's registry entry names (registry.ts). The public page draws every
   card through this, and the editor only the cards whose content it does not edit in place. The editor
   passes the surface the member chose, which may not be saved yet, and `editing`, which makes the card inert: its

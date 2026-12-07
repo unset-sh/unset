@@ -3,10 +3,12 @@
 // same to every app: anyone may send a friend request, the follower count is the member's
 // alone, and follows and friendships stay private.
 
+import { fromJson, sh } from "@unset-sh/lexicons";
 import type { Did } from "../identity/index.ts";
 import type { StoreFailure } from "./store.ts";
 
-export const PREFERENCES_COLLECTION = "sh.unset.actor.preferences";
+const lexicon = sh.unset.actor.preferences;
+export const PREFERENCES_COLLECTION = lexicon.$nsid;
 export const PREFERENCES_KEY = "self";
 
 /** The audiences a member chooses among: everyone, followers, friends, the people they chose, or only themselves. */
@@ -25,7 +27,11 @@ export type Preferences = {
   readonly searchLanguage: string;
   readonly searchFreshness: "anytime" | "day" | "week" | "month" | "year";
   readonly searchSafeSearch: 0 | 1 | 2;
+  readonly externalContent: (typeof EXTERNAL_CONTENT)[number];
 };
+
+/** Whether content served by another site loads for the member: never, on their click each time, or always. */
+export const EXTERNAL_CONTENT = ["never", "click", "always"] as const;
 
 const field = (stored: unknown, key: string): unknown =>
   typeof stored === "object" && stored !== null && !Array.isArray(stored)
@@ -43,7 +49,7 @@ const engineNames = (value: unknown): string[] =>
             (name: unknown): name is string =>
               typeof name === "string" &&
               name.length > 0 &&
-              name.length <= 100 &&
+              Buffer.byteLength(name) <= 100 &&
               name === name.trim() &&
               ![...name].some((char) => char === "," || char.charCodeAt(0) <= 31 || char.charCodeAt(0) === 127),
           ),
@@ -83,6 +89,7 @@ export function readPreferences(stored: unknown): Preferences {
     // Old records use Moderate; malformed present values fail toward Strict, never weaker filtering.
     searchSafeSearch:
       safeSearch === undefined ? 1 : safeSearch === 0 || safeSearch === 1 || safeSearch === 2 ? safeSearch : 2,
+    externalContent: oneOf(field(stored, "externalContent"), EXTERNAL_CONTENT, "click"),
   };
 }
 
@@ -115,13 +122,61 @@ export function createPreferences(store: Store, now: () => string) {
     async edit(did: Did, edit: Partial<Preferences>) {
       const loaded = await store.load(did);
       if (!loaded.ok) return { ok: false as const, reason: failureOf(loaded.failure) };
-      const record = withPreferences(edit, loaded.value, now());
-      if (record.searchEnabledEngines.some((name) => record.searchDisabledEngines.includes(name)))
+      const merged = withPreferences(edit, loaded.value, now());
+      if (
+        merged.searchEnabledEngines.some((name) => merged.searchDisabledEngines.includes(name)) ||
+        Object.keys(edit).some((key) => !valid(key, merged[key as keyof Preferences]))
+      )
         return { ok: false as const, reason: "invalid_request" as const };
+      const record = Object.fromEntries(
+        Object.entries(merged).filter(([key, value]) => key in edit || valid(key, value)),
+      ) as typeof merged;
       const saved = await store.save(did, record);
       return saved.ok
         ? { ok: true as const, preferences: readPreferences(record) }
         : { ok: false as const, reason: failureOf(saved.failure) };
+    },
+  };
+}
+
+/**
+ * Whether one field holds what the lexicon says (the generated validator). Edited fields must; a kept field that does
+ * not (another app's bad `theme`) is dropped, so it never blocks an edit. Fields the lexicon does not define pass.
+ */
+function valid(key: string, value: unknown): boolean {
+  try {
+    return lexicon.$safeParse(fromJson({ $type: PREFERENCES_COLLECTION, [key]: value })).success;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * `preferences` with each edit under the member's graph lock, so two edits never merge over each other's stale read.
+ * A change to publicFollows or publicFriends then publishes or clears the public copies (graph `publish`, which takes
+ * the lock itself); copies it could not clear answer pds_unreachable, so the member is not told they are gone, or
+ * session_ended / scope_missing when the member's sign-in is what stopped it.
+ */
+export function lockedPreferences(
+  preferences: ReturnType<typeof createPreferences>,
+  serialize: <T>(did: Did, fn: () => Promise<T>) => Promise<T>,
+  publish: (did: Did) => Promise<{ readonly ok: true } | { readonly ok: false; readonly failure: string }>,
+): ReturnType<typeof createPreferences> {
+  return {
+    ...preferences,
+    async edit(did, edit) {
+      const edited = await serialize(did, () => preferences.edit(did, edit)).catch(() => ({
+        ok: false as const,
+        reason: "failed" as const,
+      }));
+      if (!edited.ok || (edit.publicFollows === undefined && edit.publicFriends === undefined)) return edited;
+      const published = await publish(did);
+      if (published.ok) return edited;
+      const { failure } = published;
+      return {
+        ok: false,
+        reason: failure === "session_ended" || failure === "scope_missing" ? failure : "pds_unreachable",
+      };
     },
   };
 }

@@ -28,7 +28,8 @@ type GraphCodes =
   | CodesOf<Api["me"]["hidden"]["get"]>
   | CodesOf<Api["me"]["chosen"]["get"]>
   | CodesOf<Api["users"][":actor"]["identity"]["get"]>
-  | CodesOf<Api["me"]["chosen"]["put"]>;
+  | CodesOf<Api["me"]["chosen"][":did"]["put"]>
+  | CodesOf<Api["me"]["chosen"][":did"]["delete"]>;
 type ReportCodes = CodesOf<Api["reports"]["post"]>;
 
 const GRAPH = {
@@ -42,6 +43,7 @@ const GRAPH = {
   inbox_missing: "graph.inbox_missing",
   requests_closed: "graph.requests_closed",
   blocked: "graph.blocked",
+  chosen_full: "graph.chosen_full",
   not_found: "http.not_found",
   failed: "graph.unavailable",
   pds_unreachable: "graph.unavailable",
@@ -131,11 +133,14 @@ export function createRelationships(client: BackendClient): Pick<Accounts, Relat
         return { ok: true, members: result.data.members };
       }),
 
-    setChosen: (token, members, deadline) =>
+    setChosen: (token, did, on, deadline) =>
       call(async () => {
-        const result = await api.me.chosen.put({ members: [...members] }, as(token, deadline));
+        const at = api.me.chosen({ did });
+        const result = on
+          ? await at.put(undefined, as(token, deadline))
+          : await at.delete(undefined, as(token, deadline));
         if (result.error) return mapped(result.error, GRAPH);
-        return { ok: true, members: result.data.members };
+        return { ok: true };
       }),
 
     answer: (token, did, kind, approved, deadline) =>

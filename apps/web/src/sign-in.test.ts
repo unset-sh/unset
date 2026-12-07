@@ -5,6 +5,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { createServer as createHttpServer, request as httpRequest, type Server } from "node:http";
+import { createHash } from "node:crypto";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
@@ -713,7 +714,7 @@ describe("who sees the profile", () => {
     // The older owner-only reads as Only me.
     expect(page.body).toMatch(/value="only-me"[^>]*checked/);
     const saved = await browser.call("/settings/privacy?/visibility", {
-      form: { visibility: "followers", lists: "", publicFriends: "on" },
+      form: { visibility: "followers", publicFollowsWas: "false", publicFriendsWas: "false", publicFriends: "on" },
     });
     expect(saved.status).toBe(200);
     expect(saved.body).toContain("Saved.");
@@ -760,7 +761,7 @@ describe("first-run setup", () => {
     const saved = await browser.call("/setup/profile", { form: { displayName: "River", description: "" } });
     expect(saved.headers.location).toBe("/setup/privacy");
     // Saving privacy goes to the first required step left: the passkey.
-    const privacy = await browser.call("/setup/privacy?/visibility", { form: { visibility: "friends", lists: "" } });
+    const privacy = await browser.call("/setup/privacy?/visibility", { form: { visibility: "friends" } });
     expect(privacy.headers.location).toBe("/setup/passkey");
     expect((await browser.call("/setup")).body).toContain("Pick up where you left off");
     state.passkeys = [{ id: "p1", synced: true, createdAt: new Date().toISOString() }];
@@ -990,6 +991,30 @@ describe("the app shell", () => {
     expect(browser.jar.get("__Host-theme")).toBe("light");
   });
 
+  test("accessibility_saves_its_choices_in_this_browser_and_every_signed_in_page_follows_them", async () => {
+    const browser = await signedIn();
+    expect((await browser.call("/settings/accessibility")).body).toMatch(/id="text-default"[^>]*checked/);
+    const saved = await browser.call("/settings/accessibility", {
+      form: { textSize: "text-larger", reduceMotion: "on", moreContrast: "on" },
+    });
+    expect(saved.status).toBe(200);
+    expect(browser.jar.get("__Host-access")).toBe("reduce-motion.text-larger.more-contrast");
+    expect(String(saved.headers["set-cookie"])).toMatch(
+      /__Host-access=[^;]+; Max-Age=31536000; Path=\/; HttpOnly; Secure/,
+    );
+    expect((await browser.call("/home")).body).toMatch(
+      /<html [^>]*data-access="reduce-motion text-larger more-contrast"/,
+    );
+    expect((await browser.call("/legal/terms")).body).toContain('data-access=""');
+    const refused = await browser.call("/settings/accessibility", { form: { textSize: "huge" } });
+    expect(refused.status).toBe(400);
+    expect(browser.jar.get("__Host-access")).toBe("reduce-motion.text-larger.more-contrast");
+    await browser.call("/settings/accessibility", { form: { textSize: "default" } });
+    expect(browser.jar.get("__Host-access")).toBeUndefined();
+    browser.jar.set("__Host-access", "reduce-motion.evil");
+    expect((await browser.call("/home")).body).toContain('data-access=""');
+  });
+
   test("the_bell_lists_the_inbox_and_the_notifications_page_marks_it_seen", async () => {
     const id = "00000000-0000-4000-8000-000000000001";
     state.notifications = [{ id, reason: "sign_in", topic: null, sentAt: "2026-11-28T06:30:25.000Z", seen: false }];
@@ -1012,6 +1037,24 @@ describe("the app shell", () => {
     expect((await browser.call("/notifications")).body).toContain("No notifications.");
   });
 
+  test("unread_keeps_what_this_visit_found_unread_when_an_entry_is_opened_or_selecting_starts", async () => {
+    const id = "00000000-0000-4000-8000-000000000002";
+    state.notifications = [{ id, reason: "sign_in", topic: null, sentAt: "2026-11-28T06:30:25.000Z", seen: false }];
+    const browser = await signedIn();
+    const unread = await browser.call("/notifications?f=unread");
+    expect(unread.body).toContain("New sign-in to your account");
+    const decode = (href: string) => href.replace(/^\.\//, "/").replaceAll("&amp;", "&");
+    const opening = /href="(\.\/notifications\?[^"]*f=unread[^"]*n=[^"]*)"/.exec(unread.body)?.[1];
+    expect(opening).toBeDefined();
+    const opened = await browser.call(decode(opening ?? ""));
+    expect(opened.body).not.toContain("all caught up");
+    expect(opened.body).toContain("New sign-in to your account");
+    const selecting = /href="(\.\/notifications\?[^"]*select=1[^"]*)"/.exec(unread.body)?.[1];
+    expect(selecting).toBeDefined();
+    const selected = await browser.call(decode(selecting ?? ""));
+    expect(selected.body).not.toContain("all caught up");
+  });
+
   test("an_inbox_backend_cannot_answer_leaves_every_page_drawn", async () => {
     state.notificationsMissing = true;
     const browser = await signedIn();
@@ -1020,7 +1063,8 @@ describe("the app shell", () => {
     expect(home.body).toContain("Notifications could not be loaded right now.");
     const inbox = await browser.call("/notifications");
     expect(inbox.status).toBe(200);
-    expect(inbox.body).toContain("Your notifications could not be loaded right now.");
+    expect(inbox.body).toContain("Your notifications could not be loaded");
+    expect(inbox.body).toContain("Try again");
   });
 
   test("after_signing_out_the_shell_is_a_visitor's", async () => {
@@ -1038,7 +1082,7 @@ describe("signing out", () => {
     const answer = await here.call("/logout", { form: {} });
     expect(answer.status).toBe(303);
     expect(answer.headers.location).toBe("/signed-out");
-    expect(answer.headers["clear-site-data"]).toBe('"storage"');
+    expect(answer.headers["clear-site-data"]).toBe('"cache", "storage"');
     expect(here.jar.has("__Host-sid")).toBe(false);
     expect((await here.call("/settings/profile")).headers.location).toBe("/login");
     expect((await there.call("/settings/profile")).status).toBe(200);
@@ -1590,6 +1634,18 @@ describe("chat", () => {
     }
     expect((await browser.call(hop(), { headers: { "sec-fetch-mode": "cors" } })).status).toBe(400);
     expect(state.calls.filter((c) => c.path === "/me/chat/tickets")).toEqual([]);
+  });
+
+  test("every_style_attribute_a_signed_in_page_is_drawn_with_is_one_its_csp_allows", async () => {
+    const browser = await signedIn();
+    const page = await browser.call("/notifications");
+    const allowed = /style-src-attr ([^;]*)/.exec(String(page.headers["content-security-policy"]))?.[1] ?? "";
+    const styles = new Set([...page.body.matchAll(/<[a-z][^>]* style="([^"]*)"/g)].map((m) => m[1] ?? ""));
+    expect(styles.size).toBeGreaterThan(0);
+    for (const style of styles) {
+      const value = style.replaceAll("&quot;", '"').replaceAll("&amp;", "&");
+      expect(allowed, value).toContain(`'sha256-${createHash("sha256").update(value).digest("base64")}'`);
+    }
   });
 
   test("the_confirm_page_may_be_framed_by_unset.sh_only_and_runs_the_passkey_step", async () => {

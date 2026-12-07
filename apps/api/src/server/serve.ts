@@ -3,8 +3,10 @@
 import { Elysia } from "elysia";
 import { SPACE_COPY_FILE_LENGTH } from "../modules/chat/model.ts";
 import { MAX_UPLOAD_BYTES } from "../modules/images/model.ts";
+import { pluginCallRoutes } from "../modules/plugin-calls/index.ts";
 import { MAX_PREFERENCES_BODY_BYTES } from "../modules/preferences/model.ts";
 import type { Logger } from "../shared/log/index.ts";
+import type { Plugins } from "../domains/plugins/index.ts";
 import { type InternalApiDeps, internalApi } from "./internal-api.ts";
 import { apiDocumentation } from "./openapi.ts";
 import { PROBLEM_CONTENT_TYPE, problem } from "./problem.ts";
@@ -145,6 +147,35 @@ export const serverTls = (tls: InternalTls) =>
 export function apiListen(port: number, tls?: InternalTls) {
   if (tls === undefined) return { hostname: "127.0.0.1", port, maxRequestBodySize: SOCKET_BODY_BYTES } as const;
   return { hostname: "0.0.0.0", port, maxRequestBodySize: SOCKET_BODY_BYTES, tls: serverTls(tls) } as const;
+}
+
+/**
+ * The plugin runner's listener (modules/plugin-calls), apart from the internal API's: TLS with the API's own server
+ * certificate, so the runner verifies it is Core, but no client certificate, so the runner holds no key; the run token
+ * on each call is its credential. Plain HTTP on loopback only in dev and test, as for the internal API.
+ */
+export function servePluginCalls(plugins: Pick<Plugins, "call">, port: number, log: Logger, tls?: InternalTls) {
+  const started = new WeakMap<Request, number>();
+  const app = new Elysia()
+    .onRequest(({ request }) => void started.set(request, performance.now()))
+    .onAfterResponse(({ request, set }) => {
+      const begun = started.get(request);
+      log.info("plugin.call", {
+        status: typeof set.status === "number" ? set.status : 200,
+        ...(begun === undefined ? {} : { ms: Math.round(performance.now() - begun) }),
+      });
+    })
+    .use(pluginCallRoutes(plugins));
+  const listen =
+    tls === undefined
+      ? { hostname: "127.0.0.1", port, maxRequestBodySize: MAX_REQUEST_BODY_BYTES }
+      : {
+          hostname: "0.0.0.0",
+          port,
+          maxRequestBodySize: MAX_REQUEST_BODY_BYTES,
+          tls: { cert: tls.cert, key: tls.key },
+        };
+  return app.listen(listen);
 }
 
 /**

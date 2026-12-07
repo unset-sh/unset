@@ -45,6 +45,7 @@ jobs:
       plugin-runner: ${{ steps.affected.outputs.plugin-runner }}
       lex: ${{ steps.affected.outputs.lex }}
       picture-metadata: ${{ steps.affected.outputs.picture-metadata }}
+      plugin-sdk: ${{ steps.affected.outputs.plugin-sdk }}
       rendering: ${{ steps.affected.outputs.rendering }}
       seal: ${{ steps.affected.outputs.seal }}
       server-kit: ${{ steps.affected.outputs.server-kit }}
@@ -95,7 +96,9 @@ jobs:
       # `bun test ./scripts` runs only the root scripts/ tests (release-age, advisories, agent assets, affected workspaces);
       # a bare `scripts` is a substring filter that also matches apps/*/scripts. The workspace jobs run their own tests;
       # a bare root `bun test` would need Postgres, OpenFGA and Valkey, which this job lacks.
-      command: bun fmt --check && bun --bun eslint . --max-warnings 0 && bun run boundaries && bun run unused && bun scripts/audit-advisories.ts && bun scripts/release-age.ts && bun test ./scripts && bun .claude/agent-kit/sync.mjs --check && bun scripts/verify-agent-assets.ts && python3 .agents/tools/export-clients.py --check
+      # generate-coolify.py --check runs on every change: staging's compose extends deploy/services/, so a change there
+      # can leave the Coolify copy stale too. It only renders (`docker compose config`); no daemon is needed.
+      command: bun fmt --check && bun --bun eslint . --max-warnings 0 && bun run boundaries && bun run unused && bun scripts/audit-advisories.ts && bun scripts/release-age.ts && bun test ./scripts && bun .claude/agent-kit/sync.mjs --check && bun scripts/verify-agent-assets.ts && python3 .agents/tools/export-clients.py --check && python3 deploy/environments/staging/generate-coolify.py --check
 
   api:
     needs: changes
@@ -190,8 +193,19 @@ jobs:
     with:
       install: true
       # @unset-sh/ui's packaged dist/, which the page imports; then svelte-check, boundaries, the core and matrix
-      # tests, and the page's Vite build that the door serves.
-      command: bun run --filter @unset-sh/ui build && bun run --filter @unset-sh/chat check
+      # tests, and the page's Vite build that the door serves. Then the Synapse black-box tests: the policy's
+      # (apps/chat-server-policy/test) and the page's end to end (apps/chat/test), against the root compose `chat`
+      # profile and the 90-second Synapse, built from this commit (apps/chat-server-policy/AGENTS.md). Project
+      # unset-fulltest is the database container name the tests exec into. The CLI ignore list replaces bunfig's,
+      # which keeps these out of a bare root `bun test`. The door's store in passkey-unlock needs Postgres.
+      postgres-image: postgres:18@sha256:f5cbc081c25690710f3fc6f4c61a7565382bae01ca0d0f2028a53d7926b85a20
+      timeout-minutes: 40
+      command: >-
+        bun run --filter @unset-sh/ui build && bun run --filter @unset-sh/chat check &&
+        docker compose -p unset-fulltest --profile chat up -d --build --wait synapse rustfs &&
+        docker compose -f apps/chat-server-policy/test/compose.yaml up -d --wait &&
+        SYNAPSE_URL=http://127.0.0.1:8008 SYNAPSE_EXPIRY_URL=http://127.0.0.1:8009 RUSTFS_URL=http://127.0.0.1:9100
+        bun test --path-ignore-patterns='**/node_modules/**' ./apps/chat-server-policy/test ./apps/chat/test
 
   chat-door:
     needs: changes
@@ -248,7 +262,6 @@ jobs:
       packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
     with:
       install: true
-      # The sandbox tests start real containers through the runner's Docker socket and fail, never skip, without it.
       command: bun run --filter @unset-sh/plugin-runner check
 
   indexer:
@@ -285,6 +298,17 @@ jobs:
     with:
       install: true
       command: bun run --filter @unset-sh/picture-metadata check && bun test packages/picture-metadata
+
+  plugin-sdk:
+    needs: changes
+    if: needs.changes.outputs.plugin-sdk == 'true'
+    uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
+    permissions:
+      contents: read
+      packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
+    with:
+      install: true
+      command: bun run --filter @unset-sh/plugin-sdk check
 
   rendering:
     needs: changes
@@ -352,6 +376,7 @@ jobs:
         plugin-runner,
         lex,
         picture-metadata,
+        plugin-sdk,
         rendering,
         seal,
         server-kit,
@@ -407,6 +432,8 @@ jobs:
           LEX_AFFECTED: ${{ needs.changes.outputs.lex }}
           PICTURE_METADATA: ${{ needs.picture-metadata.result }}
           PICTURE_METADATA_AFFECTED: ${{ needs.changes.outputs.picture-metadata }}
+          PLUGIN_SDK: ${{ needs.plugin-sdk.result }}
+          PLUGIN_SDK_AFFECTED: ${{ needs.changes.outputs.plugin-sdk }}
           RENDERING: ${{ needs.rendering.result }}
           RENDERING_AFFECTED: ${{ needs.changes.outputs.rendering }}
           SEAL: ${{ needs.seal.result }}

@@ -1,6 +1,7 @@
 name: staging image worker image
 
 # Each app has its own workflow run because tooling names the image artifact by run id.
+# Staging does not run this image yet; it still builds on every push so each staging commit has one when it does.
 on:
   push:
     branches: [staging]

@@ -1,8 +1,9 @@
 name: Deploy to Staging
 
 # One-button deploy of the staging branch to the Coolify app unset-staging (project unset.sh, staging
-# environment, staging server). Image publication stays in image-staging-{api,web}.yml; this workflow only
-# picks already-pushed digests, writes them into Coolify and asks Coolify to deploy.
+# environment, staging server). Image publication stays in image-staging-{api,web,chat-door,chat-server-policy}.yml;
+# this workflow only picks a commit whose push ci passed and the digests pushed for it, writes them into Coolify
+# and asks Coolify to deploy.
 #
 # Repository settings it needs:
 #   - secret COOLIFY_TOKEN: a Coolify API token with the deploy permission (and write, to update env vars)
@@ -12,17 +13,27 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: Commit on staging to deploy (full or short SHA). Empty = newest commit with both staging images built.
+        description: Commit on staging to deploy (full or short SHA). Empty = newest commit with ci and all four staging images passed.
         type: string
         required: false
         default: ""
       api_digest:
-        description: Override the API image digest (sha256:<64 hex>). Needs web_digest and ref too.
+        description: Override the API image digest (sha256:<64 hex>). Needs the other three digests and ref too.
         type: string
         required: false
         default: ""
       web_digest:
-        description: Override the web image digest (sha256:<64 hex>). Needs api_digest and ref too.
+        description: Override the web image digest (sha256:<64 hex>). Needs the other three digests and ref too.
+        type: string
+        required: false
+        default: ""
+      chat_door_digest:
+        description: Override the chat-door image digest (sha256:<64 hex>). Needs the other three digests and ref too.
+        type: string
+        required: false
+        default: ""
+      synapse_digest:
+        description: Override the chat-server-policy image digest (sha256:<64 hex>). Needs the other three digests and ref too.
         type: string
         required: false
         default: ""
@@ -82,9 +93,11 @@ jobs:
           IN_REF: ${{ inputs.ref }}
           IN_API: ${{ inputs.api_digest }}
           IN_WEB: ${{ inputs.web_digest }}
+          IN_CHAT_DOOR: ${{ inputs.chat_door_digest }}
+          IN_SYNAPSE: ${{ inputs.synapse_digest }}
         run: bash .github/scripts/staging-pick-images.sh
 
-      # Both digests, picked or typed in, must carry the build provenance that tooling's image-staging workflow
+      # All four digests, picked or typed in, must carry the build provenance that tooling's image-staging workflow
       # attested for this repository's staging branch at the chosen commit. Nothing is deployed otherwise.
       # https://cli.github.com/manual/gh_attestation_verify
       - name: Verify the images' attestations
@@ -92,15 +105,20 @@ jobs:
           SHA: ${{ steps.pick.outputs.sha }}
           API: ${{ steps.pick.outputs.api }}
           WEB: ${{ steps.pick.outputs.web }}
+          CHAT_DOOR: ${{ steps.pick.outputs.chat_door }}
+          SYNAPSE: ${{ steps.pick.outputs.synapse }}
           ACTOR: ${{ github.actor }}
+        # The signer digest is the tooling commit the image-staging-*.yml callers pin.
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
-          for image in "api@sha256:$API" "web@sha256:$WEB"; do
+          for image in "api@sha256:$API" "web@sha256:$WEB" "chat-door@sha256:$CHAT_DOOR" "chat-server-policy@sha256:$SYNAPSE"; do
             gh attestation verify "oci://ghcr.io/unset-sh/staging/$image" \
               --repo "$REPO" \
               --signer-workflow unset-sh/tooling/.github/workflows/image-staging.yml \
+              --signer-digest b779ee50512ff9d93559a664b9d755116171d85c \
               --source-ref refs/heads/staging \
-              --source-digest "$SHA"
+              --source-digest "$SHA" \
+              --deny-self-hosted-runners
           done
           docker logout ghcr.io
 
@@ -109,4 +127,6 @@ jobs:
           SHA: ${{ steps.pick.outputs.sha }}
           API: ${{ steps.pick.outputs.api }}
           WEB: ${{ steps.pick.outputs.web }}
+          CHAT_DOOR: ${{ steps.pick.outputs.chat_door }}
+          SYNAPSE: ${{ steps.pick.outputs.synapse }}
         run: bash .github/scripts/staging-coolify-deploy.sh

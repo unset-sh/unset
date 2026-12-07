@@ -137,13 +137,16 @@ describe("backend relationships characterization", () => {
     expect(seen[0]?.signal).toBe(signal);
   });
 
-  test("setChosen puts exactly the supplied member list", async () => {
-    const members = [OTHER_DID, DID];
-    const { accounts, seen } = over(200, { members });
+  test("setChosen puts or deletes one person", async () => {
+    const { accounts, seen } = over(200, { on: true });
     const signal = deadline();
-    expect(await accounts.setChosen(TOKEN, members, signal)).toEqual({ ok: true, members });
-    expect(seen[0]).toMatchObject({ url: "http://backend.internal:3000/me/chosen", method: "PUT" });
-    expect(seen[0]?.body).toEqual({ members });
+    expect(await accounts.setChosen(TOKEN, DID, true, signal)).toEqual({ ok: true });
+    expect(await accounts.setChosen(TOKEN, DID, false, signal)).toEqual({ ok: true });
+    const url = `http://backend.internal:3000/me/chosen/${encodeURIComponent(DID)}`;
+    expect(seen.map(({ url, method }) => ({ url, method }))).toEqual([
+      { url, method: "PUT" },
+      { url, method: "DELETE" },
+    ]);
     expect(seen[0]?.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
     expect(seen[0]?.headers.has("cookie")).toBe(false);
     expect(seen[0]?.signal).toBe(signal);
@@ -174,7 +177,7 @@ describe("backend relationships characterization", () => {
     expect(await accounts.inbox(TOKEN, deadline())).toEqual(expected);
     expect(await accounts.identity("fixture.invalid", TOKEN, deadline())).toEqual(expected);
     expect(await accounts.chosen(TOKEN, deadline())).toEqual(expected);
-    expect(await accounts.setChosen(TOKEN, [DID], deadline())).toEqual(expected);
+    expect(await accounts.setChosen(TOKEN, DID, true, deadline())).toEqual(expected);
     expect(await accounts.answer(TOKEN, DID, "friend", true, deadline())).toEqual(expected);
   });
 
@@ -190,7 +193,7 @@ describe("backend relationships characterization", () => {
     await expect(accounts.inbox(TOKEN, deadline())).rejects.toThrow("service.unavailable");
     await expect(accounts.identity("fixture.invalid", TOKEN, deadline())).rejects.toThrow("service.unavailable");
     await expect(accounts.chosen(TOKEN, deadline())).rejects.toThrow("service.unavailable");
-    await expect(accounts.setChosen(TOKEN, [DID], deadline())).rejects.toThrow("service.unavailable");
+    await expect(accounts.setChosen(TOKEN, DID, true, deadline())).rejects.toThrow("service.unavailable");
     await expect(accounts.answer(TOKEN, DID, "friend", true, deadline())).rejects.toThrow("service.unavailable");
   });
 

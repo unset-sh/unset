@@ -68,6 +68,7 @@ const FAILURE_STATUS = {
   blocked: 403,
   requests_closed: 403,
   inbox_missing: 409,
+  chosen_full: 409,
   failed: 502,
   pds_unreachable: 503,
 } as const satisfies Record<Failure, number>;

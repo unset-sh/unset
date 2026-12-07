@@ -1,7 +1,11 @@
-// Plugins: a package of one name and exact version, its UI and backend in one image, that Core runs for one member's
-// installation of it. The plugin reaches Core only through `broker`, which answers each operation after three checks:
-// the installation record (the authority) is enabled and holds the operation; OpenFGA's projection of it agrees; and
-// the member may do it on the resource. Nothing the plugin sends names who it acts for.
+// Plugins: a package of one name and exact version, its UI and backend stored by hash, that Core runs for one member's
+// installation of it. Each run gets a run token from Core (`RunGrant`): who the plugin acts for, which package, the
+// operations granted when the run began, its call budget and the run's deadline. The runner presents it as the bearer
+// credential of each call it makes to Core over HTTPS (server/plugin-calls.ts); plugin code never holds it, nor any
+// session. The plugin reaches Core only through `call`, which answers an operation only for a live token that names it,
+// after three more checks: the installation record (the authority) is enabled and holds the
+// operation; OpenFGA's projection of it agrees; and the member may do it on the resource.
+import type { OperationResult, RunOutcome } from "@unset-sh/plugin-sdk";
 import type { Authorizer, Decision, PluginOperation } from "../authz/index.ts";
 import { type Did, parseDid } from "../identity/index.ts";
 
@@ -79,29 +83,105 @@ export type InstallationProjection = {
   project(did: Did, plugin: string, state: InstallationState | null): Promise<void>;
 };
 
-/** A plugin Core offers: its image, pinned by digest, and the manifest read from that image. */
-export type CatalogEntry = { readonly image: string; readonly manifest: Manifest };
+/** A SHA-256, lowercase hex: a package is named by its index's, and each of its files by its own. */
+export const HASH = /^[0-9a-f]{64}$/;
+
+/**
+ * A plugin Core offers: its package (PLUGIN_PACKAGES), the manifest read from it, and the hashes of the backend and UI
+ * files the manifest names, so the manifest and the code it describes are one artifact.
+ */
+export type CatalogEntry = {
+  readonly package: string;
+  readonly manifest: Manifest;
+  readonly backend: string;
+  readonly ui: string;
+};
 export type PluginCatalog = { list(): Promise<readonly CatalogEntry[]> };
 
-export type OperationResult =
-  | { readonly ok: true; readonly value: unknown }
-  | { readonly ok: false; readonly error: "undeclared" | "invalid" | "denied" | "unavailable" };
+const FILE = /^[a-z0-9-]+(\/[a-z0-9-]+)*\.(js|html|json)$/;
 
-export type RunOutcome =
-  | { readonly ok: true; readonly value: unknown }
-  | { readonly ok: false; readonly error: "failed" | "timeout" | "cancelled" | "crashed" | "protocol" | "unavailable" };
+/**
+ * A package's index, `{"files":{"<path>":"<sha256>"}}`, as the file paths and their hashes; null when it is not one.
+ * deploy/services/plugin-store/publish.ts writes it.
+ */
+export const parsePackageIndex = (text: string): ReadonlyMap<string, string> | null => {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  const files = typeof raw === "object" && raw !== null ? (raw as { files?: unknown }).files : undefined;
+  if (typeof files !== "object" || files === null || Array.isArray(files)) return null;
+  const entries = Object.entries(files);
+  if (
+    entries.length > 64 ||
+    !entries.every(([path, hash]) => FILE.test(path) && typeof hash === "string" && HASH.test(hash))
+  )
+    return null;
+  return new Map(entries as [string, string][]);
+};
+
+/** Where package files are stored (adapters/plugin-store), each by the SHA-256 of its bytes. */
+export type PackageStore = {
+  /** The file whose SHA-256 is `hash`, checked against it; null when missing, too large or not that content. */
+  file(hash: string): Promise<string | null>;
+};
 
 /** Where plugins run (adapters/plugin-runner): never in the API's own process or with its credentials. */
 export type PluginRunner = {
-  run(
-    image: string,
-    manifest: Manifest,
-    input: unknown,
-    broker: (operation: unknown, input: unknown) => Promise<OperationResult>,
-  ): Promise<RunOutcome>;
-  /** A file of the package, read from the image without running it; null when it is missing or too large. */
-  file(image: string, path: string): Promise<string | null>;
+  /** How long a run may take; the runner stops it then. */
+  readonly timeoutMs: number;
+  /**
+   * Runs `module`, the plugin's bundled backend, once; `plugin` names the package, whose runs share a process. `token`
+   * goes with the run: the runner's credential for each call it makes to Core.
+   */
+  run(plugin: string, module: string, input: unknown, token: string): Promise<RunOutcome>;
 };
+
+/** Past a run's timeout, how long its token still answers: the runner client's own wait for a silent runner. */
+export const RUN_GRACE_MS = 5_000;
+/** Core calls one run may make; past it the token is revoked. */
+export const MAX_CALLS = 50;
+
+/** What a run token stands for. */
+export type RunGrant = {
+  readonly member: Did;
+  readonly manifest: Manifest;
+  readonly package: string;
+  /** The operations granted when the run began; a grant added later is not in it, one revoked since still refuses. */
+  readonly operations: readonly OperationName[];
+  /** Epoch milliseconds. */
+  readonly expires: number;
+};
+type Held = RunGrant & { calls: number };
+
+/** Run tokens this process issued, each 256 random bits, kept only until its run ends or it expires. */
+export function createRunTokens(now: () => number = Date.now) {
+  // shortcut: held in this process, so only it answers a token; move to a shared store before the API has replicas.
+  const grants = new Map<string, Held>();
+  return {
+    issue(grant: RunGrant): string {
+      const token = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
+      grants.set(token, { ...grant, calls: 0 });
+      return token;
+    },
+    /** The grant for one more call under `token`; null once it is unknown, ended, expired or past MAX_CALLS. */
+    spend(token: unknown): RunGrant | null {
+      if (typeof token !== "string") return null;
+      const grant = grants.get(token);
+      if (grant === undefined) return null;
+      grant.calls += 1;
+      if (grant.expires > now() && grant.calls <= MAX_CALLS) return grant;
+      grants.delete(token);
+      return null;
+    },
+    revoke(token: string): void {
+      grants.delete(token);
+    },
+  };
+}
+export type RunTokens = ReturnType<typeof createRunTokens>;
 
 /** What Core does for each operation once every check allows; the member is the installation's. */
 export type CoreOperations = {
@@ -116,17 +196,26 @@ const refusal = (d: Exclude<Decision, "allow">): OperationResult => ({
   error: d === "deny" ? "denied" : "unavailable",
 });
 
-/** Answers the operations one running installation calls. The record is read again on every call. */
+/** Answers one call a plugin makes, named by the run token presented with it. */
+export type Broker = (token: unknown, operation: unknown, input: unknown) => Promise<OperationResult>;
+
+/**
+ * Answers each call by its run token: who the plugin acts for comes from the token alone. The record is read again on
+ * every call.
+ */
 export const broker =
   (
-    member: Did,
-    manifest: Manifest,
+    tokens: Pick<RunTokens, "spend">,
     authorizer: Authorizer,
     store: Pick<InstallationStore, "get">,
     core: CoreOperations,
-  ) =>
-  async (operation: unknown, input: unknown): Promise<OperationResult> => {
+  ): Broker =>
+  async (token, operation, input) => {
+    const grant = tokens.spend(token);
+    if (grant === null) return { ok: false, error: "denied" };
+    const { member, manifest } = grant;
     if (!isOperation(operation) || !manifest.operations.includes(operation)) return { ok: false, error: "undeclared" };
+    if (!grant.operations.includes(operation)) return { ok: false, error: "denied" };
     let state: InstallationState | null;
     try {
       state = await store.get(member, manifest.name);
@@ -154,12 +243,16 @@ export const broker =
 
 export type PluginPorts = {
   readonly catalog: PluginCatalog;
+  readonly packages: PackageStore;
   readonly store: InstallationStore;
   readonly projection: InstallationProjection;
   readonly runner: PluginRunner;
   readonly authorizer: Authorizer;
   readonly core: CoreOperations;
+  readonly now?: () => number;
 };
+
+export type { OperationResult, RunOutcome };
 
 export type PluginListing = CatalogEntry & { readonly installation: InstallationState | null };
 type Unknown = { readonly ok: false; readonly reason: "unknown" };
@@ -171,12 +264,15 @@ export const MAX_RUNS_PER_MEMBER = 2;
 export function createPlugins(ports: PluginPorts) {
   // shortcut: counted in this process only, so each API replica allows its own; move to a shared store with replicas.
   const running = new Map<Did, number>();
+  const now = ports.now ?? Date.now;
+  const tokens = createRunTokens(now);
+  const answer = broker(tokens, ports.authorizer, ports.store, ports.core);
   const entry = async (name: string) => (await ports.catalog.list()).find((e) => e.manifest.name === name);
   const installed = async (did: Did, name: string) => {
     const found = await entry(name);
     if (found === undefined) return undefined;
     const state = await ports.store.get(did, name);
-    return state?.enabled === true ? found : undefined;
+    return state?.enabled === true ? { ...found, state } : undefined;
   };
   return {
     async list(did: Did): Promise<PluginListing[]> {
@@ -217,11 +313,15 @@ export function createPlugins(ports: PluginPorts) {
       }
     },
 
-    /** The plugin's UI page, for a member who has it enabled; null otherwise. */
-    async ui(did: Did, name: string): Promise<string | null> {
+    /** The plugin's UI page and its hash, for a member who has it enabled; null otherwise. */
+    async ui(did: Did, name: string): Promise<{ readonly html: string; readonly hash: string } | null> {
       const found = await installed(did, name);
-      return found === undefined ? null : ports.runner.file(found.image, found.manifest.ui);
+      const html = found === undefined ? null : await ports.packages.file(found.ui);
+      return found === undefined || html === null ? null : { html, hash: found.ui };
     },
+
+    /** One call a running plugin makes to Core, presented with its run's token (server/plugin-calls.ts). */
+    call: answer,
 
     /** The plugin's answer, or null when the caller has no enabled installation of it. */
     async invoke(did: Did, name: string, input: unknown): Promise<RunOutcome | null> {
@@ -230,10 +330,21 @@ export function createPlugins(ports: PluginPorts) {
       const mine = running.get(did) ?? 0;
       if (mine >= MAX_RUNS_PER_MEMBER) return { ok: false, error: "unavailable" };
       running.set(did, mine + 1);
+      let token: string | undefined;
       try {
-        const answer = broker(did, found.manifest, ports.authorizer, ports.store, ports.core);
-        return await ports.runner.run(found.image, found.manifest, input, answer);
+        const module = await ports.packages.file(found.backend);
+        if (module === null) return { ok: false, error: "unavailable" };
+        token = tokens.issue({
+          member: did,
+          manifest: found.manifest,
+          package: found.package,
+          operations: found.state.operations.filter((op) => found.manifest.operations.includes(op)),
+          expires: now() + ports.runner.timeoutMs + RUN_GRACE_MS,
+        });
+        return await ports.runner.run(found.package, module, input, token);
       } finally {
+        // A call already past `spend` may still finish; it was checked in full, and none starts after this.
+        if (token !== undefined) tokens.revoke(token);
         const left = (running.get(did) ?? 1) - 1;
         if (left === 0) running.delete(did);
         else running.set(did, left);

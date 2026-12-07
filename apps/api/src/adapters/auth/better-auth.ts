@@ -4,6 +4,7 @@
 // session token in its own cookie and sends it as `Authorization: Bearer`; Better Auth's cookies never leave backend.
 // Every option below that has a default is set anyway, so an upgrade or an environment variable cannot change it
 // (better-auth 1.7.25 dist/context/create-context.mjs; @better-auth/core dist/types/init-options.d.mts).
+import { createHash } from "node:crypto";
 import { passkey } from "@better-auth/passkey";
 import { betterAuth } from "better-auth";
 import { APIError, getSessionFromCtx } from "better-auth/api";
@@ -27,7 +28,7 @@ export const SESSION_EXPIRES_IN_S = 7 * 24 * 60 * 60;
 /** A use at least this long after the session's last renewal renews it: one day, the same default. */
 export const SESSION_UPDATE_AGE_S = 24 * 60 * 60;
 /**
- * A sensitive action (adding, renaming or removing a passkey, deleting the account) needs a session signed
+ * A sensitive action (adding, renaming or removing a passkey) needs a session signed
  * in this recently: one day, Better Auth's default `freshAge`, measured from the session's start (better-auth 1.7.25
  * dist/api/routes/session.mjs `freshSessionMiddleware`): this once-a-day check, and no idle check.
  */
@@ -50,6 +51,21 @@ export const confirmedBy = (userId: string, method: "passkey" | "code"): string 
   method === "passkey" ? `${userId} passkey` : userId;
 /** The email code sent to this session, hashed, with its failed tries (confirmations.ts). */
 export const emailCodeKey = (sessionId: string) => `email-code:${sessionId}`;
+/**
+ * The email codes sent to one address for one feature today (confirmations.ts), under the address's hash: never the
+ * address itself, and not the member's, so a second account cannot reset it.
+ */
+export const codeMailKey = (feature: string, email: string) =>
+  `code-mail:${feature}:${createHash("sha256").update(inbox(email)).digest("hex")}`;
+
+/** The inbox an address delivers to: Gmail ignores dots and a `+tag` in the local part, and googlemail.com is gmail.com. */
+function inbox(email: string): string {
+  const address = email.trim().toLowerCase();
+  const at = address.lastIndexOf("@");
+  const [local, domain] = [address.slice(0, at), address.slice(at + 1)];
+  if (domain !== "gmail.com" && domain !== "googlemail.com") return address;
+  return `${local.split("+")[0]?.replaceAll(".", "")}@gmail.com`;
+}
 /** A member's failed code tries across every code method, for the lockout (confirmations.ts). */
 export const codeFailuresKey = (userId: string) => `code-failures:${userId}`;
 /** The authenticator codes the member confirmed with lately, hashed, so none confirms twice (confirmations.ts). */
@@ -121,11 +137,10 @@ export function createAuth(options: AuthOptions) {
     database: drizzleAdapter(options.database.db, { provider: "pg", schema, schemaName: "auth", camelCase: true }),
     trustedOrigins: [options.webOrigin],
     emailAndPassword: { enabled: false },
-    // Deleting the account is Better Auth's own `deleteUser` (better-auth 1.7.25 dist/api/routes/update-user.mjs):
-    // with no password and no verification email it requires a session younger than `freshAge`, then runs
-    // `beforeDelete`, then deletes the user, its accounts and its sessions (passkeys go with the user, migration 0008).
-    // `beforeDelete` erases the rest first; when it throws, Better Auth deletes nothing. No mail is sent: unset.sh has
-    // no address for the member, and the fresh session is the proof.
+    // Deleting the account is Better Auth's own `deleteUser` (better-auth 1.7.25 dist/api/routes/update-user.mjs),
+    // with a delete token accounts.ts mints after the route's fresh confirmation: it runs `beforeDelete`, then deletes
+    // the user, its accounts and its sessions (passkeys go with the user, migration 0008). `beforeDelete` erases the
+    // rest first; when it throws, Better Auth deletes nothing. No mail is sent: the confirmation is the proof.
     // `emailVerified` holds the member's PDS's last answer on whether their email is confirmed, and `emailCheckedAt`
     // when it gave it; null means it never has (domains/identity/email.ts). `legalTerms` and `legalPrivacy` are the
     // versions of the terms and the privacy notice the member last agreed to, and `legalAcceptedAt` when; null means

@@ -9,7 +9,7 @@ const SYNAPSE = process.env.SYNAPSE_URL ?? "";
 if (SYNAPSE === "") throw new Error("policy.test.ts needs Synapse: set SYNAPSE_URL (root compose.yaml, profile chat)");
 
 type Answer = { status: number; body: Record<string, unknown> };
-type User = { userId: string; token: string };
+type User = { userId: string; deviceId: string; token: string };
 
 async function json(res: Response): Promise<Answer> {
   return { status: res.status, body: (await res.json()) as Record<string, unknown> };
@@ -30,9 +30,8 @@ const join = (user: User, id: string) => call(user, "POST", `/join/${encodeURICo
 const MEGOLM = {
   algorithm: "m.megolm.v1.aes-sha2",
   ciphertext: "AwgAEnB5bGlrZSBjaXBoZXJ0ZXh0",
-  sender_key: "c2VuZGVyLWtleQ",
-  device_id: "ALICE",
-  session_id: "c2Vzc2lvbi1pZA",
+  sender_key: "c2VuZGVyLWtleS1vZi10aGlydHktdHdvLWJ5dGVzLTA",
+  session_id: "c2Vzc2lvbi1pZC1vZi10aGlydHktdHdvLWJ5dGVzLTA",
 };
 const refused = { status: 403, errcode: "M_FORBIDDEN" };
 const outcome = ({ status, body }: Answer) => ({ status, errcode: body.errcode });
@@ -126,13 +125,17 @@ describe("a request carries one intro, and nothing else before it is accepted", 
   test("a second or oversize intro, a reply, a reaction, or the invitee's message is refused", async () => {
     const oversize = await request();
     expect(outcome(await send(alice, oversize, "m.room.encrypted", sized(INTRO_CIPHERTEXT + 1)))).toEqual(refused);
-    // Clear text in the ciphertext, or key and id fields longer than a key, are refused too.
+    // Clear text in the ciphertext, key fields that are not exactly one key, or a device id not the sender's own, are
+    // refused too.
     for (const content of [
       { ...MEGOLM, ciphertext: "meet me at 6, bring cash" },
       { ...MEGOLM, session_id: "A".repeat(44) },
-      { ...MEGOLM, sender_key: "A".repeat(44) },
+      { ...MEGOLM, session_id: "A".repeat(42) },
+      { ...MEGOLM, session_id: "meetMeAt6" },
+      { ...MEGOLM, sender_key: "A".repeat(42) + "B" },
       { ...MEGOLM, sender_key: "not base64!" },
-      { ...MEGOLM, device_id: "D".repeat(65) },
+      { ...MEGOLM, device_id: bob.deviceId },
+      { ...MEGOLM, device_id: "MEETMEAT6BRINGIT" },
     ])
       expect(outcome(await send(alice, oversize, "m.room.encrypted", content))).toEqual(refused);
 
@@ -155,7 +158,7 @@ describe("a request carries one intro, and nothing else before it is accepted", 
     expect((await send(alice, id, "m.room.encrypted", MEGOLM)).status).toBe(200);
     expect((await join(bob, id)).status).toBe(200);
     expect((await send(alice, id, "m.room.encrypted", MEGOLM)).status).toBe(200);
-    expect((await send(bob, id, "m.room.encrypted", { ...MEGOLM, device_id: "BOB" })).status).toBe(200);
+    expect((await send(bob, id, "m.room.encrypted", { ...MEGOLM, device_id: bob.deviceId })).status).toBe(200);
   });
 
   test("an intro redacted is not served, and no other takes its place", async () => {
@@ -461,7 +464,7 @@ describe("a request between friends is accepted at once", () => {
     expect(await joined(friend, id)).toBe(true);
     expect((await send(asker, id, "m.room.encrypted", MEGOLM)).status).toBe(200);
     expect((await send(asker, id, "m.room.encrypted", MEGOLM)).status).toBe(200);
-    expect((await send(friend, id, "m.room.encrypted", { ...MEGOLM, device_id: "BOB" })).status).toBe(200);
+    expect((await send(friend, id, "m.room.encrypted", MEGOLM)).status).toBe(200);
     const direct = await call(friend, "GET", `/user/${encodeURIComponent(friend.userId)}/account_data/m.direct`);
     expect(direct.body[asker.userId]).toEqual([id]);
 

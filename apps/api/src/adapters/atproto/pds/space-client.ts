@@ -8,11 +8,7 @@ export { getRecord };
 export type Json = Record<string, unknown>;
 
 /** One XRPC call through the agent's session. A refusal throws with `status`, `error` and `headers`, as XRPCError does. */
-export async function xrpc(
-  agent: Pick<Agent, "fetchHandler">,
-  nsid: string,
-  input: { readonly query: Json } | { readonly body: Json },
-) {
+export async function xrpc(agent: Agent, nsid: string, input: { readonly query: Json } | { readonly body: Json }) {
   const path =
     "query" in input
       ? `/xrpc/${nsid}?${new URLSearchParams(Object.entries(input.query).map(([k, v]): [string, string] => [k, String(v)]))}`

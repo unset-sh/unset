@@ -1,33 +1,33 @@
-// The plugin boundary end to end: the API's plugins domain and runner client, the plugin runner (apps/plugin-runner) as
-// its own process with real containers (DOCKER_SOCKET, default /var/run/docker.sock), and a real OpenFGA server with
-// packages/authz's model (FGA_URL, FGA_KEY). The installation record is a Map here; adapters/postgres tests the real
-// one, and apps/plugin-runner tests each container's limits. Fails, never skips, without Docker or OpenFGA.
+// The plugin boundary end to end: the API's plugins domain, package catalog and runner client, the plugin runner
+// (apps/plugin-runner) as its own process running workerd isolates, and a real OpenFGA server with packages/authz's
+// model (FGA_URL, FGA_KEY). The installation record and the package store are Maps here; adapters/postgres and
+// adapters/plugin-store test the real ones, and apps/plugin-runner tests each isolate's limits. Fails, never skips,
+// without OpenFGA.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { cp, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import {
-  type CatalogEntry,
   type CoreOperations,
   createPlugins,
   type InstallationState,
   type InstallationStore,
   type Manifest,
+  type Plugins,
   parseManifest,
 } from "../../domains/plugins/index.ts";
 import { Secret } from "@unset-sh/server-kit";
 import { createLogger } from "../../shared/log/index.ts";
 import { createOpenFgaAuthz } from "../openfga/index.ts";
+import { createPluginCatalog } from "../plugin-store/catalog.ts";
+import { servePluginCalls } from "../../server/serve.ts";
 import { createPluginRunner } from "./index.ts";
 
 const url = process.env.FGA_URL ?? "http://127.0.0.1:8080";
 const key = process.env.FGA_KEY ?? "local-only-key";
 const RUNNER = join(import.meta.dirname, "../../../../plugin-runner/src/main.ts");
 const WRITE_MODEL = join(import.meta.dirname, "../../../../../packages/authz/src/openfga/write-model.ts");
-const RUN_JS = join(import.meta.dirname, "../../../../../packages/plugin-sdk/run.js");
 const FIXTURES = join(import.meta.dirname, "plugin-fixtures");
-const BASE = "oven/bun:1.4.5-distroless@sha256:3a210956422ad81cf7532e1fc1f2eb9275d6ef4c2337a9d25d530f798e80726a";
 
 const ALICE = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
 const BOB = parseDid("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb") as Did;
@@ -35,7 +35,9 @@ const CAROL = parseDid("did:plc:cccccccccccccccccccccccc") as Did;
 
 const log = createLogger({ service: "backend", commit: "a".repeat(40), env: "test", write: () => {} });
 let access: ReturnType<typeof createOpenFgaAuthz>;
-let catalog: CatalogEntry[] = [];
+const files = new Map<string, string>();
+const packages = { file: async (hash: string) => files.get(hash) ?? null };
+let catalogIds: string[] = [];
 const port = 20_000 + Math.floor(Math.random() * 20_000);
 let runnerProcess: ReturnType<typeof Bun.spawn> | undefined;
 const records = new Map<string, InstallationState>();
@@ -50,33 +52,39 @@ let core: CoreOperations = {
   readProfile: async (_member, profile) => ({ profile }),
 };
 
-/** Builds a fixture into an image the way a plugin's Dockerfile does, and answers its id (sha256:…). */
-const build = async (fixture: string): Promise<string> => {
-  const context = await mkdtemp(join(tmpdir(), "plugin-"));
-  try {
-    await cp(join(FIXTURES, fixture), join(context, "plugin"), { recursive: true });
-    await cp(RUN_JS, join(context, "run.js"));
-    await writeFile(join(context, "Dockerfile"), `FROM ${BASE}\nCOPY run.js /core/run.js\nCOPY plugin/ /plugin/\n`);
-    const built = Bun.spawnSync(["docker", "build", "-q", context]);
-    if (built.exitCode !== 0) throw new Error(`docker build failed: ${built.stderr.toString()}`);
-    return built.stdout.toString().trim();
-  } finally {
-    await rm(context, { recursive: true, force: true });
+const sha = (text: string) => new Bun.CryptoHasher("sha256").update(text).digest("hex");
+
+/** Stores a fixture as a package, each file and the index by its hash, and answers the package's id. */
+const storePackage = async (fixture: string): Promise<string> => {
+  const index: Record<string, string> = {};
+  for (const name of await readdir(join(FIXTURES, fixture))) {
+    const text = await Bun.file(join(FIXTURES, fixture, name)).text();
+    files.set(sha(text), text);
+    index[name] = sha(text);
   }
+  const text = JSON.stringify({ files: index });
+  files.set(sha(text), text);
+  return sha(text);
 };
 
+/** The instance the runner's Core calls reach: each test's latest, since a run's token lives in the instance that issued it. */
+let current: Plugins | undefined;
+let pluginCalls: ReturnType<typeof servePluginCalls> | undefined;
+const corePort = port + 1;
+
 const plugins = (timeoutMs = 10_000, authorizer = () => access.authorizer) =>
-  createPlugins({
-    catalog: { list: async () => catalog },
+  (current = createPlugins({
+    catalog: createPluginCatalog(packages, catalogIds, log),
+    packages,
     store,
     projection: access.plugins,
-    runner: createPluginRunner({ url: `http://127.0.0.1:${port}`, timeoutMs, fetch }),
+    runner: createPluginRunner({ url: `http://127.0.0.1:${port}`, timeoutMs }),
     authorizer: authorizer(),
     core: { readProfile: (m, p) => core.readProfile(m, p) },
-  });
+  }));
 
 const readProfile = (did?: string) => ({ operation: "profile.read@1", input: did === undefined ? {} : { did } });
-const denied = { ok: false, error: "denied" };
+const denied = { ok: false, error: "denied" } as const;
 
 beforeAll(async () => {
   const created = await fetch(`${url}/stores`, {
@@ -104,11 +112,16 @@ beforeAll(async () => {
   await access.facts.recordProfileVisibility(BOB, "public");
   await access.facts.recordProfileVisibility(CAROL, "owner-only");
 
+  pluginCalls = servePluginCalls(
+    { call: (token, operation, input) => current?.call(token, operation, input) ?? Promise.resolve(denied) },
+    corePort,
+    log,
+  );
   runnerProcess = Bun.spawn(["bun", RUNNER], {
     env: {
       PATH: process.env.PATH ?? "",
       LISTEN_PORT: String(port),
-      DOCKER_SOCKET: process.env.DOCKER_SOCKET ?? "/var/run/docker.sock",
+      CORE_URL: `http://127.0.0.1:${corePort}`,
     },
     stdout: "ignore",
   });
@@ -117,18 +130,13 @@ beforeAll(async () => {
     if (tries > 50) throw new Error("the plugin runner did not start");
     await Bun.sleep(100);
   }
-  const runner = createPluginRunner({ url: `http://127.0.0.1:${port}`, timeoutMs: 10_000, fetch });
-  catalog = await Promise.all(
-    ["driver"].map(async (fixture) => {
-      const image = await build(fixture);
-      const manifest = parseManifest(JSON.parse((await runner.file(image, "manifest.json")) ?? "null"));
-      if ("refused" in manifest) throw new Error(`${fixture}: manifest refused (${manifest.refused})`);
-      return { image, manifest };
-    }),
-  );
+  catalogIds = [await storePackage("driver")];
 }, 120_000);
 
-afterAll(() => runnerProcess?.kill());
+afterAll(async () => {
+  runnerProcess?.kill();
+  await pluginCalls?.stop();
+});
 
 describe("a plugin's manifest", () => {
   test("names an exact version, this Core contract, known operations and files inside the package", () => {
