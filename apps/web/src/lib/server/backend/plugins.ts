@@ -48,7 +48,7 @@ export function createPlugins({ api, as }: BackendClient): Pick<Accounts, Method
       call(async () => {
         const result = await api.me.plugins({ name }).ui.get(as(token, deadline));
         if (result.error) return mapped(result.error, PLUGINS);
-        return { ok: true, html: result.data.html };
+        return { ok: true, html: result.data.html, hash: result.data.hash };
       }),
     invokePlugin: (token, name, input, deadline) =>
       call(async () => {

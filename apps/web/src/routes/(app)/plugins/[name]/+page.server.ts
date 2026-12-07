@@ -14,7 +14,7 @@ export const load: PageServerLoad = async ({ params, locals, cookies }) => {
   }
   const plugin = read.plugins.find((p) => p.name === params.name && p.installation?.enabled === true);
   if (plugin === undefined) error(404, "plugins.not_found");
-  return { name: plugin.name, title: plugin.title };
+  return { name: plugin.name, title: plugin.title, ui: plugin.ui };
 };
 
 export const actions: Actions = {

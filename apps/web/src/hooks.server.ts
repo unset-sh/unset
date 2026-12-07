@@ -15,6 +15,7 @@ import { services, startServices } from "#lib/server/compose.ts";
 import {
   framedBySelf,
   narrowed,
+  PLUGIN_FRAME_CACHE,
   PLUGIN_FRAME_CSP,
   withChatFrames,
   withFrameSource,
@@ -281,6 +282,9 @@ export const handle: Handle = async (input) => {
   if (policy?.pluginFrame === true) {
     out.headers.set("content-security-policy", PLUGIN_FRAME_CSP);
     out.headers.set("x-frame-options", "SAMEORIGIN");
+    // A plugin page named by its hash is kept by the member's browser, unless this response also sets a cookie.
+    const kept = response.headers.get("cache-control");
+    if (kept === PLUGIN_FRAME_CACHE && !out.headers.has("set-cookie")) out.headers.set("cache-control", kept);
   }
   if (policy?.pluginHost === true) {
     const csp = out.headers.get("content-security-policy") ?? "";

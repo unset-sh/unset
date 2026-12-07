@@ -73,7 +73,8 @@ import { createMediaBucket } from "./adapters/media-bucket/index.ts";
 import { createImageConverter } from "./adapters/image-worker/index.ts";
 import { createOpenFgaAuthz } from "./adapters/openfga/index.ts";
 import { createPluginRunner } from "./adapters/plugin-runner/index.ts";
-import { createPluginCatalog } from "./adapters/plugin-runner/catalog.ts";
+import { createPackageStore, MAX_FILE as MAX_PACKAGE_FILE } from "./adapters/plugin-store/index.ts";
+import { createPluginCatalog } from "./adapters/plugin-store/catalog.ts";
 import { createPluginInstallations } from "./adapters/postgres/plugin-installations.ts";
 import { createPlugins } from "./domains/plugins/index.ts";
 import { connectionOf } from "./adapters/postgres/config.ts";
@@ -659,25 +660,28 @@ const chat = createChat({
       ? async () => null
       : createChatCount({ origin: doorCount, fetch: doorFetch, sign: ticketSigner }),
 });
-const pluginRunner =
-  config.PLUGIN_RUNNER_URL === undefined
-    ? undefined
-    : createPluginRunner({
-        url: config.PLUGIN_RUNNER_URL,
-        timeoutMs: 10_000,
-        fetch: guardedFetch(guard, internalPolicy("plugin-runner", [new URL(config.PLUGIN_RUNNER_URL).origin]), {
-          timeoutMs: 10_000,
-          maxBytes: 1 << 20,
+// Plugins run in the plugin runner, from packages in RustFS read with the API's read-only key; all of it or none.
+const pluginStore =
+  config.PLUGIN_STORE_URL && config.PLUGIN_STORE_ACCESS_KEY && config.PLUGIN_STORE_SECRET_KEY
+    ? createPackageStore({
+        endpoint: new URL(config.PLUGIN_STORE_URL).origin,
+        accessKeyId: config.PLUGIN_STORE_ACCESS_KEY,
+        secretAccessKey: config.PLUGIN_STORE_SECRET_KEY,
+        fetch: guardedFetch(guard, internalPolicy("plugin-store", [new URL(config.PLUGIN_STORE_URL).origin]), {
+          timeoutMs: 5_000,
+          maxBytes: MAX_PACKAGE_FILE,
         }),
-      });
+      })
+    : undefined;
 const plugins =
-  pluginRunner === undefined
+  config.PLUGIN_RUNNER_URL === undefined || pluginStore === undefined
     ? undefined
     : createPlugins({
-        catalog: createPluginCatalog(pluginRunner, config.PLUGIN_IMAGES, log),
+        catalog: createPluginCatalog(pluginStore, config.PLUGIN_PACKAGES, log),
+        packages: pluginStore,
         store: createPluginInstallations(pool),
         projection: pluginProjection,
-        runner: pluginRunner,
+        runner: createPluginRunner({ url: config.PLUGIN_RUNNER_URL, timeoutMs: 10_000 }),
         authorizer,
         core: {
           // The public name, the same any member reads; the broker has already checked the member may read it.

@@ -7148,6 +7148,7 @@ declare function routes(): {
                         response: {
                             200: {
                                 html: string;
+                                hash: string;
                             };
                             400: {
                                 type: "about:blank";
@@ -7218,6 +7219,7 @@ declare function routes(): {
                             title: string;
                             description: string;
                             operations: string[];
+                            ui: string;
                             installation?: {
                                 enabled: boolean;
                                 operations: string[];

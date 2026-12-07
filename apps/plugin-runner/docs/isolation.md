@@ -1,0 +1,61 @@
+# How plugin runs are contained
+
+A plugin's backend runs in the plugin runner, never in the API. This page says what holds each run in, what does not
+yet, and how production will hold it in on k3s, as decided in the 2026-12-07 review (plugins in workerd isolates
+inside k3s, no Docker socket).
+
+## What runs a call
+
+The API reads a plugin's package from the package store (RustFS bucket `plugin-packages`), each file by the SHA-256 of
+its bytes, and refuses bytes that do not match. It sends the bundled backend module to the runner over one WebSocket
+per run, and answers each Core call the plugin makes through the broker, which checks the member's installation record,
+OpenFGA's copy of it, and the member's own permission on every call.
+
+With `PLUGIN_ISOLATION=workerd` the runner keeps one workerd process per package. Each run gets a new, unnamed isolate
+loaded through workerd's Worker Loader with no bindings and `globalOutbound: null`: no network, no file system, no
+environment. Its only way out is the RpcTarget the host worker hands it for that run. A run past its deadline, or
+cancelled, kills its package's process, which ends that package's other runs in flight and no one else's.
+
+## The gap the process closes
+
+Open-source workerd enforces no CPU or memory limit on an isolate (`single-tenant-policy.h`, workerd 1.20261202.1). A
+run that spins holds its whole process until the deadline, and one that allocates can crash it. So the unit of
+containment is the process, and the limits come from whatever runs the process:
+
+| Where           | Unit                      | Limits                                                                                     |
+| --------------- | ------------------------- | ------------------------------------------------------------------------------------------ |
+| Staging (today) | One runner container      | `mem_limit` 512 MiB and `pids_limit` 256 shared by every package's process; read-only root |
+| Production      | One pod per package (k3s) | CPU and memory requests and limits per pod, so one plugin cannot starve another            |
+
+On staging, a plugin that exhausts the container's memory takes down the other plugins' runs with it. That is accepted
+for first-party plugins on a test VM, and is why marketplace plugins wait for production's pods.
+
+## Production on k3s
+
+- **A pod per package.** The runner becomes a small scheduler: for each package it keeps (or starts) a pod running
+  workerd with that package's host worker, and sends runs to it over the cluster network. The pod has a
+  `resources.limits` of CPU and memory sized from the package's manifest within Core's caps, a read-only root
+  filesystem, `runAsNonRoot`, all capabilities dropped, `seccompProfile: RuntimeDefault`, and no service account token.
+- **No network but the runner.** A NetworkPolicy denies all egress from plugin pods and allows ingress only from the
+  runner. workerd's `globalOutbound: null` is the first wall; the NetworkPolicy is the second.
+- **An outer sandbox for marketplace plugins.** The review asks for Coworkerd-style hardening; this page reads that as
+  what Cloudflare layers around isolates for untrusted code
+  ([Safe in the sandbox](https://blog.cloudflare.com/safe-in-the-sandbox-security-hardening-for-cloudflare-workers/)):
+  a process sandbox around the runtime, and untrusted tenants kept apart from trusted ones. Here that is a gVisor
+  (`runsc`) `RuntimeClass` for pods of plugins Unset did not write, and those pods on nodes apart from Core's. Confirm
+  the reading before building it.
+- **Scale with demand.** Pods are started on a package's first run and stopped after an idle period; a busy package can
+  have more than one pod. Runs per member stay capped by the API (`MAX_RUNS_PER_MEMBER`).
+- **No Docker socket anywhere.** The runner needs only the Kubernetes API, with a Role limited to creating and deleting
+  pods carrying the plugin label in the plugins namespace.
+
+## What a plugin is given
+
+A plugin never handles a session or a token of the member's. Core decides every call from the installation the run
+was started for; nothing the plugin sends says who it acts for. Its UI page is served from the package by hash, under a
+sandbox CSP with no origin and no network, and kept by the member's browser as immutable.
+
+## What needs Alex
+
+- A k3s cluster (or a node joined to one) for the plugins namespace, and the gVisor runtime on its nodes.
+- The two package-store keys on each environment (staging README, "Chat and PDS" secrets table).

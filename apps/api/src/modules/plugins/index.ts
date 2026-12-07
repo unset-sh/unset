@@ -34,12 +34,13 @@ export function pluginRoutes({ sessions, authorizer, plugins }: PluginDeps) {
         },
       },
       async ({ session }) => ({
-        data: (plugins === undefined ? [] : await plugins.list(session.did)).map(({ manifest, installation }) => ({
+        data: (plugins === undefined ? [] : await plugins.list(session.did)).map(({ manifest, ui, installation }) => ({
           name: manifest.name,
           version: manifest.version,
           title: manifest.title,
           description: manifest.description,
           operations: [...manifest.operations],
+          ui,
           ...(installation === null
             ? {}
             : { installation: { enabled: installation.enabled, operations: [...installation.operations] } }),
@@ -106,14 +107,14 @@ export function pluginRoutes({ sessions, authorizer, plugins }: PluginDeps) {
         detail: {
           summary: "An installed plugin's UI page",
           description:
-            "The page from the plugin's own image, for the caller who has it enabled. Web shows it in a sandboxed " +
+            "The page from the plugin's own package, and its SHA-256, for the caller who has it enabled. Web shows it in a sandboxed " +
             "frame with no origin, no network and no access to web's page.",
           tags: ["plugins"],
         },
       },
       async ({ session, params, status }) => {
-        const html = plugins === undefined ? null : await plugins.ui(session.did, params.name);
-        return html === null ? status(404, problem(404, "not_found")) : { html };
+        const page = plugins === undefined ? null : await plugins.ui(session.did, params.name);
+        return page === null ? status(404, problem(404, "not_found")) : { html: page.html, hash: page.hash };
       },
     )
     .post(
@@ -127,7 +128,7 @@ export function pluginRoutes({ sessions, authorizer, plugins }: PluginDeps) {
         detail: {
           summary: "Run an installed plugin's backend once",
           description:
-            "Runs the plugin's backend in its own container for the caller. Each Core operation it calls is " +
+            "Runs the plugin's backend in its own isolate for the caller. Each Core operation it calls is " +
             "refused unless the caller granted it and may do it themselves. The outcome is the plugin's answer, " +
             "or why it did not finish.",
           tags: ["plugins"],

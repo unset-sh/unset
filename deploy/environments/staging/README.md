@@ -134,6 +134,8 @@ Chat and PDS additionally require these files in the same restricted directory:
 | `rustfs-access-key`, `rustfs-secret-key`                                            | Root credentials, only RustFS and its one-shot account provisioner                                   |
 | `synapse-media-access-key`, `synapse-media-secret-key`, `synapse-media-credentials` | Dedicated media writer credentials and matching AWS shared credentials INI for Synapse               |
 | `synapse-media-deleter-access-key`, `synapse-media-deleter-secret-key`              | Dedicated API delete-only credentials; provisioner applies the restricted policy                     |
+| `plugin-packages-reader-access-key`, `plugin-packages-reader-secret-key`            | API read-only key to the plugin package store; `plugin-store-account` applies its policy             |
+| `plugin-packages-publisher-access-key`, `plugin-packages-publisher-secret-key`      | Publishers' put-and-get key to the plugin package store, for the one-shot plugin services            |
 | `pds-jwt-secret`, `pds-admin-password`                                              | Independent random 32-byte hex secrets                                                               |
 | `pds-plc-rotation-key`                                                              | Valid secp256k1 private scalar, 64 hex characters; PDS only                                          |
 

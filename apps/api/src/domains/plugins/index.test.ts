@@ -9,7 +9,8 @@ const manifest = { name: "hello", operations: [] } as unknown as Manifest;
 test(`a member past ${MAX_RUNS_PER_MEMBER} runs at once is answered unavailable, and others still run`, async () => {
   const held: (() => void)[] = [];
   const plugins = createPlugins({
-    catalog: { list: async () => [{ image: "image", manifest }] },
+    catalog: { list: async () => [{ package: "p", manifest, backend: "b", ui: "u" }] },
+    packages: { file: async () => "export default () => null;" },
     store: {
       list: async () => new Map(),
       get: async () => ({ enabled: true, operations: [] }),
@@ -17,10 +18,7 @@ test(`a member past ${MAX_RUNS_PER_MEMBER} runs at once is answered unavailable,
       remove: async () => {},
     },
     projection: { project: async () => {} },
-    runner: {
-      run: () => new Promise<RunOutcome>((done) => held.push(() => done({ ok: true, value: null }))),
-      file: async () => null,
-    },
+    runner: { run: () => new Promise<RunOutcome>((done) => held.push(() => done({ ok: true, value: null }))) },
     authorizer: { may: async () => "allow", ready: async () => true },
     core: { readProfile: async () => null },
   });
