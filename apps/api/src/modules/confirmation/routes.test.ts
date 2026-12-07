@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import { internalApi } from "../../server/internal-api.ts";
 import { testDeps } from "../../server/test-deps.ts";
-import type { ConfirmationsPort } from "./service.ts";
+import type { ConfirmationsPort } from "./contracts.ts";
 
 const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
 const signedIn = { current: async () => ({ did: ME, expiresAt: new Date() }) };

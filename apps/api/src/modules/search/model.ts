@@ -9,7 +9,7 @@ import {
   MAX_SEARCH_ENGINES,
   MAX_SEARCH_ENGINE_NAME,
   SEARCH_CATEGORIES,
-} from "./service.ts";
+} from "./contracts.ts";
 
 export const SearchCategory = t.UnionEnum(SEARCH_CATEGORIES);
 export const SearchFreshness = t.Union([

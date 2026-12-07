@@ -5,7 +5,7 @@ import { authz } from "../../server/authz.ts";
 import type { Authorizer } from "../../domains/authz/index.ts";
 import { PAGE_LIMIT } from "../../domains/notifications/notifications.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
-import type { SessionsPort } from "../session/service.ts";
+import type { SessionsPort } from "../session/contracts.ts";
 import { DismissBody, NotificationList, NotificationQuery, NotificationRefused, SeenBody } from "./model.ts";
 import type { NotificationsPort } from "./service.ts";
 

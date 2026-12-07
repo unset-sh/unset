@@ -16,7 +16,7 @@ import { TICKET_AUDIENCE } from "../../domains/chat/ticket.ts";
 import type { Localpart } from "../../domains/chat/account.ts";
 import type { EraseAtDoor } from "../../domains/chat/lifecycle.ts";
 import type { Fetch } from "../egress/index.ts";
-import type { ChatCountPort, DoorPasskeysPort, ListedChatPasskey } from "../../modules/chat/service.ts";
+import type { ChatCountPort, DoorPasskeysPort, ListedChatPasskey } from "../../modules/chat/contracts.ts";
 
 /** How long a page waits for the count: the door is a hop away on the internal network. */
 export const COUNT_BUDGET_MS = 300;

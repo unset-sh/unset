@@ -10,10 +10,10 @@ import type { Pixels } from "../../domains/image/image.ts";
 import type { ImageUploads } from "../../domains/image/upload.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
-import type { GraphPort } from "../graph/service.ts";
-import type { AudiencePagesPort, PrivatePagesPort, PublicProfilesPort } from "../profile/service.ts";
+import type { GraphPort } from "../graph/contracts.ts";
+import type { AudiencePagesPort, PrivatePagesPort, PublicProfilesPort } from "../profile/contracts.ts";
 import { createVisibleCards, showsImage } from "../profile/visible-cards.ts";
-import type { SessionsPort } from "../session/service.ts";
+import type { SessionsPort } from "../session/contracts.ts";
 import {
   AvatarParams,
   AvatarQuery,

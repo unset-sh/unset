@@ -23,7 +23,7 @@ import { buildAtprotoLoopbackClientMetadata } from "@atproto/oauth-types";
 import type { Consistency, Did, IdentityNetwork, ResolvedDid } from "../../../domains/identity/index.ts";
 import type { Logger } from "../../../shared/log/index.ts";
 import { ConfigError, type Secret } from "@unset-sh/server-kit";
-import type { OAuthClientMetadata } from "../../../modules/session/service.ts";
+import type { OAuthClientMetadata } from "../../../modules/session/contracts.ts";
 import type { Fetch } from "../../egress/index.ts";
 import { boundAtprotoFetch } from "../bounded-fetch.ts";
 import { didResolverForOAuth, handleResolverForOAuth } from "./identity-resolvers.ts";

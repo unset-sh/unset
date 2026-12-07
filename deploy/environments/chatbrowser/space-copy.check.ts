@@ -3,9 +3,11 @@
 // byte, takes the next one in its place, up to 5 MiB, and lets it go. The account signs in with its password, a
 // full-access session, through the one agent call the adapter makes; the OAuth grant's own scopes are the browser
 // test's (apps/web/e2e/chat.spec.ts). It runs in the API image on network `pds`, as pds-setup does, once up.sh is done:
-//   docker compose run --rm -T --entrypoint bun -v "$PWD/space-copy.test.ts:/app/deploy/environments/chatbrowser/space-copy.test.ts:ro" \
-//     -w /app pds-setup test /app/deploy/environments/chatbrowser/space-copy.test.ts
-// It fails, not skips, without the PDS.
+//   UNSET_COMMIT="$(git rev-parse HEAD)" docker compose run --rm -T --entrypoint bun \
+//     -v "$PWD/space-copy.check.ts:/app/deploy/environments/chatbrowser/space-copy.check.ts:ro" \
+//     -w /app pds-setup test ./deploy/environments/chatbrowser/space-copy.check.ts
+// `check:pds` explicitly runs this environment check; ordinary `bun test` discovery does not provision its PDS.
+// It fails, not skips, without the PDS. Rebuild the API image with up.sh after changing this checkout's runner.
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { createChatKeyCopies } from "../../../apps/api/src/adapters/atproto/pds/space-repo.ts";

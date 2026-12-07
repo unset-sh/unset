@@ -3,7 +3,7 @@ import { t } from "elysia";
 import { LOCALPART } from "../../domains/chat/account.ts";
 import { DOOR_STATE } from "../../domains/chat/ticket.ts";
 import { Problem } from "../../server/problem.ts";
-import { REASONS } from "../reports/service.ts";
+import { REASONS } from "../reports/contracts.ts";
 import { closed } from "../../server/schema.ts";
 
 /**

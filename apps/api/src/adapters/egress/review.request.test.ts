@@ -155,7 +155,8 @@ describe("guardedRequest review", () => {
     const pinned = (address: string) => ({ lookup: fakeResolver({ "unset.ac": [address] }).lookup, port: server.port });
     const ok = guardFor({}, pinned("127.0.0.1"));
     expect((await ok.guard.request(atproto, { url: "https://unset.ac/" })).status).toBe(200);
-    const elsewhere = guardFor({}, pinned("127.0.0.3"));
+    // IPv6 loopback is available without extra aliases, but this server listens only on IPv4.
+    const elsewhere = guardFor({}, pinned("::1"));
     expect(await codeOf(elsewhere.guard.request(atproto, { url: "https://unset.ac/" }))).toBe("egress.connect");
   });
 

@@ -14,7 +14,7 @@ import type { Failure } from "../../domains/graph/graph.ts";
 import { parseDid } from "../../domains/identity/index.ts";
 import { authz } from "../../server/authz.ts";
 import { ALWAYS, problem, UNTRUSTED_ORIGIN } from "../../server/problem.ts";
-import type { SessionsPort } from "../session/service.ts";
+import type { SessionsPort } from "../session/contracts.ts";
 import {
   ActorDidParam,
   Blocked,
@@ -47,10 +47,10 @@ import {
   TicketForbidden,
   TicketRequest,
 } from "./model.ts";
-import type { GraphPort } from "../graph/service.ts";
+import type { GraphPort } from "../graph/contracts.ts";
 import { ReportedBody } from "../reports/model.ts";
-import type { ReportPort } from "../reports/service.ts";
-import type { ChatPort } from "./service.ts";
+import type { ReportPort } from "../reports/contracts.ts";
+import type { ChatPort } from "./contracts.ts";
 
 export type ChatDeps = {
   readonly sessions: Pick<SessionsPort, "current">;

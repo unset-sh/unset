@@ -8,9 +8,9 @@ import { authz } from "../../server/authz.ts";
 import type { Authorizer } from "../../domains/authz/index.ts";
 import type { Discoverability } from "../../domains/profile/discoverability.ts";
 import { ALWAYS, fieldProblem, UNTRUSTED_ORIGIN } from "../../server/problem.ts";
-import type { SessionsPort } from "../session/service.ts";
+import type { SessionsPort } from "../session/contracts.ts";
 import { DiscoverabilityBody, DiscoverabilityRefused, EditRefused, ListingBody, ListingQuery } from "./model.ts";
-import type { DiscoverabilityPort } from "./service.ts";
+import type { DiscoverabilityPort } from "./contracts.ts";
 
 export type DiscoverabilityDeps = {
   readonly sessions: Pick<SessionsPort, "current">;

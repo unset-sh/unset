@@ -274,16 +274,27 @@ describe("an accepted DM takes only ciphertext, quick reactions and own redactio
   });
 
   test("a redaction of one's own state event, or of an event in another room, is refused", async () => {
+    // Keep both rooms independent of the invitation quota consumed by earlier cases.
+    const [sender, receiver] = await Promise.all([signIn(SYNAPSE), signIn(SYNAPSE)]);
+    const joined = async () => {
+      const created = await call(sender, "POST", "/createRoom", dm(receiver));
+      expect(created.status).toBe(200);
+      const roomId = created.body.room_id;
+      if (typeof roomId !== "string") throw new Error("room creation returned no room id");
+      expect((await join(receiver, roomId)).status).toBe(200);
+      return roomId;
+    };
+    const here = await joined();
     const redact = (eventId: string) =>
-      call(alice, "PUT", `${room(id)}/redact/${encodeURIComponent(eventId)}/t${++txn}`, {});
+      call(sender, "PUT", `${room(here)}/redact/${encodeURIComponent(eventId)}/t${++txn}`, {});
     const own = await call(
-      alice,
+      sender,
       "GET",
-      `${room(id)}/state/m.room.member/${encodeURIComponent(alice.userId)}?format=event`,
+      `${room(here)}/state/m.room.member/${encodeURIComponent(sender.userId)}?format=event`,
     );
     expect(own.body.event_id).toStartWith("$");
     expect(outcome(await redact(own.body.event_id as string))).toEqual(refused);
-    const elsewhere = await send(alice, await conversation(), "m.room.encrypted", MEGOLM);
+    const elsewhere = await send(sender, await joined(), "m.room.encrypted", MEGOLM);
     expect(elsewhere.body.event_id).toStartWith("$");
     expect(outcome(await redact(elsewhere.body.event_id as string))).toEqual(refused);
   });

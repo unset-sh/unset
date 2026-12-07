@@ -1,76 +1,83 @@
-# Unset
+# How Unset fits together
 
-Unset is the product in this repository: a web process, a server process, and the packages they share. A person only talks to the web process. The server talks to Postgres, OpenFGA, and AT Protocol.
+Unset combines a personal site and profile with private, encrypted direct messages. This overview helps contributors locate a change across all seven app folders, their shared packages and external services. AT Protocol holds members’ identity and records; Matrix carries conversations on a separate chat origin.
+
+This describes the implementation at [ee241561](https://github.com/unset-sh/unset/tree/ee241561287d51af5bc68b94f2848eb3de849909), checked on 2026-12-04. Source and deployment definitions establish what exists, not which revision a running environment currently uses. See the [deployment guide](https://github.com/unset-sh/unset/blob/ee241561287d51af5bc68b94f2848eb3de849909/deploy/README.md) for environment setup and the [roadmap](roadmap.md) for planned work, including broader messaging and communities.
+
+## Start with your task
+
+To run or use the app locally, start with [running web](https://github.com/unset-sh/unset/blob/ee241561287d51af5bc68b94f2848eb3de849909/apps/web/docs/site/running.md) and the [deployment guide](https://github.com/unset-sh/unset/blob/ee241561287d51af5bc68b94f2848eb3de849909/deploy/README.md). To change the product, use the app map below, the [stack and framework references](stack.md), and the [API conventions](https://github.com/unset-sh/unset/blob/ee241561287d51af5bc68b94f2848eb3de849909/apps/api/docs/api-conventions.md).
+
+## The apps and their boundaries
+
+Six app folders are Bun workspace members. `chat-server-policy` is a Python module built into the Synapse image; `chat` builds static browser assets served by `chat-door`, rather than running its own server.
+
+| App                                                                                                                           | Responsibility and entry point                                                                                                                                                                                                                                                    |
+| ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [web](https://github.com/unset-sh/unset/tree/ee241561287d51af5bc68b94f2848eb3de849909/apps/web)                               | SvelteKit pages, server rendering and the unset.sh session cookie. `server.ts` runs the built handler. Its server-only backend adapter calls the internal API through Eden Treaty.                                                                                                |
+| [api](https://github.com/unset-sh/unset/tree/ee241561287d51af5bc68b94f2848eb3de849909/apps/api)                               | Product operations, sessions, authorization checks, AT Protocol access and database migrations. `src/main.ts` constructs dependencies and mounts the internal Elysia routes.                                                                                                      |
+| [chat](https://github.com/unset-sh/unset/tree/ee241561287d51af5bc68b94f2848eb3de849909/apps/chat)                             | Vite and Svelte browser app for direct messages, also framed by web as its chat dock. `src/matrix/` owns Matrix SDK integration, device verification and encryption; `src/core/` defines the app’s framework-free types and rules.                                                |
+| [chat-door](https://github.com/unset-sh/unset/tree/ee241561287d51af5bc68b94f2848eb3de849909/apps/chat-door)                   | Public chat entry point on unset.cc. `src/main.ts` serves chat assets, redeems API tickets with Synapse, and wires browser devices, passkeys and sealed storage lock keys in the `door` database schema. A separate internal listener handles counts and session-ending requests. |
+| [chat-server-policy](https://github.com/unset-sh/unset/tree/ee241561287d51af5bc68b94f2848eb3de849909/apps/chat-server-policy) | Synapse image and `unset_chat_policy` Python module. Enforces ticket sign-in, encrypted two-person rooms, request limits and chat media policy.                                                                                                                                   |
+| [image-worker](https://github.com/unset-sh/unset/tree/ee241561287d51af5bc68b94f2848eb3de849909/apps/image-worker)             | Converts profile-library uploads into bounded, metadata-free WebP images. `src/main.ts` accepts API requests over mutual TLS. Each decoder job runs separately from API credentials and database access.                                                                          |
+| [indexer](https://github.com/unset-sh/unset/tree/ee241561287d51af5bc68b94f2848eb3de849909/apps/indexer)                       | `src/main.ts` consumes Tap events and writes the public-record AppView projection in Postgres. The API reads that projection; the indexer serves no requests. The member’s Personal Data Server (PDS) remains authoritative.                                                      |
+
+The following runtime view labels requests, asset delivery and event delivery. The browser contacts both web and the separate chat origin. Infrastructure services are dependencies, not additional `apps/` folders.
 
 ```mermaid
 flowchart LR
-  person[Person] --> web[Web]
-  web --> server[Server]
-  server --> postgres[Postgres]
-  server --> openfga[OpenFGA]
-  server --> plc[PLC and DNS]
-  server --> pds[Member PDS]
+  browser[Browser] -->|pages and forms| web[Web: unset.sh]
+  web -->|product requests| api[Internal API]
+  browser -->|chat sign-in| door[Chat door: unset.cc]
+  door -->|serves assets| page[Chat assets in browser]
+  page -->|Matrix requests| synapse[Synapse with chat-server-policy]
+  door -->|signed requests| api
+  door -->|ticket login| synapse
+  door -->|browser records| pg[Postgres]
+  api -->|application data| pg
+  api -->|permissions| fga[OpenFGA]
+  api -->|records and blobs| pds[Member PDS]
+  api -->|conversion| image[Image worker]
+  pds -->|public records| tap[Tap]
+  tap -->|events| indexer[Indexer]
+  indexer -->|projection writes| pg
+  synapse -->|Matrix data| pg
+  synapse -->|ciphertext| rustfs[RustFS: encrypted attachments]
 ```
 
-**Web** (`apps/web`) is SvelteKit 3 on Bun, with Svelte 5 and Tailwind 4. Screens use shadcn-svelte, styled from `packages/brand`. Web keeps the session cookie and calls the server with Eden Treaty.
+The main app’s operations use the web-to-API boundary. Chat has its own origin, browser devices and sessions. The API signs chat tickets and coordinates account operations; the chat page runs end-to-end encryption in the browser. Its Matrix client accepts messages and shares keys only with cross-signed devices.
 
 **API** (`apps/api`) is Elysia 2.0.0-rc.6. `src/main.ts` builds each dependency once and hands it to the routes. Sign-in is a Better Auth session plus an AT Protocol OAuth grant. Better Auth stores that session in Postgres through Drizzle on its own `pg` pool. Product queries use Drizzle on Bun's SQL client. Who may do what goes through `may()` in `packages/authz`. Record shapes are the schemas in `packages/lex`, and `lex` generates the types.
 
-## Where the files are
+## Where shared code belongs
 
-```text
-apps/web/src
-  routes/            one screen or endpoint
-  lib/               code the browser may run
-  lib/server/        code that stays on the web server
-  lib/components/    shared UI
+The [workspace manifests](https://github.com/unset-sh/unset/blob/ee241561287d51af5bc68b94f2848eb3de849909/package.json) and [stack guide](stack.md) record dependency ownership and exact versions. Shared code lives in `packages/` and consumers depend on it with `workspace:*`.
 
-apps/api/src
-  modules/           HTTP: controller, schema, port
-  domains/           product rules, no framework
-  adapters/          one folder per outside system
-  server/            mounts the modules, shared HTTP hooks
-  main.ts            composition root
+| Package path                                      | Responsibility                                                                                           |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `packages/authz`                                  | OpenFGA model and the `may()` authorization boundary                                                     |
+| `packages/db`                                     | Shared Drizzle schemas and database helpers; API owns migrations                                         |
+| `packages/lex`                                    | `sh.unset.*` lexicons and generated validation/types, published to the workspace as `@unset-sh/lexicons` |
+| `packages/chat-envelope`, `packages/seal`         | Signed service envelopes; stored secrets bound to their row and column                                   |
+| `packages/brand`, `packages/ui`                   | Visual assets and tokens; shared shadcn-svelte components                                                |
+| `packages/avatar`, `packages/rendering`           | Deterministic avatars; images and embeds rendered from supplied data                                     |
+| `packages/card-grid`, `packages/picture-metadata` | Card sizing and layout limits; device-side picture metadata removal                                      |
+| `packages/server-kit`                             | Shared server configuration and structured logging                                                       |
 
-packages
-  lexicons/          sh.unset.* schemas and generated types
-  access/            OpenFGA model and may()
-  brand/             colours, type, fonts, mark
-  rendering/         preview images from supplied data
-```
+`deploy/services/` owns reusable service definitions, and `deploy/environments/` selects and wires them. The root `compose.yaml` supplies disposable test dependencies. A general background worker and mobile apps remain planned; the existing image worker has the specific decoding responsibility described above.
 
-| Folder                               | Job                                                                                                                            |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
-| `apps/web/src/routes/<feature>/`     | The page. Decodes the form and presents the result.                                                                            |
-| `apps/web/src/lib/`                  | Shared browser code: `components/`, `errors/`, `shell/` and `theme.ts`. The shadcn-svelte components come from `@unset-sh/ui`. |
-| `apps/web/src/lib/server/<feature>/` | Web-server code for that feature. Never imported by a page. Sign-in is `lib/server/sign-in/`.                                  |
-| `apps/web/src/lib/server/backend/`   | The Eden client. The only web code that calls the server.                                                                      |
-| `apps/api/src/modules/<feature>/`    | `index.ts` the Elysia route, `model.ts` the schema, `service.ts` the port. No business rule here.                              |
-| `apps/api/src/domains/<feature>/`    | The rule. Profile checks a display name here. It does not import Elysia or a database.                                         |
-| `apps/api/src/adapters/atproto/`     | OAuth, handle and DID resolution, and reads and writes on the member's PDS.                                                    |
-| `apps/api/src/adapters/auth/`        | Better Auth and its `pg` pool.                                                                                                 |
-| `apps/api/src/adapters/postgres/`    | Product SQL, migrations, and the Bun SQL pool.                                                                                 |
-| `packages/authz/src/openfga/`        | Turns `may()` into an OpenFGA check.                                                                                           |
-| `lexicons/`                          | The JSON schemas. `bun run generate` writes `src/generated/`.                                                                  |
-| `packages/authz/model/`              | The OpenFGA model. Apps call `may()`, not the SDK.                                                                             |
+## Follow a profile edit
 
-## How a feature is wired
+Changing a display name crosses the web, API and PDS boundaries. This example describes the existing source path, not a runtime test performed for this page.
 
-Changing the display name is the path a new feature follows. The browser posts the form. The web server does not decide the rule and does not touch the PDS.
+1. [`settings/profile/+page.server.ts`](https://github.com/unset-sh/unset/blob/ee241561287d51af5bc68b94f2848eb3de849909/apps/web/src/routes/%28app%29/settings/profile/+page.server.ts) decodes the form and calls the accounts port. The backend’s `profile.ts` sends `PATCH /me/profile` with Eden.
+2. [`modules/profile/index.ts`](https://github.com/unset-sh/unset/blob/ee241561287d51af5bc68b94f2848eb3de849909/apps/api/src/modules/profile/index.ts) validates the request and requires the caller’s session and profile-update permission before calling `ProfilesPort.edit`.
+3. [`domains/profile/operations.ts`](https://github.com/unset-sh/unset/blob/ee241561287d51af5bc68b94f2848eb3de849909/apps/api/src/domains/profile/operations.ts) checks the edit and preserves fields it does not change. If the profile lacks a generated avatar, it attempts to draw and upload one; that failure does not discard the name edit.
+4. [`adapters/atproto/pds/profile-store.ts`](https://github.com/unset-sh/unset/blob/ee241561287d51af5bc68b94f2848eb3de849909/apps/api/src/adapters/atproto/pds/profile-store.ts) writes `sh.unset.actor.profile/self` with a compare-and-swap. A concurrent change returns `conflict` rather than overwriting it; unavailable authorization or PDS access refuses the operation.
 
-```mermaid
-flowchart TD
-  page["routes/(app)/settings/profile/+page.server.ts"]
-  eden["lib/server/backend/accounts.ts"]
-  route["modules/profile"]
-  rule["domains/profile"]
-  authz["packages/authz may()"]
-  pds["adapters/atproto/pds"]
-  page --> eden --> route --> authz
-  route --> rule --> pds
-```
+A new product operation follows those responsibilities: route and presentation in web, transport validation in API modules, product rules in domains, and external access in adapters. `apps/api/src/main.ts` wires the implementations to their contracts. The [framework map](stack.md#framework-layout-and-project-conventions) distinguishes upstream conventions from Unset’s own boundaries.
 
-`routes/(app)/settings/profile/+page.server.ts` reads the form and calls the accounts port. `lib/server/backend/accounts.ts` sends it to `PATCH /me/profile` with Eden. `modules/profile` checks the session, asks `may()` if this member can update their own profile, then calls the domain. `domains/profile` checks the name and builds the new `sh.unset.actor.profile` record. When the record has no generated avatar yet, the domain first has `adapters/avatar/draw.ts` draw it and `adapters/atproto/pds/blob-upload.ts` upload its four PNGs to the member's PDS, and the record names them; if that fails, the edit is saved without them. `adapters/atproto/pds/profile-store.ts` writes that record to the member's PDS, collection `sh.unset.actor.profile`, key `self`.
+## Check a change
 
 A new feature adds the same folders, named for the concept:
 

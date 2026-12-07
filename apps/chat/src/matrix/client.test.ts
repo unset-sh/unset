@@ -1,7 +1,7 @@
 // openChat's own decisions, on a stand-in client and crypto (the homeserver and the Rust crypto are the unmanaged
 // dependencies; the real calls run against Synapse in the end-to-end test). The isolation mode is matrix-js-sdk's own
 // class, checked by instance.
-import { describe, expect, jest, test } from "bun:test";
+import { describe, expect, jest, onTestFinished, test } from "bun:test";
 import { EventEmitter } from "node:events";
 import { encodeRecoveryKey, OnlySignedDevicesIsolationMode } from "matrix-js-sdk/lib/crypto-api/index.js";
 import { ClientEvent, type MatrixClient, MatrixError, SyncState } from "matrix-js-sdk/lib/matrix.js";
@@ -89,6 +89,7 @@ function standIn(account: Account) {
     initRustCrypto: record("initRustCrypto", Promise.resolve()),
     getCrypto: () => crypto,
     getDeviceId: () => session.deviceId,
+    getRooms: () => [],
     startClient: () => {
       setTimeout(() => emitter.emit(ClientEvent.Sync, SyncState.Prepared), 0);
       return Promise.resolve();
@@ -109,9 +110,11 @@ function standIn(account: Account) {
 }
 
 function options(states: ChatState[], door: Partial<ChatOptions["door"]> = {}): ChatOptions {
+  const takenOver = new AbortController();
+  onTestFinished(() => takenOver.abort());
   return {
     baseUrl: "https://unset.cc",
-    takenOver: new AbortController().signal,
+    takenOver: takenOver.signal,
     onState: (state) => states.push(state),
     onSignedOut: () => undefined,
     door: {
