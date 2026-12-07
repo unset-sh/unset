@@ -9,11 +9,15 @@ inside k3s, no Docker socket).
 The API reads a plugin's package from the package store (RustFS bucket `plugin-packages`), each file by the SHA-256 of
 its bytes, and refuses bytes that do not match. It sends the bundled backend module to the runner over one WebSocket
 per run, with a run token: 256 random bits that Core maps to the member, the package, the operations granted when the
-run began, and the run's deadline (timeout plus `RUN_GRACE_MS`), and forgets when the run ends. The runner attaches the token to
-each Core call the plugin makes and never hands it to the isolate, so plugin code holds no session and no token. The
-broker reads who the plugin acts for from the token alone, and on every call also checks the member's installation
-record, OpenFGA's copy of it, and the member's own permission. When pods call Core over HTTP instead of the run's
-WebSocket, the same token is their bearer credential, and the token store moves out of the API process.
+run began, and the run's deadline (timeout plus `RUN_GRACE_MS`), and forgets when the run ends. The runner sends each Core call the plugin makes to Core over
+HTTPS (`POST /plugin-calls` on the API's own plugin-call listener, `PLUGIN_CALLS_PORT`), with the token as its bearer
+credential and only the operation and its input as the body, and never hands the token to the isolate, so plugin code
+holds no session and no token. The runner trusts only the CA in `CORE_CA_FILE` and presents no client certificate; plain
+HTTP is allowed only to loopback, for tests. Core reads who the plugin acts for from the token alone, and on every call
+also checks the member's installation record, OpenFGA's copy of it, and the member's own permission. Each call has a
+deadline on both sides (5 seconds in Core, 6 in the runner), each token a budget of `MAX_CALLS` calls, and the listener
+a cap on calls in flight. The same path serves workerd pods and remote backends; the token store stays in the API
+process until the API has replicas.
 
 The runner keeps one workerd process per package. Each run gets a new, unnamed isolate
 loaded through workerd's Worker Loader with no bindings and `globalOutbound: null`: no network, no file system, no

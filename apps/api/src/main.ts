@@ -127,7 +127,7 @@ import {
   type WebSearchPort,
 } from "./modules/search/contracts.ts";
 import { personOf } from "./domains/profile/people.ts";
-import { serve } from "./server/serve.ts";
+import { serve, servePluginCalls } from "./server/serve.ts";
 import { createAtprotoRuntime } from "./server/atproto-runtime.ts";
 import { startCleanup } from "./server/cleanup.ts";
 import { bootOrExit, ConfigError, exitOnConfigError } from "@unset-sh/server-kit";
@@ -693,6 +693,8 @@ const plugins =
           },
         },
       });
+// The runner's calls to Core, admitted by run token on their own listener.
+const pluginCalls = plugins === undefined ? undefined : servePluginCalls(plugins, config.PLUGIN_CALLS_PORT, log, tls);
 const noteCleanup = startCleanup({
   sweep: (options) => notificationStore.sweep(options),
   log,
@@ -821,6 +823,6 @@ serve(
   { api: config.LISTEN_PORT, probe: config.PROBE_PORT },
   tls,
   async () => {
-    await Promise.all([stateCleanup.stop(), noteCleanup.stop(), sessionCleanup.stop()]);
+    await Promise.all([stateCleanup.stop(), noteCleanup.stop(), sessionCleanup.stop(), pluginCalls?.stop()]);
   },
 );

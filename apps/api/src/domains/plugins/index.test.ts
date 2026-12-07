@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { type Did, parseDid } from "../identity/index.ts";
 import {
-  type Broker,
+  MAX_CALLS,
   createPlugins,
   MAX_RUNS_PER_MEMBER,
   type Manifest,
@@ -51,8 +51,8 @@ describe("a run token", () => {
   const notes = { name: "notes", operations: ["profile.read@1"] } as unknown as Manifest;
   let granted: string[] = ["profile.read@1"];
   let clock = 0;
-  /** A runner that keeps each run's token and broker, and ends the run when `end` is called. */
-  const runs: { token: string; broker: Broker; end: () => void }[] = [];
+  /** A runner that keeps each run's token, and ends the run when `end` is called. */
+  const runs: { token: string; end: () => void }[] = [];
   const ports = (): PluginPorts => ({
     catalog: { list: async () => [{ package: "p", manifest: notes, backend: "b", ui: "u" }] },
     packages: { file: async () => "export default () => null;" },
@@ -65,8 +65,8 @@ describe("a run token", () => {
     projection: { project: async () => {} },
     runner: {
       timeoutMs: 1_000,
-      run: (_plugin, _module, _input, token, broker) =>
-        new Promise<RunOutcome>((done) => runs.push({ token, broker, end: () => done({ ok: true, value: null }) })),
+      run: (_plugin, _module, _input, token) =>
+        new Promise<RunOutcome>((done) => runs.push({ token, end: () => done({ ok: true, value: null }) })),
     },
     authorizer: { may: async () => "allow", ready: async () => true },
     core: { readProfile: async (member) => ({ member }) },
@@ -75,7 +75,7 @@ describe("a run token", () => {
   const read = { ok: true, value: { member: ALICE } } as const;
   const denied = { ok: false, error: "denied" } as const;
 
-  test("names who the plugin acts for, and nothing else the runner sends does (the runner client binds each run to its own)", async () => {
+  test("names who the plugin acts for, and nothing the caller says does", async () => {
     runs.length = 0;
     const plugins = createPlugins(ports());
     const alice = plugins.invoke(ALICE, "notes", null);
@@ -85,10 +85,10 @@ describe("a run token", () => {
     if (a === undefined || b === undefined) throw new Error("no runs");
     expect(a.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(a.token).not.toBe(b.token);
-    expect(await a.broker(a.token, "profile.read@1", {})).toEqual(read);
-    expect(await a.broker(b.token, "profile.read@1", {})).toEqual({ ok: true, value: { member: BOB } });
-    expect(await a.broker("forged", "profile.read@1", {})).toEqual(denied);
-    expect(await a.broker(undefined, "profile.read@1", {})).toEqual(denied);
+    expect(await plugins.call(a.token, "profile.read@1", {})).toEqual(read);
+    expect(await plugins.call(b.token, "profile.read@1", {})).toEqual({ ok: true, value: { member: BOB } });
+    expect(await plugins.call("forged", "profile.read@1", {})).toEqual(denied);
+    expect(await plugins.call(undefined, "profile.read@1", {})).toEqual(denied);
     a.end();
     b.end();
     await Promise.all([alice, bob]);
@@ -105,13 +105,28 @@ describe("a run token", () => {
     if (ended === undefined || late === undefined) throw new Error("no runs");
     ended.end();
     await first;
-    expect(await ended.broker(ended.token, "profile.read@1", {})).toEqual(denied);
+    expect(await plugins.call(ended.token, "profile.read@1", {})).toEqual(denied);
     clock = 1_000 + RUN_GRACE_MS - 1;
-    expect(await late.broker(late.token, "profile.read@1", {})).toEqual(read);
+    expect(await plugins.call(late.token, "profile.read@1", {})).toEqual(read);
     clock = 1_000 + RUN_GRACE_MS;
-    expect(await late.broker(late.token, "profile.read@1", {})).toEqual(denied);
+    expect(await plugins.call(late.token, "profile.read@1", {})).toEqual(denied);
     late.end();
     await second;
+  });
+
+  test("stops answering once its run has made MAX_CALLS calls", async () => {
+    runs.length = 0;
+    clock = 0;
+    granted = ["profile.read@1"];
+    const plugins = createPlugins(ports());
+    const pending = plugins.invoke(ALICE, "notes", null);
+    await Bun.sleep(0);
+    const [run] = runs;
+    if (run === undefined) throw new Error("no run");
+    for (let i = 0; i < MAX_CALLS; i++) expect(await plugins.call(run.token, "profile.read@1", {})).toEqual(read);
+    expect(await plugins.call(run.token, "profile.read@1", {})).toEqual(denied);
+    run.end();
+    await pending;
   });
 
   test("covers only the operations granted when its run began", async () => {
@@ -124,7 +139,7 @@ describe("a run token", () => {
     const [run] = runs;
     if (run === undefined) throw new Error("no run");
     granted = ["profile.read@1"];
-    expect(await run.broker(run.token, "profile.read@1", {})).toEqual(denied);
+    expect(await plugins.call(run.token, "profile.read@1", {})).toEqual(denied);
     run.end();
     await pending;
   });
