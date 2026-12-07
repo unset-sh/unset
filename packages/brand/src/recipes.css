@@ -1,5 +1,17 @@
 /* Unset component recipes. Kept outside the pinned upstream components. */
 
+/* Persistent choices differ from hover without changing the upstream interaction model. */
+.style-vega.style-vega :is(.cn-toggle[aria-pressed="true"],.cn-toggle-aria[data-selected],.cn-toggle-group-item[data-state="on"]) {background-color:var(--accent);color:var(--accent-foreground)}
+:root[data-theme="light"] .cn-tabs-list[data-variant="default"] .cn-tabs-trigger:is([data-state="active"],[data-active],[data-selected]) {background-color:var(--card)}
+@media(prefers-color-scheme:light) {
+ :root[data-theme="system"] .cn-tabs-list[data-variant="default"] .cn-tabs-trigger:is([data-state="active"],[data-active],[data-selected]) {background-color:var(--card)}
+}
+
+/* Pacific identifies text selection and insertion; action colours keep their own role. */
+::selection {background-color:color-mix(in oklab,var(--ring) 32%,transparent);color:var(--foreground)}
+:is(input,textarea,[contenteditable]:not([contenteditable="false"])) {caret-color:var(--ring)}
+.style-vega :is([data-slot="card-description"],[data-slot="field-description"],[data-slot="alert-description"],[data-slot="dialog-description"],[data-slot="alert-dialog-description"],[data-slot="sheet-description"],[data-slot="drawer-description"],[data-slot="empty-description"]) {max-width:70ch}
+
 /* Visual icon dimensions and pointer targets are separate decisions. */
 .style-vega .cn-button {min-height:var(--control-height);height:auto;gap:var(--control-gap);white-space:normal;line-height:1.4}
 .style-vega .cn-button-size-xs {min-height:var(--target-compact)}
