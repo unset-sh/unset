@@ -42,7 +42,10 @@ entry is there. Nothing here removes one. Twisted's DeferredLock (Synapse's own 
 losing one another.
 
 The erase, reset and force_reset types are told which operation they authorise only through the UIA session they
-name: the documented exceptions to ModuleApi alone are reads of Synapse's `ui_auth_sessions` (schema
+name, and it must be one their ticket's user started signed in: Synapse writes that user, from the access token, as
+`request_user_id` in the session's `serverdict` when it makes it (handlers/auth.py validate_user_via_ui_auth). So at
+/login, which a checker cannot tell from UIA, they open nothing without a session that user's own token began. The
+documented exceptions to ModuleApi alone are reads of Synapse's `ui_auth_sessions` (schema
 main/delta/58/03persist_ui_auth.sql, unchanged to 1.165.0) and, for a reset (not a force_reset),
 `e2e_room_keys_versions` (`deleted` 0 for a live version) and `account_data` (main/full_schemas), through
 `run_db_interaction` in one transaction, never a cache. Every one of them is a read. A changed table makes the read
@@ -138,7 +141,7 @@ GRANT_PUT = (
 )
 GRANT_FORGET = "DELETE FROM unset_chat_friend_grant WHERE expires_at < ?"
 GRANT_TAKE = "DELETE FROM unset_chat_friend_grant WHERE inviter = ? AND invitee = ? AND expires_at >= ?"
-UIA_SESSION = "SELECT method, uri FROM ui_auth_sessions WHERE session_id = ?"
+UIA_SESSION = "SELECT method, uri, serverdict FROM ui_auth_sessions WHERE session_id = ?"
 LIVE_BACKUP = "SELECT 1 FROM e2e_room_keys_versions WHERE user_id = ? AND deleted = 0 LIMIT 1"
 CURRENT_BACKUP = "SELECT MAX(version) FROM e2e_room_keys_versions WHERE user_id = ? AND deleted = 0"
 DEFAULT_KEY = (
@@ -215,21 +218,24 @@ def burn(txn: Cursor, jti: str, exp: int, now: int) -> bool:
     return txn.rowcount == 1
 
 
-def uia_posts(txn: Cursor, session: str, path: re.Pattern[str]) -> bool:
-    """Whether UIA session `session` is a POST of `path`."""
+def uia_posts(txn: Cursor, session: str, path: re.Pattern[str], user_id: str) -> bool:
+    """Whether UIA session `session` is a POST of `path` that `user_id`, signed in, started."""
     txn.execute(UIA_SESSION, (session,))
     row = txn.fetchone()
-    return row is not None and row[0] == "POST" and path.fullmatch(row[1].split("?")[0]) is not None
+    if row is None or row[0] != "POST" or path.fullmatch(row[1].split("?")[0]) is None:
+        return False
+    return bool(json.loads(row[2]).get("request_user_id") == user_id)
 
 
-def deactivates(txn: Cursor, session: str) -> bool:
-    """Whether UIA session `session` is the POST of /account/deactivate."""
-    return uia_posts(txn, session, DEACTIVATE)
+def deactivates(txn: Cursor, session: str, user_id: str) -> bool:
+    """Whether UIA session `session` is `user_id`'s POST of /account/deactivate."""
+    return uia_posts(txn, session, DEACTIVATE, user_id)
 
 
 def resets_vaultless(txn: Cursor, session: str, user_id: str) -> bool:
-    """Whether UIA session `session` uploads cross-signing keys for a user with no live key backup and no vault key."""
-    if not uia_posts(txn, session, DEVICE_SIGNING_UPLOAD):
+    """Whether UIA session `session` is `user_id`'s upload of cross-signing keys, with no live key backup and no vault
+    key."""
+    if not uia_posts(txn, session, DEVICE_SIGNING_UPLOAD, user_id):
         return False
     txn.execute(LIVE_BACKUP, (user_id,))
     if txn.fetchone() is not None:
@@ -324,7 +330,8 @@ class TicketLogin:
         session = login_dict.get("session")
         if ticket is None or not isinstance(session, str) or len(session) > 64:
             return None
-        if not await self.api.run_db_interaction("unset_chat_erase_session", deactivates, session):
+        user_id = self.api.get_qualified_user_id(ticket["localpart"])
+        if not await self.api.run_db_interaction("unset_chat_erase_session", deactivates, session, user_id):
             return None
         return await self.sign_in(username, ticket, now, register=False)
 
@@ -334,8 +341,9 @@ class TicketLogin:
         session = login_dict.get("session")
         if ticket is None or not isinstance(session, str) or len(session) > 64:
             return None
+        user_id = self.api.get_qualified_user_id(ticket["localpart"])
         uploads = await self.api.run_db_interaction(
-            "unset_chat_force_reset_session", uia_posts, session, DEVICE_SIGNING_UPLOAD
+            "unset_chat_force_reset_session", uia_posts, session, DEVICE_SIGNING_UPLOAD, user_id
         )
         if not uploads:
             return None
