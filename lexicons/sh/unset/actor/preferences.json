@@ -94,6 +94,12 @@
             },
             "description": "Canonical search engine names enabled in addition to the search instance's defaults. Absent or empty adds no overrides. Only engines available from the instance may be selected. A name also listed in searchDisabledEngines remains disabled."
           },
+          "searchPictures": {
+            "type": "string",
+            "maxLength": 32,
+            "knownValues": ["never", "click", "always"],
+            "description": "Whether apps show search results' pictures loaded straight from the sites that host them: never, only after the account asks on each results page, or always. Loading one tells that site the account's address. Absent, or an unknown value, means never. Pictures an app serves through its own proxy are not loaded from those sites and are not covered."
+          },
           "searchDisabledEngines": {
             "type": "array",
             "maxLength": 500,

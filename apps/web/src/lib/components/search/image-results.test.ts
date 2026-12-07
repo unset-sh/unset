@@ -38,4 +38,19 @@ describe("image results server rendering", () => {
       expect(body).toContain("Preview Garden");
     }
   });
+  test("a picture from its own site shows only from the field the server fills, without a referrer", () => {
+    const { body } = render(ImageResults, {
+      props: {
+        results: [
+          { ...result, thumbnailRemote: "https://media.example/thumb.jpg" },
+          { ...result, id: "plain", thumbnailRemote: "http://media.example/plain.jpg" },
+          { ...result, id: "secret", thumbnailRemote: "https://user:pass@media.example/a.jpg" },
+        ],
+      },
+    });
+    expect(body).toContain('src="https://media.example/thumb.jpg"');
+    expect(body).toContain('referrerpolicy="no-referrer"');
+    expect(body).not.toContain("plain.jpg");
+    expect(body).not.toContain("user:pass");
+  });
 });

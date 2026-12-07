@@ -8,6 +8,8 @@ declare global {
     interface Locals {
       /** A public load explicitly confirms content eligibility; absent means noindex. */
       searchVisible?: boolean;
+      /** The page may show pictures straight from the sites that host them, as the member chose: img-src admits https. */
+      remotePictures?: boolean;
       /** The request id server.ts logs; a page shows it with an error. */
       reqId: string;
       /** The route's deadline: loads and actions pass it to every call they make. */

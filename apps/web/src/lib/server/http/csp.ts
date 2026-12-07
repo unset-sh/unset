@@ -72,6 +72,15 @@ export function withFrameSource(policy: string, source: string): string {
   return parts.join("; ");
 }
 
+/** `policy` with `source` added to its img-src, or an img-src of `source` alone when it has none. */
+export function withImageSource(policy: string, source: string): string {
+  const parts = policy.split(";").map((part) => part.trim());
+  const at = parts.findIndex((part) => part.startsWith("img-src "));
+  if (at < 0) return `${policy}; img-src ${source}`;
+  parts[at] = `${parts[at]} ${source}`;
+  return parts.join("; ");
+}
+
 /** A page the chat box's frame may show (web's passkey step on the way to chat): framed by this origin only. */
 export const framedBySelf = (policy: string): string =>
   policy.replace("frame-ancestors 'none'", "frame-ancestors 'self'");

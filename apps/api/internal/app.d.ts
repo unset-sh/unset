@@ -2289,6 +2289,7 @@ declare function routes(): {
                         searchLanguage: string;
                         searchFreshness: "anytime" | "day" | "month" | "week" | "year";
                         searchSafeSearch: 0 | 1 | 2;
+                        searchPictures: "always" | "click" | "never";
                     };
                     400: {
                         type: "about:blank";
@@ -2362,6 +2363,7 @@ declare function routes(): {
                     searchLanguage?: string;
                     searchFreshness?: "anytime" | "day" | "month" | "week" | "year";
                     searchSafeSearch?: 0 | 1 | 2;
+                    searchPictures?: "always" | "click" | "never";
                 };
                 params: {};
                 query: {};
@@ -2378,6 +2380,7 @@ declare function routes(): {
                         searchLanguage: string;
                         searchFreshness: "anytime" | "day" | "month" | "week" | "year";
                         searchSafeSearch: 0 | 1 | 2;
+                        searchPictures: "always" | "click" | "never";
                     };
                     400: {
                         type: "about:blank";
