@@ -22,6 +22,7 @@ import {
   ChatUnavailable,
   Contact,
   Count,
+  DoorContact,
   DeviceEnded,
   MediaDeleted,
   DoorEnvelope,
@@ -184,7 +185,7 @@ export function chatRoutes({ sessions, chat, authorizer, graph, report }: ChatDe
         public: true,
         parse: "json",
         body: DoorEnvelope,
-        response: { 200: Contact, 401: DoorRefused, 404: NoContact, 503: DoorUnavailable, ...ALWAYS },
+        response: { 200: DoorContact, 401: DoorRefused, 404: NoContact, 503: DoorUnavailable, ...ALWAYS },
         detail: {
           summary: "A member's chat localpart, asked by the chat door for the member its browser signed in as",
           description:
@@ -192,7 +193,8 @@ export function chatRoutes({ sessions, chat, authorizer, graph, report }: ChatDe
             "accepted once; its fields are exactly `cmd: contact`, `viewer`, `sessionRef` and `did`, and " +
             "`sessionRef` must be the ticket reference of one of `viewer`'s live unset.sh sessions. The answer is the one " +
             "`GET /users/:actor/chat-contact` gives `viewer`, the same 404 included. When `viewer` and the member each hold " +
-            "the other as an accepted friend, `viewer`'s next request to them in ten minutes is accepted at once. " +
+            "the other as an accepted friend, `viewer`'s next request to them in ten minutes is accepted at once, and " +
+            "`friend` says so. " +
             "A refused envelope is " +
             "`door_refused`; chat not configured is `chat_unavailable`.",
           tags: ["chat"],
@@ -205,8 +207,7 @@ export function chatRoutes({ sessions, chat, authorizer, graph, report }: ChatDe
         const localpart = await chat.contact(ask.did);
         if (localpart === null) return status(404, problem(404, "not_found"));
         // Before the page invites them: friends skip the request (Alex, 2026-12-07). A failure leaves a request.
-        await chat.befriend(ask.viewer, ask.did).catch(() => undefined);
-        return { localpart };
+        return { localpart, friend: await chat.befriend(ask.viewer, ask.did).catch(() => false) };
       },
     )
     .post(

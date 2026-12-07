@@ -710,6 +710,7 @@ describe("the routes behind the browser cookie", () => {
     const { browser, deviceId } = await signedIn();
     expect(await (await post("/chat-id", { deviceId, did: OTHER }, browser)).json()).toEqual({
       chatId: `@${LOCAL}:unset.cc`,
+      friend: false,
     });
     expect((await post("/chat-id", { deviceId, did: DID }, browser)).status).toBe(404);
     const named = await post("/chat-name", { deviceId, chatId: `@${LOCAL}:unset.cc` }, browser);

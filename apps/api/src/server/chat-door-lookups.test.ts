@@ -112,7 +112,10 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
   test("a contact is answered for the viewer the envelope names, once", async () => {
     const { envelope, post } = await setup();
     const token = await envelope({ cmd: "contact", viewer: VIEWER, sessionRef: REF, did: OTHER });
-    expect(await post("contacts", token)).toEqual({ status: 200, body: JSON.stringify({ localpart: LOCAL }) });
+    expect(await post("contacts", token)).toEqual({
+      status: 200,
+      body: JSON.stringify({ localpart: LOCAL, friend: false }),
+    });
     expect((await post("contacts", token)).status).toBe(401);
   });
 
@@ -120,7 +123,7 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
     for (const friends of [true, false]) {
       const { envelope, post, vouched } = await setup(false, true, friends);
       const token = await envelope({ cmd: "contact", viewer: VIEWER, sessionRef: REF, did: OTHER });
-      expect((await post("contacts", token)).status).toBe(200);
+      expect(JSON.parse((await post("contacts", token)).body).friend).toBe(friends);
       expect(vouched).toEqual(friends ? [`${"v".repeat(24)} ${LOCAL}`] : []);
     }
   });
@@ -153,7 +156,7 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
       "contacts",
       await envelope({ cmd: "contact", viewer: VIEWER, sessionRef: REF, did: OTHER }),
     );
-    expect(contact).toEqual({ status: 200, body: JSON.stringify({ localpart: LOCAL }) });
+    expect(contact).toEqual({ status: 200, body: JSON.stringify({ localpart: LOCAL, friend: false }) });
     const name = await post(
       "names",
       await envelope({ cmd: "name", viewer: VIEWER, sessionRef: REF, localpart: LOCAL }),

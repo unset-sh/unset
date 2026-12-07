@@ -219,8 +219,14 @@ export async function chatIdFor(fetchFn: Fetch, deviceId: string, did: string): 
   const answer = await post(fetchFn, "/chat-id", { deviceId, did });
   if (answer?.status === 429) return "rate_limited";
   const chatId = answer?.body.chatId;
-  return typeof chatId === "string" && USER_ID.test(chatId) ? chatId : null;
+  if (typeof chatId !== "string" || !USER_ID.test(chatId)) return null;
+  if (answer?.body.friend === true) friends.add(chatId);
+  return chatId;
 }
+
+const friends = new Set<string>();
+/** Whether the last lookup of `chatId` said a request to them is accepted at once (friends both ways). */
+export const isFriend = (chatId: string): boolean => friends.has(chatId);
 
 /**
  * POST /chat-name, asked once per chat id while the page is open: a partner's public name, cleaned, or null. A 429 is

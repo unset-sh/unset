@@ -25,6 +25,7 @@
     type Safety,
   } from "../../../core/conversations.ts";
   import type { DockLayout, DockWindow as WindowState } from "../../../core/dock.ts";
+  import { isFriend } from "../../../core/door.ts";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
@@ -179,7 +180,7 @@
     starting = true;
     const started = await conversations.start(asking, intro);
     starting = false;
-    if (started === null) problem = "The request could not be sent. Try again in a moment.";
+    if (started === null) problem = `The ${friend ? "message" : "request"} could not be sent. Try again in a moment.`;
     else {
       intro = "";
       select(started);
@@ -193,6 +194,7 @@
   }
 
   const other = $derived(openItem?.with ?? asking);
+  const friend = $derived(asking !== null && isFriend(asking));
   /** The minimised tab's note (Alex): "N new" first, then "Draft", else none ("Open conversation" below the name). */
   const tabNote = $derived(
     (openItem?.unread ?? 0) > 0
@@ -365,9 +367,13 @@
     {/key}
   {:else if asking !== null}
     <div class="flex flex-1 flex-col gap-4 p-4">
-      <p>Messages are end-to-end encrypted. Send a request first; you can write to each other once it is accepted.</p>
+      <p>
+        {friend
+          ? "Messages are end-to-end encrypted. You're friends, so you can write to each other straight away."
+          : "Messages are end-to-end encrypted. Send a request first; you can write to each other once it is accepted."}
+      </p>
       <div class="flex flex-col gap-2">
-        <Label for="intro">Say what it's about (optional)</Label>
+        <Label for="intro">{friend ? "Message" : "Say what it's about (optional)"}</Label>
         <Textarea id="intro" bind:value={intro} maxlength={INTRO_MAX} rows={3} aria-describedby="intro-count" />
         <p id="intro-count" class="self-end text-xs text-muted-foreground">{intro.length}/{INTRO_MAX}</p>
       </div>
@@ -375,7 +381,7 @@
         <Alert.Root><Alert.Description>{problem}</Alert.Description></Alert.Root>
       {/if}
       <Button class="self-start" disabled={starting} onclick={sendRequest}>
-        {starting ? "Sending…" : "Send a request"}
+        {starting ? "Sending…" : friend ? "Send" : "Send a request"}
       </Button>
     </div>
   {/if}

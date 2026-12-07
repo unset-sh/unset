@@ -120,6 +120,12 @@ test("the API's lookups name the viewer and its session reference; 404 is no ans
   expect(body).toMatchObject({ kid: "door", cmd: "contact", viewer: viewer.did, sessionRef: viewer.sessionRef, did });
   expect(Object.keys(body).sort()).toEqual(["aud", "cmd", "did", "exp", "jti", "kid", "sessionRef", "viewer"]);
   expect(sent[0]?.url).toBe("http://backend:8080/chat-door/contacts");
+  const friendly = createLookups({
+    origin: "http://backend:8080",
+    key: door.privateKey,
+    fetcher: recorder(() => Response.json({ localpart: USER, friend: true })).fetcher,
+  });
+  expect(await friendly.contact(viewer, did)).toEqual({ value: USER, friend: true });
   status = 404;
   expect(await lookups.contact(viewer, did)).toBeNull();
   status = 503;
