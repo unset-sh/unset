@@ -93,6 +93,7 @@ import { createNotificationStore } from "./adapters/postgres/notification-store.
 import { createPool } from "./adapters/postgres/pool.ts";
 import {
   createWebSearch,
+  cacheCapabilities,
   createSearchCapabilities,
   createSearchMedia,
   SEARCH_MEDIA_TYPES,
@@ -379,14 +380,17 @@ const searchWeb: WebSearchPort =
 const searchCapabilities: SearchCapabilitiesPort =
   searxng === undefined
     ? async () => NO_SEARCH_CAPABILITIES
-    : createSearchCapabilities({
-        origin: searxng,
-        fetch: guardedFetch(guard, internalPolicy("searxng", [searxng]), {
-          timeoutMs: 5000,
-          maxBytes: 1024 * 1024,
-          accept: ["application/json"],
+    : cacheCapabilities(
+        createSearchCapabilities({
+          origin: searxng,
+          fetch: guardedFetch(guard, internalPolicy("searxng", [searxng]), {
+            timeoutMs: 5000,
+            maxBytes: 1024 * 1024,
+            accept: ["application/json"],
+          }),
         }),
-      });
+        60_000,
+      );
 const searchMedia: SearchMediaPort =
   searxng === undefined
     ? async () => ({ ok: false, reason: "unavailable" })

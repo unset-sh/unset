@@ -14,6 +14,7 @@ import {
   NO_SEARCH_CAPABILITIES,
   type SearchEngine,
   type SearchCategory,
+  type SearchCapabilities,
   type SearchCapabilitiesPort,
   type SearchMediaPort,
   type WebResult,
@@ -321,6 +322,29 @@ export function createSearchCapabilities(options: {
     } catch {
       return NO_SEARCH_CAPABILITIES;
     }
+  };
+}
+
+/**
+ * One shared /config answer for `maxAgeMs`: every search asks for capabilities twice (web, then API), and the
+ * catalog only changes on redeploy. An empty answer (provider off or down) is not kept, so recovery shows at once.
+ */
+export function cacheCapabilities(
+  port: SearchCapabilitiesPort,
+  maxAgeMs: number,
+  now: () => number = Date.now,
+): SearchCapabilitiesPort {
+  let cached: { at: number; answer: Promise<SearchCapabilities> } | undefined;
+  return () => {
+    if (cached === undefined || now() - cached.at >= maxAgeMs) {
+      const entry = { at: now(), answer: port() };
+      cached = entry;
+      const forget = () => {
+        if (cached === entry) cached = undefined;
+      };
+      entry.answer.then((found) => (found.categories.length === 0 ? forget() : undefined), forget);
+    }
+    return cached.answer;
   };
 }
 
