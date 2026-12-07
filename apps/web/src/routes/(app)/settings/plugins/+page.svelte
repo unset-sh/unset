@@ -6,6 +6,7 @@
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
+  import { NativeCheckbox } from "@unset-sh/ui/components/native-checkbox/index.js";
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
   import { keepFocus } from "#lib/components/keep-focus.ts";
   import type { PageProps } from "./$types";
@@ -53,8 +54,7 @@
             {/if}
             {#each plugin.operations as operation (operation)}
               <Field.Field orientation="horizontal">
-                <input
-                  type="checkbox"
+                <NativeCheckbox
                   id="{plugin.name}-{operation}"
                   name="operation"
                   value={operation}

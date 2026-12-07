@@ -3,12 +3,18 @@
   // the plugin's backend by postMessage; this page sends that through the `invoke` action and posts the outcome back.
   // Only messages from this frame's window are read. The result echoes the message's `id`, so the frame can tell which
   // of its requests it answers. A session that ended sends the member to sign in again, as any form would.
+  // The frame loads only once this page listens, so a press in a frame that shows before hydration is not lost.
+  import { onMount } from "svelte";
   import { applyAction, deserialize } from "$app/forms";
   import { resolve } from "$app/paths";
   import type { PageProps } from "./$types";
 
   let { data }: PageProps = $props();
   let frame: HTMLIFrameElement | undefined = $state();
+  let listening = $state(false);
+  onMount(() => {
+    listening = true;
+  });
 
   async function onMessage(event: MessageEvent) {
     if (frame === undefined || event.source !== frame.contentWindow) return;
@@ -42,7 +48,7 @@
   <iframe
     bind:this={frame}
     title="{data.title} plugin"
-    src={resolve("/(app)/plugins/[name]/frame/[ui]", { name: data.name, ui: data.ui })}
+    src={listening ? resolve("/(app)/plugins/[name]/frame/[ui]", { name: data.name, ui: data.ui }) : undefined}
     sandbox="allow-scripts"
     class="h-96 w-full rounded-md border"
   ></iframe>

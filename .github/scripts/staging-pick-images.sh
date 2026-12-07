@@ -15,10 +15,11 @@ full_sha() {
   gh api "repos/$REPO/commits/$1" --jq .sha
 }
 
-# The id of a successful push run of a workflow on staging at a commit, or nothing.
+# The id of a successful push run of a workflow on staging at a commit, or nothing. The conclusion is read from each
+# run: the API's status=success filter can leave out a run that has finished successfully.
 run_at() {
-  gh api "repos/$REPO/actions/workflows/$1/runs?branch=staging&event=push&status=success&head_sha=$2&per_page=1" \
-    --jq '.workflow_runs[0].id // empty'
+  gh api "repos/$REPO/actions/workflows/$1/runs?branch=staging&event=push&head_sha=$2&per_page=20" \
+    --jq '[.workflow_runs[] | select(.conclusion == "success")][0].id // empty'
 }
 
 # The pushed digest, which each image workflow's "pushed" job carries in its name.
@@ -29,8 +30,8 @@ digest_of() {
 if [ -n "$IN_REF" ]; then
   candidates="$(full_sha "$IN_REF")"
 else
-  candidates="$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?branch=staging&event=push&status=success&per_page=50" \
-    --jq '.workflow_runs[].head_sha')"
+  candidates="$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?branch=staging&event=push&per_page=50" \
+    --jq '.workflow_runs[] | select(.conclusion == "success") | .head_sha')"
 fi
 
 overrides="$IN_API$IN_WEB$IN_CHAT_DOOR$IN_SYNAPSE"
