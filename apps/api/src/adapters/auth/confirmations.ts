@@ -9,8 +9,15 @@
 import { createHash, randomInt, timingSafeEqual } from "node:crypto";
 import { APIError } from "better-auth/api";
 import type { StepUp } from "../../modules/passkey/contracts.ts";
-import type { CodeRefusal, ConfirmationsPort, Gate } from "../../modules/confirmation/contracts.ts";
+import type {
+  CodeRefusal,
+  ConfirmationsPort,
+  DeletionCodeRefusal,
+  Gate,
+} from "../../modules/confirmation/contracts.ts";
 import type { SendMail } from "../mail/index.ts";
+import type { AccountEmail } from "../atproto/pds/email-check.ts";
+import { type Did, parseDid } from "../../domains/identity/index.ts";
 import type { CodeAttempts } from "./code-attempts.ts";
 import {
   CHAT_RESET_S,
@@ -45,7 +52,7 @@ type TwoFactorRow = { readonly id: string; readonly verified: boolean | null };
 type EmailCode = {
   readonly hash: string;
   readonly tries: number;
-  readonly purpose: "setup" | "confirm";
+  readonly purpose: "setup" | "confirm" | "deletion";
   readonly email: string;
 };
 
@@ -67,6 +74,10 @@ async function hasMethod(context: Context, found: Found): Promise<boolean> {
 const hasPasskey = async (context: Context, found: Found): Promise<boolean> =>
   (await context.adapter.count({ model: "passkey", where: [{ field: "userId", value: found.user.id }] })) > 0;
 
+/** Which confirmations an action takes: only a passkey (`passkey`), any method (`any`), or any method and the
+ * deletion code (`deletion`, deleting the account alone). */
+type Accepts = "passkey" | "any" | "deletion";
+
 /**
  * The step-up state of the caller's session, the one check every gated action makes. `passkey_missing` (its name
  * predates the other methods): the member has no way to confirm at all. `passkey_required`: they have one and
@@ -77,24 +88,29 @@ export async function confirmationState(
   auth: Auth,
   headers: Headers,
   passkeyOnly = false,
+  accepts: Accepts = passkeyOnly ? "passkey" : "any",
 ): Promise<{ state: StepUp; found: Found | null }> {
   const found = await sessionOf(auth, headers);
   if (found === null) return { state: "no_session", found };
   const context = await auth.$context;
-  const has = passkeyOnly ? await hasPasskey(context, found) : await hasMethod(context, found);
+  const has = accepts === "passkey" ? await hasPasskey(context, found) : await hasMethod(context, found);
   if (!has) return { state: "passkey_missing", found };
   const kept = await context.internalAdapter.findVerificationValue(stepUpKey(found.session.id));
-  const by = [confirmedBy(found.user.id, "passkey"), ...(passkeyOnly ? [] : [confirmedBy(found.user.id, "code")])];
+  const by = [
+    confirmedBy(found.user.id, "passkey"),
+    ...(accepts === "passkey" ? [] : [confirmedBy(found.user.id, "code")]),
+    ...(accepts === "deletion" ? [confirmedBy(found.user.id, "deletion")] : []),
+  ];
   const fresh = kept !== null && by.includes(kept.value) && new Date(kept.expiresAt).getTime() > Date.now();
   return { state: fresh ? "fresh" : "passkey_required", found };
 }
 
 /**
  * Whether the caller may add or remove a way to confirm: a fresh confirmation, or, with none to confirm with yet, a
- * session signed in within ten minutes. Null when they may.
+ * session signed in within ten minutes. Null when they may. `forDeletion`: the deletion code counts too.
  */
-export async function changeGate(auth: Auth, headers: Headers): Promise<Gate | null> {
-  const { state, found } = await confirmationState(auth, headers);
+export async function changeGate(auth: Auth, headers: Headers, forDeletion = false): Promise<Gate | null> {
+  const { state, found } = await confirmationState(auth, headers, false, forDeletion ? "deletion" : "any");
   if (state === "passkey_missing") {
     const signedInAt = found === null ? 0 : new Date(found.session.createdAt).getTime();
     return Date.now() - signedInAt < FIRST_PASSKEY_SIGN_IN_S * 1000 ? null : "sign_in_again";
@@ -109,7 +125,7 @@ export async function keepConfirmation(
   context: Context,
   found: Found,
   chatReset?: string,
-  method: "passkey" | "code" = "code",
+  method: "passkey" | "code" | "deletion" = "code",
 ): Promise<void> {
   await context.internalAdapter.createVerificationValue({
     identifier: stepUpKey(found.session.id),
@@ -122,6 +138,25 @@ export async function keepConfirmation(
       value: chatReset,
       expiresAt: new Date(Date.now() + CHAT_RESET_S * 1000),
     });
+  }
+}
+
+/** Why the PDS gave no address to send the deletion code to. */
+function deletionRefusal(
+  answer: Exclude<AccountEmail, { readonly email: string }>,
+): DeletionCodeRefusal | "no_session" {
+  switch (answer) {
+    case "unconfirmed":
+    case "unknown_scope":
+      return "email_missing";
+    case "unavailable":
+      return "email_unavailable";
+    case "ended":
+      return "no_session";
+    default: {
+      const unexpected: never = answer;
+      return unexpected;
+    }
   }
 }
 
@@ -144,6 +179,8 @@ export function createConfirmations(
   auth: Auth,
   sendMail: SendMail | undefined,
   attempts: CodeAttempts,
+  /** The confirmed address on the member's PDS (adapters/atproto/pds/email-check.ts), for the deletion code only. */
+  accountEmail: (did: Did) => Promise<AccountEmail>,
 ): ConfirmationsPort {
   const context = auth.$context;
 
@@ -368,6 +405,33 @@ export function createConfirmations(
       const email = verifiedEmailOf(found);
       if (email === null) return "method_missing";
       return sendEmailCode(found, email, "confirm");
+    },
+
+    // A member whose only way to confirm is a passkey cannot use it without script; this code, sent to the address
+    // their PDS confirms, opens deleting the account and nothing else. Any other code method is theirs to use instead.
+    async sendDeletionCode(headers) {
+      const found = await sessionOf(auth, headers);
+      if (found === null) return "no_session";
+      const ctx = await context;
+      const codes = verifiedEmailOf(found) !== null || (await twoFactorOf(ctx, found.user.id))?.verified === true;
+      if (codes || !(await hasPasskey(ctx, found))) return "not_needed";
+      const did = parseDid(String(found.session.did));
+      if (did === null) return "no_session";
+      const address = await accountEmail(did);
+      if (typeof address !== "string") return sendEmailCode(found, address.email, "deletion");
+      return deletionRefusal(address);
+    },
+
+    async confirmDeletion(headers, code) {
+      const found = await sessionOf(auth, headers);
+      if (found === null) return "no_session";
+      const result = await counted(found.user.id, async () => {
+        const checked = await checkEmailCode(found, code, "deletion");
+        return typeof checked === "string" ? checked : true;
+      });
+      if (result !== "ok") return result;
+      await keepConfirmation(await context, found, undefined, "deletion");
+      return "ok";
     },
 
     async confirm(headers, { method, code, chatReset }) {

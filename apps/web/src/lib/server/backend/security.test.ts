@@ -339,6 +339,29 @@ describe("backend security", () => {
     }
   });
 
+  test("deletion_code_calls_its_own_routes_and_names_why_none_was_sent", async () => {
+    const sent = over(204);
+    expect(await sent.accounts.sendDeletionCode(TOKEN, deadline())).toEqual({ ok: true });
+    expect(sent.seen[0]).toMatchObject({ url: "http://backend.internal:3000/me/deletion-codes", method: "POST" });
+    const checked = over(204);
+    expect(await checked.accounts.checkDeletionCode(TOKEN, "123456", deadline())).toEqual({ ok: true });
+    expect(checked.seen[0]).toMatchObject({
+      url: "http://backend.internal:3000/me/deletion-confirmations",
+      method: "POST",
+      body: { code: "123456" },
+    });
+    for (const [status, code, expected] of [
+      [403, "not_needed", "account.deletion_code_not_needed"],
+      [403, "email_missing", "account.deletion_email_missing"],
+      [503, "email_unavailable", "account.deletion_email_unavailable"],
+    ] as const) {
+      expect(await over(status, problem(status, code)).accounts.sendDeletionCode(TOKEN, deadline())).toEqual({
+        ok: false,
+        code: expected,
+      });
+    }
+  });
+
   test("check_code_preserves_present_and_absent_chat_reset", async () => {
     for (const answer of [
       { method: "backup", code: "abcde-12345", chatReset: CHAT_RESET },

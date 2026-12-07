@@ -21,6 +21,8 @@ type SecurityMethods =
   | "removeSecurityEmail"
   | "sendConfirmCode"
   | "checkCode"
+  | "sendDeletionCode"
+  | "checkDeletionCode"
   | "devices"
   | "endDevice"
   | "deleteAccount";
@@ -43,7 +45,9 @@ type ConfirmCodes =
   | CodesOf<Api["me"]["security-email"]["put"]>
   | CodesOf<Api["me"]["security-email"]["delete"]>
   | CodesOf<Api["me"]["confirmation-codes"]["post"]>
-  | CodesOf<Api["me"]["confirmations"]["post"]>;
+  | CodesOf<Api["me"]["confirmations"]["post"]>
+  | CodesOf<Api["me"]["deletion-codes"]["post"]>
+  | CodesOf<Api["me"]["deletion-confirmations"]["post"]>;
 type DeviceCodes = CodesOf<Api["me"]["sessions"]["get"]> | CodesOf<Api["me"]["sessions"][":id"]["delete"]>;
 type AccountDeleteCodes = CodesOf<Api["me"]["account"]["delete"]>;
 
@@ -77,6 +81,9 @@ const CONFIRM = {
   method_missing: "security.method_missing",
   mail_unavailable: "security.mail_unavailable",
   mail_failed: "security.mail_failed",
+  not_needed: "account.deletion_code_not_needed",
+  email_missing: "account.deletion_email_missing",
+  email_unavailable: "account.deletion_email_unavailable",
   failed: "security.unavailable",
 } as const satisfies Record<ConfirmCodes, ErrorCode>;
 const DEVICE = {
@@ -224,6 +231,20 @@ export function createSecurity(client: BackendClient): Pick<Accounts, SecurityMe
     checkCode: (token, answer, deadline) =>
       call(async () => {
         const result = await api.me.confirmations.post(answer, as(token, deadline));
+        if (result.error) return mapped(result.error, CONFIRM);
+        return { ok: true };
+      }),
+
+    sendDeletionCode: (token, deadline) =>
+      call(async () => {
+        const result = await api.me["deletion-codes"].post(undefined, as(token, deadline));
+        if (result.error) return mapped(result.error, CONFIRM);
+        return { ok: true };
+      }),
+
+    checkDeletionCode: (token, code, deadline) =>
+      call(async () => {
+        const result = await api.me["deletion-confirmations"].post({ code }, as(token, deadline));
         if (result.error) return mapped(result.error, CONFIRM);
         return { ok: true };
       }),

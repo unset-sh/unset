@@ -99,3 +99,22 @@ export const checkCode = async ({ request, locals, cookies }: Parameters<Action>
   return checked.ok ? { checked: true } : refused(checked, cookies);
 };
 export const codeCheck: Action = (event) => checkCode(event, false);
+
+// For a member whose only way to confirm is a passkey, which needs script: a code mailed to the address their sign-in
+// server confirms. It opens deleting the account and nothing else, so only the account page adds these.
+
+/** Emails the deletion code. */
+export const deletionCodeSend: Action = async ({ locals, cookies }) => {
+  if (locals.member === undefined) return signedOut();
+  const sent = await services().accounts.sendDeletionCode(locals.member.token, locals.deadline);
+  return sent.ok ? { sent: true } : refused(sent, cookies);
+};
+
+/** Confirms deleting the account with the deletion code. */
+export const deletionCodeCheck: Action = async ({ request, locals, cookies }) => {
+  if (locals.member === undefined) return signedOut();
+  const code = (single(await request.formData(), "code") ?? "").replace(/\s+/g, "");
+  if (!/^[0-9]{6}$/.test(code)) return fail(400, { error: messageOf("security.code_refused") });
+  const checked = await services().accounts.checkDeletionCode(locals.member.token, code, locals.deadline);
+  return checked.ok ? { checked: true } : refused(checked, cookies);
+};

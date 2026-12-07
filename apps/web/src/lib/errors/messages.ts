@@ -94,6 +94,11 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
     "This address has had five codes today, so no more are sent until tomorrow. Use the newest code, or another way to confirm.",
   "security.already_set": "You already have an authenticator app. Remove it first to connect another.",
   "security.method_missing": "That way to confirm isn't set up on your account.",
+  "account.deletion_code_not_needed": "Use the way to confirm you set up instead.",
+  "account.deletion_email_missing":
+    "Your sign-in server hasn't shared a confirmed email with Unset, so no code can be sent. Sign in again and allow " +
+    "Unset to read your email, or turn on JavaScript to use your passkey.",
+  "account.deletion_email_unavailable": "Your sign-in server didn't answer. Try again in a moment.",
   "security.mail_unavailable": "Unset can't send email right now. Use another way to confirm.",
   "security.mail_failed": "The code couldn't be sent. Check the address, or try again in a minute.",
   "chat.closed": "Chat is closed for your account.",

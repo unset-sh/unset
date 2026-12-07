@@ -895,10 +895,10 @@ describe("deleting the account", () => {
   const withMethod = (userId: string) =>
     admin(`UPDATE auth."user" SET "securityEmail" = 'member@example.invalid', "securityEmailVerifiedAt" = now()
       WHERE id = '${userId}'`);
-  /** A confirmation kept under the session, as a passkey or code keeps it (better-auth.ts `stepUpKey`). */
-  const confirmedAs = async (token: string, userId: string) =>
+  /** A confirmation kept under the session, as a passkey or code keeps it (better-auth.ts `stepUpKey`, `confirmedBy`). */
+  const confirmedAs = async (token: string, value: string) =>
     admin(`INSERT INTO auth.verification (id, identifier, value, "expiresAt", "createdAt", "updatedAt")
-      VALUES (gen_random_uuid(), 'passkey-step-up:${await sessionIdOf(token)}', '${userId}',
+      VALUES (gen_random_uuid(), 'passkey-step-up:${await sessionIdOf(token)}', '${value}',
         now() + interval '5 minutes', now(), now())`);
 
   test("with no way to confirm, a sign-in over ten minutes ago is refused and clears no records", async () => {
@@ -941,6 +941,19 @@ describe("deleting the account", () => {
     expect(await admin(`SELECT count(*) FROM auth."user" WHERE id = '${userId}'`)).toBe("0");
     expect(await admin(`SELECT count(*) FROM auth.verification WHERE identifier LIKE 'delete-account-%'`)).toBe("0");
     expect(await whoami(token)).toBe(401);
+    forgotten.length = 0;
+    ended.length = 0;
+  });
+
+  test("the deletion code's confirmation deletes the account", async () => {
+    recordsCleared.length = 0;
+    const token = await signIn(DID_C);
+    await aged(token, "3 days");
+    const userId = await userIdOf(DID_C);
+    await withMethod(userId);
+    await confirmedAs(token, `${userId} deletion`);
+    expect(await remove(token)).toEqual([204]);
+    expect(await admin(`SELECT count(*) FROM auth."user" WHERE id = '${userId}'`)).toBe("0");
     forgotten.length = 0;
     ended.length = 0;
   });

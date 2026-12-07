@@ -4,7 +4,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { CardRepo } from "./domains/profile/card-repo.ts";
 import { createGrant } from "./adapters/atproto/oauth/grant.ts";
 import { createPictureUpload, createWebpUpload } from "./adapters/atproto/pds/blob-upload.ts";
-import { createEmailCheck } from "./adapters/atproto/pds/email-check.ts";
+import { createAccountEmail, createEmailCheck } from "./adapters/atproto/pds/email-check.ts";
 import { createCardRepo } from "./adapters/atproto/pds/card-repo.ts";
 import {
   createChatKeyCopies,
@@ -361,7 +361,12 @@ const sendMail =
   mailServer == null || config.MAIL_FROM === undefined
     ? undefined
     : createSmtpMailer({ server: mailServer, from: config.MAIL_FROM, timeoutMs: 5_000 });
-const confirmations = createConfirmations(auth, sendMail, createCodeAttempts(authDatabase));
+const confirmations = createConfirmations(
+  auth,
+  sendMail,
+  createCodeAttempts(authDatabase),
+  createAccountEmail(pdsCall),
+);
 const accounts = createAccounts(auth, log);
 const notifications = createNotifications(notificationStore, (headers) => sessions.viewer(headers));
 // SearXNG is one origin inside the stack; its answer is capped at 5 s and 1 MiB, JSON only.

@@ -38,6 +38,13 @@ export type MailRefusal = "mail_unavailable" | "mail_failed";
  */
 export type SendRefusal = "too_soon" | "daily_limit";
 
+/**
+ * Why no deletion code was sent: `not_needed`, the member has another code method, or no passkey; `email_missing`, their
+ * PDS has no confirmed address for Unset (unconfirmed, or the grant does not allow `account:email`);
+ * `email_unavailable`, the PDS did not answer.
+ */
+export type DeletionCodeRefusal = "not_needed" | "email_missing" | "email_unavailable";
+
 export type ConfirmationsPort = {
   methods(headers: Headers): Promise<{ ok: true; methods: Methods } | { ok: false; reason: "no_session" }>;
   /** Starts an authenticator app: its `otpauth:` URI, labelled `label`, and the backup codes, shown once. */
@@ -58,6 +65,13 @@ export type ConfirmationsPort = {
   removeEmail(headers: Headers): Promise<"ok" | Gate | "not_found">;
   /** Sends a confirmation code to the member's proven address; `method_missing` without one. */
   sendCode(headers: Headers): Promise<"sent" | SendRefusal | "no_session" | "method_missing" | MailRefusal>;
+  /**
+   * For a member whose only way to confirm is a passkey, which needs script: sends a code to the address their PDS
+   * confirms, read then and kept only with the code.
+   */
+  sendDeletionCode(headers: Headers): Promise<"sent" | SendRefusal | MailRefusal | DeletionCodeRefusal | "no_session">;
+  /** Checks the deletion code; for five minutes this session may delete the account, and do nothing else with it. */
+  confirmDeletion(headers: Headers, code: string): Promise<"ok" | "no_session" | CodeRefusal>;
   /**
    * Checks a code and keeps the confirmation against this session for five minutes, as a passkey assertion does.
    * With `chatReset`, it also counts, once and for a minute, for that chat hop's reset ticket.
