@@ -436,7 +436,6 @@ services:
     pids_limit: 256
     logging: *logging
 
-
 networks:
   # The separately managed Pangolin connector attaches only here, never to app/data/edge.
   connector:
