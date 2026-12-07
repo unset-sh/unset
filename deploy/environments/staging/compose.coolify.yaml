@@ -609,13 +609,13 @@ services:
     environment:
       DATA_DIR: /data
       FOUNDER_ISSUERS: ${GROUP_HOST_FOUNDER_ISSUERS:-}
-      HANDLE_DOMAIN: .g.staging.unset.name
+      HANDLE_DOMAIN: .c.staging.unset.name
       INVITE_REQUIRED: "true"
       PDS_CRAWLERS: ""
       PLC_URL: https://plc.directory
       PORT: "2600"
       PROVISIONING_CLIENTS: https://staging.unset.sh/oauth-client-metadata.json
-      PUBLIC_URL: https://groups.staging.unset.sh
+      PUBLIC_URL: https://groups.staging.unset.ac
       RUST_LOG: info
     image: ghcr.io/bluesky-social/group-host@sha256:9d16c0e1245e305000f61be137b8e4901bf24ce0079f7ecf930491494f2b5e5b
     logging:
@@ -651,7 +651,7 @@ services:
       BODY_SIZE_LIMIT: "52428800"
       GROUP_HOST: http://group-host:2600
       HOST: 0.0.0.0
-      ORIGIN: https://groups.staging.unset.sh
+      ORIGIN: https://groups.staging.unset.ac
       PORT: "2601"
     image: ghcr.io/bluesky-social/group-host@sha256:9d16c0e1245e305000f61be137b8e4901bf24ce0079f7ecf930491494f2b5e5b
     logging:

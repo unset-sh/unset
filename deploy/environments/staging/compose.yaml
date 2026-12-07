@@ -620,8 +620,8 @@ services:
     security_opt: ["no-new-privileges:true"]
     environment:
       PORT: "2600"
-      PUBLIC_URL: https://groups.staging.unset.sh
-      HANDLE_DOMAIN: .g.staging.unset.name
+      PUBLIC_URL: https://groups.staging.unset.ac
+      HANDLE_DOMAIN: .c.staging.unset.name
       DATA_DIR: /data
       PLC_URL: https://plc.directory
       INVITE_REQUIRED: "true"
@@ -651,7 +651,7 @@ services:
       HOST: 0.0.0.0
       PORT: "2601"
       GROUP_HOST: http://group-host:2600
-      ORIGIN: https://groups.staging.unset.sh
+      ORIGIN: https://groups.staging.unset.ac
       BODY_SIZE_LIMIT: "52428800"
     networks: [groups]
     depends_on: [group-host]

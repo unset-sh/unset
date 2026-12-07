@@ -403,15 +403,16 @@ preparing the environment.
 ## Group host
 
 Communities run on Atmosphere Groups' group host (`group-host` and `group-host-console`, one image pinned by digest),
-at `https://groups.staging.unset.sh` with group handles under `.g.staging.unset.name`. Before it serves:
+at `https://groups.staging.unset.ac` with community handles under `.c.staging.unset.name` (production: `.c.unset.name`).
+PDS-type services live on `.ac`. `groups.staging.unset.ac` needs nothing new: `*.staging.unset.ac` resolves to the
+Pangolin edge, Pangolin passes it through to Traefik's `pdssecure`, and the PDS certificate's `*.staging.unset.ac`
+covers it. Before community handles work:
 
-- DNS: `groups.staging.unset.sh` A to the Pangolin edge, like `staging.unset.sh`. `*.staging.unset.name` already covers
-  `<group>.g.staging.unset.name`.
-- The deSEC token also allows TXT `_acme-challenge.groups.staging` (unset.sh) and `_acme-challenge.g.staging`
-  (unset.name), so Traefik can issue `groups.staging.unset.sh` and `*.g.staging.unset.name`
-  ([traefik/groups.yaml](traefik/groups.yaml)).
-- Pangolin: an HTTPS resource for `groups.staging.unset.sh` to Traefik `:8443`; the `*.staging.unset.name` passthrough to
-  `:8444` must also take `*.g.staging.unset.name`.
+- The deSEC token also allows TXT `_acme-challenge.c.staging` on unset.name, so Traefik can issue
+  `*.c.staging.unset.name` ([traefik/groups.yaml](traefik/groups.yaml)). DNS already resolves those names through
+  `*.staging.unset.name`.
+- Pangolin passes `*.c.staging.unset.name` through to Traefik `:8444` like `*.staging.unset.name`; today it answers
+  two-label names under `staging.unset.name` itself, with its default certificate.
 - `GROUP_HOST_FOUNDER_ISSUERS` in Coolify: unset's DID, once unset signs founders' admissions. Until then no one can found
   a group (`INVITE_REQUIRED`).
 
