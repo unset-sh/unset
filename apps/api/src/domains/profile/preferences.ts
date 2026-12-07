@@ -45,7 +45,7 @@ const engineNames = (value: unknown): string[] =>
             (name: unknown): name is string =>
               typeof name === "string" &&
               name.length > 0 &&
-              name.length <= 100 &&
+              Buffer.byteLength(name) <= 100 &&
               name === name.trim() &&
               ![...name].some((char) => char === "," || char.charCodeAt(0) <= 31 || char.charCodeAt(0) === 127),
           ),
@@ -117,9 +117,15 @@ export function createPreferences(store: Store, now: () => string) {
     async edit(did: Did, edit: Partial<Preferences>) {
       const loaded = await store.load(did);
       if (!loaded.ok) return { ok: false as const, reason: failureOf(loaded.failure) };
-      const record = withPreferences(edit, loaded.value, now());
-      if (record.searchEnabledEngines.some((name) => record.searchDisabledEngines.includes(name)) || !valid(record))
+      const merged = withPreferences(edit, loaded.value, now());
+      if (
+        merged.searchEnabledEngines.some((name) => merged.searchDisabledEngines.includes(name)) ||
+        Object.keys(edit).some((key) => !valid(key, merged[key as keyof Preferences]))
+      )
         return { ok: false as const, reason: "invalid_request" as const };
+      const record = Object.fromEntries(
+        Object.entries(merged).filter(([key, value]) => key in edit || valid(key, value)),
+      ) as typeof merged;
       const saved = await store.save(did, record);
       return saved.ok
         ? { ok: true as const, preferences: readPreferences(record) }
@@ -128,10 +134,13 @@ export function createPreferences(store: Store, now: () => string) {
   };
 }
 
-/** Whether the record holds what the lexicon says (the generated validator); other fields are kept, unjudged. */
-function valid(record: Readonly<Record<string, unknown>>): boolean {
+/**
+ * Whether one field holds what the lexicon says (the generated validator). Edited fields must; a kept field that does
+ * not (another app's bad `theme`) is dropped, so it never blocks an edit. Fields the lexicon does not define pass.
+ */
+function valid(key: string, value: unknown): boolean {
   try {
-    return lexicon.$safeParse(fromJson(record)).success;
+    return lexicon.$safeParse(fromJson({ $type: PREFERENCES_COLLECTION, [key]: value })).success;
   } catch {
     return false;
   }
