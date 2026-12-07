@@ -17,15 +17,12 @@ minimumReleaseAge = 259200
 
 [test]
 # Product tests run from the root with `bun test`; build output and vendored agent knowledge are skipped.
-# Brand's gallery component tests (packages/brand/site/gallery/src/) need a browser and Vitest's browser mode; brand's
-# own CI never ran them, and its check runs the gallery checks it did run (site/gallery/checks/).
 pathIgnorePatterns = [
   "**/node_modules/**",
   "**/.svelte-kit/**",
   "**/build/**",
   # packages/ui's built copy (svelte-package also copies the tests); bun test runs them from src/.
   "packages/ui/dist/**",
-  "packages/brand/site/gallery/src/**",
   # Web's tests are Vitest's (`bun run --filter @unset-sh/web test`): its Vite config compiles .svelte and resolves
   # web-only packages, which bun's runner cannot.
   "apps/web/**",
