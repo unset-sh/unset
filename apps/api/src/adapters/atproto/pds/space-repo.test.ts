@@ -12,6 +12,7 @@ import {
   createPrivateRecords,
   createMemberRecordsCleanup,
   createSpaceCardRepo,
+  UNSET_RECORD_COLLECTIONS,
 } from "./space-repo.ts";
 import type { PdsResult } from "./pds-call.ts";
 import type { PdsCall } from "./repo-record.ts";
@@ -351,6 +352,8 @@ describe("erasing a member's records", () => {
                           createdAt: "2026-12-05T12:00:00.000Z",
                         },
                       },
+                      // A record the data model cannot read is skipped, never the end of the erasure.
+                      { rkey: "unreadable", value: JSON.parse('{"__proto__": {}}') as unknown },
                     ]
                   : [],
               cursor: "end",
@@ -388,6 +391,16 @@ describe("erasing a member's records", () => {
       ].sort(),
     );
   });
+});
+
+test("the erasure reaches every sh.unset record type the lexicons define", async () => {
+  const lexicons = new URL("../../../../../../lexicons/", import.meta.url).pathname;
+  const records: string[] = [];
+  for await (const file of new Bun.Glob("sh/unset/**/*.json").scan(lexicons)) {
+    const lexicon = (await Bun.file(lexicons + file).json()) as { id: string; defs: { main?: { type?: string } } };
+    if (lexicon.defs.main?.type === "record") records.push(lexicon.id);
+  }
+  expect([...UNSET_RECORD_COLLECTIONS].sort()).toEqual(records.sort());
 });
 
 describe("friendship protocol provisioning", () => {
