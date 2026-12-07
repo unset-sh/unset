@@ -67,8 +67,8 @@ export const actions: Actions = {
     const deleted = await services().accounts.deleteAccount(member.token, locals.deadline, records);
     if (!deleted.ok) return refused(refusalCode(deleted, cookies));
     services().log.info("auth.account_deleted", {});
-    // As at sign-out (routes/logout): the browser clears this origin's storage too (Clear-Site-Data "storage").
-    setHeaders({ "clear-site-data": '"storage"' });
+    // As at sign-out (routes/logout): the browser clears this origin's storage and cache too (Clear-Site-Data "cache" and "storage").
+    setHeaders({ "clear-site-data": '"cache", "storage"' });
     dropCookie(cookies, "session");
     dropCookie(cookies, "nonce");
     dropCookie(cookies, "target");
