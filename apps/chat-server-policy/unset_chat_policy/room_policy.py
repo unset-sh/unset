@@ -296,6 +296,8 @@ class RoomPolicy:
     async def join_friend(self, invitee: str, inviter: str, room_id: str) -> None:
         await self.api.update_room_membership(invitee, invitee, room_id, "join")
         data = self.api.account_data_manager
+        # shortcut: read-modify-write with no compare-and-swap, so the invitee's page writing m.direct at the same
+        # moment (apps/chat recordDirect) can drop one room; serialise per user if that shows.
         direct = plain(await data.get_global(invitee, DIRECT) or {})
         rooms = direct.get(inviter) if isinstance(direct.get(inviter), list) else []
         if room_id not in rooms:

@@ -330,6 +330,8 @@ export function createConversations(
       .finally(() => filling.delete(room.roomId));
   };
 
+  // shortcut: m.direct is read from the synced copy and written whole, with no compare-and-swap in Matrix, so a write
+  // racing the policy's friend auto-join (room_policy.py join_friend) can drop one room; merge on read if that shows.
   const recordDirect = (roomId: string, other: string) =>
     client.setAccountData(
       EventType.Direct,
