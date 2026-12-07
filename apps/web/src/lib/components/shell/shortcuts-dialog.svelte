@@ -16,10 +16,8 @@
   }: { open?: boolean; modifier: string; signedIn: boolean } = $props();
 
   const groups = $derived(shortcutGroups(modifier, signedIn));
-  let single = $state(true);
-  $effect(() => {
-    if (open) single = singleKeysOn();
-  });
+  // Re-read on each open: the parent opens this through bind:open, which onOpenChange does not see.
+  let single = $derived(open ? singleKeysOn() : true);
 </script>
 
 <Dialog.Root bind:open>
