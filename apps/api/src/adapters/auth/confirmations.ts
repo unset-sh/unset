@@ -20,6 +20,7 @@ import {
   FIRST_PASSKEY_SIGN_IN_S,
   STEP_UP_S,
   stepUpKey,
+  usedTotpKey,
   type Auth,
 } from "./better-auth.ts";
 
@@ -31,6 +32,9 @@ const EMAIL_CODE_S = 10 * 60;
 const EMAIL_RESEND_S = 60;
 const EMAIL_CODE_TRIES = 5;
 const MAIL_DEADLINE_MS = 10_000;
+/** The plugin accepts a code one 30 s step either side of now, so a code lives 90 s and at most three live at once. */
+const TOTP_LIVE_S = 90;
+const TOTP_LIVE_CODES = 3;
 
 type Context = Awaited<Auth["$context"]>;
 type TwoFactorRow = { readonly id: string; readonly verified: boolean | null };
@@ -203,6 +207,28 @@ export function createConfirmations(
     return "code_refused" as const;
   }
 
+  /**
+   * Runs `verify` for an authenticator code unless the member already confirmed with that code while it could still be
+   * live, and answers false then. The plugin keeps no used codes in session mode (totp `verifyTOTP`).
+   * shortcut: two requests with one code at the same instant can both pass, take `attempts.replace`'s lock if that matters.
+   */
+  async function usedOnce(ctx: Context, userId: string, code: string, verify: () => Promise<unknown>) {
+    const adapter = ctx.internalAdapter;
+    const kept = await adapter.findVerificationValue(usedTotpKey(userId));
+    const live = kept !== null && new Date(kept.expiresAt).getTime() > Date.now();
+    const used = live ? (JSON.parse(kept.value) as string[]) : [];
+    const hash = sha256(code).toString("hex");
+    if (used.includes(hash)) return false;
+    await verify();
+    await adapter.consumeVerificationValue(usedTotpKey(userId));
+    await adapter.createVerificationValue({
+      identifier: usedTotpKey(userId),
+      value: JSON.stringify([hash, ...used].slice(0, TOTP_LIVE_CODES)),
+      expiresAt: new Date(Date.now() + TOTP_LIVE_S * 1000),
+    });
+    return true;
+  }
+
   const verifiedEmailOf = (found: Found): string | null => {
     const user = found.user as { securityEmail?: string | null; securityEmailVerifiedAt?: Date | null };
     return user.securityEmailVerifiedAt ? (user.securityEmail ?? null) : null;
@@ -346,12 +372,14 @@ export function createConfirmations(
           return typeof checked === "string" ? checked : true;
         }
         try {
-          if (method === "authenticator") await auth.api.verifyTOTP({ headers, body: { code } });
-          else await auth.api.verifyBackupCode({ headers, body: { code, disableSession: true } });
+          if (method === "authenticator")
+            return await usedOnce(ctx, found.user.id, code, () => auth.api.verifyTOTP({ headers, body: { code } }));
+          await auth.api.verifyBackupCode({ headers, body: { code, disableSession: true } });
           return true;
         } catch (error) {
           const code = refusal(error);
-          if (code === "INVALID_CODE" || code === "INVALID_BACKUP_CODE") return false;
+          // CONFLICT: another confirmation used up the same backup code at the same moment.
+          if (code === "INVALID_CODE" || code === "INVALID_BACKUP_CODE" || code === "CONFLICT") return false;
           throw error;
         }
       });

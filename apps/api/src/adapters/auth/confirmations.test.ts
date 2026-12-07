@@ -122,6 +122,21 @@ describe("confirming with an authenticator app", () => {
     expect(started.kept.has(stepUpKey("s1"))).toBe(false);
   });
 
+  test("a code confirms once, however often it is sent again while live", async () => {
+    const { confirmations, kept } = world({ app: "proven" });
+    expect(await confirmations.confirm(h, { method: "authenticator", code: TOTP })).toBe("ok");
+    kept.delete(stepUpKey("s1"));
+    expect(await confirmations.confirm(h, { method: "authenticator", code: TOTP })).toBe("code_refused");
+    expect(kept.has(stepUpKey("s1"))).toBe(false);
+  });
+
+  test("a backup code used up by a confirmation at the same moment is a wrong try, not an error", async () => {
+    const { auth, confirmations } = world({ app: "proven" });
+    const conflict = new APIError("CONFLICT", { message: "Failed to verify backup code. Please try again." });
+    Object.assign(auth.api, { verifyBackupCode: () => Promise.reject(conflict) });
+    expect(await confirmations.confirm(h, { method: "backup", code: "aaaaa-bbbbb" })).toBe("code_refused");
+  });
+
   test("ten wrong codes lock codes, the right one included", async () => {
     const { confirmations } = world({ app: "proven" });
     for (let i = 0; i < 10; i++)

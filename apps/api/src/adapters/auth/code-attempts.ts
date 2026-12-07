@@ -28,10 +28,8 @@ export function createCodeAttempts({ db }: AuthDatabase): CodeAttempts {
     db.transaction(async (tx) => {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(${LockNamespace.codeAttempts}::int4, hashtext(${key}))`);
       const rows = await tx.select().from(verification).where(eq(verification.identifier, key));
-      return run(
-        tx,
-        rows.find((row) => row.expiresAt.getTime() > Date.now()),
-      );
+      const live = rows.find((row) => row.expiresAt.getTime() > Date.now());
+      return run(tx, live);
     });
   /** Moves the member's live count to `next(count)` under the lock; null leaves it. The window starts again with `windowS`. */
   const step = (userId: string, next: (count: number) => number | null, windowS?: number) => {
