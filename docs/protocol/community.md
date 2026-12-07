@@ -1,93 +1,82 @@
 ---
 title: Communities
-description: Who owns a community, its pages and its pictures, and how members and admins change them.
+description: Communities are Atmosphere Groups; unset is an app of theirs, and its group host runs them.
 params:
   doc_kind: reference
 ---
 
 # Communities
 
-A community is its own AT Protocol account. Its members are the member list of one space that account holds, its roles are records in that space, and its pages, cards and pictures are records the account writes. This page is the contract the community screens and plugins build on. The [source Lexicons](../../lexicons/sh/unset/community/) define exact validation; the rules for roles and deletion are in `apps/api/src/domains/community`.
+A community on unset is an [Atmosphere Group](https://www.atmospheregroups.org/spec/) (spec beta, commit `6bb0f3a`,
+1 December 2026). unset uses the standard's records and methods (`org.atgrp.*`) for everything the standard covers,
+runs the reference group host ([bluesky-social/group-host](https://github.com/bluesky-social/group-host), Apache-2.0
+or MIT) as the host of its communities, and keeps lexicons of its own (`sh.unset.*`) only for what the standard leaves
+to apps: a community's pages and cards. Alex decided this on 2026-12-07; it replaces the community account, member
+space and role records unset first drew up.
 
 ## Who is who
 
-| Part            | Who                                                        | What it decides                                                               |
-| --------------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| Identity        | The community's DID, on unset's community PDS              | Its address and handle. The founder holds a rotation key, so they can move it |
-| Content owner   | The community's DID                                        | Every page, card and picture is the community's, whoever edited it            |
-| Repository      | The community's repo                                       | Public pages, their cards and pictures                                        |
-| Space authority | The community's DID, space `sh.unset.space.community/main` | Who reads members-only records: the PDS admits only the member list           |
-| Editor          | The signed-in member who asks                              | Nothing by themself: unset checks their role, then writes as the community    |
+| Part       | Who                                                      | What it decides                                                                                |
+| ---------- | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Identity   | The group's `did:plc`, made by the group host            | Its address and handle. The host holds the rotation key; stewards may add recovery keys        |
+| Group host | group-host, run by unset beside its PDS                  | It is the group's PDS, the authority of its spaces, and its OAuth server. It checks each write |
+| Roles      | `org.atgrp.role` and `org.atgrp.membership` in `members` | Who may do what. Roles add up; `canAssign` limits whom one may assign or put out               |
+| A member   | Their own account on their own PDS                       | Their confirmation and anything they write in the group's spaces stays in their own repo       |
+| unset      | An app: a client of the host and of each member's PDS    | Nothing by itself. It acts as the person, or as the group through a grant a member approved    |
 
-unset holds the community account's session (a throwaway password traded for a session on a sealed PDS that answers only protocol traffic from outside), so no member, not even the founder, writes to it directly. An editor's DID is never the author of a community record. `assignedBy` on a role is a note, not proof.
+unset holds no group's password or keys. To write as a group it holds an OAuth grant the group host issued when a
+member approved unset for that group; the host checks that member's roles at every write, under the group's write
+lock, and ends the grant when they leave or lose the role. No copy of the roles is kept in OpenFGA.
 
 ## Records
 
-| Record                            | Where                                  | Meaning                                                                     |
-| --------------------------------- | -------------------------------------- | --------------------------------------------------------------------------- |
-| `community.declaration/self`      | Community repo (public)                | Marks the account as a community; names its member space; version 1         |
-| `actor.profile/self`              | Community repo (public)                | The header: name, description, avatar, banner                               |
-| `actor.page/<key>`                | Repo: public. Member space: members    | `self` is the Overview; any other key is a named page (`title`, `position`) |
-| `card/<tid>`, `embed.image/<tid>` | The same store as the page naming them | Cards and pictures, as on a person's page                                   |
-| `community.role/<member DID>`     | Member space                           | `owner`, `admin` or `moderator`; no record is a plain member                |
+The standard's, all in the group's spaces or repo: `org.atgrp.declaration` (public repo, empty, while `meta` is
+public), `org.atgrp.about` and `org.atgrp.config` (`meta`), `org.atgrp.role`, `org.atgrp.membership`,
+`org.atgrp.rule` and `org.atgrp.labeler` (`members`), `org.atgrp.confirmation` (the member's own repo in `members`),
+and `org.atgrp.invite` (the group's repo in the invitee's `org.atgrp.inbox`).
 
-All names have the `sh.unset.` prefix. A page names cards only in its own store: a members page never shows a public card by reference, it holds its own copy. A person's account never has more than its main page; only a community's pages beyond `self` are shown.
+unset's own, only for pages: a community's pages are `sh.unset.actor.page` records (with `title` and `position`) and
+their `sh.unset.card` and `sh.unset.embed.image` records. Public pages are in the group's public repo, written as the
+group by a role holding `repo:` for them. Members-only pages are in a space of unset's type under the group, made with
+`createSpace` under an `org.atgrp.policy` that gives `member` read and the editing roles their permissions there.
 
-## Roles
+## Joining, leaving and moderating
 
-Owner, then admin, then moderator, then member; each holds what the ones after it hold. Being on the space's member list is membership; a role record for someone not on the list counts for nothing.
+- Founding: unset calls the host's `provisionGroup` for the signed-in person (unset's client is in the host's
+  `PROVISIONING_CLIENTS`), which makes the group with them as founder and admin and signs unset in to it at once.
+- Joining: `org.atgrp.config.joinPolicy` is `open`, `approval` or `invite`. A person asks with
+  `org.atgrp.requestJoin`, sent through their own PDS (`atproto-proxy` to the host's `#atgrp` service), then writes
+  their `org.atgrp.confirmation`. Admins see and turn down requests with `listJoinRequests` and `denyJoinRequest`, and
+  let someone in by writing their membership.
+- Inviting: an `org.atgrp.invite` the group writes in the invitee's inbox, which unset makes for its members at their
+  PDS; it admits them whatever the policy when they call `requestJoin` with it.
+- Leaving and removal: `org.atgrp.leaveGroup`, or deleting the membership as the group; the host revokes credentials
+  and grants. The last role holding `group.configure` cannot go (`LastConfigurer`).
+- Moderation: labels (`com.atproto.label.record`) beside what they mark, and `org.atgrp.mod.*` reports, appeals and the
+  queue.
 
-- A moderator admits and removes members. Giving a role takes an admin; giving admin takes the owner.
-- One gives only roles below one's own, to members below oneself.
-- Anyone may step down or leave, except the owner.
-- There is one owner. Ownership moves only by transfer with the founder's rotation key, so a community can never lose its last owner and the person who can recover the account is the one who holds it.
+## Reading
 
-unset keeps a copy of the role records in OpenFGA (`packages/authz/model/communities.fga`) to gate its own routes. The records win: every change reads the member list fresh, so the copy can only refuse.
+A member's credential for a group space comes from their own delegation token, as for any space
+(`adapters/atproto/space-reader.ts`); the host answers `SpaceNotFound` to anyone else. A visitor reads only the public
+repo and a public `meta`.
 
 ## Saving at the same time
 
-Two admins editing at once must not overwrite each other.
+The group host makes each group's writes one at a time and checks each against the roles as they stand. The public repo
+honours `swapRecord` and `swapCommit`, so a page saved over a version someone else changed is refused (`InvalidSwap`)
+and the editor reloads. Space writes take no swap; a members-only page is compared by CID before it is written, and two
+saves racing within that gap can both land.
 
-- **Public pages** are saved with `com.atproto.repo.applyWrites` and the `swapCommit` the editor loaded. The PDS refuses a save on an old commit (`InvalidSwap`); the editor reloads and keeps their draft.
-- **Members-only records** have no swap: `com.atproto.space.putRecord` ignores `swapRecord` on the pinned PDS. Because unset is the only writer of a community account, it serialises them itself: each save takes the community's advisory lock (`adapters/postgres/lock.ts`), compares the stored record's CID with the one the editor loaded, and writes only when they match. A mismatch is the same conflict as `InvalidSwap`.
-- A save that touches both stores takes the lock first and writes the repo with its swap inside it.
+## Running the host
 
-## Pictures for members
+Staging runs group-host's image, pinned by digest, as two containers (host and console) behind the proxy, at its own
+domain with a wildcard handle domain. Its console is where a member approves unset to act as a group. The settings unset
+relies on: `PROVISIONING_CLIENTS` (unset's OAuth client id), `PLC_URL` as the PDS's, and `INVITE_REQUIRED` left on,
+with unset's members becoming founders through `FOUNDER_ISSUERS` (unset's DID).
 
-A members-only picture is an `embed.image` record and its file in the member space. A member's browser asks unset for it; unset reads it **as that member**: their PDS issues a delegation token, the community's PDS trades it for a space credential only if they are on the member list, and the record and file are read with that credential (`adapters/atproto/space-reader.ts`). The community account's session is never used to read for a viewer, so a removed member is refused by the host, not by unset. Public pictures are read from the repo as today.
+## Not yet verified
 
-## Taking off and deleting
-
-Taking a card off a page edits only that page. The card and its pictures stay, since other pages may name them. Deleting is a separate action, offered only for cards no page in the same store names after the edit (`unnamedCards`). A page that cannot be read could name anything, so then nothing is deleted. Deleting a page never deletes its cards.
-
-## Membership over time
-
-| Event           | What changes                                                                                                                            |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Invitation      | A moderator or above admits the person: `putMembers` read only                                                                          |
-| Request to join | The person writes a request; a moderator or above admits them or not                                                                    |
-| Leaving         | `removeMembers` for them, then their role record is deleted. The owner must transfer first                                              |
-| Removal         | The same, by someone above them. Access ends at once: the host refuses new credentials, and unset holds a credential at most 10 seconds |
-| Moderation      | Removal, and later bans and takedowns through the moderation service                                                                    |
-| Revoked access  | Copies a member already saw are not withdrawn; nothing else they can reach afterwards                                                   |
-| Save conflict   | See above: the second save is refused and the editor reloads                                                                            |
-
-Invitations and requests need their own records and are not specified here yet.
-
-## Where community accounts live
-
-On staging, community accounts are made on the staging PDS with an invite code the API holds (`COMMUNITY_INVITE_CODE`); the API never holds the PDS admin password. Each account's password is random and kept sealed in `app.community_account`. Before production they move to a dedicated community PDS that answers only protocol traffic from outside.
-
-## Pinned host
-
-Checked 2026-12-07 against `ghcr.io/bluesky-social/pds@sha256:56a265473c54…` (`@atproto/pds` 0.6.0, `@atproto/space` 0.1.0), the image staging runs, with throwaway accounts on a local PDS of that image:
-
-1. The community account creates `sh.unset.space.community/main` with `com.atproto.memberspace.policy`.
-2. It admits a member read-only and writes a role record and a picture (record and file) in the space.
-3. The member, with only their own session, gets a credential and reads the role record and the picture file.
-4. A non-member is refused a credential (`SpaceNotFound`, which does not say the space exists).
-5. Two saves of the public page on the same `swapCommit`: the first lands, the second is `InvalidSwap`.
-6. A stale `swapRecord` on a space `putRecord` is ignored and the write lands, hence the lock above.
-7. After `removeMembers`, the removed member is refused a new credential.
-
-A PDS image change repeats this check before it reaches staging.
+That unset's OAuth client can sign in to a group (DPoP, confidential client) and call `provisionGroup` against the pinned
+image; that our PDS image proxies `org.atgrp.requestJoin` to the host and lets members make an `org.atgrp.inbox`; and how
+unset's members grant `org.atgrp.authParticipate`, which needs a renewed consent.
