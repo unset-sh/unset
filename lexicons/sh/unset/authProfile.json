@@ -8,22 +8,16 @@
       "title:lang": {
         "en": "unset.sh profile page"
       },
-      "detail": "Create and edit your unset.sh profile, its pages, their cards and the images and galleries they show. Nothing else in your account.",
+      "detail": "Create and edit your unset.sh profile, its pages, their cards and the images they show. Nothing else in your account.",
       "detail:lang": {
-        "en": "Create and edit your unset.sh profile, its pages, their cards and the images and galleries they show. Nothing else in your account."
+        "en": "Create and edit your unset.sh profile, its pages, their cards and the images they show. Nothing else in your account."
       },
-      "description": "What an app needs to write an account's unset.sh profile and pages, and the records a page writes: its cards (sh.unset.card) and the library images and galleries they show (sh.unset.embed.image, sh.unset.gallery). Other features get their own permission set.",
+      "description": "What an app needs to write an account's unset.sh profile and pages, and the records a page writes: its cards (sh.unset.card) and the library images they show (sh.unset.embed.image). Other features get their own permission set.",
       "permissions": [
         {
           "type": "permission",
           "resource": "repo",
-          "collection": [
-            "sh.unset.actor.profile",
-            "sh.unset.actor.page",
-            "sh.unset.card",
-            "sh.unset.embed.image",
-            "sh.unset.gallery"
-          ]
+          "collection": ["sh.unset.actor.profile", "sh.unset.actor.page", "sh.unset.card", "sh.unset.embed.image"]
         }
       ]
     }

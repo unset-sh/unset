@@ -1,6 +1,7 @@
 // What the client asks for and what a sign-in must have been granted.
 import { describe, expect, test } from "bun:test";
 import { isAtprotoOauthScope, ScopePermissions, SpacePermission } from "@atproto/oauth-scopes";
+import { sh } from "@unset-sh/lexicons";
 import {
   ACCOUNT_EMAIL_SCOPE,
   allowsKeyCopy,
@@ -144,6 +145,14 @@ describe("scopes", () => {
         REPORT_SCOPE,
     );
     expect(new ScopePermissions(SCOPE.split(" ")).allowsBlob({ mime: "application/json" })).toBe(true);
+  });
+
+  test("the_profile_permission_set_names_only_collections_the_client_asks_to_write", () => {
+    const permissions = new ScopePermissions(SCOPE.split(" "));
+    const collections = sh.unset.authProfile.main.permissions.flatMap((permission) =>
+      Array.isArray(permission.options.collection) ? permission.options.collection.map(String) : [],
+    );
+    expect(collections.filter((collection) => !permissions.allowsRepo({ collection, action: "create" }))).toEqual([]);
   });
 
   test("allowsKeyCopy_only_with_a_json_blob_scope", () => {
