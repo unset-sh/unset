@@ -1,11 +1,11 @@
 // The plugins Core offers: packages named by the hash of their index (config PLUGIN_PACKAGES), each with the manifest
 // read from the package itself, so the manifest and the code it describes are one artifact. A package is immutable,
 // so each is read once; one that cannot be read yet is tried again after RETRY_MS, and one that is refused stays out.
+import { parseManifest } from "@unset-sh/plugin-contract";
 import {
   type CatalogEntry,
   type PackageStore,
   type PluginCatalog,
-  parseManifest,
   parsePackageIndex,
 } from "../../domains/plugins/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
