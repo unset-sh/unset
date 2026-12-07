@@ -235,6 +235,14 @@ describe("a member's chat key copy in their private space", () => {
     expect(await copies.read(DID)).toBeNull();
   });
 
+  test("a copy whose record the data model cannot read reads as no copy", async () => {
+    const { state, copies } = keyPds();
+    expect(await copies.save(DID, file, 1, NOW)).toBe(true);
+    state.record = { ...state.record, ...(JSON.parse('{"__proto__": {}}') as object) };
+    expect(await copies.status(DID)).toEqual({ available: true, writable: true, savedAt: null, keyCount: null });
+    expect(await copies.read(DID)).toBeNull();
+  });
+
   test("a PDS without spaces keeps no copy: not available, and nothing to delete", async () => {
     const { copies } = keyPds(false);
     expect(await copies.status(DID)).toEqual({ available: false, writable: false, savedAt: null, keyCount: null });
