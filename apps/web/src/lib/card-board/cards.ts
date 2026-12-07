@@ -100,7 +100,8 @@ export type CardBody =
       readonly description?: string;
       readonly cover?: ImageUse;
       readonly publishedAt?: string;
-    };
+    }
+  | { readonly kind: "embed"; readonly surface: FramedSurface; readonly uri: string; readonly title?: string };
 
 /** One card on a public page, with its place on the page's grid when it has one. */
 export type PublicCard = CardBody & { readonly layout?: CardLayout };

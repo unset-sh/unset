@@ -20,15 +20,16 @@
               "sh.unset.card.code",
               "sh.unset.card.projects",
               "sh.unset.card.skills",
-              "sh.unset.card.article"
+              "sh.unset.card.article",
+              "sh.unset.card.embed"
             ],
-            "description": "What the card holds: a markdown document, pictures, links, contact buttons, a code snippet, projects, skills, or an article. Readers hide a card whose kind they do not know."
+            "description": "What the card holds: a markdown document, pictures, links, contact buttons, a code snippet, projects, skills, an article, or another site's player. Readers hide a card whose kind they do not know."
           },
           "surface": {
             "type": "string",
             "maxLength": 32,
             "knownValues": ["filled", "outlined", "plain"],
-            "description": "How the card's outer surface is drawn, on every page that shows it. Absent or unknown means filled. Pictures and code have no filled surface: readers draw filled as outlined."
+            "description": "How the card's outer surface is drawn, on every page that shows it. Absent or unknown means filled. Pictures, code and embeds have no filled surface: readers draw filled as outlined."
           },
           "createdAt": {
             "type": "string",

@@ -1,6 +1,6 @@
 // The next sh.unset.card record for a card whose content the owner's editor sent, in the shape the owner's read gives
 // it (card-kinds.ts `ownerCardBody`, without `surface`, which a restyle changes): links, contact, code, skills,
-// projects, article or pictures. A markdown card keeps its text edit (./save-document.ts). The owner's save is the new
+// projects, article, embed or pictures. A markdown card keeps its text edit (./save-document.ts). The owner's save is the new
 // value of every field the read shows, so a show, icon or preset value this version does not know is replaced. A
 // field of an item, button or image this version does not know is kept from the stored entry with the same identity
 // (a link's or button's address, a project's title, an image's record), so another app's nested metadata survives an
@@ -123,6 +123,8 @@ function readerRefusal(content: CardContent, onCard: ReadonlySet<string>): Conte
         if (isNew(item.image)) return refusal("image_new", `items/${at}/image`);
       }
       return undefined;
+    case "embed":
+      return webAddress(content.uri) === undefined ? refusal("uri_scheme", "uri") : undefined;
     case "article":
       if (webAddress(content.uri) === undefined) return refusal("uri_scheme", "uri");
       return isNew(content.cover) ? refusal("image_new", "cover") : undefined;
@@ -192,6 +194,8 @@ function lexiconContent(
           publishedAt: content.publishedAt,
         }),
       };
+    case "embed":
+      return { $type: sh.unset.card.embed.$type, fields: defined({ uri: content.uri, title: content.title }) };
     case "pictures":
       return {
         $type: sh.unset.card.pictures.$type,
@@ -307,6 +311,7 @@ const OWNED: Readonly<Record<CardContent["kind"], readonly string[]>> = {
   projects: ["title", "show", "items"],
   article: ["uri", "title", "description", "cover", "publishedAt"],
   pictures: ["show", "images"],
+  embed: ["uri", "title"],
 };
 
 /** The issue's place inside `content` when it is a field a refusal may name. */
