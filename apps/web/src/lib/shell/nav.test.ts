@@ -28,11 +28,12 @@ describe("shellFor", () => {
     expect(shellFor(false, "https://unset.cc").chat).toBeNull();
   });
 
-  test("only_home_and_explore_are_links_today", () => {
+  test("only_home_explore_and_new_community_are_links_today", () => {
     for (const signedIn of [false, true]) {
       const { tabs, menu, create } = shellFor(signedIn);
       const links = [...tabs, ...menu, ...create].filter((d) => d.route !== undefined).map((d) => d.route);
-      expect(links).toEqual(["/(app)/home", "/(app)/explore"]);
+      // A visitor gets no Create panel, so no way to found a community.
+      expect(links).toEqual(["/(app)/home", "/(app)/explore", ...(signedIn ? ["/(app)/communities/new"] : [])]);
     }
   });
 });

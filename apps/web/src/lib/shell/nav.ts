@@ -97,6 +97,7 @@ const MEMBER_MENU: readonly Destination[] = [
 ];
 
 const CREATE: readonly Destination[] = [
+  { label: "New community", icon: "community", route: "/(app)/communities/new" },
   { label: "New post", icon: "edit" },
   { label: "Share a link", icon: "link" },
   { label: "Ask a question", icon: "help" },

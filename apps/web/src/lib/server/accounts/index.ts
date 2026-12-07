@@ -272,6 +272,10 @@ export type EmailStatus = "confirmed" | "unconfirmed" | "unknown";
 export type LegalVersions = { readonly terms: string; readonly privacy: string };
 
 /** A plugin Core offers, and what the member installed and granted (absent: not installed). */
+/** A member's role in a community (apps/api domains/community/roles.ts). */
+export type CommunityRole = "member" | "moderator" | "admin" | "owner";
+export type CommunityMember = { readonly did: string; readonly role: CommunityRole };
+
 export type Plugin = {
   readonly name: string;
   readonly version: string;
@@ -559,6 +563,29 @@ export type Accounts = {
     input: unknown,
     deadline: AbortSignal,
   ): Promise<{ ok: true; outcome: PluginOutcome } | Refusal>;
+  /** Founds a community under `handle` (its first label) with the member as owner. */
+  foundCommunity(
+    token: string,
+    name: string,
+    handle: string,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; did: string; handle: string } | Refusal>;
+  /** Whether `did` is a community unset holds, and how many members it has; `http.not_found` when it is not. */
+  community(did: string, deadline: AbortSignal): Promise<{ ok: true; members: number } | Refusal>;
+  /** A community's members and roles, for a member of it. */
+  communityMembers(
+    token: string,
+    did: string,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; members: CommunityMember[] } | Refusal>;
+  /** Admits `member` or changes their role; null removes them, or is leaving when they are the member. */
+  setCommunityMember(
+    token: string,
+    did: string,
+    member: string,
+    role: Exclude<CommunityRole, "owner"> | null,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true } | Refusal>;
   /** The member's signed-in browsers, newest first. Refused with `devices.sign_in_again` after a day. */
   devices(token: string, deadline: AbortSignal): Promise<{ ok: true; devices: Device[] } | Refusal>;
   /** Signs out another of the member's browsers; this one signs out with `signOut` instead. */

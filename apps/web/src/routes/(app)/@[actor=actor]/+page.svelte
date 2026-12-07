@@ -13,6 +13,8 @@
   import ShareButton from "#lib/components/profile/share-button.svelte";
   import { Badge } from "@unset-sh/ui/components/ui/badge/index.js";
   import { messageHref } from "#lib/shell/dock.ts";
+  import CommunityMembers from "#lib/components/community/community-members.svelte";
+  import CommunityNav from "#lib/components/community/community-nav.svelte";
   import type { PageProps } from "./$types";
 
   let { data, form }: PageProps = $props();
@@ -34,15 +36,40 @@
 </script>
 
 <div class="flex flex-col gap-4">
+  {#if data.community !== null}
+    <CommunityNav
+      actor={data.profile.handle ?? data.profile.did}
+      current={data.tab}
+      member={data.community.viewerRole !== null}
+    />
+  {/if}
   <ProfileHeader
     name={data.name}
     handle={data.profile.handle}
     did={data.profile.did}
     description={data.profile.description}
     avatar={data.profile.avatar}
-    message={blocked ? undefined : (message ?? undefined)}
+    message={blocked || data.community !== null ? undefined : (message ?? undefined)}
   />
-  {#if data.relations === null}
+  {#if data.community !== null}
+    <p class="text-muted-foreground -mt-2 font-mono text-xs">
+      {data.community.count}
+      {data.community.count === 1 ? "member" : "members"}
+    </p>
+    {#if data.tab === "members" && data.community.viewerRole !== null}
+      <CommunityMembers
+        community={data.profile.did}
+        name={data.name}
+        members={data.community.members}
+        count={data.community.count}
+        viewer={data.viewerDid}
+        viewerRole={data.community.viewerRole}
+        error={form && "error" in form && form.kind === "member" ? form.error : undefined}
+      />
+    {:else}
+      <div class="flex items-center gap-2"><ShareButton url={page.url.href} name={data.name} /></div>
+    {/if}
+  {:else if data.relations === null}
     <div class="flex items-center gap-2"><ShareButton url={page.url.href} name={data.name} /></div>
   {:else}
     <div class="flex flex-wrap items-center gap-2">
@@ -92,15 +119,17 @@
       {/if}
     </p>
   {/if}
-  <CardBoard {placed} {rulesOf} keyOf={(_: unknown, index: number) => index}>
-    {#snippet cell({ item, position, count, place }: Shown<PublicCard>)}
-      <ProfileCard
-        card={item}
-        label="{cardName(item.kind)}, {position + 1} of {count}"
-        size={place}
-        owner={data.profile.did}
-      />
-    {/snippet}
-  </CardBoard>
+  {#if data.tab === "overview"}
+    <CardBoard {placed} {rulesOf} keyOf={(_: unknown, index: number) => index}>
+      {#snippet cell({ item, position, count, place }: Shown<PublicCard>)}
+        <ProfileCard
+          card={item}
+          label="{cardName(item.kind)}, {position + 1} of {count}"
+          size={place}
+          owner={data.profile.did}
+        />
+      {/snippet}
+    </CardBoard>
+  {/if}
 </div>
 <p id={NEW_TAB_NOTE} class="sr-only">Opens in a new tab.</p>

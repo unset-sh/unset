@@ -16,6 +16,8 @@ export type CommunityHost = {
     readonly founder: Did;
     readonly name: string;
   }): Promise<{ ok: true; did: Did } | { ok: false; reason: "handle_taken" | "unavailable" }>;
+  /** Whether unset holds `did` as a community. */
+  holds(did: Did): Promise<boolean>;
   /** The member list with each one's role, or null when it could not be read. */
   members(community: Did): Promise<readonly Member[] | null>;
   /** Admits, re-roles or removes `member` (role null). False when the PDS did not take it all. */
@@ -96,6 +98,15 @@ export function createCommunities({ host, facts, authorizer, serialise, handleDo
       if (!founded.ok) return founded.reason === "handle_taken" ? { ok: false, code: "handle_taken" } : unavailable;
       await facts.recordRole(founded.did, founder, "owner");
       return { ok: true, did: founded.did, handle };
+    },
+
+    /** How many members a community has, for anyone; `not_found` when unset holds no such community. */
+    async summary(
+      community: Did,
+    ): Promise<{ ok: true; members: number } | { ok: false; code: "not_found" | "unavailable" }> {
+      if (!(await host.holds(community))) return { ok: false, code: "not_found" };
+      const members = await host.members(community);
+      return members === null ? unavailable : { ok: true, members: members.length };
     },
 
     /** The member list, for a member of the community. */

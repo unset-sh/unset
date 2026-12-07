@@ -14,6 +14,10 @@ export function createCommunityAccounts(pool: Pool, sealer: Sealer) {
       const sealed = sealer.seal(new TextEncoder().encode(password), context(did));
       await pool`INSERT INTO app.community_account (did, password) VALUES (${did}, ${sealed})`;
     },
+    async has(did: Did): Promise<boolean> {
+      const rows = (await pool`SELECT 1 FROM app.community_account WHERE did = ${did}`) as unknown[];
+      return rows.length > 0;
+    },
     /** The account's password, or null when unset holds no such community. Throws when the seal does not open. */
     async password(did: Did): Promise<string | null> {
       const [row] = (await pool`SELECT password FROM app.community_account WHERE did = ${did}`) as {

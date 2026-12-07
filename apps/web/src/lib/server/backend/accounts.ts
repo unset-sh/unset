@@ -8,6 +8,7 @@ import { createChat } from "./chat.ts";
 import { type BackendClient, type BackendTls, createBackendClient } from "./client.ts";
 import { createNotifications } from "./notifications.ts";
 import { createPictures } from "./pictures.ts";
+import { createCommunities } from "./communities.ts";
 import { createPlugins } from "./plugins.ts";
 import { createProfile } from "./profile.ts";
 import { createRelationships } from "./relationships.ts";
@@ -39,5 +40,6 @@ export function createBackendAccounts(options: {
     ...createChat(client),
     ...createSecurity(client),
     ...createPlugins(client),
+    ...createCommunities(client),
   };
 }

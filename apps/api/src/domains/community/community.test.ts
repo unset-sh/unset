@@ -16,6 +16,7 @@ function setup(decision: Decision = "allow", list: Member[] | null = []) {
   const host: CommunityHost = {
     found: async ({ handle }) =>
       handle.startsWith("taken.") ? { ok: false, reason: "handle_taken" } : { ok: true, did: community },
+    holds: async (did) => did === community,
     members: async () => members,
     publicPages: async () => [{ rkey: "self", cid: "v1", value: { cards: [] } }],
     putPage: async (_, __, ___, ____, base) =>

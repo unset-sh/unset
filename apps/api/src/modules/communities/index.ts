@@ -24,6 +24,8 @@ import {
   PagesRefused,
   PageSaved,
   RoleBody,
+  Summary,
+  SummaryRefused,
 } from "./model.ts";
 
 export type CommunityDeps = {
@@ -96,6 +98,27 @@ export function communityRoutes({ sessions, communities, authorizer }: Community
           default:
             return status(400, problem(400, result.code));
         }
+      },
+    )
+    .get(
+      "/communities/:community",
+      {
+        public: true,
+        params: CommunityParams,
+        response: { 200: Summary, 404: SummaryRefused[404], 503: SummaryRefused[503], ...ALWAYS },
+        detail: {
+          summary: "Whether an account is a community unset holds, and its member count",
+          description:
+            "For anyone: the count is shown on the community's public page. `not_found`: unset holds no community " +
+            "with this DID (it may still be another account).",
+          tags: ["communities"],
+        },
+      },
+      async ({ params, status }) => {
+        if (communities === undefined) return status(503, UNAVAILABLE);
+        const result = await communities.summary(params.community as Did);
+        if (result.ok) return { members: result.members };
+        return result.code === "not_found" ? status(404, problem(404, result.code)) : status(503, UNAVAILABLE);
       },
     )
     .get(

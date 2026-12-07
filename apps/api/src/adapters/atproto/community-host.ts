@@ -135,6 +135,8 @@ export function createCommunityHost({
       }
     },
 
+    holds: (did) => accounts.has(did),
+
     async members(community) {
       try {
         const agent = await agentOf(community);

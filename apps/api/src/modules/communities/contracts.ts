@@ -2,4 +2,5 @@
 import type { Communities } from "../../domains/community/community.ts";
 
 /** Undefined when no community PDS is configured: every route answers `communities_unavailable`. */
-export type CommunitiesPort = Pick<Communities, "found" | "members" | "change" | "pages" | "savePage"> | undefined;
+export type CommunitiesPort =
+  Pick<Communities, "found" | "summary" | "members" | "change" | "pages" | "savePage"> | undefined;

@@ -63,3 +63,9 @@ export const PageRefused = {
   409: Problem(409, ["conflict"]),
   503: Problem(503, ["communities_unavailable"]),
 } as const;
+
+export const Summary = closed({ members: t.Integer({ minimum: 0 }) });
+export const SummaryRefused = {
+  404: Problem(404, ["not_found"]),
+  503: Problem(503, ["communities_unavailable"]),
+} as const;

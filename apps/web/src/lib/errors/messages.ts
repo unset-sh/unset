@@ -107,6 +107,13 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "plugins.not_requested": "That plugin did not ask for that permission.",
   "plugins.forbidden": "You can't change plugins from this session.",
   "plugins.unavailable": "Plugins can't be reached right now. Try again.",
+  "communities.name_invalid": "Give the community a name of up to 64 characters.",
+  "communities.handle_invalid":
+    "Use 3 to 30 lowercase letters, digits or hyphens, not starting or ending with a hyphen.",
+  "communities.handle_taken": "That handle is taken. Try another.",
+  "communities.forbidden": "You can't make that change in this community.",
+  "communities.owner_transfer": "The owner stays until they hand the community to someone else.",
+  "communities.unavailable": "Communities can't be reached right now. Try again.",
   "account.confirm_mismatch": "That does not match. Type it exactly as shown to delete your account.",
   "account.sign_in_again": "To delete your account, sign out and sign in again, then come back within ten minutes.",
   "account.forbidden": "Your account is not allowed to delete itself.",

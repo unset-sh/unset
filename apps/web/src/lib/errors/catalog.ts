@@ -117,6 +117,13 @@ export const ERROR_CODES = {
   "plugins.not_requested": { status: 400, public: true },
   "plugins.forbidden": { status: 403, public: true },
   "plugins.unavailable": { status: 503, public: true },
+  // Communities (founding one, its members).
+  "communities.name_invalid": { status: 400, public: true },
+  "communities.handle_invalid": { status: 400, public: true },
+  "communities.handle_taken": { status: 409, public: true },
+  "communities.forbidden": { status: 403, public: true },
+  "communities.owner_transfer": { status: 403, public: true },
+  "communities.unavailable": { status: 503, public: true },
   // Deleting the unset.sh account (Settings › Account).
   "account.confirm_mismatch": { status: 400, public: true },
   "account.sign_in_again": { status: 403, public: true },

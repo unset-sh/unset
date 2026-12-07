@@ -39,7 +39,12 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals }) 
           .accounts.relationship(member.token, read.profile.did, locals.deadline)
           .catch(() => null);
   locals.searchVisible = indexable;
+  const community = await communityOf(read.profile.did, locals.member, locals.deadline);
+  const tab = community !== null && community.viewerRole !== null && url.searchParams.get("tab") === "members";
   return {
+    community,
+    viewerDid: locals.member?.did ?? "",
+    tab: tab ? ("members" as const) : ("overview" as const),
     profile: read.profile,
     name,
     cards: read.cards,
@@ -60,6 +65,52 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals }) 
     ),
   };
 };
+
+/** How many people a community lists for its page, each with their public profile. */
+// shortcut: the first 50 members only, each read one by one; page them when communities grow past that.
+const MEMBERS_SHOWN = 50;
+
+/**
+ * The community this account is, when unset holds it as one: its member count, and for a signed-in member their role
+ * and the members with their public profiles. Null for any other account, or when communities cannot be reached.
+ */
+async function communityOf(
+  did: string,
+  viewer: { readonly did: string; readonly token: string } | undefined,
+  deadline: AbortSignal,
+) {
+  const summary = await services()
+    .accounts.community(did, deadline)
+    .catch(() => null);
+  if (summary === null || !summary.ok) return null;
+  const listed =
+    viewer === undefined
+      ? null
+      : await services()
+          .accounts.communityMembers(viewer.token, did, deadline)
+          .catch(() => null);
+  if (listed === null || !listed.ok) return { count: summary.members, viewerRole: null, members: [] };
+  const members = await Promise.all(
+    listed.members.slice(0, MEMBERS_SHOWN).map(async (member) => {
+      const read = await services()
+        .accounts.publicProfile(member.did, deadline)
+        .catch(() => null);
+      const profile = read?.ok ? read.profile : { did: member.did };
+      return {
+        ...member,
+        name: profileName(profile),
+        handle: profile.handle,
+        description: profile.description,
+        avatar: profile.avatar,
+      };
+    }),
+  );
+  return {
+    count: summary.members,
+    viewerRole: listed.members.find((m) => m.did === viewer?.did)?.role ?? null,
+    members,
+  };
+}
 
 /** Asks this member to accept a follow or a friendship, or withdraws or ends it; the page shows the new state. */
 async function relate({ request, locals, cookies, params }: Parameters<Actions[string]>[0], kind: "follow" | "friend") {
@@ -104,6 +155,27 @@ async function protect(event: Parameters<Actions[string]>[0], which: "block" | "
   return { kind: which, on: done.on };
 }
 
+/** Changes a community member's role, removes them (`role=remove`), or leaves when they are the caller. */
+async function member(event: Parameters<Actions[string]>[0]) {
+  const { member, form, did } = await target(event);
+  const community = form.get("community");
+  const role = form.get("role");
+  if (did === undefined || typeof community !== "string" || !community.startsWith("did:"))
+    return fail(400, { error: messageOf("http.bad_request"), kind: "member" });
+  const next =
+    role === "remove" ? null : role === "member" || role === "moderator" || role === "admin" ? role : undefined;
+  if (next === undefined) return fail(400, { error: messageOf("http.bad_request"), kind: "member" });
+  const done = await services().accounts.setCommunityMember(member.token, community, did, next, event.locals.deadline);
+  if (!done.ok) {
+    if (done.sessionEnded) {
+      dropCookie(event.cookies, "session");
+      redirect(303, withErrorParam("/login", done.code));
+    }
+    return fail(ERROR_CODES[done.code].status, { error: messageOf(done.code), kind: "member" });
+  }
+  return { kind: "member" as const, changed: did };
+}
+
 /** Reports this member to unset's moderators. */
 async function report(event: Parameters<Actions[string]>[0]) {
   const { member, form, did } = await target(event);
@@ -135,4 +207,5 @@ export const actions: Actions = {
   block: (event) => protect(event, "block"),
   mute: (event) => protect(event, "mute"),
   report,
+  member,
 };

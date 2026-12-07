@@ -15,6 +15,7 @@ function app(members: Member[] | null, decision: Decision = "allow", configured 
   let list = members;
   const host: CommunityHost = {
     found: async () => ({ ok: true, did: COMMUNITY }),
+    holds: async (did) => did === COMMUNITY,
     members: async () => list,
     publicPages: async () => [{ rkey: "self", cid: "bafyreiversion1", value: { cards: [] } }],
     putPage: async (_, __, ___, ____, base) =>
@@ -118,4 +119,10 @@ describe("pages", () => {
     const stale = await call(api, "PUT", path, { base: "bafyreistale", cards: [] });
     expect([stale.status, await codeOf(stale)]).toEqual([409, "conflict"]);
   });
+});
+
+test("GET /communities/:community counts members for anyone, and 404s another account", async () => {
+  const api = app([{ did: ME, role: "owner" }]);
+  expect(await (await call(api, "GET", `/communities/${COMMUNITY}`)).json()).toEqual({ members: 1 });
+  expect((await call(api, "GET", `/communities/${OTHER}`)).status).toBe(404);
 });
