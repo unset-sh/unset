@@ -1357,7 +1357,6 @@ describe("deleting the caller's account", () => {
     for (const [outcome, status, code] of [
       ["ok", 204, undefined],
       ["no_session", 401, "no_session"],
-      ["sign_in_again", 403, "sign_in_again"],
       ["failed", 503, "failed"],
     ] as const) {
       const seen: (string | null)[] = [];
@@ -1409,6 +1408,25 @@ describe("deleting the caller's account", () => {
       expect([response.status, cleared]).toEqual([status, gate === null ? 1 : 0]);
       if (code !== undefined) expect(((await problemOf(response)) as { code: string }).code).toBe(code);
     }
+  });
+
+  test("only the caller's own records are cleared, whatever the request names", async () => {
+    const cleared: Did[] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: { may: async () => "allow" },
+        passkeys: { gate: async () => null },
+        clearRecords: async (did) => {
+          cleared.push(did);
+          return "ok";
+        },
+        accounts: { delete: async () => "ok" },
+      }),
+    );
+    const other = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+    expect((await remove(app, {}, `?records=delete&did=${other}&actor=${other}`)).status).toBe(204);
+    expect(cleared).toEqual([ME]);
   });
 
   test("records=delete clears the member's PDS first, and a failure there deletes nothing", async () => {

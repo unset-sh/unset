@@ -27,7 +27,7 @@ export const SESSION_EXPIRES_IN_S = 7 * 24 * 60 * 60;
 /** A use at least this long after the session's last renewal renews it: one day, the same default. */
 export const SESSION_UPDATE_AGE_S = 24 * 60 * 60;
 /**
- * A sensitive action (adding, renaming or removing a passkey, deleting the account) needs a session signed
+ * A sensitive action (adding, renaming or removing a passkey) needs a session signed
  * in this recently: one day, Better Auth's default `freshAge`, measured from the session's start (better-auth 1.7.25
  * dist/api/routes/session.mjs `freshSessionMiddleware`): this once-a-day check, and no idle check.
  */
@@ -121,11 +121,10 @@ export function createAuth(options: AuthOptions) {
     database: drizzleAdapter(options.database.db, { provider: "pg", schema, schemaName: "auth", camelCase: true }),
     trustedOrigins: [options.webOrigin],
     emailAndPassword: { enabled: false },
-    // Deleting the account is Better Auth's own `deleteUser` (better-auth 1.7.25 dist/api/routes/update-user.mjs):
-    // with no password and no verification email it requires a session younger than `freshAge`, then runs
-    // `beforeDelete`, then deletes the user, its accounts and its sessions (passkeys go with the user, migration 0008).
-    // `beforeDelete` erases the rest first; when it throws, Better Auth deletes nothing. No mail is sent: unset.sh has
-    // no address for the member, and the fresh session is the proof.
+    // Deleting the account is Better Auth's own `deleteUser` (better-auth 1.7.25 dist/api/routes/update-user.mjs),
+    // with a delete token accounts.ts mints after the route's fresh confirmation: it runs `beforeDelete`, then deletes
+    // the user, its accounts and its sessions (passkeys go with the user, migration 0008). `beforeDelete` erases the
+    // rest first; when it throws, Better Auth deletes nothing. No mail is sent: the confirmation is the proof.
     // `emailVerified` holds the member's PDS's last answer on whether their email is confirmed, and `emailCheckedAt`
     // when it gave it; null means it never has (domains/identity/email.ts). `legalTerms` and `legalPrivacy` are the
     // versions of the terms and the privacy notice the member last agreed to, and `legalAcceptedAt` when; null means
