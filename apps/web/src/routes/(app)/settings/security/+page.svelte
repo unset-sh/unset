@@ -242,7 +242,7 @@
       </form>
     {/if}
     <!-- Always on the page, so a change of its text is read out; a region inserted already filled often is not. -->
-    <p role="status" class="empty:hidden mt-4">
+    <p role="status" class="mt-4 empty:mt-0">
       {form?.added ? "Passkey added." : form?.renamed ? "Renamed." : form?.removed ? "Passkey removed." : ""}
     </p>
     {#if form?.options && !supported}
@@ -332,7 +332,7 @@
       {#if chatError !== null}<Alert.Root variant="destructive" class="mt-4"
           ><Alert.Description>{chatError}</Alert.Description></Alert.Root
         >{/if}
-      <p role="status" class="empty:hidden mt-4">{form?.chatRemoved ? "Chat passkey removed." : ""}</p>
+      <p role="status" class="mt-4 empty:mt-0">{form?.chatRemoved ? "Chat passkey removed." : ""}</p>
       <form method="POST" action="?/removeChat" hidden bind:this={removeChatForm} use:enhance={removedChat}></form>
     </Card.Content>
   </Card.Root>
@@ -417,7 +417,7 @@
         <Button type="submit" variant="outline"><Icon name="signout" size={16} />Sign out to sign in again</Button>
       </form>
     {/if}
-    <p role="status" class="empty:hidden mt-4">{form?.ended ? "That browser is signed out." : ""}</p>
+    <p role="status" class="mt-4 empty:mt-0">{form?.ended ? "That browser is signed out." : ""}</p>
   </Card.Content>
 </Card.Root>
 

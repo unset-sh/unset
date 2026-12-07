@@ -96,7 +96,7 @@
         {#if error !== null}<Field.Error>{error}</Field.Error>{/if}
       </Field.Field>
     </form>
-    <p role="status" class="m-0 text-sm empty:hidden">{resent ? "New code sent. Use the newest code." : ""}</p>
+    <p role="status" class="m-0 text-sm">{resent ? "New code sent. Use the newest code." : ""}</p>
     <form method="POST" action="?/send" use:enhance={sending} class="grid">
       <input type="hidden" name="email" value={address} />
       <Button type="submit" variant="ghost" class="h-12" disabled={busy}>Send another code</Button>

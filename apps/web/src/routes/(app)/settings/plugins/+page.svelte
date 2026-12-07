@@ -75,6 +75,6 @@
     {/each}
     {#if form?.error}<Alert.Root variant="destructive"><Alert.Description>{form.error}</Alert.Description></Alert.Root
       >{/if}
-    <p role="status" class="empty:hidden">{form && "done" in form ? form.done : ""}</p>
+    <p role="status">{form && "done" in form ? form.done : ""}</p>
   </Card.Content>
 </Card.Root>
