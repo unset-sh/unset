@@ -52,7 +52,13 @@ const engine = (image: object, attach: string | null) =>
     return http(204);
   });
 
-const request = { image: IMAGE, backend: "backend.js", input: null, timeoutMs: 2_000, onCall: async () => null };
+const request = {
+  image: IMAGE,
+  backend: "backend.js",
+  input: null,
+  timeoutMs: 2_000,
+  onCall: () => Promise.resolve(null),
+};
 
 test("an image with a VOLUME is refused before any container is created", async () => {
   const { docker, seen } = engine({ Config: { Volumes: { "/data": {} } } }, UPGRADED);
@@ -75,7 +81,8 @@ test(`a run past MAX_RUNS (${MAX_RUNS}) at once answers unavailable at once`, as
     () =>
       new Promise<unknown>((resolve) => {
         const ws = new WebSocket(`ws://127.0.0.1:${server.port}/run`);
-        ws.onopen = () => ws.send(JSON.stringify({ type: "run", image: IMAGE, backend: "backend.js", timeoutMs: 1_000 }));
+        ws.onopen = () =>
+          ws.send(JSON.stringify({ type: "run", image: IMAGE, backend: "backend.js", timeoutMs: 1_000 }));
         ws.onmessage = (event) => resolve((JSON.parse(String(event.data)) as { outcome: unknown }).outcome);
       }),
   );
