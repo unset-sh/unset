@@ -34,6 +34,13 @@ const COOKIES = {
   target: { name: "__Host-login_target", sameSite: "strict", maxAge: 120, shape: BASE64URL },
   /** The member's theme (Settings › Appearance), for a year. Only these three values count; any other is no choice. */
   theme: { name: "__Host-theme", sameSite: "lax", maxAge: 31_536_000, shape: /^(?:dark|light|system)$/ },
+  /** The member's accessibility choices (Settings › Accessibility, #lib/accessibility.ts), for a year: up to five words. */
+  access: {
+    name: "__Host-access",
+    sameSite: "lax",
+    maxAge: 31_536_000,
+    shape: /^[a-z-]{1,20}(?:\.[a-z-]{1,20}){0,4}$/,
+  },
   /**
    * The passkey registration this browser started (Settings › Security): backend's `ceremony`, Better Auth's signed
    * challenge id, which binds the authenticator's answer to the start. Strict, as only this site's own pages post it;

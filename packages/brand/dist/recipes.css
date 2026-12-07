@@ -178,6 +178,13 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
     linear-gradient(to left, color-mix(in oklab, var(--foreground) 20%, transparent), transparent) right center / .75rem 100% no-repeat scroll;
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.01ms!important;animation-duration:.01ms!important;animation-iteration-count:1!important}}
+/* A member's own choices in this browser (the app's Settings › Accessibility), named on the html element's data-access.
+   Reduced motion matches the device setting above; larger text scales every rem; more contrast draws muted text in the
+   full ink and every line in the strong line colour, in each theme. */
+:root[data-access~="reduce-motion"] :is(*,*::before,*::after){transition-duration:.01ms!important;animation-duration:.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important}
+:root[data-access~="text-large"]{font-size:112.5%}
+:root[data-access~="text-larger"]{font-size:125%}
+:root[data-access~="more-contrast"]{--ink-muted:var(--ink);--line:var(--line-strong)}
 @media(forced-colors:active){:focus-visible{outline:2px solid CanvasText!important;outline-offset:3px}}
 
 [data-recipes="true"] [data-slot="alert"][data-tone="info"] {color:var(--component-alert-info-foreground);background:var(--component-alert-info-background)}

@@ -21,6 +21,7 @@
   import ChatDock from "./chat-dock.svelte";
   import SearchPalette from "./search-palette.svelte";
   import ShortcutsDialog from "./shortcuts-dialog.svelte";
+  import ReadAloud from "./read-aloud.svelte";
   import { offerPageAction } from "#lib/shell/commands.ts";
   import { bareKey, goKey, type GoTarget, singleKeysOn } from "#lib/shell/shortcuts.ts";
   import { enhance } from "$app/forms";
@@ -304,6 +305,7 @@
         label={T.search}
       />
       {#if shell.signedIn}
+        <ReadAloud class={control} />
         <Button
           variant="outline"
           size="sm"
