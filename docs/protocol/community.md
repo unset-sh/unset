@@ -70,8 +70,9 @@ saves racing within that gap can both land.
 
 ## Running the host
 
-Staging runs group-host's image, pinned by digest, as two containers (host and console) behind the proxy, at its own
-domain with a wildcard handle domain. Its console is where a member approves unset to act as a group. The settings unset
+Staging runs group-host's image, pinned by digest, as two containers (host and console) behind the proxy. Like the PDS,
+it lives on the `.ac` domain: `groups.staging.unset.ac`, service DID `did:web:groups.staging.unset.ac`, with groups'
+handles under a wildcard handle domain. Its console is where a member approves unset to act as a group. The settings unset
 relies on: `PROVISIONING_CLIENTS` (unset's OAuth client id), `PLC_URL` as the PDS's, and `INVITE_REQUIRED` left on,
 with unset's members becoming founders through `FOUNDER_ISSUERS` (unset's DID).
 
