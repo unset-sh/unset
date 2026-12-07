@@ -133,6 +133,25 @@ describe("confirming by email", () => {
     for (const key of setup.spent.keys()) expect(key).not.toContain("example");
   });
 
+  test("a Gmail inbox counts once however its address is written", async () => {
+    const first = world({ email: "Me.Name+one@gmail.com" });
+    const later = () => {
+      for (const row of first.kept.values()) row.expiresAt = new Date(row.expiresAt.getTime() - 61_000);
+    };
+    for (let i = 0; i < 5; i++) {
+      expect(await first.confirmations.sendCode(h)).toBe("sent");
+      later();
+    }
+    for (const email of ["mename@googlemail.com", "m.e.n.a.m.e+two@GMAIL.com"]) {
+      const other = world({ email, signedInS: 1 });
+      for (const [key, used] of first.spent) other.spent.set(key, used);
+      expect(await other.confirmations.sendCode(h)).toBe("daily_limit");
+    }
+    const elsewhere = world({ email: "me.name+one@example.com", signedInS: 1 });
+    for (const [key, used] of first.spent) elsewhere.spent.set(key, used);
+    expect(await elsewhere.confirmations.sendCode(h)).toBe("sent");
+  });
+
   test("a send refused as too soon is not counted against the day", async () => {
     const { confirmations, spent } = world({ email: "me@example.com" });
     expect(await confirmations.sendCode(h)).toBe("sent");
