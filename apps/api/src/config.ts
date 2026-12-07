@@ -211,7 +211,7 @@ export const backendConfig = defineEntrypointConfig("backend", {
   MAIL_SMTP_URL: withRule(optionalSecretFile({ minBytes: 8 }), mailHolds),
   MAIL_FROM: withRule({ ...str({ pattern: MAIL_FROM }), optional: true } as Field<string | undefined>, mailHolds),
   /**
-   * The plugin runner (src/plugin-runner.ts), the one process that holds the Docker socket, and the plugin images Core
+   * The plugin runner (apps/plugin-runner), the one process that holds the Docker socket, and the plugin images Core
    * offers, each pinned by digest. Unset, no plugin is offered.
    */
   PLUGIN_RUNNER_URL: optionalUrl({ protocols: ["http:"] }),

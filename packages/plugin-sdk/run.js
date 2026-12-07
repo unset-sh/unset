@@ -1,6 +1,6 @@
 // Runs inside the plugin's container as /core/run.js: loads its backend and carries its calls to Core over stdin and
-// stdout, one JSON object a line. The plugin can rewrite all of this; Core trusts none of it (apps/api
-// adapters/plugin-runner/docker.ts).
+// stdout, one JSON object a line. The plugin can rewrite all of this; Core trusts none of it
+// (apps/plugin-runner/src/docker.ts).
 /** @import { Backend, OperationResult } from "./index.ts" */
 export {};
 

@@ -25,12 +25,15 @@
     <script>
       // The page runs in a sandboxed frame with no origin and no network; Core answers through the page around it.
       const answer = document.getElementById("answer");
+      // Only the latest request's result is shown; an earlier one answering late is ignored.
+      let asked = 0;
       document.getElementById("hello").addEventListener("click", () => {
         answer.textContent = "Asking…";
-        parent.postMessage({ type: "invoke", input: {} }, "*");
+        asked += 1;
+        parent.postMessage({ type: "invoke", id: asked, input: {} }, "*");
       });
       addEventListener("message", (event) => {
-        if (event.source !== parent || event.data?.type !== "result") return;
+        if (event.source !== parent || event.data?.type !== "result" || event.data.id !== asked) return;
         const outcome = event.data.outcome;
         answer.textContent = outcome?.ok
           ? (outcome.value.greeting ?? `Core refused: ${outcome.value.refused}.`)

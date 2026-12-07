@@ -1,7 +1,8 @@
 <script lang="ts">
   // A plugin's page: its own UI in a sandboxed frame with no origin and no network. The frame asks this page to run
   // the plugin's backend by postMessage; this page sends that through the `invoke` action and posts the outcome back.
-  // Only messages from this frame's window are read.
+  // Only messages from this frame's window are read. The result echoes the message's `id`, so the frame can tell which
+  // of its requests it answers.
   import { deserialize } from "$app/forms";
   import { resolve } from "$app/paths";
   import type { PageProps } from "./$types";
@@ -11,18 +12,21 @@
 
   async function onMessage(event: MessageEvent) {
     if (frame === undefined || event.source !== frame.contentWindow) return;
-    const message = event.data as { type?: unknown; input?: unknown } | null;
+    const message = event.data as { type?: unknown; id?: unknown; input?: unknown } | null;
     if (message?.type !== "invoke") return;
     const body = new FormData();
     body.set("input", JSON.stringify(message.input ?? null));
-    const response = await fetch("?/invoke", { method: "POST", body, headers: { "x-sveltekit-action": "true" } });
-    const result = deserialize(await response.text());
-    const outcome =
-      result.type === "success" && result.data !== undefined && "outcome" in result.data
-        ? result.data.outcome
-        : { ok: false, error: "unavailable" };
+    let outcome: unknown = { ok: false, error: "unavailable" };
+    try {
+      const response = await fetch("?/invoke", { method: "POST", body, headers: { "x-sveltekit-action": "true" } });
+      const result = deserialize(await response.text());
+      if (result.type === "success" && result.data !== undefined && "outcome" in result.data)
+        outcome = result.data.outcome;
+    } catch {
+      // A network failure, or the gate's plain-text 413, 429 or 503 that `deserialize` cannot read: unavailable.
+    }
     // The frame has an opaque origin, so no target origin can name it; the source check above found it.
-    frame.contentWindow?.postMessage({ type: "result", outcome }, "*");
+    frame.contentWindow?.postMessage({ type: "result", id: message.id, outcome }, "*");
   }
 </script>
 
