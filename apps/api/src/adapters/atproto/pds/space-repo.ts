@@ -6,6 +6,7 @@
 import { TID } from "@atproto/common-web";
 import type { Agent } from "@atproto/api";
 import { blobCid, fromJson, recordCid, sh } from "@unset-sh/lexicons";
+import { stripMetadata } from "@unset-sh/picture-metadata";
 import { isRecordFile, parseImageRecord } from "../../../domains/image/image.ts";
 import { IMAGE_COLLECTION } from "../../../domains/profile/page-commit.ts";
 import { type CardLoad, type CardRepo, type ListedRecord, MAX_LISTED } from "../../../domains/profile/card-repo.ts";
@@ -236,7 +237,8 @@ export function createPrivatePages(pdsCall: PdsCall) {
 /**
  * A library image in a member's personal space (a private card's picture), read with their own grant: its record at
  * version `cid`, then its file (com.atproto.space.getBlob), answered only when it is the WebP the record names
- * (image.ts `isRecordFile`). The caller decides first whether the viewer may see it.
+ * (image.ts `isRecordFile`), without its Exif or XMP, as public-image.ts answers a public one: another app with the
+ * member's grant may have written the file with them. The caller decides first whether the viewer may see it.
  */
 export function createPrivateImages(pdsCall: PdsCall) {
   return {
@@ -262,7 +264,9 @@ export function createPrivateImages(pdsCall: PdsCall) {
           const response = await agent.fetchHandler(path, { method: "GET" });
           if (!response.ok) return null;
           const bytes = new Uint8Array(await response.arrayBuffer());
-          return (await isRecordFile(parsed.record, bytes)) ? { bytes, pixels: parsed.record.aspectRatio } : null;
+          if (!(await isRecordFile(parsed.record, bytes))) return null;
+          const stripped = stripMetadata(bytes);
+          return stripped.ok ? { bytes: stripped.bytes, pixels: parsed.record.aspectRatio } : null;
         },
         { idempotent: true },
       );
