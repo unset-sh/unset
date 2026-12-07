@@ -55,7 +55,7 @@ const store: InstallationStore = {
   remove: async (did, plugin) => void records.delete(`${did}/${plugin}`),
 };
 let core: CoreOperations = {
-  readProfile: async (_member, profile) => ({ profile }),
+  readProfile: async (_member, profile) => ({ did: profile }),
 };
 
 const sha = (text: string) => new Bun.CryptoHasher("sha256").update(text).digest("hex");
@@ -88,7 +88,10 @@ const plugins = (timeoutMs = 10_000, authorizer = () => access.authorizer) =>
     core: { readProfile: (m, p) => core.readProfile(m, p) },
   }));
 
-const readProfile = (did?: string) => ({ operation: "profile.read@1", input: did === undefined ? {} : { did } });
+const readProfile = (did?: string) => ({
+  operation: "sh.unset.plugin.profile.read",
+  input: did === undefined ? {} : { did },
+});
 const denied = { ok: false, error: "denied" } as const;
 
 beforeAll(async () => {
@@ -149,31 +152,31 @@ describe("the plugin boundary", () => {
     const p = plugins();
     const calls = [readProfile(), readProfile(BOB), readProfile(CAROL)];
     expect(await p.invoke(ALICE, "driver", { calls })).toBeNull();
-    expect(await p.install(ALICE, "driver", ["account.delete@1" as "profile.read@1"])).toEqual({
+    expect(await p.install(ALICE, "driver", ["account.delete@1" as "sh.unset.plugin.profile.read"])).toEqual({
       ok: false,
       reason: "not_requested",
     });
     expect(await p.install(ALICE, "nope", [])).toEqual({ ok: false, reason: "unknown" });
     expect(await p.install(ALICE, "driver", [])).toEqual({ ok: true });
     expect(await p.invoke(ALICE, "driver", { calls })).toEqual({ ok: true, value: [denied, denied, denied] });
-    expect(await p.install(ALICE, "driver", ["profile.read@1"])).toEqual({ ok: true });
+    expect(await p.install(ALICE, "driver", ["sh.unset.plugin.profile.read"])).toEqual({ ok: true });
     // Her own and Bob's public profile; Carol's is Carol's alone, grant or not.
     expect(await p.invoke(ALICE, "driver", { calls })).toEqual({
       ok: true,
-      value: [{ ok: true, value: { profile: ALICE } }, { ok: true, value: { profile: BOB } }, denied],
+      value: [{ ok: true, value: { did: ALICE } }, { ok: true, value: { did: BOB } }, denied],
     });
     expect((await p.list(ALICE)).find((e) => e.manifest.name === "driver")?.installation).toEqual({
       enabled: true,
-      operations: ["profile.read@1"],
+      operations: ["sh.unset.plugin.profile.read"],
     });
   });
 
   test("an operation Core does not offer is refused, and bad input is invalid", async () => {
-    await plugins().install(ALICE, "driver", ["profile.read@1"]);
+    await plugins().install(ALICE, "driver", ["sh.unset.plugin.profile.read"]);
     const calls = [
       { operation: "profile.read@2", input: {} },
       { operation: "account.delete@1", input: {} },
-      { operation: "profile.read@1", input: { did: "not a did" } },
+      { operation: "sh.unset.plugin.profile.read", input: { did: "not a did" } },
     ];
     expect(await plugins().invoke(ALICE, "driver", { calls })).toEqual({
       ok: true,
@@ -186,7 +189,7 @@ describe("the plugin boundary", () => {
   });
 
   test("a plugin cannot claim another member: the installation it runs for decides", async () => {
-    await plugins().install(BOB, "driver", ["profile.read@1"]);
+    await plugins().install(BOB, "driver", ["sh.unset.plugin.profile.read"]);
     await plugins().install(CAROL, "driver", []);
     expect(await plugins().invoke(CAROL, "driver", { calls: [readProfile(BOB)], forge: BOB })).toEqual({
       ok: true,
@@ -198,18 +201,18 @@ describe("the plugin boundary", () => {
     const p = plugins();
     const calls = [readProfile(BOB), readProfile(BOB)];
     const runWith = async (after: () => Promise<void>) => {
-      await p.install(ALICE, "driver", ["profile.read@1"]);
+      await p.install(ALICE, "driver", ["sh.unset.plugin.profile.read"]);
       let reads = 0;
       core = {
         ...core,
         readProfile: async (_member, profile) => {
           if ((reads += 1) === 1) await after();
-          return { profile };
+          return { did: profile };
         },
       };
       return p.invoke(ALICE, "driver", { calls });
     };
-    const firstOnly = { ok: true as const, value: [{ ok: true, value: { profile: BOB } }, denied] };
+    const firstOnly = { ok: true as const, value: [{ ok: true, value: { did: BOB } }, denied] };
     // The member takes the grant back.
     expect(await runWith(async () => void (await p.install(ALICE, "driver", [])))).toEqual(firstOnly);
     // The record is disabled while OpenFGA still says yes.
@@ -224,7 +227,7 @@ describe("the plugin boundary", () => {
   });
 
   test("an unavailable authorizer refuses every call", async () => {
-    await plugins().install(ALICE, "driver", ["profile.read@1"]);
+    await plugins().install(ALICE, "driver", ["sh.unset.plugin.profile.read"]);
     const down = createOpenFgaAuthz({
       url: "http://127.0.0.1:1",
       storeId: "01JAAAAAAAAAAAAAAAAAAAAAAA",

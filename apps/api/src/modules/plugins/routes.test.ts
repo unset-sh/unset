@@ -10,12 +10,14 @@ import { testDeps } from "../../server/test-deps.ts";
 
 const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
 const HELLO: Manifest = {
+  $type: "sh.unset.plugin.manifest",
   name: "hello",
   version: "1.0.0",
-  core: 1,
+  author: "did:web:unset.sh",
+  core: "^2.0.0",
   title: "Hello",
   description: "Greets you.",
-  operations: ["profile.read@1"],
+  operations: ["sh.unset.plugin.profile.read"],
   backend: "backend.js",
   ui: "ui.html",
 };
@@ -73,15 +75,16 @@ describe("/me/plugins", () => {
           version: "1.0.0",
           title: "Hello",
           description: "Greets you.",
-          operations: ["profile.read@1"],
+          author: "did:web:unset.sh",
+          operations: [{ id: "sh.unset.plugin.profile.read", consent: "Read profiles you can see, your own included" }],
           ui: UI_HASH,
         },
       ],
     });
     expect((await call("GET", "/me/plugins/hello/ui")).status).toBe(404);
     expect((await call("POST", "/me/plugins/hello/invoke", { input: 1 })).status).toBe(404);
-    expect((await call("PUT", "/me/plugins/hello", { operations: ["profile.read@1"] })).status).toBe(204);
-    expect(records.get("hello")).toEqual({ enabled: true, operations: ["profile.read@1"] });
+    expect((await call("PUT", "/me/plugins/hello", { operations: ["sh.unset.plugin.profile.read"] })).status).toBe(204);
+    expect(records.get("hello")).toEqual({ enabled: true, operations: ["sh.unset.plugin.profile.read"] });
     expect(await (await call("GET", "/me/plugins/hello/ui")).json()).toEqual({ html: UI, hash: UI_HASH });
     expect(await (await call("POST", "/me/plugins/hello/invoke", { input: 1 })).json()).toEqual({
       ok: true,
@@ -99,8 +102,10 @@ describe("/me/plugins", () => {
     expect(notAsked.status).toBe(400);
     expect(await notAsked.json()).toMatchObject({ code: "not_requested" });
     const down = app({ projectionFails: true });
-    expect((await down.call("PUT", "/me/plugins/hello", { operations: ["profile.read@1"] })).status).toBe(503);
-    expect(down.records.get("hello")).toEqual({ enabled: true, operations: ["profile.read@1"] });
+    expect((await down.call("PUT", "/me/plugins/hello", { operations: ["sh.unset.plugin.profile.read"] })).status).toBe(
+      503,
+    );
+    expect(down.records.get("hello")).toEqual({ enabled: true, operations: ["sh.unset.plugin.profile.read"] });
     expect((await app({ signedIn: false }).call("GET", "/me/plugins")).status).toBe(401);
     expect((await app({ routeDecision: "deny" }).call("PUT", "/me/plugins/hello", { operations: [] })).status).toBe(
       403,

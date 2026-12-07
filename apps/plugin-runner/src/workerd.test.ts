@@ -37,7 +37,7 @@ describe("a plugin in a workerd isolate", () => {
   test("runs the Hello plugin's backend unchanged, through core", async () => {
     const { outcome, calls } = run("hello");
     expect(await outcome).toEqual({ ok: true, value: { greeting: "Hello, Alex!" } });
-    expect(calls).toEqual([{ id: 1, operation: "profile.read@1", input: {} }]);
+    expect(calls).toEqual([{ id: 1, operation: "sh.unset.plugin.profile.read", input: {} }]);
   });
 
   test("has no network and no host environment, file or secret", async () => {
@@ -55,7 +55,7 @@ describe("a plugin in a workerd isolate", () => {
   test("passes on only the operation and its input of each call", async () => {
     const { outcome, calls } = run("forge");
     expect(await outcome).toEqual({ ok: true, value: { ok: true, value: { displayName: "Alex" } } });
-    expect(calls).toEqual([{ id: 1, operation: "profile.read@1", input: {} }]);
+    expect(calls).toEqual([{ id: 1, operation: "sh.unset.plugin.profile.read", input: {} }]);
   });
 
   test("starts every run in a fresh isolate, so runs share no module state", async () => {

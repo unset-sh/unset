@@ -283,7 +283,10 @@ export type Plugin = {
   readonly version: string;
   readonly title: string;
   readonly description: string;
-  readonly operations: readonly string[];
+  /** Its author's DID. */
+  readonly author: string;
+  /** Each operation it asks for, with what it lets the plugin do in the member's words (packages/plugin-contract). */
+  readonly operations: readonly { readonly id: string; readonly consent: string }[];
   /** The SHA-256 that names its UI page (routes/(app)/plugins/[name]/frame/[ui]). */
   readonly ui: string;
   readonly installation?: { readonly enabled: boolean; readonly operations: readonly string[] };

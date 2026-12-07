@@ -12,12 +12,6 @@
   import type { PageProps } from "./$types";
 
   let { data, form }: PageProps = $props();
-
-  /** What each operation lets a plugin do, in the member's words. */
-  const PERMISSIONS: Readonly<Record<string, string>> = {
-    "profile.read@1": "Read profiles you can see, your own included",
-  };
-  const describe = (operation: string) => PERMISSIONS[operation] ?? operation;
 </script>
 
 <svelte:head><title>Plugins · Unset</title></svelte:head>
@@ -52,15 +46,15 @@
             {#if plugin.operations.length === 0}
               <p class="text-muted-foreground text-sm">Nothing of yours: it asks for no permission.</p>
             {/if}
-            {#each plugin.operations as operation (operation)}
+            {#each plugin.operations as operation (operation.id)}
               <Field.Field orientation="horizontal">
                 <NativeCheckbox
-                  id="{plugin.name}-{operation}"
+                  id="{plugin.name}-{operation.id}"
                   name="operation"
-                  value={operation}
-                  checked={plugin.installation?.operations.includes(operation) ?? true}
+                  value={operation.id}
+                  checked={plugin.installation?.operations.includes(operation.id) ?? true}
                 />
-                <Field.Label for="{plugin.name}-{operation}">{describe(operation)}</Field.Label>
+                <Field.Label for="{plugin.name}-{operation.id}">{operation.consent}</Field.Label>
               </Field.Field>
             {/each}
           </Field.Set>

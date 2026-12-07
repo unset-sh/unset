@@ -1,0 +1,34 @@
+{
+  "lexicon": 1,
+  "id": "sh.unset.plugin.storage.write",
+  "description": "A Core operation for plugins: store one value for this member under a key, replacing what was there. Each plugin writes only its own values, and only for the member it runs for.",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": ["key", "value"],
+          "properties": {
+            "key": {
+              "type": "string",
+              "maxLength": 128,
+              "description": "The value's key: 1 to 128 of a-z, A-Z, 0-9 and '.', '_', '-', ':'."
+            },
+            "value": {
+              "type": "unknown",
+              "description": "The value, an object."
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "TooLarge",
+          "description": "The value, or the plugin's values for this member together, are over Core's limit."
+        }
+      ]
+    }
+  }
+}
