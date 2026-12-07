@@ -1394,16 +1394,21 @@ describe("deleting the caller's account", () => {
       ["no_session", 401, "no_session"],
       [null, 204, undefined],
     ] as const) {
+      let cleared = 0;
       const app = internalApi(
         testDeps({
           sessions: signedIn,
           authorizer: { may: async () => "allow" },
           passkeys: { gate: async () => gate },
+          clearRecords: async () => {
+            cleared += 1;
+            return "ok";
+          },
           accounts: { delete: async () => "ok" },
         }),
       );
-      const response = await remove(app);
-      expect(response.status).toBe(status);
+      const response = await remove(app, {}, "?records=delete");
+      expect([response.status, cleared]).toEqual([status, gate === null ? 1 : 0]);
       if (code !== undefined) expect(((await problemOf(response)) as { code: string }).code).toBe(code);
     }
   });
