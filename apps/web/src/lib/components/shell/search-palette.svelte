@@ -320,9 +320,9 @@
                   search = "";
                   return;
                 }
-                open = true;
                 (props.onkeydown as ((event: KeyboardEvent) => void) | undefined)?.(event);
               }}
+              oninput={() => (open = true)}
               id="search-field"
               name="q"
               placeholder={T.search}

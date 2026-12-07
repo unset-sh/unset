@@ -106,7 +106,8 @@ describe("offerPageAction", () => {
 describe("web search in the palette", () => {
   test("web_items_match_any_search_without_a_prefix_and_nothing_else", () => {
     const filter = filterFor(commandsFor(true));
-    expect(filter(`${WEB_VALUE}0`, "svelte runes")).toBe(1);
+    expect(filter(`${WEB_VALUE}0`, "svelte runes")).toBeGreaterThan(0);
+    expect(filter(`${WEB_VALUE}0`, "chat")).toBeLessThan(filter("Messages", "chat", ["chat"]));
     expect(filter(`${WEB_VALUE}0`, "")).toBe(0);
     expect(filter(`${WEB_VALUE}0`, "> theme")).toBe(0);
     expect(filter(`${WEB_VALUE}0`, "?")).toBe(0);
