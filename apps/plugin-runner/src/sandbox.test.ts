@@ -140,6 +140,26 @@ describe("with workerd isolates", () => {
     });
   });
 
+  test("runs a module the API carries, named by its package, with no image at all", async () => {
+    const module = await Bun.file(join(import.meta.dirname, "fixtures/forge/backend.js")).text();
+    const carried = (via: typeof server) =>
+      new Promise<unknown>((resolve) => {
+        const ws = new WebSocket(`ws://127.0.0.1:${via.port}/run`);
+        ws.onopen = () =>
+          ws.send(JSON.stringify({ type: "run", plugin: "c".repeat(64), module, input: {}, timeoutMs: 5_000 }));
+        ws.onmessage = (event) => {
+          const message = JSON.parse(String(event.data)) as { type: string; id?: number; outcome?: unknown };
+          if (message.type === "call")
+            ws.send(JSON.stringify({ type: "result", id: message.id, result: { ok: true, value: "answer" } }));
+          if (message.type === "outcome") resolve(message.outcome);
+        };
+        ws.onclose = (event) => resolve(event.code);
+      });
+    expect(await carried(isolated)).toEqual({ ok: true, value: { ok: true, value: "answer" } });
+    // Containers never run a carried module.
+    expect(await carried(server)).toBe(1003);
+  });
+
   test("answers unavailable for an image that is not pinned", async () => {
     expect((await viaServer("oven/bun:latest", {}, 10_000, isolated)).outcome).toEqual({
       ok: false,

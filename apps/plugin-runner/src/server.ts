@@ -3,14 +3,17 @@
 // checks no caller: the API must be its only one, on a network shared with nobody else.
 // shortcut: no deployment gives it that network yet, give it one (or mTLS) before the runner is deployed.
 //
-// A call runs in its own container (docker.ts), or, given `isolates`, in a workerd isolate (workerd.ts) whose backend
-// module is read from the same image, once per image and path.
+// A call names an image and its backend (`image`, `backend`) and runs in its own container (docker.ts), or, given
+// `isolates`, in a workerd isolate (workerd.ts) with the backend module read from that image, once per image and path.
+// With `isolates`, a call may instead carry its package and bundled module (`plugin`, `module`), as the API sends it.
 import type { RunOutcome } from "@unset-sh/plugin-sdk";
 import { type Call, type DockerSettings, readFile, run } from "./docker.ts";
 import type { WorkerdRunner } from "./workerd.ts";
 
 const PATH = /^[a-z0-9-]+(\/[a-z0-9-]+)*\.(js|html|json)$/;
 const MAX_TIMEOUT_MS = 30_000;
+/** A package's name: the SHA-256 of its index. */
+const PLUGIN = /^[0-9a-f]{64}$/;
 /** Plugin containers running at once, for every caller together; a run past it answers `unavailable`. */
 export const MAX_RUNS = 8;
 
@@ -49,7 +52,7 @@ export function runnerServer(docker: DockerSettings, isolates?: WorkerdRunner) {
       return new Response(null, { status: 404 });
     },
     websocket: {
-      maxPayloadLength: 1 << 20,
+      maxPayloadLength: 2 << 20,
       message(ws: Socket, raw: string | Buffer) {
         let message: {
           type?: unknown;
@@ -57,6 +60,8 @@ export function runnerServer(docker: DockerSettings, isolates?: WorkerdRunner) {
           result?: unknown;
           image?: unknown;
           backend?: unknown;
+          plugin?: unknown;
+          module?: unknown;
           input?: unknown;
           timeoutMs?: unknown;
         };
@@ -70,16 +75,21 @@ export function runnerServer(docker: DockerSettings, isolates?: WorkerdRunner) {
           ws.data.answers.delete(message.id);
           return;
         }
-        if (message.type !== "run" || typeof message.image !== "string" || typeof message.backend !== "string")
-          return ws.close(1003);
-        if (!PATH.test(message.backend)) return ws.close(1003);
+        if (message.type !== "run") return ws.close(1003);
+        const { image, backend, plugin, module } = message;
+        const source: { plugin: string; module: string } | { image: string; backend: string } | null =
+          isolates !== undefined && typeof plugin === "string" && PLUGIN.test(plugin) && typeof module === "string"
+            ? { plugin, module }
+            : typeof image === "string" && typeof backend === "string" && PATH.test(backend)
+              ? { image, backend }
+              : null;
+        if (source === null) return ws.close(1003);
         const timeoutMs = typeof message.timeoutMs === "number" ? Math.min(message.timeoutMs, MAX_TIMEOUT_MS) : 10_000;
         if (running >= MAX_RUNS) {
           ws.send(JSON.stringify({ type: "outcome", outcome: { ok: false, error: "unavailable" } }));
           return ws.close();
         }
         running += 1;
-        const { image, backend } = message;
         const call = {
           input: message.input,
           timeoutMs,
@@ -91,13 +101,17 @@ export function runnerServer(docker: DockerSettings, isolates?: WorkerdRunner) {
             }),
         };
         const ran: Promise<RunOutcome> =
-          isolates === undefined
-            ? run(docker, { image, backend, ...call })
-            : moduleOf(image, backend).then((module) =>
-                module === null
-                  ? { ok: false, error: "unavailable" }
-                  : isolates.run({ plugin: image, backend: module, ...call }),
-              );
+          "module" in source && isolates !== undefined
+            ? isolates.run({ plugin: source.plugin, backend: source.module, ...call })
+            : "module" in source
+              ? Promise.resolve({ ok: false, error: "unavailable" })
+              : isolates === undefined
+                ? run(docker, { ...source, ...call })
+                : moduleOf(source.image, source.backend).then((read) =>
+                    read === null
+                      ? { ok: false, error: "unavailable" }
+                      : isolates.run({ plugin: source.image, backend: read, ...call }),
+                  );
         void ran
           .then((outcome) => {
             ws.send(JSON.stringify({ type: "outcome", outcome }));
