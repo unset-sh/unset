@@ -17,5 +17,6 @@ export default async () => ({
   writePackage: await attempt(() => writeFile("/plugin/backend.js", "")),
   writeTmp: await attempt(() => writeFile("/tmp/x", "x")),
   readHostSecret: await attempt(() => readFile("/run/secrets/openfga_key")),
+  dockerSocket: await attempt(() => readFile("/var/run/docker.sock")),
   user: process.getuid(),
 });

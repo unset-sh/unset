@@ -20,6 +20,8 @@ import {
   withRule,
 } from "@unset-sh/server-kit";
 
+/** An image named by its digest, e.g. ghcr.io/unset-sh/staging/plugin-hello@sha256:…, or a local image id. */
+const PINNED_IMAGE = /^[a-z0-9./_-]+@sha256:[0-9a-f]{64}$|^sha256:[0-9a-f]{64}$/;
 const HOSTNAME = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
 const internalHostsHold = (config: Readonly<Record<string, unknown>>): boolean =>
   config.UNSET_ENV === "dev" ||
@@ -208,6 +210,12 @@ export const backendConfig = defineEntrypointConfig("backend", {
    */
   MAIL_SMTP_URL: withRule(optionalSecretFile({ minBytes: 8 }), mailHolds),
   MAIL_FROM: withRule({ ...str({ pattern: MAIL_FROM }), optional: true } as Field<string | undefined>, mailHolds),
+  /**
+   * The plugin runner (src/plugin-runner.ts), the one process that holds the Docker socket, and the plugin images Core
+   * offers, each pinned by digest. Unset, no plugin is offered.
+   */
+  PLUGIN_RUNNER_URL: optionalUrl({ protocols: ["http:"] }),
+  PLUGIN_IMAGES: list(str({ pattern: PINNED_IMAGE }), { default: [] }),
   /** Our SearXNG (deploy/services/searxng), inside the stack. Unset, web search answers `search_unavailable`. */
   SEARXNG_URL: optionalUrl({ protocols: ["http:", "https:"] }),
   /**

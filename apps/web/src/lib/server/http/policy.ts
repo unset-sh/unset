@@ -31,6 +31,13 @@ export type RoutePolicy = Readonly<{
   session?: "required" | "onboarding" | "optional";
   /** A page unset.sh's own chat box frame may show (`frame-ancestors 'self'`); every other page refuses any frame. */
   framable?: true;
+  /**
+   * A plugin's own UI page (routes/(app)/plugins/[name]/frame): served under PLUGIN_FRAME_CSP, a sandbox with no
+   * origin and no network, framed by this origin only.
+   */
+  pluginFrame?: true;
+  /** A page that frames a plugin's UI page: its frame-src admits /plugins/ on this origin and nothing more. */
+  pluginHost?: true;
   /** /health only: no host check and no rate limit, so the container probe always reaches it. */
   probe?: true;
 }>;

@@ -199,6 +199,27 @@ export const discoverability = app.table(
   ],
 );
 
+/**
+ * A member's installation of a plugin (apps/api domains/plugins): enabled or not, and the Core operations they granted
+ * it. Authoritative: OpenFGA holds a projection, and a plugin's call needs both to allow, so a projection that lags
+ * behind a revocation or a failed write never grants more than this row.
+ */
+export const pluginInstallation = app.table(
+  "plugin_installation",
+  {
+    did: did().notNull(),
+    plugin: text().notNull(),
+    enabled: boolean().notNull(),
+    operations: jsonb().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.did, table.plugin] }),
+    check("plugin_installation_plugin", sql`${table.plugin} ~ '^[a-z][a-z0-9-]{1,39}$'`),
+    check("plugin_installation_operations", sql`jsonb_typeof(${table.operations}) = 'array'`),
+  ],
+);
+
 /** The chat door's own tables (apps/chat-door), read and written only by its role `door`. */
 const door = pgSchema("door");
 

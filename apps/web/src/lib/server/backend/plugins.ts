@@ -1,0 +1,60 @@
+// The member's plugins over the internal API (apps/api modules/plugins).
+import type { ErrorCode } from "../../errors/index.ts";
+import type { Accounts, Plugin } from "../accounts/index.ts";
+import type { Api, BackendClient } from "./client.ts";
+import { call, type CodesOf, mapped } from "./responses.ts";
+
+type Route = Api["me"]["plugins"];
+type Codes =
+  | CodesOf<Route["get"]>
+  | CodesOf<Route[":name"]["put"]>
+  | CodesOf<Route[":name"]["delete"]>
+  | CodesOf<Route[":name"]["ui"]["get"]>
+  | CodesOf<Route[":name"]["invoke"]["post"]>;
+
+const PLUGINS = {
+  no_session: "login.session_ended",
+  forbidden: "plugins.forbidden",
+  authorization_unavailable: "plugins.unavailable",
+  not_found: "plugins.not_found",
+  not_requested: "plugins.not_requested",
+  invalid_request: "plugins.not_found",
+  failed: "plugins.unavailable",
+} as const satisfies Record<Codes, ErrorCode>;
+
+type Methods = "plugins" | "installPlugin" | "removePlugin" | "pluginUi" | "invokePlugin";
+
+export function createPlugins({ api, as }: BackendClient): Pick<Accounts, Methods> {
+  return {
+    plugins: (token, deadline) =>
+      call(async () => {
+        const result = await api.me.plugins.get(as(token, deadline));
+        if (result.error) return mapped(result.error, PLUGINS);
+        return { ok: true, plugins: result.data.data.map((p): Plugin => ({ ...p })) };
+      }),
+    installPlugin: (token, name, operations, deadline) =>
+      call(async () => {
+        const result = await api.me.plugins({ name }).put({ operations: [...operations] }, as(token, deadline));
+        if (result.error) return mapped(result.error, PLUGINS);
+        return { ok: true };
+      }),
+    removePlugin: (token, name, deadline) =>
+      call(async () => {
+        const result = await api.me.plugins({ name }).delete(undefined, as(token, deadline));
+        if (result.error) return mapped(result.error, PLUGINS);
+        return { ok: true };
+      }),
+    pluginUi: (token, name, deadline) =>
+      call(async () => {
+        const result = await api.me.plugins({ name }).ui.get(as(token, deadline));
+        if (result.error) return mapped(result.error, PLUGINS);
+        return { ok: true, html: result.data.html };
+      }),
+    invokePlugin: (token, name, input, deadline) =>
+      call(async () => {
+        const result = await api.me.plugins({ name }).invoke.post({ input }, as(token, deadline));
+        if (result.error) return mapped(result.error, PLUGINS);
+        return { ok: true, outcome: result.data };
+      }),
+  };
+}

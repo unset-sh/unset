@@ -18,7 +18,7 @@ function app(members: Member[] | null, decision: Decision = "allow", configured 
     members: async () => list,
     publicPages: async () => [{ rkey: "self", cid: "bafyreiversion1", value: { cards: [] } }],
     putPage: async (_, __, ___, ____, base) =>
-      base === "stale" ? { ok: false, reason: "conflict" } : { ok: true, cid: "bafyreinewversion" },
+      base === "bafyreistale" ? { ok: false, reason: "conflict" } : { ok: true, cid: "bafyreinewversion" },
     setMember: async (_, did, role) => {
       list = (list ?? []).filter((member) => member.did !== did);
       if (role !== null) list.push({ did, role });
@@ -115,7 +115,7 @@ describe("pages", () => {
     expect(await (await call(api, "PUT", path, { base: null, title: "Events", cards: [] })).json()).toEqual({
       cid: "bafyreinewversion",
     });
-    const stale = await call(api, "PUT", path, { base: "stale", cards: [] });
+    const stale = await call(api, "PUT", path, { base: "bafyreistale", cards: [] });
     expect([stale.status, await codeOf(stale)]).toEqual([409, "conflict"]);
   });
 });

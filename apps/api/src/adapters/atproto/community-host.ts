@@ -29,7 +29,7 @@ export type CommunityHostOptions = {
 export function createCommunityHost({
   service,
   inviteCode,
-  fetch,
+  fetch: guarded,
   accounts,
   log,
 }: CommunityHostOptions): CommunityHost {
@@ -42,7 +42,7 @@ export function createCommunityHost({
     const made = (async () => {
       const password = await accounts.password(did);
       if (password === null) throw new Error("not a community unset holds");
-      const agent = new AtpAgent({ service, fetch: Object.assign(fetch, { preconnect: () => undefined }) });
+      const agent = new AtpAgent({ service, fetch: Object.assign(guarded, { preconnect: () => undefined }) });
       await agent.login({ identifier: did, password });
       return agent;
     })();
@@ -81,7 +81,7 @@ export function createCommunityHost({
   return {
     async found({ handle, founder, name }) {
       const password = randomBytes(32).toString("base64url");
-      const created = await fetch(new URL("/xrpc/com.atproto.server.createAccount", service), {
+      const created = await guarded(new URL("/xrpc/com.atproto.server.createAccount", service), {
         method: "POST",
         headers: { "content-type": "application/json" },
         // The PDS asks for an email; the reserved .invalid domain (RFC 2606) can never receive one.

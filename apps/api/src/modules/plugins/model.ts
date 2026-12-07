@@ -1,0 +1,43 @@
+// The plugin routes' request and response schemas.
+import { t } from "elysia";
+import { Problem } from "../../server/problem.ts";
+import { closed } from "../../server/schema.ts";
+
+export const PluginParams = closed({ name: t.String({ pattern: "^[a-z][a-z0-9-]{1,39}$" }) });
+const Operation = t.String({ minLength: 1, maxLength: 64 });
+
+export const PluginList = closed({
+  data: t.Array(
+    closed({
+      name: t.String(),
+      version: t.String(),
+      title: t.String(),
+      description: t.String(),
+      /** The operations it asks for; the member grants any of them. */
+      operations: t.Array(Operation),
+      /** Absent: not installed. */
+      installation: t.Optional(closed({ enabled: t.Boolean(), operations: t.Array(Operation) })),
+    }),
+    { maxItems: 100 },
+  ),
+});
+
+export const InstallBody = closed({ operations: t.Array(Operation, { maxItems: 16 }) });
+/** The plugin's own UI page, served by web in a sandboxed frame with no origin and no network. */
+export const UiBody = closed({ html: t.String({ maxLength: 1 << 20 }) });
+export const InvokeBody = closed({ input: t.Unknown() });
+export const Outcome = t.Union([
+  closed({ ok: t.Literal(true), value: t.Unknown() }),
+  closed({
+    ok: t.Literal(false),
+    error: t.UnionEnum(["failed", "timeout", "cancelled", "crashed", "protocol", "unavailable"]),
+  }),
+]);
+
+export const Refused = {
+  401: Problem(401, ["no_session"]),
+  403: Problem(403, ["untrusted_origin", "forbidden"]),
+  404: Problem(404, ["not_found"]),
+  503: Problem(503, ["authorization_unavailable"]),
+} as const;
+export const NotRequested = Problem(400, ["invalid_request", "not_requested"]);

@@ -49,6 +49,13 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
         keywords: ["web search", "safe search"],
         icon: "search",
       },
+      {
+        label: "Plugins",
+        description: "Add plugins and choose what each may read.",
+        route: "/(app)/settings/plugins",
+        keywords: ["apps", "extensions", "permissions"],
+        icon: "apps",
+      },
     ],
   },
   {

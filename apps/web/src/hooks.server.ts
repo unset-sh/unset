@@ -12,7 +12,14 @@ import type { Handle, HandleServerError, ServerInit } from "@sveltejs/kit/hooks"
 import { building, dev } from "$app/env";
 import { AppError, ERROR_CODES } from "#lib/errors/index.ts";
 import { services, startServices } from "#lib/server/compose.ts";
-import { framedBySelf, narrowed, withChatFrames, zeroScriptCsp } from "#lib/server/http/csp.ts";
+import {
+  framedBySelf,
+  narrowed,
+  PLUGIN_FRAME_CSP,
+  withChatFrames,
+  withFrameSource,
+  zeroScriptCsp,
+} from "#lib/server/http/csp.ts";
 import { type ClientIp, createClientIpResolver } from "#lib/server/http/index.ts";
 import type { PolicyName } from "#lib/server/http/limits/policies.ts";
 import type { PageGroup, RoutePolicy } from "#lib/server/http/policy.ts";
@@ -263,6 +270,14 @@ export const handle: Handle = async (input) => {
   if (policy?.framable === true) {
     out.headers.set("content-security-policy", framedBySelf(out.headers.get("content-security-policy") ?? ""));
     out.headers.set("x-frame-options", "SAMEORIGIN");
+  }
+  if (policy?.pluginFrame === true) {
+    out.headers.set("content-security-policy", PLUGIN_FRAME_CSP);
+    out.headers.set("x-frame-options", "SAMEORIGIN");
+  }
+  if (policy?.pluginHost === true) {
+    const csp = out.headers.get("content-security-policy") ?? "";
+    out.headers.set("content-security-policy", withFrameSource(csp, `${config.PUBLIC_ORIGIN}/plugins/`));
   }
   return out;
 };

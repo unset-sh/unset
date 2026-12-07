@@ -112,6 +112,11 @@ export const ERROR_CODES = {
   "devices.not_found": { status: 404, public: true },
   "devices.forbidden": { status: 403, public: true },
   "devices.unavailable": { status: 503, public: true },
+  // Plugins (Settings › Plugins and a plugin's own page).
+  "plugins.not_found": { status: 404, public: true },
+  "plugins.not_requested": { status: 400, public: true },
+  "plugins.forbidden": { status: 403, public: true },
+  "plugins.unavailable": { status: 503, public: true },
   // Deleting the unset.sh account (Settings › Account).
   "account.confirm_mismatch": { status: 400, public: true },
   "account.sign_in_again": { status: 403, public: true },

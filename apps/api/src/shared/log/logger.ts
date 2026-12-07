@@ -75,6 +75,8 @@ const EVENTS = [
   "oauth.revoke_failed",
   // Recording an owner fact failed. `kind` is the error class. No DID, URL or store id.
   "openfga.fact_failed",
+  // A plugin image's manifest that Core refused (domains/plugins parseManifest): which field, as reason. No image name.
+  "plugin.manifest_refused",
   // Deleting an account stopped part-way (domains/account/erasure.ts): the step that did not finish as reason (chat,
   // rows, grant or facts) only. No DID, user id or localpart.
   "account.erase_incomplete",

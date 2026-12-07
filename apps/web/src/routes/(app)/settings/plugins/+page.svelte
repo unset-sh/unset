@@ -1,0 +1,80 @@
+<script lang="ts">
+  // Settings › Plugins: what Core offers, each with the permissions it asks for. The member ticks what it may do and
+  // installs it, changes that later, opens it or removes it. Plain forms, so it works with no script.
+  import { enhance } from "$app/forms";
+  import { resolve } from "$app/paths";
+  import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
+  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
+  import * as Card from "@unset-sh/ui/components/ui/card/index.js";
+  import * as Field from "@unset-sh/ui/components/ui/field/index.js";
+  import { keepFocus } from "#lib/components/keep-focus.ts";
+  import type { PageProps } from "./$types";
+
+  let { data, form }: PageProps = $props();
+
+  /** What each operation lets a plugin do, in the member's words. */
+  const PERMISSIONS: Readonly<Record<string, string>> = {
+    "profile.read@1": "Read profiles you can see, your own included",
+  };
+  const describe = (operation: string) => PERMISSIONS[operation] ?? operation;
+</script>
+
+<svelte:head><title>Plugins · Unset</title></svelte:head>
+
+<Card.Root class="w-full" role="region" aria-labelledby="plugins-title">
+  <Card.Header>
+    <Card.Title><h2 id="plugins-title">Plugins</h2></Card.Title>
+    <Card.Description>
+      A plugin runs apart from your account, with no internet access. It can only do what you allow here, and only what
+      you could do yourself. You can change or remove it at any time.
+    </Card.Description>
+  </Card.Header>
+  <Card.Content class="flex flex-col gap-6">
+    {#if data.plugins.length === 0}
+      <p class="text-muted-foreground text-sm">No plugins are offered yet.</p>
+    {/if}
+    {#each data.plugins as plugin (plugin.name)}
+      <section aria-labelledby="plugin-{plugin.name}" class="flex flex-col gap-3">
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+          <h3 id="plugin-{plugin.name}" class="font-medium">
+            {plugin.title} <span class="text-muted-foreground text-sm">{plugin.version}</span>
+          </h3>
+          {#if plugin.installation?.enabled}
+            <Button variant="outline" href={resolve("/(app)/plugins/[name]", { name: plugin.name })}>Open</Button>
+          {/if}
+        </div>
+        <p class="text-sm">{plugin.description}</p>
+        <form method="POST" action="?/install" use:enhance={keepFocus} class="flex flex-col gap-3">
+          <input type="hidden" name="name" value={plugin.name} />
+          <Field.Set>
+            <Field.Legend variant="label">It may</Field.Legend>
+            {#if plugin.operations.length === 0}
+              <p class="text-muted-foreground text-sm">Nothing of yours: it asks for no permission.</p>
+            {/if}
+            {#each plugin.operations as operation (operation)}
+              <Field.Field orientation="horizontal">
+                <input
+                  type="checkbox"
+                  id="{plugin.name}-{operation}"
+                  name="operation"
+                  value={operation}
+                  checked={plugin.installation?.operations.includes(operation) ?? true}
+                />
+                <Field.Label for="{plugin.name}-{operation}">{describe(operation)}</Field.Label>
+              </Field.Field>
+            {/each}
+          </Field.Set>
+          <div class="flex flex-wrap gap-2">
+            <Button type="submit">{plugin.installation ? "Save permissions" : `Add ${plugin.title}`}</Button>
+            {#if plugin.installation}
+              <Button type="submit" variant="destructive" formaction="?/remove">Remove {plugin.title}</Button>
+            {/if}
+          </div>
+        </form>
+      </section>
+    {/each}
+    {#if form?.error}<Alert.Root variant="destructive"><Alert.Description>{form.error}</Alert.Description></Alert.Root
+      >{/if}
+    <p role="status" class="empty:hidden">{form && "done" in form ? form.done : ""}</p>
+  </Card.Content>
+</Card.Root>

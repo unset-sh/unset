@@ -26,7 +26,7 @@ export type Resources = {
 };
 
 /** The Core operations a member can grant a plugin (domains/plugins names their versions). */
-export type PluginOperation = "profile_read" | "notifications_read";
+export type PluginOperation = "profile_read";
 export type ResourceKind = keyof Resources;
 export type Resource<K extends ResourceKind = ResourceKind> = {
   readonly kind: K;

@@ -67,6 +67,10 @@ import { atproto, guardedFetch, internalPolicy, libraryFetch } from "./adapters/
 import { createMediaBucket } from "./adapters/media-bucket/index.ts";
 import { createImageConverter } from "./adapters/image-worker/index.ts";
 import { createOpenFgaAuthz } from "./adapters/openfga/index.ts";
+import { createPluginRunner } from "./adapters/plugin-runner/index.ts";
+import { createPluginCatalog } from "./adapters/plugin-runner/catalog.ts";
+import { createPluginInstallations } from "./adapters/postgres/plugin-installations.ts";
+import { createPlugins } from "./domains/plugins/index.ts";
 import { createCommunityHost } from "./adapters/atproto/community-host.ts";
 import { createCommunityAccounts } from "./adapters/postgres/community-accounts.ts";
 import { createCommunities } from "./domains/community/community.ts";
@@ -188,6 +192,7 @@ const grant = createGrant({
 const {
   authorizer,
   facts,
+  plugins: pluginProjection,
   communities: communityFacts,
 } = createOpenFgaAuthz({
   url: config.OPENFGA_URL,
@@ -650,6 +655,36 @@ const chat = createChat({
       ? async () => null
       : createChatCount({ origin: doorCount, fetch: doorFetch, sign: ticketSigner }),
 });
+const pluginRunner =
+  config.PLUGIN_RUNNER_URL === undefined
+    ? undefined
+    : createPluginRunner({
+        url: config.PLUGIN_RUNNER_URL,
+        timeoutMs: 10_000,
+        fetch: guardedFetch(guard, internalPolicy("plugin-runner", [new URL(config.PLUGIN_RUNNER_URL).origin]), {
+          timeoutMs: 10_000,
+          maxBytes: 1 << 20,
+        }),
+      });
+const plugins =
+  pluginRunner === undefined
+    ? undefined
+    : createPlugins({
+        catalog: createPluginCatalog(pluginRunner, config.PLUGIN_IMAGES, log),
+        store: createPluginInstallations(pool),
+        projection: pluginProjection,
+        runner: pluginRunner,
+        authorizer,
+        core: {
+          // The public name, the same any member reads; the broker has already checked the member may read it.
+          readProfile: async (_member, did) => {
+            const read = await publicProfiles.read(did);
+            if (!read.ok) return null;
+            const { displayName, handle } = read.profile;
+            return { did, displayName: displayName ?? null, handle: handle === "handle.invalid" ? null : handle };
+          },
+        },
+      });
 const noteCleanup = startCleanup({
   sweep: (options) => notificationStore.sweep(options),
   log,
@@ -804,6 +839,7 @@ serve(
         ? undefined
         : createAccountReports(pdsCall, config.MODERATION_SERVICE_DID as Did, log),
     chat,
+    plugins,
     authorizer,
     communities,
     webOrigin: config.WEB_ORIGIN,
