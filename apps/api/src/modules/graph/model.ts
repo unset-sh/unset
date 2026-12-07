@@ -40,7 +40,7 @@ export const ChosenBody = closed({ members: t.Array(Did, { maxItems: 1000 }) });
 export const GraphRefused = {
   400: Problem(400, ["invalid_request", "self"]),
   401: Problem(401, ["no_session", "session_ended"]),
-  403: Problem(403, ["untrusted_origin", "forbidden", "scope_missing", "blocked"]),
+  403: Problem(403, ["untrusted_origin", "forbidden", "scope_missing", "blocked", "requests_closed"]),
   409: Problem(409, ["inbox_missing"]),
   502: Problem(502, ["failed"]),
   503: Problem(503, ["authorization_unavailable", "pds_unreachable"]),

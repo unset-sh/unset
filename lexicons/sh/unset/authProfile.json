@@ -1,6 +1,6 @@
 {
   "lexicon": 1,
-  "id": "sh.unset.actor.authProfile",
+  "id": "sh.unset.authProfile",
   "defs": {
     "main": {
       "type": "permission-set",

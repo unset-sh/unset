@@ -4,9 +4,10 @@
 // the lexicon's size, is answered (domains/image/image.ts isRecordFile).
 import { createDidResolver } from "@atproto-labs/did-resolver";
 import { DidError, extractPdsUrl } from "@atproto/did";
-import { blobCid } from "@unset-sh/lexicons";
+import { blobCid, bytesMatchCid } from "@unset-sh/lexicons";
 import { IMAGE_COLLECTION } from "../../domains/profile/page-commit.ts";
 import { isRecordFile, isWebpFile, parseImageRecord } from "../../domains/image/image.ts";
+import type { ImageConverter } from "../../domains/image/upload.ts";
 import { chosenAvatar, MAX_AVATAR_BYTES, PROFILE_COLLECTION } from "../../domains/profile/profile.ts";
 import { MAIN_PAGE } from "../../domains/profile/visibility.ts";
 import type { Fetch } from "../egress/library-fetch.ts";
@@ -23,6 +24,8 @@ export type PublicImageOptions = {
   /** The guarded fetch for the file, whose response cap is the lexicon's largest file. */
   readonly fileFetch: Fetch;
   readonly plcUrl: URL;
+  /** The image worker, which re-encodes a PNG or JPEG avatar another app wrote; without it only a WebP is served. */
+  readonly convert?: ImageConverter | undefined;
 };
 
 export function createPublicImages(options: PublicImageOptions) {
@@ -61,8 +64,8 @@ export function createPublicImages(options: PublicImageOptions) {
 
     /**
      * The picture `did` chose as their avatar (profile.ts `chosenAvatar`), only when its blob CID is `expected` if
-     * given: a WebP within the lexicon's `avatar.maxSize`, the very file its CID names. A generated avatar, or another
-     * picture than `expected`, is not_found.
+     * given: within the lexicon's `avatar.maxSize`, the very file its CID names, served as WebP (a PNG or JPEG is
+     * re-encoded by the image worker). A generated avatar, or another picture than `expected`, is not_found.
      */
     async readAvatar(did: string, expected: string | undefined): Promise<PublicImageResult> {
       let service: URL;
@@ -82,7 +85,16 @@ export function createPublicImages(options: PublicImageOptions) {
       } catch (error) {
         return publicReadFailure(error, "BlobNotFound");
       }
-      return (await isWebpFile(cid, bytes, MAX_AVATAR_BYTES)) ? { ok: true, bytes } : { ok: false, reason: "failed" };
+      if (await isWebpFile(cid, bytes, MAX_AVATAR_BYTES)) return { ok: true, bytes };
+      if (options.convert === undefined || bytes.length > MAX_AVATAR_BYTES || !(await bytesMatchCid(cid, bytes)))
+        return { ok: false, reason: "failed" };
+      // shortcut: re-encodes on every read, fine while few avatars come from other apps; cache by CID if that grows.
+      const converted = await options.convert(bytes);
+      if (converted.ok) return { ok: true, bytes: converted.image.webp };
+      return {
+        ok: false,
+        reason: converted.code === "busy" || converted.code === "unavailable" ? "unavailable" : "failed",
+      };
     },
   };
 }

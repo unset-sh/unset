@@ -31,104 +31,104 @@ export declare const $isTypeOf: <TValue extends {
 }>(value: TValue) => value is l.TypedRecord<"sh.unset.gallery", TValue>;
 export declare const $build: {
     (input: Omit<Omit<Main, "$type">, "$type">): {
+        createdAt: l.DatetimeString;
+        images: EmbedDefs.ImageRef[];
         title?: string
         /**
          * The images, in the order they are shown.
          */
          | undefined;
-        createdAt: l.DatetimeString;
-        images: EmbedDefs.ImageRef[];
         $type: "sh.unset.gallery";
     };
     (input: Omit<Omit<Main, "$type">, "$type">): {
+        createdAt: l.DatetimeString;
+        images: EmbedDefs.ImageRef[];
         title?: string
         /**
          * The images, in the order they are shown.
          */
          | undefined;
-        createdAt: l.DatetimeString;
-        images: EmbedDefs.ImageRef[];
         $type: "sh.unset.gallery";
     };
 };
 export declare const $assert: (input: unknown, options?: l.ValidateOptions) => asserts input is {
+    createdAt: l.DatetimeString;
+    images: EmbedDefs.ImageRef[];
     title?: string
     /**
      * The images, in the order they are shown.
      */
      | undefined;
-    createdAt: l.DatetimeString;
-    images: EmbedDefs.ImageRef[];
     $type: "sh.unset.gallery";
 };
 export declare const $check: (input: unknown, options?: l.ValidateOptions) => void;
 export declare const $cast: <I>(input: I, options?: l.ValidateOptions) => I & {
+    createdAt: l.DatetimeString;
+    images: EmbedDefs.ImageRef[];
     title?: string
     /**
      * The images, in the order they are shown.
      */
      | undefined;
-    createdAt: l.DatetimeString;
-    images: EmbedDefs.ImageRef[];
     $type: "sh.unset.gallery";
 };
 export declare const $ifMatches: <I>(input: I, options?: l.ValidateOptions) => (I & {
+    createdAt: l.DatetimeString;
+    images: EmbedDefs.ImageRef[];
     title?: string
     /**
      * The images, in the order they are shown.
      */
      | undefined;
-    createdAt: l.DatetimeString;
-    images: EmbedDefs.ImageRef[];
     $type: "sh.unset.gallery";
 }) | undefined;
 export declare const $matches: <I>(input: I, options?: l.ValidateOptions) => input is I & {
+    createdAt: l.DatetimeString;
+    images: EmbedDefs.ImageRef[];
     title?: string
     /**
      * The images, in the order they are shown.
      */
      | undefined;
-    createdAt: l.DatetimeString;
-    images: EmbedDefs.ImageRef[];
     $type: "sh.unset.gallery";
 };
 export declare const $parse: (input: unknown, options?: l.ParseOptions) => {
+    createdAt: l.DatetimeString;
+    images: EmbedDefs.ImageRef[];
     title?: string
     /**
      * The images, in the order they are shown.
      */
      | undefined;
-    createdAt: l.DatetimeString;
-    images: EmbedDefs.ImageRef[];
     $type: "sh.unset.gallery";
 };
 export declare const $safeParse: (input: unknown, options?: l.ParseOptions) => l.ValidationResult<{
+    createdAt: l.DatetimeString;
+    images: EmbedDefs.ImageRef[];
     title?: string
     /**
      * The images, in the order they are shown.
      */
      | undefined;
-    createdAt: l.DatetimeString;
-    images: EmbedDefs.ImageRef[];
     $type: "sh.unset.gallery";
 }>;
 export declare const $validate: <I>(input: I, options?: l.ValidateOptions) => I & {
+    createdAt: l.DatetimeString;
+    images: EmbedDefs.ImageRef[];
     title?: string
     /**
      * The images, in the order they are shown.
      */
      | undefined;
-    createdAt: l.DatetimeString;
-    images: EmbedDefs.ImageRef[];
     $type: "sh.unset.gallery";
 };
 export declare const $safeValidate: <I>(input: I, options?: l.ValidateOptions) => l.ValidationResult<I & {
+    createdAt: l.DatetimeString;
+    images: EmbedDefs.ImageRef[];
     title?: string
     /**
      * The images, in the order they are shown.
      */
      | undefined;
-    createdAt: l.DatetimeString;
-    images: EmbedDefs.ImageRef[];
     $type: "sh.unset.gallery";
 }>;

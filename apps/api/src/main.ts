@@ -278,24 +278,25 @@ const valkey =
         ...(config.VALKEY_PASSWORD ? { password: config.VALKEY_PASSWORD.reveal() } : {}),
         ...(config.VALKEY_TLS_CA ? { ca: config.VALKEY_TLS_CA.reveal() } : {}),
       };
+const imageConverter =
+  config.IMAGE_WORKER_URL === undefined
+    ? undefined
+    : createImageConverter({
+        origin: config.IMAGE_WORKER_URL,
+        timeoutMs: config.IMAGE_WORKER_TIMEOUT_MS,
+        ...(config.IMAGE_WORKER_CA && config.INTERNAL_TLS_CERT && config.INTERNAL_TLS_KEY
+          ? {
+              tls: {
+                cert: config.INTERNAL_TLS_CERT.reveal(),
+                key: config.INTERNAL_TLS_KEY.reveal(),
+                ca: config.IMAGE_WORKER_CA.reveal(),
+              },
+            }
+          : {}),
+      });
 const images = createImageUploads({
   check: pictureCheck,
-  convert:
-    config.IMAGE_WORKER_URL === undefined
-      ? undefined
-      : createImageConverter({
-          origin: config.IMAGE_WORKER_URL,
-          timeoutMs: config.IMAGE_WORKER_TIMEOUT_MS,
-          ...(config.IMAGE_WORKER_CA && config.INTERNAL_TLS_CERT && config.INTERNAL_TLS_KEY
-            ? {
-                tls: {
-                  cert: config.INTERNAL_TLS_CERT.reveal(),
-                  key: config.INTERNAL_TLS_KEY.reveal(),
-                  ca: config.IMAGE_WORKER_CA.reveal(),
-                },
-              }
-            : {}),
-        }),
+  convert: imageConverter,
   drafts: valkey === undefined ? undefined : createDraftStore(valkey),
 });
 
@@ -305,6 +306,7 @@ const publicImages = createPublicImages({
   // The file's own cap: the lexicon's largest file, over atproto's 1 MiB for everything else.
   fileFetch: guardedFetch(guard, atproto, { timeoutMs: 10_000, maxBytes: MAX_FILE_BYTES }),
   plcUrl,
+  convert: imageConverter,
 });
 const verdicts = valkey === undefined ? undefined : createCheckVerdicts(valkey);
 

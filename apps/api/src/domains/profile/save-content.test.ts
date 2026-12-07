@@ -174,6 +174,24 @@ describe("saveContent", () => {
     });
   });
 
+  test("another app's fields on an item, button or image survive an edit; a removed item takes them with it", () => {
+    const stored = {
+      ...links,
+      content: {
+        $type: "sh.unset.card.links",
+        items: [
+          { uri: "https://a.example", label: "A", "com.example.clicks": 4 },
+          { uri: "https://b.example", label: "B", "com.example.clicks": 9 },
+        ],
+      },
+    };
+    const saved = saveContent(stored, { kind: "links", items: [{ uri: "https://b.example", label: "Bee" }] });
+    expect(saved.ok && saved.record.content).toEqual({
+      $type: "sh.unset.card.links",
+      items: [{ uri: "https://b.example", label: "Bee", "com.example.clicks": 9 }],
+    });
+  });
+
   test("content of another kind, or a stored value that is not a card, is kind_mismatch", () => {
     expect(saveContent(contact, { kind: "links", items: [] })).toEqual({ ok: false, code: "kind_mismatch" });
     expect(saveContent(null, { kind: "links", items: [] })).toEqual({ ok: false, code: "kind_mismatch" });
@@ -359,6 +377,28 @@ describe("saveContent for code, skills, projects, articles and pictures", () => 
       ok: false,
       code: "text_too_long",
       field: "title",
+    });
+  });
+
+  test("a picture's and a project picture's unknown fields survive a new alt text", () => {
+    const tagged = { ...use("3jzfcijpj2z2i"), "com.example.focus": "face" };
+    const pictures = cardOf({ $type: "sh.unset.card.pictures", images: [tagged] });
+    const saved = saveContent(pictures, { kind: "pictures", images: [use("3jzfcijpj2z2i", "Rocks")] });
+    expect(saved.ok && saved.record.content).toEqual({
+      $type: "sh.unset.card.pictures",
+      images: [{ ...tagged, alt: "Rocks" }],
+    });
+    const projects = cardOf({
+      $type: "sh.unset.card.projects",
+      items: [{ title: "Boat", image: tagged, "com.example.year": 2026 }],
+    });
+    const edited = saveContent(projects, {
+      kind: "projects",
+      items: [{ title: "Boat", tag: "Wood", image: use("3jzfcijpj2z2i") }],
+    });
+    expect(edited.ok && edited.record.content).toEqual({
+      $type: "sh.unset.card.projects",
+      items: [{ title: "Boat", tag: "Wood", image: tagged, "com.example.year": 2026 }],
     });
   });
 

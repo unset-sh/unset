@@ -184,8 +184,10 @@ describe("the chosen avatar", () => {
     expect(chosenAvatar(back)).toBeUndefined();
   });
 
-  test("another client's PNG or JPEG avatar is not served as chosen, and no generated avatar means none after going back", () => {
-    expect(chosenAvatar({ avatar: blob("bafkreijpeg", "image/jpeg") })).toBeUndefined();
+  test("another client's PNG or JPEG avatar is chosen, a GIF is not, and no generated avatar means none after going back", () => {
+    expect(chosenAvatar({ avatar: blob("bafkreijpeg", "image/jpeg") })).toBe("bafkreijpeg");
+    expect(chosenAvatar({ avatar: blob("bafkreipng", "image/png") })).toBe("bafkreipng");
+    expect(chosenAvatar({ avatar: blob("bafkreigif", "image/gif") })).toBeUndefined();
     const { generatedAvatar: _g, ...plain } = record;
     expect(withAvatar({ ...plain, avatar: blob("bafkreichosen", "image/webp") }, null).avatar).toBeUndefined();
   });

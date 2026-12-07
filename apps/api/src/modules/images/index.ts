@@ -160,10 +160,11 @@ export function imageRoutes({
         detail: {
           summary: "The picture an account chose as its avatar, for any reader",
           description:
-            "The WebP file `actor`'s `sh.unset.actor.profile` names as its avatar when it is not the generated avatar " +
-            "(`application/octet-stream`), and only when its blob CID is `cid` if the query names one. Read from the " +
-            "owner's PDS with no session, and answered only when it is WebP by its own bytes, at most 1,000,000 bytes, " +
-            "and the very file its CID names. `actor` is the owner's DID. `not_found`: no such DID or profile, no " +
+            "The file `actor`'s `sh.unset.actor.profile` names as its avatar when it is not the generated avatar, " +
+            "as WebP (`application/octet-stream`), and only when its blob CID is `cid` if the query names one. Read " +
+            "from the owner's PDS with no session, and answered only when it is at most 1,500,000 bytes and the very " +
+            "file its CID names; a PNG or JPEG is re-encoded to WebP by the image worker." +
+            " `actor` is the owner's DID. `not_found`: no such DID or profile, no " +
             "chosen picture, or another one than `cid`, or the picture check refused it. `failed`: the " +
             "PDS answered something else. `pds_unreachable`: the PDS or the DID's document could not be read, or no " +
             "picture check is mounted or answered (domains/image/served.ts).",

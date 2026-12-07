@@ -74,6 +74,7 @@ export const ERROR_CODES = {
   // Follow and friend requests, and the inbox they arrive in.
   "graph.inbox_missing": { status: 409, public: true },
   "graph.blocked": { status: 403, public: true },
+  "graph.requests_closed": { status: 403, public: true },
   "graph.unavailable": { status: 503, public: true },
   // Reporting an account to unset's moderators.
   "report.sign_in_again": { status: 403, public: true },

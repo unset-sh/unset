@@ -353,7 +353,7 @@ describe("editing the profile", () => {
     w.repo.value = { $type: "sh.unset.actor.profile", avatar, generatedAvatar: GENERATED, createdAt: NOW };
     expect(await w.profiles.edit(DID, { displayName: "Alice" })).toEqual({
       ok: true,
-      profile: { did: DID, displayName: "Alice" },
+      profile: { did: DID, displayName: "Alice", avatar: avatar.ref.$link },
     });
     expect(w.repo.value).toEqual({
       $type: "sh.unset.actor.profile",

@@ -157,14 +157,14 @@ const blobLink = (value: unknown): string | undefined => {
 
 /**
  * The CID of the picture the member chose as their avatar, or undefined when `avatar` is absent or is the generated
- * dark circle. Only a WebP is named: that is what unset.sh writes (a library picture the image worker made), and
- * readers serve no other type without re-encoding it (the lexicon's `avatar`).
+ * dark circle. Any type the lexicon's `avatar` accepts is named; readers re-encode a PNG or JPEG another app wrote.
  */
 export function chosenAvatar(stored: unknown): string | undefined {
   const record = storedObject(stored);
   const avatar = record.avatar;
   const link = blobLink(avatar);
-  if (link === undefined || (avatar as { mimeType?: unknown }).mimeType !== "image/webp") return undefined;
+  const type = (avatar as { mimeType?: unknown } | undefined)?.mimeType;
+  if (link === undefined || (type !== "image/webp" && type !== "image/png" && type !== "image/jpeg")) return undefined;
   const generated = record.generatedAvatar;
   const circle =
     typeof generated === "object" && generated !== null

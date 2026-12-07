@@ -267,6 +267,28 @@ describe("blocks and mutes", () => {
     expect(again.ok && again.value.requests.map((r) => r.kind)).toEqual(["friend"]);
   });
 
+  test("the friendRequests preference refuses senders up front and hides their requests in the inbox", async () => {
+    const { graph, own, spaces, gone } = world();
+    const prefer = (friendRequests: string) =>
+      own.set(`${A} sh.unset.actor.preferences self`, { $type: "sh.unset.actor.preferences", friendRequests });
+    prefer("nobody");
+    expect(await graph.ask(B, A, "friend")).toEqual({ ok: false, failure: "requests_closed" });
+    prefer("followers");
+    expect(await graph.ask(B, A, "friend")).toEqual({ ok: false, failure: "requests_closed" });
+    await graph.ask(B, A, "follow");
+    expect(await graph.ask(B, A, "friend")).toEqual({ ok: true, value: "pending" });
+    // A request written while A's grant was unreadable, or by another app, is hidden by A's own inbox.
+    gone.add(A);
+    expect(await graph.ask(C, A, "friend")).toEqual({ ok: true, value: "pending" });
+    gone.delete(A);
+    expect(spaces.has(`${inboxOf(A)} ${C} sh.unset.graph.friendRequest self`)).toBe(true);
+    const inbox = await graph.inbox(A);
+    expect(inbox.ok && inbox.value.requests.map((r) => r.did)).toEqual([B]);
+    prefer("anyone");
+    const open = await graph.inbox(A);
+    expect(open.ok && open.value.requests.map((r) => r.did).sort()).toEqual([B, C]);
+  });
+
   test("no one blocks or mutes themself", async () => {
     const { graph } = world();
     expect(await graph.block(A, A)).toEqual({ ok: false, failure: "self" });
