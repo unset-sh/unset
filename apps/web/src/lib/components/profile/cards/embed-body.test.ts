@@ -38,9 +38,9 @@ describe("embed card", () => {
   });
 
   test("always frames at once, and never only links", () => {
-    state.page.data = { embeds: "always" };
+    state.page.data = { externalContent: "always" };
     expect(framed(drawn())).toBe(true);
-    state.page.data = { embeds: "never" };
+    state.page.data = { externalContent: "never" };
     state.page.url = new URL(`https://unset.test/@ada.example.com?play=${encodeURIComponent(URI)}`);
     const body = drawn();
     expect(framed(body)).toBe(false);
@@ -49,7 +49,7 @@ describe("embed card", () => {
   });
 
   test("an address no known site plays is a link, even for always", () => {
-    state.page.data = { embeds: "always" };
+    state.page.data = { externalContent: "always" };
     const body = drawn("https://example.com/video");
     expect(framed(body)).toBe(false);
     expect(body).toContain('href="https://example.com/video"');

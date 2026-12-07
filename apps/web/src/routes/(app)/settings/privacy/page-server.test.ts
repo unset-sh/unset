@@ -50,10 +50,10 @@ describe("a tab opened before another save", () => {
     expect(edits()).toEqual([{ publicFriends: true }, { publicFollows: false }]);
   });
 
-  test("the embeds choice is sent only when changed, and an unknown one never is", async () => {
-    expect(await actions.embeds?.(event({ embeds: "always", embedsWas: "click" }))).toEqual({ embedsSaved: true });
-    expect(await actions.embeds?.(event({ embeds: "click", embedsWas: "click" }))).toEqual({ embedsSaved: true });
-    expect(await actions.embeds?.(event({ embeds: "sometimes", embedsWas: "click" }))).toMatchObject({ status: 400 });
-    expect(edits()).toEqual([{ embeds: "always" }]);
+  test("content from other sites sends only a changed choice, and never an unknown one", async () => {
+    await actions.external?.(event({ externalContent: "always", externalContentWas: "click" }));
+    await actions.external?.(event({ externalContent: "never", externalContentWas: "never" }));
+    expect(await actions.external?.(event({ externalContent: "sometimes" }))).toMatchObject({ status: 400 });
+    expect(edits()).toEqual([{ externalContent: "always" }]);
   });
 });

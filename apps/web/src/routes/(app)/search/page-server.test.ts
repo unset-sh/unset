@@ -257,7 +257,7 @@ describe("search page load", () => {
           searchSafeSearch: 1,
           searchEnabledEngines: [],
           searchDisabledEngines: [],
-          searchPictures: choice,
+          externalContent: choice,
         },
       });
     const query = "q=garden&category=images&page=2&language=default&freshness=anytime&safeSearch=1";

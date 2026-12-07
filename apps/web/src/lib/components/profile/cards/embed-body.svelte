@@ -1,6 +1,6 @@
 <!--
   An embed card: another site's player (#lib/embeds/providers.ts), framed only as the viewer chose (page data
-  `embeds`: always, click, or never; click for a visitor). Until it plays, the card shows its title and the site and
+  `externalContent`: always, click, or never; click for a visitor). Until it plays, the card shows its title and the site and
   makes no request to that site. Play is a link to this page with `?play=<the card's address>`, so without JavaScript
   the server draws that card framed; with it, the card plays in place. An address no known site plays, and the never
   choice, show a link to the address instead. The frame is sandboxed, sends only this origin as its referrer
@@ -33,7 +33,7 @@
 
   const frame = $derived(frameOf(card.uri));
   const title = $derived(card.title ?? (frame === undefined ? card.uri : `On ${frame.site}`));
-  const choice = $derived((page.data as { embeds?: "always" | "click" | "never" }).embeds ?? "click");
+  const choice = $derived((page.data as { externalContent?: "always" | "click" | "never" }).externalContent ?? "click");
   let played = $state(false);
   const playing = $derived(
     frame !== undefined &&

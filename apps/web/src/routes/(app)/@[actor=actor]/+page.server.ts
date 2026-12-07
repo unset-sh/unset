@@ -52,7 +52,7 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals }) 
     cards: read.cards,
     restricted: read.restricted === true,
     signedIn: locals.member !== undefined,
-    embeds: preferences?.ok === true ? preferences.preferences.embeds : "click",
+    externalContent: preferences?.ok === true ? preferences.preferences.externalContent : "click",
     relations: relations?.ok
       ? { follow: relations.follow, friend: relations.friend, blocked: relations.blocked, muted: relations.muted }
       : null,

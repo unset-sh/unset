@@ -116,7 +116,7 @@ export type ListedMember = { readonly did: string; readonly handle?: string };
 export type Preferences = {
   readonly searchCategory: SearchCategory;
   /** Whether results' pictures load straight from the sites that host them: never, on request, or always. */
-  readonly searchPictures: "never" | "click" | "always";
+  readonly externalContent: "never" | "click" | "always";
   readonly searchLanguage: string;
   readonly searchFreshness: SearchFilters["freshness"];
   readonly searchEnabledEngines: string[];
@@ -127,7 +127,6 @@ export type Preferences = {
   readonly publicFollows: boolean;
   readonly publicFriends: boolean;
   /** When another site's player in an embed card loads: at once, on a click, or never. */
-  readonly embeds: "always" | "click" | "never";
 };
 
 export type Passkey = {

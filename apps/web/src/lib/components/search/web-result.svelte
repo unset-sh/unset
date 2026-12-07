@@ -6,6 +6,7 @@
   import * as DropdownMenu from "@unset-sh/ui/components/ui/dropdown-menu/index.js";
   import EngineAttribution from "./engine-attribution.svelte";
   import { localSearchImage, remoteSearchImage } from "./media-path.ts";
+  import { whenBroken } from "./when-broken.ts";
 
   let {
     result,
@@ -103,9 +104,9 @@
         loading="lazy"
         decoding="async"
         class="h-[72px] w-[88px] rounded-xl object-cover sm:h-[88px] sm:w-[120px] lg:h-[104px] lg:w-[144px]"
-        onerror={() => {
+        {@attach whenBroken(() => {
           failedThumbnail = thumbnail;
-        }}
+        })}
       />
     </a>
   {/if}

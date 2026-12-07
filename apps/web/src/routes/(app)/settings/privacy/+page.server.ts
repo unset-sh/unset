@@ -1,5 +1,5 @@
 // GET and POST /settings/privacy: who sees the member's profile, whether their follows and friends have public copies,
-// when other sites' players in embed cards load for them, and whether search engines and AI search may show it. Backend keeps who sees it on the member's main page
+// and whether search engines and AI search may show it. Backend keeps who sees it on the member's main page
 // (sh.unset.actor.page/self) and with the authorizer, the two opt-ins in their preferences in their private space, and
 // the Search and AI choices in its own database (PUT /me/discoverability). Two forms, two named actions; a session that
 // has ended sends the member to sign in again. The opt-ins are read apart: a sign-in from before the private space was
@@ -19,7 +19,7 @@ const AUDIENCES: ReadonlySet<string> = new Set<Visibility>(["public", "followers
 
 const FRIEND_REQUESTS: ReadonlySet<string> = new Set(["anyone", "followers", "nobody"]);
 
-const EMBEDS: ReadonlySet<string> = new Set<Preferences["embeds"]>(["always", "click", "never"]);
+const EXTERNAL_CONTENT: ReadonlySet<string> = new Set(["never", "click", "always"]);
 
 const NAMED_PEOPLE = 50;
 
@@ -73,7 +73,7 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
     lists,
     listsError,
     connections,
-    embeds: preferences?.ok === true ? preferences.preferences.embeds : null,
+    externalContent: preferences?.ok === true ? preferences.preferences.externalContent : null,
     people,
     error: read.ok ? null : shown(read, cookies),
     search: search.ok ? search.choices : null,
@@ -136,16 +136,16 @@ export const actions: Actions = {
     if (!saved.ok) return fail(ERROR_CODES[saved.code].status, { connectionsError: shown(saved, cookies) });
     return { connectionsSaved: true };
   },
-  /** When another site's player in an embed card loads for the member. */
-  embeds: async ({ request, locals, cookies }) => {
+  /** Whether content another site serves, such as search pictures, loads at once, on a click, or never. */
+  external: async ({ request, locals, cookies }) => {
     const form = await request.formData();
-    const embeds = single(form, "embeds");
-    if (!EMBEDS.has(embeds ?? "")) return fail(400, { embedsError: messageOf("profile.invalid") });
-    const edit: Partial<Preferences> = edited(form, { embeds: embeds as Preferences["embeds"] });
-    if (Object.keys(edit).length === 0) return { embedsSaved: true };
+    const externalContent = single(form, "externalContent");
+    if (!EXTERNAL_CONTENT.has(externalContent ?? "")) return fail(400, { externalError: messageOf("profile.invalid") });
+    const edit = edited(form, { externalContent: externalContent as Preferences["externalContent"] });
+    if (Object.keys(edit).length === 0) return { externalSaved: true };
     const saved = await services().accounts.setPreferences(memberOf(locals).token, edit, locals.deadline);
-    if (!saved.ok) return fail(ERROR_CODES[saved.code].status, { embedsError: shown(saved, cookies) });
-    return { embedsSaved: true };
+    if (!saved.ok) return fail(ERROR_CODES[saved.code].status, { externalError: shown(saved, cookies) });
+    return { externalSaved: true };
   },
   visibility: async ({ request, locals, cookies }) => {
     const member = memberOf(locals);

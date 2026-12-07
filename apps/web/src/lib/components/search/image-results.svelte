@@ -29,6 +29,7 @@
   import * as Dialog from "@unset-sh/ui/components/ui/dialog/index.js";
   import EngineAttribution from "./engine-attribution.svelte";
   import { localSearchImage, remoteSearchImage } from "./media-path.ts";
+  import { whenBroken } from "./when-broken.ts";
   let { results }: { results: readonly ImageResult[] } = $props();
   const desktop = new MediaQuery("(min-width: 1200px)");
   let selection = $state.raw<{ results: readonly ImageResult[]; id: string } | null>(null);
@@ -80,9 +81,9 @@
       alt={result.title}
       referrerpolicy="no-referrer"
       class="max-h-[45vh] w-full rounded-xl object-contain"
-      onerror={() => {
+      {@attach whenBroken(() => {
         failed = [...failed, image];
-      }}
+      })}
     />
     {#if result.previewPath && failed.includes(localSearchImage(result.previewPath) ?? "")}<p
         class="text-sm text-muted-foreground"
@@ -158,9 +159,9 @@
                 class="size-full object-cover"
                 loading="lazy"
                 decoding="async"
-                onerror={() => {
+                {@attach whenBroken(() => {
                   failed = [...failed, thumbnail];
-                }}
+                })}
               />{:else}<span class="text-sm text-muted-foreground">Image unavailable</span>{/if}
           </span>
           <span class="mt-2 block line-clamp-2 font-medium">{result.title}</span>
