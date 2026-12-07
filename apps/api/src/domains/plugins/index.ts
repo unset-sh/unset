@@ -334,6 +334,7 @@ export function createPlugins(ports: PluginPorts) {
         });
         return await ports.runner.run(found.package, module, input, token, answer);
       } finally {
+        // A call already past `resolve` may still finish; it was checked in full, and none starts after this.
         if (token !== undefined) tokens.revoke(token);
         const left = (running.get(did) ?? 1) - 1;
         if (left === 0) running.delete(did);

@@ -75,7 +75,7 @@ describe("a run token", () => {
   const read = { ok: true, value: { member: ALICE } } as const;
   const denied = { ok: false, error: "denied" } as const;
 
-  test("names who the plugin acts for, and nothing else the runner sends does", async () => {
+  test("names who the plugin acts for, and nothing else the runner sends does (the runner client binds each run to its own)", async () => {
     runs.length = 0;
     const plugins = createPlugins(ports());
     const alice = plugins.invoke(ALICE, "notes", null);

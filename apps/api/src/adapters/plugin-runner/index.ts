@@ -1,6 +1,7 @@
 // The API's side of the plugin runner (apps/plugin-runner, its own process): runs a call over one WebSocket, sending the
 // plugin's bundled backend module and its run token, and answering each operation call with the broker, which reads
-// who the plugin acts for from the token the runner attached to that call and from nothing else.
+// who the plugin acts for from the token alone. A call on this socket that carries any token but this run's is refused
+// before the broker, so a runner holding several runs' tokens cannot act for another member through this one.
 import { type OperationResult, type PluginRunner, RUN_GRACE_MS, type RunOutcome } from "../../domains/plugins/index.ts";
 
 /** Core operations one run may call; past it the run ends as `protocol`. */
@@ -40,7 +41,11 @@ export function createPluginRunner(options: { readonly url: string; readonly tim
           if (message.type === "call" && typeof message.id === "number") {
             if (++calls > MAX_CALLS) return finish({ ok: false, error: "protocol" });
             const id = message.id;
-            void broker(message.token, message.operation, message.input)
+            const answer =
+              message.token === token
+                ? broker(token, message.operation, message.input)
+                : Promise.resolve<OperationResult>({ ok: false, error: "denied" });
+            void answer
               .catch((): OperationResult => ({ ok: false, error: "unavailable" }))
               .then((result) => {
                 if (!done) ws.send(JSON.stringify({ type: "result", id, result }));

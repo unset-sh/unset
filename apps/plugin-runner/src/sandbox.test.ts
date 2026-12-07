@@ -47,7 +47,8 @@ describe("the runner server", () => {
   });
 
   test("never hands the token to the plugin", async () => {
-    const echo = "export default (input, core) => JSON.stringify([input, Object.keys(globalThis)]);";
+    const echo =
+      "export default (input, core) => JSON.stringify([input, core, Object.keys(core ?? {}), Object.keys(globalThis)]);";
     const { outcome } = await send({ type: "run", plugin: "d".repeat(64), module: echo, token: TOKEN, input: {} });
     expect(JSON.stringify(outcome)).not.toContain(TOKEN);
   });

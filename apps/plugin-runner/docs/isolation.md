@@ -9,7 +9,7 @@ inside k3s, no Docker socket).
 The API reads a plugin's package from the package store (RustFS bucket `plugin-packages`), each file by the SHA-256 of
 its bytes, and refuses bytes that do not match. It sends the bundled backend module to the runner over one WebSocket
 per run, with a run token: 256 random bits that Core maps to the member, the package, the operations granted when the
-run began, and the run's deadline (timeout plus 5 s), and forgets when the run ends. The runner attaches the token to
+run began, and the run's deadline (timeout plus `RUN_GRACE_MS`), and forgets when the run ends. The runner attaches the token to
 each Core call the plugin makes and never hands it to the isolate, so plugin code holds no session and no token. The
 broker reads who the plugin acts for from the token alone, and on every call also checks the member's installation
 record, OpenFGA's copy of it, and the member's own permission. When pods call Core over HTTP instead of the run's
