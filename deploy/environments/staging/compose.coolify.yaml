@@ -38,6 +38,9 @@ networks:
     name: unset-staging_edge
   egress:
     name: unset-staging_egress
+  index:
+    internal: true
+    name: unset-staging_index
   media-delete:
     internal: true
     name: unset-staging_media-delete
@@ -455,6 +458,57 @@ services:
     tmpfs:
       - /tmp
     user: 65532:65532
+  indexer:
+    cap_drop:
+      - ALL
+    command:
+      - src/main.ts
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+        required: true
+      tap:
+        condition: service_started
+        required: true
+    environment:
+      LISTEN_PORT: "8080"
+      PG_DATABASE: unset
+      PG_HOST: postgres
+      PG_PASSWORD_FILE: /run/secrets/pg_indexer_password
+      PG_PORT: "5432"
+      PG_SSLMODE: disable
+      PG_USER: indexer
+      TAP_URL: http://tap:2480
+      UNSET_COMMIT: ${UNSET_COMMIT:?Set UNSET_COMMIT}
+      UNSET_ENV: prod
+      UNSET_SERVICE: indexer
+    healthcheck:
+      disable: true
+    image: ghcr.io/unset-sh/staging/api@sha256:${API_IMAGE_DIGEST:?Set the reviewed
+      API image digest (64 hex characters)}
+    logging:
+      driver: local
+      options:
+        max-file: "3"
+        max-size: 10m
+    mem_limit: 256m
+    networks:
+      data: null
+      index: null
+    pids_limit: 256
+    platform: linux/amd64
+    read_only: true
+    restart: unless-stopped
+    secrets:
+      - source: pg_indexer_password
+        target: /run/secrets/pg_indexer_password
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s
+    tmpfs:
+      - /tmp
+    user: 65532:65532
+    working_dir: /app/apps/indexer
   migrate:
     cap_drop:
       - ALL
@@ -1041,6 +1095,39 @@ services:
         source: ./deploy/services/synapse/media-deleter-policy.json
         target: /etc/synapse/media-deleter-policy.json
         type: bind
+  tap:
+    cap_drop:
+      - ALL
+    depends_on:
+      pds:
+        condition: service_healthy
+        required: true
+    environment:
+      TAP_COLLECTION_FILTERS: sh.unset.*
+      TAP_DATABASE_URL: sqlite:///data/tap.db
+      TAP_PLC_URL: https://plc.directory
+      TAP_RELAY_URL: http://pds:2583
+      TAP_SIGNAL_COLLECTION: sh.unset.actor.profile
+    image: ghcr.io/bluesky-social/indigo/tap@sha256:5e20bfe416d29fcd215ed8bf99f10b2ab825a6de4e5599846dd33967ade2abeb
+    logging:
+      driver: local
+      options:
+        max-file: "3"
+        max-size: 10m
+    mem_limit: 256m
+    networks:
+      egress: null
+      index: null
+      pds: null
+    pids_limit: 256
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - source: tap-data
+        target: /data
+        type: volume
+        volume: {}
   traefik:
     cap_drop:
       - ALL
@@ -1163,6 +1250,8 @@ volumes:
     name: unset-staging_rustfs-data
   synapse-data:
     name: unset-staging_synapse-data
+  tap-data:
+    name: unset-staging_tap-data
 x-logging:
   driver: local
   options:

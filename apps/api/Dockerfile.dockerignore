@@ -25,6 +25,7 @@
 !apps/api/tsconfig.json
 !apps/api/src/
 !apps/chat-door/src/store.ts
+!apps/indexer/src/
 !packages/authz/src/
 !packages/authz/model/
 !packages/card-grid/src/
@@ -55,3 +56,4 @@ packages/lex/src/**/*.test.ts
 packages/avatar/src/**/*.test.ts
 packages/picture-metadata/src/**/*.test.ts
 packages/rendering/src/**/*.test.ts
+apps/indexer/src/**/*.test.ts
