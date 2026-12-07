@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Writes UNSET_COMMIT and the two image digests into the Coolify app, triggers its deploy and waits.
+# Pins the source commit and two image digests in the Coolify app, triggers its deploy and waits.
 # Inputs (env): COOLIFY_URL, COOLIFY_TOKEN, APP_UUID, SHA, API, WEB (digests as 64 hex, no prefix).
 set -euo pipefail
 api_call() { # <method> <path> [json body] -> body in $out, status in $code
@@ -11,12 +11,16 @@ api_call() { # <method> <path> [json body] -> body in $out, status in $code
 }
 fail() { echo "::error::$1 (HTTP $code): $(jq -r '.message // empty' <<<"$out")"; exit 1; }
 
+body="$(jq -n --arg c "$SHA" '{git_commit_sha:$c}')"
+api_call PATCH "/applications/$APP_UUID" "$body"
+[ "${code:0:1}" = 2 ] || fail "Coolify refused the source commit update"
+
 body="$(jq -n --arg c "$SHA" --arg a "$API" --arg w "$WEB" \
   '{data: [{key:"UNSET_COMMIT",value:$c},{key:"API_IMAGE_DIGEST",value:$a},{key:"WEB_IMAGE_DIGEST",value:$w}]}')"
 api_call PATCH "/applications/$APP_UUID/envs/bulk" "$body"
 [ "${code:0:1}" = 2 ] || fail "Coolify refused the env update"
 
-api_call GET "/deploy?uuid=$APP_UUID&force=false"
+api_call POST "/deploy?uuid=$APP_UUID&force=false"
 [ "${code:0:1}" = 2 ] || fail "Coolify refused the deploy"
 id="$(jq -r '.deployments[0].deployment_uuid // empty' <<<"$out")"
 [ -n "$id" ] || fail "Coolify returned no deployment id"

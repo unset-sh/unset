@@ -4,8 +4,6 @@ Apply the [deployment instructions](../../AGENTS.md) and the selected environmen
 
 ## Task routing
 
-Tool names and profiles refer to [the installed catalog](../../../.agents/tools/README.md) and [profile files](../../../.agents/tools/profiles/). Use the smallest relevant tool set; optional MCP profiles require client activation and any stated authentication. Run launcher commands from the repository root.
-
 | When                                                   | Read                                                                                | Tools when needed                                                                                      |
 | ------------------------------------------------------ | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | Changing Compose, network membership or service mounts | [docker-compose-patterns](../../../.agents/skills/docker-compose-patterns/SKILL.md) | Docker Compose config/inspection for the selected environment; Trivy for supported config checks.      |

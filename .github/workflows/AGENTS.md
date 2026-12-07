@@ -9,8 +9,6 @@ shared workflow implementation remains with its existing repository owner.
 
 ## Task routing
 
-Tool names and profiles refer to [the installed catalog](../../.agents/tools/README.md) and [profile files](../../.agents/tools/profiles/). Use the smallest relevant tool set; optional MCP profiles require client activation and any stated authentication. Run launcher commands from the repository root.
-
 | When                                                                   | Read                                                                               | Tools when needed                                                                               |
 | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | Editing/reviewing workflow events, permissions, checkouts or artifacts | [github-actions-hardening](../../.agents/skills/github-actions-hardening/SKILL.md) | Current authenticated GitHub app for workflow/status/log inspection; local YAML/source checks.  |
@@ -30,7 +28,7 @@ Tool names and profiles refer to [the installed catalog](../../.agents/tools/REA
 
 ## Scanning changes
 
-Trivy is not a CI integration merely because it is installed locally. For an approved integration, verify
+This applies only when adding a scanner to CI; Trivy is not a CI integration merely because it is installed locally. For an approved integration, verify
 Bun-lock support and pinned scanner inputs; cover dependencies, image digests, IaC and secret exposure.
 Triage existing findings before gating actionable new high/critical vulnerabilities or confirmed exposed
 secrets. Exceptions name finding/artifact, reason, owner, expiry and compensating control; preserve

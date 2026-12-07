@@ -5,19 +5,96 @@
 import { Elysia } from "elysia";
 import { authz, type AuthzDeps } from "../../server/authz.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
-import { PeopleQuery, PeopleResults, SearchRefused, WebResults, WebSearchQuery } from "./model.ts";
-import type { PeopleSearchPort, WebSearchPort } from "./service.ts";
+import {
+  PeopleQuery,
+  PeopleResults,
+  SearchCapabilities,
+  SearchMedia,
+  SearchMediaQuery,
+  SearchRefused,
+  WebResults,
+  WebSearchQuery,
+} from "./model.ts";
+import {
+  isSearchEngineSelection,
+  type PeopleSearchPort,
+  type SearchCapabilitiesPort,
+  type SearchMediaPort,
+  type WebSearchPort,
+} from "./service.ts";
 import type { GraphPort } from "../graph/service.ts";
 
 export type SearchDeps = AuthzDeps & {
   readonly searchWeb: WebSearchPort;
+  readonly searchCapabilities: SearchCapabilitiesPort;
+  readonly searchMedia: SearchMediaPort;
   readonly searchPeople: PeopleSearchPort;
   readonly graph: Pick<GraphPort, "hidden">;
 };
 
-export function searchRoutes({ sessions, searchWeb, searchPeople, graph, authorizer }: SearchDeps) {
+export function searchRoutes({
+  sessions,
+  searchWeb,
+  searchCapabilities,
+  searchMedia,
+  searchPeople,
+  graph,
+  authorizer,
+}: SearchDeps) {
   return new Elysia({ name: "search" })
     .use(authz({ sessions, authorizer }))
+    .get(
+      "/search/capabilities",
+      {
+        caller: true,
+        response: { 200: SearchCapabilities, 401: SearchRefused[401], 403: SearchRefused[403], ...ALWAYS },
+        detail: { summary: "Available search categories and filters", tags: ["search"] },
+      },
+      async () => {
+        const found = await searchCapabilities();
+        return {
+          ...found,
+          categories: [...found.categories],
+          languages: [...found.languages],
+          freshness: [...found.freshness],
+          safeSearch: [...found.safeSearch],
+          engines: found.engines.map((engine) => ({
+            ...engine,
+            categories: [...engine.categories],
+            languages: [...engine.languages],
+          })),
+        };
+      },
+    )
+    .get(
+      "/search/media",
+      {
+        caller: true,
+        query: SearchMediaQuery,
+        response: {
+          200: SearchMedia,
+          401: SearchRefused[401],
+          403: SearchRefused[403],
+          503: SearchRefused[503],
+          ...ALWAYS,
+        },
+        detail: {
+          summary: "Read a signed search image",
+          description:
+            "A native signed image path from a search result. Returns bounded raster bytes, with x-image-content-type naming their MIME type.",
+          tags: ["search"],
+        },
+      },
+      async ({ query, set, status }) => {
+        const found = await searchMedia(query.path);
+        if (!found.ok) return status(503, problem(503, "search_unavailable"));
+        set.headers["content-type"] = "application/octet-stream";
+        set.headers["x-image-content-type"] = found.contentType;
+        set.headers["cache-control"] = "private, no-store";
+        set.headers["x-content-type-options"] = "nosniff";
+        return found.bytes.slice().buffer;
+      },
+    )
     .get(
       "/search/web",
       {
@@ -33,15 +110,61 @@ export function searchRoutes({ sessions, searchWeb, searchPeople, graph, authori
         detail: {
           summary: "Search the web",
           description:
-            "Up to 10 results from the wider web for `q`, for a signed-in member. Each `url` is http or https. " +
+            "Up to 10 results for `q`, optional advertised `category`, and `page` (1–100), for a signed-in member. " +
+            "Optional language (default or an advertised tag), freshness (anytime/day/week/month/year), and safeSearch (0/1/2) preserve native defaults when omitted. Unsupported choices return invalid_request. " +
+            "Optional engines is a comma-separated list of 1–500 unique advertised names in the selected category. Omitted uses instance-default sources in that category, excluding unavailable sources; date filters require support in the selected sources. " +
+            "Typed SearXNG !engine/!category and :language shortcuts retain upstream precedence over these options. " +
+            "Each `url` is http or https. Signed media paths may be relayed through /search/media; original image URLs are destinations only. `partial` means some sources failed; no total page count is known. " +
             "`search_unavailable` when the search provider is off, down or too slow.",
           tags: ["search"],
         },
       },
       async ({ query, status }) => {
-        const found = await searchWeb(query.q);
+        const capabilities = await searchCapabilities();
+        if (capabilities.categories.length === 0) return status(503, problem(503, "search_unavailable"));
+        const category = query.category ?? "web";
+        const engines = query.engines?.split(",");
+        const categoryEngines = capabilities.engines.filter(
+          (engine) => engine.available && engine.categories.includes(category),
+        );
+        if (
+          engines !== undefined &&
+          (!isSearchEngineSelection(engines) ||
+            engines.some((name) => !categoryEngines.some((engine) => engine.name === name)))
+        )
+          return status(422, problem(422, "invalid_request"));
+        const selectedEngines =
+          engines === undefined
+            ? categoryEngines.filter((engine) => engine.defaultEnabled)
+            : categoryEngines.filter((engine) => engines.includes(engine.name));
+        if (
+          selectedEngines.length === 0 ||
+          !capabilities.categories.includes(category) ||
+          (query.language !== undefined &&
+            query.language !== "default" &&
+            !capabilities.languages.includes(query.language)) ||
+          (query.freshness !== undefined &&
+            query.freshness !== "anytime" &&
+            !selectedEngines.some((engine) => engine.freshness))
+        )
+          return status(422, problem(422, "invalid_request"));
+        const found = await searchWeb(query.q, query.page ?? 1, category, {
+          ...(query.language !== undefined ? { language: query.language } : {}),
+          ...(query.freshness !== undefined ? { freshness: query.freshness } : {}),
+          ...(query.safeSearch !== undefined ? { safeSearch: query.safeSearch } : {}),
+          ...(engines !== undefined
+            ? { engines }
+            : capabilities.engines.some(
+                  (engine) => !engine.available && engine.defaultEnabled && engine.categories.includes(category),
+                )
+              ? { engines: selectedEngines.map((engine) => engine.name) }
+              : {}),
+        });
         if (!found.ok) return status(503, problem(503, "search_unavailable"));
-        return { data: found.results.map((result) => ({ ...result })) };
+        return {
+          data: found.results.map((result) => ({ ...result, engines: [...result.engines] })),
+          partial: found.partial,
+        };
       },
     )
     .get(

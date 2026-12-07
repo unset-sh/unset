@@ -1,0 +1,55 @@
+{
+  "lexicon": 1,
+  "id": "sh.unset.graph.delivery",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "tid",
+      "description": "A notice awaiting delivery, kept in the sender's private space. The record key is reused for the recipient's sh.unset.graph.notice record, making retries idempotent. Remove only after delivery succeeds; local withdrawal does not wait for delivery.",
+      "record": {
+        "type": "object",
+        "required": ["subject", "kind", "createdAt"],
+        "properties": {
+          "subject": {
+            "type": "string",
+            "format": "did",
+            "description": "The recipient: the inbox's owner."
+          },
+          "kind": {
+            "type": "string",
+            "maxLength": 64,
+            "knownValues": [
+              "follow-accepted",
+              "follow-ended",
+              "friend-accepted",
+              "friend-ended",
+              "follower-removed",
+              "friend-declined"
+            ],
+            "description": "The queued friendship transition. This implementation emits friend-accepted, friend-ended, or friend-declined. Unknown and non-friend kinds are ignored and retained, never silently discarded."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "datetime",
+            "description": "When the record was written."
+          },
+          "requestId": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "Identity chosen once for a friendship request; retries reuse it. When two identified requests cross and are explicitly accepted, their canonical accepted requestId is the lexicographically smaller identity. Answers retain the incoming request identity. Notices correlate the original pending request through peerRequestId when canonicalization changes its identity. Timestamps are a legacy fallback only when both sides omit requestId."
+          },
+          "peerRequestId": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "The peer's original pending request identity. Correlates a notice with that exact request when requestId is the canonical identity selected from crossing requests; it must not match an unrelated or newer attempt."
+          },
+          "responseTo": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "The original incoming request identity being answered. Persist the answer under this identity before applying grants or delivering the notice; requestId may instead be the canonical identity of crossing requests."
+          }
+        }
+      }
+    }
+  }
+}

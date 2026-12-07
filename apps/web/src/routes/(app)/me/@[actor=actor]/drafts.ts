@@ -448,8 +448,10 @@ function adopted(draft: Draft, card: OwnedCard, sent: Exclude<Sent, { readonly d
  * A draft keeps its edits and its id. A deleted card the answer names leaves the page. A draft takes a card's rkey and
  * CID only when that card now holds the words and surface it sent, or it had no edits, and its layout once the card
  * sits where it sent it. A card with the CID the draft opened was not written; one that holds other words was changed
- * elsewhere, so the draft keeps the CID it opened and its next save reports the conflict. The card's own fields are
- * the evidence, so no position in the answer is trusted. The API stores the text it is sent unchanged
+ * elsewhere, so the draft keeps the CID it opened and its next save reports the conflict. Reloaded fields establish
+ * the saved baseline. A confirmed create also keeps the answer's rkey and CID if the reload is missing or differs;
+ * its fields remain dirty, so a retry updates that identity or conflicts instead of creating another card.
+ * The API stores the text it is sent unchanged
  * (apps/api/src/domains/profile/save-document.ts). A new card of another kind takes the rkey `saved` gives its entry,
  * and only when the card there is a new one of its kind holding the content it sent: two new empty cards of one kind
  * hold the same, so only the answer tells them apart, and the card's fields still have to agree. When the answer names
@@ -462,12 +464,22 @@ export function draftsAfterSave(
   local: readonly Draft[],
   sent: ReadonlyMap<string, Sent>,
   deleted: ReadonlySet<string>,
-  saved: readonly { readonly rkey: string; readonly index: number }[] = [],
+  saved: readonly { readonly rkey: string; readonly cid?: string; readonly index: number }[] = [],
 ): Draft[] {
   const order = [...sent.keys()];
+  const confirmedKeys = new Set(saved.map(({ rkey }) => rkey));
   const byRkey = new Map(cards.map((card) => [card.rkey, card]));
   const known = new Set(local.map((draft) => draft.rkey).filter((rkey) => rkey !== ""));
   const created = cards.filter((card) => !known.has(card.rkey));
+  // A confirmed create must never become another create just because its reload failed or changed meanwhile.
+  // Keep the committed identity, but leave unconfirmed fields dirty so the next write updates or conflicts.
+  const acknowledged = (draft: Draft): Draft => {
+    const result = saved.find(({ index }) => order[index] === draft.id);
+    if (result?.cid === undefined || result.cid === "" || result.rkey === "" || known.has(result.rkey)) return draft;
+    const at = created.findIndex((card) => card.rkey === result.rkey);
+    if (at >= 0) created.splice(at, 1);
+    return { ...draft, rkey: result.rkey, cid: result.cid };
+  };
   const drafts = local.flatMap((draft): Draft[] => {
     const what = sent.get(draft.id);
     if (draft.rkey !== "") {
@@ -491,21 +503,27 @@ export function draftsAfterSave(
       const rkey = saved.find(({ index }) => order[index] === draft.id)?.rkey;
       let at = rkey === undefined ? -1 : created.findIndex((card) => card.rkey === rkey && holds(card));
       if (rkey === undefined) {
-        const alike = created.filter(holds);
+        const alike = created.filter((card) => !confirmedKeys.has(card.rkey) && holds(card));
         const senders = [...sent.values()].filter(
           (entry) => entry.rkey === "" && "content" in entry && sameContent(entry.content, what.content),
         );
         if (alike.length === 1 && senders.length === 1) at = created.indexOf(alike[0] as OwnedCard);
       }
       const [card] = at < 0 ? [] : created.splice(at, 1);
-      if (card === undefined) return [draft];
+      if (card === undefined) return [acknowledged(draft)];
       const { published } = holdsSent(openedDraft(card), what.content);
       return [withDraftsPublished(createdDraft(draft, card), published)];
     }
     if (what === undefined || !("text" in what)) return [draft];
-    const at = created.findIndex((card) => card.kind === "text" && card.text === what.text);
+    const rkey = saved.find(({ index }) => order[index] === draft.id)?.rkey;
+    const at = created.findIndex(
+      (card) =>
+        card.kind === "text" &&
+        card.text === what.text &&
+        (rkey === undefined ? !confirmedKeys.has(card.rkey) : card.rkey === rkey),
+    );
     const [card] = at < 0 ? [] : created.splice(at, 1);
-    return card === undefined ? [draft] : [createdDraft(draft, card)];
+    return card === undefined ? [acknowledged(draft)] : [createdDraft(draft, card)];
   });
   return [...drafts, ...created.map(openedDraft)];
 }

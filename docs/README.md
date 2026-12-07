@@ -14,7 +14,7 @@ flowchart LR
 
 **Web** (`apps/web`) is SvelteKit 3 on Bun, with Svelte 5 and Tailwind 4. Screens use shadcn-svelte, styled from `packages/brand`. Web keeps the session cookie and calls the server with Eden Treaty.
 
-**API** (`apps/api`) is Elysia 1.4. `src/main.ts` builds each dependency once and hands it to the routes. Sign-in is a Better Auth session plus an AT Protocol OAuth grant. Better Auth stores that session in Postgres through Drizzle on its own `pg` pool. Product queries use Drizzle on Bun's SQL client. Who may do what goes through `may()` in `packages/authz`. Record shapes are the schemas in `packages/lex`, and `lex` generates the types.
+**API** (`apps/api`) is Elysia 2.0.0-rc.6. `src/main.ts` builds each dependency once and hands it to the routes. Sign-in is a Better Auth session plus an AT Protocol OAuth grant. Better Auth stores that session in Postgres through Drizzle on its own `pg` pool. Product queries use Drizzle on Bun's SQL client. Who may do what goes through `may()` in `packages/authz`. Record shapes are the schemas in `packages/lex`, and `lex` generates the types.
 
 ## Where the files are
 
@@ -90,9 +90,9 @@ A new feature adds the same folders, named for the concept:
 | ----------- | ------------------------------------ | ----------------------------------------------------------------------------------------- |
 | Bun         | 1.4.5                                | [Workspaces](https://bun.com/docs/pm/workspaces), [SQL](https://bun.com/docs/runtime/sql) |
 | SvelteKit   | 3.2.0                                | [Migrating to SvelteKit 3](https://svelte.dev/docs/kit/migrating-to-sveltekit-3)          |
-| Elysia      | 1.4.32                               | [Feature layout](https://elysiajs.com/essential/best-practice.html)                       |
-| Eden        | 1.4.10                               | Type generated from the server routes                                                     |
-| Drizzle     | 0.45.4                               | [Bun SQL](https://orm.drizzle.team/docs/get-started/bun-sql-new)                          |
+| Elysia      | 2.0.0-rc.6                           | [Feature layout](https://next.elysiajs.com/essential/best-practice.html)                  |
+| Eden        | 2.0.0-rc.1                           | Type generated from the server routes                                                     |
+| Drizzle     | ORM and Kit 1.0.0-rc.6               | [Bun SQL](https://orm.drizzle.team/docs/get-started/bun-sql-new)                          |
 | Better Auth | 1.7.25                               | [Sessions](https://better-auth.com/docs/concepts/session-management)                      |
 | OpenFGA     | server 1.23.0, SDK 0.9.8             | Model in `packages/authz/model`                                                           |
 | AT Protocol | `@atproto/*` as pinned on the server | [AT Protocol](https://atproto.com)                                                        |

@@ -1,0 +1,98 @@
+// Separate process: synchronizes private relationship state without a browser or inbox visit.
+import { bootOrExit, exitOnConfigError } from "@unset-sh/server-kit";
+import { backendConfig } from "./config.ts";
+import { createAtprotoRuntime } from "./server/atproto-runtime.ts";
+import { runGraphWorker } from "./server/graph-worker.ts";
+import { createLogger } from "./shared/log/index.ts";
+import { connectionOf } from "./adapters/postgres/config.ts";
+import { createPool } from "./adapters/postgres/pool.ts";
+import { createGraphMembers } from "./adapters/postgres/graph-members.ts";
+import { oauthSessionExists } from "./adapters/postgres/oauth-stores.ts";
+import { LockNamespace, withAdvisoryLock } from "./adapters/postgres/lock.ts";
+import { createMembers } from "./adapters/postgres/members.ts";
+import { createAuthDatabase } from "./adapters/auth/database.ts";
+import { createMemberUser } from "./adapters/auth/member-user.ts";
+import { createNotificationStore } from "./adapters/postgres/notification-store.ts";
+import {
+  createForeignSpaceWrites,
+  createMemberLists,
+  createPrivateRecords,
+  newRecordKey,
+} from "./adapters/atproto/pds/space-repo.ts";
+import { createSpaceReader } from "./adapters/atproto/space-reader.ts";
+import { libraryFetch } from "./adapters/egress/index.ts";
+import { createGraph } from "./domains/graph/graph.ts";
+import { notify } from "./domains/notifications/notifications.ts";
+
+const config = bootOrExit(backendConfig);
+const log = createLogger({ service: config.UNSET_SERVICE, commit: config.UNSET_COMMIT, env: config.UNSET_ENV });
+const connection = connectionOf(config);
+const pool = createPool({
+  connection,
+  service: "graph-worker",
+  max: config.PG_POOL_MAX,
+  connectTimeoutS: config.PG_CONNECT_TIMEOUT_S,
+});
+const lockPool = createPool({
+  connection,
+  service: "graph-worker-lock",
+  max: config.LOCK_POOL_MAX,
+  connectTimeoutS: config.PG_CONNECT_TIMEOUT_S,
+});
+// Graph operations may restore OAuth while holding their relationship lock; use a separate bounded pool.
+const graphLockPool = createPool({
+  connection,
+  service: "graph-lock",
+  max: 2,
+  connectTimeoutS: config.PG_CONNECT_TIMEOUT_S,
+});
+const authDatabase = createAuthDatabase({
+  connection: { ...connection, username: config.PG_AUTH_USER, password: config.PG_AUTH_PASSWORD.reveal() },
+  max: config.PG_AUTH_POOL_MAX,
+  connectTimeoutS: config.PG_CONNECT_TIMEOUT_S,
+  log,
+});
+const { pdsCall, guard, plcUrl } = await createAtprotoRuntime(config, pool, lockPool, log).catch(exitOnConfigError);
+const memberUser = createMemberUser(authDatabase);
+const notificationStore = createNotificationStore(pool);
+const graph = createGraph({
+  own: createPrivateRecords(pdsCall),
+  foreign: createForeignSpaceWrites(pdsCall),
+  members: createMemberLists(pdsCall),
+  reader: createSpaceReader({ pdsCall, fetch: libraryFetch(guard), plcUrl }),
+  isMember: (did) => createMembers(pool).has(did),
+  serialize: (did, fn) =>
+    withAdvisoryLock({ pool: graphLockPool, log }, LockNamespace.graph, did, fn, { keepAlive: true }),
+  tell: async (to, reason, about) => {
+    const userId = await memberUser(to);
+    if (userId === null) return;
+    await notify(
+      { insert: (notification) => notificationStore.insert(userId, notification, undefined) },
+      { reason, topic: about },
+    );
+  },
+  newKey: newRecordKey,
+  now: () => new Date().toISOString(),
+});
+const shutdown = new AbortController();
+const stop = () => shutdown.abort();
+process.on("SIGINT", stop);
+process.on("SIGTERM", stop);
+try {
+  await runGraphWorker(
+    {
+      page: createGraphMembers(pool),
+      authorized: (did) => oauthSessionExists(pool, did),
+      reconcile: (did) => graph.reconcile(did),
+      report: ({ count, failed }) => {
+        log.info("graph.sync_done", { count });
+        if (failed > 0) log.warn("graph.sync_failed", { count: failed });
+      },
+    },
+    shutdown.signal,
+  );
+} finally {
+  process.off("SIGINT", stop);
+  process.off("SIGTERM", stop);
+  await Promise.allSettled([authDatabase.close(), pool.close(), lockPool.close(), graphLockPool.close()]);
+}

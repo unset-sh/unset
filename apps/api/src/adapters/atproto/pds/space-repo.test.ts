@@ -6,7 +6,13 @@ import type { Agent } from "@atproto/api";
 import type { Did } from "../../../domains/identity/index.ts";
 import { KEY_COPY_READ } from "../../egress/library-fetch.ts";
 import { SCOPE, SPACES_SCOPE } from "../oauth/scopes.ts";
-import { createChatKeyCopies, createMemberRecordsCleanup, createSpaceCardRepo } from "./space-repo.ts";
+import {
+  createChatKeyCopies,
+  createMemberLists,
+  createPrivateRecords,
+  createMemberRecordsCleanup,
+  createSpaceCardRepo,
+} from "./space-repo.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const SPACE = `at:space/${DID}/sh.unset.space.private/3n3nuu23k2l2d`;
@@ -253,6 +259,7 @@ describe("erasing a member's records", () => {
     const BOB = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
     const CAT = "did:plc:cccccccccccccccccccccccc";
     const GONE = "did:plc:dddddddddddddddddddddddd";
+    const PENDING = "did:plc:eeeeeeeeeeeeeeeeeeeeeeee";
     const inbox = (did: string) => `at:space/${did}/sh.unset.space.inbox/self`;
     const own = (type: string) => `at:space/${DID}/${type}/self`;
     // What the member wrote, by space and collection.
@@ -262,6 +269,7 @@ describe("erasing a member's records", () => {
       [`${inbox(BOB)} sh.unset.graph.followRequest`, ["self"]],
       [`${inbox(BOB)} sh.unset.graph.notice`, ["3n1", "3n2"]],
       [`${inbox(CAT)} sh.unset.graph.notice`, ["3n3"]],
+      [`${inbox(PENDING)} sh.unset.graph.notice`, ["3n4"]],
     ]);
     const deleted: string[] = [];
     const json = (body: unknown, status = 200) => Response.json(body, { status });
@@ -278,6 +286,24 @@ describe("erasing a member's records", () => {
           });
         case "com.atproto.space.listRecords": {
           if (query("space") === inbox(GONE)) return json({ error: "RepoNotFound", message: "gone" }, 400);
+          if (query("space") === own("sh.unset.space.private") && query("collection") === "sh.unset.graph.delivery")
+            return json({
+              records:
+                query("cursor") === ""
+                  ? [
+                      {
+                        rkey: "attempt",
+                        value: {
+                          $type: "sh.unset.graph.delivery",
+                          subject: PENDING,
+                          kind: "friendEnded",
+                          createdAt: "2026-12-05T12:00:00.000Z",
+                        },
+                      },
+                    ]
+                  : [],
+              cursor: "end",
+            });
           const keys = written.get(`${query("space")} ${query("collection")}`) ?? [];
           return json({ records: query("cursor") === "" ? keys.map((rkey) => ({ rkey })) : [], cursor: "end" });
         }
@@ -307,7 +333,78 @@ describe("erasing a member's records", () => {
         `${inbox(BOB)} sh.unset.graph.notice/3n1`,
         `${inbox(BOB)} sh.unset.graph.notice/3n2`,
         `${inbox(CAT)} sh.unset.graph.notice/3n3`,
+        `${inbox(PENDING)} sh.unset.graph.notice/3n4`,
       ].sort(),
     );
+  });
+});
+
+describe("friendship protocol provisioning", () => {
+  function adapter(failure?: string, repeat = false) {
+    const publications: unknown[] = [];
+    const queries: string[] = [];
+    const inbox = `at:space/${DID}/sh.unset.space.inbox/self`;
+    const agent = {
+      fetchHandler: async (path: string) => {
+        const url = new URL(path, "https://pds.test");
+        if (url.pathname.endsWith("listSpaces")) return Response.json({ spaces: [{ space: inbox }] });
+        const cursor = url.searchParams.get("cursor") ?? "";
+        queries.push(cursor);
+        return Response.json({
+          records: [{ rkey: cursor === "" ? "one" : "two", value: {} }],
+          ...(cursor === "" || repeat ? { cursor: "next" } : {}),
+        });
+      },
+      com: {
+        atproto: {
+          repo: {
+            putRecord: async (record: unknown) => {
+              if (failure !== undefined) throw Object.assign(new Error(failure), { error: failure, status: 403 });
+              publications.push(record);
+            },
+          },
+        },
+      },
+    } as unknown as Agent;
+    const pdsCall = (async (_ctx: unknown, _did: unknown, op: (agent: Agent) => Promise<unknown>) => {
+      try {
+        return { kind: "ok", value: await op(agent) };
+      } catch {
+        return { kind: "rejected" };
+      }
+    }) as never;
+    return { members: createMemberLists(pdsCall), own: createPrivateRecords(pdsCall), publications, queries, inbox };
+  }
+  test("publishes an author-owned versioned declaration when ensuring an inbox", async () => {
+    const { members, publications, inbox } = adapter();
+    expect(await members.ensure(DID, "sh.unset.space.inbox")).toEqual({ ok: true, value: inbox });
+    expect(publications).toEqual([
+      {
+        repo: DID,
+        collection: "sh.unset.graph.declaration",
+        rkey: "self",
+        record: { $type: "sh.unset.graph.declaration", version: 1, inbox },
+      },
+    ]);
+  });
+  test("an old grant still ensures its inbox; other publication errors fail", async () => {
+    const old = adapter("ScopeMissingError");
+    expect(await old.members.ensure(DID, "sh.unset.space.inbox")).toEqual({ ok: true, value: old.inbox });
+    expect(old.publications).toEqual([]);
+    expect((await adapter("InvalidRequest").members.ensure(DID, "sh.unset.space.inbox")).ok).toBe(false);
+  });
+  test("private queues read every page and never return a partial repeated-cursor result", async () => {
+    const good = adapter();
+    expect(await good.own.list(DID, "sh.unset.graph.delivery")).toEqual({
+      ok: true,
+      value: [
+        { rkey: "one", value: {} },
+        { rkey: "two", value: {} },
+      ],
+    });
+    expect(good.queries).toEqual(["", "next"]);
+    const bad = adapter(undefined, true);
+    expect((await bad.own.list(DID, "sh.unset.graph.delivery")).ok).toBe(false);
+    expect(bad.queries).toEqual(["", "next"]);
   });
 });

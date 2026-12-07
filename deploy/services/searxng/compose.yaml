@@ -4,7 +4,7 @@
 # Image by tag digest (docker.io/searxng/searxng:2026.12.1-21ec6283b, read 2026-12-02).
 #
 # SearXNG refuses to start without a secret key and has no *_FILE setting for it. The key only signs its image proxy
-# and its own preference cookies, both unused here (JSON only, the API keeps no cookie), so each start makes a new one
+# and its own preference cookies. The optional JSON plugin uses that native signer; the API never sees the key. Each start makes a new one
 # in memory: it is never in a file, a command line or the environment Compose records.
 services:
   searxng:
@@ -13,8 +13,12 @@ services:
       - /bin/sh
       - -c
       - SEARXNG_SECRET="$$(od -An -tx1 -N32 /dev/urandom | tr -d ' \n')" exec /usr/local/searxng/entrypoint.sh
+    environment:
+      # Enable only after the outbound restriction described in README.md is enforced.
+      SEARXNG_IMAGE_PROXY: ${SEARXNG_IMAGE_PROXY:-false}
     volumes:
       - ./settings.yml:/etc/searxng/settings.yml:ro
+      - ./unset_json_images.py:/usr/local/searxng/searx/plugins/unset_json_images.py:ro
     # The image's own unprivileged user, so nothing in it runs as root.
     user: "977:977"
     tmpfs: ["/var/cache/searxng:uid=977,gid=977"]

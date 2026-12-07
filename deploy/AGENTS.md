@@ -10,8 +10,6 @@ preserves the existing target and deployment authorization.
 
 ## Task routing
 
-Tool names and profiles refer to [the installed catalog](../.agents/tools/README.md) and [profile files](../.agents/tools/profiles/). Use the smallest relevant tool set; optional MCP profiles require client activation and any stated authentication. Run launcher commands from the repository root.
-
 | When                                                                 | Read                                                                                                        | Tools when needed                                                                                                                               |
 | -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | Changing Compose services, networks, health checks or volumes        | [docker-compose-patterns](../.agents/skills/docker-compose-patterns/SKILL.md)                               | Docker Compose config validation and authorized service inspection; never print expanded secret settings.                                       |
@@ -31,17 +29,15 @@ for Ansible, OpenTofu, Podman and service-specific gaps; installed guidance does
 
 - Keep reusable definitions in `services/<name>/`, selection/wiring in `environments/<env>/`, and any adopted runtime-specific file beside its service. Preserve reviewed provenance for copies from the old deployment repository.
 - Root `compose.yaml` supplies disposable test dependencies. It is separate from deployed environments.
-- Docker is current local/test runtime; checked-in staging also uses Docker Engine/Compose. Podman remains the intended direction, with Compose `include` support unverified. Quadlet, Ansible and OpenTofu are not implemented here.
-- Podman adoption needs verification of rootless users/UIDs, volume permissions, networks, secrets and `include`. Quadlet/systemd additionally needs target-host startup/restart/reboot behavior; Compose validation proves none of these.
+- Docker is current local/test runtime; checked-in staging also uses Docker Engine/Compose. Podman remains the intended direction, with Compose `include` support unverified. Quadlet, Ansible and OpenTofu are not implemented here; before adopting one, read "Adopting Podman, Quadlet, Ansible or OpenTofu" in the [deployment README](README.md).
 
 ## Operations and trust
 
 - Separate configuration validation from pulls, starts, provisioning, migrations and deployments. Act within authorization for the selected target; staging/production configuration needs Alex's review.
 - Pin images by digest and verify source/signature/attestation claims separately. Producer images stay in their apps; shared workflow implementation stays in `unset-sh/tooling`. Image publication is not deployment.
-- Commit secret references only. Alex supplies staging/production credentials and private keys unless explicitly authorizing scoped provisioning; never print expanded Compose or container environments containing them.
+- Commit secret references only. Alex supplies staging/production credentials and private keys (see the root's keys exception); never print expanded Compose or container environments containing them.
 - Preserve least privilege, private administrative surfaces, restricted networks/ports, storage ownership and resource limits. Keep certificate-chain/hostname verification and an available access/recovery path.
 - For stateful changes, verify deployment order, schema compatibility, backup/restore and partial-failure recovery. An image rollback does not reverse data changes.
-- Ansible changes require scoped inventory, pinned collections, idempotent tasks and recovery; check/diff can reveal secrets and cannot prove safe execution. OpenTofu work uses `tofu`, reviewed providers and a plan; state/saved plans may contain secrets and do not authorize apply.
 - Observability needs explicit integration, masking, retention/access controls, bounded signals and sampling. Never capture private messages, sessions or unnecessary identifiers; do not claim OpenTelemetry is active from instructions alone.
 - DeepWiki's UI gate is not backend authorization. Preserve its SSH/no-published-port boundary and review external model data flow separately from local embeddings. Langfuse has dedicated data, networks and credentials; instrumentation is a separate privacy decision.
 

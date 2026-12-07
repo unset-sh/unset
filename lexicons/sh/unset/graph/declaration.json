@@ -1,0 +1,28 @@
+{
+  "lexicon": 1,
+  "id": "sh.unset.graph.declaration",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "literal:self",
+      "description": "Public declaration that this account accepts the friendship protocol, independent of application registration. Written only after the private inbox exists. Does not publish any relationships.",
+      "record": {
+        "type": "object",
+        "required": ["version", "inbox"],
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Protocol version. Version 1 uses request identities and replay-safe notices. Readers must explicitly support the declared version."
+          },
+          "inbox": {
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2048,
+            "description": "The declaring account's at:space/<DID>/sh.unset.space.inbox/self address. The authority must match the public record author."
+          }
+        }
+      }
+    }
+  }
+}

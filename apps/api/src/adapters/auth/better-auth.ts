@@ -215,6 +215,7 @@ export function createAuth(options: AuthOptions) {
         rpID: new URL(options.webOrigin).hostname,
         origin: options.webOrigin,
         authenticatorSelection: { residentKey: "required", userVerification: "required" },
+        registration: { extensions: registrationExtensions },
         authentication: {
           // Runs once the assertion verified, before the plugin would sign in. The credential must be the caller's
           // own (the plugin checks only that it exists); then the assertion is kept against the caller's session.
@@ -240,5 +241,12 @@ export function createAuth(options: AuthOptions) {
     ],
   });
 }
+
+/**
+ * Security keys and Windows Hello turn PRF on only when it is asked for at creation, and the chat unlocks with it
+ * (WebAuthn L3 §10.1.4). @simplewebauthn/server 13.3.3's input type has no `prf` and adds `credProps` itself
+ * (generateRegistrationOptions.js), so naming it here passes the type without a cast.
+ */
+const registrationExtensions = { credProps: true, prf: {} };
 
 export type Auth = ReturnType<typeof createAuth>;

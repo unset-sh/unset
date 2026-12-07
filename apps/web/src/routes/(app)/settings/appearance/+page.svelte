@@ -16,16 +16,21 @@
 
 <Card.Root class="w-full" role="region" aria-labelledby="appearance-title">
   <Card.Header>
-    <Card.Title><h1 id="appearance-title">Appearance</h1></Card.Title>
-    <Card.Description>How unset.sh looks in this browser.</Card.Description>
+    <Card.Title><h2 id="appearance-title">Colour theme</h2></Card.Title>
+    <Card.Description
+      >Choose a theme, or let Unset follow your device. This preference is saved in this browser.</Card.Description
+    >
   </Card.Header>
   <Card.Content>
     <form method="POST" id="appearance-form">
       <Field.Set>
-        <Field.Legend>Theme</Field.Legend>
-        <Field.Group>
+        <Field.Legend class="sr-only">Theme</Field.Legend>
+        <Field.Group class="grid gap-3 sm:grid-cols-3">
           {#each THEMES as choice (choice.value)}
-            <Field.Field orientation="horizontal">
+            <Field.Field
+              orientation="horizontal"
+              class="relative rounded-md border p-4 has-checked:border-ring has-checked:bg-accent"
+            >
               <input
                 type="radio"
                 id={`theme-${choice.value}`}
@@ -33,7 +38,19 @@
                 value={choice.value}
                 checked={current === choice.value}
               />
-              <Field.Label for={`theme-${choice.value}`}>{choice.label}</Field.Label>
+              <Field.Label
+                for={`theme-${choice.value}`}
+                class="flex flex-1 flex-col items-start gap-1 after:absolute after:inset-0 after:content-['']"
+              >
+                <span>{choice.label}</span>
+                <span class="text-xs text-muted-foreground"
+                  >{choice.value === "system"
+                    ? "Match your device"
+                    : choice.value === "dark"
+                      ? "Dark background"
+                      : "Light background"}</span
+                >
+              </Field.Label>
             </Field.Field>
           {/each}
         </Field.Group>
@@ -44,5 +61,5 @@
       {#if form?.saved}<p role="status" class="mt-4">Saved.</p>{/if}
     </form>
   </Card.Content>
-  <Card.Footer><Button type="submit" form="appearance-form">Save</Button></Card.Footer>
+  <Card.Footer><Button type="submit" form="appearance-form">Save appearance</Button></Card.Footer>
 </Card.Root>

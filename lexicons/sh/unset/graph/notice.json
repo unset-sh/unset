@@ -32,6 +32,16 @@
             "type": "string",
             "format": "datetime",
             "description": "When the record was written."
+          },
+          "requestId": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "Identity chosen once for a friendship request; retries reuse it. When two identified requests cross and are explicitly accepted, their canonical accepted requestId is the lexicographically smaller identity. Answers retain the incoming request identity. Notices correlate the original pending request through peerRequestId when canonicalization changes its identity. Timestamps are a legacy fallback only when both sides omit requestId."
+          },
+          "peerRequestId": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "The peer's original pending request identity. Correlates a notice with that exact request when requestId is the canonical identity selected from crossing requests; it must not match an unrelated or newer attempt."
           }
         }
       }

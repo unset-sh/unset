@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readPreferences, withPreferences } from "./preferences.ts";
+import { createPreferences, readPreferences, withPreferences } from "./preferences.ts";
 
 describe("preferences", () => {
   test("no record means friend requests from anyone, the count for the member alone, nothing public", () => {
@@ -8,6 +8,12 @@ describe("preferences", () => {
       followerCount: "only-me",
       publicFollows: false,
       publicFriends: false,
+      searchCategory: "web",
+      searchEnabledEngines: [],
+      searchDisabledEngines: [],
+      searchLanguage: "default",
+      searchFreshness: "anytime",
+      searchSafeSearch: 1,
     });
   });
 
@@ -32,4 +38,88 @@ describe("preferences", () => {
       updatedAt: "2026-12-02T00:00:00Z",
     });
   });
+});
+
+describe("search preferences", () => {
+  test("older records receive defaults while corrupt SafeSearch fails safely", () => {
+    for (const record of [null, {}, { theme: "dark" }, [], "bad record"])
+      expect(readPreferences(record)).toMatchObject({
+        searchCategory: "web",
+        searchLanguage: "default",
+        searchFreshness: "anytime",
+        searchSafeSearch: 1,
+      });
+    for (const value of [-1, 3, 0.5, "0", null, false, {}])
+      expect(readPreferences({ searchSafeSearch: value }).searchSafeSearch).toBe(2);
+    for (const value of [0, 1, 2] as const)
+      expect(readPreferences({ searchSafeSearch: value }).searchSafeSearch).toBe(value);
+    expect(
+      readPreferences({ searchCategory: "maps", searchLanguage: "en&x=1", searchFreshness: "fortnight" }),
+    ).toMatchObject({ searchCategory: "web", searchLanguage: "default", searchFreshness: "anytime" });
+  });
+  test("source defaults are empty and malformed legacy conflicts keep the disabled choice", () => {
+    expect(readPreferences({})).toMatchObject({ searchEnabledEngines: [], searchDisabledEngines: [] });
+    expect(
+      readPreferences({
+        searchEnabledEngines: ["brave", "source", "source", "bad,source", 7],
+        searchDisabledEngines: ["brave", "brave"],
+      }),
+    ).toMatchObject({ searchEnabledEngines: ["source"], searchDisabledEngines: ["brave"] });
+  });
+  test("search and privacy edits preserve each other and unknown fields", () => {
+    const old = {
+      theme: "dark",
+      future: { keep: true },
+      publicFriends: true,
+      searchCategory: "news",
+      searchLanguage: "fr",
+      searchFreshness: "year",
+      searchSafeSearch: 2,
+    };
+    const privacy = withPreferences({ followerCount: "friends" }, old, "2026-12-05T00:00:00Z");
+    expect(privacy).toMatchObject(old);
+    const search = withPreferences({ searchSafeSearch: 0 }, privacy, "2026-12-05T01:00:00Z");
+    expect(search).toMatchObject({ ...old, followerCount: "friends", searchSafeSearch: 0 });
+  });
+  test("store failures remain explicit and failed loads never write", async () => {
+    let writes = 0;
+    for (const failure of ["session_ended", "scope_missing", "pds_unreachable"] as const) {
+      const preferences = createPreferences(
+        {
+          load: async () => ({ ok: false, failure }),
+          save: async () => {
+            writes++;
+            return { ok: true };
+          },
+        },
+        () => "2026-12-05T00:00:00Z",
+      );
+      expect(await preferences.edit("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as never, { searchSafeSearch: 0 })).toEqual({
+        ok: false,
+        reason: failure,
+      });
+    }
+    expect(writes).toBe(0);
+  });
+});
+
+test("private defaults persist per member across fresh service instances", async () => {
+  const records = new Map<string, unknown>();
+  const store = {
+    load: async (did: string) => ({ ok: true as const, value: records.get(did) ?? null }),
+    save: async (did: string, record: unknown) => {
+      records.set(did, record);
+      return { ok: true as const };
+    },
+  };
+  const a = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as never;
+  const b = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as never;
+  await createPreferences(store, () => "2026-12-05T00:00:00Z").edit(a, { searchSafeSearch: 0, searchLanguage: "fr" });
+  const fresh = createPreferences(store, () => "2026-12-05T01:00:00Z");
+  expect(await fresh.get(a)).toMatchObject({ ok: true, preferences: { searchSafeSearch: 0, searchLanguage: "fr" } });
+  expect(await fresh.get(b)).toMatchObject({
+    ok: true,
+    preferences: { searchSafeSearch: 1, searchLanguage: "default" },
+  });
+  expect(records.size).toBe(1);
 });

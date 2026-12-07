@@ -15,15 +15,20 @@ export interface Suggestion {
 }
 
 // A prompt that matches any of these is never sent. A false match only skips one advisory note, so the patterns lean wide.
+// shortcut: a value after a space (`POSTGRES_PASSWORD hunter2`) is not caught, since prose names these variables the
+// same way; catch it if such prompts turn up in the router log.
 const SECRET = new RegExp(
   [
     "-----BEGIN [A-Z ]*PRIVATE KEY-----",
     "\\b(?:sk|pk|ghp|gho|ghs|github_pat|xox[abp]|AKIA|AIza)[-_A-Za-z0-9]{16,}",
     // password: x, PGPASSWORD=x, DB_PASSWORD=x, client_secret=x, API_KEY=x, auth_token: x. No leading \b, so the word
     // may sit at the end of a longer name.
-    "(?:passw(?:or)?d|pwd|secret|token|api[-_]?key|_key)\\s*[:=]\\s*\\S+",
+    "(?:passw(?:or)?d|pwd)[\"']?\\s*[:=]\\s*\\S+",
+    // A named secret needs a value of six characters or more, so "keep the token: short" still routes.
+    "(?:secret|token|api[-_]?key|access[-_]?key|_key)[\"']?\\s*[:=]\\s*[\"']?[^\\s\"']{6,}",
     // Credentials in a URL: postgres://user:pass@host, https://user:pass@host.
-    "\\b[a-z][a-z0-9+.-]*://[^\\s/@:]+:[^\\s/@]+@",
+    "\\b[a-z][a-z0-9+.-]*://[^\\s/@:]*:[^\\s/@]+@",
+    "\\beyJ[\\w-]{8,}\\.[\\w-]{8,}\\.",
     "\\bBearer\\s+[A-Za-z0-9._-]{20,}",
   ].join("|"),
   "i",

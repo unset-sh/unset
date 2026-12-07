@@ -60,7 +60,7 @@ remain responsible for labels, valid HTML, keyboard use and product behaviour.
 Use pinned [Tabler Icons](https://tabler.io/icons) outline drawings, `currentColor`,
 a `0 0 24 24` viewBox, drawn at a 1.75 stroke (`--icon-stroke-width`). Filled drawings are limited to mapped
 state icons. Another service's logo, on a link to that
-service, comes from pinned [Simple Icons](https://simpleicons.org) drawings
+service or alongside factual search-engine attribution, comes from pinned [Simple Icons](https://simpleicons.org) drawings
 (`icons/simple-icons/`): filled in `currentColor` at the same sizes, unaltered,
 following the owner's guidelines where given. Glyphs are 16px inline, 20px action/status, 24px standalone at a
 16px root; pointer targets are separate. Controls use 40px comfortable, 32px

@@ -7,14 +7,114 @@ import type { Person } from "../../domains/profile/people.ts";
 export const MAX_QUERY = 256;
 /** At most this many results come back. */
 export const MAX_RESULTS = 10;
+/** A temporary selection of search sources, using their advertised names. */
+export const MAX_SEARCH_ENGINES = 500;
+export const MAX_SEARCH_ENGINE_NAME = 100;
+export const SEARCH_CATEGORIES = [
+  "web",
+  "images",
+  "videos",
+  "news",
+  "map",
+  "music",
+  "it",
+  "science",
+  "files",
+  "social media",
+  "other",
+] as const;
+export type SearchCategory = (typeof SEARCH_CATEGORIES)[number];
+export const MAX_MEDIA_BYTES = 5 * 1024 * 1024;
+// Native ranges in pinned SearXNG 21ec6283b webadapter.parse_time_range include week (checked 2026-12-05).
+// https://github.com/searxng/searxng/blob/21ec6283b/searx/webadapter.py
+export const SEARCH_FRESHNESS = ["anytime", "day", "week", "month", "year"] as const;
+export type SearchFreshness = (typeof SEARCH_FRESHNESS)[number];
+export type SafeSearch = 0 | 1 | 2;
+export type SearchFilters = {
+  readonly language?: string;
+  readonly freshness?: SearchFreshness;
+  readonly safeSearch?: SafeSearch;
+  readonly engines?: readonly string[];
+};
+/** Shared boundary check; membership in the current category is checked against capabilities by the route. */
+export function isSearchEngineSelection(value: unknown): value is readonly string[] {
+  return (
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.length <= MAX_SEARCH_ENGINES &&
+    value.every(
+      (name: unknown) =>
+        typeof name === "string" &&
+        name.length > 0 &&
+        name.length <= MAX_SEARCH_ENGINE_NAME &&
+        name === name.trim() &&
+        ![...name].some((char) => char === "," || char.charCodeAt(0) <= 31 || char.charCodeAt(0) === 127),
+    ) &&
+    new Set(value).size === value.length
+  );
+}
+
+export type SearchEngine = {
+  readonly name: string;
+  readonly defaultEnabled: boolean;
+  readonly available: boolean;
+  readonly shortcut?: string;
+  readonly paging: boolean;
+  readonly categories: readonly SearchCategory[];
+  readonly languages: readonly string[];
+  readonly language: boolean;
+  readonly freshness: boolean;
+  readonly safeSearch: boolean;
+};
+export type SearchCapabilities = {
+  readonly categories: readonly SearchCategory[];
+  readonly media: boolean;
+  readonly languages: readonly string[];
+  readonly freshness: readonly SearchFreshness[];
+  readonly safeSearch: readonly SafeSearch[];
+  readonly defaultSafeSearch: SafeSearch;
+  readonly engines: readonly SearchEngine[];
+};
+export const NO_SEARCH_CAPABILITIES: SearchCapabilities = {
+  categories: [],
+  media: false,
+  languages: [],
+  freshness: [],
+  safeSearch: [],
+  defaultSafeSearch: 1,
+  engines: [],
+};
+export type SearchCapabilitiesPort = () => Promise<SearchCapabilities>;
+export type SearchMediaPort = (
+  path: string,
+) => Promise<{ ok: true; bytes: Uint8Array; contentType: string } | { ok: false; reason: "unavailable" }>;
 
 /** One result, already checked: an http(s) link, and text cut to the schema's lengths. */
-export type WebResult = { readonly title: string; readonly url: string; readonly snippet: string };
+export type WebResult = {
+  readonly title: string;
+  readonly url: string;
+  readonly snippet: string;
+  readonly engines: readonly string[];
+  readonly author?: string;
+  readonly publishedAt?: string;
+  /** Destinations only: these do not authorize automatic browser loading. */
+  readonly imageUrl?: string;
+  readonly thumbnailUrl?: string;
+  readonly thumbnailProxy?: string;
+  readonly previewProxy?: string;
+  readonly width?: number;
+  readonly height?: number;
+  readonly format?: string;
+  readonly duration?: string;
+};
 
 /** `unavailable`: no answer could be had from the provider (off, down, slow or out of contract). */
 export type WebSearchPort = (
   query: string,
-) => Promise<{ ok: true; results: readonly WebResult[] } | { ok: false; reason: "unavailable" }>;
+  page?: number,
+  category?: SearchCategory,
+  filters?: SearchFilters,
+) => Promise<{ ok: true; results: readonly WebResult[]; partial: boolean } | { ok: false; reason: "unavailable" }>;
 
 /** At most this many people come back from one search. */
 export const MAX_PEOPLE = 24;

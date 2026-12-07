@@ -3,7 +3,7 @@
   audience a whole row to tap, and, folded away under a native <details>, whether their follows and friends get a
   public copy. Both opt-ins start off and stay apart from the audience: choosing an audience never changes them.
   `lists` is null when they could not be read (`listsError` says why); the form then saves the audience alone.
-  Who is in "People I choose" is picked in Settings › Privacy.
+  Who is in "Close friends" is picked in Settings › Privacy.
 -->
 <script lang="ts">
   type Lists = Readonly<{ publicFollows: boolean; publicFriends: boolean }>;
@@ -11,12 +11,16 @@
 
   const CHOICES = [
     { value: "public", label: "Public", hint: "Anyone can see your page." },
-    { value: "followers", label: "Followers", hint: "People who follow you." },
-    { value: "friends", label: "Friends", hint: "People you are friends with." },
+    {
+      value: "followers",
+      label: "Followers",
+      hint: "Your followers, friends and close friends. Anyone can follow you without approval.",
+    },
+    { value: "friends", label: "Friends", hint: "Your accepted friends and the people on your close-friends list." },
     {
       value: "chosen",
-      label: "People I choose",
-      hint: "People you pick, from anywhere on the network, in Settings › Privacy.",
+      label: "Close friends",
+      hint: "People you pick in Settings › Privacy.",
     },
     { value: "only-me", label: "Only me", hint: "Nobody else." },
   ] as const;
@@ -26,17 +30,20 @@
     lists === null
       ? ""
       : lists.publicFollows && lists.publicFriends
-        ? "Follows and friends are public"
+        ? "Public list sharing: follows and friends"
         : lists.publicFollows
-          ? "Follows are public, friends are private"
+          ? "Public list sharing: follows only"
           : lists.publicFriends
-            ? "Friends are public, follows are private"
-            : "Follows and friends are private",
+            ? "Public list sharing: friends only"
+            : "Public list sharing is off",
   );
 </script>
 
 <fieldset class="m-0 grid gap-3 border-0 p-0">
   <legend class="mb-3 text-sm font-medium">Who can see your page</legend>
+  <p class="m-0 text-sm text-muted-foreground">
+    Friends also see what you share with followers. Close friends see both. You always see all your cards.
+  </p>
   {#each CHOICES as choice (choice.value)}
     <label class={row}>
       <input
@@ -64,15 +71,16 @@
     </summary>
     <div class="grid gap-3 px-4 pb-4">
       <p class="m-0 text-sm text-muted-foreground">
-        Each one publishes a public copy of that list. Your page's audience doesn't change them.
+        Choose whether apps may publish a public copy of each list. These settings don't control who can follow you or
+        who can see your page.
       </p>
       <label class="flex min-h-12 cursor-pointer items-center gap-3">
         <input type="checkbox" name="publicFollows" checked={lists.publicFollows} class="size-5 accent-foreground" />
-        Show who I follow publicly
+        Allow my follow list to be published
       </label>
       <label class="flex min-h-12 cursor-pointer items-center gap-3">
         <input type="checkbox" name="publicFriends" checked={lists.publicFriends} class="size-5 accent-foreground" />
-        Show my friends publicly
+        Allow my friend list to be published
       </label>
     </div>
   </details>

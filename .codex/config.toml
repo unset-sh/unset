@@ -393,3 +393,23 @@ enabled = false
 startup_timeout_sec = 60
 tool_timeout_sec = 120
 enabled_tools = ["lint-files"]
+
+[mcp_servers.deepwiki-generation]
+command = "sh"
+args = [
+  "-c",
+  "exec python3 \"$(git rev-parse --show-toplevel)/.agents/tools/run.py\" \"$@\"",
+  "unset-mcp",
+  "deepwiki-generation",
+]
+env_vars = ["SSH_AUTH_SOCK"]
+enabled = false
+startup_timeout_sec = 60
+tool_timeout_sec = 120
+enabled_tools = [
+  "prepare_generation",
+  "start_generation",
+  "generation_status",
+  "cancel_generation",
+  "generation_result",
+]

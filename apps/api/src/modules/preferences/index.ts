@@ -37,7 +37,9 @@ export function preferencesRoutes({ sessions, preferences, authorizer }: Prefere
           description:
             "Read from the caller's `sh.unset.actor.preferences/self` in their private space. No record, or no " +
             "field, means the lexicon's default: anyone may send a friend request, the " +
-            "follower count is shown to the member alone, and follows and friendships stay private.",
+            "follower count is shown to the member alone, and follows and friendships stay private. " +
+            "Search defaults are Web, instance language, Anytime and Moderate. Malformed present SafeSearch values read as Strict. " +
+            "Source overrides start empty; native defaults plus enabled overrides minus disabled overrides determine sources. Disabled overrides take precedence. Search requests can override these defaults without saving them.",
           tags: ["preferences"],
         },
       },
@@ -70,13 +72,14 @@ export function preferencesRoutes({ sessions, preferences, authorizer }: Prefere
           summary: "Change the caller's preferences",
           description:
             "Sets the fields given and keeps the rest, including fields this version does not manage. Answers " +
-            "every preference as stored.",
+            "every normalized preference. Search settings share the private preference record; no search history is stored.",
           tags: ["preferences"],
         },
       },
       async ({ session, body, status }) => {
         const result = await preferences.edit(session.did, body);
         if (result.ok) return result.preferences;
+        if (result.reason === "invalid_request") return status(422, problem(422, "invalid_request"));
         const { reason } = result;
         switch (reason) {
           case "session_ended":

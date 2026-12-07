@@ -23,6 +23,7 @@ PROFILES = {
     "vercel": ["vercel"],
     "openfga": ["openfga-docs"],
     "observability": ["langfuse-project"],
+    "documentation": ["deepwiki-generation"],
 }
 
 

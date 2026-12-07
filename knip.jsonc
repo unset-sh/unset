@@ -62,6 +62,8 @@
         // The code block's highlighter and hook came with the component (#251); no page renders highlighted code yet.
         "src/lib/highlight/highlighter.ts",
         "src/lib/hooks/use-highlighted-code.svelte.ts",
+        // route-table.ts's exhaustive glob reaches dot folders; knip's reading of it does not.
+        "src/routes/.well-known/**/policy.ts",
       ],
       // svelte-check --tsgo loads the TypeScript 7 checker from this package by name. `import type {} from
       // "trusted-types"` (markdown-editor) is the global types in @types/trusted-types, which is listed.

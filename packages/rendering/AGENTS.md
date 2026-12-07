@@ -5,8 +5,6 @@ single rendering path from caller-supplied data. It is not a running service.
 
 ## Task routing
 
-Tool names and profiles refer to [the installed catalog](../../.agents/tools/README.md) and [profile files](../../.agents/tools/profiles/). Use the smallest relevant tool set; optional MCP profiles require client activation and any stated authentication. Run launcher commands from the repository root.
-
 | When                                                                  | Read                                                                               | Tools when needed                                                                                            |
 | --------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
 | Changing public exports, declaration output or package build behavior | [typescript-publish-types](../../.agents/skills/typescript-publish-types/SKILL.md) | Pinned Bun package build/typechecks; Serena research for public type consumers.                              |

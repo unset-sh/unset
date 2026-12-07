@@ -78,6 +78,23 @@ and system on a device that prefers dark), so consumers do not declare it.
 Recipes style documented markup and states. Check the consuming component
 version and markup; CSS does not update copied shadcn source or its behaviour.
 
+For app chrome, put top bars, tab rows and page toolbars on `sidebar` with a
+`border` line toward the content. Do not use `secondary` or `muted` as the chrome
+surface. Search uses the standard Input or InputGroup on its `muted` field fill,
+not `bg-background`.
+
+In segmented controls and two- or three-way view switches, the selected segment
+rises off the `muted` track. Never mark it with `secondary` on `muted`: those
+roles have the same shade in this ladder. Keep a visible selected-state cue and
+check its contrast independently of hover and keyboard focus.
+
+Use `var(--font-weight-light)`, `var(--font-weight-normal)`,
+`var(--font-weight-medium)`, `var(--font-weight-semibold)` and
+`var(--font-weight-bold)` instead of literal weights. Light uses 300/400/500/600/700;
+Dark uses 280/380/480/580/680. Space Grotesk remains the wordmark face at the
+semibold weight. The retained Space Grotesk face declares a 300–700 weight
+range, so the 280 token is below its declared range.
+
 For a renderer or tool:
 
 ```js

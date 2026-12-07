@@ -48,6 +48,61 @@
             "type": "string",
             "format": "datetime",
             "description": "When the record was last written."
+          },
+          "searchCategory": {
+            "type": "string",
+            "maxLength": 32,
+            "knownValues": [
+              "web",
+              "images",
+              "videos",
+              "news",
+              "map",
+              "music",
+              "it",
+              "science",
+              "files",
+              "social media",
+              "other"
+            ],
+            "description": "The default search category. Absent or unknown means web. Availability depends on the configured search instance."
+          },
+          "searchLanguage": {
+            "type": "string",
+            "maxLength": 35,
+            "description": "The default search language tag, or default to use the search instance language. Absent or malformed means default; an unavailable language requires the member to choose another."
+          },
+          "searchFreshness": {
+            "type": "string",
+            "maxLength": 32,
+            "knownValues": ["anytime", "day", "week", "month", "year"],
+            "description": "The default search time range. Absent or unknown means anytime. Engine support varies."
+          },
+          "searchSafeSearch": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2,
+            "description": "Default search filtering: 0 off, 1 moderate, 2 strict. Absent means 1. Readers treat an invalid present value as 2 rather than weakening filtering. Explicit request options override this preference."
+          },
+          "searchEnabledEngines": {
+            "type": "array",
+            "maxLength": 500,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "description": "Canonical search engine names enabled in addition to the search instance's defaults. Absent or empty adds no overrides. Only engines available from the instance may be selected. A name also listed in searchDisabledEngines remains disabled."
+          },
+          "searchDisabledEngines": {
+            "type": "array",
+            "maxLength": 500,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "description": "Canonical search engine names disabled from the search instance's defaults. Absent or empty adds no overrides. A disabled name takes precedence over the same name in searchEnabledEngines."
           }
         }
       }

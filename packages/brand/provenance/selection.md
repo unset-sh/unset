@@ -12,6 +12,16 @@ Artwork was explicitly excluded. Values and recipes were developed and visually
 reviewed in a local gallery; they are now authored here. This record does not
 represent a new byte-for-byte design-sheet export.
 
+On 2026-12-02 the owner supplied the design-system polish rules from the Claude
+artifact `HfMwkcbTYEkZX2mAaP85d6` (version `1796248451-3b81`) and authorised their
+use in the app. The supplied values establish the theme-specific weight ladder,
+5px/10px corner roles, 1.75 outline stroke, Light warning `#986107`, and the
+pressed-state, text-selection, description-measure and app-chrome rules. These
+are authored changes here, not a byte-for-byte artifact import. The artifact's
+unsupplied graphite and chart values have not been guessed or synchronised.
+Pacific focus, selection and caret reuse the existing semantic link colours;
+they do not claim to reproduce an unavailable revised palette.
+
 Several source IDs in the contract refer here because the initial review used
 separate direction, colour, typography and component studies. Those historical
 experiments are not package inputs. The current contract is the authoritative

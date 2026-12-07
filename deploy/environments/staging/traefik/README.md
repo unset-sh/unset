@@ -23,18 +23,20 @@ Mount the token read-only as `/run/secrets/desec_token`, readable by UID 65534. 
 through lego's [file-aware environment reader](https://github.com/go-acme/lego/blob/v5.7.0/platform/env/env.go).
 Do not set `DESEC_TOKEN` to a value or enable DNS client debug logging.
 
-Set `ACME_EMAIL` to the owner's real registration contact and `ACME_STORAGE_DIR` to an absolute host path outside
-the checkout. Before starting Traefik, Alex prepares that directory with owner `65534:65534` and mode `0700`,
-and an initially empty `acme.json` inside it with the same owner and mode `0600`. Never truncate an existing
-file. Traefik writes the ACME account, certificates and private keys there; keep this state across container
+Set `ACME_EMAIL` to the owner's real registration contact. Staging mounts its existing
+`/var/lib/unset-staging/acme-production-20261203` directory through a concrete Compose path because
+Coolify rejects environment-variable expressions in bind sources. `ACME_STORAGE_DIR` does not override
+this path. Retain the directory with owner `65534:65534` and mode `0700`, and its existing `acme.json`
+with the same owner and mode `0600`. Never truncate that file or recreate it when adopting Coolify.
+Traefik writes the ACME account, certificates and private keys there; keep this state across container
 recreation and include it in restricted backups. Traefik remains read-only except for this mount. Run one
 Traefik instance against it; the JSON store must not be shared between instances.
 
-For the first issuance test, set `ACME_CA_SERVER=https://acme-staging-v02.api.letsencrypt.org/directory` and use
-a separate `ACME_STORAGE_DIR`. Let's Encrypt's test certificate is not publicly trusted. After confirming the
-challenge succeeds, stop Traefik, select fresh production storage, and restore
-`ACME_CA_SERVER=https://acme-v02.api.letsencrypt.org/directory`. Keep verification enabled throughout; a test
-certificate must not be accepted by the production Pangolin route. The
+Keep `ACME_CA_SERVER=https://acme-v02.api.letsencrypt.org/directory` for this existing certificate state.
+A separate first-issuance test needs an isolated deployment with a different concrete storage path and
+`ACME_CA_SERVER=https://acme-staging-v02.api.letsencrypt.org/directory`; changing an environment variable
+cannot select separate storage. Let's Encrypt's test certificate is not publicly trusted. Keep verification
+enabled throughout; a test certificate must not be accepted by the production Pangolin route. The
 [Traefik ACME reference](https://doc.traefik.io/traefik/v3.7/reference/install-configuration/tls/certificate-resolvers/acme/)
 describes resolver configuration and renewal. Do not repeatedly delete state to retry issuance.
 

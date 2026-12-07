@@ -87,6 +87,8 @@ Unset is early. The repository holds a working first slice:
   Better Auth session, and sign-out ends that browser's session.
 - **A profile** the member edits, written as an `sh.unset.actor.profile` record to their own PDS.
 - **Privacy settings** and a health endpoint for each process.
+- **Account security:** register, list, rename and remove passkeys; list signed-in browser sessions and revoke
+  another session. Passkeys do not yet replace AT Protocol sign-in.
 - **The app shell**, appearance settings and a keyboard command palette for navigation, theme changes and sign-out.
   Content and web search are not built yet.
 - **Authorisation** through OpenFGA: every check goes through `may()` in `packages/authz`, which refuses when
@@ -124,10 +126,9 @@ until Alex archives them.
 - [deploy/](deploy/README.md): how the stack runs, by service and by environment.
 - [Running the web process](apps/web/docs/site/running.md) and
   [how the server's routes answer](apps/api/docs/api-conventions.md).
-- [CLAUDE.md](CLAUDE.md): the rules for working here. Four folders keep their own `CLAUDE.md`: `apps/api`,
-  `apps/web`, `packages/brand` and `packages/rendering`. `packages/authz`, `packages/card-grid` and `packages/db`
-  keep their commands in `package.json`; `packages/lex` keeps them in [its README](packages/lex/README.md)
-  and `package.json`. [deploy/README.md](deploy/README.md) has the commands for `deploy`.
+- [AGENTS.md](AGENTS.md): shared repository instructions and links to each folder's scoped guidance.
+  Each `CLAUDE.md`, including the [root file](CLAUDE.md), imports its adjacent `AGENTS.md`.
+  Workspace commands live in each `package.json`; [deploy/README.md](deploy/README.md) has deployment commands.
 - The [map of every unset.sh repository](https://github.com/unset-sh/.github/blob/main/MAP.md).
 
 ## Working here

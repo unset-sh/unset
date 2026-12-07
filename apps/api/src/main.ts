@@ -1,13 +1,10 @@
 // The backend process's composition root: load the configuration (refusing to start on a missing or invalid key),
 // build each dependency once, and hand them to the server. Nothing else constructs a dependency.
-import { createIdentityNetwork } from "./adapters/atproto/identity-network.ts";
+import { AsyncLocalStorage } from "node:async_hooks";
+import type { CardRepo } from "./domains/profile/card-repo.ts";
 import { createGrant } from "./adapters/atproto/oauth/grant.ts";
-import type { SavedSession, SavedState } from "./adapters/atproto/oauth/oauth-client.ts";
-import { createOAuthClient } from "./adapters/atproto/oauth/oauth-client.ts";
-import { createSignInLock } from "./adapters/atproto/oauth/sign-in-lock.ts";
 import { createPictureUpload, createWebpUpload } from "./adapters/atproto/pds/blob-upload.ts";
 import { createEmailCheck } from "./adapters/atproto/pds/email-check.ts";
-import { createPdsCall } from "./adapters/atproto/pds/pds-call.ts";
 import { createCardRepo } from "./adapters/atproto/pds/card-repo.ts";
 import {
   createChatKeyCopies,
@@ -27,7 +24,7 @@ import { createAudiencePages } from "./adapters/atproto/audience-pages.ts";
 import { createGraph, INBOX } from "./domains/graph/graph.ts";
 import { notify } from "./domains/notifications/notifications.ts";
 import { createMemberEmail, createMemberUser } from "./adapters/auth/member-user.ts";
-import { AUDIENCE_SPACES, publishAudience } from "./domains/profile/audience.ts";
+import { AUDIENCE_SPACES, publishAudience, withdrawAudience } from "./domains/profile/audience.ts";
 import { createPageStore } from "./adapters/atproto/pds/page-store.ts";
 import { createProfileStore } from "./adapters/atproto/pds/profile-store.ts";
 import { createPublicImages } from "./adapters/atproto/public-image.ts";
@@ -65,18 +62,13 @@ import {
   createEraseAtDoor,
 } from "./adapters/chat-door/index.ts";
 import { drawAvatar } from "./adapters/avatar/draw.ts";
-import { atproto, createNetGuard, guardedFetch, internalPolicy, libraryFetch } from "./adapters/egress/index.ts";
+import { atproto, guardedFetch, internalPolicy, libraryFetch } from "./adapters/egress/index.ts";
 import { createMediaBucket } from "./adapters/media-bucket/index.ts";
 import { createImageConverter } from "./adapters/image-worker/index.ts";
 import { createOpenFgaAuthz } from "./adapters/openfga/index.ts";
 import { connectionOf } from "./adapters/postgres/config.ts";
 import { ping } from "@unset-sh/db";
-import { createRequestLock, LockNamespace, withAdvisoryLock } from "./adapters/postgres/lock.ts";
-import {
-  createOAuthSessionStore,
-  createOAuthStateStore,
-  oauthSessionExists,
-} from "./adapters/postgres/oauth-stores.ts";
+import { LockNamespace, withAdvisoryLock } from "./adapters/postgres/lock.ts";
 import { createLiveSessions } from "./adapters/auth/live-sessions.ts";
 import {
   createChatAccountStore,
@@ -90,33 +82,40 @@ import { createDiscoverabilityStore } from "./adapters/postgres/discoverability-
 import { createMemberRows } from "./adapters/postgres/member-rows.ts";
 import { createNotificationStore } from "./adapters/postgres/notification-store.ts";
 import { createPool } from "./adapters/postgres/pool.ts";
-import { createSealer } from "@unset-sh/seal";
-import { createWebSearch } from "./adapters/searxng/index.ts";
+import {
+  createWebSearch,
+  createSearchCapabilities,
+  createSearchMedia,
+  SEARCH_MEDIA_TYPES,
+} from "./adapters/searxng/index.ts";
 import { createSmtpMailer, parseSmtpUrl } from "./adapters/mail/index.ts";
 import { createCheckVerdicts, createDraftStore } from "./adapters/valkey/image-drafts.ts";
-import { backendConfig, oauthRedirectUri } from "./config.ts";
+import { backendConfig } from "./config.ts";
 import { checkedRead } from "./domains/image/served.ts";
 import { eraseMember } from "./domains/account/erasure.ts";
 import { createChatAccountLifecycle } from "./domains/chat/lifecycle.ts";
 import { createDeleteChatMedia } from "./domains/chat/media.ts";
 import { createImageUploads, skipCheckForTestAccounts, uploadsAllowed } from "./domains/image/upload.ts";
 import { MAX_FILE_BYTES } from "./domains/image/image.ts";
-import {
-  createDidResolver,
-  createHandleVerifier,
-  type Did,
-  parseHandle,
-  resolveHandle,
-} from "./domains/identity/index.ts";
+import { createHandleVerifier, type Did, parseHandle, resolveHandle } from "./domains/identity/index.ts";
 import { createDiscoverability } from "./domains/profile/discoverability.ts";
 import { createProfiles, createProfileVisibility } from "./domains/profile/operations.ts";
 import { chatNoticeMail, createChat } from "./modules/chat/service.ts";
 import { createChatAccountMaker, createChatBlocks, type Localpart } from "./domains/chat/account.ts";
 import { createSessionEnds, endingChatDevices } from "./domains/chat/session-end.ts";
 import { createNotifications } from "./modules/notifications/service.ts";
-import { MAX_PEOPLE, type PeopleSearchPort, type WebSearchPort } from "./modules/search/service.ts";
+import {
+  MAX_PEOPLE,
+  MAX_MEDIA_BYTES,
+  NO_SEARCH_CAPABILITIES,
+  type PeopleSearchPort,
+  type SearchCapabilitiesPort,
+  type SearchMediaPort,
+  type WebSearchPort,
+} from "./modules/search/service.ts";
 import { personOf } from "./domains/profile/people.ts";
 import { serve } from "./server/serve.ts";
+import { createAtprotoRuntime } from "./server/atproto-runtime.ts";
 import { startCleanup } from "./server/cleanup.ts";
 import { bootOrExit, ConfigError, exitOnConfigError } from "@unset-sh/server-kit";
 import { createLogger } from "./shared/log/index.ts";
@@ -142,6 +141,13 @@ const lockPool = createPool({
   max: config.LOCK_POOL_MAX,
   connectTimeoutS: config.PG_CONNECT_TIMEOUT_S,
 });
+// Graph operations may restore OAuth while holding their relationship lock; use a separate bounded pool.
+const graphLockPool = createPool({
+  connection,
+  service: "graph-lock",
+  max: 2,
+  connectTimeoutS: config.PG_CONNECT_TIMEOUT_S,
+});
 const authDatabase = createAuthDatabase({
   connection: { ...connection, username: config.PG_AUTH_USER, password: config.PG_AUTH_PASSWORD.reveal() },
   max: config.PG_AUTH_POOL_MAX,
@@ -149,42 +155,18 @@ const authDatabase = createAuthDatabase({
   log,
 });
 
-const sealer = createSealer(config.SEAL_KEYRING);
-const guard = createNetGuard({
-  internalHosts: config.INTERNAL_HOSTS,
-  allowLoopback: false,
-  commit: config.UNSET_COMMIT,
-});
-const plcUrl = new URL(config.PLC_URL);
-const network = createIdentityNetwork({
+const {
   guard,
   plcUrl,
-  internalHosts: config.INTERNAL_HOSTS,
-  httpTimeoutMs: config.IDENTITY_HTTP_TIMEOUT_MS,
-  dnsTimeoutMs: config.IDENTITY_DNS_TIMEOUT_MS,
-});
-const resolveDid = createDidResolver({
-  network,
-  plcUrl,
-  cacheTtlS: config.DID_DOC_CACHE_TTL_S,
-  cacheMax: config.DID_DOC_CACHE_MAX,
-});
-const sessionStore = createOAuthSessionStore<SavedSession>({ pool, sealer, log });
-const stateStore = createOAuthStateStore<SavedState>({ pool, sealer, log });
-// The library reaches the token sets and its lock through the sign-in lock, so a sign-in replaces an account's token
-// set in place and a last sign-out cannot race it (sign-in-lock.ts).
-const signInLock = createSignInLock({ store: sessionStore, lock: createRequestLock({ pool: lockPool, log }) });
-const { client, metadata: oauthClientMetadata } = await createOAuthClient({
-  redirectUri: oauthRedirectUri(config.WEB_ORIGIN),
-  ...(config.ATPROTO_OAUTH_KEYSET ? { signingKeyset: config.ATPROTO_OAUTH_KEYSET } : {}),
-  stateStore,
-  sessionStore: signInLock.tokenSets,
-  requestLock: signInLock.requestLock,
-  fetch: libraryFetch(guard),
   network,
   resolveDid,
-  log,
-}).catch(exitOnConfigError);
+  sessionStore,
+  stateStore,
+  signInLock,
+  client,
+  oauthClientMetadata,
+  pdsCall,
+} = await createAtprotoRuntime(config, pool, lockPool, log).catch(exitOnConfigError);
 const grant = createGrant({
   client,
   dropTokenSet: (did) => sessionStore.del(did),
@@ -231,14 +213,6 @@ const auth = createAuth({
   log,
 });
 
-// Every call to a member's PDS restores their OAuth session here (pds-call.ts). A grant found dead is deleted, and
-// the sessions on it with it (migration 0006).
-const { pdsCall } = createPdsCall({
-  client,
-  endSessions: (did) => sessionStore.del(did),
-  tokenSetRemains: (did) => oauthSessionExists(pool, did),
-  log,
-});
 const handles = createHandleVerifier({
   network,
   resolveDid,
@@ -384,6 +358,28 @@ const searchWeb: WebSearchPort =
           accept: ["application/json"],
         }),
       });
+const searchCapabilities: SearchCapabilitiesPort =
+  searxng === undefined
+    ? async () => NO_SEARCH_CAPABILITIES
+    : createSearchCapabilities({
+        origin: searxng,
+        fetch: guardedFetch(guard, internalPolicy("searxng", [searxng]), {
+          timeoutMs: 5000,
+          maxBytes: 1024 * 1024,
+          accept: ["application/json"],
+        }),
+      });
+const searchMedia: SearchMediaPort =
+  searxng === undefined
+    ? async () => ({ ok: false, reason: "unavailable" })
+    : createSearchMedia({
+        origin: searxng,
+        fetch: guardedFetch(guard, internalPolicy("searxng", [searxng]), {
+          timeoutMs: 5000,
+          maxBytes: MAX_MEDIA_BYTES,
+          accept: SEARCH_MEDIA_TYPES,
+        }),
+      });
 // Chat: the homeserver and both keys are configured together or not at all (config.ts); the count is the door's,
 // signed with the ticket key, and without its URL or that key, or past 300 ms (adapters/chat-door), it is null.
 const { CHAT_SERVER_URL: chatServerUrl, CHAT_TICKET_SIGNING_KEY: ticketKey, CHAT_DOOR_PUBLIC_KEY: doorKey } = config;
@@ -394,20 +390,50 @@ const publicProfiles = createPublicProfiles({
   dnsTimeoutMs: config.IDENTITY_DNS_TIMEOUT_MS,
   index: appview,
 });
-/** Copies the member's cards for followers, friends or the people chosen into those spaces (domains/profile/audience.ts). */
+// The database lock serializes app writers. Losing it stops subsequent replica/source writes; a PDS request
+// already in flight cannot be fenced because space.applyWrites has no server-side compare-and-swap.
+const pageLease = new AsyncLocalStorage<{ active: boolean }>();
+const guardedPageRepo = (repo: CardRepo): CardRepo => ({
+  ...repo,
+  uploadPicture: (...args) =>
+    pageLease.getStore()?.active === false
+      ? Promise.resolve({ ok: false, failure: "pds_unreachable" })
+      : repo.uploadPicture(...args),
+  applyWrites: (...args) =>
+    pageLease.getStore()?.active === false
+      ? Promise.resolve({ ok: false, failure: "pds_unreachable" })
+      : repo.applyWrites(...args),
+});
+const audienceStores = {
+  followers: guardedPageRepo(createSpaceCardRepo(pdsCall, AUDIENCE_SPACES.followers)),
+  friends: guardedPageRepo(createSpaceCardRepo(pdsCall, AUDIENCE_SPACES.friends)),
+  chosen: guardedPageRepo(createSpaceCardRepo(pdsCall, AUDIENCE_SPACES.chosen)),
+};
+const runPageMutation = <T>(did: Did, operation: () => Promise<T>) => {
+  const lease = { active: true };
+  return pageLease.run(lease, () =>
+    withAdvisoryLock({ pool: lockPool, log }, LockNamespace.pageAudience, did, operation, {
+      keepAlive: true,
+      onLost: () => {
+        lease.active = false;
+      },
+    }),
+  );
+};
+/** Caller holds the same owner lock for a source mutation or sign-in backfill. */
 const publishAudiences = async (did: Did): Promise<boolean> => {
   const level = await pages.get(did);
   if (!level.ok) return false;
   const published = await publishAudience(did, level.visibility, {
     private: createSpaceCardRepo(pdsCall),
-    audiences: {
-      followers: createSpaceCardRepo(pdsCall, AUDIENCE_SPACES.followers),
-      friends: createSpaceCardRepo(pdsCall, AUDIENCE_SPACES.friends),
-      chosen: createSpaceCardRepo(pdsCall, AUDIENCE_SPACES.chosen),
+    audiences: audienceStores,
+    currentVisibility: async () => {
+      const current = await pages.get(did);
+      return current.ok ? current.visibility : null;
     },
   });
   if (!published) log.warn("page.audience_unpublished");
-  return published;
+  return published && pageLease.getStore()?.active !== false;
 };
 // Follows, friendships and requests over the members' own spaces; the space host decides who reads what.
 const memberUser = createMemberUser(authDatabase);
@@ -418,6 +444,8 @@ const memberPreferences = createPreferences(createPrivateRecord(pdsCall, PREFERE
   new Date().toISOString(),
 );
 const graph = createGraph({
+  serialize: (did, fn) =>
+    withAdvisoryLock({ pool: graphLockPool, log }, LockNamespace.graph, did, fn, { keepAlive: true }),
   own: createPrivateRecords(pdsCall),
   foreign: createForeignSpaceWrites(pdsCall),
   members: memberLists,
@@ -647,7 +675,7 @@ serve(
             // and the next sign-in or their first visit to Notifications makes it if this fails.
             void memberLists.ensure(viewer.did, INBOX).catch(() => undefined);
             // A page for an audience made before pages were copied to its space gets copied now; not awaited.
-            void publishAudiences(viewer.did).catch(() => undefined);
+            void runPageMutation(viewer.did, () => publishAudiences(viewer.did)).catch(() => undefined);
             await notifications.recordSignIn(viewer, userAgent);
           }
         } catch {
@@ -661,19 +689,39 @@ serve(
     confirmations,
     accounts,
     clearRecords: createMemberRecordsCleanup(pdsCall),
-    profiles,
+    profiles: {
+      ...profiles,
+      edit: (...args) =>
+        pageLease.getStore()?.active === false
+          ? Promise.resolve({ ok: false, reason: "pds_unreachable" })
+          : profiles.edit(...args),
+    },
     publicProfiles,
     members: createMembers(pool),
     graph,
     audiencePages: createAudiencePages(spaceReader),
-    audiences: { publish: publishAudiences },
+    audiences: {
+      publish: publishAudiences,
+      withdraw: async (did) => {
+        const withdrawn = await withdrawAudience(did, audienceStores);
+        return withdrawn && pageLease.getStore()?.active !== false;
+      },
+      run: runPageMutation,
+    },
     preferences: memberPreferences,
     privatePages: createPrivatePages(pdsCall),
     privateImages: createPrivateImages(pdsCall),
-    pages,
+    pages: {
+      ...pages,
+      sync: (did) => (pageLease.getStore()?.active === false ? Promise.resolve(false) : pages.sync(did)),
+      set: (did, visibility) =>
+        pageLease.getStore()?.active === false
+          ? Promise.resolve({ ok: false, reason: "pds_unreachable" })
+          : pages.set(did, visibility),
+    },
     discoverability,
-    cards: createCardRepo(pdsCall),
-    privateCards: createSpaceCardRepo(pdsCall),
+    cards: guardedPageRepo(createCardRepo(pdsCall)),
+    privateCards: guardedPageRepo(createSpaceCardRepo(pdsCall)),
     images,
     libraryImages: {
       // Ozone labels the record that holds a picture: the library image, or the profile that holds the avatar.
@@ -692,6 +740,8 @@ serve(
     },
     notifications,
     searchWeb,
+    searchCapabilities,
+    searchMedia,
     searchPeople,
     report:
       config.MODERATION_SERVICE_DID === undefined

@@ -7,6 +7,7 @@ import { request as httpRequest } from "node:http";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { policy as searchSettingsPolicy } from "./routes/(app)/settings/search/policy.ts";
 
 const WEB = join(import.meta.dirname, "..");
 const HOST = "unset.test";
@@ -33,7 +34,10 @@ function freePort(): Promise<number> {
 }
 
 /** One request over loopback, with the Host and headers given exactly (fetch would set its own Host). */
-function call(path: string, options: { method?: string; host?: string | null; headers?: Record<string, string> } = {}) {
+function call(
+  path: string,
+  options: { method?: string; host?: string | null; headers?: Record<string, string>; body?: string } = {},
+) {
   const headers: Record<string, string> = { "x-forwarded-for": clientAddress(), ...options.headers };
   if (options.host !== null) headers.host = options.host ?? HOST;
   return new Promise<Answer>((done, fail) => {
@@ -49,7 +53,7 @@ function call(path: string, options: { method?: string; host?: string | null; he
       },
     );
     req.once("error", fail);
-    req.end();
+    req.end(options.body);
   });
 }
 
@@ -221,6 +225,13 @@ describe("csp", () => {
     expect(answer.headers["content-security-policy"]).toBe("default-src 'none'; frame-ancestors 'none'");
     expect(answer.headers["x-content-type-options"]).toBe("nosniff");
   });
+
+  // Reaching the dot folder's route at all (not a 500 for a route with no policy) is what this checks.
+  test("without_chat_the_related_origins_file_is_not_found_under_the_static_policy", async () => {
+    const answer = await call("/.well-known/webauthn");
+    expect(answer.status).toBe(404);
+    expect(answer.headers["content-security-policy"]).toBe("default-src 'none'; frame-ancestors 'none'");
+  });
 });
 
 describe("the welcome page", () => {
@@ -308,6 +319,44 @@ describe("requests", () => {
     });
     expect(answer.status).toBe(405);
     expect(answer.headers.allow).toBe("GET, HEAD");
+  });
+
+  test("only_search_settings_accepts_the_bounded_full_catalog_form", async () => {
+    const fields = new URLSearchParams({
+      category: "web",
+      language: "default",
+      freshness: "anytime",
+      safeSearch: "1",
+      sourcesPresent: "1",
+    });
+    for (let index = 0; index < 500; index++)
+      fields.append("enabledSources", `src${String(index).padStart(3, "0")}${"界".repeat(94)}`);
+    for (let index = 0; index < 1000; index++)
+      fields.append("removeUnavailable", `old${String(index).padStart(4, "0")}${"界".repeat(93)}`);
+    const body = fields.toString();
+    const length = Buffer.byteLength(body);
+    expect(length).toBeGreaterThan(1024 * 1024);
+    expect(length).toBeLessThan(searchSettingsPolicy.maxBody ?? 0);
+    const headers = {
+      origin: ORIGIN,
+      accept: "text/html",
+      connection: "close",
+      "content-type": "application/x-www-form-urlencoded",
+      "content-length": String(length),
+    };
+    // Reaching the sign-in gate proves the real built route accepted this declared form size before authentication.
+    const accepted = await call("/settings/search?/save", { method: "POST", headers, body });
+    expect(accepted.status).toBe(303);
+    expect(accepted.headers.location).toBe("/login");
+    expect(
+      (
+        await call("/settings/search?/save", {
+          method: "POST",
+          headers: { ...headers, "content-length": String((searchSettingsPolicy.maxBody ?? 0) + 1) },
+        })
+      ).status,
+    ).toBe(413);
+    expect((await call("/settings/privacy", { method: "POST", headers })).status).toBe(413);
   });
 
   test("a_form_post_from_another_origin_is_refused_before_the_hook", async () => {

@@ -18,7 +18,19 @@ export function testCertificate(): { key: string; cert: string } {
     const san = TEST_HOSTS.map((host) => `DNS:${host}`).join(",");
     const run = spawnSync(
       "openssl",
-      ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-days", "1"]
+      [
+        "req",
+        "-x509",
+        "-newkey",
+        "ec",
+        "-pkeyopt",
+        "ec_paramgen_curve:P-256",
+        "-pkeyopt",
+        "ec_param_enc:named_curve",
+        "-nodes",
+        "-days",
+        "1",
+      ]
         .concat(["-subj", "/CN=unset test", "-addext", `subjectAltName=${san}`])
         .concat(["-keyout", join(dir, "key.pem"), "-out", join(dir, "cert.pem")]),
       { encoding: "utf8" },

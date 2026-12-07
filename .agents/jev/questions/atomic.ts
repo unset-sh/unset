@@ -66,7 +66,7 @@ export const FEATURES: readonly Feature[] = [
     id: "git",
     yes: "Does the task open, update, merge or clean up a pull request, a branch or a commit?",
     no: "The task does not handle pull requests, branches or commits.",
-    roles: ["git-engineer"],
+    roles: ["git-engineer", "pr-shepherd"],
   },
   {
     id: "brand",
@@ -117,6 +117,36 @@ export const FEATURES: readonly Feature[] = [
     roles: ["mobile-security-reviewer"],
   },
   // Judgments that shape the tier and the "no specialist" case. No role belongs to them.
+  {
+    id: "web_server",
+    yes: "Does the task change SvelteKit server code in the web app, such as a load function, a form action, a hook, a cookie or session, a redirect, or the code that calls the API?",
+    no: "The task only changes how a component looks or behaves in the browser, or the API server itself.",
+    roles: ["web-engineer"],
+  },
+  {
+    id: "tests",
+    yes: "Does the task ask mainly for tests to be written, fixed or made reliable, such as unit, integration or end-to-end browser tests?",
+    no: "The task changes product behaviour; tests that come with that change are part of it.",
+    roles: ["test-engineer", "e2e-engineer"],
+  },
+  {
+    id: "docs",
+    yes: "Does the task change documentation for people, such as a README, a guide, a docs page or the docs site?",
+    no: "The task does not change documentation for people. Guidance for AI agents is not documentation for people.",
+    roles: ["documentation-engineer"],
+  },
+  {
+    id: "page_design",
+    yes: "Does the task ask for a page or flow to be designed, or for a UX or accessibility review of a screen, before or without building it?",
+    no: "The task builds or fixes the page itself, or only changes shared design tokens.",
+    roles: ["web-designer"],
+  },
+  {
+    id: "code_review",
+    yes: "Does the task ask for a review of a pull request or a diff against the repository's rules?",
+    no: "The task asks for code to be written or changed, or for a security-only assessment.",
+    roles: ["code-reviewer"],
+  },
   {
     id: "question",
     yes: "Is the task only a question about the repository, its commands or its rules, with nothing to change?",

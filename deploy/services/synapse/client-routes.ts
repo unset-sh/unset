@@ -30,6 +30,7 @@ export const allowed = (method: string, path: string): boolean =>
 export const GENERATED = [
   { file: "deploy/environments/local/traefik/chat-matrix.yaml", host: null },
   { file: "deploy/environments/chatbrowser/traefik/matrix.yaml", host: "local.unset.cc" },
+  { file: "deploy/environments/staging/traefik/chat-matrix.yaml", host: "staging.unset.cc" },
 ] as const;
 
 /** One router per entry, and the one Synapse service: the whole file. */

@@ -13,7 +13,17 @@ export function testPki(prefix: string) {
   }
 
   function ca(name: string) {
-    openssl("genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-256", "-out", `${name}.key`);
+    openssl(
+      "genpkey",
+      "-algorithm",
+      "EC",
+      "-pkeyopt",
+      "ec_paramgen_curve:P-256",
+      "-pkeyopt",
+      "ec_param_enc:named_curve",
+      "-out",
+      `${name}.key`,
+    );
     openssl(
       "req",
       "-x509",
@@ -34,7 +44,17 @@ export function testPki(prefix: string) {
   }
 
   function leaf(name: string, signer: string, extensions: string) {
-    openssl("genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-256", "-out", `${name}.key`);
+    openssl(
+      "genpkey",
+      "-algorithm",
+      "EC",
+      "-pkeyopt",
+      "ec_paramgen_curve:P-256",
+      "-pkeyopt",
+      "ec_param_enc:named_curve",
+      "-out",
+      `${name}.key`,
+    );
     openssl("req", "-new", "-key", `${name}.key`, "-subj", `/CN=${name}`, "-out", `${name}.csr`);
     writeFileSync(join(dir, `${name}.ext`), extensions);
     openssl(

@@ -1,14 +1,117 @@
-// GET /search?q=: web results for a member, drawn on the server, so the page works with no script.
+// Route loading owns request identity; no second browser fetch is needed.
+import { redirect } from "@sveltejs/kit";
+import { resolve } from "$app/paths";
+import { effectiveSearchSources } from "#lib/search-sources.ts";
 import { messageOf } from "#lib/errors/index.ts";
-import { queryOf, searchWeb } from "#lib/server/search.ts";
+import { isSearchCategory, NEUTRAL_SEARCH_FILTERS, searchParams } from "#lib/search.ts";
+import type { SearchCategory, SearchCapabilities } from "#lib/search.ts";
+import {
+  categoryOf,
+  pageOf,
+  queryOf,
+  filtersOf,
+  searchCapabilities,
+  searchPreferences,
+  searchPreferencesMessage,
+  searchWeb,
+} from "#lib/server/search.ts";
 import type { PageServerLoad } from "./$types";
 
+// These are SearXNG-signed /image paths validated by API, not arbitrary fetch URLs.
+const mediaPath = (path: string) => `${resolve("/(app)/search/media")}?${new URLSearchParams({ path })}`;
+
 export const load: PageServerLoad = async ({ url, locals, cookies }) => {
-  const query = queryOf(url);
-  // The policy requires a session, so the gate sent a visitor to sign in already.
-  if (query === null || locals.member === undefined) return { query: "", results: null, error: null };
-  const found = await searchWeb(locals.member, locals.deadline, cookies, query);
-  return found.ok
-    ? { query, results: found.results, error: null }
-    : { query, results: null, error: messageOf(found.code) };
+  const query = queryOf(url) ?? "";
+  const page = pageOf(url);
+  let category = categoryOf(url);
+  const state = {
+    query,
+    searchReady: false,
+    page,
+    category,
+    unavailableCategory: false,
+    partial: false,
+    searchCategories: [] as SearchCategory[],
+    mediaAvailable: false,
+    filters: { ...NEUTRAL_SEARCH_FILTERS },
+    filterCapabilities: null as SearchCapabilities | null,
+    filterError: null as string | null,
+    defaultEngines: [] as string[],
+    savedFilters: { ...NEUTRAL_SEARCH_FILTERS },
+  };
+  if (locals.member === undefined) return { ...state, results: null, error: null };
+  const preferences = await searchPreferences(locals.member, locals.deadline, cookies);
+  if (!preferences.ok)
+    return {
+      ...state,
+      results: null,
+      error: searchPreferencesMessage(preferences.code),
+    };
+  const effectiveUrl = new URL(url);
+  const saved = preferences.preferences;
+  for (const [name, value] of Object.entries({
+    category: saved.searchCategory,
+    language: saved.searchLanguage,
+    freshness: saved.searchFreshness,
+    safeSearch: String(saved.searchSafeSearch),
+  })) {
+    if (!effectiveUrl.searchParams.has(name)) effectiveUrl.searchParams.set(name, value);
+  }
+  category = categoryOf(effectiveUrl);
+  const capabilities = await searchCapabilities(locals.member, locals.deadline, cookies);
+  if (!capabilities.ok) return { ...state, results: null, error: messageOf(capabilities.code) };
+  const defaultEngines = effectiveSearchSources(capabilities, saved).filter((name) =>
+    capabilities.engines.some(
+      (engine) => engine.name === name && isSearchCategory(category) && engine.categories.includes(category),
+    ),
+  );
+  if (!effectiveUrl.searchParams.has("engines")) {
+    if (defaultEngines.length === 0) effectiveUrl.searchParams.append("engines", "");
+    else for (const name of defaultEngines) effectiveUrl.searchParams.append("engines", name);
+  }
+  const available = {
+    ...state,
+    category,
+    searchCategories: capabilities.categories,
+    mediaAvailable: capabilities.media,
+    filterCapabilities: capabilities,
+    defaultEngines,
+    savedFilters: {
+      language: saved.searchLanguage,
+      freshness: saved.searchFreshness,
+      safeSearch: saved.searchSafeSearch,
+    },
+  };
+  if (capabilities.categories.length === 0)
+    return { ...available, results: null, error: messageOf("search.unavailable") };
+  if (!isSearchCategory(category) || !capabilities.categories.includes(category)) {
+    return {
+      ...available,
+      filters: filtersOf(effectiveUrl, capabilities).filters,
+      unavailableCategory: true,
+      results: null,
+      error: null,
+    };
+  }
+  const parsed = filtersOf(effectiveUrl, capabilities, category);
+  if (!parsed.ok)
+    return { ...available, filters: parsed.filters, filterError: parsed.message, results: null, error: null };
+  const filtered = { ...available, searchReady: true, filters: parsed.filters };
+  if (query === "") return { ...filtered, results: null, error: null };
+  if (["category", "page", "language", "freshness", "safeSearch"].some((name) => !url.searchParams.has(name))) {
+    redirect(307, `${resolve("/(app)/search")}?${searchParams(query, category, page, parsed.filters)}`);
+  }
+  const found = await searchWeb(locals.member, locals.deadline, cookies, query, page, category, parsed.filters);
+  if (!found.ok) return { ...filtered, results: null, error: messageOf(found.code) };
+  return {
+    ...filtered,
+    results: found.results.map(({ thumbnailProxy, previewProxy, ...result }, index) => ({
+      ...result,
+      id: `${index}:${result.url}:${result.imageUrl ?? ""}`,
+      ...(!capabilities.media || thumbnailProxy === undefined ? {} : { thumbnailPath: mediaPath(thumbnailProxy) }),
+      ...(!capabilities.media || previewProxy === undefined ? {} : { previewPath: mediaPath(previewProxy) }),
+    })),
+    partial: found.partial,
+    error: null,
+  };
 };

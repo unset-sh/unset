@@ -2656,7 +2656,7 @@
       "id": "icons.family",
       "kind": "authoring-rule",
       "status": "selected",
-      "text": "Use the pinned Tabler outline family, currentColor and a 2-unit stroke in a 24×24 viewBox. Use filled drawings only for explicitly mapped state icons. Another service's logo, on a link to that service, uses the pinned Simple Icons drawing in icons/simple-icons/, filled in currentColor and unaltered.",
+      "text": "Use the pinned Tabler outline family, currentColor and a 2-unit stroke in a 24×24 viewBox. Use filled drawings only for explicitly mapped state icons. Another service's logo, on a link to that service or in factual search-engine attribution, uses the pinned Simple Icons drawing in icons/simple-icons/, filled in currentColor and unaltered.",
       "sourceIds": [
         "icon-contract"
       ]
@@ -2685,7 +2685,7 @@
       "id": "controls.focus",
       "kind": "authoring-rule",
       "status": "working",
-      "text": "Use a visible neutral focus outline. Current recipe is 2px with 3px offset; verify adjacent colours, clipping and obscuration in each composition.",
+      "text": "Use a visible Pacific focus outline. Current recipe is 2px with 3px offset; verify adjacent colours, clipping and obscuration in each composition.",
       "sourceIds": [
         "theme"
       ]

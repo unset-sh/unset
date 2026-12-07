@@ -1,8 +1,22 @@
 # SearXNG settings for unset (https://docs.searxng.org/admin/settings/index.html). Anything not named here keeps
 # SearXNG's default.
-use_default_settings:
-  engines:
-    keep_only: [duckduckgo, brave, mojeek, wikipedia]
+use_default_settings: true
+
+# Load the pinned native catalog. Disabled engines remain opt-in; inactive engines and engines whose
+# setup is incomplete remain unavailable. The application reads the loaded catalog from native /config.
+# Native engine categories; the application labels general as Web.
+categories_as_tabs:
+  general:
+  images:
+  videos:
+  news:
+  map:
+  music:
+  it:
+  science:
+  files:
+  social media:
+  other:
 
 general:
   instance_name: unset
@@ -21,6 +35,8 @@ server:
   # secret_key comes from SEARXNG_SECRET, made at each start (compose.yaml).
   limiter: false
   public_instance: false
+  # Native SEARXNG_IMAGE_PROXY may enable this only after public-only outbound
+  # enforcement is installed; Docker's egress network alone does not provide it.
   image_proxy: false
   method: GET
 
@@ -29,10 +45,15 @@ outgoing:
   request_timeout: 3.0
   max_request_timeout: 4.0
 
-# SearXNG ships these two switched off; keep_only above does not switch them on.
+# Preserve Unset's existing overrides; other engines keep the pinned upstream defaults.
 engines:
   - name: brave
     disabled: false
   - name: mojeek
     disabled: false
     inactive: false
+
+# Standard SearXNG plugin hook; no fork and no shared signing secret.
+plugins:
+  searx.plugins.unset_json_images.SXNGPlugin:
+    active: true

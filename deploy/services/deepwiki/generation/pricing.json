@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "model": "gpt-6.2-sol",
+  "service_tier": "default",
+  "max_input_tokens": 32768,
+  "max_output_tokens": 16384,
+  "worst_input_microusd_per_token": 5,
+  "output_microusd_per_token": 10,
+  "reservation_microusd": 327680,
+  "reviewed_on": "2026-11-27",
+  "valid_until": "2026-12-28T00:00:00Z",
+  "sources": [
+    "https://developers.openai.com/api/docs/models/gpt-6.2-sol.md",
+    "https://developers.openai.com/api/docs/guides/prompt-caching",
+    "https://developers.openai.com/cookbook/articles/per_run_spending_controller_responses_api"
+  ],
+  "scope": "Standard short-context text-token charges only; conservative reservations under the reviewed rate card, excluding tax and unrelated account usage."
+}

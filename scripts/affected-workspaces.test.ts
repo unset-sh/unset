@@ -143,6 +143,7 @@ describe("this repository", () => {
         "web",
         [
           "@unset-sh/api",
+          "@unset-sh/authz",
           "@unset-sh/avatar",
           "@unset-sh/brand",
           "@unset-sh/card-grid",
@@ -269,6 +270,17 @@ describe("script output", () => {
         "web=true",
       ].join("\n") + "\n",
     );
+  });
+
+  test("a shared audience rule change selects its API and web consumers", async () => {
+    const result = await run([], "packages/authz/src/visibility.ts\n");
+    expect(result.code).toBe(0);
+    expect(
+      result.stdout
+        .trim()
+        .split("\n")
+        .filter((line) => line.endsWith("=true")),
+    ).toEqual(["api=true", "authz=true", "web=true"]);
   });
 
   test("a bun.lock change", async () => {

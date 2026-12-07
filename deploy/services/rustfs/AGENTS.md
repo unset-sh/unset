@@ -1,12 +1,10 @@
 # RustFS instructions
 
 Apply the [deployment instructions](../../AGENTS.md) and selected environment guide.
-RustFS is the current local/test storage fixture, not a finalized provider decision. Recheck MinIO
-maintenance before adopting it. Celld uses object storage and is not an S3-store replacement.
+RustFS is the current local/test storage fixture, not a finalized provider decision. When choosing a provider,
+recheck MinIO's maintenance status; Celld uses object storage and is not an S3-store replacement.
 
 ## Task routing
-
-Tool names and profiles refer to [the installed catalog](../../../.agents/tools/README.md) and [profile files](../../../.agents/tools/profiles/). Use the smallest relevant tool set; optional MCP profiles require client activation and any stated authentication. Run launcher commands from the repository root.
 
 | When                                                         | Read                                                                                    | Tools when needed                                                                                        |
 | ------------------------------------------------------------ | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |

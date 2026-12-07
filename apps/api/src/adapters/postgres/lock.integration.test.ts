@@ -195,6 +195,90 @@ describe("advisory lock", () => {
     expect(logged).toEqual([{ event: "lock.hold_exceeded", fields: { kind: "oauth", ms: 100 } }]);
   });
 
+  test("page_audience_keepalive_holds_the_lock_past_the_idle_deadline", async () => {
+    const a = await replica();
+    const b = await replica();
+    let started = (): void => undefined;
+    const holding = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const events: string[] = [];
+    let lost = 0;
+    const first = withAdvisoryLock(
+      a.lock,
+      LockNamespace.pageAudience,
+      DID,
+      async () => {
+        events.push("first started");
+        started();
+        // With holdMs 200 the old idle transaction deadline is 5200 ms. An external PDS operation
+        // can outlast it; the second replica must not enter while that operation is still running.
+        await sleep(5700);
+        events.push("first finished");
+        return "first";
+      },
+      {
+        holdMs: 200,
+        keepAlive: true,
+        onLost: () => {
+          lost += 1;
+        },
+      },
+    );
+    await holding;
+    const second = withAdvisoryLock(
+      b.lock,
+      LockNamespace.pageAudience,
+      DID,
+      async () => {
+        events.push("second started");
+        return "second";
+      },
+      { waitMs: 8000, keepAlive: true },
+    );
+    expect(await Promise.all([first, second])).toEqual(["first", "second"]);
+    expect(events).toEqual(["first started", "first finished", "second started"]);
+    expect(lost).toBe(0);
+    expect(a.logged).toEqual([{ event: "lock.hold_exceeded", fields: { kind: "pageAudience", ms: 200 } }]);
+    expect(
+      await withAdvisoryLock(a.lock, LockNamespace.pageAudience, DID, async () => "reacquired", {
+        waitMs: 200,
+        keepAlive: true,
+      }),
+    ).toBe("reacquired");
+  }, 15_000);
+
+  test("page_audience_lock_loss_preserves_the_writers_partial_result", async () => {
+    const { lock } = await replica();
+    let lost = 0;
+    const result = withAdvisoryLock(
+      lock,
+      LockNamespace.pageAudience,
+      DID,
+      async () => {
+        await side`SELECT pg_terminate_backend(pid) FROM pg_locks
+        WHERE locktype = 'advisory' AND classid = ${LockNamespace.pageAudience} AND objsubid = 2
+          AND pid <> pg_backend_pid()`;
+        await sleep(200);
+        return { saved: ["canonical-card"], stopped: lost > 0 };
+      },
+      {
+        holdMs: 100,
+        keepAlive: true,
+        onLost: () => {
+          lost += 1;
+        },
+      },
+    );
+    expect(await result).toEqual({ saved: ["canonical-card"], stopped: true });
+    expect(lost).toBe(1);
+    expect(
+      await withAdvisoryLock(lock, LockNamespace.pageAudience, DID, async () => "recovered", {
+        keepAlive: true,
+      }),
+    ).toBe("recovered");
+  });
+
   test("adapter_shape", async () => {
     const { lock } = await replica();
     const requestLock = createRequestLock(lock);

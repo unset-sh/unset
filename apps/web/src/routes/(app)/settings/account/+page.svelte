@@ -69,7 +69,6 @@
 <svelte:head><title>Account · Unset</title></svelte:head>
 
 <ConfirmDialog bind:this={confirmDialog} methods={data.confirm} />
-<h1 class="sr-only">Account</h1>
 <Card.Root>
   <Card.Header><Card.Title><h2>Your account</h2></Card.Title></Card.Header>
   <Card.Content>

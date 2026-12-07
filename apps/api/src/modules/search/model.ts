@@ -2,17 +2,81 @@
 import { t } from "elysia";
 import { Problem } from "../../server/problem.ts";
 import { closed } from "../../server/schema.ts";
-import { MAX_PEOPLE, MAX_QUERY, MAX_RESULTS } from "./service.ts";
+import {
+  MAX_PEOPLE,
+  MAX_QUERY,
+  MAX_RESULTS,
+  MAX_SEARCH_ENGINES,
+  MAX_SEARCH_ENGINE_NAME,
+  SEARCH_CATEGORIES,
+} from "./service.ts";
 
-export const WebSearchQuery = t.Object({ q: t.String({ minLength: 1, maxLength: MAX_QUERY }) });
+export const SearchCategory = t.UnionEnum(SEARCH_CATEGORIES);
+export const SearchFreshness = t.Union([
+  t.Literal("anytime"),
+  t.Literal("day"),
+  t.Literal("week"),
+  t.Literal("month"),
+  t.Literal("year"),
+]);
+export const SafeSearch = t.Union([t.Literal(0), t.Literal(1), t.Literal(2)]);
+export const SearchLanguage = t.String({
+  minLength: 2,
+  maxLength: 35,
+  pattern: "^(default|[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*)$",
+});
+export const SearchEngine = closed({
+  name: t.String({ minLength: 1, maxLength: 100 }),
+  defaultEnabled: t.Boolean(),
+  available: t.Boolean(),
+  shortcut: t.Optional(t.String({ minLength: 1, maxLength: 100 })),
+  paging: t.Boolean(),
+  categories: t.Array(SearchCategory, { maxItems: SEARCH_CATEGORIES.length }),
+  languages: t.Array(SearchLanguage, { maxItems: 1000 }),
+  language: t.Boolean(),
+  freshness: t.Boolean(),
+  safeSearch: t.Boolean(),
+});
+export const SearchCapabilities = closed({
+  categories: t.Array(SearchCategory, { maxItems: SEARCH_CATEGORIES.length }),
+  media: t.Boolean(),
+  languages: t.Array(SearchLanguage, { maxItems: 1000 }),
+  freshness: t.Array(SearchFreshness, { maxItems: 5 }),
+  safeSearch: t.Array(SafeSearch, { maxItems: 3 }),
+  defaultSafeSearch: SafeSearch,
+  engines: t.Array(SearchEngine, { maxItems: MAX_SEARCH_ENGINES }),
+});
+export const SearchMediaQuery = t.Object({ path: t.String({ minLength: 1, maxLength: 8192 }) });
+export const SearchMedia = t.ArrayBuffer();
+
+export const WebSearchQuery = t.Object({
+  engines: t.Optional(t.String({ minLength: 1, maxLength: MAX_SEARCH_ENGINES * (MAX_SEARCH_ENGINE_NAME + 1) - 1 })),
+  category: t.Optional(SearchCategory),
+  language: t.Optional(SearchLanguage),
+  freshness: t.Optional(SearchFreshness),
+  safeSearch: t.Optional(SafeSearch),
+  q: t.String({ minLength: 1, maxLength: MAX_QUERY }),
+  page: t.Optional(t.Numeric({ minimum: 1, maximum: 100, multipleOf: 1 })),
+});
 
 export const WebResult = closed({
   title: t.String({ maxLength: 200 }),
   url: t.String({ format: "uri", maxLength: 2048 }),
   snippet: t.String({ maxLength: 500 }),
+  engines: t.Array(t.String({ minLength: 1, maxLength: 100 }), { maxItems: 50 }),
+  author: t.Optional(t.String({ minLength: 1, maxLength: 200 })),
+  publishedAt: t.Optional(t.String({ format: "date-time", maxLength: 30 })),
+  imageUrl: t.Optional(t.String({ format: "uri", maxLength: 2048 })),
+  thumbnailUrl: t.Optional(t.String({ format: "uri", maxLength: 2048 })),
+  thumbnailProxy: t.Optional(t.String({ maxLength: 8192 })),
+  previewProxy: t.Optional(t.String({ maxLength: 8192 })),
+  width: t.Optional(t.Integer({ minimum: 1, maximum: 100000 })),
+  height: t.Optional(t.Integer({ minimum: 1, maximum: 100000 })),
+  format: t.Optional(t.String({ maxLength: 30 })),
+  duration: t.Optional(t.String({ maxLength: 40 })),
 });
 
-export const WebResults = closed({ data: t.Array(WebResult, { maxItems: MAX_RESULTS }) });
+export const WebResults = closed({ data: t.Array(WebResult, { maxItems: MAX_RESULTS }), partial: t.Boolean() });
 
 export const SearchRefused = {
   401: Problem(401, ["no_session"]),

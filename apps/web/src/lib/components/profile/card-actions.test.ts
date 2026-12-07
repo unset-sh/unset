@@ -249,7 +249,7 @@ describe("who sees a card", () => {
       { label: "Everyone", checked: false, disabled: false },
       { label: "Followers", checked: false, disabled: false },
       { label: "Friends", checked: true, disabled: false },
-      { label: "People I choose", checked: false, disabled: false },
+      { label: "Close friends", checked: false, disabled: false },
       { label: "Only me", checked: false, disabled: false },
     ]);
     group?.actions[5]?.onSelect();
@@ -258,7 +258,7 @@ describe("who sees a card", () => {
     expect(groups.at(-1)?.actions[0]?.label).toBe("Delete card");
   });
 
-  test("on a page for followers, a wider or another audience is shown but disabled", () => {
+  test("on a page for followers, friends and close friends are allowed but public is disabled", () => {
     const groups = cardGroups(
       card({ privacy: { level: null, page: "followers", disabled: false, onprivacy: () => 0 } }),
     );
@@ -266,8 +266,23 @@ describe("who sees a card", () => {
     expect(group?.actions.filter((a) => !a.disabled).map((a) => a.label)).toEqual([
       "Same as page",
       "Followers",
+      "Friends",
+      "Close friends",
       "Only me",
     ]);
+  });
+
+  test.each([
+    ["friends", ["Same as page", "Friends", "Close friends", "Only me"]],
+    ["chosen", ["Same as page", "Close friends", "Only me"]],
+    ["only-me", ["Same as page", "Only me"]],
+    ["owner-only", ["Same as page", "Only me"]],
+    ["signed-in", ["Same as page", "Followers", "Friends", "Close friends", "Only me"]],
+    ["unknown-audience", ["Same as page", "Only me"]],
+  ])("%s pages offer only equally or more restricted card audiences", (page, expected) => {
+    const groups = cardGroups(card({ privacy: { level: null, page, disabled: false, onprivacy: () => undefined } }));
+    const group = groups.find((each) => each.heading?.startsWith("Who sees this ·"));
+    expect(group?.actions.filter((action) => !action.disabled).map((action) => action.label)).toEqual(expected);
   });
 
   test("a card with unsaved changes says to save first, and a new card has no row", () => {

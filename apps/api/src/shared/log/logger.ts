@@ -4,6 +4,9 @@ import { AppError, type ErrorCode } from "../errors/index.ts";
 
 /** This app's events; the shared logger adds its own and logs anything else as `log.unknown_event`. */
 const EVENTS = [
+  // Background graph reconciliation: aggregate counts only, never account IDs or private record contents.
+  "graph.sync_done",
+  "graph.sync_failed",
   // The HTTP server kit: one line per response, a fired deadline, a failed listen, and the shutdown drain.
   "http.request",
   "http.deadline",

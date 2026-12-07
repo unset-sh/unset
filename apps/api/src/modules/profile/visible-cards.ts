@@ -3,7 +3,8 @@
 import { type Authorizer, ownProfile, principalOf } from "../../domains/authz/index.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import { isAudience } from "../../domains/profile/audience.ts";
-import type { PublicCard } from "../../domains/profile/public-page.ts";
+import { audienceIncludes } from "@unset-sh/authz/visibility";
+import { uniqueCards, type PublicCard } from "../../domains/profile/public-page.ts";
 import { cardVisibility, type Visibility } from "../../domains/profile/visibility.ts";
 import type { GraphPort } from "../graph/service.ts";
 import type { AudiencePagesPort, PrivatePagesPort } from "./service.ts";
@@ -55,13 +56,20 @@ export function createVisibleCards({ privatePages, authorizer, audiencePages, gr
       if (read?.ok !== true || read.value.blocked)
         return visibility === "public" ? { ok: true, cards: page.cards } : restricted;
     }
-    // A page for followers, friends or the people chosen is read from that audience's space as the viewer: the
-    // owner's space host admits them or not. The owner reads their own below.
+    // Each stronger audience contains the lower audience's cards; membership is still decided by that
+    // space, using the viewer's grant. Being a friend never requires creating a separate follow.
     if (isAudience(visibility) && !isOwner) {
       if (viewer === null) return restricted;
-      const read = await audienceRead(viewer, owner, visibility);
-      if (read.ok) return { ok: true, cards: read.cards };
-      return read.reason === "unavailable" ? { ok: false, reason: "pds_unreachable" } : restricted;
+      const reads = await Promise.all(
+        (["chosen", "friends", "followers"] as const)
+          .filter((audience) => audienceIncludes(audience, visibility))
+          .map((audience) => audienceRead(viewer, owner, audience)),
+      );
+      const admitted = reads.filter((read) => read.ok);
+      if (admitted.length > 0) return { ok: true, cards: uniqueCards(admitted.flatMap((read) => read.cards)) };
+      return reads.some((read) => !read.ok && read.reason === "unavailable")
+        ? { ok: false, reason: "pds_unreachable" }
+        : restricted;
     }
     // Another page that is not public is the authorizer's to show; an unavailable decision shows nothing.
     if (visibility !== "public" && !isOwner) {
@@ -76,19 +84,20 @@ export function createVisibleCards({ privatePages, authorizer, audiencePages, gr
     // a space that does not admit them adds nothing. shortcut: three reads, side by side, on every signed-in visit; skip the
     // ones the owner holds no cards for once the page record says which audiences it uses.
     const audienceCards: PublicCard[] = [];
-    if (visibility === "public" && !isOwner) {
+    if ((visibility === "public" || visibility === "signed-in") && !isOwner) {
       const pages = await Promise.all(
-        (["followers", "friends", "chosen"] as const).map((audience) => audienceRead(viewer, owner, audience)),
+        (["chosen", "friends", "followers"] as const).map((audience) => audienceRead(viewer, owner, audience)),
       );
       for (const read of pages) if (read.ok) audienceCards.push(...read.cards);
     }
-    if (!members) return { ok: true, cards: [...page.cards, ...audienceCards] };
+    if (!members) return { ok: true, cards: uniqueCards([...page.cards, ...audienceCards]) };
     // The owner sees every private card; a member, those marked for signed-in members within the page's level.
     const extra = await privatePages.read(
       owner,
       (ref) => isOwner || cardVisibility(visibility, ref.visibility) === "signed-in",
     );
-    return { ok: true, cards: [...page.cards, ...audienceCards, ...(extra.ok ? extra.cards : [])] };
+    if (!extra.ok && isOwner) return { ok: false, reason: "pds_unreachable" };
+    return { ok: true, cards: uniqueCards([...page.cards, ...audienceCards, ...(extra.ok ? extra.cards : [])]) };
   }
 
   return { seen, audienceRead };

@@ -9,8 +9,6 @@ migration-runner ownership; coordinate the affected files through the
 
 ## Task routing
 
-Tool names and profiles refer to [the installed catalog](../../.agents/tools/README.md) and [profile files](../../.agents/tools/profiles/). Use the smallest relevant tool set; optional MCP profiles require client activation and any stated authentication. Run launcher commands from the repository root.
-
 | When                                                                      | Read                                                                                 | Tools when needed                                                                                  |
 | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
 | Reading or changing Drizzle schema, queries or migration tooling          | [drizzle](../../.agents/skills/drizzle/SKILL.md)                                     | `drizzle` MCP check/export in the drizzle profile; API generation/drift scripts own migrations.    |
@@ -20,7 +18,7 @@ Tool names and profiles refer to [the installed catalog](../../.agents/tools/REA
 ## Local rules
 
 - Preserve separate application, auth and migrator roles and existing adapter boundaries.
-- The approved ORM/Kit upgrade is pinned to `1.0.0-rc.6`. Preserve applied SQL bytes and the original millisecond identities in `legacy-journal.json`; further upgrades need their own scope.
+- ORM/Kit stay on the root's pinned release candidate. Preserve applied SQL bytes and the original millisecond identities in `legacy-journal.json`; further upgrades need their own scope.
 - Follow the API's [migration workflow](../../apps/api/docs/drizzle-migrations.md): generate and review separately from applying through the application runner. Never use `drizzle-kit push` or `drizzle-kit migrate`, or introduce another migration system here.
 - Use parameterized queries, constraints and explicit transactions. A database transaction does not make PDS or OpenFGA writes atomic.
 - Plan around actual callers, existing data, deployment order and recovery. Destructive changes, irreversible migrations and production data access require explicit approval; MCP availability grants none.
