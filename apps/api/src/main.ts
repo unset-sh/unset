@@ -489,7 +489,8 @@ const graph = createGraph({
   newKey: newRecordKey,
   now: () => new Date().toISOString(),
 });
-const searchPeople: PeopleSearchPort = async (words) => (await appview.people(words, MAX_PEOPLE)).map(personOf);
+const searchPeople: PeopleSearchPort = async (words, excluded) =>
+  (await appview.people(words, MAX_PEOPLE, excluded)).map(personOf);
 const doorCount = config.CHAT_DOOR_COUNT_URL === undefined ? undefined : new URL(config.CHAT_DOOR_COUNT_URL).origin;
 const doorFetch =
   doorCount === undefined

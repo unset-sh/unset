@@ -2139,7 +2139,16 @@ describe("people search", () => {
 
   test("people the member blocked or muted are left out, and unreadable blocks show no one", async () => {
     const found = (graph: never) =>
-      find(internalApi(testDeps({ sessions: signedIn, graph, searchPeople: async () => [ADA, BEA] })), "?q=a");
+      find(
+        internalApi(
+          testDeps({
+            sessions: signedIn,
+            graph,
+            searchPeople: async (_, excluded) => [ADA, BEA].filter((person) => !excluded.includes(person.did)),
+          }),
+        ),
+        "?q=a",
+      );
     expect(await (await found(hiding([ADA.did]))).json()).toEqual({ data: [BEA] });
     expect(await (await found(hiding([], [BEA.did]))).json()).toEqual({ data: [ADA] });
     const down = await found({ hidden: async () => ({ ok: false, failure: "pds_unreachable" }) } as never);
