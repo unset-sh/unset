@@ -114,7 +114,7 @@
       data-link-icons={show === "icons" || undefined}
       aria-labelledby={card.title === undefined ? undefined : titleId}
     >
-      {#each items as { item, href }, index (index)}
+      {#each items as { item, href } (item)}
         <li>
           <a
             {href}
@@ -148,7 +148,7 @@
       aria-label={card.title === undefined ? label : undefined}
       aria-labelledby={card.title === undefined ? undefined : titleId}
     >
-      {#each card.items as item, index (index)}
+      {#each card.items as item, index (item)}
         <li>
           <ItemPopover
             id={itemId(edit, index)}
