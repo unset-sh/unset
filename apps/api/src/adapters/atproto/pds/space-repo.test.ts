@@ -9,6 +9,7 @@ import { SCOPE, SPACES_SCOPE } from "../oauth/scopes.ts";
 import {
   createChatKeyCopies,
   createMemberLists,
+  createPrivateImages,
   createPrivateRecords,
   createMemberRecordsCleanup,
   createSpaceCardRepo,
@@ -107,6 +108,47 @@ describe("a member's private space", () => {
     });
     expect(state.records.size).toBe(1);
     expect(state.created).toBe(1);
+  });
+});
+
+describe("a library image in a member's private space", () => {
+  // A WebP that carries an XMP chunk naming its author: Unset never writes one, but another app with the member's
+  // grant can, and a private card shows the picture to every viewer the member lets in.
+  const WEBP = new TextEncoder().encode(
+    "RIFF8\x00\x00\x00WEBPVP8X\n\x00\x00\x00\x04\x00\x00\x00\x00\x00\x00\x00\x00\x00VP8L\x06\x00\x00\x00pixelsXMP \x0b\x00\x00\x00<x>Jane</x>\x00",
+  );
+
+  test("answers_the_file_without_its_metadata", async () => {
+    const image = {
+      $type: "sh.unset.embed.image",
+      image: { $type: "blob", ref: { $link: await cidOf(WEBP) }, mimeType: "image/webp", size: WEBP.length },
+      aspectRatio: { width: 1, height: 1 },
+      createdAt: "2026-12-01T12:00:00.000Z",
+    };
+    const fetchHandler = (path: string) => {
+      switch (new URL(path, "https://pds.example").pathname.slice("/xrpc/".length)) {
+        case "com.atproto.space.listSpaces":
+          return Promise.resolve(Response.json({ spaces: [{ space: SPACE }] }));
+        case "com.atproto.space.getRecord":
+          return Promise.resolve(Response.json({ value: image, cid: "bafyreicid" }));
+        case "com.atproto.space.getBlob":
+          return Promise.resolve(new Response(WEBP));
+        default:
+          return Promise.resolve(Response.json({ error: "MethodNotImplemented" }, { status: 501 }));
+      }
+    };
+    const agent = { fetchHandler } as unknown as Agent;
+    const pdsCall = (async (_ctx: unknown, _did: unknown, op: (agent: Agent) => Promise<unknown>) => ({
+      kind: "ok",
+      value: await op(agent),
+    })) as never;
+
+    const result = await createPrivateImages(pdsCall).read(DID, "3jzfcijpj2z2i", "bafyreicid");
+    expect(result).toEqual({ ok: true, bytes: expect.any(Uint8Array), pixels: { width: 1, height: 1 } });
+    const served = new TextDecoder().decode(result.ok ? result.bytes : undefined);
+    expect(served).toStartWith("RIFF");
+    expect(served).toContain("pixels");
+    expect(served).not.toContain("Jane");
   });
 });
 
