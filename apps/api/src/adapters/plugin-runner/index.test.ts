@@ -20,7 +20,7 @@ afterAll(() => fake.stop(true));
 test(`a run past ${MAX_CALLS} Core calls ends as protocol, and a broker that throws answers unavailable`, async () => {
   let calls = 0;
   const runner = createPluginRunner({ url: `http://127.0.0.1:${fake.port}`, timeoutMs: 5_000 });
-  const outcome = await runner.run("plugin", "export default () => null;", null, async () => {
+  const outcome = await runner.run("plugin", "export default () => null;", null, "token", async () => {
     calls += 1;
     if (calls === 1) throw new Error("down");
     return { ok: true, value: null };

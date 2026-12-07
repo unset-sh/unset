@@ -1,6 +1,6 @@
-// The runner's own server, as the API reaches it: a package's module runs in a workerd isolate, only the operation and
-// input of each call pass on, and a message that is not a run of a named package is refused. workerd.test.ts covers
-// each isolate's limits.
+// The runner's own server, as the API reaches it: a package's module runs in a workerd isolate, each call passes on
+// only its operation and input with the run's token, the isolate never sees the token, and a message that is not a
+// run of a named package with a token is refused. workerd.test.ts covers each isolate's limits.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { runnerServer } from "./server.ts";
@@ -9,6 +9,7 @@ import { createWorkerdRunner, type WorkerdRunner } from "./workerd.ts";
 let server: ReturnType<typeof Bun.serve>;
 let isolates: WorkerdRunner;
 let forge: string;
+const TOKEN = "t".repeat(43);
 
 beforeAll(async () => {
   forge = await Bun.file(join(import.meta.dirname, "fixtures/forge/backend.js")).text();
@@ -38,16 +39,28 @@ const send = (message: unknown) =>
   });
 
 describe("the runner server", () => {
-  test("runs a package's module in an isolate, passing on only each call's operation and input", async () => {
-    const { outcome, calls } = await send({ type: "run", plugin: "c".repeat(64), module: forge, input: {} });
+  test("runs a package's module in an isolate, passing on each call's operation and input with the run's token", async () => {
+    const run = { type: "run", plugin: "c".repeat(64), module: forge, token: TOKEN, input: {} };
+    const { outcome, calls } = await send(run);
     expect(outcome).toEqual({ ok: true, value: { ok: true, value: "answer" } });
-    expect(calls).toEqual([{ type: "call", id: 1, operation: "profile.read@1", input: {} }]);
+    expect(calls).toEqual([{ type: "call", token: TOKEN, id: 1, operation: "profile.read@1", input: {} }]);
   });
 
-  test("refuses a run that names an image, or a package by anything but its hash", async () => {
-    expect((await send({ type: "run", image: "oven/bun:latest", backend: "backend.js", input: {} })).code).toBe(1003);
-    expect((await send({ type: "run", plugin: "hello", module: forge, input: {} })).code).toBe(1003);
-    expect((await send({ type: "run", plugin: "c".repeat(64), input: {} })).code).toBe(1003);
+  test("never hands the token to the plugin", async () => {
+    const echo = "export default (input, core) => JSON.stringify([input, Object.keys(globalThis)]);";
+    const { outcome } = await send({ type: "run", plugin: "d".repeat(64), module: echo, token: TOKEN, input: {} });
+    expect(JSON.stringify(outcome)).not.toContain(TOKEN);
+  });
+
+  test("refuses a run that names an image, a package by anything but its hash, or has no token", async () => {
+    const run = { type: "run", plugin: "c".repeat(64), module: forge, token: TOKEN, input: {} };
+    expect((await send({ type: "run", image: "oven/bun:latest", backend: "backend.js", token: TOKEN })).code).toBe(
+      1003,
+    );
+    expect((await send({ ...run, plugin: "hello" })).code).toBe(1003);
+    expect((await send({ ...run, module: undefined })).code).toBe(1003);
+    expect((await send({ ...run, token: undefined })).code).toBe(1003);
+    expect((await send({ ...run, token: "short" })).code).toBe(1003);
   });
 
   test("has no file route", async () => {
