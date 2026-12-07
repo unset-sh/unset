@@ -391,7 +391,6 @@ export function pageRoutes({
               return status(403, problem(403, reason));
             case "conflict":
               return status(409, problem(409, reason));
-            case "record_invalid":
             case "failed":
               return status(502, problem(502, reason));
             case "pds_unreachable":

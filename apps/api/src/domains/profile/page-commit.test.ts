@@ -86,18 +86,27 @@ test("a new card keeps every stored entry's layout and extra fields, and is appe
   expect(commit.writes[1]?.record?.cards).toEqual([...stored, { uri: `at://${DID}/${CARD_COLLECTION}/3jzfcijpj2z2c` }]);
 });
 
-test("a page whose layout breaks the lexicon is invalid and not rewritten", () => {
+test("a stored entry whose layout breaks the lexicon is kept as it is; only the new entry is judged", () => {
+  const broken = { uri: `at://${DID}/${CARD_COLLECTION}/3jzfcijpj2z2a`, layout: { x: -1, y: 0, w: 0, h: 1 } };
   const commit = documentCommit({
     did: DID,
-    existingPage: {
-      $type: PAGE_COLLECTION,
-      cards: [{ uri: `at://${DID}/${CARD_COLLECTION}/3jzfcijpj2z2a`, layout: { x: -1, y: 0, w: 0, h: 1 } }],
-    },
+    existingPage: { $type: PAGE_COLLECTION, cards: [broken] },
     cards: [{ op: "create", rkey: "3jzfcijpj2z2c", record: CARD }],
     places: [{ rkey: "3jzfcijpj2z2c" }],
     now: NOW,
   });
-  expect(commit).toEqual({ ok: false, code: "page_invalid" });
+  expect(commit.ok && commit.writes[1]?.record?.cards).toEqual([
+    broken,
+    { uri: `at://${DID}/${CARD_COLLECTION}/3jzfcijpj2z2c` },
+  ]);
+  const placedBroken = documentCommit({
+    did: DID,
+    existingPage: { $type: PAGE_COLLECTION, cards: [] },
+    cards: [{ op: "create", rkey: "3jzfcijpj2z2c", record: CARD }],
+    places: [{ rkey: "3jzfcijpj2z2c", layout: { x: -1, y: 0, w: 0, h: 1 } }],
+    now: NOW,
+  });
+  expect(placedBroken).toEqual({ ok: false, code: "page_invalid" });
 });
 
 test("a first page is created with the new uri and createdAt", () => {
@@ -118,7 +127,7 @@ test("a first page is created with the new uri and createdAt", () => {
   expect(commit.writes[1]?.record).not.toHaveProperty("visibility");
 });
 
-test("a page that would pass the lexicon's 100 cards is page_full, and a stored page that is not valid is page_invalid", () => {
+test("a page that would pass the lexicon's 100 cards is page_full, and a stored list that is not one is replaced", () => {
   const listed = Array.from({ length: 99 }, (_, index) => ({
     uri: `at://${DID}/${CARD_COLLECTION}/3jzfcijpj2z${String(index).padStart(2, "2")}`,
   }));
@@ -140,7 +149,9 @@ test("a page that would pass the lexicon's 100 cards is page_full, and a stored 
     places: [{ rkey: "3jzfcijpj3z2a" }],
     now: NOW,
   });
-  expect(invalid).toEqual({ ok: false, code: "page_invalid" });
+  expect(invalid.ok && invalid.writes[1]?.record?.cards).toEqual([
+    { uri: `at://${DID}/${CARD_COLLECTION}/3jzfcijpj3z2a` },
+  ]);
 });
 
 const uri = (rkey: string) => `at://${DID}/${CARD_COLLECTION}/${rkey}`;

@@ -968,7 +968,7 @@ declare function routes(): {
                         type: "about:blank";
                         title: "Bad Gateway";
                         status: 502;
-                        code: "failed" | "record_invalid";
+                        code: "failed";
                     };
                     503: {
                         type: "about:blank";
