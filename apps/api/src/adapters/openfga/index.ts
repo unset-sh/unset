@@ -11,6 +11,7 @@ import type { Secret } from "@unset-sh/server-kit";
 import { int, secretFile, str, url, withRule } from "@unset-sh/server-kit";
 import type { Logger } from "../../shared/log/index.ts";
 import { grantOf, type PluginGrants } from "../../domains/plugins/index.ts";
+import type { CommunityFacts } from "../../domains/community/community.ts";
 
 // The domain's port (domains/authz) and packages/authz each spell out the resources, actions and decisions: the
 // domain imports no package, so it cannot take them from there. These lines fail the type check the moment the two
@@ -65,6 +66,7 @@ export function createOpenFgaAuthz(options: OpenFgaOptions): {
   authorizer: Authorizer;
   facts: AuthzFacts;
   plugins: PluginGrants;
+  communities: CommunityFacts;
 } {
   const client = openFgaClient({
     url: options.url,
@@ -119,6 +121,13 @@ export function createOpenFgaAuthz(options: OpenFgaOptions): {
         record(() => writer.record({ kind: "plugin-grant", did, plugin, operation: grantOf(operation) })),
       revoke: (did, plugin, operation) =>
         record(() => writer.retract({ kind: "plugin-grant", did, plugin, operation: grantOf(operation) })),
+    },
+    // Retracting any role deletes every role the member holds there (packages/authz `retractions`).
+    communities: {
+      recordRole: (community, did, role) =>
+        record(() => writer.record({ kind: "community-role", community, did, role })),
+      forgetRole: (community, did) =>
+        record(() => writer.retract({ kind: "community-role", community, did, role: "member" })),
     },
   };
 }

@@ -14,6 +14,7 @@ export const LockNamespace = {
   chatIgnore: 3,
   pageAudience: 4,
   graph: 5,
+  community: 6,
 } as const;
 export type LockNamespace = (typeof LockNamespace)[keyof typeof LockNamespace];
 

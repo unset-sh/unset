@@ -67,6 +67,9 @@ import { atproto, guardedFetch, internalPolicy, libraryFetch } from "./adapters/
 import { createMediaBucket } from "./adapters/media-bucket/index.ts";
 import { createImageConverter } from "./adapters/image-worker/index.ts";
 import { createOpenFgaAuthz } from "./adapters/openfga/index.ts";
+import { createCommunityHost } from "./adapters/atproto/community-host.ts";
+import { createCommunityAccounts } from "./adapters/postgres/community-accounts.ts";
+import { createCommunities } from "./domains/community/community.ts";
 import { connectionOf } from "./adapters/postgres/config.ts";
 import { ping } from "@unset-sh/db";
 import { LockNamespace, withAdvisoryLock } from "./adapters/postgres/lock.ts";
@@ -168,6 +171,7 @@ const {
   client,
   oauthClientMetadata,
   pdsCall,
+  sealer,
 } = await createAtprotoRuntime(config, pool, lockPool, log).catch(exitOnConfigError);
 const grant = createGrant({
   client,
@@ -180,7 +184,11 @@ const grant = createGrant({
   log,
 });
 // Every decision on who may do what goes to OpenFGA, and sign-in records what it decides from.
-const { authorizer, facts } = createOpenFgaAuthz({
+const {
+  authorizer,
+  facts,
+  communities: communityFacts,
+} = createOpenFgaAuthz({
   url: config.OPENFGA_URL,
   storeId: config.OPENFGA_STORE_ID,
   modelId: config.OPENFGA_MODEL_ID,
@@ -663,6 +671,25 @@ const sessionCleanup = startCleanup({
   events: { done: "session.sweep_done", failed: "session.sweep_failed" },
   timeoutMs: 60_000,
 });
+// Communities' own accounts, on the community PDS (docs/protocol/community.md); none configured, none can be founded.
+const communities =
+  config.COMMUNITY_PDS_URL === undefined ||
+  config.COMMUNITY_HANDLE_DOMAIN === undefined ||
+  config.COMMUNITY_INVITE_CODE === undefined
+    ? undefined
+    : createCommunities({
+        host: createCommunityHost({
+          service: new URL(config.COMMUNITY_PDS_URL),
+          inviteCode: config.COMMUNITY_INVITE_CODE.reveal().trim(),
+          fetch: libraryFetch(guard),
+          accounts: createCommunityAccounts(pool, sealer),
+          log,
+        }),
+        facts: communityFacts,
+        authorizer,
+        serialise: (community, fn) => withAdvisoryLock({ pool: lockPool, log }, LockNamespace.community, community, fn),
+        handleDomain: config.COMMUNITY_HANDLE_DOMAIN,
+      });
 serve(
   {
     ready,
@@ -767,6 +794,7 @@ serve(
         : createAccountReports(pdsCall, config.MODERATION_SERVICE_DID as Did, log),
     chat,
     authorizer,
+    communities,
     webOrigin: config.WEB_ORIGIN,
   },
   log,

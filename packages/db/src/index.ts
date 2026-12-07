@@ -6,6 +6,7 @@ export {
   appviewRecord,
   chatAccount,
   chatJti,
+  communityAccount,
   erasedMember,
   notification,
   notificationAccountSeen,

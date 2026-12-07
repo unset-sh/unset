@@ -12,6 +12,8 @@ export type Resources = {
   };
   /** A member's installation of a plugin, id `<member DID>/<plugin name>`; each action is a Core operation it may call. */
   readonly installation: { readonly actions: PluginOperation };
+  /** A community, id = its DID. A copy of its member list and role records, which stay the truth and are checked too. */
+  readonly community: { readonly actions: "read" | "admit" | "edit_pages" | "assign_roles" };
 };
 
 /** The Core operations a member can grant a plugin. */
@@ -40,7 +42,7 @@ export type Visibility = "public" | "signed-in" | "owner-only";
 /**
  * The facts the server and the worker write when something happens; the engine's relationships are derived from
  * these. `profile-owner`: the member owns their profile. `account-owner`: the member owns their unset.sh account. `profile-visibility`: the one level of who sees it now;
- * `plugin-enabled`: the member's installation of the plugin may run; `plugin-grant`: the member let it call one operation;
+ * `plugin-enabled`: the member's installation of the plugin may run; `plugin-grant`: the member let it call one operation; `community-role`: the member's one role in a community;
  * recording a level replaces any other, and retracting it leaves the profile seen by its owner only.
  */
 export type Fact =
@@ -53,6 +55,10 @@ export type Fact =
       readonly did: string;
       readonly plugin: string;
       readonly operation: PluginOperation;
-    };
+    }
+  | { readonly kind: "community-role"; readonly community: string; readonly did: string; readonly role: CommunityRole };
+
+/** A member's place in a community: one of these, or none once retracted. */
+export type CommunityRole = "owner" | "admin" | "moderator" | "member";
 
 export type FactWriter = { record(fact: Fact): Promise<void>; retract(fact: Fact): Promise<void> };

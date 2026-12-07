@@ -6,7 +6,7 @@ import {
   CredentialsMethod,
   OpenFgaClient,
 } from "@openfga/sdk";
-import type { Authorizer, Decision, Fact, FactWriter, Principal, Visibility } from "../index.ts";
+import type { Authorizer, CommunityRole, Decision, Fact, FactWriter, Principal, Visibility } from "../index.ts";
 
 export type OpenFgaSettings = {
   readonly url: string;
@@ -75,6 +75,8 @@ type Tuple = { readonly user: string; readonly relation: string; readonly object
 
 const profileOf = (did: string) => `profile:${encodeDid(did)}`;
 const accountOf = (did: string) => `account:${encodeDid(did)}`;
+const communityOf = (did: string) => `community:${encodeDid(did)}`;
+const COMMUNITY_ROLES: readonly CommunityRole[] = ["owner", "admin", "moderator", "member"];
 const installationOf = (did: string, plugin: string) => `installation:${encodeDid(`${did}/${plugin}`)}`;
 
 /** The tuples each level of who sees a profile stands for; disjoint, so one write can swap one level for another. */
@@ -127,6 +129,17 @@ const changes = (fact: Fact): { writes: Tuple[]; deletes: Tuple[] } => {
         ],
         deletes: [],
       };
+    case "community-role": {
+      const role = (relation: CommunityRole) => ({
+        user: `member:${encodeDid(fact.did)}`,
+        relation,
+        object: communityOf(fact.community),
+      });
+      return {
+        writes: [role(fact.role)],
+        deletes: COMMUNITY_ROLES.filter((other) => other !== fact.role).map(role),
+      };
+    }
     case "profile-visibility": {
       const writes = visibilityTuples(fact.did, fact.visibility);
       // Public and signed-in share the members' tuple: kept when written, and deleted once when neither is chosen.
@@ -143,9 +156,12 @@ const changes = (fact: Fact): { writes: Tuple[]; deletes: Tuple[] } => {
   }
 };
 
-/** What retracting a fact deletes. A retracted level leaves no viewer tuple: owner only. */
-const retractions = (fact: Fact): Tuple[] =>
-  fact.kind === "profile-visibility" ? visibilityTuples(fact.did, fact.visibility) : changes(fact).writes;
+/** What retracting a fact deletes. A retracted level leaves no viewer tuple: owner only. A retracted role, no role. */
+const retractions = (fact: Fact): Tuple[] => {
+  if (fact.kind === "profile-visibility") return visibilityTuples(fact.did, fact.visibility);
+  const { writes, deletes } = changes(fact);
+  return fact.kind === "community-role" ? [...writes, ...deletes] : writes;
+};
 
 // Both calls are one Write request (the SDK's default transaction mode, @openfga/sdk 0.9.8 dist/client.js `write`), so
 // a level is swapped for another at once or not at all. Writing what exists and deleting what is gone are no-ops.
