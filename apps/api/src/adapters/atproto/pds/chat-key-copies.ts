@@ -6,7 +6,17 @@ import { allowsKeyCopy } from "../oauth/scopes.ts";
 import { isXrpcError, type PdsCall } from "./repo-record.ts";
 import { context, ensureSpace, findSpace, getRecord, isNotFound, type Json, xrpc } from "./space-client.ts";
 
-const KEY_COPY = { collection: "sh.unset.chat.keyBackup", rkey: "self" } as const;
+const KEY_COPY = { collection: sh.unset.chat.keyBackup.$nsid, rkey: "self" } as const;
+
+/** The stored copy as its lexicon reads it, or null; a malformed blob link makes `fromJson` throw. */
+function parsedCopy(value: unknown) {
+  try {
+    const parsed = sh.unset.chat.keyBackup.$safeParse(fromJson(value));
+    return parsed.success ? parsed.value : null;
+  } catch {
+    return null;
+  }
+}
 
 /** Whether the session's grant may upload the copy's file; read from the stored token, so nothing is sent. */
 async function grantWritesKeyCopy(agent: Agent): Promise<boolean> {
@@ -45,8 +55,7 @@ export function createChatKeyCopies(pdsCall: PdsCall) {
       if (result.kind === "transient") return "unavailable";
       if (result.kind !== "ok") return { available: false, writable: false, savedAt: null, keyCount: null };
       const { record, writable } = result.value;
-      const parsed = record === null ? null : sh.unset.chat.keyBackup.$safeParse(fromJson(record.value));
-      const saved = parsed?.success === true ? parsed.value : null;
+      const saved = record === null ? null : parsedCopy(record.value);
       return { available: true, writable, savedAt: saved?.createdAt ?? null, keyCount: saved?.keyCount ?? null };
     },
     /**
@@ -93,9 +102,9 @@ export function createChatKeyCopies(pdsCall: PdsCall) {
           if (space === undefined) return null;
           const record = await getRecord(agent, did, KEY_COPY.collection, KEY_COPY.rkey);
           if (record === null) return null;
-          const parsed = sh.unset.chat.keyBackup.$safeParse(fromJson(record.value));
-          if (!parsed.success) return null;
-          const cid = blobCid(parsed.value.backup);
+          const parsed = parsedCopy(record.value);
+          if (parsed === null) return null;
+          const cid = blobCid(parsed.backup);
           const path = `/xrpc/com.atproto.space.getBlob?${new URLSearchParams({ space, repo: did, cid })}`;
           const response = await agent.fetchHandler(path, { method: "GET", headers: { [KEY_COPY_READ]: "1" } });
           if (!response.ok) throw new Error("key copy file unreadable");

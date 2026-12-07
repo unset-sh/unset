@@ -7,10 +7,10 @@ export const closed = <P extends Parameters<typeof t.Object>[0]>(
   options: { readonly minProperties?: number } = {},
 ) => t.Object(properties, { ...options, additionalProperties: false });
 
-/** sh.unset.actor.page#gridPlace: a card's cell on the page's grid, at the lexicon's minimums. Clamping and overlaps are the reader's. */
+/** sh.unset.actor.page#gridPlace: a card's cell on the page's grid, within the lexicon's bounds. Clamping and overlaps are the reader's. */
 export const Layout = closed({
-  x: t.Integer({ minimum: 0 }),
-  y: t.Integer({ minimum: 0 }),
-  w: t.Integer({ minimum: 1 }),
-  h: t.Integer({ minimum: 1 }),
+  x: t.Integer({ minimum: 0, maximum: 999 }),
+  y: t.Integer({ minimum: 0, maximum: 999 }),
+  w: t.Integer({ minimum: 1, maximum: 999 }),
+  h: t.Integer({ minimum: 1, maximum: 999 }),
 });

@@ -19,7 +19,18 @@ import {
 } from "../../../domains/profile/public-page.ts";
 import type { StoreFailure } from "../../../domains/profile/store.ts";
 import { MAIN_PAGE, PAGE_COLLECTION } from "../../../domains/profile/visibility.ts";
-import { INBOX, spaceOf } from "../../../domains/graph/graph.ts";
+import {
+  ANSWER,
+  BLOCK,
+  FOLLOW,
+  FOLLOW_REQUEST,
+  FRIEND,
+  FRIEND_REQUEST,
+  INBOX,
+  MUTE,
+  NOTICE,
+  spaceOf,
+} from "../../../domains/graph/graph.ts";
 import type { Did } from "../../../domains/identity/index.ts";
 import { createWebpUpload } from "./blob-upload.ts";
 import type { PdsResult } from "./pds-call.ts";
@@ -349,7 +360,7 @@ export function createMemberLists(pdsCall: PdsCall) {
       call(
         did,
         async (agent) => {
-          const space = await ensureSpace(agent, did, "sh.unset.space.inbox");
+          const space = await ensureSpace(agent, did, INBOX);
           if (members.length === 0) return;
           await xrpc(agent, "com.atproto.memberspace.putMembers", {
             body: { space, members: members.map((member) => ({ did: member, read: false, write: false })) },
@@ -536,26 +547,20 @@ export function createPrivateRecords(pdsCall: PdsCall) {
   };
 }
 
-/** Every sh.unset record type (lexicons/sh/unset, type "record"); space-repo.test.ts keeps it in step. */
-export const UNSET_RECORD_COLLECTIONS = [
-  "sh.unset.actor.page",
-  "sh.unset.actor.preferences",
-  "sh.unset.actor.profile",
-  "sh.unset.card",
-  "sh.unset.chat.keyBackup",
-  "sh.unset.embed.image",
-  "sh.unset.gallery",
-  "sh.unset.graph.answer",
-  "sh.unset.graph.block",
-  "sh.unset.graph.declaration",
-  "sh.unset.graph.delivery",
-  "sh.unset.graph.follow",
-  "sh.unset.graph.followRequest",
-  "sh.unset.graph.friend",
-  "sh.unset.graph.friendRequest",
-  "sh.unset.graph.mute",
-  "sh.unset.graph.notice",
-] as const;
+const isModule = (value: unknown): value is Record<string, unknown> =>
+  Object.prototype.toString.call(value) === "[object Module]";
+
+/** The record types in a generated lexicon namespace and every namespace under it. */
+function recordTypes(tree: Record<string, unknown>): string[] {
+  const main = tree.main as { readonly type?: unknown; readonly $type?: unknown } | undefined;
+  return [
+    ...(main?.type === "record" && typeof main.$type === "string" ? [main.$type] : []),
+    ...Object.values(tree).filter(isModule).flatMap(recordTypes),
+  ];
+}
+
+/** Every sh.unset record type (lexicons/sh/unset, type "record"). */
+export const UNSET_RECORD_COLLECTIONS: readonly string[] = recordTypes(sh.unset);
 
 /** How long the whole cleanup may take: a member with many cards and pictures needs many calls. */
 const CLEANUP_MS = 60_000;
@@ -601,15 +606,9 @@ async function repoKeys(agent: Agent, did: Did, collection: string): Promise<str
 }
 
 /** What a member writes into another account's inbox: requests and notices (domains/graph/graph.ts). */
-const INBOX_WRITES = ["sh.unset.graph.notice", "sh.unset.graph.followRequest", "sh.unset.graph.friendRequest"] as const;
+const INBOX_WRITES = [NOTICE, FOLLOW_REQUEST, FRIEND_REQUEST] as const;
 /** The member's own graph records, each keyed by the other account's DID (an answer by `kind:did`). */
-const GRAPH_SIDES = [
-  "sh.unset.graph.follow",
-  "sh.unset.graph.friend",
-  "sh.unset.graph.answer",
-  "sh.unset.graph.block",
-  "sh.unset.graph.mute",
-] as const;
+const GRAPH_SIDES = [FOLLOW, FRIEND, ANSWER, BLOCK, MUTE] as const;
 
 /**
  * Every account the member may have written into the inbox of: those their own graph records name, and those on any
@@ -639,8 +638,13 @@ async function correspondents(agent: Agent, did: Did): Promise<Set<string>> {
       });
       const records = Array.isArray(listed.records) ? (listed.records as { value?: unknown }[]) : [];
       for (const record of records) {
-        const parsed = sh.unset.graph.delivery.$safeParse(fromJson(record.value));
-        if (parsed.success) found.add(parsed.value.subject);
+        // One record the data model cannot read must not stop the erasure for good.
+        try {
+          const parsed = sh.unset.graph.delivery.$safeParse(fromJson(record.value));
+          if (parsed.success) found.add(parsed.value.subject);
+        } catch {
+          continue;
+        }
       }
       cursor = records.length > 0 && typeof listed.cursor === "string" ? listed.cursor : undefined;
     } while (cursor !== undefined);

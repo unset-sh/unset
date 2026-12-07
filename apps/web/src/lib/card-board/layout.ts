@@ -45,14 +45,17 @@ export class Cells {
   }
 }
 
+/** The last row a layout may start on, as sh.unset.actor.page#gridPlace bounds it. */
+const LAST_ROW = 999;
+
 /**
  * The layout clamped to the grid and its type's size limits: a card starts no further right than its least width
- * allows, and is cut at the last column.
+ * allows, no lower than the last row, and is cut at the last column.
  */
 function clamped(layout: CardLayout, rules: CardRules): CardLayout {
   const { w, h } = clampedSize(layout, rules, COLUMNS);
   const x = Math.min(layout.x, COLUMNS - Math.min(rules.min.w, COLUMNS));
-  return { x, y: layout.y, w: Math.min(w, COLUMNS - x), h };
+  return { x, y: Math.min(layout.y, LAST_ROW), w: Math.min(w, COLUMNS - x), h };
 }
 
 const byPlace = (a: CardLayout, b: CardLayout) => a.y - b.y || a.x - b.x;
