@@ -1,8 +1,11 @@
-// The API's side of the plugin runner (src/plugin-runner.ts, its own process with the Docker socket): reads package
+// The API's side of the plugin runner (apps/plugin-runner, its own process with the Docker socket): reads package
 // files over HTTP and runs a call over one WebSocket, answering the plugin's operation calls with the broker. The
 // broker is bound to one installation before the socket opens, so nothing on the socket says who the plugin acts for.
-import type { PluginRunner, RunOutcome } from "../../domains/plugins/index.ts";
+import type { OperationResult, PluginRunner, RunOutcome } from "../../domains/plugins/index.ts";
 import type { Fetch } from "../egress/index.ts";
+
+/** Core operations one run may call; past it the run ends as `protocol`. */
+export const MAX_CALLS = 50;
 
 /**
  * `fetch` is the egress guard's, held to the runner's one origin. The WebSocket goes to that same configured origin;
@@ -28,6 +31,7 @@ export function createPluginRunner(options: {
       return new Promise<RunOutcome>((resolve) => {
         const ws = new WebSocket(`${base.replace(/^http/, "ws")}/run`);
         let done = false;
+        let calls = 0;
         const finish = (outcome: RunOutcome) => {
           if (done) return;
           done = true;
@@ -51,10 +55,13 @@ export function createPluginRunner(options: {
           };
           if (message.type === "outcome" && message.outcome !== undefined) return finish(message.outcome);
           if (message.type === "call" && typeof message.id === "number") {
+            if (++calls > MAX_CALLS) return finish({ ok: false, error: "protocol" });
             const id = message.id;
-            void broker(message.operation, message.input).then((result) => {
-              if (!done) ws.send(JSON.stringify({ type: "result", id, result }));
-            });
+            void broker(message.operation, message.input)
+              .catch((): OperationResult => ({ ok: false, error: "unavailable" }))
+              .then((result) => {
+                if (!done) ws.send(JSON.stringify({ type: "result", id, result }));
+              });
           }
         };
         ws.onerror = () => finish({ ok: false, error: "unavailable" });
