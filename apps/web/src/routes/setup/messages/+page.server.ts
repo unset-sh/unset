@@ -1,4 +1,4 @@
-// GET /setup/messages: the optional chat step. The chat account already exists from sign-up; the chat page on its own
+// GET /setup/messages: the chat step, required while chat is on. The chat account already exists from sign-up; the chat page on its own
 // origin sets up the recovery key and chat passkey, so this page only links there. With chat off it goes home.
 import { redirect } from "@sveltejs/kit";
 import { services } from "#lib/server/compose.ts";

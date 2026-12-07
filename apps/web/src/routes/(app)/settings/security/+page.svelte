@@ -345,8 +345,8 @@
     <Card.Content class="flex flex-col gap-6">
       <div class="flex flex-col items-start gap-3">
         <p class="text-sm text-muted-foreground">
-          A new key locks every chat passkey again with it. Your old key stops unlocking chat, but it still opens the
-          messages it locked.
+          After a new key, your old key and every chat passkey stop unlocking chat, so you add chat passkeys again. Your
+          old key still opens the messages it locked.
         </p>
         <Button variant="outline" href="{data.shell.chat}/setup?step=new-key&return=/settings/security">
           <Icon name="tabler:key" size={16} />Get a new recovery key

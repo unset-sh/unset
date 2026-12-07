@@ -102,6 +102,7 @@
   /** Log out (any form posting to /logout): the box logs out first, for up to LOG_OUT_WAIT_MS. */
   function logOut(event: SubmitEvent): void {
     const form = event.target;
+    if (event.defaultPrevented) return;
     if (!(form instanceof HTMLFormElement) || new URL(form.action).pathname !== "/logout") return;
     if (!live || frame?.contentWindow == null) return;
     event.preventDefault();

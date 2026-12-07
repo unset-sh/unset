@@ -4,12 +4,12 @@ import { after, nextStep, position, reminder, requiredLeft, steps } from "./step
 const states = (saved: Parameters<typeof steps>[0]) => steps(saved).map((step) => `${step.id}:${step.state}`);
 
 describe("setup steps", () => {
-  test("a_new_member_starts_at_the_account_and_messages_stay_optional", () => {
-    expect(states({ legal: false, profile: false, passkey: false, chat: true })).toEqual([
+  test("a_new_member_starts_at_the_account_and_messages_is_a_step_unless_chat_cannot_answer", () => {
+    expect(states({ legal: false, profile: false, passkey: false, chat: true, chatSetup: "not_started" })).toEqual([
       "account:next",
       "profile:to-do",
       "confirmations:to-do",
-      "messages:optional",
+      "messages:to-do",
     ]);
     expect(states({ legal: true, profile: false, passkey: false, chat: true })).toEqual([
       "account:done",
@@ -35,6 +35,9 @@ describe("setup steps", () => {
   test("with_the_required_steps_done_messages_comes_next_or_home_when_chat_is_off", () => {
     expect(nextStep(steps({ legal: true, profile: true, passkey: true, chat: true }))).toBeNull();
     expect(after({ legal: true, profile: true, passkey: true, chat: true })).toBe("/setup/messages");
+    expect(
+      nextStep(steps({ legal: true, profile: true, passkey: true, chat: true, chatSetup: "not_started" }))?.href,
+    ).toBe("/setup/messages");
     expect(after({ legal: true, profile: true, passkey: true, chat: false })).toBe("/home");
     expect(states({ legal: true, profile: true, passkey: true, chat: false })).toEqual([
       "account:done",
@@ -48,12 +51,17 @@ describe("setup steps", () => {
     expect(states({ ...done, chatSetup: "ready" }).at(-1)).toBe("messages:done");
     expect(states({ ...done, chatSetup: "needs_attention" }).at(-1)).toBe("messages:attention");
     expect(after({ ...done, chatSetup: "ready" })).toBe("/home");
-    expect(reminder(steps({ ...done, chatSetup: "key_saved" }))).toBe("messages");
+    expect(reminder(steps({ ...done, chatSetup: "not_started" }))).toBe("messages");
     expect(reminder(steps({ ...done, chatSetup: "ready" }))).toBeNull();
-    expect(reminder(steps({ ...done, passkey: false }))).toBe("passkey");
+    expect(reminder(steps({ ...done, passkey: false, chatSetup: "ready" }))).toBe("passkey");
+    expect(reminder(steps({ ...done, passkey: false, chatSetup: "not_started" }))).toBe("messages");
     expect(reminder(steps({ ...done, profile: false, passkey: false }))).toBe("setup");
-    // A skipped passkey never holds the member in setup; skipping it goes where saving it would.
-    expect(requiredLeft(steps({ ...done, passkey: false }))).toBe(false);
+    // A skipped passkey never holds the member in setup; Messages does until the key is saved (D001).
+    expect(requiredLeft(steps({ ...done, passkey: false, chatSetup: "ready" }))).toBe(false);
+    expect(requiredLeft(steps({ ...done, chatSetup: "not_started" }))).toBe(true);
+    expect(requiredLeft(steps({ ...done, chatSetup: "needs_attention" }))).toBe(true);
+    // Chat not answering leaves Messages optional rather than holding the member in setup.
+    expect(requiredLeft(steps(done))).toBe(false);
     expect(after({ ...done, chatSetup: "not_started" })).toBe("/setup/messages");
     expect(reminder(steps({ ...done, chat: false }))).toBeNull();
   });
