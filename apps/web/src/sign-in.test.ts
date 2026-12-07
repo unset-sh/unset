@@ -808,7 +808,7 @@ describe("search and AI", () => {
     const browser = await signedIn();
     const page = await browser.call("/settings/privacy");
     expect(page.status).toBe(200);
-    expect(page.body).toContain("Search and AI");
+    expect(page.body).toContain("Discovery through search and AI");
     expect(page.body).not.toMatch(/name="searchEngines"[^>]*checked/);
     expect(page.body).toContain("robots.txt");
     const saved = await browser.call("/settings/privacy?/search", {
@@ -882,9 +882,12 @@ describe("the app shell", () => {
     );
   });
 
-  test("settings_open_on_profile_and_list_every_settings_page", async () => {
+  test("settings_open_on_an_overview_and_list_every_settings_page", async () => {
     const browser = await signedIn();
-    expect((await browser.call("/settings")).headers.location).toBe("/settings/profile");
+    const overview = await browser.call("/settings");
+    expect(overview.status).toBe(200);
+    for (const href of ["./settings/profile", "./settings/search", "./settings/security"])
+      expect(overview.body, href).toContain(`href="${href}"`);
     const page = await browser.call("/settings/privacy");
     expect(page.body).toMatch(/<nav aria-label="Settings"/);
     for (const href of ["../settings/profile", "../settings/privacy", "../settings/account"])
