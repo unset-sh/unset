@@ -86,8 +86,7 @@ API empties it, after deleting every backup version below the current one by num
 - Message requests: `rc_room_creation` lets one person send 5 at once, then one every 30 minutes, since each can
   carry an intro (a request is a `/createRoom`, whose invites skip `rc_invites`; that still limits a re-invite through
   `/invite`); an account younger than 7 days sends at most 10 in any 24 hours, and one person has at most 20 pending
-  requests from distinct people in any 24 hours, not counting people they blocked, and one pending request from the
-  same person (the module).
+  requests from distinct people in any 24 hours, not counting people they blocked (the module).
 - An intro is unpadded-base64 Megolm with key fields no longer than a key and a device id in the chat page's
   16-character form, and is served only when it is the inviter's first encrypted event after the current invite.
   shortcut: "exactly one" intro rests on Synapse's per-room event creation lock, which is per process; enforce it in

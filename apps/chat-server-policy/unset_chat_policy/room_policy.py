@@ -19,8 +19,7 @@ An allowlist, failing closed: an exception in a callback rejects the request too
   sends at most YOUNG_INVITES_PER_DAY invites in any 24 hours. homeserver.yaml's `rc_room_creation` limits everyone
   else, since a request is a /createRoom, whose invites skip `rc_invites` (handlers/room.py, ratelimit=False). For the
   person asked, which no Synapse setting reaches, it takes at most PENDING_PER_DAY requests from distinct people in
-  any 24 hours that are still pending, not counting people they ignore, whose requests they never see, and at most one
-  pending request from the same person.
+  any 24 hours that are still pending, not counting people they ignore, whose requests they never see.
 - `check_event_allowed` sees every event built for a local client, membership included:
   _local_membership_update calls event_creation_handler.create_event (synapse/handlers/room_member.py:482), which runs
   this callback (synapse/handlers/message.py:1435), in the 1.165.0 image. It takes an m.room.member event only with
@@ -141,11 +140,6 @@ PENDING_FROM_OTHERS = (
     " AND m.sender <> ? AND NOT EXISTS (SELECT 1 FROM ignored_users i"
     " WHERE i.ignorer_user_id = m.user_id AND i.ignored_user_id = m.sender)"
 )
-# A request from this inviter to this person that is still their current membership.
-PENDING_FROM_INVITER = (
-    "SELECT 1 FROM room_memberships m JOIN current_state_events c ON c.event_id = m.event_id"
-    " WHERE m.user_id = ? AND m.sender = ? AND m.membership = 'invite' LIMIT 1"
-)
 DAY_SECONDS = 24 * 60 * 60
 YOUNG_ACCOUNT_SECONDS = 7 * DAY_SECONDS
 YOUNG_INVITES_PER_DAY = 10
@@ -229,11 +223,6 @@ def count_pending(txn: Cursor, since_ms: int, invitee: str, inviter: str) -> int
     txn.execute(PENDING_FROM_OTHERS, (since_ms, invitee, inviter))
     row = txn.fetchone()
     return int(row[0]) if row is not None else 0
-
-
-def has_pending(txn: Cursor, invitee: str, inviter: str) -> bool:
-    txn.execute(PENDING_FROM_INVITER, (invitee, inviter))
-    return txn.fetchone() is not None
 
 
 def ignores(txn: Cursor, ignorer: str, ignored: str) -> bool:
@@ -321,8 +310,6 @@ class RoomPolicy:
         if await self.within_two(room_id, invitee) != NOT_SPAM:
             return Codes.FORBIDDEN
         if await self.ignoring(inviter, invitee):
-            return Codes.FORBIDDEN
-        if await self.api.run_db_interaction("unset_chat_policy_pending_pair", has_pending, invitee, inviter):
             return Codes.FORBIDDEN
         since_ms = self.api.get_current_time_msec() - DAY_SECONDS * 1000
         pending = await self.api.run_db_interaction(

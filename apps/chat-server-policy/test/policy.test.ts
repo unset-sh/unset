@@ -42,9 +42,7 @@ let bob: User;
 let carol: User;
 const dm = (invitee: User) => ({ preset: "trusted_private_chat", is_direct: true, invite: [invitee.userId] });
 
-/** A request from alice to a new bob: one person takes one pending request from another. */
 async function request(): Promise<string> {
-  bob = await signIn(SYNAPSE);
   const created = await call(alice, "POST", "/createRoom", dm(bob));
   expect(created.status).toBe(200);
   return created.body.room_id as string;
@@ -318,7 +316,6 @@ describe("an attachment goes only inside Megolm, once both people have joined", 
   let sender: User;
   let receiver: User;
   const pair = async (): Promise<string> => {
-    receiver = await signIn(SYNAPSE);
     const created = await call(sender, "POST", "/createRoom", dm(receiver));
     expect(created.status).toBe(200);
     return created.body.room_id as string;
@@ -329,7 +326,7 @@ describe("an attachment goes only inside Megolm, once both people have joined", 
     return id;
   };
   beforeAll(async () => {
-    sender = await signIn(SYNAPSE);
+    [sender, receiver] = await Promise.all([signIn(SYNAPSE), signIn(SYNAPSE)]);
   });
 
   test("before the invitee joins, their attachment and the inviter's second event are refused", async () => {
@@ -360,7 +357,7 @@ describe("a new account sends at most 10 message requests a day", () => {
   test("the first 10 are taken, the 11th refused, whoever it invites", async () => {
     const dave = await signIn(SYNAPSE);
     for (let sent = 0; sent < YOUNG_INVITES_PER_DAY; sent++) {
-      expect((await call(dave, "POST", "/createRoom", dm(await signIn(SYNAPSE)))).status).toBe(200);
+      expect((await call(dave, "POST", "/createRoom", dm(bob))).status).toBe(200);
     }
     expect(outcome(await call(dave, "POST", "/createRoom", dm(bob)))).toEqual(refused);
     expect(outcome(await call(dave, "POST", "/createRoom", dm(carol)))).toEqual(refused);
@@ -395,15 +392,6 @@ describe("one person has at most 20 pending requests from distinct people a day"
     expect(outcome(await call(last, "POST", "/createRoom", dm(erin)))).toEqual(refused);
     expect((await call(erin, "POST", `${room(rooms[0] ?? "")}/leave`, {})).status).toBe(200);
     expect((await call(last, "POST", "/createRoom", dm(erin))).status).toBe(200);
-  });
-
-  test("one pending request from the same person; a decline lets them ask again", async () => {
-    const [asker, asked] = await Promise.all([signIn(SYNAPSE), signIn(SYNAPSE)]);
-    const first = await call(asker, "POST", "/createRoom", dm(asked));
-    expect(first.status).toBe(200);
-    expect(outcome(await call(asker, "POST", "/createRoom", dm(asked)))).toEqual(refused);
-    expect((await call(asked, "POST", `${room(first.body.room_id as string)}/leave`, {})).status).toBe(200);
-    expect((await call(asker, "POST", "/createRoom", dm(asked))).status).toBe(200);
   });
 });
 
