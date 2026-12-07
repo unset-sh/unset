@@ -32,7 +32,7 @@ export type StepUp = "fresh" | "no_session" | "passkey_missing" | "passkey_requi
 
 /**
  * `passkeyOnly`: only an unset.sh passkey assertion counts, for an action no other confirmation may take (deleting chat
- * history). Every kept step-up is a passkey assertion today, so it changes nothing yet.
+ * history).
  */
 export type StepUpOptions = { readonly passkeyOnly?: boolean };
 
