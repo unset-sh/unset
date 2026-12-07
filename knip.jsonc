@@ -27,8 +27,7 @@
         "deploy/services/openfga/create-store.ts",
         // The chat browser stack's compose file mounts it as its PDS setup command (pds-setup).
         "deploy/environments/chatbrowser/pds-accounts.ts",
-        // Copied into each plugin's image (apps/plugin-hello/Dockerfile) and run there as /core/run.js and its backend.
-        "packages/plugin-sdk/run.js",
+        // Copied into the Hello plugin's image (apps/plugin-hello/Dockerfile) and run there as its backend.
         "apps/plugin-hello/backend.js",
       ],
     },

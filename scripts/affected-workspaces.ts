@@ -35,8 +35,7 @@ const PATH_READERS: Record<string, string[]> = {
   "apps/api/src/adapters/postgres/migrations": ["chat", "chat-door", "indexer"],
   // The API's runner integration test starts the runner and mounts the SDK's run.js.
   "apps/plugin-runner": ["api"],
-  // Not workspaces: plugin-runner type-checks both, and its sandbox tests run the SDK.
-  "packages/plugin-sdk": ["api", "plugin-runner"],
+  // Not a workspace: plugin-runner type-checks it.
   "apps/plugin-hello": ["plugin-runner"],
   // chat's job runs the Synapse black-box tests: the real door, the policy image, the API's chat-server code and the
   // envelope that signs its tickets, and the compose files and Traefik routes that start and expose Synapse.

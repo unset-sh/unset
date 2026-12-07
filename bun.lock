@@ -42,6 +42,7 @@
         "@unset-sh/db": "workspace:*",
         "@unset-sh/lexicons": "workspace:*",
         "@unset-sh/picture-metadata": "workspace:*",
+        "@unset-sh/plugin-sdk": "workspace:*",
         "@unset-sh/rendering": "workspace:*",
         "@unset-sh/seal": "workspace:*",
         "@unset-sh/server-kit": "workspace:*",
@@ -131,6 +132,9 @@
     "apps/plugin-runner": {
       "name": "@unset-sh/plugin-runner",
       "version": "0.0.0",
+      "dependencies": {
+        "@unset-sh/plugin-sdk": "workspace:*",
+      },
       "devDependencies": {
         "@types/bun": "catalog:",
         "typescript": "7.0.2",
@@ -277,6 +281,13 @@
     },
     "packages/picture-metadata": {
       "name": "@unset-sh/picture-metadata",
+      "devDependencies": {
+        "@types/bun": "catalog:",
+        "typescript": "catalog:",
+      },
+    },
+    "packages/plugin-sdk": {
+      "name": "@unset-sh/plugin-sdk",
       "devDependencies": {
         "@types/bun": "catalog:",
         "typescript": "catalog:",
@@ -1243,6 +1254,8 @@
     "@unset-sh/picture-metadata": ["@unset-sh/picture-metadata@workspace:packages/picture-metadata"],
 
     "@unset-sh/plugin-runner": ["@unset-sh/plugin-runner@workspace:apps/plugin-runner"],
+
+    "@unset-sh/plugin-sdk": ["@unset-sh/plugin-sdk@workspace:packages/plugin-sdk"],
 
     "@unset-sh/rendering": ["@unset-sh/rendering@workspace:packages/rendering"],
 

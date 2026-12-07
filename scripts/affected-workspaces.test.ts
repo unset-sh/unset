@@ -118,6 +118,7 @@ describe("this repository", () => {
           "@unset-sh/db",
           "@unset-sh/lexicons",
           "@unset-sh/picture-metadata",
+          "@unset-sh/plugin-sdk",
           "@unset-sh/rendering",
           "@unset-sh/seal",
           "@unset-sh/server-kit",
@@ -135,7 +136,8 @@ describe("this repository", () => {
       ["indexer", ["@unset-sh/server-kit"]],
       ["lex", []],
       ["picture-metadata", []],
-      ["plugin-runner", []],
+      ["plugin-runner", ["@unset-sh/plugin-sdk"]],
+      ["plugin-sdk", []],
       ["rendering", ["@unset-sh/brand"]],
       ["seal", ["@unset-sh/server-kit"]],
       ["server-kit", []],
@@ -225,7 +227,12 @@ describe("this repository", () => {
       "plugin-runner",
       "web",
     ]);
-    expect(sorted(affectedIds(["packages/plugin-sdk/run.js"], workspaces))).toEqual(["api", "plugin-runner", "web"]);
+    expect(sorted(affectedIds(["packages/plugin-sdk/run.js"], workspaces))).toEqual([
+      "api",
+      "plugin-runner",
+      "plugin-sdk",
+      "web",
+    ]);
     expect(sorted(affectedIds(["apps/plugin-hello/backend.js"], workspaces))).toEqual(["plugin-runner"]);
     expect(sorted(affectedIds(["apps/chat-door/src/door.ts"], workspaces))).toEqual(["chat", "chat-door"]);
     expect(sorted(affectedIds(["apps/chat-server-policy/Dockerfile"], workspaces))).toEqual(["chat"]);
@@ -293,6 +300,7 @@ describe("script output", () => {
         "lex=false",
         "picture-metadata=false",
         "plugin-runner=false",
+        "plugin-sdk=false",
         "rendering=true",
         "seal=false",
         "server-kit=false",
@@ -321,6 +329,7 @@ describe("script output", () => {
         "lex=false",
         "picture-metadata=false",
         "plugin-runner=false",
+        "plugin-sdk=false",
         "rendering=false",
         "seal=false",
         "server-kit=false",
@@ -360,6 +369,7 @@ describe("script output", () => {
         "lex=true",
         "picture-metadata=true",
         "plugin-runner=true",
+        "plugin-sdk=true",
         "rendering=true",
         "seal=true",
         "server-kit=true",

@@ -1,0 +1,17 @@
+{
+  "name": "@unset-sh/plugin-sdk",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./index.ts",
+    "./run.js": "./run.js"
+  },
+  "scripts": {
+    "check": "tsc -p ."
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:",
+    "typescript": "catalog:"
+  },
+  "license": "AGPL-3.0-only"
+}

@@ -23,6 +23,7 @@ COPY packages/chat-envelope/package.json packages/chat-envelope/
 COPY packages/db/package.json packages/db/
 COPY packages/lex/package.json packages/lex/
 COPY packages/picture-metadata/package.json packages/picture-metadata/
+COPY packages/plugin-sdk/package.json packages/plugin-sdk/
 COPY packages/rendering/package.json packages/rendering/
 COPY packages/seal/package.json packages/seal/
 COPY packages/server-kit/package.json packages/server-kit/
