@@ -546,20 +546,28 @@ export function createPrivateRecords(pdsCall: PdsCall) {
   };
 }
 
-const isModule = (value: unknown): value is Record<string, unknown> =>
-  Object.prototype.toString.call(value) === "[object Module]";
-
-/** The record types in a generated lexicon namespace and every namespace under it. */
-function recordTypes(tree: Record<string, unknown>): string[] {
-  const main = tree.main as { readonly type?: unknown; readonly $type?: unknown } | undefined;
-  return [
-    ...(main?.type === "record" && typeof main.$type === "string" ? [main.$type] : []),
-    ...Object.values(tree).filter(isModule).flatMap(recordTypes),
-  ];
-}
-
-/** Every sh.unset record type (lexicons/sh/unset, type "record"). */
-export const UNSET_RECORD_COLLECTIONS: readonly string[] = recordTypes(sh.unset);
+/** Every sh.unset record type (lexicons/sh/unset, type "record"), listed so a bundled build cannot lose one. */
+export const UNSET_RECORD_COLLECTIONS: readonly string[] = [
+  sh.unset.actor.page.$type,
+  sh.unset.actor.preferences.$type,
+  sh.unset.actor.profile.$type,
+  sh.unset.card.$type,
+  sh.unset.chat.keyBackup.$type,
+  sh.unset.community.declaration.$type,
+  sh.unset.community.role.$type,
+  sh.unset.embed.image.$type,
+  sh.unset.gallery.$type,
+  sh.unset.graph.answer.$type,
+  sh.unset.graph.block.$type,
+  sh.unset.graph.declaration.$type,
+  sh.unset.graph.delivery.$type,
+  sh.unset.graph.follow.$type,
+  sh.unset.graph.followRequest.$type,
+  sh.unset.graph.friend.$type,
+  sh.unset.graph.friendRequest.$type,
+  sh.unset.graph.mute.$type,
+  sh.unset.graph.notice.$type,
+];
 
 /** How long the whole cleanup may take: a member with many cards and pictures needs many calls. */
 const CLEANUP_MS = 60_000;
