@@ -81,3 +81,18 @@ with unset's members becoming founders through `FOUNDER_ISSUERS` (unset's DID).
 That unset's OAuth client can sign in to a group (DPoP, confidential client) and call `provisionGroup` against the pinned
 image; that our PDS image proxies `org.atgrp.requestJoin` to the host and lets members make an `org.atgrp.inbox`; and how
 unset's members grant `org.atgrp.authParticipate`, which needs a renewed consent.
+
+## Where this stopped (2026-12-07)
+
+Paused at Alex's word. Done: this contract, and a local proof against group-host 0.13.0 with our PDS image and PLC.
+In that proof a group was founded by service auth, a request to join was made, listed and admitted through a group
+token, the roster was read, an outsider was refused, and demoting the last admin was refused (`LastConfigurer`). The
+scripts are `.agents/artifacts/atgrp-check.mjs` and `atgrp-admit.mjs`. The host needs a plain `SERVICE_DID`: a
+`did:web` with an encoded port is refused by our PDS's `getServiceAuth`. Staging's containers are in PR 438; DNS for
+`*.c.staging.unset.name` is pending.
+
+Still to do: unset's group OAuth (one grant per group and member), its service DID and admission signing for
+`FOUNDER_ISSUERS`, the participation scopes (renewed consent), the API and screens over `org.atgrp.*`, and removing the
+earlier community code (`sh.unset.community.*`, `sh.unset.space.community`, and what #436 added if its revert has not
+landed). The earlier screens and page-tab work are on branches `claude/community-screens` and `claude/community-pages`
+(local only) for reuse.
