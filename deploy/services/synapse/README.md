@@ -209,7 +209,8 @@ never edit those by hand. Two tests keep the list honest:
 
 Sign-in limits (`rc_login` in `homeserver.yaml`): per account 30 at once, then one every 10 seconds, which a dozen box
 loads and a lock's two sweeps fit; failed attempts set never to fill, since every login type is a signed single-use
-ticket and the failed-attempt bucket is the member's own. The tests run at these values.
+ticket and the failed-attempt bucket is the member's own. The tests run at these values, except the per-address
+bucket, since every test signs in from one address.
 
 ## Run it
 
