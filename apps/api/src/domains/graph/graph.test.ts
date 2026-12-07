@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { fromJson, sh } from "@unset-sh/lexicons";
 import type { Did } from "../identity/index.ts";
-import { createGraph, type GraphPorts } from "./graph.ts";
+import { CHOSEN_LIMIT, createGraph, type GraphPorts } from "./graph.ts";
 import friendshipFixtures from "./fixtures/friendship-v1.json";
 
 const A = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
@@ -213,6 +213,19 @@ describe("friendships", () => {
     expect(await graph.chosen(A)).toEqual({ ok: true, value: [B, C] });
     await Promise.all([graph.choose(A, C, false), graph.choose(A, C, false)]);
     expect(await graph.chosen(A)).toEqual({ ok: true, value: [B] });
+  });
+
+  test("no one blocked is chosen, and at most CHOSEN_LIMIT people are", async () => {
+    const { graph, list } = world();
+    await graph.block(A, B);
+    expect(await graph.choose(A, B, true)).toEqual({ ok: false, failure: "blocked" });
+    const chosen = list(A, "sh.unset.space.chosen");
+    for (let at = 0; at < CHOSEN_LIMIT; at += 1) chosen.add(`did:plc:${String(at).padStart(24, "0")}`);
+    expect(await graph.choose(A, C, true)).toEqual({ ok: false, failure: "chosen_full" });
+    expect((await graph.choose(A, `did:plc:${"0".repeat(24)}` as Did, true)).ok).toBe(true);
+    expect((await graph.choose(A, `did:plc:${"0".repeat(24)}` as Did, false)).ok).toBe(true);
+    expect((await graph.choose(A, C, true)).ok).toBe(true);
+    expect(chosen.size).toBe(CHOSEN_LIMIT);
   });
 });
 

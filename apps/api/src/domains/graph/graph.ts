@@ -24,6 +24,8 @@ export const ANSWER = lex.answer.$nsid;
 export const BLOCK = lex.block.$nsid;
 export const MUTE = lex.mute.$nsid;
 export const DELIVERY = lex.delivery.$nsid;
+/** The most people one member picks for "People I choose": as many as a read of the list returns. */
+export const CHOSEN_LIMIT = 1000;
 
 export const INBOX = sh.unset.space.inbox.$nsid;
 export type ListSpace =
@@ -133,7 +135,7 @@ export type GraphPorts = {
   readonly now: () => string;
 };
 
-export type Failure = StoreFailure | "inbox_missing" | "self" | "blocked" | "requests_closed";
+export type Failure = StoreFailure | "inbox_missing" | "self" | "blocked" | "requests_closed" | "chosen_full";
 export type Outcome<T = undefined> =
   { readonly ok: true; readonly value: T } | { readonly ok: false; readonly failure: Failure };
 
@@ -926,13 +928,25 @@ export function createGraph(ports: GraphPorts) {
     /** The people the member picked for their "People I choose" pages. */
     chosen: (me: Did) => members.list(me, "sh.unset.space.chosen"),
 
-    /** Adds `other` to the people the member picked (`on`), or takes them off; never the member themself. */
+    /**
+     * Adds `other` to the people the member picked (`on`), or takes them off. Never the member themself, nor someone
+     * they blocked, and at most CHOSEN_LIMIT people; adding someone already there changes nothing.
+     */
     async choose(me: Did, other: Did, on: boolean): Promise<Outcome> {
       if (me === other) return fail("self");
-      const done = on
-        ? await members.add(me, "sh.unset.space.chosen", [other])
-        : await members.remove(me, "sh.unset.space.chosen", [other]);
-      return done.ok ? OK : fail(done.failure);
+      if (!on) {
+        const removed = await members.remove(me, "sh.unset.space.chosen", [other]);
+        return removed.ok ? OK : fail(removed.failure);
+      }
+      const blocked = await own.get(me, BLOCK, other);
+      if (!blocked.ok) return fail(blocked.failure);
+      if (blocked.value !== null) return fail("blocked");
+      const chosen = await members.list(me, "sh.unset.space.chosen");
+      if (!chosen.ok) return fail(chosen.failure);
+      if (chosen.value.includes(other)) return OK;
+      if (chosen.value.length >= CHOSEN_LIMIT) return fail("chosen_full");
+      const added = await members.add(me, "sh.unset.space.chosen", [other]);
+      return added.ok ? OK : fail(added.failure);
     },
   };
 

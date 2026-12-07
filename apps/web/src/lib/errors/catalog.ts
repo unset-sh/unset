@@ -75,6 +75,7 @@ export const ERROR_CODES = {
   "graph.inbox_missing": { status: 409, public: true },
   "graph.blocked": { status: 403, public: true },
   "graph.requests_closed": { status: 403, public: true },
+  "graph.chosen_full": { status: 409, public: true },
   "graph.unavailable": { status: 503, public: true },
   // Reporting an account to unset's moderators.
   "report.sign_in_again": { status: 403, public: true },
