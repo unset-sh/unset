@@ -16,6 +16,7 @@
     "typescript": "7.0.2"
   },
   "dependencies": {
-    "@unset-sh/plugin-sdk": "workspace:*"
+    "@unset-sh/plugin-sdk": "workspace:*",
+    "workerd": "1.20261202.1"
   }
 }

@@ -1,0 +1,10 @@
+{
+  "name": "state",
+  "version": "1.0.0",
+  "core": 1,
+  "title": "State",
+  "description": "A test plugin.",
+  "operations": [],
+  "backend": "backend.js",
+  "ui": "ui.html"
+}
