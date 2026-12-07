@@ -4,10 +4,7 @@
 // killed at its deadline or on cancel, and removed when it stops. Its stdin and stdout are the only channel. This
 // process has no egress guard and needs none: its one `fetch` goes to the Docker socket.
 // Engine API v1.47+: https://docs.docker.com/reference/api/engine/version/v1.47/ (create, attach, start, kill, archive).
-/** How a run ended: the plugin's answer, or why there is none. apps/api domains/plugins reads the same shape. */
-export type RunOutcome =
-  | { readonly ok: true; readonly value: unknown }
-  | { readonly ok: false; readonly error: "failed" | "timeout" | "cancelled" | "crashed" | "protocol" | "unavailable" };
+import type { RunOutcome } from "../../../packages/plugin-sdk/index.ts";
 
 export type DockerSettings = {
   readonly socket: string;

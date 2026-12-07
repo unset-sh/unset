@@ -4,6 +4,7 @@
 // the member may do it on the resource. Nothing the plugin sends names who it acts for.
 import type { Authorizer, Decision, PluginOperation } from "../authz/index.ts";
 import { type Did, parseDid } from "../identity/index.ts";
+import type { OperationResult, RunOutcome } from "../../../../../packages/plugin-sdk/index.ts";
 
 /** The Core contract this build offers; a manifest names the one it was built against. */
 export const CORE_CONTRACT = 1;
@@ -83,13 +84,7 @@ export type InstallationProjection = {
 export type CatalogEntry = { readonly image: string; readonly manifest: Manifest };
 export type PluginCatalog = { list(): Promise<readonly CatalogEntry[]> };
 
-export type OperationResult =
-  | { readonly ok: true; readonly value: unknown }
-  | { readonly ok: false; readonly error: "undeclared" | "invalid" | "denied" | "unavailable" };
-
-export type RunOutcome =
-  | { readonly ok: true; readonly value: unknown }
-  | { readonly ok: false; readonly error: "failed" | "timeout" | "cancelled" | "crashed" | "protocol" | "unavailable" };
+export type { OperationResult, RunOutcome };
 
 /** Where plugins run (adapters/plugin-runner): never in the API's own process or with its credentials. */
 export type PluginRunner = {
