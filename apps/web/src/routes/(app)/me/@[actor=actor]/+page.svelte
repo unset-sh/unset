@@ -144,6 +144,7 @@
    * SC 2.2.1), until the next change or a save that goes through: any change to the drafts ends it.
    */
   let undoable = $state.raw<{ what: string; before: Draft[]; after: string; focus: string } | null>(null);
+  // Typing and item edits end Undo themselves, so this whole-board compare only runs for the rarer changes.
   const canUndo = $derived(undoable !== null && JSON.stringify(documents) === undoable.after);
 
   // A reload that is not a save's (a theme change runs invalidateAll, and so does the way back from the public view)
@@ -545,9 +546,10 @@
   ) {
     const before = change.undo === undefined ? null : $state.snapshot(documents);
     draft.content = content;
-    if (before !== null && change.undo !== undefined) {
-      undoable = { what: change.message, before, after: JSON.stringify(documents), focus: change.undo };
-    }
+    undoable =
+      before !== null && change.undo !== undefined
+        ? { what: change.message, before, after: JSON.stringify(documents), focus: change.undo }
+        : null;
     if (change.focus !== undefined) focusAfterMenu = change.focus;
     void announce(`${change.message}. Not saved yet.`);
   }
@@ -1148,7 +1150,14 @@
               label={name}
               size={place}
               {owner}
-              bind:value={draft.text}
+              bind:value={
+                () => draft.text,
+                (text) => {
+                  if (text === draft.text) return;
+                  draft.text = text;
+                  undoable = null;
+                }
+              }
               bind:actions={() => words[draft.id] ?? null, (value) => (words[draft.id] = value)}
               editorOf={<C extends ItemContent>(content: C): ItemEditor<C> => itemEditor(draft, content)}
             />

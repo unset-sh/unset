@@ -134,6 +134,6 @@
       </form>
     {/if}
     <!-- Always on the page, so a change of its text is read out. -->
-    <p id="confirm-problem" role="status" class="m-0 text-sm empty:hidden">{problem ?? note ?? ""}</p>
+    <p id="confirm-problem" role="status" class="m-0 text-sm">{problem ?? note ?? ""}</p>
   </Dialog.Content>
 </Dialog.Root>

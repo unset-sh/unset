@@ -217,7 +217,7 @@
         ><Alert.Description>{problem}</Alert.Description></Alert.Root
       >{/if}
     <!-- Always on the page, so a change of its text is read out. -->
-    <p role="status" class="m-0 text-sm empty:hidden">{status}</p>
+    <p role="status" class="m-0 text-sm">{status}</p>
     <noscript><p class="m-0 text-sm text-muted-foreground">Changing these needs JavaScript.</p></noscript>
   </Card.Content>
 </Card.Root>
