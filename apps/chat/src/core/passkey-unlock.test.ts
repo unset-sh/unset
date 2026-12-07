@@ -24,7 +24,7 @@ describe("wrapping", () => {
     expect(await unwrapKey(prf(2), "cred-1", USER, wrapped)).toBeNull();
     expect(await unwrapKey(prf(1), "cred-2", USER, wrapped)).toBeNull();
     expect(await unwrapKey(prf(1), "cred-1", "@other:unset.cc", wrapped)).toBeNull();
-    const flipped = `${wrapped.slice(0, -2)}${wrapped.endsWith("A") ? "B" : "A"}${wrapped.at(-1)}`;
+    const flipped = `${wrapped.slice(0, -2)}${wrapped.at(-2) === "A" ? "B" : "A"}${wrapped.at(-1)}`;
     expect(await unwrapKey(prf(1), "cred-1", USER, flipped)).toBeNull();
     expect(await unwrapKey(prf(1), "cred-1", USER, "short")).toBeNull();
     // A fresh IV each time.
