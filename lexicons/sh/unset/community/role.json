@@ -1,0 +1,38 @@
+{
+  "lexicon": 1,
+  "id": "sh.unset.community.role",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "any",
+      "description": "A member's role, kept by the community's account in its member space (sh.unset.space.community) under the member's DID. A member with no role record is a plain member; someone not on the space's member list has no role, whatever record is left. One owner at a time: the founder, until ownership is transferred with the account's rotation key.",
+      "record": {
+        "type": "object",
+        "required": ["subject", "role", "createdAt"],
+        "properties": {
+          "subject": {
+            "type": "string",
+            "format": "did",
+            "description": "The member. Readers skip a record whose key is not this DID."
+          },
+          "role": {
+            "type": "string",
+            "maxLength": 32,
+            "knownValues": ["owner", "admin", "moderator"],
+            "description": "owner, then admin, then moderator, each holding what the ones after it hold. An unknown value counts as a plain member."
+          },
+          "assignedBy": {
+            "type": "string",
+            "format": "did",
+            "description": "The member who gave the role, for the record. The community's account wrote it; this field is not proof."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "datetime",
+            "description": "When the role was given."
+          }
+        }
+      }
+    }
+  }
+}

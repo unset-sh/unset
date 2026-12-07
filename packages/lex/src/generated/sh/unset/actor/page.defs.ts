@@ -10,7 +10,7 @@ type $nsid = typeof $nsid
 
 export { $nsid }
 
-/** One page of an account on unset.sh: the cards it shows, in order, under the account's profile (sh.unset.actor.profile). The page under the record key self is the account's main page, shown at its profile's address. An account may hold other pages under other keys; readers show none of them until they know where it goes. Deleting self leaves the profile shown to everyone, with no cards. */
+/** One page of an account on unset.sh: the cards it shows, in order, under the account's profile (sh.unset.actor.profile). The page under the record key self is the account's main page, shown at its profile's address. An account may hold other pages under other keys; readers show none of them until they know where it goes, except in a community (an account with sh.unset.community.declaration), where every page is one of its pages: self is its Overview, the others its named pages, in the order of `position`. A community's page in its repo is public; one in its member space (sh.unset.space.community) is for members. Deleting self leaves the profile shown to everyone, with no cards. */
 type Main = {
   $type: 'sh.unset.actor.page'
 
@@ -18,6 +18,16 @@ type Main = {
    * The cards shown on the page, in reading order; each entry's layout places it on the page's grid. Writers should list the cards in the order the grid shows them, top row first and then left to right, so the reading order and the grid agree. Only the cards named here are shown: a card not named here is not shown on this page, a reference to a missing card is skipped, and a card named more than once is shown once, at its first place. A card may be named on more than one page.
    */
   cards?: CardRef[]
+
+  /**
+   * The page's name in a community's navigation. Readers name a community page without one by its record key; an account's main page is not named.
+   */
+  title?: string
+
+  /**
+   * Where a community's page sits in its navigation: lower first, then by record key. The Overview (self) always comes first.
+   */
+  position?: number
 
   /**
    * Who apps should show this page to: everyone, the account's followers, its friends, the people it picked by hand (`chosen`, from anyone on the network), or only the account (`only-me`). `signed-in` and `owner-only` are earlier values; `owner-only` means the same as `only-me`. Absent means public; an unknown value means owner-only. The main page's choice is the account's: readers apply it to the profile's details shown with the page and wherever they show the account. For what is in the account's repo this is a request to apps, not access control: repo records are public. A card whose own level is narrower than public is not kept in the repo: its source copy is in the account's private space and readable copies are in the matching audience spaces (sh.unset.space.followers, friends, chosen), whose hosts admit only their members. Narrowing a card writes the protected copy before deleting the public record, so a failure part way can leave both until it is retried; copies others already took from the repo are not withdrawn. Deleting the page record removes the page, and a missing page is public with no cards.
@@ -40,7 +50,7 @@ type Main = {
 
 export type { Main }
 
-/** One page of an account on unset.sh: the cards it shows, in order, under the account's profile (sh.unset.actor.profile). The page under the record key self is the account's main page, shown at its profile's address. An account may hold other pages under other keys; readers show none of them until they know where it goes. Deleting self leaves the profile shown to everyone, with no cards. */
+/** One page of an account on unset.sh: the cards it shows, in order, under the account's profile (sh.unset.actor.profile). The page under the record key self is the account's main page, shown at its profile's address. An account may hold other pages under other keys; readers show none of them until they know where it goes, except in a community (an account with sh.unset.community.declaration), where every page is one of its pages: self is its Overview, the others its named pages, in the order of `position`. A community's page in its repo is public; one in its member space (sh.unset.space.community) is for members. Deleting self leaves the profile shown to everyone, with no cards. */
 const main = /*#__PURE__*/ l.record<'any', Main>(
   'any',
   $nsid,
@@ -51,6 +61,10 @@ const main = /*#__PURE__*/ l.record<'any', Main>(
         { maxLength: 100 },
       ),
     ),
+    title: /*#__PURE__*/ l.optional(
+      /*#__PURE__*/ l.string({ maxLength: 200, maxGraphemes: 64 }),
+    ),
+    position: /*#__PURE__*/ l.optional(/*#__PURE__*/ l.integer({ minimum: 0 })),
     visibility: /*#__PURE__*/ l.optional(
       /*#__PURE__*/ l.string<{
         maxLength: 32
