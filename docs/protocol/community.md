@@ -42,7 +42,7 @@ Owner, then admin, then moderator, then member; each holds what the ones after i
 - Anyone may step down or leave, except the owner.
 - There is one owner. Ownership moves only by transfer with the founder's rotation key, so a community can never lose its last owner and the person who can recover the account is the one who holds it.
 
-unset keeps a copy of the role records in OpenFGA to gate its own routes (record wins on mismatch, and the copy can only refuse). The copy lands with the first route that changes a community; until then nothing is written to OpenFGA.
+unset keeps a copy of the role records in OpenFGA (`packages/authz/model/communities.fga`) to gate its own routes. The records win: every change reads the member list fresh, so the copy can only refuse.
 
 ## Saving at the same time
 
@@ -73,6 +73,10 @@ Taking a card off a page edits only that page. The card and its pictures stay, s
 | Save conflict   | See above: the second save is refused and the editor reloads                                                                            |
 
 Invitations and requests need their own records and are not specified here yet.
+
+## Where community accounts live
+
+On staging, community accounts are made on the staging PDS with an invite code the API holds (`COMMUNITY_INVITE_CODE`); the API never holds the PDS admin password. Each account's password is random and kept sealed in `app.community_account`. Before production they move to a dedicated community PDS that answers only protocol traffic from outside.
 
 ## Pinned host
 

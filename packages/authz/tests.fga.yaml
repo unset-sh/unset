@@ -9,7 +9,30 @@ tuples:
   - { user: member:did%3Aplc%3Acarol, relation: owner, object: profile:did%3Aplc%3Acarol }
   - { user: "member:*", relation: signed_in_viewer, object: profile:did%3Aplc%3Acarol }
   - { user: member:did%3Aplc%3Aalice, relation: owner, object: account:did%3Aplc%3Aalice }
+  - { user: member:did%3Aplc%3Aalice, relation: owner, object: community:did%3Aplc%3Ac1 }
+  - { user: member:did%3Aplc%3Abob, relation: moderator, object: community:did%3Aplc%3Ac1 }
+  - { user: member:did%3Aplc%3Acarol, relation: member, object: community:did%3Aplc%3Ac1 }
 tests:
+  - name: a community's roles each hold what the ones below hold
+    check:
+      - {
+          user: member:did%3Aplc%3Aalice,
+          object: community:did%3Aplc%3Ac1,
+          assertions: { can_read: true, can_admit: true, can_edit_pages: true, can_assign_roles: true },
+        }
+      - {
+          user: member:did%3Aplc%3Abob,
+          object: community:did%3Aplc%3Ac1,
+          assertions: { can_read: true, can_admit: true, can_edit_pages: false, can_assign_roles: false },
+        }
+      - {
+          user: member:did%3Aplc%3Acarol,
+          object: community:did%3Aplc%3Ac1,
+          assertions: { can_read: true, can_admit: false, can_edit_pages: false, can_assign_roles: false },
+        }
+      # Someone outside the community, and a visitor, get nothing.
+      - { user: member:did%3Aplc%3Adave, object: community:did%3Aplc%3Ac1, assertions: { can_read: false } }
+      - { user: visitor:anonymous, object: community:did%3Aplc%3Ac1, assertions: { can_read: false } }
   - name: an account's security is its owner's alone
     check:
       - { user: member:did%3Aplc%3Aalice, object: account:did%3Aplc%3Aalice, assertions: { can_manage_security: true } }

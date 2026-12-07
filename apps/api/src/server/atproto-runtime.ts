@@ -72,5 +72,6 @@ export async function createAtprotoRuntime(config: BackendConfig, pool: Pool, lo
     client,
     oauthClientMetadata,
     pdsCall,
+    sealer,
   };
 }

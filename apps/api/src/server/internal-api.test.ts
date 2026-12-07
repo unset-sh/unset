@@ -1712,6 +1712,9 @@ describe("route access", () => {
     "POST /chat-door/space-copies": { envelope: "a.b", file: "AAAA", keyCount: 1 },
     "POST /chat-door/space-copies/read": { envelope: "a.b" },
     "POST /chat-door/media/delete": { envelope: "a.b" },
+    "POST /communities": { name: "Hikers", handle: "hikers" },
+    "PUT /communities/:community/members/:member": { role: "member" },
+    "PUT /communities/:community/pages/:store/:rkey": { base: null, cards: [] },
   };
   const call = (app: ReturnType<typeof internalApi>, route: string) => {
     const [method, path] = route.split(" ") as [string, string];
@@ -1722,6 +1725,9 @@ describe("route access", () => {
           .replaceAll(":rkey", "3jzfcijpj2z2a")
           .replaceAll(":actor", "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa")
           .replaceAll(":did", "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa")
+          .replaceAll(":community", "did:plc:cccccccccccccccccccccccc")
+          .replaceAll(":member", "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa")
+          .replaceAll(":store", "members")
           .replaceAll(":kind", "follow")
           .replaceAll(":name", "hello")
           .replace(":file", "bafyfile")}`,
@@ -1812,6 +1818,9 @@ describe("route access", () => {
       const sample = path
         .replace(":actor", "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa")
         .replace(":did", "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa")
+        .replace(":community", "did:plc:cccccccccccccccccccccccc")
+        .replace(":member", "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa")
+        .replace(":store", "members")
         .replace(":kind", "follow")
         .replace(":rkey", "3jzfcijpj2z2i")
         .replace(":file", "bafyfile")
@@ -1823,7 +1832,8 @@ describe("route access", () => {
             ? "?" + new URLSearchParams({ path: "/image?url=https://example.com/a&h=" + "a".repeat(64) })
             : "",
         )
-        .concat(route === "GET /discoverable-profiles" ? "?for=ai-search" : "");
+        .concat(route === "GET /discoverable-profiles" ? "?for=ai-search" : "")
+        .concat(route === "DELETE /communities/:community/pages/:store/:rkey" ? "?base=bafyreicidcid" : "");
       const response = await app.handle(
         new Request(`http://backend${sample}`, {
           method,

@@ -72,7 +72,8 @@ describe("member rows", () => {
     // A DID column, or a Better Auth user or session id, in a table that is not erasure's own list. oauth_session is
     // the AT Protocol token set, which the grant's end deletes (domains/account/erasure.ts). chat_session_end holds the
     // ended sessions the door has yet to end, keyed by a session that no longer exists; the door's answer deletes each.
-    // erased_member is what erasure keeps: the DID, so people search stops listing it.
+    // erased_member is what erasure keeps: the DID, so people search stops listing it. community_account.did is a
+    // community's own account, not a member's.
     const found = await admin(`
       SELECT c.table_name || '.' || c.column_name
         FROM information_schema.columns c
@@ -82,6 +83,7 @@ describe("member rows", () => {
     expect(found.split("\n")).toEqual([
       "chat_account.did",
       "chat_session_end.session_id",
+      "community_account.did",
       "discoverability.did",
       "erased_member.did",
       "notification.user_id",
