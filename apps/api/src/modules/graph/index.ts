@@ -2,7 +2,7 @@
 // pages. Each route acts as the caller, on their own records and the other account's inbox (src/domains/graph).
 import { Elysia } from "elysia";
 import type { Authorizer } from "../../domains/authz/index.ts";
-import type { Failure } from "../../domains/graph/graph.ts";
+import { CHOSEN_LIMIT, type Failure } from "../../domains/graph/graph.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import { authz } from "../../server/authz.ts";
 import { ALWAYS, Problem, problem } from "../../server/problem.ts";
@@ -48,6 +48,7 @@ function refusal<S extends (code: never, body: never) => unknown>(status: S, fai
     case "requests_closed":
       return send(403, problem(403, failure));
     case "inbox_missing":
+    case "chosen_full":
       return send(409, problem(409, failure));
     case "failed":
       return send(502, problem(502, failure));
@@ -323,7 +324,9 @@ export function graphRoutes({ sessions, graph, publicProfiles, authorizer }: Gra
         response: { 200: SafetyBody, ...refusals },
         detail: {
           summary: 'Add an account to the caller\'s "People I choose"',
-          description: "Anyone on the network; the space host admits them to read those pages.",
+          description:
+            `Anyone on the network but the caller and accounts they blocked, up to ${CHOSEN_LIMIT} people ` +
+            "(chosen_full); the space host admits them to read those pages.",
           tags: ["graph"],
         },
       },

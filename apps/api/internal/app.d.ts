@@ -2468,7 +2468,7 @@ declare function routes(): {
                             type: "about:blank";
                             title: "Conflict";
                             status: 409;
-                            code: "inbox_missing";
+                            code: "chosen_full" | "inbox_missing";
                         };
                         422: {
                             type: "about:blank";
@@ -2525,7 +2525,7 @@ declare function routes(): {
                             type: "about:blank";
                             title: "Conflict";
                             status: 409;
-                            code: "inbox_missing";
+                            code: "chosen_full" | "inbox_missing";
                         };
                         422: {
                             type: "about:blank";
@@ -2581,7 +2581,7 @@ declare function routes(): {
                         type: "about:blank";
                         title: "Conflict";
                         status: 409;
-                        code: "inbox_missing";
+                        code: "chosen_full" | "inbox_missing";
                     };
                     422: {
                         type: "about:blank";
@@ -2641,7 +2641,7 @@ declare function routes(): {
                             type: "about:blank";
                             title: "Conflict";
                             status: 409;
-                            code: "inbox_missing";
+                            code: "chosen_full" | "inbox_missing";
                         };
                         422: {
                             type: "about:blank";
@@ -2708,7 +2708,7 @@ declare function routes(): {
                         type: "about:blank";
                         title: "Conflict";
                         status: 409;
-                        code: "inbox_missing";
+                        code: "chosen_full" | "inbox_missing";
                     };
                     422: {
                         type: "about:blank";
@@ -2772,7 +2772,7 @@ declare function routes(): {
                             type: "about:blank";
                             title: "Conflict";
                             status: 409;
-                            code: "inbox_missing";
+                            code: "chosen_full" | "inbox_missing";
                         };
                         422: {
                             type: "about:blank";
@@ -2841,7 +2841,7 @@ declare function routes(): {
                         type: "about:blank";
                         title: "Conflict";
                         status: 409;
-                        code: "inbox_missing";
+                        code: "chosen_full" | "inbox_missing";
                     };
                     422: {
                         type: "about:blank";
@@ -2904,7 +2904,7 @@ declare function routes(): {
                             type: "about:blank";
                             title: "Conflict";
                             status: 409;
-                            code: "inbox_missing";
+                            code: "chosen_full" | "inbox_missing";
                         };
                         422: {
                             type: "about:blank";
@@ -2962,7 +2962,7 @@ declare function routes(): {
                             type: "about:blank";
                             title: "Conflict";
                             status: 409;
-                            code: "inbox_missing";
+                            code: "chosen_full" | "inbox_missing";
                         };
                         422: {
                             type: "about:blank";
@@ -3021,7 +3021,7 @@ declare function routes(): {
                             type: "about:blank";
                             title: "Conflict";
                             status: 409;
-                            code: "inbox_missing";
+                            code: "chosen_full" | "inbox_missing";
                         };
                         422: {
                             type: "about:blank";
@@ -3078,7 +3078,7 @@ declare function routes(): {
                             type: "about:blank";
                             title: "Conflict";
                             status: 409;
-                            code: "inbox_missing";
+                            code: "chosen_full" | "inbox_missing";
                         };
                         422: {
                             type: "about:blank";
@@ -3144,7 +3144,7 @@ declare function routes(): {
                             type: "about:blank";
                             title: "Conflict";
                             status: 409;
-                            code: "inbox_missing";
+                            code: "chosen_full" | "inbox_missing";
                         };
                         422: {
                             type: "about:blank";
@@ -3203,7 +3203,7 @@ declare function routes(): {
                             type: "about:blank";
                             title: "Conflict";
                             status: 409;
-                            code: "inbox_missing";
+                            code: "chosen_full" | "inbox_missing";
                         };
                         422: {
                             type: "about:blank";
@@ -3260,7 +3260,7 @@ declare function routes(): {
                             type: "about:blank";
                             title: "Conflict";
                             status: 409;
-                            code: "inbox_missing";
+                            code: "chosen_full" | "inbox_missing";
                         };
                         422: {
                             type: "about:blank";
@@ -3322,7 +3322,7 @@ declare function routes(): {
                             type: "about:blank";
                             title: "Conflict";
                             status: 409;
-                            code: "inbox_missing";
+                            code: "chosen_full" | "inbox_missing";
                         };
                         422: {
                             type: "about:blank";
