@@ -5,6 +5,7 @@ import type { ReasonScreen } from "./reasons.ts";
 
 export type NotificationView = Omit<ReasonScreen, "topicTitle"> & {
   readonly id: string;
+  readonly reason: string;
   readonly sentAt: string;
   readonly seen: boolean;
 };
@@ -13,6 +14,25 @@ const time = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", dateStyle: "med
 
 /** `sentAt` as UTC text. The datetime attribute keeps the instant. */
 export const timeText = (sentAt: string): string => `${time.format(new Date(sentAt))} UTC`;
+
+const day = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "short" });
+
+/** `sentAt` as a list's compact time, "12 min ago", relative to `now` (ms). Past a week, the UTC date. */
+export function agoText(sentAt: string, now: number): string {
+  const minutes = Math.floor((now - Date.parse(sentAt)) / 60_000);
+  if (minutes < 1) return "Just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return hours === 1 ? "1 hour ago" : `${hours} hours ago`;
+  const days = Math.floor(hours / 24);
+  if (days === 1) return "Yesterday";
+  if (days < 7) return `${days} days ago`;
+  return day.format(new Date(sentAt));
+}
+
+const SECURITY_REASONS: ReadonlySet<string> = new Set(["sign_in", "chat_key_reset", "chat_history_deleted"]);
+/** Whether an entry belongs under the Security filter. */
+export const isSecurity = (view: NotificationView): boolean => SECURITY_REASONS.has(view.reason);
 
 /** The badge text. 10 means at least 10, which the bell shows as 9+. */
 export const badgeText = (count: number): string => (count >= 10 ? "9+" : String(count));
@@ -25,5 +45,5 @@ export function viewOf(entry: NotificationEntry): NotificationView | undefined {
   // A topic is the API's own words (a sign-in's "Firefox on macOS"), never text a person typed.
   const title =
     topicTitle !== undefined && entry.topic !== null ? topicTitle.replace("{topic}", entry.topic) : shown.title;
-  return { ...shown, title, id: entry.id, sentAt: entry.sentAt, seen: entry.seen };
+  return { ...shown, title, id: entry.id, reason: entry.reason, sentAt: entry.sentAt, seen: entry.seen };
 }

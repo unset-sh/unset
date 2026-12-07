@@ -10,20 +10,14 @@
   import { keepFocus } from "#lib/components/keep-focus.ts";
 
   type Relation = "none" | "pending" | "accepted";
-  let {
-    did,
-    name,
-    follow,
-    friend,
-    error,
-  }: { did: string; name: string; follow: Relation; friend: Relation; error?: string | undefined } = $props();
+  let { did, name, follow, friend }: { did: string; name: string; follow: Relation; friend: Relation } = $props();
 </script>
 
 <form method="POST" action="?/follow" use:enhance={keepFocus} class="contents">
   <input type="hidden" name="did" value={did} />
   {#if follow === "none"}
     <input type="hidden" name="ask" value="1" />
-    <IconButton type="submit" icon="tabler:user-plus" label="Follow {name}" variant="default" />
+    <IconButton type="submit" icon="tabler:user-star" label="Follow {name}" variant="ghost" />
   {:else}
     <!-- A follow still pending from an earlier version reads the same: unfollowing withdraws it. -->
     <IconButton type="submit" icon="tabler:user-check" label="Following {name}. Unfollow" variant="secondary" />
@@ -33,13 +27,15 @@
   <input type="hidden" name="did" value={did} />
   {#if friend === "none"}
     <input type="hidden" name="ask" value="1" />
-    <IconButton type="submit" icon="tabler:heart" label="Ask {name} to be friends" variant="ghost" />
+    <IconButton type="submit" icon="tabler:users-plus" label="Add {name} as a friend" variant="ghost" />
   {:else if friend === "pending"}
     <IconButton type="submit" icon="tabler:clock" label="Friend request sent. Cancel it" variant="ghost" />
   {:else}
-    <IconButton type="submit" icon="tabler:users" label="Friends with {name}. End the friendship" variant="secondary" />
+    <IconButton
+      type="submit"
+      icon="tabler:users-check"
+      label="Friends with {name}. End the friendship"
+      variant="secondary"
+    />
   {/if}
 </form>
-{#if error}
-  <p role="status" class="text-destructive w-full text-sm">{error}</p>
-{/if}

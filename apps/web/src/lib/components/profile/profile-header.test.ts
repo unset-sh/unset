@@ -1,40 +1,47 @@
 // profile-header.svelte as the server renders it (svelte/server render(), Svelte 5): on the member's own page the
-// Edit | Preview switch shows each view with its icon (brand's Tabler pencil and eye, through the "edit" and "show"
-// aliases), hidden from assistive technology so each link's name stays its word.
+// owner controls (settings, the pencil, View as) sit at the far end; a visitor's header has none of them.
+import { createRawSnippet } from "svelte";
 import { render } from "svelte/server";
 import { expect, test } from "vitest";
 import ProfileHeader from "./profile-header.svelte";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
-/** The switch's link whose words are `word`, without the hydration markers. */
-const linkOf = (body: string, word: string) =>
-  [...body.replaceAll(/<!--[\s\S]*?-->/g, "").matchAll(/<a\b[^>]*>([\s\S]*?)<\/a>/g)].find((m) =>
-    m[1]?.trimEnd().endsWith(word),
-  )?.[0] ?? "";
 
-test("each view in the switch carries its icon, hidden, before its word", () => {
-  const { body } = render(ProfileHeader, { props: { name: "Ada", did: DID, ownPage: DID } });
-  for (const [word, drawing] of [
-    ["Edit", "pencil"],
-    ["Preview", "eye"],
-  ] as const) {
-    const link = linkOf(body, word);
-    expect(link).toMatch(
-      new RegExp(`<svg[^>]*data-icon="${drawing}"[^>]*aria-hidden="true"[^>]*>[\\s\\S]*</svg>\\s*${word}\\s*</a>`),
-    );
+test("the owner's controls link settings and the editor, and View as lists every audience", () => {
+  const { body } = render(ProfileHeader, {
+    props: { name: "Ada", did: DID, handle: "ada.example.com", ownPage: DID },
+  });
+  expect(body).toContain('href="/settings/profile"');
+  expect(body).toMatch(new RegExp(`<a[^>]*href="/me/@${DID}"[^>]*aria-pressed="false"`));
+  for (const audience of ["public", "followers", "friends", "chosen", "me"]) {
+    expect(body).toContain(`href="/me/@${DID}?view=public&amp;as=${audience}"`);
   }
 });
 
-test("a page that is not the member's own has no switch", () => {
+test("while editing, the pencil is pressed and leads back to the page", () => {
+  const { body } = render(ProfileHeader, {
+    props: {
+      name: "Ada",
+      did: DID,
+      handle: "ada.example.com",
+      ownPage: DID,
+      editing: true,
+    },
+  });
+  expect(body).toMatch(/<a[^>]*href="\/@ada\.example\.com"[^>]*aria-pressed="true"/);
+});
+
+test("a page that is not the member's own has no owner controls", () => {
   const { body } = render(ProfileHeader, { props: { name: "Ada", did: DID } });
-  expect(body).not.toContain('aria-label="Page view"');
+  expect(body).not.toContain("data-owner-controls");
+  expect(body).not.toContain("View as");
 });
 
 /** The header's markup, without the hydration markers. */
 const headerOf = (body: string) =>
   /<header\b[\s\S]*?<\/header>/.exec(body.replaceAll(/<!--[\s\S]*?-->/g, ""))?.[0] ?? "";
 
-test("brand's profile header holds the name with the @handle under it, and the switch last", () => {
+test("brand's profile header holds the name with the @handle under it, and the owner controls last", () => {
   const { body } = render(ProfileHeader, {
     props: { name: "Ada", handle: "ada.example.com", did: DID, ownPage: DID },
   });
@@ -43,16 +50,14 @@ test("brand's profile header holds the name with the @handle under it, and the s
   expect(header).toMatch(
     /<div[^>]*>\s*<h1[^>]*>\s*Ada\s*<\/h1>\s*<p data-profile-handle[^>]*>@ada\.example\.com<\/p>\s*<\/div>/,
   );
-  expect(header).toMatch(
-    /<nav[^>]*aria-label="Page view"[^>]*data-view-switch[^>]*>[\s\S]*<\/nav>\s*<\/div>\s*<\/header>$/,
-  );
+  expect(header).toMatch(/<div[^>]*data-owner-controls[^>]*>[\s\S]*<\/nav>\s*<\/header>$/);
 });
 
 test("without a handle the header shows no handle line", () => {
   const { body } = render(ProfileHeader, { props: { name: "Ada", did: DID } });
   const header = headerOf(body);
   expect(header).not.toContain("data-profile-handle");
-  expect(header).not.toContain("data-view-switch");
+  expect(header).not.toContain("data-owner-controls");
 });
 
 test("on the member's own page the header links the public address and offers to copy it", () => {
@@ -70,10 +75,10 @@ test("on the member's own page the header links the public address and offers to
   expect(header).toMatch(/<button[^>]*type="button"[^>]*aria-label="Copy your page's address"/);
 });
 
-test("a Message link shows only when the page passes one", () => {
-  const href = "https://unset.cc/dm/did%3Aplc%3Aaaaaaaaaaaaaaaaaaaaaaaaa";
-  expect(headerOf(render(ProfileHeader, { props: { name: "Ada", did: DID, message: href } }).body)).toContain(
-    `href="${href}"`,
-  );
-  expect(render(ProfileHeader, { props: { name: "Ada", did: DID } }).body).not.toContain("Message");
+test("a visitor's actions render at the far end of the header", () => {
+  const actions = createRawSnippet(() => ({
+    render: () => '<a href="/dm">Message</a>',
+  }));
+  const header = headerOf(render(ProfileHeader, { props: { name: "Ada", did: DID, actions } }).body);
+  expect(header).toMatch(/<a href="\/dm">Message<\/a><\/div>\s*<\/header>$/);
 });

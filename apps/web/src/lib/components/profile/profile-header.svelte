@@ -1,10 +1,10 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import IconButton from "#lib/components/icon-button.svelte";
   import { resolve } from "$app/paths";
   import AvatarPicker from "#lib/components/avatar/avatar-picker.svelte";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
-  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as CodeBlock from "@unset-sh/ui/components/ui/code-block/index.js";
 
   let {
@@ -13,33 +13,33 @@
     did,
     description,
     editHref,
-    /** Whether the public preview is showing rather than the editor. */
-    previewing = false,
+    editing = false,
     ownPage,
     origin,
     avatar,
-    message,
+    actions,
     shared = true,
-    previewAs,
+    viewingAs,
   }: {
     name: string;
     handle?: string;
     did: string;
     description?: string;
     editHref?: string;
-    previewing?: boolean;
-    /** The member's own page (`/me/@<actor>`), to offer its other view: the public preview, or editing. */
+    /** The owner's editor is showing: the pencil is pressed and leads back to viewing. */
+    editing?: boolean;
+    /** The member's own page (`/me/@<actor>`), to offer the owner controls. */
     ownPage?: string;
     /** This site's origin, on the member's own page: their public address shows, with a copy button. */
     origin?: string;
     /** The CID of the picture the member chose as their avatar; absent shows the generated one. */
     avatar?: string;
-    /** The chat with this member (#lib/shell/dock.ts messageHref); the shell opens it in the chat box when it can. */
-    message?: string;
+    /** A visitor's actions (follow, friendship, message, share, more), at the far end of the header. */
+    actions?: Snippet;
     /** False when the member's page is not shown to everyone: the copied address then says it adds no one. */
     shared?: boolean;
-    /** While previewing, who the preview is for: each audience the member can preview as. */
-    previewAs?: { readonly label: string; readonly audience: string; readonly current: boolean }[];
+    /** The audience the owner is previewing their page as, if any. */
+    viewingAs?: string;
   } = $props();
 
   // The public page's address names the handle, as profilePath (routes/(app)/@[actor=actor]/path.ts) does.
@@ -49,12 +49,18 @@
   const titleId = `${panelId}-title`;
   const term = "font-mono text-xs leading-[22px] tracking-wider text-muted-foreground uppercase";
   const row = "flex items-baseline justify-between gap-3 border-t py-2 first:border-t-0 first:pt-0";
-  const segment =
-    "rounded-[calc(var(--radius-md)-2px)] border border-transparent aria-[current=page]:bg-card aria-[current=page]:text-foreground aria-[current=page]:shadow-sm dark:aria-[current=page]:bg-muted";
+  const viewAsId = `${panelId}-view-as`;
+  const VIEW_AS = [
+    ["public", "Public", "Public content only"],
+    ["followers", "Follower", "Public + follower content"],
+    ["friends", "Friend", "Public + follower + friend content"],
+    ["chosen", "Close friend", "Public + follower + friend + close-friend content"],
+    ["me", "Me", "Everything, including Only me"],
+  ] as const;
 </script>
 
 <div class="group/profile">
-  <!-- Brand's profile header: the avatar, the name with the handle under it, and the view switch at the far end. -->
+  <!-- Brand's profile header: the avatar, the name with the handle under it, and the owner's controls or a visitor's actions at the far end. -->
   <header data-profile-header>
     <!-- A native popover: the button toggles it, Esc and a click outside close it (HTML popover, "auto"). -->
     <button
@@ -94,49 +100,51 @@
         <p data-profile-handle>@{handle}</p>
       {/if}
     </div>
-    {#if message !== undefined}
-      <Button href={message} variant="outline" size="sm" class="shrink-0"
-        ><Icon name="comment" size={16} />Message</Button
-      >
-    {/if}
     {#if ownPage !== undefined}
-      <!-- The two views of the member's own page: each is a link, and the one showing is marked as the current page.
-           A segmented control: the current view rises off its track as brand's tabs do (accent/card track, card/muted segment), never secondary on muted. -->
-      <div class="flex shrink-0 flex-col items-end gap-1.5">
-        <nav
-          aria-label="Page view"
-          data-view-switch
-          class="bg-accent dark:bg-card flex shrink-0 gap-0.5 rounded-md p-0.5"
-        >
-          <Button
-            href={resolve("/(app)/me/@[actor=actor]", { actor: ownPage })}
-            variant="ghost"
-            size="sm"
-            class={segment}
-            aria-current={previewing ? undefined : "page"}><Icon name="edit" size={16} />Edit</Button
-          >
-          <Button
-            href="{resolve('/(app)/me/@[actor=actor]', { actor: ownPage })}?view=public"
-            variant="ghost"
-            size="sm"
-            class={segment}
-            aria-current={previewing ? "page" : undefined}><Icon name="show" size={16} />Preview</Button
-          >
-        </nav>
-        {#if previewing && previewAs !== undefined}
-          <nav aria-label="Preview as" class="flex flex-wrap items-center justify-end gap-0.5 text-xs">
-            <span class="text-muted-foreground me-1">As</span>
-            {#each previewAs as option (option.audience)}
-              <a
-                href="{resolve('/(app)/me/@[actor=actor]', { actor: ownPage })}?view=public&as={option.audience}"
-                aria-current={option.current ? "page" : undefined}
-                class="rounded px-1.5 py-0.5 text-muted-foreground no-underline hover:text-foreground aria-[current=page]:bg-muted aria-[current=page]:font-medium aria-[current=page]:text-foreground"
-                >{option.label}</a
-              >
-            {/each}
-          </nav>
-        {/if}
+      {@const editorHref = resolve("/(app)/me/@[actor=actor]", { actor: ownPage })}
+      <!-- Owner controls: settings, the pencil that toggles editing, and View as. Visitors never get them. -->
+      <div class="ms-auto flex shrink-0 items-center gap-1 [anchor-name:--owner-controls]" data-owner-controls>
+        <IconButton
+          href={resolve("/(app)/settings/profile")}
+          variant="ghost"
+          icon="settings"
+          label="Profile settings"
+        />
+        <IconButton
+          href={editing ? resolve("/(app)/@[actor=actor]", { actor: publicActor }) : editorHref}
+          variant={editing ? "secondary" : "ghost"}
+          aria-pressed={editing}
+          icon="edit"
+          label={editing ? "Stop editing" : "Edit page"}
+        />
+        <IconButton
+          variant={viewingAs === undefined ? "ghost" : "secondary"}
+          popovertarget={viewAsId}
+          icon="show"
+          label="View as"
+        />
       </div>
+      <nav
+        id={viewAsId}
+        popover="auto"
+        aria-labelledby="{viewAsId}-title"
+        class="bg-popover text-popover-foreground m-0 w-80 max-w-[calc(100vw-2rem)] flex-col gap-1 rounded-lg border p-2 shadow-md open:flex [position-anchor:--owner-controls] [position-area:bottom_span-left]"
+      >
+        <h2 id="{viewAsId}-title" class="px-2 pt-1 text-base font-medium">View as</h2>
+        <p class="text-muted-foreground px-2 pb-1 text-sm">Preview what someone else can see.</p>
+        {#each VIEW_AS as [audience, label, reach] (audience)}
+          <a
+            href="{editorHref}?view=public&as={audience}"
+            aria-current={viewingAs === audience ? "page" : undefined}
+            class="rounded-md px-2 py-1.5 text-inherit no-underline hover:bg-muted focus-visible:bg-muted aria-[current=page]:bg-muted"
+          >
+            <span class="block text-sm font-medium">{label}</span>
+            <span class="text-muted-foreground block text-xs">{reach}</span>
+          </a>
+        {/each}
+      </nav>
+    {:else if actions !== undefined}
+      <div class="ms-auto flex shrink-0 flex-wrap items-center gap-1">{@render actions()}</div>
     {/if}
   </header>
   {#if description}

@@ -73,7 +73,10 @@
   );
   const chatBadge = $derived(setupDue ? "!" : chatCount !== null && chatCount > 0 ? badgeText(chatCount) : null);
   let moreButton = $state<HTMLElement | null>(null);
-  const ownPage = $derived(ownActor === null ? null : resolve("/(app)/me/@[actor=actor]", { actor: ownActor }));
+  // Your profile opens in viewing mode; the page's pencil starts editing.
+  const onOwnPage = $derived(
+    ownActor !== null && page.data.profile?.did === ownActor && page.route.id?.endsWith("@[actor=actor]") === true,
+  );
 
   const serverCount = $derived(bell?.state === "ready" ? bell.count : 0);
   // Opening the bell marks the server seen without reloading the page, which would close the panel.
@@ -140,8 +143,7 @@
     else if (target === "notifications") void goto(resolve("/(app)/notifications"));
     else if (target === "pictures") void goto(resolve("/(app)/me/pictures"));
     else if (target === "settings") void goto(resolve("/(app)/settings"));
-    else if (target === "page" && ownActor !== null)
-      void goto(resolve("/(app)/me/@[actor=actor]", { actor: ownActor }));
+    else if (target === "page" && ownActor !== null) void goto(resolve("/(app)/@[actor=actor]", { actor: ownActor }));
     else if (target === "messages" && shell.chat !== null) window.location.assign(`${shell.chat}/`);
   }
   // Pages only the shell can name: the member's own page, and Messages while chat is on.
@@ -571,15 +573,11 @@
         <a
           href={ownActor === null
             ? resolve("/(app)/settings/profile")
-            : resolve("/(app)/me/@[actor=actor]", { actor: ownActor })}
+            : resolve("/(app)/@[actor=actor]", { actor: ownActor })}
           class={row}
           data-role="nav-link"
           autofocus
-          aria-current={ownPage !== null
-            ? page.url.pathname === ownPage
-              ? "page"
-              : undefined
-            : current("/(app)/settings/profile")}
+          aria-current={ownActor !== null ? (onOwnPage ? "page" : undefined) : current("/(app)/settings/profile")}
         >
           <Icon name="profile" size={20} /><span>{T.yourProfile}</span>
         </a>

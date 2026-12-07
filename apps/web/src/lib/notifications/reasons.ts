@@ -29,8 +29,8 @@ export const REASON_SCREENS = {
   follow_request: {
     title: "New follow request",
     topicTitle: "{topic} wants to follow you",
-    hint: "Approve or deny it at the top of Notifications.",
-    body: "Someone asked to follow you. Approve to let them see what you share with your followers, or deny.",
+    hint: "Accept or decline it under Requests.",
+    body: "Someone asked to follow you. Accept to let them see what you share with your followers, or decline.",
     action: "Answer requests",
     icon: "tabler:user-plus",
     href: "/(app)/notifications",
@@ -38,7 +38,7 @@ export const REASON_SCREENS = {
   friend_request: {
     title: "New friend request",
     topicTitle: "{topic} wants to be friends",
-    hint: "Approve or deny it at the top of Notifications.",
+    hint: "Accept or decline it under Requests.",
     body: "Someone asked to be your friend. Approving lets each of you see what the other shares with friends.",
     action: "Answer requests",
     icon: "tabler:user-plus",

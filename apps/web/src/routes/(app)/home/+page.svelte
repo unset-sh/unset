@@ -35,7 +35,7 @@
   <title>Unset</title>
 </svelte:head>
 
-<div class="mx-auto grid w-full max-w-md gap-4">
+{#snippet reminder()}
   {#if data.reminder !== null}
     <Card.Root class="w-full" role="region" aria-labelledby="finish-setup">
       {@const card = CARD[data.reminder]}
@@ -48,51 +48,88 @@
       </Card.Footer>
     </Card.Root>
   {/if}
-  <Card.Root class="w-full">
-    <Card.Header class="flex items-center gap-3">
-      {#if data.shell.signedIn && data.ownActor !== null}
-        <MemberAvatar
-          did={data.ownActor}
-          size={48}
-          class="size-12 rounded-lg"
-          {...data.profile === null ? {} : { avatar: data.profile.avatar ?? null }}
-        />
-      {/if}
-      <div class="grid min-w-0 gap-1">
-        {#if data.shell.signedIn}
-          <Card.Title
-            ><h1 class="truncate">
-              {data.profile?.displayName ??
-                (data.profile?.handle === undefined ? "Your page" : `@${data.profile.handle}`)}
-            </h1></Card.Title
-          >
-          <Card.Description class="truncate">
-            {data.profile?.handle === undefined ? "Your page on the AT Protocol network." : `@${data.profile.handle}`}
-          </Card.Description>
-        {:else}
-          <Card.Title><h1>Early app preview</h1></Card.Title>
-          <Card.Description>A first look at Unset. No account needed.</Card.Description>
+{/snippet}
+
+{#if data.shell.signedIn && actor !== null}
+  {@const name = data.profile?.displayName ?? `@${actor}`}
+  <div class="mx-auto flex w-full max-w-3xl flex-col gap-6">
+    <div>
+      <h1 class="text-2xl font-semibold tracking-tight [overflow-wrap:anywhere] md:text-3xl">Hi, {name}</h1>
+      <p class="text-muted-foreground mt-2">Your starting point on Unset.</p>
+    </div>
+    {@render reminder()}
+    <section aria-labelledby="pick-up" class="flex flex-col gap-3">
+      <h2 id="pick-up" class="text-lg font-medium">Pick up where you left off</h2>
+      <Card.Root class="w-full md:max-w-sm">
+        <Card.Header class="flex items-center gap-3">
+          <MemberAvatar
+            did={data.ownActor ?? ""}
+            size={48}
+            class="size-12 rounded-lg"
+            {...data.profile === null ? {} : { avatar: data.profile.avatar ?? null }}
+          />
+          <div class="grid min-w-0 gap-1">
+            <Card.Title><h3>Your profile</h3></Card.Title>
+            <Card.Description class="truncate">@{actor}</Card.Description>
+          </div>
+        </Card.Header>
+        <Card.Content class="text-sm text-muted-foreground"
+          >See your page as others do, or make a few changes.</Card.Content
+        >
+        <Card.Footer>
+          <a href={resolve("/(app)/@[actor=actor]", { actor })}>Open profile →</a>
+        </Card.Footer>
+      </Card.Root>
+    </section>
+    <section aria-labelledby="find-new" class="flex flex-col gap-3">
+      <h2 id="find-new" class="text-lg font-medium">Find something new</h2>
+      <a class="self-start" href={resolve("/(app)/explore")}>Explore people →</a>
+    </section>
+  </div>
+{:else}
+  <div class="mx-auto grid w-full max-w-md gap-4">
+    {@render reminder()}
+    <Card.Root class="w-full">
+      <Card.Header class="flex items-center gap-3">
+        {#if data.shell.signedIn && data.ownActor !== null}
+          <MemberAvatar
+            did={data.ownActor}
+            size={48}
+            class="size-12 rounded-lg"
+            {...data.profile === null ? {} : { avatar: data.profile.avatar ?? null }}
+          />
         {/if}
-      </div>
-    </Card.Header>
-    {#if !data.shell.signedIn}
-      <Card.Content class="flex flex-col gap-4 text-sm text-muted-foreground">
-        <p>Sign in with your AT Protocol handle to set up your page.</p>
-        <p>Parts marked Soon aren’t ready yet.</p>
-      </Card.Content>
-    {/if}
-    <Card.Footer class="gap-2">
-      {#if data.shell.signedIn}
-        {#if actor === null}
+        <div class="grid min-w-0 gap-1">
+          {#if data.shell.signedIn}
+            <Card.Title
+              ><h1 class="truncate">
+                {data.profile?.displayName ??
+                  (data.profile?.handle === undefined ? "Your page" : `@${data.profile.handle}`)}
+              </h1></Card.Title
+            >
+            <Card.Description class="truncate">
+              {data.profile?.handle === undefined ? "Your page on the AT Protocol network." : `@${data.profile.handle}`}
+            </Card.Description>
+          {:else}
+            <Card.Title><h1>Early app preview</h1></Card.Title>
+            <Card.Description>A first look at Unset. No account needed.</Card.Description>
+          {/if}
+        </div>
+      </Card.Header>
+      {#if !data.shell.signedIn}
+        <Card.Content class="flex flex-col gap-4 text-sm text-muted-foreground">
+          <p>Sign in with your AT Protocol handle to set up your page.</p>
+          <p>Parts marked Soon aren’t ready yet.</p>
+        </Card.Content>
+      {/if}
+      <Card.Footer class="gap-2">
+        {#if data.shell.signedIn}
           <Button href={resolve("/(app)/settings/profile")}>Set up your page</Button>
         {:else}
-          <Button href={resolve("/(app)/me/@[actor=actor]", { actor })}>Edit your page</Button>
-          <Button href={resolve("/(app)/@[actor=actor]", { actor })} variant="outline">View your public page</Button>
+          <Button href={resolve("/login")}>Sign in</Button>
+          <Button href={resolve("/")} variant="outline" data-sveltekit-reload>Back to welcome</Button>
         {/if}
-      {:else}
-        <Button href={resolve("/login")}>Sign in</Button>
-        <Button href={resolve("/")} variant="outline" data-sveltekit-reload>Back to welcome</Button>
-      {/if}
-    </Card.Footer>
-  </Card.Root>
-</div>
+      </Card.Footer>
+    </Card.Root>
+  </div>
+{/if}

@@ -19,6 +19,10 @@ export const load: PageServerLoad = async ({ parent, url, locals }) => {
     inbox: data.inbox,
     requests: requests?.ok ? requests.inbox.requests : null,
     chosen: chosen !== null && /^[0-9a-f-]{36}$/.test(chosen) ? chosen : null,
+    // Compared against the listed requests' `<kind>:<did>`, never used as anything else.
+    request: url.searchParams.get("r"),
+    filter: url.searchParams.get("f"),
+    selecting: url.searchParams.has("select"),
   };
 };
 
@@ -41,7 +45,7 @@ export const actions: Actions = {
       return fail(400, { error: messageOf("http.bad_request") });
     }
     const answered = await services().accounts.answer(member.token, did, kind, answer === "approve", locals.deadline);
-    if (!answered.ok) return fail(ERROR_CODES[answered.code].status, { error: shown(answered, cookies) });
+    if (!answered.ok) return fail(ERROR_CODES[answered.code].status, { error: shown(answered, cookies), did, kind });
     return { answered: { did, kind, approved: answer === "approve" } };
   },
   /** The bell opened: mark what it showed seen, and stay on the page the member is on. */

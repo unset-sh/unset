@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { viewOf } from "./view.ts";
+import { agoText, isSecurity, viewOf } from "./view.ts";
 
 const entry = { id: "e1", reason: "sign_in", sentAt: "2026-12-02T23:00:00.000Z", seen: false };
 
@@ -11,5 +11,27 @@ describe("notification view", () => {
 
   test("an unknown reason is left out", () => {
     expect(viewOf({ ...entry, reason: "later", topic: null })).toBeUndefined();
+  });
+
+  test("list times are compact and relative, then a date past a week", () => {
+    const now = Date.parse("2026-12-10T12:00:00.000Z");
+    const at = (ms: number) => new Date(now - ms).toISOString();
+    expect(agoText(at(30_000), now)).toBe("Just now");
+    expect(agoText(at(12 * 60_000), now)).toBe("12 min ago");
+    expect(agoText(at(60 * 60_000), now)).toBe("1 hour ago");
+    expect(agoText(at(5 * 3_600_000), now)).toBe("5 hours ago");
+    expect(agoText(at(30 * 3_600_000), now)).toBe("Yesterday");
+    expect(agoText(at(3 * 86_400_000), now)).toBe("3 days ago");
+    expect(agoText("2026-12-01T09:00:00.000Z", now)).toBe("1 Dec");
+  });
+
+  test("sign-ins and chat key changes go under Security, follows do not", () => {
+    const security = (reason: string) => {
+      const view = viewOf({ ...entry, reason, topic: null });
+      return view !== undefined && isSecurity(view);
+    };
+    expect(security("sign_in")).toBe(true);
+    expect(security("chat_key_reset")).toBe(true);
+    expect(security("new_follower")).toBe(false);
   });
 });

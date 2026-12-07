@@ -15,15 +15,17 @@ The editor is the page at `/me/@<actor>`, in
 
 ## Edit mode and previews
 
-The header shows your name with your page's public address under it (`/@your-handle`, with a button that copies
-it), and at the far end of the row two links, **Edit** (with a pencil) and **Preview** (with an eye) (`src/lib/components/profile/profile-header.svelte`). The links appear only on
-your own page; a visitor's header has the name and handle alone. Brand's profile header recipe lays the row out.
+Your profile opens in viewing mode, as visitors see it. At the far end of the header, three controls appear only to you
+(`src/lib/components/profile/profile-header.svelte`): **Profile settings**, the pencil, which starts editing and,
+pressed, stops it, and **View as**. A visitor's header has their follow, friendship, message, share and more actions
+there instead. Brand's profile header recipe lays the row out. While editing, the header shows your page's public
+address (`/@your-handle`, with a button that copies it).
 
 - Your avatar opens the About panel. In edit mode it has **Change picture**, which makes a picture of yours your
   avatar in every frame, round or square, and **Use generated avatar** to go back. Settings › Profile has the same.
 - Each saved card's menu has **Who sees this**: Same as page, Everyone, Followers, Friends, Close friends, or Only me. A card cannot reach a wider audience than its page. Save a card's other changes before changing its audience.
-- **Edit** shows all your cards as drafts, including **Only me** cards. Nothing you change is stored until you save. Saved changes reach the card's audience without a separate publish step. The editor's address is `/me/@your-handle`; `/me/@<your DID>` goes there.
-- **Preview** lets you choose Public, Followers, Friends, Close friends or Me. Each view shows the cards that audience may read, using saved content rather than unsaved drafts. Your drafts stay in the editor while you look.
+- **Editing** shows all your cards as drafts, including **Only me** cards. Nothing you change is stored until you save. Saved changes reach the card's audience without a separate publish step. The editor's address is `/me/@your-handle`; `/me/@<your DID>` goes there.
+- **View as** lets you choose Public, Follower, Friend, Close friend or Me. A banner names the audience and what it sees; each view shows the cards that audience may read, using saved content rather than unsaved drafts. **Exit preview** goes back to editing, where your drafts stayed.
 
 ## Choosing who sees your cards
 
