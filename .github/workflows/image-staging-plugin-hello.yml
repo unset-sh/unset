@@ -2,6 +2,7 @@ name: staging plugin-hello image
 
 # The Hello plugin, released apart from Core: staging pins its digest in PLUGIN_IMAGES. Each image has its own run
 # because tooling names the image artifact by run id.
+# Staging does not run this image yet; it still builds on every push so each staging commit has one when it does.
 on:
   push:
     branches: [staging]
