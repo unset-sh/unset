@@ -27,8 +27,10 @@ digest_of() {
   if [ -z "$job" ]; then
     return 0
   fi
-  gh api "repos/$REPO/actions/jobs/$job/logs" \
-    | grep -oE "ghcr\.io/unset-sh/staging/$2@sha256:[0-9a-f]{64}" | sort -u | sed 's/.*@//' | head -n1
+  # Logs carry ANSI colour codes, which gh refuses to print without this flag. Only the attested digest is the
+  # pushed image; the log also names other digests, which an alphabetical pick could return.
+  gh api --allow-escape-sequences "repos/$REPO/actions/jobs/$job/logs" \
+    | grep -oE "Attestation created for ghcr\.io/unset-sh/staging/$2@sha256:[0-9a-f]{64}" | sed 's/.*@//' | head -n1
 }
 
 if [ -n "$IN_API$IN_WEB" ]; then
