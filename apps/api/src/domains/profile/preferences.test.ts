@@ -148,7 +148,7 @@ describe("locked preferences", () => {
     };
     const failing = lockedPreferences(preferences, serialize, async () => {
       published++;
-      return { ok: false };
+      return { ok: false, failure: "pds_unreachable" };
     });
     expect(await failing.edit(did, { followerCount: "friends" })).toMatchObject({ ok: true });
     expect(published).toBe(0);
@@ -157,6 +157,19 @@ describe("locked preferences", () => {
     expect(locked).toBe(2);
     const working = lockedPreferences(preferences, serialize, async () => ({ ok: true }));
     expect(await working.edit(did, { publicFollows: false })).toMatchObject({ ok: true });
+  });
+
+  test("a publish that fails on the member's sign-in says so", async () => {
+    const { preferences } = memory();
+    const serialize = async <T>(_: unknown, fn: () => Promise<T>) => fn();
+    for (const [failure, reason] of [
+      ["session_ended", "session_ended"],
+      ["scope_missing", "scope_missing"],
+      ["failed", "pds_unreachable"],
+    ] as const) {
+      const locked = lockedPreferences(preferences, serialize, async () => ({ ok: false, failure }));
+      expect(await locked.edit(did, { publicFriends: true })).toEqual({ ok: false, reason });
+    }
   });
 
   test("a lock that cannot be taken fails the edit", async () => {

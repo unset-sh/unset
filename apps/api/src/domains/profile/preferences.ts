@@ -149,12 +149,13 @@ function valid(key: string, value: unknown): boolean {
 /**
  * `preferences` with each edit under the member's graph lock, so two edits never merge over each other's stale read.
  * A change to publicFollows or publicFriends then publishes or clears the public copies (graph `publish`, which takes
- * the lock itself); copies it could not clear answer pds_unreachable, so the member is not told they are gone.
+ * the lock itself); copies it could not clear answer pds_unreachable, so the member is not told they are gone, or
+ * session_ended / scope_missing when the member's sign-in is what stopped it.
  */
 export function lockedPreferences(
   preferences: ReturnType<typeof createPreferences>,
   serialize: <T>(did: Did, fn: () => Promise<T>) => Promise<T>,
-  publish: (did: Did) => Promise<{ readonly ok: boolean }>,
+  publish: (did: Did) => Promise<{ readonly ok: true } | { readonly ok: false; readonly failure: string }>,
 ): ReturnType<typeof createPreferences> {
   return {
     ...preferences,
@@ -164,7 +165,13 @@ export function lockedPreferences(
         reason: "failed" as const,
       }));
       if (!edited.ok || (edit.publicFollows === undefined && edit.publicFriends === undefined)) return edited;
-      return (await publish(did)).ok ? edited : { ok: false, reason: "pds_unreachable" };
+      const published = await publish(did);
+      if (published.ok) return edited;
+      const { failure } = published;
+      return {
+        ok: false,
+        reason: failure === "session_ended" || failure === "scope_missing" ? failure : "pds_unreachable",
+      };
     },
   };
 }
