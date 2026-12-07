@@ -5,6 +5,7 @@
   import AvatarPicker from "#lib/components/avatar/avatar-picker.svelte";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
+  import { NativePopover } from "@unset-sh/ui/components/native-popover/index.js";
   import * as CodeBlock from "@unset-sh/ui/components/ui/code-block/index.js";
 
   let {
@@ -62,7 +63,6 @@
 <div class="group/profile">
   <!-- Brand's profile header: the avatar, the name with the handle under it, and the owner's controls or a visitor's actions at the far end. -->
   <header data-profile-header>
-    <!-- A native popover: the button toggles it, Esc and a click outside close it (HTML popover, "auto"). -->
     <button
       type="button"
       popovertarget={panelId}
@@ -127,11 +127,11 @@
           label="View as"
         />
       </div>
-      <nav
+      <NativePopover
         id={viewAsId}
-        popover="auto"
+        role="navigation"
         aria-labelledby="{viewAsId}-title"
-        class="bg-popover text-popover-foreground m-0 w-80 max-w-[calc(100vw-2rem)] flex-col gap-1 rounded-lg border p-2 shadow-md open:flex [position-anchor:--owner-controls] [position-area:bottom_span-left]"
+        class="w-80 max-w-[calc(100vw-2rem)] gap-1 p-2 [position-anchor:--owner-controls] [position-area:bottom_span-left]"
       >
         <h2 id="{viewAsId}-title" class="px-2 pt-1 text-base font-medium">View as</h2>
         <p class="text-muted-foreground px-2 pb-1 text-sm">Preview what someone else can see.</p>
@@ -145,7 +145,7 @@
             <span class="text-muted-foreground block text-xs">{reach}</span>
           </a>
         {/each}
-      </nav>
+      </NativePopover>
     {:else if actions !== undefined}
       <div class="ms-auto flex shrink-0 flex-wrap items-center gap-1">{@render actions()}</div>
     {/if}
@@ -153,12 +153,11 @@
   {#if description}
     <p class="mt-3 max-w-prose [overflow-wrap:anywhere] whitespace-pre-line">{description}</p>
   {/if}
-  <section
+  <NativePopover
     id={panelId}
     data-about
-    popover="auto"
     aria-labelledby={titleId}
-    class="bg-popover text-popover-foreground m-0 w-80 max-w-[calc(100vw-2rem)] flex-col gap-3 rounded-lg border p-5 shadow-md open:flex [position-anchor:--profile-avatar] [position-area:bottom_span-right]"
+    class="w-80 max-w-[calc(100vw-2rem)] gap-3 p-5 text-base [position-anchor:--profile-avatar] [position-area:bottom_span-right]"
   >
     <div class="flex items-center justify-between gap-3">
       <h2 id={titleId} class="text-muted-foreground font-mono text-xs tracking-wider uppercase">About</h2>
@@ -187,5 +186,5 @@
         </div>
       {/if}
     </dl>
-  </section>
+  </NativePopover>
 </div>

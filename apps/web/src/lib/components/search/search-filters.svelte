@@ -6,6 +6,7 @@
   import { Badge } from "@unset-sh/ui/components/ui/badge/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
+  import { NativePopover } from "@unset-sh/ui/components/native-popover/index.js";
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
   import * as NativeSelect from "@unset-sh/ui/components/ui/native-select/index.js";
   import {
@@ -93,15 +94,13 @@
       class="inline-flex min-h-11 items-center text-sm underline underline-offset-4">Edit search defaults</a
     >
   </div>
-  <!-- Native popover follows the shell's CSP-safe pattern: no floating inline styles. -->
-  <div
-    bind:this={panel}
+  <NativePopover
+    bind:ref={panel}
     id="search-filters"
-    popover="auto"
     role="dialog"
     aria-labelledby="search-filters-title"
     aria-describedby="search-filters-description"
-    class="search-filters-panel rounded-lg border bg-popover p-5 text-popover-foreground shadow-md"
+    class="search-filters-panel gap-0 p-5"
     onbeforetoggle={(event) => {
       if (event.newState === "open") {
         draft = { ...filters };
@@ -253,7 +252,7 @@
         >
       </div>
     </form>
-  </div>
+  </NativePopover>
   {#if active}
     <div class="flex flex-wrap items-center gap-2" aria-label="Active search filters">
       <span class="text-sm text-muted-foreground">This search:</span>
@@ -302,17 +301,13 @@
   :global(.search-filters-trigger) {
     anchor-name: --search-filters;
   }
-  .search-filters-panel {
+  :global(.search-filters-panel) {
     width: min(calc(13 * var(--space-8)), calc(100vw - 2 * var(--space-4)));
     max-height: calc(100dvh - 2 * var(--space-4));
     overflow: hidden;
   }
-  .search-filters-panel:popover-open {
-    display: flex;
-    flex-direction: column;
-  }
   @supports (position-area: bottom) {
-    .search-filters-panel {
+    :global(.search-filters-panel) {
       position-anchor: --search-filters;
       position-area: bottom span-right;
       position-try-fallbacks: flip-block, flip-inline;
