@@ -28,6 +28,7 @@
     defaultEngines = capabilities.engines
       .filter((engine) => engine.available && engine.defaultEnabled && engine.categories.includes(category))
       .map((engine) => engine.name),
+    savedFilters = NEUTRAL_SEARCH_FILTERS,
   }: {
     query: string;
     queryDraft?: string;
@@ -35,6 +36,7 @@
     filters: SearchFilters;
     capabilities: SearchCapabilities;
     defaultEngines?: string[];
+    savedFilters?: SearchFilters;
   } = $props();
   let draft = $state(untrack(() => ({ ...filters })));
   let editedWhilePending = false;
@@ -55,7 +57,10 @@
         filters.engines.some((name) => !defaultEngines.includes(name))),
   );
   const active = $derived(
-    filters.language !== "default" || filters.freshness !== "anytime" || filters.safeSearch !== 1 || sourceOverride,
+    filters.language !== savedFilters.language ||
+      filters.freshness !== savedFilters.freshness ||
+      filters.safeSearch !== savedFilters.safeSearch ||
+      sourceOverride,
   );
   const params = (patch: Partial<SearchFilters>) => searchParams(query, category, 1, { ...filters, ...patch });
   beforeNavigate(() => {
@@ -241,7 +246,7 @@
         </p>{/if}
       <div class="flex shrink-0 flex-wrap gap-2 border-t bg-popover pt-4">
         <Button type="submit" disabled={queryTooLong}>Apply filters</Button><Button
-          href={resolve(`/(app)/search?${searchParams(query, category, 1, NEUTRAL_SEARCH_FILTERS)}`)}
+          href={resolve(`/(app)/search?${searchParams(query, category, 1, savedFilters)}`)}
           variant="ghost">Clear filters</Button
         >
       </div>
@@ -262,29 +267,29 @@
             size={16}
           /></Badge
         >{/if}
-      {#if filters.language !== "default"}<Badge
-          href={resolve(`/(app)/search?${params({ language: "default" })}`)}
+      {#if filters.language !== savedFilters.language}<Badge
+          href={resolve(`/(app)/search?${params({ language: savedFilters.language })}`)}
           variant="outline"
           class="min-h-11 gap-2"
           aria-label={`Remove language filter: ${searchLanguageLabel(filters.language)}`}
           >{searchLanguageLabel(filters.language)}<Icon name="tabler:x" size={16} /></Badge
         >{/if}
-      {#if filters.freshness !== "anytime"}<Badge
-          href={resolve(`/(app)/search?${params({ freshness: "anytime" })}`)}
+      {#if filters.freshness !== savedFilters.freshness}<Badge
+          href={resolve(`/(app)/search?${params({ freshness: savedFilters.freshness })}`)}
           variant="outline"
           class="min-h-11 gap-2"
           aria-label={`Remove date filter: ${SEARCH_FRESHNESS[filters.freshness]}`}
           >{SEARCH_FRESHNESS[filters.freshness]}<Icon name="tabler:x" size={16} /></Badge
         >{/if}
-      {#if filters.safeSearch !== 1}<Badge
-          href={resolve(`/(app)/search?${params({ safeSearch: 1 })}`)}
+      {#if filters.safeSearch !== savedFilters.safeSearch}<Badge
+          href={resolve(`/(app)/search?${params({ safeSearch: savedFilters.safeSearch })}`)}
           variant="outline"
           class="min-h-11 gap-2"
-          aria-label="Reset SafeSearch to Moderate"
+          aria-label={`Reset SafeSearch to ${SEARCH_SAFE_SEARCH[savedFilters.safeSearch]}`}
           >SafeSearch: {SEARCH_SAFE_SEARCH[filters.safeSearch]}<Icon name="tabler:x" size={16} /></Badge
         >{/if}
       <Button
-        href={resolve(`/(app)/search?${searchParams(query, category, 1, NEUTRAL_SEARCH_FILTERS)}`)}
+        href={resolve(`/(app)/search?${searchParams(query, category, 1, savedFilters)}`)}
         variant="ghost"
         size="sm">Clear filters</Button
       >

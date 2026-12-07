@@ -188,6 +188,7 @@
       filters={data.filters}
       capabilities={data.filterCapabilities}
       defaultEngines={data.defaultEngines}
+      savedFilters={data.savedFilters}
     />
   {/if}
 
