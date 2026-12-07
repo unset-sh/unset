@@ -246,7 +246,8 @@
           preserveAspectRatio="none"
           aria-hidden="true"
         >
-          <path d="M0 0H10000V10000H0Z{hole}" fill-rule="evenodd" class="fill-black/50" />
+          <path d="M0 0H10000V10000H0Z{hole}" fill-rule="evenodd" class="fill-overlay" />
+          <!-- White in both themes: the edge sits on the photo under the scrim, not on a themed surface. -->
           <path d={hole} fill="none" vector-effect="non-scaling-stroke" class="stroke-white stroke-2" />
         </svg>
         <button

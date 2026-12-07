@@ -192,18 +192,14 @@ export function searchRoutes({
         },
       },
       async ({ session, query, status }) => {
-        const [people, hidden] = await Promise.all([
-          searchPeople(query.q ?? null).catch(() => null),
-          graph.hidden(session.did),
-        ]);
+        const hidden = await graph.hidden(session.did);
         // Fails closed: without the caller's blocks, a blocked account could be shown.
-        if (people === null || !hidden.ok) return status(503, problem(503, "search_unavailable"));
-        const { blocked, muted } = hidden.value;
-        return {
-          data: people
-            .filter((person) => !blocked.has(person.did) && !muted.has(person.did))
-            .map((person) => ({ ...person })),
-        };
+        if (!hidden.ok) return status(503, problem(503, "search_unavailable"));
+        const people = await searchPeople(query.q ?? null, [...hidden.value.blocked, ...hidden.value.muted]).catch(
+          () => null,
+        );
+        if (people === null) return status(503, problem(503, "search_unavailable"));
+        return { data: people.map((person) => ({ ...person })) };
       },
     );
 }

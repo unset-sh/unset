@@ -2,11 +2,10 @@
 // it, and its results or the catalog code that says why not. The query is never logged; the gate's log line names the route, not the URL.
 import { isSearchFreshness, type SearchCategory, type SearchFilters, type SearchCapabilities } from "#lib/search.ts";
 import type { Cookies } from "@sveltejs/kit";
-import { redirect } from "@sveltejs/kit";
-import { AppError, type ErrorCode, messageOf, withErrorParam } from "#lib/errors/index.ts";
+import { AppError, type ErrorCode, messageOf } from "#lib/errors/index.ts";
 import type { Refusal } from "#lib/server/accounts/index.ts";
 import { services } from "#lib/server/compose.ts";
-import { dropCookie } from "#lib/server/sign-in/cookies.ts";
+import { refusalCode } from "#lib/server/route.ts";
 import type { Member } from "#lib/server/sign-in/session.ts";
 
 /** The API's longest query, in characters. */
@@ -60,11 +59,7 @@ async function searched<T extends { ok: true }>(
   });
   if (found === null) return { ok: false, code: unavailable };
   if (found.ok) return found;
-  if (found.sessionEnded) {
-    dropCookie(cookies, "session");
-    redirect(303, withErrorParam("/login", found.code));
-  }
-  return { ok: false, code: found.code };
+  return { ok: false, code: refusalCode(found, cookies) };
 }
 
 /** Invalid or oversized page numbers never reach the provider. */

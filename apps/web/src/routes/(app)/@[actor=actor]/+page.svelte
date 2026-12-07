@@ -77,7 +77,7 @@
   {#if form && "error" in form && form.kind !== "report"}
     <p role="status" class="text-destructive text-sm">{form.error}</p>
   {/if}
-  <p role="status" class="empty:hidden text-sm">{status}</p>
+  <p role="status" class="text-sm">{status}</p>
   {#if blocked}
     <!-- Nothing more of a blocked member is shown. -->
   {:else if data.restricted}

@@ -118,8 +118,8 @@
         <Button
           variant="outline"
           size="icon"
-          class="absolute top-1/2 left-2 -translate-y-1/2 rounded-full"
-          disabled={index === 0}
+          class="absolute top-1/2 left-2 -translate-y-1/2 rounded-full aria-disabled:opacity-50"
+          aria-disabled={index === 0}
           onclick={() => go(-1)}
         >
           <Icon name="tabler:chevron-left" size={20} label="Previous picture" />
@@ -127,8 +127,8 @@
         <Button
           variant="outline"
           size="icon"
-          class="absolute top-1/2 right-2 -translate-y-1/2 rounded-full"
-          disabled={index === slides.length - 1}
+          class="absolute top-1/2 right-2 -translate-y-1/2 rounded-full aria-disabled:opacity-50"
+          aria-disabled={index === slides.length - 1}
           onclick={() => go(1)}
         >
           <Icon name="tabler:chevron-right" size={20} label="Next picture" />

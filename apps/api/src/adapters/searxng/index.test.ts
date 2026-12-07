@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { NO_SEARCH_CAPABILITIES } from "../../modules/search/contracts.ts";
-import { createWebSearch, createSearchCapabilities, createSearchMedia, resultsOf } from "./index.ts";
+import { cacheCapabilities, createWebSearch, createSearchCapabilities, createSearchMedia, resultsOf } from "./index.ts";
 
 const answer =
   (body: unknown, status = 200) =>
@@ -513,4 +513,25 @@ test("catalog retains default-disabled and unsupported sources with native metad
   expect(caps.categories).toEqual(["map"]);
   expect(caps.languages).toEqual([]);
   expect(caps.freshness).toEqual(["anytime"]);
+});
+
+test("capabilities are shared for a minute, but an unavailable answer is asked again", async () => {
+  const answers = [NO_SEARCH_CAPABILITIES, { ...NO_SEARCH_CAPABILITIES, categories: ["web" as const] }];
+  let asked = 0;
+  let clock = 0;
+  const caps = cacheCapabilities(
+    async () => answers[Math.min(asked++, 1)] ?? NO_SEARCH_CAPABILITIES,
+    60_000,
+    () => clock,
+  );
+  expect(await caps()).toBe(NO_SEARCH_CAPABILITIES);
+  await caps();
+  await caps();
+  expect(asked).toBe(2);
+  clock = 59_999;
+  await caps();
+  expect(asked).toBe(2);
+  clock = 60_000;
+  await caps();
+  expect(asked).toBe(3);
 });

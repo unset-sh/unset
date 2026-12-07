@@ -39,7 +39,7 @@
       {#if href}<a {href}>{name}</a>{:else}{name}{/if}
     </Item.Title>
     <Item.Description>{detail}</Item.Description>
-    <p role="status" class="m-0 text-sm empty:hidden">{status ?? ""}</p>
+    <p role="status" class="m-0 text-sm">{status ?? ""}</p>
   </Item.Content>
   {#if actions && status === null}<Item.Actions>{@render actions()}</Item.Actions>{/if}
 </Item.Root>
