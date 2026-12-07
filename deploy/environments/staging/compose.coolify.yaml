@@ -841,7 +841,7 @@ services:
     environment:
       LISTEN_PORT: "8080"
       PLUGIN_ISOLATION: workerd
-    image: ghcr.io/unset-sh/staging/plugin-runner@sha256:de0f7bd55841836c961ce5849a4d5f3b132bb5756fcc74780c4127e056a6a1bb
+    image: ghcr.io/unset-sh/staging/plugin-runner@sha256:3822eb69869a2b7dfcc41bfc94bd7c1597f2d5d82904e04dbc730d13ff80c619
     logging:
       driver: local
       options:
