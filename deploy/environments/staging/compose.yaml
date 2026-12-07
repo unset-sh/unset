@@ -112,6 +112,12 @@ services:
       CHAT_MEDIA_URL: http://rustfs:9000
       CHAT_MEDIA_ACCESS_KEY_FILE: /run/secrets/synapse_media_deleter_access_key
       CHAT_MEDIA_SECRET_KEY_FILE: /run/secrets/synapse_media_deleter_secret_key
+      # Picture uploads (apps/api config.ts uploadsHold): the worker over mTLS, drafts in Valkey. API's
+      # INTERNAL_TLS_CERT is also its client certificate to the worker, so api.crt carries clientAuth too.
+      IMAGE_WORKER_URL: https://image-worker:8090
+      IMAGE_WORKER_CA_FILE: /run/secrets/image_worker_ca
+      VALKEY_URL: redis://valkey:6379
+      VALKEY_PASSWORD_FILE: /run/secrets/valkey_password
       # Communities' accounts live on the staging PDS; before production they move to a sealed community PDS
       # (docs/protocol/community.md). The invite code can only make accounts; the API never holds the PDS admin password.
       COMMUNITY_PDS_URL: https://staging.unset.ac
@@ -133,7 +139,9 @@ services:
       - chat_erase_signing_key
       - synapse_media_deleter_access_key
       - synapse_media_deleter_secret_key
-    networks: [app, data, search, egress, chat, media-delete]
+      - image_worker_ca
+      - valkey_password
+    networks: [app, data, search, egress, chat, media-delete, images]
     mem_limit: 1g
     pids_limit: 256
     logging: *logging
@@ -309,6 +317,29 @@ services:
     pids_limit: 256
     logging: *logging
 
+  # Picture drafts between upload and publish; nothing on disk (deploy/services/valkey).
+  valkey:
+    extends:
+      file: ../../services/valkey/compose.yaml
+      service: valkey
+    restart: unless-stopped
+    mem_limit: 256m
+    pids_limit: 64
+    logging: *logging
+
+  # Decodes uploaded pictures; only the API reaches it, on the internal `images` network.
+  image-worker:
+    extends:
+      file: ../../services/image-worker/compose.yaml
+      service: image-worker
+    environment:
+      UNSET_ENV: prod
+      INTERNAL_TLS_CERT_FILE: /run/secrets/image_worker_tls_cert
+      INTERNAL_TLS_KEY_FILE: /run/secrets/image_worker_tls_key
+      INTERNAL_TLS_CLIENT_CA_FILE: /run/secrets/api_server_ca
+    secrets: [image_worker_tls_cert, image_worker_tls_key, api_server_ca]
+    logging: *logging
+
   searxng:
     extends:
       file: ../../services/searxng/compose.yaml
@@ -476,6 +507,9 @@ networks:
   # Tap and the indexer only.
   index:
     internal: true
+  # The API and the image worker only.
+  images:
+    internal: true
 
 volumes:
   postgres-data:
@@ -543,6 +577,16 @@ secrets:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/server-ca.crt
   desec_token:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/desec-token
+  valkey_config:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/valkey.conf
+  valkey_password:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/valkey-password
+  image_worker_tls_cert:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/image-worker.crt
+  image_worker_tls_key:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/image-worker.key
+  image_worker_ca:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/image-worker-ca.crt
   door_tls_cert:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/door.crt
   door_tls_key:
