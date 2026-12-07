@@ -7,8 +7,5 @@
   },
   "door.browser.lock_key": {
     "rowKey": "id"
-  },
-  "app.community_account.password": {
-    "rowKey": "did"
   }
 }

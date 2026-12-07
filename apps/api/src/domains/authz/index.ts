@@ -21,8 +21,6 @@ export type Resources = {
   };
   /** A member's installation of a plugin, id `<member DID>/<plugin name>`; each action is a Core operation it may call. */
   readonly installation: { readonly actions: PluginOperation };
-  /** A community, id = its DID. A copy of its member list and role records, which stay the truth and are checked too. */
-  readonly community: { readonly actions: "read" | "admit" | "edit_pages" | "assign_roles" };
 };
 
 /** The Core operations a member can grant a plugin (domains/plugins names their versions). */

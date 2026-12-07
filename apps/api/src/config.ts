@@ -33,11 +33,6 @@ const MAIL_FROM = /^(?:[^<>\r\n]{1,64} <[^\s@<>]+@[^\s@<>]+>|[^\s@<>]+@[^\s@<>]+
 const mailHolds = (config: Readonly<Record<string, unknown>>): boolean =>
   (config.MAIL_SMTP_URL === undefined) === (config.MAIL_FROM === undefined);
 
-const communitiesHold = (config: Readonly<Record<string, unknown>>): boolean =>
-  new Set(
-    ["COMMUNITY_PDS_URL", "COMMUNITY_HANDLE_DOMAIN", "COMMUNITY_INVITE_CODE"].map((key) => config[key] === undefined),
-  ).size === 1;
-
 /**
  * Local development uses atproto's loopback exception; a deployed client has an HTTPS origin and signing keyset. Web
  * may be on localhost, which passkeys need; its OAuth callback is then on 127.0.0.1 (oauthRedirectUri).
@@ -226,19 +221,6 @@ export const backendConfig = defineEntrypointConfig("backend", {
     ...str({ pattern: /^did:(?:plc:[a-z2-7]{24}|web:[a-z0-9.-]+)$/ }),
     optional: true,
   } as Field<string | undefined>,
-  /**
-   * Where communities' accounts are made (docs/protocol/community.md): the PDS, the handle domain under it, and an
-   * invite code from COMMUNITY_INVITE_CODE_FILE that can only make accounts. All three or none; none, founding a
-   * community answers `communities_unavailable`.
-   */
-  COMMUNITY_PDS_URL: withRule(optionalUrl({ protocols: ["https:", "http:"] }), communitiesHold),
-  COMMUNITY_HANDLE_DOMAIN: withRule(
-    { ...str({ pattern: /^(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/ }), optional: true } as Field<
-      string | undefined
-    >,
-    communitiesHold,
-  ),
-  COMMUNITY_INVITE_CODE: withRule(optionalSecretFile({ minBytes: 8 }), communitiesHold),
   /** The image's health probe: plain HTTP on 127.0.0.1 inside the container (serve.ts `serveProbe`). */
   PROBE_PORT: int({ min: 1024, max: 65535, default: 8081 }),
 });
