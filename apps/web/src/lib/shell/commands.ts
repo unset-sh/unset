@@ -137,7 +137,8 @@ export function filterFor(commands: readonly Command[]) {
   const groupOf = new Map(commands.map((command) => [command.label, command.group]));
   return (value: string, search: string, keywords?: string[]): number => {
     const { group, words } = parseSearch(search);
-    if (value.startsWith(WEB_VALUE)) return webWords(search) === "" ? 0 : 1;
+    // The lowest score that still shows: a page or action whose name matches comes first, so Enter opens it.
+    if (value.startsWith(WEB_VALUE)) return webWords(search) === "" ? 0 : Number.MIN_VALUE;
     if (group === "help") return 0;
     if (group !== undefined && groupOf.get(value) !== group) return 0;
     return words === "" ? 1 : computeCommandScore(value, words, keywords);
