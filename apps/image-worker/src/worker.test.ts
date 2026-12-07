@@ -98,12 +98,12 @@ describe("convert", () => {
 });
 
 describe("worker", () => {
-  const post = (worker: ReturnType<typeof createWorker>, body: Uint8Array) =>
+  const post = (worker: ReturnType<typeof createWorker>, body: Uint8Array, side?: string) =>
     worker.routes["/convert"].POST(
       new Request("http://worker/convert", {
         method: "POST",
         body,
-        headers: { "content-length": String(body.byteLength) },
+        headers: { "content-length": String(body.byteLength), ...(side === undefined ? {} : { "longest-side": side }) },
       }),
     );
 
@@ -114,6 +114,16 @@ describe("worker", () => {
     expect(response.headers.get("image-width")).toBe("300");
     expect(response.headers.get("image-height")).toBe("200");
     expect((await sharp(await response.arrayBuffer()).metadata()).format).toBe("webp");
+  });
+
+  test("a_longest_side_asks_for_a_smaller_picture", async () => {
+    const response = await post(createWorker(), await bytes(base().png()), "150");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("image-width")).toBe("150");
+    expect(response.headers.get("image-height")).toBe("100");
+    for (const bad of ["10", "2561", "abc", "1e3", ""]) {
+      expect((await post(createWorker(), new Uint8Array([1]), bad)).status).toBe(400);
+    }
   });
 
   test("a_refusal_is_a_422_problem_with_its_code", async () => {
