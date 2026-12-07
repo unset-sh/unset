@@ -81,7 +81,8 @@ bun run start  # Bun runs server.ts over the adapter-node build
 - `server.ts` uses adapter-node under Bun; its name is not reason to replace it.
 - Gate tests need the build. Valkey tests need their disposable service and fail rather than skip without it.
   Isolate fixtures, mocks and time-dependent behaviour; test effects rather than implementation.
-- No Playwright suite is installed yet; adding one needs Alex's approval.
+- `bun run e2e` (Playwright, `e2e/`) runs the chat browser test against `deploy/environments/chatbrowser` after its
+  `up.sh`; CI does not run it. Adding another Playwright suite needs Alex's approval.
 - Build from the root with `docker build -f apps/web/Dockerfile .` when needed. Verify configuration, health,
   forwarded-header handling and graceful shutdown changes; update human running guides.
 
