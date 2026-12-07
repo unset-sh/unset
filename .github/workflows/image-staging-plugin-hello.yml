@@ -1,0 +1,23 @@
+name: staging plugin-hello image
+
+# The Hello plugin, released apart from Core: staging pins its digest in PLUGIN_IMAGES. Each image has its own run
+# because tooling names the image artifact by run id.
+on:
+  push:
+    branches: [staging]
+
+permissions: {}
+
+jobs:
+  image:
+    uses: unset-sh/tooling/.github/workflows/image-staging.yml@b779ee50512ff9d93559a664b9d755116171d85c
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    with:
+      image-name: plugin-hello
+      context: .
+      dockerfile: apps/plugin-hello/Dockerfile
+      platform: linux/amd64

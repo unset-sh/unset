@@ -6,7 +6,8 @@ import {
   CredentialsMethod,
   OpenFgaClient,
 } from "@openfga/sdk";
-import type { Authorizer, Decision, Fact, FactWriter, Principal, Visibility } from "../index.ts";
+import { type Authorizer, type Decision, type Fact, type FactWriter, PLUGIN_OPERATIONS } from "../index.ts";
+import type { Principal, Visibility } from "../index.ts";
 
 export type OpenFgaSettings = {
   readonly url: string;
@@ -109,24 +110,16 @@ const changes = (fact: Fact): { writes: Tuple[]; deletes: Tuple[] } => {
         writes: [{ user: `member:${encodeDid(fact.did)}`, relation: "owner", object: accountOf(fact.did) }],
         deletes: [],
       };
-    case "plugin-enabled":
+    case "plugin-installation": {
+      const user = `member:${encodeDid(fact.did)}`;
+      const object = installationOf(fact.did, fact.plugin);
+      const held = new Set([...(fact.enabled ? ["enabled"] : []), ...fact.operations.map((op) => `granted_${op}`)]);
+      const all = ["enabled", ...PLUGIN_OPERATIONS.map((op) => `granted_${op}`)];
       return {
-        writes: [
-          { user: `member:${encodeDid(fact.did)}`, relation: "enabled", object: installationOf(fact.did, fact.plugin) },
-        ],
-        deletes: [],
+        writes: all.filter((r) => held.has(r)).map((relation) => ({ user, relation, object })),
+        deletes: all.filter((r) => !held.has(r)).map((relation) => ({ user, relation, object })),
       };
-    case "plugin-grant":
-      return {
-        writes: [
-          {
-            user: `member:${encodeDid(fact.did)}`,
-            relation: `granted_${fact.operation}`,
-            object: installationOf(fact.did, fact.plugin),
-          },
-        ],
-        deletes: [],
-      };
+    }
     case "profile-visibility": {
       const writes = visibilityTuples(fact.did, fact.visibility);
       // Public and signed-in share the members' tuple: kept when written, and deleted once when neither is chosen.
@@ -144,8 +137,18 @@ const changes = (fact: Fact): { writes: Tuple[]; deletes: Tuple[] } => {
 };
 
 /** What retracting a fact deletes. A retracted level leaves no viewer tuple: owner only. */
-const retractions = (fact: Fact): Tuple[] =>
-  fact.kind === "profile-visibility" ? visibilityTuples(fact.did, fact.visibility) : changes(fact).writes;
+const retractions = (fact: Fact): Tuple[] => {
+  switch (fact.kind) {
+    case "profile-visibility":
+      return visibilityTuples(fact.did, fact.visibility);
+    case "plugin-installation": {
+      const { writes, deletes } = changes(fact);
+      return [...writes, ...deletes];
+    }
+    default:
+      return changes(fact).writes;
+  }
+};
 
 // Both calls are one Write request (the SDK's default transaction mode, @openfga/sdk 0.9.8 dist/client.js `write`), so
 // a level is swapped for another at once or not at all. Writing what exists and deleting what is gone are no-ops.
@@ -168,3 +171,17 @@ export const openFgaFactWriter = (client: OpenFgaClient): FactWriter => ({
     await client.write({ deletes }, { conflict: { onMissingDeletes: ClientWriteRequestOnMissingDeletes.Ignore } });
   },
 });
+
+/** Deletes every installation tuple of the member's, whichever plugins they were; for an account being erased. */
+export const openFgaForgetInstallations = async (client: OpenFgaClient, did: string): Promise<void> => {
+  const user = `member:${encodeDid(did)}`;
+  let continuationToken: string | undefined;
+  do {
+    const page = await client.read({ user, object: "installation:" }, continuationToken ? { continuationToken } : {});
+    const deletes = page.tuples.map(({ key }) => ({ user: key.user, relation: key.relation, object: key.object }));
+    if (deletes.length > 0) {
+      await client.write({ deletes }, { conflict: { onMissingDeletes: ClientWriteRequestOnMissingDeletes.Ignore } });
+    }
+    continuationToken = page.continuation_token || undefined;
+  } while (continuationToken !== undefined);
+};

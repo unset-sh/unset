@@ -71,6 +71,12 @@ export default defineConfig(
     extends: [ts.configs.disableTypeChecked],
   },
   {
+    // Test plugins: plain JavaScript built into container images and run there (src/sandbox.test.ts), some hostile on
+    // purpose, outside every TypeScript project.
+    files: ["apps/plugin-runner/src/fixtures/**"],
+    extends: [ts.configs.disableTypeChecked],
+  },
+  {
     // Isolated Node developer tools are plain JavaScript outside the application TypeScript projects.
     files: [".agents/tools/**/*.mjs"],
     extends: [ts.configs.disableTypeChecked],

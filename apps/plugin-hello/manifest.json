@@ -1,0 +1,10 @@
+{
+  "name": "hello",
+  "version": "1.0.0",
+  "core": 1,
+  "title": "Hello",
+  "description": "Greets you by the name on your profile. A small plugin that shows how plugins work.",
+  "operations": ["profile.read@1"],
+  "backend": "backend.js",
+  "ui": "ui.html"
+}

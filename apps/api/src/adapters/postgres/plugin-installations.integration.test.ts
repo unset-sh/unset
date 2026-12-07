@@ -1,0 +1,48 @@
+// Plugin installations (plugin-installations.ts) against real Postgres as `backend`: saved state reads back, a save
+// replaces the grants, removal deletes the row, one member's installation is not another's, and an operation this
+// build does not offer grants nothing.
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import type { Did } from "../../domains/identity/index.ts";
+import { createPluginInstallations } from "./plugin-installations.ts";
+import type { Pool } from "./pool.ts";
+import { startTestPostgres, type TestPostgres } from "./test-database.ts";
+
+let postgres: TestPostgres;
+let database: string;
+let backend: Pool;
+
+beforeAll(async () => {
+  postgres = await startTestPostgres();
+  database = await postgres.migratedDatabase();
+  backend = await postgres.connectAs(database, "backend");
+});
+afterAll(() => postgres.stop());
+
+const ALICE = `did:plc:${"a".repeat(24)}` as Did;
+const BOB = `did:plc:${"b".repeat(24)}` as Did;
+
+describe("plugin installations", () => {
+  test("save, read back, replace and remove one member's installation", async () => {
+    const store = createPluginInstallations(backend);
+    expect(await store.get(ALICE, "hello")).toBeNull();
+    await store.save(ALICE, "hello", { enabled: true, operations: ["profile.read@1"] });
+    expect(await store.get(ALICE, "hello")).toEqual({ enabled: true, operations: ["profile.read@1"] });
+    expect(await store.get(BOB, "hello")).toBeNull();
+    await store.save(ALICE, "hello", { enabled: false, operations: [] });
+    expect(await store.list(ALICE)).toEqual(new Map([["hello", { enabled: false, operations: [] }]]));
+    await store.remove(ALICE, "hello");
+    expect(await store.list(ALICE)).toEqual(new Map());
+  });
+
+  test("an operation the build no longer offers is not read as granted", async () => {
+    await postgres.sql(
+      database,
+      `INSERT INTO app.plugin_installation (did, plugin, enabled, operations, updated_at)
+         VALUES ('${BOB}', 'hello', true, '["profile.read@1", "account.delete@1"]', now())`,
+    );
+    expect(await createPluginInstallations(backend).get(BOB, "hello")).toEqual({
+      enabled: true,
+      operations: ["profile.read@1"],
+    });
+  });
+});

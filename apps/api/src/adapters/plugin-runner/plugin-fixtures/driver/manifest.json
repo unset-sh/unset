@@ -1,1 +1,10 @@
-{ "name": "driver", "version": "1.0.0", "core": 1, "operations": ["profile.read@1"], "backend": "backend.js" }
+{
+  "name": "driver",
+  "version": "1.0.0",
+  "core": 1,
+  "title": "Driver",
+  "description": "A test plugin.",
+  "operations": ["profile.read@1"],
+  "backend": "backend.js",
+  "ui": "ui.html"
+}

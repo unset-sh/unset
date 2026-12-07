@@ -27,6 +27,9 @@
         "deploy/services/openfga/create-store.ts",
         // The chat browser stack's compose file mounts it as its PDS setup command (pds-setup).
         "deploy/environments/chatbrowser/pds-accounts.ts",
+        // Copied into each plugin's image (apps/plugin-hello/Dockerfile) and run there as /core/run.js and its backend.
+        "packages/plugin-sdk/run.js",
+        "apps/plugin-hello/backend.js",
       ],
     },
     "apps/api": {
@@ -35,8 +38,7 @@
       "ignoreDependencies": ["@swc/core"],
       "entry": [
         "src/**/*.test.ts",
-        // Mounted into each plugin's container (adapters/plugin-runner), with the test plugins it loads there.
-        "src/adapters/plugin-runner/run.js",
+        // Built into the test plugins' images (runner.integration.test.ts) and run there, not imported.
         "src/adapters/plugin-runner/plugin-fixtures/*/backend.js",
         // Emits internal/app.d.ts: tsconfig.app-types.json names it, bun scripts/app-types.ts compiles it.
         "scripts/app-type.ts",
@@ -54,6 +56,10 @@
       // Parsed with swc by .dependency-cruiser.cjs, as in apps/api.
       "ignoreDependencies": ["@swc/core"],
       "entry": ["src/**/*.test.ts", "test/**/*.test.ts"],
+    },
+    "apps/plugin-runner": {
+      // Built into the test plugins' images (src/sandbox.test.ts) and run there, not imported.
+      "entry": ["src/**/*.test.ts", "src/fixtures/*/backend.js"],
     },
     "apps/image-worker": {
       "entry": ["src/job.ts", "src/**/*.test.ts"],

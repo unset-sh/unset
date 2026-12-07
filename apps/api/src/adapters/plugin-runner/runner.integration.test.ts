@@ -1,18 +1,33 @@
-// The plugin boundary end to end: a real OpenFGA server with packages/authz's model (FGA_URL, FGA_KEY), and each plugin
-// in a real container (Docker). Fails, never skips, without either.
-import { beforeAll, describe, expect, test } from "bun:test";
+// The plugin boundary end to end: the API's plugins domain and runner client, the plugin runner (apps/plugin-runner) as
+// its own process with real containers (DOCKER_SOCKET, default /var/run/docker.sock), and a real OpenFGA server with
+// packages/authz's model (FGA_URL, FGA_KEY). The installation record is a Map here; adapters/postgres tests the real
+// one, and apps/plugin-runner tests each container's limits. Fails, never skips, without Docker or OpenFGA.
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { cp, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
-import { broker, type CoreOperations, type Manifest, parseManifest } from "../../domains/plugins/index.ts";
+import {
+  type CatalogEntry,
+  type CoreOperations,
+  createPlugins,
+  type InstallationState,
+  type InstallationStore,
+  type Manifest,
+  parseManifest,
+} from "../../domains/plugins/index.ts";
 import { Secret } from "@unset-sh/server-kit";
 import { createLogger } from "../../shared/log/index.ts";
 import { createOpenFgaAuthz } from "../openfga/index.ts";
-import { runPlugin } from "./index.ts";
+import { createPluginRunner } from "./index.ts";
 
 const url = process.env.FGA_URL ?? "http://127.0.0.1:8080";
 const key = process.env.FGA_KEY ?? "local-only-key";
+const RUNNER = join(import.meta.dirname, "../../../../plugin-runner/src/main.ts");
 const WRITE_MODEL = join(import.meta.dirname, "../../../../../packages/authz/src/openfga/write-model.ts");
+const RUN_JS = join(import.meta.dirname, "../../../../../packages/plugin-sdk/run.js");
 const FIXTURES = join(import.meta.dirname, "plugin-fixtures");
+const BASE = "oven/bun:1.4.5-distroless@sha256:3a210956422ad81cf7532e1fc1f2eb9275d6ef4c2337a9d25d530f798e80726a";
 
 const ALICE = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
 const BOB = parseDid("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb") as Did;
@@ -20,36 +35,48 @@ const CAROL = parseDid("did:plc:cccccccccccccccccccccccc") as Did;
 
 const log = createLogger({ service: "backend", commit: "a".repeat(40), env: "test", write: () => {} });
 let access: ReturnType<typeof createOpenFgaAuthz>;
-
-const core: CoreOperations = {
+let catalog: CatalogEntry[] = [];
+const port = 20_000 + Math.floor(Math.random() * 20_000);
+let runnerProcess: ReturnType<typeof Bun.spawn> | undefined;
+const records = new Map<string, InstallationState>();
+const store: InstallationStore = {
+  list: async (did) =>
+    new Map([...records].filter(([k]) => k.startsWith(`${did}/`)).map(([k, v]) => [k.split("/")[1] ?? "", v])),
+  get: async (did, plugin) => records.get(`${did}/${plugin}`) ?? null,
+  save: async (did, plugin, state) => void records.set(`${did}/${plugin}`, state),
+  remove: async (did, plugin) => void records.delete(`${did}/${plugin}`),
+};
+let core: CoreOperations = {
   readProfile: async (_member, profile) => ({ profile }),
-  readNotifications: async (member) => ({ inbox: member }),
 };
 
-const manifestOf = async (plugin: string): Promise<Manifest> => {
-  const parsed = parseManifest(await Bun.file(join(FIXTURES, plugin, "manifest.json")).json());
-  if ("refused" in parsed) throw new Error(`fixture manifest refused: ${parsed.refused}`);
-  return parsed;
+/** Builds a fixture into an image the way a plugin's Dockerfile does, and answers its id (sha256:…). */
+const build = async (fixture: string): Promise<string> => {
+  const context = await mkdtemp(join(tmpdir(), "plugin-"));
+  try {
+    await cp(join(FIXTURES, fixture), join(context, "plugin"), { recursive: true });
+    await cp(RUN_JS, join(context, "run.js"));
+    await writeFile(join(context, "Dockerfile"), `FROM ${BASE}\nCOPY run.js /core/run.js\nCOPY plugin/ /plugin/\n`);
+    const built = Bun.spawnSync(["docker", "build", "-q", context]);
+    if (built.exitCode !== 0) throw new Error(`docker build failed: ${built.stderr.toString()}`);
+    return built.stdout.toString().trim();
+  } finally {
+    await rm(context, { recursive: true, force: true });
+  }
 };
 
-const run = async (
-  plugin: string,
-  member: Did,
-  input: unknown,
-  operations: CoreOperations = core,
-  timeoutMs = 10_000,
-) => {
-  const manifest = await manifestOf(plugin);
-  return runPlugin({
-    dir: join(FIXTURES, plugin),
-    manifest,
-    input,
-    broker: broker({ member, manifest }, access.authorizer, operations),
-    timeoutMs,
+const plugins = (timeoutMs = 10_000, authorizer = () => access.authorizer) =>
+  createPlugins({
+    catalog: { list: async () => catalog },
+    store,
+    projection: access.plugins,
+    runner: createPluginRunner({ url: `http://127.0.0.1:${port}`, timeoutMs, fetch }),
+    authorizer: authorizer(),
+    core: { readProfile: (m, p) => core.readProfile(m, p) },
   });
-};
 
-const readProfile = (did: string) => ({ operation: "profile.read@1", input: { did } });
+const readProfile = (did?: string) => ({ operation: "profile.read@1", input: did === undefined ? {} : { did } });
+const denied = { ok: false, error: "denied" };
 
 beforeAll(async () => {
   const created = await fetch(`${url}/stores`, {
@@ -76,53 +103,88 @@ beforeAll(async () => {
   }
   await access.facts.recordProfileVisibility(BOB, "public");
   await access.facts.recordProfileVisibility(CAROL, "owner-only");
-});
+
+  runnerProcess = Bun.spawn(["bun", RUNNER], {
+    env: {
+      PATH: process.env.PATH ?? "",
+      LISTEN_PORT: String(port),
+      DOCKER_SOCKET: process.env.DOCKER_SOCKET ?? "/var/run/docker.sock",
+    },
+    stdout: "ignore",
+  });
+  for (let tries = 0; ; tries += 1) {
+    if ((await fetch(`http://127.0.0.1:${port}/health`).catch(() => null))?.ok === true) break;
+    if (tries > 50) throw new Error("the plugin runner did not start");
+    await Bun.sleep(100);
+  }
+  const runner = createPluginRunner({ url: `http://127.0.0.1:${port}`, timeoutMs: 10_000, fetch });
+  catalog = await Promise.all(
+    ["driver"].map(async (fixture) => {
+      const image = await build(fixture);
+      const manifest = parseManifest(JSON.parse((await runner.file(image, "manifest.json")) ?? "null"));
+      if ("refused" in manifest) throw new Error(`${fixture}: manifest refused (${manifest.refused})`);
+      return { image, manifest };
+    }),
+  );
+}, 120_000);
+
+afterAll(() => runnerProcess?.kill());
 
 describe("a plugin's manifest", () => {
-  test("names an exact version, this Core contract, known operations and an entry inside the package", () => {
+  test("names an exact version, this Core contract, known operations and files inside the package", () => {
     const valid: Manifest = {
       name: "notes",
       version: "1.2.3",
       core: 1,
+      title: "Notes",
+      description: "Keeps notes.",
       operations: ["profile.read@1"],
       backend: "backend.js",
+      ui: "ui.html",
     };
     expect(parseManifest(valid)).toEqual(valid);
     expect(parseManifest({ ...valid, version: "^1.2.3" })).toEqual({ refused: "version" });
     expect(parseManifest({ ...valid, core: 2 })).toEqual({ refused: "core" });
     expect(parseManifest({ ...valid, operations: ["account.delete@1"] })).toEqual({ refused: "operations" });
     expect(parseManifest({ ...valid, backend: "../api/main.js" })).toEqual({ refused: "backend" });
+    expect(parseManifest({ ...valid, ui: "ui.js" })).toEqual({ refused: "ui" });
+    expect(parseManifest({ ...valid, title: "A\nB" })).toEqual({ refused: "title" });
     expect(parseManifest({ ...valid, name: "Notes!" })).toEqual({ refused: "name" });
   });
 });
 
 describe("the plugin boundary", () => {
-  test("a plugin calls an operation only while enabled and granted, and never past what its member may do", async () => {
-    const calls = [readProfile(ALICE), readProfile(BOB), readProfile(CAROL)];
-    const denied = { ok: false, error: "denied" };
-    expect(await run("driver", ALICE, { calls })).toEqual({
-      ok: true,
-      value: [denied, denied, denied],
+  test("a plugin runs only once installed, and calls only what the member granted and may do", async () => {
+    const p = plugins();
+    const calls = [readProfile(), readProfile(BOB), readProfile(CAROL)];
+    expect(await p.invoke(ALICE, "driver", { calls })).toBeNull();
+    expect(await p.install(ALICE, "driver", ["account.delete@1" as "profile.read@1"])).toEqual({
+      ok: false,
+      reason: "not_requested",
     });
-    await access.plugins.grant(ALICE, "driver", "profile.read@1");
-    expect(await run("driver", ALICE, { calls })).toEqual({ ok: true, value: [denied, denied, denied] });
-    await access.plugins.enable(ALICE, "driver");
-    // Alice may read her own and Bob's public profile; Carol's is Carol's alone, grant or not.
-    expect(await run("driver", ALICE, { calls })).toEqual({
+    expect(await p.install(ALICE, "nope", [])).toEqual({ ok: false, reason: "unknown" });
+    expect(await p.install(ALICE, "driver", [])).toEqual({ ok: true });
+    expect(await p.invoke(ALICE, "driver", { calls })).toEqual({ ok: true, value: [denied, denied, denied] });
+    expect(await p.install(ALICE, "driver", ["profile.read@1"])).toEqual({ ok: true });
+    // Her own and Bob's public profile; Carol's is Carol's alone, grant or not.
+    expect(await p.invoke(ALICE, "driver", { calls })).toEqual({
       ok: true,
       value: [{ ok: true, value: { profile: ALICE } }, { ok: true, value: { profile: BOB } }, denied],
     });
+    expect((await p.list(ALICE)).find((e) => e.manifest.name === "driver")?.installation).toEqual({
+      enabled: true,
+      operations: ["profile.read@1"],
+    });
   });
 
-  test("an operation the manifest does not declare is refused even when granted, and bad input is invalid", async () => {
-    await access.plugins.enable(ALICE, "driver");
-    await access.plugins.grant(ALICE, "driver", "notifications.read@1");
+  test("an operation Core does not offer is refused, and bad input is invalid", async () => {
+    await plugins().install(ALICE, "driver", ["profile.read@1"]);
     const calls = [
-      { operation: "notifications.read@1", input: {} },
+      { operation: "profile.read@2", input: {} },
       { operation: "account.delete@1", input: {} },
       { operation: "profile.read@1", input: { did: "not a did" } },
     ];
-    expect(await run("driver", ALICE, { calls })).toEqual({
+    expect(await plugins().invoke(ALICE, "driver", { calls })).toEqual({
       ok: true,
       value: [
         { ok: false, error: "undeclared" },
@@ -132,51 +194,46 @@ describe("the plugin boundary", () => {
     });
   });
 
-  test("a plugin cannot claim another member: the container it runs in decides", async () => {
-    await access.plugins.enable(BOB, "driver");
-    await access.plugins.grant(BOB, "driver", "profile.read@1");
-    await access.plugins.disable(CAROL, "driver");
-    // Run for Carol, who granted nothing, while every line claims Bob, who did.
-    expect(await run("driver", CAROL, { calls: [readProfile(BOB)], forge: BOB })).toEqual({
+  test("a plugin cannot claim another member: the installation it runs for decides", async () => {
+    await plugins().install(BOB, "driver", ["profile.read@1"]);
+    await plugins().install(CAROL, "driver", []);
+    expect(await plugins().invoke(CAROL, "driver", { calls: [readProfile(BOB)], forge: BOB })).toEqual({
       ok: true,
-      value: [{ ok: false, error: "denied" }],
+      value: [denied],
     });
   });
 
-  test("revoking a grant or disabling the installation stops the next call of a running plugin", async () => {
-    await access.plugins.enable(ALICE, "driver");
-    await access.plugins.grant(ALICE, "driver", "profile.read@1");
-    let reads = 0;
-    const revokeAfterFirst: CoreOperations = {
-      ...core,
-      readProfile: async (member, profile) => {
-        reads += 1;
-        if (reads === 1) await access.plugins.revoke(member, "driver", "profile.read@1");
-        return { profile };
-      },
-    };
+  test("record and projection must both allow: either one revoked stops the next call of a running plugin", async () => {
+    const p = plugins();
     const calls = [readProfile(BOB), readProfile(BOB)];
-    expect(await run("driver", ALICE, { calls }, revokeAfterFirst)).toMatchObject({
-      value: [{ ok: true }, { ok: false, error: "denied" }],
-    });
-
-    await access.plugins.grant(ALICE, "driver", "profile.read@1");
-    reads = 0;
-    const disableAfterFirst: CoreOperations = {
-      ...core,
-      readProfile: async (member, profile) => {
-        reads += 1;
-        if (reads === 1) await access.plugins.disable(member, "driver");
-        return { profile };
-      },
+    const runWith = async (after: () => Promise<void>) => {
+      await p.install(ALICE, "driver", ["profile.read@1"]);
+      let reads = 0;
+      core = {
+        ...core,
+        readProfile: async (_member, profile) => {
+          if ((reads += 1) === 1) await after();
+          return { profile };
+        },
+      };
+      return p.invoke(ALICE, "driver", { calls });
     };
-    expect(await run("driver", ALICE, { calls }, disableAfterFirst)).toMatchObject({
-      value: [{ ok: true }, { ok: false, error: "denied" }],
-    });
+    const firstOnly = { ok: true as const, value: [{ ok: true, value: { profile: BOB } }, denied] };
+    // The member takes the grant back.
+    expect(await runWith(async () => void (await p.install(ALICE, "driver", [])))).toEqual(firstOnly);
+    // The record is disabled while OpenFGA still says yes.
+    expect(await runWith(async () => void records.set(`${ALICE}/driver`, { enabled: false, operations: [] }))).toEqual(
+      firstOnly,
+    );
+    // OpenFGA says no while the record still says yes.
+    expect(await runWith(() => access.plugins.project(ALICE, "driver", null))).toEqual(firstOnly);
+    // Removed while running.
+    expect(await runWith(() => p.remove(ALICE, "driver"))).toEqual(firstOnly);
+    expect(await p.invoke(ALICE, "driver", { calls })).toBeNull();
   });
 
   test("an unavailable authorizer refuses every call", async () => {
-    const manifest = await manifestOf("driver");
+    await plugins().install(ALICE, "driver", ["profile.read@1"]);
     const down = createOpenFgaAuthz({
       url: "http://127.0.0.1:1",
       storeId: "01JAAAAAAAAAAAAAAAAAAAAAAA",
@@ -185,58 +242,9 @@ describe("the plugin boundary", () => {
       timeoutMs: 200,
       log,
     });
-    expect(
-      await runPlugin({
-        dir: join(FIXTURES, "driver"),
-        manifest,
-        input: { calls: [readProfile(ALICE)] },
-        broker: broker({ member: ALICE, manifest }, down.authorizer, core),
-        timeoutMs: 10_000,
-      }),
-    ).toEqual({ ok: true, value: [{ ok: false, error: "unavailable" }] });
-  });
-
-  test("a plugin has no network, no host environment or secrets, and cannot write anywhere", async () => {
-    process.env.PLUGIN_TEST_SECRET = "host-only";
-    try {
-      expect(await run("escape", ALICE, {})).toEqual({
-        ok: true,
-        value: {
-          env: [],
-          network: "refused",
-          dns: "refused",
-          writePackage: "refused",
-          writeTmp: "refused",
-          readHostSecret: "refused",
-          user: 65534,
-        },
-      });
-    } finally {
-      delete process.env.PLUGIN_TEST_SECRET;
-    }
-  });
-
-  test("a plugin that spins is killed at its deadline, and one that hoards memory is stopped by its limit", async () => {
-    const started = performance.now();
-    expect(await run("hog", ALICE, { mode: "cpu" }, core, 2_000)).toEqual({ ok: false, error: "timeout" });
-    expect(performance.now() - started).toBeLessThan(6_000);
-    expect(await run("hog", ALICE, { mode: "memory" }, core, 10_000)).toEqual({ ok: false, error: "crashed" });
-  });
-
-  test("cancelling a run stops its container", async () => {
-    const controller = new AbortController();
-    const manifest = await manifestOf("hog");
-    const pending = runPlugin({
-      dir: join(FIXTURES, "hog"),
-      manifest,
-      input: { mode: "cpu" },
-      broker: broker({ member: ALICE, manifest }, access.authorizer, core),
-      timeoutMs: 30_000,
-      signal: controller.signal,
+    expect(await plugins(10_000, () => down.authorizer).invoke(ALICE, "driver", { calls: [readProfile()] })).toEqual({
+      ok: true,
+      value: [{ ok: false, error: "unavailable" }],
     });
-    setTimeout(() => controller.abort(), 500);
-    expect(await pending).toEqual({ ok: false, error: "cancelled" });
-    const left = Bun.spawnSync(["docker", "ps", "-q", "--filter", "name=unset-plugin-"]).stdout.toString().trim();
-    expect(left).toBe("");
   });
 });

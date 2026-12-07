@@ -1,0 +1,99 @@
+// The plugin routes through the internal API, over the real operations (domains/plugins) with in-memory ports: who may
+// install and use a plugin, what each refusal answers, and that the record is written before the projection.
+import { describe, expect, test } from "bun:test";
+import type { Decision } from "../../domains/authz/index.ts";
+import { type Did, parseDid } from "../../domains/identity/index.ts";
+import { createPlugins, type InstallationState, type Manifest } from "../../domains/plugins/index.ts";
+import { internalApi } from "../../server/internal-api.ts";
+import { testDeps } from "../../server/test-deps.ts";
+
+const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
+const HELLO: Manifest = {
+  name: "hello",
+  version: "1.0.0",
+  core: 1,
+  title: "Hello",
+  description: "Greets you.",
+  operations: ["profile.read@1"],
+  backend: "backend.js",
+  ui: "ui.html",
+};
+
+function app(setup: { routeDecision?: Decision; projectionFails?: boolean; signedIn?: boolean } = {}) {
+  const records = new Map<string, InstallationState>();
+  const plugins = createPlugins({
+    catalog: { list: async () => [{ image: `ghcr.io/x/hello@sha256:${"0".repeat(64)}`, manifest: HELLO }] },
+    store: {
+      list: async () => new Map(records),
+      get: async (_did, plugin) => records.get(plugin) ?? null,
+      save: async (_did, plugin, state) => void records.set(plugin, state),
+      remove: async (_did, plugin) => void records.delete(plugin),
+    },
+    projection: {
+      project: async () => {
+        if (setup.projectionFails) throw new Error("down");
+      },
+    },
+    runner: {
+      run: async (_image, _manifest, input) => ({ ok: true, value: { echoed: input } }),
+      file: async (_image, path) => (path === "ui.html" ? "<p>hello</p>" : null),
+    },
+    authorizer: { may: async () => "allow", ready: async () => true },
+    core: { readProfile: async () => null },
+  });
+  const api = internalApi(
+    testDeps({
+      sessions: { current: async () => (setup.signedIn === false ? null : { did: ME, expiresAt: new Date() }) },
+      authorizer: { may: async () => setup.routeDecision ?? "allow" },
+      plugins,
+    }),
+  );
+  const call = (method: string, path: string, body?: unknown) =>
+    api.handle(
+      new Request(`http://backend${path}`, {
+        method,
+        ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+      }),
+    );
+  return { call, records };
+}
+
+describe("/me/plugins", () => {
+  test("install with chosen grants, use it, change and remove it", async () => {
+    const { call, records } = app();
+    expect(await (await call("GET", "/me/plugins")).json()).toEqual({
+      data: [
+        { name: "hello", version: "1.0.0", title: "Hello", description: "Greets you.", operations: ["profile.read@1"] },
+      ],
+    });
+    expect((await call("GET", "/me/plugins/hello/ui")).status).toBe(404);
+    expect((await call("POST", "/me/plugins/hello/invoke", { input: 1 })).status).toBe(404);
+    expect((await call("PUT", "/me/plugins/hello", { operations: ["profile.read@1"] })).status).toBe(204);
+    expect(records.get("hello")).toEqual({ enabled: true, operations: ["profile.read@1"] });
+    expect(await (await call("GET", "/me/plugins/hello/ui")).json()).toEqual({ html: "<p>hello</p>" });
+    expect(await (await call("POST", "/me/plugins/hello/invoke", { input: 1 })).json()).toEqual({
+      ok: true,
+      value: { echoed: 1 },
+    });
+    expect((await call("PUT", "/me/plugins/hello", { operations: [] })).status).toBe(204);
+    expect(records.get("hello")).toEqual({ enabled: true, operations: [] });
+    expect((await call("DELETE", "/me/plugins/hello")).status).toBe(204);
+    expect(records.size).toBe(0);
+  });
+
+  test("refusals: unknown plugin, operation not asked for, projection down, no session, not allowed", async () => {
+    expect((await app().call("PUT", "/me/plugins/nope", { operations: [] })).status).toBe(404);
+    const notAsked = await app().call("PUT", "/me/plugins/hello", { operations: ["account.delete@1"] });
+    expect(notAsked.status).toBe(400);
+    expect(await notAsked.json()).toMatchObject({ code: "not_requested" });
+    const down = app({ projectionFails: true });
+    expect((await down.call("PUT", "/me/plugins/hello", { operations: ["profile.read@1"] })).status).toBe(503);
+    expect(down.records.get("hello")).toEqual({ enabled: true, operations: ["profile.read@1"] });
+    expect((await app({ signedIn: false }).call("GET", "/me/plugins")).status).toBe(401);
+    expect((await app({ routeDecision: "deny" }).call("PUT", "/me/plugins/hello", { operations: [] })).status).toBe(
+      403,
+    );
+    expect((await app({ routeDecision: "unavailable" }).call("GET", "/me/plugins")).status).toBe(503);
+    expect((await app().call("PUT", "/me/plugins/Bad!", { operations: [] })).status).toBe(422);
+  });
+});

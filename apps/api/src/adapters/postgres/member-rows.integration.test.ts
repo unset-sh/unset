@@ -35,6 +35,8 @@ async function seed(letter: string) {
       VALUES ('${member.sessionIds[0]}', now()), ('${member.sessionIds[1]}', now());
     INSERT INTO app.chat_account (did, localpart, state) VALUES ('${member.did}', '${localpart}', 'ready');
     INSERT INTO app.discoverability (did, search_engines, ai_search, updated_at) VALUES ('${member.did}', true, false, now());
+    INSERT INTO app.plugin_installation (did, plugin, enabled, operations, updated_at)
+      VALUES ('${member.did}', 'hello', true, '["profile.read@1"]', now());
   `);
   return member;
 }
@@ -46,7 +48,8 @@ const countsOf = async (member: Awaited<ReturnType<typeof seed>>) =>
     (SELECT count(*) FROM app.notification_session_seen
       WHERE session_id IN ('${member.sessionIds[0]}', '${member.sessionIds[1]}')),
     (SELECT count(*) FROM app.chat_account WHERE did = '${member.did}'),
-    (SELECT count(*) FROM app.discoverability WHERE did = '${member.did}')`);
+    (SELECT count(*) FROM app.discoverability WHERE did = '${member.did}'),
+    (SELECT count(*) FROM app.plugin_installation WHERE did = '${member.did}')`);
 
 describe("member rows", () => {
   test("forgets every row of one member and none of another's, and forgetting again is harmless", async () => {
@@ -54,15 +57,15 @@ describe("member rows", () => {
     const rows = createMemberRows(backend);
     await rows.forget(gone);
     await rows.forget(gone);
-    expect(await countsOf(gone)).toBe("0|0|0|0|0");
-    expect(await countsOf(kept)).toBe("1|1|2|1|1");
+    expect(await countsOf(gone)).toBe("0|0|0|0|0|0");
+    expect(await countsOf(kept)).toBe("1|1|2|1|1|1");
     expect(await admin(`SELECT did FROM app.erased_member`)).toBe(gone.did);
   });
 
   test("a member with no session left still loses the rest", async () => {
     const member = await seed("c");
     await createMemberRows(backend).forget({ ...member, sessionIds: [] });
-    expect(await countsOf(member)).toBe("0|0|2|0|0");
+    expect(await countsOf(member)).toBe("0|0|2|0|0|0");
   });
 
   test("every column in `app` that names a member is one erasure covers", async () => {
@@ -85,6 +88,7 @@ describe("member rows", () => {
       "notification_account_seen.user_id",
       "notification_session_seen.session_id",
       "oauth_session.did",
+      "plugin_installation.did",
     ]);
   });
 });
