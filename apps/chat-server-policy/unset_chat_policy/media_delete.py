@@ -31,7 +31,7 @@ from typing import Any
 
 from synapse.module_api import DirectServeJsonResource, ModuleApi, SynapseRequest, parse_json_object_from_request
 
-from unset_chat_policy.ticket_login import LOCALPART, Cursor, burn, create_table, public_key, read_token
+from unset_chat_policy.ticket_login import LOCALPART, Cursor, burn, ensure_table, public_key, read_token
 
 # shortcut: our own media deletion until Synapse implements MSC3911 (linking media to events, https://github.com/matrix-org/matrix-spec-proposals/pull/3911); switch to it then.
 MEDIA_DELETE_PATH = "/_synapse/client/unset/media/delete"
@@ -114,8 +114,7 @@ class MediaDelete:
         if ticket is None or (ticket["cmd"] == "delete_media" and ticket["media"] == "*"):
             return None
         if not self.table_ready:
-            await self.api.run_db_interaction("unset_chat_ticket_table", create_table)
-            self.table_ready = True
+            self.table_ready = await ensure_table(self.api)
         if not await self.api.run_db_interaction("unset_chat_ticket_burn", burn, ticket["jti"], ticket["exp"], now):
             return None
         user_id = self.api.get_qualified_user_id(ticket["localpart"])

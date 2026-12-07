@@ -199,6 +199,17 @@ def create_table(txn: Cursor) -> None:
     txn.execute(GRANT_TABLE)
 
 
+async def ensure_table(api: ModuleApi) -> bool:
+    """Creates the module's tables if missing; whether they now surely exist."""
+    try:
+        await api.run_db_interaction("unset_chat_ticket_table", create_table)
+        return True
+    except Exception:  # noqa: BLE001
+        # Two first requests create them at once and PostgreSQL refuses the second (pg_type's unique index); the
+        # tables then exist, and a burn without them fails, which refuses the request.
+        return False
+
+
 def put_grant(txn: Cursor, inviter: str, invitee: str, now: int) -> None:
     txn.execute(GRANT_FORGET, (now,))
     txn.execute(GRANT_PUT, (inviter, invitee, now + FRIEND_GRANT_SECONDS))
@@ -425,15 +436,8 @@ class TicketLogin:
         return user_id, None
 
     async def ensure_table(self) -> None:
-        if self.table_ready:
-            return
-        try:
-            await self.api.run_db_interaction("unset_chat_ticket_table", create_table)
-            self.table_ready = True
-        except Exception:  # noqa: BLE001
-            # Two first sign-ins create it at once and PostgreSQL refuses the second (pg_type's unique index); the
-            # table then exists, and a burn without it fails, which refuses the sign-in.
-            pass
+        if not self.table_ready:
+            self.table_ready = await ensure_table(self.api)
 
 
 class ServerLogin(DirectServeJsonResource):
