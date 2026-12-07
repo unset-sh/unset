@@ -37,7 +37,13 @@ export function pageActions(): readonly PageAction[] {
 
 /** What the palette offers this caller. No member form or settings link is offered to a visitor. */
 export function commandsFor(signedIn: boolean): readonly Command[] {
-  const home: GoTo = { id: "home", group: "goto", label: "Home", icon: "home", route: "/(app)/home" };
+  const home: GoTo = {
+    id: "home",
+    group: "goto",
+    label: "Dashboard",
+    icon: "tabler:layout-dashboard",
+    route: "/(app)/home",
+  };
   if (!signedIn) return [home, { id: "sign-in", group: "goto", label: "Sign in", icon: "profile", route: "/login" }];
   return [
     home,
