@@ -77,6 +77,12 @@ export default defineConfig(
     extends: [ts.configs.disableTypeChecked],
   },
   {
+    // The plugin runner's workerd modules: plain JavaScript read as text by src/workerd.ts and run inside workerd, whose
+    // `cloudflare:workers` types are not installed, outside every TypeScript project.
+    files: ["apps/plugin-runner/src/workerd/*.js"],
+    extends: [ts.configs.disableTypeChecked],
+  },
+  {
     // Isolated Node developer tools are plain JavaScript outside the application TypeScript projects.
     files: [".agents/tools/**/*.mjs"],
     extends: [ts.configs.disableTypeChecked],

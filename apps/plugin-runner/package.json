@@ -2,7 +2,7 @@
   "name": "@unset-sh/plugin-runner",
   "version": "0.0.0",
   "private": true,
-  "description": "Runs plugin calls for the API, each in its own locked-down container; the only service with the Docker socket.",
+  "description": "Runs plugin calls for the API, each in its own locked-down container or workerd isolate; the only service with the Docker socket.",
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
@@ -16,6 +16,7 @@
     "typescript": "7.0.2"
   },
   "dependencies": {
-    "@unset-sh/plugin-sdk": "workspace:*"
+    "@unset-sh/plugin-sdk": "workspace:*",
+    "workerd": "1.20261202.1"
   }
 }
