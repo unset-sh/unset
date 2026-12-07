@@ -1,0 +1,36 @@
+# Atmosphere Groups' group host (bluesky-social/group-host): communities live here, not on the PDS.
+# Its protocol paths go to the host, everything else to its console (deploy/docker-compose.yml upstream).
+# Group handles (*.g.staging.unset.name) reach Traefik on pdssecure, like PDS handles; the PDS router's
+# one-label pattern never matches them.
+http:
+  routers:
+    group-host:
+      entryPoints: [websecure]
+      rule: Host(`groups.staging.unset.sh`) && (PathPrefix(`/xrpc/`) || PathPrefix(`/oauth/`) || PathPrefix(`/.well-known/`) || PathPrefix(`/img/`))
+      service: group-host
+      tls:
+        certResolver: letsencrypt
+    group-host-console:
+      entryPoints: [websecure]
+      rule: Host(`groups.staging.unset.sh`)
+      service: group-host-console
+      tls:
+        certResolver: letsencrypt
+    group-handles:
+      entryPoints: [pdssecure]
+      rule: HostRegexp(`^[a-z0-9-]+\.g\.staging\.unset\.name$`)
+      service: group-host
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: g.staging.unset.name
+            sans: ["*.g.staging.unset.name"]
+  services:
+    group-host:
+      loadBalancer:
+        servers:
+          - url: http://group-host:2600
+    group-host-console:
+      loadBalancer:
+        servers:
+          - url: http://group-host-console:2601

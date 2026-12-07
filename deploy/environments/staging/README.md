@@ -399,3 +399,21 @@ An image rollback cannot reverse PDS or Synapse schema changes; retain VM315 unc
 These instructions and configuration require live verification on the target VM. Certificate issuance,
 DNS changes, credentials, registry publication and an end-to-end OAuth login were not performed while
 preparing the environment.
+
+## Group host
+
+Communities run on Atmosphere Groups' group host (`group-host` and `group-host-console`, one image pinned by digest),
+at `https://groups.staging.unset.sh` with group handles under `.g.staging.unset.name`. Before it serves:
+
+- DNS: `groups.staging.unset.sh` A to the Pangolin edge, like `staging.unset.sh`. `*.staging.unset.name` already covers
+  `<group>.g.staging.unset.name`.
+- The deSEC token also allows TXT `_acme-challenge.groups.staging` (unset.sh) and `_acme-challenge.g.staging`
+  (unset.name), so Traefik can issue `groups.staging.unset.sh` and `*.g.staging.unset.name`
+  ([traefik/groups.yaml](traefik/groups.yaml)).
+- Pangolin: an HTTPS resource for `groups.staging.unset.sh` to Traefik `:8443`; the `*.staging.unset.name` passthrough to
+  `:8444` must also take `*.g.staging.unset.name`.
+- `GROUP_HOST_FOUNDER_ISSUERS` in Coolify: unset's DID, once unset signs founders' admissions. Until then no one can found
+  a group (`INVITE_REQUIRED`).
+
+The `group-host-data` volume holds every group's database, blobs and signing keys (`host-secrets.json`): include it in
+backups. Never run two hosts over it.
