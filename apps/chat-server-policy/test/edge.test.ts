@@ -17,7 +17,12 @@ type Dynamic = {
     routers?: Record<string, Router>;
     middlewares?: Record<
       string,
-      { inFlightReq?: { amount?: unknown }; buffering?: unknown; forwardAuth?: { address?: unknown } }
+      {
+        inFlightReq?: { amount?: unknown };
+        buffering?: unknown;
+        forwardAuth?: { address?: unknown };
+        rateLimit?: { sourceCriterion?: { ipStrategy?: { depth?: unknown } } };
+      }
     >;
     services?: Record<string, { loadBalancer?: { servers?: { url?: unknown }[] } }>;
   };
@@ -29,7 +34,7 @@ const parse = async (path: string): Promise<unknown> => Bun.YAML.parse(await Bun
 type Request = { readonly host: string; readonly method: string; readonly path: string };
 
 /**
- * A Traefik v3 rule as a predicate: Host, Method, PathPrefix and PathRegexp matchers joined by `&&`, `||`, `!` and
+ * A Traefik v3 rule as a predicate: Host, Method, Path, PathPrefix and PathRegexp matchers joined by `&&`, `||`, `!` and
  * parentheses, the only forms these files use; anything else throws.
  */
 function matcher(rule: string): (request: Request) => boolean {
@@ -51,6 +56,7 @@ function matcher(rule: string): (request: Request) => boolean {
     if (name === "Host") return (r) => r.host === arg;
     if (name === "HostRegexp") return (r) => new RegExp(arg, "u").test(r.host);
     if (name === "Method") return (r) => r.method === arg;
+    if (name === "Path") return (r) => r.path === arg;
     if (name === "PathPrefix") return (r) => r.path.startsWith(arg);
     if (name === "PathRegexp") return (r) => new RegExp(arg, "u").test(r.path);
     throw new Error(`unknown matcher ${token}`);
@@ -299,4 +305,29 @@ test("staging isolates the PDS listener from every web and chat router", async (
   expect(selected("pdssecure", "staging.unset.sh", "/")).toEqual([]);
   expect(selected("pdssecure", "staging.unset.cc", "/")).toEqual([]);
   expect(selected("pdssecure", "staging.unset.cc", "/_matrix/client/v3/sync")).toEqual([]);
+});
+
+// deploy/environments/staging/traefik/README.md, "Limit requests per client address".
+test("staging limits the sign-in pages per visitor address, keyed on the address Pangolin forwards", async () => {
+  const compose = (await parse("deploy/environments/staging/compose.coolify.yaml")) as {
+    services: Record<string, { command?: string[] }>;
+  };
+  const command = compose.services.traefik?.command ?? [];
+  expect(command.filter((arg) => arg.includes("forwardedheaders"))).toEqual([
+    "--entrypoints.websecure.forwardedheaders.trustedips=172.21.0.0/16",
+  ]);
+  const web = (await parse("deploy/environments/staging/traefik/web.yaml")) as Dynamic;
+  const routers = Object.entries(web.http?.routers ?? {}).map(([name, router]) => ({
+    name,
+    middlewares: router.middlewares,
+    priority: String(router.rule).length,
+    match: matcher(String(router.rule)),
+  }));
+  const chosen = (path: string) =>
+    routers
+      .filter((r) => r.match({ host: "staging.unset.sh", method: "POST", path }))
+      .sort((a, b) => b.priority - a.priority)[0]?.middlewares;
+  for (const path of ["/login", "/login/continue"]) expect(chosen(path)).toEqual(["login-per-address"]);
+  for (const path of ["/", "/loginx", "/auth/callback", "/settings/security"]) expect(chosen(path)).toBeUndefined();
+  expect(web.http?.middlewares?.["login-per-address"]?.rateLimit?.sourceCriterion?.ipStrategy?.depth).toBe(1);
 });

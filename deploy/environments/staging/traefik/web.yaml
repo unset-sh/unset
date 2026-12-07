@@ -8,6 +8,26 @@ http:
       service: web
       tls:
         certResolver: letsencrypt
+    login:
+      entryPoints: [websecure]
+      rule: Host(`staging.unset.sh`) && (Path(`/login`) || PathPrefix(`/login/`))
+      middlewares: [login-per-address]
+      service: web
+      tls:
+        certResolver: letsencrypt
+  middlewares:
+    # The sign-in form and its steps, per visitor address: 20 at once and 30 a minute. depth 1 is the rightmost
+    # X-Forwarded-For entry, the address Pangolin saw, kept only because websecure trusts the connector network.
+    # https://doc.traefik.io/traefik/v3.7/reference/routing-configuration/http/middlewares/ratelimit/
+    login-per-address:
+      rateLimit:
+        average: 30
+        period: 1m
+        burst: 20
+        sourceCriterion:
+          ipStrategy:
+            depth: 1
+            ipv6Subnet: 64
   services:
     web:
       loadBalancer:

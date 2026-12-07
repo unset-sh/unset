@@ -20,8 +20,8 @@ its documented in-memory rate limiter with `TRUSTED_PROXY_MODE=socket`: member a
 Forwarded address headers are ignored, so there is no per-client IP limit in web. Sign-in (`POST /login` and
 `GET /auth/callback`) is limited per browser by the `__Host-login_attempt` cookie, which web mints when the sign-in
 form is opened and checks itself; a sign-in step without it is refused before any limit is spent. The shared sign-in
-ceiling stays as a backstop. The cookie is not an identity, so a per-address limit at the edge is still wanted: see
-[the Traefik guide](traefik/README.md#limit-requests-per-client-address) for what is and is not verifiable. Before using header mode, verify the
+ceiling stays as a backstop. The cookie is not an identity, so Traefik also limits `/login` per visitor address: see
+[the Traefik guide](traefik/README.md#limit-requests-per-client-address). Before using header mode, verify the
 actual forwarding chain and configure exclusive proxy addresses. Add shared TLS Valkey before scaling web.
 Chat uses `https://staging.unset.cc`. The PDS service and OAuth issuer remain `https://staging.unset.ac`;
 new handles use `<name>.staging.unset.name`. `PDS_SERVICE_HANDLE_DOMAINS=.staging.unset.name` overrides the
