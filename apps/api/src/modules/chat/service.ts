@@ -41,7 +41,9 @@ export function createChat(deps: {
   /** The ticket key; absent where chat is not configured, and then every ticket is unavailable. */
   readonly sign?: TicketSigner;
   /** The homeserver's client API; absent where chat is not configured. */
-  readonly server?: Pick<ChatServer, "endDevice" | "forceResetTicket" | "deleteHistory">;
+  readonly server?: Pick<ChatServer, "endDevice" | "forceResetTicket" | "deleteHistory" | "befriend">;
+  /** Whether each member holds the other as an accepted friend; absent, no request skips acceptance. */
+  readonly friends?: (one: Did, other: Did) => Promise<boolean>;
   /** Deletes the member's files from the homeserver and the media bucket; absent, that answers unavailable. */
   readonly deleteMedia?: DeleteChatMedia;
   /** Adds the member's blocks to their ignored users on the homeserver again; absent, nothing is synced. */
@@ -113,6 +115,14 @@ export function createChat(deps: {
       return { ok: true, ticket: await deps.sign(body) };
     },
     contact: (did) => deps.accounts.readyLocalpart(did),
+    async befriend(viewer, other) {
+      if (deps.server === undefined || deps.friends === undefined || !(await deps.friends(viewer, other))) return;
+      const [mine, theirs] = await Promise.all([
+        deps.accounts.readyLocalpart(viewer),
+        deps.accounts.readyLocalpart(other),
+      ]);
+      if (mine !== null && theirs !== null) await deps.server.befriend(mine, theirs);
+    },
     count: (did) => deps.count(did),
     async doorAsk(cmd, token) {
       if (deps.doorAsk === undefined) return "unavailable";

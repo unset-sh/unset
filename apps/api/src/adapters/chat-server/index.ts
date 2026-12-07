@@ -67,6 +67,7 @@ export const createTicketSigner =
     signEnvelope(key, kid, body);
 
 const MEDIA_PATH = "/_synapse/client/unset/media/delete";
+const FRIEND_PATH = "/_synapse/client/unset/friend";
 /** Where synapse-s3-storage-provider keeps an upload: its path under media_store_path (media_delete.py key_of). */
 const MEDIA_KEY = /^local_content\/[A-Za-z]{2}\/[A-Za-z]{2}\/[A-Za-z]{20}$/;
 const isUpload = (item: unknown): item is { media_id: MediaId; key: string } =>
@@ -203,6 +204,10 @@ export function createChatServer(options: {
         }
         return (await call(path, { ignored_users: users }, token, "PUT")).status === 200;
       }),
+    async befriend(localpart, friend) {
+      const signed = await ticket(options.sign, localpart, { cmd: "friend", friend });
+      return (await call(FRIEND_PATH, { ticket: signed }).catch(() => null))?.status === 200;
+    },
     // Every version below the current one, by number (Synapse numbers a member's versions 1, 2, ...): the archive any
     // chat token could once rewrite names nothing here. The archive is emptied last, so a failure leaves it for a retry.
     deleteHistory: (localpart) =>

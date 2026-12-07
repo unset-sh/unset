@@ -35,7 +35,7 @@ const VIEWER = "did:plc:cccccccccccccccccccccccc";
 const DELETED = "did:plc:dddddddddddddddddddddddd" as Did;
 
 describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", () => {
-  const setup = async (blocked = false, serverAnswers = true) => {
+  const setup = async (blocked = false, serverAnswers = true, friends?: boolean) => {
     const door = (await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"])) as CryptoKeyPair;
     const stranger = (await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"])) as CryptoKeyPair;
     const burnt = new Set<string>();
@@ -43,20 +43,26 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
     const ended: string[] = [];
     const flags = new Map<string, boolean>();
     const reported = new Map<string, string>();
+    const vouched: string[] = [];
     const chat = createChat({
       viewerOf: async () => null,
       stepUp: async () => "no_session",
       accounts: memoryStore(
-        new Map([
+        new Map<string, ChatAccount>([
           [OTHER, { localpart: LOCAL, state: "ready" }],
           [DELETED, { localpart: "g".repeat(24) as Localpart, state: "deleted" }],
+          ...(friends === undefined
+            ? []
+            : [[VIEWER, { localpart: "v".repeat(24) as Localpart, state: "ready" }] as const]),
         ]),
       ),
+      ...(friends === undefined ? {} : { friends: async () => friends }),
       count: async () => null,
       server: {
         endDevice: async (localpart, deviceId) => (ended.push(`${localpart} ${deviceId}`), serverAnswers),
         forceResetTicket: async () => expect.unreachable(),
         deleteHistory: async () => expect.unreachable(),
+        befriend: async (localpart, friend) => Boolean(vouched.push(`${localpart} ${friend}`)),
       },
       doorAsk: {
         read: createDoorAskReader({
@@ -100,7 +106,7 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
       );
       return { status: response.status, body: await response.text() };
     };
-    return { asked, ended, envelope, post, stranger, flags, reported };
+    return { asked, ended, envelope, post, stranger, flags, reported, vouched };
   };
 
   test("a contact is answered for the viewer the envelope names, once", async () => {
@@ -108,6 +114,15 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
     const token = await envelope({ cmd: "contact", viewer: VIEWER, sessionRef: REF, did: OTHER });
     expect(await post("contacts", token)).toEqual({ status: 200, body: JSON.stringify({ localpart: LOCAL }) });
     expect((await post("contacts", token)).status).toBe(401);
+  });
+
+  test("a contact who is a friend both ways is vouched for to the homeserver, anyone else is not", async () => {
+    for (const friends of [true, false]) {
+      const { envelope, post, vouched } = await setup(false, true, friends);
+      const token = await envelope({ cmd: "contact", viewer: VIEWER, sessionRef: REF, did: OTHER });
+      expect((await post("contacts", token)).status).toBe(200);
+      expect(vouched).toEqual(friends ? [`${"v".repeat(24)} ${LOCAL}`] : []);
+    }
   });
 
   test("a viewer the door names without one of their live sessions is door_refused, and nothing is read", async () => {

@@ -64,6 +64,8 @@ export type ChatPort = {
   ticket(headers: Headers, state: DoorState, stepUp: boolean, second?: "reset" | "force_reset"): Promise<TicketOutcome>;
   /** The localpart of a member's ready chat account, or null; the caller has already been allowed to read them. */
   contact(did: Did): Promise<Localpart | null>;
+  /** Before `viewer` messages `other`: when each holds the other as an accepted friend, the request is accepted at once. */
+  befriend(viewer: Did, other: Did): Promise<void>;
   count(did: Did): Promise<number | null>;
   /**
    * The door's signed lookup, verified, its jti burnt and its session reference one of the viewer's live sessions;

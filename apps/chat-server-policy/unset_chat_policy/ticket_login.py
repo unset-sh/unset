@@ -80,6 +80,9 @@ FORCE_RESET_LOGIN = "org.unset.force_reset"
 DOOR_SESSION = "login"
 SERVER_LOGIN_PATH = "/_synapse/client/unset/server-login"
 ARCHIVE_PATH = "/_synapse/client/unset/archive-vault"
+FRIEND_PATH = "/_synapse/client/unset/friend"
+# How long the API's word that two members are friends lets the next invite between them skip the request.
+FRIEND_GRANT_SECONDS = 600
 # apps/chat matrix/recovery.ts ARCHIVE_TYPE and VAULT_SECRETS.
 ARCHIVE_TYPE = "sh.unset.chat.archived_vaults"
 VAULT_SECRETS = (
@@ -119,11 +122,22 @@ FORCE_RESET_TICKET = (
     {"localpart": LOCALPART, "cmd": re.compile(r"force_reset")},
 )
 ARCHIVE_ENVELOPE = ("door", "chat-server", {"localpart": LOCALPART, "cmd": re.compile(r"archive_vault")})
+FRIEND_TICKET = ("api", "chat-server", {"localpart": LOCALPART, "cmd": re.compile(r"friend"), "friend": LOCALPART})
 Form = tuple[str, str, Mapping[str, re.Pattern[str]]]
 
 JTI_TABLE = "CREATE TABLE IF NOT EXISTS unset_chat_ticket_jti (jti TEXT PRIMARY KEY, expires_at BIGINT NOT NULL)"
 JTI_FORGET = "DELETE FROM unset_chat_ticket_jti WHERE expires_at < ?"
 JTI_BURN = "INSERT INTO unset_chat_ticket_jti (jti, expires_at) VALUES (?, ?) ON CONFLICT (jti) DO NOTHING"
+GRANT_TABLE = (
+    "CREATE TABLE IF NOT EXISTS unset_chat_friend_grant"
+    " (inviter TEXT NOT NULL, invitee TEXT NOT NULL, expires_at BIGINT NOT NULL, PRIMARY KEY (inviter, invitee))"
+)
+GRANT_PUT = (
+    "INSERT INTO unset_chat_friend_grant (inviter, invitee, expires_at) VALUES (?, ?, ?)"
+    " ON CONFLICT (inviter, invitee) DO UPDATE SET expires_at = EXCLUDED.expires_at"
+)
+GRANT_FORGET = "DELETE FROM unset_chat_friend_grant WHERE expires_at < ?"
+GRANT_TAKE = "DELETE FROM unset_chat_friend_grant WHERE inviter = ? AND invitee = ? AND expires_at >= ?"
 UIA_SESSION = "SELECT method, uri FROM ui_auth_sessions WHERE session_id = ?"
 LIVE_BACKUP = "SELECT 1 FROM e2e_room_keys_versions WHERE user_id = ? AND deleted = 0 LIMIT 1"
 CURRENT_BACKUP = "SELECT MAX(version) FROM e2e_room_keys_versions WHERE user_id = ? AND deleted = 0"
@@ -179,6 +193,19 @@ def read_token(keys: Mapping[str, VerifyKey], token: object, form: Form, now: in
 
 def create_table(txn: Cursor) -> None:
     txn.execute(JTI_TABLE)
+    txn.execute(GRANT_TABLE)
+
+
+def put_grant(txn: Cursor, inviter: str, invitee: str, now: int) -> None:
+    txn.execute(GRANT_FORGET, (now,))
+    txn.execute(GRANT_PUT, (inviter, invitee, now + FRIEND_GRANT_SECONDS))
+
+
+def take_grant(txn: Cursor, inviter: str, invitee: str, now: int) -> bool:
+    """Uses up a live grant for `inviter` to invite `invitee`; False when there is none."""
+    txn.execute(GRANT_TABLE)
+    txn.execute(GRANT_TAKE, (inviter, invitee, now))
+    return txn.rowcount == 1
 
 
 def burn(txn: Cursor, jti: str, exp: int, now: int) -> bool:
@@ -261,6 +288,7 @@ class TicketLogin:
         )
         api.register_web_resource(SERVER_LOGIN_PATH, ServerLogin(self))
         api.register_web_resource(ARCHIVE_PATH, ArchiveVault(self))
+        api.register_web_resource(FRIEND_PATH, Friend(self))
 
     def door_ticket(self, login_dict: dict[str, Any], now: int, inner: Form = SIGN_IN_TICKET) -> dict[str, Any] | None:
         """The ticket inside the door's envelope, read as `inner`; else None."""
@@ -356,6 +384,20 @@ class TicketLogin:
         finally:
             self.archiving.release()
 
+    async def friend(self, token: object) -> bool:
+        """Lets the next invite from the ticket's member to its `friend` in FRIEND_GRANT_SECONDS skip the request."""
+        now = int(time.time())
+        ticket = read_token(self.keys, token, FRIEND_TICKET, now)
+        if ticket is None:
+            return False
+        await self.ensure_table()
+        if not await self.api.run_db_interaction("unset_chat_ticket_burn", burn, ticket["jti"], ticket["exp"], now):
+            return False
+        inviter = self.api.get_qualified_user_id(ticket["localpart"])
+        invitee = self.api.get_qualified_user_id(ticket["friend"])
+        await self.api.run_db_interaction("unset_chat_friend_grant", put_grant, inviter, invitee, now)
+        return True
+
     async def sign_in(self, username: str, ticket: dict[str, Any], now: int, register: bool = True) -> LoginResult:
         user_id = self.api.get_qualified_user_id(ticket["localpart"])
         if self.api.get_qualified_user_id(username) != user_id:
@@ -415,4 +457,18 @@ class ArchiveVault(DirectServeJsonResource):
             return 403, {"errcode": "M_FORBIDDEN", "error": "Invalid envelope"}
         if status == 409:
             return 409, {"errcode": "M_UNKNOWN", "error": "Vault key missing"}
+        return 200, {}
+
+
+class Friend(DirectServeJsonResource):
+    """`POST {ticket}`: the API's `friend` ticket (TicketLogin.friend); 200 `{}`, else 403."""
+
+    def __init__(self, login: TicketLogin) -> None:
+        super().__init__()
+        self.login = login
+
+    async def _async_render_POST(self, request: SynapseRequest) -> tuple[int, dict[str, str]]:
+        body = parse_json_object_from_request(request)
+        if frozenset(body) != {"ticket"} or not await self.login.friend(body.get("ticket")):
+            return 403, {"errcode": "M_FORBIDDEN", "error": "Invalid ticket"}
         return 200, {}

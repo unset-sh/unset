@@ -90,6 +90,11 @@ API empties it, after deleting every backup version below the current one by num
 - An intro is unpadded-base64 Megolm with key and id fields no longer than a key, and is served only when it is the
   inviter's first encrypted event after the current invite. shortcut: "exactly one" intro rests on Synapse's per-room
   event creation lock, which is per process; enforce it in the database before adding event-creator workers.
+- Friends skip the request (Alex, 2026-12-07): they already accepted each other. When the chat page looks a member
+  up (`/chat-door/contacts`) and each holds the other as an accepted friend, the API signs a `friend` ticket (kid
+  `api`, exactly `localpart`, `cmd` and `friend`) to `POST /_synapse/client/unset/friend`, and the module lets that
+  member's next invite to them in 10 minutes join them at once (`on_new_event`, as Synapse's `auto_accept_invites`),
+  unless the invitee ignores the inviter. Everyone else's request keeps the rules above.
 - No request from someone the invitee blocked reaches them: Synapse keeps an invite from anyone on the invitee's
   `m.ignored_user_list` out of their sync and push. It is taken as Synapse alone takes it, intro included (the module
   never serves that intro), so the sender cannot tell a block from a request nobody answered. A blocker's request to

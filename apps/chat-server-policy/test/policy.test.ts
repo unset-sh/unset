@@ -3,7 +3,7 @@
 // with SYNAPSE_URL. Users sign in with tickets, as the chat door signs them in (ticket.ts). Paths and bodies are the
 // Matrix client-server API v1.18.
 import { beforeAll, describe, expect, test } from "bun:test";
-import { signIn } from "./ticket.ts";
+import { friendTicket, serverTicket, signIn } from "./ticket.ts";
 
 const SYNAPSE = process.env.SYNAPSE_URL ?? "";
 if (SYNAPSE === "") throw new Error("policy.test.ts needs Synapse: set SYNAPSE_URL (root compose.yaml, profile chat)");
@@ -434,5 +434,59 @@ describe("a request from someone the invitee ignores", () => {
     expect(shown.status).toBe(200);
     const invites = Object.keys(((await call(blocker, "GET", "/sync")).body.rooms as { invite?: object }).invite ?? {});
     expect(invites).toEqual([shown.body.room_id as string]);
+  });
+});
+
+describe("a request between friends is accepted at once", () => {
+  const localpart = (user: User) => user.userId.slice(1, user.userId.indexOf(":"));
+  const vouch = (ticket: string) =>
+    fetch(`${SYNAPSE}/_synapse/client/unset/friend`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ticket }),
+    });
+  async function joined(user: User, id: string): Promise<boolean> {
+    for (let i = 0; i < 50; i++) {
+      if ((await call(user, "GET", "/joined_rooms")).body.joined_rooms?.toString().includes(id)) return true;
+      await Bun.sleep(100);
+    }
+    return false;
+  }
+
+  test("the API's word joins the invitee to the next request, once, and lists it as direct", async () => {
+    const [asker, friend] = await Promise.all([signIn(SYNAPSE), signIn(SYNAPSE)]);
+    expect((await vouch(await friendTicket(localpart(asker), localpart(friend)))).status).toBe(200);
+    const created = await call(asker, "POST", "/createRoom", dm(friend));
+    const id = created.body.room_id as string;
+    expect(await joined(friend, id)).toBe(true);
+    expect((await send(asker, id, "m.room.encrypted", MEGOLM)).status).toBe(200);
+    expect((await send(asker, id, "m.room.encrypted", MEGOLM)).status).toBe(200);
+    expect((await send(friend, id, "m.room.encrypted", { ...MEGOLM, device_id: "BOB" })).status).toBe(200);
+    const direct = await call(friend, "GET", `/user/${encodeURIComponent(friend.userId)}/account_data/m.direct`);
+    expect(direct.body[asker.userId]).toEqual([id]);
+
+    const next = (await call(asker, "POST", "/createRoom", dm(friend))).body.room_id as string;
+    await Bun.sleep(1000);
+    expect((await call(friend, "GET", "/joined_rooms")).body.joined_rooms).not.toContain(next);
+  });
+
+  test("without it, or from someone the invitee ignores, the request waits", async () => {
+    const [asker, other] = await Promise.all([signIn(SYNAPSE), signIn(SYNAPSE)]);
+    const plain = (await call(asker, "POST", "/createRoom", dm(other))).body.room_id as string;
+    expect((await ignore(other, [asker])).status).toBe(200);
+    expect((await vouch(await friendTicket(localpart(asker), localpart(other)))).status).toBe(200);
+    const ignored = (await call(asker, "POST", "/createRoom", dm(other))).body.room_id as string;
+    await Bun.sleep(1000);
+    const rooms = (await call(other, "GET", "/joined_rooms")).body.joined_rooms;
+    expect(rooms).not.toContain(plain);
+    expect(rooms).not.toContain(ignored);
+  });
+
+  test("only a fresh friend ticket of the API's key is taken", async () => {
+    const [asker, friend] = await Promise.all([signIn(SYNAPSE), signIn(SYNAPSE)]);
+    const ticket = await friendTicket(localpart(asker), localpart(friend));
+    expect((await vouch(ticket)).status).toBe(200);
+    expect((await vouch(ticket)).status).toBe(403);
+    expect((await vouch(await serverTicket(localpart(asker)))).status).toBe(403);
   });
 });

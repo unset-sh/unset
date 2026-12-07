@@ -440,6 +440,7 @@ describe("the lost-everything reset and its history", () => {
         endDevice: async () => expect.unreachable(),
         forceResetTicket: async (localpart) => `force-reset-${localpart}`,
         deleteHistory: async (localpart) => Boolean(deleted.push(localpart)),
+        befriend: async () => expect.unreachable(),
       },
       deleteMedia: async (localpart, which) => (deleted.push(`media ${localpart} ${which}`), media),
       tell: async (did, notice, topic, requester) =>

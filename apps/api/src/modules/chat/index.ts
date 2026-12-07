@@ -191,7 +191,9 @@ export function chatRoutes({ sessions, chat, authorizer, graph, report }: ChatDe
             "The envelope is signed by the door's key (kid `door`, audience `api`), lives at most 60 seconds and is " +
             "accepted once; its fields are exactly `cmd: contact`, `viewer`, `sessionRef` and `did`, and " +
             "`sessionRef` must be the ticket reference of one of `viewer`'s live unset.sh sessions. The answer is the one " +
-            "`GET /users/:actor/chat-contact` gives `viewer`, the same 404 included. A refused envelope is " +
+            "`GET /users/:actor/chat-contact` gives `viewer`, the same 404 included. When `viewer` and the member each hold " +
+            "the other as an accepted friend, `viewer`'s next request to them in ten minutes is accepted at once. " +
+            "A refused envelope is " +
             "`door_refused`; chat not configured is `chat_unavailable`.",
           tags: ["chat"],
         },
@@ -201,7 +203,10 @@ export function chatRoutes({ sessions, chat, authorizer, graph, report }: ChatDe
         if (ask === "unavailable") return status(503, problem(503, "chat_unavailable"));
         if (ask?.cmd !== "contact") return status(401, problem(401, "door_refused"));
         const localpart = await chat.contact(ask.did);
-        return localpart === null ? status(404, problem(404, "not_found")) : { localpart };
+        if (localpart === null) return status(404, problem(404, "not_found"));
+        // Before the page invites them: friends skip the request (Alex, 2026-12-07). A failure leaves a request.
+        await chat.befriend(ask.viewer, ask.did).catch(() => undefined);
+        return { localpart };
       },
     )
     .post(
