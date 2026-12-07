@@ -31,7 +31,7 @@ An allowlist, failing closed: an exception in a callback rejects the request too
   constraint) before adding event-creator workers. It refuses every state event after
   creation. While the invitee is only invited it takes one intro from the inviter: their first m.room.encrypted, bare
   Megolm with at most INTRO_CIPHERTEXT characters of ciphertext. Megolm here, intro or not, is unpadded base64 with
-  key and id fields no longer than a key's. Every other message and reaction waits until both
+  key fields no longer than a key's and a device id in the chat page's form. Every other message and reaction waits until both
   people have joined. Then it takes only:
   - m.room.encrypted with exactly Megolm's keys, optionally a reply `{m.in_reply_to: {event_id}}` to a message here,
     or a reference `{rel_type: m.reference, event_id}` to one: the in-room verification of a partner (spec v1.18
@@ -80,9 +80,12 @@ from unset_chat_policy.ticket_login import plain, take_grant
 MEGOLM = "m.megolm.v1.aes-sha2"
 MEGOLM_REQUIRED = frozenset({"algorithm", "ciphertext", "session_id"})
 MEGOLM_OPTIONAL = frozenset({"sender_key", "device_id"})
-# Unpadded base64; a Curve25519 or Ed25519 key in it is 43 characters, and a device id is short.
+# Unpadded base64; a Curve25519 or Ed25519 key in it is 43 characters.
 BASE64 = re.compile(r"[A-Za-z0-9+/]+")
-MEGOLM_MAX = {"session_id": 43, "sender_key": 43, "device_id": 64}
+MEGOLM_MAX = {"session_id": 43, "sender_key": 43}
+# The chat page's device id (apps/api browser_device_form), so the clear field carries no text.
+DEVICE_ID = re.compile(r"[A-Z0-9]{16}")
+MEGOLM_FORM = {"ciphertext": BASE64, "session_id": BASE64, "sender_key": BASE64, "device_id": DEVICE_ID}
 CREATE_ROOM_KEYS = frozenset({"preset", "is_direct", "invite"})
 MEMBER = "m.room.member"
 # displayname and avatar_url are the global profile: with allow_per_room_profiles off Synapse drops a client's own and
@@ -166,7 +169,7 @@ def is_megolm_content(content: Mapping[str, Any]) -> bool:
         return False
     if any(len(content[key]) > limit for key, limit in MEGOLM_MAX.items() if key in keys):
         return False
-    if not all(BASE64.fullmatch(content[key]) for key in ("ciphertext", "session_id", "sender_key") if key in keys):
+    if not all(MEGOLM_FORM[key].fullmatch(content[key]) for key in MEGOLM_FORM if key in keys):
         return False
     return bool(content["algorithm"] == MEGOLM)
 

@@ -87,9 +87,10 @@ API empties it, after deleting every backup version below the current one by num
   carry an intro (a request is a `/createRoom`, whose invites skip `rc_invites`; that still limits a re-invite through
   `/invite`); an account younger than 7 days sends at most 10 in any 24 hours, and one person has at most 20 pending
   requests from distinct people in any 24 hours, not counting people they blocked (the module).
-- An intro is unpadded-base64 Megolm with key and id fields no longer than a key, and is served only when it is the
-  inviter's first encrypted event after the current invite. shortcut: "exactly one" intro rests on Synapse's per-room
-  event creation lock, which is per process; enforce it in the database before adding event-creator workers.
+- An intro is unpadded-base64 Megolm with key fields no longer than a key and a device id in the chat page's
+  16-character form, and is served only when it is the inviter's first encrypted event after the current invite.
+  shortcut: "exactly one" intro rests on Synapse's per-room event creation lock, which is per process; enforce it in
+  the database before adding event-creator workers.
 - Friends skip the request (Alex, 2026-12-07): they already accepted each other. When the chat page looks a member
   up (`/chat-door/contacts`) and each holds the other as an accepted friend, the API signs a `friend` ticket (kid
   `api`, exactly `localpart`, `cmd` and `friend`) to `POST /_synapse/client/unset/friend`, and the module lets that
