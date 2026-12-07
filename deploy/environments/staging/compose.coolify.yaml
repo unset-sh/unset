@@ -60,6 +60,12 @@ networks:
     name: unset-staging_pds
   pds-egress:
     name: unset-staging_pds-egress
+  picture-cache:
+    internal: true
+    name: unset-staging_picture-cache
+  pictures:
+    internal: true
+    name: unset-staging_pictures
   plugin-store:
     internal: true
     name: unset-staging_plugin-store
@@ -175,6 +181,21 @@ secrets:
   pg_migrator_password:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/pg-migrator-password
     name: unset-staging_pg_migrator_password
+  picture_cache_writer_access_key:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/picture-cache-writer-access-key
+    name: unset-staging_picture_cache_writer_access_key
+  picture_cache_writer_secret_key:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/picture-cache-writer-secret-key
+    name: unset-staging_picture_cache_writer_secret_key
+  picture_proxy_key:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/picture-proxy-key
+    name: unset-staging_picture_proxy_key
+  picture_proxy_tls_cert:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/picture-proxy.crt
+    name: unset-staging_picture_proxy_tls_cert
+  picture_proxy_tls_key:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/picture-proxy.key
+    name: unset-staging_picture_proxy_tls_key
   plugin_packages_publisher_access_key:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/plugin-packages-publisher-access-key
     name: unset-staging_plugin_packages_publisher_access_key
@@ -285,6 +306,7 @@ services:
       PG_PORT: "5432"
       PG_SSLMODE: disable
       PG_USER: backend
+      PICTURE_PROXY_KEY_FILE: /run/secrets/picture_proxy_key
       PLUGIN_PACKAGES: efdcb513bb20c6fc7ca02cef410217cb5d47b68a042ab0b216261f1e8200d42e
       PLUGIN_RUNNER_URL: http://plugin-runner:8080
       PLUGIN_STORE_ACCESS_KEY_FILE: /run/secrets/plugin_packages_reader_access_key
@@ -358,6 +380,8 @@ services:
         target: /run/secrets/plugin_packages_reader_access_key
       - source: plugin_packages_reader_secret_key
         target: /run/secrets/plugin_packages_reader_secret_key
+      - source: picture_proxy_key
+        target: /run/secrets/picture_proxy_key
     security_opt:
       - no-new-privileges:true
     stop_grace_period: 30s
@@ -480,6 +504,7 @@ services:
       PG_PORT: "5432"
       PG_SSLMODE: disable
       PG_USER: backend
+      PICTURE_PROXY_KEY_FILE: /run/secrets/picture_proxy_key
       PLUGIN_PACKAGES: efdcb513bb20c6fc7ca02cef410217cb5d47b68a042ab0b216261f1e8200d42e
       PLUGIN_RUNNER_URL: http://plugin-runner:8080
       PLUGIN_STORE_ACCESS_KEY_FILE: /run/secrets/plugin_packages_reader_access_key
@@ -547,6 +572,8 @@ services:
         target: /run/secrets/plugin_packages_reader_access_key
       - source: plugin_packages_reader_secret_key
         target: /run/secrets/plugin_packages_reader_secret_key
+      - source: picture_proxy_key
+        target: /run/secrets/picture_proxy_key
     security_opt:
       - no-new-privileges:true
     stop_grace_period: 30s
@@ -989,6 +1016,115 @@ services:
         target: /home/node
         type: volume
         volume: {}
+  picture-cache-account:
+    cap_drop:
+      - ALL
+    depends_on:
+      rustfs:
+        condition: service_healthy
+        required: true
+    entrypoint:
+      - /bin/sh
+      - /etc/picture-proxy/cache-account.sh
+    image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+    logging:
+      driver: local
+      options:
+        max-file: "3"
+        max-size: 10m
+    mem_limit: 128m
+    networks:
+      picture-cache: null
+    pids_limit: 64
+    read_only: true
+    restart: "no"
+    secrets:
+      - source: rustfs_access_key
+        target: /run/secrets/rustfs_access_key
+      - source: rustfs_secret_key
+        target: /run/secrets/rustfs_secret_key
+      - source: picture_cache_writer_access_key
+        target: /run/secrets/picture_cache_writer_access_key
+      - source: picture_cache_writer_secret_key
+        target: /run/secrets/picture_cache_writer_secret_key
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    volumes:
+      - bind:
+          create_host_path: true
+        read_only: true
+        source: ./deploy/services/picture-proxy/cache-account.sh
+        target: /etc/picture-proxy/cache-account.sh
+        type: bind
+      - bind:
+          create_host_path: true
+        read_only: true
+        source: ./deploy/services/picture-proxy/cache-writer-policy.json
+        target: /etc/picture-proxy/cache-writer-policy.json
+        type: bind
+  picture-proxy:
+    cap_drop:
+      - ALL
+    command:
+      - src/picture-proxy.ts
+    depends_on:
+      image-worker:
+        condition: service_started
+        required: true
+      picture-cache-account:
+        condition: service_completed_successfully
+        required: true
+    environment:
+      IMAGE_WORKER_CA_FILE: /run/secrets/image_worker_ca
+      IMAGE_WORKER_URL: https://image-worker:8090
+      INTERNAL_TLS_CERT_FILE: /run/secrets/picture_proxy_tls_cert
+      INTERNAL_TLS_KEY_FILE: /run/secrets/picture_proxy_tls_key
+      LISTEN_PORT: "8080"
+      PICTURE_CACHE_ACCESS_KEY_FILE: /run/secrets/picture_cache_writer_access_key
+      PICTURE_CACHE_SECRET_KEY_FILE: /run/secrets/picture_cache_writer_secret_key
+      PICTURE_CACHE_URL: http://rustfs:9000
+      PICTURE_PROXY_KEY_FILE: /run/secrets/picture_proxy_key
+      UNSET_COMMIT: ${UNSET_COMMIT:?Set UNSET_COMMIT}
+      UNSET_ENV: prod
+      UNSET_SERVICE: picture-proxy
+    image: ghcr.io/unset-sh/staging/api@sha256:${API_IMAGE_DIGEST:?Set the reviewed
+      API image digest (64 hex characters)}
+    logging:
+      driver: local
+      options:
+        max-file: "3"
+        max-size: 10m
+    mem_limit: 512m
+    networks:
+      egress: null
+      images: null
+      picture-cache: null
+      pictures: null
+    pids_limit: 128
+    platform: linux/amd64
+    read_only: true
+    restart: unless-stopped
+    secrets:
+      - source: picture_proxy_key
+        target: /run/secrets/picture_proxy_key
+      - source: image_worker_ca
+        target: /run/secrets/image_worker_ca
+      - source: picture_proxy_tls_cert
+        target: /run/secrets/picture_proxy_tls_cert
+      - source: picture_proxy_tls_key
+        target: /run/secrets/picture_proxy_tls_key
+      - source: picture_cache_writer_access_key
+        target: /run/secrets/picture_cache_writer_access_key
+      - source: picture_cache_writer_secret_key
+        target: /run/secrets/picture_cache_writer_secret_key
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s
+    tmpfs:
+      - /tmp
+    user: 65532:65532
   plugin-hello:
     cap_drop:
       - ALL
@@ -1207,6 +1343,7 @@ services:
     mem_limit: 1g
     networks:
       media-delete: null
+      picture-cache: null
       plugin-store: null
       synapse-media: null
     pids_limit: 512
@@ -1580,6 +1717,7 @@ services:
       connector: null
       edge: null
       pds: null
+      pictures: null
     pids_limit: 512
     read_only: true
     restart: unless-stopped
