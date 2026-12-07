@@ -5,7 +5,7 @@
 import { randomBytes } from "node:crypto";
 import type { Cookies } from "@sveltejs/kit";
 import { isSessionToken } from "../accounts/index.ts";
-import { LOGIN_ATTEMPT } from "./login-attempt.ts";
+import { LOGIN_ATTEMPT, LOGIN_ATTEMPT_S } from "./login-attempt.ts";
 
 const BASE64URL = /^[A-Za-z0-9_-]+$/;
 
@@ -26,9 +26,10 @@ const COOKIES = {
   /**
    * Anonymous sign-in identity for the rate limiter in socket mode. Lax, so the callback redirect still sends it.
    * A day, so a browser that has started once is not thrown back onto the shared bucket every few minutes. Web mints
-   * it and checks the signature (login-attempt.ts); it is not a session and it is never logged.
+   * it and checks the signature and its signed minting time (login-attempt.ts); it is not a session and it is never
+   * logged.
    */
-  attempt: { name: "__Host-login_attempt", sameSite: "lax", maxAge: 86_400, shape: LOGIN_ATTEMPT },
+  attempt: { name: "__Host-login_attempt", sameSite: "lax", maxAge: LOGIN_ATTEMPT_S, shape: LOGIN_ATTEMPT },
   /** The authorization URL waiting for /login/continue: Strict, because only our own 303 leads there. */
   target: { name: "__Host-login_target", sameSite: "strict", maxAge: 120, shape: BASE64URL },
   /** The member's theme (Settings › Appearance), for a year. Only these three values count; any other is no choice. */

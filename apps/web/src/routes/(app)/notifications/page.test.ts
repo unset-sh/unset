@@ -50,3 +50,45 @@ test("a failed answer is shown once, beside the request", () => {
   expect(body.match(/role="alert"/g)).toHaveLength(1);
   expect(body).toContain("Couldn’t answer the request.");
 });
+
+const entry = (id: string, sentAt: string) => ({
+  id,
+  sentAt,
+  seen: true,
+  title: `Entry ${id}`,
+  hint: "",
+  body: "",
+  icon: "done",
+  href: "/",
+  action: "Open",
+  kind: "follow.new",
+});
+const listed = {
+  ...data,
+  requests: [],
+  request: null,
+  filter: "unread",
+  inbox: {
+    entries: [entry("a", "2026-12-07T10:00:00.000Z"), entry("b", "2026-12-06T10:00:00.000Z")],
+    more: false,
+  },
+};
+
+test("after a reload marked them read, Unread still lists what was new at the visit's start", () => {
+  const { body } = render(Page, {
+    props: { data: { ...listed, since: "2026-12-07T10:00:00.000Z" }, form: null } as unknown as Props,
+  });
+  expect(body).toContain("Entry a");
+  expect(body).not.toContain("Entry b");
+  expect(body).toContain("?/dismiss");
+  expect(body).toMatch(/action="\?\/dismissSelected&amp;u=2026-12-07T10%3A00%3A00\.000Z&amp;f=unread"/);
+});
+
+test("a failed load says so with a way to try again, never 'No notifications.'", () => {
+  const { body } = render(Page, {
+    props: { data: { ...listed, filter: null, inbox: null }, form: null } as unknown as Props,
+  });
+  expect(body).toContain("Your notifications could not be loaded");
+  expect(body).toContain("Try again");
+  expect(body).not.toContain("No notifications.");
+});

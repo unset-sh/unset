@@ -5,7 +5,7 @@
 // the generated validator counts graphemes and UTF-8 bytes as https://atproto.com/specs/lexicon "string" defines
 // maxGraphemes and maxLength. The lexicon makes the display name optional ("Absent means readers show the
 // handle"), so an emptied name removes the field rather than being refused.
-import { fromJson, sh } from "@unset-sh/lexicons";
+import { sh } from "@unset-sh/lexicons";
 import type { GeneratedAvatar, StoredBlob } from "./generated-avatar.ts";
 import { isPlainName, isPlainText } from "./member-text.ts";
 
@@ -18,8 +18,6 @@ export type ProfileField = "displayName" | "description";
 /** Why one field was refused: text it may not hold, or more than the lexicon allows. */
 export type FieldCode = "text_invalid" | "text_too_long";
 export type FieldRefusal = { readonly field: ProfileField; readonly code: FieldCode };
-/** The stored record breaks the lexicon, so it is not written back under the member's name. */
-export type ProfileError = "record_invalid";
 
 /** An edit: the fields it changes, already checked. A field left out keeps what the record holds. */
 export type ProfileEdit = { readonly [F in ProfileField]?: string };
@@ -77,50 +75,21 @@ function storedObject(existing: unknown): Readonly<Record<string, unknown>> {
     : {};
 }
 
-/**
- * The lexicon's string fields, and whether each may hold line breaks (the description keeps them, as the lexicon
- * says), typed against the generated record so a renamed field fails the type check.
- */
-const STRING_FIELDS = {
-  displayName: false,
-  description: true,
-  createdAt: false,
-} as const satisfies Partial<Record<keyof sh.unset.actor.profile.Main, boolean>>;
-
-/**
- * Whether the stored record holds what the lexicon says, checked by the generated validator (types, limits,
- * createdAt's datetime format, the avatar blob), and every string field it defines is well-formed,
- * control-free text (member-text.ts `isPlainText`), so a record another client broke is never written back under the
- * member's name. A field the lexicon does not define is kept and not judged (atproto.com/specs/lexicon,
- * "Authority and Control").
- */
-function definedFieldsValid(record: Readonly<Record<string, unknown>>): boolean {
-  for (const [field, multiline] of Object.entries(STRING_FIELDS)) {
-    const value = record[field];
-    if (typeof value === "string" && !isPlainText(value, multiline)) return false;
-  }
-  try {
-    return profile.$safeParse(fromJson({ ...record, $type: PROFILE_COLLECTION })).success;
-  } catch {
-    return false;
-  }
-}
-
 export type ProfileRecord = { readonly $type: "sh.unset.actor.profile"; readonly createdAt: string } & Readonly<
   Record<string, unknown>
 >;
 
 /**
  * The record to write over `existing` (the stored value, or null for a first profile) with the edit's fields set, or
- * removed when empty. Every other field is kept as it was, createdAt too; a first profile gets `now`.
+ * removed when empty. Every other field is kept as it was, createdAt too, and is not judged: only the edit's fields
+ * are (Alex, 2026-12-07: on save, validate only edited fields). A first profile gets `now`.
  */
 export function withEdit(
   edit: ProfileEdit,
   existing: unknown,
   now: string,
-): { readonly ok: true; readonly record: ProfileRecord } | { readonly ok: false; readonly code: ProfileError } {
+): { readonly ok: true; readonly record: ProfileRecord } {
   const stored = storedObject(existing);
-  if (!definedFieldsValid(stored)) return { ok: false, code: "record_invalid" };
   const { $type: _type, ...kept } = stored;
   const fields: Record<string, unknown> = { ...kept };
   for (const [field, value] of Object.entries(edit)) {
@@ -131,7 +100,7 @@ export function withEdit(
   return { ok: true, record: { ...fields, $type: PROFILE_COLLECTION, createdAt } };
 }
 
-/** Whether the stored record already names a generated avatar, whatever it holds (withEdit judges that). */
+/** Whether the stored record already names a generated avatar, whatever it holds. */
 export function holdsGeneratedAvatar(stored: unknown): boolean {
   return storedObject(stored).generatedAvatar !== undefined;
 }

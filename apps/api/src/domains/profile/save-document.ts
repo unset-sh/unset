@@ -32,7 +32,8 @@ export function saveDocument(
   }
   let parsed: ReturnType<typeof card.$safeParse>;
   try {
-    parsed = card.$safeParse(fromJson({ ...stored, $type: CARD_COLLECTION, content: { ...content, text }, ...styled }));
+    // Only what the edit writes is judged: the content with its new text and the surface; other stored fields are kept.
+    parsed = card.$safeParse(fromJson({ $type: CARD_COLLECTION, content: { ...content, text }, ...styled }));
   } catch {
     return { ok: false, code: "document_invalid" };
   }

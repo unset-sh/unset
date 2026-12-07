@@ -5,6 +5,7 @@
 import { fromJson, sh } from "@unset-sh/lexicons";
 import type { ImageUse } from "../image/document.ts";
 import { type CardBody, cardBody } from "./card-kinds.ts";
+import { readLeniently } from "./lenient-record.ts";
 import { PROFILE_COLLECTION } from "./profile.ts";
 import { MAIN_PAGE, PAGE_COLLECTION, readVisibility, type Visibility } from "./visibility.ts";
 
@@ -62,14 +63,40 @@ export function cardRef(did: string, uri: string): CardRef | undefined {
   return { uri, rkey };
 }
 
-/** The stored page as the lexicon reads it, or undefined when it breaks the lexicon. */
+/**
+ * The stored page as the lexicon reads it, each broken field read as absent (lenient-record.ts): a broken entry drops
+ * that card, and a broken visibility, the page's or an entry's, reads as owner-only, as the lexicon reads an unknown
+ * value, never as absent (public). Undefined only when the page cannot be read at all.
+ */
 export function parsedPage(stored: unknown) {
-  if (typeof stored !== "object" || stored === null || Array.isArray(stored)) return undefined;
+  return readLeniently(page, PAGE_COLLECTION, stored, (path) =>
+    path.at(-1) === "visibility" ? "owner-only" : undefined,
+  );
+}
+
+/** The most entries a page lists (sh.unset.actor.page `cards.maxLength`). */
+export const PAGE_CARDS = 100;
+
+/**
+ * Whether a page of `count` entries, of which `changed` are the ones an edit wrote, fits the lexicon: the edit's own
+ * entries are judged, the stored ones it kept are not (Alex, 2026-12-07: on save, validate only edited fields).
+ */
+export function entriesFit(count: number, changed: readonly unknown[]): boolean {
+  if (count > PAGE_CARDS) return false;
   try {
-    const result = page.$safeParse(fromJson({ ...stored, $type: PAGE_COLLECTION }));
-    return result.success ? result.value : undefined;
+    return page.$safeParse(fromJson({ $type: PAGE_COLLECTION, cards: [...changed] } as never)).success;
   } catch {
-    return undefined;
+    return false;
+  }
+}
+
+/** Whether the stored page holds exactly what the lexicon says, for a step that must know every card it names. */
+export function pageIntact(stored: unknown): boolean {
+  if (typeof stored !== "object" || stored === null || Array.isArray(stored)) return false;
+  try {
+    return page.$safeParse(fromJson({ ...stored, $type: PAGE_COLLECTION })).success;
+  } catch {
+    return false;
   }
 }
 
@@ -95,15 +122,9 @@ export function cardRefs(did: string, stored: unknown): readonly CardRef[] {
   return refs;
 }
 
-/** The stored card as the lexicon reads it, or undefined when it breaks the lexicon. */
+/** The stored card as the lexicon reads it, each broken field read as absent; undefined when its content is lost. */
 export function parsedCard(stored: unknown) {
-  if (typeof stored !== "object" || stored === null || Array.isArray(stored)) return undefined;
-  try {
-    const result = card.$safeParse(fromJson({ ...stored, $type: CARD_COLLECTION }));
-    return result.success ? result.value : undefined;
-  } catch {
-    return undefined;
-  }
+  return readLeniently(card, CARD_COLLECTION, stored);
 }
 
 /** Every library image a card shows. */

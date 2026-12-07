@@ -16,6 +16,20 @@ export function wantsPage(request: Request, dataRequest: boolean): boolean {
   return (request.headers.get("accept") ?? "").includes("text/html");
 }
 
+/**
+ * The refusal as SvelteKit's answer to a form action posted by script (`use:enhance`, `deserialize`): a failure whose
+ * `error` is the catalog's text, as the pages' own failures carry it, so the form shows it in place. `data` is devalue's
+ * flat form (an array whose first item is the object, each value the index of an item), which `deserialize` parses
+ * (kit 3.2.0 src/runtime/app/forms/shared.js); a plain-text body would fail to parse there.
+ */
+export function refusalAction(code: string, status: number, headers: Headers): Response {
+  const text = ERROR_MESSAGES[code as keyof typeof ERROR_MESSAGES] ?? code;
+  const out = new Headers(headers);
+  out.set("content-type", "application/json");
+  const body = JSON.stringify({ type: "failure", status, data: JSON.stringify([{ error: 1 }, text]) });
+  return new Response(body, { status, headers: out });
+}
+
 /** The refusal page for `code`, with the refusal's status and headers, styled when given the build's stylesheet. */
 export function refusalPage(code: string, status: number, headers: Headers, stylesheet?: string): Response {
   const text = ERROR_MESSAGES[code as keyof typeof ERROR_MESSAGES] ?? code;

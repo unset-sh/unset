@@ -32,7 +32,6 @@ const PROFILE = {
   text_too_long: "profile.too_long",
   invalid_request: "profile.invalid",
   conflict: "profile.conflict",
-  record_invalid: "profile.invalid",
   forbidden: "profile.forbidden",
   authorization_unavailable: "service.unavailable",
   // A chosen avatar's draft expired, or the draft store did not answer: upload it again.

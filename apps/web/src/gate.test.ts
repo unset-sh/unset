@@ -426,6 +426,34 @@ describe("limits", () => {
     expect(Number(refused?.headers["retry-after"])).toBeGreaterThan(0);
   });
 
+  test("a_form_action_posted_by_script_over_its_limit_gets_sveltekits_failure", async () => {
+    const post = () =>
+      call("/settings/security?/end", {
+        method: "POST",
+        headers: {
+          "x-forwarded-for": "203.0.113.11",
+          origin: ORIGIN,
+          "content-type": "application/x-www-form-urlencoded",
+          "content-length": "4",
+          "x-sveltekit-action": "true",
+          accept: "application/json",
+        },
+        body: "id=1",
+      });
+    let refused;
+    for (let i = 0; i < 120 && refused === undefined; i += 1) {
+      const answer = await post();
+      if (answer.status === 429) refused = answer;
+    }
+    expect(refused?.headers["content-type"]).toBe("application/json");
+    const result = JSON.parse(refused?.body ?? "") as { type: string; status: number; data: string };
+    expect(result).toMatchObject({ type: "failure", status: 429 });
+    expect(JSON.parse(result.data)).toEqual([
+      { error: 1 },
+      "That's a lot of security changes in a short time. Wait a minute, then try again.",
+    ]);
+  });
+
   test("health_is_never_rate_limited", async () => {
     const from = { "x-forwarded-for": "203.0.113.10" };
     for (let i = 0; i < 70; i += 1) expect((await call("/health", { headers: from })).status).toBe(200);

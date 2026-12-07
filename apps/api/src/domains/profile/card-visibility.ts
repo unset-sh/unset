@@ -11,7 +11,7 @@ import type { Did } from "../identity/index.ts";
 import type { CardRepo } from "./card-repo.ts";
 import { type DocumentWrite, IMAGE_COLLECTION } from "./page-commit.ts";
 import { fileOf, imageUri, imageUris, withImages } from "./pictures.ts";
-import { CARD_COLLECTION, cardRef, parsedPage } from "./public-page.ts";
+import { CARD_COLLECTION, cardRef, entriesFit } from "./public-page.ts";
 import type { StoreFailure } from "./store.ts";
 import { cardVisibility, MAIN_PAGE, PAGE_COLLECTION, readVisibility, type Visibility } from "./visibility.ts";
 
@@ -37,12 +37,20 @@ function entriesOf(did: Did, page: unknown, rkey: string) {
   return { entries, at: at === -1 ? undefined : at };
 }
 
-/** The page record with `entries`, keeping its other fields; null when the result breaks the lexicon. */
-function withEntries(page: unknown, entries: readonly Entry[], now: string): Readonly<Record<string, unknown>> | null {
+/**
+ * The page record with `entries`, keeping its other fields; null when `changed`, the entries the edit wrote, break the
+ * lexicon or the page would list too many. Kept entries and fields are not judged.
+ */
+function withEntries(
+  page: unknown,
+  entries: readonly Entry[],
+  now: string,
+  changed: readonly Entry[] = [],
+): Readonly<Record<string, unknown>> | null {
   const { $type: _type, ...kept } = (typeof page === "object" && page !== null ? page : {}) as Record<string, unknown>;
   const createdAt = typeof kept.createdAt === "string" ? kept.createdAt : now;
   const record = { ...kept, $type: PAGE_COLLECTION, cards: [...entries], createdAt };
-  return parsedPage(record) === undefined ? null : record;
+  return entriesFit(entries.length, changed) ? record : null;
 }
 
 /** The entry with `level` as its own, or with none to follow the page. */
@@ -189,10 +197,12 @@ export async function setCardVisibility(
   const entry = source.entries[source.at] as Entry;
 
   if (from === to) {
+    const moved = leveled(entry, level);
     const record = withEntries(
       fromPage.ok ? fromPage.value : null,
-      source.entries.map((each, index) => (index === source.at ? leveled(each, level) : each)),
+      source.entries.map((each, index) => (index === source.at ? moved : each)),
       now,
+      [moved],
     );
     if (record === null) return { ok: false, reason: "page_invalid" };
     const done = await commit(from, did, head.cid, [
@@ -211,11 +221,10 @@ export async function setCardVisibility(
   if (!target.ok) return { ok: false, reason: target.failure };
   const targetPage = await to.loadPage(did);
   if (!targetPage.ok) return { ok: false, reason: targetPage.failure };
-  const placed = withEntries(
-    targetPage.value,
-    [...entriesOf(did, targetPage.value, rkey).entries, leveled(entry, level)],
-    now,
-  );
+  const arrived = leveled(entry, level);
+  const placed = withEntries(targetPage.value, [...entriesOf(did, targetPage.value, rkey).entries, arrived], now, [
+    arrived,
+  ]);
   if (placed === null) return { ok: false, reason: "page_invalid" };
   const carried = await carryPictures(
     stores,

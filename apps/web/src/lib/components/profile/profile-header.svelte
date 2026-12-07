@@ -26,7 +26,7 @@
     did: string;
     description?: string;
     editHref?: string;
-    /** The owner's editor is showing: the pencil is pressed and leads back to viewing. */
+    /** The owner's editor is showing: the pencil leads back to viewing. */
     editing?: boolean;
     /** The member's own page (`/me/@<actor>`), to offer the owner controls. */
     ownPage?: string;
@@ -75,7 +75,11 @@
         aria-hidden="true"
         class="bg-card text-foreground absolute -end-0.5 -bottom-0.5 flex size-6 items-center justify-center rounded-full border-2 border-background"
       >
-        <Icon name="open" size={16} class="transition-transform group-has-[:popover-open]/profile:rotate-180" />
+        <Icon
+          name="open"
+          size={16}
+          class="transition-transform group-has-[[data-about]:popover-open]/profile:rotate-180"
+        />
       </span>
     </button>
     <div class="min-w-0">
@@ -113,7 +117,6 @@
         <IconButton
           href={editing ? resolve("/(app)/@[actor=actor]", { actor: publicActor }) : editorHref}
           variant={editing ? "secondary" : "ghost"}
-          aria-pressed={editing}
           icon="edit"
           label={editing ? "Stop editing" : "Edit page"}
         />
@@ -152,6 +155,7 @@
   {/if}
   <section
     id={panelId}
+    data-about
     popover="auto"
     aria-labelledby={titleId}
     class="bg-popover text-popover-foreground m-0 w-80 max-w-[calc(100vw-2rem)] flex-col gap-3 rounded-lg border p-5 shadow-md open:flex [position-anchor:--profile-avatar] [position-area:bottom_span-right]"

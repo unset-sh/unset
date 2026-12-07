@@ -10,7 +10,7 @@
 // card whose draft conflicted) keeps its place, so a save cannot move what the editor did not show. A deleted card's
 // entries are all removed first.
 import { sh } from "@unset-sh/lexicons";
-import { CARD_COLLECTION, type CardLayout, cardRef, parsedPage } from "./public-page.ts";
+import { CARD_COLLECTION, type CardLayout, cardRef, entriesFit, PAGE_CARDS, parsedPage } from "./public-page.ts";
 import { MAIN_PAGE, PAGE_COLLECTION } from "./visibility.ts";
 
 export type CardWrite =
@@ -42,9 +42,6 @@ export type CommitRefusal = PageRefusal | "card_repeated";
 export type DocumentCommit =
   | { readonly ok: true; readonly writes: readonly DocumentWrite[] }
   | { readonly ok: false; readonly code: CommitRefusal };
-
-/** The lexicon's cap on a page's cards (lexicons/sh/unset/actor/page.json, `maxLength`). */
-const PAGE_CARDS = 100;
 
 /**
  * One commit. Card writes are copied in order, then the page when its entries changed: a first page is `createdAt`
@@ -112,11 +109,12 @@ function nextPage(
     else cards[slot] = entry;
   });
   if (cards.length > PAGE_CARDS) return { ok: false, code: "page_full" };
+  const changed = cards.filter((entry) => !stored.includes(entry));
   if (cards.length === stored.length && cards.every((entry, index) => entry === stored[index]))
     return { ok: true, op: "update" };
   const createdAt = typeof kept.createdAt === "string" ? kept.createdAt : now;
   const record = { ...kept, $type: PAGE_COLLECTION, cards, createdAt };
-  if (parsedPage(record) === undefined) return { ok: false, code: "page_invalid" };
+  if (!entriesFit(cards.length, changed)) return { ok: false, code: "page_invalid" };
   return { ok: true, op: existing === null ? "create" : "update", record };
 }
 

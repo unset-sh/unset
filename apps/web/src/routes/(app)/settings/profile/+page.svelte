@@ -84,6 +84,8 @@
         oninput={() => (edited = true)}
         onsubmit={() => (saving = true)}
       >
+        <input type="hidden" name="displayNameWas" value={data.profile?.displayName ?? ""} />
+        <input type="hidden" name="descriptionWas" value={data.profile?.description ?? ""} />
         <Field.Group>
           <Field.Field data-invalid={nameError !== null ? true : undefined}>
             <Field.Label for="displayName">Display name</Field.Label>

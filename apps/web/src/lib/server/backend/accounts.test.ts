@@ -608,7 +608,6 @@ describe("backend accounts", () => {
       [400, "text_too_long", "profile.too_long"],
       [403, "forbidden", "profile.forbidden"],
       [409, "conflict", "profile.conflict"],
-      [502, "record_invalid", "profile.invalid"],
       [502, "failed", "profile.pds_unavailable"],
       [503, "authorization_unavailable", "service.unavailable"],
     ] as const) {

@@ -6,6 +6,7 @@ import { services } from "#lib/server/compose.ts";
 import { single } from "#lib/server/sign-in/sign-in.ts";
 import type { Actions, PageServerLoad } from "./$types";
 import { memberOf, shown } from "#lib/server/route.ts";
+import { returnTo, sinceOf } from "./query.ts";
 
 export const load: PageServerLoad = async ({ parent, url, locals }) => {
   const data = await parent();
@@ -22,11 +23,10 @@ export const load: PageServerLoad = async ({ parent, url, locals }) => {
     // Compared against the listed requests' `<kind>:<did>`, never used as anything else.
     request: url.searchParams.get("r"),
     filter: url.searchParams.get("f"),
+    since: sinceOf(url.searchParams.get("u")),
     selecting: url.searchParams.has("select"),
   };
 };
-
-const home = "/notifications";
 
 export const actions: Actions = {
   /** Approves or denies one follow or friend request; the row then shows the outcome. */
@@ -57,28 +57,28 @@ export const actions: Actions = {
     if (!marked.ok) return fail(ERROR_CODES[marked.code].status, { error: shown(marked, cookies) });
     return { seen: true };
   },
-  dismiss: async ({ request, locals, cookies }) => {
+  dismiss: async ({ request, locals, cookies, url }) => {
     const member = memberOf(locals);
     const id = single(await request.formData(), "id");
     if (id === null) return fail(400, { error: messageOf("http.bad_request") });
     const dismissed = await services().accounts.dismissNotifications(member.token, locals.deadline, [id]);
     if (!dismissed.ok) return fail(ERROR_CODES[dismissed.code].status, { error: shown(dismissed, cookies) });
-    redirect(303, home);
+    redirect(303, returnTo(url));
   },
-  dismissSelected: async ({ request, locals, cookies }) => {
+  dismissSelected: async ({ request, locals, cookies, url }) => {
     const member = memberOf(locals);
     const ids = (await request.formData()).getAll("id").filter((value): value is string => typeof value === "string");
-    if (ids.length === 0) redirect(303, home);
+    if (ids.length === 0) redirect(303, returnTo(url));
     const dismissed = await services().accounts.dismissNotifications(member.token, locals.deadline, ids);
     if (!dismissed.ok) return fail(ERROR_CODES[dismissed.code].status, { error: shown(dismissed, cookies) });
-    redirect(303, home);
+    redirect(303, returnTo(url));
   },
-  dismissAll: async ({ request, locals, cookies }) => {
+  dismissAll: async ({ request, locals, cookies, url }) => {
     const member = memberOf(locals);
     const upTo = single(await request.formData(), "upTo");
     if (upTo === null) return fail(400, { error: messageOf("http.bad_request") });
     const dismissed = await services().accounts.dismissNotificationsUpTo(member.token, locals.deadline, upTo);
     if (!dismissed.ok) return fail(ERROR_CODES[dismissed.code].status, { error: shown(dismissed, cookies) });
-    redirect(303, home);
+    redirect(303, returnTo(url));
   },
 };
