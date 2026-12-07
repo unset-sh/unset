@@ -137,6 +137,20 @@ services:
       openfga:
         condition: service_started
 
+  # Same image, configuration and roles as the API; it only reaches Postgres and members' PDSes.
+  graph-worker:
+    extends:
+      service: api
+    command: ["src/graph-worker.ts"]
+    networks: !override [data, egress]
+    mem_limit: 512m
+    # The image's probe asks the API's /health, which this process does not serve.
+    healthcheck:
+      disable: true
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
   web:
     extends:
       file: ../../services/web/compose.yaml

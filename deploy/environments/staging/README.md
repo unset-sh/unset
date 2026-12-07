@@ -1,6 +1,6 @@
 # Run staging on the homelab VM
 
-This environment runs web/API, the chat door and policy Synapse, dedicated chat storage, and a fresh public PDS
+This environment runs web/API, the API's graph worker, the chat door and policy Synapse, dedicated chat storage, and a fresh public PDS
 on VM646, an Ubuntu 24.04 LTS x86-64 VM, using Docker Engine
 and Compose 2.24.4 or newer. Pangolin's separately managed connector runs on the same VM. The public
 origin is `https://staging.unset.sh`. All app settings use `UNSET_ENV=prod`, which enables deployed TLS
@@ -260,7 +260,8 @@ dc ps
 Migration must exit zero before continuing. `up` also enforces the migration dependency: a new/recreated
 migration service may run again, which the migration CLI supports. Its credentials remain separate from
 both runtime roles, whose passwords it synchronizes after successful migrations. API must become healthy
-before web starts, then web before Traefik. Investigate a failed dependency before opening traffic.
+before web starts, then web before Traefik. The graph worker has no health check: `dc logs graph-worker`
+should show `graph.sync_done` after each pass. Investigate a failed dependency before opening traffic.
 
 Create the Pangolin HTTPS resource only with the verified upstream transport described in the TLS guide.
 Its target is `traefik:8443`, with Host and certificate name `staging.unset.sh`. Allow anonymous access to
