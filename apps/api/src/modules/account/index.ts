@@ -38,8 +38,8 @@ export function accountRoutes({ sessions, accounts, clearRecords, passkeys, auth
           "Wraps Better Auth's `auth.api.deleteUser`. Before the user goes, unset.sh deactivates the member's chat " +
           "account, deletes the rows it keeps about them, revokes its AT Protocol grant (which ends every session) " +
           "and retracts what it told the authorizer. Their AT Protocol account and records stay on their sign-in " +
-          "server. The session must have started within the last day, else `sign_in_again`. A member with a way to " +
-          "confirm must also have used one in the last five minutes (`POST /me/passkey-assertions` or " +
+          "server. A member with a way to confirm must have used one in the last five minutes " +
+          "(`POST /me/passkey-assertions` or " +
           "`POST /me/confirmations`), else `passkey_required`; a member with none must have signed in within ten " +
           "minutes, else `sign_in_again`. A stolen session alone cannot delete the account. " +
           "With `records=delete`, every record Unset wrote on the member's PDS is deleted first, while the grant still " +
@@ -63,8 +63,6 @@ export function accountRoutes({ sessions, accounts, clearRecords, passkeys, auth
           return status(204, undefined);
         case "no_session":
           return status(401, problem(401, outcome));
-        case "sign_in_again":
-          return status(403, problem(403, outcome));
         case "failed":
           return status(503, problem(503, outcome));
         default:

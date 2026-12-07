@@ -5,9 +5,12 @@
   // type their handle (or their DID when no handle verifies), which the server checks again, and can also delete what
   // Unset saved on their PDS. With script, Delete stays off until the text matches and asks once more in a dialog. A
   // member with a way to confirm uses it first: on `stepUp` the page runs that step and sends the same form once more.
+  // Without script, `stepUp` shows the confirm step as plain forms (a code by email, app or backup), then Delete again.
+  import { onMount } from "svelte";
   import { enhance } from "$app/forms";
   import type { SubmitFunction } from "$app/forms";
   import ConfirmDialog from "#lib/components/confirm/confirm-dialog.svelte";
+  import ConfirmWithoutScript from "#lib/components/confirm/confirm-without-script.svelte";
   import { confirmationOf, confirmsDeletion } from "#lib/account/confirm-delete.ts";
   import * as AlertDialog from "@unset-sh/ui/components/ui/alert-dialog/index.js";
   import { Checkbox } from "@unset-sh/ui/components/ui/checkbox/index.js";
@@ -33,6 +36,19 @@
   let asking = $state(false);
   let sure = false;
   const matches = $derived(data.account !== null && confirmsDeletion(typed, data.account));
+  /** Delete waits for the typed text only once script runs; without it the server checks the text alone. */
+  let scripted = $state(false);
+  onMount(() => (scripted = true));
+  /** The plain confirm forms' answer: after a refusal that asked for a confirmation, or one of their own posts. */
+  const plainConfirm = $derived(
+    form !== null && (form.stepUp === true || "sent" in form || "checked" in form || "error" in form)
+      ? {
+          ...("sent" in form ? { sent: form.sent === true } : {}),
+          ...("checked" in form ? { checked: form.checked === true } : {}),
+          ...("error" in form && typeof form.error === "string" ? { error: form.error } : {}),
+        }
+      : null,
+  );
   const serverHost = $derived(data.server === null ? null : new URL(data.server).host);
   // A second `stepUp` in a row is shown as the refusal it is, never another prompt.
   let stepping = false;
@@ -164,6 +180,13 @@
       This cannot be undone. Signing in again later starts a new, empty unset.sh account.
     </p>
     {#if confirmation !== null}
+      {#if plainConfirm !== null}
+        <ConfirmWithoutScript
+          methods={data.confirm}
+          answer={plainConfirm}
+          then="Type your handle below and delete your account."
+        />
+      {/if}
       <form method="POST" action="?/delete" class="flex flex-col gap-4" bind:this={deleteForm} use:enhance={deleting}>
         <div class="flex items-start gap-3 rounded-lg border p-3">
           <Checkbox id="delete-records" name="records" value="delete" bind:checked={clearRecords} class="mt-0.5" />
@@ -197,7 +220,7 @@
           {/if}
         </Field.Field>
         <div>
-          <Button type="submit" variant="destructive" disabled={!matches}
+          <Button type="submit" variant="destructive" disabled={scripted && !matches}
             ><Icon name="delete" size={16} />Delete my unset.sh account</Button
           >
         </div>

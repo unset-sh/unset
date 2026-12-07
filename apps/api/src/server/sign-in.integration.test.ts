@@ -98,6 +98,8 @@ const facts = {
 };
 /** The members whose facts were retracted, and the chat accounts the stand-in homeserver deactivated. */
 const forgotten: Did[] = [];
+/** Whose PDS records `DELETE /me/account?records=delete` cleared: a stand-in, as no PDS runs here. */
+const recordsCleared: Did[] = [];
 const deactivated: Localpart[] = [];
 let chatDown = false;
 /** Whether this stack has chat: only then does a sign-up draw a chat row (main.ts `drawChatAccount`). */
@@ -227,6 +229,10 @@ beforeAll(async () => {
       sessions: { ...sessions, ...endingChatDevices(sessions, sessionEnds) },
       passkeys,
       accounts: createAccounts(auth, log),
+      clearRecords: async (did) => {
+        recordsCleared.push(did);
+        return "ok";
+      },
       // The real step-up in front of a stand-in signer: only the passkey gate is under test here.
       chat: createChat({
         viewerOf: (headers) => sessions.viewer(headers),
@@ -866,8 +872,8 @@ describe("a new member's chat account", () => {
 
 describe("deleting the account", () => {
   const userIdOf = (did: Did) => admin(`SELECT "userId" FROM auth.account WHERE "accountId" = '${did}'`);
-  const remove = async (token: string) => {
-    const response = await call("DELETE", "/me/account", { headers: bearer(token) });
+  const remove = async (token: string, search = "") => {
+    const response = await call("DELETE", `/me/account${search}`, { headers: bearer(token) });
     return response.status === 204 ? [204] : [response.status, ((await response.json()) as { code: string }).code];
   };
   /** The member's rows backend keeps: notification, account mark, session marks and the chat account. */
@@ -880,15 +886,63 @@ describe("deleting the account", () => {
       (SELECT count(*) FROM app.chat_account WHERE did = '${DID_C}')`);
   const LOCAL = "c".repeat(24) as Localpart;
 
-  test("needs a sign-in within the day, and erases nothing before", async () => {
-    const token = await signIn(DID_C);
-    await admin(
-      `UPDATE auth.session SET "createdAt" = now() - interval '25 hours' WHERE token = '${token.split(".")[0]}'`,
+  const sessionIdOf = (token: string) => admin(`SELECT id FROM auth.session WHERE token = '${token.split(".")[0]}'`);
+  const aged = (token: string, interval: string) =>
+    admin(
+      `UPDATE auth.session SET "createdAt" = now() - interval '${interval}' WHERE token = '${token.split(".")[0]}'`,
     );
-    expect(await remove(token)).toEqual([403, "sign_in_again"]);
+  /** A proven address for codes, so the member has a way to confirm (confirmations.ts `hasMethod`). */
+  const withMethod = (userId: string) =>
+    admin(`UPDATE auth."user" SET "securityEmail" = 'member@example.invalid', "securityEmailVerifiedAt" = now()
+      WHERE id = '${userId}'`);
+  /** A confirmation kept under the session, as a passkey or code keeps it (better-auth.ts `stepUpKey`). */
+  const confirmedAs = async (token: string, userId: string) =>
+    admin(`INSERT INTO auth.verification (id, identifier, value, "expiresAt", "createdAt", "updatedAt")
+      VALUES (gen_random_uuid(), 'passkey-step-up:${await sessionIdOf(token)}', '${userId}',
+        now() + interval '5 minutes', now(), now())`);
+
+  test("with no way to confirm, a sign-in over ten minutes ago is refused and clears no records", async () => {
+    recordsCleared.length = 0;
+    const token = await signIn(DID_C);
+    await aged(token, "11 minutes");
+    expect(await remove(token, "?records=delete")).toEqual([403, "sign_in_again"]);
+    expect(recordsCleared).toEqual([]);
     expect(await whoami(token)).toBe(DID_C);
     expect(await oauthSessionExists(backend, DID_C)).toBe(true);
     await signOutEverywhere(DID_C);
+  });
+
+  test("a confirmation kept for another member does not count", async () => {
+    recordsCleared.length = 0;
+    const token = await signIn(DID_C);
+    await aged(token, "11 minutes");
+    await withMethod(await userIdOf(DID_C));
+    const other = await signIn(DID_D);
+    await confirmedAs(token, await userIdOf(DID_D));
+    expect(await remove(token, "?records=delete")).toEqual([403, "passkey_required"]);
+    expect(recordsCleared).toEqual([]);
+    expect(await whoami(token)).toBe(DID_C);
+    await signOutEverywhere(DID_C);
+    await signOutEverywhere(DID_D);
+    expect(await whoami(other)).toBe(401);
+  });
+
+  test("a fresh confirmation deletes a session signed in days ago, records first (H2)", async () => {
+    recordsCleared.length = 0;
+    const token = await signIn(DID_C);
+    await aged(token, "3 days");
+    const userId = await userIdOf(DID_C);
+    await withMethod(userId);
+    expect(await remove(token, "?records=delete")).toEqual([403, "passkey_required"]);
+    expect(recordsCleared).toEqual([]);
+    await confirmedAs(token, userId);
+    expect(await remove(token, "?records=delete")).toEqual([204]);
+    expect(recordsCleared).toEqual([DID_C]);
+    expect(await admin(`SELECT count(*) FROM auth."user" WHERE id = '${userId}'`)).toBe("0");
+    expect(await admin(`SELECT count(*) FROM auth.verification WHERE identifier LIKE 'delete-account-%'`)).toBe("0");
+    expect(await whoami(token)).toBe(401);
+    forgotten.length = 0;
+    ended.length = 0;
   });
 
   test("a chat account the homeserver cannot deactivate stops it, and the next try finishes the job", async () => {
