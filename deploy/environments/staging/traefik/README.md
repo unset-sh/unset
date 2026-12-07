@@ -93,10 +93,11 @@ of them. Nothing in this repository shows Pangolin's source address as Traefik r
 rewritten by rootless Podman's port forwarding), or that Pangolin sets the real client address in `X-Forwarded-For`,
 so no correct value can be written down yet. Do not add a limit keyed on an unverified source.
 
-What web does without it: it keeps the site-wide and per-member limits, mints a per-browser sign-in key when the
-sign-in form is opened, and refuses a sign-in step that has no key before it takes anything from the shared sign-in
-budget (`apps/web/docs/site/running.md`). A script can still fetch the form for a new key each time, so the shared
-sign-in ceiling can be spent by one actor; closing that needs a per-address limit at the edge.
+What web does without it: it keeps the site-wide limits, a per-member limit on every signed-in request, mints a
+per-browser sign-in key when the sign-in form is opened, and refuses a sign-in step that has no key before it takes
+anything from the shared sign-in budget (`apps/web/docs/site/running.md`). Handing out keys has its own site-wide
+limit, below the sign-in ceiling. Anonymous requests meet only the site-wide limits, so one actor can still spend them,
+and a script can still fetch the form for new keys up to that limit; closing that needs a per-address limit at the edge.
 
 To add it, first observe on the connector network which address and `X-Forwarded-For` a request through Pangolin
 carries, and confirm the connector's address is stable and exclusive. Then set `forwardedHeaders.trustedIPs` on

@@ -4,6 +4,7 @@ import { definePolicy } from "#lib/server/http/policy.ts";
 export const policy = definePolicy({
   group: "app",
   limit: "default",
+  writeLimit: "codes",
   maxBody: 1024,
   session: "required",
 });
