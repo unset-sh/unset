@@ -546,8 +546,9 @@ export function createConversations(
         ?.getLiveTimeline()
         .getEvents()
         .find((e) => e.getId() === messageId);
-      if (room == null || event === undefined) return null;
-      const [message] = toMessages([event], me, "");
+      const partner = room == null ? undefined : toConversation(room, direct(), undefined, ignored)?.with;
+      if (room == null || event === undefined || partner === undefined) return null;
+      const [message] = toMessages([event], me, partner);
       const content = event.getContent();
       const file = fileOf(content);
       const mxc = /^mxc:\/\/([A-Za-z0-9.:-]+)\/([A-Za-z0-9_-]+)$/u.exec(file?.url ?? "");

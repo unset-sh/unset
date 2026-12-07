@@ -28,8 +28,8 @@ export function annotation(event: MatrixEvent): { readonly to: string; readonly 
 
 /**
  * The timeline's encrypted text, unreadable and deleted messages, in order, each with the quick reactions to it and
- * the message it replies to; anything else, plaintext included, is left out. Reactions are in the clear by design
- * (the policy takes only the eight keys): one sent encrypted, or by anyone but the two people here, is not counted, nor
+ * the message it replies to; anything else, plaintext included, or from anyone but the two people here, is left out.
+ * Reactions are in the clear by design (the policy takes only the eight keys): one sent encrypted is not counted, nor
  * is a failed one of this member's.
  */
 export function toMessages(events: readonly MatrixEvent[], me: string, partner: string): Message[] {
@@ -42,9 +42,10 @@ export function toMessages(events: readonly MatrixEvent[], me: string, partner: 
     if (delivery === null) continue;
     const sender = event.getSender() ?? "";
     const mine = sender === me;
+    if (!mine && sender !== partner) continue;
     if (event.getWireType() === "m.reaction") {
       const found = annotation(event);
-      if (found === null || redacted(event) || delivery === "failed" || (!mine && sender !== partner)) continue;
+      if (found === null || redacted(event) || delivery === "failed") continue;
       const byKey = reactions.get(found.to) ?? new Map<QuickReaction, Set<string>>();
       reactions.set(found.to, byKey.set(found.key, (byKey.get(found.key) ?? new Set()).add(sender)));
       continue;
