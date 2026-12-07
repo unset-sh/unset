@@ -7,7 +7,7 @@
   "type": "module",
   "scripts": {
     "start": "bun src/main.ts",
-    "typecheck": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json && tsc -p ../../packages/plugin-sdk && tsc -p ../plugin-hello",
     "test": "bun test",
     "check": "bun run typecheck && bun run test"
   },

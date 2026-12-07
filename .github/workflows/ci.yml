@@ -190,8 +190,19 @@ jobs:
     with:
       install: true
       # @unset-sh/ui's packaged dist/, which the page imports; then svelte-check, boundaries, the core and matrix
-      # tests, and the page's Vite build that the door serves.
-      command: bun run --filter @unset-sh/ui build && bun run --filter @unset-sh/chat check
+      # tests, and the page's Vite build that the door serves. Then the Synapse black-box tests: the policy's
+      # (apps/chat-server-policy/test) and the page's end to end (apps/chat/test), against the root compose `chat`
+      # profile and the 90-second Synapse, built from this commit (apps/chat-server-policy/AGENTS.md). Project
+      # unset-fulltest is the database container name the tests exec into. The CLI ignore list replaces bunfig's,
+      # which keeps these out of a bare root `bun test`. The door's store in passkey-unlock needs Postgres.
+      postgres-image: postgres:18@sha256:f5cbc081c25690710f3fc6f4c61a7565382bae01ca0d0f2028a53d7926b85a20
+      timeout-minutes: 40
+      command: >-
+        bun run --filter @unset-sh/ui build && bun run --filter @unset-sh/chat check &&
+        docker compose -p unset-fulltest --profile chat up -d --build --wait synapse rustfs &&
+        docker compose -f apps/chat-server-policy/test/compose.yaml up -d --wait &&
+        SYNAPSE_URL=http://127.0.0.1:8008 SYNAPSE_EXPIRY_URL=http://127.0.0.1:8009 RUSTFS_URL=http://127.0.0.1:9100
+        bun test --path-ignore-patterns='**/node_modules/**' ./apps/chat-server-policy/test ./apps/chat/test
 
   chat-door:
     needs: changes

@@ -35,6 +35,9 @@ pathIgnorePatterns = [
   ".cursor/skills/**",
   # Standalone Node/Python tools use their isolated developer runtimes and explicit checks.
   ".agents/tools/**",
+  # Black-box tests against Synapse from the root compose `chat` profile; ci's chat job starts it and runs them.
+  "apps/chat/test/**",
+  "apps/chat-server-policy/test/**",
 ]
 
 # bun fmt: Prettier's output and options (docs/format/index.mdx, bun-v1.4.5). One width for the whole repository.
