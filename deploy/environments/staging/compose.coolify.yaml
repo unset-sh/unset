@@ -1240,6 +1240,7 @@ services:
       - --entrypoints.websecure.asdefault=true
       - --entrypoints.websecure.http.tls=true
       - --entrypoints.websecure.http.aliasheadersstrategy=delete
+      - --entrypoints.websecure.forwardedheaders.trustedips=172.21.0.0/16
       - --entrypoints.pdssecure.address=:8444
       - --entrypoints.pdssecure.http.tls=true
       - --entrypoints.pdssecure.http.aliasheadersstrategy=delete

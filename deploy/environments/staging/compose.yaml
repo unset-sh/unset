@@ -373,6 +373,9 @@ services:
       - --entrypoints.websecure.asdefault=true
       - --entrypoints.websecure.http.tls=true
       - --entrypoints.websecure.http.aliasheadersstrategy=delete
+      # The connector network (Traefik and the Pangolin connector only, addresses assigned by Docker): keep the client
+      # address Pangolin puts in X-Forwarded-For, for the per-address sign-in limit (traefik/README.md).
+      - --entrypoints.websecure.forwardedheaders.trustedips=172.21.0.0/16
       - --entrypoints.pdssecure.address=:8444
       - --entrypoints.pdssecure.http.tls=true
       - --entrypoints.pdssecure.http.aliasheadersstrategy=delete
