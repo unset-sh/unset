@@ -195,10 +195,10 @@ const gridPlace = /*#__PURE__*/ l.typedObject<GridPlace>(
   $nsid,
   'gridPlace',
   /*#__PURE__*/ l.object({
-    x: /*#__PURE__*/ l.integer({ minimum: 0 }),
-    y: /*#__PURE__*/ l.integer({ minimum: 0 }),
-    w: /*#__PURE__*/ l.integer({ minimum: 1 }),
-    h: /*#__PURE__*/ l.integer({ minimum: 1 }),
+    x: /*#__PURE__*/ l.integer({ minimum: 0, maximum: 999 }),
+    y: /*#__PURE__*/ l.integer({ minimum: 0, maximum: 999 }),
+    w: /*#__PURE__*/ l.integer({ minimum: 1, maximum: 999 }),
+    h: /*#__PURE__*/ l.integer({ minimum: 1, maximum: 999 }),
   }),
 )
 

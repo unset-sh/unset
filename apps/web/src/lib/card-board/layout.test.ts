@@ -57,6 +57,12 @@ describe("arrange", () => {
     expect(placesOf([at(2, 0, 9)])).toEqual([[0, at(2, 0, 3)]]);
   });
 
+  test("a card far down the page slides up to the top without walking every row", () => {
+    const started = performance.now();
+    expect(placesOf([at(0, Number.MAX_SAFE_INTEGER, 1)])).toEqual([[0, at(0, 0, 1)]]);
+    expect(performance.now() - started).toBeLessThan(100);
+  });
+
   test("a card that overlaps one placed before it takes the next free full-width row", () => {
     expect(placesOf([at(0, 0, 3), at(2, 0, 3), null])).toEqual([
       [0, at(0, 0, 3)],
