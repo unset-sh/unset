@@ -2,8 +2,11 @@
 // status line that is on the page before the answer, so a screen reader reads the change out; a region inserted
 // already filled often is not.
 import { render } from "svelte/server";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import Page from "./+page.svelte";
+
+const at = vi.hoisted(() => ({ url: new URL("https://unset.test/notifications") }));
+vi.mock("$app/state", () => ({ page: at }));
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 const data = {
@@ -91,4 +94,17 @@ test("a failed load says so with a way to try again, never 'No notifications.'",
   expect(body).toContain("Your notifications could not be loaded");
   expect(body).toContain("Try again");
   expect(body).not.toContain("No notifications.");
+});
+
+test("with no script, Dismiss all is a link to a plain confirmation form on the page", () => {
+  const props = { data: { ...listed, filter: null, selecting: true }, form: null } as unknown as Props;
+  expect(render(Page, { props }).body).toMatch(
+    /<a[^>]*href="\/notifications\?confirm=dismiss-all"[^>]*>(<!---->)?Dismiss all…/,
+  );
+  at.url = new URL("https://unset.test/notifications?select=1&confirm=dismiss-all");
+  const { body } = render(Page, { props });
+  at.url = new URL("https://unset.test/notifications");
+  expect(body).toMatch(/<form method="POST" action="\?\/dismissAll&amp;[^"]*"[^>]*>/);
+  expect(body).toContain('name="upTo" value="a"');
+  expect(body).toMatch(/<a[^>]*href="\/notifications\?select=1"[^>]*>(<!---->)?Keep notifications/);
 });

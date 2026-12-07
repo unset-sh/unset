@@ -23,6 +23,7 @@
     uploadPicture,
   } from "#lib/image-library/upload.ts";
   import { arrange, COLUMNS, layoutField, type Move, sameLayout, type Shown } from "#lib/card-board/layout.ts";
+  import { focusReturn } from "#lib/components/confirm/focus-return.ts";
   import AddCardDialog from "#lib/components/profile/add-card-dialog.svelte";
   import BoardHandles from "#lib/components/profile/board-handles.svelte";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
@@ -219,6 +220,7 @@
 
   // Discarding unsaved words asks first; the "Nothing to save" notice has no words to lose and discards at once.
   let confirmingDiscard = $state(false);
+  const discardFocus = focusReturn();
 
   /** Puts the page back as it opened: saved cards as they were, and every card not saved yet gone. */
   function discard() {
@@ -1200,7 +1202,7 @@
         {saveKeys}
         {undo}
         {discard}
-        confirmDiscard={() => (confirmingDiscard = true)}
+        confirmDiscard={() => (discardFocus.from(), (confirmingDiscard = true))}
       >
         {#snippet loginLink()}
           <a href={resolve("/login")}>Sign in</a>
@@ -1241,7 +1243,7 @@
 <CodeDialog bind:this={codeDialog} bind:open={editingCode} onapply={applyCode} onclose={closeCode} />
 
 <AlertDialog.Root bind:open={confirmingDiscard}>
-  <AlertDialog.Content>
+  <AlertDialog.Content onCloseAutoFocus={discardFocus.restore}>
     <AlertDialog.Header>
       <AlertDialog.Title>Discard your changes?</AlertDialog.Title>
       <AlertDialog.Description>Your page goes back to how it was when you opened it.</AlertDialog.Description>

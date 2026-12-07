@@ -8,10 +8,12 @@
 <script lang="ts">
   import { enhance } from "$app/forms";
   import { resolve } from "$app/paths";
+  import { page } from "$app/state";
+  import ConfirmAction from "#lib/components/confirm/confirm-action.svelte";
+  import { confirmHref } from "#lib/components/confirm/confirm-href.ts";
   import { staticRoute } from "#lib/static-route.ts";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
-  import * as AlertDialog from "@unset-sh/ui/components/ui/alert-dialog/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as DropdownMenu from "@unset-sh/ui/components/ui/dropdown-menu/index.js";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
@@ -87,7 +89,8 @@
   const nameOf = (request: { displayName?: string; handle?: string }) =>
     request.displayName ?? (request.handle ? `@${request.handle}` : "A member");
 
-  let confirmingDismissAll = $state(false);
+  let dismissAll = $state<ConfirmAction>();
+  let moreButton = $state<HTMLElement | null>(null);
   /** How many entries are ticked, once the member has ticked any; null until then, so the button works with no script. */
   let selected = $state<number | null>(null);
 
@@ -105,7 +108,14 @@
     <DropdownMenu.Root>
       <DropdownMenu.Trigger>
         {#snippet child({ props })}
-          <IconButton {...props} type="button" variant="ghost" icon="more" label="More notification actions" />
+          <IconButton
+            {...props}
+            bind:ref={moreButton}
+            type="button"
+            variant="ghost"
+            icon="more"
+            label="More notification actions"
+          />
         {/snippet}
       </DropdownMenu.Trigger>
       <DropdownMenu.Content class="w-56" align="end" collisionPadding={8}>
@@ -117,7 +127,7 @@
           {/snippet}
         </DropdownMenu.Item>
         <DropdownMenu.Separator />
-        <DropdownMenu.Item variant="destructive" onSelect={() => (confirmingDismissAll = true)}>
+        <DropdownMenu.Item variant="destructive" onSelect={() => dismissAll?.openFrom(moreButton)}>
           <Icon name="delete" size={16} />Dismiss all…
         </DropdownMenu.Item>
       </DropdownMenu.Content>
@@ -258,6 +268,15 @@
           <div class="flex flex-wrap gap-2">
             <Button type="submit" variant="outline" size="sm" disabled={selected === 0}>Dismiss selected</Button>
             <Button
+              href={confirmHref(page.url, "dismiss-all")}
+              variant="outline"
+              size="sm"
+              onclick={(event: MouseEvent) => {
+                event.preventDefault();
+                dismissAll?.openFrom(event.currentTarget as HTMLElement);
+              }}>Dismiss all…</Button
+            >
+            <Button
               href={resolve(`/(app)/notifications?${queryOf({ ...(filter === "all" ? {} : { f: filter }) }, false)}`)}
               variant="ghost"
               size="sm">Cancel</Button
@@ -290,24 +309,17 @@
 {/if}
 
 {#if newest !== undefined}
-  <AlertDialog.Root bind:open={confirmingDismissAll}>
-    <AlertDialog.Content>
-      <form method="POST" action="?/dismissAll&{returnQuery}">
-        <input type="hidden" name="upTo" value={newest.id} />
-        <AlertDialog.Header>
-          <AlertDialog.Title>Dismiss all notifications?</AlertDialog.Title>
-          <AlertDialog.Description>
-            This permanently removes all notifications, including older ones not shown. It cannot be undone. Pending
-            friend requests are not answered by dismissal.
-          </AlertDialog.Description>
-        </AlertDialog.Header>
-        <AlertDialog.Footer class="mt-4">
-          <AlertDialog.Cancel type="button">Keep notifications</AlertDialog.Cancel>
-          <Button type="submit" variant="destructive">Dismiss all</Button>
-        </AlertDialog.Footer>
-      </form>
-    </AlertDialog.Content>
-  </AlertDialog.Root>
+  <ConfirmAction
+    bind:this={dismissAll}
+    key="dismiss-all"
+    action="?/dismissAll&{returnQuery}"
+    title="Dismiss all notifications?"
+    description="This permanently removes all notifications, including older ones not shown. It cannot be undone. Pending friend requests are not answered by dismissal."
+    confirmLabel="Dismiss all"
+    cancelLabel="Keep notifications"
+  >
+    {#snippet fields()}<input type="hidden" name="upTo" value={newest.id} />{/snippet}
+  </ConfirmAction>
 {/if}
 
 {#snippet back()}

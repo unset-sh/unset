@@ -9,6 +9,7 @@
   people on /explore and the phone's button opens a plain panel that says search is coming.
 -->
 <script lang="ts">
+  import { focusReturn } from "#lib/components/confirm/focus-return.ts";
   import IconButton from "#lib/components/icon-button.svelte";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
   import { Badge } from "@unset-sh/ui/components/ui/badge/index.js";
@@ -209,10 +210,12 @@
   // Sign out with unsaved edits asks first: save and sign out, sign out anyway, or keep editing (D006).
   let signOutForm = $state<HTMLFormElement>();
   let askingSave = $state(false);
+  const saveFocus = focusReturn();
   let savingFirst = $state(false);
   function signingOut(event: SubmitEvent) {
     if (signOut.leaving || pendingSave() === null) return;
     event.preventDefault();
+    saveFocus.from(document.querySelector<HTMLElement>(`[popovertarget="${ACCOUNT}"]`));
     askingSave = true;
   }
   function leave() {
@@ -607,7 +610,7 @@
 {/if}
 
 <AlertDialog.Root bind:open={askingSave}>
-  <AlertDialog.Content>
+  <AlertDialog.Content onCloseAutoFocus={saveFocus.restore}>
     <AlertDialog.Header>
       <AlertDialog.Title>Save your changes before signing out?</AlertDialog.Title>
       <AlertDialog.Description>This page has changes that are not saved yet.</AlertDialog.Description>
