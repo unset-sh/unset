@@ -2,7 +2,8 @@
   The notifications page. A row is a link to its detail, and each filter is a link, so both work with no script.
   On a wide screen the list sits beside the detail. On a phone the detail replaces the list until Back, which keeps
   the filter. Pending follow and friend requests are rows too, answered in their detail; reading one answers nothing.
-  Unread is what was new when this visit opened the page: opening the page marks the list seen.
+  Unread is what was new when this visit opened the page: opening the page marks the list seen, so the Unread link
+  carries when the oldest of those was sent (`u`), and a reload or a dismissal keeps listing them.
 -->
 <script lang="ts">
   import { enhance } from "$app/forms";
@@ -34,16 +35,26 @@
   const entries = $derived(inbox?.entries ?? []);
   const requests = $derived(data.requests ?? []);
   const filter = $derived<Filter>(FILTERS.find(([key]) => key === data.filter)?.[0] ?? "all");
+  const since = $derived(
+    data.since ??
+      entries.reduce<string | null>(
+        (oldest, entry) =>
+          entry.seen || (oldest !== null && Date.parse(oldest) <= Date.parse(entry.sentAt)) ? oldest : entry.sentAt,
+        null,
+      ),
+  );
+  const isUnread = (entry: NotificationView) =>
+    !entry.seen || (since !== null && Date.parse(entry.sentAt) >= Date.parse(since));
   const shown = $derived(
     filter === "requests"
       ? []
       : entries.filter((entry) =>
-          filter === "unread" ? !entry.seen : filter === "security" ? isSecurity(entry) : true,
+          filter === "unread" ? isUnread(entry) : filter === "security" ? isSecurity(entry) : true,
         ),
   );
   const listedRequests = $derived(filter === "all" || filter === "requests" ? requests : []);
   const counts = $derived({
-    unread: entries.filter((entry) => !entry.seen).length,
+    unread: entries.filter(isUnread).length,
     requests: requests.length,
   });
   const chosen = $derived(entries.find((entry) => entry.id === data.chosen) ?? null);
@@ -59,6 +70,7 @@
   /** The query of a link that keeps the filter (and selection mode) and adds `extra`: "f=unread&n=…". */
   const queryOf = (extra: Record<string, string>, keep = true) => {
     const kept: Record<string, string> = {
+      ...(since !== null ? { u: since } : {}),
       ...(keep && filter !== "all" ? { f: filter } : {}),
       ...(keep && data.selecting ? { select: "1" } : {}),
       ...extra,
@@ -68,6 +80,9 @@
       .join("&");
     return query;
   };
+
+  /** Where a dismissal returns: this filter, and for Unread, the visit's start. */
+  const returnQuery = $derived(queryOf(filter === "all" ? {} : { f: filter }, false));
 
   const nameOf = (request: { displayName?: string; handle?: string }) =>
     request.displayName ?? (request.handle ? `@${request.handle}` : "A member");
@@ -127,8 +142,26 @@
   <Alert.Root variant="destructive" class="mb-4"><Alert.Description>{form.error}</Alert.Description></Alert.Root>
 {/if}
 
-{#if inbox === null && data.requests === null}
-  <p class="text-sm text-muted-foreground">Your notifications could not be loaded right now. Try again.</p>
+{#if inbox === null}
+  <Alert.Root class="mb-4">
+    <Alert.Title>Your notifications could not be loaded</Alert.Title>
+    <Alert.Description>
+      <p>Nothing was dismissed or marked read. Try again in a moment.</p>
+      <Button href={resolve(`/(app)/notifications?${queryOf({})}`)} variant="outline" size="sm" class="mt-2"
+        >Try again</Button
+      >
+    </Alert.Description>
+  </Alert.Root>
+{/if}
+
+{#if inbox === null && listedRequests.length === 0}
+  {#if filter === "requests" || data.requests === null}
+    <p class="text-sm text-muted-foreground">
+      {data.requests === null
+        ? "Follow and friend requests could not be loaded right now either."
+        : "No pending requests."}
+    </p>
+  {/if}
 {:else if shown.length === 0 && listedRequests.length === 0}
   {#if filter === "unread"}
     <section class="max-w-md rounded-lg border p-5">
@@ -160,7 +193,7 @@
       {/if}
       <form
         method="POST"
-        action="?/dismissSelected"
+        action="?/dismissSelected&{returnQuery}"
         class="flex flex-col gap-2"
         onchange={(event) => (selected = event.currentTarget.querySelectorAll("input[name=id]:checked").length)}
       >
@@ -259,7 +292,7 @@
 {#if newest !== undefined}
   <AlertDialog.Root bind:open={confirmingDismissAll}>
     <AlertDialog.Content>
-      <form method="POST" action="?/dismissAll">
+      <form method="POST" action="?/dismissAll&{returnQuery}">
         <input type="hidden" name="upTo" value={newest.id} />
         <AlertDialog.Header>
           <AlertDialog.Title>Dismiss all notifications?</AlertDialog.Title>
@@ -292,7 +325,7 @@
   <p class="mt-3 text-sm">{entry.body}</p>
   <div class="mt-4 flex flex-wrap items-center gap-2">
     <Button href={resolve(...staticRoute(entry.href))} size="sm">{entry.action}</Button>
-    <form method="POST" action="?/dismiss">
+    <form method="POST" action="?/dismiss&{returnQuery}">
       <input type="hidden" name="id" value={entry.id} />
       <Button type="submit" variant="ghost" size="sm">Dismiss notification</Button>
     </form>
