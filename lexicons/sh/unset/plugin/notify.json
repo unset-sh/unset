@@ -1,0 +1,28 @@
+{
+  "lexicon": 1,
+  "id": "sh.unset.plugin.notify",
+  "description": "A Core operation for plugins: send the member a notification from the plugin. It appears in their inbox under the plugin's title, with the text given.",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": ["text"],
+          "properties": {
+            "text": {
+              "type": "string",
+              "maxLength": 1400,
+              "maxGraphemes": 140,
+              "description": "Plain text, one line."
+            }
+          }
+        }
+      },
+      "errors": [
+        { "name": "RateLimited", "description": "The plugin sent this member too many notifications recently." }
+      ]
+    }
+  }
+}

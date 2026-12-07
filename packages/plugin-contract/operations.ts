@@ -1,16 +1,66 @@
-// The Core operations a plugin may call, by versioned name, and the grant each needs from the member.
+// The Core operations a plugin may call: each is a lexicon (lexicons/sh/unset/plugin), never changed once released, with
+// the grant it needs from the member and the sentence the member is asked to agree to.
+import { sh } from "@unset-sh/lexicons";
 
-/** The Core contract this build offers; a manifest names the one it was built against. */
-export const CORE_CONTRACT = 1;
+const lex = sh.unset.plugin;
+
+/** The Core contract this build offers; a manifest names the range of versions it runs on. */
+export const CORE_VERSION = "2.0.0";
 
 const OPERATIONS = {
-  "profile.read@1": "profile_read",
+  [lex.profile.read.$nsid]: {
+    grant: "profile_read",
+    consent: "Read profiles you can see, your own included",
+    input: lex.profile.read.$params,
+  },
+  [lex.storage.read.$nsid]: {
+    grant: "storage_read",
+    consent: "Read what it stored for you",
+    input: lex.storage.read.$params,
+  },
+  [lex.storage.write.$nsid]: {
+    grant: "storage_write",
+    consent: "Store data for you",
+    input: lex.storage.write.$input.schema,
+  },
+  [lex.notify.$nsid]: {
+    grant: "notify",
+    consent: "Send you notifications",
+    input: lex.notify.$input.schema,
+  },
 } as const;
 
-export type OperationName = keyof typeof OPERATIONS;
-export type Grant = (typeof OPERATIONS)[OperationName];
+type Operations = typeof OPERATIONS;
+export type OperationName = keyof Operations;
+export type GrantOf<O extends OperationName> = Operations[O]["grant"];
+export type Grant = GrantOf<OperationName>;
+
+/** What each operation takes and answers, as its lexicon states them. */
+export type OperationTypes = {
+  [lex.profile.read.$nsid]: {
+    input: sh.unset.plugin.profile.read.$Params;
+    output: sh.unset.plugin.profile.read.$OutputBody;
+  };
+  [lex.storage.read.$nsid]: {
+    input: sh.unset.plugin.storage.read.$Params;
+    output: sh.unset.plugin.storage.read.$OutputBody;
+  };
+  [lex.storage.write.$nsid]: { input: sh.unset.plugin.storage.write.$InputBody; output: undefined };
+  [lex.notify.$nsid]: { input: sh.unset.plugin.notify.$InputBody; output: undefined };
+};
+export type Input<O extends OperationName> = OperationTypes[O]["input"];
+export type Output<O extends OperationName> = OperationTypes[O]["output"];
 
 export const isOperation = (name: unknown): name is OperationName =>
   typeof name === "string" && Object.hasOwn(OPERATIONS, name);
 
-export const grantOf = (operation: OperationName): Grant => OPERATIONS[operation];
+export const grantOf = <O extends OperationName>(operation: O): GrantOf<O> => OPERATIONS[operation].grant;
+
+/** What the member is asked to agree to for an operation, in their words. */
+export const consentOf = (operation: OperationName): string => OPERATIONS[operation].consent;
+
+/** A call's input as its lexicon allows it, or null. */
+export const parseInput = <O extends OperationName>(operation: O, input: unknown): Input<O> | null => {
+  const result = OPERATIONS[operation].input.safeParse(input ?? {});
+  return result.success ? result.value : null;
+};

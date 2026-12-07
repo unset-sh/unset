@@ -137,9 +137,9 @@ describe("this repository", () => {
       ["indexer", ["@unset-sh/server-kit"]],
       ["lex", []],
       ["picture-metadata", []],
-      ["plugin-contract", []],
+      ["plugin-contract", ["@unset-sh/lexicons"]],
       ["plugin-runner", ["@unset-sh/plugin-sdk"]],
-      ["plugin-sdk", []],
+      ["plugin-sdk", ["@unset-sh/plugin-contract"]],
       ["rendering", ["@unset-sh/brand"]],
       ["seal", ["@unset-sh/server-kit"]],
       ["server-kit", []],
@@ -200,8 +200,22 @@ describe("this repository", () => {
       "card-grid",
       "web",
     ]);
-    expect(sorted(affectedIds(["packages/lex/src/index.ts"], workspaces))).toEqual(["api", "lex", "web"]);
-    expect(sorted(affectedIds(["lexicons/sh/unset/card.json"], workspaces))).toEqual(["api", "lex", "web"]);
+    expect(sorted(affectedIds(["packages/lex/src/index.ts"], workspaces))).toEqual([
+      "api",
+      "lex",
+      "plugin-contract",
+      "plugin-runner",
+      "plugin-sdk",
+      "web",
+    ]);
+    expect(sorted(affectedIds(["lexicons/sh/unset/card.json"], workspaces))).toEqual([
+      "api",
+      "lex",
+      "plugin-contract",
+      "plugin-runner",
+      "plugin-sdk",
+      "web",
+    ]);
     expect(sorted(affectedIds(["packages/rendering/src/render.ts"], workspaces))).toEqual(["api", "rendering", "web"]);
     expect(sorted(affectedIds(["packages/avatar/src/ascii-framed.ts"], workspaces))).toEqual(["api", "avatar", "web"]);
     expect(sorted(affectedIds(["packages/picture-metadata/src/jpeg.ts"], workspaces))).toEqual([
@@ -216,6 +230,9 @@ describe("this repository", () => {
     expect(sorted(affectedIds(["packages/rendering/src/render.ts", "packages/lex/src/index.ts"], workspaces))).toEqual([
       "api",
       "lex",
+      "plugin-contract",
+      "plugin-runner",
+      "plugin-sdk",
       "rendering",
       "web",
     ]);

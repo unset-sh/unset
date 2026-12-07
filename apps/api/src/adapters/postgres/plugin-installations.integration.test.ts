@@ -25,8 +25,8 @@ describe("plugin installations", () => {
   test("save, read back, replace and remove one member's installation", async () => {
     const store = createPluginInstallations(backend);
     expect(await store.get(ALICE, "hello")).toBeNull();
-    await store.save(ALICE, "hello", { enabled: true, operations: ["profile.read@1"] });
-    expect(await store.get(ALICE, "hello")).toEqual({ enabled: true, operations: ["profile.read@1"] });
+    await store.save(ALICE, "hello", { enabled: true, operations: ["sh.unset.plugin.profile.read"] });
+    expect(await store.get(ALICE, "hello")).toEqual({ enabled: true, operations: ["sh.unset.plugin.profile.read"] });
     expect(await store.get(BOB, "hello")).toBeNull();
     await store.save(ALICE, "hello", { enabled: false, operations: [] });
     expect(await store.list(ALICE)).toEqual(new Map([["hello", { enabled: false, operations: [] }]]));
@@ -38,11 +38,11 @@ describe("plugin installations", () => {
     await postgres.sql(
       database,
       `INSERT INTO app.plugin_installation (did, plugin, enabled, operations, updated_at)
-         VALUES ('${BOB}', 'hello', true, '["profile.read@1", "account.delete@1"]', now())`,
+         VALUES ('${BOB}', 'hello', true, '["sh.unset.plugin.profile.read", "account.delete@1"]', now())`,
     );
     expect(await createPluginInstallations(backend).get(BOB, "hello")).toEqual({
       enabled: true,
-      operations: ["profile.read@1"],
+      operations: ["sh.unset.plugin.profile.read"],
     });
   });
 });

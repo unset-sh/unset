@@ -5,13 +5,19 @@
 // session. The plugin reaches Core only through `call`, which answers an operation only for a live token that names it,
 // after three more checks: the installation record (the authority) is enabled and holds the
 // operation; OpenFGA's projection of it agrees; and the member may do it on the resource.
-import { grantOf, isOperation, type Manifest, type OperationName } from "@unset-sh/plugin-contract";
+import { grantOf, type Manifest, type OperationName, parseInput } from "@unset-sh/plugin-contract";
 import type { OperationResult, RunOutcome } from "@unset-sh/plugin-sdk";
 import type { Authorizer, Decision } from "../authz/index.ts";
 import { type Did, parseDid } from "../identity/index.ts";
 
+/** The contract's operations this Core answers. A package that asks for any other is refused. */
+const SERVED = ["sh.unset.plugin.profile.read"] as const satisfies readonly OperationName[];
+export type ServedOperation = (typeof SERVED)[number];
+export const isServed = (operation: unknown): operation is ServedOperation =>
+  SERVED.some((served) => served === operation);
+
 /** What a member chose for one plugin. No record: not installed. */
-export type InstallationState = { readonly enabled: boolean; readonly operations: readonly OperationName[] };
+export type InstallationState = { readonly enabled: boolean; readonly operations: readonly ServedOperation[] };
 
 /** The authority on installations (adapters/postgres). */
 export type InstallationStore = {
@@ -93,7 +99,7 @@ export type RunGrant = {
   readonly manifest: Manifest;
   readonly package: string;
   /** The operations granted when the run began; a grant added later is not in it, one revoked since still refuses. */
-  readonly operations: readonly OperationName[];
+  readonly operations: readonly ServedOperation[];
   /** Epoch milliseconds. */
   readonly expires: number;
 };
@@ -128,7 +134,11 @@ export type RunTokens = ReturnType<typeof createRunTokens>;
 
 /** What Core does for each operation once every check allows; the member is the installation's. */
 export type CoreOperations = {
-  readProfile(member: Did, profile: Did): Promise<unknown>;
+  /** As sh.unset.plugin.profile.read answers it; null when there is no profile Core can read at that DID. */
+  readProfile(
+    member: Did,
+    profile: Did,
+  ): Promise<{ readonly did: Did; readonly displayName?: string; readonly handle?: string } | null>;
 };
 
 const both = (a: Decision, b: Decision): Decision =>
@@ -157,7 +167,7 @@ export const broker =
     const grant = tokens.spend(token);
     if (grant === null) return { ok: false, error: "denied" };
     const { member, manifest } = grant;
-    if (!isOperation(operation) || !manifest.operations.includes(operation)) return { ok: false, error: "undeclared" };
+    if (!isServed(operation) || !manifest.operations.includes(operation)) return { ok: false, error: "undeclared" };
     if (!grant.operations.includes(operation)) return { ok: false, error: "denied" };
     let state: InstallationState | null;
     try {
@@ -173,13 +183,15 @@ export const broker =
       id: `${member}/${manifest.name}`,
     });
     switch (operation) {
-      case "profile.read@1": {
+      case "sh.unset.plugin.profile.read": {
+        const params = parseInput(operation, input);
         // No DID: the member's own profile.
-        const did = typeof input === "object" && input !== null ? (input as { did?: unknown }).did : undefined;
-        const profile = did === undefined ? member : typeof did === "string" ? parseDid(did) : null;
+        const profile = params === null ? null : params.did === undefined ? member : parseDid(params.did);
         if (profile === null) return { ok: false, error: "invalid" };
         const decision = both(await granted, await authorizer.may(principal, "read", { kind: "profile", id: profile }));
-        return decision === "allow" ? { ok: true, value: await core.readProfile(member, profile) } : refusal(decision);
+        if (decision !== "allow") return refusal(decision);
+        const value = await core.readProfile(member, profile);
+        return value === null ? { ok: false, error: "not_found" } : { ok: true, value };
       }
     }
   };
@@ -230,7 +242,7 @@ export function createPlugins(ports: PluginPorts) {
     async install(
       did: Did,
       name: string,
-      operations: readonly OperationName[],
+      operations: readonly ServedOperation[],
     ): Promise<{ ok: true } | Unknown | { ok: false; reason: "not_requested" | "unavailable" }> {
       const found = await entry(name);
       if (found === undefined) return { ok: false, reason: "unknown" };

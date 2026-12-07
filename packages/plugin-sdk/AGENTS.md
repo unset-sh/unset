@@ -7,7 +7,7 @@ plugins domain and the plugin runner take `OperationResult` and `RunOutcome` fro
 ## Local rules
 
 - A change to `Backend`, `Core`, `OperationResult` or `RunOutcome` changes what released plugins rely on: keep it
-  compatible, or raise the Core contract number (`CORE_CONTRACT` in the API's plugins domain).
+  compatible, or raise the major `CORE_VERSION` (packages/plugin-contract).
 
 ## Completion checks
 

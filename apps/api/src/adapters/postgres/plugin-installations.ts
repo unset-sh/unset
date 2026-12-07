@@ -1,7 +1,6 @@
 // Members' plugin installations (migration 20261207052731_plugin_installation), as `backend`: the authority the plugin
 // broker reads on every call. Each statement names one member's DID, the caller's own.
-import { isOperation } from "@unset-sh/plugin-contract";
-import type { InstallationState, InstallationStore } from "../../domains/plugins/index.ts";
+import { type InstallationState, type InstallationStore, isServed } from "../../domains/plugins/index.ts";
 import type { Pool } from "./pool.ts";
 
 type Row = { plugin: string; enabled: boolean; operations: string[] };
@@ -9,7 +8,7 @@ type Row = { plugin: string; enabled: boolean; operations: string[] };
 // An operation this build no longer offers is dropped on read, so it grants nothing.
 const stateOf = (row: Row): InstallationState => ({
   enabled: row.enabled,
-  operations: row.operations.filter(isOperation),
+  operations: row.operations.filter(isServed),
 });
 
 export function createPluginInstallations(pool: Pool): InstallationStore {

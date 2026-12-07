@@ -4,6 +4,7 @@
 import { parseManifest } from "@unset-sh/plugin-contract";
 import {
   type CatalogEntry,
+  isServed,
   type PackageStore,
   type PluginCatalog,
   parsePackageIndex,
@@ -32,6 +33,7 @@ const read = async (store: PackageStore, id: string): Promise<Read> => {
   }
   const manifest = parseManifest(raw);
   if ("refused" in manifest) return manifest;
+  if (!manifest.operations.every(isServed)) return { refused: "operations" };
   const backend = files.get(manifest.backend);
   const ui = files.get(manifest.ui);
   if (backend === undefined || ui === undefined) return { refused: "files missing" };
