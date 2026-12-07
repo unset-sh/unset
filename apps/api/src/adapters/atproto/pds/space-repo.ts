@@ -264,8 +264,7 @@ export function createPrivateImages(pdsCall: PdsCall) {
 
 /**
  * One record under a fixed key in the member's personal space (their preferences), read and written with their own
- * grant; the space is created on the first write. shortcut: the write takes no swap (com.atproto.space.putRecord
- * has none), so of two saves at once the later wins whole; add one when the space API does.
+ * grant; the space is created on the first write.
  */
 export function createPrivateRecord(pdsCall: PdsCall, collection: string, rkey: string) {
   return {
