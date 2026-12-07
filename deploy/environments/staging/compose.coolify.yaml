@@ -1178,6 +1178,7 @@ services:
         max-size: 10m
     network_mode: none
     read_only: true
+    restart: "no"
     security_opt:
       - no-new-privileges:true
     user: "0:0"
