@@ -16,7 +16,7 @@ const framed = (body: string) => body.includes("<iframe");
 
 beforeEach(() => {
   state.page.url = new URL("https://unset.test/@ada.example.com");
-  state.page.data = {};
+  state.page.data = { externalContent: "click" };
 });
 
 describe("embed card", () => {
@@ -46,6 +46,13 @@ describe("embed card", () => {
     expect(framed(body)).toBe(false);
     expect(body).not.toContain("?play=");
     expect(body).toContain(`href="${URI}"`);
+  });
+
+  test("a page that does not say what the viewer chose frames nothing", () => {
+    state.page.data = {};
+    const body = drawn();
+    expect(framed(body)).toBe(false);
+    expect(body).not.toContain("?play=");
   });
 
   test("an address no known site plays is a link, even for always", () => {

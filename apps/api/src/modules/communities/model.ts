@@ -6,10 +6,16 @@ import { closed } from "../../server/schema.ts";
 export const FoundBody = closed({
   /** A DNS label: the handle is it and the group host's handle domain. */
   name: t.String({ minLength: 1, maxLength: 63, pattern: "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$" }),
-  /** org.atgrp.internal.provisionGroup takes at most 64 graphemes. */
+  /** org.atgrp.internal.provisionGroup takes at most 64 graphemes and 640 bytes; the route counts the graphemes. */
   displayName: t.String({ minLength: 1, maxLength: 640 }),
+  /** At most 300 graphemes and 3000 bytes. */
   description: t.Optional(t.String({ maxLength: 3000 })),
 });
+/** What provisionGroup counts: user-perceived characters. */
+export const graphemes = (text: string): number => [...new Intl.Segmenter().segment(text)].length;
+export const DISPLAY_NAME_GRAPHEMES = 64;
+export const DESCRIPTION_GRAPHEMES = 300;
+
 export const FoundedBody = closed({ did: t.String(), handle: t.String() });
 
 export const FoundRefused = {
@@ -17,5 +23,6 @@ export const FoundRefused = {
   401: Problem(401, ["no_session", "session_ended"]),
   403: Problem(403, ["untrusted_origin", "forbidden", "scope_missing", "not_allowed"]),
   409: Problem(409, ["handle_taken"]),
+  502: Problem(502, ["failed", "incomplete"]),
   503: Problem(503, ["authorization_unavailable", "host_unreachable", "communities_unavailable"]),
 } as const;

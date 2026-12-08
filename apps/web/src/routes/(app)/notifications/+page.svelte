@@ -16,6 +16,7 @@
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
+  import { NativeCheckbox } from "@unset-sh/ui/components/native-checkbox/index.js";
   import * as DropdownMenu from "@unset-sh/ui/components/ui/dropdown-menu/index.js";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
   import IconButton from "#lib/components/icon-button.svelte";
@@ -64,7 +65,11 @@
     !!form && "did" in form && "kind" in form && form.did === chosenRequest?.did && form.kind === chosenRequest?.kind,
   );
   const newest = $derived(entries[0]);
-  const now = Date.now();
+  let now = $state(Date.now());
+  $effect(() => {
+    const tick = setInterval(() => (now = Date.now()), 60_000);
+    return () => clearInterval(tick);
+  });
 
   /** The query of a link that keeps the filter (and selection mode) and adds `extra`: "f=unread&n=…". */
   const queryOf = (extra: Record<string, string>, keep = true) => {
@@ -235,13 +240,9 @@
           {#each shown as entry (entry.id)}
             <li class="flex items-start gap-2">
               {#if data.selecting}
-                <input
-                  class="mt-3 size-5 shrink-0"
-                  type="checkbox"
-                  name="id"
-                  value={entry.id}
-                  aria-label="Select {entry.title}"
-                />
+                <span class="mt-3 flex">
+                  <NativeCheckbox name="id" value={entry.id} aria-label="Select {entry.title}" />
+                </span>
               {/if}
               <a
                 class={row}

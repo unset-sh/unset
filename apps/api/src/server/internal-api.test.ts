@@ -618,6 +618,8 @@ describe("founding a community", () => {
       ["not_allowed", 403, "not_allowed"],
       ["scope_missing", 403, "scope_missing"],
       ["host_unreachable", 503, "host_unreachable"],
+      ["failed", 502, "failed"],
+      ["incomplete", 502, "incomplete"],
     ] as const) {
       const app = internalApi(
         testDeps({ sessions: signedIn, authorizer: allowed, found: async () => ({ ok: false, failure }) }),
@@ -633,6 +635,23 @@ describe("founding a community", () => {
     const response = await post(app, { name: "riders", displayName: "Riders" });
     expect(response.status).toBe(503);
     expect(((await problemOf(response)) as { code: string }).code).toBe("communities_unavailable");
+  });
+
+  test("a name or description longer than the host takes never reaches it, counted in characters a person sees", async () => {
+    const app = internalApi(testDeps({ sessions: signedIn, authorizer: allowed }));
+    expect((await post(app, { name: "riders", displayName: "r".repeat(65) })).status).toBe(400);
+    expect((await post(app, { name: "riders", displayName: "Riders", description: "d".repeat(301) })).status).toBe(400);
+    expect((await post(app, { name: "riders", displayName: "   " })).status).toBe(400);
+    // 58 families of four are 58 characters a person sees, though 638 UTF-16 code units.
+    const families = "👨‍👩‍👧‍👦".repeat(58);
+    const accepted = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: allowed,
+        found: async () => ({ ok: true, did: GROUP, handle: "riders.c.unset.test" }),
+      }),
+    );
+    expect((await post(accepted, { name: "riders", displayName: families })).status).toBe(201);
   });
 
   test("a name that is no DNS label never reaches the host", async () => {
