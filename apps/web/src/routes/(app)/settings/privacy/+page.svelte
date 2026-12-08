@@ -226,8 +226,8 @@
     <Card.Header>
       <Card.Title><h2 id="external-title">Content from other sites</h2></Card.Title>
       <Card.Description
-        >Unset loads what it serves itself as usual. Content another site serves, such as pictures in search results or
-        a video in a card, tells that site your address and that you saw it.</Card.Description
+        >Unset loads what it serves itself as usual. Content another site serves, such as a video in a card, tells that
+        site your address and that you saw it. Search pictures always come through Unset, so their sites never see you.</Card.Description
       >
     </Card.Header>
     <Card.Content>
