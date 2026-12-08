@@ -111,6 +111,18 @@ export type AuthOptions = {
 /** How long an erasure may take: chat-admin's 5 s, the grant's revoke and the authorization engine, with room. */
 const ERASE_DEADLINE_MS = 20_000;
 
+/** Deletes the verification rows kept under `keys`, and the member's used-code tombstones (`usedTotpKey` plus a code hash). */
+export async function forgetVerifications(db: AuthDatabase["db"], userId: string, keys: readonly string[]) {
+  await db
+    .delete(schema.verification)
+    .where(
+      or(
+        inArray(schema.verification.identifier, [...keys]),
+        like(schema.verification.identifier, `${usedTotpKey(userId)}:%`),
+      ),
+    );
+}
+
 export function createAuth(options: AuthOptions) {
   const { log } = options;
   const { db } = options.database;
@@ -167,14 +179,7 @@ export function createAuth(options: AuthOptions) {
             ...member.sessionIds.flatMap((id) => [stepUpKey(id), chatResetKey(id), emailCodeKey(id)]),
             codeFailuresKey(user.id),
           ];
-          await db
-            .delete(schema.verification)
-            .where(
-              or(
-                inArray(schema.verification.identifier, keys),
-                like(schema.verification.identifier, `${usedTotpKey(user.id)}:%`),
-              ),
-            );
+          await forgetVerifications(db, user.id, keys);
         },
       },
     },

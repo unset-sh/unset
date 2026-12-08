@@ -200,11 +200,8 @@ export function createConfirmations(
       return "too_soon" as const;
     }
     const result = await mail(email, code);
-    if (result !== "sent") {
-      // Nothing went out: the day's slot and the minute's wait belong to a code nobody has.
-      await attempts.refund(sends);
-      await (await context).internalAdapter.consumeVerificationValue(key);
-    }
+    // The day's slot goes back; the stored code and its minute's wait stay, so a failing mailer is not retried in a loop.
+    if (result !== "sent") await attempts.refund(sends);
     return result;
   }
 
@@ -231,8 +228,17 @@ export function createConfirmations(
    */
   async function usedOnce(ctx: Context, userId: string, code: string, verify: () => Promise<unknown>) {
     await verify();
+    const identifier = `${usedTotpKey(userId)}:${sha256(code).toString("hex")}`;
+    // An expired tombstone still holds its row, which would refuse this code forever.
+    await ctx.adapter.deleteMany({
+      model: "verification",
+      where: [
+        { field: "identifier", value: identifier },
+        { field: "expiresAt", operator: "lt", value: new Date() },
+      ],
+    });
     return ctx.internalAdapter.reserveVerificationValue({
-      identifier: `${usedTotpKey(userId)}:${sha256(code).toString("hex")}`,
+      identifier,
       value: "used",
       expiresAt: new Date(Date.now() + TOTP_LIVE_S * 1000),
     });
