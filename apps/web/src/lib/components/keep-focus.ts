@@ -42,4 +42,9 @@ export const keepFocus: SubmitFunction = ({ formElement }) => {
 };
 
 /** `{@attach focus}` on a notice (with tabindex="-1") a reloaded page shows after a save or a refusal, so focus is not left on the document. */
-export const focus: Attachment<HTMLElement> = (node) => node.focus();
+export const focus: Attachment<HTMLElement> = (node) => {
+  node.focus();
+  // A reloaded page restores its own scroll after this runs, which can leave the notice off screen on a phone.
+  const frame = requestAnimationFrame(() => node.scrollIntoView({ block: "nearest" }));
+  return () => cancelAnimationFrame(frame);
+};

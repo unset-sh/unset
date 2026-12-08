@@ -66,7 +66,8 @@ export const SHELL_TEXT = {
   back: "Back",
   create: "Create",
   moreActions: "More actions",
-  moreActionsWaiting: "More actions, something new waiting",
+  moreActionsWaiting: (count: string) => `More actions, ${count} waiting`,
+  moreActionsSetup: "More actions, messages setup not finished",
   account: "Your account",
   accountMenu: "Account menu",
   yourProfile: "Your profile",
@@ -82,6 +83,7 @@ export const SHELL_TEXT = {
   messagesWaiting: (count: string) => `Messages, ${count} with new messages`,
   messagesSetup: "Messages, setup not finished",
   messagesBox: "Messages",
+  messagesOpening: "Opening your messages…",
   closeMessages: "Close Messages",
 } as const;
 

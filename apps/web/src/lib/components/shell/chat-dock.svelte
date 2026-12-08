@@ -48,6 +48,8 @@
   let frame = $state<HTMLIFrameElement>();
   /** The frame holds the chat page on CHAT_ORIGIN (not web's hop or confirm page): messages to it arrive. */
   let live = false;
+  /** Asked for, but the box has not answered yet: the frame is blank, so the member is told it is coming. */
+  let opening = $state(false);
   /** The frame holds one of web's own pages (the passkey step), which has no close button of its own. */
   let onWeb = $state(false);
   /** The box's own count while it sends one; null hands the icon back to the server's. */
@@ -74,6 +76,7 @@
   function ask(what: Ask, next: DockLayout, from: HTMLElement | null): void {
     opener = from;
     made = true;
+    opening = !live && (next.menu || next.window !== "none");
     layout = next;
     post(asked.press(what));
     // Keyboard focus goes into the box; its own page decides where (the frame exists after this tick).
@@ -134,6 +137,7 @@
         frame.src = dockSignIn(message.state, message.stepUp);
         return;
       case "layout": {
+        opening = false;
         const wasShown = shown;
         layout = message.layout;
         if (wasShown && !shown) opener?.focus();
@@ -144,6 +148,7 @@
         asked.count(message.unread);
         return;
       case "close":
+        opening = false;
         close();
         return;
       case "logged_out":
@@ -201,6 +206,14 @@
 
 {#if made}
   <div class="fixed z-20 {place(layout)}" hidden={!shown}>
+    {#if opening}
+      <p
+        role="status"
+        class="absolute inset-x-4 top-4 rounded-md border bg-popover p-3 text-sm text-popover-foreground shadow-md"
+      >
+        {T.messagesOpening}
+      </p>
+    {/if}
     {#if onWeb}
       <!-- The page in the frame (the passkey step) has no way out of the box; this is outside it, so it works there. -->
       <Button variant="ghost" size="icon-sm" class="absolute top-2 right-2 z-10 pointer-coarse:size-11" onclick={close}>
