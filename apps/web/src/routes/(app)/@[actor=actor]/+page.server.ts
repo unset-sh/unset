@@ -58,6 +58,8 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals, de
     name,
     cards: read.cards,
     restricted: read.restricted === true,
+    unpublished: read.unpublished === true,
+    own: member?.did === read.profile.did,
     signedIn: locals.member !== undefined,
     externalContent: preferences?.ok === true ? preferences.preferences.externalContent : "click",
     relations: relations?.ok

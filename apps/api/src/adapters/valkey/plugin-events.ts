@@ -2,8 +2,9 @@
 // consumer group `plugin-workers` (Valkey streams: XADD, XREADGROUP, XPENDING, XCLAIM, XACK). A delivery a worker never
 // finished stays pending and is claimed again once idle for `retryMs`. Publishing adds the event and its dedupe key in
 // one script, the key only once the event is in, so the same event raised twice is queued once and one that could not
-// be queued is raised again. The stream is capped, oldest first, so it cannot grow without bound. A Valkey that
-// restarted empty has lost the stream and group; the next take makes them again.
+// be queued is raised again. The stream is capped, oldest first, so it cannot grow without bound. It lives in the queue
+// Valkey, which keeps it across restarts (deploy/services/valkey); one that came back empty anyway has lost the stream
+// and group, and the next take makes them again.
 import { parseDid } from "../../domains/identity/index.ts";
 import type { EventQueue, PluginEvent, Taken } from "../../domains/plugins/events.ts";
 import { isEvent } from "@unset-sh/plugin-contract";

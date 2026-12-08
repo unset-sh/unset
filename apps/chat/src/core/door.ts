@@ -3,7 +3,7 @@
 // chat id, and a report's reason and the text the member chose are ever sent; the token and lock key come back once,
 // at redeem, and stay in this page's memory.
 import type { ChatSession, ErrorCode } from "./chat.ts";
-import type { ChatReport, ReportOutcome } from "./conversations.ts";
+import type { ChatReport, Partner, ReportOutcome } from "./conversations.ts";
 import { fromBase64url, type PasskeyAnswer, toBase64url } from "./passkey-unlock.ts";
 
 export type Fetch = (url: string, init: RequestInit) => Promise<Response>;
@@ -125,13 +125,54 @@ export async function redeem(
   };
 }
 
+/** The member's passkeys for a door-gated ticket: the door's own, and their unset.sh ones with the PRF salt for them. */
+export type SignInPasskeys = {
+  readonly credentials: readonly string[];
+  readonly web: {
+    readonly credentials: readonly string[];
+    readonly salt: Uint8Array;
+  } | null;
+};
+
+const ids = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : [];
+
 /**
- * POST /sign-in/passkeys: the ids of the member's chat passkeys for a door-gated ticket, which it does not spend, so
- * the prompt offers only those; empty when the door does not answer, and then the prompt offers any.
+ * POST /sign-in/passkeys: the member's passkeys for a door-gated ticket, which it does not spend, so the prompt offers
+ * only those; none when the door does not answer, and then the prompt offers any.
  */
-export async function signInPasskeys(fetchFn: Fetch, ticket: string): Promise<string[]> {
-  const ids = (await post(fetchFn, "/sign-in/passkeys", { ticket }))?.body.credentials;
-  return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
+export async function signInPasskeys(fetchFn: Fetch, ticket: string): Promise<SignInPasskeys> {
+  const body = (await post(fetchFn, "/sign-in/passkeys", { ticket }))?.body;
+  const web = body?.web as { credentials?: unknown; salt?: unknown } | null | undefined;
+  const salt = typeof web?.salt === "string" ? fromBase64url(web.salt) : null;
+  const webIds = ids(web?.credentials);
+  return {
+    credentials: ids(body?.credentials),
+    web: salt?.length === 32 && webIds.length > 0 ? { credentials: webIds, salt } : null,
+  };
+}
+
+/** POST /passkeys/salt: the member's PRF salt for their unset.sh passkey, while the sign-in's challenge lasts. */
+export async function webPasskeySalt(fetchFn: Fetch, deviceId: string): Promise<Uint8Array | null> {
+  const salt = (await post(fetchFn, "/passkeys/salt", { deviceId }))?.body.salt;
+  const bytes = typeof salt === "string" ? fromBase64url(salt) : null;
+  return bytes?.length === 32 ? bytes : null;
+}
+
+/** POST /passkeys/link: keeps the member's unset.sh passkey as a way to unlock, with the key wrapped for it. */
+export async function linkWebPasskey(
+  fetchFn: Fetch,
+  deviceId: string,
+  assertion: PasskeyAnswer["response"],
+  wrappedKey: string,
+): Promise<"added" | "sign_in_again" | "failed"> {
+  const answer = await post(fetchFn, "/passkeys/link", {
+    deviceId,
+    assertion,
+    wrappedKey,
+  });
+  if (answer?.status === 200 && answer.body.added === true) return "added";
+  return answer?.status === 403 ? "sign_in_again" : "failed";
 }
 
 /** POST /passkeys: keeps a new chat passkey and its wrapped key; `sign_in_again` once the sign-in's challenge ran out. */
@@ -228,18 +269,29 @@ const friends = new Set<string>();
 /** Whether the last lookup of `chatId` said a request to them is accepted at once (friends both ways). */
 export const isFriend = (chatId: string): boolean => friends.has(chatId);
 
+/** A handle as atproto writes one (https://atproto.com/specs/handle), or undefined. */
+const shownHandle = (raw: unknown): string | undefined =>
+  typeof raw === "string" &&
+  raw.length <= 253 &&
+  /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/i.test(raw)
+    ? raw.toLowerCase()
+    : undefined;
+
 /**
  * POST /chat-name, asked once per chat id while the page is open: a partner's public name, cleaned, or null. A 429 is
  * not kept, so the name is asked again the next time it is shown.
  */
-export function publicNames(fetchFn: Fetch, deviceId: string): (chatId: string) => Promise<string | null> {
-  const asked = new Map<string, Promise<string | null>>();
+export function publicNames(fetchFn: Fetch, deviceId: string): (chatId: string) => Promise<Partner | null> {
+  const asked = new Map<string, Promise<Partner | null>>();
   return (chatId) => {
     let answer = asked.get(chatId);
     if (answer === undefined) {
       answer = post(fetchFn, "/chat-name", { deviceId, chatId }).then((a) => {
         if (a?.status === 429) asked.delete(chatId);
-        return shownName(a?.body.name);
+        const name = shownName(a?.body.name);
+        if (name === null) return null;
+        const handle = shownHandle(a?.body.handle);
+        return { name, ...(handle === undefined ? {} : { handle }), official: a?.body.official === true };
       });
       asked.set(chatId, answer);
     }

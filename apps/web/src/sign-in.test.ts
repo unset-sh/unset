@@ -91,6 +91,8 @@ const state = {
   notificationsMissing: false,
   /** Whether `/users/:actor/profile` says the caller may not read the cards. */
   restricted: false,
+  /** Whether `/users/:actor/profile` says the page is private for now. */
+  unpublished: false,
   /** What `POST /me/chat/tickets` refuses with, as status and code; null signs a ticket. */
   ticketRefusal: null as [number, string] | null,
   /** What `GET /me/chat/count` answers: a count, null, or a failure. */
@@ -145,10 +147,14 @@ function answer(method: string, path: string, token: string | undefined, body: R
       handle: "handle.invalid",
       cards: [],
       ...(state.restricted ? { restricted: true } : {}),
+      ...(state.unpublished ? { unpublished: true } : {}),
       search: { indexable: false },
     });
   }
-  if (method === "GET" && decodeURIComponent(path) === `/users/${DID}/profile`) {
+  if (
+    method === "GET" &&
+    [`/users/${DID}/profile`, "/users/alice.example.com/profile"].includes(decodeURIComponent(path))
+  ) {
     if (state.publicPageBroken) return problem(503, "pds_unreachable");
     const shown = state.publicPage;
     if (shown === undefined) return problem(404, "not_found");
@@ -159,9 +165,11 @@ function answer(method: string, path: string, token: string | undefined, body: R
       ...(shown.description ? { description: shown.description } : {}),
       cards: state.restricted ? [] : [...shown.documents.map(({ text }) => ({ kind: "text", text }))],
       ...(state.restricted ? { restricted: true } : {}),
+      ...(state.unpublished ? { unpublished: true } : {}),
       search: { indexable: false },
     });
   }
+  if (method === "GET" && path === "/official-accounts") return json(200, { data: [OTHER] });
   const live = token !== undefined && state.tokens.has(token);
   if (method === "POST" && path === "/auth/sign-out") {
     if (!live) return problem(401, "no_session");
@@ -461,6 +469,7 @@ beforeEach(() => {
   state.publicPage = undefined;
   state.publicPageBroken = false;
   state.restricted = false;
+  state.unpublished = false;
   state.ticketRefusal = null;
   state.chatCount = 0;
   state.chatSetup = null;
@@ -503,6 +512,21 @@ describe("public OAuth metadata", () => {
     expect(response.status).toBe(503);
     expect(response.headers.location).toBeUndefined();
     expect(response.headers["cache-control"]).toBe("no-store");
+  });
+});
+
+describe("public profiles", () => {
+  test("a_cookieless_visitor_may_be_served_from_a_shared_cache_for_a_minute_and_nobody_else", async () => {
+    const visitor = await new Browser().call(`/@${OTHER}`);
+    expect(visitor.status).toBe(200);
+    expect(visitor.headers["cache-control"]).toBe("public, max-age=60");
+    expect(String(visitor.headers.vary)).toContain("Cookie");
+    const themed = new Browser();
+    themed.jar.set("__Host-theme", "light");
+    expect((await themed.call(`/@${OTHER}`)).headers["cache-control"]).toBe("private, no-store");
+    const member = await signedIn();
+    expect((await member.call(`/@${OTHER}`)).headers["cache-control"]).toBe("private, no-store");
+    expect((await new Browser().call(`/@${OTHER}/__data.json`)).headers["cache-control"]).not.toContain("public");
   });
 });
 
@@ -1031,7 +1055,7 @@ describe("the app shell", () => {
         expect(page.body, path).toContain(`data-theme="${theme}"`);
       }
     }
-    expect(state.calls).toEqual([]);
+    expect(state.calls.filter((call) => call.path !== "/official-accounts")).toEqual([]);
     expect(browser.jar.has("__Host-sid")).toBe(false);
   });
 
@@ -1052,7 +1076,7 @@ describe("the app shell", () => {
       expect(browser.jar.get("__Host-theme")).toBe("light");
     }
     expect((await browser.call("/home")).body).toContain('data-theme="light"');
-    expect(state.calls).toEqual([]);
+    expect(state.calls.filter((call) => call.path !== "/official-accounts")).toEqual([]);
   });
 
   test("appearance_saves_the_theme_in_this_browser_and_every_page_wears_it", async () => {
@@ -1860,6 +1884,19 @@ describe("chat", () => {
     expect((await new Browser().call(`/@${OTHER}`)).body).not.toContain("/dm/");
   });
 
+  test("an_unpublished_page_reads_private_for_now_and_its_member_is_shown_how_to_publish", async () => {
+    state.restricted = true;
+    state.unpublished = true;
+    const visitor = (await new Browser().call(`/@${OTHER}`)).body;
+    expect(visitor).toContain("This page is private for now");
+    expect(visitor).not.toContain("Choose who sees your page");
+    state.restricted = false;
+    state.publicPage = { documents: [] };
+    const own = (await (await signedIn()).call("/@alice.example.com")).body;
+    expect(own).toContain("This page is private for now");
+    expect(own).toMatch(/href="[^"]*settings\/privacy">Choose who sees your page</);
+  });
+
   test("the_safety_menu_mutes_blocks_and_reports_with_no_script", async () => {
     const browser = await signedIn();
     const menu = (await browser.call(`/@${OTHER}`)).body;
@@ -1875,6 +1912,13 @@ describe("chat", () => {
     const refused = await browser.call(`/@${OTHER}?/report`, { form: new URLSearchParams([["did", OTHER]]) });
     expect(refused.body).toContain("Choose what is wrong.");
     expect(refused.body).toContain("Send report");
+  });
+
+  test("an_official_account_carries_the_badge_and_no_one_else_does", async () => {
+    const browser = await signedIn();
+    expect((await browser.call(`/@${OTHER}`)).body).toContain("Official Unset account");
+    state.publicPage = { documents: [] };
+    expect((await browser.call(`/@${DID}`)).body).not.toContain("Official Unset account");
   });
 
   test("no_ticket_reaches_a_log_line", () => {

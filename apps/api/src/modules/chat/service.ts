@@ -9,7 +9,12 @@ import {
   ensureAccount,
   setupState,
 } from "../../domains/chat/account.ts";
-import { askedAsSignedIn, type LiveSessions, type ReadDoorAsk } from "../../domains/chat/door-ask.ts";
+import {
+  askedAsSignedIn,
+  type CheckUnsetPasskey,
+  type LiveSessions,
+  type ReadDoorAsk,
+} from "../../domains/chat/door-ask.ts";
 import {
   type DoorState,
   sessionRef,
@@ -29,6 +34,7 @@ import type {
   DoorPasskeysPort,
   SpaceCopyPort,
   TicketOutcome,
+  PartnerIdentity,
 } from "./contracts.ts";
 
 export function createChat(deps: {
@@ -54,9 +60,11 @@ export function createChat(deps: {
   /** The door's lookups and the viewers' live sessions they are checked against; absent where chat is not configured. */
   readonly doorAsk?: { readonly read: ReadDoorAsk; readonly liveSessions: LiveSessions };
   /** A member's public name; absent, no name is answered. */
-  readonly name?: (did: Did) => Promise<string | null>;
+  readonly name?: (did: Did) => Promise<PartnerIdentity | null>;
   /** Absent, no member has a chat passkey, and every ticket needs the step-up. */
   readonly doorPasskeys?: DoorPasskeyFlags;
+  /** Absent, no unset.sh passkey unlocks chat: the door keeps to its own chat passkeys. */
+  readonly unsetPasskeys?: CheckUnsetPasskey;
   /** Absent, every member's setup is `not_started`. */
   readonly setups?: ChatSetups;
   /** The door's passkey list and delete; absent, the list is empty and nothing can be deleted. */
@@ -150,6 +158,14 @@ export function createChat(deps: {
       if (ask.has && !(await askedAsSignedIn(deps.doorAsk.liveSessions, ask))) return null;
       await deps.doorPasskeys.set(ask.viewer, ask.has);
       return true;
+    },
+    async doorVerifyPasskey(token, assertion) {
+      if (deps.doorAsk === undefined || deps.unsetPasskeys === undefined) return "unavailable";
+      const ask = await deps.doorAsk.read("verify_passkey", token);
+      if (ask?.cmd !== "verify_passkey") return null;
+      // Only the live session that signed the browser in may ask: this unlocks chat as a passkey step-up would.
+      if (!(await askedAsSignedIn(deps.doorAsk.liveSessions, ask))) return null;
+      return deps.unsetPasskeys(ask.viewer, ask.challenge, assertion);
     },
     setup: async (did) => (deps.setups === undefined ? "not_started" : setupState(await deps.setups.read(did))),
     async passkeys(did) {

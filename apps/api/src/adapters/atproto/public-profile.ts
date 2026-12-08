@@ -31,6 +31,8 @@ export type PublicProfileResult =
       readonly profile: PublicProfile;
       readonly cards: readonly PublicCard[];
       readonly visibility: Visibility;
+      /** The member has saved no page yet. */
+      readonly noPage?: true;
     }
   | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "failed" }
   /** The account resolves but holds neither an unset profile nor a page. */
@@ -72,6 +74,7 @@ export function createPublicProfiles(options: PublicProfileOptions) {
      * index of that repo, else the member's PDS), with none of its cards; undefined when it could not be read.
      */
     async pageVisibility(did: Did): Promise<Visibility | undefined> {
+      if (await options.index?.erased(did).catch(() => true)) return undefined;
       let service: URL | undefined;
       const page = await publicPage(
         did,
@@ -98,6 +101,12 @@ export function createPublicProfiles(options: PublicProfileOptions) {
         // The DID resolver throws a DidError carrying the directory's status: 404 unknown, 410 tombstoned.
         const gone = error instanceof DidError && (error.status === 404 || error.status === 410);
         return { ok: false, reason: gone || error instanceof IdentityResolverError ? "not_found" : "unavailable" };
+      }
+      // A member who deleted their unset.sh account has no page here, although their records may stay on their PDS.
+      try {
+        if (await options.index?.erased(resolved.did)) return { ok: false, reason: "not_found" };
+      } catch {
+        return { ok: false, reason: "unavailable" };
       }
       let service: URL;
       try {
@@ -130,6 +139,7 @@ export function createPublicProfiles(options: PublicProfileOptions) {
         },
         cards: member.cards,
         visibility: member.visibility,
+        ...(member.noPage ? { noPage: true } : {}),
       };
     },
   };

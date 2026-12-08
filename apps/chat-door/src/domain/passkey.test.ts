@@ -2,16 +2,19 @@
 // needs the sign-in's challenge, this origin and this rpId; a sign-in assertion opens its own ticket, for its own
 // member, once; and forgetting tells the API first.
 import { describe, expect, test } from "bun:test";
+import type { AuthenticationResponseJSON } from "@simplewebauthn/server";
 import type { Ticket } from "@unset-sh/chat-envelope";
 import { softPasskey } from "../../test/authenticator.ts";
 import type { BrowserRow } from "./browser.ts";
 import {
   forgetPasskeys,
+  linkWebPasskey,
   type Passkeys,
   registerPasskey,
   signInChallenge,
   type StoredPasskey,
   verifySignIn,
+  webSalt,
 } from "./passkey.ts";
 
 const RP = { origin: "https://unset.cc", rpId: "unset.cc" };
@@ -26,12 +29,16 @@ function memory() {
   const kept = new Map<string, StoredPasskey>();
   const challenges = new Map<string, Uint8Array>();
   const told: string[] = [];
+  const salts = new Map<string, Uint8Array>();
+  // The API's word on unset.sh passkeys: an assertion is "checked" when its id and challenge are listed here.
+  const web = new Map<string, string>();
   let apiUp = true;
   const done = <T>(value: T) => Promise.resolve(value);
   const passkeys: Passkeys = {
     find: (id) => done(kept.get(id) ?? null),
     list: () => done([]),
-    forgetOne: () => done(null),
+    forgetOne: (localpart, id) =>
+      done(kept.get(id)?.localpart === localpart ? (kept.delete(id), [...kept.values()].length) : null),
     add: (p) => done(kept.has(p.credentialId) ? "taken" : (kept.set(p.credentialId, p), "added")),
     count: (id, from, to) => {
       const p = kept.get(id);
@@ -50,9 +57,13 @@ function memory() {
       return done(challenge);
     },
     held: (r) => done(challenges.has(r.id)),
+    salt: (localpart, fresh) => done(salts.get(localpart) ?? (salts.set(localpart, fresh), fresh)),
   };
   const tellPasskeys = (r: BrowserRow, has: boolean) => done((told.push(`${r.localpart} ${has}`), apiUp));
-  return { kept, told, ports: { passkeys, rp: RP, tellPasskeys }, down: () => (apiUp = false) };
+  const checkWeb = (_viewer: unknown, challenge: string, assertion: { id: string }) =>
+    done(web.get(assertion.id) === challenge ? assertion.id : null);
+  const random = (n: number) => new Uint8Array(n).fill(7);
+  return { kept, told, web, ports: { passkeys, rp: RP, tellPasskeys, checkWeb, random }, down: () => (apiUp = false) };
 }
 
 /** Registers a software passkey for `localpart` through the domain, as the page would. */
@@ -117,6 +128,70 @@ describe("the sign-in gate", () => {
     ] as const) {
       expect(await verifySignIn(world.ports, ticket(jti), assertion), jti).toBeNull();
     }
+  });
+});
+
+describe("the member's unset.sh passkey", () => {
+  const WEB_ID = "w".repeat(22);
+  const said = (id = WEB_ID) => ({ id }) as unknown as AuthenticationResponseJSON;
+  const b64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64url");
+  async function linked(world: ReturnType<typeof memory>) {
+    const challenge = new Uint8Array(32).fill(3);
+    await world.ports.passkeys.offer(row(), challenge, 900);
+    world.web.set(WEB_ID, b64(challenge));
+    expect(await linkWebPasskey(world.ports, row(), said(), WRAPPED)).toBe("added");
+  }
+
+  test("the salt is given only while the browser holds its challenge, and stays the same", async () => {
+    const world = memory();
+    expect(await webSalt(world.ports, row())).toBeNull();
+    await world.ports.passkeys.offer(row(), new Uint8Array(32), 900);
+    const first = await webSalt(world.ports, row());
+    expect(first).not.toBeNull();
+    expect(await webSalt({ ...world.ports, random: (n) => new Uint8Array(n) }, row())).toEqual(first);
+  });
+
+  test("links once the API checks it over the browser's challenge, then opens a ticket through the API", async () => {
+    const world = memory();
+    await linked(world);
+    expect(world.kept.get(WEB_ID)).toMatchObject({
+      rp: "web",
+      publicKey: null,
+      wrappedKey: WRAPPED,
+    });
+    expect(world.told).toEqual([`${LOCAL} true`]);
+    world.web.set(WEB_ID, signInChallenge("jti-1"));
+    expect(await verifySignIn(world.ports, ticket("jti-1"), said())).toEqual({
+      wrappedKey: WRAPPED,
+    });
+    // The API refuses an assertion made for another ticket.
+    expect(await verifySignIn(world.ports, ticket("jti-2"), said())).toBeNull();
+  });
+
+  test("linking again replaces its wrapped key; no challenge, the API's no or another member's row refuses", async () => {
+    const world = memory();
+    await linked(world);
+    const challenge = new Uint8Array(32).fill(5);
+    await world.ports.passkeys.offer(row(), challenge, 900);
+    world.web.set(WEB_ID, b64(challenge));
+    const fresh = new Uint8Array(40).fill(8);
+    expect(await linkWebPasskey(world.ports, row(), said(), fresh)).toBe("added");
+    expect(world.kept.get(WEB_ID)?.wrappedKey).toEqual(fresh);
+    expect(await linkWebPasskey(world.ports, row(), said(), fresh)).toBe("expired");
+    await world.ports.passkeys.offer(row(), new Uint8Array(32).fill(6), 900);
+    expect(await linkWebPasskey(world.ports, row(), said(), fresh)).toBe("refused");
+    const theirs = new Uint8Array(32).fill(1);
+    await world.ports.passkeys.offer(row(OTHER), theirs, 900);
+    world.web.set(WEB_ID, b64(theirs));
+    expect(await linkWebPasskey(world.ports, row(OTHER), said(), fresh)).toBe("refused");
+    expect(world.kept.get(WEB_ID)?.localpart).toBe(LOCAL);
+  });
+
+  test("another member's ticket cannot use it", async () => {
+    const world = memory();
+    await linked(world);
+    world.web.set(WEB_ID, signInChallenge("jti-9"));
+    expect(await verifySignIn(world.ports, ticket("jti-9", OTHER), said())).toBeNull();
   });
 });
 

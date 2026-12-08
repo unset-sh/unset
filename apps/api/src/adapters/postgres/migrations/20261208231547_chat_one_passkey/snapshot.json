@@ -1,0 +1,156 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "c33f73a9-8ded-47ff-a5fd-2d40fb4ba33d",
+  "prevIds": ["1abb5ed0-82b2-4018-9cba-151f6e91729e"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "door", "prf_salt"],
+      "writes": [
+        "s|tbl|door.prf_salt",
+        "n|tbl|door.prf_salt",
+        "e|tbl|door.prf_salt",
+        "n|rel|door.prf_salt",
+        "n|type|door.prf_salt",
+        "n|rel|door.prf_salt_pkey"
+      ],
+      "reads": ["n|sch|door"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "door", "passkey", "rp"],
+      "writes": [
+        "s|col|door.passkey.rp",
+        "n|col|door.passkey.rp",
+        "e|col|door.passkey.rp"
+      ],
+      "reads": ["n|tbl|door.passkey", "n|sch|door"]
+    },
+    {
+      "statementType": "alter_column",
+      "statementTarget": ["column", "door", "passkey", "public_key"],
+      "writes": ["s|colprop|door.passkey.public_key.notNull"],
+      "reads": [
+        "n|tbl|door.passkey",
+        "n|sch|door",
+        "n|col|door.passkey.public_key"
+      ],
+      "sqlHash": "78f3d4533b8db29b"
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "door", "passkey"],
+      "writes": [
+        "s|ck|door.passkey.passkey_rp",
+        "n|ck|door.passkey.passkey_rp",
+        "e|ck|door.passkey.passkey_rp",
+        "n|con|door.passkey.passkey_rp"
+      ],
+      "reads": [
+        "n|tbl|door.passkey",
+        "n|sch|door",
+        "n|col|door.passkey.rp",
+        "n|col|door.passkey.public_key"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "name": "prf_salt",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "passkey",
+        "name": "rp",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'door'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "prf_salt",
+        "name": "localpart",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "prf_salt",
+        "name": "salt",
+        "type": "types.sealed",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "prf_salt",
+        "name": "prf_salt_pkey",
+        "columns": ["localpart"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "passkey",
+        "name": "passkey_rp",
+        "value": "\"rp\" IN ('door', 'web') AND (\"rp\" = 'door') = (\"public_key\" IS NOT NULL)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "door",
+        "table": "prf_salt",
+        "name": "prf_salt_localpart_form",
+        "value": "\"localpart\" ~ '^[a-z0-9]{24}$'",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"door\",\"passkey\",\"public_key\"]",
+      "set": {
+        "notNull": false
+      }
+    }
+  ]
+}

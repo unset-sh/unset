@@ -90,6 +90,17 @@
   <p role="status" class={["text-sm", failed && "text-destructive"]}>{status}</p>
   {#if blocked}
     <!-- Nothing more of a blocked member is shown. -->
+  {:else if data.unpublished}
+    <section role="status" class="bg-card max-w-md rounded-lg border p-5">
+      <h2 class="mb-2 text-lg font-medium">This page is private for now</h2>
+      <p class="text-sm">
+        {#if data.own}
+          Only you can see it. <a href={resolve("/(app)/settings/privacy")}>Choose who sees your page</a> to publish it.
+        {:else}
+          {data.name} hasn't published their page yet.
+        {/if}
+      </p>
+    </section>
   {:else if data.restricted}
     <section role="status" class="bg-card max-w-md rounded-lg border p-5">
       <h2 class="mb-2 text-lg font-medium">This page is shared privately</h2>

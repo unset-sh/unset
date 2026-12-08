@@ -2,10 +2,14 @@
 import { redirect } from "@sveltejs/kit";
 import { savedSetup } from "#lib/server/setup.ts";
 import { after } from "#lib/setup/steps.ts";
-import { actions as privacy } from "../../(app)/settings/privacy/+page.server.ts";
-import type { Actions } from "./$types";
+import { actions as privacy, load as settings } from "../../(app)/settings/privacy/+page.server.ts";
+import type { Actions, PageServerLoad } from "./$types";
 
-export { load } from "../../(app)/settings/privacy/+page.server.ts";
+// A page nobody chose for yet starts at Only me, so a new member publishes by choosing who sees it.
+export const load: PageServerLoad = async (event) => {
+  const data = await settings(event as unknown as Parameters<typeof settings>[0]);
+  return data?.["unchosen"] === true ? { ...data, visibility: "only-me" as const } : data;
+};
 
 // Settings' own save, run for this route; it reads only the request, locals and cookies, which are the same here.
 const save = privacy.visibility as unknown as Actions[string];

@@ -5,6 +5,7 @@ import { signInChallenge as doorChallenge } from "../../../chat-door/src/domain/
 import {
   addPasskey,
   type Authenticator,
+  linkPasskey,
   signInChallenge,
   ticketGate,
   toBase64url,
@@ -58,5 +59,31 @@ describe("adding a passkey", () => {
     expect(kept[1]).toBeNull();
     const cancelled: Authenticator = { ...authenticator(null), create: () => Promise.resolve(null) };
     expect(await addPasskey(cancelled, keep, new Uint8Array(32), USER, KEY)).toBe("failed");
+  });
+});
+
+describe("linking the unset.sh passkey", () => {
+  const web = (output: Uint8Array | null, salts: Uint8Array[] = []): Authenticator => ({
+    get: (_challenge, salt) =>
+      Promise.resolve((salts.push(salt), output === null ? null : { response: { id: "web-1" }, prf: output })),
+    create: () => Promise.reject(new Error("unused")),
+  });
+  const SALT = new Uint8Array(32).fill(6);
+
+  test("asks with the member's salt and sends the key wrapped for that passkey", async () => {
+    const sent: string[] = [];
+    const salts: Uint8Array[] = [];
+    const link = (_: unknown, wrapped: string) => Promise.resolve((sent.push(wrapped), "added" as const));
+    expect(await linkPasskey(web(prf(4), salts), SALT, link, new Uint8Array(32), USER, KEY)).toBe("added");
+    expect(salts).toEqual([SALT]);
+    expect(await unwrapKey(prf(4), "web-1", USER, sent[0] ?? "")).toBe(KEY);
+  });
+
+  test("no salt, a cancelled prompt or no PRF output leaves it to a chat passkey, sending nothing", async () => {
+    const link = () => Promise.reject(new Error("nothing to send"));
+    expect(await linkPasskey(web(prf(4)), null, link, new Uint8Array(32), USER, KEY)).toBeNull();
+    expect(await linkPasskey(web(null), SALT, link, new Uint8Array(32), USER, KEY)).toBeNull();
+    const noPrf: Authenticator = { ...web(null), get: () => Promise.resolve({ response: { id: "web-1" }, prf: null }) };
+    expect(await linkPasskey(noPrf, SALT, link, new Uint8Array(32), USER, KEY)).toBeNull();
   });
 });

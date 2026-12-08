@@ -10,5 +10,8 @@
   },
   "door.browser.lock_key": {
     "rowKey": "id"
+  },
+  "door.prf_salt.salt": {
+    "rowKey": "localpart"
   }
 }

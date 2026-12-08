@@ -1,15 +1,29 @@
-# Valkey 9.0.8, the store every copy of web shares its rate limits through (apps/web/src/lib/server/valkey/).
-# Image by tag digest (docker.io/valkey/valkey:9.0.8, read 2026-11-26), the one CI and the root compose.yaml pin.
+# Valkey 9.0.8, two instances (Alex, 2026-12-08). Image by tag digest (docker.io/valkey/valkey:9.0.8, read
+# 2026-11-26), the one CI and the root compose.yaml pin.
+# - `valkey`, the cache: web's shared rate limits, the API's picture drafts and check verdicts. Losing them is
+#   harmless (a draft is uploaded again), so it keeps nothing on disk and, when full, evicts the least recently used.
+# - `valkey-queue`: the plugin event stream and run tokens, which a restart must not drop. An append-only file on a
+#   volume, fsync once a second (at most about a second of writes lost on a crash), and never evicts: when full, a
+#   write fails rather than a queued event silently going.
 #
 # Secrets: Valkey has no *_FILE setting for its password, but valkey-server takes a config file as its first
-# argument (https://valkey.io/topics/valkey.conf/). The environment mounts one as a secret, holding `requirepass`,
-# so the password is never in a command line or an environment variable. It holds rate limits, picture drafts and
-# the plugin event stream and run tokens, all short-lived, so Valkey keeps nothing on disk: no snapshot, no
-# append-only file, no volume, and a restart loses them.
+# argument (https://valkey.io/topics/valkey.conf/). The environment mounts one as a secret, holding `requirepass` and
+# the memory cap, so the password is never in a command line or an environment variable. Both instances read it; the
+# arguments after it override its persistence and eviction lines.
 services:
   valkey:
     image: valkey/valkey:9.0.8@sha256:80def298b278d20a574e6b68d34e244c785f4600c7902fccd5f22c55743d5420
-    command: ["valkey-server", "/run/secrets/valkey_config"]
+    command:
+      [
+        "valkey-server",
+        "/run/secrets/valkey_config",
+        "--save",
+        "",
+        "--appendonly",
+        "no",
+        "--maxmemory-policy",
+        "allkeys-lru",
+      ]
     secrets: [valkey_config]
     healthcheck:
       # Answers PONG, or NOAUTH when a password is set, either way proving the server is up without the password
@@ -20,6 +34,26 @@ services:
       retries: 10
     networks: [data]
 
+  valkey-queue:
+    extends: { service: valkey }
+    command:
+      - valkey-server
+      - /run/secrets/valkey_config
+      - --save
+      - ""
+      - --appendonly
+      - "yes"
+      - --appendfsync
+      - everysec
+      - --maxmemory-policy
+      - noeviction
+      - --dir
+      - /data
+    volumes: [valkey-queue-data:/data]
+
 networks:
   data:
     internal: true
+
+volumes:
+  valkey-queue-data:
