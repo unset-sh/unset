@@ -2,6 +2,7 @@
 // `RedisClient`, bun-types redis.d.ts; Valkey speaks the same protocol), as web's rate limits are
 // (apps/web/src/lib/server/valkey/buckets.ts). Valkey's own key expiry removes a draft after a day, so nothing sweeps,
 // and Valkey keeps nothing on disk (deploy/services/valkey): a restart loses drafts, and the member uploads again.
+// Its `maxmemory` with `noeviction` refuses a save when full rather than dropping a draft or other data.
 // A draft is two keys with the same expiry: the WebP, and its pixel size. Keys hold the member's DID, so a draft is
 // only ever found by its owner. A daily counter per member bounds what one account can store.
 import { clientOf, type ValkeyOptions } from "./client.ts";

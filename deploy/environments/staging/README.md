@@ -43,8 +43,8 @@ The files prepare a deployment; they do not provision the VM, DNS, Pangolin or c
 staging secrets and certificates by hand, as required by this repository's rules.
 
 - Review the environment configuration before merging it. Use the exact app commit that passed Linux CI,
-  including HTTPS OAuth support and the session-boundary changes. The four staging image workflows run
-  after merge and produce `ghcr.io/unset-sh/staging/{api,web,chat-door,chat-server-policy}` by digest.
+  including HTTPS OAuth support and the session-boundary changes. The staging image workflows run
+  after merge and produce `ghcr.io/unset-sh/staging/{api,web,chat-door,chat-server-policy,image-worker}` by digest.
 - Complete the registry's first-push repository-link/access/visibility setup described by
   [the pinned image workflow guide](https://github.com/unset-sh/tooling/blob/b779ee50512ff9d93559a664b9d755116171d85c/docs/build-staging-images.md).
   A private package needs a read-only pull credential on the VM, supplied by Alex.
@@ -62,7 +62,7 @@ from the same reviewed source SHA set as `UNSET_COMMIT`. The OpenFGA
 IDs may remain empty while initializing infrastructure; API startup refuses them until populated.
 
 Verify each image before pulling it into the running environment. Replace the placeholders with the
-chosen image reference, source SHA and the caller's pinned tooling revision; all four application images need a check:
+chosen image reference, source SHA and the caller's pinned tooling revision; every application image needs a check:
 
 ```sh
 gh attestation verify oci://ghcr.io/unset-sh/staging/APP@sha256:IMAGE_DIGEST \
@@ -82,11 +82,11 @@ dc() {
   docker compose --env-file deploy/environments/staging/staging.env \
     -f deploy/environments/staging/compose.yaml "$@"
 }
-docker network create unset-staging-connector
+docker network create --subnet 172.21.0.0/16 unset-staging-connector
 dc config --quiet
 ```
 
-Create the connector network only if absent. Attach the owner-managed Newt or supported Pangolin site
+Create the connector network only if absent, with the subnet that `forwardedheaders.trustedips` in `compose.yaml` trusts (see [Traefik](traefik/README.md)); if it exists with another subnet, change the flag instead. Attach the owner-managed Newt or supported Pangolin site
 connector to that network persistently in its own configuration; never attach it to `app`, `data` or `edge`.
 The connector and Traefik need outbound connectivity. No router port-forward to the VM is needed for
 Traefik's DNS-01 challenge.
@@ -100,28 +100,28 @@ as 65532; chat-door also uses 65532, Synapse 991, RustFS/media-account 10001, PD
 their files.
 Do not put secrets in `staging.env`, shell arguments, Compose values or captured logs.
 
-| File in the secret directory                                          | Consumer and content                                                                                    |
-| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `postgres-password`                                                   | Postgres superuser password                                                                             |
-| `openfga-db-password`                                                 | OpenFGA database-role password; matches its datastore URI                                               |
-| `pg-migrator-password`                                                | Product database owner's password, at least 16 bytes                                                    |
-| `pg-backend-password`, `pg-backend-auth-password`, `pg-door-password` | Separate runtime-role passwords (`pg-door-password`: the chat door); printable ASCII, at least 16 bytes |
-| `pg-indexer-password`                                                 | Indexer runtime-role password; printable ASCII, at least 16 bytes; required by product migration        |
-| `openfga-config.yaml`                                                 | OpenFGA datastore URI and preshared-key configuration, described below                                  |
-| `openfga-key`                                                         | The same preshared key for API and first-boot administration, at least 16 bytes                         |
-| `better-auth-secret`                                                  | Application-session signing secret, at least 32 bytes                                                   |
-| `seal-keyring.json`                                                   | Sealing keyring accepted by the [seal keyring parser](../../../../packages/seal/src/keyring.ts)         |
-| `atproto-oauth-keyset.json`                                           | API-only private JWKS for confidential OAuth; unique `kid`, active ES256/P-256 key                      |
-| `api.crt`, `api.key`                                                  | API server certificate/key, DNS SAN `api`, server-auth usage                                            |
-| `server-ca.crt`                                                       | CA trusted by web and the door for the API server certificate                                           |
-| `web.crt`, `web.key`                                                  | Web's separate client certificate/key, client-auth usage                                                |
-| `client-ca.crt`                                                       | CA trusted by API for web and door client certificates                                                  |
-| `openfga.crt`, `openfga.key`                                          | OpenFGA HTTPS server certificate/key, DNS SAN `openfga`                                                 |
-| `openfga-ca.crt`                                                      | Dedicated internal CA trusted by API and OpenFGA bootstrap commands                                     |
-| `desec-token`                                                         | Restricted DNS-01 credential, read by Traefik through `DESEC_TOKEN_FILE`                                |
-| `valkey-password`, `valkey.conf`                                      | Valkey password for the API (at least 32 bytes), and `requirepass` with the same value for Valkey       |
-| `image-worker.crt`, `image-worker.key`                                | Image worker server certificate/key, DNS SAN `image-worker`, server-auth usage                          |
-| `image-worker-ca.crt`                                                 | Dedicated CA that signs only `image-worker.crt`; API trusts it as `IMAGE_WORKER_CA`                     |
+| File in the secret directory                                          | Consumer and content                                                                                                                                                                     |
+| --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `postgres-password`                                                   | Postgres superuser password                                                                                                                                                              |
+| `openfga-db-password`                                                 | OpenFGA database-role password; matches its datastore URI                                                                                                                                |
+| `pg-migrator-password`                                                | Product database owner's password, at least 16 bytes                                                                                                                                     |
+| `pg-backend-password`, `pg-backend-auth-password`, `pg-door-password` | Separate runtime-role passwords (`pg-door-password`: the chat door); printable ASCII, at least 16 bytes                                                                                  |
+| `pg-indexer-password`                                                 | Indexer runtime-role password; printable ASCII, at least 16 bytes; required by product migration                                                                                         |
+| `openfga-config.yaml`                                                 | OpenFGA datastore URI and preshared-key configuration, described below                                                                                                                   |
+| `openfga-key`                                                         | The same preshared key for API and first-boot administration, at least 16 bytes                                                                                                          |
+| `better-auth-secret`                                                  | Application-session signing secret, at least 32 bytes                                                                                                                                    |
+| `seal-keyring.json`                                                   | Sealing keyring accepted by the [seal keyring parser](../../../../packages/seal/src/keyring.ts)                                                                                          |
+| `atproto-oauth-keyset.json`                                           | API-only private JWKS for confidential OAuth; unique `kid`, active ES256/P-256 key                                                                                                       |
+| `api.crt`, `api.key`                                                  | API server certificate/key, DNS SAN `api`, server-auth usage                                                                                                                             |
+| `server-ca.crt`                                                       | CA trusted by web and the door for the API server certificate                                                                                                                            |
+| `web.crt`, `web.key`                                                  | Web's separate client certificate/key, client-auth usage                                                                                                                                 |
+| `client-ca.crt`                                                       | CA trusted by API for web and door client certificates                                                                                                                                   |
+| `openfga.crt`, `openfga.key`                                          | OpenFGA HTTPS server certificate/key, DNS SAN `openfga`                                                                                                                                  |
+| `openfga-ca.crt`                                                      | Dedicated internal CA trusted by API and OpenFGA bootstrap commands                                                                                                                      |
+| `desec-token`                                                         | Restricted DNS-01 credential, read by Traefik through `DESEC_TOKEN_FILE`                                                                                                                 |
+| `valkey-password`, `valkey.conf`                                      | Valkey password for the API (at least 32 bytes); `valkey.conf` has `requirepass` with the same value, plus `maxmemory 192mb` and `maxmemory-policy noeviction` (container limit is 256m) |
+| `image-worker.crt`, `image-worker.key`                                | Image worker server certificate/key, DNS SAN `image-worker`, server-auth usage                                                                                                           |
+| `image-worker-ca.crt`                                                 | Dedicated CA that signs only `image-worker.crt`; API trusts it as `IMAGE_WORKER_CA`                                                                                                      |
 
 Chat and PDS additionally require these files in the same restricted directory:
 
@@ -284,8 +284,13 @@ before relying on that gate. Do not require public client certificates on the me
 
 ## Deploy through Coolify
 
+Before the first deploy of a commit that includes the Valkey memory cap: an existing `valkey.conf` secret lacks
+`maxmemory 192mb` and `maxmemory-policy noeviction`. Alex appends both lines to that file on the VM, then
+restarts Valkey (it loses its short-lived data on restart). Until then Valkey has no cap and the 256m container
+limit OOM-kills it when full.
+
 Use the native Coolify **Deploy** action for the complete stack. Before deploying, set its source commit
-(`git_commit_sha`) and `UNSET_COMMIT` to the reviewed full SHA, and set all four image digests built and
+(`git_commit_sha`) and `UNSET_COMMIT` to the reviewed full SHA, and set all five image digests built and
 attested for that same SHA. Configure these values together; do not mix old chat images with a new API.
 A deployment reuses existing storage and runs the required one-shot migrations/media account setup.
 
@@ -339,7 +344,7 @@ API image, reading Tap) connects as that role.
 
 Complete these prerequisites:
 
-- **Variables in Coolify:** `UNSET_COMMIT`, all four image digests, `CHAT_TICKET_PUBLIC_KEY`,
+- **Variables in Coolify:** `UNSET_COMMIT`, all five image digests, `CHAT_TICKET_PUBLIC_KEY`,
   `CHAT_DOOR_PUBLIC_KEY`, `STAGING_SECRETS_DIR`, `ACME_EMAIL`, `ACME_CA_SERVER` (optional),
   `OPENFGA_STORE_ID` and `OPENFGA_MODEL_ID`. Compose refuses empty required values.
 - **On VM646:** the secret/config files under `STAGING_SECRETS_DIR`, the existing persistent ACME
@@ -375,7 +380,7 @@ restart. Confirm requests to `/`, `/robots.txt`, `/sitemap.xml` and `/sharing/un
 noindex behaviour. Test API rejection without web's client certificate and rejection of forged forwarded
 client addresses. Restart the VM to confirm restart policies, data and ACME state persist.
 
-Before an update, record source SHA, all four app digests, store/model IDs and consistent backups of the application database,
+Before an update, record source SHA, all five app digests (including `IMAGE_WORKER_IMAGE_DIGEST`), store/model IDs and consistent backups of the application database,
 Synapse database, RustFS data, PDS data and their keys.
 Take backups through the operator's existing protected procedure. Keep schema, model and app versions
 compatible; the session-expiry API change must precede its web update. Run migrations before replacing API,

@@ -84,6 +84,8 @@ networks:
   synapse-media:
     internal: true
     name: unset-staging_synapse-media
+  tap-egress:
+    name: unset-staging_tap-egress
 secrets:
   api_client_ca:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/client-ca.crt
@@ -1710,7 +1712,7 @@ services:
       options:
         max-file: "3"
         max-size: 10m
-    mem_limit: 2g
+    mem_limit: 3g
     networks:
       chat: null
       synapse-db: null
@@ -1872,9 +1874,9 @@ services:
         max-size: 10m
     mem_limit: 256m
     networks:
-      egress: null
       index: null
       pds: null
+      tap-egress: null
     pids_limit: 256
     read_only: true
     restart: unless-stopped

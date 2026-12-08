@@ -425,7 +425,7 @@ services:
     image: ghcr.io/unset-sh/staging/chat-server-policy@sha256:${SYNAPSE_IMAGE_DIGEST:?Set SYNAPSE_IMAGE_DIGEST (64 hex characters)}
     platform: linux/amd64
     restart: unless-stopped
-    mem_limit: 2g
+    mem_limit: 3g
     pids_limit: 256
     logging: *logging
 
@@ -740,7 +740,7 @@ services:
       # The relay is the one PDS, which has no listReposByCollection, so enumerate every repo it hosts.
       TAP_FULL_NETWORK: "true"
     volumes: *tap-data
-    networks: [index, pds, egress]
+    networks: [index, pds, tap-egress]
     depends_on:
       tap-data-owner:
         condition: service_completed_successfully
@@ -794,6 +794,8 @@ networks:
   search:
     internal: true
   egress: {}
+  # Tap alone, for plc.directory: its admin API has no password, so nothing else may share its network.
+  tap-egress: {}
   pds-egress: {}
   pds:
     internal: true
