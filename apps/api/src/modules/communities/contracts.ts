@@ -40,3 +40,60 @@ export type CommunityDirectoryPort = ((actor: string) => Promise<CommunityRead>)
 
 /** Undefined when unset has no group host or no service identity. */
 export type FoundingPort = ((member: Did, community: NewCommunity) => Promise<FoundOutcome>) | undefined;
+
+/** Why the group host could not answer for a member. */
+export type MemberFailure =
+  | "scope_missing"
+  | "session_ended"
+  | "host_unreachable"
+  /** No group of this host, or one switched off. */
+  | "not_found"
+  /** The group takes new members only by invitation. */
+  | "join_closed"
+  /** The member's roles do not let them do this, such as listing the members of a group they are not in. */
+  | "forbidden"
+  /** The member is the group's only admin, so cannot leave. */
+  | "last_admin"
+  | "failed";
+
+export type MemberResult<T> =
+  { readonly ok: true; readonly value: T } | { readonly ok: false; readonly failure: MemberFailure };
+
+/** A group the member is in, as the host lists it. */
+export type MemberCommunity = {
+  readonly did: Did;
+  readonly handle: string;
+  readonly displayName?: string;
+};
+
+export type JoinPolicy = "open" | "approval" | "invite";
+
+/** Where the member stands with a group: in it, waiting on their request, or neither. */
+export type Standing = {
+  readonly status: "member" | "pending" | "none";
+  readonly joinPolicy?: JoinPolicy;
+  /** Only to members. */
+  readonly memberCount?: number;
+  /** Whether their roles let them admit people, so see and answer requests. */
+  readonly admits: boolean;
+};
+
+export type CommunityMember = {
+  readonly did: Did;
+  readonly handle?: string;
+  readonly roles: readonly string[];
+};
+
+/**
+ * The member's own dealings with groups on unset's group host, each call signed as them by their PDS. The host is the
+ * authority on who is in a group and what they may do; unset keeps no copy. Undefined when no group host is configured.
+ */
+export type MembershipPort =
+  | {
+      readonly communitiesOf: (member: Did) => Promise<MemberResult<readonly MemberCommunity[]>>;
+      readonly standing: (member: Did, group: Did) => Promise<MemberResult<Standing>>;
+      readonly join: (member: Did, group: Did) => Promise<MemberResult<"member" | "pending">>;
+      readonly leave: (member: Did, group: Did) => Promise<MemberResult<null>>;
+      readonly members: (member: Did, group: Did) => Promise<MemberResult<readonly CommunityMember[]>>;
+    }
+  | undefined;

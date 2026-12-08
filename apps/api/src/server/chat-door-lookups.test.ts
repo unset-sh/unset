@@ -32,6 +32,15 @@ const memoryStore = (rows: Map<string, ChatAccount>): ChatAccountStore => ({
 });
 
 const VIEWER = "did:plc:cccccccccccccccccccccccc";
+const PASSKEY = "p".repeat(22);
+/** An assertion's shape as the chat page sends it; its signature is the checker's to judge. */
+const assertion = (id: string) => ({
+  id,
+  rawId: id,
+  type: "public-key",
+  response: { clientDataJSON: "AA", authenticatorData: "AA", signature: "AA" },
+  clientExtensionResults: {},
+});
 const DELETED = "did:plc:dddddddddddddddddddddddd" as Did;
 
 describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", () => {
@@ -44,6 +53,7 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
     const flags = new Map<string, boolean>();
     const reported = new Map<string, string>();
     const vouched: string[] = [];
+    const checked: string[] = [];
     const chat = createChat({
       viewerOf: async () => null,
       stepUp: async () => "no_session",
@@ -74,6 +84,10 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
       name: async (did) =>
         did === OTHER ? { name: "Other Member", handle: "other.example.com", official: false } : null,
       doorPasskeys: { has: async (did) => flags.get(did) === true, set: async (did, has) => void flags.set(did, has) },
+      unsetPasskeys: async (did, challenge, assertion) => {
+        checked.push(`${did} ${challenge}`);
+        return assertion.id === PASSKEY ? PASSKEY : null;
+      },
       setups: {
         read: async () => expect.unreachable(),
         report: async (did, state) => void reported.set(did, state),
@@ -97,17 +111,17 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
         exp: Math.floor(Date.now() / 1000) + 30,
         ...fields,
       });
-    const post = async (path: string, token: string) => {
+    const post = async (path: string, token: string, beside: object = {}) => {
       const response = await app.handle(
         new Request(`http://backend/chat-door/${path}`, {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ envelope: token }),
+          body: JSON.stringify({ envelope: token, ...beside }),
         }),
       );
       return { status: response.status, body: await response.text() };
     };
-    return { asked, ended, envelope, post, stranger, flags, reported, vouched };
+    return { asked, ended, envelope, post, stranger, flags, reported, vouched, checked };
   };
 
   test("a contact is answered for the viewer the envelope names, once", async () => {
@@ -269,6 +283,23 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
     expect(flags.get(VIEWER)).toBe(false);
     const other = await envelope({ cmd: "passkeys", viewer: VIEWER, sessionRef: REF, has: "maybe" });
     expect((await post("passkeys", other)).status).toBe(401);
+  });
+
+  test("an unset.sh passkey checked for the door: only from a live session, for the viewer and challenge it names", async () => {
+    const { envelope, post, checked } = await setup();
+    const challenge = "c".repeat(43);
+    const ask = (sessionRef: string) => envelope({ cmd: "verify_passkey", viewer: VIEWER, sessionRef, challenge });
+    expect(await post("passkeys/verify", await ask(REF), { assertion: assertion(PASSKEY) })).toEqual({
+      status: 200,
+      body: JSON.stringify({ credentialId: PASSKEY }),
+    });
+    expect(checked).toEqual([`${VIEWER} ${challenge}`]);
+    expect((await post("passkeys/verify", await ask(REF), { assertion: assertion("q".repeat(22)) })).status).toBe(401);
+    const late = await ask(await sessionRef("ended"));
+    expect((await post("passkeys/verify", late, { assertion: assertion(PASSKEY) })).status).toBe(401);
+    const short = await envelope({ cmd: "verify_passkey", viewer: VIEWER, sessionRef: REF, challenge: "c" });
+    expect((await post("passkeys/verify", short, { assertion: assertion(PASSKEY) })).status).toBe(401);
+    expect(checked).toHaveLength(2);
   });
 
   test("the door's report on a member's setup: only from a live session, only the two words it may say", async () => {

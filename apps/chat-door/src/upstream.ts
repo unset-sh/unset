@@ -202,6 +202,21 @@ export function createLookups(options: Caller): Lookups {
       await response?.body?.cancel();
       return response?.status === 200;
     },
+    async verifyPasskey(viewer, challenge, assertion) {
+      const fields = {
+        cmd: "verify_passkey",
+        viewer: viewer.did,
+        sessionRef: viewer.sessionRef,
+        challenge,
+      };
+      const response = await send("/chat-door/passkeys/verify", {
+        envelope: await seal(fields),
+        assertion,
+      });
+      const body = response?.status === 200 ? await json(response) : null;
+      if (response !== null && body === null) await response.body?.cancel();
+      return typeof body?.credentialId === "string" ? body.credentialId : null;
+    },
     deleteMedia: async (viewer, mediaId) =>
       safety(
         await post("/chat-door/media/delete", {

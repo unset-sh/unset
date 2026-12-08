@@ -118,6 +118,8 @@ services:
       CHAT_TICKET_SIGNING_KEY_FILE: /run/secrets/chat_ticket_signing_key
       CHAT_ERASE_SIGNING_KEY_FILE: /run/secrets/chat_erase_signing_key
       CHAT_DOOR_PUBLIC_KEY: ${CHAT_DOOR_PUBLIC_KEY:?Set the door Ed25519 public key}
+      # The chat page's origin: the one an unset.sh passkey may unlock chat at (adapters/auth/chat-unlock.ts).
+      CHAT_ORIGIN: https://staging.unset.cc
       CHAT_DOOR_COUNT_URL: http://10.250.38.19:8090
       CHAT_MEDIA_URL: http://rustfs:9000
       CHAT_MEDIA_ACCESS_KEY_FILE: /run/secrets/synapse_media_deleter_access_key

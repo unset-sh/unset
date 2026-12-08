@@ -125,13 +125,54 @@ export async function redeem(
   };
 }
 
+/** The member's passkeys for a door-gated ticket: the door's own, and their unset.sh ones with the PRF salt for them. */
+export type SignInPasskeys = {
+  readonly credentials: readonly string[];
+  readonly web: {
+    readonly credentials: readonly string[];
+    readonly salt: Uint8Array;
+  } | null;
+};
+
+const ids = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : [];
+
 /**
- * POST /sign-in/passkeys: the ids of the member's chat passkeys for a door-gated ticket, which it does not spend, so
- * the prompt offers only those; empty when the door does not answer, and then the prompt offers any.
+ * POST /sign-in/passkeys: the member's passkeys for a door-gated ticket, which it does not spend, so the prompt offers
+ * only those; none when the door does not answer, and then the prompt offers any.
  */
-export async function signInPasskeys(fetchFn: Fetch, ticket: string): Promise<string[]> {
-  const ids = (await post(fetchFn, "/sign-in/passkeys", { ticket }))?.body.credentials;
-  return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
+export async function signInPasskeys(fetchFn: Fetch, ticket: string): Promise<SignInPasskeys> {
+  const body = (await post(fetchFn, "/sign-in/passkeys", { ticket }))?.body;
+  const web = body?.web as { credentials?: unknown; salt?: unknown } | null | undefined;
+  const salt = typeof web?.salt === "string" ? fromBase64url(web.salt) : null;
+  const webIds = ids(web?.credentials);
+  return {
+    credentials: ids(body?.credentials),
+    web: salt?.length === 32 && webIds.length > 0 ? { credentials: webIds, salt } : null,
+  };
+}
+
+/** POST /passkeys/salt: the member's PRF salt for their unset.sh passkey, while the sign-in's challenge lasts. */
+export async function webPasskeySalt(fetchFn: Fetch, deviceId: string): Promise<Uint8Array | null> {
+  const salt = (await post(fetchFn, "/passkeys/salt", { deviceId }))?.body.salt;
+  const bytes = typeof salt === "string" ? fromBase64url(salt) : null;
+  return bytes?.length === 32 ? bytes : null;
+}
+
+/** POST /passkeys/link: keeps the member's unset.sh passkey as a way to unlock, with the key wrapped for it. */
+export async function linkWebPasskey(
+  fetchFn: Fetch,
+  deviceId: string,
+  assertion: PasskeyAnswer["response"],
+  wrappedKey: string,
+): Promise<"added" | "sign_in_again" | "failed"> {
+  const answer = await post(fetchFn, "/passkeys/link", {
+    deviceId,
+    assertion,
+    wrappedKey,
+  });
+  if (answer?.status === 200 && answer.body.added === true) return "added";
+  return answer?.status === 403 ? "sign_in_again" : "failed";
 }
 
 /** POST /passkeys: keeps a new chat passkey and its wrapped key; `sign_in_again` once the sign-in's challenge ran out. */

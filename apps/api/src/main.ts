@@ -25,6 +25,7 @@ import {
 import { createAccountReports } from "./adapters/atproto/pds/report.ts";
 import { createGroupFounding } from "./adapters/atproto/group-host/provision.ts";
 import { createGroupDirectory } from "./adapters/atproto/group-host/directory.ts";
+import { createGroupMembership } from "./adapters/atproto/group-host/membership.ts";
 import { createGroupGrantRevocation } from "./adapters/atproto/group-host/revoke.ts";
 import { createGroupGrantStores } from "./adapters/postgres/group-grants.ts";
 import { createSpaceReader } from "./adapters/atproto/space-reader.ts";
@@ -32,6 +33,7 @@ import { createAudiencePages } from "./adapters/atproto/audience-pages.ts";
 import { createGraph, INBOX } from "./domains/graph/graph.ts";
 import { notify } from "./domains/notifications/notifications.ts";
 import { createMemberEmail, createMemberUser } from "./adapters/auth/member-user.ts";
+import { createChatUnlock } from "./adapters/auth/chat-unlock.ts";
 import { AUDIENCE_SPACES, publishAudience, withdrawAudience } from "./domains/profile/audience.ts";
 import { createPageStore } from "./adapters/atproto/pds/page-store.ts";
 import { createProfileStore } from "./adapters/atproto/pds/profile-store.ts";
@@ -218,6 +220,15 @@ const communityDirectory =
         url: new URL(config.GROUP_HOST_URL),
         did: groupHostDid,
         identity: serviceIdentity,
+        fetch: libraryFetch(guard),
+      });
+const communityMembership =
+  config.GROUP_HOST_URL === undefined || groupHostDid === undefined
+    ? undefined
+    : createGroupMembership({
+        url: new URL(config.GROUP_HOST_URL),
+        did: groupHostDid,
+        pdsCall,
         fetch: libraryFetch(guard),
       });
 const grant = createGrant({
@@ -698,6 +709,14 @@ const chat = createChat({
           liveSessions: createLiveSessions(authDatabase),
         },
         doorPasskeys: createDoorPasskeyFlags(pool),
+        ...(config.CHAT_ORIGIN
+          ? {
+              unsetPasskeys: createChatUnlock(authDatabase, {
+                chatOrigin: new URL(config.CHAT_ORIGIN).origin,
+                rpId: new URL(config.WEB_ORIGIN).hostname,
+              }),
+            }
+          : {}),
         setups: createChatSetups(pool),
         historyMarks: createChatHistoryMarks(pool),
         spaceCopies: chatKeyCopies,
@@ -930,6 +949,7 @@ serve(
         : createAccountReports(pdsCall, config.MODERATION_SERVICE_DID as Did, log),
     found: foundCommunity,
     communities: communityDirectory,
+    membership: communityMembership,
     official: (did: Did) => config.OFFICIAL_ACCOUNTS.includes(did),
     officialAccounts: config.OFFICIAL_ACCOUNTS,
     chat,

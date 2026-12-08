@@ -10,6 +10,10 @@
 //   is told the member has one only after it is kept, and told they have none before the last one goes, so a failure
 //   between the two leaves the unset.sh step-up in force.
 // Verification is @simplewebauthn/server 13.3.3's, with user verification required.
+// The member's unset.sh passkey unlocks too (one passkey, Alex 2026-12-08; spike-one-passkey.md): the page asks for it
+// on unset.cc through Related Origin Requests, with a salt of the member's the door keeps from unset.sh. Its key and
+// counter stay with the API, which verifies each of its assertions (`checkWeb`); the door keeps only its wrapped key.
+// The trade-off: the door's database together with a script on unset.sh could open that key, as neither alone can.
 import { createHash } from "node:crypto";
 import {
   type AuthenticationResponseJSON,
@@ -26,8 +30,10 @@ export const REGISTER_S = 900;
 export type StoredPasskey = {
   readonly credentialId: string;
   readonly localpart: string;
-  /** The COSE public key. */
-  readonly publicKey: Uint8Array;
+  /** `door`: this door's own unset.cc passkey. `web`: the member's unset.sh passkey, which the API verifies. */
+  readonly rp: "door" | "web";
+  /** The COSE public key; null for a `web` passkey, whose key the API keeps. */
+  readonly publicKey: Uint8Array | null;
   readonly signCount: number;
   /** IV and AES-GCM ciphertext of the recovery key, made in the browser; null for a passkey without PRF. */
   readonly wrappedKey: Uint8Array | null;
@@ -40,6 +46,7 @@ export type ListedPasskey = {
   readonly lastUsedAt: string | null;
   /** It holds a wrapped recovery key, so it unlocks on its own; false for a passkey without PRF. */
   readonly unlocks: boolean;
+  readonly rp: "door" | "web";
 };
 
 export type Passkeys = {
@@ -60,6 +67,8 @@ export type Passkeys = {
   take(row: BrowserRow): Promise<Uint8Array | null>;
   /** Whether the browser holds a challenge that has not run out, leaving it for the registration that follows. */
   held(row: BrowserRow): Promise<boolean>;
+  /** The member's PRF salt for their unset.sh passkey: the one kept, or `fresh`, kept now. */
+  salt(localpart: string, fresh: Uint8Array): Promise<Uint8Array>;
 };
 
 /** This door as a WebAuthn relying party: its own origin and that origin's host. */
@@ -68,10 +77,19 @@ export type RelyingParty = { readonly origin: string; readonly rpId: string };
 /** Tells the API whether the row's member has a chat passkey (apps/api POST /chat-door/passkeys); true once kept. */
 export type TellPasskeys = (row: BrowserRow, has: boolean) => Promise<boolean>;
 
+/** The API's word on an unset.sh passkey assertion over `challenge` for the row's member: its credential id, or null. */
+export type CheckWeb = (
+  viewer: { readonly did: string; readonly sessionRef: string },
+  challenge: string,
+  assertion: AuthenticationResponseJSON,
+) => Promise<string | null>;
+
 export type PasskeyPorts = {
   readonly passkeys: Passkeys;
   readonly rp: RelyingParty;
   readonly tellPasskeys: TellPasskeys;
+  readonly checkWeb: CheckWeb;
+  readonly random: (bytes: number) => Uint8Array;
 };
 
 const b64url = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64url");
@@ -82,12 +100,20 @@ export const signInChallenge = (jti: string): string =>
 
 /** The member's wrapped key once `assertion` verifies for one of the ticket member's passkeys; null otherwise. */
 export async function verifySignIn(
-  ports: Pick<PasskeyPorts, "passkeys" | "rp">,
+  ports: Pick<PasskeyPorts, "passkeys" | "rp" | "checkWeb">,
   ticket: Ticket,
   assertion: AuthenticationResponseJSON,
 ): Promise<{ readonly wrappedKey: Uint8Array | null } | null> {
   const stored = await ports.passkeys.find(assertion.id);
   if (stored === null || stored.localpart !== ticket.localpart) return null;
+  if (stored.rp === "web" || stored.publicKey === null) {
+    const viewer = { did: ticket.did, sessionRef: ticket.sessionRef };
+    const checked = await ports.checkWeb(viewer, signInChallenge(ticket.jti), assertion);
+    if (checked !== stored.credentialId) return null;
+    // The API moved the counter; this notes the use for the member's Security settings.
+    await ports.passkeys.count(stored.credentialId, stored.signCount, stored.signCount);
+    return { wrappedKey: stored.wrappedKey };
+  }
   let verified;
   try {
     verified = await verifyAuthenticationResponse({
@@ -138,12 +164,55 @@ export async function registerPasskey(
   const added = await ports.passkeys.add({
     credentialId: credential.id,
     localpart: row.localpart,
+    rp: "door",
     publicKey: credential.publicKey,
     signCount: credential.counter,
     wrappedKey,
   });
   if (added === "taken") return "refused";
   // Kept either way: when the API does not hear it, the member's tickets still ask for the step-up, which is safe.
+  await ports.tellPasskeys(row, true);
+  return "added";
+}
+
+/** The row's member's PRF salt for their unset.sh passkey, while the browser holds its registration challenge. */
+export async function webSalt(
+  ports: Pick<PasskeyPorts, "passkeys" | "random">,
+  row: BrowserRow,
+): Promise<Uint8Array | null> {
+  if (!(await ports.passkeys.held(row))) return null;
+  return ports.passkeys.salt(row.localpart, ports.random(32));
+}
+
+/**
+ * Keeps the row's member's unset.sh passkey as a way to unlock, with the recovery key the page wrapped under its PRF
+ * output: the assertion must answer the challenge this browser's sign-in drew, which it uses up, and the API must find
+ * it the member's. Linked again after a new key, its old wrapped key is replaced.
+ */
+export async function linkWebPasskey(
+  ports: PasskeyPorts,
+  row: BrowserRow,
+  assertion: AuthenticationResponseJSON,
+  wrappedKey: Uint8Array,
+): Promise<RegisterOutcome> {
+  const challenge = await ports.passkeys.take(row);
+  if (challenge === null) return "expired";
+  const checked = await ports.checkWeb(row, b64url(challenge), assertion);
+  if (checked === null || checked !== assertion.id) return "refused";
+  const passkey: StoredPasskey = {
+    credentialId: checked,
+    localpart: row.localpart,
+    rp: "web",
+    publicKey: null,
+    signCount: 0,
+    wrappedKey,
+  };
+  if ((await ports.passkeys.add(passkey)) === "taken") {
+    const existing = await ports.passkeys.find(checked);
+    if (existing?.localpart !== row.localpart || existing.rp !== "web") return "refused";
+    await ports.passkeys.forgetOne(row.localpart, checked);
+    if ((await ports.passkeys.add(passkey)) === "taken") return "refused";
+  }
   await ports.tellPasskeys(row, true);
   return "added";
 }
