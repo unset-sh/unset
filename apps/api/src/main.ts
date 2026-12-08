@@ -82,7 +82,7 @@ import { createOpenFgaAuthz } from "./adapters/openfga/index.ts";
 import { createPluginRunner } from "./adapters/plugin-runner/index.ts";
 import { createPackageStore, MAX_FILE as MAX_PACKAGE_FILE } from "./adapters/plugin-store/index.ts";
 import { createPluginCatalog } from "./adapters/plugin-store/catalog.ts";
-import { createPluginData } from "./adapters/plugin-data/index.ts";
+import { createPluginData, pluginDataPolicy } from "./adapters/plugin-data/index.ts";
 import { createPluginInstallations } from "./adapters/postgres/plugin-installations.ts";
 import { createPlugins, MAX_DATA_BYTES, NOTICES_PER_HOUR, PLUGIN_RUN_TIMEOUT_MS } from "./domains/plugins/index.ts";
 import { createPluginRuns } from "./adapters/valkey/plugin-runs.ts";
@@ -725,7 +725,7 @@ const pluginData =
         endpoint: new URL(config.PLUGIN_STORE_URL).origin,
         accessKeyId: config.PLUGIN_DATA_ACCESS_KEY,
         secretAccessKey: config.PLUGIN_DATA_SECRET_KEY,
-        fetch: guardedFetch(guard, internalPolicy("plugin-data", [new URL(config.PLUGIN_STORE_URL).origin]), {
+        fetch: guardedFetch(guard, pluginDataPolicy(config.PLUGIN_STORE_URL), {
           timeoutMs: 5_000,
           maxBytes: 2 * MAX_DATA_BYTES,
         }),
