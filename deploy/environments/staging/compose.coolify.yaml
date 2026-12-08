@@ -282,6 +282,7 @@ services:
   api:
     cap_drop:
       - ALL
+    cpus: 1
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -417,6 +418,7 @@ services:
   chat-door:
     cap_drop:
       - ALL
+    cpus: 0.5
     depends_on:
       api:
         condition: service_healthy
@@ -490,6 +492,7 @@ services:
       - ALL
     command:
       - src/graph-worker.ts
+    cpus: 0.5
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -621,6 +624,7 @@ services:
       - ALL
     command:
       - group-host
+    cpus: 1
     environment:
       DATA_DIR: /data
       FOUNDER_ISSUERS: ${GROUP_HOST_FOUNDER_ISSUERS:-}
@@ -658,6 +662,7 @@ services:
     command:
       - node
       - /app/build
+    cpus: 0.5
     depends_on:
       group-host:
         condition: service_started
@@ -688,6 +693,7 @@ services:
   image-worker:
     cap_drop:
       - ALL
+    cpus: 0.5
     environment:
       INTERNAL_TLS_CERT_FILE: /run/secrets/image_worker_tls_cert
       INTERNAL_TLS_CLIENT_CA_FILE: /run/secrets/api_server_ca
@@ -724,6 +730,7 @@ services:
       - ALL
     command:
       - src/main.ts
+    cpus: 0.5
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -775,6 +782,7 @@ services:
       - ALL
     command:
       - src/adapters/postgres/migrate-cli.ts
+    cpus: 0.5
     depends_on:
       postgres:
         condition: service_healthy
@@ -823,6 +831,7 @@ services:
       - --http-tls-key=/run/secrets/openfga_tls_key
       - --grpc-addr=127.0.0.1:8081
       - --metrics-enabled=false
+    cpus: 0.5
     depends_on:
       openfga-migrate:
         condition: service_completed_successfully
@@ -867,6 +876,7 @@ services:
     cap_drop:
       - ALL
     command: migrate
+    cpus: 0.5
     depends_on:
       postgres:
         condition: service_healthy
@@ -891,6 +901,7 @@ services:
       - ALL
     command:
       - src/openfga/write-model.ts
+    cpus: 0.5
     environment:
       FGA_KEY_FILE: /run/secrets/openfga_key
       FGA_STORE_ID: ${OPENFGA_STORE_ID:-}
@@ -923,6 +934,7 @@ services:
       - ALL
     command:
       - /bootstrap/create-store.ts
+    cpus: 0.5
     environment:
       FGA_KEY_FILE: /run/secrets/openfga_key
       FGA_STORE_ID: ${OPENFGA_STORE_ID:-}
@@ -960,6 +972,7 @@ services:
   ozone:
     cap_drop:
       - ALL
+    cpus: 0.5
     depends_on:
       ozone-db:
         condition: service_healthy
@@ -1028,6 +1041,7 @@ services:
       - FOWNER
     cap_drop:
       - ALL
+    cpus: 0.5
     environment:
       POSTGRES_DB: ozone
       POSTGRES_PASSWORD_FILE: /run/secrets/ozone_db_password
@@ -1063,6 +1077,7 @@ services:
   pds:
     cap_drop:
       - ALL
+    cpus: 1
     entrypoint:
       - /bin/sh
       - -c
@@ -1124,6 +1139,7 @@ services:
   picture-cache-account:
     cap_drop:
       - ALL
+    cpus: 0.25
     depends_on:
       rustfs:
         condition: service_healthy
@@ -1174,6 +1190,7 @@ services:
       - ALL
     command:
       - src/picture-proxy.ts
+    cpus: 0.5
     depends_on:
       image-worker:
         condition: service_started
@@ -1233,6 +1250,7 @@ services:
   plugin-hello:
     cap_drop:
       - ALL
+    cpus: 0.25
     depends_on:
       plugin-store-account:
         condition: service_completed_successfully
@@ -1275,6 +1293,7 @@ services:
   plugin-runner:
     cap_drop:
       - ALL
+    cpus: 0.5
     environment:
       CORE_CA_FILE: /run/secrets/api_server_ca
       CORE_URL: https://api:8082
@@ -1302,6 +1321,7 @@ services:
   plugin-store-account:
     cap_drop:
       - ALL
+    cpus: 0.25
     depends_on:
       rustfs:
         condition: service_healthy
@@ -1372,6 +1392,7 @@ services:
       - ALL
     command:
       - src/plugin-worker.ts
+    cpus: 0.5
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -1516,6 +1537,7 @@ services:
       - shared_buffers=512MB
       - -c
       - log_min_duration_statement=500
+    cpus: 2
     environment:
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
     healthcheck:
@@ -1566,6 +1588,7 @@ services:
   rustfs:
     cap_drop:
       - ALL
+    cpus: 0.5
     environment:
       RUSTFS_ACCESS_KEY_FILE: /run/secrets/rustfs_access_key
       RUSTFS_ADDRESS: :9000
@@ -1640,6 +1663,7 @@ services:
   searxng:
     cap_drop:
       - ALL
+    cpus: 0.5
     entrypoint:
       - /bin/sh
       - -c
@@ -1705,6 +1729,7 @@ services:
         target: /config/chat_door_public_key
       - source: chat_erase_public_key
         target: /config/chat_erase_public_key
+    cpus: 1.5
     depends_on:
       synapse-db:
         condition: service_healthy
@@ -1770,6 +1795,7 @@ services:
       - FOWNER
     cap_drop:
       - ALL
+    cpus: 1
     environment:
       POSTGRES_DB: synapse
       POSTGRES_INITDB_ARGS: --encoding=UTF8 --locale=C
@@ -1806,6 +1832,7 @@ services:
   synapse-media-account:
     cap_drop:
       - ALL
+    cpus: 0.25
     depends_on:
       rustfs:
         condition: service_healthy
@@ -1864,6 +1891,7 @@ services:
   tap:
     cap_drop:
       - ALL
+    cpus: 0.5
     depends_on:
       pds:
         condition: service_healthy
@@ -1907,6 +1935,7 @@ services:
       - CHOWN
     cap_drop:
       - ALL
+    cpus: 0.25
     entrypoint:
       - chown
       - -R
@@ -1954,6 +1983,7 @@ services:
       - --log.level=WARN
       - --global.checknewversion=false
       - --global.sendanonymoususage=false
+    cpus: 0.5
     depends_on:
       web:
         condition: service_healthy
@@ -2000,6 +2030,7 @@ services:
     command:
       - valkey-server
       - /run/secrets/valkey_config
+    cpus: 0.5
     healthcheck:
       interval: 5s
       retries: 10
@@ -2024,6 +2055,7 @@ services:
   web:
     cap_drop:
       - ALL
+    cpus: 1
     depends_on:
       api:
         condition: service_healthy

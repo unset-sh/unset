@@ -395,6 +395,7 @@ discard newer writes. Keep volumes and keys intact; `down -v` is not a rollback 
 The long-running services and media-account one-shot have a memory ceiling, a process limit and size-rotated `local` logs
 (`x-logging` in `compose.yaml`). The ceilings are starting points that were not measured: read `docker stats` under
 real traffic, and raise one if a container is restarted for running out of memory.
+Every service also has a `cpus` cap, sized for an assumed 4 vCPUs on VM646 (not stated elsewhere; adjust if the VM differs), so no one service can starve PostgreSQL; PostgreSQL has the largest share.
 These limits and the `local` log driver are verified for Docker only. Podman needs separate verification: the `local` log driver is not in its list of log drivers, `max-file` rotation needs conmon 2.2 or later, and rootless cgroup v1 does not apply memory limits.
 
 Verify chat sign-in, two-member encrypted messaging, attachments, session restoration, and forbidden Matrix

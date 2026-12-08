@@ -24,6 +24,7 @@ services:
       service: postgres
     restart: unless-stopped
     mem_limit: 2g
+    cpus: 2.0
     pids_limit: 256
     logging: *logging
     # Pools add up to about 83 connections for one of each service (api 21, graph-worker 21, OpenFGA, workers), so the
@@ -41,6 +42,7 @@ services:
       file: ../../services/openfga/compose.yaml
       service: openfga-migrate
     restart: "no"
+    cpus: 0.5
 
   openfga:
     extends:
@@ -48,6 +50,7 @@ services:
       service: openfga
     restart: unless-stopped
     mem_limit: 512m
+    cpus: 0.5
     pids_limit: 512
     logging: *logging
     networks: !override [data]
@@ -77,6 +80,7 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    cpus: 0.5
 
   api:
     extends:
@@ -163,6 +167,7 @@ services:
       - service_signing_key
     networks: [app, data, search, egress, chat, media-delete, plugins, plugin-store, moderation, images]
     mem_limit: 1g
+    cpus: 1.0
     pids_limit: 256
     logging: *logging
     depends_on:
@@ -178,6 +183,7 @@ services:
     command: ["src/graph-worker.ts"]
     networks: !override [data, egress]
     mem_limit: 512m
+    cpus: 0.5
     # The image's probe asks the API's /health, which this process does not serve.
     healthcheck:
       disable: true
@@ -194,6 +200,7 @@ services:
     command: ["src/plugin-worker.ts"]
     networks: !override [data, plugins, plugin-store]
     mem_limit: 256m
+    cpus: 0.5
     # The image's probe asks the API's /health, which this process does not serve.
     healthcheck:
       disable: true
@@ -232,6 +239,7 @@ services:
       - picture_cache_writer_secret_key
     networks: [pictures, images, picture-cache, egress]
     mem_limit: 512m
+    cpus: 0.5
     pids_limit: 128
     logging: *logging
     depends_on:
@@ -259,6 +267,7 @@ services:
       rustfs: { condition: service_healthy }
     networks: [picture-cache]
     mem_limit: 128m
+    cpus: 0.25
     pids_limit: 64
     logging: *logging
 
@@ -284,6 +293,7 @@ services:
     secrets: [api_server_ca]
     networks: [plugins]
     mem_limit: 512m
+    cpus: 0.5
     pids_limit: 256
     logging: *logging
 
@@ -315,6 +325,7 @@ services:
       rustfs: { condition: service_healthy }
     networks: [plugin-store]
     mem_limit: 128m
+    cpus: 0.25
     pids_limit: 64
     logging: *logging
 
@@ -344,6 +355,7 @@ services:
     networks: [plugin-store]
     restart: "no"
     mem_limit: 128m
+    cpus: 0.25
     pids_limit: 64
     logging: *logging
 
@@ -369,6 +381,7 @@ services:
     secrets: [web_tls_cert, web_tls_key, api_server_ca]
     networks: [edge, app]
     mem_limit: 768m
+    cpus: 1.0
     pids_limit: 256
     logging: *logging
     depends_on:
@@ -416,6 +429,7 @@ services:
       api: { condition: service_healthy }
       synapse: { condition: service_healthy }
     mem_limit: 512m
+    cpus: 0.5
     pids_limit: 256
     logging: *logging
 
@@ -428,6 +442,7 @@ services:
     platform: linux/amd64
     restart: unless-stopped
     mem_limit: 3g
+    cpus: 1.5
     pids_limit: 256
     logging: *logging
 
@@ -437,6 +452,7 @@ services:
       service: synapse-db
     restart: unless-stopped
     mem_limit: 1g
+    cpus: 1.0
     pids_limit: 256
     logging: *logging
 
@@ -445,6 +461,7 @@ services:
       file: ../../services/synapse/compose.yaml
       service: synapse-media-account
     mem_limit: 128m
+    cpus: 0.25
     pids_limit: 64
     logging: *logging
 
@@ -455,6 +472,7 @@ services:
     restart: unless-stopped
     networks: !override [synapse-media, media-delete, plugin-store, picture-cache]
     mem_limit: 1g
+    cpus: 0.5
     pids_limit: 512
     logging: *logging
 
@@ -502,6 +520,7 @@ services:
       timeout: 5s
       retries: 6
     mem_limit: 1g
+    cpus: 1.0
     pids_limit: 256
     logging: *logging
 
@@ -512,6 +531,7 @@ services:
       service: valkey
     restart: unless-stopped
     mem_limit: 256m
+    cpus: 0.5
     pids_limit: 64
     logging: *logging
 
@@ -526,6 +546,7 @@ services:
       INTERNAL_TLS_KEY_FILE: /run/secrets/image_worker_tls_key
       INTERNAL_TLS_CLIENT_CA_FILE: /run/secrets/api_server_ca
     secrets: [image_worker_tls_cert, image_worker_tls_key, api_server_ca]
+    cpus: 0.5
     logging: *logging
 
   # Unset's own moderation service (deploy/services/ozone): the moderators' queue for members' reports, and the labels
@@ -560,6 +581,7 @@ services:
       pds: { condition: service_healthy }
     networks: !override [ozone, pds, moderation, ozone-egress]
     mem_limit: 1g
+    cpus: 0.5
     pids_limit: 256
     logging: *logging
 
@@ -570,6 +592,7 @@ services:
     profiles: !reset []
     restart: unless-stopped
     mem_limit: 512m
+    cpus: 0.5
     pids_limit: 256
     logging: *logging
 
@@ -579,6 +602,7 @@ services:
       service: searxng
     restart: unless-stopped
     mem_limit: 512m
+    cpus: 0.5
     pids_limit: 256
     logging: *logging
 
@@ -588,6 +612,7 @@ services:
       service: traefik
     restart: unless-stopped
     mem_limit: 256m
+    cpus: 0.5
     pids_limit: 512
     logging: *logging
     # Use one static configuration method. Traefik does not interpolate environment variables in static YAML.
@@ -660,6 +685,7 @@ services:
     networks: [groups, groups-egress]
     stop_grace_period: 30s
     mem_limit: 2g
+    cpus: 1.0
     pids_limit: 256
     logging: *logging
 
@@ -681,6 +707,7 @@ services:
     depends_on: [group-host]
     stop_grace_period: 35s
     mem_limit: 512m
+    cpus: 0.5
     pids_limit: 256
     logging: *logging
 
@@ -699,6 +726,7 @@ services:
       NODE_EXTRA_CA_CERTS: /run/secrets/openfga_tls_ca
     secrets: [openfga_key, openfga_tls_ca]
     networks: [data]
+    cpus: 0.5
 
   openfga-store:
     extends:
@@ -706,6 +734,7 @@ services:
     command: ["/bootstrap/create-store.ts"]
     volumes:
       - ../../services/openfga/create-store.ts:/bootstrap/create-store.ts:ro
+    cpus: 0.5
 
   # The AppView's index (Explore's people search reads it): Tap follows members' repos on the PDS and the indexer
   # writes their public sh.unset records into appview, as the local stack does.
@@ -724,6 +753,7 @@ services:
     restart: "no"
     volumes: &tap-data
       - { type: volume, source: tap-data, target: /data, volume: { nocopy: true } }
+    cpus: 0.25
     logging: *logging
 
   tap:
@@ -749,6 +779,7 @@ services:
       pds:
         condition: service_healthy
     mem_limit: 256m
+    cpus: 0.5
     pids_limit: 256
     logging: *logging
 
@@ -778,6 +809,7 @@ services:
       tap:
         condition: service_started
     mem_limit: 256m
+    cpus: 0.5
     pids_limit: 256
     logging: *logging
 
