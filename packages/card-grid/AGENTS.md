@@ -2,7 +2,7 @@
 
 Apply the [root instructions](../../AGENTS.md). This package owns the card board's rules that web and the API share:
 the desktop board's columns (`COLUMNS`) and each kind of card's size limits (`CARD_TYPES`). Background:
-[the card grid format decision](../lexicons/docs/decisions/0001-card-grid-format.md).
+[the card grid format decision](../lex/docs/decisions/0001-card-grid-format.md).
 
 Use `api-engineer` for the API's use of these rules and `svelte-file-editor` or `test-engineer` for web's, through the
 [specialist guide](../../.agents/specialists/README.md).

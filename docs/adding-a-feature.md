@@ -1,0 +1,34 @@
+# Adding a feature
+
+The steps below are the ones a change needs end to end, in order. They come from tracing mute and block ("graph"):
+a lexicon, a route in the API, a call and a page in web. Skip a step only when your feature does not touch that layer.
+Where the folders sit and why is in [README.md](README.md#the-apps-and-their-boundaries).
+
+1. **Lexicon.** Add or edit `lexicons/sh/unset/<area>/<name>.json`. A breaking change to a released schema is a new
+   NSID (`packages/lex/AGENTS.md`). A record kept in a member's private space must also be listed in that space type's
+   `collections` (mute and block are in `lexicons/sh/unset/space/private.json`), and in `UNSET_RECORD_COLLECTIONS` in
+   `apps/api/src/adapters/atproto/pds/space-repo.ts`, whose test fails when the two lists differ.
+2. **Generate.** `bun run generate` in `packages/lex`. Both `src/generated/` and `types/` are committed; the package's
+   `bun run check` fails when they are stale.
+3. **Rule.** The behaviour goes in `apps/api/src/domains/<area>/` with its test (`graph.ts`, `graph.test.ts`). An
+   outside system (PDS, Postgres) is a port the domain names and an adapter in `apps/api/src/adapters/` implements.
+4. **Route.** `apps/api/src/modules/<area>/`: `contracts.ts` (the port the routes call), `index.ts` (the routes) and a
+   `routes.test.ts`. Every route declares exactly one of `public: true`, `caller: true` or
+   `authz: { resource, action }` (`apps/api/src/server/authz.ts`); `apps/api/src/server/internal-api.test.ts` fails a route that declares
+   none. A new relation or permission also changes the OpenFGA model and `packages/authz/tests.fga.yaml`.
+5. **Wire it.** `apps/api/src/main.ts` builds the domain and passes it to the module. Add the fake to
+   `apps/api/src/server/test-deps.ts` so the contract tests still build.
+6. **Regenerate the Eden type.** `bun run app-types` in `apps/api` rewrites `internal/app.d.ts`, which web imports.
+   The API's `bun run check` fails when it is stale.
+7. **Error codes.** A new failure the page may show needs an entry in `apps/web/src/lib/errors/catalog.ts` and its
+   words in `messages.ts`; otherwise the page shows a generic error.
+8. **OAuth scope.** A record written to the member's own PDS repo needs a `repo:` scope in
+   `apps/api/src/adapters/atproto/oauth/scopes.ts` (`scopes.test.ts` covers it). Records in a space type already in
+   `lexicons/sh/unset/authSpaces.json` are covered by step 1. A missing scope fails only against a real PDS.
+9. **Web call.** `apps/web/src/lib/server/backend/<area>.ts` calls the route through Eden and maps its codes
+   (see `relationships.ts`), with a test beside it.
+10. **Web page.** `apps/web/src/routes/(app)/<path>/` with `+page.server.ts` and `+page.svelte`, using the
+    shadcn-svelte components from `packages/ui` and the brand tokens. The page must work without JavaScript: a form
+    posting to an action, not a fetch.
+11. **Check.** `bun run check` in each package you touched (`packages/lex`, `apps/api`, `apps/web`), then
+    `bun run check` at the root with `docker compose up -d` running.

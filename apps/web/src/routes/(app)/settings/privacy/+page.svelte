@@ -67,6 +67,7 @@
   // (Svelte attachments, svelte.dev/docs/svelte/@attach). Without script, each form's action ends in `#result`, so the
   // browser starts the reader at that message.
   const focus: Attachment<HTMLElement> = (node) => node.focus();
+  const chosenError = $derived(form && "chosenError" in form && form.chosenError ? form.chosenError : null);
 </script>
 
 <svelte:head><title>{settingsTitle("/(app)/settings/privacy")}</title></svelte:head>
@@ -141,7 +142,15 @@
         <form {@attach pending} method="POST" action="?/addChosen#result" class="flex flex-wrap items-end gap-2">
           <div class="grid min-w-0 flex-1 gap-1">
             <Label for="chosen-actor">Add someone by handle</Label>
-            <Input id="chosen-actor" name="actor" autocomplete="off" placeholder="alex.bsky.social" required />
+            <Input
+              id="chosen-actor"
+              name="actor"
+              autocomplete="off"
+              placeholder="alex.bsky.social"
+              required
+              aria-invalid={chosenError ? true : undefined}
+              aria-describedby={chosenError ? "chosen-error" : undefined}
+            />
           </div>
           <Button type="submit">Add</Button>
         </form>

@@ -171,11 +171,11 @@ describe("csp", () => {
     expect((await call(`/chat/sign-in?state=${"a".repeat(43)}`)).status).toBe(404);
   });
 
-  test("a_shell_page_allows_only_the_three_known_style_attributes", async () => {
+  test("a_shell_page_allows_only_the_four_known_style_attributes", async () => {
     const csp = String((await call("/home")).headers["content-security-policy"]);
-    // SvelteKit's route announcer, and Bits UI Command's `display: contents;` wrappers and hidden label (vite.config.ts).
+    // SvelteKit's route announcer, and Bits UI Command's `display: contents;` wrappers and hidden label, and the legal tables' `overscroll-behavior-x` (style-attr-hashes.ts).
     expect(csp).toContain(
-      "style-src-attr 'unsafe-hashes' 'sha256-S8qMpvofolR8Mpjy4kQvEm7m1q8clzU4dfDH0AmvZjo=' 'sha256-iaOezIDcQIoxCULa6FBKKuLUu09R7kG+Mlu+JVfU3Rw=' 'sha256-GTX6EK09iyaX4yKYuS6Z0HIn919oZEm8XZLFpU7Y1UI=';",
+      "style-src-attr 'unsafe-hashes' 'sha256-S8qMpvofolR8Mpjy4kQvEm7m1q8clzU4dfDH0AmvZjo=' 'sha256-iaOezIDcQIoxCULa6FBKKuLUu09R7kG+Mlu+JVfU3Rw=' 'sha256-GTX6EK09iyaX4yKYuS6Z0HIn919oZEm8XZLFpU7Y1UI=' 'sha256-OJz/2YmE5SDC2k2aQTovateLcNWcm2t8RBGNsLDqjcc=';",
     );
   });
 

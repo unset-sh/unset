@@ -1,7 +1,7 @@
 // GET and POST /settings/profile: the member's DID, handle, display name and description, and a form to change them. Backend reads and
 // writes the member's own record on their PDS; a session that has ended sends the member to sign in again.
 import { fail } from "@sveltejs/kit";
-import { PROFILE_LIMITS, withinProfileLimit } from "#lib/profile-limits.ts";
+import { PROFILE_LIMITS, profileFieldProblem, withinProfileLimit } from "#lib/profile-limits.ts";
 import { AppError, ERROR_CODES, messageOf } from "#lib/errors/index.ts";
 import type { ProfileEdit, ProfileField } from "#lib/server/accounts/index.ts";
 import { services } from "#lib/server/compose.ts";
@@ -62,7 +62,11 @@ export const actions: Actions = {
       const saved = await services().accounts.editProfile(member.token, edit satisfies ProfileEdit, locals.deadline);
       if (!saved.ok) {
         return fail(ERROR_CODES[saved.code].status, {
-          error: shown(saved, cookies),
+          error:
+            (saved.field === "displayName" || saved.field === "description") &&
+            (saved.code === "profile.too_long" || saved.code === "profile.invalid")
+              ? profileFieldProblem(saved.field, saved.code === "profile.too_long")
+              : shown(saved, cookies),
           field: saved.field ?? null,
           values,
         });

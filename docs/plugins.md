@@ -1,0 +1,127 @@
+# Writing a plugin
+
+A plugin is a package of three files: `manifest.json`, one backend module and one HTML page. Members install it from
+Settings > Plugins and agree to each operation it asks for. The worked example below is a "daily quote" plugin; the
+sample that ships in the repo is `apps/plugin-hello`.
+
+Read the limits at the end first: plugins are early, and only the operator of an Unset instance can publish one today.
+
+## The manifest
+
+```json
+{
+  "$type": "sh.unset.plugin.manifest",
+  "name": "daily-quote",
+  "version": "0.1.0",
+  "author": "did:web:example.com",
+  "core": "^2.0.0",
+  "title": "Daily quote",
+  "description": "Sends you one short quote every few hours, and remembers when it last did.",
+  "operations": [
+    "sh.unset.plugin.storage.read",
+    "sh.unset.plugin.storage.write",
+    "sh.unset.plugin.notify",
+    "sh.unset.plugin.event.hourly"
+  ],
+  "backend": "backend.js",
+  "ui": "ui.html"
+}
+```
+
+`packages/plugin-contract/manifest.ts` (`parseManifest`) is the rule. `name` is `[a-z][a-z0-9-]{1,39}`; `version` is
+exactly `MAJOR.MINOR.PATCH`; `author` is a DID; `core` is a semver range that must take in `CORE_VERSION` (2.0.0);
+`title` and `description` are plain text with no control characters; `backend` ends in `.js` and `ui` in `.html`, each a
+lowercase path of `[a-z0-9-]` segments (no underscores). Fields it does not know are dropped without a warning. A refusal
+names only the first bad field.
+
+## Operations
+
+Each one is a lexicon in `lexicons/sh/unset/plugin/` and has a plain-words line the member agrees to
+(`packages/plugin-contract/operations.ts`):
+
+| Operation                       | The member agrees to                                 |
+| ------------------------------- | ---------------------------------------------------- |
+| `sh.unset.plugin.profile.read`  | Read profiles you can see, your own included         |
+| `sh.unset.plugin.storage.read`  | Read what it stored for you                          |
+| `sh.unset.plugin.storage.write` | Store data for you                                   |
+| `sh.unset.plugin.notify`        | Send you notifications                               |
+| `sh.unset.plugin.event.hourly`  | Run on its own about once an hour, while you're away |
+
+`event.hourly` is not called; Core runs your backend for it. Core refuses a package that lists an operation the API does
+not serve yet (`SERVED` in `apps/api/src/domains/plugins/index.ts`).
+
+## The backend
+
+One bundled ES module whose default export is `(input, core) => result` (`packages/plugin-sdk`). Input and result are
+JSON. `core.call(operation, input)` is typed: a wrong operation name or input is a compile error. It answers
+`{ ok: true, value }` or `{ ok: false, error }` with `error` one of `undeclared` (not in your manifest), `invalid`,
+`denied` (the member did not grant it, or un-ticked it later), `not_found`, `too_large`, `rate_limited`, `unavailable`.
+Handle `denied` on every call.
+
+```ts
+import type { Backend } from "@unset-sh/plugin-sdk";
+
+export const backend: Backend = async (input, core) => {
+  // The hourly event arrives as { at } and so can anything the page sends. Treat both as untrusted.
+  const at = (input as { at?: string } | null)?.at;
+  if (typeof at !== "string") return { error: "unknown input" };
+  const sent = await core.call("sh.unset.plugin.notify", { text: "Make it work, then make it right." });
+  return sent.ok ? { sent: true } : { sent: false, error: sent.error };
+};
+export default backend;
+```
+
+Storage values are objects, not strings or numbers; a key matches `[A-Za-z0-9._:-]{1,128}` (a bad key fails at run
+time with `invalid`, not at compile time). To send at most once every N hours, keep a `settings` object and a last-sent
+time in storage, read both on each run and write the time back after notifying. The sample that ships in the repo is
+`apps/plugin-hello`: only its bundled `backend.js` is in the folder. It greets the member by name, counts greetings in
+storage, sends a notice on request and stores the time of each hourly run.
+Core runs a plugin at most once an hour, so "every N hours" means keeping your own last-run time.
+
+Bundle it with `bun build backend.ts --format=esm --outfile=backend.js`. One file, default export, no `node:` imports.
+
+## The page
+
+`ui.html` runs in an iframe with `sandbox="allow-scripts"`: no network, no cookies, an opaque origin. It talks to your
+backend through its parent:
+
+```js
+parent.postMessage({ type: "invoke", id: 1, input: { action: "get" } }, "*");
+addEventListener("message", (event) => {
+  if (event.source !== parent || event.data?.type !== "result") return;
+  const outcome = event.data.outcome; // { ok: true, value } or { ok: false, error }
+});
+```
+
+Every `invoke` is a full backend run (see limits). The page has no shared styling and needs JavaScript.
+
+## Build, test and package
+
+- **Test.** The SDK has no runner. Write a fake `Core` whose `call` checks inputs with `parseInput` from
+  `@unset-sh/plugin-contract` and records what was written; call your backend with it. For the real isolate, use
+  `createWorkerdRunner` in `apps/plugin-runner/src/workerd.ts` (see its `workerd.test.ts`). On macOS a long `$TMPDIR`
+  makes workerd's socket path too long and every run answers `unavailable`; run with `TMPDIR=/tmp/x`.
+- **Package id.** `bun deploy/services/plugin-store/publish.ts <folder> --print` prints the id without uploading.
+- **Install.** The operator adds the id to `PLUGIN_PACKAGES` in the environment's compose file and uploads the files
+  with `publish.ts`. There is no submission or review flow. A new version is a new id; the first package listed for a
+  name wins. A member keeps their grants across versions, operations the new version drops are removed at run time, and
+  new operations are not granted until the member ticks them in Settings > Plugins.
+
+## Known limits
+
+- **No outside authors yet.** `@unset-sh/plugin-sdk` and `plugin-contract` are private packages, so a plugin has to live
+  in this monorepo (`bun install` needs `$GITHUB_PACKAGES_TOKEN` for the `@unset-sh` scope). The contract is MIT; the SDK's
+  `package.json` says AGPL-3.0-only while `packages/plugin-contract/AGENTS.md` calls it MIT. That is unsettled.
+- **Errors tell the author nothing.** Any throw, bad module, `node:` import or non-JSON result is
+  `{ ok: false, error: "failed" }`, and `console.log` goes nowhere. A function returning `undefined` gives `{ ok: true }` with no
+  `value`. Return `null` or an object. A manifest or package refusal is a server log line the author never sees.
+- **Run limits** (`apps/api/src/domains/plugins/index.ts`, `apps/plugin-runner/src/workerd.ts`): 10 s per run, 50 Core
+  calls per run, 2 concurrent runs per member, 256 KiB stored per member per plugin, 10 notices per plugin per member
+  per hour, an answer of at most 1 MiB, page input of at most 16 KiB. Notify text is 140 graphemes, meant as one line.
+- **A notice cannot be updated or withdrawn.** It links to Settings > Plugins, not to your page, and the plugin cannot see
+  whether it was read.
+- **No settings in the manifest.** Options are your own form in `ui.html` plus storage; Core does not show or edit them.
+- **Only one event, no network, no member content.** The only event is hourly. The isolate has no outbound network. The
+  only member data a plugin can read is a profile, through `profile.read`.
+- **The backend does not know who it runs for** unless it calls `profile.read` and the member granted it.
+- **No communities, cards or marketplace.** The contract has no operation for them (the roadmap calls a marketplace research).

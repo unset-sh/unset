@@ -21,7 +21,7 @@ describe("web csp", () => {
   test("zero_script_groups_pinned", () => {
     expect(zeroScriptCsp(ORIGIN)).toEqual({
       public:
-        "default-src 'none'; img-src https://unset.sh/_app/ https://unset.sh/avatars/; style-src https://unset.sh/_app/; font-src https://unset.sh/_app/; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; manifest-src 'self'",
+        "default-src 'none'; img-src https://unset.sh/_app/ https://unset.sh/avatars/; style-src https://unset.sh/_app/; style-src-attr 'unsafe-hashes' 'sha256-S8qMpvofolR8Mpjy4kQvEm7m1q8clzU4dfDH0AmvZjo=' 'sha256-iaOezIDcQIoxCULa6FBKKuLUu09R7kG+Mlu+JVfU3Rw=' 'sha256-GTX6EK09iyaX4yKYuS6Z0HIn919oZEm8XZLFpU7Y1UI=' 'sha256-OJz/2YmE5SDC2k2aQTovateLcNWcm2t8RBGNsLDqjcc='; font-src https://unset.sh/_app/; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; manifest-src 'self'",
       static: "default-src 'none'; frame-ancestors 'none'",
       app: "default-src 'none'; frame-ancestors 'none'",
     });

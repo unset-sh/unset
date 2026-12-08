@@ -311,6 +311,7 @@
             href="{shell.chat}/"
             onclick={(event: MouseEvent) => dock?.toggle(event)}
             aria-expanded={dock?.menuOpen() ?? false}
+            aria-label={chatLabel}
             class="{control} relative max-sm:hidden"
             icon="comment"
             iconSize={20}

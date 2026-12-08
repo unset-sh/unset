@@ -223,7 +223,7 @@
   <div class="sr-only" role="status">
     {#if search !== "" && !help}{count === 1 ? "1 result" : `${count} results`}{/if}
   </div>
-  <CommandList>
+  <CommandList aria-label={T.results}>
     <CommandPrimitive.Viewport>
       <CommandEmpty>{help ? T.prefixHelp : T.noMatch}</CommandEmpty>
       {#each groups as group, index (group.id)}

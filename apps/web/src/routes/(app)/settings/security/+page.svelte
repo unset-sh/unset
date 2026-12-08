@@ -12,6 +12,7 @@
   import IconButton from "#lib/components/icon-button.svelte";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import * as AlertDialog from "@unset-sh/ui/components/ui/alert-dialog/index.js";
+  import { focus } from "#lib/components/keep-focus.ts";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
@@ -249,8 +250,11 @@
         </ul>
       {/if}
     {/if}
-    {#if error !== null}<Alert.Root variant="destructive" class="mt-4"
-        ><Alert.Description>{error}</Alert.Description></Alert.Root
+    {#if error !== null}<Alert.Root
+        variant="destructive"
+        class="mt-4"
+        tabindex={-1}
+        {@attach (prompt ?? form?.error) ? focus : undefined}><Alert.Description>{error}</Alert.Description></Alert.Root
       >{/if}
     {#if form?.signInAgain}
       <form method="POST" action="/logout" class="mt-2">
@@ -293,9 +297,8 @@
     <Card.Header>
       <Card.Title><h2 id="chat-passkeys-title">Chat passkeys</h2></Card.Title>
       <Card.Description>
-        Chat passkeys unlock your messages{#if chatSite !== null}
-          on {chatSite}{/if}. They are separate from the passkeys above, so your password manager lists them under their
-        own site. Your recovery key is the backup.
+        Chat passkeys unlock your messages{chatSite === null ? "" : ` on ${chatSite}`}. They are separate from the
+        passkeys above, so your password manager lists them under their own site. Your recovery key is the backup.
       </Card.Description>
     </Card.Header>
     <Card.Content>
@@ -348,7 +351,11 @@
           </ul>
         {/if}
       {/if}
-      {#if chatError !== null}<Alert.Root variant="destructive" class="mt-4"
+      {#if chatError !== null}<Alert.Root
+          variant="destructive"
+          class="mt-4"
+          tabindex={-1}
+          {@attach (chatPrompt ?? form?.chatError) ? focus : undefined}
           ><Alert.Description>{chatError}</Alert.Description></Alert.Root
         >{/if}
       <p role="status" class="mt-4 empty:mt-0">{form?.chatRemoved ? "Chat passkey removed." : ""}</p>
@@ -428,7 +435,11 @@
         {/each}
       </ul>
     {/if}
-    {#if devicesError !== null}<Alert.Root variant="destructive" class="mt-4"
+    {#if devicesError !== null}<Alert.Root
+        variant="destructive"
+        class="mt-4"
+        tabindex={-1}
+        {@attach form?.devicesError ? focus : undefined}
         ><Alert.Description>{devicesError}</Alert.Description></Alert.Root
       >{/if}
     {#if deviceSignInAgain}

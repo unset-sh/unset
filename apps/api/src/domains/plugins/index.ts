@@ -424,21 +424,25 @@ export function createPlugins(ports: PluginPorts) {
     },
 
     /**
-     * Removes the record, then the projection, then what the plugin stored for the member; a projection left behind
-     * grants nothing without the record. False when the stored values could not be deleted: removing again retries.
+     * Revokes the grants, deletes what the plugin stored for the member, then the record. A step that fails stops
+     * there and leaves the plugin installed, so the member sees it and removing again finishes the job; nothing is
+     * left behind with no record pointing at it.
      */
-    async remove(did: Did, name: string): Promise<boolean> {
-      await ports.store.remove(did, name);
+    async remove(did: Did, name: string): Promise<"removed" | "authorization_unavailable" | "data_unavailable"> {
       try {
         await ports.projection.project(did, name, null);
       } catch {
-        // shortcut: a stale projection is inert without its record; a reconciler should delete it if any are seen.
+        return "authorization_unavailable";
       }
-      if (data === undefined) return true;
-      return data.clear(did, name).then(
-        () => true,
-        () => false,
-      );
+      if (data !== undefined) {
+        try {
+          await data.clear(did, name);
+        } catch {
+          return "data_unavailable";
+        }
+      }
+      await ports.store.remove(did, name);
+      return "removed";
     },
 
     /**

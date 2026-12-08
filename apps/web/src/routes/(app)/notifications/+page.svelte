@@ -338,7 +338,9 @@
   <time class="text-sm text-muted-foreground" datetime={entry.sentAt}>{timeText(entry.sentAt)}</time>
   <p class="mt-3 text-sm">{entry.body}</p>
   <div class="mt-4 flex flex-wrap items-center gap-2">
-    <Button href={resolve(...staticRoute(entry.href))} size="sm">{entry.action}</Button>
+    {#if entry.href !== "/(app)/notifications"}
+      <Button href={resolve(...staticRoute(entry.href))} size="sm">{entry.action}</Button>
+    {/if}
     <form method="POST" action="?/dismiss&{returnQuery}">
       <input type="hidden" name="id" value={entry.id} />
       <Button type="submit" variant="ghost" size="sm">Dismiss notification</Button>

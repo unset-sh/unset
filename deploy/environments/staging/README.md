@@ -110,7 +110,7 @@ Do not put secrets in `staging.env`, shell arguments, Compose values or captured
 | `openfga-config.yaml`                                                 | OpenFGA datastore URI and preshared-key configuration, described below                                  |
 | `openfga-key`                                                         | The same preshared key for API and first-boot administration, at least 16 bytes                         |
 | `better-auth-secret`                                                  | Application-session signing secret, at least 32 bytes                                                   |
-| `seal-keyring.json`                                                   | Sealing keyring accepted by the [seal keyring parser](../../../../packages/seal/src/keyring.ts)         |
+| `seal-keyring.json`                                                   | Sealing keyring accepted by the [seal keyring parser](../../../packages/seal/src/keyring.ts)            |
 | `atproto-oauth-keyset.json`                                           | API-only private JWKS for confidential OAuth; unique `kid`, active ES256/P-256 key                      |
 | `api.crt`, `api.key`                                                  | API server certificate/key, DNS SAN `api`, server-auth usage                                            |
 | `server-ca.crt`                                                       | CA trusted by web and the door for the API server certificate                                           |

@@ -87,7 +87,10 @@
 
 <ConfirmDialog bind:this={confirmDialog} methods={data.confirm} />
 <Card.Root>
-  <Card.Header><Card.Title><h2>Your account</h2></Card.Title></Card.Header>
+  <Card.Header>
+    <Card.Title><h2>Your account</h2></Card.Title>
+    <Card.Description>Your handle is set on your sign-in server, so it cannot be changed here.</Card.Description>
+  </Card.Header>
   <Card.Content>
     {#if data.account !== null}
       <dl class="m-0 divide-y">

@@ -9,6 +9,7 @@ import adapter from "@sveltejs/adapter-node";
 import { sveltekit } from "@sveltejs/kit/vite";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vite";
+import { STYLE_ATTR_HASHES } from "./src/lib/server/http/style-attr-hashes.ts";
 
 export default defineConfig({
   // Never inline an imported file as a data: URL (Vite 8 build.assetsInlineLimit, default 4096 bytes): no policy here
@@ -30,17 +31,7 @@ export default defineConfig({
           "default-src": ["none"],
           "script-src": ["self"],
           "style-src": ["self"],
-          // Three fixed style attributes, allowed by exact hash only: SvelteKit's route announcer
-          // (kit src/runtime/components/root.svelte), and two that Bits UI 2.20.6's Command, the command palette, draws on
-          // the server: `display: contents;` on the wrappers round its groups and items (dist/bits/command/components/
-          // command-{group-items,item,link-item}.svelte), and svelte-toolbelt's visually hidden style on its input label
-          // (dist/bits/command/command.svelte.js, srOnlyStyles). sign-in.test.ts checks every style a page is drawn with.
-          "style-src-attr": [
-            "unsafe-hashes",
-            "sha256-S8qMpvofolR8Mpjy4kQvEm7m1q8clzU4dfDH0AmvZjo=",
-            "sha256-iaOezIDcQIoxCULa6FBKKuLUu09R7kG+Mlu+JVfU3Rw=",
-            "sha256-GTX6EK09iyaX4yKYuS6Z0HIn919oZEm8XZLFpU7Y1UI=",
-          ],
+          "style-src-attr": ["unsafe-hashes", ...STYLE_ATTR_HASHES],
           "img-src": ["self"],
           "font-src": ["self"],
           "connect-src": ["self"],

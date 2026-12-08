@@ -12,6 +12,7 @@ export const REASONS = [
   "friend_request",
   "follow_accepted",
   "friend_accepted",
+  // No longer sent: an ending is never announced (Alex, 2026-12-08). Kept while older rows live out KEEP_DAYS.
   "follow_ended",
   "friend_ended",
   "follower_removed",

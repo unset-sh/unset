@@ -67,7 +67,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   // Nothing was saved (server PUT /me/discoverability records the page's level before it saves).
   "discoverability.unavailable": "Your Search and AI choices could not be read or saved right now. Try again.",
   "graph.inbox_missing": "This member can't take requests yet. They will once they next open unset.",
-  "graph.blocked": "You can't follow this member.",
+  "graph.blocked": "You can't follow this member or ask to be friends.",
   "graph.requests_closed": "This member isn't taking friend requests from you.",
   "graph.chosen_full": "You've chosen as many people as you can. Take someone off to add another.",
   "graph.unavailable": "That could not be done right now. Try again.",
@@ -117,6 +117,8 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "plugins.not_requested": "That plugin did not ask for that permission.",
   "plugins.forbidden": "You can't change plugins from this session.",
   "plugins.unavailable": "Plugins can't be reached right now. Try again.",
+  "plugins.not_removed":
+    "The plugin's permissions are off, but what it stored for you couldn't be deleted yet, so it is still listed. Remove it again to finish.",
   "account.confirm_mismatch": "That does not match. Type it exactly as shown to delete your account.",
   "account.sign_in_again": "To delete your account, sign out and sign in again, then come back within ten minutes.",
   "account.forbidden": "Your account is not allowed to delete itself.",
