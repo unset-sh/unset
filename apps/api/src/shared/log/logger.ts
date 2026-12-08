@@ -62,6 +62,9 @@ const EVENTS = [
   // A member's report that did not reach the moderation service: the failure's kind, and the transient code or the
   // XRPC error name and status as reason and status. No reporter, subject or text.
   "report.failed",
+  // A community the member asked for that was not founded, or founded without unset's grant on it
+  // (adapters/atproto/group-host/provision.ts): the phase, the error's class name as kind, or the host's status. No DID.
+  "community.found_failed",
   // A profile saved without the generated avatar (domains/profile/generated-avatar.ts): the reason word only, such as
   // scope_missing or draw_failed. No DID.
   "profile.avatar_skipped",
