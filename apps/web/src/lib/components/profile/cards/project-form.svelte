@@ -147,7 +147,7 @@
       {uploaded}
     />
   </Field.Group>
-  <div class="flex justify-end gap-2">
+  <div class="sticky bottom-0 -mb-4 flex justify-end gap-2 bg-popover pb-4">
     <Popover.Close>
       {#snippet child({ props })}<IconButton {...props} variant="outline" icon="close" label="Cancel" />{/snippet}
     </Popover.Close>
