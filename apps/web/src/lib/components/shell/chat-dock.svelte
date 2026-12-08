@@ -26,6 +26,8 @@
     setupHref,
   } from "#lib/shell/dock.ts";
   import { SHELL_TEXT as T } from "#lib/shell/nav.ts";
+  import { Icon } from "@unset-sh/ui/components/icon/index.js";
+  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import { invalidate, invalidateAll } from "$app/navigation";
   import { tick } from "svelte";
 
@@ -46,6 +48,8 @@
   let frame = $state<HTMLIFrameElement>();
   /** The frame holds the chat page on CHAT_ORIGIN (not web's hop or confirm page): messages to it arrive. */
   let live = false;
+  /** The frame holds one of web's own pages (the passkey step), which has no close button of its own. */
+  let onWeb = $state(false);
   /** The box's own count while it sends one; null hands the icon back to the server's. */
   let liveCount = $state<number | null>(null);
   /** What the member last asked the box for, told again to each chat page load until the box is ready. */
@@ -115,6 +119,11 @@
     post({ type: `${DOCK}log_out` });
   }
 
+  function close(): void {
+    layout = NONE;
+    opener?.focus();
+  }
+
   function onMessage(event: MessageEvent): void {
     const message = boxMessage(event, frame?.contentWindow, origin);
     if (message === null || frame === undefined) return;
@@ -135,8 +144,7 @@
         asked.count(message.unread);
         return;
       case "close":
-        layout = NONE;
-        opener?.focus();
+        close();
         return;
       case "logged_out":
         loggedOut?.();
@@ -153,11 +161,27 @@
   /** A page loaded in the frame. Only the chat page is cross-origin, so only then is its document out of reach. */
   function loaded(): void {
     live = frame?.contentDocument === null;
-    if (!live) return;
+    onWeb = !live;
+    if (!live) return land();
     post({ type: `${DOCK}theme`, theme: themeNow() });
     post({ type: `${DOCK}shown`, shown });
     const ask = asked.loaded();
     if (ask !== null) post(ask);
+  }
+
+  /**
+   * One of web's own pages is in the frame, which is the member's own origin: Escape closes the box from inside it,
+   * and focus, which a reloaded frame drops, goes to the page's first control or its heading.
+   */
+  function land(): void {
+    const page = frame?.contentDocument;
+    if (page == null) return;
+    page.addEventListener("keydown", (event) => event.key === "Escape" && close());
+    if (document.activeElement !== frame) return;
+    const target = page.querySelector<HTMLElement>("main button, main a[href]") ?? page.querySelector<HTMLElement>("h1");
+    if (target === null) return;
+    if (!target.matches("button, a[href]")) target.tabIndex = -1;
+    target.focus();
   }
 
   /** Back to a tab whose box is not counting (chat runs in another tab, or never opened): the server's count again. */
@@ -171,11 +195,20 @@
   });
 </script>
 
-<svelte:window onmessage={onMessage} />
+<svelte:window
+  onmessage={onMessage}
+  onkeydown={(event) => onWeb && shown && event.key === "Escape" && close()}
+/>
 <svelte:document onclick={messageLink} onsubmit={logOut} onvisibilitychange={visible} />
 
 {#if made}
   <div class="fixed z-20 {place(layout)}" hidden={!shown}>
+    {#if onWeb}
+      <!-- The page in the frame (the passkey step) has no way out of the box; this is outside it, so it works there. -->
+      <Button variant="ghost" size="icon-sm" class="absolute top-2 right-2 z-10 pointer-coarse:size-11" onclick={close}>
+        <Icon name="close" size={20} label={T.closeMessages} />
+      </Button>
+    {/if}
     <iframe
       bind:this={frame}
       onload={loaded}
