@@ -140,7 +140,9 @@ navigation; labels and keywords are searchable. Group prefixes (`/` or `>`) and 
 are not supported search syntax, and there are no nested command menus. For a member, any search also offers **Find
 people named …**, which opens Explore (`/explore`): every active member with an unset profile whose handle or display
 name holds the words, drawn from the AppView's index and showing only the profile's public name, avatar and
-description; with no words it lists the latest profile edits. After three letters and a pause the palette also
+description; with no words it lists the latest profile edits, 24 to a page with Previous and Next links. Explore is open to
+signed-out visitors too; for a member, people they blocked or muted are left out. It stays `noindex` and out of the
+sitemap, since it lists members who did not let search engines list their pages. After three letters and a pause the palette also
 lists the first people it finds, from that index. **Search the web for …** opens `/search`; typed words are sent to the
 web search only when the member picks it. A live suggestion that the gate refuses or redirects (a session that ended,
 an email not confirmed) shows a line in the palette and never leaves the page. Searching posts is coming soon; without script, the
@@ -175,9 +177,9 @@ or above it as a row of tabs on a phone, which scrolls sideways when it is wider
 who sees the profile and, below it, **Search and AI**: whether search engines may list the page and whether AI search
 may show it, with an optional search title and description (both switches off until the member turns them on). The two
 forms post to their own actions (`?/visibility`, `?/search`) and need no script. Search and AI is disabled, with the
-stored choices kept, while the page is not shown to everyone. **Appearance** picks dark, light or the device's own preference for this browser: the `__Host-theme` cookie, which the gate
-applies to every private page rendered for it. The app shell keeps its dark default when there is no valid saved
-preference; a page a shared cache may keep also stays dark without reading a cookie. **Security** lists
+stored choices kept, while the page is not shown to everyone. **Appearance** picks the device's own preference, light or dark for this browser: the `__Host-theme` cookie, which the gate
+applies to every private page rendered for it. With no valid saved preference the app follows the device, and a page a
+shared cache may keep follows the device without reading a cookie. **Security** lists
 the member's passkeys and security keys, and adds, renames and removes them. Adding one needs script, and a sign-in
 from within the last day; while it runs, the `__Host-passkey` cookie (Strict, five minutes) holds the registration
 backend started, so the authenticator's answer goes back to the same one. **Devices** lists the browsers the member is
@@ -225,7 +227,7 @@ does not remove existing results.
 
 See [Adding public page metadata](seo.md) for the route and content requirements.
 
-`/health` answers 200 with the service and commit while the server runs, and 503 once it is draining. SIGTERM stops
+`/health` answers 200 with only `{"status":"ok"}` while the server runs, and 503 once it is draining. SIGTERM stops
 new connections, lets requests in flight finish within the grace period, and exits 0.
 
 ## Signing in

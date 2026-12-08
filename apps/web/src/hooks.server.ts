@@ -30,7 +30,7 @@ import { policyOf } from "#lib/server/http/route-table.ts";
 import { config, requestNote, stylesheet } from "#lib/server/runtime.ts";
 import { cookieValue, dropCookie, putCookie, SITE_PATH } from "#lib/server/sign-in/cookies.ts";
 import { loginAttemptSigningKey, mintLoginAttempt, verifiedLoginAttempt } from "#lib/server/sign-in/login-attempt.ts";
-import { isTheme } from "#lib/theme.ts";
+import { themeOr } from "#lib/theme.ts";
 import { accessOf, accessWords } from "#lib/accessibility.ts";
 import { memberOf } from "#lib/server/sign-in/session.ts";
 import { AGREED_VERSIONS } from "#lib/legal/documents.ts";
@@ -143,9 +143,9 @@ const gate: Handle = async ({ event, resolve }) => {
  * Fills app.html's `%unset.theme%` (the html element's data-theme) and `%unset.scheme%` (the color-scheme meta) with the member's theme
  * (Settings › Appearance), and `%unset.access%` (data-access) with their accessibility choices (Settings › Accessibility), with SvelteKit's `transformPageChunk` (kit 3.2.0,
  * https://svelte.dev/docs/kit/hooks#Server-hooks-handle). Only a page that is private and varies on Cookie reads the
- * cookie (an `app` page, or one that reads the session; withGroupHeaders), so a page a shared cache may keep is always
- * dark. Only "dark", "light" or "system" reaches the HTML: a cookie that is missing, repeated or anything else means dark,
- * brand's default theme.
+ * cookie (an `app` page, or one that reads the session; withGroupHeaders), so a page a shared cache may keep always
+ * follows the device. Only "dark", "light" or "system" reaches the HTML: a cookie that is missing, repeated or anything
+ * else means system.
  */
 function themed(policy: RoutePolicy, { request, cookies }: RequestEvent): (input: { html: string }) => string {
   const personal = policy.group === "app" || policy.session !== undefined;
@@ -161,7 +161,7 @@ function themed(policy: RoutePolicy, { request, cookies }: RequestEvent): (input
   return ({ html }) => {
     // Actions run inside resolve. Read their updated cookie now, when Kit renders the document, not before them.
     const value = personal ? cookies.get("__Host-theme") : undefined;
-    const theme = isTheme(value) ? value : "dark";
+    const theme = themeOr(value);
     const scheme = theme === "system" ? "light dark" : theme;
     const access = accessWords(accessOf(personal ? cookies.get("__Host-access") : undefined)).join(" ");
     return html.replace("%unset.theme%", theme).replace("%unset.scheme%", scheme).replace("%unset.access%", access);

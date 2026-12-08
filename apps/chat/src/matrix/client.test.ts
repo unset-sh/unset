@@ -330,18 +330,26 @@ describe("setup and unlock states", () => {
     }
   });
 
-  test("with a vault, part of one, or a backup on the server, an interrupted setup is never offered a restart", async () => {
+  test("with a vault, part of one, or a backup on the server, an interrupted setup is offered only the lost-everything reset", async () => {
     for (const account of [
       { identity: true, holdsKeys: false, vault: false, crossSigned: false, backup: true },
       { identity: true, holdsKeys: false, vault: true, crossSigned: false, backup: false },
       // A default key without the rest of the vault or a backup.
       { identity: true, holdsKeys: false, vault: false, crossSigned: false, backup: false, defaultKey: true },
     ]) {
-      const states: ChatState[] = [];
-      const { client, calls } = standIn(account);
-      await openChat(session, { ...options(states), resetEnvelope: "envelope" }, () => client);
-      expect(states.at(-1)).toEqual({ kind: "interrupted" });
-      expect(calls.some((c) => c.name === "bootstrapCrossSigning")).toBe(false);
+      for (const box of [false, true]) {
+        const states: ChatState[] = [];
+        let hops = 0;
+        const { client, calls } = standIn(account);
+        const opened = options(states, { lost: () => void hops++ });
+        await openChat(session, { ...opened, box, resetEnvelope: "envelope" }, () => client);
+        const shown = states.at(-1);
+        expect(shown?.kind === "interrupted" && shown.restart).toBeUndefined();
+        // The box sends the member to a tab, where "Start over" hops for the erase-key ticket.
+        if (shown?.kind === "interrupted") shown.startOver?.();
+        expect(hops).toBe(box ? 0 : 1);
+        expect(calls.some((c) => c.name === "bootstrapCrossSigning")).toBe(false);
+      }
     }
   });
 

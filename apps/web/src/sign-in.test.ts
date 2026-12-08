@@ -107,6 +107,8 @@ const state = {
   emailCheck: undefined as { status: number; body: unknown } | undefined,
   /** Whether backend names no sign-up server, so `POST /auth/sign-up/atproto` answers sign_up_closed. */
   signUpClosed: false,
+  /** The query of each `GET /search/people`, as web sent it. */
+  peopleAsked: [] as string[],
 };
 
 const json = (status: number, body: unknown) => ({ status, body, type: "application/json" });
@@ -129,6 +131,11 @@ function answer(method: string, path: string, token: string | undefined, body: R
     if (state.signUpClosed) return problem(400, "sign_up_closed");
     state.started.push({ handle: "", nonce: body.nonce ?? "" });
     return json(200, { url: AUTHORIZE });
+  }
+  if (method === "GET" && path === "/search/people") {
+    const page = state.peopleAsked.at(-1)?.includes("cursor=2") ? 2 : 1;
+    const person = { did: page === 1 ? OTHER : DID, handle: page === 1 ? "bea.example.com" : "alice.example.com" };
+    return json(200, page === 1 ? { data: [person], cursor: "2" } : { data: [person] });
   }
   if (method === "POST" && path === "/auth/sign-in/atproto/callback") {
     if (new URLSearchParams(body.query).get("error") === "access_denied") return problem(400, "consent_denied");
@@ -239,8 +246,8 @@ function answer(method: string, path: string, token: string | undefined, body: R
   if (method === "GET" && path === "/me/inbox") {
     return state.notificationsMissing ? problem(404, "not_found") : json(200, { requests: [], notices: [] });
   }
-  if (method === "GET" && /^\/users\/did:[^/]+\/relationship$/.test(path)) {
-    return json(200, { follow: "none", friend: "none" });
+  if (method === "GET" && /^\/users\/did(?::|%3A)[^/]+\/relationship$/.test(path)) {
+    return json(200, { follow: "none", friend: "none", blocked: false, muted: false });
   }
   if (method === "GET" && path === "/me/page") return json(200, { visibility: state.visibility });
   const preferences = () => ({
@@ -386,6 +393,7 @@ beforeAll(async () => {
       const authorization = req.headers.authorization;
       const body = text === "" ? {} : (JSON.parse(text) as Record<string, string>);
       const path = new URL(req.url ?? "/", "http://backend").pathname;
+      if (path === "/search/people") state.peopleAsked.push(new URL(req.url ?? "/", "http://backend").search);
       state.calls.push({ path, authorization, cookie: req.headers.cookie, body });
       if (
         path === "/me/profile" &&
@@ -446,6 +454,7 @@ beforeEach(() => {
   state.legal = CURRENT_LEGAL;
   state.callbackResult = undefined;
   state.signUpClosed = false;
+  state.peopleAsked = [];
   state.expiresAt = new Date(Date.now() + 3 * 86_400_000).toISOString();
   state.broken = false;
   state.profileWriteBroken = false;
@@ -502,6 +511,33 @@ describe("public OAuth metadata", () => {
     expect(response.status).toBe(503);
     expect(response.headers.location).toBeUndefined();
     expect(response.headers["cache-control"]).toBe("no-store");
+  });
+});
+
+describe("explore", () => {
+  test("a_visitor_browses_people_page_by_page_without_a_session", async () => {
+    const browser = new Browser();
+    const first = await browser.call("/explore");
+    expect(first.status).toBe(200);
+    expect(first.body).toContain("@bea.example.com");
+    expect(first.body).toContain("browsing as a visitor");
+    expect(first.body).toMatch(/href="[^"]*explore\?page=2"[^>]*rel="next"|rel="next"[^>]*href="[^"]*explore\?page=2"/);
+    const second = await browser.call("/explore?page=2");
+    expect(second.status).toBe(200);
+    expect(second.body).toContain("@alice.example.com");
+    expect(second.body).not.toContain('rel="next"');
+    expect(state.peopleAsked).toEqual(["", "?cursor=2"]);
+    const asked = state.calls.filter((call) => call.path === "/search/people");
+    expect(asked.every((call) => call.authorization === undefined)).toBe(true);
+  });
+
+  test("a_member_browses_with_their_session_so_their_blocks_apply", async () => {
+    const browser = await signedIn();
+    const page = await browser.call("/explore?q=bea");
+    expect(page.status).toBe(200);
+    expect(page.body).not.toContain("browsing as a visitor");
+    expect(state.peopleAsked.at(-1)).toBe("?q=bea");
+    expect(state.calls.findLast((call) => call.path === "/search/people")?.authorization).toMatch(/^Bearer /);
   });
 });
 
@@ -1053,7 +1089,7 @@ describe("the app shell", () => {
 
   test("appearance_saves_the_theme_in_this_browser_and_every_page_wears_it", async () => {
     const browser = await signedIn();
-    expect((await browser.call("/settings/appearance")).body).toMatch(/id="theme-dark"[^>]*\schecked(?![\w:-])/);
+    expect((await browser.call("/settings/appearance")).body).toMatch(/id="theme-system"[^>]*\schecked(?![\w:-])/);
     const saved = await browser.call("/settings/appearance", { form: { theme: "light" } });
     expect(saved.status).toBe(200);
     expect(browser.jar.get("__Host-theme")).toBe("light");
@@ -1291,14 +1327,14 @@ describe("appearance POST responses", () => {
     }
   });
 
-  test("invalid_or_repeated_incoming_themes_fall_back_to_dark", async () => {
+  test("invalid_or_repeated_incoming_themes_fall_back_to_the_device", async () => {
     const browser = await signedIn();
     for (const cookie of ["blue", "%E0%A4%A", "light; __Host-theme=dark"]) {
       browser.jar.set("__Host-theme", cookie);
       const page = await browser.call("/settings/appearance");
       expect(page.status).toBe(200);
-      expect(page.body).toContain('data-theme="dark"');
-      expect(page.body).toMatch(/id="theme-dark"[^>]*\schecked(?![\w:-])/);
+      expect(page.body).toContain('data-theme="system"');
+      expect(page.body).toMatch(/id="theme-system"[^>]*\schecked(?![\w:-])/);
     }
   });
 
@@ -1319,13 +1355,13 @@ describe("appearance POST responses", () => {
     browser.jar.set("__Host-theme", "light; __Host-theme=system");
     const page = await browser.call("/legal/terms");
     expect(page.status).toBe(200);
-    expect(page.body).toContain('data-theme="dark"');
+    expect(page.body).toContain('data-theme="system"');
     expect(setCookies(page).some((cookie) => cookie.startsWith("__Host-theme="))).toBe(false);
   });
 
   test("the_welcome_page_keeps_its_appearance_choice_for_the_app", async () => {
     const browser = new Browser();
-    expect((await browser.call("/")).body).toContain('data-theme="dark"');
+    expect((await browser.call("/")).body).toContain('data-theme="system"');
     expect((await browser.call("/?/theme", { form: { theme: "light" } })).status).toBe(200);
     expect(browser.jar.get("__Host-theme")).toBe("light");
     expect((await browser.call("/")).body).toContain('data-theme="light"');
@@ -1854,6 +1890,23 @@ describe("chat", () => {
     // A visitor.
     state.restricted = false;
     expect((await new Browser().call(`/@${OTHER}`)).body).not.toContain("/dm/");
+  });
+
+  test("the_safety_menu_mutes_blocks_and_reports_with_no_script", async () => {
+    const browser = await signedIn();
+    const menu = (await browser.call(`/@${OTHER}`)).body;
+    expect(menu).toMatch(/popovertarget="[^"]+"/);
+    expect(menu).toContain('action="?/mute"');
+    expect(menu).toContain("?confirm=block");
+    expect(menu).toContain("?confirm=report");
+    expect(menu).not.toContain("Send report");
+    expect((await browser.call(`/@${OTHER}?confirm=block`)).body).toContain(`Block`);
+    const reportForm = (await browser.call(`/@${OTHER}?confirm=report`)).body;
+    expect(reportForm).toContain('action="?/report"');
+    expect(reportForm).toContain("Send report");
+    const refused = await browser.call(`/@${OTHER}?/report`, { form: new URLSearchParams([["did", OTHER]]) });
+    expect(refused.body).toContain("Choose what is wrong.");
+    expect(refused.body).toContain("Send report");
   });
 
   test("no_ticket_reaches_a_log_line", () => {

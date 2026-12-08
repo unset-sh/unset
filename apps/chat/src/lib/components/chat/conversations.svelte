@@ -45,6 +45,7 @@
     dock,
     box = null,
     blocks = null,
+    history = null,
     menu = $bindable(false),
   }: {
     conversations: Conversations;
@@ -57,6 +58,7 @@
     box?: { readonly layout: (layout: DockLayout) => void; readonly blocked: () => void } | null;
     /** unset.sh's Settings › Blocked and muted, where a block is lifted; null without unset.sh's origin. */
     blocks?: string | null;
+    history?: string | null;
     /** The recent-chat menu is open (box only): the shell's chat icon sets it, and choosing or dismissing clears it. */
     menu?: boolean;
   } = $props();
@@ -358,6 +360,7 @@
         {conversations}
         {names}
         {blocks}
+        {history}
         id={open}
         {drafts}
         onDeclined={closeWindow}
