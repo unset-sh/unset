@@ -5,6 +5,7 @@ http:
     web:
       entryPoints: [websecure]
       rule: Host(`staging.unset.sh`)
+      middlewares: [compress]
       service: web
       tls:
         certResolver: letsencrypt
@@ -40,11 +41,13 @@ http:
         customRequestHeaders:
           Cookie: ""
           Authorization: ""
+    compress:
+      compress: {}
     images-per-address:
       rateLimit:
         average: 600
         period: 1m
-        burst: 60
+        burst: 200
         sourceCriterion:
           ipStrategy:
             depth: 1
