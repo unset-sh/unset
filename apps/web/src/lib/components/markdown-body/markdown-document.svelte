@@ -17,7 +17,7 @@
      also styles lists, links, inline code and tables: Streamdown's shadcn theme classes live in node_modules, which Tailwind does not scan, so most of them
      never reach the CSS. The classes written here are the minimum a reader needs: link underlines, list markers and
      headings that stand out. -->
-<div data-prose>
+<div data-prose dir="auto">
   <Streamdown
     content={shown}
     static
