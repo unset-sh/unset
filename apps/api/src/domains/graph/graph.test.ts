@@ -88,6 +88,10 @@ function world(chatKeeps = true) {
     },
     isMember: async (did) => localMembers.has(did),
     tell: async (to, reason, about) => void told.push(`${reason} ${about} -> ${to}`),
+    untell: async (to, reason, about) => {
+      const at = told.indexOf(`${reason} ${about} -> ${to}`);
+      if (at >= 0) told.splice(at, 1);
+    },
     chat: async (me, other, on) => (chat.push(`${me} ${on ? "ignores" : "unignores"} ${other}`), chatKeeps),
     newKey: () => `k${key++}`,
     now: () => `2026-12-02T00:00:${String(clock++).padStart(2, "0")}Z`,
@@ -399,6 +403,18 @@ describe("telling the other member", () => {
     await graph.answer(B, A, "friend", true);
     await graph.inbox(A);
     expect(told).toEqual([`friend_request ${A} -> ${B}`, `friend_accepted ${B} -> ${A}`]);
+  });
+
+  test("a withdrawn friend request takes its pointer back; an ended friendship keeps the old ones", async () => {
+    const { graph, told } = world();
+    await graph.ask(A, B, "friend");
+    await graph.end(A, B, "friend");
+    expect(told).toEqual([]);
+    await graph.ask(C, B, "friend");
+    await graph.answer(B, C, "friend", true);
+    await graph.inbox(C);
+    await graph.end(C, B, "friend");
+    expect(told).toEqual([`friend_request ${C} -> ${B}`, `friend_accepted ${B} -> ${C}`]);
   });
 
   test("an unfriend, an unfollow or a removed follower is never announced", async () => {

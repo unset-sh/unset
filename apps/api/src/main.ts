@@ -531,6 +531,12 @@ const graph = createGraph({
       { reason, topic },
     );
   },
+  untell: async (to, reason, about) => {
+    const userId = await memberUser(to);
+    if (userId === null) return;
+    const verdict = await handles.verifyHandle(about);
+    await notificationStore.retract(userId, reason, verdict.status === "verified" ? [verdict.handle, about] : [about]);
+  },
   chat: (me, other, on) => chatBlocks.keep(me, other, on),
   newKey: newRecordKey,
   now: () => new Date().toISOString(),
