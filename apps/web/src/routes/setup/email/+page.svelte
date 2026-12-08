@@ -27,18 +27,18 @@
       ? "We couldn't check right now"
       : "Confirm your email"}
   description={form?.notice === "unavailable"
-    ? "Your sign-in server didn't answer. Your progress is saved."
-    : "Your sign-in server hasn't confirmed your email yet."}
+    ? "Your account provider didn't answer. Your progress is saved."
+    : "Your account provider hasn't confirmed your email yet."}
 >
   <p class="m-0">
-    Your sign-in server{#if host !== null}, {host},{/if} holds your account and your password. Look for the confirmation message
+    Your account provider{#if host !== null}, {host},{/if} holds your account and your password. Look for the confirmation message
     it sent you, or open your account there to send a new one.
   </p>
   <p class="m-0 text-sm text-muted-foreground">When it's confirmed, come back here and choose Check again.</p>
   <p class="m-0 text-sm text-muted-foreground">Unset doesn't send this email and never sees your address.</p>
   {#if form?.notice === "still_unconfirmed"}
     <Alert.Root role="status" tabindex={-1} {@attach focus}>
-      <Alert.Description>Your sign-in server still says your email isn't confirmed.</Alert.Description>
+      <Alert.Description>Your account provider still says your email isn't confirmed.</Alert.Description>
     </Alert.Root>
   {:else if form?.notice === "unavailable"}
     <Alert.Root variant="destructive" role="alert" tabindex={-1} {@attach focus}>

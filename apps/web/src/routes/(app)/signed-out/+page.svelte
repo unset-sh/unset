@@ -18,8 +18,8 @@
       {#if deleted}
         <Card.Title><h1 id="signed-out-title">Your unset.sh account was deleted</h1></Card.Title>
         <Card.Description>
-          unset.sh has deleted what it kept about you and can no longer reach your AT Protocol account. That account and
-          its records are still on your sign-in server, where you can delete them too.
+          unset.sh has deleted what it kept about you and can no longer use your account. Your main account and its
+          records are still with your account provider, where you can delete them too.
         </Card.Description>
       {:else}
         <Card.Title><h1 id="signed-out-title">You are signed out of Unset</h1></Card.Title>
