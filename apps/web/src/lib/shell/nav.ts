@@ -10,13 +10,12 @@
 // - Search: the palette opens (shadcn's Command on Bits UI) with pages and commands
 //   (#lib/shell/commands.ts), and for a member people (Explore) and the web through SearXNG; searching posts needs a
 //   server route with its policy and honest results, then the palette lists them.
-// - Saved, Your communities, Help (menu); New post, Share a link, Ask a question (Create): a real flow or page each,
+// - Saved, Help (menu); New post, Share a link, Ask a question (Create): a real flow or page each,
 //   with its route and policy; then its row becomes a link, with tests.
 // - Messages: with chat configured (CHAT_ORIGIN), the chat box (components/shell/chat-dock.svelte) from unset.cc,
 //   with its count, or a "!" until messages setup is ready; without script, a link to the chat page. Without chat,
 //   it says it is coming.
 // - Notifications: the inbox at /notifications. The bell's count and rows come from the layout load.
-// - Community (tab): a page with its route and policy; then the entry gets its `route`.
 import type { IconName } from "@unset-sh/ui/components/icon/index.js";
 import type { StaticRoute } from "#lib/static-route.ts";
 
@@ -89,14 +88,14 @@ export const SHELL_TEXT = {
 
 const TABS: readonly Destination[] = [
   { label: "Dashboard", icon: "tabler:layout-dashboard", route: "/(app)/home" },
-  { label: "Community", icon: "community" },
+  { label: "Community", icon: "community", route: "/(app)/communities" },
   { label: "Explore", icon: "explore", route: "/(app)/explore" },
 ];
 
 const VISITOR_MENU: readonly Destination[] = [{ label: "Help", icon: "help" }];
 const MEMBER_MENU: readonly Destination[] = [
   { label: "Saved", icon: "saved" },
-  { label: "Your communities", icon: "community" },
+  { label: "Your communities", icon: "community", route: "/(app)/communities" },
   { label: "Help", icon: "help" },
 ];
 

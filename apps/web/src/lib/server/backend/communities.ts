@@ -26,7 +26,33 @@ const READ = {
   communities_unavailable: "http.not_found",
 } as const satisfies Record<CodesOf<Api["communities"][":actor"]["get"]>, ErrorCode>;
 
-export function createCommunities(client: BackendClient): Pick<Accounts, "foundCommunity" | "community"> {
+const MEMBER = {
+  no_session: "login.session_ended",
+  session_ended: "login.session_ended",
+  scope_missing: "community.renew_sign_in",
+  forbidden: "community.members_hidden",
+  not_found: "http.not_found",
+  join_closed: "community.join_closed",
+  last_admin: "community.last_admin",
+  invalid_request: "http.not_found",
+  failed: "community.unreachable",
+  host_unreachable: "community.unreachable",
+  communities_unavailable: "community.unreachable",
+} as const satisfies Record<
+  | CodesOf<Api["me"]["communities"]["get"]>
+  | CodesOf<Api["me"]["communities"][":actor"]["get"]>
+  | CodesOf<Api["me"]["communities"][":actor"]["put"]>
+  | CodesOf<Api["me"]["communities"][":actor"]["delete"]>
+  | CodesOf<Api["communities"][":actor"]["members"]["get"]>,
+  ErrorCode
+>;
+
+type CommunityPort = Pick<
+  Accounts,
+  "foundCommunity" | "community" | "myCommunities" | "communityStanding" | "leaveCommunity" | "communityMembers"
+>;
+
+export function createCommunities(client: BackendClient): CommunityPort {
   const { api, as } = client;
   return {
     community: (actor, deadline) =>
@@ -40,6 +66,33 @@ export function createCommunities(client: BackendClient): Pick<Accounts, "foundC
         const result = await api.communities.post(community, as(token, deadline));
         if (result.error) return mapped(result.error, COMMUNITY);
         return { ok: true, did: result.data.did, handle: result.data.handle };
+      }),
+    myCommunities: (token, deadline) =>
+      call(async () => {
+        const result = await api.me.communities.get(as(token, deadline));
+        if (result.error) return mapped(result.error, MEMBER);
+        return { ok: true, communities: result.data.data };
+      }),
+    communityStanding: (token, actor, change, deadline) =>
+      call(async () => {
+        const route = api.me.communities({ actor });
+        const result =
+          change === "join" ? await route.put(undefined, as(token, deadline)) : await route.get(as(token, deadline));
+        if (result.error) return mapped(result.error, MEMBER);
+        const { did: _did, ...standing } = result.data;
+        return { ok: true, standing };
+      }),
+    leaveCommunity: (token, actor, deadline) =>
+      call(async () => {
+        const result = await api.me.communities({ actor }).delete(undefined, as(token, deadline));
+        if (result.error) return mapped(result.error, MEMBER);
+        return { ok: true };
+      }),
+    communityMembers: (token, actor, deadline) =>
+      call(async () => {
+        const result = await api.communities({ actor }).members.get(as(token, deadline));
+        if (result.error) return mapped(result.error, MEMBER);
+        return { ok: true, members: result.data.data };
       }),
   };
 }

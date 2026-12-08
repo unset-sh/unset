@@ -215,6 +215,13 @@ export function testDeps(
     report: unused("report"),
     found: unused("found"),
     communities: unused("communities"),
+    membership: {
+      communitiesOf: unused("membership.communitiesOf"),
+      standing: unused("membership.standing"),
+      join: unused("membership.join"),
+      leave: unused("membership.leave"),
+      members: unused("membership.members"),
+    },
     clearRecords: unused("clearRecords"),
     webOrigin: WEB_ORIGIN,
     members: { has: unused("members.has") },

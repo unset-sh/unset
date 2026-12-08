@@ -3,7 +3,8 @@
 // with its #atproto key (FOUNDER_ISSUERS). So for the signed-in member, unset
 //   1. asks their PDS for service auth to the host, for redeemAdmission and for provisionGroup,
 //   2. redeems its admission for them (org.atgrp.internal.redeemAdmission; a founder already is answered the same),
-//   3. calls org.atgrp.internal.provisionGroup as an OAuth client: the member's service auth names the founder, and
+//   3. calls org.atgrp.internal.provisionGroup, open to anyone who asks to join (the host's default is approval, and
+//      unset has no screen yet for admitting people), as an OAuth client: the member's service auth names the founder, and
 //      the body carries unset's client assertion with a DPoP proof, as at the host's token endpoint. The answer holds a
 //      token response for the new group, kept as the member's grant on it.
 // The DPoP proof and client assertion come from @atproto/oauth-client 0.9.8's own OAuthServerAgent (dpopFetch,
@@ -210,6 +211,7 @@ export function createGroupFounding(options: GroupFoundingOptions) {
         displayName: community.displayName,
         ...(community.description === undefined ? {} : { description: community.description }),
         scope: options.scope,
+        joinPolicy: "open",
       });
     } catch (error) {
       log.warn("community.found_failed", { phase: "provision", kind: error instanceof Error ? error.name : "unknown" });
