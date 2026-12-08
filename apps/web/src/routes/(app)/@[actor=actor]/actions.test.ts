@@ -74,4 +74,6 @@ test("a community's handle goes to its community page, and no member or communit
   });
   community.mockResolvedValue({ ok: false, code: "http.not_found" });
   expect(await visit("nobody.example.com")).toMatchObject({ status: 404 });
+  community.mockResolvedValue({ ok: false, code: "service.unavailable" });
+  expect(await visit("riders.c.unset.test")).toMatchObject({ status: 503 });
 });
