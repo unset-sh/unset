@@ -44,4 +44,6 @@ export const Refused = {
   404: Problem(404, ["not_found"]),
   503: Problem(503, ["authorization_unavailable"]),
 } as const;
+/** Removing a plugin whose stored values could not be deleted yet; removing it again retries. */
+export const RemoveUnavailable = Problem(503, ["authorization_unavailable", "plugin_data_unavailable"]);
 export const NotRequested = Problem(400, ["invalid_request", "not_requested"]);

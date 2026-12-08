@@ -21,5 +21,11 @@ test("a call's input is checked against its lexicon", () => {
     value: { a: 1 },
   });
   expect(parseInput("sh.unset.plugin.storage.write", { key: "k", value: "text" })).toBeNull();
+  expect(parseInput("sh.unset.plugin.storage.read", { key: "feed:at.cursor_1-2" })).toEqual({
+    key: "feed:at.cursor_1-2",
+  });
+  expect(parseInput("sh.unset.plugin.storage.read", { key: "a b" })).toBeNull();
+  expect(parseInput("sh.unset.plugin.storage.read", { key: "" })).toBeNull();
+  expect(parseInput("sh.unset.plugin.storage.write", { key: "../x", value: {} })).toBeNull();
   expect(parseInput("sh.unset.plugin.notify", { text: "x".repeat(141) })).toBeNull();
 });

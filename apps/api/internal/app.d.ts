@@ -7022,7 +7022,7 @@ declare function routes(): {
                             type: "about:blank";
                             title: "Service Unavailable";
                             status: 503;
-                            code: "authorization_unavailable";
+                            code: "authorization_unavailable" | "plugin_data_unavailable";
                         };
                     };
                     error: never;

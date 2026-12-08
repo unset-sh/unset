@@ -14,7 +14,10 @@ export const MAX_CALLS_IN_FLIGHT = 32;
 const CallBody = closed({ operation: t.String({ minLength: 1, maxLength: 64 }), input: t.Unknown() });
 const Result = t.Union([
   closed({ ok: t.Literal(true), value: t.Unknown() }),
-  closed({ ok: t.Literal(false), error: t.UnionEnum(["undeclared", "invalid", "denied", "not_found", "unavailable"]) }),
+  closed({
+    ok: t.Literal(false),
+    error: t.UnionEnum(["undeclared", "invalid", "denied", "not_found", "too_large", "unavailable"]),
+  }),
 ]);
 const BEARER = /^Bearer ([A-Za-z0-9_-]{43})$/;
 

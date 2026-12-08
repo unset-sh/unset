@@ -9,7 +9,17 @@ import { isServed, type Plugins } from "../../domains/plugins/index.ts";
 import { authz } from "../../server/authz.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
 import type { SessionsPort } from "../session/contracts.ts";
-import { InstallBody, InvokeBody, NotRequested, Outcome, PluginList, PluginParams, Refused, UiBody } from "./model.ts";
+import {
+  InstallBody,
+  InvokeBody,
+  NotRequested,
+  Outcome,
+  PluginList,
+  PluginParams,
+  Refused,
+  RemoveUnavailable,
+  UiBody,
+} from "./model.ts";
 
 export type PluginDeps = {
   readonly sessions: Pick<SessionsPort, "current">;
@@ -88,16 +98,18 @@ export function pluginRoutes({ sessions, authorizer, plugins }: PluginDeps) {
       {
         authz: manage,
         params: PluginParams,
-        response: { 204: t.Undefined(), 401: Refused[401], 403: Refused[403], 503: Refused[503], ...ALWAYS },
+        response: { 204: t.Undefined(), 401: Refused[401], 403: Refused[403], 503: RemoveUnavailable, ...ALWAYS },
         detail: {
           summary: "Remove a plugin",
-          description: "Deletes the installation and every grant it held. Removing one not installed is harmless.",
+          description:
+            "Deletes the installation, every grant it held and what the plugin stored for the caller. Removing one " +
+            "not installed is harmless, and retries a deletion that answered `plugin_data_unavailable`.",
           tags: ["plugins"],
         },
       },
       async ({ session, params, status }) => {
-        await plugins?.remove(session.did, params.name);
-        return status(204, undefined);
+        if (plugins === undefined || (await plugins.remove(session.did, params.name))) return status(204, undefined);
+        return status(503, problem(503, "plugin_data_unavailable"));
       },
     )
     .get(

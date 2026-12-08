@@ -3,6 +3,7 @@ import type { Manifest } from "@unset-sh/plugin-contract";
 import { type Did, parseDid } from "../identity/index.ts";
 import {
   MAX_CALLS,
+  MAX_DATA_BYTES,
   createPlugins,
   MAX_RUNS_PER_MEMBER,
   type InstallationState,
@@ -159,5 +160,126 @@ describe("a run token", () => {
     expect(await plugins.call(run.token, "sh.unset.plugin.profile.read", {})).toEqual(denied);
     run.end();
     await pending;
+  });
+});
+
+describe("storage", () => {
+  const notes = {
+    name: "notes",
+    operations: ["sh.unset.plugin.storage.read", "sh.unset.plugin.storage.write"],
+  } as unknown as Manifest;
+  const both = ["sh.unset.plugin.storage.read", "sh.unset.plugin.storage.write"] as InstallationState["operations"];
+  const setup = (options: { granted?: InstallationState["operations"]; data?: PluginPorts["data"]; fga?: string }) => {
+    const runs: { token: string; end: () => void }[] = [];
+    const removed: string[] = [];
+    const plugins = createPlugins({
+      catalog: { list: async () => [{ package: "p", manifest: notes, backend: "b", ui: "u" }] },
+      packages: { file: async () => "export default () => null;" },
+      store: {
+        list: async () => new Map(),
+        get: async () => ({ enabled: true, operations: options.granted ?? both }),
+        save: async () => {},
+        remove: async (_did, name) => void removed.push(name),
+      },
+      projection: { project: async () => {} },
+      runner: {
+        timeoutMs: 1_000,
+        run: (_plugin, _module, _input, token) =>
+          new Promise<RunOutcome>((done) => runs.push({ token, end: () => done({ ok: true, value: null }) })),
+      },
+      authorizer: { may: async () => (options.fga ?? "allow") as "allow", ready: async () => true },
+      core: { readProfile: async () => null },
+      ...(options.data === undefined ? {} : { data: options.data }),
+    });
+    const start = async (did: Did) => {
+      const pending = plugins.invoke(did, "notes", null);
+      await Bun.sleep(0);
+      const run = runs.at(-1);
+      if (run === undefined) throw new Error("no run");
+      return {
+        call: (operation: string, input: unknown) => plugins.call(run.token, operation, input),
+        end: async () => (run.end(), await pending),
+      };
+    };
+    return { plugins, start, removed };
+  };
+  const memory = () => {
+    const objects = new Map<string, Record<string, object>>();
+    const data: NonNullable<PluginPorts["data"]> = {
+      read: async (member, plugin) => objects.get(`${member}/${plugin}`) ?? {},
+      write: async (member, plugin, values) => {
+        if (Object.keys(values).length === 0) objects.delete(`${member}/${plugin}`);
+        else objects.set(`${member}/${plugin}`, { ...values });
+      },
+    };
+    return { objects, data };
+  };
+  const READ = "sh.unset.plugin.storage.read";
+  const WRITE = "sh.unset.plugin.storage.write";
+
+  test("a plugin reads back what it wrote for this member only, and removing it deletes the values", async () => {
+    const { objects, data } = memory();
+    const { plugins, start } = setup({ data });
+    const alice = await start(ALICE);
+    expect(await alice.call(READ, { key: "cursor" })).toEqual({ ok: true, value: { key: "cursor" } });
+    expect(await alice.call(WRITE, { key: "cursor", value: { at: 1 } })).toEqual({ ok: true, value: undefined });
+    expect(await alice.call(READ, { key: "cursor" })).toEqual({ ok: true, value: { key: "cursor", value: { at: 1 } } });
+    const bob = await start(BOB);
+    expect(await bob.call(READ, { key: "cursor" })).toEqual({ ok: true, value: { key: "cursor" } });
+    await Promise.all([alice.end(), bob.end()]);
+    expect(await plugins.remove(ALICE, "notes")).toBe(true);
+    expect(objects.size).toBe(0);
+  });
+
+  test("two writes at once both land", async () => {
+    const { objects, data } = memory();
+    const slow = { ...data, read: async (m: Did, p: string) => (await Bun.sleep(5), data.read(m, p)) };
+    const { start } = setup({ data: slow });
+    const run = await start(ALICE);
+    await Promise.all([run.call(WRITE, { key: "a", value: {} }), run.call(WRITE, { key: "b", value: {} })]);
+    expect(objects.get(`${ALICE}/notes`)).toEqual({ a: {}, b: {} });
+    await run.end();
+  });
+
+  test(`values past ${MAX_DATA_BYTES} bytes together are too_large, and nothing changes`, async () => {
+    const { objects, data } = memory();
+    const { start } = setup({ data });
+    const run = await start(ALICE);
+    const half = { text: "x".repeat(MAX_DATA_BYTES / 2) };
+    expect(await run.call(WRITE, { key: "a", value: half })).toEqual({ ok: true, value: undefined });
+    expect(await run.call(WRITE, { key: "b", value: half })).toEqual({ ok: false, error: "too_large" });
+    expect(Object.keys(objects.get(`${ALICE}/notes`) ?? {})).toEqual(["a"]);
+    await run.end();
+  });
+
+  test("refuses a bad key, an ungranted operation, a denied or unavailable check, and a store that is down", async () => {
+    const { data } = memory();
+    const bad = await setup({ data }).start(ALICE);
+    expect(await bad.call(READ, { key: "../x" })).toEqual({ ok: false, error: "invalid" });
+    expect(await bad.call(WRITE, { key: "k", value: "text" })).toEqual({ ok: false, error: "invalid" });
+    await bad.end();
+    const readOnly = await setup({ data, granted: [READ] as InstallationState["operations"] }).start(ALICE);
+    expect(await readOnly.call(WRITE, { key: "k", value: {} })).toEqual({ ok: false, error: "denied" });
+    await readOnly.end();
+    for (const [fga, error] of [
+      ["deny", "denied"],
+      ["unavailable", "unavailable"],
+    ] as const) {
+      const run = await setup({ data, fga }).start(ALICE);
+      expect(await run.call(READ, { key: "k" })).toEqual({ ok: false, error });
+      await run.end();
+    }
+    const fail = async () => {
+      throw new Error("down");
+    };
+    const down = setup({ data: { read: fail, write: fail } });
+    const run = await down.start(ALICE);
+    expect(await run.call(READ, { key: "k" })).toEqual({ ok: false, error: "unavailable" });
+    expect(await run.call(WRITE, { key: "k", value: {} })).toEqual({ ok: false, error: "unavailable" });
+    await run.end();
+    expect(await down.plugins.remove(ALICE, "notes")).toBe(false);
+    const none = await setup({}).start(ALICE);
+    expect(await none.call(READ, { key: "k" })).toEqual({ ok: false, error: "unavailable" });
+    await none.end();
   });
 });

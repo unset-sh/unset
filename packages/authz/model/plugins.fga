@@ -9,3 +9,7 @@ type installation
     define enabled: [member]
     define granted_profile_read: [member]
     define can_profile_read: granted_profile_read and enabled
+    define granted_storage_read: [member]
+    define can_storage_read: granted_storage_read and enabled
+    define granted_storage_write: [member]
+    define can_storage_write: granted_storage_write and enabled
