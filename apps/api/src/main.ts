@@ -24,6 +24,7 @@ import {
 } from "./adapters/atproto/pds/space-repo.ts";
 import { createAccountReports } from "./adapters/atproto/pds/report.ts";
 import { createGroupFounding } from "./adapters/atproto/group-host/provision.ts";
+import { createGroupGrantRevocation } from "./adapters/atproto/group-host/revoke.ts";
 import { createGroupGrantStores } from "./adapters/postgres/group-grants.ts";
 import { createSpaceReader } from "./adapters/atproto/space-reader.ts";
 import { createAudiencePages } from "./adapters/atproto/audience-pages.ts";
@@ -81,7 +82,7 @@ import { createOpenFgaAuthz } from "./adapters/openfga/index.ts";
 import { createPluginRunner } from "./adapters/plugin-runner/index.ts";
 import { createPackageStore, MAX_FILE as MAX_PACKAGE_FILE } from "./adapters/plugin-store/index.ts";
 import { createPluginCatalog } from "./adapters/plugin-store/catalog.ts";
-import { createPluginData } from "./adapters/plugin-data/index.ts";
+import { createPluginData, pluginDataPolicy } from "./adapters/plugin-data/index.ts";
 import { createPluginInstallations } from "./adapters/postgres/plugin-installations.ts";
 import { createPlugins, MAX_DATA_BYTES, NOTICES_PER_HOUR, PLUGIN_RUN_TIMEOUT_MS } from "./domains/plugins/index.ts";
 import { createPluginRuns } from "./adapters/valkey/plugin-runs.ts";
@@ -186,6 +187,7 @@ const {
   stateStore,
   signInLock,
   client,
+  clientFor,
   oauthClientMetadata,
   pdsCall,
 } = await createAtprotoRuntime(config, pool, lockPool, log).catch(exitOnConfigError);
@@ -249,6 +251,7 @@ const auth = createAuth({
         ...(plugins === undefined ? {} : { forgetPlugins: (did: Did) => plugins.forget(did) }),
         rows: createMemberRows(pool),
         endGrant: (did, signal) => grant.end(did, signal),
+        endGroupGrants: createGroupGrantRevocation({ grants: groupGrants, clientFor }),
         facts,
       },
       member,
@@ -722,7 +725,7 @@ const pluginData =
         endpoint: new URL(config.PLUGIN_STORE_URL).origin,
         accessKeyId: config.PLUGIN_DATA_ACCESS_KEY,
         secretAccessKey: config.PLUGIN_DATA_SECRET_KEY,
-        fetch: guardedFetch(guard, internalPolicy("plugin-data", [new URL(config.PLUGIN_STORE_URL).origin]), {
+        fetch: guardedFetch(guard, pluginDataPolicy(config.PLUGIN_STORE_URL), {
           timeoutMs: 5_000,
           maxBytes: 2 * MAX_DATA_BYTES,
         }),

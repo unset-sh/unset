@@ -39,6 +39,14 @@
           {/if}
         </div>
         <p class="text-sm">{plugin.description}</p>
+        {#if plugin.notAllowed.length > 0}
+          <Alert.Root>
+            <Alert.Description>
+              {`${plugin.title} asks for ${plugin.notAllowed.length} ${plugin.notAllowed.length === 1 ? "permission" : "permissions"} you have not allowed.`}
+              Tick what it may do and save.
+            </Alert.Description>
+          </Alert.Root>
+        {/if}
         <form method="POST" action="?/install" use:enhance={keepFocus} class="flex flex-col gap-3">
           <input type="hidden" name="name" value={plugin.name} />
           <Field.Set>

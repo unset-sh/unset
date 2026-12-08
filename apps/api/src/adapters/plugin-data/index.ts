@@ -5,11 +5,17 @@
 // s3.d.ts `method`); each request goes through the egress guard's fetch, held to the store's one origin.
 import { S3Client } from "bun";
 import type { PluginData } from "../../domains/plugins/index.ts";
-import type { Fetch } from "../egress/index.ts";
+import { internalPolicy, type Fetch, type Policy } from "../egress/index.ts";
 import type { Secret } from "@unset-sh/server-kit";
 
 export const DATA_BUCKET = "plugin-data";
 const PRESIGN_S = 60;
+
+/** The store's one origin; DELETE included, as `{}` and a plugin's removal delete the object. */
+export const pluginDataPolicy = (endpoint: string): Policy => ({
+  ...internalPolicy("plugin-data", [new URL(endpoint).origin]),
+  deletes: true,
+});
 
 const objectOf = (member: string, plugin: string) => `${plugin}/${encodeURIComponent(member)}.json`;
 

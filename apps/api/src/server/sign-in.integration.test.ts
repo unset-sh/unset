@@ -191,6 +191,7 @@ beforeAll(async () => {
           ).erase,
           rows: createMemberRows(backend),
           endGrant: (did, signal) => grant.end(did, signal),
+          endGroupGrants: async () => undefined,
           facts,
         },
         member,

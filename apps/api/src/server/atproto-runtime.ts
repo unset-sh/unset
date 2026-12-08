@@ -42,7 +42,11 @@ export async function createAtprotoRuntime(config: BackendConfig, pool: Pool, lo
   // The library reaches the token sets and its lock through the sign-in lock, so a sign-in replaces an account's token
   // set in place and a last sign-out cannot race it (sign-in-lock.ts).
   const signInLock = createSignInLock({ store: sessionStore, lock: createRequestLock({ pool: lockPool, log }) });
-  const { client, metadata: oauthClientMetadata } = await createOAuthClient({
+  const {
+    client,
+    clientFor,
+    metadata: oauthClientMetadata,
+  } = await createOAuthClient({
     redirectUri: oauthRedirectUri(config.WEB_ORIGIN),
     ...(config.ATPROTO_OAUTH_KEYSET ? { signingKeyset: config.ATPROTO_OAUTH_KEYSET } : {}),
     stateStore,
@@ -71,6 +75,7 @@ export async function createAtprotoRuntime(config: BackendConfig, pool: Pool, lo
     stateStore,
     signInLock,
     client,
+    clientFor,
     oauthClientMetadata,
     pdsCall,
   };

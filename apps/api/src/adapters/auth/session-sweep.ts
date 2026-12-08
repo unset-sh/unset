@@ -33,13 +33,18 @@ export function createSessionSweep(database: AuthDatabase, grant: Pick<Grant, "e
       )
       .limit(GRANTS_PER_RUN);
     let ended = 0;
+    const failed: unknown[] = [];
     for (const row of stale) {
       if (signal.aborted) break;
       const did = parseDid(row.did);
       if (did === null) continue;
       const remaining = () => db.$count(session, and(eq(session.did, did), gt(session.expiresAt, live)));
-      await grant.endIfLast(did, remaining, signal);
-      ended += 1;
+      try {
+        await grant.endIfLast(did, remaining, signal);
+        ended += 1;
+      } catch (error) {
+        failed.push(error); // its rows stay, so the next run finds it again
+      }
     }
     const withLive = alias(session, "live");
     const deleted = await db.delete(session).where(
@@ -53,6 +58,7 @@ export function createSessionSweep(database: AuthDatabase, grant: Pick<Grant, "e
         ),
       ),
     );
+    if (failed.length > 0) throw new AggregateError(failed, `${failed.length} grants not ended`);
     return ended + (deleted.rowCount ?? 0);
   };
 }
