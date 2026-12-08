@@ -64,6 +64,11 @@ const COOKIES = {
    */
   next: { name: "__Host-login_next", sameSite: "lax", maxAge: 600, shape: SITE_PATH },
   /**
+   * An agent's request a visitor was asked to sign in for (routes/connect): the authorization server's signed query,
+   * base64url, too long for `next`. Lax, so it survives the sign-in's redirects; ten minutes, like `next`.
+   */
+  agent: { name: "__Host-agent_request", sameSite: "lax", maxAge: 600, shape: /^[A-Za-z0-9_-]{1,3800}$/ },
+  /**
    * The avatar this browser last chose (/me/avatar): its picture's CID, or `none` for the generated one, so the top bar
    * draws it at once rather than the old one /avatars/<did> keeps for five minutes. Ten minutes outlasts that cache;
    * a change made on another device shows here once the cache runs out. Not secret: the CID is in the public profile.

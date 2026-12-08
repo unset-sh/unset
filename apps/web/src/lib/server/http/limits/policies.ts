@@ -29,6 +29,12 @@ export const policies = definePolicies({
   // The security page's other changes (passkeys, chat passkeys, signed-in browsers, the ways to confirm): the page
   // limits, and 30 at once and 30 a minute for one member, in their own bucket so they never spend the codes limit.
   security: [PAGE_IP, SITE_CEILING, { capacity: 30, refillPerSec: 30 / 60, scope: "did" }],
+  // An agent's protocol calls (agents/lane.ts): an MCP session sends a few calls a tool use. 120 at once and 2 a second
+  // for one address, under a site-wide ceiling apart from pages'. The API checks each call's token.
+  agents: [
+    { capacity: 120, refillPerSec: 2, scope: "ip" },
+    { capacity: 3_000, refillPerSec: 50, scope: "global" },
+  ],
   login: [{ capacity: 10, refillPerSec: 10 / 60, scope: "ip" }],
   // Minting a sign-in key (`loginKey`, socket mode only): half the sign-in ceiling's rate, as each sign-in is two steps.
   loginKey: [{ capacity: 300, refillPerSec: 5, scope: "global" }],

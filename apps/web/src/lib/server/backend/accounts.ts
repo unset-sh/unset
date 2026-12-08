@@ -3,6 +3,7 @@
 // cookie, so backend's Origin rule for cookies does not apply. Backend's problem codes become catalog codes
 // here, and a backend that cannot be reached or answers out of contract is `service.unavailable`.
 import type { Accounts } from "../accounts/index.ts";
+import { createAgents } from "./agents.ts";
 import { createCards } from "./cards.ts";
 import { createChat } from "./chat.ts";
 import { createCommunities } from "./communities.ts";
@@ -42,5 +43,6 @@ export function createBackendAccounts(options: {
     ...createChat(client),
     ...createSecurity(client),
     ...createPlugins(client),
+    ...createAgents(client),
   };
 }

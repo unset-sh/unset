@@ -22,6 +22,12 @@ server, configured in `apps/api/src/adapters/auth/better-auth.ts`.
 The API itself is never public. Web forwards these paths to it, and the API answers only the ones named in
 `apps/api/src/modules/agents/index.ts`; every other Better Auth path stays reachable through `auth.api` alone.
 
+In web, authorize and `/connect` are ordinary SvelteKit routes, as they read the member's session. The other
+protocol calls (`/mcp`, token, revoke and the metadata) carry no cookie, and a token request is a form post with no
+`Origin`, which SvelteKit's Origin check would refuse. `server.ts` hands exactly those paths to
+`apps/web/src/lib/server/agents/lane.ts`, outside SvelteKit: each path's methods, a 64 KiB body cap and the `agents`
+rate limit apply, cookies are dropped, and the rest goes to the API. Every page keeps SvelteKit's Origin check.
+
 ## Tools and permissions
 
 Each tool in `apps/api/src/modules/agents/tools.ts` names the one scope it needs. A token lists only the tools its

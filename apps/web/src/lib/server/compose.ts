@@ -2,18 +2,21 @@
 // rate limiter, health and the member's account over backend.
 // Built once by the `init` hook (hooks.server.ts), before server.ts listens.
 import type { Accounts } from "./accounts/index.ts";
+import { createAgentLane } from "./agents/lane.ts";
 import { createBackendAccounts } from "./backend/accounts.ts";
-import { createHealth, createRateLimiter } from "./http/index.ts";
+import { createAgentForwarder } from "./backend/agents.ts";
+import { createBackendClient } from "./backend/client.ts";
+import { createClientIpResolver, createHealth, createRateLimiter } from "./http/index.ts";
 import { ceilingsOf, createLimiter, type Limiter } from "./http/limits/shared-limit.ts";
 import { policiesFor } from "./http/limits/policies.ts";
 import { ROUTES } from "./http/route-table.ts";
 import { createLogger, type Logger } from "./log/index.ts";
-import { config, requestNote, sharedBuckets, shutdown } from "./runtime.ts";
+import { config, publishAgentLane, requestNote, sharedBuckets, shutdown } from "./runtime.ts";
 
 /** How often idle rate-limit buckets are swept. */
 const SWEEP_MS = 10_000;
-/** A store that stays down is logged at most this often. */
-const SHARED_DOWN_LOG_MS = 60_000;
+/** A warning that repeats (the store down, an untrusted peer) is logged at most this often. */
+const REPEAT_LOG_MS = 60_000;
 
 export type Services = {
   readonly log: Logger;
@@ -39,6 +42,7 @@ function build(): Services {
       onError: () => log.error("ratelimit.error", {}),
     });
   let downLoggedAt = Number.NEGATIVE_INFINITY;
+  let untrustedLoggedAt = Number.NEGATIVE_INFINITY;
   const rateKey = config.RATE_LIMIT_KEY;
   const limiter = createLimiter(table, {
     local: local(table),
@@ -47,7 +51,7 @@ function build(): Services {
       ? { shared: { buckets: sharedBuckets, key: Buffer.from(rateKey.reveal(), "utf8") } }
       : {}),
     onSharedDown: () => {
-      if (performance.now() - downLoggedAt < SHARED_DOWN_LOG_MS) return;
+      if (performance.now() - downLoggedAt < REPEAT_LOG_MS) return;
       downLoggedAt = performance.now();
       log.warn("ratelimit.shared_unavailable", {});
     },
@@ -68,7 +72,20 @@ function build(): Services {
   // config/web.ts holds all three files for an https backend and none for plain http (dev and test only).
   const { BACKEND_TLS_CERT: cert, BACKEND_TLS_KEY: key, BACKEND_TLS_CA: ca } = config;
   const tls = cert && key && ca ? { cert: cert.reveal(), key: key.reveal(), ca: ca.reveal() } : undefined;
-  const accounts = createBackendAccounts({ url: config.BACKEND_URL, requestId, ...(tls ? { tls } : {}) });
+  const backend = { url: config.BACKEND_URL, requestId, ...(tls ? { tls } : {}) };
+  const accounts = createBackendAccounts(backend);
+  publishAgentLane(
+    createAgentLane({
+      forward: createAgentForwarder(createBackendClient(backend)),
+      limiter,
+      clientIp: createClientIpResolver(config, () => {
+        if (performance.now() - untrustedLoggedAt < REPEAT_LOG_MS) return;
+        untrustedLoggedAt = performance.now();
+        log.warn("proxy.untrusted_peer", {});
+      }),
+      deadlineMs: config.REQUEST_DEADLINE_MS,
+    }),
+  );
   return { log, limiter, health, accounts };
 }
 
