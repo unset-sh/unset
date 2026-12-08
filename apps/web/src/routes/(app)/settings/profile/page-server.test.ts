@@ -42,4 +42,21 @@ describe("a profile save sends only the fields the member changed", () => {
       status: 400,
     });
   });
+
+  test("every field over its limit is named with the limit, not only the first", async () => {
+    const answer = await actions.default?.(
+      event({ displayName: "a".repeat(65), displayNameWas: "A", description: "b".repeat(257), descriptionWas: "B" }),
+    );
+    expect(answer).toMatchObject({
+      status: 400,
+      data: {
+        field: "displayName",
+        refused: {
+          displayName: "Display name is too long. Use up to 64 characters.",
+          description: "Description is too long. Use up to 256 characters.",
+        },
+      },
+    });
+    expect(edits()).toEqual([]);
+  });
 });

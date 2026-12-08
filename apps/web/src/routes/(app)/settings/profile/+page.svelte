@@ -21,8 +21,8 @@
   const showForm = $derived(data.profile !== null || form?.values !== undefined);
   /** The field a refused save was about, or null when the refusal is about the whole form. */
   const field = $derived(form?.field ?? null);
-  const nameError = $derived(field === "displayName" ? error : null);
-  const descriptionError = $derived(field === "description" ? error : null);
+  const nameError = $derived(form?.refused?.displayName ?? (field === "displayName" ? error : null));
+  const descriptionError = $derived(form?.refused?.description ?? (field === "description" ? error : null));
   const formError = $derived(field === null ? error : null);
   // A save reloads the page, which leaves focus on the document. Put it on what the save produced: the field it refused,
   // or the notice (Svelte attachments, svelte.dev/docs/svelte/@attach).
@@ -95,10 +95,10 @@
               type="text"
               value={form?.values?.displayName ?? data.profile?.displayName ?? ""}
               maxlength={PROFILE_LIMITS.displayName.units}
-              {@attach nameError !== null ? focus : undefined}
+              {@attach field === "displayName" ? focus : undefined}
               autocomplete="nickname"
               aria-invalid={nameError !== null ? true : undefined}
-              aria-describedby={nameError !== null ? "name-error" : "name-hint"}
+              aria-describedby={nameError !== null ? "name-hint name-error" : "name-hint"}
             />
             <Field.Description id="name-hint"
               >Up to {PROFILE_LIMITS.displayName.graphemes} characters. Leave it empty to show your handle instead.</Field.Description
@@ -112,10 +112,10 @@
               name="description"
               value={form?.values?.description ?? data.profile?.description ?? ""}
               maxlength={PROFILE_LIMITS.description.units}
-              {@attach descriptionError !== null ? focus : undefined}
+              {@attach field === "description" ? focus : undefined}
               rows={4}
               aria-invalid={descriptionError !== null ? true : undefined}
-              aria-describedby={descriptionError !== null ? "description-error" : "description-hint"}
+              aria-describedby={descriptionError !== null ? "description-hint description-error" : "description-hint"}
             />
             <Field.Description id="description-hint"
               >Up to {PROFILE_LIMITS.description.graphemes} characters. Line breaks are kept.</Field.Description

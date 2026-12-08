@@ -1,7 +1,7 @@
 // GET and POST /settings/profile: the member's DID, handle, display name and description, and a form to change them. Backend reads and
 // writes the member's own record on their PDS; a session that has ended sends the member to sign in again.
 import { fail } from "@sveltejs/kit";
-import { withinProfileLimit } from "#lib/profile-limits.ts";
+import { PROFILE_LIMITS, withinProfileLimit } from "#lib/profile-limits.ts";
 import { AppError, ERROR_CODES, messageOf } from "#lib/errors/index.ts";
 import type { ProfileEdit, ProfileField } from "#lib/server/accounts/index.ts";
 import { services } from "#lib/server/compose.ts";
@@ -23,6 +23,8 @@ export const load: PageServerLoad = async ({ request, locals, cookies }) => {
   }
 };
 
+const LABELS = { displayName: "Display name", description: "Description" } as const;
+
 export const actions: Actions = {
   default: async ({ request, locals, cookies }) => {
     const member = memberOf(locals);
@@ -36,21 +38,21 @@ export const actions: Actions = {
       if (value !== null) values[field] = value.replace(/\r\n?/g, "\n");
     }
     const edit: { -readonly [F in ProfileField]?: string } = {};
+    // Every field refused is named, with its limit, so the member can correct them all in one go.
+    const refused: { -readonly [F in ProfileField]?: string } = {};
     // Only what the member changed is sent: a field left out, or still the `<name>Was` it was rendered with, is left as
     // the record holds it, so a tab open while another saved cannot put back a value it did not touch.
     for (const field of fields) {
       if (!data.has(field)) continue;
       const value = values[field];
       if (value !== undefined && single(data, `${field}Was`) === value.trim()) continue;
-      if (value === undefined || !withinProfileLimit(field, value.trim())) {
-        return fail(400, {
-          error: messageOf(value === undefined ? "profile.invalid" : "profile.too_long"),
-          field,
-          values,
-        });
-      }
-      edit[field] = value.trim();
+      if (value === undefined) refused[field] = messageOf("profile.invalid");
+      else if (!withinProfileLimit(field, value.trim()))
+        refused[field] = `${LABELS[field]} is too long. Use up to ${PROFILE_LIMITS[field].graphemes} characters.`;
+      else edit[field] = value.trim();
     }
+    const first = fields.find((field) => refused[field] !== undefined);
+    if (first !== undefined) return fail(400, { error: refused[first], field: first, refused, values });
     if (Object.keys(edit).length === 0) {
       return fields.some((field) => data.has(field))
         ? { saved: true }
