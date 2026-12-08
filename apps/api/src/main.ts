@@ -24,6 +24,7 @@ import {
 } from "./adapters/atproto/pds/space-repo.ts";
 import { createAccountReports } from "./adapters/atproto/pds/report.ts";
 import { createGroupFounding } from "./adapters/atproto/group-host/provision.ts";
+import { createGroupGrantRevocation } from "./adapters/atproto/group-host/revoke.ts";
 import { createGroupGrantStores } from "./adapters/postgres/group-grants.ts";
 import { createSpaceReader } from "./adapters/atproto/space-reader.ts";
 import { createAudiencePages } from "./adapters/atproto/audience-pages.ts";
@@ -81,7 +82,7 @@ import { createOpenFgaAuthz } from "./adapters/openfga/index.ts";
 import { createPluginRunner } from "./adapters/plugin-runner/index.ts";
 import { createPackageStore, MAX_FILE as MAX_PACKAGE_FILE } from "./adapters/plugin-store/index.ts";
 import { createPluginCatalog } from "./adapters/plugin-store/catalog.ts";
-import { createPluginData } from "./adapters/plugin-data/index.ts";
+import { createPluginData, pluginDataPolicy } from "./adapters/plugin-data/index.ts";
 import { createPluginInstallations } from "./adapters/postgres/plugin-installations.ts";
 import { createPlugins, MAX_DATA_BYTES, NOTICES_PER_HOUR, PLUGIN_RUN_TIMEOUT_MS } from "./domains/plugins/index.ts";
 import { createPluginRuns } from "./adapters/valkey/plugin-runs.ts";
@@ -186,6 +187,7 @@ const {
   stateStore,
   signInLock,
   client,
+  clientFor,
   oauthClientMetadata,
   pdsCall,
 } = await createAtprotoRuntime(config, pool, lockPool, log).catch(exitOnConfigError);
@@ -206,6 +208,7 @@ const foundCommunity =
         scope: GROUP_SCOPE,
         saveGrant: (member, group, session) => groupGrants.forMember(member).set(group, savedSession(session)),
         fetch: libraryFetch(guard),
+        log,
       });
 const grant = createGrant({
   client,
@@ -245,8 +248,10 @@ const auth = createAuth({
         chatAccounts,
         eraseChat: chatLifecycle?.erase,
         chatUnconfigured: () => log.warn("account.erase_chat_unconfigured", {}),
+        ...(plugins === undefined ? {} : { forgetPlugins: (did: Did) => plugins.forget(did) }),
         rows: createMemberRows(pool),
         endGrant: (did, signal) => grant.end(did, signal),
+        endGroupGrants: createGroupGrantRevocation({ grants: groupGrants, clientFor }),
         facts,
       },
       member,
@@ -720,7 +725,7 @@ const pluginData =
         endpoint: new URL(config.PLUGIN_STORE_URL).origin,
         accessKeyId: config.PLUGIN_DATA_ACCESS_KEY,
         secretAccessKey: config.PLUGIN_DATA_SECRET_KEY,
-        fetch: guardedFetch(guard, internalPolicy("plugin-data", [new URL(config.PLUGIN_STORE_URL).origin]), {
+        fetch: guardedFetch(guard, pluginDataPolicy(config.PLUGIN_STORE_URL), {
           timeoutMs: 5_000,
           maxBytes: 2 * MAX_DATA_BYTES,
         }),
@@ -751,20 +756,23 @@ const plugins =
               ...(handle === "handle.invalid" ? {} : { handle }),
             };
           },
-          // Under the plugin's title, counted against NOTICES_PER_HOUR from the inbox itself.
+          // Under the plugin's title, limited to NOTICES_PER_HOUR counted from the inbox itself.
           notify: async (member, title, text) => {
             const userId = await memberUser(member);
             if (userId === null) return "no_inbox";
             let topic = title;
             while (topic.length > 64) topic = `${[...topic].slice(0, -2).join("")}…`;
-            if ((await notificationStore.countRecent(userId, "plugin", topic, 1)) >= NOTICES_PER_HOUR)
-              return "rate_limited";
+            let inserted = false;
             const sent = await notify(
-              { insert: (notification) => notificationStore.insert(userId, notification, undefined) },
+              {
+                insert: async (notification) => {
+                  inserted = await notificationStore.insertUnder(userId, notification, NOTICES_PER_HOUR, 1);
+                },
+              },
               { reason: "plugin", topic, text },
             );
             if (!sent.ok) throw new Error("plugin notice refused");
-            return "sent";
+            return inserted ? "sent" : "rate_limited";
           },
         },
       });

@@ -14,7 +14,7 @@ type Main = {
   $type?: 'sh.unset.plugin.event.hourly'
 
   /**
-   * The start of the hour this run is for. Core runs a plugin at most once for each hour, at some point within it.
+   * The start of the hour this run is for. Core raises it once for each hour, at some point within it; a run that did not finish may be retried, so the same hour can arrive more than once.
    */
   at: l.DatetimeString
 }

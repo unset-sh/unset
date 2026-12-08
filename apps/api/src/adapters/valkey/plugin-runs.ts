@@ -13,6 +13,31 @@ import {
 import { parseDid } from "../../domains/identity/index.ts";
 import { clientOf, type ValkeyOptions } from "./client.ts";
 
+// Counts the member's run in and gives its TTL in one step, so no crash between them leaves a count that never expires.
+const TAKE = `
+local taken = redis.call("INCR", KEYS[1])
+redis.call("PEXPIRE", KEYS[1], ARGV[1])
+if taken > tonumber(ARGV[2]) then
+  redis.call("DECR", KEYS[1])
+  return 0
+end
+return 1`;
+
+// Counts a call against its run's grant in one step. A missing grant counts nothing, so no counter is made without one;
+// a counter made here (its first write was lost) takes the grant's expiry, so none outlives its run.
+const SPEND = `
+local grant = redis.call("GET", KEYS[1])
+if not grant then
+  redis.call("DEL", KEYS[2])
+  return false
+end
+local calls = redis.call("INCR", KEYS[2])
+if redis.call("PTTL", KEYS[2]) < 0 then
+  local left = redis.call("PTTL", KEYS[1])
+  if left > 0 then redis.call("PEXPIRE", KEYS[2], left) else redis.call("PEXPIRE", KEYS[2], 1) end
+end
+return {grant, calls}`;
+
 const hashOf = (token: string) => new Bun.CryptoHasher("sha256").update(token).digest("hex");
 
 const grantOf = (text: string | null, now: number): RunGrant | null => {
@@ -42,9 +67,11 @@ export function createPluginRuns(
       },
       async spend(token) {
         const hash = hashOf(token);
-        const calls = Number(await client.send("INCR", [callsKey(hash)]));
-        const grant = grantOf(await client.get(grantKey(hash)), now());
-        if (grant !== null && calls <= MAX_CALLS) return grant;
+        const found = (await client.send("EVAL", [SPEND, "2", grantKey(hash), callsKey(hash)])) as
+          [string, number] | null;
+        if (found === null) return null;
+        const grant = grantOf(found[0], now());
+        if (grant !== null && Number(found[1]) <= MAX_CALLS) return grant;
         await client.send("DEL", [grantKey(hash), callsKey(hash)]);
         return null;
       },
@@ -55,12 +82,14 @@ export function createPluginRuns(
     },
     slots: {
       async take(member, ttlMs) {
-        const key = placesKey(member);
-        const taken = Number(await client.send("INCR", [key]));
-        await client.send("PEXPIRE", [key, String(ttlMs)]);
-        if (taken <= MAX_RUNS_PER_MEMBER) return true;
-        await client.send("DECR", [key]);
-        return false;
+        const took = await client.send("EVAL", [
+          TAKE,
+          "1",
+          placesKey(member),
+          String(ttlMs),
+          String(MAX_RUNS_PER_MEMBER),
+        ]);
+        return Number(took) === 1;
       },
       async give(member) {
         const key = placesKey(member);

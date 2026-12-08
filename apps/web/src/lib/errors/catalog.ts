@@ -85,6 +85,7 @@ export const ERROR_CODES = {
   "community.not_allowed": { status: 403, public: true },
   "community.sign_in_again": { status: 403, public: true },
   "community.unavailable": { status: 503, public: true },
+  "community.incomplete": { status: 503, public: true },
   // Passkeys and security keys (Settings › Security).
   "security.sign_in_again": { status: 403, public: true },
   "security.expired": { status: 400, public: true },
@@ -125,6 +126,7 @@ export const ERROR_CODES = {
   "plugins.not_requested": { status: 400, public: true },
   "plugins.forbidden": { status: 403, public: true },
   "plugins.unavailable": { status: 503, public: true },
+  "plugins.not_removed": { status: 503, public: true },
   // Deleting the unset.sh account (Settings › Account).
   "account.confirm_mismatch": { status: 400, public: true },
   "account.sign_in_again": { status: 403, public: true },

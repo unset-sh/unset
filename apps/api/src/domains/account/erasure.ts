@@ -3,8 +3,8 @@
 // sign-in server; unset.sh never deletes them.
 //
 // No step spans the systems, so each step is safe to repeat and an erasure that fails part-way is run again from the
-// start. The order keeps that retry open as long as possible: chat and the application rows first, which leave the
-// session and its permission in place; then the AT Protocol grant, whose token set takes every session of the member
+// start. The order keeps that retry open as long as possible: chat, what plugins stored and the application rows
+// first, which leave the session and its permission in place; then the AT Protocol grant, whose token set takes every session of the member
 // with it (migration 0006); the authorization facts last. Better Auth deletes the user, accounts and passkeys after
 // this returns (adapters/auth/better-auth.ts `beforeDelete`). When the grant or the facts step fails, the member is
 // signed out or refused; signing in again records them anew (atproto-plugin.ts `atprotoCallback`) and the next try
@@ -34,14 +34,24 @@ export type ErasurePorts = {
   readonly eraseChat: ChatAccountLifecycle["erase"] | undefined;
   /** Told when a chat row that is not pending goes without the lifecycle, chat not being configured. */
   readonly chatUnconfigured?: () => void;
+  /**
+   * Deletes what every plugin stored for the member (domains/plugins `forget`). Undefined where plugins are not
+   * configured, so none can have stored anything.
+   */
+  readonly forgetPlugins?: (did: Did) => Promise<void>;
   readonly rows: MemberRows;
   /** Revokes the AT Protocol grant and deletes its token set (adapters/atproto/oauth/grant.ts `end`). */
   readonly endGrant: (did: Did, deadline: AbortSignal) => Promise<void>;
+  /**
+   * Revokes unset's grants on communities that came through the member, at each group's host, and deletes them
+   * (adapters/atproto/group-host/revoke.ts). The groups stay theirs: only unset's access through them ends.
+   */
+  readonly endGroupGrants: (did: Did) => Promise<void>;
   readonly facts: Pick<AuthzFacts, "forgetMember">;
 };
 
 /** The step that did not finish. Nothing after it ran; everything before it is done and safe to repeat. */
-export type ErasureStep = "chat" | "rows" | "grant" | "facts";
+export type ErasureStep = "chat" | "groups" | "plugins" | "rows" | "grant" | "facts";
 
 export class ErasureIncomplete extends Error {
   override readonly name = "ErasureIncomplete";
@@ -75,6 +85,10 @@ export async function eraseMember(ports: ErasurePorts, member: ErasedMember, dea
       if (ports.eraseChat === undefined) return void ports.chatUnconfigured?.();
       if (!(await ports.eraseChat(member.did))) throw new ErasureIncomplete("chat");
     });
+    await step("groups", () => ports.endGroupGrants(member.did));
+    // Before the rows, whose installations a plugin's run needs: a run that wrote after this pass finds none in the next.
+    const forgetPlugins = ports.forgetPlugins;
+    if (forgetPlugins !== undefined) await step("plugins", () => forgetPlugins(member.did));
     await step("rows", () => ports.rows.forget(member));
   };
   await chatAndRows();

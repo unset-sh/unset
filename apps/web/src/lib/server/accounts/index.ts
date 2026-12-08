@@ -292,6 +292,16 @@ export type Plugin = {
   readonly ui: string;
   readonly installation?: { readonly enabled: boolean; readonly operations: readonly string[] };
 };
+
+/**
+ * What an installed plugin asks for that the member has not allowed: a permission they left unticked, or one a newer
+ * version added since they saved. Each stays refused until they allow it. Empty for a plugin not installed.
+ */
+export const notAllowed = (plugin: Plugin): readonly string[] =>
+  plugin.installation === undefined
+    ? []
+    : plugin.operations.filter((op) => !plugin.installation?.operations.includes(op.id)).map((op) => op.consent);
+
 /** A plugin backend's answer, or why it did not finish. */
 export type PluginOutcome =
   { readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly error: string };

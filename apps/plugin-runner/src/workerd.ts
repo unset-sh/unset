@@ -9,7 +9,12 @@
 // and the next run starts a new one. Other plugins never share it.
 //
 // workerd talks to this process over unix sockets in a private directory: the host worker listens on one, and calls
-// back on another, which answers only a run id this process issued.
+// back on another, which answers only a run id this process issued. Socket names are short, since a unix socket's
+// path is limited (104 bytes on macOS, whose temporary directory is long).
+//
+// workerd's output can carry what a plugin logged about a member, so it is dropped, except that a process that never
+// started reports why. With `debug`, for a developer's own machine, a failed run's error and everything workerd prints,
+// the plugins' console output included, go to the report.
 import { writeFileSync } from "node:fs";
 import { chmod, copyFile, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -31,6 +36,12 @@ export type WorkerdSettings = {
    * starts the binary as a child, so killing the shim would leave a spinning plugin running.
    */
   readonly binary?: string;
+  /** Reports each failed run's error and workerd's output, console logs included. Never with members' data. */
+  readonly debug?: boolean;
+  /** Where reports go: standard error by default. */
+  readonly report?: (line: string) => void;
+  /** The parent of the runner's private directory: the system's temporary directory by default. */
+  readonly tmp?: string;
 };
 
 export type WorkerdRunRequest = {
@@ -53,7 +64,11 @@ type PluginProcess = {
   readonly runs: Set<(outcome: RunOutcome) => void>;
 };
 
-const config = (hostSocket: string, callbackSocket: string) => `using Workerd = import "/workerd/workerd.capnp";
+const config = (
+  hostSocket: string,
+  callbackSocket: string,
+  debug: boolean,
+) => `using Workerd = import "/workerd/workerd.capnp";
 const config :Workerd.Config = (
   services = [
     (name = "host", worker = .host),
@@ -64,20 +79,27 @@ const config :Workerd.Config = (
 const host :Workerd.Worker = (
   modules = [(name = "host.js", esModule = embed "host.js")],
   compatibilityDate = "2026-11-01",
-  bindings = [(name = "LOADER", workerLoader = ()), (name = "RUNNER", service = "runner")],
+  bindings = [
+    (name = "LOADER", workerLoader = ()),
+    (name = "RUNNER", service = "runner"),
+    (name = "DEBUG", json = "${debug}"),
+  ],
   globalOutbound = "runner",
 );
 `;
 
 export async function createWorkerdRunner(settings: WorkerdSettings = {}) {
   const binary = settings.binary ?? workerdBinary;
-  const dir = await mkdtemp(join(tmpdir(), "unset-workerd-"));
+  const debug = settings.debug ?? false;
+  const report = settings.report ?? ((line: string) => process.stderr.write(`${line}\n`));
+  const dir = await mkdtemp(join(settings.tmp ?? tmpdir(), "unset-workerd-"));
   await chmod(dir, 0o700);
   await copyFile(join(HERE, "host.js"), join(dir, "host.js"));
 
   /** Each run's call handler, by the run id this process gave it. */
   const pending = new Map<string, (operation: unknown, input: unknown) => Promise<unknown>>();
-  const callbackSocket = join(dir, "runner.sock");
+  const callbackSocket = join(dir, "r.sock");
+  let started = 0;
   const callbacks = Bun.serve({
     unix: callbackSocket,
     async fetch(request) {
@@ -93,15 +115,23 @@ export async function createWorkerdRunner(settings: WorkerdSettings = {}) {
 
   // Synchronous up to the spawn, so two first runs of one plugin at once start one process.
   const start = (plugin: string): PluginProcess => {
-    const id = crypto.randomUUID();
-    const socket = join(dir, `${id}.sock`);
-    const file = join(dir, `${id}.capnp`);
-    writeFileSync(file, config(socket, callbackSocket));
+    started += 1;
+    const socket = join(dir, `${started}.sock`);
+    const file = join(dir, `${started}.capnp`);
+    writeFileSync(file, config(socket, callbackSocket, debug));
     const child = Bun.spawn([binary, "serve", file, "--experimental"], {
       stdin: "ignore",
-      stdout: "ignore",
-      stderr: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
     });
+    const output = { tail: "" };
+    for (const stream of [child.stdout, child.stderr])
+      void (async () => {
+        for await (const chunk of stream.pipeThrough(new TextDecoderStream())) {
+          if (debug) for (const line of chunk.split("\n")) if (line !== "") report(`plugin ${plugin}: ${line}`);
+          output.tail = (output.tail + chunk).slice(-2_000);
+        }
+      })();
     const runs = new Set<(outcome: RunOutcome) => void>();
     void child.exited.then(() => {
       if (processes.get(plugin)?.child === child) processes.delete(plugin);
@@ -119,6 +149,8 @@ export async function createWorkerdRunner(settings: WorkerdSettings = {}) {
         await Bun.sleep(5);
       }
       child.kill("SIGKILL");
+      await child.exited;
+      report(`workerd did not start for plugin ${plugin}: ${output.tail.trim() || `exit ${child.exitCode}`}`);
       throw new Error("workerd did not start");
     })();
     return { child, socket, ready, runs };
@@ -174,9 +206,12 @@ export async function createWorkerdRunner(settings: WorkerdSettings = {}) {
       } as RequestInit);
       const text = await answer.text();
       if (text.length > MAX_ANSWER) return { ok: false, error: "protocol" };
-      const message = JSON.parse(text) as { type?: unknown; value?: unknown };
+      const message = JSON.parse(text) as { type?: unknown; value?: unknown; detail?: unknown };
       if (message.type === "done") return { ok: true, value: message.value };
-      if (message.type === "failed") return { ok: false, error: "failed" };
+      if (message.type === "failed") {
+        if (debug) report(`plugin ${request.plugin} failed: ${String(message.detail)}`);
+        return { ok: false, error: "failed" };
+      }
       return { ok: false, error: "protocol" };
     };
     try {

@@ -9,7 +9,16 @@ export type NewCommunity = {
 };
 
 export type FoundFailure =
-  "handle_taken" | "not_allowed" | "scope_missing" | "session_ended" | "host_unreachable" | "invalid";
+  | "handle_taken"
+  | "not_allowed"
+  | "scope_missing"
+  | "session_ended"
+  | "host_unreachable"
+  | "invalid"
+  /** The host answered in a way unset could not use. */
+  | "failed"
+  /** The group exists with the member as its founder, but unset's grant on it could not be kept. */
+  | "incomplete";
 
 export type FoundOutcome =
   | { readonly ok: true; readonly did: Did; readonly handle: string }

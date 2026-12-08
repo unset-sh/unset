@@ -90,7 +90,7 @@ Unset is early. The repository holds a working first slice:
 - **Account security:** register, list, rename and remove passkeys; list signed-in browser sessions and revoke
   another session. Passkeys do not yet replace AT Protocol sign-in.
 - **The app shell**, appearance settings and a keyboard command palette for navigation, theme changes and sign-out.
-  Content and web search are not built yet.
+  Search over members (Explore) and the web (SearXNG) is built; post search is not.
 - **Authorisation** through OpenFGA: every check goes through `may()` in `packages/authz`, which refuses when
   OpenFGA cannot answer.
 - **The `sh.unset.*` lexicons** for profiles, pages, cards and profile blocks, not yet published to the network.
@@ -102,18 +102,20 @@ Everything else in [The vision](#the-vision) is not built yet.
 
 One Bun workspace: apps under `apps/`, the packages they share under `packages/`.
 
-| Folder               | What it owns                                                                                           |
-| -------------------- | ------------------------------------------------------------------------------------------------------ |
-| `apps/web`           | The SvelteKit application: routes, server rendering, screens, web sessions and the web image           |
-| `apps/api`           | Product operations, the internal API (Elysia), domain rules, database migrations and the server image  |
-| `packages/authz`     | Who may do what: the OpenFGA model and the `may()` port the apps ask                                   |
-| `packages/card-grid` | The card board's columns and each kind of card's size limits, which web draws and the API enforces     |
-| `packages/db`        | The `app` schema's tables and the Drizzle helpers the apps query Postgres with                         |
-| `packages/lex`       | The `sh.unset.*` schemas and the code generated from them                                              |
-| `packages/brand`     | The visual contract, CSS tokens, fonts, mark and icons. The old repository still publishes the package |
-| `packages/rendering` | Preview images drawn from supplied data. The old repository still publishes the package                |
-| `packages/ui`        | The shadcn-svelte components web and chat import, copied from brand's gallery and pinned by hash       |
-| `deploy`             | How the stack runs: one folder per service, one per environment (org-0023)                             |
+| Folder                                                    | What it owns                                                                                           |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `apps/web`                                                | The SvelteKit application: routes, server rendering, screens, web sessions and the web image           |
+| `apps/api`                                                | Product operations, the internal API (Elysia), domain rules, database migrations and the server image  |
+| `apps/chat`, `apps/chat-door`, `apps/chat-server-policy`  | Chat page, its sign-in door on unset.cc and the Synapse policy module                                  |
+| `apps/image-worker`, `apps/indexer`, `apps/plugin-runner` | Picture conversion, the AppView index fed by Tap and the plugin isolate runner                         |
+| `packages/authz`                                          | Who may do what: the OpenFGA model and the `may()` port the apps ask                                   |
+| `packages/card-grid`                                      | The card board's columns and each kind of card's size limits, which web draws and the API enforces     |
+| `packages/db`                                             | The `app` schema's tables and the Drizzle helpers the apps query Postgres with                         |
+| `packages/lex`                                            | The `sh.unset.*` schemas and the code generated from them                                              |
+| `packages/brand`                                          | The visual contract, CSS tokens, fonts, mark and icons. The old repository still publishes the package |
+| `packages/rendering`                                      | Preview images drawn from supplied data. The old repository still publishes the package                |
+| `packages/ui`                                             | The shadcn-svelte components web and chat import, copied from brand's gallery and pinned by hash       |
+| `deploy`                                                  | How the stack runs: one folder per service, one per environment (org-0023)                             |
 
 `apps/web` calls `apps/api` over the internal API and never imports its database or domain code; the browser
 never calls the API directly.
@@ -133,21 +135,33 @@ until Alex archives them.
 
 ## Working here
 
+Needs Bun 1.4.5 exactly (`.bun-version`; CI refuses any other), Docker Compose 2.20 or later, Python 3 (the root check
+runs two Python scripts) and, for Claude Code's prompt hook, Node 22.18 or later.
+
 ```sh
 bun install
 docker compose up -d           # a local OpenFGA, Postgres and Valkey for the tests
 bun run check
 ```
 
+To run the product itself, not just its tests, follow [deploy/README.md](deploy/README.md).
+
 `bun run check` runs `bun fmt --check`, ESLint, the boundary rules, the dependency advisory check, each
-workspace's type check, `bun test` from the root, the agent-kit copy check, `bun scripts/verify-agent-assets.ts` and
-`python3 .agents/tools/export-clients.py --check`. CI runs those checks by folder. A pull request always runs the root
+workspace's type check, `bun test` from the root (it skips `apps/web`, which has its own Vitest suite, and the chat
+tests below), the agent-kit copy check, `bun scripts/verify-agent-assets.ts`, `python3 .agents/tools/export-clients.py --check`
+and `python3 deploy/environments/staging/generate-coolify.py --check`. CI runs those checks by folder. A pull request always runs the root
 checks, and a workspace's own check and tests when that folder or a folder it depends on changed. A push to
 `staging` or `main` runs every workspace.
 
 Tests that need Postgres, OpenFGA or Valkey fail, rather than skip, when it is absent. From the repository root,
 after `docker compose up -d`: `PGHOST=127.0.0.1`, `PGUSER=postgres`, `PGPASSWORD=local-only`,
-`VALKEY_URL=redis://127.0.0.1:6379`, `VALKEY_PASSWORD=local-only-valkey-password-for-tests`.
+`VALKEY_URL=redis://127.0.0.1:6379`, `VALKEY_PASSWORD=local-only-valkey-password-for-tests`. OpenFGA tests default to
+`FGA_URL=http://127.0.0.1:8080` and `FGA_KEY=local-only-key`.
+
+Tests of the chat services need `docker compose --profile chat up -d --build synapse rustfs`, with
+`SYNAPSE_URL=http://127.0.0.1:8008` and `RUSTFS_URL=http://127.0.0.1:9100`; `bun test` skips them (see `bunfig.toml`).
+
+Outside code contributions are not accepted for now. A pull request into `staging` follows [AGENTS.md](AGENTS.md#git-and-managed-assets).
 
 Licensed under the GNU Affero General Public License v3.0 only. Copyright (c) 2026 Alex (Undefined6799).
 Runtime third-party notices are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

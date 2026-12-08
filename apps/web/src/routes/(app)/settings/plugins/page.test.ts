@@ -1,0 +1,31 @@
+// Settings › Plugins as the server renders it, for an installed plugin whose newer version asks for more.
+import { render } from "svelte/server";
+import { expect, test } from "vitest";
+import Page from "./+page.svelte";
+
+const plugin = {
+  name: "hello",
+  title: "Hello",
+  version: "2.1.0",
+  description: "Says hello.",
+  ui: "a".repeat(64),
+  operations: [
+    { id: "sh.unset.plugin.profile.read", consent: "Read your profile" },
+    { id: "sh.unset.plugin.notify", consent: "Send you notices" },
+  ],
+  installation: { enabled: true, operations: ["sh.unset.plugin.profile.read"] },
+  notAllowed: ["Send you notices"],
+};
+
+test("an installed plugin that asks for a permission the member has not allowed says so and leaves it unticked", () => {
+  const { body } = render(Page, { props: { data: { plugins: [plugin] } as never, params: {} as never, form: null } });
+  expect(body).toContain("asks for 1 permission you have not allowed");
+  expect(body.match(/value="sh\.unset\.plugin\.notify"[^>]*>/)?.[0]).not.toContain('checked=""');
+});
+
+test("a plugin with everything allowed shows no notice", () => {
+  const { body } = render(Page, {
+    props: { data: { plugins: [{ ...plugin, notAllowed: [] }] } as never, params: {} as never, form: null },
+  });
+  expect(body).not.toContain("not allowed");
+});

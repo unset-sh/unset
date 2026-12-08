@@ -90,6 +90,12 @@ describe("one member", () => {
     expect(refused("socket", paced(11, 0, code))).toBe(1);
   });
 
+  test("founding_five_communities_in_a_day_passes_and_a_sixth_at_once_is_refused", () => {
+    const found = (at: number): Request => ({ at, policy: "communities", address: EDGE, did: member(1) });
+    expect(refused("socket", paced(5, 3_600_000, found))).toBe(0);
+    expect(refused("socket", paced(6, 0, found))).toBe(1);
+  });
+
   test("signing_out_eleven_browsers_at_once_passes_and_leaves_codes_free", () => {
     const change = (at: number): Request => ({ at, policy: "security", address: EDGE, did: member(1) });
     const code = (at: number): Request => ({ at, policy: "codes", address: EDGE, did: member(1) });
