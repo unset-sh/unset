@@ -157,7 +157,6 @@ describe("the queue Valkey", () => {
     expect(holds({ VALKEY_URL: "rediss://valkey:6379", VALKEY_QUEUE_URL: "redis://valkey-queue:6379" })).toBe(false);
   });
 });
-<<<<<<< HEAD
 
 describe("the plugin worker", () => {
   test("reads none of the API's session, seal, OAuth, chat, mail, picture or plugin-data secrets", () => {
@@ -180,5 +179,3 @@ describe("the plugin worker", () => {
     expect(keys).toContain("PLUGIN_STORE_SECRET_KEY");
   });
 });
-=======
->>>>>>> origin/staging
