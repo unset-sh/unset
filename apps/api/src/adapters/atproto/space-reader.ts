@@ -13,7 +13,7 @@ import { createSpaceSigHeaders, encapsulate, formatMacRequest, RECORD_MAC_PROFIL
 import { fromJson, sh } from "@unset-sh/lexicons";
 import type { Did } from "../../domains/identity/index.ts";
 import type { Fetch } from "../egress/library-fetch.ts";
-import { boundAtprotoFetch } from "./bounded-fetch.ts";
+import { AtprotoResponseTooLargeError, boundAtprotoFetch } from "./bounded-fetch.ts";
 import type { PdsContext } from "./pds/pds-call.ts";
 import type { PdsCall } from "./pds/repo-record.ts";
 import { readPublicRecord } from "./pds/public-record.ts";
@@ -138,6 +138,15 @@ export function createSpaceReader(options: SpaceReaderOptions) {
     return { ok: true as const, headers, host, repoHost };
   }
 
+  /**
+   * A writer's host that throws fails only that read: anyone writes an inbox, and its records may be too large for any
+   * response, which reads as absent like a record that breaks its lexicon.
+   */
+  const thrown = (error: unknown) => ({
+    ok: false as const,
+    reason: error instanceof AtprotoResponseTooLargeError ? ("not_found" as const) : ("unavailable" as const),
+  });
+
   const failed = (response: Response, body: Json) =>
     body.error === "RecordNotFound" || body.error === "RepoNotFound"
       ? { ok: false as const, reason: "not_found" as const }
@@ -169,16 +178,20 @@ export function createSpaceReader(options: SpaceReaderOptions) {
     async read(viewer: Did, space: string, repo: Did, collection: string, rkey: string): Promise<SpaceRead> {
       const auth = await signed(viewer, space, repo, repo);
       if (!auth.ok) return auth;
-      const response = await guarded(
-        new URL(
-          `/xrpc/com.atproto.space.getRecord?${new URLSearchParams({ space, repo, collection, rkey })}`,
-          auth.repoHost,
-        ),
-        { headers: auth.headers },
-      );
-      const body = (await response.json().catch(() => ({}))) as Json;
-      if (response.ok) return { ok: true, value: body.value, cid: typeof body.cid === "string" ? body.cid : null };
-      return failed(response, body);
+      try {
+        const response = await guarded(
+          new URL(
+            `/xrpc/com.atproto.space.getRecord?${new URLSearchParams({ space, repo, collection, rkey })}`,
+            auth.repoHost,
+          ),
+          { headers: auth.headers },
+        );
+        const body = (await response.json().catch(() => ({}))) as Json;
+        if (response.ok) return { ok: true, value: body.value, cid: typeof body.cid === "string" ? body.cid : null };
+        return failed(response, body);
+      } catch (error) {
+        return thrown(error);
+      }
     },
 
     /** Records of `collection` that `repo` wrote in `space`; a bounded/incomplete scan is a failure. */
@@ -197,26 +210,30 @@ export function createSpaceReader(options: SpaceReaderOptions) {
       const seen = new Set<string>();
       const signal = AbortSignal.timeout(SCAN_DEADLINE_MS);
       let cursor: string | undefined;
-      for (let page = 0; page < 100; page++) {
-        const response = await guarded(
-          new URL(
-            `/xrpc/com.atproto.space.listRecords?${new URLSearchParams({ space, repo, collection, limit: "100", ...(cursor === undefined ? {} : { cursor }) })}`,
-            auth.repoHost,
-          ),
-          { headers: auth.headers, signal },
-        );
-        const body = (await response.json().catch(() => ({}))) as Json;
-        if (!response.ok) return failed(response, body);
-        const records = Array.isArray(body.records) ? (body.records as { rkey?: unknown; value?: unknown }[]) : [];
-        found.push(
-          ...records.flatMap((record) =>
-            typeof record.rkey === "string" ? [{ rkey: record.rkey, value: record.value }] : [],
-          ),
-        );
-        cursor = typeof body.cursor === "string" && body.cursor !== "" ? body.cursor : undefined;
-        if (cursor === undefined) return { ok: true, records: found };
-        if (seen.has(cursor)) return { ok: false, reason: "unavailable" };
-        seen.add(cursor);
+      try {
+        for (let page = 0; page < 100; page++) {
+          const response = await guarded(
+            new URL(
+              `/xrpc/com.atproto.space.listRecords?${new URLSearchParams({ space, repo, collection, limit: "100", ...(cursor === undefined ? {} : { cursor }) })}`,
+              auth.repoHost,
+            ),
+            { headers: auth.headers, signal },
+          );
+          const body = (await response.json().catch(() => ({}))) as Json;
+          if (!response.ok) return failed(response, body);
+          const records = Array.isArray(body.records) ? (body.records as { rkey?: unknown; value?: unknown }[]) : [];
+          found.push(
+            ...records.flatMap((record) =>
+              typeof record.rkey === "string" ? [{ rkey: record.rkey, value: record.value }] : [],
+            ),
+          );
+          cursor = typeof body.cursor === "string" && body.cursor !== "" ? body.cursor : undefined;
+          if (cursor === undefined) return { ok: true, records: found };
+          if (seen.has(cursor)) return { ok: false, reason: "unavailable" };
+          seen.add(cursor);
+        }
+      } catch (error) {
+        return thrown(error);
       }
       return { ok: false, reason: "unavailable" };
     },

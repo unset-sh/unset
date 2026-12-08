@@ -78,6 +78,14 @@ describe("one member", () => {
     expect(refused("socket", paced(21, 0, search))).toBe(1);
   });
 
+  test("asking_one_member_again_after_a_decline_passes_once_then_waits_twelve_hours_other_members_stay_free", () => {
+    const pair = (other: number) => `${member(1)} ${member(other)}`;
+    const ask = (at: number, other = 2): Request => ({ at, policy: "friendAsk", address: EDGE, did: pair(other) });
+    expect(refused("socket", [ask(0), ask(1000), ask(2000), ask(3000, 3)])).toBe(1);
+    const halfDay = 12 * 60 * 60 * 1000;
+    expect(refused("socket", [ask(0), ask(1000), ask(halfDay - 60_000), ask(halfDay + 1000)])).toBe(1);
+  });
+
   test("a_signed_in_member_clicking_four_times_a_second_passes_and_a_flood_from_behind_the_edge_does_not", () => {
     const click = (at: number): Request => ({ at, policy: "default", address: EDGE, did: member(1) });
     expect(refused("socket", paced(240, 250, click))).toBe(0);

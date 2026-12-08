@@ -124,6 +124,8 @@ export type GraphPorts = {
    * ending). Only a pointer: the inbox stays the record. Never fails the step that sent it.
    */
   readonly tell: (to: Did, reason: TellReason, about: Did) => Promise<void>;
+  /** Takes back the pointer `tell` left `to` for `about`'s friend request, once withdrawn. Never fails the withdrawal. */
+  readonly untell?: (to: Did, reason: "friend_request", about: Did) => Promise<void>;
   /** Keeps a block (`on`) or its end on the chat side (domains/chat createChatBlocks); absent, chat has none. */
   readonly chat?: (me: Did, other: Did, on: boolean) => Promise<boolean>;
   readonly newKey: () => string;
@@ -680,7 +682,13 @@ export function createGraph(ports: GraphPorts) {
 
     /** Withdraws a request, or ends a follow or a friendship, telling the other account when it had accepted. */
     async end(me: Did, other: Did, kind: Kind): Promise<Outcome> {
-      if (kind === "friend") return endFriend(me, other);
+      if (kind === "friend") {
+        const was = await side(me, other, "friend");
+        const ended = await endFriend(me, other);
+        if (ended.ok && was.ok && was.value === "pending")
+          await ports.untell?.(other, "friend_request", me).catch(() => undefined);
+        return ended;
+      }
       const current = await side(me, other, kind);
       if (!current.ok) return current;
       if (kind === "follow" && current.value === "accepted") {
