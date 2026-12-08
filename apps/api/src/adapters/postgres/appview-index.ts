@@ -7,19 +7,26 @@ import type { Pool } from "./pool.ts";
 
 export function createAppviewIndex(pool: Pool) {
   return {
-    /** The indexed record, or undefined when the index has none or cannot answer. */
+    /** The indexed record, or undefined when the index has none, cannot answer, or the account was erased from unset.sh. */
     async read(did: string, collection: string, rkey: string): Promise<PublicRecordRead | undefined> {
       try {
         const rows = (await pool`
           SELECT r.value FROM appview.record r
           LEFT JOIN appview.account a ON a.did = r.did
-          WHERE r.did = ${did} AND r.collection = ${collection} AND r.rkey = ${rkey} AND a.active IS NOT FALSE`) as {
+          WHERE r.did = ${did} AND r.collection = ${collection} AND r.rkey = ${rkey} AND a.active IS NOT FALSE
+            AND NOT EXISTS (SELECT 1 FROM app.erased_member e WHERE e.did = r.did)`) as {
           value: unknown;
         }[];
         return rows[0] === undefined ? undefined : { ok: true, value: rows[0].value };
       } catch {
         return undefined;
       }
+    },
+
+    /** Whether the account deleted its unset.sh account and has not signed in since (app.erased_member). Throws when the database cannot answer. */
+    async erased(did: string): Promise<boolean> {
+      const rows = (await pool`SELECT 1 FROM app.erased_member WHERE did = ${did}`) as unknown[];
+      return rows.length > 0;
     },
 
     /**
