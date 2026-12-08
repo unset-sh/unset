@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { settingsTitle } from "#lib/shell/settings.ts";
+  import { pending } from "#lib/components/pending.ts";
   // Settings › Appearance: dark or light, as a plain form, so it works with no script. The page the save reloads is
   // drawn in the new theme by the server. "System" follows the device's light or dark preference (brand's system theme).
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
@@ -13,7 +15,7 @@
   const current = $derived(form?.saved ?? data.theme);
 </script>
 
-<svelte:head><title>Appearance · Unset</title></svelte:head>
+<svelte:head><title>{settingsTitle("/(app)/settings/appearance")}</title></svelte:head>
 
 <Card.Root class="w-full" role="region" aria-labelledby="appearance-title">
   <Card.Header>
@@ -23,7 +25,7 @@
     >
   </Card.Header>
   <Card.Content>
-    <form method="POST" id="appearance-form">
+    <form {@attach pending} method="POST" id="appearance-form">
       <Field.Set>
         <Field.Legend class="sr-only">Theme</Field.Legend>
         <NativeRadioGroup.Root name="theme" value={current} class="grid gap-3 sm:grid-cols-3">

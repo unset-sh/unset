@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { settingsTitle } from "#lib/shell/settings.ts";
+  import { pending } from "#lib/components/pending.ts";
   import { resolve } from "$app/paths";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
@@ -57,7 +59,7 @@
   const focus: Attachment<HTMLElement> = (node) => node.focus();
 </script>
 
-<svelte:head><title>Search settings · Unset</title></svelte:head>
+<svelte:head><title>{settingsTitle("/(app)/settings/search")}</title></svelte:head>
 <Card.Root>
   <Card.Header>
     <Card.Title><h2>Default filters</h2></Card.Title>
@@ -71,7 +73,7 @@
         ><Alert.Description>{error}</Alert.Description></Alert.Root
       >{/if}
     {#if values}
-      <form method="POST" action="?/save" class="grid gap-5">
+      <form {@attach pending} method="POST" action="?/save" class="grid gap-5">
         <input type="hidden" name="sourcesPresent" value="1" />
         <Field.Group>
           <Field.Field>
