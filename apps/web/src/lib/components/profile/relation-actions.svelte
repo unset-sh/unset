@@ -48,7 +48,13 @@
   <input type="hidden" name="did" value={did} />
   {#if follow === "none"}
     <input type="hidden" name="ask" value="1" />
-    <IconButton type="submit" icon="tabler:user-star" label="Follow {name}" variant="ghost" aria-busy={busy === "follow"} />
+    <IconButton
+      type="submit"
+      icon="tabler:user-star"
+      label="Follow {name}"
+      variant="ghost"
+      aria-busy={busy === "follow"}
+    />
   {:else}
     <!-- A follow still pending from an earlier version reads the same: unfollowing withdraws it. -->
     <IconButton

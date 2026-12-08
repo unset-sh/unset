@@ -178,7 +178,8 @@
     if (page == null) return;
     page.addEventListener("keydown", (event) => event.key === "Escape" && close());
     if (document.activeElement !== frame) return;
-    const target = page.querySelector<HTMLElement>("main button, main a[href]") ?? page.querySelector<HTMLElement>("h1");
+    const target =
+      page.querySelector<HTMLElement>("main button, main a[href]") ?? page.querySelector<HTMLElement>("h1");
     if (target === null) return;
     if (!target.matches("button, a[href]")) target.tabIndex = -1;
     target.focus();
@@ -195,10 +196,7 @@
   });
 </script>
 
-<svelte:window
-  onmessage={onMessage}
-  onkeydown={(event) => onWeb && shown && event.key === "Escape" && close()}
-/>
+<svelte:window onmessage={onMessage} onkeydown={(event) => onWeb && shown && event.key === "Escape" && close()} />
 <svelte:document onclick={messageLink} onsubmit={logOut} onvisibilitychange={visible} />
 
 {#if made}
