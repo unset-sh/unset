@@ -422,6 +422,9 @@ covers it. Community handles need:
   `*.c.staging.unset.name`, sent to Traefik `:8444`. Pangolin's UI cannot express SNI passthrough.
 - `GROUP_HOST_FOUNDER_ISSUERS` in Coolify: unset's DID, once unset signs founders' admissions. Until then no one can found
   a group (`INVITE_REQUIRED`).
+- `HOST_ADMINS` (in compose.yaml): unset's DID, so after each founding unset ends the founder status the admission gave
+  (`removeFounder`); a member founds only through unset. Without it the host refuses that call and the API logs
+  `community.founder_kept`.
 
 The first two were in place on 2026-12-08.
 
