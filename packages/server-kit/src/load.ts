@@ -147,6 +147,28 @@ export function describeConfig<F extends Fields>(
     });
 }
 
+export type Declaration = {
+  key: string;
+  variable: string;
+  kind: Kind;
+  required: boolean;
+  default: unknown;
+  allowed: string | undefined;
+};
+
+export function declarations<F extends Fields>(schema: Schema<F>): Declaration[] {
+  return Object.entries(schema.fields)
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([key, field]) => ({
+      key,
+      variable: field.kind === "secretFile" ? `${key}_FILE` : key,
+      kind: field.kind,
+      required: field.optional !== true && field.default === undefined,
+      default: field.default,
+      allowed: field.allowed,
+    }));
+}
+
 /**
  * Loads the configuration at boot. On `ConfigError` it writes one JSON line per problem to stderr and exits 78
  * (EX_CONFIG); any other failure exits 1. No value reaches either output.

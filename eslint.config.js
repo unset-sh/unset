@@ -154,7 +154,7 @@ export default defineConfig(
       "packages/ui/.svelte-check/**",
       // Brand keeps its own checks and generated files (bunfig.toml's [fmt] says the same).
       "packages/brand/**",
-      // Generated: written by their generators and compared byte for byte by their `--check`.
+      // Generated: written by `bun run app-types` and ignored by git.
       "apps/api/internal/**",
       // Better Auth's Drizzle schema, written by `auth generate` and checked by `auth check schema`.
       "apps/api/src/adapters/auth/schema.ts",

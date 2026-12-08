@@ -34,7 +34,8 @@ operation's design even when its model lives in another package.
   `service.ts` framework-free operations when needed. Separate module contracts live in `contracts.ts`,
   including associated literal values and limits. Chat and notifications have `service.ts` implementations;
   notifications keeps its contracts beside its operations. Product rules belong in `src/domains/`; SDKs in
-  `src/adapters/`. `src/main.ts` wires dependencies.
+  `src/adapters/`. `src/main.ts` wires dependencies. One module reaches another only through that module's
+  `contracts.ts` (`bun run boundaries` refuses anything else); HTTP schemas two modules share live in `src/server/`.
 - Each route group accepts its ports and returns one specific `new Elysia({ name })` chain. Avoid generic
   factories that widen Eden types. `src/server/internal-api.ts` mounts groups/hooks. Each group `.use()`s the
   `authz` plugin (`src/server/authz.ts`), and every route declares one of its macros: `public: true`,
@@ -49,7 +50,7 @@ operation's design even when its model lives in another package.
   on the existing internal listener; do not commit an OpenAPI snapshot. Alex approved runtime documentation
   on 2026-11-27, superseding the YAML requirement in the pinned org-0015/org-0017 records
   ([org-0024](https://github.com/unset-sh/agent-kit/blob/main/skills/org-decisions/records/org-0024-runtime-openapi-documentation.md)).
-  Keep the live contract tests and regenerate/commit `internal/app.d.ts` with route changes. Web imports only
+  Keep the live contract tests; `internal/app.d.ts` is generated and not committed. Web imports only
   `@unset-sh/api/app`, the package's sole type-only export, and never loads server code.
 - OpenAPI/Scalar work protects the internal listener and authentication data. Preserve the pinned Scalar
   bundle and separately review hosted/CDN/proxy access. Do not add a second hand-maintained specification.
@@ -109,8 +110,8 @@ operation's design even when its model lives in another package.
 From `apps/api`, with root dependencies installed:
 
 ```sh
-bun run check                         # types, boundaries, auth/schema drift, live contract tests and Eden drift
-bun run app-types                     # regenerate Eden types
+bun run check                         # generates the Eden types, then types, boundaries, auth/schema drift and live contract tests
+bun run app-types                     # generate Eden types (internal/app.d.ts, not committed)
 bun run db:generate --name <change>    # generate a migration, not apply it
 ```
 

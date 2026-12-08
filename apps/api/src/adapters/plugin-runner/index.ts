@@ -1,6 +1,7 @@
 // The API's side of the plugin runner (apps/plugin-runner, its own process): starts a run over one WebSocket, sending
 // the plugin's bundled backend module and its run token, and waits for the outcome. The plugin's calls to Core do not
 // come back over this socket: the runner makes them over HTTPS with the token (server/plugin-calls.ts).
+import { currentRequestId } from "@unset-sh/server-kit";
 import { type PluginRunner, RUN_GRACE_MS, type RunOutcome } from "../../domains/plugins/index.ts";
 
 /** The WebSocket goes to the one configured origin; the egress guard has no WebSocket form. */
@@ -10,6 +11,7 @@ export function createPluginRunner(options: { readonly url: string; readonly tim
     timeoutMs: options.timeoutMs,
     run(plugin, module, input, token) {
       return new Promise<RunOutcome>((resolve) => {
+        const reqId = currentRequestId();
         const ws = new WebSocket(`${base.replace(/^http/, "ws")}/run`);
         let done = false;
         const finish = (outcome: RunOutcome) => {
@@ -22,7 +24,7 @@ export function createPluginRunner(options: { readonly url: string; readonly tim
         // The runner stops the run at timeoutMs; this covers a runner that stops answering.
         const timer = setTimeout(() => finish({ ok: false, error: "timeout" }), options.timeoutMs + RUN_GRACE_MS);
         ws.onopen = () =>
-          ws.send(JSON.stringify({ type: "run", plugin, module, token, input, timeoutMs: options.timeoutMs }));
+          ws.send(JSON.stringify({ type: "run", plugin, module, token, input, timeoutMs: options.timeoutMs, reqId }));
         ws.onmessage = (event) => {
           let message: { type?: unknown; outcome?: RunOutcome };
           try {

@@ -120,7 +120,7 @@ each grant it ends is a revoke call to the member's server. Look for `session.sw
 `apps/web` calls the internal operations and does not import this folder. The contract is the route schemas.
 Elysia's official OpenAPI plugin serves an interactive reference at `/openapi` and the specification at
 `/openapi/json` on the same internal listener, behind its existing transport access requirements. The JSON describes
-that running API; no OpenAPI snapshot is committed. Web uses the generated `internal/app.d.ts`, checked for drift.
+that running API; no OpenAPI snapshot is committed. Web uses the generated `internal/app.d.ts`, not committed.
 Tests verify the live specification's route coverage, schemas and response content types. The server validates
 `sh.unset.*` records with `@unset-sh/lexicons`.
 

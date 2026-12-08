@@ -22,6 +22,7 @@ import type { CodeAttempts } from "./code-attempts.ts";
 import {
   CHAT_RESET_S,
   chatResetKey,
+  codeDayKey,
   codeMailKey,
   confirmedBy,
   emailCodeKey,
@@ -35,6 +36,8 @@ import {
 /** Ten wrong codes in a row, of any method, lock codes for fifteen minutes (NIST SP 800-63B rev 4 §3.2.2). */
 const LOCK_AFTER = 10;
 const LOCK_S = 15 * 60;
+/** The lockout lifts by itself, so a stolen session would keep guessing: thirty wrong codes a day, then only a passkey. */
+const WRONG_CODES_A_DAY = 30;
 /** An email code counts for ten minutes and five tries, and the next one can be sent a minute after it. */
 const EMAIL_CODE_S = 10 * 60;
 const EMAIL_RESEND_S = 60;
@@ -194,15 +197,22 @@ export function createConfirmations(
     await (await context).internalAdapter.updateUser(found.user.id, { twoFactorEnabled: true });
   }
 
-  /** Runs one code check under the lockout: every check counts until it proves right, which clears the count. */
+  /** Runs one code check under the lockout and the day's cap: every check counts until it proves right, which clears the count. */
   async function counted(userId: string, check: () => Promise<boolean | CodeRefusal>) {
-    if (!(await attempts.reserve(userId, LOCK_AFTER, LOCK_S))) return "locked" as const;
+    const day = codeDayKey(userId);
+    if (!(await attempts.spend(day, WRONG_CODES_A_DAY, DAY_S))) return "locked" as const;
+    if (!(await attempts.reserve(userId, LOCK_AFTER, LOCK_S))) {
+      await attempts.refund(day);
+      return "locked" as const;
+    }
     let result: boolean | CodeRefusal | undefined;
     try {
       result = await check();
     } finally {
+      const wrong = result === false || result === "code_refused";
       if (result === true) await attempts.clear(userId);
-      else if (result !== false && result !== "code_refused") await attempts.release(userId);
+      else if (!wrong) await attempts.release(userId);
+      if (!wrong) await attempts.refund(day);
     }
     return result === true ? ("ok" as const) : result === false ? ("code_refused" as const) : result;
   }

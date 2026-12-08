@@ -91,13 +91,15 @@
   const nameOf = (request: { displayName?: string; handle?: string }) =>
     request.displayName ?? (request.handle ? `@${request.handle}` : "A member");
 
+  /** An answer is on its way: the buttons say so to a screen reader. */
+  let answering = $state(false);
   let dismissAll = $state<ConfirmAction>();
   let moreButton = $state<HTMLElement | null>(null);
   /** How many entries are ticked, once the member has ticked any; null until then, so the button works with no script. */
   let selected = $state<number | null>(null);
 
   const tab =
-    "relative flex shrink-0 items-center gap-1.5 px-1 pb-2 text-sm text-muted-foreground no-underline hover:text-foreground aria-[current=page]:text-foreground aria-[current=page]:after:absolute aria-[current=page]:after:inset-x-0 aria-[current=page]:after:-bottom-px aria-[current=page]:after:h-0.5 aria-[current=page]:after:rounded-sm aria-[current=page]:after:bg-primary";
+    "relative flex min-h-6 shrink-0 items-center gap-1.5 px-1 pb-2 text-sm pointer-coarse:min-h-11 text-muted-foreground no-underline hover:text-foreground aria-[current=page]:text-foreground aria-[current=page]:after:absolute aria-[current=page]:after:inset-x-0 aria-[current=page]:after:-bottom-px aria-[current=page]:after:h-0.5 aria-[current=page]:after:rounded-sm aria-[current=page]:after:bg-primary";
   const row =
     "flex min-w-0 flex-1 items-start gap-3 rounded-md px-2 py-2.5 text-inherit no-underline hover:bg-muted aria-[current=page]:bg-muted";
 </script>
@@ -216,12 +218,13 @@
               <a
                 class={row}
                 href={resolve(`/(app)/notifications?${queryOf({ r: key })}`)}
+                data-sveltekit-keepfocus
                 aria-current={data.request === key ? "page" : undefined}
               >
                 <Icon name="tabler:users-plus" size={20} class="mt-0.5 shrink-0" />
                 <span class="min-w-0">
                   <span class="block truncate font-medium"
-                    >{nameOf(request)}
+                    ><span dir="auto">{nameOf(request)}</span>
                     {request.kind === "follow" ? "wants to follow you" : "wants to be friends"}</span
                   >
                   <span class="block text-xs text-muted-foreground"
@@ -247,6 +250,7 @@
               <a
                 class={row}
                 href={resolve(`/(app)/notifications?${queryOf({ n: entry.id })}`)}
+                data-sveltekit-keepfocus
                 aria-current={entry.id === data.chosen ? "page" : undefined}
               >
                 <Icon name={entry.icon} size={20} class="mt-0.5 shrink-0" />
@@ -334,7 +338,9 @@
   <time class="text-sm text-muted-foreground" datetime={entry.sentAt}>{timeText(entry.sentAt)}</time>
   <p class="mt-3 text-sm">{entry.body}</p>
   <div class="mt-4 flex flex-wrap items-center gap-2">
-    <Button href={resolve(...staticRoute(entry.href))} size="sm">{entry.action}</Button>
+    {#if entry.href !== "/(app)/notifications"}
+      <Button href={resolve(...staticRoute(entry.href))} size="sm">{entry.action}</Button>
+    {/if}
     <form method="POST" action="?/dismiss&{returnQuery}">
       <input type="hidden" name="id" value={entry.id} />
       <Button type="submit" variant="ghost" size="sm">Dismiss notification</Button>
@@ -355,7 +361,7 @@
   <div class="mt-3 flex items-center gap-3">
     <MemberAvatar did={request.did} size={40} avatar={request.avatar ?? null} />
     <h2 id="notification-detail-title" class="text-xl font-medium [overflow-wrap:anywhere]">
-      {name}
+      <span dir="auto">{name}</span>
       {request.kind === "follow" ? "wants to follow you" : "wants to be friends"}
     </h2>
   </div>
@@ -363,7 +369,7 @@
     {#if request.handle}@{request.handle} ·{/if}
     <time datetime={request.createdAt} title={timeText(request.createdAt)}>{agoText(request.createdAt, now)}</time>
   </p>
-  {#if request.description}<p class="mt-3">{request.description}</p>{/if}
+  {#if request.description}<p dir="auto" class="mt-3">{request.description}</p>{/if}
   <a class="mt-3 inline-block text-sm" href={resolve("/(app)/@[actor=actor]", { actor: request.handle ?? request.did })}
     >View profile →</a
   >
@@ -397,17 +403,21 @@
       action="?/answer"
       class="mt-4 flex flex-wrap gap-2"
       use:enhance={({ formElement }) => {
+        answering = true;
         const restore = holdFocus(formElement);
         return async ({ update }) => {
-          await update({ invalidateAll: false, reset: false });
+          // `navigate: false`: kit 3.2 would otherwise load the action's own URL, which has no `r`, and the request
+          // and its answer would be replaced by "Select a notification".
+          await update({ invalidateAll: false, reset: false, navigate: false });
           await restore();
+          answering = false;
         };
       }}
     >
       <input type="hidden" name="did" value={request.did} />
       <input type="hidden" name="kind" value={request.kind} />
-      <Button type="submit" name="answer" value="approve">Accept request</Button>
-      <Button type="submit" name="answer" value="deny" variant="outline">Decline</Button>
+      <Button type="submit" name="answer" value="approve" aria-busy={answering}>Accept request</Button>
+      <Button type="submit" name="answer" value="deny" variant="outline" aria-busy={answering}>Decline</Button>
     </form>
     <p class="mt-3 text-xs text-muted-foreground">Reading this request does not accept it.</p>
   {/if}

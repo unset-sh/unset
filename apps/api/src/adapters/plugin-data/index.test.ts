@@ -1,7 +1,10 @@
 import { afterAll, expect, test } from "bun:test";
 import { Secret } from "@unset-sh/server-kit";
 import { parseDid, type Did } from "../../domains/identity/index.ts";
-import { createPluginData } from "./index.ts";
+import { guardedFetch } from "../egress/library-fetch.ts";
+import { fakeResolver, loopbackDial } from "../egress/remote.fake.ts";
+import { createNetGuardWith } from "../egress/request.ts";
+import { createPluginData, pluginDataPolicy } from "./index.ts";
 
 const stored = new Map<string, string>();
 const seen: string[] = [];
@@ -52,4 +55,22 @@ test("a refusal, or an object that is not values, throws", async () => {
   await expect(data.write(ALICE, "notes", { a: {} })).rejects.toThrow();
   await expect(data.write(ALICE, "notes", {})).rejects.toThrow();
   down = false;
+});
+
+test("through the egress guard with its own policy, the store can be read, written and deleted", async () => {
+  const endpoint = `http://127.0.0.1:${server.port}`;
+  const guard = createNetGuardWith(
+    { internalHosts: [], allowLoopback: true, commit: "c".repeat(40) },
+    { lookup: fakeResolver({}).lookup, ...loopbackDial(Number(server.port)).hooks },
+  );
+  const guarded = createPluginData({
+    endpoint,
+    accessKeyId: new Secret("local-only-plugin-data"),
+    secretAccessKey: new Secret("local-only-plugin-data-secret"),
+    fetch: guardedFetch(guard, pluginDataPolicy(endpoint)),
+  });
+  await guarded.write(ALICE, "guarded", { a: {} });
+  expect(await guarded.read(ALICE, "guarded")).toEqual({ a: {} });
+  await guarded.write(ALICE, "guarded", {});
+  expect(await guarded.read(ALICE, "guarded")).toEqual({});
 });

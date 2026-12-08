@@ -69,6 +69,8 @@ function inbox(email: string): string {
 }
 /** A member's failed code tries across every code method, for the lockout (confirmations.ts). */
 export const codeFailuresKey = (userId: string) => `code-failures:${userId}`;
+/** A member's wrong code tries in the day, across every code method, for the daily cap (confirmations.ts). */
+export const codeDayKey = (userId: string) => `code-day:${userId}`;
 /** The authenticator codes the member confirmed with lately, hashed, so none confirms twice (confirmations.ts). */
 export const usedTotpKey = (userId: string) => `totp-used:${userId}`;
 /** An assertion made for one chat "Start setup again" hop, whose one-time value it holds, and how long it counts. */
@@ -179,6 +181,7 @@ export function createAuth(options: AuthOptions) {
           const keys = [
             ...member.sessionIds.flatMap((id) => [stepUpKey(id), chatResetKey(id), emailCodeKey(id)]),
             codeFailuresKey(user.id),
+            codeDayKey(user.id),
           ];
           await forgetVerifications(db, user.id, keys);
         },

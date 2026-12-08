@@ -24,6 +24,8 @@ import {
 } from "./adapters/atproto/pds/space-repo.ts";
 import { createAccountReports } from "./adapters/atproto/pds/report.ts";
 import { createGroupFounding } from "./adapters/atproto/group-host/provision.ts";
+import { createGroupDirectory } from "./adapters/atproto/group-host/directory.ts";
+import { createGroupGrantRevocation } from "./adapters/atproto/group-host/revoke.ts";
 import { createGroupGrantStores } from "./adapters/postgres/group-grants.ts";
 import { createSpaceReader } from "./adapters/atproto/space-reader.ts";
 import { createAudiencePages } from "./adapters/atproto/audience-pages.ts";
@@ -81,7 +83,7 @@ import { createOpenFgaAuthz } from "./adapters/openfga/index.ts";
 import { createPluginRunner } from "./adapters/plugin-runner/index.ts";
 import { createPackageStore, MAX_FILE as MAX_PACKAGE_FILE } from "./adapters/plugin-store/index.ts";
 import { createPluginCatalog } from "./adapters/plugin-store/catalog.ts";
-import { createPluginData } from "./adapters/plugin-data/index.ts";
+import { createPluginData, pluginDataPolicy } from "./adapters/plugin-data/index.ts";
 import { createPluginInstallations } from "./adapters/postgres/plugin-installations.ts";
 import { createPlugins, MAX_DATA_BYTES, NOTICES_PER_HOUR, PLUGIN_RUN_TIMEOUT_MS } from "./domains/plugins/index.ts";
 import { createPluginRuns } from "./adapters/valkey/plugin-runs.ts";
@@ -186,6 +188,7 @@ const {
   stateStore,
   signInLock,
   client,
+  clientFor,
   oauthClientMetadata,
   pdsCall,
 } = await createAtprotoRuntime(config, pool, lockPool, log).catch(exitOnConfigError);
@@ -207,6 +210,15 @@ const foundCommunity =
         saveGrant: (member, group, session) => groupGrants.forMember(member).set(group, savedSession(session)),
         fetch: libraryFetch(guard),
         log,
+      });
+const communityDirectory =
+  config.GROUP_HOST_URL === undefined || groupHostDid === undefined || serviceIdentity === undefined
+    ? undefined
+    : createGroupDirectory({
+        url: new URL(config.GROUP_HOST_URL),
+        did: groupHostDid,
+        identity: serviceIdentity,
+        fetch: libraryFetch(guard),
       });
 const grant = createGrant({
   client,
@@ -249,6 +261,7 @@ const auth = createAuth({
         ...(plugins === undefined ? {} : { forgetPlugins: (did: Did) => plugins.forget(did) }),
         rows: createMemberRows(pool),
         endGrant: (did, signal) => grant.end(did, signal),
+        endGroupGrants: createGroupGrantRevocation({ grants: groupGrants, clientFor }),
         facts,
       },
       member,
@@ -523,14 +536,25 @@ const graph = createGraph({
   isMember: (did) => createMembers(pool).has(did),
   // A pointer in the other member's notification list, named by the actor's verified handle (else their DID).
   tell: async (to, reason, about) => {
+    try {
+      const userId = await memberUser(to);
+      if (userId === null) return;
+      const verdict = await handles.verifyHandle(about);
+      const topic = verdict.status === "verified" && verdict.handle.length <= 64 ? verdict.handle : about;
+      await notify(
+        // One entry per reason and account a day, however often they follow, unfollow and follow again.
+        { insert: (notification) => notificationStore.insertUnder(userId, notification, 1, 24).then(() => undefined) },
+        { reason, topic },
+      );
+    } catch {
+      log.warn("graph.tell_failed", { reason });
+    }
+  },
+  untell: async (to, reason, about) => {
     const userId = await memberUser(to);
     if (userId === null) return;
     const verdict = await handles.verifyHandle(about);
-    const topic = verdict.status === "verified" && verdict.handle.length <= 64 ? verdict.handle : about;
-    await notify(
-      { insert: (notification) => notificationStore.insert(userId, notification, undefined) },
-      { reason, topic },
-    );
+    await notificationStore.retract(userId, reason, verdict.status === "verified" ? [verdict.handle, about] : [about]);
   },
   chat: (me, other, on) => chatBlocks.keep(me, other, on),
   newKey: newRecordKey,
@@ -727,7 +751,7 @@ const pluginData =
         endpoint: new URL(config.PLUGIN_STORE_URL).origin,
         accessKeyId: config.PLUGIN_DATA_ACCESS_KEY,
         secretAccessKey: config.PLUGIN_DATA_SECRET_KEY,
-        fetch: guardedFetch(guard, internalPolicy("plugin-data", [new URL(config.PLUGIN_STORE_URL).origin]), {
+        fetch: guardedFetch(guard, pluginDataPolicy(config.PLUGIN_STORE_URL), {
           timeoutMs: 5_000,
           maxBytes: 2 * MAX_DATA_BYTES,
         }),
@@ -902,6 +926,7 @@ serve(
         ? undefined
         : createAccountReports(pdsCall, config.MODERATION_SERVICE_DID as Did, log),
     found: foundCommunity,
+    communities: communityDirectory,
     chat,
     plugins,
     authorizer,

@@ -7,7 +7,7 @@ import type { AccountsPort } from "../modules/account/contracts.ts";
 import type { ChatPort } from "../modules/chat/contracts.ts";
 import type { ConfirmationsPort } from "../modules/confirmation/contracts.ts";
 import type { DiscoverabilityPort } from "../modules/discoverability/contracts.ts";
-import type { LibraryImagesPort, PrivateImagesPort } from "../modules/images/index.ts";
+import type { LibraryImagesPort, PrivateImagesPort } from "../modules/images/contracts.ts";
 import type { NotificationsPort } from "../modules/notifications/service.ts";
 import type { PagesPort } from "../modules/page/contracts.ts";
 import type { PasskeysPort } from "../modules/passkey/contracts.ts";
@@ -216,6 +216,7 @@ export function testDeps(
     searchPeople: unused("searchPeople"),
     report: unused("report"),
     found: unused("found"),
+    communities: unused("communities"),
     clearRecords: unused("clearRecords"),
     webOrigin: WEB_ORIGIN,
     members: { has: unused("members.has") },

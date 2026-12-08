@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import { CARD_TYPES } from "@unset-sh/card-grid";
   import type { PublicCard } from "#lib/card-board/cards.ts";
@@ -31,6 +32,9 @@
     return "";
   });
   const blocked = $derived(data.relations?.blocked === true);
+  // The relationship read can trail a follow or friend request by a while, so the answer to the one just made wins.
+  const relation = (kind: "follow" | "friend", read: "none" | "pending" | "accepted") =>
+    form && "state" in form && form.kind === kind ? form.state : read;
   // A member the viewer blocked is hidden from them: their page shows no cards until they unblock.
   const placed = $derived(arrange(blocked ? [] : data.cards, (card) => card.layout ?? null, rulesOf));
   // On any profile but their own, private ones too; the API decides who may be messaged.
@@ -51,14 +55,13 @@
         <RelationActions
           did={data.profile.did}
           name={data.name}
-          follow={data.relations.follow}
-          friend={data.relations.friend}
+          follow={relation("follow", data.relations.follow)}
+          friend={relation("friend", data.relations.friend)}
         />
       {/if}
       {#if message !== null && !blocked}
         <IconButton href={message} variant="ghost" icon="comment" label="Message {data.name}" />
       {/if}
-      <ShareButton url={page.url.href} name={data.name} />
       {#if data.relations !== null}
         <SafetyMenu
           did={data.profile.did}
@@ -68,6 +71,7 @@
           reportError={form && "error" in form && form.kind === "report" ? form.error : undefined}
         />
       {/if}
+      <ShareButton url={page.url.href} name={data.name} />
     {/snippet}
   </ProfileHeader>
   {#if blocked}
@@ -76,6 +80,12 @@
     </p>
   {:else if data.relations?.muted}
     <Badge variant="secondary" class="self-start">Muted</Badge>
+  {/if}
+  {#if !data.signedIn}
+    <p class="text-sm text-muted-foreground">
+      Unset is where people keep their own page and message each other privately.
+      <a href="{resolve('/login')}?next={encodeURIComponent(page.url.pathname)}">Sign in to follow {data.name}</a>.
+    </p>
   {/if}
   <p role="status" class={["text-sm", failed && "text-destructive"]}>{status}</p>
   {#if blocked}

@@ -47,9 +47,9 @@ import {
   Ticket,
   TicketForbidden,
   TicketRequest,
+  ReportedBody,
 } from "./model.ts";
 import type { GraphPort } from "../graph/contracts.ts";
-import { ReportedBody } from "../reports/model.ts";
 import type { ReportPort } from "../reports/contracts.ts";
 import type { ChatPort } from "./contracts.ts";
 

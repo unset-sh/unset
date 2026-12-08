@@ -41,7 +41,7 @@
 
 <!--
   The More button is brand's board actions button (data-board-actions) over the card's top end corner. Brand shows it
-  on keyboard focus, and on the selected card on a touch screen; a mouse reaches the same rows with a right-click.
+  while the card is hovered or holds focus, and on every card on a touch screen; a right-click opens the same rows.
 -->
 <div data-board-content class="relative">
   {@render children()}

@@ -6,7 +6,8 @@
     ".": "./index.ts"
   },
   "scripts": {
-    "check": "tsc -p . && bun test"
+    "check": "tsc -p . && bun test",
+    "validate": "bun validate.ts"
   },
   "devDependencies": {
     "@types/bun": "catalog:",

@@ -42,7 +42,6 @@ From the repository root, with workspace dependencies installed, run the focused
 python3 -m unittest discover -s deploy/services/searxng -p 'test_*.py'
 bun test apps/api/src/adapters/searxng/index.test.ts
 bun run --cwd apps/api typecheck
-bun run --cwd apps/api app-types
 bun run --cwd apps/web check
 ```
 

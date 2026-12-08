@@ -114,8 +114,8 @@
   <header class="flex flex-col gap-1">
     <h1 class="text-2xl font-semibold">Your pictures</h1>
     <p class="text-muted-foreground">
-      Every picture you added to Unset, kept on your own PDS. A picture stays private until you put it on a card; then
-      it is seen by whoever can see that card.
+      Every picture you added to Unset, saved in your own account. A picture stays private until you put it on a card;
+      then it is seen by whoever can see that card.
     </p>
     <div class="mt-2 flex flex-wrap items-center gap-3">
       <input
@@ -228,7 +228,7 @@
                 <Alert.Title>Delete this picture?</Alert.Title>
                 <Alert.Description>
                   {#if unused(selected)}
-                    It is not on any card. It will be gone from your PDS for good.
+                    It is not on any card. It will be deleted for good.
                   {:else}
                     {#if isAvatar(selected)}It is your avatar, which goes back to your generated one.{/if}
                     {#if selected.uses.length > 0}It will be taken off {cards(selected.uses.length)} that show it.{/if}

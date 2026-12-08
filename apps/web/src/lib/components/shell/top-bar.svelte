@@ -29,6 +29,7 @@
   import type { NotificationView } from "#lib/notifications/view.ts";
   import { type ChatSetup, type Destination, type Shell, SHELL_TEXT as T } from "#lib/shell/nav.ts";
   import { resolve } from "$app/paths";
+  import { staticRoute } from "#lib/static-route.ts";
   import { afterNavigate, goto } from "$app/navigation";
   import { onMount } from "svelte";
   import { page } from "$app/state";
@@ -88,8 +89,12 @@
   const newest = $derived(bell?.state === "ready" ? bell.entries[0] : undefined);
   const waiting = $derived(hidden?.count === serverCount && hidden.newestId === newest?.id ? 0 : serverCount);
   const bellLabel = $derived(waiting > 0 ? `Notifications, ${badgeText(waiting)} waiting` : "Notifications");
-  // On a phone Messages and Notifications sit under More, so More carries a dot while either has something waiting.
-  const moreWaiting = $derived(waiting > 0 || chatBadge !== null);
+  // On a phone Messages and Notifications sit under More, which carries both counts like the desktop badges.
+  const moreCount = $derived(waiting + (setupDue ? 0 : (chatCount ?? 0)));
+  const moreBadge = $derived(moreCount > 0 ? badgeText(moreCount) : setupDue ? "!" : null);
+  const moreLabel = $derived(
+    moreCount > 0 ? T.moreActionsWaiting(badgeText(moreCount)) : setupDue ? T.moreActionsSetup : T.moreActions,
+  );
   let seenForm = $state<HTMLFormElement | undefined>();
   function holdForm(node: HTMLFormElement) {
     seenForm = node;
@@ -110,10 +115,10 @@
    * for, in the shortcuts dialog (#lib/shell/shortcuts.ts).
    */
   let searching = $state(false);
-  /** The modifier the hint names: ⌘ on Apple devices, Ctrl everywhere else. */
-  let modifier = $state("Ctrl");
+  /** The modifier the hint names: ⌘ on Apple devices, Ctrl everywhere else; empty until known, as pages drawn without script never know it. */
+  let modifier = $state("");
   onMount(() => {
-    if (/Mac|iPhone|iPad/.test(navigator.platform)) modifier = "⌘";
+    modifier = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
   });
   function shortcut(event: KeyboardEvent): void {
     if (event.isComposing || event.defaultPrevented) return;
@@ -196,6 +201,8 @@
   const CREATE = "create-menu";
   const ACTIONS = "actions-menu";
   const ACCOUNT = "account-menu";
+  // Opened from inside More, a panel counts as More's child and so leaves it open; More closes first.
+  const closeActions = () => document.getElementById(ACTIONS)?.hidePopover();
 
   /** The route a link points to is the page's own. */
   const current = (route: RouteId) => (page.route.id === route ? "page" : undefined);
@@ -206,7 +213,7 @@
   const panel = "fixed top-18 bottom-auto w-80 max-w-[calc(100vw-1rem)] gap-1 p-2 text-base max-sm:w-auto";
   // A menu row. A link row also takes brand's nav-link role, so it reads as a row, not as underlined text.
   const row =
-    "flex items-center gap-3 rounded-md px-3 py-2 text-foreground hover:bg-muted aria-[current=page]:bg-muted aria-[current=page]:font-medium";
+    "flex items-center gap-3 rounded-md px-3 py-2 text-foreground pointer-coarse:min-h-11 hover:bg-muted aria-[current=page]:bg-muted aria-[current=page]:font-medium";
 
   // Sign out with unsaved edits asks first: save and sign out, sign out anyway, or keep editing (D006).
   let signOutForm = $state<HTMLFormElement>();
@@ -236,6 +243,16 @@
 
 <svelte:window onkeydown={shortcut} />
 
+{#snippet placeRow(item: Destination)}
+  {#if item.route === undefined}{@render soonRow(item)}{:else}
+    <li>
+      <a class="{row} no-underline" href={resolve(...staticRoute(item.route))}
+        ><Icon name={item.icon} size={20} /><span>{item.label}</span></a
+      >
+    </li>
+  {/if}
+{/snippet}
+
 {#snippet soonRow(item: Destination)}
   <li>
     <button type="button" disabled class="{row} w-full text-muted-foreground opacity-60">
@@ -251,29 +268,18 @@
 {#snippet panelTitle(id: string, title: string, focusClose: boolean)}
   <div class="flex items-center justify-between gap-2 py-1 pr-1 pl-3">
     <h2 id="{id}-title" class="font-semibold">{title}</h2>
-    {#if focusClose}
-      <!-- Nothing in this panel runs yet, so focus lands on its close button. -->
-      <IconButton
-        variant="ghost"
-        autofocus
-        popovertarget={id}
-        popovertargetaction="hide"
-        class={control}
-        icon="close"
-        iconSize={20}
-        label="{T.close} {title}"
-      />
-    {:else}
-      <IconButton
-        variant="ghost"
-        popovertarget={id}
-        popovertargetaction="hide"
-        class={control}
-        icon="close"
-        iconSize={20}
-        label="{T.close} {title}"
-      />
-    {/if}
+    <!-- Not an IconButton: its tooltip opens on focus and Bits UI's escape layer then swallows Escape, so the
+         popover would stay open. -->
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      autofocus={focusClose}
+      popovertarget={id}
+      popovertargetaction="hide"
+      class={control}
+    >
+      <Icon name="close" size={20} label="{T.close} {title}" />
+    </Button>
   </div>
 {/snippet}
 
@@ -287,7 +293,7 @@
       </Button>
       <a
         href={resolve("/(app)/home")}
-        class="font-heading text-xl font-semibold tracking-[-0.04em] whitespace-nowrap text-foreground max-sm:text-lg"
+        class="inline-flex min-h-6 items-center font-heading text-xl font-semibold pointer-coarse:min-h-11 tracking-[-0.04em] whitespace-nowrap text-foreground max-sm:text-lg"
         data-role="nav-link"
         aria-label={T.homeLabel}>{T.brandName}<span class="font-normal text-muted-foreground">{T.brandSuffix}</span></a
       >
@@ -322,6 +328,7 @@
             href="{shell.chat}/"
             onclick={(event: MouseEvent) => dock?.toggle(event)}
             aria-expanded={dock?.menuOpen() ?? false}
+            aria-label={chatLabel}
             class="{control} relative max-sm:hidden"
             icon="comment"
             iconSize={20}
@@ -365,10 +372,13 @@
           class="{control} relative sm:hidden"
           icon="more"
           iconSize={20}
-          label={moreWaiting ? T.moreActionsWaiting : T.moreActions}
+          label={moreLabel}
         >
-          {#if moreWaiting}
-            <span class="absolute -top-1 -right-1 size-3 rounded-full bg-primary" aria-hidden="true"></span>
+          {#if moreBadge !== null}
+            <span
+              class="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-xs font-medium text-primary-foreground"
+              aria-hidden="true">{moreBadge}</span
+            >
           {/if}
         </IconButton>
         <Button
@@ -409,7 +419,7 @@
 <NativePopover id={MENU} aria-labelledby="{MENU}-title" class="{panel} right-auto left-3 max-sm:right-2 max-sm:left-2">
   {@render panelTitle(MENU, T.more, true)}
   <ul class="flex flex-col gap-1">
-    {#each shell.menu as item (item.label)}{@render soonRow(item)}{/each}
+    {#each shell.menu as item (item.label)}{@render placeRow(item)}{/each}
   </ul>
 </NativePopover>
 <!-- Without script: what the phone's search button opens. -->
@@ -432,7 +442,7 @@
   >
     {@render panelTitle(CREATE, T.create, true)}
     <ul class="flex flex-col gap-1">
-      {#each shell.create as item (item.label)}{@render soonRow(item)}{/each}
+      {#each shell.create as item (item.label)}{@render placeRow(item)}{/each}
     </ul>
   </NativePopover>
   {#each shell.panels as button (button.id)}
@@ -501,7 +511,6 @@
       >
         {@render panelTitle(button.id, button.label, true)}
         <p class="px-3 pt-1 pb-3 text-sm text-muted-foreground">{button.empty}</p>
-        <ul class="flex flex-col gap-1 border-t pt-1">{@render soonRow({ label: button.all, icon: "next" })}</ul>
       </NativePopover>
     {/if}
   {/each}
@@ -536,6 +545,7 @@
           type="button"
           popovertarget={CREATE}
           popovertargetaction="show"
+          onclick={closeActions}
           class="{row} w-full"
           autofocus={shell.chat === null}
         >
@@ -544,7 +554,13 @@
       </li>
       {#each shell.panels as button (button.id)}
         <li>
-          <button type="button" popovertarget={button.id} popovertargetaction="show" class="{row} w-full">
+          <button
+            type="button"
+            popovertarget={button.id}
+            popovertargetaction="show"
+            onclick={closeActions}
+            class="{row} w-full"
+          >
             <Icon name={button.icon} size={20} /><span
               >{button.id === "notifications-menu" ? bellLabel : button.label}</span
             >
@@ -593,7 +609,11 @@
       </li>
     </ul>
     <form method="POST" action="/logout" class="mt-1 border-t pt-1" bind:this={signOutForm} onsubmit={signingOut}>
-      <Button type="submit" variant="ghost" class="h-auto w-full justify-start gap-3 px-3 py-2 font-normal">
+      <Button
+        type="submit"
+        variant="ghost"
+        class="h-auto w-full justify-start gap-3 px-3 py-2 font-normal pointer-coarse:min-h-11"
+      >
         <Icon name="signout" size={20} /><span>{T.signOut}</span>
       </Button>
     </form>

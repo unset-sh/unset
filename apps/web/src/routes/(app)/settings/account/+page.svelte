@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { settingsTitle } from "#lib/shell/settings.ts";
   // Settings › Account: who the member is, a link to their sign-in server for their password and email, signing out,
   // and deleting their unset.sh account; deleting the AT Protocol account itself is the sign-in server's. There is no
   // "sign out everywhere". Sign out and Delete are plain forms that post with no script. Deleting asks the member to
@@ -82,11 +83,14 @@
     "flex flex-col items-start gap-3 py-4 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between sm:gap-6";
 </script>
 
-<svelte:head><title>Account · Unset</title></svelte:head>
+<svelte:head><title>{settingsTitle("/(app)/settings/account")}</title></svelte:head>
 
 <ConfirmDialog bind:this={confirmDialog} methods={data.confirm} />
 <Card.Root>
-  <Card.Header><Card.Title><h2>Your account</h2></Card.Title></Card.Header>
+  <Card.Header>
+    <Card.Title><h2>Your account</h2></Card.Title>
+    <Card.Description>Your handle is set by your account provider, so it cannot be changed here.</Card.Description>
+  </Card.Header>
   <Card.Content>
     {#if data.account !== null}
       <dl class="m-0 divide-y">
@@ -103,8 +107,13 @@
           </dd>
         </div>
         <div class={row}>
-          <dt class={term}>DID</dt>
-          <dd class="m-0 min-w-0"><code class="font-mono text-sm break-all">{data.account.did}</code></dd>
+          <dt class={term}>Account ID (DID)</dt>
+          <dd class="m-0 min-w-0">
+            <code class="font-mono text-sm break-all">{data.account.did}</code>
+            <p class="m-0 mt-1 text-sm text-muted-foreground">
+              Your permanent ID. It stays the same if your handle changes.
+            </p>
+          </dd>
         </div>
       </dl>
     {:else}
@@ -117,8 +126,8 @@
   <Card.Header>
     <Card.Title><h2>Password and email</h2></Card.Title>
     <Card.Description>
-      Your password and email are on your sign-in server, which also holds your whole AT Protocol account. Deleting that
-      account there deletes it for every app you use with it.
+      Your password and email are kept by your account provider, the site where you type your password to sign in. It
+      holds your whole account. Deleting the account there deletes it in every app you use it with.
     </Card.Description>
   </Card.Header>
   <Card.Content>
@@ -128,7 +137,7 @@
       >
     {:else}
       <p class="m-0 text-sm text-muted-foreground">
-        Your sign-in server could not be found just now. It is the site where you type your password when you sign in.
+        We could not find your account provider just now. It is the site where you type your password to sign in.
       </p>
     {/if}
   </Card.Content>
@@ -148,8 +157,8 @@
   <Card.Header>
     <Card.Title><h2 id="delete-title">Delete your unset.sh account</h2></Card.Title>
     <Card.Description>
-      Removes what unset.sh keeps about you and ends its access to your AT Protocol account. Your AT Protocol account
-      and its records stay on your sign-in server.
+      Removes what unset.sh keeps about you and stops it using your account. Your main account is not deleted: it stays
+      with your account provider.
     </Card.Description>
   </Card.Header>
   <Card.Content class="flex flex-col gap-4">
@@ -159,14 +168,14 @@
         <ul class="mt-1 list-disc ps-5 text-muted-foreground">
           <li>Your unset.sh account, passkeys and signed-in browsers</li>
           <li>Your notifications</li>
-          <li>Your chat account, which is closed</li>
-          <li>unset.sh's access to your AT Protocol account</li>
+          <li>Your chat account, which is closed for good</li>
+          <li>unset.sh's permission to use your account</li>
         </ul>
       </div>
       <div>
-        <h3 class="font-medium">Kept on your sign-in server</h3>
+        <h3 class="font-medium">Kept with your account provider</h3>
         <ul class="mt-1 list-disc ps-5 text-muted-foreground">
-          <li>Your AT Protocol account, handle and password</li>
+          <li>Your main account, handle and password</li>
           {#if clearRecords}
             <li>Anything other apps saved there</li>
           {:else}
@@ -192,10 +201,10 @@
         <div class="flex items-start gap-3 rounded-lg border p-3">
           <Checkbox id="delete-records" name="records" value="delete" bind:checked={clearRecords} class="mt-0.5" />
           <div class="flex flex-col gap-1">
-            <Label for="delete-records">Also delete what Unset saved on your sign-in server</Label>
+            <Label for="delete-records">Also delete what Unset saved in your account</Label>
             <p class="m-0 text-sm text-muted-foreground">
-              Your profile, pages, cards, pictures, follows and friends, public and private. Your AT Protocol account
-              and what other apps saved stay.
+              Your profile, pages, cards, pictures, follows and friends, public and private. Your main account and what
+              other apps saved stay.
             </p>
           </div>
         </div>
@@ -241,8 +250,8 @@
       <AlertDialog.Title>Delete your unset.sh account for good?</AlertDialog.Title>
       <AlertDialog.Description>
         {clearRecords
-          ? "Your unset.sh account goes, and so does everything Unset saved on your sign-in server: your profile, pages, cards and pictures. Nobody can bring them back."
-          : "Your unset.sh account goes. Your profile, pages, cards and pictures stay on your sign-in server."}
+          ? "Your unset.sh account goes, and so does everything Unset saved in your account: your profile, pages, cards and pictures. Nobody can bring them back."
+          : "Your unset.sh account goes. Your profile, pages, cards and pictures stay with your account provider."}
       </AlertDialog.Description>
     </AlertDialog.Header>
     <AlertDialog.Footer>

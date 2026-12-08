@@ -1,5 +1,6 @@
 // Starts the HTTP server for the internal API and writes one log line per response. The line holds the route
 // template, never the raw path, so a handle or DID in a URL never reaches the log (shared/log).
+import { requestIdOf, withRequestId } from "@unset-sh/server-kit";
 import { Elysia } from "elysia";
 import { SPACE_COPY_FILE_LENGTH } from "../modules/chat/model.ts";
 import { MAX_UPLOAD_BYTES } from "../modules/images/model.ts";
@@ -77,12 +78,19 @@ async function bodyLength(request: Request, cap: number): Promise<number | undef
   }
 }
 
+/** Runs each request under its request id: web's, when it sent a well-formed one, or a new one. */
+const underRequestId =
+  (handle: (request: Request, ...rest: unknown[]) => Response | Promise<Response>) =>
+  (request: Request, ...rest: unknown[]) =>
+    withRequestId(requestIdOf(request.headers), () => handle(request, ...rest));
+
 /** The internal API with its request log, not yet listening. */
 export function createServer(deps: InternalApiDeps, log: Logger) {
   const started = new WeakMap<Request, number>();
   const api = internalApi(deps, log);
   // Elysia 2 can omit `Context.route` for a static route. Log only a registered template, never an unknown path.
   const app = new Elysia()
+    .wrap(underRequestId)
     .onRequest(async ({ request, set, status }) => {
       started.set(request, performance.now());
       const cap = bodyCap(request);
@@ -157,6 +165,7 @@ export function apiListen(port: number, tls?: InternalTls) {
 export function servePluginCalls(plugins: Pick<Plugins, "call">, port: number, log: Logger, tls?: InternalTls) {
   const started = new WeakMap<Request, number>();
   const app = new Elysia()
+    .wrap(underRequestId)
     .onRequest(({ request }) => void started.set(request, performance.now()))
     .onAfterResponse(({ request, set }) => {
       const begun = started.get(request);

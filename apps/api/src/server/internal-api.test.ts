@@ -580,6 +580,47 @@ describe("the caller's profile", () => {
   });
 });
 
+describe("a community as anyone sees it", () => {
+  const GROUP = parseDid("did:plc:cccccccccccccccccccccccc") as Did;
+  const get = (app: ReturnType<typeof internalApi>, actor: string) =>
+    app.handle(new Request(`http://backend/communities/${actor}`));
+
+  test("anyone may ask, signed out too, and gets what the host shows a stranger", async () => {
+    const asked: string[] = [];
+    const app = internalApi(
+      testDeps({
+        communities: async (actor) => {
+          asked.push(actor);
+          return {
+            ok: true,
+            community: { did: GROUP, handle: "riders.c.unset.test", about: { displayName: "Riders" } },
+          };
+        },
+      }),
+    );
+    const response = await get(app, "riders.c.unset.test");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      did: GROUP,
+      handle: "riders.c.unset.test",
+      about: { displayName: "Riders" },
+    });
+    expect(asked).toEqual(["riders.c.unset.test"]);
+  });
+
+  test("no such community, an unreachable host and no host at all each say so", async () => {
+    for (const [communities, status, code] of [
+      [async () => ({ ok: false, reason: "not_found" }) as const, 404, "not_found"],
+      [async () => ({ ok: false, reason: "unavailable" }) as const, 503, "host_unreachable"],
+      [undefined, 503, "communities_unavailable"],
+    ] as const) {
+      const response = await get(internalApi(testDeps({ communities })), "riders.c.unset.test");
+      expect(response.status).toBe(status);
+      expect(((await problemOf(response)) as { code: string }).code).toBe(code);
+    }
+  });
+});
+
 describe("founding a community", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
   const GROUP = parseDid("did:plc:cccccccccccccccccccccccc") as Did;

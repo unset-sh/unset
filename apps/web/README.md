@@ -3,9 +3,8 @@
 Unset's SvelteKit application: routes, server rendering, screens, web sessions and the web image. This folder is
 `apps/web` in [unset-sh/unset](https://github.com/unset-sh/unset).
 
-The process serves sign-in, the signed-in profile, logout and health. It keeps the session cookie and calls
-[the API](../api) over the internal API. Further screens still move across from
-[Undefined6799/unset](https://github.com/Undefined6799/unset), which stays read-only.
+It keeps the session cookie and calls [the API](../api) over the internal API. What each route and screen does is in
+[docs/README.md](../../docs/README.md).
 
 ## Responsibility
 
@@ -23,7 +22,7 @@ operations stay in `apps/api`.
 
 Browser code and server rendering do not import the server's database drivers or domain modules. Server rendering
 calls the internal API through Eden Treaty over mutual TLS, forwarding the member's session, against the type
-`@unset-sh/api/app` (the generated `apps/api/internal/app.d.ts`). Eden, Elysia and that type are imported
+`@unset-sh/api/app` (the generated, uncommitted `apps/api/internal/app.d.ts`). Eden, Elysia and that type are imported
 only from `src/lib/server/backend/`.
 
 ## What it is built with
@@ -39,7 +38,7 @@ From the repository root, `bun install`. Then, in this folder:
 
 ```sh
 bun run check   # svelte-check on TypeScript 7 (--tsgo), dependency-cruiser boundaries, vite build
-bun run test    # Vitest under Bun (the root's bun test runs every test)
+bun run test    # Vitest under Bun (the root's bun test skips apps/web)
 bun run dev     # Vite's dev server
 bun run start   # bun server.ts, after bun run build
 ```

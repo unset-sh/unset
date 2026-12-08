@@ -1,4 +1,5 @@
-// The browser's cookies for signing in, the session, the theme, adding a passkey and the way back to chat.
+// The browser's cookies for signing in, the session, the theme, home's hidden reminder, adding a passkey and the way
+// back to chat.
 // Each is host-only by its `__Host-` prefix (Secure,
 // Path=/, no Domain; RFC 6265bis §4.1.3.2) and HttpOnly. They are written through SvelteKit's `cookies` API (kit 3.2.0
 // src/runtime/server/cookie.js) and read from the raw header, because `cookies.get` silently takes the first of two.
@@ -14,6 +15,9 @@ export const NONCE = /^[A-Za-z0-9_-]{43}$/;
 
 /** The chat door's one-time value for its sign-in hop (apps/chat-door): 32 random bytes, base64url. */
 export const CHAT_STATE = /^[A-Za-z0-9_-]{43}$/;
+
+/** A path on this site, never another origin's: one slash, then no second slash or backslash. */
+export const SITE_PATH = /^\/(?![/\\])[\x21-\x7e]{0,511}$/;
 
 const COOKIES = {
   /**
@@ -41,6 +45,8 @@ const COOKIES = {
     maxAge: 31_536_000,
     shape: /^[a-z-]{1,20}(?:\.[a-z-]{1,20}){0,4}$/,
   },
+  /** Home's passkey reminder, hidden in this browser for a year by its "Don't remind me" (routes/(app)/home). */
+  quiet: { name: "__Host-quiet", sameSite: "lax", maxAge: 31_536_000, shape: /^passkey$/ },
   /**
    * The passkey registration this browser started (Settings › Security): backend's `ceremony`, Better Auth's signed
    * challenge id, which binds the authenticator's answer to the start. Strict, as only this site's own pages post it;
@@ -52,6 +58,11 @@ const COOKIES = {
    * goes back there. Lax, so the authorization server's redirect back has it; the door's own value lives 600 s too.
    */
   chat: { name: "__Host-chat_return", sameSite: "lax", maxAge: 600, shape: CHAT_STATE },
+  /**
+   * The page a visitor was on when sent to sign in, so the callback sends them back to it. Lax, as the callback is a
+   * redirect from the authorization server; ten minutes, like the sign-in's nonce.
+   */
+  next: { name: "__Host-login_next", sameSite: "lax", maxAge: 600, shape: SITE_PATH },
   /**
    * The avatar this browser last chose (/me/avatar): its picture's CID, or `none` for the generated one, so the top bar
    * draws it at once rather than the old one /avatars/<did> keeps for five minutes. Ten minutes outlasts that cache;

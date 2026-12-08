@@ -16,7 +16,7 @@ import {
   picturesFields,
   projectsFields,
   skillsFields,
-} from "../profile/model.ts";
+} from "../../server/card-schema.ts";
 
 /** The levels sh.unset.actor.page `visibility` knows (lexicons/sh/unset/actor/page.json), earlier ones included. */
 const Level = t.UnionEnum(VISIBILITIES);

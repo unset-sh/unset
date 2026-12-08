@@ -3,9 +3,8 @@
 Unset's product server: domain rules, the internal API, database migrations and the server image. This folder is
 `apps/api` in [unset-sh/unset](https://github.com/unset-sh/unset).
 
-The process serves health, AT Protocol sign-in, the caller's session, the caller's profile and the caller's
-notification inbox. Web is the only caller, on the private network. Further operations still move across from
-[Undefined6799/unset](https://github.com/Undefined6799/unset), which stays read-only.
+Web is the only caller, on the private network. What each operation does is in
+[docs/README.md](../../docs/README.md).
 
 ## Responsibility
 
@@ -26,7 +25,7 @@ Product queries use Bun's `SQL` client. Better Auth's tables use a separate `pg`
 HTTP routes live in `src/modules/<feature>/`: `index.ts` is the Elysia controller, `model.ts` its schemas,
 `service.ts` the port it calls. `src/server/internal-api.ts` mounts them. The route schemas are the contract;
 the official OpenAPI plugin serves them at `/openapi/json`, with an interactive reference at `/openapi`.
-Web imports the generated `internal/app.d.ts` as `@unset-sh/api/app`, types only. Naming, status codes and the
+Web imports the generated, uncommitted `internal/app.d.ts` as `@unset-sh/api/app`, types only. Naming, status codes and the
 Better Auth wrappers are in [docs/api-conventions.md](docs/api-conventions.md).
 
 Open `/openapi` on the API's configured address: for example, `http://127.0.0.1:8080/openapi` when the API runs
@@ -46,8 +45,8 @@ the API. Route coverage, response schemas and content types are checked against 
 From the repository root, `bun install`. Then, in this folder:
 
 ```sh
-bun run check     # type check, dependency-cruiser boundaries, bun test, Eden type drift
-bun run app-types # rewrite internal/app.d.ts, web's Eden type, after a route schema change
+bun run check     # generate Eden types, type check, dependency-cruiser boundaries, bun test
+bun run app-types # write internal/app.d.ts (not committed), web's Eden type
 bun run migrate   # apply the migrations as migrator (Drizzle's migrate(), under our lock and checks)
 bun run db:generate --name <what> # write the migration for a Drizzle schema change (Drizzle Kit)
 bun run auth:generate # rewrite src/adapters/auth/schema.ts with Better Auth's CLI; auth:check verifies it

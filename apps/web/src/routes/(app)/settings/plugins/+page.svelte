@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { settingsTitle } from "#lib/shell/settings.ts";
   // Settings › Plugins: what Core offers, each with the permissions it asks for. The member ticks what it may do and
   // installs it, changes that later, opens it or removes it. Plain forms, so it works with no script.
   import { enhance } from "$app/forms";
@@ -8,13 +9,13 @@
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
   import { NativeCheckbox } from "@unset-sh/ui/components/native-checkbox/index.js";
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
-  import { keepFocus } from "#lib/components/keep-focus.ts";
+  import { focus, keepFocus } from "#lib/components/keep-focus.ts";
   import type { PageProps } from "./$types";
 
   let { data, form }: PageProps = $props();
 </script>
 
-<svelte:head><title>Plugins · Unset</title></svelte:head>
+<svelte:head><title>{settingsTitle("/(app)/settings/plugins")}</title></svelte:head>
 
 <Card.Root class="w-full" role="region" aria-labelledby="plugins-title">
   <Card.Header>
@@ -75,7 +76,8 @@
         </form>
       </section>
     {/each}
-    {#if form?.error}<Alert.Root variant="destructive"><Alert.Description>{form.error}</Alert.Description></Alert.Root
+    {#if form?.error}<Alert.Root variant="destructive" tabindex={-1} {@attach focus}
+        ><Alert.Description>{form.error}</Alert.Description></Alert.Root
       >{/if}
     <p role="status">{form && "done" in form ? form.done : ""}</p>
   </Card.Content>

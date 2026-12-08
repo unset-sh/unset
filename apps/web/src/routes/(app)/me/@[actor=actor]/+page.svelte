@@ -185,7 +185,7 @@
       ? "" // The "Not saved" alert is role="alert" and says it itself.
       : unsaved
         ? unwritten.length > 0
-          ? `${unwritten.join(". ")}.`
+          ? unwritten.join(" ")
           : "Unsaved changes."
         : dirty
           ? "Nothing to save."
@@ -233,6 +233,17 @@
     sessionEnded = false;
     signInAgain = false;
     problems = new Map();
+    void landOnBoard();
+  }
+
+  /** The Discard button goes with the notice it was in; focus then goes to the first card, not the body. */
+  async function landOnBoard() {
+    await tick();
+    const active = document.activeElement;
+    if (active === null || active === document.body || !active.isConnected) {
+      const first = documents[0];
+      if (first !== undefined) document.getElementById(cellId(first))?.focus();
+    }
   }
 
   /** The save bar's own form, which Ctrl+S (Command+S on a Mac) submits from anywhere on the page. */
@@ -373,6 +384,14 @@
   let fresh = $state<string | null>(null);
   /** The card the add dialog added, which takes focus once the dialog closes. */
   let addedNow: Draft | null = null;
+  /** A new text card whose editor is still loading: it takes focus as soon as it exists. */
+  let wordsToFocus = $state<string | null>(null);
+
+  $effect(() => {
+    if (wordsToFocus === null || !words[wordsToFocus]) return;
+    words[wordsToFocus]?.focus();
+    wordsToFocus = null;
+  });
 
   // The palette offers "Add a card" while the editor is open.
   $effect(() => {
@@ -392,6 +411,9 @@
    * hands it focus (focusAdded).
    */
   function addCard(type: Kind) {
+    // A save drops an empty new text card, which would leave a gap where it stood, so the card added takes its place.
+    if (type !== "text")
+      documents = documents.filter((card) => card.rkey !== "" || card.text.trim() !== "" || card.card.kind !== "text");
     const draft = added(documents, type);
     documents.push(draft);
     selected = draft.id;
@@ -405,8 +427,8 @@
   /**
    * Once the add dialog closes on a new card, the card (selected by addCard, so its handles and add row show) scrolls
    * to the middle of the window once the page shows it, smoothly unless motion is unwelcome, and its first useful
-   * control takes focus: the add row of a card of items, the code form of a code card, the form of an article card,
-   * which needs an address and a title before it can be saved, and otherwise the card. Bits UI's own return of focus to
+   * control takes focus: the words of a text card, the add row of a card of items, the code form of a code card, the
+   * form of an article card, which needs an address and a title before it can be saved, and otherwise the card. Bits UI's own return of focus to
    * the dialog's opener is held back, so it cannot land after the card's form opens; it does so only when the dialog
    * closed without a card.
    */
@@ -421,7 +443,8 @@
     cell.focus({ preventScroll: true });
     cell.scrollIntoView({ block: "center", behavior: prefersReducedMotion.current ? "instant" : "smooth" });
     const kind = draft.card.kind;
-    if (kind === "code") editCode(draft);
+    if (kind === "text") wordsToFocus = draft.id;
+    else if (kind === "code") editCode(draft);
     else if (kind === "article" || kind === "embed") openForm(draft, 0, true);
     else if (kind === "links" || kind === "contact" || kind === "skills" || kind === "projects") {
       document.getElementById(`${cellId(draft)}-item-add`)?.focus({ preventScroll: true });
@@ -1243,7 +1266,12 @@
 <CodeDialog bind:this={codeDialog} bind:open={editingCode} onapply={applyCode} onclose={closeCode} />
 
 <AlertDialog.Root bind:open={confirmingDiscard}>
-  <AlertDialog.Content onCloseAutoFocus={discardFocus.restore}>
+  <AlertDialog.Content
+    onCloseAutoFocus={(event) => {
+      discardFocus.restore(event);
+      void landOnBoard();
+    }}
+  >
     <AlertDialog.Header>
       <AlertDialog.Title>Discard your changes?</AlertDialog.Title>
       <AlertDialog.Description>Your page goes back to how it was when you opened it.</AlertDialog.Description>

@@ -114,8 +114,7 @@ export function atproto(grant: Grant, facts: Pick<AuthzFacts, "recordProfileOwne
               // so a session never meets either one it cannot reach. Not recorded: no session; the next
               // sign-in records them.
               try {
-                await facts.recordProfileOwner(did);
-                await facts.recordAccountOwner(did);
+                await Promise.all([facts.recordProfileOwner(did), facts.recordAccountOwner(did)]);
               } catch {
                 // The grant is already stored. End it after this scope when no other session rides on it.
                 return { ok: false, reason: "failed", stray: did };

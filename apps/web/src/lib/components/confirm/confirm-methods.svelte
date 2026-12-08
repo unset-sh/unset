@@ -11,6 +11,7 @@
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
   import { Input } from "@unset-sh/ui/components/ui/input/index.js";
   import { enhance } from "$app/forms";
+  import { onMount } from "svelte";
   import type { SubmitFunction } from "$app/forms";
   import type { ConfirmMethods } from "#lib/passkey/confirm.ts";
 
@@ -23,6 +24,9 @@
   let codes = $state<readonly string[] | null>(null);
   let pendingEmail = $state<string | null>(null);
   let stepping = false;
+  // onMount runs only in the browser, so without script every form below stays disabled, as the note at the foot says.
+  let ready = $state(false);
+  onMount(() => (ready = true));
 
   /** One form's answer: a fresh confirmation when asked, the refusal's text, or `done` with the answer's data. */
   function act(done: (data: Record<string, unknown>) => void): SubmitFunction {
@@ -68,150 +72,152 @@
         ></Alert.Root
       >
     {:else}
-      <section class="grid gap-3" aria-labelledby="app-title">
-        <h3 id="app-title" class="m-0 font-medium">Authenticator app</h3>
-        {#if methods.authenticator}
-          <p class="m-0 text-sm text-muted-foreground">
-            Connected. {methods.backupCodes} backup {methods.backupCodes === 1 ? "code" : "codes"} left.
-          </p>
-          {#if codes !== null}
+      <fieldset disabled={!ready} class="m-0 grid min-w-0 gap-6 border-0 p-0">
+        <section class="grid gap-3" aria-labelledby="app-title">
+          <h3 id="app-title" class="m-0 font-medium">Authenticator app</h3>
+          {#if methods.authenticator}
+            <p class="m-0 text-sm text-muted-foreground">
+              Connected. {methods.backupCodes} backup {methods.backupCodes === 1 ? "code" : "codes"} left.
+            </p>
+            {#if codes !== null}
+              <div class="grid gap-2 rounded-md border p-3">
+                <p class="m-0 text-sm font-medium">Your new backup codes</p>
+                <p class="m-0 text-sm text-muted-foreground">
+                  Save them somewhere safe. Each works once, and your old codes no longer work.
+                </p>
+                <ul class="m-0 grid list-none grid-cols-2 gap-1 p-0 font-mono text-sm">
+                  {#each codes as code (code)}<li>{code}</li>{/each}
+                </ul>
+              </div>
+            {/if}
+            <div class="flex flex-wrap gap-2">
+              <form
+                method="POST"
+                action="?/backupNew"
+                use:enhance={act((data) => (codes = data["backupCodes"] as string[]))}
+              >
+                <Button type="submit" variant="outline" disabled={busy}>New backup codes</Button>
+              </form>
+              <form
+                method="POST"
+                action="?/authRemove"
+                use:enhance={act(() => ((codes = null), (status = "Authenticator app removed.")))}
+              >
+                <Button type="submit" variant="outline" disabled={busy}>Remove app</Button>
+              </form>
+            </div>
+          {:else if started !== null}
+            <p class="m-0 text-sm">
+              Add Unset to your authenticator app, then enter its code. On this device,
+              <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- an otpauth: link, which the member's app opens -->
+              <a href={started.uri} class="underline">open it in your app</a>; elsewhere, type this setup key:
+            </p>
+            <code class="rounded-md bg-muted p-3 font-mono text-sm break-all">{started.secret}</code>
             <div class="grid gap-2 rounded-md border p-3">
-              <p class="m-0 text-sm font-medium">Your new backup codes</p>
+              <p class="m-0 text-sm font-medium">Backup codes</p>
               <p class="m-0 text-sm text-muted-foreground">
-                Save them somewhere safe. Each works once, and your old codes no longer work.
+                Save these somewhere safe. If you lose your phone, each one confirms once.
               </p>
               <ul class="m-0 grid list-none grid-cols-2 gap-1 p-0 font-mono text-sm">
-                {#each codes as code (code)}<li>{code}</li>{/each}
+                {#each started.backupCodes as code (code)}<li>{code}</li>{/each}
               </ul>
             </div>
+            <form
+              method="POST"
+              action="?/authFinish"
+              class="grid gap-2 sm:max-w-xs"
+              use:enhance={act(() => ((started = null), (status = "Authenticator app connected.")))}
+            >
+              <Field.Field>
+                <Field.Label for="app-code">Code from your app</Field.Label>
+                <Input
+                  id="app-code"
+                  name="code"
+                  inputmode="numeric"
+                  autocomplete="one-time-code"
+                  placeholder="123 456"
+                  required
+                />
+              </Field.Field>
+              <Button type="submit" disabled={busy}>Verify code</Button>
+            </form>
+          {:else}
+            <p class="m-0 text-sm text-muted-foreground">Not set up. Use any app that shows six-digit codes.</p>
+            <form
+              method="POST"
+              action="?/authStart"
+              use:enhance={act((data) => (started = data["authenticator"] as typeof started))}
+            >
+              <Button type="submit" variant="outline" disabled={busy}>Connect an authenticator app</Button>
+            </form>
           {/if}
-          <div class="flex flex-wrap gap-2">
-            <form
-              method="POST"
-              action="?/backupNew"
-              use:enhance={act((data) => (codes = data["backupCodes"] as string[]))}
-            >
-              <Button type="submit" variant="outline" disabled={busy}>New backup codes</Button>
-            </form>
-            <form
-              method="POST"
-              action="?/authRemove"
-              use:enhance={act(() => ((codes = null), (status = "Authenticator app removed.")))}
-            >
-              <Button type="submit" variant="outline" disabled={busy}>Remove app</Button>
-            </form>
-          </div>
-        {:else if started !== null}
-          <p class="m-0 text-sm">
-            Add Unset to your authenticator app, then enter its code. On this device,
-            <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- an otpauth: link, which the member's app opens -->
-            <a href={started.uri} class="underline">open it in your app</a>; elsewhere, type this setup key:
-          </p>
-          <code class="rounded-md bg-muted p-3 font-mono text-sm break-all">{started.secret}</code>
-          <div class="grid gap-2 rounded-md border p-3">
-            <p class="m-0 text-sm font-medium">Backup codes</p>
-            <p class="m-0 text-sm text-muted-foreground">
-              Save these somewhere safe. If you lose your phone, each one confirms once.
-            </p>
-            <ul class="m-0 grid list-none grid-cols-2 gap-1 p-0 font-mono text-sm">
-              {#each started.backupCodes as code (code)}<li>{code}</li>{/each}
-            </ul>
-          </div>
-          <form
-            method="POST"
-            action="?/authFinish"
-            class="grid gap-2 sm:max-w-xs"
-            use:enhance={act(() => ((started = null), (status = "Authenticator app connected.")))}
-          >
-            <Field.Field>
-              <Field.Label for="app-code">Code from your app</Field.Label>
-              <Input
-                id="app-code"
-                name="code"
-                inputmode="numeric"
-                autocomplete="one-time-code"
-                placeholder="123 456"
-                required
-              />
-            </Field.Field>
-            <Button type="submit" disabled={busy}>Verify code</Button>
-          </form>
-        {:else}
-          <p class="m-0 text-sm text-muted-foreground">Not set up. Use any app that shows six-digit codes.</p>
-          <form
-            method="POST"
-            action="?/authStart"
-            use:enhance={act((data) => (started = data["authenticator"] as typeof started))}
-          >
-            <Button type="submit" variant="outline" disabled={busy}>Connect an authenticator app</Button>
-          </form>
-        {/if}
-      </section>
+        </section>
 
-      <section class="grid gap-3" aria-labelledby="email-title">
-        <h3 id="email-title" class="m-0 font-medium">Email for codes</h3>
-        {#if pendingEmail !== null}
-          <p class="m-0 text-sm">Enter the security code Unset sent to {pendingEmail}.</p>
-          <form
-            method="POST"
-            action="?/emailVerify"
-            class="grid gap-2 sm:max-w-xs"
-            use:enhance={act(() => ((pendingEmail = null), (status = "Email for codes saved.")))}
-          >
-            <Field.Field>
-              <Field.Label for="email-code">Security code</Field.Label>
-              <Input
-                id="email-code"
-                name="code"
-                inputmode="numeric"
-                autocomplete="one-time-code"
-                placeholder="Enter the latest code"
-                required
-              />
-            </Field.Field>
-            <Button type="submit" disabled={busy}>Verify code</Button>
-          </form>
-          <form
-            method="POST"
-            action="?/emailStart"
-            use:enhance={act(() => (status = "New code sent. Use the newest code."))}
-          >
-            <input type="hidden" name="email" value={pendingEmail} />
-            <Button type="submit" variant="ghost" disabled={busy}>Send another code</Button>
-          </form>
-        {:else}
-          <p class="m-0 text-sm text-muted-foreground">
-            {methods.email === null ? "Not set up." : `Codes go to ${methods.email}.`} This does not change your account provider's
-            email.
-          </p>
-          <form
-            method="POST"
-            action="?/emailStart"
-            class="flex flex-col gap-2 sm:flex-row sm:items-end"
-            use:enhance={act((data) => (pendingEmail = data["emailSent"] as string))}
-          >
-            <Field.Field class="sm:flex-1">
-              <Field.Label for="security-email"
-                >{methods.email === null ? "Email address" : "New email address"}</Field.Label
-              >
-              <Input
-                id="security-email"
-                name="email"
-                type="email"
-                autocomplete="email"
-                placeholder="you@example.com"
-                required
-              />
-            </Field.Field>
-            <Button type="submit" variant="outline" disabled={busy}>Send a code</Button>
-          </form>
-          {#if methods.email !== null}
-            <form method="POST" action="?/emailRemove" use:enhance={act(() => (status = "Email for codes removed."))}>
-              <Button type="submit" variant="ghost" disabled={busy}>Stop sending codes by email</Button>
+        <section class="grid gap-3" aria-labelledby="email-title">
+          <h3 id="email-title" class="m-0 font-medium">Email for codes</h3>
+          {#if pendingEmail !== null}
+            <p class="m-0 text-sm">Enter the security code Unset sent to {pendingEmail}.</p>
+            <form
+              method="POST"
+              action="?/emailVerify"
+              class="grid gap-2 sm:max-w-xs"
+              use:enhance={act(() => ((pendingEmail = null), (status = "Email for codes saved.")))}
+            >
+              <Field.Field>
+                <Field.Label for="email-code">Security code</Field.Label>
+                <Input
+                  id="email-code"
+                  name="code"
+                  inputmode="numeric"
+                  autocomplete="one-time-code"
+                  placeholder="Enter the latest code"
+                  required
+                />
+              </Field.Field>
+              <Button type="submit" disabled={busy}>Verify code</Button>
             </form>
+            <form
+              method="POST"
+              action="?/emailStart"
+              use:enhance={act(() => (status = "New code sent. Use the newest code."))}
+            >
+              <input type="hidden" name="email" value={pendingEmail} />
+              <Button type="submit" variant="ghost" disabled={busy}>Send another code</Button>
+            </form>
+          {:else}
+            <p class="m-0 text-sm text-muted-foreground">
+              {methods.email === null ? "Not set up." : `Codes go to ${methods.email}.`} This does not change your account
+              provider's email.
+            </p>
+            <form
+              method="POST"
+              action="?/emailStart"
+              class="flex flex-col gap-2 sm:flex-row sm:items-end"
+              use:enhance={act((data) => (pendingEmail = data["emailSent"] as string))}
+            >
+              <Field.Field class="sm:flex-1">
+                <Field.Label for="security-email"
+                  >{methods.email === null ? "Email address" : "New email address"}</Field.Label
+                >
+                <Input
+                  id="security-email"
+                  name="email"
+                  type="email"
+                  autocomplete="email"
+                  placeholder="you@example.com"
+                  required
+                />
+              </Field.Field>
+              <Button type="submit" variant="outline" disabled={busy}>Send a code</Button>
+            </form>
+            {#if methods.email !== null}
+              <form method="POST" action="?/emailRemove" use:enhance={act(() => (status = "Email for codes removed."))}>
+                <Button type="submit" variant="ghost" disabled={busy}>Stop sending codes by email</Button>
+              </form>
+            {/if}
           {/if}
-        {/if}
-      </section>
+        </section>
+      </fieldset>
     {/if}
     {#if problem !== null}<Alert.Root variant="destructive" role="alert"
         ><Alert.Description>{problem}</Alert.Description></Alert.Root

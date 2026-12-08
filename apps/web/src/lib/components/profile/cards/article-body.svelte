@@ -55,7 +55,7 @@
     />{/if}
   <!-- Without a cover brand's recipe draws the words as one column. -->
   <div>
-    <Card.Title>
+    <Card.Title dir="auto">
       {#if editor !== undefined}
         {@const edit = editor}
         <ItemPopover
@@ -96,7 +96,7 @@
       {/if}
     </Card.Title>
     {#if card.description !== undefined}
-      <Card.Description>{card.description}</Card.Description>
+      <Card.Description dir="auto">{card.description}</Card.Description>
     {/if}
     <span data-article-meta>
       {articleHost(card.uri)}{#if day !== undefined && card.publishedAt !== undefined}

@@ -1,5 +1,6 @@
 import { treaty } from "@elysia/eden";
 import type { App } from "@unset-sh/api/app";
+import { requestIdHeaders } from "@unset-sh/server-kit";
 
 export type Api = App["~Routes"];
 export type BackendClient = ReturnType<typeof createBackendClient>;
@@ -22,12 +23,24 @@ export function mutualTlsFetch(tls: BackendTls, base: typeof fetch = fetch): typ
   return Object.assign(withTls, { preconnect: base.preconnect });
 }
 
+/** `fetch` that tells backend which of web's requests a call belongs to, so both logs name the same request id. */
+export function requestIdFetch(requestId: () => string | undefined, base: typeof fetch = fetch): typeof fetch {
+  const withId = (input: RequestInfo | URL, init?: BunFetchRequestInit) => {
+    const headers = new Headers(init?.headers);
+    for (const [name, value] of Object.entries(requestIdHeaders(requestId()))) headers.set(name, value);
+    return base(input, { ...init, headers });
+  };
+  return Object.assign(withId, { preconnect: base.preconnect });
+}
+
 export function createBackendClient(options: {
   readonly url: string;
   readonly tls?: BackendTls;
   readonly fetcher?: typeof fetch;
+  readonly requestId?: () => string | undefined;
 }) {
-  const base = options.fetcher ?? fetch;
+  const plain = options.fetcher ?? fetch;
+  const base = options.requestId === undefined ? plain : requestIdFetch(options.requestId, plain);
   const fetcher = options.tls === undefined ? base : mutualTlsFetch(options.tls, base);
   const api = treaty<App>(options.url, {
     fetcher,

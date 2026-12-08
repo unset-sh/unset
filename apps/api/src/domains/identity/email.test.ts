@@ -17,6 +17,7 @@ import type { Did } from "./syntax.ts";
 const T0 = Date.parse("2026-12-02T12:00:00.000Z");
 const at = (secondsAgo: number) => new Date(T0 - secondsAgo * 1000);
 const NEVER: EmailCache = { confirmed: false, checkedAt: null };
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 const member = (cache: EmailCache, userId = "u1"): EmailMember => ({
   userId,
   did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did,
@@ -117,7 +118,8 @@ describe("createEmailConfirmation", () => {
   test("a missing scope empties a cache from an earlier grant, then holds for the interval", async () => {
     const h = harness(["unknown_scope"]);
     const stale = member({ confirmed: false, checkedAt: at(2000) });
-    expect(await h.confirmation.check(stale, false)).toEqual({ status: "unknown", asked: "unknown_scope" });
+    expect(await h.confirmation.check(stale, false)).toEqual({ status: "unconfirmed", asked: null });
+    await settle();
     expect(h.saved).toEqual([null]);
     // The next read finds the emptied cache and the hold: no ask.
     expect(await h.confirmation.check(member(NEVER), false)).toEqual({ status: "unknown", asked: null });
@@ -136,12 +138,47 @@ describe("createEmailConfirmation", () => {
   test("an outage keeps the stale answer and waits a minute before asking again", async () => {
     const h = harness(["unavailable", "confirmed"]);
     const stale = member({ confirmed: true, checkedAt: at(2000) });
-    expect(await h.confirmation.check(stale, false)).toEqual({ status: "confirmed", asked: "unavailable" });
+    expect(await h.confirmation.check(stale, false)).toEqual({ status: "confirmed", asked: null });
+    await settle();
     expect(h.saved).toEqual([]);
     expect(await h.confirmation.check(stale, false)).toEqual({ status: "confirmed", asked: null });
     h.advance(EMAIL_RETRY_S + 1);
-    expect((await h.confirmation.check(stale, false)).asked).toBe("confirmed");
+    await h.confirmation.check(stale, false);
+    await settle();
     expect(h.asked).toHaveLength(2);
+    expect(h.saved).toEqual([{ confirmed: true, checkedAt: new Date(T0 + (EMAIL_RETRY_S + 1) * 1000) }]);
+  });
+
+  test("a stale cache that once answered is served at once while the PDS is asked behind it", async () => {
+    let release: (answer: EmailAnswer) => void = () => undefined;
+    const saved: unknown[] = [];
+    const confirmation = createEmailConfirmation({
+      ask: () => new Promise((resolve) => (release = resolve)),
+      save: async (_userId, answer) => void saved.push(answer),
+      now: () => T0,
+    });
+    const stale = member({ confirmed: true, checkedAt: at(2000) });
+    expect(await confirmation.check(stale, false)).toEqual({ status: "confirmed", asked: null });
+    expect(saved).toEqual([]);
+    release("unconfirmed");
+    await settle();
+    expect(saved).toEqual([{ confirmed: false, checkedAt: new Date(T0) }]);
+  });
+
+  test("a background save notice that throws is not an unhandled rejection", async () => {
+    const confirmation = createEmailConfirmation({
+      ask: async () => "confirmed",
+      save: async () => Promise.reject(new Error("down")),
+      saveFailed: () => {
+        throw new Error("log down");
+      },
+      now: () => T0,
+    });
+    expect(await confirmation.check(member({ confirmed: true, checkedAt: at(2000) }), false)).toEqual({
+      status: "confirmed",
+      asked: null,
+    });
+    await settle();
   });
 
   test("an ask that throws is an outage", async () => {
@@ -149,13 +186,22 @@ describe("createEmailConfirmation", () => {
     expect(await h.confirmation.check(member(NEVER), true)).toEqual({ status: "unknown", asked: "unavailable" });
   });
 
-  test("a dead grant is ended and writes nothing", async () => {
+  test("a dead grant is ended and, with no earlier answer, writes nothing", async () => {
     const h = harness(["ended"]);
-    expect(await h.confirmation.check(member({ confirmed: true, checkedAt: at(2000) }), false)).toEqual({
-      status: "ended",
-      asked: "ended",
-    });
+    expect(await h.confirmation.check(member(NEVER), false)).toEqual({ status: "ended", asked: "ended" });
     expect(h.saved).toEqual([]);
+  });
+
+  test("a dead grant found behind a stale cache empties it, so the next request ends the session", async () => {
+    const h = harness(["ended", "ended"]);
+    expect(await h.confirmation.check(member({ confirmed: true, checkedAt: at(2000) }), false)).toEqual({
+      status: "confirmed",
+      asked: null,
+    });
+    await settle();
+    expect(h.saved).toEqual([null]);
+    // The cache now holds no answer, so the next read waits for the PDS and sees the grant is gone.
+    expect(await h.confirmation.check(member(NEVER), false)).toEqual({ status: "ended", asked: "ended" });
   });
 
   test("one read at a time per member: a parallel request serves the cache", async () => {
@@ -165,9 +211,8 @@ describe("createEmailConfirmation", () => {
       save: async () => undefined,
       now: () => T0,
     });
-    const stale = member({ confirmed: false, checkedAt: at(2000) });
-    const first = confirmation.check(stale, false);
-    expect(await confirmation.check(stale, false)).toEqual({ status: "unconfirmed", asked: null });
+    const first = confirmation.check(member(NEVER), false);
+    expect(await confirmation.check(member(NEVER), false)).toEqual({ status: "unknown", asked: null });
     // Another member is not held by it.
     const other = confirmation.check(member(NEVER, "u2"), false);
     expect(releases).toHaveLength(2);

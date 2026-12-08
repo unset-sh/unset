@@ -4,6 +4,7 @@
 // certificate and trusts only the CA that signed the worker's (Bun 1.4.5 `fetch` option `tls`, as web's
 // mutualTlsFetch in apps/web/src/lib/server/backend/accounts.ts). The worker is one fixed, configured origin on a
 // private network, so the public egress guard (adapters/egress) does not apply.
+import { requestIdHeaders } from "@unset-sh/server-kit";
 import type { ImageConverter, PictureCode } from "../../domains/image/upload.ts";
 import { MAX_WEBP_BYTES } from "../../domains/image/upload.ts";
 
@@ -39,6 +40,7 @@ export function createImageConverter(options: {
         body: bytes,
         headers: {
           "content-type": "application/octet-stream",
+          ...requestIdHeaders(),
           ...(longestSide === undefined ? {} : { "longest-side": String(longestSide) }),
         },
         redirect: "error",

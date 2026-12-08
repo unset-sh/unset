@@ -58,7 +58,10 @@ function matcher(rule: string): (request: Request) => boolean {
     if (name === "Method") return (r) => r.method === arg;
     if (name === "Path") return (r) => r.path === arg;
     if (name === "PathPrefix") return (r) => r.path.startsWith(arg);
-    if (name === "PathRegexp") return (r) => new RegExp(arg, "u").test(r.path);
+    if (name === "PathRegexp")
+      return arg.startsWith("(?i)")
+        ? (r) => new RegExp(arg.slice(4), "iu").test(r.path)
+        : (r) => new RegExp(arg, "u").test(r.path);
     throw new Error(`unknown matcher ${token}`);
   };
   const and = () => {
@@ -323,6 +326,17 @@ test("staging isolates the PDS listener from every web and chat router", async (
   // The old host remains routed; the predeployment DNS TXT bridge preserves its existing identity.
   expect(selected("pdssecure", "tester.staging.unset.ac", "/").map((r) => r.service)).toEqual(["pds"]);
   expect(selected("pdssecure", "staging.unset.ac", "/").map((r) => r.service)).toEqual(["pds"]);
+  for (const host of ["staging.unset.ac", "tester.staging.unset.name"])
+    for (const path of [
+      "/xrpc/com.atproto.admin.deleteAccount",
+      "/xrpc/com.atproto.admin.updateAccountPassword",
+      "/xrpc/com.atproto.server.createInviteCode",
+      "/xrpc/com.atproto.server.createInviteCodes",
+      "/xrpc/com.atproto.ADMIN.deleteAccount",
+      "/xrpc/COM.ATPROTO.SERVER.CREATEINVITECODE",
+    ])
+      expect(selected("pdssecure", host, path)).toEqual([]);
+  expect(selected("pdssecure", "staging.unset.ac", "/xrpc/com.atproto.server.createAccount")).toHaveLength(1);
   expect(selected("websecure", "tester.staging.unset.name", "/")).toEqual([]);
   expect(selected("websecure", "tester.staging.unset.ac", "/")).toEqual([]);
   expect(selected("pdssecure", "tester.staging.unset.name.attacker.example", "/")).toEqual([]);
@@ -353,6 +367,7 @@ test("staging limits the sign-in pages per visitor address, keyed on the address
       .filter((r) => r.match({ host: "staging.unset.sh", method: "POST", path }))
       .sort((a, b) => b.priority - a.priority)[0]?.middlewares;
   for (const path of ["/login", "/login/continue"]) expect(chosen(path)).toEqual(["login-per-address"]);
-  for (const path of ["/", "/loginx", "/auth/callback", "/settings/security"]) expect(chosen(path)).toBeUndefined();
+  for (const path of ["/", "/loginx", "/auth/callback", "/settings/security"])
+    expect(chosen(path) ?? []).not.toContain("login-per-address");
   expect(web.http?.middlewares?.["login-per-address"]?.rateLimit?.sourceCriterion?.ipStrategy?.depth).toBe(1);
 });

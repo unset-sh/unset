@@ -67,3 +67,15 @@ export type PrivatePagesPort = {
     keep: (ref: { readonly visibility?: string }) => boolean,
   ): Promise<{ readonly ok: true; readonly cards: readonly PublicCard[] } | { readonly ok: false }>;
 };
+
+/** The owner's main page as its public records give it: its level, and the cards in the repo. */
+export type OwnerPage = { readonly visibility: Visibility; readonly cards: readonly PublicCard[] };
+
+export type SeenCards =
+  | { readonly ok: true; readonly cards: readonly PublicCard[]; readonly restricted?: true }
+  | { readonly ok: false; readonly reason: "pds_unreachable" | "authorization_unavailable" };
+
+/** Which of a member's cards one viewer sees (./visible-cards.ts). */
+export type VisibleCardsPort = {
+  seen(viewer: Did | null, owner: Did, page: OwnerPage): Promise<SeenCards>;
+};

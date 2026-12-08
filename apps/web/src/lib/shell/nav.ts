@@ -52,6 +52,7 @@ export const SHELL_TEXT = {
   menu: "Menu",
   more: "More on unset.sh",
   search: "Search unset.sh",
+  results: "Search results",
   searchSoon: "Search is coming soon. You will search unset.sh here.",
   searchHelp: "Type to go to a page, run an action or find people. Searching posts is coming soon.",
   noMatch: "No page or command matches. Searching posts is coming soon.",
@@ -65,7 +66,8 @@ export const SHELL_TEXT = {
   back: "Back",
   create: "Create",
   moreActions: "More actions",
-  moreActionsWaiting: "More actions, something new waiting",
+  moreActionsWaiting: (count: string) => `More actions, ${count} waiting`,
+  moreActionsSetup: "More actions, messages setup not finished",
   account: "Your account",
   accountMenu: "Account menu",
   yourProfile: "Your profile",
@@ -81,6 +83,8 @@ export const SHELL_TEXT = {
   messagesWaiting: (count: string) => `Messages, ${count} with new messages`,
   messagesSetup: "Messages, setup not finished",
   messagesBox: "Messages",
+  messagesOpening: "Opening your messages…",
+  closeMessages: "Close Messages",
 } as const;
 
 const TABS: readonly Destination[] = [
@@ -100,6 +104,7 @@ const CREATE: readonly Destination[] = [
   { label: "New post", icon: "edit" },
   { label: "Share a link", icon: "link" },
   { label: "Ask a question", icon: "help" },
+  { label: "Start a community", icon: "community", route: "/(app)/communities/new" },
 ];
 
 const PANELS: readonly Panel[] = [

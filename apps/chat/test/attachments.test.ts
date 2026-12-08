@@ -112,6 +112,7 @@ async function member() {
         archive: () => doorArchive(SYNAPSE, localpart),
         restart: () => undefined,
         lost: () => undefined,
+        renew: () => undefined,
         pushKey: () => Promise.resolve(null),
         logOut: () => Promise.resolve(true),
         names: () => Promise.resolve(null),

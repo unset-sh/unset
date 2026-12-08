@@ -52,15 +52,22 @@
   </DropdownMenu.Trigger>
   <DropdownMenu.Content class="w-56" align="end" collisionPadding={8}>
     {#if !blocked}
-      <DropdownMenu.Item onSelect={() => muteForm?.requestSubmit()}>
+      <DropdownMenu.Item class="pointer-coarse:min-h-11" onSelect={() => muteForm?.requestSubmit()}>
         <Icon name={muted ? "tabler:volume" : "tabler:volume-off"} size={16} />{muted ? "Unmute" : "Mute"}
       </DropdownMenu.Item>
     {/if}
-    <DropdownMenu.Item onSelect={() => (blocked ? unblockForm?.requestSubmit() : blocking?.openFrom(moreButton))}>
+    <DropdownMenu.Item
+      class="pointer-coarse:min-h-11"
+      onSelect={() => (blocked ? unblockForm?.requestSubmit() : blocking?.openFrom(moreButton))}
+    >
       <Icon name="tabler:user-x" size={16} />{blocked ? "Unblock" : "Block"}
     </DropdownMenu.Item>
     <DropdownMenu.Separator />
-    <DropdownMenu.Item variant="destructive" onSelect={() => (reportFocus.from(moreButton), (reporting = true))}>
+    <DropdownMenu.Item
+      variant="destructive"
+      class="pointer-coarse:min-h-11"
+      onSelect={() => (reportFocus.from(moreButton), (reporting = true))}
+    >
       <Icon name="warning" size={16} />Report
     </DropdownMenu.Item>
   </DropdownMenu.Content>

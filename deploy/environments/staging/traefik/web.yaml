@@ -5,6 +5,7 @@ http:
     web:
       entryPoints: [websecure]
       rule: Host(`staging.unset.sh`)
+      middlewares: [compress]
       service: web
       tls:
         certResolver: letsencrypt
@@ -12,6 +13,15 @@ http:
       entryPoints: [websecure]
       rule: Host(`staging.unset.sh`) && (Path(`/login`) || PathPrefix(`/login/`))
       middlewares: [login-per-address]
+      service: web
+      tls:
+        certResolver: letsencrypt
+    # Public avatars and library images, without a per-address limit in the app in socket mode (web's `images` bucket
+    # is global), so one client could drain it for every member.
+    images:
+      entryPoints: [websecure]
+      rule: Host(`staging.unset.sh`) && (PathPrefix(`/avatars/`) || PathPrefix(`/images/`))
+      middlewares: [images-per-address]
       service: web
       tls:
         certResolver: letsencrypt
@@ -31,6 +41,17 @@ http:
         customRequestHeaders:
           Cookie: ""
           Authorization: ""
+    compress:
+      compress: {}
+    images-per-address:
+      rateLimit:
+        average: 600
+        period: 1m
+        burst: 200
+        sourceCriterion:
+          ipStrategy:
+            depth: 1
+            ipv6Subnet: 64
     # 10 pictures a second for one address, with room for a page of results at once (same address rule as sign-in).
     pictures-per-address:
       rateLimit:

@@ -42,11 +42,16 @@ export type ErasurePorts = {
   readonly rows: MemberRows;
   /** Revokes the AT Protocol grant and deletes its token set (adapters/atproto/oauth/grant.ts `end`). */
   readonly endGrant: (did: Did, deadline: AbortSignal) => Promise<void>;
+  /**
+   * Revokes unset's grants on communities that came through the member, at each group's host, and deletes them
+   * (adapters/atproto/group-host/revoke.ts). The groups stay theirs: only unset's access through them ends.
+   */
+  readonly endGroupGrants: (did: Did) => Promise<void>;
   readonly facts: Pick<AuthzFacts, "forgetMember">;
 };
 
 /** The step that did not finish. Nothing after it ran; everything before it is done and safe to repeat. */
-export type ErasureStep = "chat" | "plugins" | "rows" | "grant" | "facts";
+export type ErasureStep = "chat" | "groups" | "plugins" | "rows" | "grant" | "facts";
 
 export class ErasureIncomplete extends Error {
   override readonly name = "ErasureIncomplete";
@@ -80,6 +85,7 @@ export async function eraseMember(ports: ErasurePorts, member: ErasedMember, dea
       if (ports.eraseChat === undefined) return void ports.chatUnconfigured?.();
       if (!(await ports.eraseChat(member.did))) throw new ErasureIncomplete("chat");
     });
+    await step("groups", () => ports.endGroupGrants(member.did));
     // Before the rows, whose installations a plugin's run needs: a run that wrote after this pass finds none in the next.
     const forgetPlugins = ports.forgetPlugins;
     if (forgetPlugins !== undefined) await step("plugins", () => forgetPlugins(member.did));

@@ -1,6 +1,6 @@
 // The inbox's store. The postgres adapter implements it. A domain file so the module names the port and the
 // adapter depends inward.
-import type { Entry, Notification, NotificationId } from "./notifications.ts";
+import type { Entry, Notification, NotificationId, Reason } from "./notifications.ts";
 
 /** The browser this inbox is read as. The user id and session id never leave the API. */
 export type NotificationViewer = {
@@ -23,6 +23,8 @@ export type NotificationStore = {
    * true when inserted. Inserts at once for one member and topic are counted one after another, so none pass the limit.
    */
   insertUnder(userId: string, notification: Notification, limit: number, hours: number): Promise<boolean>;
+  /** Deletes the member's entries with `reason` whose topic is one of `topics`. */
+  retract(userId: string, reason: Reason, topics: readonly string[]): Promise<void>;
   /** Deletes entries older than `keepDays` (the domain's KEEP_DAYS when omitted). */
   sweep(options?: { readonly signal?: AbortSignal; readonly keepDays?: number }): Promise<number>;
 };

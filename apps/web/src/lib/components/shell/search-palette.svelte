@@ -223,7 +223,7 @@
   <div class="sr-only" role="status">
     {#if search !== "" && !help}{count === 1 ? "1 result" : `${count} results`}{/if}
   </div>
-  <CommandList>
+  <CommandList aria-label={T.results}>
     <CommandPrimitive.Viewport>
       <CommandEmpty>{help ? T.prefixHelp : T.noMatch}</CommandEmpty>
       {#each groups as group, index (group.id)}
@@ -260,7 +260,7 @@
                     <MemberAvatar did={person.did} size={24} avatar={person.avatar ?? null} />
                   </span>
                   <span class="flex min-w-0 flex-col">
-                    <span class="truncate">{person.displayName ?? person.handle ?? person.did}</span>
+                    <span dir="auto" class="truncate">{person.displayName ?? person.handle ?? person.did}</span>
                     {#if person.handle !== undefined}
                       <span class="truncate text-xs text-muted-foreground">@{person.handle}</span>
                     {/if}
@@ -312,6 +312,7 @@
           {#snippet child({ props })}
             <InputGroup.Input
               {...props}
+              aria-expanded={listed}
               onkeydown={(event: KeyboardEvent) => {
                 // Escape clears the list but keeps the field, so the next words can be typed straight away.
                 if (event.key === "Escape" && open) {
@@ -332,9 +333,11 @@
           {/snippet}
         </CommandPrimitive.Input>
         <InputGroup.Addon><Icon name="search" size={16} /></InputGroup.Addon>
-        <InputGroup.Addon align="inline-end" aria-hidden="true">
-          <KbdGroup><Kbd>{shortcut}</Kbd><Kbd>K</Kbd></KbdGroup>
-        </InputGroup.Addon>
+        {#if shortcut !== ""}
+          <InputGroup.Addon align="inline-end" aria-hidden="true">
+            <KbdGroup><Kbd>{shortcut}</Kbd><Kbd>K</Kbd></KbdGroup>
+          </InputGroup.Addon>
+        {/if}
       </InputGroup.Root>
       <div
         class={[
@@ -351,7 +354,10 @@
     <Dialog.Content
       class="cn-command-dialog top-1/3 translate-y-0 overflow-hidden p-0"
       showCloseButton={false}
-      onOpenAutoFocus={() => (pending = null)}
+      onOpenAutoFocus={() => {
+        pending = null;
+        search = "";
+      }}
       onCloseAutoFocus={afterClose}
     >
       <!-- Inside Content: Bits UI renders Title and Description unconditionally, so outside it a closed dialog would

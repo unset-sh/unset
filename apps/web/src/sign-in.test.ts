@@ -536,6 +536,31 @@ describe("signing in", () => {
     expect((await browser.call("/login")).headers.location).toBe("/setup/continue");
   });
 
+  test("a_visitor_sent_to_sign_in_from_a_page_comes_back_to_it", async () => {
+    state.displayName = "Alice";
+    state.passkeys = [{ id: "p1", synced: true, createdAt: new Date().toISOString() }];
+    const browser = new Browser();
+    const sent = await browser.call("/settings/profile?tab=name");
+    expect(sent.headers.location).toBe("/login");
+    await browser.call("/me/images", { method: "POST" });
+    await browser.call("/login", { form: { handle: "alice.example.com" } });
+    expect((await browser.call("/auth/callback?code=c&state=s")).headers.location).toBe("/setup/continue");
+    expect((await browser.call("/setup/continue")).headers.location).toBe("/settings/profile?tab=name");
+    expect(browser.jar.has("__Host-login_next")).toBe(false);
+  });
+
+  test("a_sign_in_link_names_its_way_back_and_a_foreign_address_is_ignored", async () => {
+    state.displayName = "Alice";
+    state.passkeys = [{ id: "p1", synced: true, createdAt: new Date().toISOString() }];
+    const browser = new Browser();
+    await browser.call("/login?next=//evil.example/x");
+    expect(browser.jar.has("__Host-login_next")).toBe(false);
+    await browser.call("/login?next=/@alice.example.com");
+    await browser.call("/login", { form: { handle: "alice.example.com" } });
+    await browser.call("/auth/callback?code=c&state=s");
+    expect((await browser.call("/setup/continue")).headers.location).toBe("/@alice.example.com");
+  });
+
   test("the_initial_callback_cookie_ends_at_the_api_expiry", async () => {
     const browser = new Browser();
     await browser.call("/login", { form: { handle: "alice.example.com" } });
@@ -579,7 +604,7 @@ describe("signing in", () => {
       const answer = await browser.call("/auth/callback?code=c&state=s");
       expect(state.tokens.has(decodeURIComponent(first))).toBe(true);
       expect(answer.status).toBe(503);
-      expect(answer.body).toContain("service.unavailable");
+      expect(answer.body).toContain("This is unavailable right now. Try again soon.");
       expect(setCookies(answer).some((line) => line.startsWith("__Host-sid="))).toBe(false);
       expect(browser.jar.get("__Host-sid")).toBe(first);
       expect(state.calls.some((call) => call.path === "/auth/sign-out")).toBe(false);
@@ -631,7 +656,7 @@ describe("the profile", () => {
     const stale = new Browser();
     stale.jar.set("__Host-sid", `${"g".repeat(32)}.${"s".repeat(43)}=`);
     const answer = await stale.call("/settings/profile");
-    expect(answer.headers.location).toBe("/login");
+    expect(answer.headers.location).toBe("/login?error=login.session_ended");
     expect(cookieLine(answer, "__Host-sid")).toContain("max-age=0");
   });
 
@@ -656,7 +681,7 @@ describe("the profile", () => {
     expect(state.displayName).toBe("Alice");
     const long = await browser.call("/settings/profile", { form: { displayName: "a".repeat(65) } });
     expect(long.status).toBe(400);
-    expect(long.body).toContain("Part of your profile is too long.");
+    expect(long.body).toContain("Display name is too long. Use up to 64 characters.");
     expect(state.displayName).toBe("Alice");
   });
 
@@ -687,7 +712,7 @@ describe("the profile", () => {
     const browser = await signedIn();
     state.tokens.clear();
     const answer = await browser.call("/settings/profile");
-    expect(answer.headers.location).toBe("/login");
+    expect(answer.headers.location).toBe("/login?error=login.session_ended");
     expect(browser.jar.has("__Host-sid")).toBe(false);
   });
 
@@ -790,6 +815,24 @@ describe("first-run setup", () => {
     state.email = "unconfirmed";
     expect((await browser.call("/setup/email")).body).toContain('href="https://pds.example/account"');
     state.email = "confirmed";
+  });
+
+  test("home_s_passkey_reminder_can_be_hidden_in_this_browser_with_no_script", async () => {
+    state.displayName = "Alice";
+    state.passkeys = [];
+    const browser = await signedIn();
+    const page = (await browser.call("/home")).body;
+    expect(page).toContain("Add a passkey");
+    expect(page).toContain('action="?/hidePasskey"');
+    const hidden = await browser.call("/home?/hidePasskey", { form: {} });
+    expect(hidden.status).toBe(200);
+    expect(hidden.body).not.toContain("Add a passkey</h2>");
+    expect(hidden.body).toContain("We won’t remind you again in this browser");
+    expect(cookieLine(hidden, "__Host-quiet")).toMatch(/httponly/);
+    expect((await browser.call("/home")).body).not.toContain("Add a passkey</h2>");
+    expect((await (await signedIn()).call("/home")).body).toContain("Add a passkey");
+    expect((await new Browser().call("/home?/hidePasskey", { form: {} })).headers["set-cookie"]).toBeUndefined();
+    state.displayName = undefined;
   });
 
   test("a_visitor_goes_to_sign_in", async () => {
@@ -1098,7 +1141,7 @@ describe("signing out", () => {
     state.broken = true;
     const answer = await browser.call("/logout", { form: {} });
     expect(answer.status).toBe(503);
-    expect(answer.body).toContain("<title>service.unavailable</title>");
+    expect(answer.body).toContain("<title>This is unavailable right now. Try again soon.</title>");
     expect(browser.jar.has("__Host-sid")).toBe(true);
   });
 
@@ -1354,7 +1397,7 @@ describe("the owner's page", () => {
     expect(state.calls.at(-1)?.body).toEqual({ avatar: DRAFT });
     const settings = await browser.call("/settings/profile");
     expect(settings.body).toContain(`avatars/${DID}?v=${CHOSEN}"`);
-    expect(settings.body).toContain("Use generated avatar");
+    expect(settings.body).toContain("Remove picture");
     expect((await browser.call("/me/avatar", { form: {} })).status).toBe(204);
     expect(state.avatar).toBeUndefined();
     const refused = await browser.call("/me/avatar", { form: { draft: "../../me/page" } });
@@ -1640,29 +1683,41 @@ describe("chat", () => {
     expect(state.calls.filter((c) => c.path === "/me/chat/tickets")).toEqual([]);
   });
 
-  test("every_style_attribute_a_signed_in_page_is_drawn_with_is_one_its_csp_allows", async () => {
-    const browser = await signedIn();
-    const page = await browser.call("/notifications");
-    const allowed = /style-src-attr ([^;]*)/.exec(String(page.headers["content-security-policy"]))?.[1] ?? "";
-    const styles = new Set([...page.body.matchAll(/<[a-z][^>]* style="([^"]*)"/g)].map((m) => m[1] ?? ""));
-    expect(styles.size).toBeGreaterThan(0);
-    for (const style of styles) {
-      const value = style.replaceAll("&quot;", '"').replaceAll("&amp;", "&");
-      expect(allowed, value).toContain(`'sha256-${createHash("sha256").update(value).digest("base64")}'`);
-    }
-  });
+  test.each(["/notifications", "/no-such-page", "/legal/privacy"])(
+    "every_style_attribute_%s_is_drawn_with_is_one_its_csp_allows",
+    async (path) => {
+      const browser = await signedIn();
+      const page = await browser.call(path);
+      const allowed = /style-src-attr ([^;]*)/.exec(String(page.headers["content-security-policy"]))?.[1] ?? "";
+      const styles = new Set([...page.body.matchAll(/<[a-z][^>]* style="([^"]*)"/g)].map((m) => m[1] ?? ""));
+      // An empty attribute applies nothing.
+      styles.delete("");
+      expect(styles.size).toBeGreaterThan(0);
+      for (const style of styles) {
+        const value = style.replaceAll("&quot;", '"').replaceAll("&amp;", "&");
+        expect(allowed, value).toContain(`'sha256-${createHash("sha256").update(value).digest("base64")}'`);
+      }
+    },
+  );
 
   test("the_confirm_page_may_be_framed_by_unset.sh_only_and_runs_the_passkey_step", async () => {
     const browser = await signedIn();
     const page = await browser.call(confirm("security.passkey_required", true));
     expect(page.status).toBe(200);
     expect(page.body).toContain("Confirm it's you");
+    // Docked, the shell's box closes it; in a tab of its own the page needs a way out.
+    expect(page.body).not.toContain("Back to unset.sh");
+    expect((await browser.call(confirm("security.passkey_required"))).body).toContain("Back to unset.sh");
     expect(String(page.headers["content-security-policy"])).toContain("frame-ancestors 'self'");
     expect(page.headers["x-frame-options"]).toBe("SAMEORIGIN");
     // Every other page still refuses any frame.
     expect(String((await browser.call("/home")).headers["content-security-policy"])).toContain(
       "frame-ancestors 'none'",
     );
+    for (const code of ["security.passkey_missing", "chat.closed", "chat.unavailable"]) {
+      expect((await browser.call(confirm(code))).body, code).toContain("Back to unset.sh");
+      expect((await browser.call(confirm(code, true))).body, code).not.toContain("Back to unset.sh");
+    }
     expect((await browser.call(confirm("security.passkey_missing"))).body).toContain("Add a passkey");
     expect((await browser.call(confirm("chat.unavailable"))).body).toContain("Try again");
     expect((await browser.call(`/chat/confirm?state=short&error=chat.closed`)).status).toBe(400);
@@ -1741,6 +1796,17 @@ describe("chat", () => {
       expect(home.status).toBe(200);
       expect(home.body.includes("Messages, setup not finished"), String(setup)).toBe(reminded);
     }
+  });
+
+  test("the_messages_step_page_numbers_the_step_and_offers_setup_only_until_it_is_ready", async () => {
+    state.chatSetup = "key_saved";
+    const open = (await (await signedIn()).call("/setup/messages")).body;
+    expect(open).toContain("4 of 4");
+    expect(open).toContain("Set up messages");
+    state.chatSetup = "ready";
+    const done = (await (await signedIn()).call("/setup/messages")).body;
+    expect(done).toContain("Messages are set up");
+    expect(done).not.toContain(`href="${CHAT}/setup`);
   });
 
   test("the_message_link_shows_on_any_other_members_profile", async () => {

@@ -188,6 +188,13 @@ export function createNotificationStore(pool: Pool) {
       });
     },
 
+    async retract(userId, reason, topics): Promise<void> {
+      await pool`
+        DELETE FROM app.notification
+         WHERE user_id = ${userId}::uuid AND reason = ${reason} AND topic = ANY(${topics}::text[])
+      `;
+    },
+
     /**
      * Deletes every entry sent more than KEEP_DAYS ago, and every browser's seen mark that old: a mark is an entry's
      * time, so one past the window covers no entry left. One fixed statement, safe to run twice. Counts entries only.

@@ -17,7 +17,7 @@
   eyebrow="Profile · Privacy"
   step="profile"
   title="Your privacy"
-  description="Choose who can see your page. You can change it later in Settings."
+  description="Choose who can see your cards. Your name, picture and description are always public. You can change this later in Settings."
 >
   {#if current !== null}
     <form method="POST" action="?/visibility" id="privacy-form" class="grid gap-4">

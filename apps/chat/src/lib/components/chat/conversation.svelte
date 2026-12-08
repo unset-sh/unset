@@ -116,6 +116,10 @@
     if (!(await conversations.acceptKey(id))) problem = "That did not go through. Try again in a moment.";
   }
 
+  async function verify(step: () => Promise<boolean>) {
+    if (!(await step())) problem = "Verification did not work. Try again, or cancel and start it again.";
+  }
+
   async function withdraw() {
     if (!(await conversations.withdrawVerification(id))) problem = "That did not go through. Try again in a moment.";
   }
@@ -240,7 +244,8 @@
           : "The report did not go through. Try again in a moment.";
   }
 
-  const action = "h-auto p-0 text-xs text-muted-foreground";
+  const action =
+    "h-auto min-h-6 min-w-6 p-0 text-xs text-muted-foreground pointer-coarse:min-h-11 pointer-coarse:min-w-11";
 
   /** How close to the limit the counter shows. */
   const COUNT_FROM = 500;
@@ -499,7 +504,7 @@
           this chat.
         </p>
         <div class="flex gap-2">
-          <Button size="sm" onclick={verification.accept}>Verify</Button>
+          <Button size="sm" onclick={() => verify(verification.accept)}>Verify</Button>
           <Button size="sm" variant="outline" onclick={verification.decline}>Not now</Button>
         </div>
       {:else if verification.kind === "waiting"}
@@ -528,7 +533,7 @@
           <p>Or the numbers: <span class="font-medium tabular-nums">{verification.decimal.join(" ")}</span></p>
         {/if}
         <div class="flex gap-2">
-          <Button size="sm" onclick={verification.match}>They match</Button>
+          <Button size="sm" onclick={() => verify(verification.match)}>They match</Button>
           <Button size="sm" variant="outline" onclick={verification.mismatch}>They don't match</Button>
         </div>
       {:else if verification.kind === "confirmed"}

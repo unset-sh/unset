@@ -86,9 +86,15 @@ const left = (list: readonly Step[], id: StepId): boolean =>
 export const requiredLeft = (list: readonly Step[]): boolean =>
   left(list, "account") || left(list, "profile") || left(list, "messages");
 
-/** What home asks of the member: terms and profile, then Messages, then a passkey, else nothing. */
-export function reminder(list: readonly Step[]): "setup" | "passkey" | "messages" | null {
+/**
+ * What home asks of the member: terms and profile, then Messages, then a passkey, else nothing. A passkey reminder the
+ * member chose not to see again (`hidden.passkey`) is never shown; the required steps cannot be hidden.
+ */
+export function reminder(
+  list: readonly Step[],
+  hidden: Readonly<{ passkey?: boolean }> = {},
+): "setup" | "passkey" | "messages" | null {
   if (left(list, "account") || left(list, "profile")) return "setup";
   if (left(list, "messages")) return "messages";
-  return left(list, "confirmations") ? "passkey" : null;
+  return left(list, "confirmations") && hidden.passkey !== true ? "passkey" : null;
 }

@@ -8,9 +8,9 @@
   "scripts": {
     "start": "bun src/main.ts",
     "typecheck": "tsc -p tsconfig.json",
-    "lint": "bun --bun depcruise --config .dependency-cruiser.cjs src test",
+    "boundaries": "bun --bun depcruise --config .dependency-cruiser.cjs src test",
     "test": "bun test src test",
-    "check": "bun run typecheck && bun run lint && bun run test"
+    "check": "bun run typecheck && bun run boundaries && bun run test"
   },
   "dependencies": {
     "@simplewebauthn/server": "catalog:",

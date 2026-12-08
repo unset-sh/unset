@@ -70,7 +70,6 @@ ignorePatterns = [
   "packages/ui/src/lib/components/native-radio-group/native-radio-group*.svelte",
   "packages/ui/src/lib/components/native-radio-group/context.ts",
   "packages/ui/src/lib/utils.ts",
-  "apps/api/internal/",
   "apps/api/src/adapters/auth/schema.ts",
   "apps/api/src/adapters/postgres/migrations/*/snapshot.json",
   "packages/lex/src/generated/",

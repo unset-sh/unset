@@ -1,0 +1,103 @@
+import { describe, expect, test } from "bun:test";
+import { Secret } from "@unset-sh/server-kit";
+import { type Did, parseDid } from "../../../domains/identity/index.ts";
+import { loadServiceIdentity } from "../service-identity.ts";
+import { createGroupDirectory } from "./directory.ts";
+
+const HOST = "did:web:groups.unset.test";
+const GROUP = parseDid("did:plc:cccccccccccccccccccccccc") as Did;
+const loaded = await loadServiceIdentity("https://unset.test", new Secret("1f".repeat(32)));
+if (loaded === undefined) throw new Error("no identity");
+const identity = loaded;
+const decode = (jwt: string) => JSON.parse(Buffer.from(jwt.split(".")[1] ?? "", "base64url").toString()) as unknown;
+
+function directory(host: (path: string, query: URLSearchParams) => Response) {
+  const asked: { path: string; auth: string | null }[] = [];
+  const community = createGroupDirectory({
+    url: new URL("https://groups.unset.test"),
+    did: HOST,
+    identity,
+    fetch: async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : input);
+      asked.push({ path: url.pathname, auth: new Headers(init?.headers).get("authorization") });
+      return host(url.pathname, url.searchParams);
+    },
+  });
+  return { community, asked };
+}
+
+const resolves = (path: string, query: URLSearchParams) =>
+  path === "/xrpc/com.atproto.identity.resolveHandle"
+    ? query.get("handle") === "riders.c.unset.test"
+      ? Response.json({ did: GROUP })
+      : Response.json({ error: "HandleNotFound" }, { status: 400 })
+    : undefined;
+
+describe("a community as anyone sees it", () => {
+  test("its about record, asked for by unset itself, for this host and getGroup", async () => {
+    const { community, asked } = directory(
+      (path, query) =>
+        resolves(path, query) ??
+        Response.json({
+          group: {
+            did: query.get("group"),
+            handle: "riders.c.unset.test",
+            displayName: "Riders",
+            description: "We ride.",
+          },
+        }),
+    );
+    expect(await community("riders.c.unset.test")).toEqual({
+      ok: true,
+      community: {
+        did: GROUP,
+        handle: "riders.c.unset.test",
+        about: { displayName: "Riders", description: "We ride." },
+      },
+    });
+    const get = asked.find((call) => call.path === "/xrpc/org.atgrp.internal.getGroup");
+    expect(decode(get?.auth?.replace("Bearer ", "") ?? "")).toMatchObject({
+      iss: "did:web:unset.test",
+      aud: HOST,
+      lxm: "org.atgrp.internal.getGroup",
+    });
+  });
+
+  test("a members-only community shows only who it is", async () => {
+    const { community } = directory(
+      (path, query) => resolves(path, query) ?? Response.json({ group: { did: GROUP, handle: "riders.c.unset.test" } }),
+    );
+    expect(await community("riders.c.unset.test")).toEqual({
+      ok: true,
+      community: { did: GROUP, handle: "riders.c.unset.test" },
+    });
+  });
+
+  test("a handle the host does not name, a group it does not hold or one switched off is not found", async () => {
+    const missing = directory((path, query) => resolves(path, query) ?? new Response(null, { status: 500 }));
+    expect(await missing.community("someone.example.com")).toEqual({ ok: false, reason: "not_found" });
+    expect(missing.asked.map((call) => call.path)).toEqual(["/xrpc/com.atproto.identity.resolveHandle"]);
+
+    const unheld = directory(() => Response.json({ error: "GroupNotFound" }, { status: 400 }));
+    expect(await unheld.community(GROUP)).toEqual({ ok: false, reason: "not_found" });
+
+    const off = directory(() =>
+      Response.json({ group: { did: GROUP, handle: "riders.c.unset.test", deactivated: true } }),
+    );
+    expect(await off.community(GROUP)).toEqual({ ok: false, reason: "not_found" });
+  });
+
+  test("a host that fails or can't be reached is unavailable", async () => {
+    const failing = directory(() => new Response(null, { status: 502 }));
+    expect(await failing.community(GROUP)).toEqual({ ok: false, reason: "unavailable" });
+    const unreachable = createGroupDirectory({
+      url: new URL("https://groups.unset.test"),
+      did: HOST,
+      identity,
+      fetch: async () => {
+        throw new TypeError("fetch failed");
+      },
+    });
+    expect(await unreachable("riders.c.unset.test")).toEqual({ ok: false, reason: "unavailable" });
+  });
+});

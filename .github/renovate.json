@@ -4,7 +4,7 @@
   "baseBranchPatterns": ["staging"],
   "minimumReleaseAge": "3 days",
   "internalChecksFilter": "strict",
-  "enabledManagers": ["custom.regex"],
+  "enabledManagers": ["custom.regex", "docker-compose", "dockerfile"],
   "customManagers": [
     {
       "customType": "regex",
@@ -29,6 +29,22 @@
       "matchDepNames": ["unset-sh/tooling image-staging"],
       "groupName": "tooling image-staging signer",
       "commitMessageTopic": "the tooling image-staging pin and signer digest"
+    },
+    {
+      "matchDatasources": ["docker"],
+      "pinDigests": true,
+      "minimumReleaseAge": "3 days"
+    },
+    {
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["oven/bun", "ghcr.io/unset-sh/**", "ghcr.io/bluesky-social/**"],
+      "enabled": false
+    },
+    {
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["postgres"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
     }
   ]
 }

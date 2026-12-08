@@ -4,6 +4,7 @@
 // the nearest control that is still there, within the form's own section of the page.
 import { tick } from "svelte";
 import type { SubmitFunction } from "$app/forms";
+import type { Attachment } from "svelte/attachments";
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([type="hidden"]):not([disabled]), select:not([disabled]), ' +
@@ -38,4 +39,12 @@ export const keepFocus: SubmitFunction = ({ formElement }) => {
     await update();
     await restore();
   };
+};
+
+/** `{@attach focus}` on a notice (with tabindex="-1") a reloaded page shows after a save or a refusal, so focus is not left on the document. */
+export const focus: Attachment<HTMLElement> = (node) => {
+  node.focus();
+  // A reloaded page restores its own scroll after this runs, which can leave the notice off screen on a phone.
+  const frame = requestAnimationFrame(() => node.scrollIntoView({ block: "nearest" }));
+  return () => cancelAnimationFrame(frame);
 };

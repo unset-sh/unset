@@ -216,6 +216,7 @@ async function open(
         archive: () => Promise.resolve(true),
         restart: () => undefined,
         lost: () => undefined,
+        renew: () => undefined,
         pushKey: () => Promise.resolve(null),
         logOut: () => Promise.resolve(true),
         names: () => Promise.resolve(null),

@@ -1,5 +1,6 @@
 // The structured logger: one JSON line per call, only allowlisted fields, every string scrubbed.
 // It cannot write an IP address, a user agent, a raw path, a secret or free text.
+import { currentRequestId, isRequestId } from "./request-id.ts";
 import { scrub } from "./scrub.ts";
 
 /** Events every logger knows: the config loader's, and the logger's own. Anything unknown logs as `log.unknown_event`. */
@@ -61,8 +62,6 @@ const ROUTE_TEMPLATE = /^\/[A-Za-z0-9_\-/:@.*]*$/;
  * such as `/oauth/jwks.json`). A handle, id or token is none. */
 const ROUTE_SEGMENT =
   /^(?:@?:[A-Za-z][A-Za-z0-9_]*|\*|[a-z]{1,32}(?:[-_][a-z]{1,32}){0,3}(?:\.(?:json|txt))?|\.well-known|)$/;
-/** A random per-request id: a UUID or 16 to 64 base64url characters. Anything else is not a request id. */
-const REQUEST_ID = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[A-Za-z0-9_-]{16,64})$/;
 /** A SQLSTATE is five digits or uppercase letters (postgresql.org/docs/18/errcodes-appendix.html). */
 const SQLSTATE = /^[0-9A-Z]{5}$/;
 const MAX_FRAMES = 10;
@@ -99,7 +98,7 @@ function cleanString(key: string, value: string, routeIds: ReadonlySet<string> |
     const known = routeIds === undefined ? isRouteTemplate(value) : routeIds.has(value) || SYNTHETIC_ROUTES.has(value);
     return known ? value : "[route]";
   }
-  if (key === "reqId") return REQUEST_ID.test(value) ? value : "[reqId]";
+  if (key === "reqId") return isRequestId(value) ? value : "[reqId]";
   if (key === "sqlstate") return SQLSTATE.test(value) ? value : "[sqlstate]";
   const word = WORD_FIELDS[key];
   if (word !== undefined) return word.test(value) ? value : `[${key}]`;
@@ -127,6 +126,8 @@ export type LoggerOptions = {
   /** Where each line goes; one call per line. Defaults to stdout. */
   write?: (line: string) => void;
   now?: () => Date;
+  /** The request a line belongs to, when the caller names none. Defaults to the one `withRequestId` runs under. */
+  requestId?: () => string | undefined;
 };
 
 /** A migration version: a non-negative safe integer. Anything else is dropped, never coerced. */
@@ -229,9 +230,12 @@ function createLogger<Event extends string, Code extends string>(
     }
   };
 
+  const requestId = options.requestId ?? currentRequestId;
+
   const record = (level: Level, event: string, fields: Record<string, unknown>, extra: Record<string, string>) => {
     const known = events.has(event);
-    const { clean, dropped } = cleanFields(fields, options.routeIds);
+    const reqId = "reqId" in fields ? undefined : requestId();
+    const { clean, dropped } = cleanFields(reqId === undefined ? fields : { ...fields, reqId }, options.routeIds);
     return {
       ts: now().toISOString(),
       level,

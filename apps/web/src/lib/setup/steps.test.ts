@@ -66,6 +66,13 @@ describe("setup steps", () => {
     expect(reminder(steps({ ...done, chat: false }))).toBeNull();
   });
 
+  test("a passkey reminder the member hid stays hidden, and nothing else is hidden with it", () => {
+    const done = { legal: true, profile: true, passkey: true, chat: true } as const;
+    expect(reminder(steps({ ...done, passkey: false, chatSetup: "ready" }), { passkey: true })).toBeNull();
+    expect(reminder(steps({ ...done, passkey: false, chatSetup: "not_started" }), { passkey: true })).toBe("messages");
+    expect(reminder(steps({ ...done, profile: false, passkey: false }), { passkey: true })).toBe("setup");
+  });
+
   test("pages_count_messages_only_when_chat_is_on", () => {
     expect(position("account", true)).toEqual({ index: 1, of: 4 });
     expect(position("confirmations", true)).toEqual({ index: 3, of: 4 });

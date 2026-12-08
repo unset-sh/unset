@@ -25,7 +25,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
       },
       {
         label: "Account",
-        description: "Your identity, sign-in server and account management.",
+        description: "Your handle, account ID and account deletion.",
         route: "/(app)/settings/account",
         keywords: ["email", "handle", "delete account"],
         icon: "settings",
@@ -94,3 +94,10 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
 ];
 
 export const SETTINGS_PAGES: readonly SettingsPage[] = SETTINGS_GROUPS.flatMap((group) => group.pages);
+
+/** The browser title of a settings page: its label in the index, so the two never drift apart. */
+export function settingsTitle(route: SettingsPage["route"]): string {
+  const page = SETTINGS_PAGES.find((candidate) => candidate.route === route);
+  if (page === undefined) throw new Error(`Not a settings page: ${route}`);
+  return `${page.label} · Unset`;
+}

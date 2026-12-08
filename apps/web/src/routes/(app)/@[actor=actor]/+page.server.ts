@@ -3,7 +3,8 @@
 // member's search title and description once they opted in; the site's SEARCH_LISTING still has the last word
 // (#lib/server/seo.ts `isSearchVisible`, hooks.server.ts).
 import { error, fail, redirect } from "@sveltejs/kit";
-import { ERROR_CODES, messageOf, withErrorParam } from "#lib/errors/index.ts";
+import { resolve } from "$app/paths";
+import { AppError, ERROR_CODES, messageOf, withErrorParam } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
 import { refusalCode } from "#lib/server/route.ts";
 import { config } from "#lib/server/runtime.ts";
@@ -14,12 +15,18 @@ import { isReportReason } from "#lib/profile/report.ts";
 
 const FALLBACK_DESCRIPTION = "A profile on unset.";
 
-export const load: PageServerLoad = async ({ params, url, setHeaders, locals }) => {
+export const load: PageServerLoad = async ({ params, url, setHeaders, locals, depends }) => {
+  depends("app:relations");
   const actor = params.actor;
   if (actor === undefined || actor === "") error(404, "http.not_found");
   const read = await services().accounts.publicProfile(actor, locals.deadline, locals.member?.token);
   if (!read.ok) {
     if (read.code === "http.not_found") {
+      // A community's handle names a group on unset's group host, not a member: its page is its own.
+      const community = await services().accounts.community(actor, locals.deadline);
+      if (community.ok)
+        redirect(302, resolve("/(app)/communities/[actor=actor]", { actor: community.community.handle }));
+      if (community.code !== "http.not_found") error(503, "service.unavailable");
       setHeaders({ "cache-control": "no-cache" });
       error(404, "http.not_found");
     }
@@ -76,7 +83,10 @@ async function relate({ request, locals, cookies, params }: Parameters<Actions[s
   const form = await request.formData();
   const did = form.get("did");
   if (typeof did !== "string" || !did.startsWith("did:")) return fail(400, { error: messageOf("http.bad_request") });
-  const done = await services().accounts.relate(member.token, did, kind, form.get("ask") === "1", locals.deadline);
+  const ask = form.get("ask") === "1";
+  if (kind === "friend" && ask && !(await services().limiter.consume("friendAsk", { did: `${member.did} ${did}` })).ok)
+    return fail(429, { error: messageOf("http.rate_limited"), kind });
+  const done = await services().accounts.relate(member.token, did, kind, ask, locals.deadline);
   if (!done.ok) {
     const code = refusalCode(done, cookies);
     return fail(ERROR_CODES[code].status, { error: messageOf(code), kind });
@@ -128,10 +138,20 @@ async function report(event: Parameters<Actions[string]>[0]) {
   return { kind: "report", reported: true };
 }
 
+/** A backend that cannot answer becomes a message on the page, as any refusal does, not an error the form cannot show. */
+async function answering<T>(kind: string, run: () => Promise<T>) {
+  try {
+    return await run();
+  } catch (cause) {
+    if (!(cause instanceof AppError) || cause.code !== "service.unavailable") throw cause;
+    return fail(cause.status, { error: messageOf(cause.code), kind });
+  }
+}
+
 export const actions: Actions = {
-  follow: (event) => relate(event, "follow"),
-  friend: (event) => relate(event, "friend"),
-  block: (event) => protect(event, "block"),
-  mute: (event) => protect(event, "mute"),
-  report,
+  follow: (event) => answering("follow", () => relate(event, "follow")),
+  friend: (event) => answering("friend", () => relate(event, "friend")),
+  block: (event) => answering("block", () => protect(event, "block")),
+  mute: (event) => answering("mute", () => protect(event, "mute")),
+  report: (event) => answering("report", () => report(event)),
 };

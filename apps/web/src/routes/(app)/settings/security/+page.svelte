@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { settingsTitle } from "#lib/shell/settings.ts";
   // Settings › Security: the member's passkeys and security keys, and the browsers they are signed in on. Both passkey kinds are WebAuthn credentials, and
   // every one must confirm it is the member (a face, a fingerprint or a PIN). Adding one needs script: the page asks
   // the server to start, hands its options to the browser's own WebAuthn JSON methods
@@ -11,6 +12,7 @@
   import IconButton from "#lib/components/icon-button.svelte";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import * as AlertDialog from "@unset-sh/ui/components/ui/alert-dialog/index.js";
+  import { focus } from "#lib/components/keep-focus.ts";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
@@ -19,7 +21,7 @@
   import ConfirmMethods from "#lib/components/confirm/confirm-methods.svelte";
   import { removalTarget } from "#lib/passkey/removal.ts";
   import { enhance } from "$app/forms";
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { page } from "$app/state";
   import { focusReturn } from "#lib/components/confirm/focus-return.ts";
   import type { ActionResult, SubmitFunction } from "$app/forms";
@@ -43,6 +45,18 @@
   let addForm = $state<HTMLFormElement>();
   let startForm = $state<HTMLFormElement>();
   let busy = $state(false);
+  // The Add button is disabled while a passkey is being added, which drops its focus; it takes it back at the end.
+  let addButton = $state<HTMLElement | null>(null);
+  let wasBusy = false;
+  $effect(() => {
+    if (busy) wasBusy = true;
+    else if (wasBusy) {
+      wasBusy = false;
+      void tick().then(() => {
+        if (document.activeElement === null || document.activeElement === document.body) addButton?.focus();
+      });
+    }
+  });
 
   /**
    * A refusal that asks for the passkey step: run it, then send `form` again, once. True when it handled `result`;
@@ -158,7 +172,10 @@
   const site = $derived(page.url.host);
   const chatSite = $derived(data.shell.chat === null ? null : new URL(data.shell.chat).host);
   const day = (iso: string) => new Date(iso).toLocaleDateString("en", { dateStyle: "medium", timeZone: "UTC" });
-  // Chat passkeys carry no name, and several are often added the same day: the time tells them apart.
+  /** What a passkey is called when it has no name: the day it was added tells two of them apart. */
+  const called = (passkey: { name?: string | null; provider?: string | null; createdAt: string }) =>
+    passkey.name ?? passkey.provider ?? `passkey added ${day(passkey.createdAt)}`;
+  // Chat passkeys carry no name, and several are often added the same day, as are signed-in browsers: the time tells them apart.
   const moment = (iso: string) =>
     `${new Date(iso).toLocaleString("en", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })} UTC`;
   const row = "flex flex-col gap-3 py-4 first:pt-0 last:pb-0";
@@ -167,16 +184,16 @@
   const deviceSignInAgain = $derived(form?.deviceSignInAgain ?? data.deviceSignInAgain);
 </script>
 
-<svelte:head><title>Security · Unset</title></svelte:head>
+<svelte:head><title>{settingsTitle("/(app)/settings/security")}</title></svelte:head>
 
 <ConfirmDialog bind:this={confirmDialog} methods={data.confirm} />
 <Card.Root class="w-full" role="region" aria-labelledby="passkeys-title">
   <Card.Header>
     <Card.Title><h2 id="passkeys-title">Account passkeys and security keys</h2></Card.Title>
     <Card.Description>
-      A passkey confirms it's you with your face, a fingerprint or a PIN. It can live in your phone, your computer or a
-      password manager. A security key is a small device you plug in or tap. Both work only on unset.sh, and we keep no
-      secret from them, only a public key.
+      A passkey lets you confirm it's you with your fingerprint, face or device PIN. It can live in your phone, your
+      computer or a password manager. A security key is a small device you plug in or tap. Both work only on unset.sh,
+      and we keep no secret from them, only a public key.
     </Card.Description>
   </Card.Header>
   <Card.Content>
@@ -201,6 +218,7 @@
                   <Input
                     id={`name-${passkey.id}`}
                     name="name"
+                    aria-label="Name of {called(passkey)}"
                     maxlength={64}
                     required
                     value={passkey.name ?? passkey.provider ?? ""}
@@ -212,21 +230,21 @@
                     variant="outline"
                     size="icon"
                     icon="edit"
-                    label="Rename {passkey.name ?? passkey.provider ?? 'passkey'}"
+                    label="Rename {called(passkey)}"
                   />
                   <IconButton
                     type="submit"
                     variant="outline"
                     size="icon"
                     icon="delete"
-                    label="Remove {passkey.name ?? passkey.provider ?? 'passkey'}"
+                    label="Remove {called(passkey)}"
                     formaction="?/remove"
                     formnovalidate
                     disabled={sending}
                     onclick={(event: MouseEvent) => {
                       event.preventDefault();
                       removeFocus.from(event.currentTarget as HTMLElement);
-                      removing = { id: passkey.id, name: passkey.name ?? passkey.provider ?? "Passkey" };
+                      removing = { id: passkey.id, name: called(passkey) };
                     }}
                   />
                 </div>
@@ -236,8 +254,11 @@
         </ul>
       {/if}
     {/if}
-    {#if error !== null}<Alert.Root variant="destructive" class="mt-4"
-        ><Alert.Description>{error}</Alert.Description></Alert.Root
+    {#if error !== null}<Alert.Root
+        variant="destructive"
+        class="mt-4"
+        tabindex={-1}
+        {@attach (prompt ?? form?.error) ? focus : undefined}><Alert.Description>{error}</Alert.Description></Alert.Root
       >{/if}
     {#if form?.signInAgain}
       <form method="POST" action="/logout" class="mt-2">
@@ -257,7 +278,9 @@
   </Card.Content>
   <Card.Footer class="flex flex-col items-start gap-2">
     <form method="POST" action="?/start" use:enhance={starting} bind:this={startForm}>
-      <Button type="submit" disabled={busy}><Icon name="add" size={16} />Add a passkey or security key</Button>
+      <Button bind:ref={addButton} type="submit" disabled={busy}
+        ><Icon name="add" size={16} />Add a passkey or security key</Button
+      >
     </form>
     <form method="POST" action="?/remove" hidden bind:this={removeForm} use:enhance={removed}></form>
     <form method="POST" action="?/add" hidden bind:this={addForm} use:enhance={finished}>
@@ -278,9 +301,9 @@
     <Card.Header>
       <Card.Title><h2 id="chat-passkeys-title">Chat passkeys</h2></Card.Title>
       <Card.Description>
-        Chat passkeys unlock your messages{#if chatSite !== null}
-          on {chatSite}{/if}. They are separate from the passkeys above, so your password manager lists them under their
-        own site. Your recovery key is the backup.
+        A chat passkey opens your messages{chatSite === null ? "" : ` on ${chatSite}`} with your fingerprint, face or device
+        PIN. Messages live on their own site, so they need their own passkeys, apart from the ones above; your password manager
+        lists them under that site. Your recovery key is the backup.
       </Card.Description>
     </Card.Header>
     <Card.Content>
@@ -333,7 +356,11 @@
           </ul>
         {/if}
       {/if}
-      {#if chatError !== null}<Alert.Root variant="destructive" class="mt-4"
+      {#if chatError !== null}<Alert.Root
+          variant="destructive"
+          class="mt-4"
+          tabindex={-1}
+          {@attach (chatPrompt ?? form?.chatError) ? focus : undefined}
           ><Alert.Description>{chatError}</Alert.Description></Alert.Root
         >{/if}
       <p role="status" class="mt-4 empty:mt-0">{form?.chatRemoved ? "Chat passkey removed." : ""}</p>
@@ -344,7 +371,10 @@
   <Card.Root class="w-full" role="region" aria-labelledby="recovery-title">
     <Card.Header>
       <Card.Title><h2 id="recovery-title">Chat recovery</h2></Card.Title>
-      <Card.Description>Your recovery key is the backup for your encrypted messages.</Card.Description>
+      <Card.Description
+        >Your recovery key opens your messages if you lose your devices and chat passkeys. Keep it written down or in a
+        password manager.</Card.Description
+      >
     </Card.Header>
     <Card.Content class="flex flex-col gap-6">
       <div class="flex flex-col items-start gap-3">
@@ -388,8 +418,8 @@
                   {#if device.current}<span class="text-sm text-muted-foreground">This browser</span>{/if}
                 </span>
                 <span class="text-sm text-muted-foreground">
-                  Signed in <time datetime={device.createdAt}>{day(device.createdAt)}</time> · Last active
-                  <time datetime={device.lastActiveAt}>{day(device.lastActiveAt)}</time>
+                  Signed in <time datetime={device.createdAt}>{moment(device.createdAt)}</time> · Last active
+                  <time datetime={device.lastActiveAt}>{moment(device.lastActiveAt)}</time>
                 </span>
               </div>
             </div>
@@ -405,7 +435,7 @@
                   variant="outline"
                   size="icon"
                   icon="signout"
-                  label="Sign out {device.label}"
+                  label="Sign out {device.label}, last active {moment(device.lastActiveAt)}"
                 />
               </form>
             {/if}
@@ -413,7 +443,11 @@
         {/each}
       </ul>
     {/if}
-    {#if devicesError !== null}<Alert.Root variant="destructive" class="mt-4"
+    {#if devicesError !== null}<Alert.Root
+        variant="destructive"
+        class="mt-4"
+        tabindex={-1}
+        {@attach form?.devicesError ? focus : undefined}
         ><Alert.Description>{devicesError}</Alert.Description></Alert.Root
       >{/if}
     {#if deviceSignInAgain}

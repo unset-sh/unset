@@ -67,7 +67,8 @@ const graph = createGraph({
     const userId = await memberUser(to);
     if (userId === null) return;
     await notify(
-      { insert: (notification) => notificationStore.insert(userId, notification, undefined) },
+      // One entry per reason and account a day, however often they follow, unfollow and follow again.
+      { insert: (notification) => notificationStore.insertUnder(userId, notification, 1, 24).then(() => undefined) },
       { reason, topic: about },
     );
   },
