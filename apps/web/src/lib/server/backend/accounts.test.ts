@@ -74,6 +74,28 @@ describe("backend accounts", () => {
     );
   });
 
+  test("service_did_document_is_relayed_as_json_and_absent_as_null", async () => {
+    const document = {
+      "@context": ["https://www.w3.org/ns/did/v1"],
+      id: "did:web:unset.test",
+      verificationMethod: [
+        {
+          id: "did:web:unset.test#atproto",
+          type: "Multikey",
+          controller: "did:web:unset.test",
+          publicKeyMultibase: "zQ3s",
+        },
+      ],
+    };
+    const { accounts, seen } = over(200, document);
+    expect(JSON.parse((await accounts.serviceDidDocument(deadline())) ?? "null")).toEqual(document);
+    expect(seen[0]?.url).toBe("http://backend.internal:3000/auth/service-did-document");
+    expect(await over(404, problem(404, "not_found")).accounts.serviceDidDocument(deadline())).toBeNull();
+    await expect(over(503, problem(503, "failed")).accounts.serviceDidDocument(deadline())).rejects.toThrow(
+      "service.unavailable",
+    );
+  });
+
   test("the_api_type_is_not_any", () => {
     expect(typed).toEqual([false, false, false]);
   });

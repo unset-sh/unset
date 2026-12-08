@@ -125,26 +125,27 @@ Do not put secrets in `staging.env`, shell arguments, Compose values or captured
 
 Chat and PDS additionally require these files in the same restricted directory:
 
-| Files                                                                               | Content and consumer                                                                                 |
-| ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `door.crt`, `door.key`                                                              | Separate client-auth identity for chat-door, signed by the existing client CA                        |
-| `door-seal-keyring.json`                                                            | Separate door seal keyring using the same schema as `seal-keyring.json`                              |
-| `chat-ticket-signing-key`, `chat-erase-signing-key`                                 | Ed25519 PKCS #8 PEM private keys; API only                                                           |
-| `chat-door-signing-key`                                                             | Ed25519 PKCS #8 PEM private key; door only                                                           |
-| `chat-ticket-public-key`, `chat-door-public-key`, `chat-erase-public-key`           | Corresponding raw Ed25519 public keys as unpadded base64url; mounted as Synapse configs              |
-| `synapse-signing-key`                                                               | `ed25519 a_staging BASE64_SEED` line, with a random 32-byte seed encoded as unpadded standard base64 |
-| `synapse-macaroon-secret-key`, `synapse-form-secret`                                | Independent random secrets for Synapse                                                               |
-| `synapse-db-password`, `synapse-database.yaml`                                      | Matching password and Synapse `database` config below                                                |
-| `rustfs-access-key`, `rustfs-secret-key`                                            | Root credentials, only RustFS and its one-shot account provisioner                                   |
-| `synapse-media-access-key`, `synapse-media-secret-key`, `synapse-media-credentials` | Dedicated media writer credentials and matching AWS shared credentials INI for Synapse               |
-| `synapse-media-deleter-access-key`, `synapse-media-deleter-secret-key`              | Dedicated API delete-only credentials; provisioner applies the restricted policy                     |
-| `plugin-packages-reader-access-key`, `plugin-packages-reader-secret-key`            | API read-only key to the plugin package store; `plugin-store-account` applies its policy             |
-| `plugin-packages-publisher-access-key`, `plugin-packages-publisher-secret-key`      | Publishers' put-and-get key to the plugin package store, for the one-shot plugin services            |
-| `plugin-data-api-access-key`, `plugin-data-api-secret-key`                          | API key to plugins' stored values (bucket `plugin-data`); `plugin-store-account` applies its policy  |
-| `pds-jwt-secret`, `pds-admin-password`                                              | Independent random 32-byte hex secrets                                                               |
-| `pds-plc-rotation-key`                                                              | Valid secp256k1 private scalar, 64 hex characters; PDS only                                          |
-| `ozone-signing-key`                                                                 | Ozone's labeler key: a secp256k1 private scalar, 64 hex characters; Ozone only (UID 1000)            |
-| `ozone-admin-password`, `ozone-db-password`                                         | Independent random secrets: Ozone's admin password, and its database's (Ozone and `ozone-db`)        |
+| Files                                                                               | Content and consumer                                                                                   |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `door.crt`, `door.key`                                                              | Separate client-auth identity for chat-door, signed by the existing client CA                          |
+| `door-seal-keyring.json`                                                            | Separate door seal keyring using the same schema as `seal-keyring.json`                                |
+| `chat-ticket-signing-key`, `chat-erase-signing-key`                                 | Ed25519 PKCS #8 PEM private keys; API only                                                             |
+| `chat-door-signing-key`                                                             | Ed25519 PKCS #8 PEM private key; door only                                                             |
+| `chat-ticket-public-key`, `chat-door-public-key`, `chat-erase-public-key`           | Corresponding raw Ed25519 public keys as unpadded base64url; mounted as Synapse configs                |
+| `synapse-signing-key`                                                               | `ed25519 a_staging BASE64_SEED` line, with a random 32-byte seed encoded as unpadded standard base64   |
+| `synapse-macaroon-secret-key`, `synapse-form-secret`                                | Independent random secrets for Synapse                                                                 |
+| `synapse-db-password`, `synapse-database.yaml`                                      | Matching password and Synapse `database` config below                                                  |
+| `rustfs-access-key`, `rustfs-secret-key`                                            | Root credentials, only RustFS and its one-shot account provisioner                                     |
+| `synapse-media-access-key`, `synapse-media-secret-key`, `synapse-media-credentials` | Dedicated media writer credentials and matching AWS shared credentials INI for Synapse                 |
+| `synapse-media-deleter-access-key`, `synapse-media-deleter-secret-key`              | Dedicated API delete-only credentials; provisioner applies the restricted policy                       |
+| `plugin-packages-reader-access-key`, `plugin-packages-reader-secret-key`            | API read-only key to the plugin package store; `plugin-store-account` applies its policy               |
+| `plugin-packages-publisher-access-key`, `plugin-packages-publisher-secret-key`      | Publishers' put-and-get key to the plugin package store, for the one-shot plugin services              |
+| `plugin-data-api-access-key`, `plugin-data-api-secret-key`                          | API key to plugins' stored values (bucket `plugin-data`); `plugin-store-account` applies its policy    |
+| `pds-jwt-secret`, `pds-admin-password`                                              | Independent random 32-byte hex secrets                                                                 |
+| `pds-plc-rotation-key`                                                              | Valid secp256k1 private scalar, 64 hex characters; PDS only                                            |
+| `ozone-signing-key`                                                                 | Ozone's labeler key: a secp256k1 private scalar, 64 hex characters; Ozone only (UID 1000)              |
+| `ozone-admin-password`, `ozone-db-password`                                         | Independent random secrets: Ozone's admin password, and its database's (Ozone and `ozone-db`)          |
+| `service-signing-key`                                                               | unset's own `#atproto` key (`did:web:staging.unset.sh`): secp256k1 scalar, 64 hex characters; API only |
 
 The public ticket and door key values also populate `CHAT_TICKET_PUBLIC_KEY` and `CHAT_DOOR_PUBLIC_KEY`
 in Coolify. These are public settings, never private keys. The Synapse database file has this shape, with
@@ -276,8 +277,8 @@ should show `graph.sync_done` after each pass. Investigate a failed dependency b
 
 Create the Pangolin HTTPS resource only with the verified upstream transport described in the TLS guide.
 Its target is `traefik:8443`, with Host and certificate name `staging.unset.sh`. Allow anonymous access to
-the exact `/oauth-client-metadata.json` path so authorization servers can fetch HTTP 200 JSON without a
-redirect. It contains public keys only. Other paths may retain Pangolin authentication. The callback is
+the exact `/oauth-client-metadata.json` and `/.well-known/did.json` paths so authorization servers and the
+group host can fetch HTTP 200 JSON without a redirect. It contains public keys only. Other paths may retain Pangolin authentication. The callback is
 the browser route `/auth/callback`; test expiry/re-authentication preserving the callback query and nonce
 before relying on that gate. Do not require public client certificates on the metadata hostname.
 

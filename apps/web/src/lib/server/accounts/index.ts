@@ -298,6 +298,8 @@ export type PluginOutcome =
 export type Accounts = {
   /** The authoritative public OAuth registration document, already JSON; no browser credentials are sent. */
   oauthClientMetadata(deadline: AbortSignal): Promise<string>;
+  /** unset's did:web document, already JSON, or null where unset has no service identity. */
+  serviceDidDocument(deadline: AbortSignal): Promise<string | null>;
   /** The authorization server's URL for `handle`, bound to this browser's `nonce`. */
   startSignIn(handle: string, nonce: string, deadline: AbortSignal): Promise<{ ok: true; url: string } | Refusal>;
   /**

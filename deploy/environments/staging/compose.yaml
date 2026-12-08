@@ -128,6 +128,8 @@ services:
       PLUGIN_DATA_SECRET_KEY_FILE: /run/secrets/plugin_data_api_secret_key
       # Signs search pictures' links to the picture proxy below (domains/picture-proxy/link.ts).
       PICTURE_PROXY_KEY_FILE: /run/secrets/picture_proxy_key
+      # did:web:staging.unset.sh's #atproto key (adapters/atproto/service-identity.ts): signs founders' admissions.
+      SERVICE_SIGNING_KEY_FILE: /run/secrets/service_signing_key
       # The packages offered, each by its index's SHA-256, which its publisher below prints
       # (`bun deploy/services/plugin-store/publish.ts apps/plugin-hello --print` gives the same from a checkout).
       PLUGIN_PACKAGES: efdcb513bb20c6fc7ca02cef410217cb5d47b68a042ab0b216261f1e8200d42e
@@ -153,6 +155,7 @@ services:
       - plugin_data_api_access_key
       - plugin_data_api_secret_key
       - picture_proxy_key
+      - service_signing_key
     networks: [app, data, search, egress, chat, media-delete, plugins, plugin-store, moderation, images]
     mem_limit: 1g
     pids_limit: 256
@@ -884,6 +887,8 @@ secrets:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/plugin-data-api-secret-key
   picture_proxy_key:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/picture-proxy-key
+  service_signing_key:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/service-signing-key
   picture_proxy_tls_cert:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/picture-proxy.crt
   picture_proxy_tls_key:
