@@ -656,7 +656,7 @@ describe("the profile", () => {
     expect(state.displayName).toBe("Alice");
     const long = await browser.call("/settings/profile", { form: { displayName: "a".repeat(65) } });
     expect(long.status).toBe(400);
-    expect(long.body).toContain("Part of your profile is too long.");
+    expect(long.body).toContain("Display name is too long. Use up to 64 characters.");
     expect(state.displayName).toBe("Alice");
   });
 
