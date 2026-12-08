@@ -1,8 +1,9 @@
 # Writing a plugin
 
 A plugin is a package of three files: `manifest.json`, one backend module and one HTML page. Members install it from
-Settings > Plugins and agree to each operation it asks for. The worked example below is a "daily quote" plugin; the
-sample that ships in the repo is `apps/plugin-hello`.
+Settings > Plugins and agree to each operation it asks for; adding one, or granting it more, first asks them to confirm
+it's them (passkey or code). The worked example below is a "daily quote" plugin; the sample that ships in the repo is
+`apps/plugin-hello`.
 
 Read the limits at the end first: plugins are early, and only the operator of an Unset instance can publish one today.
 

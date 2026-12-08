@@ -1,9 +1,17 @@
 // Separate process: raises the events plugins run for and runs them (server/plugin-worker.ts). It starts runs like the
+<<<<<<< HEAD
 // API does, from the same package store, runner and installations, and shares run tokens with the API through the queue
 // Valkey, so a plugin's calls to Core still go to the API's broker. Its configuration (pluginWorkerConfig) holds none
 // of the API's other secrets.
 import { bootOrExit } from "@unset-sh/server-kit";
 import { pluginWorkerConfig } from "./config.ts";
+=======
+// API does, from the same package store, runner and installations, and shares run tokens with the API through Valkey,
+// so a plugin's calls to Core still go to the API's broker. Needs plugins and Valkey configured; it uses only the queue
+// instance (VALKEY_QUEUE_URL, else VALKEY_URL).
+import { bootOrExit, ConfigError, exitOnConfigError } from "@unset-sh/server-kit";
+import { backendConfig } from "./config.ts";
+>>>>>>> origin/staging
 import { createOpenFgaAuthz } from "./adapters/openfga/index.ts";
 import { createNetGuard, guardedFetch, internalPolicy } from "./adapters/egress/index.ts";
 import { connectionOf } from "./adapters/postgres/config.ts";
@@ -22,7 +30,11 @@ const config = bootOrExit(pluginWorkerConfig);
 const log = createLogger({ service: config.UNSET_SERVICE, commit: config.UNSET_COMMIT, env: config.UNSET_ENV });
 const { PLUGIN_RUNNER_URL, PLUGIN_STORE_URL, PLUGIN_STORE_ACCESS_KEY, PLUGIN_STORE_SECRET_KEY } = config;
 const valkey = {
+<<<<<<< HEAD
   url: config.VALKEY_URL,
+=======
+  url: config.VALKEY_QUEUE_URL ?? VALKEY_URL,
+>>>>>>> origin/staging
   timeoutMs: config.VALKEY_TIMEOUT_MS,
   ...(config.VALKEY_PASSWORD ? { password: config.VALKEY_PASSWORD.reveal() } : {}),
   ...(config.VALKEY_TLS_CA ? { ca: config.VALKEY_TLS_CA.reveal() } : {}),

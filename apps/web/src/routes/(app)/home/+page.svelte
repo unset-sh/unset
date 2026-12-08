@@ -125,7 +125,7 @@
             </Card.Description>
           {:else}
             <Card.Title><h1>Early app preview</h1></Card.Title>
-            <Card.Description>A first look at Unset. No account needed.</Card.Description>
+            <Card.Description>Explore people and open public pages without an account.</Card.Description>
           {/if}
         </div>
       </Card.Header>

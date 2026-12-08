@@ -556,8 +556,10 @@ const graph = createGraph({
   newKey: newRecordKey,
   now: () => new Date().toISOString(),
 });
-const searchPeople: PeopleSearchPort = async (words, excluded) =>
-  (await appview.people(words, MAX_PEOPLE, excluded)).map(personOf);
+const searchPeople: PeopleSearchPort = async (words, excluded, page) => {
+  const rows = await appview.people(words, MAX_PEOPLE + 1, excluded, (page - 1) * MAX_PEOPLE);
+  return { people: rows.slice(0, MAX_PEOPLE).map(personOf), more: rows.length > MAX_PEOPLE };
+};
 const doorCount = config.CHAT_DOOR_COUNT_URL === undefined ? undefined : new URL(config.CHAT_DOOR_COUNT_URL).origin;
 const doorFetch =
   doorCount === undefined
@@ -719,8 +721,11 @@ const chat = createChat({
   name: async (did) => {
     const read = await publicProfiles.read(did);
     if (!read.ok) return null;
-    const { displayName, handle } = read.profile;
-    return displayName ?? (handle === "handle.invalid" ? null : handle);
+    const { displayName } = read.profile;
+    const handle = read.profile.handle === "handle.invalid" ? undefined : read.profile.handle;
+    const name = displayName ?? handle;
+    if (name === undefined) return null;
+    return { name, ...(handle === undefined ? {} : { handle }), official: config.OFFICIAL_ACCOUNTS.includes(did) };
   },
   count:
     doorCount === undefined || doorFetch === undefined || ticketSigner === undefined
@@ -926,6 +931,7 @@ serve(
     found: foundCommunity,
     communities: communityDirectory,
     official: (did: Did) => config.OFFICIAL_ACCOUNTS.includes(did),
+    officialAccounts: config.OFFICIAL_ACCOUNTS,
     chat,
     plugins,
     authorizer,

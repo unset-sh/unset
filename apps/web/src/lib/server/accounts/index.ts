@@ -446,6 +446,8 @@ export type Accounts = {
     token: string,
     deadline: AbortSignal,
   ): Promise<{ ok: true; blocked: readonly Person[]; muted: readonly Person[] } | Refusal>;
+  /** The DIDs of Unset's own accounts, which carry the official badge; none when the API does not answer. */
+  officialAccounts(deadline: AbortSignal): Promise<readonly string[]>;
   /** A community by its handle or DID, as anyone sees it; without `about`, only its members may read who it is. */
   community(
     actor: string,
@@ -650,10 +652,14 @@ export type Accounts = {
     deadline: AbortSignal,
     path: string,
   ): Promise<{ ok: true; bytes: ArrayBuffer; contentType: string } | Refusal>;
-  /** Up to 24 members whose handle or name holds `query`; null lists the latest profile edits. */
+  /**
+   * Up to 24 members whose handle or name holds `query`; null lists the latest profile edits. A visitor passes no
+   * token. `next` is the page after `page`, while there is one.
+   */
   searchPeople(
-    token: string,
+    token: string | undefined,
     deadline: AbortSignal,
     query: string | null,
-  ): Promise<{ ok: true; results: Person[] } | Refusal>;
+    page: number,
+  ): Promise<{ ok: true; results: Person[]; next: number | null } | Refusal>;
 };

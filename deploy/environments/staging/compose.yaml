@@ -722,6 +722,9 @@ services:
       INVITE_REQUIRED: "true"
       # unset's service DID, set in Coolify once the community work says how unset signs admissions.
       FOUNDER_ISSUERS: ${GROUP_HOST_FOUNDER_ISSUERS:-}
+      # unset's service DID as the host's operator, so it can end the founder status each admission gives
+      # (org.atgrp.internal.removeFounder, apps/api adapters/atproto/group-host/provision.ts). Operators are founders too.
+      HOST_ADMINS: did:web:staging.unset.sh
       PROVISIONING_CLIENTS: https://staging.unset.sh/oauth-client-metadata.json
       PDS_CRAWLERS: ""
       RUST_LOG: info

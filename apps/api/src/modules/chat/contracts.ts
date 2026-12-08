@@ -4,6 +4,9 @@ import type { DoorState } from "../../domains/chat/ticket.ts";
 import type { Did } from "../../domains/identity/index.ts";
 
 /** A chat passkey as the member's Security settings show it (the door's door.passkey, no key material). */
+/** A chat partner as the page shows them: their public name, the handle that verifies, and the official badge. */
+export type PartnerIdentity = { readonly name: string; readonly handle?: string; readonly official: boolean };
+
 export type ListedChatPasskey = {
   readonly id: string;
   readonly createdAt: string;
@@ -83,7 +86,7 @@ export type ChatPort = {
    */
   endDevice(token: string): Promise<boolean | null | "unavailable">;
   /** The member's public name for a chat partner (ADR 0107): their display name, else their handle; null when neither. */
-  name(did: Did): Promise<string | null>;
+  name(did: Did): Promise<PartnerIdentity | null>;
   /** The door's word on whether the member has a chat passkey: true once kept, null when the envelope is refused. */
   doorPasskeys(token: string): Promise<true | null | "unavailable">;
   /** Where the member's chat setup stands; `not_started` where chat is not configured or they have no account. */

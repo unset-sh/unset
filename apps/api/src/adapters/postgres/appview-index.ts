@@ -7,13 +7,14 @@ import type { Pool } from "./pool.ts";
 
 export function createAppviewIndex(pool: Pool) {
   return {
-    /** The indexed record, or undefined when the index has none or cannot answer. */
+    /** The indexed record, or undefined when the index has none, cannot answer, or the account was erased from unset.sh. */
     async read(did: string, collection: string, rkey: string): Promise<PublicRecordRead | undefined> {
       try {
         const rows = (await pool`
           SELECT r.value FROM appview.record r
           LEFT JOIN appview.account a ON a.did = r.did
-          WHERE r.did = ${did} AND r.collection = ${collection} AND r.rkey = ${rkey} AND a.active IS NOT FALSE`) as {
+          WHERE r.did = ${did} AND r.collection = ${collection} AND r.rkey = ${rkey} AND a.active IS NOT FALSE
+            AND NOT EXISTS (SELECT 1 FROM app.erased_member e WHERE e.did = r.did)`) as {
           value: unknown;
         }[];
         return rows[0] === undefined ? undefined : { ok: true, value: rows[0].value };
@@ -22,9 +23,15 @@ export function createAppviewIndex(pool: Pool) {
       }
     },
 
+    /** Whether the account deleted its unset.sh account and has not signed in since (app.erased_member). Throws when the database cannot answer. */
+    async erased(did: string): Promise<boolean> {
+      const rows = (await pool`SELECT 1 FROM app.erased_member WHERE did = ${did}`) as unknown[];
+      return rows.length > 0;
+    },
+
     /**
      * Up to `limit` active accounts with a profile and an unset.sh account they have not deleted (app.erased_member), whose handle or display name holds `words` (every one, when null),
-     * handle prefixes first, then the latest profile edits. DIDs in `excluded` are left out before the limit.
+     * handle prefixes first, then the latest profile edits, from `offset` on. DIDs in `excluded` are left out first.
      * Throws when the database cannot answer.
      * shortcut: ILIKE scans every profile row; add a pg_trgm index on handle and displayName once a search is slow.
      */
@@ -32,6 +39,7 @@ export function createAppviewIndex(pool: Pool) {
       words: string | null,
       limit: number,
       excluded: readonly string[],
+      offset = 0,
     ): Promise<readonly PersonCandidate[]> {
       const escaped = words?.replace(/[\\%_]/g, "\\$&") ?? null;
       const contains = escaped === null ? null : `%${escaped}%`;
@@ -44,7 +52,7 @@ export function createAppviewIndex(pool: Pool) {
           AND p.did <> ALL(${excluded}::text[])
           AND (${contains}::text IS NULL OR a.handle ILIKE ${contains} OR p.value->>'displayName' ILIKE ${contains})
         ORDER BY coalesce(a.handle ILIKE ${prefix}, false) DESC, p.indexed_at DESC, p.did
-        LIMIT ${limit}`) as PersonCandidate[];
+        LIMIT ${limit} OFFSET ${offset}`) as PersonCandidate[];
     },
   };
 }

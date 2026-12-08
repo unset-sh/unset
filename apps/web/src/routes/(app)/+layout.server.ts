@@ -19,8 +19,10 @@ export const load: LayoutServerLoad = async ({ locals, cookies, url, request, de
   // The shell's chat dock reads the count again when a tab whose box is not counting comes back into view.
   depends("app:chat-count");
   const shell = shellFor(locals.member !== undefined, config.CHAT_ORIGIN);
+  // Unset's own accounts, for the official badge (#lib/components/profile/official-badge.svelte), with no answer read as none.
+  const officialAccounts = await services().accounts.officialAccounts(locals.deadline);
   if (locals.member === undefined)
-    return { shell, ownActor: null, bell: null, inbox: null, chatUnread: null, chatSetup: null };
+    return { shell, officialAccounts, ownActor: null, bell: null, inbox: null, chatUnread: null, chatSetup: null };
   // Asked first and awaited last, so they run beside the inbox; chatCount and chatSetup never throw.
   const counting =
     shell.chat === null ? Promise.resolve(null) : services().accounts.chatCount(locals.member.token, locals.deadline);
@@ -32,7 +34,14 @@ export const load: LayoutServerLoad = async ({ locals, cookies, url, request, de
   const chosen = cookieValue(request.headers.get("cookie"), "avatar");
   const ownAvatar = chosen === null ? undefined : chosen === "none" ? null : chosen;
   const onInbox = url.pathname === "/notifications";
-  const unavailable = { shell, ownActor, ownAvatar, bell: { state: "unavailable" as const }, inbox: null };
+  const unavailable = {
+    shell,
+    officialAccounts,
+    ownActor,
+    ownAvatar,
+    bell: { state: "unavailable" as const },
+    inbox: null,
+  };
   const read = await services()
     .accounts.notifications(locals.member.token, locals.deadline, onInbox ? PAGE_LIMIT : BELL_LIMIT)
     .catch((cause: unknown) => {
@@ -73,6 +82,7 @@ export const load: LayoutServerLoad = async ({ locals, cookies, url, request, de
   };
   return {
     shell,
+    officialAccounts,
     ownActor,
     ownAvatar,
     bell,

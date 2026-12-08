@@ -126,7 +126,7 @@ function memory() {
     },
     name: (viewer, localpart) => {
       asked.push(`name ${viewer.did} ${viewer.sessionRef} ${localpart}`);
-      return done({ value: "Other" });
+      return done({ value: "Other", handle: "other.example.com", official: true });
     },
     endDevice: () => expect.unreachable(),
     passkeys: (viewer, has) => {
@@ -714,7 +714,7 @@ describe("the routes behind the browser cookie", () => {
     });
     expect((await post("/chat-id", { deviceId, did: DID }, browser)).status).toBe(404);
     const named = await post("/chat-name", { deviceId, chatId: `@${LOCAL}:unset.cc` }, browser);
-    expect(await named.json()).toEqual({ name: "Other" });
+    expect(await named.json()).toEqual({ name: "Other", handle: "other.example.com", official: true });
     // The viewer is the row's member and the reference of the unset.sh session that signed the row in.
     const as = `${DID} ${SESSION_REF}`;
     expect(world.asked).toEqual([`contact ${as} ${OTHER}`, `contact ${as} ${DID}`, `name ${as} ${LOCAL}`]);

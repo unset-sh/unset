@@ -223,7 +223,8 @@ export function chatRoutes({ sessions, chat, authorizer, graph, report }: ChatDe
           description:
             "The envelope's fields are exactly `cmd: name`, `viewer`, `sessionRef` (as for contacts) and `localpart`. " +
             "The answer is the member's " +
-            "profile display name, else their handle, when their chat account is ready; an unknown localpart and a " +
+            "profile display name, else their handle, with the handle when it verifies and whether the account is " +
+            "official, when their chat account is ready; an unknown localpart and a " +
             "member with no name are the same `not_found`.",
           tags: ["chat"],
         },
@@ -234,7 +235,7 @@ export function chatRoutes({ sessions, chat, authorizer, graph, report }: ChatDe
         if (ask?.cmd !== "name") return status(401, problem(401, "door_refused"));
         const owner = await chat.owner(ask.localpart);
         const name = owner === null ? null : await chat.name(owner);
-        return name === null ? status(404, problem(404, "not_found")) : { name };
+        return name === null ? status(404, problem(404, "not_found")) : name;
       },
     )
     .post(

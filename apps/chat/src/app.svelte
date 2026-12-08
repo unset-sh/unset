@@ -65,7 +65,7 @@
     const { conversations, names } = view;
     try {
       const history = await conversations.history();
-      const named = await Promise.all(history.map(async (c) => ({ ...c, name: await names(c.with) })));
+      const named = await Promise.all(history.map(async (c) => ({ ...c, name: (await names(c.with))?.name ?? null })));
       const now = Date.now();
       const url = URL.createObjectURL(new Blob([historyFile(named, now)], { type: "application/json" }));
       const link = document.createElement("a");
@@ -287,6 +287,7 @@
       {dock}
       {box}
       blocks={webOrigin === null ? null : `${webOrigin}/settings/blocked`}
+      history={webOrigin === null ? null : `${webOrigin}/settings/security#recovery-title`}
       bind:menu={menuOpen}
     />
     {#if !dock}

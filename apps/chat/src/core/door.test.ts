@@ -167,9 +167,23 @@ test("a public name is asked once, but a 429 is asked again", async () => {
     );
   }, "D");
   expect(await names("@a:unset.cc")).toBeNull();
-  expect(await names("@a:unset.cc")).toBe("Ada");
-  expect(await names("@a:unset.cc")).toBe("Ada");
+  expect(await names("@a:unset.cc")).toEqual({ name: "Ada", official: false });
+  expect(await names("@a:unset.cc")).toEqual({ name: "Ada", official: false });
   expect(calls).toBe(2);
+});
+
+test("a partner's handle is kept only in a handle's shape, and the badge only when the door says official", async () => {
+  const named = (body: unknown) =>
+    publicNames(() => Promise.resolve(new Response(JSON.stringify(body), { status: 200 })), "D")("@a:unset.cc");
+  expect(await named({ name: "Ada", handle: "Ada.Example.com", official: true })).toEqual({
+    name: "Ada",
+    handle: "ada.example.com",
+    official: true,
+  });
+  expect(await named({ name: "Ada", handle: "ada\u202eexample.com", official: "yes" })).toEqual({
+    name: "Ada",
+    official: false,
+  });
 });
 
 test("a shown name has no bidi or control characters and at most 64 graphemes", () => {

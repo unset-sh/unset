@@ -28,12 +28,12 @@ describe("shellFor", () => {
     expect(shellFor(false, "https://unset.cc").chat).toBeNull();
   });
 
-  test("home_and_explore_are_links_and_a_member_can_start_a_community", () => {
+  test("home_explore_and_help_are_links_and_a_member_can_start_a_community", () => {
     const links = (signedIn: boolean) => {
       const { tabs, menu, create } = shellFor(signedIn);
       return [...tabs, ...menu, ...create].filter((d) => d.route !== undefined).map((d) => d.route);
     };
-    expect(links(false)).toEqual(["/(app)/home", "/(app)/explore"]);
-    expect(links(true)).toEqual(["/(app)/home", "/(app)/explore", "/(app)/communities/new"]);
+    expect(links(false)).toEqual(["/(app)/home", "/(app)/explore", "/(app)/help"]);
+    expect(links(true)).toEqual(["/(app)/home", "/(app)/explore", "/(app)/help", "/(app)/communities/new"]);
   });
 });
