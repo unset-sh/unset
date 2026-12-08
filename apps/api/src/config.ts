@@ -174,6 +174,11 @@ const chatFields = {
   CHAT_ERASE_SIGNING_KEY: ed25519KeyFile(),
   /** The door's raw Ed25519 public key, base64url (key id `door`): it signs the lookups and Log outs it asks. */
   CHAT_DOOR_PUBLIC_KEY: withRule(doorPublicKey, chatHolds),
+  /**
+   * The chat page's public origin (https://unset.cc), the only origin a chat unlock with an unset.sh passkey may be
+   * made at (adapters/auth/chat-unlock.ts). Unset, chat unlocks only with its own chat passkeys.
+   */
+  CHAT_ORIGIN: optionalUrl({ protocols: ["https:", "http:"] }),
   /** The door's internal count port; unset, the count is null. */
   CHAT_DOOR_COUNT_URL: optionalUrl({ protocols: ["http:", "https:"] }),
   /**

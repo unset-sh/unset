@@ -3,6 +3,7 @@
 // itself carries ADR 0099's CSP, framable by unset.sh only at `/?dock`. Every POST must come from the door's own
 // origin. A refusal is `{ code }` with a fixed word; none carries a ticket, token, key, DID or chat id, and the log
 // line is the route template, method and status only.
+import type { AuthenticationResponseJSON } from "@simplewebauthn/server";
 import { createHash } from "node:crypto";
 import { defineLogger } from "@unset-sh/server-kit";
 import { Elysia, NotFound, ParseError, t, ValidationError } from "elysia";
@@ -19,7 +20,15 @@ import {
 } from "./domain/browser.ts";
 import { createLimit } from "./domain/limit.ts";
 import { issuePushKey, type PushKeys } from "./domain/push.ts";
-import { forgetPasskeys, type Passkeys, registerPasskey, type RelyingParty } from "./domain/passkey.ts";
+import {
+  type CheckWeb,
+  forgetPasskeys,
+  linkWebPasskey,
+  type Passkeys,
+  registerPasskey,
+  type RelyingParty,
+  webSalt,
+} from "./domain/passkey.ts";
 import { claimSetup, releaseSetup, reportInterrupted, type SetupClaims, type SetupReport } from "./domain/setup.ts";
 import { ASSETS, type ChatPage, pageCsp } from "./page.ts";
 
@@ -47,6 +56,11 @@ export type Lookups = {
   endDevice(viewer: Viewer, deviceId: string): Promise<boolean>;
   /** Tells the API whether the viewer has an unset.cc chat passkey (POST /chat-door/passkeys); true once it kept it. */
   passkeys(viewer: Viewer, has: boolean): Promise<boolean>;
+  /**
+   * Whether `assertion` is of one of the viewer's unset.sh passkeys and answers `challenge` (POST
+   * /chat-door/passkeys/verify): its credential id, or null for a refusal or no answer.
+   */
+  verifyPasskey(viewer: Viewer, challenge: string, assertion: AuthenticationResponseJSON): Promise<string | null>;
   /** Tells the API where the viewer's setup stands (POST /chat-door/setup); true once it kept it. */
   setup(viewer: Viewer, state: SetupReport): Promise<boolean>;
   /**
@@ -251,7 +265,12 @@ export function createDoor(deps: DoorDeps) {
       : outcome === "not_found"
         ? status(404, { code: "not_found" })
         : status(503, { code: "unavailable" });
-  const passkeyPorts = { ...deps, tellPasskeys: (row: Viewer, has: boolean) => deps.lookups.passkeys(row, has) };
+  const checkWeb: CheckWeb = (viewer, challenge, assertion) => deps.lookups.verifyPasskey(viewer, challenge, assertion);
+  const passkeyPorts = {
+    ...deps,
+    checkWeb,
+    tellPasskeys: (row: Viewer, has: boolean) => deps.lookups.passkeys(row, has),
+  };
   const setupPorts = { ...deps, tellSetup: (row: Viewer, state: SetupReport) => deps.lookups.setup(row, state) };
   const hex = (hash: Uint8Array) => Buffer.from(hash).toString("hex");
   const limited = { code: "rate_limited" } as const;
@@ -374,7 +393,18 @@ export function createDoor(deps: DoorDeps) {
           if (!redeemLimit(by === null ? "none" : hex(browserHashOf(by)))) return status(429, limited);
           const ticket = await readTicket(deps.apiKeys, body.ticket, deps.now());
           if (ticket?.gate !== "door") return status(401, { code: "ticket_refused" });
-          return { credentials: (await deps.passkeys.list(ticket.localpart)).map((passkey) => passkey.id) };
+          const listed = await deps.passkeys.list(ticket.localpart);
+          const ids = (rp: "door" | "web") =>
+            listed.filter((passkey) => passkey.rp === rp).map((passkey) => passkey.id);
+          const web = ids("web");
+          // The salt only to the browser holding the hop's one-time value, as the redeem would check it.
+          const state = cookieValue(cookie[STATE_COOKIE]?.value);
+          const mine = state !== null && state === ticket.state;
+          const salt = web.length === 0 || !mine ? null : await deps.passkeys.salt(ticket.localpart, deps.random(32));
+          return {
+            credentials: ids("door"),
+            web: salt === null ? null : { credentials: web, salt: Buffer.from(salt).toString("base64url") },
+          };
         },
       )
       .post(
@@ -402,7 +432,7 @@ export function createDoor(deps: DoorDeps) {
           const back = cookie[RETURN_COOKIE]?.value;
           const browser = held ?? newValue();
           const ticket = await readTicket(deps.apiKeys, body.ticket, deps.now());
-          const outcome = await redeem(deps, {
+          const outcome = await redeem(passkeyPorts, {
             token: body.ticket,
             ticket,
             state,
@@ -527,6 +557,38 @@ export function createDoor(deps: DoorDeps) {
           if (row === null) return status(401, { code: "no_session" });
           const wrapped = body.wrappedKey === null ? null : new Uint8Array(Buffer.from(body.wrappedKey, "base64url"));
           const outcome = await registerPasskey(passkeyPorts, row, body.response, wrapped);
+          if (outcome === "expired") return status(403, { code: "sign_in_again" });
+          return outcome === "added" ? { added: true } : status(400, { code: "passkey_refused" });
+        },
+      )
+      // The member's PRF salt for their unset.sh passkey, while this browser holds its sign-in's challenge.
+      .post("/passkeys/salt", { body: Device }, async ({ body, browserHash, status }) => {
+        if (browserHash === null) return status(401, { code: "no_session" });
+        if (!passkeyLimit(hex(browserHash))) return status(429, limited);
+        const row = await browsers.findDevice(browserHash, body.deviceId);
+        if (row === null) return status(401, { code: "no_session" });
+        const salt = await webSalt(passkeyPorts, row);
+        if (salt === null) return status(403, { code: "sign_in_again" });
+        return { salt: Buffer.from(salt).toString("base64url") };
+      })
+      // The member's unset.sh passkey as a way to unlock: its assertion over the sign-in's challenge, and the key the
+      // page wrapped under its PRF output with that salt.
+      .post(
+        "/passkeys/link",
+        {
+          body: closed({
+            deviceId: t.String({ pattern: DEVICE_ID.source }),
+            assertion: Assertion,
+            wrappedKey: B64(1366),
+          }),
+        },
+        async ({ body, browserHash, status }) => {
+          if (browserHash === null) return status(401, { code: "no_session" });
+          if (!passkeyLimit(hex(browserHash))) return status(429, limited);
+          const row = await browsers.findDevice(browserHash, body.deviceId);
+          if (row === null) return status(401, { code: "no_session" });
+          const wrapped = new Uint8Array(Buffer.from(body.wrappedKey, "base64url"));
+          const outcome = await linkWebPasskey(passkeyPorts, row, body.assertion, wrapped);
           if (outcome === "expired") return status(403, { code: "sign_in_again" });
           return outcome === "added" ? { added: true } : status(400, { code: "passkey_refused" });
         },

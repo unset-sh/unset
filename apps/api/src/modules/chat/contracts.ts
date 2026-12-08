@@ -89,6 +89,14 @@ export type ChatPort = {
   name(did: Did): Promise<PartnerIdentity | null>;
   /** The door's word on whether the member has a chat passkey: true once kept, null when the envelope is refused. */
   doorPasskeys(token: string): Promise<true | null | "unavailable">;
+  /**
+   * The door's question whether an assertion made on unset.cc is of the member's own unset.sh passkey, over the
+   * challenge its envelope names: the credential id, null when the envelope or the assertion is refused.
+   */
+  doorVerifyPasskey(
+    token: string,
+    assertion: Readonly<Record<string, unknown>>,
+  ): Promise<string | null | "unavailable">;
   /** Where the member's chat setup stands; `not_started` where chat is not configured or they have no account. */
   setup(did: Did): Promise<ChatSetupState>;
   /** The door's report on a member's setup: true once kept, null when the envelope is refused. */

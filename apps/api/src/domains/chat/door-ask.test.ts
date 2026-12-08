@@ -32,6 +32,8 @@ describe("parseDoorAsk", () => {
     expect(parseDoorAsk({ ...base, cmd: "passkeys", has: "no" }, "passkeys")).toMatchObject({ has: false });
     expect(parseDoorAsk({ ...base, cmd: "setup", state: "key_saved" }, "setup")).toMatchObject({ state: "key_saved" });
     expect(parseDoorAsk({ ...base, cmd: "space_copy", op: "read" }, "space_copy")).toMatchObject({ op: "read" });
+    const challenge = "c".repeat(43);
+    expect(parseDoorAsk({ ...base, cmd: "verify_passkey", challenge }, "verify_passkey")).toMatchObject({ challenge });
   });
 
   test("another signer, another command, or a missing or extra field is refused", () => {
@@ -52,5 +54,6 @@ describe("parseDoorAsk", () => {
     expect(parseDoorAsk({ ...base, cmd: "passkeys", has: "maybe" }, "passkeys")).toBeNull();
     expect(parseDoorAsk({ ...base, cmd: "setup", state: "ready" }, "setup")).toBeNull();
     expect(parseDoorAsk({ ...base, cmd: "space_copy", op: "delete" }, "space_copy")).toBeNull();
+    expect(parseDoorAsk({ ...base, cmd: "verify_passkey", challenge: "short" }, "verify_passkey")).toBeNull();
   });
 });

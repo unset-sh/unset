@@ -10,6 +10,8 @@ import {
   releaseSetup,
   saveSpaceCopy,
   shownName,
+  signInPasskeys,
+  webPasskeySalt,
   spaceCopyStatus,
 } from "./door.ts";
 
@@ -209,4 +211,21 @@ test("a key copy's status takes a PDS's future time as now, and a save names its
   };
   expect(await saveSpaceCopy(fetchFn, "ABCDEFGHIJKLMNOP", new Uint8Array([1, 2]), 2)).toBe(true);
   expect(sent).toEqual([{ url: "/space-copy?deviceId=ABCDEFGHIJKLMNOP", body: { file: "AQI", keyCount: 2 } }]);
+});
+
+test("the member's passkeys for a sign-in: the door's own, and their unset.sh ones only with a 32-byte salt", async () => {
+  const SALT = Buffer.alloc(32, 4).toString("base64url");
+  expect(
+    await signInPasskeys(answer(200, { credentials: ["d1"], web: { credentials: ["w1"], salt: SALT } }), "t"),
+  ).toEqual({ credentials: ["d1"], web: { credentials: ["w1"], salt: new Uint8Array(32).fill(4) } });
+  expect(
+    await signInPasskeys(answer(200, { credentials: ["d1"], web: { credentials: ["w1"], salt: "AA" } }), "t"),
+  ).toEqual({ credentials: ["d1"], web: null });
+  expect(await signInPasskeys(answer(200, { credentials: ["d1"], web: null }), "t")).toEqual({
+    credentials: ["d1"],
+    web: null,
+  });
+  expect(await signInPasskeys(answer(503, {}), "t")).toEqual({ credentials: [], web: null });
+  expect(await webPasskeySalt(answer(200, { salt: SALT }), "D")).toEqual(new Uint8Array(32).fill(4));
+  expect(await webPasskeySalt(answer(403, { code: "sign_in_again" }), "D")).toBeNull();
 });

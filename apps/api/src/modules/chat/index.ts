@@ -34,6 +34,9 @@ import {
   NoSession,
   PartnerName,
   PasskeysRecorded,
+  DoorPasskeyCheck,
+  PasskeyVerified,
+  PasskeyCheckRefused,
   SetupRecorded,
   ChatPasskeyForbidden,
   ChatPasskeyIdParam,
@@ -309,6 +312,37 @@ export function chatRoutes({ sessions, chat, authorizer, graph, report }: ChatDe
         const recorded = await chat.doorPasskeys(body.envelope);
         if (recorded === null) return status(401, problem(401, "door_refused"));
         return recorded === true ? { recorded: true as const } : status(503, problem(503, "chat_unavailable"));
+      },
+    )
+    .post(
+      "/chat-door/passkeys/verify",
+      {
+        public: true,
+        parse: "json",
+        body: DoorPasskeyCheck,
+        response: {
+          200: PasskeyVerified,
+          401: PasskeyCheckRefused,
+          503: ChatServerUnavailable,
+          ...ALWAYS,
+        },
+        detail: {
+          summary: "Checks an unset.sh passkey assertion made on unset.cc, asked by the chat door",
+          description:
+            "The envelope is signed as for contacts; its fields are exactly `cmd: verify_passkey`, `viewer`, " +
+            "`sessionRef`, which must be one of `viewer`'s live unset.sh sessions, and `challenge`, the base64url " +
+            "challenge the assertion beside it must answer. The assertion must be of one of `viewer`'s unset.sh " +
+            "passkeys, made at the chat origin for unset.sh's rpId with user verification; its counter moves. The " +
+            "answer is its credential id. A refused envelope or assertion is `passkey_refused`; chat not configured " +
+            "is `chat_unavailable`.",
+          tags: ["chat"],
+        },
+      },
+      async ({ body, status }) => {
+        const verified = await chat.doorVerifyPasskey(body.envelope, body.assertion);
+        if (verified === "unavailable") return status(503, problem(503, "chat_unavailable"));
+        if (verified === null) return status(401, problem(401, "passkey_refused"));
+        return { credentialId: verified };
       },
     )
     .post(

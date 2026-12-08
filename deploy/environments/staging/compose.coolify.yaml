@@ -299,6 +299,7 @@ services:
       CHAT_MEDIA_ACCESS_KEY_FILE: /run/secrets/synapse_media_deleter_access_key
       CHAT_MEDIA_SECRET_KEY_FILE: /run/secrets/synapse_media_deleter_secret_key
       CHAT_MEDIA_URL: http://rustfs:9000
+      CHAT_ORIGIN: https://staging.unset.cc
       CHAT_SERVER_URL: http://synapse:8008
       CHAT_TICKET_SIGNING_KEY_FILE: /run/secrets/chat_ticket_signing_key
       GROUP_HOST_URL: https://groups.staging.unset.ac
@@ -510,6 +511,7 @@ services:
       CHAT_MEDIA_ACCESS_KEY_FILE: /run/secrets/synapse_media_deleter_access_key
       CHAT_MEDIA_SECRET_KEY_FILE: /run/secrets/synapse_media_deleter_secret_key
       CHAT_MEDIA_URL: http://rustfs:9000
+      CHAT_ORIGIN: https://staging.unset.cc
       CHAT_SERVER_URL: http://synapse:8008
       CHAT_TICKET_SIGNING_KEY_FILE: /run/secrets/chat_ticket_signing_key
       GROUP_HOST_URL: https://groups.staging.unset.ac
@@ -1412,6 +1414,7 @@ services:
       CHAT_MEDIA_ACCESS_KEY_FILE: /run/secrets/synapse_media_deleter_access_key
       CHAT_MEDIA_SECRET_KEY_FILE: /run/secrets/synapse_media_deleter_secret_key
       CHAT_MEDIA_URL: http://rustfs:9000
+      CHAT_ORIGIN: https://staging.unset.cc
       CHAT_SERVER_URL: http://synapse:8008
       CHAT_TICKET_SIGNING_KEY_FILE: /run/secrets/chat_ticket_signing_key
       GROUP_HOST_URL: https://groups.staging.unset.ac
