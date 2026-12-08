@@ -17,7 +17,8 @@
     <Card.Header>
       <Card.Title><h1 id="sign-in-title">Sign in</h1></Card.Title>
       <Card.Description>
-        Use your AT Protocol handle. You type your password on your own account's server, never here.
+        Enter your handle: the address of your account, like you.bsky.social. We'll send you to your account's own
+        sign-in page to type your password, then bring you back here. We never see it.
       </Card.Description>
     </Card.Header>
     <form method="POST">

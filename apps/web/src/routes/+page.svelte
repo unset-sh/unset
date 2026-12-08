@@ -130,7 +130,7 @@
             </div>
           {:else}
             <p class="signin-guidance" id="signin-guidance">
-              Use your existing AT Protocol handle, like <span class="handle-example">you.bsky.social</span>.
+              Sign in with the handle of an existing account, like <span class="handle-example">you.bsky.social</span>.
             </p>
             <div class="hero-actions">
               <Button
@@ -186,11 +186,11 @@
         </article>
         <article>
           <h3>An identity you own.</h3>
-          <p>Your public profile records live in your AT Protocol account, ready to move with you.</p>
+          <p>Your public profile is kept in your own account, so you can take it with you.</p>
         </article>
         <article>
           <h3>Built on open foundations.</h3>
-          <p>Use your existing AT Protocol handle. Your identity starts with your account.</p>
+          <p>Sign in with an account you already have. Your identity starts with your account.</p>
         </article>
       </div>
     </section>
