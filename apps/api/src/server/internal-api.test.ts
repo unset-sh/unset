@@ -671,6 +671,19 @@ describe("founding a community", () => {
     }
   });
 
+  test("a reserved handle or name never reaches the host, unless an official account founds it", async () => {
+    const founded = async () => ({ ok: true as const, did: GROUP, handle: "unset-help.c.unset.test" });
+    const app = internalApi(testDeps({ sessions: signedIn, authorizer: allowed, found: founded }));
+    const taken = await post(app, { name: "unset-help", displayName: "Riders" });
+    expect([taken.status, ((await problemOf(taken)) as { code: string }).code]).toEqual([409, "handle_taken"]);
+    const named = await post(app, { name: "riders", displayName: "Unset Support" });
+    expect([named.status, ((await problemOf(named)) as { code: string }).code]).toEqual([400, "name_reserved"]);
+    const official = internalApi(
+      testDeps({ sessions: signedIn, authorizer: allowed, found: founded, official: (did) => did === ME }),
+    );
+    expect((await post(official, { name: "unset-help", displayName: "Unset Support" })).status).toBe(201);
+  });
+
   test("without a group host nothing is founded", async () => {
     const app = internalApi(testDeps({ sessions: signedIn, authorizer: allowed, found: undefined }));
     const response = await post(app, { name: "riders", displayName: "Riders" });
