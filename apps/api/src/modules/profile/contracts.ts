@@ -61,8 +61,12 @@ export type AudiencePagesPort = {
   >;
 };
 
-/** Whether an account is an unset member (it signed in, or holds a chat account), for one with no records yet. */
-export type MembersPort = { has(did: Did): Promise<boolean> };
+/**
+ * `has`: whether an account is an unset member (it signed in, or holds a chat account), for one with no records yet.
+ * `known`: whether unset.sh knows the account, as a member or through its records in the AppView index, and it has not
+ * deleted its unset.sh account; the image routes fetch nothing for any other DID. Both throw when the database cannot answer.
+ */
+export type MembersPort = { has(did: Did): Promise<boolean>; known(did: Did): Promise<boolean> };
 
 /** The member's private cards `keep` lets through, read with their own grant; ok: false when it cannot be read. */
 export type PrivatePagesPort = {

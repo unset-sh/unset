@@ -18,7 +18,7 @@ const get = (actor: string, read: PublicProfilesPort["read"], member = false) =>
       publicProfiles: { read },
       discoverability: noChoices,
       sessions: { current: async () => null },
-      members: { has: async () => member },
+      members: { has: async () => member, known: async () => true },
     }),
   ).handle(new Request(`http://backend/users/${actor}/profile`));
 

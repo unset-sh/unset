@@ -2262,6 +2262,42 @@ describe("a library image", () => {
     ]);
     expect((await read(app, `/users/alice.example.com/avatar`)).status).toBe(422);
   });
+
+  test("an_account_unset_does_not_know_is_not_found_and_nothing_is_fetched", async () => {
+    const fetched: string[] = [];
+    const app = (known: () => Promise<boolean>) =>
+      internalApi(
+        testDeps({
+          members: { has: async () => false, known },
+          sessions: { current: async () => null },
+          libraryImages: {
+            read: async (did) => {
+              fetched.push(did);
+              return { ok: true, bytes: FILE };
+            },
+            readAvatar: async (did) => {
+              fetched.push(did);
+              return { ok: true, bytes: FILE };
+            },
+          },
+        }),
+      );
+    for (const path of [`/users/${DID}/images/${RKEY}/${VERSION}`, `/users/${DID}/avatar`]) {
+      const unknown = await read(
+        app(async () => false),
+        path,
+      );
+      expect(unknown.status).toBe(404);
+      expect(await unknown.json()).toMatchObject({ code: "not_found" });
+      const down = await read(
+        app(() => Promise.reject(new Error("down"))),
+        path,
+      );
+      expect(down.status).toBe(503);
+      expect(await down.json()).toMatchObject({ code: "pds_unreachable" });
+    }
+    expect(fetched).toEqual([]);
+  });
 });
 
 describe("people search", () => {
