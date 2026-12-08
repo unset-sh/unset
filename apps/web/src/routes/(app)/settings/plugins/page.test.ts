@@ -29,3 +29,25 @@ test("a plugin with everything allowed shows no notice", () => {
   });
   expect(body).not.toContain("not allowed");
 });
+
+test("a refusal that asks to confirm shows the confirm step as plain forms, and the refusal", () => {
+  const { body } = render(Page, {
+    props: {
+      data: { plugins: [plugin], confirm: { authenticator: true, email: null, backupCodes: 0 } } as never,
+      params: {} as never,
+      form: { pluginError: "Confirm it's you first.", stepUp: true } as never,
+    },
+  });
+  expect(body).toContain("Code from your authenticator app");
+  expect(body).toContain("Confirm it's you first.");
+  const confirmed = render(Page, {
+    props: {
+      data: { plugins: [plugin], confirm: null } as never,
+      params: {} as never,
+      form: { checked: true } as never,
+    },
+  });
+  expect(confirmed.body).toMatch(
+    /Confirmed for the next five minutes. Then save the plugin(&#39;|')s permissions again./,
+  );
+});
