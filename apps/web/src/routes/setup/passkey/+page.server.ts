@@ -1,6 +1,5 @@
 // GET and POST /setup/passkey: the member's first passkey, through Settings › Security's own start and add. Once the
-// API has verified and kept it, the member goes on to the next step left, with no stop just to say it worked.
-import { redirect } from "@sveltejs/kit";
+// API has verified and kept it, the page says so and offers the next step left.
 import { messageOf } from "#lib/errors/index.ts";
 import { savedSetup } from "#lib/server/setup.ts";
 import { after } from "#lib/setup/steps.ts";
@@ -19,12 +18,4 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
 const start = security.start as unknown as Actions[string];
 const add = security.add as unknown as Actions[string];
 
-export const actions: Actions = {
-  start,
-  add: async (event) => {
-    const result = await add(event);
-    if (result === undefined || !("added" in result)) return result;
-    const read = await savedSetup(event.locals, event.cookies);
-    redirect(303, read.ok ? after(read.saved) : "/setup");
-  },
-};
+export const actions: Actions = { start, add };

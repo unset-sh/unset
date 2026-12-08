@@ -566,7 +566,7 @@
       {#if added === "failed"}
         <Feedback live title="Recovery key saved" text="Your chat passkey wasn't added. Try again when you're ready." />
       {:else}
-        <Feedback title="Recovery key saved" text="You have confirmed it is in your password manager." />
+        <Feedback title="Recovery key saved" text="You told us you saved it. Keep it somewhere safe." />
       {/if}
       <!-- In place, so reading it never leaves the step that offers the passkey. -->
       <details class="rounded-md border px-4 py-3 text-sm">
