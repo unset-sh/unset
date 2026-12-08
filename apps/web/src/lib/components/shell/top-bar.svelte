@@ -253,7 +253,6 @@
     <h2 id="{id}-title" class="font-semibold">{title}</h2>
     <!-- Not an IconButton: its tooltip opens on focus and Bits UI's escape layer then swallows Escape, so the
          popover would stay open. -->
-    <!-- svelte-ignore a11y_autofocus -->
     <Button
       variant="ghost"
       size="icon-sm"

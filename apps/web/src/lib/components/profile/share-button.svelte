@@ -3,13 +3,14 @@
   the clipboard. The outcome is read out from a status line; a share the person cancels says nothing.
 -->
 <script lang="ts">
+  import { onMount } from "svelte";
   import IconButton from "#lib/components/icon-button.svelte";
 
   let { url, name }: { url: string; name: string } = $props();
   let said = $state("");
   // Sharing is script: without it the button would do nothing.
   let ready = $state(false);
-  $effect(() => {
+  onMount(() => {
     ready = true;
   });
 

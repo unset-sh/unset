@@ -156,7 +156,15 @@ export function createVerifications(client: MatrixClient, crypto: CryptoApi, cha
         case VerificationPhase.Requested:
           return request.initiatedByMe
             ? { kind: "waiting", cancel }
-            : { kind: "incoming", accept: () => request.accept().then(() => true, () => false), decline: cancel };
+            : {
+                kind: "incoming",
+                accept: () =>
+                  request.accept().then(
+                    () => true,
+                    () => false,
+                  ),
+                decline: cancel,
+              };
         case VerificationPhase.Ready:
         case null:
           return { kind: "waiting", cancel };
@@ -171,7 +179,10 @@ export function createVerifications(client: MatrixClient, crypto: CryptoApi, cha
             match: async () => {
               tracked.confirmed = true;
               changed();
-              const done = await sas.confirm().then(() => true, () => false);
+              const done = await sas.confirm().then(
+                () => true,
+                () => false,
+              );
               if (!done) {
                 tracked.confirmed = false;
                 changed();

@@ -89,7 +89,8 @@
               variant="destructive"
               role="alert"
               tabindex={-1}
-              {@attach form && "error" in form ? focus : null}><Alert.Description>{error}</Alert.Description></Alert.Root
+              {@attach form && "error" in form ? focus : null}
+              ><Alert.Description>{error}</Alert.Description></Alert.Root
             >{/if}
           {#if form && "saved" in form && form.saved}<p id="result" role="status" tabindex="-1" {@attach focus}>
               Saved.{#if form.unmoved}
@@ -206,7 +207,9 @@
       {/if}
     </Card.Content>
     {#if data.connections !== null}
-      <Card.Footer><Button type="submit" form="connections-form">Save friend request and follower choices</Button></Card.Footer>
+      <Card.Footer
+        ><Button type="submit" form="connections-form">Save friend request and follower choices</Button></Card.Footer
+      >
     {/if}
   </Card.Root>
 
@@ -374,8 +377,12 @@
               </li>
             </ul>
           </div>
-          {#if searchFormError !== null}<Alert.Root id={searchPosted || error === null ? "result" : undefined} variant="destructive" class="mt-4" tabindex={-1} {@attach focus}
-              ><Alert.Description>{searchFormError}</Alert.Description></Alert.Root
+          {#if searchFormError !== null}<Alert.Root
+              id={searchPosted || error === null ? "result" : undefined}
+              variant="destructive"
+              class="mt-4"
+              tabindex={-1}
+              {@attach focus}><Alert.Description>{searchFormError}</Alert.Description></Alert.Root
             >{/if}
           {#if form && "searchSaved" in form && form.searchSaved}<p
               id="result"

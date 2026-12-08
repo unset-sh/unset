@@ -4,10 +4,11 @@ import type { Attachment } from "svelte/attachments";
 export const pending: Attachment<HTMLFormElement> = (form) => {
   let submitter: HTMLElement | null = null;
   const busy = (event: SubmitEvent) => {
-    if (event.defaultPrevented) return;
     submitter = event.submitter;
-    // After the browser has read the submitter's name and value.
+    // After the browser has read the submitter's name and value, and after SvelteKit's own handler, which
+    // prevents a GET form's native submit and navigates in place: then the page stays and nothing is busy.
     setTimeout(() => {
+      if (event.defaultPrevented) return;
       form.ariaBusy = "true";
       submitter?.setAttribute("disabled", "");
     });
