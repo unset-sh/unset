@@ -37,6 +37,7 @@
   } = $props();
 
   let open = $state(false);
+  let working = $state(false);
   const focus = focusReturn();
 
   const inline = $derived(page.url.searchParams.get("confirm") === key);
@@ -71,11 +72,15 @@
     <form
       method="POST"
       {action}
-      use:enhance={() =>
-        async ({ update }) => {
-          await update();
+      use:enhance={() => {
+        working = true;
+        // Closed as soon as the answer is in; redrawing the page behind it can take seconds.
+        return async ({ update }) => {
           open = false;
-        }}
+          working = false;
+          await update();
+        };
+      }}
     >
       {@render fields?.()}
       <AlertDialog.Header>
@@ -84,7 +89,7 @@
       </AlertDialog.Header>
       <AlertDialog.Footer class="mt-4">
         <AlertDialog.Cancel type="button">{cancelLabel}</AlertDialog.Cancel>
-        <Button type="submit" variant="destructive">{confirmLabel}</Button>
+        <Button type="submit" variant="destructive" disabled={working}>{working ? "Working…" : confirmLabel}</Button>
       </AlertDialog.Footer>
     </form>
   </AlertDialog.Content>
