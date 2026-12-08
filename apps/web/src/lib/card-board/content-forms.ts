@@ -29,9 +29,13 @@ export const linkFields = (item?: LinkItem): LinkFields => ({
   icon: item?.icon ?? "automatic",
 });
 
+/** A bare address ("example.com/mara") gets https://; anything with a scheme, other than a host and port, is left as typed. */
+const withScheme = (uri: string): string =>
+  /^[a-z][a-z0-9+.-]*:(?!\d)/i.test(uri) || uri === "" ? uri : `https://${uri}`;
+
 /** What is wrong with each field of a link's form, by field; empty when the link can be saved. */
 export function linkErrors(fields: LinkFields): { uri?: string; label?: string } {
-  const uri = fields.uri.trim();
+  const uri = withScheme(fields.uri.trim());
   const errors: { uri?: string; label?: string } = {};
   if (uri === "") errors.uri = "Enter the address the link opens.";
   else if (!isWebAddress(uri)) errors.uri = "Use an address that starts with https:// or http://.";
@@ -49,7 +53,7 @@ export function linkErrors(fields: LinkFields): { uri?: string; label?: string }
 export function linkOf(fields: LinkFields, was?: LinkItem): LinkItem {
   const label = fields.label.trim();
   return {
-    uri: fields.uri.trim(),
+    uri: withScheme(fields.uri.trim()),
     ...(label === "" ? {} : { label }),
     ...(was?.description === undefined ? {} : { description: was.description }),
     ...(fields.icon === "automatic" ? {} : { icon: fields.icon }),
