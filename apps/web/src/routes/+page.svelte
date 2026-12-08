@@ -151,7 +151,7 @@
                 aria-describedby="visitor-note">Preview the early app</Button
               >
             </div>
-            <p class="visitor-note" id="visitor-note">An early app preview. No account needed.</p>
+            <p class="visitor-note" id="visitor-note">Explore people and public pages without an account.</p>
             <div class="identity-note">
               <p>Your account’s server handles your password.</p>
             </div>

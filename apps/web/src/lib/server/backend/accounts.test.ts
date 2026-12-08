@@ -842,13 +842,23 @@ describe("backend accounts", () => {
   test("search_people_sends_the_query_or_none_and_maps_its_refusals", async () => {
     const ada = { did: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", handle: "ada.test", displayName: "Ada" };
     const found = over(200, { data: [ada] });
-    expect(await found.accounts.searchPeople(TOKEN, deadline(), "ada")).toEqual({ ok: true, results: [ada] });
-    expect(await found.accounts.searchPeople(TOKEN, deadline(), null)).toEqual({ ok: true, results: [ada] });
+    expect(await found.accounts.searchPeople(TOKEN, deadline(), "ada", 1)).toEqual({
+      ok: true,
+      results: [ada],
+      next: null,
+    });
+    expect(await found.accounts.searchPeople(TOKEN, deadline(), null, 1)).toEqual({
+      ok: true,
+      results: [ada],
+      next: null,
+    });
     expect(found.seen.map((request) => request.url)).toEqual([
       "http://backend.internal:3000/search/people?q=ada",
       "http://backend.internal:3000/search/people",
     ]);
-    expect(await over(503, problem(503, "search_unavailable")).accounts.searchPeople(TOKEN, deadline(), "x")).toEqual({
+    expect(
+      await over(503, problem(503, "search_unavailable")).accounts.searchPeople(TOKEN, deadline(), "x", 1),
+    ).toEqual({
       ok: false,
       code: "people.unavailable",
     });
