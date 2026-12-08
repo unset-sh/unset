@@ -17,6 +17,16 @@ beforeAll(async () => {
 });
 afterAll(() => runner?.close());
 
+// Core's answers: a profile named Alex, two greetings stored, no hourly run yet.
+const answers = (operation: unknown, input: unknown) => {
+  if (operation === "sh.unset.plugin.storage.read") {
+    const { key } = input as { key: string };
+    return key === "greetings" ? { key, value: { times: 2 } } : { key };
+  }
+  if (operation === "sh.unset.plugin.profile.read") return { displayName: "Alex" };
+  return {};
+};
+
 const run = (plugin: string, input: unknown = {}, timeoutMs = 5_000, signal?: AbortSignal) => {
   const calls: unknown[] = [];
   const outcome = runner.run({
@@ -26,7 +36,7 @@ const run = (plugin: string, input: unknown = {}, timeoutMs = 5_000, signal?: Ab
     timeoutMs,
     onCall: (call) => {
       calls.push(call);
-      return Promise.resolve({ ok: true, value: { displayName: "Alex" } });
+      return Promise.resolve({ ok: true, value: answers(call.operation, call.input) });
     },
     ...(signal ? { signal } : {}),
   });
@@ -36,8 +46,27 @@ const run = (plugin: string, input: unknown = {}, timeoutMs = 5_000, signal?: Ab
 describe("a plugin in a workerd isolate", () => {
   test("runs the Hello plugin's backend unchanged, through core", async () => {
     const { outcome, calls } = run("hello");
-    expect(await outcome).toEqual({ ok: true, value: { greeting: "Hello, Alex!" } });
-    expect(calls).toEqual([{ id: 1, operation: "profile.read@1", input: {} }]);
+    expect(await outcome).toEqual({ ok: true, value: { greeting: "Hello, Alex!", times: 3, lastHourly: null } });
+    expect(calls).toEqual([
+      { id: 1, operation: "sh.unset.plugin.profile.read", input: {} },
+      { id: 2, operation: "sh.unset.plugin.storage.read", input: { key: "greetings" } },
+      { id: 3, operation: "sh.unset.plugin.storage.read", input: { key: "hourly" } },
+      { id: 4, operation: "sh.unset.plugin.storage.write", input: { key: "greetings", value: { times: 3 } } },
+    ]);
+  });
+
+  test("Hello sends a notice when asked, and notes its hourly run", async () => {
+    const notice = run("hello", { action: "notice" });
+    expect(await notice.outcome).toEqual({ ok: true, value: { notice: "sent" } });
+    expect(notice.calls).toEqual([
+      { id: 1, operation: "sh.unset.plugin.notify", input: { text: "Hello from the Hello plugin." } },
+    ]);
+    const at = "2026-12-08T02:00:00.000Z";
+    const hourly = run("hello", { $type: "sh.unset.plugin.event.hourly", at });
+    expect(await hourly.outcome).toEqual({ ok: true, value: { saved: true } });
+    expect(hourly.calls).toEqual([
+      { id: 1, operation: "sh.unset.plugin.storage.write", input: { key: "hourly", value: { at } } },
+    ]);
   });
 
   test("has no network and no host environment, file or secret", async () => {
@@ -55,7 +84,7 @@ describe("a plugin in a workerd isolate", () => {
   test("passes on only the operation and its input of each call", async () => {
     const { outcome, calls } = run("forge");
     expect(await outcome).toEqual({ ok: true, value: { ok: true, value: { displayName: "Alex" } } });
-    expect(calls).toEqual([{ id: 1, operation: "profile.read@1", input: {} }]);
+    expect(calls).toEqual([{ id: 1, operation: "sh.unset.plugin.profile.read", input: {} }]);
   });
 
   test("starts every run in a fresh isolate, so runs share no module state", async () => {
@@ -67,7 +96,7 @@ describe("a plugin in a workerd isolate", () => {
     const started = performance.now();
     const spinning = run("hog", { mode: "cpu" }, 1_500).outcome;
     await Bun.sleep(200);
-    expect(await run("hello").outcome).toEqual({ ok: true, value: { greeting: "Hello, Alex!" } });
+    expect(await run("hello").outcome).toMatchObject({ ok: true, value: { greeting: "Hello, Alex!" } });
     expect(performance.now() - started).toBeLessThan(1_000);
     expect(await spinning).toEqual({ ok: false, error: "timeout" });
   });

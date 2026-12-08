@@ -11,6 +11,8 @@ export const NotificationEntry = closed({
   id: t.String({ format: "uuid" }),
   reason: t.UnionEnum(reasons),
   topic: t.Nullable(t.String({ minLength: 1, maxLength: 64 })),
+  /** A plugin's notice's own text; null for every other reason. */
+  text: t.Nullable(t.String({ minLength: 1, maxLength: 1400 })),
   sentAt: t.String({ format: "date-time" }),
   seen: t.Boolean(),
 });

@@ -3,12 +3,19 @@
   // the plugin's backend by postMessage; this page sends that through the `invoke` action and posts the outcome back.
   // Only messages from this frame's window are read. The result echoes the message's `id`, so the frame can tell which
   // of its requests it answers. A session that ended sends the member to sign in again, as any form would.
+  // The frame loads only once this page listens, so a press in a frame that shows before hydration is not lost.
+  import { onMount } from "svelte";
   import { applyAction, deserialize } from "$app/forms";
   import { resolve } from "$app/paths";
+  import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import type { PageProps } from "./$types";
 
   let { data }: PageProps = $props();
   let frame: HTMLIFrameElement | undefined = $state();
+  let listening = $state(false);
+  onMount(() => {
+    listening = true;
+  });
 
   async function onMessage(event: MessageEvent) {
     if (frame === undefined || event.source !== frame.contentWindow) return;
@@ -39,10 +46,24 @@
     <h2 id="plugin-title" class="text-lg font-medium">{data.title}</h2>
     <a class="text-sm underline" href={resolve("/(app)/settings/plugins")}>Permissions</a>
   </div>
+  {#if data.notAllowed.length > 0}
+    <Alert.Root>
+      <Alert.Title>{data.title} asks for permissions you have not allowed</Alert.Title>
+      <Alert.Description>
+        <ul class="list-disc ps-4">
+          {#each data.notAllowed as consent (consent)}<li>{consent}</li>{/each}
+        </ul>
+        <p>
+          Until you allow them, it cannot do these.
+          <a class="underline" href={resolve("/(app)/settings/plugins")}>Review permissions</a>
+        </p>
+      </Alert.Description>
+    </Alert.Root>
+  {/if}
   <iframe
     bind:this={frame}
     title="{data.title} plugin"
-    src={resolve("/(app)/plugins/[name]/frame/[ui]", { name: data.name, ui: data.ui })}
+    src={listening ? resolve("/(app)/plugins/[name]/frame/[ui]", { name: data.name, ui: data.ui }) : undefined}
     sandbox="allow-scripts"
     class="h-96 w-full rounded-md border"
   ></iframe>

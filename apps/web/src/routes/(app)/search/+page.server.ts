@@ -17,7 +17,7 @@ import {
 } from "#lib/server/search.ts";
 import type { PageServerLoad } from "./$types";
 import type { Preferences } from "#lib/server/accounts/index.ts";
-import { remoteSearchImage, SHOW_PICTURES } from "#lib/components/search/media-path.ts";
+import { localSearchImage, remoteSearchImage, SHOW_PICTURES } from "#lib/components/search/media-path.ts";
 
 // These are SearXNG-signed /image paths validated by API, not arbitrary fetch URLs.
 const mediaPath = (path: string) => `${resolve("/(app)/search/media")}?${new URLSearchParams({ path })}`;
@@ -44,7 +44,10 @@ export const load: PageServerLoad = async ({ url, locals, cookies }) => {
     pictures: { choice: "never" as Preferences["externalContent"], shown: false },
   };
   if (locals.member === undefined) return { ...state, results: null, error: null };
-  const preferences = await searchPreferences(locals.member, locals.deadline, cookies);
+  const [preferences, capabilities] = await Promise.all([
+    searchPreferences(locals.member, locals.deadline, cookies),
+    searchCapabilities(locals.member, locals.deadline, cookies),
+  ]);
   if (!preferences.ok)
     return {
       ...state,
@@ -65,7 +68,6 @@ export const load: PageServerLoad = async ({ url, locals, cookies }) => {
     if (!effectiveUrl.searchParams.has(name)) effectiveUrl.searchParams.set(name, value);
   }
   category = categoryOf(effectiveUrl);
-  const capabilities = await searchCapabilities(locals.member, locals.deadline, cookies);
   if (!capabilities.ok) return { ...state, results: null, error: messageOf(capabilities.code) };
   const defaultEngines = effectiveSearchSources(capabilities, saved).filter((name) =>
     capabilities.engines.some(
@@ -110,24 +112,29 @@ export const load: PageServerLoad = async ({ url, locals, cookies }) => {
   }
   const found = await searchWeb(locals.member, locals.deadline, cookies, query, page, category, parsed.filters);
   if (!found.ok) return { ...filtered, results: null, error: messageOf(found.code) };
-  // A picture the proxy cannot serve loads from its own site only as the member chose; it never sends this page.
+  // A picture no proxy can serve loads from its own site only as the member chose; it never sends this page.
   const choice = saved.externalContent;
   const shown = choice === "always" || (choice === "click" && url.searchParams.get(SHOW_PICTURES) === "show");
   const remote = (address: string | undefined) => (shown ? remoteSearchImage(address) : undefined);
-  const results = found.results.map(({ thumbnailProxy, previewProxy, ...result }, index) => {
-    const thumbnail = capabilities.media && thumbnailProxy !== undefined ? mediaPath(thumbnailProxy) : undefined;
-    const preview = capabilities.media && previewProxy !== undefined ? mediaPath(previewProxy) : undefined;
-    const thumbnailRemote = thumbnail === undefined ? remote(result.thumbnailUrl) : undefined;
-    const previewRemote = preview === undefined ? remote(result.imageUrl) : undefined;
-    return {
-      ...result,
-      id: `${index}:${result.url}:${result.imageUrl ?? ""}`,
-      ...(thumbnail === undefined ? {} : { thumbnailPath: thumbnail }),
-      ...(preview === undefined ? {} : { previewPath: preview }),
-      ...(thumbnailRemote === undefined ? {} : { thumbnailRemote }),
-      ...(previewRemote === undefined ? {} : { previewRemote }),
-    };
-  });
+  // Unset's own picture proxy serves from this origin, so its pictures show whatever the member chose for other sites.
+  const results = found.results.map(
+    ({ thumbnailProxy, previewProxy, thumbnailPicture, previewPicture, ...result }, index) => {
+      const relayed = (path: string | undefined) =>
+        capabilities.media && path !== undefined ? mediaPath(path) : undefined;
+      const thumbnail = localSearchImage(thumbnailPicture) ?? relayed(thumbnailProxy);
+      const preview = localSearchImage(previewPicture) ?? relayed(previewProxy);
+      const thumbnailRemote = thumbnail === undefined ? remote(result.thumbnailUrl) : undefined;
+      const previewRemote = preview === undefined ? remote(result.imageUrl) : undefined;
+      return {
+        ...result,
+        id: `${index}:${result.url}:${result.imageUrl ?? ""}`,
+        ...(thumbnail === undefined ? {} : { thumbnailPath: thumbnail }),
+        ...(preview === undefined ? {} : { previewPath: preview }),
+        ...(thumbnailRemote === undefined ? {} : { thumbnailRemote }),
+        ...(previewRemote === undefined ? {} : { previewRemote }),
+      };
+    },
+  );
   return {
     ...filtered,
     pictures: { choice, shown },

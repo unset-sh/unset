@@ -126,6 +126,7 @@ export type Preferences = {
   readonly followerCount: "public" | "followers" | "friends" | "chosen" | "only-me";
   readonly publicFollows: boolean;
   readonly publicFriends: boolean;
+  /** When another site's player in an embed card loads: at once, on a click, or never. */
 };
 
 export type Passkey = {
@@ -165,11 +166,12 @@ export type ChatPasskey = {
  */
 export type PasskeyRegistration = { readonly options: Record<string, unknown>; readonly ceremony: string };
 
-/** One inbox entry, as the bell and the notifications page show it. No text the member typed. */
+/** One inbox entry, as the bell and the notifications page show it. No text the member typed; a plugin's notice has the plugin's. */
 export type NotificationEntry = {
   readonly id: string;
   readonly reason: string;
   readonly topic: string | null;
+  readonly text: string | null;
   readonly sentAt: string;
   readonly seen: boolean;
 };
@@ -202,6 +204,9 @@ export type WebResult = {
   readonly thumbnailUrl?: string;
   readonly thumbnailProxy?: string;
   readonly previewProxy?: string;
+  /** Paths on this origin that Unset's picture proxy serves (apps/api domains/picture-proxy). */
+  readonly thumbnailPicture?: string;
+  readonly previewPicture?: string;
   readonly width?: number;
   readonly height?: number;
   readonly format?: string;
@@ -279,11 +284,24 @@ export type Plugin = {
   readonly version: string;
   readonly title: string;
   readonly description: string;
-  readonly operations: readonly string[];
+  /** Its author's DID. */
+  readonly author: string;
+  /** Each operation it asks for, with what it lets the plugin do in the member's words (packages/plugin-contract). */
+  readonly operations: readonly { readonly id: string; readonly consent: string }[];
   /** The SHA-256 that names its UI page (routes/(app)/plugins/[name]/frame/[ui]). */
   readonly ui: string;
   readonly installation?: { readonly enabled: boolean; readonly operations: readonly string[] };
 };
+
+/**
+ * What an installed plugin asks for that the member has not allowed: a permission they left unticked, or one a newer
+ * version added since they saved. Each stays refused until they allow it. Empty for a plugin not installed.
+ */
+export const notAllowed = (plugin: Plugin): readonly string[] =>
+  plugin.installation === undefined
+    ? []
+    : plugin.operations.filter((op) => !plugin.installation?.operations.includes(op.id)).map((op) => op.consent);
+
 /** A plugin backend's answer, or why it did not finish. */
 export type PluginOutcome =
   { readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly error: string };
@@ -291,6 +309,8 @@ export type PluginOutcome =
 export type Accounts = {
   /** The authoritative public OAuth registration document, already JSON; no browser credentials are sent. */
   oauthClientMetadata(deadline: AbortSignal): Promise<string>;
+  /** unset's did:web document, already JSON, or null where unset has no service identity. */
+  serviceDidDocument(deadline: AbortSignal): Promise<string | null>;
   /** The authorization server's URL for `handle`, bound to this browser's `nonce`. */
   startSignIn(handle: string, nonce: string, deadline: AbortSignal): Promise<{ ok: true; url: string } | Refusal>;
   /**
@@ -426,6 +446,12 @@ export type Accounts = {
     token: string,
     deadline: AbortSignal,
   ): Promise<{ ok: true; blocked: readonly Person[]; muted: readonly Person[] } | Refusal>;
+  /** Founds a community with the member as its founder; `name` is its address's first label. */
+  foundCommunity(
+    token: string,
+    community: { readonly name: string; readonly displayName: string; readonly description?: string },
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; did: string; handle: string } | Refusal>;
   /** Reports `did` to unset's moderators. */
   report(
     token: string,

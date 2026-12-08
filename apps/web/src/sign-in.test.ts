@@ -86,7 +86,7 @@ const state = {
   publicPage: undefined as { displayName?: string; description?: string; documents: { text: string }[] } | undefined,
   publicPageBroken: false,
   /** The member's inbox, newest first, as `/me/notifications` lists it. */
-  notifications: [] as { id: string; reason: string; topic: null; sentAt: string; seen: boolean }[],
+  notifications: [] as { id: string; reason: string; topic: null; text: null; sentAt: string; seen: boolean }[],
   /** Set to answer the inbox routes as a backend without them would: 404, outside their contract. */
   notificationsMissing: false,
   /** Whether `/users/:actor/profile` says the caller may not read the cards. */
@@ -712,7 +712,7 @@ describe("who sees the profile", () => {
     const page = await browser.call("/settings/privacy");
     expect(page.status).toBe(200);
     // The older owner-only reads as Only me.
-    expect(page.body).toMatch(/value="only-me"[^>]*checked/);
+    expect(page.body).toMatch(/value="only-me"[^>]*\schecked(?![\w:-])/);
     const saved = await browser.call("/settings/privacy?/visibility", {
       form: { visibility: "followers", publicFollowsWas: "false", publicFriendsWas: "false", publicFriends: "on" },
     });
@@ -810,7 +810,7 @@ describe("search and AI", () => {
     const page = await browser.call("/settings/privacy");
     expect(page.status).toBe(200);
     expect(page.body).toContain("Discovery through search and AI");
-    expect(page.body).not.toMatch(/name="searchEngines"[^>]*checked/);
+    expect(page.body).not.toMatch(/name="searchEngines"[^>]*\schecked(?![\w:-])/);
     expect(page.body).toContain("robots.txt");
     const saved = await browser.call("/settings/privacy?/search", {
       form: { searchEngines: "on", title: "  Ada  ", description: "" },
@@ -818,7 +818,7 @@ describe("search and AI", () => {
     expect(saved.status).toBe(200);
     expect(saved.body).toContain("Saved.");
     expect(saves().at(-1)?.body).toEqual({ searchEngines: true, aiSearch: false, title: "  Ada  " });
-    expect(saved.body).toMatch(/name="searchEngines"[^>]*checked/);
+    expect(saved.body).toMatch(/name="searchEngines"[^>]*\schecked(?![\w:-])/);
   });
 
   test("a_refused_title_names_its_field_and_keeps_what_was_typed", async () => {
@@ -857,7 +857,7 @@ describe("search and AI", () => {
     const page = await browser.call("/settings/privacy");
     expect(page.body).toMatch(/<fieldset[^>]*disabled/);
     expect(page.body).toContain("apply only while your page is shown to everyone");
-    expect(page.body).toMatch(/name="searchEngines"[^>]*checked/);
+    expect(page.body).toMatch(/name="searchEngines"[^>]*\schecked(?![\w:-])/);
   });
 
   test("a_visitor_cannot_save_choices", async () => {
@@ -978,7 +978,7 @@ describe("the app shell", () => {
 
   test("appearance_saves_the_theme_in_this_browser_and_every_page_wears_it", async () => {
     const browser = await signedIn();
-    expect((await browser.call("/settings/appearance")).body).toMatch(/id="theme-dark"[^>]*checked/);
+    expect((await browser.call("/settings/appearance")).body).toMatch(/id="theme-dark"[^>]*\schecked(?![\w:-])/);
     const saved = await browser.call("/settings/appearance", { form: { theme: "light" } });
     expect(saved.status).toBe(200);
     expect(browser.jar.get("__Host-theme")).toBe("light");
@@ -993,7 +993,7 @@ describe("the app shell", () => {
 
   test("accessibility_saves_its_choices_in_this_browser_and_every_signed_in_page_follows_them", async () => {
     const browser = await signedIn();
-    expect((await browser.call("/settings/accessibility")).body).toMatch(/id="text-default"[^>]*checked/);
+    expect((await browser.call("/settings/accessibility")).body).toMatch(/id="text-default"[^>]*\schecked(?![\w:-])/);
     const saved = await browser.call("/settings/accessibility", {
       form: { textSize: "text-larger", reduceMotion: "on", moreContrast: "on" },
     });
@@ -1017,7 +1017,9 @@ describe("the app shell", () => {
 
   test("the_bell_lists_the_inbox_and_the_notifications_page_marks_it_seen", async () => {
     const id = "00000000-0000-4000-8000-000000000001";
-    state.notifications = [{ id, reason: "sign_in", topic: null, sentAt: "2026-11-28T06:30:25.000Z", seen: false }];
+    state.notifications = [
+      { id, reason: "sign_in", topic: null, text: null, sentAt: "2026-11-28T06:30:25.000Z", seen: false },
+    ];
     const browser = await signedIn();
     const home = await browser.call("/home");
     expect(home.status).toBe(200);
@@ -1039,7 +1041,9 @@ describe("the app shell", () => {
 
   test("unread_keeps_what_this_visit_found_unread_when_an_entry_is_opened_or_selecting_starts", async () => {
     const id = "00000000-0000-4000-8000-000000000002";
-    state.notifications = [{ id, reason: "sign_in", topic: null, sentAt: "2026-11-28T06:30:25.000Z", seen: false }];
+    state.notifications = [
+      { id, reason: "sign_in", topic: null, text: null, sentAt: "2026-11-28T06:30:25.000Z", seen: false },
+    ];
     const browser = await signedIn();
     const unread = await browser.call("/notifications?f=unread");
     expect(unread.body).toContain("New sign-in to your account");
@@ -1208,7 +1212,7 @@ describe("appearance POST responses", () => {
       expect(browser.jar.get("__Host-theme")).toBe(theme);
       expect(saved.body).toContain(`data-theme="${theme}"`);
       expect(saved.body).toContain(`name="color-scheme" content="${scheme}"`);
-      expect(saved.body).toMatch(new RegExp(`id="theme-${theme}"[^>]*checked`));
+      expect(saved.body).toMatch(new RegExp(`id="theme-${theme}"[^>]*\\schecked(?![\\w:-])`));
     }
   });
 
@@ -1219,7 +1223,7 @@ describe("appearance POST responses", () => {
       const page = await browser.call("/settings/appearance");
       expect(page.status).toBe(200);
       expect(page.body).toContain('data-theme="dark"');
-      expect(page.body).toMatch(/id="theme-dark"[^>]*checked/);
+      expect(page.body).toMatch(/id="theme-dark"[^>]*\schecked(?![\w:-])/);
     }
   });
 

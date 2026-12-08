@@ -15,7 +15,7 @@ export type Resources = {
 };
 
 /** The Core operations a member can grant a plugin. */
-export const PLUGIN_OPERATIONS = ["profile_read"] as const;
+export const PLUGIN_OPERATIONS = ["profile_read", "storage_read", "storage_write", "notify", "run_hourly"] as const;
 export type PluginOperation = (typeof PLUGIN_OPERATIONS)[number];
 export type ResourceKind = keyof Resources;
 export type Resource<K extends ResourceKind = ResourceKind> = { readonly kind: K; readonly id: string };

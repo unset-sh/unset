@@ -54,6 +54,28 @@ describe("OAuth client discovery", () => {
     expect(await response.json()).toEqual(metadata);
   });
 
+  test("service_did_document_is_public_and_absent_without_a_key", async () => {
+    const document = {
+      "@context": ["https://www.w3.org/ns/did/v1", "https://w3id.org/security/multikey/v1"],
+      id: "did:web:unset.test",
+      verificationMethod: [
+        {
+          id: "did:web:unset.test#atproto",
+          type: "Multikey" as const,
+          controller: "did:web:unset.test",
+          publicKeyMultibase: "zQ3shokFTS3brHcDQrn82RUDfCZESWL1ZdCEJwekUDPQiYBme",
+        },
+      ],
+    };
+    const served = await get(
+      internalApi(testDeps({ serviceDidDocument: () => document })),
+      "/auth/service-did-document",
+    );
+    expect(served.status).toBe(200);
+    expect(await served.json()).toEqual(document);
+    expect((await get(internalApi(testDeps()), "/auth/service-did-document")).status).toBe(404);
+  });
+
   test("a response that breaks its schema is 500 failed and is logged without the value", async () => {
     const lines: string[] = [];
     const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "test", write: (l) => lines.push(l) });
@@ -555,6 +577,97 @@ describe("the caller's profile", () => {
       expect(response.status).toBe(422);
       expect(((await problemOf(response)) as { code: string }).code).toBe("invalid_request");
     }
+  });
+});
+
+describe("founding a community", () => {
+  const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
+  const GROUP = parseDid("did:plc:cccccccccccccccccccccccc") as Did;
+  const signedIn = { current: async () => ({ did: ME, expiresAt: new Date() }) };
+  const allowed = { may: async () => "allow" as const };
+  const post = (app: ReturnType<typeof internalApi>, body: unknown) =>
+    app.handle(
+      new Request("http://backend/communities", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+    );
+
+  test("founds it for the caller and answers its DID and handle", async () => {
+    const asked: unknown[] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: allowed,
+        found: async (member, community) => {
+          asked.push([member, community]);
+          return { ok: true, did: GROUP, handle: "riders.c.unset.test" };
+        },
+      }),
+    );
+    const response = await post(app, { name: "riders", displayName: " Riders ", description: "  " });
+    expect(response.status).toBe(201);
+    expect(await response.json()).toEqual({ did: GROUP, handle: "riders.c.unset.test" });
+    expect(asked).toEqual([[ME, { name: "riders", displayName: "Riders" }]]);
+  });
+
+  test("a taken handle, a refused admission and an old grant each say so", async () => {
+    for (const [failure, status, code] of [
+      ["handle_taken", 409, "handle_taken"],
+      ["not_allowed", 403, "not_allowed"],
+      ["scope_missing", 403, "scope_missing"],
+      ["host_unreachable", 503, "host_unreachable"],
+      ["failed", 502, "failed"],
+      ["incomplete", 502, "incomplete"],
+    ] as const) {
+      const app = internalApi(
+        testDeps({ sessions: signedIn, authorizer: allowed, found: async () => ({ ok: false, failure }) }),
+      );
+      const response = await post(app, { name: "riders", displayName: "Riders" });
+      expect(response.status).toBe(status);
+      expect(((await problemOf(response)) as { code: string }).code).toBe(code);
+    }
+  });
+
+  test("without a group host nothing is founded", async () => {
+    const app = internalApi(testDeps({ sessions: signedIn, authorizer: allowed, found: undefined }));
+    const response = await post(app, { name: "riders", displayName: "Riders" });
+    expect(response.status).toBe(503);
+    expect(((await problemOf(response)) as { code: string }).code).toBe("communities_unavailable");
+  });
+
+  test("a name or description longer than the host takes never reaches it, counted in characters a person sees", async () => {
+    const app = internalApi(testDeps({ sessions: signedIn, authorizer: allowed }));
+    expect((await post(app, { name: "riders", displayName: "r".repeat(65) })).status).toBe(400);
+    expect((await post(app, { name: "riders", displayName: "Riders", description: "d".repeat(301) })).status).toBe(400);
+    expect((await post(app, { name: "riders", displayName: "   " })).status).toBe(400);
+    // 58 families of four are 58 characters a person sees, though 638 UTF-16 code units.
+    const families = "👨‍👩‍👧‍👦".repeat(58);
+    const accepted = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: allowed,
+        found: async () => ({ ok: true, did: GROUP, handle: "riders.c.unset.test" }),
+      }),
+    );
+    expect((await post(accepted, { name: "riders", displayName: families })).status).toBe(201);
+  });
+
+  test("a name that is no DNS label never reaches the host", async () => {
+    const app = internalApi(testDeps({ sessions: signedIn, authorizer: allowed }));
+    for (const name of ["", "Riders", "-riders", "rid.ers"]) {
+      expect((await post(app, { name, displayName: "Riders" })).status).toBe(422);
+    }
+  });
+
+  test("a denied or unanswered check founds nothing", async () => {
+    for (const may of [async () => "deny" as const, async () => "unavailable" as const]) {
+      const app = internalApi(testDeps({ sessions: signedIn, authorizer: { may } }));
+      expect([403, 503]).toContain((await post(app, { name: "riders", displayName: "Riders" })).status);
+    }
+    const anonymous = internalApi(testDeps({ sessions: { current: async () => null } }));
+    expect((await post(anonymous, { name: "riders", displayName: "Riders" })).status).toBe(401);
   });
 });
 
@@ -1528,8 +1641,8 @@ describe("the caller's notification inbox", () => {
   test("the list is the newest page, with a cursor only when older entries exist", async () => {
     const limits: number[] = [];
     const entries = [
-      { id: FIRST, reason: "sign_in", topic: null, sentAt: SENT, seen: false },
-      { id: SECOND, reason: "sign_in", topic: null, sentAt: SENT, seen: true },
+      { id: FIRST, reason: "sign_in", topic: null, text: null, sentAt: SENT, seen: false },
+      { id: SECOND, reason: "sign_in", topic: null, text: null, sentAt: SENT, seen: true },
     ] as const;
     for (const more of [true, false]) {
       limits.length = 0;
@@ -1703,6 +1816,7 @@ describe("route access", () => {
     "PATCH /me/preferences": { friendRequests: "anyone" },
     "POST /me/inbox/answers": { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", kind: "follow", answer: "approved" },
     "POST /reports": { subject: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", reason: "spam" },
+    "POST /communities": { name: "riders", displayName: "Riders" },
     "PUT /me/discoverability": { searchEngines: true, aiSearch: false },
     "PUT /me/plugins/:name": { operations: [] },
     "POST /me/plugins/:name/invoke": { input: null },
@@ -2223,6 +2337,23 @@ describe("web search", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ data: [RESULT], partial: false });
     expect(asked).toEqual(["bun runtime"]);
+  });
+
+  test("pictures get proxy links when the proxy is set up, and the originals stay destinations", async () => {
+    const pictured = { ...RESULT, thumbnailUrl: "https://i.example/t.jpg", imageUrl: "https://i.example/i.jpg" };
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        searchCapabilities: async () => SEARCH_CAPS,
+        searchWeb: async () => ({ ok: true, results: [pictured, RESULT], partial: false }),
+        pictureLink: (source, size) => (source.endsWith("t.jpg") ? `/_picture/${size}` : null),
+      }),
+    );
+    const response = await search(app, "bun");
+    expect(await response.json()).toEqual({
+      data: [{ ...pictured, thumbnailPicture: "/_picture/thumb" }, RESULT],
+      partial: false,
+    });
   });
 
   test("without a session it is 401 and the provider is never asked", async () => {

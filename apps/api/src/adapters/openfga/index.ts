@@ -16,7 +16,8 @@ import type { AuthzFacts, Authorizer } from "../../domains/authz/index.ts";
 import type { Secret } from "@unset-sh/server-kit";
 import { int, secretFile, str, url, withRule } from "@unset-sh/server-kit";
 import type { Logger } from "../../shared/log/index.ts";
-import { grantOf, type InstallationProjection } from "../../domains/plugins/index.ts";
+import { grantOf, type GrantOf } from "@unset-sh/plugin-contract";
+import type { InstallationProjection, ServedOperation } from "../../domains/plugins/index.ts";
 
 // The domain's port (domains/authz) and packages/authz each spell out the resources, actions and decisions: the
 // domain imports no package, so it cannot take them from there. These lines fail the type check the moment the two
@@ -30,6 +31,7 @@ export type PortsAgree = [
   Holds<Same<Domain.Principal["kind"], Engine.Principal["kind"]>>,
   Holds<Same<Domain.ProfileVisibility, Engine.Visibility>>,
   Holds<Same<Domain.PluginOperation, Engine.PluginOperation>>,
+  Holds<Same<GrantOf<ServedOperation>, Domain.PluginOperation>>,
 ];
 
 /** An OpenFGA store or model id: a ULID (OpenFGA's `CreateStore` and `WriteAuthorizationModel` answer one). */

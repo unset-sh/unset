@@ -4,11 +4,22 @@
 // plugin needs a session, and every operation the plugin then calls is decided again by the broker.
 import { Elysia, t } from "elysia";
 import type { Authorizer } from "../../domains/authz/index.ts";
-import { isOperation, type Plugins } from "../../domains/plugins/index.ts";
+import { consentOf } from "@unset-sh/plugin-contract";
+import { isServed, type Plugins } from "../../domains/plugins/index.ts";
 import { authz } from "../../server/authz.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
 import type { SessionsPort } from "../session/contracts.ts";
-import { InstallBody, InvokeBody, NotRequested, Outcome, PluginList, PluginParams, Refused, UiBody } from "./model.ts";
+import {
+  InstallBody,
+  InvokeBody,
+  NotRequested,
+  Outcome,
+  PluginList,
+  PluginParams,
+  Refused,
+  RemoveUnavailable,
+  UiBody,
+} from "./model.ts";
 
 export type PluginDeps = {
   readonly sessions: Pick<SessionsPort, "current">;
@@ -39,7 +50,8 @@ export function pluginRoutes({ sessions, authorizer, plugins }: PluginDeps) {
           version: manifest.version,
           title: manifest.title,
           description: manifest.description,
-          operations: [...manifest.operations],
+          author: manifest.author,
+          operations: manifest.operations.map((id) => ({ id, consent: consentOf(id) })),
           ui,
           ...(installation === null
             ? {}
@@ -73,7 +85,7 @@ export function pluginRoutes({ sessions, authorizer, plugins }: PluginDeps) {
       },
       async ({ session, params, body, status }) => {
         if (plugins === undefined) return status(404, problem(404, "not_found"));
-        if (!body.operations.every(isOperation)) return status(400, problem(400, "not_requested"));
+        if (!body.operations.every(isServed)) return status(400, problem(400, "not_requested"));
         const result = await plugins.install(session.did, params.name, body.operations);
         if (result.ok) return status(204, undefined);
         if (result.reason === "unknown") return status(404, problem(404, "not_found"));
@@ -86,16 +98,18 @@ export function pluginRoutes({ sessions, authorizer, plugins }: PluginDeps) {
       {
         authz: manage,
         params: PluginParams,
-        response: { 204: t.Undefined(), 401: Refused[401], 403: Refused[403], 503: Refused[503], ...ALWAYS },
+        response: { 204: t.Undefined(), 401: Refused[401], 403: Refused[403], 503: RemoveUnavailable, ...ALWAYS },
         detail: {
           summary: "Remove a plugin",
-          description: "Deletes the installation and every grant it held. Removing one not installed is harmless.",
+          description:
+            "Deletes the installation, every grant it held and what the plugin stored for the caller. Removing one " +
+            "not installed is harmless, and retries a deletion that answered `plugin_data_unavailable`.",
           tags: ["plugins"],
         },
       },
       async ({ session, params, status }) => {
-        await plugins?.remove(session.did, params.name);
-        return status(204, undefined);
+        if (plugins === undefined || (await plugins.remove(session.did, params.name))) return status(204, undefined);
+        return status(503, problem(503, "plugin_data_unavailable"));
       },
     )
     .get(

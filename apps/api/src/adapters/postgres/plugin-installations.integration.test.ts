@@ -25,8 +25,8 @@ describe("plugin installations", () => {
   test("save, read back, replace and remove one member's installation", async () => {
     const store = createPluginInstallations(backend);
     expect(await store.get(ALICE, "hello")).toBeNull();
-    await store.save(ALICE, "hello", { enabled: true, operations: ["profile.read@1"] });
-    expect(await store.get(ALICE, "hello")).toEqual({ enabled: true, operations: ["profile.read@1"] });
+    await store.save(ALICE, "hello", { enabled: true, operations: ["sh.unset.plugin.profile.read"] });
+    expect(await store.get(ALICE, "hello")).toEqual({ enabled: true, operations: ["sh.unset.plugin.profile.read"] });
     expect(await store.get(BOB, "hello")).toBeNull();
     await store.save(ALICE, "hello", { enabled: false, operations: [] });
     expect(await store.list(ALICE)).toEqual(new Map([["hello", { enabled: false, operations: [] }]]));
@@ -38,11 +38,29 @@ describe("plugin installations", () => {
     await postgres.sql(
       database,
       `INSERT INTO app.plugin_installation (did, plugin, enabled, operations, updated_at)
-         VALUES ('${BOB}', 'hello', true, '["profile.read@1", "account.delete@1"]', now())`,
+         VALUES ('${BOB}', 'hello', true, '["sh.unset.plugin.profile.read", "account.delete@1"]', now())`,
     );
     expect(await createPluginInstallations(backend).get(BOB, "hello")).toEqual({
       enabled: true,
-      operations: ["profile.read@1"],
+      operations: ["sh.unset.plugin.profile.read"],
     });
+  });
+
+  test("granting pages through enabled installations that hold an event, by member then plugin", async () => {
+    const store = createPluginInstallations(backend);
+    const HOURLY = "sh.unset.plugin.event.hourly" as const;
+    const CAROL = `did:plc:${"c".repeat(24)}` as Did;
+    const DAN = `did:plc:${"d".repeat(24)}` as Did;
+    await store.save(CAROL, "feed", { enabled: true, operations: [HOURLY] });
+    await store.save(CAROL, "notes", { enabled: true, operations: ["sh.unset.plugin.notify", HOURLY] });
+    await store.save(CAROL, "off", { enabled: false, operations: [HOURLY] });
+    await store.save(DAN, "feed", { enabled: true, operations: [HOURLY] });
+    await store.save(DAN, "quiet", { enabled: true, operations: ["sh.unset.plugin.notify"] });
+    const first = await store.granting(HOURLY, undefined, 2);
+    expect(first).toEqual([
+      { did: CAROL, plugin: "feed" },
+      { did: CAROL, plugin: "notes" },
+    ]);
+    expect(await store.granting(HOURLY, first[1], 2)).toEqual([{ did: DAN, plugin: "feed" }]);
   });
 });

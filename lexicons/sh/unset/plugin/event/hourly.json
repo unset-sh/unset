@@ -1,0 +1,18 @@
+{
+  "lexicon": 1,
+  "id": "sh.unset.plugin.event.hourly",
+  "description": "An event Core runs a plugin for: about once an hour, with no member present. A plugin asks for it in its manifest's operations, the member grants it like an operation, and the plugin's backend is given this object as its input. A plugin cannot call it.",
+  "defs": {
+    "main": {
+      "type": "object",
+      "required": ["at"],
+      "properties": {
+        "at": {
+          "type": "string",
+          "format": "datetime",
+          "description": "The start of the hour this run is for. Core raises it once for each hour, at some point within it; a run that did not finish may be retried, so the same hour can arrive more than once."
+        }
+      }
+    }
+  }
+}

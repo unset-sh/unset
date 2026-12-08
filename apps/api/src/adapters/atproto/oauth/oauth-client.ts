@@ -50,6 +50,12 @@ function privateJwkOf(key: Key): PrivateJwk {
   return jwk;
 }
 
+/** A session the library made outside a sign-in (a member's grant on a community), as the stores keep one. */
+export function savedSession(session: Session): SavedSession {
+  const { dpopKey, ...rest } = session;
+  return { ...rest, dpopJwk: privateJwkOf(dpopKey) };
+}
+
 /** A store of library values over a store of JSON-safe ones: the DPoP key crosses as a JWK. */
 function withJwk<V extends { dpopKey: Key }, S extends { dpopJwk: PrivateJwk }>(
   store: SavedStore<S>,

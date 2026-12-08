@@ -19,6 +19,7 @@
 !packages/db/package.json
 !packages/lex/package.json
 !packages/picture-metadata/package.json
+!packages/plugin-contract/package.json
 !packages/plugin-sdk/package.json
 !packages/rendering/package.json
 !packages/seal/package.json
@@ -38,6 +39,9 @@
 !packages/lex/src/
 !packages/avatar/src/
 !packages/picture-metadata/src/
+!packages/plugin-contract/index.ts
+!packages/plugin-contract/manifest.ts
+!packages/plugin-contract/operations.ts
 !packages/rendering/tsconfig.json
 !packages/rendering/tsconfig.build.json
 !packages/rendering/scripts/clean.ts

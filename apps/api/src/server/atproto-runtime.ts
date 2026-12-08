@@ -62,6 +62,7 @@ export async function createAtprotoRuntime(config: BackendConfig, pool: Pool, lo
     log,
   });
   return {
+    sealer,
     guard,
     plcUrl,
     network,

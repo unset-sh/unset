@@ -283,17 +283,42 @@ test("staging isolates the PDS listener from every web and chat router", async (
     expect(command).toContain(`--entrypoints.${name}.http.aliasheadersstrategy=delete`);
   }
   expect(Object.values(compose.services).flatMap((service) => service.ports ?? [])).toEqual([]);
-  const routes: { name: string; entryPoints: string[]; service: unknown; match: (r: Request) => boolean }[] = [];
+  // The PDS, Ozone (its moderation service) and the group host are the only services on the PDS listener.
+  const onPdsListener = new Set(["pds", "ozone", "group-host", "group-host-console"]);
+  const routes: {
+    name: string;
+    entryPoints: string[];
+    service: unknown;
+    priority: number;
+    match: (r: Request) => boolean;
+  }[] = [];
   for (const file of files("deploy/environments/staging/traefik/*.yaml")) {
     const dynamic = (await parse(file)) as Dynamic;
     for (const [name, router] of Object.entries(dynamic.http?.routers ?? {})) {
       const entryPoints = router.entryPoints ?? defaults;
-      expect(entryPoints).toEqual(router.service === "pds" ? ["pdssecure"] : ["websecure"]);
-      routes.push({ name, entryPoints, service: router.service, match: matcher(String(router.rule)) });
+      expect(entryPoints).toEqual(onPdsListener.has(String(router.service)) ? ["pdssecure"] : ["websecure"]);
+      routes.push({
+        name,
+        entryPoints,
+        service: router.service,
+        priority: typeof router.priority === "number" ? router.priority : String(router.rule).length,
+        match: matcher(String(router.rule)),
+      });
     }
   }
   const selected = (entryPoint: string, host: string, path: string) =>
     routes.filter((route) => route.entryPoints.includes(entryPoint) && route.match({ host, method: "GET", path }));
+  const chosen = (entryPoint: string, host: string) =>
+    selected(entryPoint, host, "/").sort((a, b) => b.priority - a.priority)[0]?.service;
+  expect(chosen("pdssecure", "ozone.staging.unset.ac")).toBe("ozone");
+  expect(chosen("pdssecure", "groups.staging.unset.ac")).toBe("group-host-console");
+  expect(
+    selected("pdssecure", "groups.staging.unset.ac", "/xrpc/_health").sort((a, b) => b.priority - a.priority)[0]
+      ?.service,
+  ).toBe("group-host");
+  expect(selected("pdssecure", "club.c.staging.unset.name", "/").map((r) => r.service)).toEqual(["group-host"]);
+  expect(selected("websecure", "groups.staging.unset.ac", "/")).toEqual([]);
+  expect(selected("websecure", "ozone.staging.unset.ac", "/")).toEqual([]);
   expect(selected("pdssecure", "tester.staging.unset.name", "/").map((r) => r.service)).toEqual(["pds"]);
   // The old host remains routed; the predeployment DNS TXT bridge preserves its existing identity.
   expect(selected("pdssecure", "tester.staging.unset.ac", "/").map((r) => r.service)).toEqual(["pds"]);

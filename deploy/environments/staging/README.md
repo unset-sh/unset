@@ -55,8 +55,9 @@ staging secrets and certificates by hand, as required by this repository's rules
   by Pangolin. Traefik obtains a separate Let's Encrypt certificate using deSEC DNS-01 for the upstream hop.
 
 Copy `staging.env.example` to `staging.env` and fill in its non-secret values. The file is ignored by Git.
-`API_IMAGE_DIGEST`, `WEB_IMAGE_DIGEST`, `CHAT_DOOR_IMAGE_DIGEST` and `SYNAPSE_IMAGE_DIGEST` contain only
-the 64 hex characters after `sha256:`. Record the correct service for each output; all four must be built
+`API_IMAGE_DIGEST`, `WEB_IMAGE_DIGEST`, `CHAT_DOOR_IMAGE_DIGEST`, `SYNAPSE_IMAGE_DIGEST` and
+`IMAGE_WORKER_IMAGE_DIGEST` contain only the 64 hex characters after `sha256:`. Record the correct service for
+each output; all five must be built
 from the same reviewed source SHA set as `UNSET_COMMIT`. The OpenFGA
 IDs may remain empty while initializing infrastructure; API startup refuses them until populated.
 
@@ -118,26 +119,33 @@ Do not put secrets in `staging.env`, shell arguments, Compose values or captured
 | `openfga.crt`, `openfga.key`                                          | OpenFGA HTTPS server certificate/key, DNS SAN `openfga`                                                 |
 | `openfga-ca.crt`                                                      | Dedicated internal CA trusted by API and OpenFGA bootstrap commands                                     |
 | `desec-token`                                                         | Restricted DNS-01 credential, read by Traefik through `DESEC_TOKEN_FILE`                                |
+| `valkey-password`, `valkey.conf`                                      | Valkey password for the API (at least 32 bytes), and `requirepass` with the same value for Valkey       |
+| `image-worker.crt`, `image-worker.key`                                | Image worker server certificate/key, DNS SAN `image-worker`, server-auth usage                          |
+| `image-worker-ca.crt`                                                 | Dedicated CA that signs only `image-worker.crt`; API trusts it as `IMAGE_WORKER_CA`                     |
 
 Chat and PDS additionally require these files in the same restricted directory:
 
-| Files                                                                               | Content and consumer                                                                                 |
-| ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `door.crt`, `door.key`                                                              | Separate client-auth identity for chat-door, signed by the existing client CA                        |
-| `door-seal-keyring.json`                                                            | Separate door seal keyring using the same schema as `seal-keyring.json`                              |
-| `chat-ticket-signing-key`, `chat-erase-signing-key`                                 | Ed25519 PKCS #8 PEM private keys; API only                                                           |
-| `chat-door-signing-key`                                                             | Ed25519 PKCS #8 PEM private key; door only                                                           |
-| `chat-ticket-public-key`, `chat-door-public-key`, `chat-erase-public-key`           | Corresponding raw Ed25519 public keys as unpadded base64url; mounted as Synapse configs              |
-| `synapse-signing-key`                                                               | `ed25519 a_staging BASE64_SEED` line, with a random 32-byte seed encoded as unpadded standard base64 |
-| `synapse-macaroon-secret-key`, `synapse-form-secret`                                | Independent random secrets for Synapse                                                               |
-| `synapse-db-password`, `synapse-database.yaml`                                      | Matching password and Synapse `database` config below                                                |
-| `rustfs-access-key`, `rustfs-secret-key`                                            | Root credentials, only RustFS and its one-shot account provisioner                                   |
-| `synapse-media-access-key`, `synapse-media-secret-key`, `synapse-media-credentials` | Dedicated media writer credentials and matching AWS shared credentials INI for Synapse               |
-| `synapse-media-deleter-access-key`, `synapse-media-deleter-secret-key`              | Dedicated API delete-only credentials; provisioner applies the restricted policy                     |
-| `plugin-packages-reader-access-key`, `plugin-packages-reader-secret-key`            | API read-only key to the plugin package store; `plugin-store-account` applies its policy             |
-| `plugin-packages-publisher-access-key`, `plugin-packages-publisher-secret-key`      | Publishers' put-and-get key to the plugin package store, for the one-shot plugin services            |
-| `pds-jwt-secret`, `pds-admin-password`                                              | Independent random 32-byte hex secrets                                                               |
-| `pds-plc-rotation-key`                                                              | Valid secp256k1 private scalar, 64 hex characters; PDS only                                          |
+| Files                                                                               | Content and consumer                                                                                   |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `door.crt`, `door.key`                                                              | Separate client-auth identity for chat-door, signed by the existing client CA                          |
+| `door-seal-keyring.json`                                                            | Separate door seal keyring using the same schema as `seal-keyring.json`                                |
+| `chat-ticket-signing-key`, `chat-erase-signing-key`                                 | Ed25519 PKCS #8 PEM private keys; API only                                                             |
+| `chat-door-signing-key`                                                             | Ed25519 PKCS #8 PEM private key; door only                                                             |
+| `chat-ticket-public-key`, `chat-door-public-key`, `chat-erase-public-key`           | Corresponding raw Ed25519 public keys as unpadded base64url; mounted as Synapse configs                |
+| `synapse-signing-key`                                                               | `ed25519 a_staging BASE64_SEED` line, with a random 32-byte seed encoded as unpadded standard base64   |
+| `synapse-macaroon-secret-key`, `synapse-form-secret`                                | Independent random secrets for Synapse                                                                 |
+| `synapse-db-password`, `synapse-database.yaml`                                      | Matching password and Synapse `database` config below                                                  |
+| `rustfs-access-key`, `rustfs-secret-key`                                            | Root credentials, only RustFS and its one-shot account provisioner                                     |
+| `synapse-media-access-key`, `synapse-media-secret-key`, `synapse-media-credentials` | Dedicated media writer credentials and matching AWS shared credentials INI for Synapse                 |
+| `synapse-media-deleter-access-key`, `synapse-media-deleter-secret-key`              | Dedicated API delete-only credentials; provisioner applies the restricted policy                       |
+| `plugin-packages-reader-access-key`, `plugin-packages-reader-secret-key`            | API read-only key to the plugin package store; `plugin-store-account` applies its policy               |
+| `plugin-packages-publisher-access-key`, `plugin-packages-publisher-secret-key`      | Publishers' put-and-get key to the plugin package store, for the one-shot plugin services              |
+| `plugin-data-api-access-key`, `plugin-data-api-secret-key`                          | API key to plugins' stored values (bucket `plugin-data`); `plugin-store-account` applies its policy    |
+| `pds-jwt-secret`, `pds-admin-password`                                              | Independent random 32-byte hex secrets                                                                 |
+| `pds-plc-rotation-key`                                                              | Valid secp256k1 private scalar, 64 hex characters; PDS only                                            |
+| `ozone-signing-key`                                                                 | Ozone's labeler key: a secp256k1 private scalar, 64 hex characters; Ozone only (UID 1000)              |
+| `ozone-admin-password`, `ozone-db-password`                                         | Independent random secrets: Ozone's admin password, and its database's (Ozone and `ozone-db`)          |
+| `service-signing-key`                                                               | unset's own `#atproto` key (`did:web:staging.unset.sh`): secp256k1 scalar, 64 hex characters; API only |
 
 The public ticket and door key values also populate `CHAT_TICKET_PUBLIC_KEY` and `CHAT_DOOR_PUBLIC_KEY`
 in Coolify. These are public settings, never private keys. The Synapse database file has this shape, with
@@ -188,6 +196,8 @@ supported by the pinned PDS, without unpublished lexicon-authority records. Crea
 through the operator's invite/admin procedure after public discovery works.
 
 Provision the internal certificates with your existing PKI procedure and renew them before expiry.
+The image worker accepts callers whose certificate chains to `server-ca.crt`, and the API presents `api.crt`
+as its client certificate there, so `api.crt` needs both server-auth and client-auth extended key usage.
 Traefik's Let's Encrypt certificate does not replace these mTLS and internal-service certificates.
 `NODE_EXTRA_CA_CERTS` adds the OpenFGA CA to API's process-wide default trust; keep that CA dedicated and
 verify both its expected certificate and rejection of an unrelated one. The explicit web/API mTLS CA
@@ -267,8 +277,8 @@ should show `graph.sync_done` after each pass. Investigate a failed dependency b
 
 Create the Pangolin HTTPS resource only with the verified upstream transport described in the TLS guide.
 Its target is `traefik:8443`, with Host and certificate name `staging.unset.sh`. Allow anonymous access to
-the exact `/oauth-client-metadata.json` path so authorization servers can fetch HTTP 200 JSON without a
-redirect. It contains public keys only. Other paths may retain Pangolin authentication. The callback is
+the exact `/oauth-client-metadata.json` and `/.well-known/did.json` paths so authorization servers and the
+group host can fetch HTTP 200 JSON without a redirect. It contains public keys only. Other paths may retain Pangolin authentication. The callback is
 the browser route `/auth/callback`; test expiry/re-authentication preserving the callback query and nonce
 before relying on that gate. Do not require public client certificates on the metadata hostname.
 
@@ -339,6 +349,23 @@ Complete these prerequisites:
 - **Edge:** retain the old chat/PDS routes until the new services pass readiness and trusted-TLS checks.
   Switch the two resources deliberately; do not move or delete the old storage during cutover.
 
+## Moderation (Ozone)
+
+`ozone` is unset's own moderation service ([Ozone](../../services/ozone/README.md)): members' reports land in its
+queue and the API checks pictures against its labels. Its identity is `did:web:ozone.staging.unset.ac`; Ozone serves
+that DID document itself, with its labeler key and endpoint, so no PLC account or operation is involved. Members'
+PDSes forward reports to `https://ozone.staging.unset.ac`, which reaches Traefik's `pdssecure` listener through the
+same `*.staging.unset.ac` passthrough as handles; the PDS accepts Ozone's takedowns because `PDS_MOD_SERVICE_DID`
+names it.
+
+Before the first deployment with Ozone, create `ozone-signing-key` (`openssl rand -hex 32`), `ozone-admin-password`
+and `ozone-db-password` in `STAGING_SECRETS_DIR`, readable by UID 1000: Compose refuses to start without them.
+Set `OZONE_ADMIN_DIDS` in Coolify to the DIDs of the staging accounts that moderate (comma-separated). They sign in
+at `https://ozone.staging.unset.ac` with their staging account.
+
+After deploying, check `https://ozone.staging.unset.ac/.well-known/did.json` names the labeler endpoint, report an
+account from staging, and find the report in the queue.
+
 ## Verify and recover
 
 Verify the trusted certificate through Pangolin and from the connector network, including explicit
@@ -373,3 +400,24 @@ An image rollback cannot reverse PDS or Synapse schema changes; retain VM315 unc
 These instructions and configuration require live verification on the target VM. Certificate issuance,
 DNS changes, credentials, registry publication and an end-to-end OAuth login were not performed while
 preparing the environment.
+
+## Group host
+
+Communities run on Atmosphere Groups' group host (`group-host` and `group-host-console`, one image pinned by digest),
+at `https://groups.staging.unset.ac` with community handles under `.c.staging.unset.name` (production: `.c.unset.name`).
+PDS-type services live on `.ac`. `groups.staging.unset.ac` needs nothing new: `*.staging.unset.ac` resolves to the
+Pangolin edge, Pangolin passes it through to Traefik's `pdssecure`, and the PDS certificate's `*.staging.unset.ac`
+covers it. Community handles need:
+
+- An A record `*.c.staging.unset.name` pointing at the Pangolin edge, and the deSEC token able to write TXT
+  `_acme-challenge.c.staging` on unset.name, so Traefik can issue `*.c.staging.unset.name`
+  ([traefik/groups.yaml](traefik/groups.yaml)).
+- Pangolin's hand-written SNI passthrough (`dynamic_config.yml`, router `unset-staging-pds-handles`) also matching
+  `*.c.staging.unset.name`, sent to Traefik `:8444`. Pangolin's UI cannot express SNI passthrough.
+- `GROUP_HOST_FOUNDER_ISSUERS` in Coolify: unset's DID, once unset signs founders' admissions. Until then no one can found
+  a group (`INVITE_REQUIRED`).
+
+The first two were in place on 2026-12-08.
+
+The `group-host-data` volume holds every group's database, blobs and signing keys (`host-secrets.json`): include it in
+backups. Never run two hosts over it.

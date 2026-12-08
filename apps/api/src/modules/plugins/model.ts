@@ -4,7 +4,7 @@ import { Problem } from "../../server/problem.ts";
 import { closed } from "../../server/schema.ts";
 
 export const PluginParams = closed({ name: t.String({ pattern: "^[a-z][a-z0-9-]{1,39}$" }) });
-const Operation = t.String({ minLength: 1, maxLength: 64 });
+const Operation = t.String({ minLength: 1, maxLength: 317 });
 
 export const PluginList = closed({
   data: t.Array(
@@ -13,8 +13,10 @@ export const PluginList = closed({
       version: t.String(),
       title: t.String(),
       description: t.String(),
-      /** The operations it asks for; the member grants any of them. */
-      operations: t.Array(Operation),
+      /** The DID of its author. */
+      author: t.String(),
+      /** The operations it asks for, each with what it lets the plugin do; the member grants any of them. */
+      operations: t.Array(closed({ id: Operation, consent: t.String() })),
       /** The SHA-256 of its UI page, which names the page for as long as it is the one installed. */
       ui: t.String({ pattern: "^[0-9a-f]{64}$" }),
       /** Absent: not installed. */
@@ -42,4 +44,6 @@ export const Refused = {
   404: Problem(404, ["not_found"]),
   503: Problem(503, ["authorization_unavailable"]),
 } as const;
+/** Removing a plugin whose stored values could not be deleted yet; removing it again retries. */
+export const RemoveUnavailable = Problem(503, ["authorization_unavailable", "plugin_data_unavailable"]);
 export const NotRequested = Problem(400, ["invalid_request", "not_requested"]);

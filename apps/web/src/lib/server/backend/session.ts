@@ -5,6 +5,7 @@ import { call, type CodesOf, mapped, refusal } from "./responses.ts";
 
 type SessionMethods =
   | "oauthClientMetadata"
+  | "serviceDidDocument"
   | "startSignIn"
   | "completeSignIn"
   | "signOut"
@@ -68,6 +69,14 @@ export function createSession(client: BackendClient): Pick<Accounts, SessionMeth
         const result = await api.auth["oauth-client-metadata"].get({
           fetch: { signal: deadline },
         });
+        if (result.error) throw new AppError("service.unavailable");
+        return JSON.stringify(result.data);
+      }),
+
+    serviceDidDocument: (deadline) =>
+      call(async () => {
+        const result = await api.auth["service-did-document"].get({ fetch: { signal: deadline } });
+        if (result.error?.status === 404) return null;
         if (result.error) throw new AppError("service.unavailable");
         return JSON.stringify(result.data);
       }),

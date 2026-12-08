@@ -54,6 +54,7 @@ describe("the build context", () => {
       "!packages/db/package.json",
       "!packages/lex/package.json",
       "!packages/picture-metadata/package.json",
+      "!packages/plugin-contract/package.json",
       "!packages/plugin-sdk/package.json",
       "!packages/rendering/package.json",
       "!packages/seal/package.json",
@@ -73,6 +74,9 @@ describe("the build context", () => {
       "!packages/lex/src/",
       "!packages/avatar/src/",
       "!packages/picture-metadata/src/",
+      "!packages/plugin-contract/index.ts",
+      "!packages/plugin-contract/manifest.ts",
+      "!packages/plugin-contract/operations.ts",
       "!packages/rendering/tsconfig.json",
       "!packages/rendering/tsconfig.build.json",
       "!packages/rendering/scripts/clean.ts",
@@ -156,13 +160,41 @@ describe("the build context", () => {
     }
   });
 
+  // From each source in the image, follows the imports Bun keeps at run time (type-only ones are dropped) into this
+  // repository's files, workspace packages included, so a package whose manifest is copied but not its sources fails here.
+  const copies = instructions
+    .filter((line) => /^COPY\s/i.test(line))
+    .map((line) => line.split(/\s+/).slice(1))
+    .map((args) => ({
+      built: args.some((arg) => arg.startsWith("--from=")),
+      sources: args.filter((arg) => !arg.startsWith("--")).slice(0, -1),
+    }));
+  const covers = (source: string, path: string) => path === source || path.startsWith(`${source.replace(/\/$/, "")}/`);
+  const inImage = (path: string) =>
+    copies.some(({ built, sources: from }) =>
+      built
+        ? from.some((source) => covers(relative("/app", source), path))
+        : included(path) && from.some((source) => covers(source, path)),
+    );
+
   test("holds every file a source in the image imports", () => {
+    const transpiler = new Bun.Transpiler({ loader: "ts" });
+    const queue = sources.filter((source) => included(`${APP}/${source}`)).map((source) => join(ROOT, source));
+    const seen = new Set(queue);
     const missing: string[] = [];
-    for (const file of sources.filter((source) => included(`${APP}/${source}`))) {
-      const text = readFileSync(join(ROOT, file), "utf8");
-      for (const match of text.matchAll(/(?:from|import)\s*\(?\s*["'](\.{1,2}\/[^"']+)["']/g)) {
-        const target = relative(CONTEXT, join(ROOT, dirname(file), String(match[1])));
-        if (!included(target)) missing.push(`${file} -> ${target}`);
+    for (const file of queue) {
+      if (!/\.[cm]?[jt]s$/.test(file)) continue;
+      for (const { path } of transpiler.scanImports(readFileSync(file, "utf8"))) {
+        if (path === "bun" || path.startsWith("bun:") || path.startsWith("node:")) continue;
+        const target = Bun.resolveSync(path, dirname(file));
+        const at = relative(CONTEXT, target);
+        if (at.startsWith("..") || at.includes("node_modules/") || seen.has(target)) continue;
+        seen.add(target);
+        if (!inImage(at)) {
+          missing.push(`${relative(CONTEXT, file)} -> ${at}`);
+          continue;
+        }
+        queue.push(target);
       }
     }
     expect(missing).toEqual([]);

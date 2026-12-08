@@ -136,6 +136,72 @@ declare function routes(): {
                 error: never;
             };
         };
+        "service-did-document": {
+            get: {
+                body: {};
+                params: {};
+                query: {};
+                headers: {};
+                response: {
+                    200: {
+                        "@context": string[];
+                        id: string;
+                        verificationMethod: {
+                            id: string;
+                            type: "Multikey";
+                            controller: string;
+                            publicKeyMultibase: string;
+                        }[];
+                    };
+                    400: {
+                        type: "about:blank";
+                        title: "Bad Request";
+                        status: 400;
+                        code: "invalid_request";
+                    };
+                    403: {
+                        type: "about:blank";
+                        title: "Forbidden";
+                        status: 403;
+                        code: "untrusted_origin";
+                    } | {
+                        readonly type: "about:blank";
+                        readonly title: "Forbidden";
+                        readonly status: 403;
+                        readonly code: "untrusted_origin";
+                    };
+                    404: {
+                        type: "about:blank";
+                        title: "Not Found";
+                        status: 404;
+                        code: "not_found";
+                    };
+                    422: {
+                        type: "about:blank";
+                        title: "Unprocessable Content";
+                        status: 422;
+                        code: "invalid_request";
+                    } | {
+                        readonly type: "about:blank";
+                        readonly title: "Unprocessable Content";
+                        readonly status: 422;
+                        readonly code: "invalid_request";
+                    };
+                    500: {
+                        type: "about:blank";
+                        title: "Internal Server Error";
+                        status: 500;
+                        code: "failed";
+                    } | {
+                        readonly type: "about:blank";
+                        readonly title: "Internal Server Error";
+                        readonly status: 500;
+                        readonly code: "failed";
+                    };
+                };
+                error: never;
+            };
+        };
         "sign-in": {
             atproto: {
                 callback: {
@@ -1166,6 +1232,17 @@ declare function routes(): {
                                     w: number;
                                     h: number;
                                 };
+                            } | {
+                                uri: string;
+                                title?: string;
+                                kind: "embed";
+                                surface: "outlined" | "plain";
+                                layout?: {
+                                    x: number;
+                                    y: number;
+                                    w: number;
+                                    h: number;
+                                };
                             })[];
                             restricted?: true;
                             search: {
@@ -1532,6 +1609,20 @@ declare function routes(): {
                                 };
                                 visibility?: "chosen" | "followers" | "friends" | "only-me" | "owner-only" | "public" | "signed-in";
                             } | {
+                                uri: string;
+                                title?: string;
+                                kind: "embed";
+                                surface: "outlined" | "plain";
+                                rkey: string;
+                                cid: string;
+                                layout?: {
+                                    x: number;
+                                    y: number;
+                                    w: number;
+                                    h: number;
+                                };
+                                visibility?: "chosen" | "followers" | "friends" | "only-me" | "owner-only" | "public" | "signed-in";
+                            } | {
                                 rkey: string;
                                 cid: string;
                                 layout?: {
@@ -1721,6 +1812,10 @@ declare function routes(): {
                                 };
                                 publishedAt?: string;
                                 kind: "article";
+                            } | {
+                                uri: string;
+                                title?: string;
+                                kind: "embed";
                             } | {
                                 images: ({
                                     image: {
@@ -5311,6 +5406,7 @@ declare function routes(): {
                             id: string;
                             reason: string;
                             topic: string | null;
+                            text: string | null;
                             sentAt: string;
                             seen: boolean;
                         }[];
@@ -5681,6 +5777,8 @@ declare function routes(): {
                             thumbnailUrl?: string;
                             thumbnailProxy?: string;
                             previewProxy?: string;
+                            thumbnailPicture?: string;
+                            previewPicture?: string;
                             width?: number;
                             height?: number;
                             format?: string;
@@ -5815,6 +5913,89 @@ declare function routes(): {
                     title: "Service Unavailable";
                     status: 503;
                     code: "authorization_unavailable" | "pds_unreachable" | "reports_unavailable";
+                };
+            };
+            error: never;
+        };
+    };
+} & {
+    communities: {
+        post: {
+            body: {
+                name: string;
+                displayName: string;
+                description?: string;
+            };
+            params: {};
+            query: {};
+            headers: {};
+            response: {
+                201: {
+                    did: string;
+                    handle: string;
+                };
+                400: {
+                    type: "about:blank";
+                    title: "Bad Request";
+                    status: 400;
+                    code: "invalid_request";
+                };
+                401: {
+                    type: "about:blank";
+                    title: "Unauthorized";
+                    status: 401;
+                    code: "no_session" | "session_ended";
+                };
+                403: {
+                    type: "about:blank";
+                    title: "Forbidden";
+                    status: 403;
+                    code: "forbidden" | "not_allowed" | "scope_missing" | "untrusted_origin";
+                } | {
+                    readonly type: "about:blank";
+                    readonly title: "Forbidden";
+                    readonly status: 403;
+                    readonly code: "untrusted_origin";
+                };
+                409: {
+                    type: "about:blank";
+                    title: "Conflict";
+                    status: 409;
+                    code: "handle_taken";
+                };
+                422: {
+                    type: "about:blank";
+                    title: "Unprocessable Content";
+                    status: 422;
+                    code: "invalid_request";
+                } | {
+                    readonly type: "about:blank";
+                    readonly title: "Unprocessable Content";
+                    readonly status: 422;
+                    readonly code: "invalid_request";
+                };
+                500: {
+                    type: "about:blank";
+                    title: "Internal Server Error";
+                    status: 500;
+                    code: "failed";
+                } | {
+                    readonly type: "about:blank";
+                    readonly title: "Internal Server Error";
+                    readonly status: 500;
+                    readonly code: "failed";
+                };
+                502: {
+                    type: "about:blank";
+                    title: "Bad Gateway";
+                    status: 502;
+                    code: "failed" | "incomplete";
+                };
+                503: {
+                    type: "about:blank";
+                    title: "Service Unavailable";
+                    status: 503;
+                    code: "authorization_unavailable" | "communities_unavailable" | "host_unreachable";
                 };
             };
             error: never;
@@ -7131,7 +7312,7 @@ declare function routes(): {
                             type: "about:blank";
                             title: "Service Unavailable";
                             status: 503;
-                            code: "authorization_unavailable";
+                            code: "authorization_unavailable" | "plugin_data_unavailable";
                         };
                     };
                     error: never;
@@ -7361,7 +7542,11 @@ declare function routes(): {
                             version: string;
                             title: string;
                             description: string;
-                            operations: string[];
+                            author: string;
+                            operations: {
+                                id: string;
+                                consent: string;
+                            }[];
                             ui: string;
                             installation?: {
                                 enabled: boolean;

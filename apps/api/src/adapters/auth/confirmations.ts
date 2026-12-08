@@ -45,7 +45,6 @@ const DAY_S = 24 * 60 * 60;
 const MAIL_DEADLINE_MS = 10_000;
 /** The plugin accepts a code one 30 s step either side of now, so a code lives 90 s and at most three live at once. */
 const TOTP_LIVE_S = 90;
-const TOTP_LIVE_CODES = 3;
 
 type Context = Awaited<Auth["$context"]>;
 type TwoFactorRow = { readonly id: string; readonly verified: boolean | null };
@@ -237,7 +236,10 @@ export function createConfirmations(
       await attempts.refund(sends);
       return "too_soon" as const;
     }
-    return mail(email, code);
+    const result = await mail(email, code);
+    // The day's slot goes back; the stored code and its minute's wait stay, so a failing mailer is not retried in a loop.
+    if (result !== "sent") await attempts.refund(sends);
+    return result;
   }
 
   /** Checks this session's email code for `purpose`; a wrong one is kept with one more try, up to five. */
@@ -257,25 +259,26 @@ export function createConfirmations(
   }
 
   /**
-   * Runs `verify` for an authenticator code unless the member already confirmed with that code while it could still be
-   * live, and answers false then. The plugin keeps no used codes in session mode (totp `verifyTOTP`).
-   * shortcut: two requests with one code at the same instant can both pass, take `attempts.replace`'s lock if that matters.
+   * Runs `verify` for an authenticator code and answers false when the member already confirmed with that code while it
+   * could still be live. The plugin keeps no used codes in session mode (totp `verifyTOTP`). One tombstone row per code,
+   * written first-writer-wins (`reserveVerificationValue`), so two requests with one code cannot both pass.
    */
   async function usedOnce(ctx: Context, userId: string, code: string, verify: () => Promise<unknown>) {
-    const adapter = ctx.internalAdapter;
-    const kept = await adapter.findVerificationValue(usedTotpKey(userId));
-    const live = kept !== null && new Date(kept.expiresAt).getTime() > Date.now();
-    const used = live ? (JSON.parse(kept.value) as string[]) : [];
-    const hash = sha256(code).toString("hex");
-    if (used.includes(hash)) return false;
     await verify();
-    await adapter.consumeVerificationValue(usedTotpKey(userId));
-    await adapter.createVerificationValue({
-      identifier: usedTotpKey(userId),
-      value: JSON.stringify([hash, ...used].slice(0, TOTP_LIVE_CODES)),
+    const identifier = `${usedTotpKey(userId)}:${sha256(code).toString("hex")}`;
+    // An expired tombstone still holds its row, which would refuse this code forever.
+    await ctx.adapter.deleteMany({
+      model: "verification",
+      where: [
+        { field: "identifier", value: identifier },
+        { field: "expiresAt", operator: "lt", value: new Date() },
+      ],
+    });
+    return ctx.internalAdapter.reserveVerificationValue({
+      identifier,
+      value: "used",
       expiresAt: new Date(Date.now() + TOTP_LIVE_S * 1000),
     });
-    return true;
   }
 
   const verifiedEmailOf = (found: Found): string | null => {
@@ -330,8 +333,9 @@ export function createConfirmations(
         await noSessionSwap(found);
         return counted(found.user.id, async () => {
           try {
-            await auth.api.verifyTOTP({ headers, body: { code } });
-            return true;
+            return await usedOnce(await context, found.user.id, code, () =>
+              auth.api.verifyTOTP({ headers, body: { code } }),
+            );
           } catch (error) {
             if (refusal(error) === "INVALID_CODE") return false;
             throw error;

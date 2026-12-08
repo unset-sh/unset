@@ -1,7 +1,8 @@
 # Ozone
 
-Bluesky's moderation service, next to the local PDS: reports, labels and takedowns for all of unset. Development
-only. Community moderators work in unset itself; Ozone is for unset's own moderators.
+Bluesky's moderation service, next to the PDS: reports, labels and takedowns for all of unset. Community moderators
+work in unset itself; Ozone is for unset's own moderators. This file runs it in the local stack; staging extends it
+with a `did:web` identity and no development mode ([staging guide](../../environments/staging/README.md#moderation-ozone)).
 
 ## Start it
 

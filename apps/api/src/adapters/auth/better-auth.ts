@@ -12,7 +12,7 @@ import { APIError, getSessionFromCtx } from "better-auth/api";
 import { drizzleAdapter } from "@better-auth/drizzle-adapter/relations-v2";
 import { bearer } from "better-auth/plugins/bearer";
 import { twoFactor } from "better-auth/plugins/two-factor";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, like, or } from "drizzle-orm";
 import type { ErasedMember } from "../../domains/account/erasure.ts";
 import type { AuthzFacts } from "../../domains/authz/index.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
@@ -57,7 +57,16 @@ export const emailCodeKey = (sessionId: string) => `email-code:${sessionId}`;
  * address itself, and not the member's, so a second account cannot reset it.
  */
 export const codeMailKey = (feature: string, email: string) =>
-  `code-mail:${feature}:${createHash("sha256").update(email.trim().toLowerCase()).digest("hex")}`;
+  `code-mail:${feature}:${createHash("sha256").update(inbox(email)).digest("hex")}`;
+
+/** The inbox an address delivers to: Gmail ignores dots and a `+tag` in the local part, and googlemail.com is gmail.com. */
+function inbox(email: string): string {
+  const address = email.trim().toLowerCase();
+  const at = address.lastIndexOf("@");
+  const [local, domain] = [address.slice(0, at), address.slice(at + 1)];
+  if (domain !== "gmail.com" && domain !== "googlemail.com") return address;
+  return `${local.split("+")[0]?.replaceAll(".", "")}@gmail.com`;
+}
 /** A member's failed code tries across every code method, for the lockout (confirmations.ts). */
 export const codeFailuresKey = (userId: string) => `code-failures:${userId}`;
 /** The authenticator codes the member confirmed with lately, hashed, so none confirms twice (confirmations.ts). */
@@ -102,6 +111,18 @@ export type AuthOptions = {
 
 /** How long an erasure may take: chat-admin's 5 s, the grant's revoke and the authorization engine, with room. */
 const ERASE_DEADLINE_MS = 20_000;
+
+/** Deletes the verification rows kept under `keys`, and the member's used-code tombstones (`usedTotpKey` plus a code hash). */
+export async function forgetVerifications(db: AuthDatabase["db"], userId: string, keys: readonly string[]) {
+  await db
+    .delete(schema.verification)
+    .where(
+      or(
+        inArray(schema.verification.identifier, [...keys]),
+        like(schema.verification.identifier, `${usedTotpKey(userId)}:%`),
+      ),
+    );
+}
 
 export function createAuth(options: AuthOptions) {
   const { log } = options;
@@ -158,10 +179,8 @@ export function createAuth(options: AuthOptions) {
           const keys = [
             ...member.sessionIds.flatMap((id) => [stepUpKey(id), chatResetKey(id), emailCodeKey(id)]),
             codeFailuresKey(user.id),
-            usedTotpKey(user.id),
           ];
-          if (keys.length > 0)
-            await db.delete(schema.verification).where(inArray(schema.verification.identifier, keys));
+          await forgetVerifications(db, user.id, keys);
         },
       },
     },

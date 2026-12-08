@@ -5,6 +5,7 @@
 import type { Accounts } from "../accounts/index.ts";
 import { createCards } from "./cards.ts";
 import { createChat } from "./chat.ts";
+import { createCommunities } from "./communities.ts";
 import { type BackendClient, type BackendTls, createBackendClient } from "./client.ts";
 import { createNotifications } from "./notifications.ts";
 import { createPictures } from "./pictures.ts";
@@ -36,6 +37,7 @@ export function createBackendAccounts(options: {
     ...createCards(client),
     ...createProfile(client),
     ...createRelationships(client),
+    ...createCommunities(client),
     ...createChat(client),
     ...createSecurity(client),
     ...createPlugins(client),

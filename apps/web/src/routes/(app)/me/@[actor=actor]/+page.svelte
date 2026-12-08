@@ -422,7 +422,7 @@
     cell.scrollIntoView({ block: "center", behavior: prefersReducedMotion.current ? "instant" : "smooth" });
     const kind = draft.card.kind;
     if (kind === "code") editCode(draft);
-    else if (kind === "article") openForm(draft, 0, true);
+    else if (kind === "article" || kind === "embed") openForm(draft, 0, true);
     else if (kind === "links" || kind === "contact" || kind === "skills" || kind === "projects") {
       document.getElementById(`${cellId(draft)}-item-add`)?.focus({ preventScroll: true });
     }

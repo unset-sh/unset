@@ -3,18 +3,21 @@
 import { describe, expect, test } from "bun:test";
 import type { Decision } from "../../domains/authz/index.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
-import { createPlugins, type InstallationState, type Manifest } from "../../domains/plugins/index.ts";
+import type { Manifest } from "@unset-sh/plugin-contract";
+import { createPlugins, type InstallationState } from "../../domains/plugins/index.ts";
 import { internalApi } from "../../server/internal-api.ts";
 import { testDeps } from "../../server/test-deps.ts";
 
 const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
 const HELLO: Manifest = {
+  $type: "sh.unset.plugin.manifest",
   name: "hello",
   version: "1.0.0",
-  core: 1,
+  author: "did:web:unset.sh",
+  core: "^2.0.0",
   title: "Hello",
   description: "Greets you.",
-  operations: ["profile.read@1"],
+  operations: ["sh.unset.plugin.profile.read"],
   backend: "backend.js",
   ui: "ui.html",
 };
@@ -35,15 +38,16 @@ function app(setup: { routeDecision?: Decision; projectionFails?: boolean; signe
       get: async (_did, plugin) => records.get(plugin) ?? null,
       save: async (_did, plugin, state) => void records.set(plugin, state),
       remove: async (_did, plugin) => void records.delete(plugin),
+      granting: async () => [],
     },
     projection: {
       project: async () => {
         if (setup.projectionFails) throw new Error("down");
       },
     },
-    runner: { run: async (_plugin, _module, input) => ({ ok: true, value: { echoed: input } }) },
+    runner: { timeoutMs: 1_000, run: async (_plugin, _module, input) => ({ ok: true, value: { echoed: input } }) },
     authorizer: { may: async () => "allow", ready: async () => true },
-    core: { readProfile: async () => null },
+    core: { readProfile: async () => null, notify: async () => "sent" },
   });
   const api = internalApi(
     testDeps({
@@ -72,15 +76,16 @@ describe("/me/plugins", () => {
           version: "1.0.0",
           title: "Hello",
           description: "Greets you.",
-          operations: ["profile.read@1"],
+          author: "did:web:unset.sh",
+          operations: [{ id: "sh.unset.plugin.profile.read", consent: "Read profiles you can see, your own included" }],
           ui: UI_HASH,
         },
       ],
     });
     expect((await call("GET", "/me/plugins/hello/ui")).status).toBe(404);
     expect((await call("POST", "/me/plugins/hello/invoke", { input: 1 })).status).toBe(404);
-    expect((await call("PUT", "/me/plugins/hello", { operations: ["profile.read@1"] })).status).toBe(204);
-    expect(records.get("hello")).toEqual({ enabled: true, operations: ["profile.read@1"] });
+    expect((await call("PUT", "/me/plugins/hello", { operations: ["sh.unset.plugin.profile.read"] })).status).toBe(204);
+    expect(records.get("hello")).toEqual({ enabled: true, operations: ["sh.unset.plugin.profile.read"] });
     expect(await (await call("GET", "/me/plugins/hello/ui")).json()).toEqual({ html: UI, hash: UI_HASH });
     expect(await (await call("POST", "/me/plugins/hello/invoke", { input: 1 })).json()).toEqual({
       ok: true,
@@ -98,8 +103,10 @@ describe("/me/plugins", () => {
     expect(notAsked.status).toBe(400);
     expect(await notAsked.json()).toMatchObject({ code: "not_requested" });
     const down = app({ projectionFails: true });
-    expect((await down.call("PUT", "/me/plugins/hello", { operations: ["profile.read@1"] })).status).toBe(503);
-    expect(down.records.get("hello")).toEqual({ enabled: true, operations: ["profile.read@1"] });
+    expect((await down.call("PUT", "/me/plugins/hello", { operations: ["sh.unset.plugin.profile.read"] })).status).toBe(
+      503,
+    );
+    expect(down.records.get("hello")).toEqual({ enabled: true, operations: ["sh.unset.plugin.profile.read"] });
     expect((await app({ signedIn: false }).call("GET", "/me/plugins")).status).toBe(401);
     expect((await app({ routeDecision: "deny" }).call("PUT", "/me/plugins/hello", { operations: [] })).status).toBe(
       403,

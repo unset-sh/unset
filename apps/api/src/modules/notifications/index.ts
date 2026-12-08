@@ -19,12 +19,14 @@ const bodyOf = (entry: {
   readonly id: string;
   readonly reason: string;
   readonly topic: string | null;
+  readonly text: string | null;
   readonly sentAt: Date;
   readonly seen: boolean;
 }) => ({
   id: entry.id,
   reason: entry.reason,
   topic: entry.topic,
+  text: entry.text,
   sentAt: entry.sentAt.toISOString(),
   seen: entry.seen,
 });

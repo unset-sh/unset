@@ -18,6 +18,7 @@ import {
 import {
   isSearchEngineSelection,
   type PeopleSearchPort,
+  type PictureLinkPort,
   type SearchCapabilitiesPort,
   type SearchMediaPort,
   type WebSearchPort,
@@ -29,6 +30,8 @@ export type SearchDeps = AuthzDeps & {
   readonly searchCapabilities: SearchCapabilitiesPort;
   readonly searchMedia: SearchMediaPort;
   readonly searchPeople: PeopleSearchPort;
+  /** Absent where the picture proxy is not set up: results then carry no proxied pictures. */
+  readonly pictureLink?: PictureLinkPort;
   readonly graph: Pick<GraphPort, "hidden">;
 };
 
@@ -38,9 +41,12 @@ export function searchRoutes({
   searchCapabilities,
   searchMedia,
   searchPeople,
+  pictureLink,
   graph,
   authorizer,
 }: SearchDeps) {
+  const proxied = (source: string | undefined, size: "thumb" | "full") =>
+    source === undefined || pictureLink === undefined ? null : pictureLink(source, size);
   return new Elysia({ name: "search" })
     .use(authz({ sessions, authorizer }))
     .get(
@@ -114,7 +120,8 @@ export function searchRoutes({
             "Optional language (default or an advertised tag), freshness (anytime/day/week/month/year), and safeSearch (0/1/2) preserve native defaults when omitted. Unsupported choices return invalid_request. " +
             "Optional engines is a comma-separated list of 1–500 unique advertised names in the selected category. Omitted uses instance-default sources in that category, excluding unavailable sources; date filters require support in the selected sources. " +
             "Typed SearXNG !engine/!category and :language shortcuts retain upstream precedence over these options. " +
-            "Each `url` is http or https. Signed media paths may be relayed through /search/media; original image URLs are destinations only. `partial` means some sources failed; no total page count is known. " +
+            "Each `url` is http or https. Signed media paths may be relayed through /search/media; original image URLs are destinations only. " +
+            "`thumbnailPicture` and `previewPicture`, when present, are paths on web's origin served by Unset's picture proxy for a day. `partial` means some sources failed; no total page count is known. " +
             "`search_unavailable` when the search provider is off, down or too slow.",
           tags: ["search"],
         },
@@ -162,7 +169,16 @@ export function searchRoutes({
         });
         if (!found.ok) return status(503, problem(503, "search_unavailable"));
         return {
-          data: found.results.map((result) => ({ ...result, engines: [...result.engines] })),
+          data: found.results.map((result) => {
+            const thumbnailPicture = proxied(result.thumbnailUrl, "thumb");
+            const previewPicture = proxied(result.imageUrl, "full");
+            return {
+              ...result,
+              engines: [...result.engines],
+              ...(thumbnailPicture === null ? {} : { thumbnailPicture }),
+              ...(previewPicture === null ? {} : { previewPicture }),
+            };
+          }),
           partial: found.partial,
         };
       },

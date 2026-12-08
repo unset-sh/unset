@@ -1,10 +1,12 @@
 {
+  "$type": "sh.unset.plugin.manifest",
   "name": "driver",
   "version": "1.0.0",
-  "core": 1,
+  "author": "did:web:unset.sh",
+  "core": "^2.0.0",
   "title": "Driver",
   "description": "A test plugin.",
-  "operations": ["profile.read@1"],
+  "operations": ["sh.unset.plugin.profile.read"],
   "backend": "backend.js",
   "ui": "ui.html"
 }

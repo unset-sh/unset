@@ -20,6 +20,7 @@ import { type PluginDeps, pluginRoutes } from "../modules/plugins/index.ts";
 import { type PreferencesDeps, preferencesRoutes } from "../modules/preferences/index.ts";
 import { type ProfileDeps, profileRoutes } from "../modules/profile/index.ts";
 import { type ReportDeps, reportRoutes } from "../modules/reports/index.ts";
+import { type CommunityDeps, communityRoutes } from "../modules/communities/index.ts";
 import { type SearchDeps, searchRoutes } from "../modules/search/index.ts";
 import { type SessionDeps, sessionRoutes } from "../modules/session/index.ts";
 import type { Logger } from "../shared/log/index.ts";
@@ -40,6 +41,7 @@ export type InternalApiDeps = HealthDeps &
   NotificationDeps &
   SearchDeps &
   ReportDeps &
+  CommunityDeps &
   PluginDeps &
   ChatDeps & {
     /** Web's origin: a request that carries a cookie must come from it. */
@@ -128,6 +130,7 @@ export function internalApi(deps: InternalApiDeps, log?: Logger) {
     .use(notificationRoutes(given))
     .use(searchRoutes(given))
     .use(reportRoutes(given))
+    .use(communityRoutes(given))
     .use(chatRoutes(given))
     .use(pluginRoutes(given));
   for (const route of app.routes) templates.add(route.path);

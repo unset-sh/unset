@@ -128,6 +128,10 @@ const pluginsHold = (config: Readonly<Record<string, unknown>>): boolean => {
   ];
   return set.every((value) => value === undefined) || set.every((value) => value !== undefined);
 };
+/** The API's key to plugins' stored values: both or neither, and only with the package store, whose RustFS it uses. */
+const pluginDataHolds = (config: Readonly<Record<string, unknown>>): boolean =>
+  (config.PLUGIN_DATA_ACCESS_KEY === undefined) === (config.PLUGIN_DATA_SECRET_KEY === undefined) &&
+  (config.PLUGIN_DATA_ACCESS_KEY === undefined || config.PLUGIN_STORE_URL !== undefined);
 /** A raw Ed25519 public key, base64url: 32 bytes are 43 characters. */
 const doorPublicKey: Field<string | undefined> = { ...str({ pattern: /[A-Za-z0-9_-]{43}/ }), optional: true };
 /** Our Ozone and its moderation DID, which the picture check trusts labels from: both or neither. */
@@ -187,6 +191,21 @@ export const backendConfig = defineEntrypointConfig("backend", {
   WEB_ORIGIN: withRule(origin({ protocols: ["http:", "https:"] }), oauthHolds),
   /** Private ES256 JWKS, placed by the operator; only API reads it. The adapter validates every key before serving. */
   ATPROTO_OAUTH_KEYSET: withRule(optionalSecretFile({ minBytes: 64 }), oauthHolds),
+  /**
+   * unset's own #atproto key, secp256k1 as 64 hex characters (adapters/atproto/service-identity.ts): the key of
+   * did:web at WEB_ORIGIN's host, which signs the admissions a group host takes to let a member found a community.
+   * Unset, unset has no service identity and no one founds a community through it.
+   */
+  SERVICE_SIGNING_KEY: optionalSecretFile({ minBytes: 64 }),
+  /**
+   * The community host (bluesky-social/group-host, https://groups.staging.unset.ac), whose service DID is did:web of
+   * its host. It needs SERVICE_SIGNING_KEY, which signs the admissions it takes from unset. Unset, no one founds a
+   * community through unset.
+   */
+  GROUP_HOST_URL: withRule(
+    optionalUrl({ protocols: ["https:"] }),
+    (config) => config.GROUP_HOST_URL === undefined || config.SERVICE_SIGNING_KEY !== undefined,
+  ),
   PLC_URL: url({ protocols: ["https:"], default: "https://plc.directory/" }),
   /**
    * Hostnames the egress guard lets resolve to private addresses: a PDS and PLC directory inside a dev stack
@@ -220,7 +239,20 @@ export const backendConfig = defineEntrypointConfig("backend", {
   PLUGIN_STORE_URL: withRule(optionalUrl({ protocols: ["http:", "https:"] }), pluginsHold),
   PLUGIN_STORE_ACCESS_KEY: withRule(optionalSecretFile({ minBytes: 3 }), pluginsHold),
   PLUGIN_STORE_SECRET_KEY: withRule(optionalSecretFile({ minBytes: 8 }), pluginsHold),
+  /**
+   * The API's key to plugins' stored values (RustFS bucket plugin-data, deploy/services/plugin-data), at
+   * PLUGIN_STORE_URL. Both or neither; unset, a plugin's storage calls answer `unavailable`.
+   */
+  PLUGIN_DATA_ACCESS_KEY: withRule(optionalSecretFile({ minBytes: 3 }), pluginDataHolds),
+  PLUGIN_DATA_SECRET_KEY: withRule(optionalSecretFile({ minBytes: 8 }), pluginDataHolds),
   PLUGIN_PACKAGES: list(str({ pattern: /^[0-9a-f]{64}$/ }), { default: [] }),
+  /** The plugin runner's calls to Core (server/serve.ts `servePluginCalls`), when plugins are configured. */
+  PLUGIN_CALLS_PORT: int({ min: 1024, max: 65535, default: 8082 }),
+  /**
+   * The key the picture proxy checks links with (src/picture-proxy.ts, the same file). Unset, search results carry no
+   * proxied pictures and show only what SearXNG relays or the member lets other sites send.
+   */
+  PICTURE_PROXY_KEY: optionalSecretFile({ minBytes: 32 }),
   /** Our SearXNG (deploy/services/searxng), inside the stack. Unset, web search answers `search_unavailable`. */
   SEARXNG_URL: optionalUrl({ protocols: ["http:", "https:"] }),
   /**
@@ -237,3 +269,43 @@ export const backendConfig = defineEntrypointConfig("backend", {
 
 /** @public */
 export type BackendConfig = Config<typeof backendConfig.fields>;
+
+/**
+ * The cache for kept proxy pictures: RustFS (http://rustfs:9000) and the proxy's `picture-cache-writer` key, which
+ * reads and writes the picture-cache bucket alone. All three or none; with none, kept pictures are fetched every time.
+ */
+const pictureCacheHolds = (config: Readonly<Record<string, unknown>>): boolean => {
+  const set = [config.PICTURE_CACHE_URL, config.PICTURE_CACHE_ACCESS_KEY, config.PICTURE_CACHE_SECRET_KEY];
+  return set.every((value) => value === undefined) || set.every((value) => value !== undefined);
+};
+/** The proxy's client certificate to the worker: both files or neither, and both outside dev and test. */
+const proxyTlsHolds = (config: Readonly<Record<string, unknown>>): boolean => {
+  const dev = config.UNSET_ENV === "dev" || config.UNSET_ENV === "test";
+  const set = [config.INTERNAL_TLS_CERT, config.INTERNAL_TLS_KEY, config.IMAGE_WORKER_CA];
+  const all = set.every((value) => value !== undefined);
+  return all ? String(config.IMAGE_WORKER_URL).startsWith("https:") : dev && set.every((v) => v === undefined);
+};
+
+/**
+ * The picture proxy (src/picture-proxy.ts), run from this image as its own service. It holds the link key it shares
+ * with the API, its own client certificate to the image worker and the cache key: no database role, session or
+ * member's key.
+ */
+export const pictureProxyConfig = defineEntrypointConfig("picture-proxy", {
+  /** The HMAC key the API signs proxy links with (domains/picture-proxy/link.ts): 32 random bytes or more. */
+  PICTURE_PROXY_KEY: secretFile({ minBytes: 32 }),
+  IMAGE_WORKER_URL: withRule(url({ protocols: ["http:", "https:"] }), proxyTlsHolds),
+  IMAGE_WORKER_CA: withRule(optionalSecretFile({ minBytes: 64 }), proxyTlsHolds),
+  IMAGE_WORKER_TIMEOUT_MS: int({ min: 1_000, max: 60_000, default: 30_000 }),
+  INTERNAL_TLS_CERT: withRule(optionalSecretFile({ minBytes: 64 }), proxyTlsHolds),
+  INTERNAL_TLS_KEY: withRule(optionalSecretFile({ minBytes: 64 }), proxyTlsHolds),
+  PICTURE_CACHE_URL: withRule(optionalUrl({ protocols: ["http:", "https:"] }), pictureCacheHolds),
+  PICTURE_CACHE_ACCESS_KEY: withRule(optionalSecretFile({ minBytes: 3 }), pictureCacheHolds),
+  PICTURE_CACHE_SECRET_KEY: withRule(optionalSecretFile({ minBytes: 8 }), pictureCacheHolds),
+  /** The whole fetch of a source picture, redirects included, and the most bytes it may have. */
+  PICTURE_SOURCE_TIMEOUT_MS: int({ min: 1_000, max: 30_000, default: 10_000 }),
+  PICTURE_SOURCE_MAX_BYTES: int({ min: 100_000, max: 30_000_000, default: 10_000_000 }),
+  /** Source pictures fetched at once; past it a request answers 503 at once. */
+  PICTURE_PROXY_MAX_IN_FLIGHT: int({ min: 1, max: 64, default: 8 }),
+  PROBE_PORT: int({ min: 1024, max: 65535, default: 8081 }),
+});

@@ -1,27 +1,29 @@
 // The plugin runner process's HTTP side (main.ts): the WebSocket `/run` runs one call of a package's bundled module
-// (`plugin`, `module`) in a workerd isolate (workerd.ts), relaying the plugin's operation calls to the API and the
-// API's answers back. It checks no caller: the API must be its only one, on a network shared with nobody else.
+// (`plugin`, `module`) in a workerd isolate (workerd.ts) and answers its outcome. Each Core call the plugin makes goes
+// to Core over HTTPS with the run's token (`token`, core.ts), which Core issued and reads who the plugin acts for from;
+// the token stays here and never reaches the isolate. It checks no caller: the API must be its only one, on a network
+// shared with nobody else.
 import type { RunOutcome } from "@unset-sh/plugin-sdk";
-import type { Call, WorkerdRunner } from "./workerd.ts";
+import type { CoreCall } from "./core.ts";
+import type { WorkerdRunner } from "./workerd.ts";
 
 const MAX_TIMEOUT_MS = 30_000;
 /** A package's name: the SHA-256 of its index. */
 const PLUGIN = /^[0-9a-f]{64}$/;
+/** A run token: 32 bytes, base64url. */
+const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 /** Runs at once, for every caller together; a run past it answers `unavailable`. */
 export const MAX_RUNS = 8;
 
-type Socket = Bun.ServerWebSocket<{ answers: Map<number, (result: unknown) => void>; abort: AbortController }>;
+type Socket = Bun.ServerWebSocket<{ abort: AbortController }>;
 
-export function runnerServer(isolates: WorkerdRunner) {
+export function runnerServer(isolates: WorkerdRunner, core: CoreCall) {
   let running = 0;
   return {
     fetch(request: Request, server: Bun.Server<Socket["data"]>) {
       const url = new URL(request.url);
       if (url.pathname === "/health") return new Response("ok");
-      if (
-        url.pathname === "/run" &&
-        server.upgrade(request, { data: { answers: new Map(), abort: new AbortController() } })
-      )
+      if (url.pathname === "/run" && server.upgrade(request, { data: { abort: new AbortController() } }))
         return undefined;
       return new Response(null, { status: 404 });
     },
@@ -30,10 +32,9 @@ export function runnerServer(isolates: WorkerdRunner) {
       message(ws: Socket, raw: string | Buffer) {
         let message: {
           type?: unknown;
-          id?: unknown;
-          result?: unknown;
           plugin?: unknown;
           module?: unknown;
+          token?: unknown;
           input?: unknown;
           timeoutMs?: unknown;
         };
@@ -42,13 +43,15 @@ export function runnerServer(isolates: WorkerdRunner) {
         } catch {
           return ws.close(1003);
         }
-        if (message.type === "result" && typeof message.id === "number") {
-          ws.data.answers.get(message.id)?.(message.result);
-          ws.data.answers.delete(message.id);
-          return;
-        }
-        const { plugin, module } = message;
-        if (message.type !== "run" || typeof plugin !== "string" || !PLUGIN.test(plugin) || typeof module !== "string")
+        const { plugin, module, token } = message;
+        if (
+          message.type !== "run" ||
+          typeof plugin !== "string" ||
+          !PLUGIN.test(plugin) ||
+          typeof module !== "string" ||
+          typeof token !== "string" ||
+          !TOKEN.test(token)
+        )
           return ws.close(1003);
         const timeoutMs = typeof message.timeoutMs === "number" ? Math.min(message.timeoutMs, MAX_TIMEOUT_MS) : 10_000;
         if (running >= MAX_RUNS) {
@@ -62,11 +65,7 @@ export function runnerServer(isolates: WorkerdRunner) {
           input: message.input,
           timeoutMs,
           signal: ws.data.abort.signal,
-          onCall: (call: Call) =>
-            new Promise<unknown>((resolve) => {
-              ws.data.answers.set(call.id, resolve);
-              ws.send(JSON.stringify({ type: "call", ...call }));
-            }),
+          onCall: (call) => core(token, call, ws.data.abort.signal),
         });
         void ran
           .then((outcome) => {

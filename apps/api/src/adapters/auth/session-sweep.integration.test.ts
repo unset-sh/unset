@@ -15,6 +15,7 @@ const BACK = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
 let postgres: TestPostgres;
 let database: string;
 let close: () => Promise<void>;
+let authDatabase: ReturnType<typeof createAuthDatabase>;
 let sweep: ReturnType<typeof createSessionSweep>;
 let live: ReturnType<typeof createLiveSessions>;
 const ended: { did: Did; remaining: number }[] = [];
@@ -23,7 +24,7 @@ const admin = (text: string) => postgres.sql(database, text);
 beforeAll(async () => {
   postgres = await startTestPostgres();
   database = await postgres.migratedDatabase();
-  const authDatabase = createAuthDatabase({
+  authDatabase = createAuthDatabase({
     connection: await postgres.connectionAs(database, "backend_auth"),
     max: 2,
     connectTimeoutS: 5,
@@ -81,4 +82,27 @@ test("a grant whose sessions all expired is ended, a live one stays, and expired
   expect(await admin(`SELECT did FROM app.oauth_session`)).toBe(BACK);
   expect(await admin(`SELECT token FROM auth."session"`)).toBe("back-live");
   expect(await sweep()).toBe(0);
+});
+
+test("a grant that fails to end does not stop the others, and the run reports it", async () => {
+  const [C, D] = ["did:plc:cccccccccccccccccccccccc", "did:plc:dddddddddddddddddddddddd"];
+  for (const [token, did] of [
+    ["c-1", C],
+    ["d-1", D],
+  ] as const) {
+    await admin(
+      `INSERT INTO app.oauth_session (did, sealed, client_kid, updated_at) VALUES ('${did}', 's1.k1.x', 'k1', now())`,
+    );
+    await admin(`INSERT INTO auth."session" ("expiresAt", token, "updatedAt", "userId", did)
+      SELECT now() - interval '1 day', '${token}', now(), id, '${did}' FROM auth."user"`);
+  }
+  const reached: string[] = [];
+  const flaky = createSessionSweep(authDatabase, {
+    async endIfLast(did) {
+      reached.push(did);
+      if (did === C) throw new Error("db hiccup");
+    },
+  });
+  await expect(flaky()).rejects.toThrow("1 grants not ended");
+  expect(reached.sort()).toEqual([C, D]);
 });

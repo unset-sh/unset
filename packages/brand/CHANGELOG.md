@@ -5,6 +5,7 @@
 Brand is no longer published (Alex, 2026-12-02): `packages/brand` is the source of truth and the
 workspace apps read it directly. These are the changes since v0.1.1, gathered from the retired changesets.
 
+- Add `NativeCheckbox` and `NativeRadioGroup` (gallery `src/lib/components/native-checkbox/` and `native-radio-group/`): shadcn-svelte's Checkbox and RadioGroup, with the same props, look and check icon, drawn on native inputs so forms work with no script. A checked native input keeps the primary fill (`extensions.css`).
 - Add `NativePopover` (gallery `src/lib/components/native-popover/`), the one popover that opens with no script: the HTML popover attribute styled as shadcn-svelte's PopoverContent, for visitors who run no JavaScript. Bits UI's Popover needs script.
 - Add the pinned Simple Icons 16.38.1 Brave, DuckDuckGo, Mojeek and Wikipedia drawings for search-engine attribution; retain local assets and trademark provenance.
 - Dark primary is full ink (`#e8eeef`) instead of `#abb1b3`, which matched muted text and made a primary button look disabled.

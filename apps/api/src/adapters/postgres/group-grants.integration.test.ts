@@ -1,0 +1,62 @@
+// unset's grants on communities against real Postgres, connected as `backend`: one per group and member, sealed to
+// their row, and never read across members.
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import type { Logger } from "../../shared/log/index.ts";
+import { createSealer, parseKeyring } from "@unset-sh/seal";
+import { createGroupGrantStores } from "./group-grants.ts";
+import type { Pool } from "./pool.ts";
+import { startTestPostgres, type TestPostgres } from "./test-database.ts";
+
+let postgres: TestPostgres;
+let database: string;
+let backend: Pool;
+
+beforeAll(async () => {
+  postgres = await startTestPostgres();
+  database = await postgres.migratedDatabase();
+  backend = await postgres.connectAs(database, "backend");
+});
+afterAll(() => postgres.stop());
+
+const keyring = parseKeyring(JSON.stringify({ active: "k1", keys: { k1: Buffer.alloc(32, 7).toString("base64") } }));
+if (keyring === undefined) throw new Error("test keyring did not parse");
+const sealer = createSealer(keyring);
+const log: Logger = { info: () => undefined, warn: () => undefined, error: () => undefined, logError: () => undefined };
+
+const GROUP = "did:plc:gggggggggggggggggggggggg";
+const ALICE = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+const BOB = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+type Saved = { authMethod: { method: "private_key_jwt"; kid: string }; tokenSet: { access: string } };
+
+describe("group grants", () => {
+  test("each member's grant on a group is their own, sealed, and replaced in place", async () => {
+    const grants = createGroupGrantStores<Saved>({ pool: backend, sealer, log });
+    const grant = (access: string): Saved => ({
+      authMethod: { method: "private_key_jwt", kid: "A" },
+      tokenSet: { access },
+    });
+    await grants.forMember(ALICE).set(GROUP, grant("alice-secret-token"));
+    await grants.forMember(ALICE).set(GROUP, grant("alice-refreshed"));
+
+    expect(await grants.forMember(ALICE).get(GROUP)).toEqual(grant("alice-refreshed"));
+    expect(await grants.forMember(BOB).get(GROUP)).toBeUndefined();
+    expect(await grants.groupsOf(ALICE)).toEqual([GROUP]);
+    expect(await postgres.sql(database, "SELECT sealed FROM app.group_grant")).not.toContain("alice-refreshed");
+
+    await grants.forMember(ALICE).del(GROUP);
+    expect(await grants.groupsOf(ALICE)).toEqual([]);
+  });
+
+  test("a sealed grant moved to another member's row does not open", async () => {
+    const grants = createGroupGrantStores<Saved>({ pool: backend, sealer, log });
+    await grants
+      .forMember(ALICE)
+      .set(GROUP, { authMethod: { method: "private_key_jwt", kid: "A" }, tokenSet: { access: "a" } });
+    await postgres.sql(
+      database,
+      `INSERT INTO app.group_grant (key, group_did, member_did, sealed, client_kid, updated_at)
+       SELECT group_did || ' ${BOB}', group_did, '${BOB}', sealed, client_kid, now() FROM app.group_grant WHERE member_did = '${ALICE}'`,
+    );
+    expect(await grants.forMember(BOB).get(GROUP)).toBeUndefined();
+  });
+});

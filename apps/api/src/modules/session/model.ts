@@ -45,6 +45,23 @@ export const EmailInfo = closed({ email: EmailStatus });
 /** The PDS did not answer in time; the cached answer stays. */
 export const EmailUnavailable = Problem(503, ["pds_unreachable"]);
 
+/** unset's own did:web document (adapters/atproto/service-identity.ts): its `#atproto` key, public by design. */
+export const ServiceDidDocument = closed({
+  "@context": t.Array(t.String({ format: "uri" }), { minItems: 1 }),
+  id: t.String({ pattern: "^did:web:[a-z0-9.-]+$" }),
+  verificationMethod: t.Array(
+    closed({
+      id: t.String({ pattern: "^did:web:[a-z0-9.-]+#atproto$" }),
+      type: t.Literal("Multikey"),
+      controller: t.String({ pattern: "^did:web:[a-z0-9.-]+$" }),
+      publicKeyMultibase: t.String({ pattern: "^z[1-9A-HJ-NP-Za-km-z]+$" }),
+    }),
+    { minItems: 1, maxItems: 1 },
+  ),
+});
+/** No signing key is placed, or the origin can't carry a did:web. */
+export const NoServiceIdentity = Problem(404, ["not_found"]);
+
 /** OAuth discovery is public protocol data; the closed key schema cannot serialize private coordinates. */
 export const ClientMetadata = closed({
   client_id: t.String({ format: "uri" }),

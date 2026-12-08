@@ -5,12 +5,14 @@ import { createPluginCatalog } from "./catalog.ts";
 const log = createLogger({ service: "backend", commit: "a".repeat(40), env: "test", write: () => {} });
 const sha = (text: string) => new Bun.CryptoHasher("sha256").update(text).digest("hex");
 const manifest = JSON.stringify({
+  $type: "sh.unset.plugin.manifest",
   name: "hello",
   version: "1.0.0",
-  core: 1,
+  author: "did:web:unset.sh",
+  core: "^2.0.0",
   title: "Hello",
   description: "Greets you.",
-  operations: ["profile.read@1"],
+  operations: ["sh.unset.plugin.profile.read"],
   backend: "backend.js",
   ui: "ui.html",
 });
@@ -35,6 +37,17 @@ test("lists a package with the manifest and file hashes read from it", async () 
 
 test("leaves out a package whose manifest names a file it does not hold", async () => {
   const id = index({ "manifest.json": sha(manifest), "backend.js": sha("export default () => 1;") });
+  expect(await createPluginCatalog(store, [id], log).list()).toEqual([]);
+});
+
+test("leaves out a package that asks for an operation this Core does not offer", async () => {
+  const asks = JSON.stringify({ ...JSON.parse(manifest), operations: ["sh.unset.plugin.calendar.read"] });
+  files.set(sha(asks), asks);
+  const id = index({
+    "manifest.json": sha(asks),
+    "backend.js": sha("export default () => 1;"),
+    "ui.html": sha("<p>hi</p>"),
+  });
   expect(await createPluginCatalog(store, [id], log).list()).toEqual([]);
 });
 

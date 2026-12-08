@@ -62,6 +62,9 @@ const EVENTS = [
   // A member's report that did not reach the moderation service: the failure's kind, and the transient code or the
   // XRPC error name and status as reason and status. No reporter, subject or text.
   "report.failed",
+  // A community the member asked for that was not founded, or founded without unset's grant on it
+  // (adapters/atproto/group-host/provision.ts): the phase, the error's class name as kind, or the host's status. No DID.
+  "community.found_failed",
   // A profile saved without the generated avatar (domains/profile/generated-avatar.ts): the reason word only, such as
   // scope_missing or draw_failed. No DID.
   "profile.avatar_skipped",
@@ -71,8 +74,16 @@ const EVENTS = [
   "oauth.revoke_failed",
   // Recording an owner fact failed. `kind` is the error class. No DID, URL or store id.
   "openfga.fact_failed",
-  // A plugin image's manifest that Core refused (domains/plugins parseManifest): which field, as reason. No image name.
+  // One call from the plugin runner (server/serve.ts servePluginCalls): status and ms only. No token, operation or DID.
+  "plugin.call",
+  // A plugin package's manifest that Core refused (domains/plugins parseManifest): which field, as reason. No name.
   "plugin.package_refused",
+  // The plugin worker (server/plugin-worker.ts): events queued (count), a run that failed (the run's error as reason),
+  // one given up after its tries, and a loop turn that failed (attempt). No member, plugin or token.
+  "plugin.events_queued",
+  "plugin.event_failed",
+  "plugin.event_dropped",
+  "plugin.worker_failed",
   // Deleting an account stopped part-way (domains/account/erasure.ts): the step that did not finish as reason (chat,
   // rows, grant or facts) only. No DID, user id or localpart.
   "account.erase_incomplete",
@@ -92,6 +103,10 @@ const EVENTS = [
   // message, which can carry request data), and an idle connection of its pg pool that failed (the class as kind).
   "auth.library",
   "auth.database_error",
+  // The picture proxy (picture-proxy.ts): one line per request, its status, time and size, never the link or source;
+  // and a cache read or write that failed (the operation as phase).
+  "picture.request",
+  "picture.cache_failed",
 ] as const;
 
 export const createLogger = defineLogger(EVENTS, (error): ErrorCode =>

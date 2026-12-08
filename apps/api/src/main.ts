@@ -1,5 +1,8 @@
 // The backend process's composition root: load the configuration (refusing to start on a missing or invalid key),
 // build each dependency once, and hand them to the server. Nothing else constructs a dependency.
+import { loadServiceIdentity, serviceDid } from "./adapters/atproto/service-identity.ts";
+import { type SavedSession, savedSession } from "./adapters/atproto/oauth/oauth-client.ts";
+import { GROUP_SCOPE } from "./adapters/atproto/oauth/scopes.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { CardRepo } from "./domains/profile/card-repo.ts";
 import { createGrant } from "./adapters/atproto/oauth/grant.ts";
@@ -20,6 +23,8 @@ import {
   newRecordKey,
 } from "./adapters/atproto/pds/space-repo.ts";
 import { createAccountReports } from "./adapters/atproto/pds/report.ts";
+import { createGroupFounding } from "./adapters/atproto/group-host/provision.ts";
+import { createGroupGrantStores } from "./adapters/postgres/group-grants.ts";
 import { createSpaceReader } from "./adapters/atproto/space-reader.ts";
 import { createAudiencePages } from "./adapters/atproto/audience-pages.ts";
 import { createGraph, INBOX } from "./domains/graph/graph.ts";
@@ -71,12 +76,15 @@ import { drawAvatar } from "./adapters/avatar/draw.ts";
 import { atproto, guardedFetch, internalPolicy, libraryFetch } from "./adapters/egress/index.ts";
 import { createMediaBucket } from "./adapters/media-bucket/index.ts";
 import { createImageConverter } from "./adapters/image-worker/index.ts";
+import { ONCE_LINK_S, pictureLink } from "./domains/picture-proxy/link.ts";
 import { createOpenFgaAuthz } from "./adapters/openfga/index.ts";
 import { createPluginRunner } from "./adapters/plugin-runner/index.ts";
 import { createPackageStore, MAX_FILE as MAX_PACKAGE_FILE } from "./adapters/plugin-store/index.ts";
 import { createPluginCatalog } from "./adapters/plugin-store/catalog.ts";
+import { createPluginData } from "./adapters/plugin-data/index.ts";
 import { createPluginInstallations } from "./adapters/postgres/plugin-installations.ts";
-import { createPlugins } from "./domains/plugins/index.ts";
+import { createPlugins, MAX_DATA_BYTES, NOTICES_PER_HOUR, PLUGIN_RUN_TIMEOUT_MS } from "./domains/plugins/index.ts";
+import { createPluginRuns } from "./adapters/valkey/plugin-runs.ts";
 import { connectionOf } from "./adapters/postgres/config.ts";
 import { ping } from "@unset-sh/db";
 import { LockNamespace, withAdvisoryLock } from "./adapters/postgres/lock.ts";
@@ -127,7 +135,7 @@ import {
   type WebSearchPort,
 } from "./modules/search/contracts.ts";
 import { personOf } from "./domains/profile/people.ts";
-import { serve } from "./server/serve.ts";
+import { serve, servePluginCalls } from "./server/serve.ts";
 import { createAtprotoRuntime } from "./server/atproto-runtime.ts";
 import { startCleanup } from "./server/cleanup.ts";
 import { bootOrExit, ConfigError, exitOnConfigError } from "@unset-sh/server-kit";
@@ -169,6 +177,7 @@ const authDatabase = createAuthDatabase({
 });
 
 const {
+  sealer,
   guard,
   plcUrl,
   network,
@@ -180,6 +189,25 @@ const {
   oauthClientMetadata,
   pdsCall,
 } = await createAtprotoRuntime(config, pool, lockPool, log).catch(exitOnConfigError);
+const serviceIdentity = await loadServiceIdentity(config.WEB_ORIGIN, config.SERVICE_SIGNING_KEY).catch(
+  exitOnConfigError,
+);
+const groupGrants = createGroupGrantStores<SavedSession>({ pool, sealer, log });
+const groupHostDid = config.GROUP_HOST_URL === undefined ? undefined : serviceDid(config.GROUP_HOST_URL);
+const foundCommunity =
+  config.GROUP_HOST_URL === undefined || groupHostDid === undefined || serviceIdentity === undefined
+    ? undefined
+    : createGroupFounding({
+        url: new URL(config.GROUP_HOST_URL),
+        did: groupHostDid,
+        identity: serviceIdentity,
+        client,
+        pdsCall,
+        scope: GROUP_SCOPE,
+        saveGrant: (member, group, session) => groupGrants.forMember(member).set(group, savedSession(session)),
+        fetch: libraryFetch(guard),
+        log,
+      });
 const grant = createGrant({
   client,
   dropTokenSet: (did) => sessionStore.del(did),
@@ -218,6 +246,7 @@ const auth = createAuth({
         chatAccounts,
         eraseChat: chatLifecycle?.erase,
         chatUnconfigured: () => log.warn("account.erase_chat_unconfigured", {}),
+        ...(plugins === undefined ? {} : { forgetPlugins: (did: Did) => plugins.forget(did) }),
         rows: createMemberRows(pool),
         endGrant: (did, signal) => grant.end(did, signal),
         facts,
@@ -407,6 +436,19 @@ const searchMedia: SearchMediaPort =
           accept: SEARCH_MEDIA_TYPES,
         }),
       });
+// Search pictures go through the picture proxy (domains/picture-proxy) when it is set up, on links that last a day.
+const proxyKey = config.PICTURE_PROXY_KEY;
+const pictureLinkKey = proxyKey === undefined ? undefined : new Uint8Array(Buffer.from(proxyKey.reveal()));
+const searchPictureLink =
+  pictureLinkKey === undefined
+    ? undefined
+    : (source: string, size: "thumb" | "full") =>
+        pictureLink(pictureLinkKey, {
+          source,
+          size,
+          kept: false,
+          expires: Math.floor(Date.now() / 1000) + ONCE_LINK_S,
+        });
 // Chat: the homeserver and both keys are configured together or not at all (config.ts); the count is the door's,
 // signed with the ticket key, and without its URL or that key, or past 300 ms (adapters/chat-door), it is null.
 const { CHAT_SERVER_URL: chatServerUrl, CHAT_TICKET_SIGNING_KEY: ticketKey, CHAT_DOOR_PUBLIC_KEY: doorKey } = config;
@@ -678,6 +720,19 @@ const pluginStore =
         }),
       })
     : undefined;
+// Plugins' stored values, in the same RustFS with the API's own key to bucket plugin-data.
+const pluginData =
+  config.PLUGIN_STORE_URL && config.PLUGIN_DATA_ACCESS_KEY && config.PLUGIN_DATA_SECRET_KEY
+    ? createPluginData({
+        endpoint: new URL(config.PLUGIN_STORE_URL).origin,
+        accessKeyId: config.PLUGIN_DATA_ACCESS_KEY,
+        secretAccessKey: config.PLUGIN_DATA_SECRET_KEY,
+        fetch: guardedFetch(guard, internalPolicy("plugin-data", [new URL(config.PLUGIN_STORE_URL).origin]), {
+          timeoutMs: 5_000,
+          maxBytes: 2 * MAX_DATA_BYTES,
+        }),
+      })
+    : undefined;
 const plugins =
   config.PLUGIN_RUNNER_URL === undefined || pluginStore === undefined
     ? undefined
@@ -686,18 +741,45 @@ const plugins =
         packages: pluginStore,
         store: createPluginInstallations(pool),
         projection: pluginProjection,
-        runner: createPluginRunner({ url: config.PLUGIN_RUNNER_URL, timeoutMs: 10_000 }),
+        runner: createPluginRunner({ url: config.PLUGIN_RUNNER_URL, timeoutMs: PLUGIN_RUN_TIMEOUT_MS }),
         authorizer,
+        ...(pluginData === undefined ? {} : { data: pluginData }),
+        // With Valkey, run tokens are shared with the plugin worker, whose runs call this API's broker.
+        ...(valkey === undefined ? {} : { runs: createPluginRuns(valkey) }),
         core: {
           // The public name, the same any member reads; the broker has already checked the member may read it.
           readProfile: async (_member, did) => {
             const read = await publicProfiles.read(did);
             if (!read.ok) return null;
             const { displayName, handle } = read.profile;
-            return { did, displayName: displayName ?? null, handle: handle === "handle.invalid" ? null : handle };
+            return {
+              did,
+              ...(displayName === undefined || displayName === null ? {} : { displayName }),
+              ...(handle === "handle.invalid" ? {} : { handle }),
+            };
+          },
+          // Under the plugin's title, limited to NOTICES_PER_HOUR counted from the inbox itself.
+          notify: async (member, title, text) => {
+            const userId = await memberUser(member);
+            if (userId === null) return "no_inbox";
+            let topic = title;
+            while (topic.length > 64) topic = `${[...topic].slice(0, -2).join("")}…`;
+            let inserted = false;
+            const sent = await notify(
+              {
+                insert: async (notification) => {
+                  inserted = await notificationStore.insertUnder(userId, notification, NOTICES_PER_HOUR, 1);
+                },
+              },
+              { reason: "plugin", topic, text },
+            );
+            if (!sent.ok) throw new Error("plugin notice refused");
+            return inserted ? "sent" : "rate_limited";
           },
         },
       });
+// The runner's calls to Core, admitted by run token on their own listener.
+const pluginCalls = plugins === undefined ? undefined : servePluginCalls(plugins, config.PLUGIN_CALLS_PORT, log, tls);
 const noteCleanup = startCleanup({
   sweep: (options) => notificationStore.sweep(options),
   log,
@@ -724,6 +806,7 @@ serve(
   {
     ready,
     oauthClientMetadata: () => oauthClientMetadata,
+    serviceDidDocument: () => serviceIdentity?.document(),
     signInServer: async (did) => (await sessionStore.get(did))?.tokenSet.iss ?? null,
     sessions: {
       ...sessions,
@@ -813,10 +896,12 @@ serve(
     searchCapabilities,
     searchMedia,
     searchPeople,
+    ...(searchPictureLink === undefined ? {} : { pictureLink: searchPictureLink }),
     report:
       config.MODERATION_SERVICE_DID === undefined
         ? undefined
         : createAccountReports(pdsCall, config.MODERATION_SERVICE_DID as Did, log),
+    found: foundCommunity,
     chat,
     plugins,
     authorizer,
@@ -826,6 +911,6 @@ serve(
   { api: config.LISTEN_PORT, probe: config.PROBE_PORT },
   tls,
   async () => {
-    await Promise.all([stateCleanup.stop(), noteCleanup.stop(), sessionCleanup.stop()]);
+    await Promise.all([stateCleanup.stop(), noteCleanup.stop(), sessionCleanup.stop(), pluginCalls?.stop()]);
   },
 );

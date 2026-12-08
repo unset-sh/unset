@@ -6,17 +6,12 @@
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
+  import { NativeCheckbox } from "@unset-sh/ui/components/native-checkbox/index.js";
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
   import { keepFocus } from "#lib/components/keep-focus.ts";
   import type { PageProps } from "./$types";
 
   let { data, form }: PageProps = $props();
-
-  /** What each operation lets a plugin do, in the member's words. */
-  const PERMISSIONS: Readonly<Record<string, string>> = {
-    "profile.read@1": "Read profiles you can see, your own included",
-  };
-  const describe = (operation: string) => PERMISSIONS[operation] ?? operation;
 </script>
 
 <svelte:head><title>Plugins · Unset</title></svelte:head>
@@ -44,6 +39,14 @@
           {/if}
         </div>
         <p class="text-sm">{plugin.description}</p>
+        {#if plugin.notAllowed.length > 0}
+          <Alert.Root>
+            <Alert.Description>
+              {`${plugin.title} asks for ${plugin.notAllowed.length} ${plugin.notAllowed.length === 1 ? "permission" : "permissions"} you have not allowed.`}
+              Tick what it may do and save.
+            </Alert.Description>
+          </Alert.Root>
+        {/if}
         <form method="POST" action="?/install" use:enhance={keepFocus} class="flex flex-col gap-3">
           <input type="hidden" name="name" value={plugin.name} />
           <Field.Set>
@@ -51,16 +54,15 @@
             {#if plugin.operations.length === 0}
               <p class="text-muted-foreground text-sm">Nothing of yours: it asks for no permission.</p>
             {/if}
-            {#each plugin.operations as operation (operation)}
+            {#each plugin.operations as operation (operation.id)}
               <Field.Field orientation="horizontal">
-                <input
-                  type="checkbox"
-                  id="{plugin.name}-{operation}"
+                <NativeCheckbox
+                  id="{plugin.name}-{operation.id}"
                   name="operation"
-                  value={operation}
-                  checked={plugin.installation?.operations.includes(operation) ?? true}
+                  value={operation.id}
+                  checked={plugin.installation?.operations.includes(operation.id) ?? true}
                 />
-                <Field.Label for="{plugin.name}-{operation}">{describe(operation)}</Field.Label>
+                <Field.Label for="{plugin.name}-{operation.id}">{operation.consent}</Field.Label>
               </Field.Field>
             {/each}
           </Field.Set>

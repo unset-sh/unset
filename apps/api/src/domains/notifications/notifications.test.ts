@@ -17,6 +17,7 @@ const entry = (n: number, seen = false): Entry => ({
   id: id(n),
   reason: "sign_in",
   topic: null,
+  text: null,
   sentAt: new Date(n * 1000),
   seen,
 });
@@ -73,11 +74,25 @@ describe("notifications", () => {
       { reason: "sign_in", dedupeKey: "x".repeat(129) },
       { reason: "sign_in", dedupeKey: "é" },
       { reason: "chat_key_reset", requesterSessionId: "not-a-session" },
+      { reason: "sign_in", text: "only a plugin's notice has text" },
+      { reason: "plugin", topic: "Notes" },
+      { reason: "plugin", topic: "Notes", text: "" },
+      { reason: "plugin", topic: "Notes", text: "two\nlines" },
+      { reason: "plugin", topic: "Notes", text: "x".repeat(1401) },
+      { reason: "plugin", topic: "No\ttabs", text: "hi" },
     ] as Notification[];
     for (const notification of bad) {
       expect(await notify(outbox, notification)).toEqual({ ok: false, error: "notification_invalid" });
     }
     expect(sent).toEqual([]);
+  });
+
+  test("a plugin's notice carries its own text, and its title may be any plain text", async () => {
+    const sent: Notification[] = [];
+    const outbox = { insert: async (n: Notification) => void sent.push(n) };
+    const notice = { reason: "plugin", topic: "Lecteur Bluesky ✓", text: "3 nouveaux posts 🎉" } as const;
+    expect(await notify(outbox, notice)).toEqual({ ok: true });
+    expect(sent).toEqual([notice]);
   });
 
   test("a topic may hold spaces inside, as a sign-in's browser name does", async () => {

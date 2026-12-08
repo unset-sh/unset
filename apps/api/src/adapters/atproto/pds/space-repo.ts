@@ -557,8 +557,6 @@ export const UNSET_RECORD_COLLECTIONS: readonly string[] = [
   sh.unset.actor.profile.$type,
   sh.unset.card.$type,
   sh.unset.chat.keyBackup.$type,
-  sh.unset.community.declaration.$type,
-  sh.unset.community.role.$type,
   sh.unset.embed.image.$type,
   sh.unset.gallery.$type,
   sh.unset.graph.answer.$type,

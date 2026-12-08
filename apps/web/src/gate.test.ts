@@ -2,7 +2,7 @@
 // never under `vite dev`. Cases cover the host check, the headers, the per-group CSP, the method and body checks, the address limit, the log line
 // and the drain. `bun run check` builds before it tests; with no build this file fails, it never skips.
 import { type ChildProcess, spawn } from "node:child_process";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { createServer } from "node:net";
 import { join } from "node:path";
@@ -470,6 +470,21 @@ describe("policies and logs", () => {
     }
     expect(folders.size).toBeGreaterThan(0);
     for (const folder of folders) expect(existsSync(join(routes, folder, "policy.ts")), folder).toBe(true);
+  });
+
+  test("every_route_with_form_actions_takes_a_body", async () => {
+    // The gate refuses a POST to a route whose policy has no maxBody (hooks.server.ts requestProblem), so a form there
+    // could never be sent.
+    const routes = join(WEB, "src", "routes");
+    const missing: string[] = [];
+    for (const file of readdirSync(routes, { recursive: true, encoding: "utf8" })) {
+      if (!file.endsWith("+page.server.ts")) continue;
+      if (!/export const actions\b/.test(readFileSync(join(routes, file), "utf8"))) continue;
+      const folder = file.slice(0, -"+page.server.ts".length);
+      const { policy } = (await import(join(routes, folder, "policy.ts"))) as { policy: { maxBody?: number } };
+      if (policy.maxBody === undefined) missing.push(folder);
+    }
+    expect(missing).toEqual([]);
   });
 
   test("every_response_is_logged_by_route_id_without_address_or_path", async () => {

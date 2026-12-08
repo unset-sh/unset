@@ -118,6 +118,7 @@ describe("this repository", () => {
           "@unset-sh/db",
           "@unset-sh/lexicons",
           "@unset-sh/picture-metadata",
+          "@unset-sh/plugin-contract",
           "@unset-sh/plugin-sdk",
           "@unset-sh/rendering",
           "@unset-sh/seal",
@@ -136,8 +137,9 @@ describe("this repository", () => {
       ["indexer", ["@unset-sh/server-kit"]],
       ["lex", []],
       ["picture-metadata", []],
+      ["plugin-contract", ["@unset-sh/lexicons"]],
       ["plugin-runner", ["@unset-sh/plugin-sdk"]],
-      ["plugin-sdk", []],
+      ["plugin-sdk", ["@unset-sh/plugin-contract"]],
       ["rendering", ["@unset-sh/brand"]],
       ["seal", ["@unset-sh/server-kit"]],
       ["server-kit", []],
@@ -198,8 +200,22 @@ describe("this repository", () => {
       "card-grid",
       "web",
     ]);
-    expect(sorted(affectedIds(["packages/lex/src/index.ts"], workspaces))).toEqual(["api", "lex", "web"]);
-    expect(sorted(affectedIds(["lexicons/sh/unset/card.json"], workspaces))).toEqual(["api", "lex", "web"]);
+    expect(sorted(affectedIds(["packages/lex/src/index.ts"], workspaces))).toEqual([
+      "api",
+      "lex",
+      "plugin-contract",
+      "plugin-runner",
+      "plugin-sdk",
+      "web",
+    ]);
+    expect(sorted(affectedIds(["lexicons/sh/unset/card.json"], workspaces))).toEqual([
+      "api",
+      "lex",
+      "plugin-contract",
+      "plugin-runner",
+      "plugin-sdk",
+      "web",
+    ]);
     expect(sorted(affectedIds(["packages/rendering/src/render.ts"], workspaces))).toEqual(["api", "rendering", "web"]);
     expect(sorted(affectedIds(["packages/avatar/src/ascii-framed.ts"], workspaces))).toEqual(["api", "avatar", "web"]);
     expect(sorted(affectedIds(["packages/picture-metadata/src/jpeg.ts"], workspaces))).toEqual([
@@ -214,6 +230,9 @@ describe("this repository", () => {
     expect(sorted(affectedIds(["packages/rendering/src/render.ts", "packages/lex/src/index.ts"], workspaces))).toEqual([
       "api",
       "lex",
+      "plugin-contract",
+      "plugin-runner",
+      "plugin-sdk",
       "rendering",
       "web",
     ]);
@@ -293,6 +312,7 @@ describe("script output", () => {
         "indexer=false",
         "lex=false",
         "picture-metadata=false",
+        "plugin-contract=false",
         "plugin-runner=false",
         "plugin-sdk=false",
         "rendering=true",
@@ -322,6 +342,7 @@ describe("script output", () => {
         "indexer=false",
         "lex=false",
         "picture-metadata=false",
+        "plugin-contract=false",
         "plugin-runner=false",
         "plugin-sdk=false",
         "rendering=false",
@@ -362,6 +383,7 @@ describe("script output", () => {
         "indexer=true",
         "lex=true",
         "picture-metadata=true",
+        "plugin-contract=true",
         "plugin-runner=true",
         "plugin-sdk=true",
         "rendering=true",

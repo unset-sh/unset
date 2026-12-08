@@ -24,6 +24,17 @@ describe("image worker client", () => {
     );
     expect(result).toEqual({ ok: true, image: { webp, width: 640, height: 480 } });
     expect((init as RequestInit & { tls?: unknown }).tls).toEqual({ cert: "C", key: "K", ca: "A" });
+    expect(new Headers(init?.headers).has("longest-side")).toBe(false);
+  });
+
+  test("a_longest_side_is_asked_for_in_its_header", async () => {
+    let init: RequestInit | undefined;
+    await createImageConverter({
+      origin: "https://image-worker:8090",
+      timeoutMs: 1_000,
+      fetcher: answering(new Response(webp), (given) => (init = given)),
+    })(new Uint8Array([1]), 512);
+    expect(new Headers(init?.headers).get("longest-side")).toBe("512");
   });
 
   test("the_worker_refusals_map_to_codes", async () => {
