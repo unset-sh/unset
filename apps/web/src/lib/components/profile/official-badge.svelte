@@ -9,7 +9,7 @@
 
   let { did, size = 16 }: { did: string; size?: 16 | 20 } = $props();
 
-  const official = $derived((page.data.officialAccounts as readonly string[] | undefined)?.includes(did) === true);
+  const official = $derived((page.data?.officialAccounts as readonly string[] | undefined)?.includes(did) === true);
 </script>
 
 {#if official}
