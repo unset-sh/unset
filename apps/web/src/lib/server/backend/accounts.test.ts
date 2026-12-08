@@ -213,6 +213,16 @@ describe("backend accounts", () => {
     }
   });
 
+  test("installing_a_plugin_without_a_fresh_confirmation_maps_to_its_step", async () => {
+    for (const [status, code, expected] of [
+      [403, "passkey_required", "security.passkey_required"],
+      [403, "sign_in_again", "plugins.sign_in_again"],
+    ] as const) {
+      const refused = over(status, problem(status, code)).accounts;
+      expect(await refused.installPlugin(TOKEN, "hello", [], deadline())).toEqual({ ok: false, code: expected });
+    }
+  });
+
   test("chat_history_is_deleted_and_each_refusal_maps", async () => {
     const deleted = over(204);
     expect(await deleted.accounts.deleteChatHistory(TOKEN, deadline())).toEqual({ ok: true });

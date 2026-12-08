@@ -21,6 +21,8 @@ const PLUGINS = {
   not_requested: "plugins.not_requested",
   invalid_request: "plugins.not_found",
   failed: "plugins.unavailable",
+  passkey_required: "security.passkey_required",
+  sign_in_again: "plugins.sign_in_again",
 } as const satisfies Record<Codes, ErrorCode>;
 
 type Methods = "plugins" | "installPlugin" | "removePlugin" | "pluginUi" | "invokePlugin";
