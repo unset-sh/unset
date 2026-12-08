@@ -25,6 +25,8 @@
     ".": {
       "entry": [
         "scripts/**/*.ts",
+        // The Synapse policy's black-box tests: its folder has no package.json of its own.
+        "apps/chat-server-policy/test/**/*.test.ts",
         // The staging compose file mounts it as the OpenFGA store bootstrap command.
         "deploy/services/openfga/create-store.ts",
         // Each plugin's one-shot staging service runs it to publish its package (deploy/services/plugin-store).
