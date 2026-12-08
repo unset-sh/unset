@@ -171,6 +171,14 @@ describe("follows", () => {
     expect(await graph.ask(A, B, "follow")).toEqual({ ok: false, failure: "blocked" });
     expect([...list(B, "sh.unset.space.followers")]).toEqual([]);
   });
+
+  test("a member who blocked someone gets no friend request from them", async () => {
+    const { graph } = world();
+    await graph.block(B, A);
+    expect(await graph.ask(A, B, "friend")).toEqual({ ok: false, failure: "blocked" });
+    await graph.unblock(B, A);
+    expect(await graph.inbox(B)).toMatchObject({ ok: true, value: { requests: [] } });
+  });
 });
 
 describe("friendships", () => {

@@ -630,6 +630,11 @@ export function createGraph(ports: GraphPorts) {
       const blocked = await own.get(me, BLOCK, other);
       if (!blocked.ok) return fail(blocked.failure);
       if (blocked.value !== null) return fail("blocked");
+      // As for a follow: a request to someone who blocked the member would wait in their inbox for an unblock. With
+      // their grant gone it goes on, as for their preference below; their inbox hides a blocked writer anyway.
+      const blockedBy = await own.get(other, BLOCK, me);
+      if (!blockedBy.ok && !grantGone(blockedBy.failure)) return fail(blockedBy.failure);
+      if (blockedBy.ok && blockedBy.value !== null) return fail("blocked");
       const discovered = await reader.discoverInbox(other);
       if (!discovered.ok) return fail(discovered.reason === "unavailable" ? "pds_unreachable" : "inbox_missing");
       if (discovered.space !== spaceOf(other, INBOX)) return fail("inbox_missing");
