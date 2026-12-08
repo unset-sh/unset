@@ -18,8 +18,8 @@ Where the folders sit and why is in [README.md](README.md#the-apps-and-their-bou
    none. A new relation or permission also changes the OpenFGA model and `packages/authz/tests.fga.yaml`.
 5. **Wire it.** `apps/api/src/main.ts` builds the domain and passes it to the module. Add the fake to
    `apps/api/src/server/test-deps.ts` so the contract tests still build.
-6. **Regenerate the Eden type.** `bun run app-types` in `apps/api` rewrites `internal/app.d.ts`, which web imports.
-   The API's `bun run check` fails when it is stale.
+6. **The Eden type follows.** `apps/api/internal/app.d.ts`, which web imports, is generated from the routes by
+   `bun run app-types` in `apps/api`. The API and web type checks and web's tests run it first; nothing is committed.
 7. **Error codes.** A new failure the page may show needs an entry in `apps/web/src/lib/errors/catalog.ts` and its
    words in `messages.ts`; otherwise the page shows a generic error.
 8. **OAuth scope.** A record written to the member's own PDS repo needs a `repo:` scope in
