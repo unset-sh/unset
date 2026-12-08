@@ -1,10 +1,9 @@
-// Writes internal/app.d.ts, the internal API's type for Eden Treaty in web, from scripts/app-type.ts,
-// or with --check fails when the committed file differs, so a route change without its type cannot pass
-// `bun run check`. tsc writes the declaration to a temporary folder; only the one file is kept. TypeScript 7.0.2's
+// Writes internal/app.d.ts, the internal API's type for Eden Treaty in web, from scripts/app-type.ts. The file is
+// generated, not committed: the api and web type checks and web's tests run this first. tsc writes the declaration to a temporary folder; only the one file is kept. TypeScript 7.0.2's
 // package exports no compiler API (its "." entry is lib/version.cjs), so the binary runs instead.
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 export const TYPES_PATH = new URL("../internal/app.d.ts", import.meta.url);
 const ROOT = new URL("..", import.meta.url).pathname;
@@ -39,13 +38,6 @@ export function appTypes(): string {
 
 if (import.meta.main) {
   const text = appTypes();
-  if (process.argv.includes("--check")) {
-    const committed = readFileSync(TYPES_PATH, "utf8");
-    if (committed !== text) {
-      process.stderr.write("internal/app.d.ts is out of date: run `bun scripts/app-types.ts`.\n");
-      process.exit(1);
-    }
-  } else {
-    writeFileSync(TYPES_PATH, text);
-  }
+  mkdirSync(dirname(TYPES_PATH.pathname), { recursive: true });
+  writeFileSync(TYPES_PATH, text);
 }

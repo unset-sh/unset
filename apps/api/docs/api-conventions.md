@@ -216,7 +216,7 @@ Each wrapping route's OpenAPI description names the Better Auth call it makes an
 The internal contract has one caller, so it is not versioned. Change it in an order that keeps the running pair
 working: add the new field or route in backend, move web to it, then remove the old one in a later release
 (expand, then contract). Live OpenAPI documentation follows the running routes; no YAML snapshot is committed.
-Commit the regenerated `internal/app.d.ts` in the same pull request as the route (`bun run app-types`). CI checks
-Eden type drift and tests the generated OpenAPI document's route coverage, schemas and response content types.
+`internal/app.d.ts` is generated from the route schemas (`bun run app-types`) before the type checks and tests that
+import it, and is not committed. CI tests the generated OpenAPI document's route coverage, schemas and response content types.
 
 Logs never carry a DID, handle, email, address or token, so a route's log line names its outcome only.

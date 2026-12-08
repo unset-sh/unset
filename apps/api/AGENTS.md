@@ -50,7 +50,7 @@ operation's design even when its model lives in another package.
   on the existing internal listener; do not commit an OpenAPI snapshot. Alex approved runtime documentation
   on 2026-11-27, superseding the YAML requirement in the pinned org-0015/org-0017 records
   ([org-0024](https://github.com/unset-sh/agent-kit/blob/main/skills/org-decisions/records/org-0024-runtime-openapi-documentation.md)).
-  Keep the live contract tests and regenerate/commit `internal/app.d.ts` with route changes. Web imports only
+  Keep the live contract tests; `internal/app.d.ts` is generated and not committed. Web imports only
   `@unset-sh/api/app`, the package's sole type-only export, and never loads server code.
 - OpenAPI/Scalar work protects the internal listener and authentication data. Preserve the pinned Scalar
   bundle and separately review hosted/CDN/proxy access. Do not add a second hand-maintained specification.
@@ -110,8 +110,8 @@ operation's design even when its model lives in another package.
 From `apps/api`, with root dependencies installed:
 
 ```sh
-bun run check                         # types, boundaries, auth/schema drift, live contract tests and Eden drift
-bun run app-types                     # regenerate Eden types
+bun run check                         # generates the Eden types, then types, boundaries, auth/schema drift and live contract tests
+bun run app-types                     # generate Eden types (internal/app.d.ts, not committed)
 bun run db:generate --name <change>    # generate a migration, not apply it
 ```
 

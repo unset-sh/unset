@@ -1,6 +1,6 @@
 // Web reads the server's internal API type from the workspace (`@unset-sh/api/app`, the server's generated
-// apps/api/internal/app.d.ts), so there is no copy to fall behind. The server's own check fails when that
-// file no longer matches its routes, and web's type check fails when a route's problem codes change without
+// apps/api/internal/app.d.ts, generated before web's type check and tests run), so there is no copy to fall behind.
+// Web's type check fails when a route's problem codes change without
 // backend/accounts.ts mapping them. What stays to check here: the type holds for one exact Elysia version, and web's
 // tsconfig points the type's public Elysia imports at web's own copy (Eden's `treaty<App>` takes only an Elysia from the
 // copy it was declared against, and Bun installs one per peer set), so both must be that version.
