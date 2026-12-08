@@ -6,6 +6,7 @@
 // maxGraphemes and maxLength. The lexicon makes the display name optional ("Absent means readers show the
 // handle"), so an emptied name removes the field rather than being refused.
 import { sh } from "@unset-sh/lexicons";
+import { isReservedName } from "../identity/index.ts";
 import type { GeneratedAvatar, StoredBlob } from "./generated-avatar.ts";
 import { isPlainName, isPlainText } from "./member-text.ts";
 
@@ -15,8 +16,8 @@ export const PROFILE_COLLECTION = profile.$nsid;
 
 /** The fields a member edits, each optional in the lexicon, so an empty value removes it. */
 export type ProfileField = "displayName" | "description";
-/** Why one field was refused: text it may not hold, or more than the lexicon allows. */
-export type FieldCode = "text_invalid" | "text_too_long";
+/** Why one field was refused: text it may not hold, more than the lexicon allows, or a name kept for Unset's own. */
+export type FieldCode = "text_invalid" | "text_too_long" | "name_reserved";
 export type FieldRefusal = { readonly field: ProfileField; readonly code: FieldCode };
 
 /** An edit: the fields it changes, already checked. A field left out keeps what the record holds. */
@@ -48,15 +49,21 @@ export function parseField(
   return { ok: true, value };
 }
 
-/** An edit from untrusted input; the first field that fails is named, in the lexicon's order. */
-export function parseEdit(raw: {
-  readonly [F in ProfileField]?: unknown;
-}): { ok: true; edit: ProfileEdit } | ({ ok: false } & FieldRefusal) {
+/**
+ * An edit from untrusted input; the first field that fails is named, in the lexicon's order. Only an official
+ * account may take a reserved display name.
+ */
+export function parseEdit(
+  raw: { readonly [F in ProfileField]?: unknown },
+  official = false,
+): { ok: true; edit: ProfileEdit } | ({ ok: false } & FieldRefusal) {
   const edit: { [F in ProfileField]?: string } = {};
   for (const field of ["displayName", "description"] as const) {
     if (raw[field] === undefined) continue;
     const parsed = parseField(field, raw[field]);
     if (!parsed.ok) return { ok: false, field, code: parsed.code };
+    if (field === "displayName" && !official && isReservedName(parsed.value))
+      return { ok: false, field, code: "name_reserved" };
     edit[field] = parsed.value;
   }
   return { ok: true, edit };

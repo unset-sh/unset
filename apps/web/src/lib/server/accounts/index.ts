@@ -650,10 +650,14 @@ export type Accounts = {
     deadline: AbortSignal,
     path: string,
   ): Promise<{ ok: true; bytes: ArrayBuffer; contentType: string } | Refusal>;
-  /** Up to 24 members whose handle or name holds `query`; null lists the latest profile edits. */
+  /**
+   * Up to 24 members whose handle or name holds `query`; null lists the latest profile edits. A visitor passes no
+   * token. `next` is the page after `page`, while there is one.
+   */
   searchPeople(
-    token: string,
+    token: string | undefined,
     deadline: AbortSignal,
     query: string | null,
-  ): Promise<{ ok: true; results: Person[] } | Refusal>;
+    page: number,
+  ): Promise<{ ok: true; results: Person[]; next: number | null } | Refusal>;
 };

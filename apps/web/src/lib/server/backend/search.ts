@@ -15,7 +15,6 @@ const SEARCH = {
   failed: "search.unavailable",
 } as const satisfies Record<SearchCodes, ErrorCode>;
 const PEOPLE = {
-  no_session: "login.session_ended",
   search_unavailable: "people.unavailable",
   invalid_request: "http.bad_request",
   failed: "people.unavailable",
@@ -67,14 +66,17 @@ export function createSearch(client: BackendClient): Pick<Accounts, SearchMethod
         return { ok: true, bytes: result.data, contentType };
       }),
 
-    searchPeople: (token, deadline, query) =>
+    searchPeople: (token, deadline, query, page) =>
       call(async () => {
-        const result = await api.search.people.get({
-          query: query === null ? {} : { q: query },
-          ...as(token, deadline),
-        });
+        const asked = { ...(query === null ? {} : { q: query }), ...(page > 1 ? { cursor: String(page) } : {}) };
+        const result = await api.search.people.get(
+          token === undefined
+            ? { query: asked, fetch: { signal: deadline } }
+            : { query: asked, ...as(token, deadline) },
+        );
         if (result.error) return mapped(result.error, PEOPLE);
-        return { ok: true, results: result.data.data };
+        const { data, cursor } = result.data;
+        return { ok: true, results: data, next: cursor === undefined ? null : Number(cursor) };
       }),
   };
 }
