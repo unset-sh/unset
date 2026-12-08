@@ -7,13 +7,13 @@ import { config } from "#lib/server/runtime.ts";
 import { homeSeo } from "#lib/server/seo.ts";
 import { putCookie } from "#lib/server/sign-in/cookies.ts";
 import { single } from "#lib/server/sign-in/sign-in.ts";
-import { isTheme } from "#lib/theme.ts";
+import { isTheme, themeOr } from "#lib/theme.ts";
 
 export const load: PageServerLoad = ({ locals, cookies }) => {
   const seo = homeSeo(config);
   locals.searchVisible = seo.indexable;
   const theme = cookies.get("__Host-theme");
-  return { seo, theme: isTheme(theme) ? theme : "dark", signedIn: locals.member !== undefined };
+  return { seo, theme: themeOr(theme), signedIn: locals.member !== undefined };
 };
 
 export const actions: Actions = {

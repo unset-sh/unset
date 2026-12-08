@@ -280,13 +280,13 @@ describe("the app shell", () => {
       /<html [^>]*data-theme="(\w+)"/.exec(body)?.[1],
       /color-scheme" content="([\w ]+)"/.exec(body)?.[1],
     ];
-    expect(themeOf((await call("/home")).body)).toEqual(["dark", "dark"]);
+    expect(themeOf((await call("/home")).body)).toEqual(["system", "light dark"]);
     expect(themeOf((await call("/home", { headers: light })).body)).toEqual(["light", "light"]);
     const system = { cookie: "__Host-theme=system" };
     expect(themeOf((await call("/home", { headers: system })).body)).toEqual(["system", "light dark"]);
     // Only the two values count, and two cookies mean no choice.
     for (const cookie of ["__Host-theme=blue", '__Host-theme="><script>', "__Host-theme=light; __Host-theme=dark"])
-      expect(themeOf((await call("/home", { headers: { cookie } })).body), cookie).toEqual(["dark", "dark"]);
+      expect(themeOf((await call("/home", { headers: { cookie } })).body), cookie).toEqual(["system", "light dark"]);
     // A page that wears it differs per browser, so no cache keeps it.
     expect((await call("/home", { headers: light })).headers["cache-control"]).toBe("private, no-store");
   });
