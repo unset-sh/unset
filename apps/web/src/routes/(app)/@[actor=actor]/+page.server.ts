@@ -26,6 +26,7 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals, de
       const community = await services().accounts.community(actor, locals.deadline);
       if (community.ok)
         redirect(302, resolve("/(app)/communities/[actor=actor]", { actor: community.community.handle }));
+      if (community.code !== "http.not_found") error(503, "service.unavailable");
       setHeaders({ "cache-control": "no-cache" });
       error(404, "http.not_found");
     }
