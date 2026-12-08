@@ -5,6 +5,7 @@
 // headers built from the origin here. This file is the web's only CSP source: server.ts sends STATIC_CSP on every
 // response, and the hook replaces it on a page with its group's.
 import type { PageGroup } from "./policy.ts";
+import { STYLE_ATTR_HASHES } from "./style-attr-hashes.ts";
 
 const LOCKED = "form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
 /** The policy of anything that is not a page: build files, fonts, refusals sent before the hook (server.ts). */
@@ -13,9 +14,10 @@ export const STATIC_CSP = "default-src 'none'; frame-ancestors 'none'";
 /** The header for the groups that run no script, by group. `app` is SvelteKit's own; this is its fallback. */
 export function zeroScriptCsp(origin: string): Readonly<Record<PageGroup, string>> {
   const build = `${origin}/_app/`;
-  // The shell on a public page (a 404, a refusal) shows a member's avatar from /avatars/.
+  const styleAttr = ["'unsafe-hashes'", ...STYLE_ATTR_HASHES.map((hash) => `'${hash}'`)].join(" ");
+  // The shell on a public page (a 404, a refusal) shows a member's avatar from /avatars/ and the palette's fixed styles.
   return Object.freeze({
-    public: `default-src 'none'; img-src ${build} ${origin}/avatars/; style-src ${build}; font-src ${build}; ${LOCKED}; object-src 'none'; manifest-src 'self'`,
+    public: `default-src 'none'; img-src ${build} ${origin}/avatars/; style-src ${build}; style-src-attr ${styleAttr}; font-src ${build}; ${LOCKED}; object-src 'none'; manifest-src 'self'`,
     static: STATIC_CSP,
     app: STATIC_CSP,
   });
