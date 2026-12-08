@@ -9,7 +9,9 @@ import { changeGate, confirmationState, createConfirmations, labelled } from "./
 
 const TOTP = "123456";
 
-function world(options: { email?: string; app?: "proven" | "started"; signedInS?: number; passkeys?: number } = {}) {
+function world(
+  options: { mail?: "failed"; email?: string; app?: "proven" | "started"; signedInS?: number; passkeys?: number } = {},
+) {
   const kept = new Map<string, { value: string; expiresAt: Date }>();
   const user: Record<string, unknown> = { id: "u1" };
   if (options.email) Object.assign(user, { securityEmail: options.email, securityEmailVerifiedAt: new Date() });
@@ -29,11 +31,20 @@ function world(options: { email?: string; app?: "proven" | "started"; signedInS?
       adapter: {
         findOne: () => (options.app ? { id: "t1", verified: options.app === "proven" } : null),
         count: () => options.passkeys ?? 0,
+        deleteMany: ({ where }: { where: { field: string; value: unknown }[] }) => {
+          const id = where.find((w) => w.field === "identifier")?.value as string;
+          if ((kept.get(id)?.expiresAt.getTime() ?? Infinity) < Date.now()) kept.delete(id);
+        },
       },
       internalAdapter: {
         findVerificationValue: (key: string) => kept.get(key) ?? null,
         createVerificationValue: (row: { identifier: string; value: string; expiresAt: Date }) =>
           void kept.set(row.identifier, row),
+        reserveVerificationValue: (row: { identifier: string; value: string; expiresAt: Date }) => {
+          if (kept.has(row.identifier)) return false; // as the table: an expired row still holds its id
+          kept.set(row.identifier, row);
+          return true;
+        },
         consumeVerificationValue: (key: string) => {
           const row = kept.get(key) ?? null;
           kept.delete(key);
@@ -67,6 +78,7 @@ function world(options: { email?: string; app?: "proven" | "started"; signedInS?
   const confirmations = createConfirmations(
     auth,
     async (mail) => {
+      if (options.mail) return options.mail;
       sent.push(mail);
       return "sent";
     },
@@ -159,6 +171,13 @@ describe("confirming by email", () => {
     expect([...spent.values()]).toEqual([1]);
   });
 
+  test("a send that fails is not counted against the day, yet the minute's wait stays", async () => {
+    const down = world({ email: "me@example.com", mail: "failed" });
+    expect(await down.confirmations.sendCode(h)).toBe("mail_failed");
+    for (let i = 0; i < 6; i++) expect(await down.confirmations.sendCode(h)).toBe("too_soon");
+    expect([...down.spent.values()]).toEqual([0]);
+  });
+
   test("no proven address: nothing is sent", async () => {
     const { confirmations, sent } = world();
     expect(await confirmations.sendCode(h)).toBe("method_missing");
@@ -182,6 +201,27 @@ describe("confirming with an authenticator app", () => {
     kept.delete(stepUpKey("s1"));
     expect(await confirmations.confirm(h, { method: "authenticator", code: TOTP })).toBe("code_refused");
     expect(kept.has(stepUpKey("s1"))).toBe(false);
+  });
+
+  test("one code sent twice at the same instant confirms once", async () => {
+    const { confirmations } = world({ app: "proven" });
+    const both = await Promise.all([1, 2].map(() => confirmations.confirm(h, { method: "authenticator", code: TOTP })));
+    expect(both.sort()).toEqual(["code_refused", "ok"]);
+  });
+
+  test("a code used earlier and expired confirms again", async () => {
+    const { confirmations, kept } = world({ app: "proven" });
+    expect(await confirmations.confirm(h, { method: "authenticator", code: TOTP })).toBe("ok");
+    kept.delete(stepUpKey("s1"));
+    for (const row of kept.values()) row.expiresAt = new Date(Date.now() - 1000);
+    expect(await confirmations.confirm(h, { method: "authenticator", code: TOTP })).toBe("ok");
+  });
+
+  test("the code that finishes enrolment cannot confirm right after", async () => {
+    const { confirmations, kept } = world({ app: "started", signedInS: 1 });
+    expect(await confirmations.finishAuthenticator(h, TOTP)).toBe("ok");
+    expect(await confirmations.finishAuthenticator(h, TOTP)).toBe("code_refused");
+    expect(kept.size).toBe(1);
   });
 
   test("a backup code used up by a confirmation at the same moment is a wrong try, not an error", async () => {
