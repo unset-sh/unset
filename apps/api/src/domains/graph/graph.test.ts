@@ -169,19 +169,38 @@ describe("follows", () => {
     expect([...list(B, "sh.unset.space.followers")]).toEqual([A]);
   });
 
-  test("a member who blocked someone cannot be followed by them", async () => {
-    const { graph, list } = world();
+  test("a member who blocked someone is not followed by them, though the follow looks made, until the unblock", async () => {
+    const { graph, list, told } = world();
     await graph.block(B, A);
-    expect(await graph.ask(A, B, "follow")).toEqual({ ok: false, failure: "blocked" });
+    expect(await graph.ask(A, B, "follow")).toEqual({ ok: true, value: "accepted" });
+    expect(await graph.side(A, B, "follow")).toEqual({ ok: true, value: "accepted" });
     expect([...list(B, "sh.unset.space.followers")]).toEqual([]);
+    expect(told).toEqual([]);
+    await graph.unblock(B, A);
+    expect([...list(B, "sh.unset.space.followers")]).toEqual([A]);
+    expect(told).toEqual([`new_follower ${A} -> ${B}`]);
   });
 
-  test("a member who blocked someone gets no friend request from them", async () => {
-    const { graph } = world();
+  test("a friend request to a member who blocked the asker looks sent, and reaches them on the unblock", async () => {
+    const { graph, told } = world();
     await graph.block(B, A);
-    expect(await graph.ask(A, B, "friend")).toEqual({ ok: false, failure: "blocked" });
-    await graph.unblock(B, A);
+    expect(await graph.ask(A, B, "friend")).toEqual({ ok: true, value: "pending" });
+    expect(await graph.ask(A, B, "friend")).toEqual({ ok: true, value: "pending" });
     expect(await graph.inbox(B)).toMatchObject({ ok: true, value: { requests: [] } });
+    expect(told).toEqual([]);
+    await graph.unblock(B, A);
+    const inbox = await graph.inbox(B);
+    expect(inbox.ok && inbox.value.requests.length).toBe(1);
+    expect(told).toEqual([`friend_request ${A} -> ${B}`]);
+    expect(await graph.answer(B, A, "friend", true)).toEqual({ ok: true, value: undefined });
+  });
+
+  test("an unblock with nothing asked while blocked adds no one", async () => {
+    const { graph, list, told } = world();
+    await graph.block(B, A);
+    await graph.unblock(B, A);
+    expect([...list(B, "sh.unset.space.followers")]).toEqual([]);
+    expect(told).toEqual([]);
   });
 });
 
