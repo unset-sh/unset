@@ -17,7 +17,15 @@ http:
       rule: Host(`ozone.staging.unset.ac`)
       priority: 1000
       service: ozone
+      middlewares: [ozone-headers]
       tls: {}
+  middlewares:
+    # The console's takedowns and label changes must not be framed; Ozone sends no security headers of its own.
+    ozone-headers:
+      headers:
+        frameDeny: true
+        contentTypeNosniff: true
+        stsSeconds: 31536000
   services:
     ozone:
       loadBalancer:
