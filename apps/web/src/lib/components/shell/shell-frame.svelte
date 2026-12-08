@@ -6,9 +6,9 @@
   import { page } from "$app/state";
   import type { ComponentProps, Snippet } from "svelte";
   import ContextMenu from "#lib/components/shell/context-menu.svelte";
+  import SkipLink from "#lib/components/shell/skip-link.svelte";
   import TabRow from "#lib/components/shell/tab-row.svelte";
   import TopBar from "#lib/components/shell/top-bar.svelte";
-  import { SHELL_TEXT as T } from "#lib/shell/nav.ts";
 
   let {
     shell,
@@ -21,11 +21,7 @@
   }: ComponentProps<typeof TopBar> & { children: Snippet } = $props();
 </script>
 
-<a
-  href="#main"
-  class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2"
-  >{T.skip}</a
->
+<SkipLink />
 
 <ContextMenu>
   <div class="flex min-h-svh flex-col">

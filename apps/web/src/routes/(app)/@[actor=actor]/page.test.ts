@@ -31,3 +31,11 @@ test("a failed follow goes into the one status line that is always there", () =>
   expect(before).toEqual([""]);
   expect(after).toEqual(["The service is unavailable."]);
 });
+
+test("a follow just made shows as Following though the relationship read has not caught up", () => {
+  const { body } = render(Page, {
+    props: { data, form: { kind: "follow", state: "accepted", actor: "ada.example.com" } } as unknown as Props,
+  });
+  expect(body).toContain("Following Ada. Unfollow");
+  expect(render(Page, { props: { data, form: null } as unknown as Props }).body).toContain("Follow Ada");
+});

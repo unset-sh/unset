@@ -1,5 +1,5 @@
 // Two members asking, answering and ending, over an in-memory stand-in for their private spaces, inboxes and lists.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setSystemTime, test } from "bun:test";
 import { fromJson, sh } from "@unset-sh/lexicons";
 import type { Did } from "../identity/index.ts";
 import { CHOSEN_LIMIT, createGraph, type GraphPorts } from "./graph.ts";
@@ -174,6 +174,14 @@ describe("follows", () => {
     await graph.block(B, A);
     expect(await graph.ask(A, B, "follow")).toEqual({ ok: false, failure: "blocked" });
     expect([...list(B, "sh.unset.space.followers")]).toEqual([]);
+  });
+
+  test("a member who blocked someone gets no friend request from them", async () => {
+    const { graph } = world();
+    await graph.block(B, A);
+    expect(await graph.ask(A, B, "friend")).toEqual({ ok: false, failure: "blocked" });
+    await graph.unblock(B, A);
+    expect(await graph.inbox(B)).toMatchObject({ ok: true, value: { requests: [] } });
   });
 });
 
@@ -873,5 +881,131 @@ describe("portable friendship lifecycle", () => {
     await graph.sync(A, B);
     expect(await graph.side(A, B, "friend")).toEqual({ ok: true, value: "none" });
     expect([...list(A, "sh.unset.space.friends")]).toEqual([]);
+  });
+});
+
+describe("reading the inbox from other people's hosts", () => {
+  /** B's graph with a per-member lock, and a reader whose reads wait for `release`. */
+  function slowWorld() {
+    const w = world();
+    let tail = Promise.resolve();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const ports: GraphPorts = {
+      ...w.ports,
+      serialize: (_did, work) => {
+        const run = tail.then(work);
+        tail = run.then(
+          () => undefined,
+          () => undefined,
+        );
+        return run;
+      },
+      reader: { ...w.ports.reader, read: async (...args) => (await gate, w.ports.reader.read(...args)) },
+    };
+    return { ...w, graph: createGraph(ports), release, ports };
+  }
+
+  test("a slow host does not hold the member's lock: a block goes through while the inbox waits", async () => {
+    const { graph, release } = slowWorld();
+    await graph.ask(A, B, "friend");
+    const reading = graph.inbox(B);
+    const blocked = await Promise.race([graph.block(B, C), Bun.sleep(300).then(() => "stuck")]);
+    expect(blocked).toEqual({ ok: true, value: undefined });
+    release();
+    await reading;
+  });
+
+  test("a writer's host that fails costs that writer's reads, not the inbox", async () => {
+    const w = world();
+    await w.graph.ask(A, B, "friend");
+    const graph = createGraph({
+      ...w.ports,
+      reader: {
+        ...w.ports.reader,
+        read: () => Promise.reject(new Error("tarpit")),
+        list: () => Promise.reject(new Error("tarpit")),
+      },
+    });
+    expect(await graph.inbox(B)).toEqual({ ok: true, value: { requests: [], notices: [] } });
+  });
+
+  test("past the time budget no further writers are read", async () => {
+    const w = world();
+    const writers = Array.from({ length: 24 }, (_, i) => `did:plc:${String(i).padStart(24, "a")}` as Did);
+    let reads = 0;
+    const graph = createGraph({
+      ...w.ports,
+      reader: {
+        ...w.ports.reader,
+        writers: async () => ({ ok: true, repos: writers }),
+        read: async () => {
+          reads++;
+          setSystemTime(Date.now() + 60_000);
+          return { ok: false, reason: "not_found" };
+        },
+      },
+    });
+    try {
+      expect((await graph.inbox(B)).ok).toBe(true);
+    } finally {
+      setSystemTime();
+    }
+    expect(reads).toBe(16);
+  });
+
+  test("slow writers listed first do not keep the others unread across loads", async () => {
+    const w = world();
+    const writers = Array.from({ length: 40 }, (_, i) => `did:plc:${String(i).padStart(24, "a")}` as Did);
+    const seen = new Set<Did>();
+    const graph = createGraph({
+      ...w.ports,
+      reader: {
+        ...w.ports.reader,
+        writers: async () => ({ ok: true, repos: writers }),
+        read: async (_viewer, _space, repo) => {
+          seen.add(repo);
+          if (writers.indexOf(repo) < 8) setSystemTime(Date.now() + 60_000);
+          return { ok: false, reason: "not_found" };
+        },
+      },
+    });
+    try {
+      for (let load = 0; load < 100; load++) {
+        setSystemTime();
+        await graph.inbox(B);
+      }
+    } finally {
+      setSystemTime();
+    }
+    expect(seen.size).toBe(40);
+  });
+
+  test("reconcile reads every writer however long it takes, and a failing read fails it", async () => {
+    const w = world();
+    const writers = Array.from({ length: 24 }, (_, i) => `did:plc:${String(i).padStart(24, "a")}` as Did);
+    let reads = 0;
+    let broken = false;
+    const graph = createGraph({
+      ...w.ports,
+      reader: {
+        ...w.ports.reader,
+        writers: async () => ({ ok: true, repos: writers }),
+        read: async () => {
+          reads++;
+          if (broken) throw new Error("tarpit");
+          setSystemTime(Date.now() + 60_000);
+          return { ok: false, reason: "not_found" };
+        },
+      },
+    });
+    try {
+      expect((await graph.reconcile(B)).ok).toBe(true);
+      expect(reads).toBe(48);
+      broken = true;
+      expect(await graph.reconcile(B)).toEqual({ ok: false, failure: "failed" });
+    } finally {
+      setSystemTime();
+    }
   });
 });

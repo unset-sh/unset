@@ -1,6 +1,6 @@
 // The space reader's own rules. The read itself was proven against the local PDS (2026-12-02): a member of a member
 // space reads its record, a non-member is refused, the owner reads it.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { P256Keypair } from "@atproto/crypto";
 import type { Did } from "../../domains/identity/index.ts";
 import { createSpaceReader, spaceAuthority } from "./space-reader.ts";
@@ -156,5 +156,57 @@ describe("an inbox writer's records", () => {
       ok: false,
       reason: "unavailable",
     });
+  });
+});
+
+describe("a scan of many pages", () => {
+  async function listing() {
+    const key = (await P256Keypair.create()).did().replace("did:key:", "");
+    const count = { pages: 0, delegations: 0 };
+    const reader = createSpaceReader({
+      pdsCall: (async () => {
+        count.delegations += 1;
+        await Bun.sleep(5);
+        return { kind: "ok", value: "delegation" };
+      }) as never,
+      fetch: async (input) => {
+        const url = new URL(input instanceof Request ? input.url : String(input));
+        if (url.host === "plc.test")
+          return Response.json({
+            "@context": ["https://www.w3.org/ns/did/v1"],
+            id: DID,
+            verificationMethod: [
+              { id: `${DID}#atproto_kem`, type: "Multikey", controller: DID, publicKeyMultibase: key },
+            ],
+            service: [{ id: "#atproto_pds", type: "AtprotoPersonalDataServer", serviceEndpoint: "https://pds.test" }],
+          });
+        if (url.pathname.endsWith("authorizeSpaceSync")) return Response.json({ credential: "credential" });
+        count.pages += 1;
+        return Response.json({ records: [], cursor: count.pages < 3 ? `c${count.pages}` : undefined });
+      },
+      plcUrl: new URL("https://plc.test"),
+    });
+    const space = `at:space/${DID}/sh.unset.space.inbox/self`;
+    return { count, list: () => reader.list(DID as Did, space, DID as Did, "sh.unset.graph.notice") };
+  }
+
+  test("every page of one list shares one deadline", async () => {
+    const { count, list } = await listing();
+    expect((await list()).ok).toBe(true);
+    expect(count.pages).toBe(3);
+    const timeout = spyOn(AbortSignal, "timeout").mockReturnValue(AbortSignal.abort());
+    try {
+      // A list past its shared deadline answers unavailable, like any host that cannot answer.
+      expect(await list()).toEqual({ ok: false, reason: "unavailable" });
+    } finally {
+      timeout.mockRestore();
+    }
+  });
+
+  test("reads started together ask for one credential", async () => {
+    const { count, list } = await listing();
+    const all = await Promise.all([list(), list(), list()]);
+    expect(all.every((read) => read.ok)).toBe(true);
+    expect(count.delegations).toBe(1);
   });
 });

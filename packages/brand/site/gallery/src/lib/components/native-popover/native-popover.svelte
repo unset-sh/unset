@@ -17,6 +17,20 @@
 		children,
 		...restProps
 	}: HTMLAttributes<HTMLElement> & { id: string; ref?: HTMLElement | null; children: Snippet } = $props();
+
+	const TABBABLE = 'a[href], button:not(:disabled), input:not([type="hidden"]):not(:disabled), [tabindex]:not([tabindex="-1"])';
+
+	// Escape closes from anywhere inside, and Tab past either end closes too, so focus goes back to the button and carries on
+	// from it; a popover leaves focus where it is otherwise, with the panel still open behind it.
+	function keep(event: KeyboardEvent) {
+		if (event.key === "Escape") return ref?.hidePopover();
+		if (event.key !== "Tab" || ref === null) return;
+		const tabbable = ref.querySelectorAll(TABBABLE);
+		if (event.target !== tabbable[event.shiftKey ? 0 : tabbable.length - 1]) return;
+		ref.hidePopover();
+		// Shift+Tab stops on the button focus went back to instead of skipping past it.
+		if (event.shiftKey) event.preventDefault();
+	}
 </script>
 
 <section
@@ -29,6 +43,7 @@
 		className
 	)}
 	{...restProps}
+	onkeydown={keep}
 >
 	{@render children()}
 </section>

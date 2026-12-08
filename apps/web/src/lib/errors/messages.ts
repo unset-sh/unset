@@ -67,7 +67,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   // Nothing was saved (server PUT /me/discoverability records the page's level before it saves).
   "discoverability.unavailable": "Your Search and AI choices could not be read or saved right now. Try again.",
   "graph.inbox_missing": "This member can't take requests yet. They will once they next open unset.",
-  "graph.blocked": "You can't follow this member.",
+  "graph.blocked": "You can't follow this member or ask to be friends.",
   "graph.requests_closed": "This member isn't taking friend requests from you.",
   "graph.chosen_full": "You've chosen as many people as you can. Take someone off to add another.",
   "graph.unavailable": "That could not be done right now. Try again.",

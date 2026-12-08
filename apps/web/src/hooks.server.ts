@@ -10,7 +10,7 @@ import { randomUUID } from "node:crypto";
 import { isRedirect, type RequestEvent, redirect } from "@sveltejs/kit";
 import type { Handle, HandleServerError, ServerInit } from "@sveltejs/kit/hooks";
 import { building, dev } from "$app/env";
-import { AppError, ERROR_CODES } from "#lib/errors/index.ts";
+import { AppError, ERROR_CODES, messageForString, messageOf } from "#lib/errors/index.ts";
 import { services, startServices } from "#lib/server/compose.ts";
 import {
   framedBySelf,
@@ -342,14 +342,15 @@ const kitPolicy = (kit: string): string =>
     : narrowed(kit, config.PUBLIC_ORIGIN, config.CHAT_ORIGIN);
 
 /**
- * An error a route did not answer itself. SvelteKit's own (a 404, a bad request) is shown by its code with nothing
- * logged; anything else is logged by code and class only, and routes/+error.svelte shows its text and the request id, never
- * the message (kit 3.2.0 types: CaughtError's `kind`).
+ * An error a route did not answer itself, as the text a page shows: kit's static error page (a +server route's
+ * refusal) prints the message as given, so it is the catalog text, never the code. SvelteKit's own (a 404, a bad
+ * request) is shown with nothing logged; anything else is logged by code and class only, and routes/+error.svelte
+ * shows the text and the request id (kit 3.2.0 types: CaughtError's `kind`).
  */
 export const handleError: HandleServerError = (caught) => {
   if (caught.kind === "framework" || caught.kind === "validation")
-    return { message: caught.error.status === 404 ? "http.not_found" : "http.bad_request" };
-  if (caught.kind === "app") return caught.error;
+    return { message: messageOf(caught.error.status === 404 ? "http.not_found" : "http.bad_request") };
+  if (caught.kind === "app") return { ...caught.error, message: messageForString(caught.error.message) };
   services().log.logError(caught.error);
-  return { message: "internal.error", reqId: caught.event.locals.reqId };
+  return { message: messageOf("internal.error"), reqId: caught.event.locals.reqId };
 };

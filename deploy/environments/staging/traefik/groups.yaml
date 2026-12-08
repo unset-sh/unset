@@ -9,18 +9,21 @@ http:
       entryPoints: [pdssecure]
       rule: Host(`groups.staging.unset.ac`) && (PathPrefix(`/xrpc/`) || PathPrefix(`/oauth/`) || PathPrefix(`/.well-known/`) || PathPrefix(`/img/`))
       priority: 1000
+      middlewares: [pds-headers]
       service: group-host
       tls: {}
     group-host-console:
       entryPoints: [pdssecure]
       rule: Host(`groups.staging.unset.ac`)
       priority: 999
+      middlewares: [pds-headers]
       service: group-host-console
       tls: {}
     # Community handles (*.c.staging.unset.name); the PDS router's one-label pattern never matches two labels.
     group-handles:
       entryPoints: [pdssecure]
       rule: HostRegexp(`^[a-z0-9-]+\.c\.staging\.unset\.name$`)
+      middlewares: [pds-headers]
       service: group-host
       tls:
         certResolver: letsencrypt
