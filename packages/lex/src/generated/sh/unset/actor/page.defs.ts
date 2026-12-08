@@ -10,7 +10,7 @@ type $nsid = typeof $nsid
 
 export { $nsid }
 
-/** One page of an account on unset.sh: the cards it shows, in order, under the account's profile (sh.unset.actor.profile). The page under the record key self is the account's main page, shown at its profile's address. An account may hold other pages under other keys; readers show none of them until they know where it goes, except in a community (an account with sh.unset.community.declaration), where every page is one of its pages: self is its Overview, the others its named pages, in the order of `position`. A community's page in its repo is public; one in its member space (sh.unset.space.community) is for members. Deleting self leaves the profile shown to everyone, with no cards. */
+/** One page of an account on unset.sh: the cards it shows, in order, under the account's profile (sh.unset.actor.profile). The page under the record key self is the account's main page, shown at its profile's address. An account may hold other pages under other keys; readers show none of them until they know where it goes, except in a community (an Atmosphere Group, org.atgrp.*), where every page is one of its pages: self is its Overview, the others its named pages, in the order of `position`. A community's page in its repo is public; one in a space the group keeps for members is for members. Deleting self leaves the profile shown to everyone, with no cards. */
 type Main = {
   $type: 'sh.unset.actor.page'
 
@@ -50,7 +50,7 @@ type Main = {
 
 export type { Main }
 
-/** One page of an account on unset.sh: the cards it shows, in order, under the account's profile (sh.unset.actor.profile). The page under the record key self is the account's main page, shown at its profile's address. An account may hold other pages under other keys; readers show none of them until they know where it goes, except in a community (an account with sh.unset.community.declaration), where every page is one of its pages: self is its Overview, the others its named pages, in the order of `position`. A community's page in its repo is public; one in its member space (sh.unset.space.community) is for members. Deleting self leaves the profile shown to everyone, with no cards. */
+/** One page of an account on unset.sh: the cards it shows, in order, under the account's profile (sh.unset.actor.profile). The page under the record key self is the account's main page, shown at its profile's address. An account may hold other pages under other keys; readers show none of them until they know where it goes, except in a community (an Atmosphere Group, org.atgrp.*), where every page is one of its pages: self is its Overview, the others its named pages, in the order of `position`. A community's page in its repo is public; one in a space the group keeps for members is for members. Deleting self leaves the profile shown to everyone, with no cards. */
 const main = /*#__PURE__*/ l.record<'any', Main>(
   'any',
   $nsid,
