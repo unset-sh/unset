@@ -188,8 +188,6 @@ services:
     extends:
       service: api
     command: ["src/plugin-worker.ts"]
-    environment:
-      UNSET_SERVICE: plugin-worker
     networks: !override [data, plugins, plugin-store]
     mem_limit: 256m
     # The image's probe asks the API's /health, which this process does not serve.
