@@ -287,6 +287,7 @@ const profiles = createProfiles({
     return verdict.status === "verified" ? verdict.handle : undefined;
   },
   now: () => new Date().toISOString(),
+  official: (did) => config.OFFICIAL_ACCOUNTS.includes(did),
   // The generated avatar a first save adds. A failure saves the edit without it; the line names the reason, no member.
   avatar: {
     draw: drawAvatar,
@@ -922,6 +923,7 @@ serve(
         : createAccountReports(pdsCall, config.MODERATION_SERVICE_DID as Did, log),
     found: foundCommunity,
     communities: communityDirectory,
+    official: (did: Did) => config.OFFICIAL_ACCOUNTS.includes(did),
     chat,
     plugins,
     authorizer,

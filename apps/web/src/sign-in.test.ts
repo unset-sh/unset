@@ -239,8 +239,8 @@ function answer(method: string, path: string, token: string | undefined, body: R
   if (method === "GET" && path === "/me/inbox") {
     return state.notificationsMissing ? problem(404, "not_found") : json(200, { requests: [], notices: [] });
   }
-  if (method === "GET" && /^\/users\/did:[^/]+\/relationship$/.test(path)) {
-    return json(200, { follow: "none", friend: "none" });
+  if (method === "GET" && /^\/users\/did(?::|%3A)[^/]+\/relationship$/.test(path)) {
+    return json(200, { follow: "none", friend: "none", blocked: false, muted: false });
   }
   if (method === "GET" && path === "/me/page") return json(200, { visibility: state.visibility });
   const preferences = () => ({
@@ -1843,6 +1843,23 @@ describe("chat", () => {
     const own = (await (await signedIn()).call("/@alice.example.com")).body;
     expect(own).toContain("This page is private for now");
     expect(own).toMatch(/href="[^"]*settings\/privacy">Choose who sees your page</);
+  });
+
+  test("the_safety_menu_mutes_blocks_and_reports_with_no_script", async () => {
+    const browser = await signedIn();
+    const menu = (await browser.call(`/@${OTHER}`)).body;
+    expect(menu).toMatch(/popovertarget="[^"]+"/);
+    expect(menu).toContain('action="?/mute"');
+    expect(menu).toContain("?confirm=block");
+    expect(menu).toContain("?confirm=report");
+    expect(menu).not.toContain("Send report");
+    expect((await browser.call(`/@${OTHER}?confirm=block`)).body).toContain(`Block`);
+    const reportForm = (await browser.call(`/@${OTHER}?confirm=report`)).body;
+    expect(reportForm).toContain('action="?/report"');
+    expect(reportForm).toContain("Send report");
+    const refused = await browser.call(`/@${OTHER}?/report`, { form: new URLSearchParams([["did", OTHER]]) });
+    expect(refused.body).toContain("Choose what is wrong.");
+    expect(refused.body).toContain("Send report");
   });
 
   test("no_ticket_reaches_a_log_line", () => {

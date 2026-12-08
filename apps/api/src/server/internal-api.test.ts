@@ -671,6 +671,19 @@ describe("founding a community", () => {
     }
   });
 
+  test("a reserved handle or name never reaches the host, unless an official account founds it", async () => {
+    const founded = async () => ({ ok: true as const, did: GROUP, handle: "unset-help.c.unset.test" });
+    const app = internalApi(testDeps({ sessions: signedIn, authorizer: allowed, found: founded }));
+    const taken = await post(app, { name: "unset-help", displayName: "Riders" });
+    expect([taken.status, ((await problemOf(taken)) as { code: string }).code]).toEqual([409, "handle_taken"]);
+    const named = await post(app, { name: "riders", displayName: "Unset Support" });
+    expect([named.status, ((await problemOf(named)) as { code: string }).code]).toEqual([400, "name_reserved"]);
+    const official = internalApi(
+      testDeps({ sessions: signedIn, authorizer: allowed, found: founded, official: (did) => did === ME }),
+    );
+    expect((await post(official, { name: "unset-help", displayName: "Unset Support" })).status).toBe(201);
+  });
+
   test("without a group host nothing is founded", async () => {
     const app = internalApi(testDeps({ sessions: signedIn, authorizer: allowed, found: undefined }));
     const response = await post(app, { name: "riders", displayName: "Riders" });
@@ -2248,6 +2261,42 @@ describe("a library image", () => {
       [DID, undefined],
     ]);
     expect((await read(app, `/users/alice.example.com/avatar`)).status).toBe(422);
+  });
+
+  test("an_account_unset_does_not_know_is_not_found_and_nothing_is_fetched", async () => {
+    const fetched: string[] = [];
+    const app = (known: () => Promise<boolean>) =>
+      internalApi(
+        testDeps({
+          members: { has: async () => false, known },
+          sessions: { current: async () => null },
+          libraryImages: {
+            read: async (did) => {
+              fetched.push(did);
+              return { ok: true, bytes: FILE };
+            },
+            readAvatar: async (did) => {
+              fetched.push(did);
+              return { ok: true, bytes: FILE };
+            },
+          },
+        }),
+      );
+    for (const path of [`/users/${DID}/images/${RKEY}/${VERSION}`, `/users/${DID}/avatar`]) {
+      const unknown = await read(
+        app(async () => false),
+        path,
+      );
+      expect(unknown.status).toBe(404);
+      expect(await unknown.json()).toMatchObject({ code: "not_found" });
+      const down = await read(
+        app(() => Promise.reject(new Error("down"))),
+        path,
+      );
+      expect(down.status).toBe(503);
+      expect(await down.json()).toMatchObject({ code: "pds_unreachable" });
+    }
+    expect(fetched).toEqual([]);
   });
 });
 

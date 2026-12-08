@@ -129,6 +129,22 @@ describe("the description", () => {
 });
 
 describe("an edit", () => {
+  test("a reserved display name is refused, unless the account is official", () => {
+    expect(parseEdit({ displayName: "Unset Support" })).toEqual({
+      ok: false,
+      field: "displayName",
+      code: "name_reserved",
+    });
+    expect(parseEdit({ displayName: "Unset Support" }, true)).toEqual({
+      ok: true,
+      edit: { displayName: "Unset Support" },
+    });
+    expect(parseEdit({ description: "Ask unset support" })).toEqual({
+      ok: true,
+      edit: { description: "Ask unset support" },
+    });
+  });
+
   test("names the first refused field, and leaves out the fields it does not name", () => {
     expect(parseEdit({ description: "Hi" })).toEqual({ ok: true, edit: { description: "Hi" } });
     expect(parseEdit({ displayName: "a\nb", description: "a\u0000" })).toEqual({
