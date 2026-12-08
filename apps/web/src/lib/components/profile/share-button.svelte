@@ -7,6 +7,11 @@
 
   let { url, name }: { url: string; name: string } = $props();
   let said = $state("");
+  // Sharing is script: without it the button would do nothing.
+  let ready = $state(false);
+  $effect(() => {
+    ready = true;
+  });
 
   async function share() {
     said = "";
@@ -21,5 +26,7 @@
   }
 </script>
 
-<IconButton icon="share" label="Share {name}'s page" variant="ghost" onclick={() => void share()} />
-<span role="status" class="sr-only">{said}</span>
+{#if ready}
+  <IconButton icon="share" label="Share {name}'s page" variant="ghost" onclick={() => void share()} />
+  <span role="status" class="sr-only">{said}</span>
+{/if}
