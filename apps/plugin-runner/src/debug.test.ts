@@ -18,7 +18,7 @@ const runWith = async (debug: boolean) => {
     backend,
     input: {},
     timeoutMs: 5_000,
-    onCall: async () => ({ ok: false, error: "undeclared" }),
+    onCall: () => Promise.resolve({ ok: false, error: "undeclared" }),
   });
   await Bun.sleep(200);
   await runner.close();

@@ -91,7 +91,7 @@ const host :Workerd.Worker = (
 export async function createWorkerdRunner(settings: WorkerdSettings = {}) {
   const binary = settings.binary ?? workerdBinary;
   const debug = settings.debug ?? false;
-  const report = settings.report ?? ((line: string) => console.error(line));
+  const report = settings.report ?? ((line: string) => process.stderr.write(`${line}\n`));
   const dir = await mkdtemp(join(settings.tmp ?? tmpdir(), "unset-workerd-"));
   await chmod(dir, 0o700);
   await copyFile(join(HERE, "host.js"), join(dir, "host.js"));
