@@ -93,7 +93,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
     "You need a way to confirm it's you for this. Add one in Settings, under Security, then try again.",
   "security.code_refused": "That code didn't work. Check it and try again.",
   "security.code_expired": "That code has run out. Send another code, or use the newest one.",
-  "security.locked": "Too many codes didn't work. Wait 15 minutes, then try again.",
+  "security.locked": "Too many codes didn't work. Try again in 15 minutes, or tomorrow if it says this again.",
   "security.busy": "That's a lot of security changes in a short time. Wait a minute, then try again.",
   "security.too_soon": "A code was just sent. Check your email, or ask for a new one in a minute.",
   "security.daily_limit":

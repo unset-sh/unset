@@ -96,7 +96,7 @@ the connector network (`forwardedHeaders.trustedIPs` in `compose.yaml`). Observe
 reaches Traefik from the connector, and without that trust Traefik replaces the forwarded address with the
 connector's, so every visitor would share one bucket. The connector network holds only Traefik and the connector,
 and Docker assigns their addresses, so the whole subnet is trusted rather than one address. If the network is
-recreated with another subnet, update the flag: until then every visitor shares the sign-in bucket.
+recreated with another subnet (create it with `--subnet 172.21.0.0/16`, as the staging README says), update the flag: until then every visitor shares the sign-in bucket.
 
 Not yet observed: two visitors from different addresses getting separate buckets (the 2026-12-07 check had one
 public address), and that a visitor's own `X-Forwarded-For` cannot move the rightmost entry (Pangolin must append

@@ -86,7 +86,7 @@ function world(
   );
   const lastCode = () => /\b([0-9]{6})\b/.exec(sent.at(-1)?.subject ?? "")?.[1] ?? "";
   const state = async () => (await confirmationState(auth, new Headers())).state;
-  return { auth, confirmations, kept, user, sent, lastCode, state, spent };
+  return { auth, confirmations, kept, user, sent, lastCode, state, spent, attempts };
 }
 
 const h = new Headers();
@@ -236,6 +236,26 @@ describe("confirming with an authenticator app", () => {
     for (let i = 0; i < 10; i++)
       expect(await confirmations.confirm(h, { method: "authenticator", code: "000000" })).toBe("code_refused");
     expect(await confirmations.confirm(h, { method: "authenticator", code: TOTP })).toBe("locked");
+  });
+});
+
+describe("the daily cap on wrong codes", () => {
+  test("the 31st wrong code of a day is refused even once the fifteen-minute lockout has lifted", async () => {
+    const { confirmations, attempts } = world({ app: "proven" });
+    for (let i = 0; i < 30; i++) {
+      expect(await confirmations.confirm(h, { method: "authenticator", code: "000000" })).toBe("code_refused");
+      if (i % 9 === 8) await attempts.clear();
+    }
+    await attempts.clear();
+    expect(await confirmations.confirm(h, { method: "authenticator", code: TOTP })).toBe("locked");
+  });
+
+  test("right codes do not use the day up", async () => {
+    const { confirmations, kept } = world({ app: "proven" });
+    for (let i = 0; i < 40; i++) {
+      expect(await confirmations.confirm(h, { method: "authenticator", code: TOTP })).not.toBe("locked");
+      for (const key of kept.keys()) if (key.startsWith("totp-used")) kept.delete(key);
+    }
   });
 });
 

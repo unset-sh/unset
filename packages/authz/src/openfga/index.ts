@@ -8,6 +8,7 @@ import {
 } from "@openfga/sdk";
 import { type Authorizer, type Decision, type Fact, type FactWriter, PLUGIN_OPERATIONS } from "../index.ts";
 import type { Principal, Visibility } from "../index.ts";
+import { loadModel, relationsOf } from "./model.ts";
 
 export type OpenFgaSettings = {
   readonly url: string;
@@ -47,11 +48,15 @@ export const openFgaClient = (s: OpenFgaSettings): OpenFgaClient =>
     baseOptions: { timeout: s.timeoutMs },
   });
 
-/** True when the store answers with the model this client checks against now. Never throws. */
+/**
+ * True when the store answers with the model this client checks against, and it defines the types and relations of
+ * the model shipped with this code (a model is immutable, so a changed model needs a new id). Never throws.
+ */
 export const openFgaReady = async (client: OpenFgaClient): Promise<boolean> => {
   try {
     const { authorization_model } = await client.readAuthorizationModel();
-    return authorization_model !== undefined;
+    if (authorization_model === undefined) return false;
+    return relationsOf(authorization_model).join() === relationsOf(await loadModel()).join();
   } catch {
     return false;
   }

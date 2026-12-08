@@ -40,6 +40,9 @@ export const policies = definePolicies({
     { capacity: 5_000, refillPerSec: 200, scope: "global" },
     { capacity: 200, refillPerSec: 10, scope: "did" },
   ],
+  // Asking one member to be friends, keyed by the pair: after a decline or a withdrawal, one more ask (room for a retry),
+  // then one every 12 hours, so asking again and again never floods them.
+  friendAsk: [{ capacity: 2, refillPerSec: 1 / (12 * 60 * 60), scope: "did" }],
   // Founding a community makes a group and a did:plc on the host, which limits founding per address, and every
   // founding reaches it from unset's one address: 5 at once and 5 a day for one member, so one cannot spend it for all.
   communities: [PAGE_IP, SITE_CEILING, { capacity: 5, refillPerSec: 5 / 86_400, scope: "did" }],
