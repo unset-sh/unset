@@ -60,7 +60,8 @@
   // Search and AI applies to a public page only; the form waits, disabled, while the page is not.
   const searchOpen = $derived(current === "public");
   // A save reloads the page, which leaves focus on the document. Put it on what the save produced
-  // (Svelte attachments, svelte.dev/docs/svelte/@attach).
+  // (Svelte attachments, svelte.dev/docs/svelte/@attach). Without script, each form's action ends in `#result`, so the
+  // browser starts the reader at that message.
   const focus: Attachment<HTMLElement> = (node) => node.focus();
 </script>
 
@@ -77,12 +78,16 @@
     </Card.Header>
     <Card.Content>
       {#if current !== null}
-        <form method="POST" action="?/visibility" id="privacy-form" class="grid gap-4">
+        <form method="POST" action="?/visibility#result" id="privacy-form" class="grid gap-4">
           <AudienceFields {current} lists={data.lists} listsError={data.listsError} />
-          {#if error !== null}<Alert.Root variant="destructive" role="alert"
-              ><Alert.Description>{error}</Alert.Description></Alert.Root
+          {#if error !== null}<Alert.Root
+              id="result"
+              variant="destructive"
+              role="alert"
+              tabindex={-1}
+              {@attach form && "error" in form ? focus : null}><Alert.Description>{error}</Alert.Description></Alert.Root
             >{/if}
-          {#if form && "saved" in form && form.saved}<p role="status">
+          {#if form && "saved" in form && form.saved}<p id="result" role="status" tabindex="-1" {@attach focus}>
               Saved.{#if form.unmoved}
                 {form.unmoved === 1 ? "One card" : `${form.unmoved} cards`} could not be moved yet. Save again to retry.
               {/if}
@@ -120,7 +125,7 @@
                   >{person.name}{#if person.handle && person.name !== person.handle}
                     <span class="text-muted-foreground"> @{person.handle}</span>{/if}</span
                 >
-                <form method="POST" action="?/removeChosen">
+                <form method="POST" action="?/removeChosen#result">
                   <input type="hidden" name="did" value={person.did} />
                   <Button type="submit" variant="ghost" size="sm" aria-label="Remove {person.name}">Remove</Button>
                 </form>
@@ -128,7 +133,7 @@
             {/each}
           </ul>
         {/if}
-        <form method="POST" action="?/addChosen" class="flex flex-wrap items-end gap-2">
+        <form method="POST" action="?/addChosen#result" class="flex flex-wrap items-end gap-2">
           <div class="grid min-w-0 flex-1 gap-1">
             <Label for="chosen-actor">Add someone by handle</Label>
             <Input id="chosen-actor" name="actor" autocomplete="off" placeholder="alex.bsky.social" required />
@@ -137,11 +142,13 @@
         </form>
       {/if}
       {#if form && "chosenError" in form && form.chosenError}
-        <Alert.Root variant="destructive" role="alert"
+        <Alert.Root id="result" variant="destructive" role="alert" tabindex={-1} {@attach focus}
           ><Alert.Description>{form.chosenError}</Alert.Description></Alert.Root
         >
       {/if}
-      {#if form && "chosenSaved" in form && form.chosenSaved}<p role="status">Saved.</p>{/if}
+      {#if form && "chosenSaved" in form && form.chosenSaved}<p id="result" role="status" tabindex="-1" {@attach focus}>
+          Saved.
+        </p>{/if}
     </Card.Content>
   </Card.Root>
 
@@ -153,7 +160,7 @@
       {#if data.connections === null}
         <p role="status" class="text-muted-foreground text-sm">{data.listsError}</p>
       {:else}
-        <form method="POST" action="?/connections" id="connections-form" class="grid gap-6">
+        <form method="POST" action="?/connections#result" id="connections-form" class="grid gap-6">
           <input type="hidden" name="friendRequestsWas" value={data.connections.friendRequests} />
           <input type="hidden" name="followerCountWas" value={data.connections.followerCount} />
           <fieldset class="m-0 grid gap-3 border-0 p-0">
@@ -179,11 +186,18 @@
             </NativeRadioGroup.Root>
           </fieldset>
           {#if form && "connectionsError" in form && form.connectionsError}
-            <Alert.Root variant="destructive" role="alert"
+            <Alert.Root id="result" variant="destructive" role="alert" tabindex={-1} {@attach focus}
               ><Alert.Description>{form.connectionsError}</Alert.Description></Alert.Root
             >
           {/if}
-          {#if form && "connectionsSaved" in form && form.connectionsSaved}<p role="status">Saved.</p>{/if}
+          {#if form && "connectionsSaved" in form && form.connectionsSaved}<p
+              id="result"
+              role="status"
+              tabindex="-1"
+              {@attach focus}
+            >
+              Saved.
+            </p>{/if}
         </form>
       {/if}
     </Card.Content>
@@ -204,7 +218,7 @@
       {#if data.externalContent === null}
         <p role="status" class="text-muted-foreground text-sm">{data.listsError}</p>
       {:else}
-        <form method="POST" action="?/external" id="external-form" class="grid gap-6">
+        <form method="POST" action="?/external#result" id="external-form" class="grid gap-6">
           <input type="hidden" name="externalContentWas" value={data.externalContent} />
           <fieldset class="m-0 grid gap-3 border-0 p-0">
             <legend class="mb-3 text-sm font-medium">Load content from other sites</legend>
@@ -222,11 +236,18 @@
             </NativeRadioGroup.Root>
           </fieldset>
           {#if form && "externalError" in form && form.externalError}
-            <Alert.Root variant="destructive" role="alert"
+            <Alert.Root id="result" variant="destructive" role="alert" tabindex={-1} {@attach focus}
               ><Alert.Description>{form.externalError}</Alert.Description></Alert.Root
             >
           {/if}
-          {#if form && "externalSaved" in form && form.externalSaved}<p role="status">Saved.</p>{/if}
+          {#if form && "externalSaved" in form && form.externalSaved}<p
+              id="result"
+              role="status"
+              tabindex="-1"
+              {@attach focus}
+            >
+              Saved.
+            </p>{/if}
         </form>
       {/if}
     </Card.Content>
@@ -255,7 +276,7 @@
             unset.sh is not listed in search yet, so these do nothing for now. Your choices are kept for when it is.
           </p>
         {/if}
-        <form method="POST" action="?/search" id="search-form">
+        <form method="POST" action="?/search#result" id="search-form">
           <fieldset disabled={!searchOpen} aria-describedby={searchOpen ? "search-limits" : "search-closed"}>
             <Field.Group>
               <Field.Field orientation="horizontal">
@@ -349,10 +370,11 @@
               </li>
             </ul>
           </div>
-          {#if searchFormError !== null}<Alert.Root variant="destructive" class="mt-4" tabindex={-1} {@attach focus}
+          {#if searchFormError !== null}<Alert.Root id="result" variant="destructive" class="mt-4" tabindex={-1} {@attach focus}
               ><Alert.Description>{searchFormError}</Alert.Description></Alert.Root
             >{/if}
           {#if form && "searchSaved" in form && form.searchSaved}<p
+              id="result"
               role="status"
               class="mt-4"
               tabindex="-1"
