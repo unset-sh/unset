@@ -6,7 +6,7 @@ export const SEARCH_CATEGORIES = {
   news: "News",
   map: "Maps",
   music: "Music",
-  it: "IT",
+  it: "Tech",
   science: "Science",
   files: "Files",
   "social media": "Social",
