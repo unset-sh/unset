@@ -1,0 +1,38 @@
+# Atmosphere Groups' group host (bluesky-social/group-host): communities live here, not on the PDS. PDS-type services
+# live on .ac (Alex, 2026-12-07), so it is groups.staging.unset.ac, which reaches pdssecure through the
+# *.staging.unset.ac passthrough and is covered by the PDS router's *.staging.unset.ac certificate.
+# Its protocol paths go to the host, everything else to its console (upstream deploy/docker-compose.yml).
+# The explicit priorities put these routers above the PDS router, whose one-label pattern also matches groups.
+http:
+  routers:
+    group-host:
+      entryPoints: [pdssecure]
+      rule: Host(`groups.staging.unset.ac`) && (PathPrefix(`/xrpc/`) || PathPrefix(`/oauth/`) || PathPrefix(`/.well-known/`) || PathPrefix(`/img/`))
+      priority: 1000
+      service: group-host
+      tls: {}
+    group-host-console:
+      entryPoints: [pdssecure]
+      rule: Host(`groups.staging.unset.ac`)
+      priority: 999
+      service: group-host-console
+      tls: {}
+    # Community handles (*.c.staging.unset.name); the PDS router's one-label pattern never matches two labels.
+    group-handles:
+      entryPoints: [pdssecure]
+      rule: HostRegexp(`^[a-z0-9-]+\.c\.staging\.unset\.name$`)
+      service: group-host
+      tls:
+        certResolver: letsencrypt
+        domains:
+          - main: c.staging.unset.name
+            sans: ["*.c.staging.unset.name"]
+  services:
+    group-host:
+      loadBalancer:
+        servers:
+          - url: http://group-host:2600
+    group-host-console:
+      loadBalancer:
+        servers:
+          - url: http://group-host-console:2601

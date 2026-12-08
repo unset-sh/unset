@@ -605,10 +605,60 @@ services:
         target: /var/lib/traefik
         bind:
           create_host_path: false
-    networks: [connector, edge, chat, pds, pictures]
+    networks: [connector, edge, chat, pds, pictures, groups]
     depends_on:
       web:
         condition: service_healthy
+
+  # Atmosphere Groups' group host and its console, one image (docs/protocol/community.md). 0.13.0 by digest:
+  # 0.14.0 is inside the 72-hour release-age rule until 2026-12-08.
+  group-host:
+    image: ghcr.io/bluesky-social/group-host@sha256:9d16c0e1245e305000f61be137b8e4901bf24ce0079f7ecf930491494f2b5e5b
+    command: ["group-host"]
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      PORT: "2600"
+      PUBLIC_URL: https://groups.staging.unset.ac
+      HANDLE_DOMAIN: .c.staging.unset.name
+      DATA_DIR: /data
+      PLC_URL: https://plc.directory
+      INVITE_REQUIRED: "true"
+      # unset's service DID, set in Coolify once the community work says how unset signs admissions.
+      FOUNDER_ISSUERS: ${GROUP_HOST_FOUNDER_ISSUERS:-}
+      PROVISIONING_CLIENTS: https://staging.unset.sh/oauth-client-metadata.json
+      PDS_CRAWLERS: ""
+      RUST_LOG: info
+    # The groups' database, blobs and keys (host-secrets.json): back this volume up. The image's /data is owned by
+    # uid 1000 (node), which a new named volume inherits.
+    volumes: [group-host-data:/data]
+    networks: [groups, egress]
+    stop_grace_period: 30s
+    mem_limit: 2g
+    pids_limit: 256
+    logging: *logging
+
+  group-host-console:
+    image: ghcr.io/bluesky-social/group-host@sha256:9d16c0e1245e305000f61be137b8e4901bf24ce0079f7ecf930491494f2b5e5b
+    command: ["node", "/app/build"]
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: [/tmp]
+    environment:
+      HOST: 0.0.0.0
+      PORT: "2601"
+      GROUP_HOST: http://group-host:2600
+      ORIGIN: https://groups.staging.unset.ac
+      BODY_SIZE_LIMIT: "52428800"
+    networks: [groups]
+    depends_on: [group-host]
+    stop_grace_period: 35s
+    mem_limit: 512m
+    pids_limit: 256
+    logging: *logging
 
   # Operator-invoked once the store exists. Never starts with ordinary `up`.
   openfga-model:
@@ -763,6 +813,9 @@ networks:
   # The picture proxy's cache: RustFS, its key maker and the proxy.
   picture-cache:
     internal: true
+  # Traefik and the group host's two containers only.
+  groups:
+    internal: true
 
 volumes:
   postgres-data:
@@ -771,6 +824,7 @@ volumes:
   pds-data:
   tap-data:
   ozone-data:
+  group-host-data:
 
 configs:
   synapse_environment:
