@@ -1,7 +1,8 @@
 // The community routes' request and response schemas.
 import { t } from "elysia";
 import { Problem } from "../../server/problem.ts";
-import { closed } from "../../server/schema.ts";
+import { cardSchema } from "../../server/card-schema.ts";
+import { closed, Layout } from "../../server/schema.ts";
 
 export const FoundBody = closed({
   /** A DNS label: the handle is it and the group host's handle domain. */
@@ -84,3 +85,14 @@ export const MembersBody = closed({
     }),
   ),
 });
+
+/** A community tab's cards, in page order, each with its layout there. Text is the document source, not HTML. */
+export const TabBody = closed({
+  cards: t.Array(cardSchema({ layout: t.Optional(Layout) }, { keepEmpty: false }), { maxItems: 100 }),
+});
+
+export const PublicTabRefused = {
+  404: Problem(404, ["not_found"]),
+  502: Problem(502, ["failed"]),
+  503: Problem(503, ["host_unreachable", "communities_unavailable"]),
+} as const;

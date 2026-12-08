@@ -1,6 +1,13 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
+  import { CARD_TYPES } from "@unset-sh/card-grid";
+  import type { PublicCard } from "#lib/card-board/cards.ts";
+  import { arrange, type Shown } from "#lib/card-board/layout.ts";
+  import CardBoard from "#lib/components/profile/card-board.svelte";
+  import ProfileCard from "#lib/components/profile/cards/profile-card.svelte";
+  import { NEW_TAB_NOTE } from "#lib/components/profile/cards/bodies.ts";
+  import { cardName } from "#lib/components/profile/cards/registry.ts";
   import { pending } from "#lib/components/pending.ts";
   import ShareButton from "#lib/components/profile/share-button.svelte";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
@@ -19,11 +26,17 @@
     return standing?.status === "member" ? `You joined ${name}.` : "Your request to join was sent.";
   });
   const count = (n: number) => (n === 1 ? "1 member" : `${n} members`);
+  const rulesOf = (card: PublicCard) => CARD_TYPES[card.kind];
+  const placed = $derived(arrange(data.cards ?? [], (card) => card.layout ?? null, rulesOf));
+  const tabs = $derived([
+    { tab: "public", label: "Public", href: page.url.pathname },
+    { tab: "members", label: "Members", href: `${page.url.pathname}?tab=members` },
+  ] as const);
 </script>
 
 <svelte:head><title>{name} · Unset</title></svelte:head>
 
-<div class="mx-auto flex w-full max-w-2xl flex-col gap-4">
+<div class="flex flex-col gap-4">
   <Card.Root role="region" aria-labelledby="community-title">
     <Card.Header>
       <Badge variant="outline" class="w-fit">Community</Badge>
@@ -69,6 +82,39 @@
     </Card.Footer>
   </Card.Root>
 
+  <section aria-labelledby="tabs-title" class="flex flex-col gap-3">
+    <h2 id="tabs-title" class="sr-only">Pages</h2>
+    <nav aria-label="Community pages" class="flex gap-2">
+      {#each tabs as each (each.tab)}
+        <Button
+          href={each.href}
+          variant={data.tab === each.tab ? "secondary" : "ghost"}
+          aria-current={data.tab === each.tab ? "page" : undefined}>{each.label}</Button
+        >
+      {/each}
+    </nav>
+    {#if data.tabProblem !== null}
+      <Alert.Root role="alert"><Alert.Description>{data.tabProblem}</Alert.Description></Alert.Root>
+    {:else if data.cards === null}
+      <p class="text-muted-foreground">Only members of {name} can see this page.</p>
+    {:else if data.cards.length === 0}
+      <p class="text-muted-foreground">
+        {data.tab === "public" ? "Nothing here yet." : "Nothing for members here yet."}
+      </p>
+    {:else}
+      <CardBoard {placed} {rulesOf} keyOf={(_: unknown, index: number) => index}>
+        {#snippet cell({ item, position, count: total, place }: Shown<PublicCard>)}
+          <ProfileCard
+            card={item}
+            label="{cardName(item.kind)}, {position + 1} of {total}"
+            size={place}
+            owner={data.community.did}
+          />
+        {/snippet}
+      </CardBoard>
+    {/if}
+  </section>
+
   {#if standing?.status === "member"}
     <Card.Root role="region" aria-labelledby="invite-title">
       <Card.Header>
@@ -107,3 +153,4 @@
     {/if}
   {/if}
 </div>
+<p id={NEW_TAB_NOTE} class="sr-only">Opens in a new tab.</p>

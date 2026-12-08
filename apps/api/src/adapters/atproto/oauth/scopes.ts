@@ -110,13 +110,15 @@ export const GROUP_FOUNDING_SCOPES = [
 
 /**
  * A member's own dealings with communities (adapters/atproto/group-host/membership.ts): service auth from their PDS to
- * the group host for listing their groups, their standing in one, joining, leaving and the member list. Asked for, not
- * part of REQUIRED_GRANT: a member signed in before they were asked for gets `scope_missing` until they sign in again.
+ * the group host for listing their groups, their standing in one, joining, leaving, the member list and the Members tab
+ * (group-host/tabs.ts). Asked for, not part of REQUIRED_GRANT: a member signed in before they were asked for gets
+ * `scope_missing` until they sign in again.
  */
 export const GROUP_MEMBER_SCOPES = [
   "rpc:org.atgrp.internal.getActorGroups?aud=*",
   "rpc:org.atgrp.internal.getGroup?aud=*",
   "rpc:org.atgrp.internal.listMembers?aud=*",
+  "rpc:org.atgrp.internal.listSpaceRecords?aud=*",
   "rpc:org.atgrp.requestJoin?aud=*",
   "rpc:org.atgrp.leaveGroup?aud=*",
   "rpc:org.atgrp.cancelJoinRequest?aud=*",

@@ -486,6 +486,12 @@ export type Accounts = {
     actor: string,
     deadline: AbortSignal,
   ): Promise<{ ok: true; members: readonly CommunityMember[] } | Refusal>;
+  /** The cards on a community's Public tab, for anyone; or on its Members tab, read as the member `token` names. */
+  communityTab(
+    actor: string,
+    tab: { readonly tab: "public" } | { readonly tab: "members"; readonly token: string },
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; cards: readonly PublicCard[] } | Refusal>;
   /** Reports `did` to unset's moderators. */
   report(
     token: string,

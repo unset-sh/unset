@@ -88,6 +88,26 @@ const text = (value: unknown): string | undefined =>
 const isDid = (value: unknown): value is Did => typeof value === "string" && value.startsWith("did:");
 const JOIN_POLICIES: readonly string[] = ["open", "approval", "invite"] satisfies JoinPolicy[];
 
+/** Service auth the member's PDS signs for one method on the host (com.atproto.server.getServiceAuth). */
+export async function memberServiceAuth(
+  pdsCall: PdsCall,
+  host: string,
+  member: Did,
+  method: string,
+): Promise<MemberResult<string>> {
+  const auth = await pdsCall(
+    {
+      memo: new Map(),
+      deadline: AbortSignal.timeout(CALL_TIMEOUT_MS),
+      deadlineAt: performance.now() + CALL_TIMEOUT_MS,
+    },
+    member,
+    async (agent) => (await agent.com.atproto.server.getServiceAuth({ aud: host, lxm: method })).data.token,
+    { idempotent: true },
+  );
+  return auth.kind === "ok" ? { ok: true, value: auth.value } : failed(pdsFailure(auth));
+}
+
 export function createGroupMembership(options: GroupMembershipOptions): NonNullable<MembershipPort> {
   const hostFetch = boundAtprotoFetch(options.fetch);
 
@@ -100,23 +120,8 @@ export function createGroupMembership(options: GroupMembershipOptions): NonNulla
       readonly body?: Record<string, unknown>;
     },
   ): Promise<MemberResult<Answer>> => {
-    const auth = await options.pdsCall(
-      {
-        memo: new Map(),
-        deadline: AbortSignal.timeout(CALL_TIMEOUT_MS),
-        deadlineAt: performance.now() + CALL_TIMEOUT_MS,
-      },
-      member,
-      async (agent) =>
-        (
-          await agent.com.atproto.server.getServiceAuth({
-            aud: options.did,
-            lxm: method,
-          })
-        ).data.token,
-      { idempotent: true },
-    );
-    if (auth.kind !== "ok") return failed(pdsFailure(auth));
+    const auth = await memberServiceAuth(options.pdsCall, options.did, member, method);
+    if (!auth.ok) return auth;
     const query = request.query === undefined ? "" : `?${new URLSearchParams(request.query)}`;
     try {
       const response = await hostFetch(new URL(`/xrpc/${method}${query}`, options.url), {

@@ -1,4 +1,4 @@
-import type { ErrorCode } from "../../errors/index.ts";
+import { AppError, type ErrorCode } from "../../errors/index.ts";
 import type { Accounts } from "../accounts/index.ts";
 import type { Api, BackendClient } from "./client.ts";
 import { call, type CodesOf, mapped } from "./responses.ts";
@@ -26,6 +26,14 @@ const READ = {
   communities_unavailable: "http.not_found",
 } as const satisfies Record<CodesOf<Api["communities"][":actor"]["get"]>, ErrorCode>;
 
+const PUBLIC_TAB = {
+  not_found: "http.not_found",
+  invalid_request: "http.not_found",
+  failed: "community.unreachable",
+  host_unreachable: "community.unreachable",
+  communities_unavailable: "community.unreachable",
+} as const satisfies Record<CodesOf<Api["communities"][":actor"]["tabs"]["public"]["get"]>, ErrorCode>;
+
 const MEMBER = {
   no_session: "login.session_ended",
   session_ended: "login.session_ended",
@@ -43,13 +51,20 @@ const MEMBER = {
   | CodesOf<Api["me"]["communities"][":actor"]["get"]>
   | CodesOf<Api["me"]["communities"][":actor"]["put"]>
   | CodesOf<Api["me"]["communities"][":actor"]["delete"]>
-  | CodesOf<Api["communities"][":actor"]["members"]["get"]>,
+  | CodesOf<Api["communities"][":actor"]["members"]["get"]>
+  | CodesOf<Api["communities"][":actor"]["tabs"]["members"]["get"]>,
   ErrorCode
 >;
 
 type CommunityPort = Pick<
   Accounts,
-  "foundCommunity" | "community" | "myCommunities" | "communityStanding" | "leaveCommunity" | "communityMembers"
+  | "foundCommunity"
+  | "community"
+  | "myCommunities"
+  | "communityStanding"
+  | "leaveCommunity"
+  | "communityMembers"
+  | "communityTab"
 >;
 
 export function createCommunities(client: BackendClient): CommunityPort {
@@ -93,6 +108,18 @@ export function createCommunities(client: BackendClient): CommunityPort {
         const result = await api.communities({ actor }).members.get(as(token, deadline));
         if (result.error) return mapped(result.error, MEMBER);
         return { ok: true, members: result.data.data };
+      }),
+    communityTab: (actor, tab, deadline) =>
+      call(async () => {
+        const tabs = api.communities({ actor }).tabs;
+        const result =
+          tab.tab === "public"
+            ? await tabs.public.get({ fetch: { signal: deadline } })
+            : await tabs.members.get(as(tab.token, deadline));
+        if (result.error) return mapped(result.error, tab.tab === "public" ? PUBLIC_TAB : MEMBER);
+        if (!result.data.cards.every((card) => card.kind !== "text" || card.text.trim() !== ""))
+          throw new AppError("service.unavailable");
+        return { ok: true, cards: result.data.cards };
       }),
   };
 }
