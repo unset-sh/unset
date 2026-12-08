@@ -10,7 +10,7 @@ import { randomUUID } from "node:crypto";
 import { isRedirect, type RequestEvent, redirect } from "@sveltejs/kit";
 import type { Handle, HandleServerError, ServerInit } from "@sveltejs/kit/hooks";
 import { building, dev } from "$app/env";
-import { AppError, ERROR_CODES, messageForString, messageOf } from "#lib/errors/index.ts";
+import { AppError, ERROR_CODES, messageForString, messageOf, withErrorParam } from "#lib/errors/index.ts";
 import { services, startServices } from "#lib/server/compose.ts";
 import {
   framedBySelf,
@@ -28,7 +28,7 @@ import { limitFor, type PageGroup, type RoutePolicy } from "#lib/server/http/pol
 import { refusalAction, refusalPage, wantsPage } from "#lib/server/http/refusal-page.ts";
 import { policyOf } from "#lib/server/http/route-table.ts";
 import { config, requestNote, stylesheet } from "#lib/server/runtime.ts";
-import { cookieValue, dropCookie, putCookie } from "#lib/server/sign-in/cookies.ts";
+import { cookieValue, dropCookie, putCookie, SITE_PATH } from "#lib/server/sign-in/cookies.ts";
 import { loginAttemptSigningKey, mintLoginAttempt, verifiedLoginAttempt } from "#lib/server/sign-in/login-attempt.ts";
 import { isTheme } from "#lib/theme.ts";
 import { accessOf, accessWords } from "#lib/accessibility.ts";
@@ -183,7 +183,12 @@ async function sessionProblem(
   if (member === undefined) {
     // SvelteKit's redirect keeps the cookie changes (a cleared stale cookie) and answers a client-side navigation in
     // the form its client expects (kit 3.2.0 src/runtime/server/respond.js).
-    if (policy.session !== "optional") redirect(303, "/login");
+    if (policy.session !== "optional") {
+      const { pathname, search } = event.url;
+      const back = pathname + (event.request.method === "GET" ? search : "");
+      if (SITE_PATH.test(back)) putCookie(event.cookies, "next", back);
+      redirect(303, withErrorParam("/login", "login.session_ended"));
+    }
     return undefined;
   }
   if (termsGate(policy.session, member.legal, AGREED_VERSIONS) === "terms") redirect(303, TERMS_PATH);
