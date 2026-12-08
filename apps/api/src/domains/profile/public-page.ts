@@ -4,6 +4,7 @@
 // whether they see them at all.
 import { fromJson, sh } from "@unset-sh/lexicons";
 import type { ImageUse } from "../image/document.ts";
+import type { Did } from "../identity/index.ts";
 import { type CardBody, cardBody } from "./card-kinds.ts";
 import { readLeniently } from "./lenient-record.ts";
 import { PROFILE_COLLECTION } from "./profile.ts";
@@ -256,4 +257,22 @@ export async function publicMember(
   return page.ok
     ? { ok: true, profile: profile.ok ? profile.value : {}, cards: page.cards, visibility: page.visibility }
     : page;
+}
+
+const IMAGE_COLLECTION = "sh.unset.embed.image";
+
+/** Whether any of `cards` shows `owner`'s library image `rkey` at version `cid`, in any field that names an image. */
+export function showsImage(cards: readonly PublicCard[], owner: Did, rkey: string, cid: string): boolean {
+  const uri = `at://${owner}/${IMAGE_COLLECTION}/${rkey}`;
+  const names = (value: unknown): boolean => {
+    if (Array.isArray(value)) return value.some(names);
+    if (typeof value !== "object" || value === null) return false;
+    const image = (value as { image?: unknown }).image;
+    if (typeof image === "object" && image !== null) {
+      const ref = image as { uri?: unknown; cid?: unknown };
+      if (ref.uri === uri && ref.cid === cid) return true;
+    }
+    return Object.values(value).some(names);
+  };
+  return cards.some(names);
 }

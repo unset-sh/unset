@@ -5,9 +5,9 @@ import type { Did } from "../../domains/identity/index.ts";
 import { isAudience } from "../../domains/profile/audience.ts";
 import { audienceIncludes } from "@unset-sh/authz/visibility";
 import { uniqueCards, type PublicCard } from "../../domains/profile/public-page.ts";
-import { cardVisibility, type Visibility } from "../../domains/profile/visibility.ts";
+import { cardVisibility } from "../../domains/profile/visibility.ts";
 import type { GraphPort } from "../graph/contracts.ts";
-import type { AudiencePagesPort, PrivatePagesPort } from "./contracts.ts";
+import type { AudiencePagesPort, OwnerPage, PrivatePagesPort, SeenCards } from "./contracts.ts";
 
 export type VisibleCardsDeps = {
   readonly privatePages: PrivatePagesPort;
@@ -15,13 +15,6 @@ export type VisibleCardsDeps = {
   readonly audiencePages: AudiencePagesPort;
   readonly graph: Pick<GraphPort, "safety" | "side" | "sync">;
 };
-
-/** The owner's main page as its public records give it: its level, and the cards in the repo. */
-export type OwnerPage = { readonly visibility: Visibility; readonly cards: readonly PublicCard[] };
-
-export type SeenCards =
-  | { readonly ok: true; readonly cards: readonly PublicCard[]; readonly restricted?: true }
-  | { readonly ok: false; readonly reason: "pds_unreachable" | "authorization_unavailable" };
 
 export function createVisibleCards({ privatePages, authorizer, audiencePages, graph }: VisibleCardsDeps) {
   /**
@@ -101,22 +94,4 @@ export function createVisibleCards({ privatePages, authorizer, audiencePages, gr
   }
 
   return { seen, audienceRead };
-}
-
-const IMAGE_COLLECTION = "sh.unset.embed.image";
-
-/** Whether any of `cards` shows `owner`'s library image `rkey` at version `cid`, in any field that names an image. */
-export function showsImage(cards: readonly PublicCard[], owner: Did, rkey: string, cid: string): boolean {
-  const uri = `at://${owner}/${IMAGE_COLLECTION}/${rkey}`;
-  const names = (value: unknown): boolean => {
-    if (Array.isArray(value)) return value.some(names);
-    if (typeof value !== "object" || value === null) return false;
-    const image = (value as { image?: unknown }).image;
-    if (typeof image === "object" && image !== null) {
-      const ref = image as { uri?: unknown; cid?: unknown };
-      if (ref.uri === uri && ref.cid === cid) return true;
-    }
-    return Object.values(value).some(names);
-  };
-  return cards.some(names);
 }

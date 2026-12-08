@@ -19,6 +19,7 @@ import { type PasskeyDeps, passkeyRoutes } from "../modules/passkey/index.ts";
 import { type PluginDeps, pluginRoutes } from "../modules/plugins/index.ts";
 import { type PreferencesDeps, preferencesRoutes } from "../modules/preferences/index.ts";
 import { type ProfileDeps, profileRoutes } from "../modules/profile/index.ts";
+import { createVisibleCards } from "../modules/profile/visible-cards.ts";
 import { type ReportDeps, reportRoutes } from "../modules/reports/index.ts";
 import { type CommunityDeps, communityRoutes } from "../modules/communities/index.ts";
 import { type SearchDeps, searchRoutes } from "../modules/search/index.ts";
@@ -35,7 +36,7 @@ export type InternalApiDeps = HealthDeps &
   PreferencesDeps &
   GraphDeps &
   DiscoverabilityDeps &
-  ImageDeps &
+  Omit<ImageDeps, "visibleCards"> &
   PasskeyDeps &
   ConfirmationDeps &
   NotificationDeps &
@@ -124,7 +125,7 @@ export function internalApi(deps: InternalApiDeps, log?: Logger) {
     .use(preferencesRoutes(given))
     .use(graphRoutes(given))
     .use(discoverabilityRoutes(given))
-    .use(imageRoutes(given))
+    .use(imageRoutes({ ...given, visibleCards: createVisibleCards(given) }))
     .use(passkeyRoutes(given))
     .use(confirmationRoutes(given))
     .use(notificationRoutes(given))

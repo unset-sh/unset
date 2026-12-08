@@ -19,6 +19,7 @@ export const TicketRequest = closed({
 });
 export const HistoryForbidden = Problem(403, ["untrusted_origin", "passkey_missing", "passkey_required"]);
 /** chat-envelope refuses a token longer than 4096 characters, so none is answered. */
+export const ReportedBody = closed({ reported: t.Literal(true) });
 export const Ticket = closed({ ticket: t.String({ minLength: 1, maxLength: 4096 }) });
 export const Contact = closed({ localpart: t.String({ pattern: LOCALPART.source }) });
 /** `friend`: the request will be accepted at once, so the page offers a message rather than a request. */

@@ -10,7 +10,7 @@ const SDK_HOMES = [
   // type with the script that declares it. A new file in src/server/ that needs Elysia is a new name here, reviewed with it.
   {
     sdk: "elysia",
-    home: "^(src/server/(internal-api|serve|problem|schema|openapi|authz(\\.test)?)\\.ts$|src/modules/[^/]+/(index|model)\\.ts$|internal/app\\.d\\.ts$|scripts/app-type\\.ts$)",
+    home: "^(src/server/(internal-api|serve|problem|schema|card-schema|openapi|authz(\\.test)?)\\.ts$|src/modules/[^/]+/(index|model)\\.ts$|internal/app\\.d\\.ts$|scripts/app-type\\.ts$)",
   },
   // Elysia's OpenAPI plugin serves documentation; Eden calls the published type in its test.
   { sdk: "@elysia/[^/]+", home: "^(src/server/openapi\\.ts$|scripts/app-types\\.test\\.ts$)" },
@@ -131,6 +131,13 @@ module.exports = {
         "A feature module reaches adapters only through the ports its service names; the composition root wires them.",
       from: { path: "^src/modules/" },
       to: { path: "^src/adapters/|^src/main\\.ts$" },
+    },
+    {
+      name: "modules-meet-through-contracts",
+      severity: "error",
+      comment: "A feature module reaches another module only through that module's contracts.ts.",
+      from: { path: "^src/modules/([^/]+)/" },
+      to: { path: "^src/modules/", pathNot: ["^src/modules/$1/", "^src/modules/[^/]+/contracts\\.ts$"] },
     },
     {
       name: "not-to-unresolvable",
