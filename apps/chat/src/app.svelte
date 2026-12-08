@@ -480,7 +480,7 @@
     <SetupScreen
       eyebrow="Messages · Save key"
       title="Save your recovery key"
-      text="Save this key in your password manager. It is shown only during this setup."
+      text="This key opens your messages if you lose your devices or chat passkeys. Write it down or save it in a password manager. It is shown only once."
       setup={back}
       onsetup={leave}
     >
@@ -502,7 +502,7 @@
         </Feedback>
         <Button size="lg" variant="outline" onclick={copyKey}>{copied ? "Copied" : "Copy recovery key"}</Button>
         <p class="text-sm text-muted-foreground">
-          Keep this key private. You'll need it if you can't use a chat passkey.
+          Keep this key private. You'll need it on a new device, or if you can't use a chat passkey. Without it, old messages stay locked.
         </p>
       </form>
       {#snippet actions()}
