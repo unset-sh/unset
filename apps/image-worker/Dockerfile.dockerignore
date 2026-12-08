@@ -26,4 +26,7 @@
 !packages/server-kit/package.json
 !packages/ui/package.json
 !apps/image-worker/src/
+!packages/server-kit/src/
 apps/image-worker/src/**/*.test.ts
+**/*.test.ts
+packages/server-kit/src/test-pki.ts

@@ -3,7 +3,9 @@ import { join } from "node:path";
 import { declarations, type Declaration, type Fields, type Schema } from "../packages/server-kit/src/index.ts";
 import { backendConfig, pictureProxyConfig } from "../apps/api/src/config.ts";
 import { configSchema as chatDoorConfig } from "../apps/chat-door/src/config.ts";
+import { configSchema as imageWorkerConfig } from "../apps/image-worker/src/listen.ts";
 import { configSchema as indexerConfig } from "../apps/indexer/src/config.ts";
+import { configSchema as pluginRunnerConfig } from "../apps/plugin-runner/src/config.ts";
 import { schema as webConfig } from "../apps/web/src/lib/server/config/web.ts";
 
 type Section = { title: string; schema: Schema<Fields> };
@@ -14,7 +16,9 @@ export const apps: Readonly<Record<string, readonly Section[]>> = {
     { title: "Picture proxy", schema: pictureProxyConfig },
   ],
   "chat-door": [{ title: "Chat door", schema: chatDoorConfig }],
+  "image-worker": [{ title: "Image worker", schema: imageWorkerConfig }],
   indexer: [{ title: "Indexer", schema: indexerConfig }],
+  "plugin-runner": [{ title: "Plugin runner", schema: pluginRunnerConfig }],
   web: [{ title: "Web", schema: webConfig }],
 };
 

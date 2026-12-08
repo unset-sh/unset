@@ -33,6 +33,7 @@ FROM oven/bun:1.4.5-distroless@sha256:3a210956422ad81cf7532e1fc1f2eb9275d6ef4c23
 LABEL org.opencontainers.image.source="https://github.com/unset-sh/unset"
 LABEL org.opencontainers.image.licenses="AGPL-3.0-only"
 COPY --from=deps /app /app
+COPY packages/server-kit/src /app/packages/server-kit/src
 WORKDIR /app/apps/plugin-runner
 COPY apps/plugin-runner/src src
 # Not root. workerd writes its config and sockets under /tmp, which a read-only deployment gives as a tmpfs.
