@@ -546,6 +546,16 @@ describe("signing in", () => {
     expect(browser.jar.has("__Host-login_next")).toBe(false);
   });
 
+  test("a_sign_in_link_names_its_way_back_and_a_foreign_address_is_ignored", async () => {
+    const browser = new Browser();
+    await browser.call("/login?next=//evil.example/x");
+    expect(browser.jar.has("__Host-login_next")).toBe(false);
+    await browser.call("/login?next=/@alice.example.com");
+    await browser.call("/login", { form: { handle: "alice.example.com" } });
+    const answer = await browser.call("/auth/callback?code=c&state=s");
+    expect(answer.headers.location).toBe("/@alice.example.com");
+  });
+
   test("the_initial_callback_cookie_ends_at_the_api_expiry", async () => {
     const browser = new Browser();
     await browser.call("/login", { form: { handle: "alice.example.com" } });
