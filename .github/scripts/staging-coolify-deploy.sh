@@ -32,10 +32,13 @@ for _ in $(seq 1 240); do # up to 40 minutes
   status="$(jq -r '.status // "unknown"' <<<"$out")"
   echo "status: $status"
   case "$status" in
-    finished) echo "Deployment finished." >> "$GITHUB_STEP_SUMMARY"; exit 0 ;;
+    finished) break ;;
     failed|error|cancelled*) echo "::error::Coolify deployment $id ended as $status. See its logs in Coolify."; exit 1 ;;
   esac
   sleep 10
 done
-echo "::error::Timed out waiting for Coolify deployment $id."
-exit 1
+[ "${status:-}" = finished ] || { echo "::error::Timed out waiting for Coolify deployment $id."; exit 1; }
+# Coolify's "finished" does not mean the services are healthy; the site must answer with this commit.
+live="$(curl -fsS --retry 6 --retry-delay 10 --retry-all-errors https://staging.unset.sh/health | jq -r '.commit // empty')" || live=""
+[ "$live" = "$SHA" ] || { echo "::error::Deployment $id finished but staging serves '${live:-no answer}', not $SHA."; exit 1; }
+echo "Deployment finished; staging serves $SHA." >> "$GITHUB_STEP_SUMMARY"
