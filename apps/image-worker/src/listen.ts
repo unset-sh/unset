@@ -4,7 +4,25 @@
 // `rejectUnauthorized`, true by default, refuses one that does not verify against `ca`). The three files come from
 // deployment as <KEY>_FILE paths, all or none; none is allowed only when UNSET_ENV is dev or test, and then the worker
 // listens on loopback only. Any other mix refuses to start. The image's health check uses a plain loopback probe.
-const TLS_FILES = ["INTERNAL_TLS_CERT_FILE", "INTERNAL_TLS_KEY_FILE", "INTERNAL_TLS_CLIENT_CA_FILE"] as const;
+import { ConfigError, defineConfig, int, loadConfig, oneOf, optionalSecretFile, withRule } from "@unset-sh/server-kit";
+
+const TLS_KEYS = ["INTERNAL_TLS_CERT", "INTERNAL_TLS_KEY", "INTERNAL_TLS_CLIENT_CA"] as const;
+
+const dev = (config: Readonly<Record<string, unknown>>) => config.UNSET_ENV === "dev" || config.UNSET_ENV === "test";
+const tlsHolds = (config: Readonly<Record<string, unknown>>): boolean => {
+  const set = TLS_KEYS.filter((key) => config[key] !== undefined).length;
+  return set === TLS_KEYS.length || (set === 0 && dev(config));
+};
+const tlsFile = () => withRule(optionalSecretFile({ minBytes: 1 }), tlsHolds);
+
+export const configSchema = defineConfig({
+  UNSET_ENV: { ...oneOf(["dev", "test", "prod"]), optional: true },
+  PORT: int({ min: 1, max: 65535, default: 8090 }),
+  PROBE_PORT: int({ min: 1, max: 65535, default: 8091 }),
+  INTERNAL_TLS_CERT: tlsFile(),
+  INTERNAL_TLS_KEY: tlsFile(),
+  INTERNAL_TLS_CLIENT_CA: tlsFile(),
+});
 
 export type Listen =
   | {
@@ -22,29 +40,24 @@ export type Listen =
     }
   | { readonly ok: false; readonly reason: string };
 
-const port = (raw: string | undefined, fallback: number) => {
-  const value = Number(raw ?? fallback);
-  return Number.isInteger(value) && value > 0 && value < 65536 ? value : undefined;
-};
-
-export function listenFrom(env: Readonly<Record<string, string | undefined>>, read: (path: string) => string): Listen {
-  const api = port(env.PORT, 8090);
-  const probePort = port(env.PROBE_PORT, 8091);
-  if (api === undefined || probePort === undefined) return { ok: false, reason: "PORT and PROBE_PORT must be ports" };
-  const paths = TLS_FILES.map((key) => env[key]).filter((path) => path !== undefined && path !== "");
-  if (paths.length === 0) {
-    if (env.UNSET_ENV === "dev" || env.UNSET_ENV === "test") {
-      return { ok: true, hostname: "127.0.0.1", port: api, probePort };
-    }
-    return { ok: false, reason: `${TLS_FILES.join(", ")} are required unless UNSET_ENV is dev or test` };
+export function listenFrom(env: Readonly<Record<string, string | undefined>>): Listen {
+  let config;
+  try {
+    config = loadConfig(configSchema, env, { onUnknownKeys: () => undefined });
+  } catch (error) {
+    if (error instanceof ConfigError) return { ok: false, reason: error.message };
+    throw error;
   }
-  if (paths.length !== TLS_FILES.length) return { ok: false, reason: `set all of ${TLS_FILES.join(", ")} or none` };
-  const [cert, key, ca] = paths.map((path) => read(path as string)) as [string, string, string];
+  const { PORT: port, PROBE_PORT: probePort } = config;
+  const [cert, key, ca] = [config.INTERNAL_TLS_CERT, config.INTERNAL_TLS_KEY, config.INTERNAL_TLS_CLIENT_CA];
+  if (cert === undefined || key === undefined || ca === undefined) {
+    return { ok: true, hostname: "127.0.0.1", port, probePort };
+  }
   return {
     ok: true,
     hostname: "0.0.0.0",
-    port: api,
+    port,
     probePort,
-    tls: { cert, key, ca, requestCert: true, rejectUnauthorized: true },
+    tls: { cert: cert.reveal(), key: key.reveal(), ca: ca.reveal(), requestCert: true, rejectUnauthorized: true },
   };
 }

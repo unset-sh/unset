@@ -12,6 +12,7 @@
     "check": "bun run typecheck && bun run test"
   },
   "dependencies": {
+    "@unset-sh/server-kit": "workspace:*",
     "sharp": "0.35.5"
   },
   "devDependencies": {

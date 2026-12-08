@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@unset-sh/plugin-sdk": "workspace:*",
+    "@unset-sh/server-kit": "workspace:*",
     "workerd": "1.20261202.1"
   }
 }

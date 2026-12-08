@@ -39,6 +39,7 @@ COPY --from=deps /app /app
 # libvips is C++: the distroless base has glibc but not the C++ runtime, so its two libraries come from the install
 # stage, the same Debian 13 release with the same glibc (2.41).
 COPY --from=deps /usr/lib/x86_64-linux-gnu/libstdc++.so.6 /usr/lib/x86_64-linux-gnu/libgcc_s.so.1 /usr/lib/x86_64-linux-gnu/
+COPY packages/server-kit/src /app/packages/server-kit/src
 WORKDIR /app/apps/image-worker
 # The sources; Dockerfile.dockerignore keeps the tests out.
 COPY apps/image-worker/src src

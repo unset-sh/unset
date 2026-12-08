@@ -26,7 +26,7 @@
   },
   "scripts": {
     "audit": "bun scripts/audit-advisories.ts",
-    "check": "bun fmt --check && bun --bun eslint . --max-warnings 0 && bun run boundaries && bun run unused && bun scripts/audit-advisories.ts && bun scripts/release-age.ts && bun run --filter @unset-sh/ui build && bun run --filter '*' check && bun test && bun .claude/agent-kit/sync.mjs --check && bun scripts/verify-agent-assets.ts && python3 .agents/tools/export-clients.py --check && python3 deploy/environments/staging/generate-coolify.py --check",
+    "check": "bun fmt --check && bun --bun eslint . --max-warnings 0 && bun run boundaries && bun run unused && bun scripts/audit-advisories.ts && bun scripts/release-age.ts && bun scripts/env-tables.ts --check && bun run --filter @unset-sh/ui build && bun run --filter '*' check && bun test && bun .claude/agent-kit/sync.mjs --check && bun scripts/verify-agent-assets.ts && python3 .agents/tools/export-clients.py --check && python3 deploy/environments/staging/generate-coolify.py --check",
     "check:pds": "bun test ./deploy/environments/chatbrowser/space-copy.check.ts",
     "format": "bun fmt",
     "boundaries": "bun --bun depcruise packages --config .dependency-cruiser.cjs",

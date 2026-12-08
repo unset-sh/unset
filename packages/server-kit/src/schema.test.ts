@@ -2,6 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   bool,
+  declarations,
   ConfigError,
   defineConfig,
   defineEntrypointConfig,
@@ -9,6 +10,7 @@ import {
   list,
   loadConfig,
   oneOf,
+  optionalSecretFile,
   origin,
   Secret,
   secret,
@@ -162,5 +164,25 @@ describe("field kinds", () => {
     expect(
       problems(() => loadConfig(schema, { ...base, UNSET_SERVICE: "web", UNSET_COMMIT: "a".repeat(40) }, quiet)),
     ).toEqual([{ key: "UNSET_SERVICE", reason: "invalid" }]);
+  });
+});
+
+describe("declarations", () => {
+  const schema = defineConfig({
+    B_KEY: int({ min: 1, max: 9 }),
+    A_KEY: int({ min: 1, max: 9, default: 3 }),
+    C_SECRET: secretFile({ minBytes: 8 }),
+    D_SECRET: optionalSecretFile({ minBytes: 8 }),
+  });
+
+  test("lists keys in order with required, default and the file variable of a secret", () => {
+    expect(
+      declarations(schema).map(({ key, variable, required, default: value }) => [key, variable, required, value]),
+    ).toEqual([
+      ["A_KEY", "A_KEY", false, 3],
+      ["B_KEY", "B_KEY", true, undefined],
+      ["C_SECRET", "C_SECRET_FILE", true, undefined],
+      ["D_SECRET", "D_SECRET_FILE", false, undefined],
+    ]);
   });
 });

@@ -26,5 +26,8 @@
 !packages/server-kit/package.json
 !packages/ui/package.json
 !apps/plugin-runner/src/
+!packages/server-kit/src/
 apps/plugin-runner/src/**/*.test.ts
 apps/plugin-runner/src/fixtures/
+**/*.test.ts
+packages/server-kit/src/test-pki.ts

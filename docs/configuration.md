@@ -4,6 +4,8 @@ Each process reads its settings from the environment when it starts and stops if
 authority is the app's `src/config.ts` (web: `apps/web/docs/site/running.md`). A setting marked secret is read from
 the file named by `<NAME>_FILE`, not from `<NAME>` (`packages/server-kit/src/load.ts`).
 
+Every app's full variable list, with required, default and accepted values, is generated from its config into [docs/env](env/) (`bun scripts/env-tables.ts`; `--check` runs in `bun run check`).
+
 These are the settings that nothing else documents. Ranges are in `config.ts`.
 
 | Setting                                                 | App                                         | Default                | What it does                                                                                             |
