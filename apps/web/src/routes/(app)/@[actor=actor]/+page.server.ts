@@ -3,7 +3,7 @@
 // member's search title and description once they opted in; the site's SEARCH_LISTING still has the last word
 // (#lib/server/seo.ts `isSearchVisible`, hooks.server.ts).
 import { error, fail, redirect } from "@sveltejs/kit";
-import { ERROR_CODES, messageOf, withErrorParam } from "#lib/errors/index.ts";
+import { AppError, ERROR_CODES, messageOf, withErrorParam } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
 import { refusalCode } from "#lib/server/route.ts";
 import { config } from "#lib/server/runtime.ts";
@@ -131,10 +131,20 @@ async function report(event: Parameters<Actions[string]>[0]) {
   return { kind: "report", reported: true };
 }
 
+/** A backend that cannot answer becomes a message on the page, as any refusal does, not an error the form cannot show. */
+async function answering<T>(kind: string, run: () => Promise<T>) {
+  try {
+    return await run();
+  } catch (cause) {
+    if (!(cause instanceof AppError) || cause.code !== "service.unavailable") throw cause;
+    return fail(cause.status, { error: messageOf(cause.code), kind });
+  }
+}
+
 export const actions: Actions = {
-  follow: (event) => relate(event, "follow"),
-  friend: (event) => relate(event, "friend"),
-  block: (event) => protect(event, "block"),
-  mute: (event) => protect(event, "mute"),
-  report,
+  follow: (event) => answering("follow", () => relate(event, "follow")),
+  friend: (event) => answering("friend", () => relate(event, "friend")),
+  block: (event) => answering("block", () => protect(event, "block")),
+  mute: (event) => answering("mute", () => protect(event, "mute")),
+  report: (event) => answering("report", () => report(event)),
 };

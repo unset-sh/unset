@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { pending } from "#lib/components/pending.ts";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
@@ -19,7 +20,7 @@
     <Card.Description>A community has its own address and members. You start it, so you run it.</Card.Description>
   </Card.Header>
   <Card.Content>
-    <form method="POST" class="flex flex-col gap-6">
+    <form {@attach pending} method="POST" class="flex flex-col gap-6">
       {#if form?.error}
         <Alert.Root variant="destructive" role="alert">
           <Alert.Description>{form.error}</Alert.Description>

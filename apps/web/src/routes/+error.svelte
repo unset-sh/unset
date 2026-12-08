@@ -10,7 +10,7 @@
 </script>
 
 <svelte:head>
-  <title>{text}</title>
+  <title>{text} · Unset</title>
 </svelte:head>
 
 <ShellFrame shell={page.data.shell ?? shellFor(ownActor !== null)} {ownActor} bell={page.data.bell ?? null}>
@@ -21,6 +21,10 @@
         · Request <code>{page.error.reqId}</code>{/if}
     </p>
     <p class="flex gap-4">
+      {#if page.status >= 500}
+        <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the page just requested, again -->
+        <a href={page.url.href}>Try again</a>
+      {/if}
       <a href={resolve("/")}>Go to the home page</a>
       {#if ownActor === null}<a href={resolve("/login")}>Sign in</a>{/if}
     </p>

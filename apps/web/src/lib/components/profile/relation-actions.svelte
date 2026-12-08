@@ -11,30 +11,80 @@
   import ConfirmAction from "#lib/components/confirm/confirm-action.svelte";
   import { confirmHref } from "#lib/components/confirm/confirm-href.ts";
   import IconButton from "#lib/components/icon-button.svelte";
-  import { keepFocus } from "#lib/components/keep-focus.ts";
+  import { holdFocus } from "#lib/components/keep-focus.ts";
+  import type { SubmitFunction } from "$app/forms";
 
   type Relation = "none" | "pending" | "accepted";
   let { did, name, follow, friend }: { did: string; name: string; follow: Relation; friend: Relation } = $props();
   let ending = $state<ConfirmAction>();
+
+  // The page redraws a moment after a press, with nothing to hear: the button says it is busy meanwhile, and a status
+  // line that is always on the page says what was done.
+  let busy = $state<"follow" | "friend" | null>(null);
+  let said = $state("");
+  const sending =
+    (form: "follow" | "friend", done: () => string): SubmitFunction =>
+    ({ formElement }) => {
+      busy = form;
+      said = "";
+      const text = done();
+      const restore = holdFocus(formElement);
+      return async ({ result, update }) => {
+        await update();
+        await restore();
+        busy = null;
+        if (result.type === "success") said = text;
+      };
+    };
+  // Read when the form is sent, before the page changes the state they describe.
+  const followDone = () => (follow === "none" ? `Now following ${name}.` : `Unfollowed ${name}.`);
+  const friendDone = () =>
+    friend === "none" ? `Friend request sent to ${name}.` : `Friend request to ${name} withdrawn.`;
 </script>
 
-<form method="POST" action="?/follow" use:enhance={keepFocus} class="contents">
+<div role="status" class="sr-only">{said}</div>
+
+<form method="POST" action="?/follow" use:enhance={sending("follow", followDone)} class="contents">
   <input type="hidden" name="did" value={did} />
   {#if follow === "none"}
     <input type="hidden" name="ask" value="1" />
-    <IconButton type="submit" icon="tabler:user-star" label="Follow {name}" variant="ghost" />
+    <IconButton
+      type="submit"
+      icon="tabler:user-star"
+      label="Follow {name}"
+      variant="ghost"
+      aria-busy={busy === "follow"}
+    />
   {:else}
     <!-- A follow still pending from an earlier version reads the same: unfollowing withdraws it. -->
-    <IconButton type="submit" icon="tabler:user-check" label="Following {name}. Unfollow" variant="secondary" />
+    <IconButton
+      type="submit"
+      icon="tabler:user-check"
+      label="Following {name}. Unfollow"
+      variant="secondary"
+      aria-busy={busy === "follow"}
+    />
   {/if}
 </form>
-<form method="POST" action="?/friend" use:enhance={keepFocus} class="contents">
+<form method="POST" action="?/friend" use:enhance={sending("friend", friendDone)} class="contents">
   <input type="hidden" name="did" value={did} />
   {#if friend === "none"}
     <input type="hidden" name="ask" value="1" />
-    <IconButton type="submit" icon="tabler:users-plus" label="Add {name} as a friend" variant="ghost" />
+    <IconButton
+      type="submit"
+      icon="tabler:users-plus"
+      label="Add {name} as a friend"
+      variant="ghost"
+      aria-busy={busy === "friend"}
+    />
   {:else if friend === "pending"}
-    <IconButton type="submit" icon="tabler:clock" label="Friend request sent. Cancel it" variant="ghost" />
+    <IconButton
+      type="submit"
+      icon="tabler:clock"
+      label="Friend request sent. Cancel it"
+      variant="ghost"
+      aria-busy={busy === "friend"}
+    />
   {/if}
 </form>
 {#if friend === "accepted"}

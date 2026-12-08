@@ -84,6 +84,7 @@ export const SHELL_TEXT = {
   messagesSetup: "Messages, setup not finished",
   messagesBox: "Messages",
   messagesOpening: "Opening your messages…",
+  closeMessages: "Close Messages",
 } as const;
 
 const TABS: readonly Destination[] = [
