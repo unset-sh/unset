@@ -54,6 +54,7 @@
       </Card.Header>
       <Card.Footer class="flex flex-col items-start gap-3">
         <Button onclick={confirm} disabled={busy}><Icon name="private" size={16} />Confirm it's you</Button>
+        {#if !data.dock}<Button href={resolve("/(app)/home")} variant="ghost">Back to unset.sh</Button>{/if}
         <!-- Always on the page, so a change of its text is read out. -->
         <p role="status" class="m-0 text-sm">{problem ?? ""}</p>
         <noscript><p class="m-0 text-sm text-muted-foreground">Confirming needs JavaScript.</p></noscript>

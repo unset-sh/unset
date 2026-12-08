@@ -1640,23 +1640,29 @@ describe("chat", () => {
     expect(state.calls.filter((c) => c.path === "/me/chat/tickets")).toEqual([]);
   });
 
-  test("every_style_attribute_a_signed_in_page_is_drawn_with_is_one_its_csp_allows", async () => {
-    const browser = await signedIn();
-    const page = await browser.call("/notifications");
-    const allowed = /style-src-attr ([^;]*)/.exec(String(page.headers["content-security-policy"]))?.[1] ?? "";
-    const styles = new Set([...page.body.matchAll(/<[a-z][^>]* style="([^"]*)"/g)].map((m) => m[1] ?? ""));
-    expect(styles.size).toBeGreaterThan(0);
-    for (const style of styles) {
-      const value = style.replaceAll("&quot;", '"').replaceAll("&amp;", "&");
-      expect(allowed, value).toContain(`'sha256-${createHash("sha256").update(value).digest("base64")}'`);
-    }
-  });
+  test.each(["/notifications", "/no-such-page"])(
+    "every_style_attribute_%s_is_drawn_with_is_one_its_csp_allows",
+    async (path) => {
+      const browser = await signedIn();
+      const page = await browser.call(path);
+      const allowed = /style-src-attr ([^;]*)/.exec(String(page.headers["content-security-policy"]))?.[1] ?? "";
+      const styles = new Set([...page.body.matchAll(/<[a-z][^>]* style="([^"]*)"/g)].map((m) => m[1] ?? ""));
+      expect(styles.size).toBeGreaterThan(0);
+      for (const style of styles) {
+        const value = style.replaceAll("&quot;", '"').replaceAll("&amp;", "&");
+        expect(allowed, value).toContain(`'sha256-${createHash("sha256").update(value).digest("base64")}'`);
+      }
+    },
+  );
 
   test("the_confirm_page_may_be_framed_by_unset.sh_only_and_runs_the_passkey_step", async () => {
     const browser = await signedIn();
     const page = await browser.call(confirm("security.passkey_required", true));
     expect(page.status).toBe(200);
     expect(page.body).toContain("Confirm it's you");
+    // Docked, the shell's box closes it; in a tab of its own the page needs a way out.
+    expect(page.body).not.toContain("Back to unset.sh");
+    expect((await browser.call(confirm("security.passkey_required"))).body).toContain("Back to unset.sh");
     expect(String(page.headers["content-security-policy"])).toContain("frame-ancestors 'self'");
     expect(page.headers["x-frame-options"]).toBe("SAMEORIGIN");
     // Every other page still refuses any frame.
@@ -1741,6 +1747,17 @@ describe("chat", () => {
       expect(home.status).toBe(200);
       expect(home.body.includes("Messages, setup not finished"), String(setup)).toBe(reminded);
     }
+  });
+
+  test("the_messages_step_page_numbers_the_step_and_offers_setup_only_until_it_is_ready", async () => {
+    state.chatSetup = "key_saved";
+    const open = (await (await signedIn()).call("/setup/messages")).body;
+    expect(open).toContain("4 of 4");
+    expect(open).toContain("Set up messages");
+    state.chatSetup = "ready";
+    const done = (await (await signedIn()).call("/setup/messages")).body;
+    expect(done).toContain("Messages are set up");
+    expect(done).not.toContain(`href="${CHAT}/setup`);
   });
 
   test("the_message_link_shows_on_any_other_members_profile", async () => {
