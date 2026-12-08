@@ -10,10 +10,15 @@ import { betterAuth } from "better-auth";
 import { APIError, getSessionFromCtx } from "better-auth/api";
 // Better Auth 1.7.25's v2 adapter supplies the schema generator for Drizzle 1.x relations.
 import { drizzleAdapter } from "@better-auth/drizzle-adapter/relations-v2";
+import { cimd } from "@better-auth/cimd";
+import { mcp } from "@better-auth/mcp";
 import { bearer } from "better-auth/plugins/bearer";
+import { jwt } from "better-auth/plugins/jwt";
 import { twoFactor } from "better-auth/plugins/two-factor";
 import { and, eq, inArray, like, or } from "drizzle-orm";
 import type { ErasedMember } from "../../domains/account/erasure.ts";
+import { AGENT_SCOPES } from "../../modules/agents/contracts.ts";
+import type { Fetch } from "../egress/index.ts";
 import type { AuthzFacts } from "../../domains/authz/index.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import type { Secret } from "@unset-sh/server-kit";
@@ -107,6 +112,8 @@ export type AuthOptions = {
    * configured, so no chat row exists there (domains/chat/account.ts createChatAccountMaker `draw`).
    */
   readonly drawChatAccount?: (did: Did) => Promise<void>;
+  /** Fetches an agent's Client ID Metadata Document through the egress guard (policy agentClientMetadata). */
+  readonly clientMetadataFetch: Fetch;
   readonly log: Logger;
 };
 
@@ -124,6 +131,15 @@ export async function forgetVerifications(db: AuthDatabase["db"], userId: string
       ),
     );
 }
+
+/** The scopes an agent may ask for: each tool's (modules/agents/contracts.ts), and a refresh token to stay connected. */
+const OAUTH_SCOPES = ["offline_access", ...AGENT_SCOPES];
+
+/** Where agents reach Unset's MCP server: web's origin, which forwards it to backend (modules/agents). */
+export const agentResource = (webOrigin: string) => `${webOrigin}/mcp`;
+
+/** The page that signs an agent's member in and asks them to allow it (web routes/connect). */
+export const AGENT_CONNECT_PAGE = "/connect";
 
 export function createAuth(options: AuthOptions) {
   const { log } = options;
@@ -231,6 +247,19 @@ export function createAuth(options: AuthOptions) {
     // token itself (better-auth 1.7.25 dist/plugins/bearer/index.mjs), so the raw `auth.session.token` would work alone.
     plugins: [
       bearer({ requireSignature: true }),
+      // Agents (Alex, 2026-12-08): an OAuth 2.1 server for MCP clients (@better-auth/mcp 1.7.25), whose access tokens
+      // are JWTs signed with the jwt plugin's key and bound to the MCP resource. Clients identify by a Client ID
+      // Metadata Document (@better-auth/cimd), fetched only from public addresses; dynamic registration stays off.
+      // Only the paths modules/agents lists are reachable, through web; everything else stays `auth.api` only.
+      jwt({ disableSettingJwtHeader: true }),
+      mcp({
+        resource: agentResource(options.webOrigin),
+        loginPage: AGENT_CONNECT_PAGE,
+        consentPage: AGENT_CONNECT_PAGE,
+        scopes: OAUTH_SCOPES,
+        allowDynamicClientRegistration: false,
+      }),
+      cimd({ fetchClientMetadataResource: options.clientMetadataFetch, metadataProfile: "mcp-2026-07-28" }),
       atproto(options.grant, options.facts),
       // Passkeys and security keys, both WebAuthn credentials, held to web's origin and its host as the relying party
       // (@better-auth/passkey 1.7.25 dist/index.mjs `getRpID`, `getExpectedOrigins`). Every use asks for user

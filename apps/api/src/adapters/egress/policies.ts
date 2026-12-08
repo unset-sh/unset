@@ -35,6 +35,9 @@ export const plc: Policy = { name: "plc", kind: "fixed", hosts: ["plc.directory"
 /** User PDSes and authorization servers, did:web documents and `.well-known/atproto-did`; our own PDS included. */
 export const atproto: Policy = { name: "atproto", kind: "public" };
 
+/** An agent's Client ID Metadata Document, at the https URL that is its client id (adapters/auth/better-auth.ts). */
+export const agentClientMetadata: Policy = { name: "agent-client-metadata", kind: "public" };
+
 /** Pictures other sites serve, which the picture proxy fetches for a link Unset signed (domains/picture-proxy). */
 export const pictureSource: Policy = { name: "picture-source", kind: "public" };
 

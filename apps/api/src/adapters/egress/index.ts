@@ -5,6 +5,7 @@ export { type Classification, classifyAddress, isInternalName } from "./classify
 export { resolveTxt, type TxtOptions, type TxtResolver } from "./dns.ts";
 export { type Fetch, type FetchDefaults, guardedFetch, libraryFetch } from "./library-fetch.ts";
 export {
+  agentClientMetadata,
   atproto,
   atprotoBlobUpload,
   DEFAULT_REQUEST_BYTES,
