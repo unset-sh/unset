@@ -7,6 +7,7 @@ type SessionMethods =
   | "oauthClientMetadata"
   | "serviceDidDocument"
   | "startSignIn"
+  | "startSignUp"
   | "completeSignIn"
   | "signOut"
   | "memberOf"
@@ -15,6 +16,7 @@ type SessionMethods =
   | "checkEmail";
 
 type StartCodes = CodesOf<Api["auth"]["sign-in"]["atproto"]["post"]>;
+type SignUpCodes = CodesOf<Api["auth"]["sign-up"]["atproto"]["post"]>;
 type CompleteCodes = CodesOf<Api["auth"]["sign-in"]["atproto"]["callback"]["post"]>;
 type EmailCodes = CodesOf<Api["me"]["email"]["check"]["post"]>;
 
@@ -29,8 +31,10 @@ const START = {
   identity_unavailable: "login.identity_unavailable",
   pds_unreachable: "login.pds_unreachable",
   failed: "login.failed",
+  sign_up_closed: "login.sign_up_closed",
   invalid_request: "login.handle_invalid",
 } as const satisfies Record<StartCodes, ErrorCode>;
+const SIGN_UP = { ...START, invalid_request: "login.failed" } as const satisfies Record<SignUpCodes, ErrorCode>;
 const COMPLETE = {
   consent_denied: "login.consent_denied",
   expired: "login.expired",
@@ -85,6 +89,13 @@ export function createSession(client: BackendClient): Pick<Accounts, SessionMeth
       call(async () => {
         const result = await api.auth["sign-in"].atproto.post({ handle, nonce }, { fetch: { signal: deadline } });
         if (result.error) return mapped(result.error, START);
+        return { ok: true, url: result.data.url };
+      }),
+
+    startSignUp: (nonce, deadline) =>
+      call(async () => {
+        const result = await api.auth["sign-up"].atproto.post({ nonce }, { fetch: { signal: deadline } });
+        if (result.error) return mapped(result.error, SIGN_UP);
         return { ok: true, url: result.data.url };
       }),
 

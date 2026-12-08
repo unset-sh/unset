@@ -139,6 +139,7 @@ services:
       # did:web:staging.unset.sh's #atproto key (adapters/atproto/service-identity.ts): signs founders' admissions.
       SERVICE_SIGNING_KEY_FILE: /run/secrets/service_signing_key
       GROUP_HOST_URL: https://groups.staging.unset.ac
+      SIGN_UP_SERVER: https://staging.unset.ac
       # The packages offered, each by its index's SHA-256, which its publisher below prints
       # (`bun deploy/services/plugin-store/publish.ts apps/plugin-hello --print` gives the same from a checkout).
       PLUGIN_PACKAGES: 4ca1a3aeae07713246f544745d2d5b044c16199122657bc0f78a1b5ce847e147

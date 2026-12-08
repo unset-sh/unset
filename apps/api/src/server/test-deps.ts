@@ -65,6 +65,7 @@ export function testDeps(
 ) {
   const sessions: SessionsPort = {
     start: unused("sessions.start"),
+    create: unused("sessions.create"),
     complete: unused("sessions.complete"),
     current: unused("sessions.current"),
     email: unused("sessions.email"),

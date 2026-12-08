@@ -27,6 +27,7 @@ export const ERROR_CODES = {
   "login.identity_unavailable": { status: 503, public: true },
   "login.pds_unreachable": { status: 503, public: true },
   "login.failed": { status: 500, public: true },
+  "login.sign_up_closed": { status: 404, public: true },
   "login.expired": { status: 400, public: true },
   "login.state_mismatch": { status: 400, public: true },
   "login.consent_denied": { status: 403, public: true },

@@ -105,6 +105,8 @@ const state = {
    */
   sessionDid: DID,
   emailCheck: undefined as { status: number; body: unknown } | undefined,
+  /** Whether backend names no sign-up server, so `POST /auth/sign-up/atproto` answers sign_up_closed. */
+  signUpClosed: false,
 };
 
 const json = (status: number, body: unknown) => ({ status, body, type: "application/json" });
@@ -121,6 +123,11 @@ function answer(method: string, path: string, token: string | undefined, body: R
   if (method === "POST" && path === "/auth/sign-in/atproto") {
     if (body.handle === "gone.example.com") return problem(400, "handle_not_found");
     state.started.push({ handle: body.handle ?? "", nonce: body.nonce ?? "" });
+    return json(200, { url: AUTHORIZE });
+  }
+  if (method === "POST" && path === "/auth/sign-up/atproto") {
+    if (state.signUpClosed) return problem(400, "sign_up_closed");
+    state.started.push({ handle: "", nonce: body.nonce ?? "" });
     return json(200, { url: AUTHORIZE });
   }
   if (method === "POST" && path === "/auth/sign-in/atproto/callback") {
@@ -438,6 +445,7 @@ afterAll(() => {
 beforeEach(() => {
   state.legal = CURRENT_LEGAL;
   state.callbackResult = undefined;
+  state.signUpClosed = false;
   state.expiresAt = new Date(Date.now() + 3 * 86_400_000).toISOString();
   state.broken = false;
   state.profileWriteBroken = false;
@@ -518,6 +526,30 @@ describe("signing in", () => {
     // Another browser, without the Strict cookie, is sent back to start.
     const other = await new Browser().call("/login/continue");
     expect(other.headers.location).toBe("/login?error=login.expired");
+  });
+
+  test("create_an_account_starts_at_the_sign_up_server_and_signs_the_new_account_in", async () => {
+    const browser = new Browser();
+    expect((await browser.call("/login")).body).toMatch(/<form[^>]*action="\/login\/create"/);
+    const posted = await browser.call("/login/create", { form: {} });
+    expect(posted.status).toBe(303);
+    expect(posted.headers.location).toBe("/login/continue");
+    const nonce = browser.jar.get("__Host-oauth_nonce") ?? "";
+    expect(state.started.at(-1)).toEqual({ handle: "", nonce });
+    expect(cookieLine(posted, "__Host-login_target")).toContain("samesite=strict");
+    const done = await browser.call("/auth/callback?code=c&state=s&iss=https%3A%2F%2Fpds.example");
+    expect(done.headers.location).toBe("/setup/continue");
+    expect(browser.jar.has("__Host-sid")).toBe(true);
+  });
+
+  test("create_an_account_goes_back_to_the_form_when_sign_up_is_closed", async () => {
+    state.signUpClosed = true;
+    const browser = new Browser();
+    const posted = await browser.call("/login/create", { form: {} });
+    expect(posted.status).toBe(303);
+    expect(posted.headers.location).toBe("/login?error=login.sign_up_closed");
+    expect(browser.jar.has("__Host-oauth_nonce")).toBe(false);
+    expect((await browser.call("/login?error=login.sign_up_closed")).body).toContain("Creating an account here isn");
   });
 
   test("the_callback_gives_a_session_cookie_and_the_profile", async () => {

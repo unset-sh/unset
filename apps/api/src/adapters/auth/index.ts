@@ -41,6 +41,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export type Sessions = {
   start(handle: string, nonce: string): Promise<StartResult>;
+  create(nonce: string): Promise<StartResult>;
   complete(query: string, nonce: string, userAgent: string | undefined): Promise<CompleteResult>;
   /** The caller's session, from its `Authorization: Bearer` token; null when there is none or it ended. */
   current(headers: Headers): Promise<{ readonly did: Did; readonly expiresAt: Date } | null>;
@@ -152,6 +153,7 @@ export function createSessions(auth: Auth, options: SessionsOptions): Sessions {
     legal,
     acceptLegal,
     start: (handle, nonce) => auth.api.atprotoSignIn({ body: { handle, nonce } }),
+    create: (nonce) => auth.api.atprotoSignUp({ body: { nonce } }),
     // Better Auth keeps the request's User-Agent with the session it creates (better-auth 1.7.25
     // dist/db/internal-adapter.mjs `createSession`), so the browser's, as web passes it on, goes in as that header.
     // No other header goes with it: the call stays a server call with no origin to check.

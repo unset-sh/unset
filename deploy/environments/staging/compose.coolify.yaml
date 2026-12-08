@@ -335,6 +335,7 @@ services:
       SEAL_KEYRING_FILE: /run/secrets/seal_keyring
       SEARXNG_URL: http://searxng:8080
       SERVICE_SIGNING_KEY_FILE: /run/secrets/service_signing_key
+      SIGN_UP_SERVER: https://staging.unset.ac
       UNSET_COMMIT: ${UNSET_COMMIT:?Set UNSET_COMMIT}
       UNSET_ENV: prod
       UNSET_SERVICE: backend
@@ -545,6 +546,7 @@ services:
       SEAL_KEYRING_FILE: /run/secrets/seal_keyring
       SEARXNG_URL: http://searxng:8080
       SERVICE_SIGNING_KEY_FILE: /run/secrets/service_signing_key
+      SIGN_UP_SERVER: https://staging.unset.ac
       UNSET_COMMIT: ${UNSET_COMMIT:?Set UNSET_COMMIT}
       UNSET_ENV: prod
       UNSET_SERVICE: backend
@@ -1445,6 +1447,7 @@ services:
       SEAL_KEYRING_FILE: /run/secrets/seal_keyring
       SEARXNG_URL: http://searxng:8080
       SERVICE_SIGNING_KEY_FILE: /run/secrets/service_signing_key
+      SIGN_UP_SERVER: https://staging.unset.ac
       UNSET_COMMIT: ${UNSET_COMMIT:?Set UNSET_COMMIT}
       UNSET_ENV: prod
       UNSET_SERVICE: backend
