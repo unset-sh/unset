@@ -105,6 +105,8 @@ const state = {
    */
   sessionDid: DID,
   emailCheck: undefined as { status: number; body: unknown } | undefined,
+  /** The query of each `GET /search/people`, as web sent it. */
+  peopleAsked: [] as string[],
 };
 
 const json = (status: number, body: unknown) => ({ status, body, type: "application/json" });
@@ -122,6 +124,11 @@ function answer(method: string, path: string, token: string | undefined, body: R
     if (body.handle === "gone.example.com") return problem(400, "handle_not_found");
     state.started.push({ handle: body.handle ?? "", nonce: body.nonce ?? "" });
     return json(200, { url: AUTHORIZE });
+  }
+  if (method === "GET" && path === "/search/people") {
+    const page = state.peopleAsked.at(-1)?.includes("cursor=2") ? 2 : 1;
+    const person = { did: page === 1 ? OTHER : DID, handle: page === 1 ? "bea.example.com" : "alice.example.com" };
+    return json(200, page === 1 ? { data: [person], cursor: "2" } : { data: [person] });
   }
   if (method === "POST" && path === "/auth/sign-in/atproto/callback") {
     if (new URLSearchParams(body.query).get("error") === "access_denied") return problem(400, "consent_denied");
@@ -379,6 +386,7 @@ beforeAll(async () => {
       const authorization = req.headers.authorization;
       const body = text === "" ? {} : (JSON.parse(text) as Record<string, string>);
       const path = new URL(req.url ?? "/", "http://backend").pathname;
+      if (path === "/search/people") state.peopleAsked.push(new URL(req.url ?? "/", "http://backend").search);
       state.calls.push({ path, authorization, cookie: req.headers.cookie, body });
       if (
         path === "/me/profile" &&
@@ -438,6 +446,7 @@ afterAll(() => {
 beforeEach(() => {
   state.legal = CURRENT_LEGAL;
   state.callbackResult = undefined;
+  state.peopleAsked = [];
   state.expiresAt = new Date(Date.now() + 3 * 86_400_000).toISOString();
   state.broken = false;
   state.profileWriteBroken = false;
@@ -494,6 +503,33 @@ describe("public OAuth metadata", () => {
     expect(response.status).toBe(503);
     expect(response.headers.location).toBeUndefined();
     expect(response.headers["cache-control"]).toBe("no-store");
+  });
+});
+
+describe("explore", () => {
+  test("a_visitor_browses_people_page_by_page_without_a_session", async () => {
+    const browser = new Browser();
+    const first = await browser.call("/explore");
+    expect(first.status).toBe(200);
+    expect(first.body).toContain("@bea.example.com");
+    expect(first.body).toContain("browsing as a visitor");
+    expect(first.body).toMatch(/href="[^"]*explore\?page=2"[^>]*rel="next"|rel="next"[^>]*href="[^"]*explore\?page=2"/);
+    const second = await browser.call("/explore?page=2");
+    expect(second.status).toBe(200);
+    expect(second.body).toContain("@alice.example.com");
+    expect(second.body).not.toContain('rel="next"');
+    expect(state.peopleAsked).toEqual(["", "?cursor=2"]);
+    const asked = state.calls.filter((call) => call.path === "/search/people");
+    expect(asked.every((call) => call.authorization === undefined)).toBe(true);
+  });
+
+  test("a_member_browses_with_their_session_so_their_blocks_apply", async () => {
+    const browser = await signedIn();
+    const page = await browser.call("/explore?q=bea");
+    expect(page.status).toBe(200);
+    expect(page.body).not.toContain("browsing as a visitor");
+    expect(state.peopleAsked.at(-1)).toBe("?q=bea");
+    expect(state.calls.findLast((call) => call.path === "/search/people")?.authorization).toMatch(/^Bearer /);
   });
 });
 

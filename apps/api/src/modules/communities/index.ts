@@ -2,6 +2,7 @@
 // themselves: unset vouches for them to the host and keeps its grant on the new group.
 import { Elysia, t } from "elysia";
 import { presentCards } from "../../domains/profile/public-page.ts";
+import { type Did, isReservedName } from "../../domains/identity/index.ts";
 import { authz, type AuthzDeps } from "../../server/authz.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
 import type {
@@ -35,6 +36,8 @@ export type CommunityDeps = AuthzDeps & {
   readonly communities: CommunityDirectoryPort;
   readonly membership: MembershipPort;
   readonly tabs: CommunityTabsPort;
+  /** Unset's own accounts, which may found a community under a reserved name. Left out, none is. */
+  readonly official?: (did: Did) => boolean;
 };
 
 const MEMBER_FAILURE_STATUS = {
@@ -64,7 +67,15 @@ const memberRefusals = {
   503: StandingRefused[503],
 };
 
-export function communityRoutes({ sessions, authorizer, found, communities, membership, tabs }: CommunityDeps) {
+export function communityRoutes({
+  sessions,
+  authorizer,
+  found,
+  communities,
+  membership,
+  tabs,
+  official,
+}: CommunityDeps) {
   /** The group `actor` names, by unset's own view of the host: its DID, or the problem to answer. */
   const groupOf = async (actor: string) => {
     if (communities === undefined || membership === undefined)
@@ -123,6 +134,7 @@ export function communityRoutes({ sessions, authorizer, found, communities, memb
           summary: "Found a community",
           description:
             "Creates a group on unset's group host with the caller as its founder, and keeps unset's grant on it. " +
+            "A handle or name made only of names kept for Unset's own accounts is refused (`handle_taken`, `name_reserved`). " +
             "`communities_unavailable` when no group host is configured; `scope_missing` until a member signed in " +
             "before communities existed signs in again; `not_allowed` when the host refuses unset's admission.",
           tags: ["communities"],
@@ -138,6 +150,10 @@ export function communityRoutes({ sessions, authorizer, found, communities, memb
           (description !== undefined && graphemes(description) > DESCRIPTION_GRAPHEMES)
         )
           return status(400, problem(400, "invalid_request"));
+        if (official?.(session.did) !== true) {
+          if (isReservedName(body.name)) return status(409, problem(409, "handle_taken"));
+          if (isReservedName(displayName)) return status(400, problem(400, "name_reserved"));
+        }
         const made = await found(session.did, {
           name: body.name,
           displayName,
