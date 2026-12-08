@@ -71,6 +71,7 @@ function world(
     store,
     handleOf: async () => undefined,
     now: () => NOW,
+    official: () => false,
     pictures: { draft: async () => undefined, upload: async () => ({ ok: false, failure: "failed" }) },
     avatar: {
       draw:

@@ -213,6 +213,16 @@ describe("backend accounts", () => {
     }
   });
 
+  test("installing_a_plugin_without_a_fresh_confirmation_maps_to_its_step", async () => {
+    for (const [status, code, expected] of [
+      [403, "passkey_required", "security.passkey_required"],
+      [403, "sign_in_again", "plugins.sign_in_again"],
+    ] as const) {
+      const refused = over(status, problem(status, code)).accounts;
+      expect(await refused.installPlugin(TOKEN, "hello", [], deadline())).toEqual({ ok: false, code: expected });
+    }
+  });
+
   test("chat_history_is_deleted_and_each_refusal_maps", async () => {
     const deleted = over(204);
     expect(await deleted.accounts.deleteChatHistory(TOKEN, deadline())).toEqual({ ok: true });
@@ -842,13 +852,23 @@ describe("backend accounts", () => {
   test("search_people_sends_the_query_or_none_and_maps_its_refusals", async () => {
     const ada = { did: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", handle: "ada.test", displayName: "Ada" };
     const found = over(200, { data: [ada] });
-    expect(await found.accounts.searchPeople(TOKEN, deadline(), "ada")).toEqual({ ok: true, results: [ada] });
-    expect(await found.accounts.searchPeople(TOKEN, deadline(), null)).toEqual({ ok: true, results: [ada] });
+    expect(await found.accounts.searchPeople(TOKEN, deadline(), "ada", 1)).toEqual({
+      ok: true,
+      results: [ada],
+      next: null,
+    });
+    expect(await found.accounts.searchPeople(TOKEN, deadline(), null, 1)).toEqual({
+      ok: true,
+      results: [ada],
+      next: null,
+    });
     expect(found.seen.map((request) => request.url)).toEqual([
       "http://backend.internal:3000/search/people?q=ada",
       "http://backend.internal:3000/search/people",
     ]);
-    expect(await over(503, problem(503, "search_unavailable")).accounts.searchPeople(TOKEN, deadline(), "x")).toEqual({
+    expect(
+      await over(503, problem(503, "search_unavailable")).accounts.searchPeople(TOKEN, deadline(), "x", 1),
+    ).toEqual({
       ok: false,
       code: "people.unavailable",
     });

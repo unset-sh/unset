@@ -224,7 +224,7 @@ export function testDeps(
     },
     clearRecords: unused("clearRecords"),
     webOrigin: WEB_ORIGIN,
-    members: { has: unused("members.has") },
+    members: { has: unused("members.has"), known: async () => true },
     // No audience space admits a viewer unless a test says so.
     audiencePages: { read: async () => ({ ok: false, reason: "forbidden" }) },
     // Pages are not for an audience unless a test says so: nothing to publish.

@@ -1,16 +1,19 @@
 // A member's plugins: what Core offers, installing one with the grants they choose, removing it, its UI page and
 // running it (domains/plugins). Each route acts on the caller's own installations only. Installing and removing
-// change what a plugin may read of theirs, so they need `manage_security` on the caller's account; using an installed
-// plugin needs a session, and every operation the plugin then calls is decided again by the broker.
+// change what a plugin may read of theirs, so they need `manage_security` on the caller's account, and installing or
+// granting more also a fresh confirmation (PasskeysPort.gate), so a stolen session alone cannot grant a plugin anything.
+// Using an installed plugin needs a session, and every operation the plugin then calls is decided again by the broker.
 import { Elysia, t } from "elysia";
 import type { Authorizer } from "../../domains/authz/index.ts";
 import { consentOf } from "@unset-sh/plugin-contract";
 import { isServed, type Plugins } from "../../domains/plugins/index.ts";
 import { authz } from "../../server/authz.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
+import type { PasskeysPort } from "../passkey/contracts.ts";
 import type { SessionsPort } from "../session/contracts.ts";
 import {
   InstallBody,
+  InstallRefused,
   InvokeBody,
   NotRequested,
   Outcome,
@@ -24,13 +27,14 @@ import {
 export type PluginDeps = {
   readonly sessions: Pick<SessionsPort, "current">;
   readonly authorizer: Authorizer;
+  readonly passkeys: Pick<PasskeysPort, "gate">;
   /** Undefined where no plugin runner is configured: the routes answer an empty list and 404. */
   readonly plugins?: Plugins | undefined;
 };
 
 const manage = { resource: "account", action: "manage_security" } as const;
 
-export function pluginRoutes({ sessions, authorizer, plugins }: PluginDeps) {
+export function pluginRoutes({ sessions, authorizer, passkeys, plugins }: PluginDeps) {
   return new Elysia({ name: "plugins" })
     .use(authz({ sessions, authorizer }))
     .get(
@@ -69,7 +73,7 @@ export function pluginRoutes({ sessions, authorizer, plugins }: PluginDeps) {
         response: {
           204: t.Undefined(),
           401: Refused[401],
-          403: Refused[403],
+          403: InstallRefused,
           404: Refused[404],
           503: Refused[503],
           ...ALWAYS,
@@ -79,13 +83,24 @@ export function pluginRoutes({ sessions, authorizer, plugins }: PluginDeps) {
           summary: "Install a plugin, or change its grants",
           description:
             "Enables the plugin with exactly the operations given, each one it asks for (`not_requested` otherwise). " +
-            "An operation left out is revoked. A plugin added since is `not_found`.",
+            "An operation left out is revoked. A plugin added since is `not_found`. Installing, enabling or granting " +
+            "an operation it did not hold needs a confirmation from the last five minutes, as deleting the account " +
+            "does (`passkey_required`, or `sign_in_again` for a member with no way to confirm); revoking alone does not.",
           tags: ["plugins"],
         },
       },
-      async ({ session, params, body, status }) => {
+      async ({ request, session, params, body, status }) => {
         if (plugins === undefined) return status(404, problem(404, "not_found"));
         if (!body.operations.every(isServed)) return status(400, problem(400, "not_requested"));
+        const held = (await plugins.list(session.did)).find(
+          ({ manifest }) => manifest.name === params.name,
+        )?.installation;
+        const widens = !held?.enabled || body.operations.some((operation) => !held.operations.includes(operation));
+        if (widens) {
+          const gate = await passkeys.gate(request.headers);
+          if (gate === "no_session") return status(401, problem(401, "no_session"));
+          if (gate !== null) return status(403, problem(403, gate));
+        }
         const result = await plugins.install(session.did, params.name, body.operations);
         if (result.ok) return status(204, undefined);
         if (result.reason === "unknown") return status(404, problem(404, "not_found"));
