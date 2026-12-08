@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { settingsTitle } from "#lib/shell/settings.ts";
+  import { pending } from "#lib/components/pending.ts";
   // Who sees the member's page, and whether search engines and AI search may show it, with no script: two forms, each
   // posting to its own action. The level bounds every card's own (a card's menu, "Who sees this"); cards it makes
   // private move into the member's personal space on their PDS. The name, avatar and description stay public on the
@@ -44,6 +46,8 @@
   const searchField = $derived(form && "searchField" in form ? (form.searchField ?? null) : null);
   const titleError = $derived(searchField === "title" ? searchError : null);
   const descriptionError = $derived(searchField === "description" ? searchError : null);
+  /** The page's one `#result`: the search form's alert when that form was posted, else the audience form's. */
+  const searchPosted = $derived(form !== null && form !== undefined && "searchError" in form);
   const searchFormError = $derived(searchField === null ? searchError : null);
   /** What the search form shows: the texts a refused save sent, else what was saved or stored. */
   const choices = $derived.by(() => {
@@ -65,7 +69,7 @@
   const focus: Attachment<HTMLElement> = (node) => node.focus();
 </script>
 
-<svelte:head><title>Privacy · Unset</title></svelte:head>
+<svelte:head><title>{settingsTitle("/(app)/settings/privacy")}</title></svelte:head>
 
 <div class="flex w-full flex-col gap-6">
   <Card.Root class="w-full" role="region" aria-labelledby="privacy-title">
@@ -78,10 +82,10 @@
     </Card.Header>
     <Card.Content>
       {#if current !== null}
-        <form method="POST" action="?/visibility#result" id="privacy-form" class="grid gap-4">
+        <form {@attach pending} method="POST" action="?/visibility#result" id="privacy-form" class="grid gap-4">
           <AudienceFields {current} lists={data.lists} listsError={data.listsError} />
           {#if error !== null}<Alert.Root
-              id="result"
+              id={searchPosted ? undefined : "result"}
               variant="destructive"
               role="alert"
               tabindex={-1}
@@ -125,7 +129,7 @@
                   >{person.name}{#if person.handle && person.name !== person.handle}
                     <span class="text-muted-foreground"> @{person.handle}</span>{/if}</span
                 >
-                <form method="POST" action="?/removeChosen#result">
+                <form {@attach pending} method="POST" action="?/removeChosen#result">
                   <input type="hidden" name="did" value={person.did} />
                   <Button type="submit" variant="ghost" size="sm" aria-label="Remove {person.name}">Remove</Button>
                 </form>
@@ -133,7 +137,7 @@
             {/each}
           </ul>
         {/if}
-        <form method="POST" action="?/addChosen#result" class="flex flex-wrap items-end gap-2">
+        <form {@attach pending} method="POST" action="?/addChosen#result" class="flex flex-wrap items-end gap-2">
           <div class="grid min-w-0 flex-1 gap-1">
             <Label for="chosen-actor">Add someone by handle</Label>
             <Input id="chosen-actor" name="actor" autocomplete="off" placeholder="alex.bsky.social" required />
@@ -160,7 +164,7 @@
       {#if data.connections === null}
         <p role="status" class="text-muted-foreground text-sm">{data.listsError}</p>
       {:else}
-        <form method="POST" action="?/connections#result" id="connections-form" class="grid gap-6">
+        <form {@attach pending} method="POST" action="?/connections#result" id="connections-form" class="grid gap-6">
           <input type="hidden" name="friendRequestsWas" value={data.connections.friendRequests} />
           <input type="hidden" name="followerCountWas" value={data.connections.followerCount} />
           <fieldset class="m-0 grid gap-3 border-0 p-0">
@@ -218,7 +222,7 @@
       {#if data.externalContent === null}
         <p role="status" class="text-muted-foreground text-sm">{data.listsError}</p>
       {:else}
-        <form method="POST" action="?/external#result" id="external-form" class="grid gap-6">
+        <form {@attach pending} method="POST" action="?/external#result" id="external-form" class="grid gap-6">
           <input type="hidden" name="externalContentWas" value={data.externalContent} />
           <fieldset class="m-0 grid gap-3 border-0 p-0">
             <legend class="mb-3 text-sm font-medium">Load content from other sites</legend>
@@ -276,7 +280,7 @@
             unset.sh is not listed in search yet, so these do nothing for now. Your choices are kept for when it is.
           </p>
         {/if}
-        <form method="POST" action="?/search#result" id="search-form">
+        <form {@attach pending} method="POST" action="?/search#result" id="search-form">
           <fieldset disabled={!searchOpen} aria-describedby={searchOpen ? "search-limits" : "search-closed"}>
             <Field.Group>
               <Field.Field orientation="horizontal">
@@ -370,7 +374,7 @@
               </li>
             </ul>
           </div>
-          {#if searchFormError !== null}<Alert.Root id="result" variant="destructive" class="mt-4" tabindex={-1} {@attach focus}
+          {#if searchFormError !== null}<Alert.Root id={searchPosted || error === null ? "result" : undefined} variant="destructive" class="mt-4" tabindex={-1} {@attach focus}
               ><Alert.Description>{searchFormError}</Alert.Description></Alert.Root
             >{/if}
           {#if form && "searchSaved" in form && form.searchSaved}<p
