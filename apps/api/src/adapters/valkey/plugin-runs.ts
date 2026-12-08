@@ -13,6 +13,16 @@ import {
 import { parseDid } from "../../domains/identity/index.ts";
 import { clientOf, type ValkeyOptions } from "./client.ts";
 
+// Counts the member's run in and gives its TTL in one step, so no crash between them leaves a count that never expires.
+const TAKE = `
+local taken = redis.call("INCR", KEYS[1])
+redis.call("PEXPIRE", KEYS[1], ARGV[1])
+if taken > tonumber(ARGV[2]) then
+  redis.call("DECR", KEYS[1])
+  return 0
+end
+return 1`;
+
 const hashOf = (token: string) => new Bun.CryptoHasher("sha256").update(token).digest("hex");
 
 const grantOf = (text: string | null, now: number): RunGrant | null => {
@@ -55,12 +65,14 @@ export function createPluginRuns(
     },
     slots: {
       async take(member, ttlMs) {
-        const key = placesKey(member);
-        const taken = Number(await client.send("INCR", [key]));
-        await client.send("PEXPIRE", [key, String(ttlMs)]);
-        if (taken <= MAX_RUNS_PER_MEMBER) return true;
-        await client.send("DECR", [key]);
-        return false;
+        const took = await client.send("EVAL", [
+          TAKE,
+          "1",
+          placesKey(member),
+          String(ttlMs),
+          String(MAX_RUNS_PER_MEMBER),
+        ]);
+        return Number(took) === 1;
       },
       async give(member) {
         const key = placesKey(member);

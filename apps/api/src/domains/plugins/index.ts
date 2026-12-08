@@ -441,6 +441,17 @@ export function createPlugins(ports: PluginPorts) {
       );
     },
 
+    /**
+     * Deletes what every plugin, offered or installed, stored for the member, as their account is erased. Throws when
+     * the store cannot answer; doing it again is harmless.
+     */
+    async forget(did: Did): Promise<void> {
+      if (data === undefined) return;
+      const [catalog, mine] = await Promise.all([ports.catalog.list(), ports.store.list(did)]);
+      const names = new Set([...catalog.map((e) => e.manifest.name), ...mine.keys()]);
+      await Promise.all([...names].map((name) => data.clear(did, name)));
+    },
+
     /** The plugin's UI page and its hash, for a member who has it enabled; null otherwise. */
     async ui(did: Did, name: string): Promise<{ readonly html: string; readonly hash: string } | null> {
       const found = await installed(did, name);

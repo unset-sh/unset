@@ -85,6 +85,7 @@ export const ERROR_CODES = {
   "community.not_allowed": { status: 403, public: true },
   "community.sign_in_again": { status: 403, public: true },
   "community.unavailable": { status: 503, public: true },
+  "community.incomplete": { status: 503, public: true },
   // Passkeys and security keys (Settings › Security).
   "security.sign_in_again": { status: 403, public: true },
   "security.expired": { status: 400, public: true },

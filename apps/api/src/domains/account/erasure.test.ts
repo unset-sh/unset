@@ -1,14 +1,26 @@
 import { describe, expect, test } from "bun:test";
 import type { ChatAccount, Localpart } from "../chat/account.ts";
 import type { Did } from "../identity/index.ts";
-import { type ErasedMember, ErasureIncomplete, type ErasurePorts, eraseMember } from "./erasure.ts";
+import {
+  type ErasedMember,
+  ErasureIncomplete,
+  type ErasurePorts,
+  eraseMember,
+} from "./erasure.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const LOCAL = "abcdefghijklmnopqrstuvwx" as Localpart;
-const MEMBER: ErasedMember = { userId: "00000000-0000-4000-8000-000000000001", did: DID, sessionIds: [] };
+const MEMBER: ErasedMember = {
+  userId: "00000000-0000-4000-8000-000000000001",
+  did: DID,
+  sessionIds: [],
+};
 
 /** Ports that record each call in order; `fail` names the step whose port throws. Forgetting the rows drops the chat row. */
-function ports(initial: ChatAccount | null, options: { fail?: string; deactivated?: boolean; noChat?: true } = {}) {
+function ports(
+  initial: ChatAccount | null,
+  options: { fail?: string; deactivated?: boolean; noChat?: true } = {},
+) {
   const calls: string[] = [];
   let chat = initial;
   const run = (name: string) => {
@@ -29,6 +41,7 @@ function ports(initial: ChatAccount | null, options: { fail?: string; deactivate
         chat = null;
       },
     },
+    forgetPlugins: async () => run("plugins"),
     endGrant: async () => run("grant"),
     endGroupGrants: async () => run("groups"),
     facts: { forgetMember: async () => run("facts") },
@@ -39,7 +52,8 @@ function ports(initial: ChatAccount | null, options: { fail?: string; deactivate
 const stepOf = (promise: Promise<void>) =>
   promise.then(
     () => "done",
-    (error: unknown) => (error instanceof ErasureIncomplete ? error.step : "other"),
+    (error: unknown) =>
+      error instanceof ErasureIncomplete ? error.step : "other",
   );
 const deadline = () => AbortSignal.timeout(1_000);
 
@@ -47,7 +61,17 @@ describe("eraseMember", () => {
   test("deactivates chat, revokes its community grants, forgets the rows, ends the grant, sweeps again, then retracts the facts", async () => {
     const { given, calls } = ports({ localpart: LOCAL, state: "ready" });
     expect(await stepOf(eraseMember(given, MEMBER, deadline()))).toBe("done");
-    expect(calls).toEqual([`deactivate ${LOCAL}`, "groups", "rows", "grant", "groups", "rows", "facts"]);
+    expect(calls).toEqual([
+      `deactivate ${LOCAL}`,
+      "groups",
+      "plugins",
+      "rows",
+      "grant",
+      "groups",
+      "plugins",
+      "rows",
+      "facts",
+    ]);
   });
 
   test("a community grant that can't be revoked stops before its row is forgotten", async () => {
@@ -67,61 +91,157 @@ describe("eraseMember", () => {
             : null,
       },
     };
-    expect(await stepOf(eraseMember(recreated, MEMBER, deadline()))).toBe("done");
-    expect(calls).toEqual(["groups", "rows", "grant", `deactivate ${LOCAL}`, "groups", "rows", "facts"]);
+    expect(await stepOf(eraseMember(recreated, MEMBER, deadline()))).toBe(
+      "done",
+    );
+    expect(calls).toEqual([
+      "groups",
+      "plugins",
+      "rows",
+      "grant",
+      `deactivate ${LOCAL}`,
+      "groups",
+      "plugins",
+      "rows",
+      "facts",
+    ]);
   });
 
   test("a member with no chat account needs no chat configured", async () => {
     const { given, calls } = ports(null, { noChat: true });
     expect(await stepOf(eraseMember(given, MEMBER, deadline()))).toBe("done");
-    expect(calls).toEqual(["groups", "rows", "grant", "groups", "rows", "facts"]);
+    expect(calls).toEqual([
+      "groups",
+      "plugins",
+      "rows",
+      "grant",
+      "groups",
+      "plugins",
+      "rows",
+      "facts",
+    ]);
   });
 
   test("a chat account already marked deleted is erased again, since that try may have stopped part-way", async () => {
     const { given, calls } = ports({ localpart: LOCAL, state: "deleted" });
     expect(await stepOf(eraseMember(given, MEMBER, deadline()))).toBe("done");
-    expect(calls).toEqual([`deactivate ${LOCAL}`, "groups", "rows", "grant", "groups", "rows", "facts"]);
+    expect(calls).toEqual([
+      `deactivate ${LOCAL}`,
+      "groups",
+      "plugins",
+      "rows",
+      "grant",
+      "groups",
+      "plugins",
+      "rows",
+      "facts",
+    ]);
   });
 
   test("a chat account the lifecycle did not erase stops before anything else", async () => {
-    const { given, calls } = ports({ localpart: LOCAL, state: "ready" }, { deactivated: false });
+    const { given, calls } = ports(
+      { localpart: LOCAL, state: "ready" },
+      { deactivated: false },
+    );
     expect(await stepOf(eraseMember(given, MEMBER, deadline()))).toBe("chat");
     expect(calls).toEqual([`deactivate ${LOCAL}`]);
   });
 
   test("a pending chat row has no Matrix user: it goes with the rows, chat configured or not, and no homeserver is asked", async () => {
     for (const options of [{}, { noChat: true as const }]) {
-      const { given, calls } = ports({ localpart: LOCAL, state: "pending" }, options);
+      const { given, calls } = ports(
+        { localpart: LOCAL, state: "pending" },
+        options,
+      );
       expect(await stepOf(eraseMember(given, MEMBER, deadline()))).toBe("done");
-      expect(calls).toEqual(["groups", "rows", "grant", "groups", "rows", "facts"]);
+      expect(calls).toEqual([
+        "groups",
+        "plugins",
+        "rows",
+        "grant",
+        "groups",
+        "plugins",
+        "rows",
+        "facts",
+      ]);
     }
   });
 
   test("with chat not configured, any chat row goes with the rows, and it is logged", async () => {
-    const { given, calls } = ports({ localpart: LOCAL, state: "ready" }, { noChat: true });
+    const { given, calls } = ports(
+      { localpart: LOCAL, state: "ready" },
+      { noChat: true },
+    );
     let told = 0;
     const logged = { ...given, chatUnconfigured: () => void (told += 1) };
     expect(await stepOf(eraseMember(logged, MEMBER, deadline()))).toBe("done");
-    expect(calls).toEqual(["groups", "rows", "grant", "groups", "rows", "facts"]);
+    expect(calls).toEqual([
+      "groups",
+      "plugins",
+      "rows",
+      "grant",
+      "groups",
+      "plugins",
+      "rows",
+      "facts",
+    ]);
     expect(told).toBe(1);
   });
 
   test("a failed step names itself and nothing after it runs", async () => {
     for (const [fail, ran] of [
       ["groups", [`deactivate ${LOCAL}`, "groups"]],
-      ["rows", [`deactivate ${LOCAL}`, "groups", "rows"]],
-      ["grant", [`deactivate ${LOCAL}`, "groups", "rows", "grant"]],
-      ["facts", [`deactivate ${LOCAL}`, "groups", "rows", "grant", "groups", "rows", "facts"]],
+      ["plugins", [`deactivate ${LOCAL}`, "groups", "plugins"]],
+      ["rows", [`deactivate ${LOCAL}`, "groups", "plugins", "rows"]],
+      ["grant", [`deactivate ${LOCAL}`, "groups", "plugins", "rows", "grant"]],
+      [
+        "facts",
+        [
+          `deactivate ${LOCAL}`,
+          "groups",
+          "plugins",
+          "rows",
+          "grant",
+          "groups",
+          "plugins",
+          "rows",
+          "facts",
+        ],
+      ],
     ] as const) {
-      const { given, calls } = ports({ localpart: LOCAL, state: "ready" }, { fail });
+      const { given, calls } = ports(
+        { localpart: LOCAL, state: "ready" },
+        { fail },
+      );
       expect(await stepOf(eraseMember(given, MEMBER, deadline()))).toBe(fail);
       expect(calls).toEqual([...ran]);
     }
   });
 
+  test("what plugins stored is deleted in both passes, and needs no plugins configured", async () => {
+    const { given, calls } = ports(null);
+    const { forgetPlugins: _, ...withoutPlugins } = given;
+    expect(await stepOf(eraseMember(withoutPlugins, MEMBER, deadline()))).toBe(
+      "done",
+    );
+    expect(calls).toEqual([
+      "groups",
+      "rows",
+      "grant",
+      "groups",
+      "rows",
+      "facts",
+    ]);
+  });
+
   test("its error carries no identifier", async () => {
-    const { given } = ports({ localpart: LOCAL, state: "ready" }, { fail: "grant" });
-    const error = await eraseMember(given, MEMBER, deadline()).catch((e: unknown) => e);
+    const { given } = ports(
+      { localpart: LOCAL, state: "ready" },
+      { fail: "grant" },
+    );
+    const error = await eraseMember(given, MEMBER, deadline()).catch(
+      (e: unknown) => e,
+    );
     expect(String((error as Error).message)).not.toContain(DID);
     expect(String((error as Error).message)).not.toContain(LOCAL);
   });

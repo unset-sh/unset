@@ -208,6 +208,7 @@ const foundCommunity =
         scope: GROUP_SCOPE,
         saveGrant: (member, group, session) => groupGrants.forMember(member).set(group, savedSession(session)),
         fetch: libraryFetch(guard),
+        log,
       });
 const grant = createGrant({
   client,
@@ -247,6 +248,7 @@ const auth = createAuth({
         chatAccounts,
         eraseChat: chatLifecycle?.erase,
         chatUnconfigured: () => log.warn("account.erase_chat_unconfigured", {}),
+        ...(plugins === undefined ? {} : { forgetPlugins: (did: Did) => plugins.forget(did) }),
         rows: createMemberRows(pool),
         endGrant: (did, signal) => grant.end(did, signal),
         endGroupGrants: createGroupGrantRevocation({ grants: groupGrants, clientFor }),
@@ -754,20 +756,23 @@ const plugins =
               ...(handle === "handle.invalid" ? {} : { handle }),
             };
           },
-          // Under the plugin's title, counted against NOTICES_PER_HOUR from the inbox itself.
+          // Under the plugin's title, limited to NOTICES_PER_HOUR counted from the inbox itself.
           notify: async (member, title, text) => {
             const userId = await memberUser(member);
             if (userId === null) return "no_inbox";
             let topic = title;
             while (topic.length > 64) topic = `${[...topic].slice(0, -2).join("")}…`;
-            if ((await notificationStore.countRecent(userId, "plugin", topic, 1)) >= NOTICES_PER_HOUR)
-              return "rate_limited";
+            let inserted = false;
             const sent = await notify(
-              { insert: (notification) => notificationStore.insert(userId, notification, undefined) },
+              {
+                insert: async (notification) => {
+                  inserted = await notificationStore.insertUnder(userId, notification, NOTICES_PER_HOUR, 1);
+                },
+              },
               { reason: "plugin", topic, text },
             );
             if (!sent.ok) throw new Error("plugin notice refused");
-            return "sent";
+            return inserted ? "sent" : "rate_limited";
           },
         },
       });

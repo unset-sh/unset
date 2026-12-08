@@ -234,6 +234,23 @@ describe("storage", () => {
     expect(objects.size).toBe(0);
   });
 
+  test("forgetting a member deletes every offered plugin's values for them, and fails when the store is down", async () => {
+    const { objects, data } = memory();
+    const { plugins, start } = setup({ data });
+    for (const did of [ALICE, BOB]) {
+      const run = await start(did);
+      await run.call(WRITE, { key: "k", value: {} });
+      await run.end();
+    }
+    await plugins.forget(ALICE);
+    expect([...objects.keys()]).toEqual([`${BOB}/notes`]);
+    const fail = async () => {
+      throw new Error("down");
+    };
+    await expect(setup({ data: { read: fail, write: fail } }).plugins.forget(ALICE)).rejects.toThrow();
+    await setup({}).plugins.forget(ALICE);
+  });
+
   test("two writes at once both land", async () => {
     const { objects, data } = memory();
     const slow = { ...data, read: async (m: Did, p: string) => (await Bun.sleep(5), data.read(m, p)) };
