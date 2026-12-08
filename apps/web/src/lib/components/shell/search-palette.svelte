@@ -333,9 +333,11 @@
           {/snippet}
         </CommandPrimitive.Input>
         <InputGroup.Addon><Icon name="search" size={16} /></InputGroup.Addon>
-        <InputGroup.Addon align="inline-end" aria-hidden="true">
-          <KbdGroup><Kbd>{shortcut}</Kbd><Kbd>K</Kbd></KbdGroup>
-        </InputGroup.Addon>
+        {#if shortcut !== ""}
+          <InputGroup.Addon align="inline-end" aria-hidden="true">
+            <KbdGroup><Kbd>{shortcut}</Kbd><Kbd>K</Kbd></KbdGroup>
+          </InputGroup.Addon>
+        {/if}
       </InputGroup.Root>
       <div
         class={[
