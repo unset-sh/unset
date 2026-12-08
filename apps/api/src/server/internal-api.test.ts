@@ -2254,6 +2254,7 @@ describe("a library image", () => {
 describe("people search", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
   const signedIn = { current: async () => ({ did: ME, expiresAt: new Date() }) };
+  const visitor = { current: async () => null };
   const find = (app: ReturnType<typeof internalApi>, query = "") =>
     app.handle(new Request(`http://backend/search/people${query}`));
   const ADA = { did: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", handle: "ada.test", displayName: "Ada" };
@@ -2271,7 +2272,7 @@ describe("people search", () => {
         graph: hiding(),
         searchPeople: async (words) => {
           asked.push(words);
-          return [ADA];
+          return { people: [ADA], more: false };
         },
       }),
     );
@@ -2282,9 +2283,43 @@ describe("people search", () => {
     expect(asked).toEqual(["ada", null]);
   });
 
-  test("without a session it is 401 and the index is never asked", async () => {
-    const app = internalApi(testDeps({ sessions: { current: async () => null } }));
-    expect((await find(app, "?q=ada")).status).toBe(401);
+  test("a visitor without a session browses everyone, and no blocks are read", async () => {
+    let read = 0;
+    const app = internalApi(
+      testDeps({
+        sessions: visitor,
+        graph: {
+          hidden: async () => {
+            read += 1;
+            return { ok: false, failure: "pds_unreachable" };
+          },
+        } as never,
+        searchPeople: async (_, excluded) => ({ people: excluded.length === 0 ? [ADA, BEA] : [], more: false }),
+      }),
+    );
+    const response = await find(app, "?q=a");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ data: [ADA, BEA] });
+    expect(read).toBe(0);
+  });
+
+  test("pages follow the cursor, which names the next page only while there is one", async () => {
+    const pages: number[] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: visitor,
+        searchPeople: async (_, __, page) => {
+          pages.push(page);
+          return { people: [page === 1 ? ADA : BEA], more: page === 1 };
+        },
+      }),
+    );
+    expect(await (await find(app)).json()).toEqual({ data: [ADA], cursor: "2" });
+    expect(await (await find(app, "?cursor=2")).json()).toEqual({ data: [BEA] });
+    expect(pages).toEqual([1, 2]);
+    for (const cursor of ["0", "x", "100", "-1"]) expect((await find(app, `?cursor=${cursor}`)).status).toBe(422);
+    expect(await (await find(app, "?cursor=51")).json()).toEqual({ data: [] });
+    expect(pages).toEqual([1, 2]);
   });
 
   test("an index that cannot answer is 503 search_unavailable", async () => {
@@ -2309,7 +2344,10 @@ describe("people search", () => {
           testDeps({
             sessions: signedIn,
             graph,
-            searchPeople: async (_, excluded) => [ADA, BEA].filter((person) => !excluded.includes(person.did)),
+            searchPeople: async (_, excluded) => ({
+              people: [ADA, BEA].filter((person) => !excluded.includes(person.did)),
+              more: false,
+            }),
           }),
         ),
         "?q=a",

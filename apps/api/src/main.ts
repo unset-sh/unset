@@ -555,8 +555,10 @@ const graph = createGraph({
   newKey: newRecordKey,
   now: () => new Date().toISOString(),
 });
-const searchPeople: PeopleSearchPort = async (words, excluded) =>
-  (await appview.people(words, MAX_PEOPLE, excluded)).map(personOf);
+const searchPeople: PeopleSearchPort = async (words, excluded, page) => {
+  const rows = await appview.people(words, MAX_PEOPLE + 1, excluded, (page - 1) * MAX_PEOPLE);
+  return { people: rows.slice(0, MAX_PEOPLE).map(personOf), more: rows.length > MAX_PEOPLE };
+};
 const doorCount = config.CHAT_DOOR_COUNT_URL === undefined ? undefined : new URL(config.CHAT_DOOR_COUNT_URL).origin;
 const doorFetch =
   doorCount === undefined
