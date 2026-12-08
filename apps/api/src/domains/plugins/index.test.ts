@@ -171,7 +171,12 @@ describe("storage", () => {
     operations: ["sh.unset.plugin.storage.read", "sh.unset.plugin.storage.write"],
   } as unknown as Manifest;
   const both = ["sh.unset.plugin.storage.read", "sh.unset.plugin.storage.write"] as InstallationState["operations"];
-  const setup = (options: { granted?: InstallationState["operations"]; data?: PluginPorts["data"]; fga?: string }) => {
+  const setup = (options: {
+    granted?: InstallationState["operations"];
+    data?: PluginPorts["data"];
+    fga?: string;
+    projection?: PluginPorts["projection"];
+  }) => {
     const runs: { token: string; end: () => void }[] = [];
     const removed: string[] = [];
     const plugins = createPlugins({
@@ -184,7 +189,7 @@ describe("storage", () => {
         remove: async (_did, name) => void removed.push(name),
         granting: async () => [],
       },
-      projection: { project: async () => {} },
+      projection: options.projection ?? { project: async () => {} },
       runner: {
         timeoutMs: 1_000,
         run: (_plugin, _module, _input, token) =>
@@ -230,7 +235,7 @@ describe("storage", () => {
     const bob = await start(BOB);
     expect(await bob.call(READ, { key: "cursor" })).toEqual({ ok: true, value: { key: "cursor" } });
     await Promise.all([alice.end(), bob.end()]);
-    expect(await plugins.remove(ALICE, "notes")).toBe(true);
+    expect(await plugins.remove(ALICE, "notes")).toBe("removed");
     expect(objects.size).toBe(0);
   });
 
@@ -297,7 +302,21 @@ describe("storage", () => {
     expect(await run.call(READ, { key: "k" })).toEqual({ ok: false, error: "unavailable" });
     expect(await run.call(WRITE, { key: "k", value: {} })).toEqual({ ok: false, error: "unavailable" });
     await run.end();
-    expect(await down.plugins.remove(ALICE, "notes")).toBe(false);
+    expect(await down.plugins.remove(ALICE, "notes")).toBe("data_unavailable");
+    expect(down.removed).toEqual([]);
+    const kept = memory();
+    const unprojected = setup({
+      data: kept.data,
+      projection: {
+        project: async () => {
+          throw new Error("down");
+        },
+      },
+    });
+    kept.objects.set(`${ALICE}/notes`, { k: {} });
+    expect(await unprojected.plugins.remove(ALICE, "notes")).toBe("authorization_unavailable");
+    expect(unprojected.removed).toEqual([]);
+    expect(kept.objects.size).toBe(1);
     const none = await setup({}).start(ALICE);
     expect(await none.call(READ, { key: "k" })).toEqual({ ok: false, error: "unavailable" });
     await none.end();

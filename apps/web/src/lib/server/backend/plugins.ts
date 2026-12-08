@@ -16,7 +16,7 @@ const PLUGINS = {
   no_session: "login.session_ended",
   forbidden: "plugins.forbidden",
   authorization_unavailable: "plugins.unavailable",
-  plugin_data_unavailable: "plugins.unavailable",
+  plugin_data_unavailable: "plugins.not_removed",
   not_found: "plugins.not_found",
   not_requested: "plugins.not_requested",
   invalid_request: "plugins.not_found",
