@@ -73,7 +73,7 @@ export const PublicMissing = Problem(404, ["not_found"]);
 export const PublicUnavailable = Problem(503, ["pds_unreachable", "authorization_unavailable"]);
 /** A field the edit names was refused, and `field` says which; or the body did not parse as JSON. */
 export const EditRefused = t.Union([
-  FieldProblem(400, ["text_invalid", "text_too_long"], ["displayName", "description"]),
+  FieldProblem(400, ["text_invalid", "text_too_long", "name_reserved"], ["displayName", "description"]),
   FieldProblem(400, ["image_draft_missing", "image_too_large"], ["avatar"]),
   Problem(400, ["invalid_request"]),
 ]);

@@ -19,7 +19,7 @@ export const DESCRIPTION_GRAPHEMES = 300;
 export const FoundedBody = closed({ did: t.String(), handle: t.String() });
 
 export const FoundRefused = {
-  400: Problem(400, ["invalid_request"]),
+  400: Problem(400, ["invalid_request", "name_reserved"]),
   401: Problem(401, ["no_session", "session_ended"]),
   403: Problem(403, ["untrusted_origin", "forbidden", "scope_missing", "not_allowed"]),
   409: Problem(409, ["handle_taken"]),
