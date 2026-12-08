@@ -62,6 +62,7 @@
   // A save reloads the page, which leaves focus on the document. Put it on what the save produced
   // (Svelte attachments, svelte.dev/docs/svelte/@attach).
   const focus: Attachment<HTMLElement> = (node) => node.focus();
+  const chosenError = $derived(form && "chosenError" in form && form.chosenError ? form.chosenError : null);
 </script>
 
 <svelte:head><title>Privacy · Unset</title></svelte:head>
@@ -79,10 +80,10 @@
       {#if current !== null}
         <form method="POST" action="?/visibility" id="privacy-form" class="grid gap-4">
           <AudienceFields {current} lists={data.lists} listsError={data.listsError} />
-          {#if error !== null}<Alert.Root variant="destructive" role="alert"
+          {#if error !== null}<Alert.Root variant="destructive" role="alert" tabindex={-1} {@attach focus}
               ><Alert.Description>{error}</Alert.Description></Alert.Root
             >{/if}
-          {#if form && "saved" in form && form.saved}<p role="status">
+          {#if form && "saved" in form && form.saved}<p role="status" tabindex="-1" {@attach focus}>
               Saved.{#if form.unmoved}
                 {form.unmoved === 1 ? "One card" : `${form.unmoved} cards`} could not be moved yet. Save again to retry.
               {/if}
@@ -131,17 +132,27 @@
         <form method="POST" action="?/addChosen" class="flex flex-wrap items-end gap-2">
           <div class="grid min-w-0 flex-1 gap-1">
             <Label for="chosen-actor">Add someone by handle</Label>
-            <Input id="chosen-actor" name="actor" autocomplete="off" placeholder="alex.bsky.social" required />
+            <Input
+              id="chosen-actor"
+              name="actor"
+              autocomplete="off"
+              placeholder="alex.bsky.social"
+              required
+              aria-invalid={chosenError ? true : undefined}
+              aria-describedby={chosenError ? "chosen-error" : undefined}
+            />
           </div>
           <Button type="submit">Add</Button>
         </form>
       {/if}
       {#if form && "chosenError" in form && form.chosenError}
-        <Alert.Root variant="destructive" role="alert"
+        <Alert.Root id="chosen-error" variant="destructive" role="alert" tabindex={-1} {@attach focus}
           ><Alert.Description>{form.chosenError}</Alert.Description></Alert.Root
         >
       {/if}
-      {#if form && "chosenSaved" in form && form.chosenSaved}<p role="status">Saved.</p>{/if}
+      {#if form && "chosenSaved" in form && form.chosenSaved}<p role="status" tabindex="-1" {@attach focus}>
+          Saved.
+        </p>{/if}
     </Card.Content>
   </Card.Root>
 
@@ -179,11 +190,17 @@
             </NativeRadioGroup.Root>
           </fieldset>
           {#if form && "connectionsError" in form && form.connectionsError}
-            <Alert.Root variant="destructive" role="alert"
+            <Alert.Root variant="destructive" role="alert" tabindex={-1} {@attach focus}
               ><Alert.Description>{form.connectionsError}</Alert.Description></Alert.Root
             >
           {/if}
-          {#if form && "connectionsSaved" in form && form.connectionsSaved}<p role="status">Saved.</p>{/if}
+          {#if form && "connectionsSaved" in form && form.connectionsSaved}<p
+              role="status"
+              tabindex="-1"
+              {@attach focus}
+            >
+              Saved.
+            </p>{/if}
         </form>
       {/if}
     </Card.Content>
@@ -222,11 +239,13 @@
             </NativeRadioGroup.Root>
           </fieldset>
           {#if form && "externalError" in form && form.externalError}
-            <Alert.Root variant="destructive" role="alert"
+            <Alert.Root variant="destructive" role="alert" tabindex={-1} {@attach focus}
               ><Alert.Description>{form.externalError}</Alert.Description></Alert.Root
             >
           {/if}
-          {#if form && "externalSaved" in form && form.externalSaved}<p role="status">Saved.</p>{/if}
+          {#if form && "externalSaved" in form && form.externalSaved}<p role="status" tabindex="-1" {@attach focus}>
+              Saved.
+            </p>{/if}
         </form>
       {/if}
     </Card.Content>

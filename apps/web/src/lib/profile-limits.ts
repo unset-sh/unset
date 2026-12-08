@@ -22,3 +22,14 @@ export function withinProfileLimit(field: ProfileField, text: string): boolean {
   const limit = PROFILE_LIMITS[field];
   return text.length <= limit.units && graphemeCount(text) <= limit.graphemes;
 }
+
+const NAMES = { displayName: "Display name", description: "Description" } as const satisfies Record<
+  ProfileField,
+  string
+>;
+
+/** What a refused field says: which field, and its limit when the text was too long. */
+export const profileFieldProblem = (field: ProfileField, tooLong: boolean): string =>
+  tooLong
+    ? `${NAMES[field]} is too long. Use up to ${PROFILE_LIMITS[field].graphemes} characters.`
+    : `${NAMES[field]} has characters that can't be used. Remove them and try again.`;

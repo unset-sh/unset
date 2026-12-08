@@ -223,7 +223,7 @@
   <div class="sr-only" role="status">
     {#if search !== "" && !help}{count === 1 ? "1 result" : `${count} results`}{/if}
   </div>
-  <CommandList>
+  <CommandList aria-label={T.results}>
     <CommandPrimitive.Viewport>
       <CommandEmpty>{help ? T.prefixHelp : T.noMatch}</CommandEmpty>
       {#each groups as group, index (group.id)}
@@ -312,6 +312,7 @@
           {#snippet child({ props })}
             <InputGroup.Input
               {...props}
+              aria-expanded={listed}
               onkeydown={(event: KeyboardEvent) => {
                 // Escape clears the list but keeps the field, so the next words can be typed straight away.
                 if (event.key === "Escape" && open) {

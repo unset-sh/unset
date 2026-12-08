@@ -52,6 +52,7 @@ export const SHELL_TEXT = {
   menu: "Menu",
   more: "More on unset.sh",
   search: "Search unset.sh",
+  results: "Search results",
   searchSoon: "Search is coming soon. You will search unset.sh here.",
   searchHelp: "Type to go to a page, run an action or find people. Searching posts is coming soon.",
   noMatch: "No page or command matches. Searching posts is coming soon.",
