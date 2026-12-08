@@ -1,0 +1,31 @@
+// The plugin event queue against a real Valkey; fails, never skips, without one (VALKEY_URL, VALKEY_PASSWORD).
+import { expect, test } from "bun:test";
+import { type Did, parseDid } from "../../domains/identity/index.ts";
+import { createPluginEvents } from "./plugin-events.ts";
+
+const url = process.env.VALKEY_URL;
+const password = process.env.VALKEY_PASSWORD;
+if (!url || !password) throw new Error("plugin-events.test.ts needs a Valkey: set VALKEY_URL and VALKEY_PASSWORD");
+
+const queue = createPluginEvents({ url, password, timeoutMs: 2_000 });
+const ALICE = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
+const event = (plugin: string) =>
+  ({ did: ALICE, plugin, event: "sh.unset.plugin.event.hourly", input: { at: "2026-12-08T01:00:00.000Z" } }) as const;
+
+test("an event is queued once per key, handed to one worker, handed out again when unfinished, and gone when finished", async () => {
+  const key = crypto.randomUUID();
+  const plugin = `p-${key.slice(0, 8)}`;
+  expect(await queue.publish(event(plugin), key, 60_000)).toBe(true);
+  expect(await queue.publish(event(plugin), key, 60_000)).toBe(false);
+  const mine = async (consumer: string, retryMs: number) =>
+    (await queue.take(consumer, 50, 50, retryMs)).filter((t) => t.plugin === plugin);
+  const first = await mine("one", 60_000);
+  expect(first.map(({ id: _id, ...rest }) => rest)).toEqual([{ ...event(plugin), deliveries: 1 }]);
+  expect(await mine("two", 60_000)).toEqual([]);
+  const id = first[0]?.id;
+  if (id === undefined) throw new Error("nothing taken");
+  const again = await mine("two", 0);
+  expect(again.map((t) => ({ id: t.id, deliveries: t.deliveries }))).toEqual([{ id, deliveries: 2 }]);
+  for (const t of again) await queue.finish(t.id);
+  expect(await mine("three", 0)).toEqual([]);
+});
