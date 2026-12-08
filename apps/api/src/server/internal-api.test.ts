@@ -692,6 +692,7 @@ describe("a member and their communities", () => {
       ["PUT", "/me/communities/riders.c.unset.test"],
       ["DELETE", "/me/communities/riders.c.unset.test"],
       ["GET", "/communities/riders.c.unset.test/members"],
+      ["GET", "/communities/riders.c.unset.test/tabs/members"],
     ] as const)
       expect((await call(app, method, path)).status).toBe(401);
   });
@@ -821,6 +822,38 @@ describe("a member and their communities", () => {
     const response = await call(none, "GET", "/me/communities/riders.c.unset.test");
     expect(response.status).toBe(503);
     expect(((await problemOf(response)) as { code: string }).code).toBe("communities_unavailable");
+  });
+
+  test("the Public tab is open to anyone; the Members tab is read as the caller", async () => {
+    const read: unknown[] = [];
+    const card = { sourceUri: "at://x", kind: "text", text: "Welcome." } as const;
+    const tabs = async (group: Did, tab: unknown) => {
+      read.push([group, tab]);
+      return { ok: true, value: [card] } as const;
+    };
+    const visitor = internalApi(testDeps({ sessions: { current: async () => null }, communities: riders, tabs }));
+    const open = await call(visitor, "GET", "/communities/riders.c.unset.test/tabs/public");
+    expect(open.status).toBe(200);
+    expect(await open.json()).toEqual({ cards: [{ kind: "text", text: "Welcome." }] });
+    const member = internalApi(testDeps({ sessions: signedIn, communities: riders, tabs }));
+    expect((await call(member, "GET", "/communities/riders.c.unset.test/tabs/members")).status).toBe(200);
+    expect(read).toEqual([
+      [GROUP, { tab: "public" }],
+      [GROUP, { tab: "members", member: ME }],
+    ]);
+  });
+
+  test("a stranger reading the Members tab is forbidden", async () => {
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        tabs: async () => ({ ok: false, failure: "forbidden" }),
+      }),
+    );
+    const response = await call(app, "GET", "/communities/riders.c.unset.test/tabs/members");
+    expect(response.status).toBe(403);
+    expect(((await response.json()) as { code: string }).code).toBe("forbidden");
   });
 });
 

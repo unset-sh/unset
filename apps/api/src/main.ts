@@ -26,6 +26,7 @@ import { createAccountReports } from "./adapters/atproto/pds/report.ts";
 import { createGroupFounding } from "./adapters/atproto/group-host/provision.ts";
 import { createGroupDirectory } from "./adapters/atproto/group-host/directory.ts";
 import { createGroupMembership } from "./adapters/atproto/group-host/membership.ts";
+import { createCommunityTabs } from "./adapters/atproto/group-host/tabs.ts";
 import { createGroupGrantRevocation } from "./adapters/atproto/group-host/revoke.ts";
 import { createGroupGrantStores } from "./adapters/postgres/group-grants.ts";
 import { createSpaceReader } from "./adapters/atproto/space-reader.ts";
@@ -228,6 +229,16 @@ const communityMembership =
     : createGroupMembership({
         url: new URL(config.GROUP_HOST_URL),
         did: groupHostDid,
+        pdsCall,
+        fetch: libraryFetch(guard),
+      });
+const communityTabs =
+  config.GROUP_HOST_URL === undefined || groupHostDid === undefined || serviceIdentity === undefined
+    ? undefined
+    : createCommunityTabs({
+        url: new URL(config.GROUP_HOST_URL),
+        did: groupHostDid,
+        identity: serviceIdentity,
         pdsCall,
         fetch: libraryFetch(guard),
       });
@@ -950,6 +961,7 @@ serve(
     found: foundCommunity,
     communities: communityDirectory,
     membership: communityMembership,
+    tabs: communityTabs,
     official: (did: Did) => config.OFFICIAL_ACCOUNTS.includes(did),
     officialAccounts: config.OFFICIAL_ACCOUNTS,
     chat,
