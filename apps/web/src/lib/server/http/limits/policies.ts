@@ -40,6 +40,9 @@ export const policies = definePolicies({
     { capacity: 5_000, refillPerSec: 200, scope: "global" },
     { capacity: 200, refillPerSec: 10, scope: "did" },
   ],
+  // Asking one member to be friends, keyed by the pair: after a decline or a withdrawal, one more ask (room for a retry),
+  // then one every 12 hours, so asking again and again never floods them.
+  friendAsk: [{ capacity: 2, refillPerSec: 1 / (12 * 60 * 60), scope: "did" }],
   // Dismissing and marking the inbox seen: the page limits, and 120 a minute for one member.
   notifications: [PAGE_IP, SITE_CEILING, { capacity: 120, refillPerSec: 120 / 60, scope: "did" }],
   // Web search: each one reaches SearXNG and the engines behind it, which block an address that asks too often. 20 at
