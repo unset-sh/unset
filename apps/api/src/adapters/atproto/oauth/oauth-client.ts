@@ -228,27 +228,34 @@ export async function createOAuthClient(options: OAuthClientOptions) {
     options.log.info("oauth.session_deleted", { reason: deletedBecause(cause) });
   };
   const keyset = await signingKeys(options.redirectUri, options.signingKeyset);
-  const client = new OAuthClient({
-    responseMode: "query",
-    clientMetadata: clientMetadata(options.redirectUri),
-    ...(keyset ? { keyset } : {}),
-    stateStore: withJwk<InternalStateData, SavedState>(options.stateStore),
-    sessionStore: withJwk<Session, SavedSession>(options.sessionStore),
-    runtimeImplementation: runtimeImplementation(options.requestLock),
-    // The library's Fetch type is Bun's `typeof fetch`, which adds `preconnect`; no @atproto package calls it, and a
-    // preconnect would open a socket outside the guard, so it does nothing here. boundAtprotoFetch counts the
-    // response before the library parses it, including when this fetch is already the egress guard's.
-    fetch: Object.assign(boundAtprotoFetch(options.fetch), {
-      preconnect: () => undefined,
-    }),
-    handleResolver: handleResolverForOAuth(options.network),
-    didResolver: didResolverForOAuth(options.resolveDid),
-    // No library cache in front of ours: by default it keeps DID documents an hour and handles ten minutes, longer
-    // than atproto.com/specs/oauth allows for auth and past our own "fresh" lookup.
-    didCache: NO_CACHE,
-    handleCache: NO_CACHE,
-    allowHttp: false,
-    onSessionDeleted,
-  });
-  return { client, metadata: publicMetadata(client), onSessionDeleted };
+  const build = (sessionStore: SavedStore<SavedSession>) =>
+    new OAuthClient({
+      responseMode: "query",
+      clientMetadata: clientMetadata(options.redirectUri),
+      ...(keyset ? { keyset } : {}),
+      stateStore: withJwk<InternalStateData, SavedState>(options.stateStore),
+      sessionStore: withJwk<Session, SavedSession>(sessionStore),
+      runtimeImplementation: runtimeImplementation(options.requestLock),
+      // The library's Fetch type is Bun's `typeof fetch`, which adds `preconnect`; no @atproto package calls it, and a
+      // preconnect would open a socket outside the guard, so it does nothing here. boundAtprotoFetch counts the
+      // response before the library parses it, including when this fetch is already the egress guard's.
+      fetch: Object.assign(boundAtprotoFetch(options.fetch), {
+        preconnect: () => undefined,
+      }),
+      handleResolver: handleResolverForOAuth(options.network),
+      didResolver: didResolverForOAuth(options.resolveDid),
+      // No library cache in front of ours: by default it keeps DID documents an hour and handles ten minutes, longer
+      // than atproto.com/specs/oauth allows for auth and past our own "fresh" lookup.
+      didCache: NO_CACHE,
+      handleCache: NO_CACHE,
+      allowHttp: false,
+      onSessionDeleted,
+    });
+  const client = build(options.sessionStore);
+  /**
+   * The same client over another store: unset's grants on communities through one member (group-grants.ts), keyed by
+   * group DID, which must never share the members' own store.
+   */
+  const clientFor = (sessionStore: SavedStore<SavedSession>) => build(sessionStore);
+  return { client, metadata: publicMetadata(client), onSessionDeleted, clientFor };
 }
