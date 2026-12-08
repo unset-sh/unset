@@ -88,7 +88,7 @@ Done: this contract, and a local proof against group-host 0.13.0 with our PDS im
 founded by service auth, a request to join was made, listed and admitted through a group token, the roster was read, an
 outsider was refused, and demoting the last admin was refused (`LastConfigurer`). The host needs a plain `SERVICE_DID`:
 a `did:web` with an encoded port is refused by our PDS's `getServiceAuth`. The earlier community records
-(`sh.unset.community.*`) are gone; none were ever published.
+(`sh.unset.community.*`) are gone, none ever published; that name is now only the tabs' space type.
 
 Since then: founding works on staging (unset's OAuth client calls `provisionGroup` with DPoP as a confidential client;
 the host's nonce challenge is a 401 it answers once). Members found communities from `/communities/new` (unset's service DID signs their admission, and its grant
