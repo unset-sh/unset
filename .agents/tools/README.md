@@ -50,6 +50,11 @@ selection from output reviews. This is separate from the hosted public `deepwiki
 
 ## Running and maintaining the setup
 
+A fresh checkout has no `.agents/tools/.runtime/`, so the two default MCP servers in `.mcp.json` (`serena-research`,
+`graphify`) report "Pinned runtime is missing". On Linux and cloud, run `sh .agents/tools/setup-cloud.sh` (needs `uv`,
+`npm`, `bun` and `git`). macOS has no installer script; follow each tool's `requirements.lock` or `package-lock.json`.
+Everything else, `bun run check` included, works without the runtime.
+
 Use the repository root as the working directory:
 
 ```sh

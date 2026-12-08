@@ -1,16 +1,16 @@
 # How Unset fits together
 
-Unset combines a personal site and profile with private, encrypted direct messages. This overview helps contributors locate a change across all seven app folders, their shared packages and external services. AT Protocol holds members’ identity and records; Matrix carries conversations on a separate chat origin.
+Unset combines a personal site and profile with private, encrypted direct messages. This overview helps contributors locate a change across all nine app folders, their shared packages and external services. AT Protocol holds members’ identity and records; Matrix carries conversations on a separate chat origin.
 
 This describes the implementation at [ee241561](https://github.com/unset-sh/unset/tree/ee241561287d51af5bc68b94f2848eb3de849909), checked on 2026-12-04. Source and deployment definitions establish what exists, not which revision a running environment currently uses. See the [deployment guide](https://github.com/unset-sh/unset/blob/ee241561287d51af5bc68b94f2848eb3de849909/deploy/README.md) for environment setup and the [roadmap](roadmap.md) for planned work, including broader messaging and communities.
 
 ## Start with your task
 
-To run or use the app locally, start with [running web](https://github.com/unset-sh/unset/blob/ee241561287d51af5bc68b94f2848eb3de849909/apps/web/docs/site/running.md) and the [deployment guide](https://github.com/unset-sh/unset/blob/ee241561287d51af5bc68b94f2848eb3de849909/deploy/README.md). To change the product, use the app map below, the [stack and framework references](stack.md), and the [API conventions](https://github.com/unset-sh/unset/blob/ee241561287d51af5bc68b94f2848eb3de849909/apps/api/docs/api-conventions.md).
+To run or use the app locally, start with [running web](https://github.com/unset-sh/unset/blob/ee241561287d51af5bc68b94f2848eb3de849909/apps/web/docs/site/running.md) and the [deployment guide](https://github.com/unset-sh/unset/blob/ee241561287d51af5bc68b94f2848eb3de849909/deploy/README.md). To change the product, use the app map below, the [stack and framework references](stack.md), [the settings each app reads](configuration.md), [adding a feature](adding-a-feature.md), [writing a plugin](plugins.md) and the [API conventions](https://github.com/unset-sh/unset/blob/ee241561287d51af5bc68b94f2848eb3de849909/apps/api/docs/api-conventions.md).
 
 ## The apps and their boundaries
 
-Six app folders are Bun workspace members. `chat-server-policy` is a Python module built into the Synapse image; `chat` builds static browser assets served by `chat-door`, rather than running its own server.
+Seven app folders are Bun workspace members. `chat-server-policy` is a Python module built into the Synapse image; `plugin-hello` is a sample plugin built into its own image; `chat` builds static browser assets served by `chat-door`, rather than running its own server.
 
 | App                                                                                                                           | Responsibility and entry point                                                                                                                                                                                                                                                    |
 | ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -20,6 +20,7 @@ Six app folders are Bun workspace members. `chat-server-policy` is a Python modu
 | [chat-door](https://github.com/unset-sh/unset/tree/ee241561287d51af5bc68b94f2848eb3de849909/apps/chat-door)                   | Public chat entry point on unset.cc. `src/main.ts` serves chat assets, redeems API tickets with Synapse, and wires browser devices, passkeys and sealed storage lock keys in the `door` database schema. A separate internal listener handles counts and session-ending requests. |
 | [chat-server-policy](https://github.com/unset-sh/unset/tree/ee241561287d51af5bc68b94f2848eb3de849909/apps/chat-server-policy) | Synapse image and `unset_chat_policy` Python module. Enforces ticket sign-in, encrypted two-person rooms, request limits and chat media policy.                                                                                                                                   |
 | [image-worker](https://github.com/unset-sh/unset/tree/ee241561287d51af5bc68b94f2848eb3de849909/apps/image-worker)             | Converts profile-library uploads into bounded, metadata-free WebP images. `src/main.ts` accepts API requests over mutual TLS. Each decoder job runs separately from API credentials and database access.                                                                          |
+| [plugin-runner](../apps/plugin-runner)                                                                                        | Runs each plugin backend call the API asks for in its own workerd isolate. See [plugins.md](plugins.md).                                                                                                                                                                          |
 | [indexer](https://github.com/unset-sh/unset/tree/ee241561287d51af5bc68b94f2848eb3de849909/apps/indexer)                       | `src/main.ts` consumes Tap events and writes the public-record AppView projection in Postgres. The API reads that projection; the indexer serves no requests. The member’s Personal Data Server (PDS) remains authoritative.                                                      |
 
 The following runtime view labels requests, asset delivery and event delivery. The browser contacts both web and the separate chat origin. Infrastructure services are dependencies, not additional `apps/` folders.
@@ -77,7 +78,7 @@ Changing a display name crosses the web, API and PDS boundaries. This example de
 
 A new product operation follows those responsibilities: route and presentation in web, transport validation in API modules, product rules in domains, and external access in adapters. `apps/api/src/main.ts` wires the implementations to their contracts. The [framework map](stack.md#framework-layout-and-project-conventions) distinguishes upstream conventions from Unset’s own boundaries.
 
-## Check a change
+## Add a feature
 
 A new feature adds the same folders, named for the concept:
 

@@ -39,7 +39,8 @@ Open question for Alex: must community moderators be members of the community's 
 A model change gets a new model id. On staging, rebuild the API image first, because the model is written
 from the image the API will run: `dc run --rm --no-deps openfga-model`
 ([staging guide](../../deploy/environments/staging/README.md)). Locally, `bun run write-model` does the same
-against the selected store. Set the API's `OPENFGA_MODEL_ID` to the printed id, and keep the old id for rollback.
+against the selected store: it needs `FGA_URL`, `FGA_STORE_ID` and `FGA_KEY` (or `FGA_KEY_FILE`), and the store
+must exist (the compose OpenFGA starts empty; create one with OpenFGA's `POST /stores`). Set the API's `OPENFGA_MODEL_ID` to the printed id, and keep the old id for rollback.
 
 ## Completion checks
 

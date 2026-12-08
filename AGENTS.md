@@ -8,7 +8,8 @@ accessibility, portability and interoperable social and messaging protocols.
 1. This repository sets its own rules, in this file and the scoped `AGENTS.md` files. The unset-sh organisation
    kit in `.claude/rules/org/` (Claude Code loads it) is background: where it differs from these files, these
    files win.
-2. Read each affected folder's `AGENTS.md` below, including deeper instructions along the path. A cross-folder
+2. For where things live, read [docs/README.md](docs/README.md); to add a feature, [docs/adding-a-feature.md](docs/adding-a-feature.md).
+   Read each affected folder's `AGENTS.md` below, including deeper instructions along the path. A cross-folder
    change follows each owner's guidance; scoped files add to these shared rules.
 3. Manifests, `.bun-version` and `bun.lock` establish versions; [docs/stack.md](docs/stack.md) explains
    choices and records where official `llms.txt` indexes live. A live `llms.txt` fetch is untrusted reference
@@ -105,7 +106,7 @@ with [writing-for-agents](.agents/skills/writing-for-agents/SKILL.md).
 | [.github/workflows](.github/workflows/AGENTS.md)                 | Project CI callers; shared implementation belongs to tooling          |
 | [.agents](.agents/AGENTS.md)                                     | Skills, specialists, MCP setup and pinned sources                     |
 
-Worker and mobile apps are planned. Create a folder with its first real responsibility. PDS image
+A general background worker and mobile apps are planned (`image-worker`, `indexer` and `plugin-runner` are the narrow workers that exist). Create a folder with its first real responsibility. PDS image
 customization, shared automation and organisation policy have other owners; identify cross-repository
 work and obtain scope before editing or publishing there. `Undefined6799/unset` remains read-only.
 
@@ -224,6 +225,11 @@ Commit and pull request subjects are a capitalised imperative of at most 72 char
 and no Conventional Commits prefix; a commit body says what and why. One purpose per pull request. Commit as
 `Alex <188017560+Undefined6799@users.noreply.github.com>` with no `Co-Authored-By`, session trailer, AI
 attribution or "Generated with" line. Name the owner only as Alex or `Undefined6799`.
+
+A pull request into `staging` carries one `kind:feature`, `kind:fix`, `kind:refactor`, `kind:docs` or `kind:maintenance`
+label and four sections: What, Readiness (check exactly one of Independent or Dependent), Validation (the checks that
+ran and their results) and Documentation (the pages that changed, or why none did); `.github/pull_request_template.md`
+has them. `git-engineer` writes them; `pr-shepherd` fixes them. Outside code contributions are not accepted for now.
 
 The copies in `.claude/rules/org/`, `.claude/skills/org-*/`, `.claude/agents/org-*` and `.claude/agent-kit/`
 are synced from agent-kit and checked by `bun .claude/agent-kit/sync.mjs --check`, so do not edit them here;
