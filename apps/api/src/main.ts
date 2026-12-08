@@ -526,7 +526,8 @@ const graph = createGraph({
     const verdict = await handles.verifyHandle(about);
     const topic = verdict.status === "verified" && verdict.handle.length <= 64 ? verdict.handle : about;
     await notify(
-      { insert: (notification) => notificationStore.insert(userId, notification, undefined) },
+      // One entry per reason and account a day, however often they follow, unfollow and follow again.
+      { insert: (notification) => notificationStore.insertUnder(userId, notification, 1, 24).then(() => undefined) },
       { reason, topic },
     );
   },
