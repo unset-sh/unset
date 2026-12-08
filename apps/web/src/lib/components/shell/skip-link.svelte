@@ -1,4 +1,3 @@
-<!-- The link that lets a keyboard user jump past the header to the page's `main` (id="main"). -->
 <script lang="ts">
   import { SHELL_TEXT as T } from "#lib/shell/nav.ts";
 </script>
