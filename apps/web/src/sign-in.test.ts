@@ -792,6 +792,24 @@ describe("first-run setup", () => {
     state.email = "confirmed";
   });
 
+  test("home_s_passkey_reminder_can_be_hidden_in_this_browser_with_no_script", async () => {
+    state.displayName = "Alice";
+    state.passkeys = [];
+    const browser = await signedIn();
+    const page = (await browser.call("/home")).body;
+    expect(page).toContain("Add a passkey");
+    expect(page).toContain('action="?/hidePasskey"');
+    const hidden = await browser.call("/home?/hidePasskey", { form: {} });
+    expect(hidden.status).toBe(200);
+    expect(hidden.body).not.toContain("Add a passkey</h2>");
+    expect(hidden.body).toContain("We won’t remind you again in this browser");
+    expect(cookieLine(hidden, "__Host-quiet")).toMatch(/httponly/);
+    expect((await browser.call("/home")).body).not.toContain("Add a passkey</h2>");
+    expect((await (await signedIn()).call("/home")).body).toContain("Add a passkey");
+    expect((await new Browser().call("/home?/hidePasskey", { form: {} })).headers["set-cookie"]).toBeUndefined();
+    state.displayName = undefined;
+  });
+
   test("a_visitor_goes_to_sign_in", async () => {
     expect((await new Browser().call("/setup")).headers.location).toBe("/login");
   });
