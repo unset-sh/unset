@@ -115,16 +115,24 @@ tests:
       - { user: member:did%3Aplc%3Aalice, relation: enabled, object: installation:did%3Aplc%3Aalice/notes }
       - { user: member:did%3Aplc%3Aalice, relation: granted_storage_read, object: installation:did%3Aplc%3Aalice/notes }
       - { user: member:did%3Aplc%3Aalice, relation: granted_notify, object: installation:did%3Aplc%3Aalice/notes }
+      - { user: member:did%3Aplc%3Abob, relation: granted_run_hourly, object: installation:did%3Aplc%3Abob/notes }
       - { user: member:did%3Aplc%3Abob, relation: granted_storage_write, object: installation:did%3Aplc%3Abob/notes }
     check:
       - {
           user: member:did%3Aplc%3Aalice,
           object: installation:did%3Aplc%3Aalice/notes,
-          assertions: { can_profile_read: false, can_storage_read: true, can_storage_write: false, can_notify: true },
+          assertions:
+            {
+              can_profile_read: false,
+              can_storage_read: true,
+              can_storage_write: false,
+              can_notify: true,
+              can_run_hourly: false,
+            },
         }
       # A grant without the installation enabled is not enough.
       - {
           user: member:did%3Aplc%3Abob,
           object: installation:did%3Aplc%3Abob/notes,
-          assertions: { can_storage_write: false },
+          assertions: { can_storage_write: false, can_run_hourly: false },
         }

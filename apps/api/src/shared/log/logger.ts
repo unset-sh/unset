@@ -75,6 +75,12 @@ const EVENTS = [
   "plugin.call",
   // A plugin package's manifest that Core refused (domains/plugins parseManifest): which field, as reason. No name.
   "plugin.package_refused",
+  // The plugin worker (server/plugin-worker.ts): events queued (count), a run that failed (the run's error as reason),
+  // one given up after its tries, and a loop turn that failed (attempt). No member, plugin or token.
+  "plugin.events_queued",
+  "plugin.event_failed",
+  "plugin.event_dropped",
+  "plugin.worker_failed",
   // Deleting an account stopped part-way (domains/account/erasure.ts): the step that did not finish as reason (chat,
   // rows, grant or facts) only. No DID, user id or localpart.
   "account.erase_incomplete",

@@ -83,7 +83,8 @@ import { createPackageStore, MAX_FILE as MAX_PACKAGE_FILE } from "./adapters/plu
 import { createPluginCatalog } from "./adapters/plugin-store/catalog.ts";
 import { createPluginData } from "./adapters/plugin-data/index.ts";
 import { createPluginInstallations } from "./adapters/postgres/plugin-installations.ts";
-import { createPlugins, MAX_DATA_BYTES, NOTICES_PER_HOUR } from "./domains/plugins/index.ts";
+import { createPlugins, MAX_DATA_BYTES, NOTICES_PER_HOUR, PLUGIN_RUN_TIMEOUT_MS } from "./domains/plugins/index.ts";
+import { createPluginRuns } from "./adapters/valkey/plugin-runs.ts";
 import { connectionOf } from "./adapters/postgres/config.ts";
 import { ping } from "@unset-sh/db";
 import { LockNamespace, withAdvisoryLock } from "./adapters/postgres/lock.ts";
@@ -733,9 +734,11 @@ const plugins =
         packages: pluginStore,
         store: createPluginInstallations(pool),
         projection: pluginProjection,
-        runner: createPluginRunner({ url: config.PLUGIN_RUNNER_URL, timeoutMs: 10_000 }),
+        runner: createPluginRunner({ url: config.PLUGIN_RUNNER_URL, timeoutMs: PLUGIN_RUN_TIMEOUT_MS }),
         authorizer,
         ...(pluginData === undefined ? {} : { data: pluginData }),
+        // With Valkey, run tokens are shared with the plugin worker, whose runs call this API's broker.
+        ...(valkey === undefined ? {} : { runs: createPluginRuns(valkey) }),
         core: {
           // The public name, the same any member reads; the broker has already checked the member may read it.
           readProfile: async (_member, did) => {

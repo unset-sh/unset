@@ -5,7 +5,7 @@
 // session. The plugin reaches Core only through `call`, which answers an operation only for a live token that names it,
 // after three more checks: the installation record (the authority) is enabled and holds the
 // operation; OpenFGA's projection of it agrees; and the member may do it on the resource.
-import { grantOf, type Manifest, type OperationName, parseInput } from "@unset-sh/plugin-contract";
+import { type EventName, grantOf, type Manifest, type OperationName, parseInput } from "@unset-sh/plugin-contract";
 import type { OperationResult, RunOutcome } from "@unset-sh/plugin-sdk";
 import type { Authorizer, Decision } from "../authz/index.ts";
 import { type Did, parseDid } from "../identity/index.ts";
@@ -16,6 +16,7 @@ const SERVED = [
   "sh.unset.plugin.storage.read",
   "sh.unset.plugin.storage.write",
   "sh.unset.plugin.notify",
+  "sh.unset.plugin.event.hourly",
 ] as const satisfies readonly OperationName[];
 export type ServedOperation = (typeof SERVED)[number];
 export const isServed = (operation: unknown): operation is ServedOperation =>
@@ -30,6 +31,12 @@ export type InstallationStore = {
   get(did: Did, plugin: string): Promise<InstallationState | null>;
   save(did: Did, plugin: string, state: InstallationState): Promise<void>;
   remove(did: Did, plugin: string): Promise<void>;
+  /** Enabled installations that hold `operation`, ordered by member then plugin, `limit` after `after`. */
+  granting(
+    operation: ServedOperation,
+    after: { readonly did: Did; readonly plugin: string } | undefined,
+    limit: number,
+  ): Promise<readonly { readonly did: Did; readonly plugin: string }[]>;
 };
 
 /** OpenFGA's copy of an installation; `null` deletes it. Throws when it could not write. */
@@ -93,6 +100,8 @@ export type PluginRunner = {
   run(plugin: string, module: string, input: unknown, token: string): Promise<RunOutcome>;
 };
 
+/** How long a run may take, in the API and the plugin worker alike. */
+export const PLUGIN_RUN_TIMEOUT_MS = 10_000;
 /** Past a run's timeout, how long its token still answers: the runner client's own wait for a silent runner. */
 export const RUN_GRACE_MS = 5_000;
 /** Core calls one run may make; past it the token is revoked. */
@@ -108,34 +117,66 @@ export type RunGrant = {
   /** Epoch milliseconds. */
   readonly expires: number;
 };
-type Held = RunGrant & { calls: number };
 
-/** Run tokens this process issued, each 256 random bits, kept only until its run ends or it expires. */
-export function createRunTokens(now: () => number = Date.now) {
-  // shortcut: held in this process, so only it answers a token; move to a shared store before the API has replicas.
-  const grants = new Map<string, Held>();
+/**
+ * Where run tokens are kept (adapters/valkey/plugin-runs.ts, shared by the API and the plugin worker), each 256 random
+ * bits, kept only until its run ends or it expires. Each method throws when the store cannot answer.
+ */
+export type RunTokens = {
+  issue(grant: RunGrant): Promise<string>;
+  /** The grant for one more call under `token`; null once it is unknown, ended, expired or past MAX_CALLS. */
+  spend(token: string): Promise<RunGrant | null>;
+  revoke(token: string): Promise<void>;
+};
+
+/** Runs going at once per member (adapters/valkey/plugin-runs.ts). Each method throws when the store cannot answer. */
+export type RunSlots = {
+  /** Takes one of the member's MAX_RUNS_PER_MEMBER places, or answers false when all are taken. */
+  take(member: Did, ttlMs: number): Promise<boolean>;
+  give(member: Did): Promise<void>;
+};
+
+/** A fresh run token: 256 random bits, base64url. */
+export const newRunToken = (): string => Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
+
+/** Run tokens and places held in this process alone: for tests, and a Core with no Valkey. */
+export function createLocalRuns(now: () => number = Date.now): { tokens: RunTokens; slots: RunSlots } {
+  const grants = new Map<string, RunGrant & { calls: number }>();
+  const running = new Map<Did, number>();
   return {
-    issue(grant: RunGrant): string {
-      const token = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
-      grants.set(token, { ...grant, calls: 0 });
-      return token;
+    tokens: {
+      async issue(grant) {
+        const token = newRunToken();
+        grants.set(token, { ...grant, calls: 0 });
+        return token;
+      },
+      async spend(token) {
+        const grant = grants.get(token);
+        if (grant === undefined) return null;
+        grant.calls += 1;
+        if (grant.expires > now() && grant.calls <= MAX_CALLS) return grant;
+        grants.delete(token);
+        return null;
+      },
+      async revoke(token) {
+        grants.delete(token);
+      },
     },
-    /** The grant for one more call under `token`; null once it is unknown, ended, expired or past MAX_CALLS. */
-    spend(token: unknown): RunGrant | null {
-      if (typeof token !== "string") return null;
-      const grant = grants.get(token);
-      if (grant === undefined) return null;
-      grant.calls += 1;
-      if (grant.expires > now() && grant.calls <= MAX_CALLS) return grant;
-      grants.delete(token);
-      return null;
-    },
-    revoke(token: string): void {
-      grants.delete(token);
+    slots: {
+      async take(member) {
+        const mine = running.get(member) ?? 0;
+        if (mine >= MAX_RUNS_PER_MEMBER) return false;
+        running.set(member, mine + 1);
+        return true;
+      },
+      async give(member) {
+        const left = (running.get(member) ?? 1) - 1;
+        if (left <= 0) running.delete(member);
+        else running.set(member, left);
+      },
     },
   };
 }
-export type RunTokens = ReturnType<typeof createRunTokens>;
 
 /** What Core does for each operation once every check allows; the member is the installation's. */
 export type CoreOperations = {
@@ -221,7 +262,9 @@ export const broker =
     data: ReturnType<typeof serialized> | undefined,
   ): Broker =>
   async (token, operation, input) => {
-    const grant = tokens.spend(token);
+    if (typeof token !== "string") return { ok: false, error: "denied" };
+    const grant = await tokens.spend(token).catch(() => undefined);
+    if (grant === undefined) return { ok: false, error: "unavailable" };
     if (grant === null) return { ok: false, error: "denied" };
     const { member, manifest } = grant;
     if (!isServed(operation) || !manifest.operations.includes(operation)) return { ok: false, error: "undeclared" };
@@ -240,6 +283,9 @@ export const broker =
       id: `${member}/${manifest.name}`,
     });
     switch (operation) {
+      // An event Core runs the plugin for, never a call it makes.
+      case "sh.unset.plugin.event.hourly":
+        return { ok: false, error: "undeclared" };
       case "sh.unset.plugin.profile.read": {
         const params = parseInput(operation, input);
         // No DID: the member's own profile.
@@ -293,6 +339,8 @@ export type PluginPorts = {
   readonly core: CoreOperations;
   /** Where plugins' values are kept; without it, storage calls answer `unavailable`. */
   readonly data?: PluginData;
+  /** Shared with the plugin worker when Valkey is configured; this process's own otherwise. */
+  readonly runs?: { readonly tokens: RunTokens; readonly slots: RunSlots };
   readonly now?: () => number;
 };
 
@@ -306,10 +354,8 @@ export const MAX_RUNS_PER_MEMBER = 2;
 
 /** A member's plugins: what Core offers, what they installed, and running an installed one for them. */
 export function createPlugins(ports: PluginPorts) {
-  // shortcut: counted in this process only, so each API replica allows its own; move to a shared store with replicas.
-  const running = new Map<Did, number>();
   const now = ports.now ?? Date.now;
-  const tokens = createRunTokens(now);
+  const { tokens, slots } = ports.runs ?? createLocalRuns(now);
   const data = ports.data === undefined ? undefined : serialized(ports.data);
   const answer = broker(tokens, ports.authorizer, ports.store, ports.core, data);
   const entry = async (name: string) => (await ports.catalog.list()).find((e) => e.manifest.name === name);
@@ -318,6 +364,35 @@ export function createPlugins(ports: PluginPorts) {
     if (found === undefined) return undefined;
     const state = await ports.store.get(did, name);
     return state?.enabled === true ? { ...found, state } : undefined;
+  };
+  const start = async (
+    did: Did,
+    found: CatalogEntry & { readonly state: InstallationState },
+    input: unknown,
+  ): Promise<RunOutcome> => {
+    const deadline = ports.runner.timeoutMs + RUN_GRACE_MS;
+    const placed = await slots.take(did, deadline).catch(() => null);
+    if (placed !== true) return { ok: false, error: "unavailable" };
+    let token: string | undefined;
+    try {
+      const module = await ports.packages.file(found.backend);
+      if (module === null) return { ok: false, error: "unavailable" };
+      token = await tokens.issue({
+        member: did,
+        manifest: found.manifest,
+        package: found.package,
+        operations: found.state.operations.filter((op) => found.manifest.operations.includes(op)),
+        expires: now() + deadline,
+      });
+      return await ports.runner.run(found.package, module, input, token);
+    } catch {
+      return { ok: false, error: "unavailable" };
+    } finally {
+      // A call already past `spend` may still finish; it was checked in full, and none starts after this. A token or
+      // place the store could not release expires with the run's deadline.
+      if (token !== undefined) await tokens.revoke(token).catch(() => {});
+      await slots.give(did).catch(() => {});
+    }
   };
   return {
     async list(did: Did): Promise<PluginListing[]> {
@@ -379,29 +454,24 @@ export function createPlugins(ports: PluginPorts) {
     /** The plugin's answer, or null when the caller has no enabled installation of it. */
     async invoke(did: Did, name: string, input: unknown): Promise<RunOutcome | null> {
       const found = await installed(did, name);
-      if (found === undefined) return null;
-      const mine = running.get(did) ?? 0;
-      if (mine >= MAX_RUNS_PER_MEMBER) return { ok: false, error: "unavailable" };
-      running.set(did, mine + 1);
-      let token: string | undefined;
-      try {
-        const module = await ports.packages.file(found.backend);
-        if (module === null) return { ok: false, error: "unavailable" };
-        token = tokens.issue({
-          member: did,
-          manifest: found.manifest,
-          package: found.package,
-          operations: found.state.operations.filter((op) => found.manifest.operations.includes(op)),
-          expires: now() + ports.runner.timeoutMs + RUN_GRACE_MS,
-        });
-        return await ports.runner.run(found.package, module, input, token);
-      } finally {
-        // A call already past `spend` may still finish; it was checked in full, and none starts after this.
-        if (token !== undefined) tokens.revoke(token);
-        const left = (running.get(did) ?? 1) - 1;
-        if (left === 0) running.delete(did);
-        else running.set(did, left);
-      }
+      return found === undefined ? null : await start(did, found, input);
+    },
+
+    /**
+     * Runs the plugin for an event Core raised (the plugin worker), when the member granted it that event and OpenFGA
+     * agrees; null when they did not, or it is no longer installed and enabled.
+     */
+    async runEvent(did: Did, name: string, event: EventName, input: unknown): Promise<RunOutcome | null> {
+      const found = await installed(did, name);
+      if (found === undefined || !found.manifest.operations.includes(event) || !found.state.operations.includes(event))
+        return null;
+      const decision = await ports.authorizer.may({ kind: "member", did }, grantOf(event), {
+        kind: "installation",
+        id: `${did}/${name}`,
+      });
+      if (decision === "deny") return null;
+      if (decision === "unavailable") return { ok: false, error: "unavailable" };
+      return await start(did, found, input);
     },
   };
 }

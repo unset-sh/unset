@@ -26,6 +26,7 @@ test(`a member past ${MAX_RUNS_PER_MEMBER} runs at once is answered unavailable,
       get: async () => ({ enabled: true, operations: [] }),
       save: async () => {},
       remove: async () => {},
+      granting: async () => [],
     },
     projection: { project: async () => {} },
     runner: {
@@ -63,6 +64,7 @@ describe("a run token", () => {
       get: async () => ({ enabled: true, operations: granted as InstallationState["operations"] }),
       save: async () => {},
       remove: async () => {},
+      granting: async () => [],
     },
     projection: { project: async () => {} },
     runner: {
@@ -180,6 +182,7 @@ describe("storage", () => {
         get: async () => ({ enabled: true, operations: options.granted ?? both }),
         save: async () => {},
         remove: async (_did, name) => void removed.push(name),
+        granting: async () => [],
       },
       projection: { project: async () => {} },
       runner: {
@@ -297,6 +300,7 @@ describe("notify", () => {
         get: async () => ({ enabled: true, operations: ["sh.unset.plugin.notify"] }),
         save: async () => {},
         remove: async () => {},
+        granting: async () => [],
       },
       projection: { project: async () => {} },
       runner: {
@@ -353,5 +357,43 @@ describe("notify", () => {
     expect(denied.sent).toEqual([]);
     const down = setup(() => Promise.reject(new Error("down")));
     expect(await call(down, { text: "x" })).toEqual({ ok: false, error: "unavailable" });
+  });
+});
+
+describe("an event run", () => {
+  const HOURLY = "sh.unset.plugin.event.hourly";
+  const notes = { name: "notes", title: "Notes", operations: [HOURLY] } as unknown as Manifest;
+  const setup = (granted: string[], fga = "allow") => {
+    const inputs: unknown[] = [];
+    const plugins = createPlugins({
+      catalog: { list: async () => [{ package: "p", manifest: notes, backend: "b", ui: "u" }] },
+      packages: { file: async () => "export default () => null;" },
+      store: {
+        list: async () => new Map(),
+        get: async () => ({ enabled: true, operations: granted as InstallationState["operations"] }),
+        save: async () => {},
+        remove: async () => {},
+        granting: async () => [],
+      },
+      projection: { project: async () => {} },
+      runner: { timeoutMs: 1_000, run: async (_p, _m, input) => (inputs.push(input), { ok: true, value: "done" }) },
+      authorizer: { may: async () => fga as "allow", ready: async () => true },
+      core: { readProfile: async () => null, notify: async () => "sent" },
+    });
+    return { plugins, inputs };
+  };
+
+  test("runs only for a member who granted the event, as OpenFGA agrees, and the plugin cannot call it", async () => {
+    const yes = setup([HOURLY]);
+    expect(await yes.plugins.runEvent(ALICE, "notes", HOURLY, { at: "t" })).toEqual({ ok: true, value: "done" });
+    expect(yes.inputs).toEqual([{ at: "t" }]);
+    expect(await setup([]).plugins.runEvent(ALICE, "notes", HOURLY, {})).toBeNull();
+    expect(await setup([HOURLY], "deny").plugins.runEvent(ALICE, "notes", HOURLY, {})).toBeNull();
+    expect(await setup([HOURLY], "unavailable").plugins.runEvent(ALICE, "notes", HOURLY, {})).toEqual({
+      ok: false,
+      error: "unavailable",
+    });
+    expect(await yes.plugins.runEvent(ALICE, "other", HOURLY, {})).toBeNull();
+    expect(await yes.plugins.call("forged", HOURLY, {})).toEqual({ ok: false, error: "denied" });
   });
 });
