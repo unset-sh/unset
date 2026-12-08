@@ -12,7 +12,7 @@ import { APIError, getSessionFromCtx } from "better-auth/api";
 import { drizzleAdapter } from "@better-auth/drizzle-adapter/relations-v2";
 import { bearer } from "better-auth/plugins/bearer";
 import { twoFactor } from "better-auth/plugins/two-factor";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, like, or } from "drizzle-orm";
 import type { ErasedMember } from "../../domains/account/erasure.ts";
 import type { AuthzFacts } from "../../domains/authz/index.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
@@ -166,10 +166,15 @@ export function createAuth(options: AuthOptions) {
           const keys = [
             ...member.sessionIds.flatMap((id) => [stepUpKey(id), chatResetKey(id), emailCodeKey(id)]),
             codeFailuresKey(user.id),
-            usedTotpKey(user.id),
           ];
-          if (keys.length > 0)
-            await db.delete(schema.verification).where(inArray(schema.verification.identifier, keys));
+          await db
+            .delete(schema.verification)
+            .where(
+              or(
+                inArray(schema.verification.identifier, keys),
+                like(schema.verification.identifier, `${usedTotpKey(user.id)}:%`),
+              ),
+            );
         },
       },
     },
