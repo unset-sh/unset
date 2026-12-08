@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { settingsTitle } from "#lib/shell/settings.ts";
   // The member's profile, with no script: who they are, and a form to change their display name and description.
   import AvatarPicker from "#lib/components/avatar/avatar-picker.svelte";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
@@ -54,7 +55,7 @@
   $effect(() => (edited ? offerSave(saveNow) : undefined));
 </script>
 
-<svelte:head><title>Your profile · Unset</title></svelte:head>
+<svelte:head><title>{settingsTitle("/(app)/settings/profile")}</title></svelte:head>
 
 <Card.Root class="w-full" role="region" aria-labelledby="profile-title">
   <Card.Header>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { settingsTitle } from "#lib/shell/settings.ts";
   // Settings › Blocked and muted: the accounts the member blocked or muted, each with a plain form to lift it, so it
   // works with no script. Only the member sees these lists.
   import { enhance } from "$app/forms";
@@ -17,7 +18,7 @@
   ] as const);
 </script>
 
-<svelte:head><title>Blocked and muted · Unset</title></svelte:head>
+<svelte:head><title>{settingsTitle("/(app)/settings/blocked")}</title></svelte:head>
 
 <Card.Root class="w-full" role="region" aria-labelledby="blocked-title">
   <Card.Header>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { settingsTitle } from "#lib/shell/settings.ts";
   // Settings › Security: the member's passkeys and security keys, and the browsers they are signed in on. Both passkey kinds are WebAuthn credentials, and
   // every one must confirm it is the member (a face, a fingerprint or a PIN). Adding one needs script: the page asks
   // the server to start, hands its options to the browser's own WebAuthn JSON methods
@@ -179,7 +180,7 @@
   const deviceSignInAgain = $derived(form?.deviceSignInAgain ?? data.deviceSignInAgain);
 </script>
 
-<svelte:head><title>Security · Unset</title></svelte:head>
+<svelte:head><title>{settingsTitle("/(app)/settings/security")}</title></svelte:head>
 
 <ConfirmDialog bind:this={confirmDialog} methods={data.confirm} />
 <Card.Root class="w-full" role="region" aria-labelledby="passkeys-title">

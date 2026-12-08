@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { settingsTitle } from "#lib/shell/settings.ts";
   // Settings › Plugins: what Core offers, each with the permissions it asks for. The member ticks what it may do and
   // installs it, changes that later, opens it or removes it. Plain forms, so it works with no script.
   import { enhance } from "$app/forms";
@@ -14,7 +15,7 @@
   let { data, form }: PageProps = $props();
 </script>
 
-<svelte:head><title>Plugins · Unset</title></svelte:head>
+<svelte:head><title>{settingsTitle("/(app)/settings/plugins")}</title></svelte:head>
 
 <Card.Root class="w-full" role="region" aria-labelledby="plugins-title">
   <Card.Header>
