@@ -6,6 +6,7 @@
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
   import * as NativeRadioGroup from "@unset-sh/ui/components/native-radio-group/index.js";
+  import { focus } from "#lib/components/keep-focus.ts";
   import { THEMES } from "#lib/theme.ts";
   import type { PageProps } from "./$types";
 
@@ -50,10 +51,10 @@
           {/each}
         </NativeRadioGroup.Root>
       </Field.Set>
-      {#if form?.error}<Alert.Root variant="destructive" class="mt-4"
+      {#if form?.error}<Alert.Root variant="destructive" class="mt-4" tabindex={-1} {@attach focus}
           ><Alert.Description>{form.error}</Alert.Description></Alert.Root
         >{/if}
-      {#if form?.saved}<p role="status" class="mt-4">Saved.</p>{/if}
+      {#if form?.saved}<p role="status" tabindex="-1" class="mt-4" {@attach focus}>Saved.</p>{/if}
     </form>
   </Card.Content>
   <Card.Footer><Button type="submit" form="appearance-form">Save appearance</Button></Card.Footer>

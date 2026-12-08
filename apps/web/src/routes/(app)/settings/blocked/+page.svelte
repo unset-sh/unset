@@ -6,7 +6,7 @@
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
   import IconButton from "#lib/components/icon-button.svelte";
-  import { keepFocus } from "#lib/components/keep-focus.ts";
+  import { focus, keepFocus } from "#lib/components/keep-focus.ts";
   import { profileName, profilePath } from "#lib/profile/path.ts";
   import type { PageProps } from "./$types";
 
@@ -62,7 +62,8 @@
         {/if}
       </section>
     {/each}
-    {#if form?.error}<Alert.Root variant="destructive"><Alert.Description>{form.error}</Alert.Description></Alert.Root
+    {#if form?.error}<Alert.Root variant="destructive" tabindex={-1} {@attach focus}
+        ><Alert.Description>{form.error}</Alert.Description></Alert.Root
       >{/if}
     <!-- Always on the page, so the change is read out. -->
     <p role="status">{form && "lifted" in form ? form.lifted : ""}</p>

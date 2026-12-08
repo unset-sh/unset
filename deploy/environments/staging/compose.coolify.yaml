@@ -41,6 +41,8 @@ networks:
   groups:
     internal: true
     name: unset-staging_groups
+  groups-egress:
+    name: unset-staging_groups-egress
   images:
     internal: true
     name: unset-staging_images
@@ -638,8 +640,8 @@ services:
         max-size: 50m
     mem_limit: 2g
     networks:
-      egress: null
       groups: null
+      groups-egress: null
     pids_limit: 256
     restart: unless-stopped
     security_opt:

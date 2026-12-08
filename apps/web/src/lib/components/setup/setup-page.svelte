@@ -31,7 +31,9 @@
 <p class="m-0 text-xs font-medium tracking-wide text-muted-foreground uppercase">
   {eyebrow}{#if where !== null}<span> · {where.index} of {where.of}</span>{/if}
 </p>
-<h1 class="mt-3 font-heading text-3xl font-semibold tracking-tight">{title}</h1>
+<!-- Autofocus: after a step changes, SvelteKit puts focus here, so the next Tab starts at the step's own content, not the top. -->
+<!-- svelte-ignore a11y_autofocus -->
+<h1 tabindex="-1" autofocus class="mt-3 font-heading text-3xl font-semibold tracking-tight outline-none">{title}</h1>
 <p class="mt-3 text-muted-foreground">{description}</p>
 <div class="mt-6 grid gap-4">{@render children?.()}</div>
 <div class="mt-auto grid gap-2 pt-10 md:mt-0">{@render actions()}</div>

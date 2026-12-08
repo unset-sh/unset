@@ -1,6 +1,7 @@
 <script lang="ts">
   // Settings › Accessibility: motion, text size, contrast and a Read aloud button, as a plain form, so it works with no
   // script. The page the save reloads already follows the new choices: the server names them on the html element.
+  import { focus } from "#lib/components/keep-focus.ts";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
@@ -79,9 +80,10 @@
           </Field.Field>
         </Field.Group>
       </Field.Set>
-      {#if form?.error}<Alert.Root variant="destructive"><Alert.Description>{form.error}</Alert.Description></Alert.Root
+      {#if form?.error}<Alert.Root variant="destructive" tabindex={-1} {@attach focus}
+          ><Alert.Description>{form.error}</Alert.Description></Alert.Root
         >{/if}
-      {#if form?.saved}<p role="status">Saved.</p>{/if}
+      {#if form?.saved}<p role="status" tabindex="-1" {@attach focus}>Saved.</p>{/if}
     </form>
   </Card.Content>
   <Card.Footer><Button type="submit" form="accessibility-form">Save accessibility</Button></Card.Footer>

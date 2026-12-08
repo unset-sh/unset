@@ -579,7 +579,7 @@ describe("signing in", () => {
       const answer = await browser.call("/auth/callback?code=c&state=s");
       expect(state.tokens.has(decodeURIComponent(first))).toBe(true);
       expect(answer.status).toBe(503);
-      expect(answer.body).toContain("service.unavailable");
+      expect(answer.body).toContain("This is unavailable right now. Try again soon.");
       expect(setCookies(answer).some((line) => line.startsWith("__Host-sid="))).toBe(false);
       expect(browser.jar.get("__Host-sid")).toBe(first);
       expect(state.calls.some((call) => call.path === "/auth/sign-out")).toBe(false);
@@ -656,7 +656,7 @@ describe("the profile", () => {
     expect(state.displayName).toBe("Alice");
     const long = await browser.call("/settings/profile", { form: { displayName: "a".repeat(65) } });
     expect(long.status).toBe(400);
-    expect(long.body).toContain("Part of your profile is too long.");
+    expect(long.body).toContain("Display name is too long. Use up to 64 characters.");
     expect(state.displayName).toBe("Alice");
   });
 
@@ -1116,7 +1116,7 @@ describe("signing out", () => {
     state.broken = true;
     const answer = await browser.call("/logout", { form: {} });
     expect(answer.status).toBe(503);
-    expect(answer.body).toContain("<title>service.unavailable</title>");
+    expect(answer.body).toContain("<title>This is unavailable right now. Try again soon.</title>");
     expect(browser.jar.has("__Host-sid")).toBe(true);
   });
 
