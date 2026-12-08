@@ -406,15 +406,17 @@ Communities run on Atmosphere Groups' group host (`group-host` and `group-host-c
 at `https://groups.staging.unset.ac` with community handles under `.c.staging.unset.name` (production: `.c.unset.name`).
 PDS-type services live on `.ac`. `groups.staging.unset.ac` needs nothing new: `*.staging.unset.ac` resolves to the
 Pangolin edge, Pangolin passes it through to Traefik's `pdssecure`, and the PDS certificate's `*.staging.unset.ac`
-covers it. Before community handles work:
+covers it. Community handles need:
 
-- The deSEC token also allows TXT `_acme-challenge.c.staging` on unset.name, so Traefik can issue
-  `*.c.staging.unset.name` ([traefik/groups.yaml](traefik/groups.yaml)). DNS already resolves those names through
-  `*.staging.unset.name`.
-- Pangolin passes `*.c.staging.unset.name` through to Traefik `:8444` like `*.staging.unset.name`; today it answers
-  two-label names under `staging.unset.name` itself, with its default certificate.
+- An A record `*.c.staging.unset.name` pointing at the Pangolin edge, and the deSEC token able to write TXT
+  `_acme-challenge.c.staging` on unset.name, so Traefik can issue `*.c.staging.unset.name`
+  ([traefik/groups.yaml](traefik/groups.yaml)).
+- Pangolin's hand-written SNI passthrough (`dynamic_config.yml`, router `unset-staging-pds-handles`) also matching
+  `*.c.staging.unset.name`, sent to Traefik `:8444`. Pangolin's UI cannot express SNI passthrough.
 - `GROUP_HOST_FOUNDER_ISSUERS` in Coolify: unset's DID, once unset signs founders' admissions. Until then no one can found
   a group (`INVITE_REQUIRED`).
+
+The first two were in place on 2026-12-08.
 
 The `group-host-data` volume holds every group's database, blobs and signing keys (`host-secrets.json`): include it in
 backups. Never run two hosts over it.
