@@ -1,6 +1,7 @@
 // The plugin event queue against a real Valkey; fails, never skips, without one (VALKEY_URL, VALKEY_PASSWORD).
 import { expect, test } from "bun:test";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
+import { clientOf } from "./client.ts";
 import { createPluginEvents } from "./plugin-events.ts";
 
 const url = process.env.VALKEY_URL;
@@ -28,4 +29,32 @@ test("an event is queued once per key, handed to one worker, handed out again wh
   expect(again.map((t) => ({ id: t.id, deliveries: t.deliveries }))).toEqual([{ id, deliveries: 2 }]);
   for (const t of again) await queue.finish(t.id);
   expect(await mine("three", 0)).toEqual([]);
+});
+
+test("a queue whose stream and group are gone, as after Valkey restarts empty, makes them again", async () => {
+  const stream = `plugin-events-test-${crypto.randomUUID()}`;
+  const own = createPluginEvents({ url, password, timeoutMs: 2_000 }, stream);
+  expect(await own.take("one", 10, 10, 60_000)).toEqual([]);
+  const client = clientOf({ url, password, timeoutMs: 2_000 });
+  await client.send("DEL", [stream]);
+  expect(await own.take("one", 10, 10, 60_000)).toEqual([]);
+  const key = crypto.randomUUID();
+  expect(await own.publish(event("p-restart"), key, 60_000)).toBe(true);
+  expect((await own.take("one", 10, 10, 60_000)).map((t) => t.plugin)).toEqual(["p-restart"]);
+  await client.send("DEL", [stream]);
+  client.close();
+});
+
+test("an event that could not be queued is not marked as queued, so raising it again queues it", async () => {
+  const stream = `plugin-events-test-${crypto.randomUUID()}`;
+  const own = createPluginEvents({ url, password, timeoutMs: 2_000 }, stream);
+  const client = clientOf({ url, password, timeoutMs: 2_000 });
+  await client.send("SET", [stream, "not a stream"]);
+  const key = crypto.randomUUID();
+  await expect(own.publish(event("p-lost"), key, 60_000)).rejects.toThrow();
+  await client.send("DEL", [stream]);
+  expect(await own.publish(event("p-lost"), key, 60_000)).toBe(true);
+  expect(await own.publish(event("p-lost"), key, 60_000)).toBe(false);
+  await client.send("DEL", [stream]);
+  client.close();
 });
