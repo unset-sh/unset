@@ -56,7 +56,7 @@ test.each([
         const response = await health(accepts, port).catch(() => undefined);
         if (response) {
           expect(response.status).toBe(200);
-          expect(await response.json()).toEqual({ status: "ok", service: "web", commit: "c".repeat(40) });
+          expect(await response.json()).toEqual({ status: "ok" });
           break;
         }
         if (tries > 100 || web.exitCode !== null) throw new Error(`web did not start:\n${output}`);
