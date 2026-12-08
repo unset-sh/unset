@@ -175,10 +175,24 @@ function lexical(collection: string, value: unknown): boolean {
 /** How many inbox writers are read at once. */
 const READ_BATCH = 8;
 
-/** `read` for each item, READ_BATCH at a time, in the items' order. */
-async function inBatches<T, R>(items: readonly T[], read: (item: T) => Promise<R>): Promise<R[]> {
+/** How long one inbox read starts new batches of writers; the rest wait for the next load. */
+const READ_BUDGET_MS = 15_000;
+
+/** What `fetchInbox` read for each writer: their requests and notices. */
+type Fetched = readonly {
+  readonly writer: Did;
+  readonly requests: Readonly<Record<"follow" | "friend", Read>>;
+  readonly left: readonly { readonly rkey: string; readonly value: unknown }[];
+}[];
+
+/**
+ * `read` for each item, READ_BATCH at a time, in the items' order, until `until` (a time in ms).
+ * shortcut: writers past the budget are skipped for this load, in order, so a slow host early in the list can keep
+ * later writers unread; switch to a per-member cursor if a real inbox ever hits it.
+ */
+async function inBatches<T, R>(items: readonly T[], until: number, read: (item: T) => Promise<R>): Promise<R[]> {
   const out: R[] = [];
-  for (let at = 0; at < items.length; at += READ_BATCH) {
+  for (let at = 0; at < items.length && Date.now() < until; at += READ_BATCH) {
     out.push(...(await Promise.all(items.slice(at, at + READ_BATCH).map(read))));
   }
   return out;
@@ -711,16 +725,42 @@ export function createGraph(ports: GraphPorts) {
       return told.ok ? OK : fail(told.failure);
     },
 
-    /**
-     * The member's inbox, read now: friend requests not yet answered (follow requests left by an older version are
-     * approved on the way), and the notices others left, which bring the member's own records up to date.
-     */
-    async inbox(me: Did): Promise<Outcome<{ requests: Request[]; notices: Notice[] }>> {
+    /** The member's inbox space, made if it is not there yet. */
+    async ensureInbox(me: Did): Promise<Outcome<string>> {
       const made = await members.ensure(me, INBOX);
-      if (!made.ok) return fail(made.failure);
-      const space = spaceOf(me, INBOX);
+      return made.ok ? { ok: true, value: spaceOf(me, INBOX) } : fail(made.failure);
+    },
+
+    /**
+     * What each writer left in the member's inbox space: the remote half of `inbox`. It writes nothing, so a caller
+     * need not hold the member's lock while it waits on other people's hosts.
+     */
+    async fetchInbox(me: Did, space: string): Promise<Outcome<Fetched>> {
       const writers = await reader.writers(me, space);
       if (!writers.ok) return fail(writers.reason === "unavailable" ? "pds_unreachable" : "failed");
+      const shut = await hidden(me);
+      if (!shut.ok) return shut;
+      // A blocked account's records stay unread, written before the block or past a host that does not bar them.
+      const open = writers.repos.filter((writer) => writer !== me && !shut.value.blocked.has(writer));
+      // A host that answers nothing costs that writer's notices and requests this load, not the whole inbox.
+      const unreadable = { ok: false as const, reason: "unavailable" as const };
+      const read = await inBatches(open, Date.now() + READ_BUDGET_MS, async (writer) => {
+        const [follow, friend] = await Promise.all([
+          reader.read(me, space, writer, REQUEST.follow, "self").catch(() => unreadable),
+          reader.read(me, space, writer, REQUEST.friend, "self").catch(() => unreadable),
+        ]);
+        const left = await reader.list(me, space, writer, NOTICE).catch(() => unreadable);
+        return { writer, requests: { follow, friend }, left: left.ok ? left.records : [] };
+      });
+      return { ok: true, value: read };
+    },
+
+    /**
+     * The member's inbox, from what `fetchInbox` read: friend requests not yet answered (follow requests left by an
+     * older version are approved on the way), and the notices others left, which bring the member's own records up to
+     * date. Everything here is the member's own records, so it runs under their lock.
+     */
+    async settleInbox(me: Did, fetched: Fetched): Promise<Outcome<{ requests: Request[]; notices: Notice[] }>> {
       const shut = await hidden(me);
       if (!shut.ok) return shut;
       const { blocked, muted } = shut.value;
@@ -734,19 +774,18 @@ export function createGraph(ports: GraphPorts) {
         friendRequests === "anyone" || (followers?.ok === true && followers.value.includes(writer));
       const requests: Request[] = [];
       const notices: Notice[] = [];
-      // A blocked account's records stay unread, written before the block or past a host that does not bar them.
-      const open = writers.repos.filter((writer) => writer !== me && !blocked.has(writer));
-      // Reads run READ_BATCH writers at a time; what they lead to (an approval, a notice applied) is written one
-      // after another, since each write is a commit to the member's own repo.
-      const read = await inBatches(open, async (writer) => {
+      // What they lead to (an approval, a notice applied) is written one after another, since each write is a commit
+      // to the member's own repo.
+      for (const { writer, requests: sent, left } of fetched) {
+        if (blocked.has(writer)) continue;
         const asked = await Promise.all(
           (["follow", "friend"] as const).map(async (kind) => {
-            const request = await reader.read(me, space, writer, REQUEST[kind], "self");
+            const request = sent[kind];
             const createdAt = request.ok ? field(request.value, "createdAt") : undefined;
             if (!request.ok || typeof createdAt !== "string" || field(request.value, "subject") !== me) return null;
             const answered = await own.get(me, ANSWER, `${kind}:${writer}`);
             const at = answered.ok && answered.value !== null ? field(answered.value.value, "createdAt") : undefined;
-            const requestId = idOf(request.ok ? request.value : undefined);
+            const requestId = idOf(request.value);
             const answeredId = answered.ok && answered.value !== null ? idOf(answered.value.value) : undefined;
             const handled =
               requestId === undefined
@@ -755,10 +794,6 @@ export function createGraph(ports: GraphPorts) {
             return handled ? null : { kind, createdAt, requestId };
           }),
         );
-        const left = await reader.list(me, space, writer, NOTICE);
-        return { writer, asked, left: left.ok ? left.records : [] };
-      });
-      for (const { writer, asked, left } of read) {
         for (const record of endingsFirst(left)) {
           const kind = field(record.value, "kind");
           const createdAt = field(record.value, "createdAt");
@@ -798,6 +833,14 @@ export function createGraph(ports: GraphPorts) {
       requests.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
       notices.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
       return { ok: true, value: { requests, notices } };
+    },
+
+    /** The member's inbox, read now (a caller that already holds the lock). */
+    async inbox(me: Did): Promise<Outcome<{ requests: Request[]; notices: Notice[] }>> {
+      const space = await graph.ensureInbox(me);
+      if (!space.ok) return space;
+      const fetched = await graph.fetchInbox(me, space.value);
+      return fetched.ok ? graph.settleInbox(me, fetched.value) : fetched;
     },
 
     /** Retry portable deliveries and consume inbox updates; used by the standalone worker too. */
@@ -1023,7 +1066,17 @@ export function createGraph(ports: GraphPorts) {
     end: locked(publishing(graph.end)),
     answer: locked(publishing(graph.answer)),
     removeFollower: locked(publishing(graph.removeFollower)),
-    inbox: locked(publishing(graph.inbox)),
+    /** The remote reads run outside the lock, so a slow host cannot hold up the member's block or answer. */
+    async inbox(me: Did): Promise<Outcome<{ requests: Request[]; notices: Notice[] }>> {
+      try {
+        const space = await locked(graph.ensureInbox)(me);
+        if (!space.ok) return space;
+        const fetched = await graph.fetchInbox(me, space.value);
+        return fetched.ok ? await locked(publishing(graph.settleInbox))(me, fetched.value) : fetched;
+      } catch {
+        return fail("failed");
+      }
+    },
     hidden: locked(graph.hidden),
     safety: locked(graph.safety),
     block: locked(publishing(graph.block)),

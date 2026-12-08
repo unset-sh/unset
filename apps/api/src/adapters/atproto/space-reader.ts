@@ -45,6 +45,9 @@ function context(): PdsContext {
 /** How many pages of 100 writers one inbox read follows. */
 const WRITER_PAGES = 10;
 
+/** One call's pages all end by this time, so a host that answers a page at a time cannot hold a read for minutes. */
+const SCAN_DEADLINE_MS = 15_000;
+
 export function createSpaceReader(options: SpaceReaderOptions) {
   const guarded = Object.assign(boundAtprotoFetch(options.fetch), { preconnect: () => undefined });
   const dids = createDidResolver({ fetch: guarded, plcDirectoryUrl: options.plcUrl });
@@ -184,6 +187,7 @@ export function createSpaceReader(options: SpaceReaderOptions) {
       if (!auth.ok) return auth;
       const found: { rkey: string; value: unknown }[] = [];
       const seen = new Set<string>();
+      const signal = AbortSignal.timeout(SCAN_DEADLINE_MS);
       let cursor: string | undefined;
       for (let page = 0; page < 100; page++) {
         const response = await guarded(
@@ -191,7 +195,7 @@ export function createSpaceReader(options: SpaceReaderOptions) {
             `/xrpc/com.atproto.space.listRecords?${new URLSearchParams({ space, repo, collection, limit: "100", ...(cursor === undefined ? {} : { cursor }) })}`,
             auth.repoHost,
           ),
-          { headers: auth.headers },
+          { headers: auth.headers, signal },
         );
         const body = (await response.json().catch(() => ({}))) as Json;
         if (!response.ok) return failed(response, body);
@@ -224,11 +228,13 @@ export function createSpaceReader(options: SpaceReaderOptions) {
       const found: Did[] = [];
       const seen = new Set<string>();
       let cursor: string | undefined;
+      const signal = AbortSignal.timeout(SCAN_DEADLINE_MS);
       // At most WRITER_PAGES pages: an inbox past that many writers is read only that far.
       for (let page = 0; page < WRITER_PAGES; page++) {
         const query = new URLSearchParams({ space, limit: "100", ...(cursor === undefined ? {} : { cursor }) });
         const response = await guarded(new URL(`/xrpc/com.atproto.space.listWriters?${query}`, auth.host), {
           headers: auth.headers,
+          signal,
         });
         const body = (await response.json().catch(() => ({}))) as Json;
         if (!response.ok) return failed(response, body);
