@@ -320,7 +320,7 @@ export function communityRoutes({ sessions, authorizer, found, communities, memb
           summary: "A community's Public tab",
           description:
             "The cards on the Public tab of the community `actor` names, in page order: the group's own page in its " +
-            "public space (sh.unset.space.community, skey `public`), which anyone may read. None until it is filled.",
+            "public space (sh.unset.community, skey `public`), which anyone may read. None until it is filled.",
           tags: ["communities"],
         },
       },

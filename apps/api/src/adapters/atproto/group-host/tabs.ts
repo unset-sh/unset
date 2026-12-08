@@ -1,5 +1,5 @@
 // A community's Public and Members tabs: the group's own page and cards (sh.unset.actor.page/self, sh.unset.card) in
-// one of its spaces of type sh.unset.space.community, skey "public" or "members". Read from the host's space index
+// one of its spaces of type sh.unset.community, skey "public" or "members". Read from the host's space index
 // (org.atgrp.internal.listSpaceRecords, group-host 0.13.0 index_api.rs), which asks the space's policy on every call:
 // Public is publicRead, so unset reads it as itself; Members is read with service auth the member's PDS signs, so the
 // host alone decides who is in. A space nobody has written to yet is not there, and reads as an empty tab.
@@ -13,7 +13,7 @@ import { boundAtprotoFetch } from "../bounded-fetch.ts";
 import type { ServiceIdentity } from "../service-identity.ts";
 import { memberServiceAuth } from "./membership.ts";
 
-export const TAB_SPACE_TYPE = "sh.unset.space.community";
+export const TAB_SPACE_TYPE = "sh.unset.community";
 export const LIST_RECORDS = "org.atgrp.internal.listSpaceRecords";
 const CALL_TIMEOUT_MS = 10_000;
 const AUTH_TTL_S = 60;

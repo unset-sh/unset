@@ -37,7 +37,7 @@ and `org.atgrp.invite` (the group's repo in the invitee's `org.atgrp.inbox`).
 
 unset's own, only for pages: a community has two pages, its Public and Members tabs, each the group's own
 `sh.unset.actor.page/self` and `sh.unset.card` records (card URIs `at://<group>/sh.unset.card/<rkey>`) in a space of
-type `sh.unset.space.community` under the group: skey `public`, whose `org.atgrp.policy` is `publicRead`, and skey
+type `sh.unset.community` under the group: skey `public`, whose `org.atgrp.policy` is `publicRead`, and skey
 `members`, which members read. Each is made with `createSpace` on its first save, under a policy that gives the editing
 roles their write permissions there. Only records the group itself wrote there count.
 

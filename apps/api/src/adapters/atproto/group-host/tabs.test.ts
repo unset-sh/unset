@@ -79,7 +79,7 @@ describe("a community's tabs", () => {
       `Bearer unset-${HOST}-${LIST_RECORDS}`,
       `Bearer unset-${HOST}-${LIST_RECORDS}`,
     ]);
-    expect(asked[0]?.query.get("space")).toBe(`at:space/${GROUP}/sh.unset.space.community/public`);
+    expect(asked[0]?.query.get("space")).toBe(`at:space/${GROUP}/sh.unset.community/public`);
   });
 
   test("Members is read as the member, and the host's refusal is forbidden", async () => {
@@ -87,7 +87,7 @@ describe("a community's tabs", () => {
     expect(await read(GROUP, { tab: "members", member: ME })).toEqual({ ok: false, failure: "forbidden" });
     expect(signed).toEqual([]);
     expect(asked[0]?.auth).toBe(`Bearer member-${HOST}-${LIST_RECORDS}`);
-    expect(asked[0]?.query.get("space")).toBe(`at:space/${GROUP}/sh.unset.space.community/members`);
+    expect(asked[0]?.query.get("space")).toBe(`at:space/${GROUP}/sh.unset.community/members`);
   });
 
   test("a tab whose space was never made is empty, and a host that is down is unreachable", async () => {
