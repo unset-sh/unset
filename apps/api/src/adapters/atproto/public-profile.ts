@@ -6,7 +6,7 @@
 import { createDidResolver } from "@atproto-labs/did-resolver";
 import { AtprotoHandleResolver } from "@atproto-labs/handle-resolver";
 import { AtprotoIdentityResolver, IdentityResolverError } from "@atproto-labs/identity-resolver";
-import { asDid, extractPdsUrl } from "@atproto/did";
+import { asDid, DidError, extractPdsUrl } from "@atproto/did";
 import { type PublicCard, publicMember, publicPage } from "../../domains/profile/public-page.ts";
 import { chosenAvatar, readField } from "../../domains/profile/profile.ts";
 import type { Did } from "../../domains/identity/index.ts";
@@ -95,7 +95,9 @@ export function createPublicProfiles(options: PublicProfileOptions) {
       try {
         resolved = await identity.resolve(actor);
       } catch (error) {
-        return { ok: false, reason: error instanceof IdentityResolverError ? "not_found" : "unavailable" };
+        // The DID resolver throws a DidError carrying the directory's status: 404 unknown, 410 tombstoned.
+        const gone = error instanceof DidError && (error.status === 404 || error.status === 410);
+        return { ok: false, reason: gone || error instanceof IdentityResolverError ? "not_found" : "unavailable" };
       }
       let service: URL;
       try {
