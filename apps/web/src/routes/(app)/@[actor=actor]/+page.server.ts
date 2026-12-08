@@ -14,7 +14,8 @@ import { isReportReason } from "#lib/profile/report.ts";
 
 const FALLBACK_DESCRIPTION = "A profile on unset.";
 
-export const load: PageServerLoad = async ({ params, url, setHeaders, locals }) => {
+export const load: PageServerLoad = async ({ params, url, setHeaders, locals, depends }) => {
+  depends("app:relations");
   const actor = params.actor;
   if (actor === undefined || actor === "") error(404, "http.not_found");
   const read = await services().accounts.publicProfile(actor, locals.deadline, locals.member?.token);

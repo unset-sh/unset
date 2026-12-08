@@ -7,6 +7,7 @@
 -->
 <script lang="ts">
   import { enhance } from "$app/forms";
+  import { invalidate } from "$app/navigation";
   import { page } from "$app/state";
   import ConfirmAction from "#lib/components/confirm/confirm-action.svelte";
   import { confirmHref } from "#lib/components/confirm/confirm-href.ts";
@@ -30,7 +31,9 @@
       const text = done();
       const restore = holdFocus(formElement);
       return async ({ result, update }) => {
-        await update();
+        // Only the page's own load reruns (it declares app:relations), not the shell's bell, counts and setup.
+        await update({ invalidateAll: false });
+        if (result.type === "success") await invalidate("app:relations");
         await restore();
         busy = null;
         if (result.type === "success") said = text;
