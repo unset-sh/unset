@@ -46,6 +46,8 @@
   let frame = $state<HTMLIFrameElement>();
   /** The frame holds the chat page on CHAT_ORIGIN (not web's hop or confirm page): messages to it arrive. */
   let live = false;
+  /** Asked for, but the box has not answered yet: the frame is blank, so the member is told it is coming. */
+  let opening = $state(false);
   /** The box's own count while it sends one; null hands the icon back to the server's. */
   let liveCount = $state<number | null>(null);
   /** What the member last asked the box for, told again to each chat page load until the box is ready. */
@@ -70,6 +72,7 @@
   function ask(what: Ask, next: DockLayout, from: HTMLElement | null): void {
     opener = from;
     made = true;
+    opening = !live && (next.menu || next.window !== "none");
     layout = next;
     post(asked.press(what));
     // Keyboard focus goes into the box; its own page decides where (the frame exists after this tick).
@@ -125,6 +128,7 @@
         frame.src = dockSignIn(message.state, message.stepUp);
         return;
       case "layout": {
+        opening = false;
         const wasShown = shown;
         layout = message.layout;
         if (wasShown && !shown) opener?.focus();
@@ -135,6 +139,7 @@
         asked.count(message.unread);
         return;
       case "close":
+        opening = false;
         layout = NONE;
         opener?.focus();
         return;
@@ -176,6 +181,14 @@
 
 {#if made}
   <div class="fixed z-20 {place(layout)}" hidden={!shown}>
+    {#if opening}
+      <p
+        role="status"
+        class="absolute inset-x-4 top-4 rounded-md border bg-popover p-3 text-sm text-popover-foreground shadow-md"
+      >
+        {T.messagesOpening}
+      </p>
+    {/if}
     <iframe
       bind:this={frame}
       onload={loaded}
