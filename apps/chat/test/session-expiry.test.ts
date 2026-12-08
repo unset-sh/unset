@@ -76,6 +76,7 @@ async function open(browser: Browser): Promise<void> {
         archive: () => Promise.resolve(true),
         restart: () => undefined,
         lost: () => undefined,
+        renew: () => undefined,
         pushKey: () => Promise.resolve(null),
         logOut: () => Promise.resolve(true),
         names: () => Promise.resolve(null),
