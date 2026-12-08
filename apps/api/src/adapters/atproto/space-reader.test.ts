@@ -108,11 +108,15 @@ describe("friendship inbox discovery", () => {
 });
 
 describe("a scan of many pages", () => {
-  test("every page of one list shares one deadline", async () => {
+  async function listing() {
     const key = (await P256Keypair.create()).did().replace("did:key:", "");
-    let pages = 0;
+    const count = { pages: 0, delegations: 0 };
     const reader = createSpaceReader({
-      pdsCall: (async () => ({ kind: "ok", value: "delegation" })) as never,
+      pdsCall: (async () => {
+        count.delegations += 1;
+        await Bun.sleep(5);
+        return { kind: "ok", value: "delegation" };
+      }) as never,
       fetch: async (input) => {
         const url = new URL(input instanceof Request ? input.url : String(input));
         if (url.host === "plc.test")
@@ -123,20 +127,31 @@ describe("a scan of many pages", () => {
             service: [{ id: "#atproto_pds", type: "AtprotoPersonalDataServer", serviceEndpoint: "https://pds.test" }],
           });
         if (url.pathname.endsWith("authorizeSpaceSync")) return Response.json({ credential: "credential" });
-        pages += 1;
-        return Response.json({ records: [], cursor: pages < 3 ? `c${pages}` : undefined });
+        count.pages += 1;
+        return Response.json({ records: [], cursor: count.pages < 3 ? `c${count.pages}` : undefined });
       },
       plcUrl: new URL("https://plc.test"),
     });
     const space = `at:space/${DID}/sh.unset.space.inbox/self`;
-    const list = () => reader.list(DID as Did, space, DID as Did, "sh.unset.graph.notice");
+    return { count, list: () => reader.list(DID as Did, space, DID as Did, "sh.unset.graph.notice") };
+  }
+
+  test("every page of one list shares one deadline", async () => {
+    const { count, list } = await listing();
     expect((await list()).ok).toBe(true);
-    expect(pages).toBe(3);
+    expect(count.pages).toBe(3);
     const timeout = spyOn(AbortSignal, "timeout").mockReturnValue(AbortSignal.abort());
     try {
       await expect(list()).rejects.toThrow();
     } finally {
       timeout.mockRestore();
     }
+  });
+
+  test("reads started together ask for one credential", async () => {
+    const { count, list } = await listing();
+    const all = await Promise.all([list(), list(), list()]);
+    expect(all.every((read) => read.ok)).toBe(true);
+    expect(count.delegations).toBe(1);
   });
 });

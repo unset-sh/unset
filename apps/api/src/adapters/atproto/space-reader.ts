@@ -58,11 +58,19 @@ export function createSpaceReader(options: SpaceReaderOptions) {
 
   const doc = async (did: string) => dids.resolve(did as Parameters<typeof dids.resolve>[0]);
 
-  /** The viewer's credential for `space`, or why there is none. */
-  async function credential(viewer: Did, space: string, host: URL) {
+  const issuing = new Map<string, ReturnType<typeof issue>>();
+
+  /** The viewer's credential for `space`, or why there is none; reads started together share one request for it. */
+  function credential(viewer: Did, space: string, host: URL) {
     const key = `${viewer} ${space}`;
     const held = credentials.get(key);
-    if (held !== undefined && held.until > Date.now()) return { ok: true as const, ...held };
+    if (held !== undefined && held.until > Date.now()) return Promise.resolve({ ok: true as const, ...held });
+    const running = issuing.get(key) ?? issue(viewer, space, host, key).finally(() => issuing.delete(key));
+    issuing.set(key, running);
+    return running;
+  }
+
+  async function issue(viewer: Did, space: string, host: URL, key: string) {
     const delegation = await options.pdsCall(
       context(),
       viewer,
