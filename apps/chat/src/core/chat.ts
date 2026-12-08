@@ -26,7 +26,8 @@ export type UnlockOutcome = "unlocked" | "wrong_key" | "unfinished" | "failed";
  * - setup_prompt: the box, where setup never runs: it sends the member to a unset.cc tab to finish.
  * - interrupted: a setup stopped half-way in a browser that is gone; this one cannot finish it. `restart`, in a tab when
  *   the server holds no vault key and no backup, signs in again with an unset.sh passkey assertion for the reset; back
- *   from it (`confirmed`), the click replaces the identity and starts over with a new key.
+ *   from it (`confirmed`), the click replaces the identity and starts over with a new key. `startOver`, in a tab when
+ *   part of a vault or a backup was written, takes the lost-everything hop instead (`lost_confirm` once back).
  * - setup_elsewhere: another browser of the account is setting up right now; `takeOver` sets up here instead.
  * - passkey: the ticket asks for the account's unset.cc chat passkey, which also unlocks; `use` asks for it,
  *   `recover` signs in with the unset.sh passkey instead, for the recovery key.
@@ -50,7 +51,12 @@ export type ChatState =
   | { readonly kind: "setting_up" }
   | { readonly kind: "save_key"; readonly key: string; readonly save: () => void; readonly cancel?: () => void }
   | { readonly kind: "setup_prompt" }
-  | { readonly kind: "interrupted"; readonly restart?: () => void; readonly confirmed?: true }
+  | {
+      readonly kind: "interrupted";
+      readonly restart?: () => void;
+      readonly confirmed?: true;
+      readonly startOver?: () => void;
+    }
   | { readonly kind: "setup_elsewhere"; readonly takeOver: () => void }
   | { readonly kind: "passkey"; readonly use: () => void; readonly recover: () => void; readonly lost?: () => void }
   | { readonly kind: "lost_confirm"; readonly reset: () => void }

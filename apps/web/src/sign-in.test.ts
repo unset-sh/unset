@@ -105,6 +105,8 @@ const state = {
    */
   sessionDid: DID,
   emailCheck: undefined as { status: number; body: unknown } | undefined,
+  /** The query of each `GET /search/people`, as web sent it. */
+  peopleAsked: [] as string[],
 };
 
 const json = (status: number, body: unknown) => ({ status, body, type: "application/json" });
@@ -122,6 +124,11 @@ function answer(method: string, path: string, token: string | undefined, body: R
     if (body.handle === "gone.example.com") return problem(400, "handle_not_found");
     state.started.push({ handle: body.handle ?? "", nonce: body.nonce ?? "" });
     return json(200, { url: AUTHORIZE });
+  }
+  if (method === "GET" && path === "/search/people") {
+    const page = state.peopleAsked.at(-1)?.includes("cursor=2") ? 2 : 1;
+    const person = { did: page === 1 ? OTHER : DID, handle: page === 1 ? "bea.example.com" : "alice.example.com" };
+    return json(200, page === 1 ? { data: [person], cursor: "2" } : { data: [person] });
   }
   if (method === "POST" && path === "/auth/sign-in/atproto/callback") {
     if (new URLSearchParams(body.query).get("error") === "access_denied") return problem(400, "consent_denied");
@@ -232,8 +239,8 @@ function answer(method: string, path: string, token: string | undefined, body: R
   if (method === "GET" && path === "/me/inbox") {
     return state.notificationsMissing ? problem(404, "not_found") : json(200, { requests: [], notices: [] });
   }
-  if (method === "GET" && /^\/users\/did:[^/]+\/relationship$/.test(path)) {
-    return json(200, { follow: "none", friend: "none" });
+  if (method === "GET" && /^\/users\/did(?::|%3A)[^/]+\/relationship$/.test(path)) {
+    return json(200, { follow: "none", friend: "none", blocked: false, muted: false });
   }
   if (method === "GET" && path === "/me/page") return json(200, { visibility: state.visibility });
   const preferences = () => ({
@@ -379,6 +386,7 @@ beforeAll(async () => {
       const authorization = req.headers.authorization;
       const body = text === "" ? {} : (JSON.parse(text) as Record<string, string>);
       const path = new URL(req.url ?? "/", "http://backend").pathname;
+      if (path === "/search/people") state.peopleAsked.push(new URL(req.url ?? "/", "http://backend").search);
       state.calls.push({ path, authorization, cookie: req.headers.cookie, body });
       if (
         path === "/me/profile" &&
@@ -438,6 +446,7 @@ afterAll(() => {
 beforeEach(() => {
   state.legal = CURRENT_LEGAL;
   state.callbackResult = undefined;
+  state.peopleAsked = [];
   state.expiresAt = new Date(Date.now() + 3 * 86_400_000).toISOString();
   state.broken = false;
   state.profileWriteBroken = false;
@@ -509,6 +518,33 @@ describe("public profiles", () => {
     const member = await signedIn();
     expect((await member.call(`/@${OTHER}`)).headers["cache-control"]).toBe("private, no-store");
     expect((await new Browser().call(`/@${OTHER}/__data.json`)).headers["cache-control"]).not.toContain("public");
+  });
+});
+
+describe("explore", () => {
+  test("a_visitor_browses_people_page_by_page_without_a_session", async () => {
+    const browser = new Browser();
+    const first = await browser.call("/explore");
+    expect(first.status).toBe(200);
+    expect(first.body).toContain("@bea.example.com");
+    expect(first.body).toContain("browsing as a visitor");
+    expect(first.body).toMatch(/href="[^"]*explore\?page=2"[^>]*rel="next"|rel="next"[^>]*href="[^"]*explore\?page=2"/);
+    const second = await browser.call("/explore?page=2");
+    expect(second.status).toBe(200);
+    expect(second.body).toContain("@alice.example.com");
+    expect(second.body).not.toContain('rel="next"');
+    expect(state.peopleAsked).toEqual(["", "?cursor=2"]);
+    const asked = state.calls.filter((call) => call.path === "/search/people");
+    expect(asked.every((call) => call.authorization === undefined)).toBe(true);
+  });
+
+  test("a_member_browses_with_their_session_so_their_blocks_apply", async () => {
+    const browser = await signedIn();
+    const page = await browser.call("/explore?q=bea");
+    expect(page.status).toBe(200);
+    expect(page.body).not.toContain("browsing as a visitor");
+    expect(state.peopleAsked.at(-1)).toBe("?q=bea");
+    expect(state.calls.findLast((call) => call.path === "/search/people")?.authorization).toMatch(/^Bearer /);
   });
 });
 
@@ -1837,6 +1873,23 @@ describe("chat", () => {
     // A visitor.
     state.restricted = false;
     expect((await new Browser().call(`/@${OTHER}`)).body).not.toContain("/dm/");
+  });
+
+  test("the_safety_menu_mutes_blocks_and_reports_with_no_script", async () => {
+    const browser = await signedIn();
+    const menu = (await browser.call(`/@${OTHER}`)).body;
+    expect(menu).toMatch(/popovertarget="[^"]+"/);
+    expect(menu).toContain('action="?/mute"');
+    expect(menu).toContain("?confirm=block");
+    expect(menu).toContain("?confirm=report");
+    expect(menu).not.toContain("Send report");
+    expect((await browser.call(`/@${OTHER}?confirm=block`)).body).toContain(`Block`);
+    const reportForm = (await browser.call(`/@${OTHER}?confirm=report`)).body;
+    expect(reportForm).toContain('action="?/report"');
+    expect(reportForm).toContain("Send report");
+    const refused = await browser.call(`/@${OTHER}?/report`, { form: new URLSearchParams([["did", OTHER]]) });
+    expect(refused.body).toContain("Choose what is wrong.");
+    expect(refused.body).toContain("Send report");
   });
 
   test("no_ticket_reaches_a_log_line", () => {

@@ -11,6 +11,7 @@ export {
   type IdentityErrorKind,
 } from "./resolve-did.ts";
 export { type HandleResolution, resolveHandle } from "./resolve-handle.ts";
+export { isReservedName, RESERVED_NAMES } from "./reserved-names.ts";
 export { type Did, type Handle, isHandleSyntax, parseDid, parseHandle } from "./syntax.ts";
 export {
   createHandleVerifier,

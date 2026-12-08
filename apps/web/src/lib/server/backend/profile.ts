@@ -30,6 +30,7 @@ const PROFILE = {
   failed: "profile.pds_unavailable",
   text_invalid: "profile.invalid",
   text_too_long: "profile.too_long",
+  name_reserved: "profile.name_reserved",
   invalid_request: "profile.invalid",
   conflict: "profile.conflict",
   forbidden: "profile.forbidden",

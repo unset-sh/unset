@@ -142,7 +142,9 @@ navigation; labels and keywords are searchable. Group prefixes (`/` or `>`) and 
 are not supported search syntax, and there are no nested command menus. For a member, any search also offers **Find
 people named …**, which opens Explore (`/explore`): every active member with an unset profile whose handle or display
 name holds the words, drawn from the AppView's index and showing only the profile's public name, avatar and
-description; with no words it lists the latest profile edits. After three letters and a pause the palette also
+description; with no words it lists the latest profile edits, 24 to a page with Previous and Next links. Explore is open to
+signed-out visitors too; for a member, people they blocked or muted are left out. It stays `noindex` and out of the
+sitemap, since it lists members who did not let search engines list their pages. After three letters and a pause the palette also
 lists the first people it finds, from that index. **Search the web for …** opens `/search`; typed words are sent to the
 web search only when the member picks it. A live suggestion that the gate refuses or redirects (a session that ended,
 an email not confirmed) shows a line in the palette and never leaves the page. Searching posts is coming soon; without script, the
@@ -227,7 +229,7 @@ does not remove existing results.
 
 See [Adding public page metadata](seo.md) for the route and content requirements.
 
-`/health` answers 200 with the service and commit while the server runs, and 503 once it is draining. SIGTERM stops
+`/health` answers 200 with only `{"status":"ok"}` while the server runs, and 503 once it is draining. SIGTERM stops
 new connections, lets requests in flight finish within the grace period, and exits 0.
 
 ## Signing in
