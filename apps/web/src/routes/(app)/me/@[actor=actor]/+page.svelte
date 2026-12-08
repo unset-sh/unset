@@ -185,7 +185,7 @@
       ? "" // The "Not saved" alert is role="alert" and says it itself.
       : unsaved
         ? unwritten.length > 0
-          ? `${unwritten.join(". ")}.`
+          ? unwritten.join(" ")
           : "Unsaved changes."
         : dirty
           ? "Nothing to save."
@@ -233,6 +233,17 @@
     sessionEnded = false;
     signInAgain = false;
     problems = new Map();
+    void landOnBoard();
+  }
+
+  /** The Discard button goes with the notice it was in; focus then goes to the first card, not the body. */
+  async function landOnBoard() {
+    await tick();
+    const active = document.activeElement;
+    if (active === null || active === document.body || !active.isConnected) {
+      const first = documents[0];
+      if (first !== undefined) document.getElementById(cellId(first))?.focus();
+    }
   }
 
   /** The save bar's own form, which Ctrl+S (Command+S on a Mac) submits from anywhere on the page. */
@@ -1255,7 +1266,12 @@
 <CodeDialog bind:this={codeDialog} bind:open={editingCode} onapply={applyCode} onclose={closeCode} />
 
 <AlertDialog.Root bind:open={confirmingDiscard}>
-  <AlertDialog.Content onCloseAutoFocus={discardFocus.restore}>
+  <AlertDialog.Content
+    onCloseAutoFocus={(event) => {
+      discardFocus.restore(event);
+      void landOnBoard();
+    }}
+  >
     <AlertDialog.Header>
       <AlertDialog.Title>Discard your changes?</AlertDialog.Title>
       <AlertDialog.Description>Your page goes back to how it was when you opened it.</AlertDialog.Description>

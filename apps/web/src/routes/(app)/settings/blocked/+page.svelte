@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { settingsTitle } from "#lib/shell/settings.ts";
   // Settings › Blocked and muted: the accounts the member blocked or muted, each with a plain form to lift it, so it
   // works with no script. Only the member sees these lists.
   import { enhance } from "$app/forms";
@@ -6,7 +7,7 @@
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
   import IconButton from "#lib/components/icon-button.svelte";
-  import { keepFocus } from "#lib/components/keep-focus.ts";
+  import { focus, keepFocus } from "#lib/components/keep-focus.ts";
   import { profileName, profilePath } from "#lib/profile/path.ts";
   import type { PageProps } from "./$types";
 
@@ -17,7 +18,7 @@
   ] as const);
 </script>
 
-<svelte:head><title>Blocked and muted · Unset</title></svelte:head>
+<svelte:head><title>{settingsTitle("/(app)/settings/blocked")}</title></svelte:head>
 
 <Card.Root class="w-full" role="region" aria-labelledby="blocked-title">
   <Card.Header>
@@ -62,7 +63,8 @@
         {/if}
       </section>
     {/each}
-    {#if form?.error}<Alert.Root variant="destructive"><Alert.Description>{form.error}</Alert.Description></Alert.Root
+    {#if form?.error}<Alert.Root variant="destructive" tabindex={-1} {@attach focus}
+        ><Alert.Description>{form.error}</Alert.Description></Alert.Root
       >{/if}
     <!-- Always on the page, so the change is read out. -->
     <p role="status">{form && "lifted" in form ? form.lifted : ""}</p>

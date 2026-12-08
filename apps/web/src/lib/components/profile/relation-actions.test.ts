@@ -22,3 +22,9 @@ test("that page asks in place with a plain form, and Cancel goes back", () => {
   expect(body).toMatch(/<form method="POST" action="\?\/friend"[^>]*>(<!--[^>]*-->)*<input type="hidden" name="did"/);
   expect(body).toMatch(/<a[^>]*href="\/@ada\.example\.com"[^>]*>(<!---->)?Cancel/);
 });
+
+test("a status line is on the page for what a press did, and the buttons are not busy at rest", () => {
+  const { body } = render(RelationActions, { props: { ...props, friend: "none" } });
+  expect(body).toMatch(/<div role="status" class="sr-only">(<!--[^>]*-->)*<\/div>/);
+  expect(body).toContain('aria-busy="false"');
+});

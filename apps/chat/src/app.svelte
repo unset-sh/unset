@@ -11,7 +11,7 @@
   the box tells the shell what it shows (figma-gap §4 contract).
 -->
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { type Box, bootDock, bootTab } from "./boot.ts";
   import type { ChatState, UnlockOutcome } from "./core/chat.ts";
   import type { AddOutcome } from "./core/passkey-unlock.ts";
@@ -180,6 +180,13 @@
     report({ menu: false, window: "open" });
   }
 
+  /** The "Unlock messages" button: the window it opens takes focus, since the button that had it goes with the menu. */
+  let unlockWindow = $state<HTMLElement>();
+  function unlock() {
+    openWindow();
+    void tick().then(() => unlockWindow?.focus());
+  }
+
   function closeWindow() {
     windowOpen = false;
     report({ menu: menuOpen, window: "none" });
@@ -292,14 +299,14 @@
         <div class="flex flex-col gap-3 px-3 pt-1 pb-2">
           <p class="font-medium">Unlock your messages</p>
           <p class="text-sm text-muted-foreground">Unlock to see your conversations and messages.</p>
-          <Button data-menu-item onclick={openWindow}>Unlock messages</Button>
+          <Button data-menu-item onclick={unlock}>Unlock messages</Button>
         </div>
       {:else}
         {@render screen()}
       {/if}
     </DockMenu>
   {:else if windowOpen}
-    <DockWindow title={messagesTitle} onClose={closeWindow} closeLabel="Close Messages">
+    <DockWindow bind:ref={unlockWindow} title={messagesTitle} onClose={closeWindow} closeLabel="Close Messages">
       <div class="flex min-h-0 flex-1 flex-col overflow-y-auto">{@render screen()}</div>
     </DockWindow>
   {/if}
@@ -480,7 +487,7 @@
     <SetupScreen
       eyebrow="Messages · Save key"
       title="Save your recovery key"
-      text="Save this key in your password manager. It is shown only during this setup."
+      text="Save this key in your password manager. It is shown only during this setup: if you reload this page, a new key is made and this one stops working."
       setup={back}
       onsetup={leave}
     >
@@ -566,7 +573,7 @@
       {#if added === "failed"}
         <Feedback live title="Recovery key saved" text="Your chat passkey wasn't added. Try again when you're ready." />
       {:else}
-        <Feedback title="Recovery key saved" text="You have confirmed it is in your password manager." />
+        <Feedback title="Recovery key saved" text="You told us you saved it. Keep it somewhere safe." />
       {/if}
       <!-- In place, so reading it never leaves the step that offers the passkey. -->
       <details class="rounded-md border px-4 py-3 text-sm">

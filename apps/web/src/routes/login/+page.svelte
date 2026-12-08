@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { pending } from "#lib/components/pending.ts";
   // The sign-in form, with no script: a handle, then the member's own server asks for their password.
   import { resolve } from "$app/paths";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
@@ -20,7 +21,7 @@
         Use your AT Protocol handle. You type your password on your own account's server, never here.
       </Card.Description>
     </Card.Header>
-    <form method="POST">
+    <form {@attach pending} method="POST">
       <Card.Content>
         <Field.Field data-invalid={data.error !== null ? true : undefined}>
           <Field.Label for="handle">Handle</Field.Label>

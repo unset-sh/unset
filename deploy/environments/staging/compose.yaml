@@ -14,8 +14,8 @@ x-postgres: &postgres
 x-logging: &logging
   driver: local
   options:
-    max-size: "10m"
-    max-file: "3"
+    max-size: "50m"
+    max-file: "5"
 
 services:
   postgres:
@@ -26,6 +26,10 @@ services:
     mem_limit: 2g
     pids_limit: 256
     logging: *logging
+    # Pools add up to about 83 connections for one of each service (api 21, graph-worker 21, OpenFGA, workers), so the
+    # default 100 leaves no room for a second API during a rolling restart. Docker's default /dev/shm is 64 MB.
+    command: [postgres, -c, max_connections=150, -c, shared_buffers=512MB, -c, log_min_duration_statement=500]
+    shm_size: 256m
     secrets: [pg_migrator_password]
     volumes: !override
       - postgres-data:/var/lib/postgresql
@@ -423,7 +427,7 @@ services:
     image: ghcr.io/unset-sh/staging/chat-server-policy@sha256:${SYNAPSE_IMAGE_DIGEST:?Set SYNAPSE_IMAGE_DIGEST (64 hex characters)}
     platform: linux/amd64
     restart: unless-stopped
-    mem_limit: 2g
+    mem_limit: 3g
     pids_limit: 256
     logging: *logging
 
@@ -653,7 +657,7 @@ services:
     # The groups' database, blobs and keys (host-secrets.json): back this volume up. The image's /data is owned by
     # uid 1000 (node), which a new named volume inherits.
     volumes: [group-host-data:/data]
-    networks: [groups, egress]
+    networks: [groups, groups-egress]
     stop_grace_period: 30s
     mem_limit: 2g
     pids_limit: 256
@@ -738,7 +742,7 @@ services:
       # The relay is the one PDS, which has no listReposByCollection, so enumerate every repo it hosts.
       TAP_FULL_NETWORK: "true"
     volumes: *tap-data
-    networks: [index, pds, egress]
+    networks: [index, pds, tap-egress]
     depends_on:
       tap-data-owner:
         condition: service_completed_successfully
@@ -792,6 +796,8 @@ networks:
   search:
     internal: true
   egress: {}
+  # Tap alone, for plc.directory: its admin API has no password, so nothing else may share its network.
+  tap-egress: {}
   pds-egress: {}
   pds:
     internal: true
@@ -815,6 +821,8 @@ networks:
     internal: true
   # Ozone's own way out, to plc.directory for reporters' DIDs.
   ozone-egress: {}
+  # The group host's own way out, so it shares no network with the API, Tap or SearXNG.
+  groups-egress: {}
   # Tap and the indexer only.
   index:
     internal: true

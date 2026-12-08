@@ -31,6 +31,8 @@ type Account = {
   backup?: boolean;
   /** Without a vault: a default secret storage key alone, the rest of the vault missing. */
   defaultKey?: boolean;
+  /** The ed25519 key the server holds for this device; with no value, the one this browser's store holds. */
+  serverKey?: string;
 };
 
 /** A client and crypto that answer as an account in the state `account` describes, and record what they were asked. */
@@ -80,6 +82,7 @@ function standIn(account: Account) {
       return account.restoreFails ? Promise.reject(new Error("no backup key")) : Promise.resolve({});
     },
     isSecretStorageReady: () => Promise.resolve(account.storedReady ?? true),
+    getOwnDeviceKeys: () => Promise.resolve({ ed25519: "OWN", curve25519: "OWN" }),
     getActiveSessionBackupVersion: () =>
       Promise.resolve(account.backupVersion === undefined ? "1" : account.backupVersion),
   };
@@ -90,6 +93,12 @@ function standIn(account: Account) {
     getCrypto: () => crypto,
     getDeviceId: () => session.deviceId,
     getRooms: () => [],
+    downloadKeysForUsers: () =>
+      Promise.resolve({
+        device_keys: {
+          [ME]: { [session.deviceId]: { keys: { [`ed25519:${session.deviceId}`]: account.serverKey ?? "OWN" } } },
+        },
+      }),
     startClient: () => {
       setTimeout(() => emitter.emit(ClientEvent.Sync, SyncState.Prepared), 0);
       return Promise.resolve();
@@ -124,6 +133,7 @@ function options(states: ChatState[], door: Partial<ChatOptions["door"]> = {}): 
       archive: () => Promise.resolve(true),
       restart: () => undefined,
       lost: () => undefined,
+      renew: () => undefined,
       pushKey: () => Promise.resolve(null),
       logOut: () => Promise.resolve(true),
       names: () => Promise.resolve(null),
@@ -174,6 +184,19 @@ describe("openChat", () => {
     const names = calls.map((c) => c.name);
     expect(names.indexOf("clearStores")).toBeLessThan(names.indexOf("initRustCrypto"));
     expect(calls.find((c) => c.name === "clearStores")?.args[0]).toEqual({ cryptoDatabasePrefix: `unset-chat:${ME}` });
+  });
+
+  test("a kept device whose store this browser lost is ended, and sign-in runs again for a new one", async () => {
+    for (const ended of [true, false]) {
+      const states: ChatState[] = [];
+      let renewed = 0;
+      const { client, calls } = standIn({ ...signed, serverKey: "OLD" });
+      const door = { logOut: () => Promise.resolve(ended), renew: () => void renewed++ };
+      await openChat(session, options(states, door), () => client);
+      expect(calls.some((c) => c.name === "setDeviceIsolationMode")).toBe(false);
+      expect(renewed).toBe(ended ? 1 : 0);
+      expect(states).toEqual(ended ? [] : [{ kind: "error", code: "unavailable" }]);
+    }
   });
 
   test("log out ends the device at the door, then clears this account's stores", async () => {

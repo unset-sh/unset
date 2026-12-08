@@ -156,7 +156,15 @@ export function createVerifications(client: MatrixClient, crypto: CryptoApi, cha
         case VerificationPhase.Requested:
           return request.initiatedByMe
             ? { kind: "waiting", cancel }
-            : { kind: "incoming", accept: () => void request.accept().catch(() => undefined), decline: cancel };
+            : {
+                kind: "incoming",
+                accept: () =>
+                  request.accept().then(
+                    () => true,
+                    () => false,
+                  ),
+                decline: cancel,
+              };
         case VerificationPhase.Ready:
         case null:
           return { kind: "waiting", cancel };
@@ -168,10 +176,18 @@ export function createVerifications(client: MatrixClient, crypto: CryptoApi, cha
             kind: "compare",
             emoji: sas.sas.emoji?.map(([symbol, name]) => ({ symbol, name })) ?? null,
             decimal: sas.sas.decimal ?? null,
-            match: () => {
+            match: async () => {
               tracked.confirmed = true;
               changed();
-              void sas.confirm().catch(() => undefined);
+              const done = await sas.confirm().then(
+                () => true,
+                () => false,
+              );
+              if (!done) {
+                tracked.confirmed = false;
+                changed();
+              }
+              return done;
             },
             mismatch: () => sas.mismatch(),
           };

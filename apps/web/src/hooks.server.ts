@@ -10,7 +10,7 @@ import { randomUUID } from "node:crypto";
 import { isRedirect, type RequestEvent, redirect } from "@sveltejs/kit";
 import type { Handle, HandleServerError, ServerInit } from "@sveltejs/kit/hooks";
 import { building, dev } from "$app/env";
-import { AppError, ERROR_CODES } from "#lib/errors/index.ts";
+import { AppError, ERROR_CODES, messageForString, messageOf, withErrorParam } from "#lib/errors/index.ts";
 import { services, startServices } from "#lib/server/compose.ts";
 import {
   framedBySelf,
@@ -28,7 +28,7 @@ import { limitFor, type PageGroup, type RoutePolicy } from "#lib/server/http/pol
 import { refusalAction, refusalPage, wantsPage } from "#lib/server/http/refusal-page.ts";
 import { policyOf } from "#lib/server/http/route-table.ts";
 import { config, requestNote, stylesheet } from "#lib/server/runtime.ts";
-import { cookieValue, dropCookie, putCookie } from "#lib/server/sign-in/cookies.ts";
+import { cookieValue, dropCookie, putCookie, SITE_PATH } from "#lib/server/sign-in/cookies.ts";
 import { loginAttemptSigningKey, mintLoginAttempt, verifiedLoginAttempt } from "#lib/server/sign-in/login-attempt.ts";
 import { isTheme } from "#lib/theme.ts";
 import { accessOf, accessWords } from "#lib/accessibility.ts";
@@ -183,7 +183,14 @@ async function sessionProblem(
   if (member === undefined) {
     // SvelteKit's redirect keeps the cookie changes (a cleared stale cookie) and answers a client-side navigation in
     // the form its client expects (kit 3.2.0 src/runtime/server/respond.js).
-    if (policy.session !== "optional") redirect(303, "/login");
+    if (policy.session !== "optional") {
+      // A form post's address may answer no GET, so only a page read is come back to.
+      const back = event.url.pathname + event.url.search;
+      if (event.request.method === "GET" && SITE_PATH.test(back)) putCookie(event.cookies, "next", back);
+      // Only a session cookie the API refused means a sign-in ended; a first-time visitor has none.
+      const ended = cookieValue(event.request.headers.get("cookie"), "session") !== null;
+      redirect(303, ended ? withErrorParam("/login", "login.session_ended") : "/login");
+    }
     return undefined;
   }
   if (termsGate(policy.session, member.legal, AGREED_VERSIONS) === "terms") redirect(303, TERMS_PATH);
@@ -342,14 +349,15 @@ const kitPolicy = (kit: string): string =>
     : narrowed(kit, config.PUBLIC_ORIGIN, config.CHAT_ORIGIN);
 
 /**
- * An error a route did not answer itself. SvelteKit's own (a 404, a bad request) is shown by its code with nothing
- * logged; anything else is logged by code and class only, and routes/+error.svelte shows its text and the request id, never
- * the message (kit 3.2.0 types: CaughtError's `kind`).
+ * An error a route did not answer itself, as the text a page shows: kit's static error page (a +server route's
+ * refusal) prints the message as given, so it is the catalog text, never the code. SvelteKit's own (a 404, a bad
+ * request) is shown with nothing logged; anything else is logged by code and class only, and routes/+error.svelte
+ * shows the text and the request id (kit 3.2.0 types: CaughtError's `kind`).
  */
 export const handleError: HandleServerError = (caught) => {
   if (caught.kind === "framework" || caught.kind === "validation")
-    return { message: caught.error.status === 404 ? "http.not_found" : "http.bad_request" };
-  if (caught.kind === "app") return caught.error;
+    return { message: messageOf(caught.error.status === 404 ? "http.not_found" : "http.bad_request") };
+  if (caught.kind === "app") return { ...caught.error, message: messageForString(caught.error.message) };
   services().log.logError(caught.error);
-  return { message: "internal.error", reqId: caught.event.locals.reqId };
+  return { message: messageOf("internal.error"), reqId: caught.event.locals.reqId };
 };

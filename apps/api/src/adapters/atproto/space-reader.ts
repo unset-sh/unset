@@ -13,7 +13,7 @@ import { createSpaceSigHeaders, encapsulate, formatMacRequest, RECORD_MAC_PROFIL
 import { fromJson, sh } from "@unset-sh/lexicons";
 import type { Did } from "../../domains/identity/index.ts";
 import type { Fetch } from "../egress/library-fetch.ts";
-import { boundAtprotoFetch } from "./bounded-fetch.ts";
+import { AtprotoResponseTooLargeError, boundAtprotoFetch } from "./bounded-fetch.ts";
 import type { PdsContext } from "./pds/pds-call.ts";
 import type { PdsCall } from "./pds/repo-record.ts";
 import { readPublicRecord } from "./pds/public-record.ts";
@@ -45,6 +45,9 @@ function context(): PdsContext {
 /** How many pages of 100 writers one inbox read follows. */
 const WRITER_PAGES = 10;
 
+/** One call's pages all end by this time, so a host that answers a page at a time cannot hold a read for minutes. */
+const SCAN_DEADLINE_MS = 15_000;
+
 export function createSpaceReader(options: SpaceReaderOptions) {
   const guarded = Object.assign(boundAtprotoFetch(options.fetch), { preconnect: () => undefined });
   const dids = createDidResolver({ fetch: guarded, plcDirectoryUrl: options.plcUrl });
@@ -55,11 +58,19 @@ export function createSpaceReader(options: SpaceReaderOptions) {
 
   const doc = async (did: string) => dids.resolve(did as Parameters<typeof dids.resolve>[0]);
 
-  /** The viewer's credential for `space`, or why there is none. */
-  async function credential(viewer: Did, space: string, host: URL) {
+  const issuing = new Map<string, ReturnType<typeof issue>>();
+
+  /** The viewer's credential for `space`, or why there is none; reads started together share one request for it. */
+  function credential(viewer: Did, space: string, host: URL) {
     const key = `${viewer} ${space}`;
     const held = credentials.get(key);
-    if (held !== undefined && held.until > Date.now()) return { ok: true as const, ...held };
+    if (held !== undefined && held.until > Date.now()) return Promise.resolve({ ok: true as const, ...held });
+    const running = issuing.get(key) ?? issue(viewer, space, host, key).finally(() => issuing.delete(key));
+    issuing.set(key, running);
+    return running;
+  }
+
+  async function issue(viewer: Did, space: string, host: URL, key: string) {
     const delegation = await options.pdsCall(
       context(),
       viewer,
@@ -127,6 +138,15 @@ export function createSpaceReader(options: SpaceReaderOptions) {
     return { ok: true as const, headers, host, repoHost };
   }
 
+  /**
+   * A writer's host that throws fails only that read: anyone writes an inbox, and its records may be too large for any
+   * response, which reads as absent like a record that breaks its lexicon.
+   */
+  const thrown = (error: unknown) => ({
+    ok: false as const,
+    reason: error instanceof AtprotoResponseTooLargeError ? ("not_found" as const) : ("unavailable" as const),
+  });
+
   const failed = (response: Response, body: Json) =>
     body.error === "RecordNotFound" || body.error === "RepoNotFound"
       ? { ok: false as const, reason: "not_found" as const }
@@ -158,16 +178,20 @@ export function createSpaceReader(options: SpaceReaderOptions) {
     async read(viewer: Did, space: string, repo: Did, collection: string, rkey: string): Promise<SpaceRead> {
       const auth = await signed(viewer, space, repo, repo);
       if (!auth.ok) return auth;
-      const response = await guarded(
-        new URL(
-          `/xrpc/com.atproto.space.getRecord?${new URLSearchParams({ space, repo, collection, rkey })}`,
-          auth.repoHost,
-        ),
-        { headers: auth.headers },
-      );
-      const body = (await response.json().catch(() => ({}))) as Json;
-      if (response.ok) return { ok: true, value: body.value, cid: typeof body.cid === "string" ? body.cid : null };
-      return failed(response, body);
+      try {
+        const response = await guarded(
+          new URL(
+            `/xrpc/com.atproto.space.getRecord?${new URLSearchParams({ space, repo, collection, rkey })}`,
+            auth.repoHost,
+          ),
+          { headers: auth.headers },
+        );
+        const body = (await response.json().catch(() => ({}))) as Json;
+        if (response.ok) return { ok: true, value: body.value, cid: typeof body.cid === "string" ? body.cid : null };
+        return failed(response, body);
+      } catch (error) {
+        return thrown(error);
+      }
     },
 
     /** Records of `collection` that `repo` wrote in `space`; a bounded/incomplete scan is a failure. */
@@ -184,27 +208,32 @@ export function createSpaceReader(options: SpaceReaderOptions) {
       if (!auth.ok) return auth;
       const found: { rkey: string; value: unknown }[] = [];
       const seen = new Set<string>();
+      const signal = AbortSignal.timeout(SCAN_DEADLINE_MS);
       let cursor: string | undefined;
-      for (let page = 0; page < 100; page++) {
-        const response = await guarded(
-          new URL(
-            `/xrpc/com.atproto.space.listRecords?${new URLSearchParams({ space, repo, collection, limit: "100", ...(cursor === undefined ? {} : { cursor }) })}`,
-            auth.repoHost,
-          ),
-          { headers: auth.headers },
-        );
-        const body = (await response.json().catch(() => ({}))) as Json;
-        if (!response.ok) return failed(response, body);
-        const records = Array.isArray(body.records) ? (body.records as { rkey?: unknown; value?: unknown }[]) : [];
-        found.push(
-          ...records.flatMap((record) =>
-            typeof record.rkey === "string" ? [{ rkey: record.rkey, value: record.value }] : [],
-          ),
-        );
-        cursor = typeof body.cursor === "string" && body.cursor !== "" ? body.cursor : undefined;
-        if (cursor === undefined) return { ok: true, records: found };
-        if (seen.has(cursor)) return { ok: false, reason: "unavailable" };
-        seen.add(cursor);
+      try {
+        for (let page = 0; page < 100; page++) {
+          const response = await guarded(
+            new URL(
+              `/xrpc/com.atproto.space.listRecords?${new URLSearchParams({ space, repo, collection, limit: "100", ...(cursor === undefined ? {} : { cursor }) })}`,
+              auth.repoHost,
+            ),
+            { headers: auth.headers, signal },
+          );
+          const body = (await response.json().catch(() => ({}))) as Json;
+          if (!response.ok) return failed(response, body);
+          const records = Array.isArray(body.records) ? (body.records as { rkey?: unknown; value?: unknown }[]) : [];
+          found.push(
+            ...records.flatMap((record) =>
+              typeof record.rkey === "string" ? [{ rkey: record.rkey, value: record.value }] : [],
+            ),
+          );
+          cursor = typeof body.cursor === "string" && body.cursor !== "" ? body.cursor : undefined;
+          if (cursor === undefined) return { ok: true, records: found };
+          if (seen.has(cursor)) return { ok: false, reason: "unavailable" };
+          seen.add(cursor);
+        }
+      } catch (error) {
+        return thrown(error);
       }
       return { ok: false, reason: "unavailable" };
     },
@@ -224,11 +253,13 @@ export function createSpaceReader(options: SpaceReaderOptions) {
       const found: Did[] = [];
       const seen = new Set<string>();
       let cursor: string | undefined;
+      const signal = AbortSignal.timeout(SCAN_DEADLINE_MS);
       // At most WRITER_PAGES pages: an inbox past that many writers is read only that far.
       for (let page = 0; page < WRITER_PAGES; page++) {
         const query = new URLSearchParams({ space, limit: "100", ...(cursor === undefined ? {} : { cursor }) });
         const response = await guarded(new URL(`/xrpc/com.atproto.space.listWriters?${query}`, auth.host), {
           headers: auth.headers,
+          signal,
         });
         const body = (await response.json().catch(() => ({}))) as Json;
         if (!response.ok) return failed(response, body);

@@ -99,7 +99,7 @@
   {#if card.heading !== undefined || card.text !== undefined}
     <Card.Header>
       {#if card.heading !== undefined}<Card.Title>{card.heading}</Card.Title>{/if}
-      {#if card.text !== undefined}<Card.Description>{card.text}</Card.Description>{/if}
+      {#if card.text !== undefined}<Card.Description dir="auto">{card.text}</Card.Description>{/if}
     </Card.Header>
   {/if}
   {#if editor === undefined}

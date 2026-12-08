@@ -526,9 +526,16 @@ const graph = createGraph({
     const verdict = await handles.verifyHandle(about);
     const topic = verdict.status === "verified" && verdict.handle.length <= 64 ? verdict.handle : about;
     await notify(
-      { insert: (notification) => notificationStore.insert(userId, notification, undefined) },
+      // One entry per reason and account a day, however often they follow, unfollow and follow again.
+      { insert: (notification) => notificationStore.insertUnder(userId, notification, 1, 24).then(() => undefined) },
       { reason, topic },
     );
+  },
+  untell: async (to, reason, about) => {
+    const userId = await memberUser(to);
+    if (userId === null) return;
+    const verdict = await handles.verifyHandle(about);
+    await notificationStore.retract(userId, reason, verdict.status === "verified" ? [verdict.handle, about] : [about]);
   },
   chat: (me, other, on) => chatBlocks.keep(me, other, on),
   newKey: newRecordKey,

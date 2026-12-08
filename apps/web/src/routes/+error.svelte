@@ -3,15 +3,14 @@
   import { page } from "$app/state";
   import ShellFrame from "#lib/components/shell/shell-frame.svelte";
   import { shellFor } from "#lib/shell/nav.ts";
-  import { messageForString } from "#lib/errors/index.ts";
 
-  // The error's message is a catalog code (hooks.server.ts handleError); show its text, never the code alone.
-  const text = $derived(messageForString(page.error?.message ?? ""));
+  // hooks.server.ts handleError has already turned the error's code into its catalog text.
+  const text = $derived(page.error?.message ?? "");
   const ownActor = $derived(page.data.ownActor ?? null);
 </script>
 
 <svelte:head>
-  <title>{text}</title>
+  <title>{text} · Unset</title>
 </svelte:head>
 
 <ShellFrame shell={page.data.shell ?? shellFor(ownActor !== null)} {ownActor} bell={page.data.bell ?? null}>
@@ -22,6 +21,10 @@
         · Request <code>{page.error.reqId}</code>{/if}
     </p>
     <p class="flex gap-4">
+      {#if page.status >= 500}
+        <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the page just requested, again -->
+        <a href={page.url.href}>Try again</a>
+      {/if}
       <a href={resolve("/")}>Go to the home page</a>
       {#if ownActor === null}<a href={resolve("/login")}>Sign in</a>{/if}
     </p>

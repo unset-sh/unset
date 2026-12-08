@@ -183,6 +183,22 @@ describe("notification store", () => {
     expect((await store.list(carol, 50)).length).toBe(10);
   });
 
+  test("retracting takes back only that member's entries with the reason and one of the topics", async () => {
+    const store = createNotificationStore(backend);
+    const alice = member(at(0));
+    const bob = member(at(0));
+    await store.insert(alice.userId, { reason: "friend_request", topic: "carol.test" }, at(1));
+    await store.insert(alice.userId, { reason: "friend_request", topic: "dave.test" }, at(2));
+    await store.insert(alice.userId, { reason: "new_follower", topic: "carol.test" }, at(3));
+    await store.insert(bob.userId, { reason: "friend_request", topic: "carol.test" }, at(4));
+    await store.retract(alice.userId, "friend_request", ["carol.test", "did:plc:carol"]);
+    expect((await store.list(alice, 10)).map((e) => [e.reason, e.topic])).toEqual([
+      ["new_follower", "carol.test"],
+      ["friend_request", "dave.test"],
+    ]);
+    expect((await store.list(bob, 10)).length).toBe(1);
+  });
+
   test("a repeated dedupe key keeps one entry", async () => {
     const store = createNotificationStore(backend);
     const alice = member(at(0));

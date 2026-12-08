@@ -3,6 +3,7 @@
   query. Each result shows only a profile's public basics and links to the member's page, which decides who sees it.
 -->
 <script lang="ts">
+  import { pending } from "#lib/components/pending.ts";
   import IconButton from "#lib/components/icon-button.svelte";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
@@ -23,7 +24,7 @@
     <p class="text-sm text-muted-foreground">Find people on Unset by name or handle.</p>
   </header>
 
-  <form method="GET" role="search" class="flex max-w-2xl gap-2">
+  <form {@attach pending} method="GET" role="search" class="flex max-w-2xl gap-2">
     <label for="people-query" class="sr-only">Find people</label>
     <Input
       id="people-query"
@@ -66,7 +67,7 @@
                 <MemberAvatar did={person.did} size={48} avatar={person.avatar ?? null} />
               </span>
               <span class="flex min-w-0 flex-col">
-                <span class="truncate font-medium">{person.displayName ?? person.handle ?? person.did}</span>
+                <span dir="auto" class="truncate font-medium">{person.displayName ?? person.handle ?? person.did}</span>
                 {#if person.handle !== undefined}
                   <span class="truncate text-sm text-muted-foreground">@{person.handle}</span>
                 {/if}

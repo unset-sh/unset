@@ -121,7 +121,7 @@
 
 {#if card.title !== undefined}
   <Card.Header>
-    <Card.Title id={titleId}>{card.title}</Card.Title>
+    <Card.Title id={titleId} dir="auto">{card.title}</Card.Title>
   </Card.Header>
 {/if}
 {#if editor === undefined}
@@ -147,7 +147,7 @@
             >
           {/if}
           {#if card.show !== "titles" && item.description !== undefined}
-            <p>{item.description}</p>
+            <p dir="auto">{item.description}</p>
           {/if}
           {#if item.tag !== undefined}<span data-project-meta>{item.tag}</span>{/if}
         </li>
@@ -205,7 +205,7 @@
             </ItemPopover>
           </strong>
           {#if card.show !== "titles" && item.description !== undefined}
-            <p>{item.description}</p>
+            <p dir="auto">{item.description}</p>
           {/if}
           {#if item.tag !== undefined}<span data-project-meta>{item.tag}</span>{/if}
         </li>

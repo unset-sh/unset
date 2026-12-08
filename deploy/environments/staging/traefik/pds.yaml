@@ -1,10 +1,13 @@
 # Handles resolve to this PDS over public DNS. Keep the old .ac alias for the existing account;
-# newly offered handles use .name. No catch-all for unrelated hostnames.
+# newly offered handles use .name. No catch-all for unrelated hostnames. The admin and invite-code calls are
+# not routed (Traefik answers 404) in any letter case, since the PDS's Express routes ignore case: they stay behind
+# Basic auth inside the network, at http://pds:2583.
 http:
   routers:
     pds:
       entryPoints: [pdssecure]
-      rule: Host(`staging.unset.ac`) || HostRegexp(`^[a-z0-9-]+\.staging\.unset\.(ac|name)$`)
+      rule: (Host(`staging.unset.ac`) || HostRegexp(`^[a-z0-9-]+\.staging\.unset\.(ac|name)$`)) && !PathRegexp(`(?i)^/xrpc/com\.atproto\.(admin\.|server\.createinvitecode)`)
+      middlewares: [pds-headers]
       service: pds
       tls:
         certResolver: letsencrypt
@@ -16,8 +19,25 @@ http:
       entryPoints: [pdssecure]
       rule: Host(`ozone.staging.unset.ac`)
       priority: 1000
+      middlewares: [ozone-headers]
       service: ozone
       tls: {}
+  # These upstream servers send no HSTS or nosniff, and Ozone no frame policy; an empty value removes the header.
+  # https://doc.traefik.io/traefik/v3.7/reference/routing-configuration/http/middlewares/headers/
+  middlewares:
+    pds-headers:
+      headers:
+        stsSeconds: 63072000
+        contentTypeNosniff: true
+        customResponseHeaders:
+          X-Powered-By: ""
+    ozone-headers:
+      headers:
+        stsSeconds: 63072000
+        contentTypeNosniff: true
+        frameDeny: true
+        customResponseHeaders:
+          X-Powered-By: ""
   services:
     ozone:
       loadBalancer:
