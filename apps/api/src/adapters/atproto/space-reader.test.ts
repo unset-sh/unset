@@ -1,6 +1,7 @@
 // The space reader's own rules. The read itself was proven against the local PDS (2026-12-02): a member of a member
 // space reads its record, a non-member is refused, the owner reads it.
 import { describe, expect, test } from "bun:test";
+import { P256Keypair } from "@atproto/crypto";
 import type { Did } from "../../domains/identity/index.ts";
 import { createSpaceReader, spaceAuthority } from "./space-reader.ts";
 
@@ -100,6 +101,58 @@ describe("friendship inbox discovery", () => {
       reason: "not_found",
     });
     expect(await discovery(undefined, 503).reader.discoverInbox(DID as Did)).toEqual({
+      ok: false,
+      reason: "unavailable",
+    });
+  });
+});
+
+describe("an inbox writer's records", () => {
+  const WRITER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+  const space = `at:space/${DID}/sh.unset.space.inbox/self`;
+  async function reading(records: () => Response) {
+    const kem = (await P256Keypair.create()).did().slice("did:key:".length);
+    const didDoc = (did: string, pds: string) => ({
+      "@context": ["https://www.w3.org/ns/did/v1"],
+      id: did,
+      alsoKnownAs: [],
+      verificationMethod: [{ id: `${did}#atproto_kem`, type: "Multikey", controller: did, publicKeyMultibase: kem }],
+      service: [{ id: "#atproto_pds", type: "AtprotoPersonalDataServer", serviceEndpoint: pds }],
+    });
+    return createSpaceReader({
+      pdsCall: (async () => ({ kind: "ok", value: "delegation" })) as never,
+      fetch: async (input) => {
+        const url = new URL(input instanceof Request ? input.url : String(input));
+        if (url.host === "plc.test") {
+          const did = decodeURIComponent(url.pathname.slice(1));
+          return Response.json(didDoc(did, did === DID ? "https://owner.test" : "https://writer.test"));
+        }
+        if (url.pathname === "/xrpc/com.atproto.space.authorizeSpaceSync") return Response.json({ credential: "c" });
+        return records();
+      },
+      plcUrl: new URL("https://plc.test"),
+    });
+  }
+
+  test("too large for one response reads as none, without failing the reader", async () => {
+    const huge = () =>
+      new Response(JSON.stringify({ records: [{ rkey: "a", value: { pad: "x".repeat(1_100_000) } }] }));
+    const reader = await reading(huge);
+    expect(await reader.list(DID as Did, space, WRITER as Did, "sh.unset.graph.notice")).toEqual({
+      ok: false,
+      reason: "not_found",
+    });
+    expect(await reader.read(DID as Did, space, WRITER as Did, "sh.unset.graph.friendRequest", "self")).toEqual({
+      ok: false,
+      reason: "not_found",
+    });
+  });
+
+  test("a writer's host that cannot answer is unavailable", async () => {
+    const reader = await reading(() => {
+      throw new TypeError("connection reset");
+    });
+    expect(await reader.list(DID as Did, space, WRITER as Did, "sh.unset.graph.notice")).toEqual({
       ok: false,
       reason: "unavailable",
     });
