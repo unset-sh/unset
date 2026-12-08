@@ -45,8 +45,9 @@ export default {
     try {
       const value = await worker.getEntrypoint().run(input, new Core(env.RUNNER, run));
       return Response.json({ type: "done", value });
-    } catch {
-      return Response.json({ type: "failed" });
+    } catch (error) {
+      // Only a developer's runner (DEBUG) is told why: the error may carry what the plugin read about a member.
+      return Response.json(env.DEBUG ? { type: "failed", detail: String(error?.stack ?? error) } : { type: "failed" });
     }
   },
 };

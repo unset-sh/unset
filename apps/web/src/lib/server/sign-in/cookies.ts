@@ -1,4 +1,5 @@
-// The browser's cookies for signing in, the session, the theme, adding a passkey and the way back to chat.
+// The browser's cookies for signing in, the session, the theme, home's hidden reminder, adding a passkey and the way
+// back to chat.
 // Each is host-only by its `__Host-` prefix (Secure,
 // Path=/, no Domain; RFC 6265bis §4.1.3.2) and HttpOnly. They are written through SvelteKit's `cookies` API (kit 3.2.0
 // src/runtime/server/cookie.js) and read from the raw header, because `cookies.get` silently takes the first of two.
@@ -41,6 +42,8 @@ const COOKIES = {
     maxAge: 31_536_000,
     shape: /^[a-z-]{1,20}(?:\.[a-z-]{1,20}){0,4}$/,
   },
+  /** Home's passkey reminder, hidden in this browser for a year by its "Don't remind me" (routes/(app)/home). */
+  quiet: { name: "__Host-quiet", sameSite: "lax", maxAge: 31_536_000, shape: /^passkey$/ },
   /**
    * The passkey registration this browser started (Settings › Security): backend's `ceremony`, Better Auth's signed
    * challenge id, which binds the authenticator's answer to the start. Strict, as only this site's own pages post it;

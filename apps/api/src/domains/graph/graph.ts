@@ -41,15 +41,10 @@ export type State = "none" | "pending" | "accepted";
 /** A notice that changes the recipient's side and is never shown to them. */
 const DECLINED = "friend-declined";
 export type NoticeKind = "follow-accepted" | "follow-ended" | "friend-accepted" | "friend-ended" | "follower-removed";
+/** The notices the recipient hears about. An unfollow, an unfriend or a removal changes their side quietly (Alex, 2026-12-08). */
+const ANNOUNCED = { "follow-accepted": "follow_accepted", "friend-accepted": "friend_accepted" } as const;
 export type TellReason =
-  | "new_follower"
-  | "follow_request"
-  | "friend_request"
-  | "follow_accepted"
-  | "friend_accepted"
-  | "follow_ended"
-  | "friend_ended"
-  | "follower_removed";
+  "new_follower" | "follow_request" | "friend_request" | (typeof ANNOUNCED)[keyof typeof ANNOUNCED];
 
 type Done<T> = Promise<
   { readonly ok: true; readonly value: T } | { readonly ok: false; readonly failure: StoreFailure }
@@ -257,7 +252,7 @@ export function createGraph(ports: GraphPorts) {
       kind,
       createdAt: now(),
     });
-    if (left.ok) await tell(to, kind.replaceAll("-", "_") as TellReason, from);
+    if (left.ok && (kind === "follow-accepted" || kind === "friend-accepted")) await tell(to, ANNOUNCED[kind], from);
     return left;
   };
 
@@ -437,7 +432,7 @@ export function createGraph(ports: GraphPorts) {
     }
     const removed = await own.remove(me, DELIVERY, key);
     if (!removed.ok) return { local: fail(removed.failure), delivered: false };
-    if (kind !== DECLINED) await tell(did, kind === "friend-ended" ? "friend_ended" : "friend_accepted", me);
+    if (kind === "friend-accepted") await tell(did, ANNOUNCED[kind], me);
     return { local: OK, delivered: true };
   }
 
