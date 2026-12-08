@@ -80,8 +80,8 @@ with unset's members becoming founders through `FOUNDER_ISSUERS` (unset's DID).
 
 ## Not yet verified
 
-That our PDS image proxies `org.atgrp.requestJoin` to the host and lets members make an `org.atgrp.inbox`; and how
-unset's members grant `org.atgrp.authParticipate`, which needs a renewed consent.
+That our PDS image lets members make an `org.atgrp.inbox`, and that its `getServiceAuth` honours the `rpc:` scopes
+above for the host's `org.atgrp.*` methods.
 
 ## Status (2026-12-08)
 
@@ -98,4 +98,12 @@ leads. That page shows what the host shows anyone who is not a member: unset ask
 itself, so a community whose meta space is public shows its name and description, and one whose meta is members-only
 shows only its handle.
 
-To do: the participation scopes (renewed consent), joining, the community's own pages and cards, and its avatar.
+Members join and leave from the community's page, and `/communities` lists theirs. Each of those calls is the member's
+own: their PDS signs service auth for that one method (`getActorGroups`, `getGroup`, `listMembers`, `requestJoin`,
+`leaveGroup`, `cancelJoinRequest`), sent straight to the host, which needs no `atproto-proxy` for it; the member's
+grant asks for those `rpc:` scopes, so a member signed in earlier signs in again once. Communities are founded open
+to anyone who asks to join, since unset has no screen for admitting people yet. A member sees the member list, as the
+host lets members read the members space, and an invite link, which is the page's own address.
+
+To do: admitting people (approval and invitations), the community's own pages and cards (a Public and a Members tab,
+one space each), and its avatar.

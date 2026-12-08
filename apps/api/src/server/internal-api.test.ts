@@ -630,6 +630,200 @@ describe("a community as anyone sees it", () => {
   });
 });
 
+describe("a member and their communities", () => {
+  const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
+  const GROUP = parseDid("did:plc:cccccccccccccccccccccccc") as Did;
+  const signedIn = {
+    current: async () => ({ did: ME, expiresAt: new Date() }),
+  };
+  const riders = async () =>
+    ({
+      ok: true,
+      community: { did: GROUP, handle: "riders.c.unset.test" },
+    }) as const;
+  const call = (app: ReturnType<typeof internalApi>, method: string, path: string) =>
+    app.handle(new Request(`http://backend${path}`, { method }));
+  type Membership = NonNullable<Parameters<typeof testDeps>[0]>["membership"];
+  const membership = (port: Partial<NonNullable<Membership>>): NonNullable<Membership> => ({
+    ...(testDeps().membership as NonNullable<Membership>),
+    ...port,
+  });
+
+  test("lists the caller's own communities, asked as them", async () => {
+    const asked: Did[] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        membership: membership({
+          communitiesOf: async (member) => {
+            asked.push(member);
+            return {
+              ok: true,
+              value: [
+                {
+                  did: GROUP,
+                  handle: "riders.c.unset.test",
+                  displayName: "Riders",
+                },
+              ],
+            };
+          },
+        }),
+      }),
+    );
+    const response = await call(app, "GET", "/me/communities");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      data: [{ did: GROUP, handle: "riders.c.unset.test", displayName: "Riders" }],
+    });
+    expect(asked).toEqual([ME]);
+  });
+
+  test("a visitor is refused before the host is asked", async () => {
+    const app = internalApi(
+      testDeps({
+        sessions: { current: async () => null },
+        communities: riders,
+      }),
+    );
+    for (const [method, path] of [
+      ["GET", "/me/communities"],
+      ["GET", "/me/communities/riders.c.unset.test"],
+      ["PUT", "/me/communities/riders.c.unset.test"],
+      ["DELETE", "/me/communities/riders.c.unset.test"],
+      ["GET", "/communities/riders.c.unset.test/members"],
+    ] as const)
+      expect((await call(app, method, path)).status).toBe(401);
+  });
+
+  test("joining an open community lets the caller in; one already joined is not asked again", async () => {
+    const joins: [Did, Did][] = [];
+    let status: "none" | "member" = "none";
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        membership: membership({
+          standing: async () => ({
+            ok: true,
+            value: { status, joinPolicy: "open", admits: false },
+          }),
+          join: async (member, group) => {
+            joins.push([member, group]);
+            status = "member";
+            return { ok: true, value: "member" };
+          },
+        }),
+      }),
+    );
+    const first = await call(app, "PUT", "/me/communities/riders.c.unset.test");
+    expect(first.status).toBe(200);
+    expect(await first.json()).toEqual({
+      did: GROUP,
+      status: "member",
+      joinPolicy: "open",
+      admits: false,
+    });
+    expect((await call(app, "PUT", "/me/communities/riders.c.unset.test")).status).toBe(200);
+    expect(joins).toEqual([[ME, GROUP]]);
+  });
+
+  test("refusals from the host keep their meaning", async () => {
+    for (const [failure, status] of [
+      ["join_closed", 409],
+      ["scope_missing", 403],
+      ["session_ended", 401],
+      ["host_unreachable", 503],
+    ] as const) {
+      const app = internalApi(
+        testDeps({
+          sessions: signedIn,
+          communities: riders,
+          membership: membership({
+            standing: async () => ({
+              ok: true,
+              value: { status: "none", admits: false },
+            }),
+            join: async () => ({ ok: false, failure }),
+          }),
+        }),
+      );
+      const response = await call(app, "PUT", "/me/communities/riders.c.unset.test");
+      expect(response.status).toBe(status);
+      expect(((await problemOf(response)) as { code: string }).code).toBe(failure);
+    }
+  });
+
+  test("leaving answers no content, and the last admin cannot leave", async () => {
+    let lastAdmin = false;
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        membership: membership({
+          leave: async () => (lastAdmin ? { ok: false, failure: "last_admin" } : { ok: true, value: null }),
+        }),
+      }),
+    );
+    expect((await call(app, "DELETE", "/me/communities/riders.c.unset.test")).status).toBe(204);
+    lastAdmin = true;
+    const refused = await call(app, "DELETE", "/me/communities/riders.c.unset.test");
+    expect(refused.status).toBe(409);
+    expect(((await problemOf(refused)) as { code: string }).code).toBe("last_admin");
+  });
+
+  test("the member list is the host's to give: someone it refuses gets forbidden", async () => {
+    let allowed = true;
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        membership: membership({
+          members: async () =>
+            allowed
+              ? {
+                  ok: true,
+                  value: [
+                    {
+                      did: ME,
+                      handle: "me.unset.test",
+                      roles: ["admin", "member"],
+                    },
+                  ],
+                }
+              : { ok: false, failure: "forbidden" },
+        }),
+      }),
+    );
+    const listed = await call(app, "GET", "/communities/riders.c.unset.test/members");
+    expect(await listed.json()).toEqual({
+      data: [{ did: ME, handle: "me.unset.test", roles: ["admin", "member"] }],
+    });
+    allowed = false;
+    expect((await call(app, "GET", "/communities/riders.c.unset.test/members")).status).toBe(403);
+  });
+
+  test("an unknown community and no group host each say so", async () => {
+    const unknown = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: async () => ({ ok: false, reason: "not_found" }),
+      }),
+    );
+    expect((await call(unknown, "GET", "/me/communities/nobody.c.unset.test")).status).toBe(404);
+    const none = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: undefined,
+        membership: undefined,
+      }),
+    );
+    const response = await call(none, "GET", "/me/communities/riders.c.unset.test");
+    expect(response.status).toBe(503);
+    expect(((await problemOf(response)) as { code: string }).code).toBe("communities_unavailable");
+  });
+});
+
 describe("founding a community", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
   const GROUP = parseDid("did:plc:cccccccccccccccccccccccc") as Did;

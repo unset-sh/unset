@@ -469,6 +469,25 @@ export type Accounts = {
     community: { readonly name: string; readonly displayName: string; readonly description?: string },
     deadline: AbortSignal,
   ): Promise<{ ok: true; did: string; handle: string } | Refusal>;
+  /** The communities the member is in, as the group host lists them for them. */
+  myCommunities(
+    token: string,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; communities: readonly CommunitySummary[] } | Refusal>;
+  /** Where the member stands with a community; `join` asks to join it first, `leave` leaves it or withdraws the ask. */
+  communityStanding(
+    token: string,
+    actor: string,
+    change: "read" | "join",
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; standing: CommunityStanding } | Refusal>;
+  leaveCommunity(token: string, actor: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
+  /** A community's members, for a member the group host lets read them. */
+  communityMembers(
+    token: string,
+    actor: string,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; members: readonly CommunityMember[] } | Refusal>;
   /** Reports `did` to unset's moderators. */
   report(
     token: string,
@@ -662,4 +681,23 @@ export type Accounts = {
     query: string | null,
     page: number,
   ): Promise<{ ok: true; results: Person[]; next: number | null } | Refusal>;
+};
+
+export type CommunitySummary = {
+  readonly did: string;
+  readonly handle: string;
+  readonly displayName?: string;
+};
+
+export type CommunityStanding = {
+  readonly status: "member" | "pending" | "none";
+  readonly joinPolicy?: "open" | "approval" | "invite";
+  readonly memberCount?: number;
+  readonly admits: boolean;
+};
+
+export type CommunityMember = {
+  readonly did: string;
+  readonly handle?: string;
+  readonly roles: readonly string[];
 };
