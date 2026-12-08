@@ -491,7 +491,6 @@
       >
         {@render panelTitle(button.id, button.label, true)}
         <p class="px-3 pt-1 pb-3 text-sm text-muted-foreground">{button.empty}</p>
-        <ul class="flex flex-col gap-1 border-t pt-1">{@render soonRow({ label: button.all, icon: "next" })}</ul>
       </NativePopover>
     {/if}
   {/each}
