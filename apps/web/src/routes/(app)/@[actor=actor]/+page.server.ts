@@ -76,7 +76,10 @@ async function relate({ request, locals, cookies, params }: Parameters<Actions[s
   const form = await request.formData();
   const did = form.get("did");
   if (typeof did !== "string" || !did.startsWith("did:")) return fail(400, { error: messageOf("http.bad_request") });
-  const done = await services().accounts.relate(member.token, did, kind, form.get("ask") === "1", locals.deadline);
+  const ask = form.get("ask") === "1";
+  if (kind === "friend" && ask && !(await services().limiter.consume("friendAsk", { did: `${member.did} ${did}` })).ok)
+    return fail(429, { error: messageOf("http.rate_limited"), kind });
+  const done = await services().accounts.relate(member.token, did, kind, ask, locals.deadline);
   if (!done.ok) {
     const code = refusalCode(done, cookies);
     return fail(ERROR_CODES[code].status, { error: messageOf(code), kind });

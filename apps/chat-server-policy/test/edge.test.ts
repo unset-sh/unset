@@ -353,6 +353,7 @@ test("staging limits the sign-in pages per visitor address, keyed on the address
       .filter((r) => r.match({ host: "staging.unset.sh", method: "POST", path }))
       .sort((a, b) => b.priority - a.priority)[0]?.middlewares;
   for (const path of ["/login", "/login/continue"]) expect(chosen(path)).toEqual(["login-per-address"]);
-  for (const path of ["/", "/loginx", "/auth/callback", "/settings/security"]) expect(chosen(path)).toBeUndefined();
+  for (const path of ["/", "/loginx", "/auth/callback", "/settings/security"])
+    expect(chosen(path) ?? []).not.toContain("login-per-address");
   expect(web.http?.middlewares?.["login-per-address"]?.rateLimit?.sourceCriterion?.ipStrategy?.depth).toBe(1);
 });

@@ -172,7 +172,7 @@
   const site = $derived(page.url.host);
   const chatSite = $derived(data.shell.chat === null ? null : new URL(data.shell.chat).host);
   const day = (iso: string) => new Date(iso).toLocaleDateString("en", { dateStyle: "medium", timeZone: "UTC" });
-  // Chat passkeys carry no name, and several are often added the same day: the time tells them apart.
+  // Chat passkeys carry no name, and several are often added the same day, as are signed-in browsers: the time tells them apart.
   const moment = (iso: string) =>
     `${new Date(iso).toLocaleString("en", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })} UTC`;
   const row = "flex flex-col gap-3 py-4 first:pt-0 last:pb-0";
@@ -410,8 +410,8 @@
                   {#if device.current}<span class="text-sm text-muted-foreground">This browser</span>{/if}
                 </span>
                 <span class="text-sm text-muted-foreground">
-                  Signed in <time datetime={device.createdAt}>{day(device.createdAt)}</time> · Last active
-                  <time datetime={device.lastActiveAt}>{day(device.lastActiveAt)}</time>
+                  Signed in <time datetime={device.createdAt}>{moment(device.createdAt)}</time> · Last active
+                  <time datetime={device.lastActiveAt}>{moment(device.lastActiveAt)}</time>
                 </span>
               </div>
             </div>
@@ -427,7 +427,7 @@
                   variant="outline"
                   size="icon"
                   icon="signout"
-                  label="Sign out {device.label}"
+                  label="Sign out {device.label}, last active {moment(device.lastActiveAt)}"
                 />
               </form>
             {/if}

@@ -140,6 +140,7 @@ async function signIn(member: Member, callbacks?: CryptoCallbacks): Promise<Devi
         archive: () => doorArchive(SYNAPSE, member.localpart),
         restart: () => undefined,
         lost: () => undefined,
+        renew: () => undefined,
         pushKey: () => Promise.resolve(null),
         logOut: () => Promise.resolve(true),
         names: () => Promise.resolve(null),

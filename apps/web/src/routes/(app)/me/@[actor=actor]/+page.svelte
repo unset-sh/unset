@@ -185,7 +185,7 @@
       ? "" // The "Not saved" alert is role="alert" and says it itself.
       : unsaved
         ? unwritten.length > 0
-          ? `${unwritten.join(". ")}.`
+          ? unwritten.join(" ")
           : "Unsaved changes."
         : dirty
           ? "Nothing to save."

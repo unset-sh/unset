@@ -224,7 +224,7 @@
                 <Icon name="tabler:users-plus" size={20} class="mt-0.5 shrink-0" />
                 <span class="min-w-0">
                   <span class="block truncate font-medium"
-                    >{nameOf(request)}
+                    ><span dir="auto">{nameOf(request)}</span>
                     {request.kind === "follow" ? "wants to follow you" : "wants to be friends"}</span
                   >
                   <span class="block text-xs text-muted-foreground"
@@ -361,7 +361,7 @@
   <div class="mt-3 flex items-center gap-3">
     <MemberAvatar did={request.did} size={40} avatar={request.avatar ?? null} />
     <h2 id="notification-detail-title" class="text-xl font-medium [overflow-wrap:anywhere]">
-      {name}
+      <span dir="auto">{name}</span>
       {request.kind === "follow" ? "wants to follow you" : "wants to be friends"}
     </h2>
   </div>
@@ -369,7 +369,7 @@
     {#if request.handle}@{request.handle} ·{/if}
     <time datetime={request.createdAt} title={timeText(request.createdAt)}>{agoText(request.createdAt, now)}</time>
   </p>
-  {#if request.description}<p class="mt-3">{request.description}</p>{/if}
+  {#if request.description}<p dir="auto" class="mt-3">{request.description}</p>{/if}
   <a class="mt-3 inline-block text-sm" href={resolve("/(app)/@[actor=actor]", { actor: request.handle ?? request.did })}
     >View profile →</a
   >

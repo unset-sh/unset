@@ -15,3 +15,11 @@ export const loadModel = async () => {
   );
   return transformer.transformModuleFilesToModel(files, mod.schema.value);
 };
+
+type Typed = { readonly type_definitions?: readonly { type: string; relations?: object }[] };
+
+/** Every `type#relation` a model defines, so a stored model can be compared with the one this code ships. */
+export const relationsOf = (model: Typed): string[] =>
+  (model.type_definitions ?? [])
+    .flatMap((t) => [t.type, ...Object.keys(t.relations ?? {}).map((r) => `${t.type}#${r}`)])
+    .sort();

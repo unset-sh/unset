@@ -79,6 +79,7 @@ async function browser(member: Member, withSpace: boolean) {
         archive: () => doorArchive(SYNAPSE, member.localpart),
         restart: () => undefined,
         lost: () => undefined,
+        renew: () => undefined,
         pushKey: () => Promise.resolve(null),
         logOut: () => Promise.resolve(true),
         names: () => Promise.resolve(null),
