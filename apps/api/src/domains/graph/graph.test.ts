@@ -913,4 +913,59 @@ describe("reading the inbox from other people's hosts", () => {
     }
     expect(reads).toBe(16);
   });
+
+  test("slow writers listed first do not keep the others unread across loads", async () => {
+    const w = world();
+    const writers = Array.from({ length: 40 }, (_, i) => `did:plc:${String(i).padStart(24, "a")}` as Did);
+    const seen = new Set<Did>();
+    const graph = createGraph({
+      ...w.ports,
+      reader: {
+        ...w.ports.reader,
+        writers: async () => ({ ok: true, repos: writers }),
+        read: async (_viewer, _space, repo) => {
+          seen.add(repo);
+          if (writers.indexOf(repo) < 8) setSystemTime(Date.now() + 60_000);
+          return { ok: false, reason: "not_found" };
+        },
+      },
+    });
+    try {
+      for (let load = 0; load < 100; load++) {
+        setSystemTime();
+        await graph.inbox(B);
+      }
+    } finally {
+      setSystemTime();
+    }
+    expect(seen.size).toBe(40);
+  });
+
+  test("reconcile reads every writer however long it takes, and a failing read fails it", async () => {
+    const w = world();
+    const writers = Array.from({ length: 24 }, (_, i) => `did:plc:${String(i).padStart(24, "a")}` as Did);
+    let reads = 0;
+    let broken = false;
+    const graph = createGraph({
+      ...w.ports,
+      reader: {
+        ...w.ports.reader,
+        writers: async () => ({ ok: true, repos: writers }),
+        read: async () => {
+          reads++;
+          if (broken) throw new Error("tarpit");
+          setSystemTime(Date.now() + 60_000);
+          return { ok: false, reason: "not_found" };
+        },
+      },
+    });
+    try {
+      expect((await graph.reconcile(B)).ok).toBe(true);
+      expect(reads).toBe(48);
+      broken = true;
+      expect(await graph.reconcile(B)).toEqual({ ok: false, failure: "failed" });
+    } finally {
+      setSystemTime();
+    }
+  });
 });

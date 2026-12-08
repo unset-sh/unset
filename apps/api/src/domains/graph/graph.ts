@@ -187,8 +187,8 @@ type Fetched = readonly {
 
 /**
  * `read` for each item, READ_BATCH at a time, in the items' order, until `until` (a time in ms).
- * shortcut: writers past the budget are skipped for this load, in order, so a slow host early in the list can keep
- * later writers unread; switch to a per-member cursor if a real inbox ever hits it.
+ * shortcut: items past the budget are skipped for this load; callers shuffle, so each load reaches a fresh few, but
+ * an inbox with many slow writers needs several loads to be read whole. Keep a per-member cursor if that shows up.
  */
 async function inBatches<T, R>(items: readonly T[], until: number, read: (item: T) => Promise<R>): Promise<R[]> {
   const out: R[] = [];
@@ -733,23 +733,33 @@ export function createGraph(ports: GraphPorts) {
 
     /**
      * What each writer left in the member's inbox space: the remote half of `inbox`. It writes nothing, so a caller
-     * need not hold the member's lock while it waits on other people's hosts.
+     * need not hold the member's lock while it waits on other people's hosts. `lenient` (a page load) gives up on a
+     * slow or failing host and starts writers in random order, so slow ones cannot keep the rest unread; without it
+     * (reconcile) every writer is read and a read error fails the call.
      */
-    async fetchInbox(me: Did, space: string): Promise<Outcome<Fetched>> {
+    async fetchInbox(me: Did, space: string, lenient = false): Promise<Outcome<Fetched>> {
       const writers = await reader.writers(me, space);
       if (!writers.ok) return fail(writers.reason === "unavailable" ? "pds_unreachable" : "failed");
       const shut = await hidden(me);
       if (!shut.ok) return shut;
       // A blocked account's records stay unread, written before the block or past a host that does not bar them.
       const open = writers.repos.filter((writer) => writer !== me && !shut.value.blocked.has(writer));
+      if (lenient) {
+        for (let i = open.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [open[i], open[j]] = [open[j] as Did, open[i] as Did];
+        }
+      }
       // A host that answers nothing costs that writer's notices and requests this load, not the whole inbox.
       const unreadable = { ok: false as const, reason: "unavailable" as const };
-      const read = await inBatches(open, Date.now() + READ_BUDGET_MS, async (writer) => {
+      const soft = <T>(work: Promise<T>) => (lenient ? work.catch(() => unreadable) : work);
+      const until = lenient ? Date.now() + READ_BUDGET_MS : Infinity;
+      const read = await inBatches(open, until, async (writer) => {
         const [follow, friend] = await Promise.all([
-          reader.read(me, space, writer, REQUEST.follow, "self").catch(() => unreadable),
-          reader.read(me, space, writer, REQUEST.friend, "self").catch(() => unreadable),
+          soft(reader.read(me, space, writer, REQUEST.follow, "self")),
+          soft(reader.read(me, space, writer, REQUEST.friend, "self")),
         ]);
-        const left = await reader.list(me, space, writer, NOTICE).catch(() => unreadable);
+        const left = await soft(reader.list(me, space, writer, NOTICE));
         return { writer, requests: { follow, friend }, left: left.ok ? left.records : [] };
       });
       return { ok: true, value: read };
@@ -1071,7 +1081,7 @@ export function createGraph(ports: GraphPorts) {
       try {
         const space = await locked(graph.ensureInbox)(me);
         if (!space.ok) return space;
-        const fetched = await graph.fetchInbox(me, space.value);
+        const fetched = await graph.fetchInbox(me, space.value, true);
         return fetched.ok ? await locked(publishing(graph.settleInbox))(me, fetched.value) : fetched;
       } catch {
         return fail("failed");
