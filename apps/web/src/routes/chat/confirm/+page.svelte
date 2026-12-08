@@ -8,6 +8,7 @@
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
+  import { onMount } from "svelte";
   import { messageOf } from "#lib/errors/index.ts";
   import ConfirmDialog from "#lib/components/confirm/confirm-dialog.svelte";
   import { resolve } from "$app/paths";
@@ -15,6 +16,9 @@
 
   let { data }: PageProps = $props();
 
+  // onMount runs only in the browser, so the button waits for the script that its passkey step needs.
+  let ready = $state(false);
+  onMount(() => (ready = true));
   let busy = $state(false);
   let confirmDialog = $state<ConfirmDialog>();
   let problem = $state<string | null>(null);
@@ -53,7 +57,7 @@
         </Card.Description>
       </Card.Header>
       <Card.Footer class="flex flex-col items-start gap-3">
-        <Button onclick={confirm} disabled={busy}><Icon name="private" size={16} />Confirm it's you</Button>
+        <Button onclick={confirm} disabled={busy || !ready}><Icon name="private" size={16} />Confirm it's you</Button>
         {#if !data.dock}<Button href={resolve("/(app)/home")} variant="ghost">Back to unset.sh</Button>{/if}
         <!-- Always on the page, so a change of its text is read out. -->
         <p role="status" class="m-0 text-sm">{problem ?? ""}</p>

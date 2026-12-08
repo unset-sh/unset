@@ -260,7 +260,7 @@
                     <MemberAvatar did={person.did} size={24} avatar={person.avatar ?? null} />
                   </span>
                   <span class="flex min-w-0 flex-col">
-                    <span class="truncate">{person.displayName ?? person.handle ?? person.did}</span>
+                    <span dir="auto" class="truncate">{person.displayName ?? person.handle ?? person.did}</span>
                     {#if person.handle !== undefined}
                       <span class="truncate text-xs text-muted-foreground">@{person.handle}</span>
                     {/if}
@@ -333,9 +333,11 @@
           {/snippet}
         </CommandPrimitive.Input>
         <InputGroup.Addon><Icon name="search" size={16} /></InputGroup.Addon>
-        <InputGroup.Addon align="inline-end" aria-hidden="true">
-          <KbdGroup><Kbd>{shortcut}</Kbd><Kbd>K</Kbd></KbdGroup>
-        </InputGroup.Addon>
+        {#if shortcut !== ""}
+          <InputGroup.Addon align="inline-end" aria-hidden="true">
+            <KbdGroup><Kbd>{shortcut}</Kbd><Kbd>K</Kbd></KbdGroup>
+          </InputGroup.Addon>
+        {/if}
       </InputGroup.Root>
       <div
         class={[

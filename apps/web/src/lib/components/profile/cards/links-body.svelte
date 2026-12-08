@@ -104,7 +104,7 @@
 
 {#if card.title !== undefined}
   <Card.Header>
-    <Card.Title id={titleId}>{card.title}</Card.Title>
+    <Card.Title id={titleId} dir="auto">{card.title}</Card.Title>
   </Card.Header>
 {/if}
 {#if editor === undefined}

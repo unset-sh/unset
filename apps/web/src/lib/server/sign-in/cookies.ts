@@ -16,6 +16,9 @@ export const NONCE = /^[A-Za-z0-9_-]{43}$/;
 /** The chat door's one-time value for its sign-in hop (apps/chat-door): 32 random bytes, base64url. */
 export const CHAT_STATE = /^[A-Za-z0-9_-]{43}$/;
 
+/** A path on this site, never another origin's: one slash, then no second slash or backslash. */
+export const SITE_PATH = /^\/(?![/\\])[\x21-\x7e]{0,511}$/;
+
 const COOKIES = {
   /**
    * The member's session token, as backend issued it at the callback. Lax, so following a link here from another
@@ -55,6 +58,11 @@ const COOKIES = {
    * goes back there. Lax, so the authorization server's redirect back has it; the door's own value lives 600 s too.
    */
   chat: { name: "__Host-chat_return", sameSite: "lax", maxAge: 600, shape: CHAT_STATE },
+  /**
+   * The page a visitor was on when sent to sign in, so the callback sends them back to it. Lax, as the callback is a
+   * redirect from the authorization server; ten minutes, like the sign-in's nonce.
+   */
+  next: { name: "__Host-login_next", sameSite: "lax", maxAge: 600, shape: SITE_PATH },
   /**
    * The avatar this browser last chose (/me/avatar): its picture's CID, or `none` for the generated one, so the top bar
    * draws it at once rather than the old one /avatars/<did> keeps for five minutes. Ten minutes outlasts that cache;

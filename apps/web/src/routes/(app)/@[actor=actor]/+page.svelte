@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import { CARD_TYPES } from "@unset-sh/card-grid";
   import type { PublicCard } from "#lib/card-board/cards.ts";
@@ -79,6 +80,12 @@
     </p>
   {:else if data.relations?.muted}
     <Badge variant="secondary" class="self-start">Muted</Badge>
+  {/if}
+  {#if !data.signedIn}
+    <p class="text-sm text-muted-foreground">
+      Unset is where people keep their own page and message each other privately.
+      <a href="{resolve('/login')}?next={encodeURIComponent(page.url.pathname)}">Sign in to follow {data.name}</a>.
+    </p>
   {/if}
   <p role="status" class={["text-sm", failed && "text-destructive"]}>{status}</p>
   {#if blocked}

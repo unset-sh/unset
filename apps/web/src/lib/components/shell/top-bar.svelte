@@ -110,10 +110,10 @@
    * for, in the shortcuts dialog (#lib/shell/shortcuts.ts).
    */
   let searching = $state(false);
-  /** The modifier the hint names: ⌘ on Apple devices, Ctrl everywhere else. */
-  let modifier = $state("Ctrl");
+  /** The modifier the hint names: ⌘ on Apple devices, Ctrl everywhere else; empty until known, as pages drawn without script never know it. */
+  let modifier = $state("");
   onMount(() => {
-    if (/Mac|iPhone|iPad/.test(navigator.platform)) modifier = "⌘";
+    modifier = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
   });
   function shortcut(event: KeyboardEvent): void {
     if (event.isComposing || event.defaultPrevented) return;

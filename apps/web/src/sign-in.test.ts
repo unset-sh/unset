@@ -536,6 +536,31 @@ describe("signing in", () => {
     expect((await browser.call("/login")).headers.location).toBe("/setup/continue");
   });
 
+  test("a_visitor_sent_to_sign_in_from_a_page_comes_back_to_it", async () => {
+    state.displayName = "Alice";
+    state.passkeys = [{ id: "p1", synced: true, createdAt: new Date().toISOString() }];
+    const browser = new Browser();
+    const sent = await browser.call("/settings/profile?tab=name");
+    expect(sent.headers.location).toBe("/login");
+    await browser.call("/me/images", { method: "POST" });
+    await browser.call("/login", { form: { handle: "alice.example.com" } });
+    expect((await browser.call("/auth/callback?code=c&state=s")).headers.location).toBe("/setup/continue");
+    expect((await browser.call("/setup/continue")).headers.location).toBe("/settings/profile?tab=name");
+    expect(browser.jar.has("__Host-login_next")).toBe(false);
+  });
+
+  test("a_sign_in_link_names_its_way_back_and_a_foreign_address_is_ignored", async () => {
+    state.displayName = "Alice";
+    state.passkeys = [{ id: "p1", synced: true, createdAt: new Date().toISOString() }];
+    const browser = new Browser();
+    await browser.call("/login?next=//evil.example/x");
+    expect(browser.jar.has("__Host-login_next")).toBe(false);
+    await browser.call("/login?next=/@alice.example.com");
+    await browser.call("/login", { form: { handle: "alice.example.com" } });
+    await browser.call("/auth/callback?code=c&state=s");
+    expect((await browser.call("/setup/continue")).headers.location).toBe("/@alice.example.com");
+  });
+
   test("the_initial_callback_cookie_ends_at_the_api_expiry", async () => {
     const browser = new Browser();
     await browser.call("/login", { form: { handle: "alice.example.com" } });
@@ -631,7 +656,7 @@ describe("the profile", () => {
     const stale = new Browser();
     stale.jar.set("__Host-sid", `${"g".repeat(32)}.${"s".repeat(43)}=`);
     const answer = await stale.call("/settings/profile");
-    expect(answer.headers.location).toBe("/login");
+    expect(answer.headers.location).toBe("/login?error=login.session_ended");
     expect(cookieLine(answer, "__Host-sid")).toContain("max-age=0");
   });
 
@@ -687,7 +712,7 @@ describe("the profile", () => {
     const browser = await signedIn();
     state.tokens.clear();
     const answer = await browser.call("/settings/profile");
-    expect(answer.headers.location).toBe("/login");
+    expect(answer.headers.location).toBe("/login?error=login.session_ended");
     expect(browser.jar.has("__Host-sid")).toBe(false);
   });
 
@@ -1372,7 +1397,7 @@ describe("the owner's page", () => {
     expect(state.calls.at(-1)?.body).toEqual({ avatar: DRAFT });
     const settings = await browser.call("/settings/profile");
     expect(settings.body).toContain(`avatars/${DID}?v=${CHOSEN}"`);
-    expect(settings.body).toContain("Use generated avatar");
+    expect(settings.body).toContain("Remove picture");
     expect((await browser.call("/me/avatar", { form: {} })).status).toBe(204);
     expect(state.avatar).toBeUndefined();
     const refused = await browser.call("/me/avatar", { form: { draft: "../../me/page" } });

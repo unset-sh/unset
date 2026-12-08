@@ -69,7 +69,9 @@
   description="Use a passkey to confirm sensitive actions on Unset. Your device checks it's you with your face, fingerprint or screen lock."
 >
   {#if data.added}
-    <p role="status" class="m-0">You already have a way to confirm. You can manage it in Settings › Security.</p>
+    <p role="status" class="m-0">
+      {form?.added ? "Passkey added." : "You already have a way to confirm."} You can manage it in Settings › Security.
+    </p>
   {:else}
     <p class="m-0 text-sm text-muted-foreground">You can manage your confirmation methods in Security settings.</p>
     {#if !supported}

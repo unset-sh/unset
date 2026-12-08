@@ -83,7 +83,10 @@
       </span>
     </button>
     <div class="min-w-0">
-      <h1 class="min-w-0 text-2xl leading-8 font-bold tracking-tight [overflow-wrap:anywhere] md:text-3xl md:leading-9">
+      <h1
+        dir="auto"
+        class="min-w-0 text-2xl leading-8 font-bold tracking-tight [overflow-wrap:anywhere] md:text-3xl md:leading-9"
+      >
         {name}
       </h1>
       {#if origin !== undefined}
@@ -155,7 +158,7 @@
     {/if}
   </header>
   {#if description}
-    <p class="mt-3 max-w-prose [overflow-wrap:anywhere] whitespace-pre-line">{description}</p>
+    <p dir="auto" class="mt-3 max-w-prose [overflow-wrap:anywhere] whitespace-pre-line">{description}</p>
   {/if}
   <NativePopover
     id={panelId}

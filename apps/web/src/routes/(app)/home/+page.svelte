@@ -115,7 +115,7 @@
         <div class="grid min-w-0 gap-1">
           {#if data.shell.signedIn}
             <Card.Title
-              ><h1 class="truncate">
+              ><h1 dir="auto" class="truncate">
                 {data.profile?.displayName ??
                   (data.profile?.handle === undefined ? "Your page" : `@${data.profile.handle}`)}
               </h1></Card.Title
