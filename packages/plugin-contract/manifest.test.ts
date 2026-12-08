@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { type Manifest, parseManifest } from "./index.ts";
+import { ignoredFields, type Manifest, parseManifest } from "./index.ts";
 
 const valid: Manifest = {
   $type: "sh.unset.plugin.manifest",
@@ -16,18 +16,18 @@ const valid: Manifest = {
 
 test("a manifest names an exact version, its author, the Core it runs on, known operations and its files", () => {
   expect(parseManifest(valid)).toEqual(valid);
-  expect(parseManifest({ ...valid, $type: undefined })).toEqual({ refused: "$type" });
-  expect(parseManifest({ ...valid, version: "^1.2.3" })).toEqual({ refused: "version" });
-  expect(parseManifest({ ...valid, author: "alice" })).toEqual({ refused: "author" });
-  expect(parseManifest({ ...valid, core: "^1.0.0" })).toEqual({ refused: "core" });
-  expect(parseManifest({ ...valid, core: "not a range" })).toEqual({ refused: "core" });
-  expect(parseManifest({ ...valid, operations: ["sh.unset.account.delete"] })).toEqual({ refused: "operations" });
-  expect(parseManifest({ ...valid, operations: ["profile.read@1"] })).toEqual({ refused: "operations" });
-  expect(parseManifest({ ...valid, backend: "../api/main.js" })).toEqual({ refused: "backend" });
-  expect(parseManifest({ ...valid, ui: "ui.js" })).toEqual({ refused: "ui" });
-  expect(parseManifest({ ...valid, title: "A\nB" })).toEqual({ refused: "title" });
-  expect(parseManifest({ ...valid, title: "x".repeat(41) })).toEqual({ refused: "title" });
-  expect(parseManifest({ ...valid, name: "Notes!" })).toEqual({ refused: "name" });
+  expect(parseManifest({ ...valid, $type: undefined })).toMatchObject({ refused: "$type" });
+  expect(parseManifest({ ...valid, version: "^1.2.3" })).toMatchObject({ refused: "version" });
+  expect(parseManifest({ ...valid, author: "alice" })).toMatchObject({ refused: "author" });
+  expect(parseManifest({ ...valid, core: "^1.0.0" })).toMatchObject({ refused: "core" });
+  expect(parseManifest({ ...valid, core: "not a range" })).toMatchObject({ refused: "core" });
+  expect(parseManifest({ ...valid, operations: ["sh.unset.account.delete"] })).toMatchObject({ refused: "operations" });
+  expect(parseManifest({ ...valid, operations: ["profile.read@1"] })).toMatchObject({ refused: "operations" });
+  expect(parseManifest({ ...valid, backend: "../api/main.js" })).toMatchObject({ refused: "backend" });
+  expect(parseManifest({ ...valid, ui: "ui.js" })).toMatchObject({ refused: "ui" });
+  expect(parseManifest({ ...valid, title: "A\nB" })).toMatchObject({ refused: "title" });
+  expect(parseManifest({ ...valid, title: "x".repeat(41) })).toMatchObject({ refused: "title" });
+  expect(parseManifest({ ...valid, name: "Notes!" })).toMatchObject({ refused: "name" });
 });
 
 test("the core range takes in this Core's version", () => {
@@ -38,4 +38,22 @@ test("the core range takes in this Core's version", () => {
 test("an operation named twice is granted once", () => {
   const twice = ["sh.unset.plugin.profile.read", "sh.unset.plugin.profile.read"] as const;
   expect(parseManifest({ ...valid, operations: twice })).toEqual(valid);
+});
+
+test("a refusal says what the field must be", () => {
+  expect(parseManifest({ ...valid, version: "^1.2.3" })).toEqual({
+    refused: "version",
+    why: "An exact version, MAJOR.MINOR.PATCH, such as 1.0.0.",
+  });
+  const unknown = parseManifest({ ...valid, operations: ["sh.unset.plugin.calendar.read"] });
+  expect(unknown).toMatchObject({ refused: "operations" });
+  expect((unknown as { why: string }).why).toStartWith("Core offers no operation sh.unset.plugin.calendar.read.");
+  expect(parseManifest({ ...valid, title: undefined })).toMatchObject({ refused: "title", why: expect.any(String) });
+});
+
+test("fields Core does not read are ignored, and named for the developer", () => {
+  const typo = { ...valid, operation: ["sh.unset.plugin.notify"], icon: "icon.svg" };
+  expect(parseManifest(typo)).toEqual(valid);
+  expect(ignoredFields(typo)).toEqual(["operation", "icon"]);
+  expect(ignoredFields(valid)).toEqual([]);
 });
