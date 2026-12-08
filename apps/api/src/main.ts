@@ -34,6 +34,7 @@ import { createAudiencePages } from "./adapters/atproto/audience-pages.ts";
 import { createGraph, INBOX } from "./domains/graph/graph.ts";
 import { notify } from "./domains/notifications/notifications.ts";
 import { createMemberEmail, createMemberUser } from "./adapters/auth/member-user.ts";
+import { createChatUnlock } from "./adapters/auth/chat-unlock.ts";
 import { AUDIENCE_SPACES, publishAudience, withdrawAudience } from "./domains/profile/audience.ts";
 import { createPageStore } from "./adapters/atproto/pds/page-store.ts";
 import { createProfileStore } from "./adapters/atproto/pds/profile-store.ts";
@@ -719,6 +720,14 @@ const chat = createChat({
           liveSessions: createLiveSessions(authDatabase),
         },
         doorPasskeys: createDoorPasskeyFlags(pool),
+        ...(config.CHAT_ORIGIN
+          ? {
+              unsetPasskeys: createChatUnlock(authDatabase, {
+                chatOrigin: new URL(config.CHAT_ORIGIN).origin,
+                rpId: new URL(config.WEB_ORIGIN).hostname,
+              }),
+            }
+          : {}),
         setups: createChatSetups(pool),
         historyMarks: createChatHistoryMarks(pool),
         spaceCopies: chatKeyCopies,
@@ -742,8 +751,11 @@ const chat = createChat({
   name: async (did) => {
     const read = await publicProfiles.read(did);
     if (!read.ok) return null;
-    const { displayName, handle } = read.profile;
-    return displayName ?? (handle === "handle.invalid" ? null : handle);
+    const { displayName } = read.profile;
+    const handle = read.profile.handle === "handle.invalid" ? undefined : read.profile.handle;
+    const name = displayName ?? handle;
+    if (name === undefined) return null;
+    return { name, ...(handle === undefined ? {} : { handle }), official: config.OFFICIAL_ACCOUNTS.includes(did) };
   },
   count:
     doorCount === undefined || doorFetch === undefined || ticketSigner === undefined
@@ -788,7 +800,9 @@ const plugins =
         authorizer,
         ...(pluginData === undefined ? {} : { data: pluginData }),
         // With Valkey, run tokens are shared with the plugin worker, whose runs call this API's broker.
-        ...(valkey === undefined ? {} : { runs: createPluginRuns(valkey) }),
+        ...(valkey === undefined
+          ? {}
+          : { runs: createPluginRuns({ ...valkey, url: config.VALKEY_QUEUE_URL ?? valkey.url }) }),
         core: {
           // The public name, the same any member reads; the broker has already checked the member may read it.
           readProfile: async (_member, did) => {
@@ -949,6 +963,7 @@ serve(
     membership: communityMembership,
     tabs: communityTabs,
     official: (did: Did) => config.OFFICIAL_ACCOUNTS.includes(did),
+    officialAccounts: config.OFFICIAL_ACCOUNTS,
     chat,
     plugins,
     authorizer,

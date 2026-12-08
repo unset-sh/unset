@@ -80,7 +80,9 @@ export function createCountDoor(deps: CountDoorDeps) {
       .post("/accounts/passkeys", { parse: "json", body: Envelope }, async ({ body, status }) => {
         const asked = await readApiCommand(deps.apiKeys, "passkeys", body.envelope, deps.now());
         if (asked === null) return status(401, { code: "refused" });
-        return { data: await deps.passkeys.list(asked.value) };
+        // The API's contract names no `rp`: an unset.sh passkey that unlocks lists as one more way in.
+        const listed = await deps.passkeys.list(asked.value);
+        return { data: listed.map(({ rp: _, ...passkey }) => passkey) };
       })
       // One passkey deleted from Security settings, after the API's own step-up check; `left` lets the API lower its
       // flag when the last one goes. A passkey that is not the member's is 404, as an unknown one.

@@ -347,7 +347,16 @@ export type Accounts = {
     /** The owner's "Preview as": the page as that audience reads it; the API ignores it for anyone else. */
     previewAs?: PreviewAudience,
   ): Promise<
-    { ok: true; profile: Profile; cards: readonly PublicCard[]; restricted?: true; search: SearchPresence } | Refusal
+    | {
+        ok: true;
+        profile: Profile;
+        cards: readonly PublicCard[];
+        restricted?: true;
+        /** Private for now: the member has not published the page yet. */
+        unpublished?: true;
+        search: SearchPresence;
+      }
+    | Refusal
   >;
   /**
    * The WebP file of a library image, by the address a card's image use names (owner DID, record key, record CID).
@@ -446,6 +455,8 @@ export type Accounts = {
     token: string,
     deadline: AbortSignal,
   ): Promise<{ ok: true; blocked: readonly Person[]; muted: readonly Person[] } | Refusal>;
+  /** The DIDs of Unset's own accounts, which carry the official badge; none when the API does not answer. */
+  officialAccounts(deadline: AbortSignal): Promise<readonly string[]>;
   /** A community by its handle or DID, as anyone sees it; without `about`, only its members may read who it is. */
   community(
     actor: string,
