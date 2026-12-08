@@ -117,6 +117,16 @@ export const REASON_SCREENS = {
     icon: "tabler:user-plus",
     href: "/(app)/notifications",
   },
+  // A plugin's notice: the topic is the plugin's title, and the body its own text (view.ts).
+  plugin: {
+    title: "A plugin sent you a notice",
+    topicTitle: "{topic}",
+    hint: "From a plugin you installed.",
+    body: "A plugin you installed sent you a notice.",
+    action: "Open Plugins",
+    icon: "apps",
+    href: "/(app)/settings/plugins",
+  },
 } as const satisfies Record<string, ReasonScreen>;
 
 export type NotificationReason = keyof typeof REASON_SCREENS;

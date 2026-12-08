@@ -1,12 +1,17 @@
 import { describe, expect, test } from "vitest";
 import { agoText, isSecurity, viewOf } from "./view.ts";
 
-const entry = { id: "e1", reason: "sign_in", sentAt: "2026-12-02T23:00:00.000Z", seen: false };
+const entry = { id: "e1", reason: "sign_in", text: null, sentAt: "2026-12-02T23:00:00.000Z", seen: false };
 
 describe("notification view", () => {
   test("a sign-in names the browser it came from when the API says", () => {
     expect(viewOf({ ...entry, topic: "Firefox on macOS" })?.title).toBe("New sign-in from Firefox on macOS");
     expect(viewOf({ ...entry, topic: null })?.title).toBe("New sign-in to your account");
+  });
+
+  test("a plugin's notice is titled by the plugin and says what it wrote", () => {
+    const view = viewOf({ ...entry, reason: "plugin", topic: "Bluesky reader", text: "3 new posts" });
+    expect([view?.title, view?.body]).toEqual(["Bluesky reader", "3 new posts"]);
   });
 
   test("an unknown reason is left out", () => {

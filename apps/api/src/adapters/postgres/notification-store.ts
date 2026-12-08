@@ -15,7 +15,7 @@ import {
 import type { NotificationStore, NotificationViewer } from "../../domains/notifications/store.ts";
 import type { Pool } from "./pool.ts";
 
-type Row = { id: string; reason: string; topic: string | null; created_at: Date; seen: boolean };
+type Row = { id: string; reason: string; topic: string | null; text: string | null; created_at: Date; seen: boolean };
 
 const entryOf = (row: Row): Entry | null => {
   if (!(REASONS as readonly string[]).includes(row.reason)) return null;
@@ -23,6 +23,7 @@ const entryOf = (row: Row): Entry | null => {
     id: row.id as NotificationId,
     reason: row.reason as Reason,
     topic: row.topic,
+    text: row.text,
     sentAt: row.created_at,
     seen: row.seen,
   };
@@ -60,11 +61,12 @@ export function createNotificationStore(pool: Pool) {
       const at = sentAt?.toISOString() ?? null;
       await pool`
         INSERT INTO app.notification
-          (user_id, reason, topic, dedupe_key, older_sessions_only, requester_session_id, created_at)
+          (user_id, reason, topic, text, dedupe_key, older_sessions_only, requester_session_id, created_at)
         VALUES (
           ${userId}::uuid,
           ${notification.reason},
           ${notification.topic ?? null},
+          ${notification.text ?? null},
           ${notification.dedupeKey ?? null},
           ${notification.olderSessionsOnly ?? false},
           ${notification.requesterSessionId ?? null}::uuid,
@@ -76,7 +78,7 @@ export function createNotificationStore(pool: Pool) {
 
     async list(viewer: NotificationViewer, limit: number, after?: NotificationId): Promise<Entry[]> {
       const rows = await pool<Row[]>`
-        SELECT n.id, n.reason, n.topic, n.created_at,
+        SELECT n.id, n.reason, n.topic, n.text, n.created_at,
                coalesce(n.created_at <= ss.seen_at, false)
                  OR (NOT n.older_sessions_only AND coalesce(n.created_at <= ac.seen_at, false))
                  OR (n.older_sessions_only AND n.seen_at IS NOT NULL) AS seen
@@ -109,7 +111,7 @@ export function createNotificationStore(pool: Pool) {
            AND (NOT n.older_sessions_only OR n.created_at > ${viewer.sessionCreatedAt.toISOString()}::timestamptz)
            AND (n.requester_session_id IS DISTINCT FROM ${viewer.sessionId}::uuid
                 OR n.created_at <= now() - make_interval(hours => ${REQUESTER_HIDDEN_HOURS}::int))
-        RETURNING n.id, n.reason, n.topic, n.created_at, false AS seen
+        RETURNING n.id, n.reason, n.topic, n.text, n.created_at, false AS seen
       `;
       return rowsOf(rows);
     },
@@ -129,7 +131,7 @@ export function createNotificationStore(pool: Pool) {
                 AND (u.requester_session_id IS DISTINCT FROM ${viewer.sessionId}::uuid
                      OR u.created_at <= now() - make_interval(hours => ${REQUESTER_HIDDEN_HOURS}::int))
            )
-        RETURNING n.id, n.reason, n.topic, n.created_at, false AS seen
+        RETURNING n.id, n.reason, n.topic, n.text, n.created_at, false AS seen
       `;
       return rowsOf(rows);
     },
@@ -165,6 +167,15 @@ export function createNotificationStore(pool: Pool) {
         ON CONFLICT (user_id) DO UPDATE
           SET seen_at = greatest(app.notification_account_seen.seen_at, excluded.seen_at)
       `;
+    },
+
+    async countRecent(userId, reason, topic, hours): Promise<number> {
+      const rows = await pool<{ count: number }[]>`
+        SELECT count(*)::int AS count FROM app.notification
+         WHERE user_id = ${userId}::uuid AND reason = ${reason} AND topic = ${topic}
+           AND created_at > now() - make_interval(hours => ${hours}::int)
+      `;
+      return rows[0]?.count ?? 0;
     },
 
     /**

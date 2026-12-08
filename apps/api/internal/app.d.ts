@@ -5266,6 +5266,7 @@ declare function routes(): {
                             id: string;
                             reason: string;
                             topic: string | null;
+                            text: string | null;
                             sentAt: string;
                             seen: boolean;
                         }[];

@@ -43,7 +43,8 @@ export const oauthSession = app.table("oauth_session", {
 /**
  * One inbox row. Keyed by Better Auth's user
  * id, which never leaves the API. There is no foreign key to `auth.user`: the `backend` role cannot see the `auth`
- * schema. A later member-erasure path has to delete these rows itself. No text a person typed is stored.
+ * schema. A later member-erasure path has to delete these rows itself. No text a person typed is stored; a plugin's
+ * notice keeps the plugin's own text (Alex, 2026-12-08), and only that reason has any.
  */
 export const notification = app.table(
   "notification",
@@ -54,6 +55,7 @@ export const notification = app.table(
     userId: uuid("user_id").notNull(),
     reason: text("reason").notNull(),
     topic: text("topic"),
+    text: text("text"),
     dedupeKey: text("dedupe_key"),
     olderSessionsOnly: boolean("older_sessions_only").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
@@ -68,7 +70,11 @@ export const notification = app.table(
     index("notification_user_created").on(table.userId, table.createdAt.desc()),
     check(
       "notification_reason",
-      sql`${table.reason} IN ('sign_in', 'follow_request', 'friend_request', 'follow_accepted', 'friend_accepted', 'follow_ended', 'friend_ended', 'follower_removed', 'chat_key_reset', 'chat_history_deleted', 'new_follower')`,
+      sql`${table.reason} IN ('sign_in', 'follow_request', 'friend_request', 'follow_accepted', 'friend_accepted', 'follow_ended', 'friend_ended', 'follower_removed', 'chat_key_reset', 'chat_history_deleted', 'new_follower', 'plugin')`,
+    ),
+    check(
+      "notification_text",
+      sql`(${table.reason} = 'plugin') = (${table.text} IS NOT NULL) AND (${table.text} IS NULL OR length(${table.text}) BETWEEN 1 AND 1400)`,
     ),
     check("notification_topic", sql`${table.topic} IS NULL OR length(${table.topic}) BETWEEN 1 AND 64`),
     check("notification_dedupe_key", sql`${table.dedupeKey} IS NULL OR length(${table.dedupeKey}) BETWEEN 1 AND 128`),

@@ -79,7 +79,7 @@ import { createPackageStore, MAX_FILE as MAX_PACKAGE_FILE } from "./adapters/plu
 import { createPluginCatalog } from "./adapters/plugin-store/catalog.ts";
 import { createPluginData } from "./adapters/plugin-data/index.ts";
 import { createPluginInstallations } from "./adapters/postgres/plugin-installations.ts";
-import { createPlugins, MAX_DATA_BYTES } from "./domains/plugins/index.ts";
+import { createPlugins, MAX_DATA_BYTES, NOTICES_PER_HOUR } from "./domains/plugins/index.ts";
 import { connectionOf } from "./adapters/postgres/config.ts";
 import { ping } from "@unset-sh/db";
 import { LockNamespace, withAdvisoryLock } from "./adapters/postgres/lock.ts";
@@ -727,6 +727,21 @@ const plugins =
               ...(displayName === undefined || displayName === null ? {} : { displayName }),
               ...(handle === "handle.invalid" ? {} : { handle }),
             };
+          },
+          // Under the plugin's title, counted against NOTICES_PER_HOUR from the inbox itself.
+          notify: async (member, title, text) => {
+            const userId = await memberUser(member);
+            if (userId === null) return "no_inbox";
+            let topic = title;
+            while (topic.length > 64) topic = `${[...topic].slice(0, -2).join("")}…`;
+            if ((await notificationStore.countRecent(userId, "plugin", topic, 1)) >= NOTICES_PER_HOUR)
+              return "rate_limited";
+            const sent = await notify(
+              { insert: (notification) => notificationStore.insert(userId, notification, undefined) },
+              { reason: "plugin", topic, text },
+            );
+            if (!sent.ok) throw new Error("plugin notice refused");
+            return "sent";
           },
         },
       });

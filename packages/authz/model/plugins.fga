@@ -13,3 +13,5 @@ type installation
     define can_storage_read: granted_storage_read and enabled
     define granted_storage_write: [member]
     define can_storage_write: granted_storage_write and enabled
+    define granted_notify: [member]
+    define can_notify: granted_notify and enabled

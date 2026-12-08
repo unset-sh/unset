@@ -16,6 +16,7 @@ describe("notification reasons", () => {
       "chat_key_reset",
       "chat_history_deleted",
       "new_follower",
+      "plugin",
     ]);
     expect(REASON_SCREENS.sign_in.href).toBe("/(app)/settings/security");
     expect(REASON_SCREENS.follow_request.href).toBe("/(app)/notifications");

@@ -166,11 +166,12 @@ export type ChatPasskey = {
  */
 export type PasskeyRegistration = { readonly options: Record<string, unknown>; readonly ceremony: string };
 
-/** One inbox entry, as the bell and the notifications page show it. No text the member typed. */
+/** One inbox entry, as the bell and the notifications page show it. No text the member typed; a plugin's notice has the plugin's. */
 export type NotificationEntry = {
   readonly id: string;
   readonly reason: string;
   readonly topic: string | null;
+  readonly text: string | null;
   readonly sentAt: string;
   readonly seen: boolean;
 };

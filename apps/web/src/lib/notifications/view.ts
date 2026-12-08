@@ -42,8 +42,10 @@ export function viewOf(entry: NotificationEntry): NotificationView | undefined {
   const screen = reasonScreen(entry.reason);
   if (screen === undefined) return undefined;
   const { topicTitle, ...shown } = screen;
-  // A topic is the API's own words (a sign-in's "Firefox on macOS"), never text a person typed.
+  // A topic is the API's own words (a sign-in's "Firefox on macOS") or a plugin's title, never text a person typed.
   const title =
     topicTitle !== undefined && entry.topic !== null ? topicTitle.replace("{topic}", entry.topic) : shown.title;
-  return { ...shown, title, id: entry.id, reason: entry.reason, sentAt: entry.sentAt, seen: entry.seen };
+  // A plugin's notice says what the plugin wrote; shown as text, never markup.
+  const body = entry.text ?? shown.body;
+  return { ...shown, title, body, id: entry.id, reason: entry.reason, sentAt: entry.sentAt, seen: entry.seen };
 }

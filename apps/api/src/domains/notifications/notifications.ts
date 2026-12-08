@@ -20,6 +20,8 @@ export const REASONS = [
   // Chat (modules/chat): the member's chat key was reset, or the history its resets kept was deleted; the time is the topic.
   "chat_key_reset",
   "chat_history_deleted",
+  // A plugin's notice (domains/plugins, sh.unset.plugin.notify): the topic is the plugin's title, the text its own.
+  "plugin",
 ] as const;
 export type Reason = (typeof REASONS)[number];
 
@@ -48,7 +50,10 @@ export function parseNotificationIds(raw: readonly string[]): NotificationId[] {
   return [...ids];
 }
 
-/** What a source sends. No text a person wrote: the screens draw the words from the reason. */
+/**
+ * What a source sends. No text a person wrote: the screens draw the words from the reason, except a plugin's notice,
+ * whose text is the plugin's (Alex, 2026-12-08).
+ */
 export type Notification = {
   readonly reason: Reason;
   /** What the reason is about, in the reason's own terms: a sign-in's browser ("Firefox on macOS"). 1 to 64 printable ASCII, spaces inside. */
@@ -65,6 +70,8 @@ export type Notification = {
    * stolen session cannot hide what it did from the member's other browsers.
    */
   readonly requesterSessionId?: string;
+  /** A plugin's notice only, and always there: one line of plain text, 1 to 1400 characters. */
+  readonly text?: string;
 };
 
 export const REQUESTER_HIDDEN_HOURS = 24;
@@ -74,6 +81,8 @@ export type Entry = {
   readonly id: NotificationId;
   readonly reason: Reason;
   readonly topic: string | null;
+  /** A plugin's notice's text; null for every other reason. */
+  readonly text: string | null;
   readonly sentAt: Date;
   /** This browser has shown it. The badge no longer counts it. It stays listed until it is dismissed. */
   readonly seen: boolean;
@@ -89,6 +98,8 @@ export const KEEP_DAYS = 30;
 
 const KEY = /^[\x21-\x7e]+$/;
 const TOPIC = /^[\x21-\x7e](?:[\x20-\x7e]*[\x21-\x7e])?$/;
+// eslint-disable-next-line no-control-regex -- the refused characters are the control characters
+const PLAIN = /^[^\u0000-\u001f\u007f]+$/u;
 const fits = (value: string | undefined, max: number, shape = KEY): boolean =>
   value === undefined || (value.length >= 1 && value.length <= max && shape.test(value));
 
@@ -102,7 +113,11 @@ export async function notify(outbox: Outbox, notification: Notification): Promis
   if (!(REASONS as readonly string[]).includes(notification.reason)) {
     return { ok: false, error: "notification_invalid" };
   }
-  if (!fits(notification.topic, 64, TOPIC) || !fits(notification.dedupeKey, 128)) {
+  const plugin = notification.reason === "plugin";
+  if (plugin !== (notification.text !== undefined) || !fits(notification.text, 1400, PLAIN)) {
+    return { ok: false, error: "notification_invalid" };
+  }
+  if (!fits(notification.topic, 64, plugin ? PLAIN : TOPIC) || !fits(notification.dedupeKey, 128)) {
     return { ok: false, error: "notification_invalid" };
   }
   if (notification.requesterSessionId !== undefined && !UUID.test(notification.requesterSessionId)) {

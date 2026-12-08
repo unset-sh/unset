@@ -34,6 +34,7 @@ export function createNotifications(client: BackendClient): Pick<Accounts, Notif
           id: entry.id,
           reason: entry.reason,
           topic: entry.topic,
+          text: entry.text,
           sentAt: entry.sentAt,
           seen: entry.seen,
         }));

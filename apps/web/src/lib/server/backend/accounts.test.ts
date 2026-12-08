@@ -310,6 +310,7 @@ describe("backend accounts", () => {
       id: "00000000-0000-4000-8000-000000000001",
       reason: "sign_in",
       topic: null,
+      text: null,
       sentAt: "2026-11-28T06:30:25.000Z",
       seen: false,
     };
