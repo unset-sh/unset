@@ -97,7 +97,7 @@
   let selected = $state<number | null>(null);
 
   const tab =
-    "relative flex shrink-0 items-center gap-1.5 px-1 pb-2 text-sm text-muted-foreground no-underline hover:text-foreground aria-[current=page]:text-foreground aria-[current=page]:after:absolute aria-[current=page]:after:inset-x-0 aria-[current=page]:after:-bottom-px aria-[current=page]:after:h-0.5 aria-[current=page]:after:rounded-sm aria-[current=page]:after:bg-primary";
+    "relative flex min-h-6 shrink-0 items-center gap-1.5 px-1 pb-2 text-sm pointer-coarse:min-h-11 text-muted-foreground no-underline hover:text-foreground aria-[current=page]:text-foreground aria-[current=page]:after:absolute aria-[current=page]:after:inset-x-0 aria-[current=page]:after:-bottom-px aria-[current=page]:after:h-0.5 aria-[current=page]:after:rounded-sm aria-[current=page]:after:bg-primary";
   const row =
     "flex min-w-0 flex-1 items-start gap-3 rounded-md px-2 py-2.5 text-inherit no-underline hover:bg-muted aria-[current=page]:bg-muted";
 </script>

@@ -240,7 +240,8 @@
           : "The report did not go through. Try again in a moment.";
   }
 
-  const action = "h-auto p-0 text-xs text-muted-foreground";
+  const action =
+    "h-auto min-h-6 min-w-6 p-0 text-xs text-muted-foreground pointer-coarse:min-h-11 pointer-coarse:min-w-11";
 
   /** How close to the limit the counter shows. */
   const COUNT_FROM = 500;

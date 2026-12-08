@@ -206,7 +206,7 @@
   const panel = "fixed top-18 bottom-auto w-80 max-w-[calc(100vw-1rem)] gap-1 p-2 text-base max-sm:w-auto";
   // A menu row. A link row also takes brand's nav-link role, so it reads as a row, not as underlined text.
   const row =
-    "flex items-center gap-3 rounded-md px-3 py-2 text-foreground hover:bg-muted aria-[current=page]:bg-muted aria-[current=page]:font-medium";
+    "flex items-center gap-3 rounded-md px-3 py-2 text-foreground pointer-coarse:min-h-11 hover:bg-muted aria-[current=page]:bg-muted aria-[current=page]:font-medium";
 
   // Sign out with unsaved edits asks first: save and sign out, sign out anyway, or keep editing (D006).
   let signOutForm = $state<HTMLFormElement>();
@@ -287,7 +287,7 @@
       </Button>
       <a
         href={resolve("/(app)/home")}
-        class="font-heading text-xl font-semibold tracking-[-0.04em] whitespace-nowrap text-foreground max-sm:text-lg"
+        class="inline-flex min-h-6 items-center font-heading text-xl font-semibold pointer-coarse:min-h-11 tracking-[-0.04em] whitespace-nowrap text-foreground max-sm:text-lg"
         data-role="nav-link"
         aria-label={T.homeLabel}>{T.brandName}<span class="font-normal text-muted-foreground">{T.brandSuffix}</span></a
       >
@@ -594,7 +594,11 @@
       </li>
     </ul>
     <form method="POST" action="/logout" class="mt-1 border-t pt-1" bind:this={signOutForm} onsubmit={signingOut}>
-      <Button type="submit" variant="ghost" class="h-auto w-full justify-start gap-3 px-3 py-2 font-normal">
+      <Button
+        type="submit"
+        variant="ghost"
+        class="h-auto w-full justify-start gap-3 px-3 py-2 font-normal pointer-coarse:min-h-11"
+      >
         <Icon name="signout" size={20} /><span>{T.signOut}</span>
       </Button>
     </form>
