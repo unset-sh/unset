@@ -35,6 +35,6 @@ export const actions: Actions = {
       const code = refusalCode(made, cookies);
       return fail(ERROR_CODES[code].status, { values, error: messageOf(code) });
     }
-    redirect(303, resolve("/(app)/@[actor=actor]", { actor: made.handle }));
+    redirect(303, resolve("/(app)/communities/[actor=actor]", { actor: made.handle }));
   },
 };

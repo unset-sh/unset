@@ -446,6 +446,21 @@ export type Accounts = {
     token: string,
     deadline: AbortSignal,
   ): Promise<{ ok: true; blocked: readonly Person[]; muted: readonly Person[] } | Refusal>;
+  /** A community by its handle or DID, as anyone sees it; without `about`, only its members may read who it is. */
+  community(
+    actor: string,
+    deadline: AbortSignal,
+  ): Promise<
+    | {
+        ok: true;
+        community: {
+          did: string;
+          handle: string;
+          about?: { displayName: string; description?: string };
+        };
+      }
+    | Refusal
+  >;
   /** Founds a community with the member as its founder; `name` is its address's first label. */
   foundCommunity(
     token: string,
