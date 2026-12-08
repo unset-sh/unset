@@ -294,6 +294,17 @@ export const handle: Handle = async (input) => {
     const kept = response.headers.get("cache-control");
     if (kept === PLUGIN_FRAME_CACHE && !out.headers.has("set-cookie")) out.headers.set("cache-control", kept);
   }
+  if (
+    policy?.visitorCacheSeconds !== undefined &&
+    event.request.method === "GET" &&
+    !event.request.headers.has("cookie") &&
+    !event.isDataRequest &&
+    out.status === 200 &&
+    out.headers.get("content-type")?.startsWith("text/html") === true &&
+    !out.headers.has("set-cookie")
+  ) {
+    out.headers.set("cache-control", `public, max-age=${policy.visitorCacheSeconds}`);
+  }
   if (policy?.pluginHost === true) {
     const csp = out.headers.get("content-security-policy") ?? "";
     out.headers.set("content-security-policy", withFrameSource(csp, `${config.PUBLIC_ORIGIN}/plugins/`));

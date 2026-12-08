@@ -70,6 +70,8 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
   return {
     // Older values read as what they now mean: `owner-only` is only-me, and nobody new is offered `signed-in`.
     visibility: read.ok ? (read.visibility === "owner-only" ? "only-me" : read.visibility) : null,
+    /** The member never chose who sees their page. */
+    unchosen: read.ok && read.chosen === false,
     lists,
     listsError,
     connections,

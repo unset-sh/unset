@@ -480,13 +480,14 @@ describe("publicMember", () => {
     expect(await publicMember(DID, readOf(new Map()).read)).toEqual({ ok: false, reason: "not_found" });
   });
 
-  test("a profile record with no page is shown with no cards", async () => {
+  test("a profile record with no page is shown with no cards, marked as no page yet", async () => {
     const { read } = readOf(new Map<string, unknown>([[PROFILE, { displayName: "Ada" }]]));
     expect(await publicMember(DID, read)).toEqual({
       ok: true,
       profile: { displayName: "Ada" },
       cards: [],
       visibility: "public",
+      noPage: true,
     });
   });
 

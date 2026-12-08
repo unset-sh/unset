@@ -1,4 +1,5 @@
 <script lang="ts">
+  import OfficialBadge from "#lib/components/profile/official-badge.svelte";
   import { settingsTitle } from "#lib/shell/settings.ts";
   import { pending } from "#lib/components/pending.ts";
   // Who sees the member's page, and whether search engines and AI search may show it, with no script: two forms, each
@@ -128,7 +129,7 @@
               <li class="flex items-center gap-3">
                 <MemberAvatar did={person.did} size={32} avatar={null} />
                 <span class="min-w-0 flex-1 truncate"
-                  >{person.name}{#if person.handle && person.name !== person.handle}
+                  >{person.name}<OfficialBadge did={person.did} />{#if person.handle && person.name !== person.handle}
                     <span class="text-muted-foreground"> @{person.handle}</span>{/if}</span
                 >
                 <form {@attach pending} method="POST" action="?/removeChosen#result">

@@ -170,6 +170,7 @@
           <li>Your notifications</li>
           <li>Your chat account, which is closed for good</li>
           <li>unset.sh's permission to use your account</li>
+          <li>Your page on unset.sh and our copy of your public profile</li>
         </ul>
       </div>
       <div>
@@ -186,7 +187,8 @@
       </div>
     </div>
     <p class="m-0 text-sm text-muted-foreground">
-      This cannot be undone. Signing in again later starts a new, empty unset.sh account.
+      This cannot be undone. Signing in again later starts a new, empty unset.sh account. Other apps and services on the
+      network that copied your public profile drop it on their own schedule; unset.sh cannot remove those copies.
     </p>
     {#if confirmation !== null}
       {#if plainConfirm !== null}

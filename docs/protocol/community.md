@@ -44,6 +44,8 @@ group by a role holding `repo:` for them. Members-only pages are in a space of u
 
 - Founding: unset calls the host's `provisionGroup` for the signed-in person (unset's client is in the host's
   `PROVISIONING_CLIENTS`), which makes the group with them as founder and admin and signs unset in to it at once.
+  Then unset ends the host-level founder status its admission gave (`removeFounder`, as one of the host's
+  `HOST_ADMINS`), so a member starts groups only through unset; the group and their admin role stay.
 - Joining: `org.atgrp.config.joinPolicy` is `open`, `approval` or `invite`. A person asks with
   `org.atgrp.requestJoin`, sent through their own PDS (`atproto-proxy` to the host's `#atgrp` service), then writes
   their `org.atgrp.confirmation`. Admins see and turn down requests with `listJoinRequests` and `denyJoinRequest`, and
@@ -78,8 +80,8 @@ with unset's members becoming founders through `FOUNDER_ISSUERS` (unset's DID).
 
 ## Not yet verified
 
-That our PDS image proxies `org.atgrp.requestJoin` to the host and lets members make an `org.atgrp.inbox`; and how
-unset's members grant `org.atgrp.authParticipate`, which needs a renewed consent.
+That our PDS image lets members make an `org.atgrp.inbox`, and that its `getServiceAuth` honours the `rpc:` scopes
+above for the host's `org.atgrp.*` methods.
 
 ## Status (2026-12-08)
 
@@ -96,4 +98,12 @@ leads. That page shows what the host shows anyone who is not a member: unset ask
 itself, so a community whose meta space is public shows its name and description, and one whose meta is members-only
 shows only its handle.
 
-To do: the participation scopes (renewed consent), joining, the community's own pages and cards, and its avatar.
+Members join and leave from the community's page, and `/communities` lists theirs. Each of those calls is the member's
+own: their PDS signs service auth for that one method (`getActorGroups`, `getGroup`, `listMembers`, `requestJoin`,
+`leaveGroup`, `cancelJoinRequest`), sent straight to the host, which needs no `atproto-proxy` for it; the member's
+grant asks for those `rpc:` scopes, so a member signed in earlier signs in again once. Communities are founded open
+to anyone who asks to join, since unset has no screen for admitting people yet. A member sees the member list, as the
+host lets members read the members space, and an invite link, which is the page's own address.
+
+To do: admitting people (approval and invitations), the community's own pages and cards (a Public and a Members tab,
+one space each), and its avatar.
