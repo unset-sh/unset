@@ -188,7 +188,11 @@
       {/if}
     </Card.Content>
     {#if data.connections !== null}
-      <Card.Footer><Button type="submit" form="connections-form" aria-label="Save friend request and follower count settings">Save</Button></Card.Footer>
+      <Card.Footer
+        ><Button type="submit" form="connections-form" aria-label="Save friend request and follower count settings"
+          >Save</Button
+        ></Card.Footer
+      >
     {/if}
   </Card.Root>
 
@@ -231,7 +235,10 @@
       {/if}
     </Card.Content>
     {#if data.externalContent !== null}
-      <Card.Footer><Button type="submit" form="external-form" aria-label="Save content from other sites settings">Save</Button></Card.Footer>
+      <Card.Footer
+        ><Button type="submit" form="external-form" aria-label="Save content from other sites settings">Save</Button
+        ></Card.Footer
+      >
     {/if}
   </Card.Root>
 

@@ -159,7 +159,7 @@
   const chatSite = $derived(data.shell.chat === null ? null : new URL(data.shell.chat).host);
   const day = (iso: string) => new Date(iso).toLocaleDateString("en", { dateStyle: "medium", timeZone: "UTC" });
   /** What a passkey is called when it has no name: the day it was added tells two of them apart. */
-  const called = (passkey: { name: string | null; provider: string | null; createdAt: string }) =>
+  const called = (passkey: { name?: string | null; provider?: string | null; createdAt: string }) =>
     passkey.name ?? passkey.provider ?? `passkey added ${day(passkey.createdAt)}`;
   // Chat passkeys carry no name, and several are often added the same day: the time tells them apart.
   const moment = (iso: string) =>
