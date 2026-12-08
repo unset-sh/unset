@@ -8,7 +8,7 @@ import { ceilingsOf, createLimiter, type Limiter } from "./http/limits/shared-li
 import { policiesFor } from "./http/limits/policies.ts";
 import { ROUTES } from "./http/route-table.ts";
 import { createLogger, type Logger } from "./log/index.ts";
-import { config, sharedBuckets, shutdown } from "./runtime.ts";
+import { config, requestNote, sharedBuckets, shutdown } from "./runtime.ts";
 
 /** How often idle rate-limit buckets are swept. */
 const SWEEP_MS = 10_000;
@@ -22,12 +22,15 @@ export type Services = {
   readonly accounts: Accounts;
 };
 
+const requestId = () => requestNote()?.reqId;
+
 function build(): Services {
   const log: Logger = createLogger({
     service: "web",
     commit: config.UNSET_COMMIT,
     env: config.UNSET_ENV,
     routeIds: new Set(Object.keys(ROUTES)),
+    requestId,
   });
   const table = policiesFor(config.TRUSTED_PROXY_MODE);
   const local = (policies: typeof table) =>
@@ -65,7 +68,7 @@ function build(): Services {
   // config/web.ts holds all three files for an https backend and none for plain http (dev and test only).
   const { BACKEND_TLS_CERT: cert, BACKEND_TLS_KEY: key, BACKEND_TLS_CA: ca } = config;
   const tls = cert && key && ca ? { cert: cert.reveal(), key: key.reveal(), ca: ca.reveal() } : undefined;
-  const accounts = createBackendAccounts({ url: config.BACKEND_URL, ...(tls ? { tls } : {}) });
+  const accounts = createBackendAccounts({ url: config.BACKEND_URL, requestId, ...(tls ? { tls } : {}) });
   return { log, limiter, health, accounts };
 }
 

@@ -2,7 +2,9 @@
 
 Apply the [root instructions](../../AGENTS.md). This package owns what every server process shares: the typed config
 loader (`defineEntrypointConfig`, `bootOrExit`, `Secret`), the Postgres keys every process that connects reads
-(`postgresFields`, `poolFields`, `connectionOf`), and the structured logger (`defineLogger`, `scrub`). Each app
+(`postgresFields`, `poolFields`, `connectionOf`), the structured logger (`defineLogger`, `scrub`), and the request id one page view keeps
+across web, the API and the plugin runner (`x-request-id`; `requestIdOf`, `withRequestId`, `requestIdHeaders`): a
+line logged under `withRequestId` carries it as `reqId`. Each app
 keeps only its own log events and error codes, in its `log/logger.ts`.
 
 ## Local rules
