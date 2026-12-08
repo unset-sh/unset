@@ -6,8 +6,8 @@
 //   3. calls org.atgrp.internal.provisionGroup as an OAuth client: the member's service auth names the founder, and
 //      the body carries unset's client assertion with a DPoP proof, as at the host's token endpoint. The answer holds a
 //      token response for the new group, kept as the member's grant on it.
-// The DPoP proof and client assertion come from @atproto/oauth-client 0.9.8's own OAuthServerAgent (dpopFetch with
-// its use_dpop_nonce retry, clientCredentialsFactory), extended only to post to the XRPC route, and its token set is
+// The DPoP proof and client assertion come from @atproto/oauth-client 0.9.8's own OAuthServerAgent (dpopFetch,
+// clientCredentialsFactory), extended only to post to the XRPC route and answer its nonce challenge, and its token set is
 // checked as exchangeCode checks one (verifyIssuer: the group's DID must name this host as its authorization server).
 import {
   atprotoOAuthTokenResponseSchema,
@@ -20,6 +20,7 @@ import type { Did } from "../../../domains/identity/index.ts";
 import type { FoundFailure, FoundOutcome, NewCommunity } from "../../../modules/communities/contracts.ts";
 import type { PdsResult } from "../pds/pds-call.ts";
 import type { PdsCall } from "../pds/repo-record.ts";
+import { isDpopNonceHandshake } from "../pds/pds-errors.ts";
 import type { Fetch } from "../../egress/index.ts";
 import type { Logger } from "../../../shared/log/index.ts";
 import { boundAtprotoFetch } from "../bounded-fetch.ts";
@@ -31,22 +32,35 @@ const PROVISION = "org.atgrp.internal.provisionGroup";
 const ADMISSION_TTL_S = 600;
 const CALL_TIMEOUT_MS = 10_000;
 
+/**
+ * The agent's dpopFetch is built for an authorization server (dist/oauth-server-agent.js `isAuthServer: true`), so it
+ * retries only a 400 naming use_dpop_nonce. provisionGroup is an XRPC route and challenges as a resource server does,
+ * a 401 with `WWW-Authenticate: DPoP error="use_dpop_nonce"`; the nonce is cached by then, so one fresh request answers it.
+ */
+export async function retryingNonce(send: () => Promise<Response>): Promise<Response> {
+  const response = await send();
+  return response.status === 401 && isDpopNonceHandshake(response) ? send() : response;
+}
+
 class GroupProvisioning extends OAuthServerAgent {
   async provision(serviceAuth: string, input: Record<string, unknown>): Promise<Response | TokenSet> {
-    const { payload } = await this.clientCredentialsFactory();
-    if (payload === undefined || !("client_assertion" in payload))
-      throw new Error("unset authenticates with private_key_jwt");
-    const response = await this.dpopFetch(new URL(`/xrpc/${PROVISION}`, this.issuer).href, {
-      method: "POST",
-      headers: { authorization: `Bearer ${serviceAuth}`, "content-type": "application/json" },
-      body: JSON.stringify({
-        ...input,
-        clientId: payload.client_id,
-        clientAssertionType: payload.client_assertion_type,
-        clientAssertion: payload.client_assertion,
-      }),
-      signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
-    });
+    const send = async () => {
+      const { payload } = await this.clientCredentialsFactory();
+      if (payload === undefined || !("client_assertion" in payload))
+        throw new Error("unset authenticates with private_key_jwt");
+      return this.dpopFetch(new URL(`/xrpc/${PROVISION}`, this.issuer).href, {
+        method: "POST",
+        headers: { authorization: `Bearer ${serviceAuth}`, "content-type": "application/json" },
+        body: JSON.stringify({
+          ...input,
+          clientId: payload.client_id,
+          clientAssertionType: payload.client_assertion_type,
+          clientAssertion: payload.client_assertion,
+        }),
+        signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
+      });
+    };
+    const response = await retryingNonce(send);
     if (!response.ok) return response;
     const now = Date.now();
     const answer = (await response.json()) as { session?: unknown };
