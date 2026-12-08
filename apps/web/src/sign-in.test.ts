@@ -1021,7 +1021,7 @@ describe("the app shell", () => {
 
   test("appearance_saves_the_theme_in_this_browser_and_every_page_wears_it", async () => {
     const browser = await signedIn();
-    expect((await browser.call("/settings/appearance")).body).toMatch(/id="theme-dark"[^>]*\schecked(?![\w:-])/);
+    expect((await browser.call("/settings/appearance")).body).toMatch(/id="theme-system"[^>]*\schecked(?![\w:-])/);
     const saved = await browser.call("/settings/appearance", { form: { theme: "light" } });
     expect(saved.status).toBe(200);
     expect(browser.jar.get("__Host-theme")).toBe("light");
@@ -1259,14 +1259,14 @@ describe("appearance POST responses", () => {
     }
   });
 
-  test("invalid_or_repeated_incoming_themes_fall_back_to_dark", async () => {
+  test("invalid_or_repeated_incoming_themes_fall_back_to_the_device", async () => {
     const browser = await signedIn();
     for (const cookie of ["blue", "%E0%A4%A", "light; __Host-theme=dark"]) {
       browser.jar.set("__Host-theme", cookie);
       const page = await browser.call("/settings/appearance");
       expect(page.status).toBe(200);
-      expect(page.body).toContain('data-theme="dark"');
-      expect(page.body).toMatch(/id="theme-dark"[^>]*\schecked(?![\w:-])/);
+      expect(page.body).toContain('data-theme="system"');
+      expect(page.body).toMatch(/id="theme-system"[^>]*\schecked(?![\w:-])/);
     }
   });
 
@@ -1287,13 +1287,13 @@ describe("appearance POST responses", () => {
     browser.jar.set("__Host-theme", "light; __Host-theme=system");
     const page = await browser.call("/legal/terms");
     expect(page.status).toBe(200);
-    expect(page.body).toContain('data-theme="dark"');
+    expect(page.body).toContain('data-theme="system"');
     expect(setCookies(page).some((cookie) => cookie.startsWith("__Host-theme="))).toBe(false);
   });
 
   test("the_welcome_page_keeps_its_appearance_choice_for_the_app", async () => {
     const browser = new Browser();
-    expect((await browser.call("/")).body).toContain('data-theme="dark"');
+    expect((await browser.call("/")).body).toContain('data-theme="system"');
     expect((await browser.call("/?/theme", { form: { theme: "light" } })).status).toBe(200);
     expect(browser.jar.get("__Host-theme")).toBe("light");
     expect((await browser.call("/")).body).toContain('data-theme="light"');
