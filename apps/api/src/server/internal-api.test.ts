@@ -240,7 +240,7 @@ describe("every refusal is an RFC 9457 problem document", () => {
     );
     const refused = await post(closed, "/auth/sign-up/atproto", JSON.stringify({ nonce: NONCE }));
     expect(refused.status).toBe(400);
-    expect((await problemOf(refused)).code).toBe("sign_up_closed");
+    expect(((await problemOf(refused)) as { code: string }).code).toBe("sign_up_closed");
   });
 
   test("an error no handler caught is 500 failed, without its message", async () => {
