@@ -1416,6 +1416,7 @@ services:
       - PLUGIN_STORE_URL=http://rustfs:9000
       - SEAL_KEYRING_FILE=/run/secrets/seal_keyring
       - SEARXNG_URL=http://searxng:8080
+      - SERVICE_SIGNING_KEY_FILE=/run/secrets/service_signing_key
       - UNSET_COMMIT=${UNSET_COMMIT:?Set UNSET_COMMIT}
       - UNSET_ENV=prod
       - UNSET_SERVICE=plugin-worker
@@ -1483,6 +1484,8 @@ services:
         target: /run/secrets/plugin_data_api_secret_key
       - source: picture_proxy_key
         target: /run/secrets/picture_proxy_key
+      - source: service_signing_key
+        target: /run/secrets/service_signing_key
     security_opt:
       - no-new-privileges:true
     stop_grace_period: 30s
