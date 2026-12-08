@@ -30,6 +30,7 @@ function ports(initial: ChatAccount | null, options: { fail?: string; deactivate
       },
     },
     endGrant: async () => run("grant"),
+    endGroupGrants: async () => run("groups"),
     facts: { forgetMember: async () => run("facts") },
   };
   return { given, calls };
@@ -43,10 +44,16 @@ const stepOf = (promise: Promise<void>) =>
 const deadline = () => AbortSignal.timeout(1_000);
 
 describe("eraseMember", () => {
-  test("deactivates chat, forgets the rows, ends the grant, sweeps again, then retracts the facts", async () => {
+  test("deactivates chat, revokes its community grants, forgets the rows, ends the grant, sweeps again, then retracts the facts", async () => {
     const { given, calls } = ports({ localpart: LOCAL, state: "ready" });
     expect(await stepOf(eraseMember(given, MEMBER, deadline()))).toBe("done");
-    expect(calls).toEqual([`deactivate ${LOCAL}`, "rows", "grant", "rows", "facts"]);
+    expect(calls).toEqual([`deactivate ${LOCAL}`, "groups", "rows", "grant", "groups", "rows", "facts"]);
+  });
+
+  test("a community grant that can't be revoked stops before its row is forgotten", async () => {
+    const { given, calls } = ports(null, { fail: "groups" });
+    expect(await stepOf(eraseMember(given, MEMBER, deadline()))).toBe("groups");
+    expect(calls).toEqual(["groups"]);
   });
 
   test("a chat account made again while the sessions were live is deactivated by the second pass", async () => {
@@ -61,19 +68,19 @@ describe("eraseMember", () => {
       },
     };
     expect(await stepOf(eraseMember(recreated, MEMBER, deadline()))).toBe("done");
-    expect(calls).toEqual(["rows", "grant", `deactivate ${LOCAL}`, "rows", "facts"]);
+    expect(calls).toEqual(["groups", "rows", "grant", `deactivate ${LOCAL}`, "groups", "rows", "facts"]);
   });
 
   test("a member with no chat account needs no chat configured", async () => {
     const { given, calls } = ports(null, { noChat: true });
     expect(await stepOf(eraseMember(given, MEMBER, deadline()))).toBe("done");
-    expect(calls).toEqual(["rows", "grant", "rows", "facts"]);
+    expect(calls).toEqual(["groups", "rows", "grant", "groups", "rows", "facts"]);
   });
 
   test("a chat account already marked deleted is erased again, since that try may have stopped part-way", async () => {
     const { given, calls } = ports({ localpart: LOCAL, state: "deleted" });
     expect(await stepOf(eraseMember(given, MEMBER, deadline()))).toBe("done");
-    expect(calls).toEqual([`deactivate ${LOCAL}`, "rows", "grant", "rows", "facts"]);
+    expect(calls).toEqual([`deactivate ${LOCAL}`, "groups", "rows", "grant", "groups", "rows", "facts"]);
   });
 
   test("a chat account the lifecycle did not erase stops before anything else", async () => {
@@ -86,7 +93,7 @@ describe("eraseMember", () => {
     for (const options of [{}, { noChat: true as const }]) {
       const { given, calls } = ports({ localpart: LOCAL, state: "pending" }, options);
       expect(await stepOf(eraseMember(given, MEMBER, deadline()))).toBe("done");
-      expect(calls).toEqual(["rows", "grant", "rows", "facts"]);
+      expect(calls).toEqual(["groups", "rows", "grant", "groups", "rows", "facts"]);
     }
   });
 
@@ -95,15 +102,16 @@ describe("eraseMember", () => {
     let told = 0;
     const logged = { ...given, chatUnconfigured: () => void (told += 1) };
     expect(await stepOf(eraseMember(logged, MEMBER, deadline()))).toBe("done");
-    expect(calls).toEqual(["rows", "grant", "rows", "facts"]);
+    expect(calls).toEqual(["groups", "rows", "grant", "groups", "rows", "facts"]);
     expect(told).toBe(1);
   });
 
   test("a failed step names itself and nothing after it runs", async () => {
     for (const [fail, ran] of [
-      ["rows", [`deactivate ${LOCAL}`, "rows"]],
-      ["grant", [`deactivate ${LOCAL}`, "rows", "grant"]],
-      ["facts", [`deactivate ${LOCAL}`, "rows", "grant", "rows", "facts"]],
+      ["groups", [`deactivate ${LOCAL}`, "groups"]],
+      ["rows", [`deactivate ${LOCAL}`, "groups", "rows"]],
+      ["grant", [`deactivate ${LOCAL}`, "groups", "rows", "grant"]],
+      ["facts", [`deactivate ${LOCAL}`, "groups", "rows", "grant", "groups", "rows", "facts"]],
     ] as const) {
       const { given, calls } = ports({ localpart: LOCAL, state: "ready" }, { fail });
       expect(await stepOf(eraseMember(given, MEMBER, deadline()))).toBe(fail);

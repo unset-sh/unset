@@ -24,6 +24,7 @@ import {
 } from "./adapters/atproto/pds/space-repo.ts";
 import { createAccountReports } from "./adapters/atproto/pds/report.ts";
 import { createGroupFounding } from "./adapters/atproto/group-host/provision.ts";
+import { createGroupGrantRevocation } from "./adapters/atproto/group-host/revoke.ts";
 import { createGroupGrantStores } from "./adapters/postgres/group-grants.ts";
 import { createSpaceReader } from "./adapters/atproto/space-reader.ts";
 import { createAudiencePages } from "./adapters/atproto/audience-pages.ts";
@@ -186,6 +187,7 @@ const {
   stateStore,
   signInLock,
   client,
+  clientFor,
   oauthClientMetadata,
   pdsCall,
 } = await createAtprotoRuntime(config, pool, lockPool, log).catch(exitOnConfigError);
@@ -247,6 +249,7 @@ const auth = createAuth({
         chatUnconfigured: () => log.warn("account.erase_chat_unconfigured", {}),
         rows: createMemberRows(pool),
         endGrant: (did, signal) => grant.end(did, signal),
+        endGroupGrants: createGroupGrantRevocation({ grants: groupGrants, clientFor }),
         facts,
       },
       member,
