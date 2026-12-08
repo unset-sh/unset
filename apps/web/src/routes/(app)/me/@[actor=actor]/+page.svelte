@@ -384,6 +384,14 @@
   let fresh = $state<string | null>(null);
   /** The card the add dialog added, which takes focus once the dialog closes. */
   let addedNow: Draft | null = null;
+  /** A new text card whose editor is still loading: it takes focus as soon as it exists. */
+  let wordsToFocus = $state<string | null>(null);
+
+  $effect(() => {
+    if (wordsToFocus === null || !words[wordsToFocus]) return;
+    words[wordsToFocus]?.focus();
+    wordsToFocus = null;
+  });
 
   // The palette offers "Add a card" while the editor is open.
   $effect(() => {
@@ -403,6 +411,9 @@
    * hands it focus (focusAdded).
    */
   function addCard(type: Kind) {
+    // A save drops an empty new text card, which would leave a gap where it stood, so the card added takes its place.
+    if (type !== "text")
+      documents = documents.filter((card) => card.rkey !== "" || card.text.trim() !== "" || card.card.kind !== "text");
     const draft = added(documents, type);
     documents.push(draft);
     selected = draft.id;
@@ -416,8 +427,8 @@
   /**
    * Once the add dialog closes on a new card, the card (selected by addCard, so its handles and add row show) scrolls
    * to the middle of the window once the page shows it, smoothly unless motion is unwelcome, and its first useful
-   * control takes focus: the add row of a card of items, the code form of a code card, the form of an article card,
-   * which needs an address and a title before it can be saved, and otherwise the card. Bits UI's own return of focus to
+   * control takes focus: the words of a text card, the add row of a card of items, the code form of a code card, the
+   * form of an article card, which needs an address and a title before it can be saved, and otherwise the card. Bits UI's own return of focus to
    * the dialog's opener is held back, so it cannot land after the card's form opens; it does so only when the dialog
    * closed without a card.
    */
@@ -432,7 +443,8 @@
     cell.focus({ preventScroll: true });
     cell.scrollIntoView({ block: "center", behavior: prefersReducedMotion.current ? "instant" : "smooth" });
     const kind = draft.card.kind;
-    if (kind === "code") editCode(draft);
+    if (kind === "text") wordsToFocus = draft.id;
+    else if (kind === "code") editCode(draft);
     else if (kind === "article" || kind === "embed") openForm(draft, 0, true);
     else if (kind === "links" || kind === "contact" || kind === "skills" || kind === "projects") {
       document.getElementById(`${cellId(draft)}-item-add`)?.focus({ preventScroll: true });

@@ -54,7 +54,7 @@
     <Field.Description id="{id}-hint">Up to {SKILLS_LIMITS.skill.graphemes} characters.</Field.Description>
     {#if error !== undefined}<Field.Error id="{id}-error">{error}</Field.Error>{/if}
   </Field.Field>
-  <div class="flex justify-end gap-2">
+  <div class="sticky bottom-0 -mb-4 flex justify-end gap-2 bg-popover pb-4">
     <Popover.Close>
       {#snippet child({ props })}<IconButton {...props} variant="outline" icon="close" label="Cancel" />{/snippet}
     </Popover.Close>

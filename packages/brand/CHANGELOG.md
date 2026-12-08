@@ -5,6 +5,10 @@
 Brand is no longer published (Alex, 2026-12-02): `packages/brand` is the source of truth and the
 workspace apps read it directly. These are the changes since v0.1.1, gathered from the retired changesets.
 
+- Card board: the actions button shows while its cell is hovered or holds focus, and on every cell on a touch screen, so a mouse user no longer needs a right-click to find Size, Style and Delete.
+- Projects: in a container narrower than two items (a phone), the projects stack and scroll down instead of sitting in a sideways row where only the first showed.
+- Links: a long label in a link row ends in an ellipsis instead of clipping, and its icon and arrow no longer shrink away.
+- The generated avatar's glyphs can no longer be selected, so they stay out of copied text.
 - Add `NativeCheckbox` and `NativeRadioGroup` (gallery `src/lib/components/native-checkbox/` and `native-radio-group/`): shadcn-svelte's Checkbox and RadioGroup, with the same props, look and check icon, drawn on native inputs so forms work with no script. A checked native input keeps the primary fill (`extensions.css`).
 - Add `NativePopover` (gallery `src/lib/components/native-popover/`), the one popover that opens with no script: the HTML popover attribute styled as shadcn-svelte's PopoverContent, for visitors who run no JavaScript. Bits UI's Popover needs script.
 - Add the pinned Simple Icons 16.38.1 Brave, DuckDuckGo, Mojeek and Wikipedia drawings for search-engine attribution; retain local assets and trademark provenance.

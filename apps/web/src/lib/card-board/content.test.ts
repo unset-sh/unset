@@ -129,6 +129,9 @@ describe("a link's form", () => {
     expect(isWebAddress("mailto:a@example.com")).toBe(false);
     expect(isWebAddress("javascript:alert(1)")).toBe(false);
     expect(linkErrors({ uri: "https://a.example/", label: "", icon: "automatic" })).toEqual({});
+    expect(linkErrors({ uri: "example.com/mara", label: "", icon: "automatic" })).toEqual({});
+    expect(linkOf({ uri: "example.com/mara", label: "", icon: "automatic" }).uri).toBe("https://example.com/mara");
+    expect(linkOf({ uri: "localhost:3000", label: "", icon: "automatic" }).uri).toBe("https://localhost:3000");
     expect(linkErrors({ uri: " ", label: "", icon: "automatic" }).uri).toBe("Enter the address the link opens.");
     expect(linkErrors({ uri: "mailto:a@example.com", label: "", icon: "automatic" }).uri).toMatch(/https:\/\//);
     expect(linkErrors({ uri: `https://a.example/${"x".repeat(2000)}`, label: "", icon: "automatic" }).uri).toBe(

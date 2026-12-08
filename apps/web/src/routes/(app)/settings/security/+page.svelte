@@ -172,6 +172,9 @@
   const site = $derived(page.url.host);
   const chatSite = $derived(data.shell.chat === null ? null : new URL(data.shell.chat).host);
   const day = (iso: string) => new Date(iso).toLocaleDateString("en", { dateStyle: "medium", timeZone: "UTC" });
+  /** What a passkey is called when it has no name: the day it was added tells two of them apart. */
+  const called = (passkey: { name?: string | null; provider?: string | null; createdAt: string }) =>
+    passkey.name ?? passkey.provider ?? `passkey added ${day(passkey.createdAt)}`;
   // Chat passkeys carry no name, and several are often added the same day, as are signed-in browsers: the time tells them apart.
   const moment = (iso: string) =>
     `${new Date(iso).toLocaleString("en", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })} UTC`;
@@ -215,6 +218,7 @@
                   <Input
                     id={`name-${passkey.id}`}
                     name="name"
+                    aria-label="Name of {called(passkey)}"
                     maxlength={64}
                     required
                     value={passkey.name ?? passkey.provider ?? ""}
@@ -226,21 +230,21 @@
                     variant="outline"
                     size="icon"
                     icon="edit"
-                    label="Rename {passkey.name ?? passkey.provider ?? 'passkey'}"
+                    label="Rename {called(passkey)}"
                   />
                   <IconButton
                     type="submit"
                     variant="outline"
                     size="icon"
                     icon="delete"
-                    label="Remove {passkey.name ?? passkey.provider ?? 'passkey'}"
+                    label="Remove {called(passkey)}"
                     formaction="?/remove"
                     formnovalidate
                     disabled={sending}
                     onclick={(event: MouseEvent) => {
                       event.preventDefault();
                       removeFocus.from(event.currentTarget as HTMLElement);
-                      removing = { id: passkey.id, name: passkey.name ?? passkey.provider ?? "Passkey" };
+                      removing = { id: passkey.id, name: called(passkey) };
                     }}
                   />
                 </div>
