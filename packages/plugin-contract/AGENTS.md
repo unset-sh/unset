@@ -1,7 +1,7 @@
 # Plugin contract package
 
 Apply the [root instructions](../../AGENTS.md). This package owns what Core and a plugin package agree on: the Core
-operations a plugin may call, with the grant each needs and the sentence the member agrees to (`operations.ts`), and
+operations a plugin may call and the events Core runs it for, with the grant each needs and the sentence the member agrees to (`operations.ts`), and
 the manifest a package states and how Core reads it (`manifest.ts`). Each operation and the manifest are lexicons in
 `lexicons/sh/unset/plugin/`, generated through `packages/lex`; this package adds what is Unset's own, keyed by NSID.
 The API's plugins domain answers the operations it serves; the broker, run tokens and installations stay there. It is

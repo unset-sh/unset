@@ -4,7 +4,7 @@
 // and Valkey keeps nothing on disk (deploy/services/valkey): a restart loses drafts, and the member uploads again.
 // A draft is two keys with the same expiry: the WebP, and its pixel size. Keys hold the member's DID, so a draft is
 // only ever found by its owner. A daily counter per member bounds what one account can store.
-import { RedisClient } from "bun";
+import { clientOf, type ValkeyOptions } from "./client.ts";
 import type { CheckVerdicts } from "../../domains/image/served.ts";
 import type { ConvertedImage, DraftStore } from "../../domains/image/upload.ts";
 
@@ -12,25 +12,6 @@ import type { ConvertedImage, DraftStore } from "../../domains/image/upload.ts";
 const DAY_S = 24 * 60 * 60;
 /** Drafts one member may make a day: 50 at 1.5 MB is at most 75 MB of memory per member. */
 const DRAFTS_A_DAY = 50;
-
-export type ValkeyOptions = {
-  readonly url: string;
-  readonly password?: string;
-  /** The CA that signed Valkey's certificate, for `rediss:`. */
-  readonly ca?: string;
-  readonly timeoutMs: number;
-};
-
-function clientOf(options: ValkeyOptions): RedisClient {
-  const url = new URL(options.url);
-  if (options.password !== undefined) url.password = encodeURIComponent(options.password);
-  return new RedisClient(url.href, {
-    // Commands wait for the connection (Bun's offline queue) up to the connection timeout; an upload is slow anyway,
-    // and a store that stays down fails the upload as `unavailable`.
-    connectionTimeout: options.timeoutMs,
-    ...(url.protocol === "rediss:" ? { tls: options.ca === undefined ? true : { ca: options.ca } } : {}),
-  });
-}
 
 export function createDraftStore(options: ValkeyOptions): DraftStore {
   const client = clientOf(options);

@@ -4,6 +4,7 @@ module plugins
 # runs the plugin for that installation alone, so the id comes from the runner's channel, never from the plugin. A
 # plugin may call a Core operation for the member only while the installation is enabled and the member granted that
 # operation; Core also asks whether the member may do it on the resource, so a grant never reaches past the member.
+# `run_hourly` is an event the member lets Core run the plugin for, on the same terms.
 type installation
   relations
     define enabled: [member]
@@ -15,3 +16,5 @@ type installation
     define can_storage_write: granted_storage_write and enabled
     define granted_notify: [member]
     define can_notify: granted_notify and enabled
+    define granted_run_hourly: [member]
+    define can_run_hourly: granted_run_hourly and enabled

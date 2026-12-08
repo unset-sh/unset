@@ -38,6 +38,7 @@ function app(setup: { routeDecision?: Decision; projectionFails?: boolean; signe
       get: async (_did, plugin) => records.get(plugin) ?? null,
       save: async (_did, plugin, state) => void records.set(plugin, state),
       remove: async (_did, plugin) => void records.delete(plugin),
+      granting: async () => [],
     },
     projection: {
       project: async () => {

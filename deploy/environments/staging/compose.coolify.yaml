@@ -1252,6 +1252,128 @@ services:
         source: ./deploy/services/plugin-store/publisher-policy.json
         target: /etc/plugin-store/publisher-policy.json
         type: bind
+  plugin-worker:
+    cap_drop:
+      - ALL
+    command:
+      - src/plugin-worker.ts
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+        required: true
+      openfga:
+        condition: service_healthy
+        required: true
+    environment:
+      - ATPROTO_OAUTH_KEYSET_FILE=/run/secrets/atproto_oauth_keyset
+      - BETTER_AUTH_SECRET_FILE=/run/secrets/better_auth_secret
+      - CHAT_DOOR_COUNT_URL=http://10.250.38.19:8090
+      - CHAT_DOOR_PUBLIC_KEY=${CHAT_DOOR_PUBLIC_KEY:?Set the door Ed25519 public key}
+      - CHAT_ERASE_SIGNING_KEY_FILE=/run/secrets/chat_erase_signing_key
+      - CHAT_MEDIA_ACCESS_KEY_FILE=/run/secrets/synapse_media_deleter_access_key
+      - CHAT_MEDIA_SECRET_KEY_FILE=/run/secrets/synapse_media_deleter_secret_key
+      - CHAT_MEDIA_URL=http://rustfs:9000
+      - CHAT_SERVER_URL=http://synapse:8008
+      - CHAT_TICKET_SIGNING_KEY_FILE=/run/secrets/chat_ticket_signing_key
+      - IMAGE_WORKER_CA_FILE=/run/secrets/image_worker_ca
+      - IMAGE_WORKER_URL=https://image-worker:8090
+      - INTERNAL_TLS_CERT_FILE=/run/secrets/api_tls_cert
+      - INTERNAL_TLS_CLIENT_CA_FILE=/run/secrets/api_client_ca
+      - INTERNAL_TLS_KEY_FILE=/run/secrets/api_tls_key
+      - LISTEN_PORT=8080
+      - MODERATION_SERVICE_DID=did:web:ozone.staging.unset.ac
+      - NODE_EXTRA_CA_CERTS=/run/secrets/openfga_tls_ca
+      - OPENFGA_KEY_FILE=/run/secrets/openfga_key
+      - OPENFGA_MODEL_ID=${OPENFGA_MODEL_ID:-}
+      - OPENFGA_STORE_ID=${OPENFGA_STORE_ID:-}
+      - OPENFGA_URL=https://openfga:8080
+      - OZONE_DID=did:web:ozone.staging.unset.ac
+      - OZONE_URL=http://ozone:3000
+      - PG_AUTH_PASSWORD_FILE=/run/secrets/pg_backend_auth_password
+      - PG_DATABASE=unset
+      - PG_HOST=postgres
+      - PG_PASSWORD_FILE=/run/secrets/pg_backend_password
+      - PG_POOL_MAX=10
+      - PG_PORT=5432
+      - PG_SSLMODE=disable
+      - PG_USER=backend
+      - PICTURE_PROXY_KEY_FILE=/run/secrets/picture_proxy_key
+      - PLUGIN_PACKAGES=efdcb513bb20c6fc7ca02cef410217cb5d47b68a042ab0b216261f1e8200d42e
+      - PLUGIN_RUNNER_URL=http://plugin-runner:8080
+      - PLUGIN_STORE_ACCESS_KEY_FILE=/run/secrets/plugin_packages_reader_access_key
+      - PLUGIN_STORE_SECRET_KEY_FILE=/run/secrets/plugin_packages_reader_secret_key
+      - PLUGIN_STORE_URL=http://rustfs:9000
+      - SEAL_KEYRING_FILE=/run/secrets/seal_keyring
+      - SEARXNG_URL=http://searxng:8080
+      - UNSET_COMMIT=${UNSET_COMMIT:?Set UNSET_COMMIT}
+      - UNSET_ENV=prod
+      - UNSET_SERVICE=plugin-worker
+      - VALKEY_PASSWORD_FILE=/run/secrets/valkey_password
+      - VALKEY_URL=redis://valkey:6379
+      - WEB_ORIGIN=https://staging.unset.sh
+    healthcheck:
+      disable: true
+    image: ghcr.io/unset-sh/staging/api@sha256:${API_IMAGE_DIGEST:?Set the reviewed
+      API image digest (64 hex characters)}
+    logging:
+      driver: local
+      options:
+        max-file: "3"
+        max-size: 10m
+    mem_limit: 256m
+    networks:
+      data: null
+      plugin-store: null
+      plugins: null
+    pids_limit: 256
+    platform: linux/amd64
+    read_only: true
+    restart: unless-stopped
+    secrets:
+      - source: pg_backend_password
+        target: /run/secrets/pg_backend_password
+      - source: pg_backend_auth_password
+        target: /run/secrets/pg_backend_auth_password
+      - source: better_auth_secret
+        target: /run/secrets/better_auth_secret
+      - source: seal_keyring
+        target: /run/secrets/seal_keyring
+      - source: atproto_oauth_keyset
+        target: /run/secrets/atproto_oauth_keyset
+      - source: openfga_key
+        target: /run/secrets/openfga_key
+      - source: openfga_tls_ca
+        target: /run/secrets/openfga_tls_ca
+      - source: api_tls_cert
+        target: /run/secrets/api_tls_cert
+      - source: api_tls_key
+        target: /run/secrets/api_tls_key
+      - source: api_client_ca
+        target: /run/secrets/api_client_ca
+      - source: chat_ticket_signing_key
+        target: /run/secrets/chat_ticket_signing_key
+      - source: chat_erase_signing_key
+        target: /run/secrets/chat_erase_signing_key
+      - source: synapse_media_deleter_access_key
+        target: /run/secrets/synapse_media_deleter_access_key
+      - source: synapse_media_deleter_secret_key
+        target: /run/secrets/synapse_media_deleter_secret_key
+      - source: image_worker_ca
+        target: /run/secrets/image_worker_ca
+      - source: valkey_password
+        target: /run/secrets/valkey_password
+      - source: plugin_packages_reader_access_key
+        target: /run/secrets/plugin_packages_reader_access_key
+      - source: plugin_packages_reader_secret_key
+        target: /run/secrets/plugin_packages_reader_secret_key
+      - source: picture_proxy_key
+        target: /run/secrets/picture_proxy_key
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s
+    tmpfs:
+      - /tmp
+    user: 65532:65532
   postgres:
     cap_add:
       - CHOWN

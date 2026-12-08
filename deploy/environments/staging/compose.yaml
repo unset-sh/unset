@@ -173,6 +173,24 @@ services:
       migrate:
         condition: service_completed_successfully
 
+  # Same image, configuration and roles as the API (apps/api src/plugin-worker.ts): raises the events plugins run for
+  # and runs them, with run tokens shared through Valkey so each run's calls go to the API's broker. It reaches
+  # Postgres, OpenFGA and Valkey on `data`, the runner on `plugins` and the package store on `plugin-store`.
+  plugin-worker:
+    extends:
+      service: api
+    command: ["src/plugin-worker.ts"]
+    environment:
+      UNSET_SERVICE: plugin-worker
+    networks: !override [data, plugins, plugin-store]
+    mem_limit: 256m
+    # The image's probe asks the API's /health, which this process does not serve.
+    healthcheck:
+      disable: true
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
   # The picture proxy (apps/api src/picture-proxy.ts, deploy/services/picture-proxy): the API's image with its own
   # command, configuration and secrets, none of the API's. Traefik sends it /_picture/ without cookies on `pictures`;
   # it reaches the image worker on `images`, its cache on `picture-cache` and other sites on `egress`, through the
@@ -235,8 +253,8 @@ services:
     logging: *logging
 
   # Runs plugin calls for the API (apps/plugin-runner), each in a new workerd isolate with no network and no bindings,
-  # one workerd process per plugin, from the module the API sends. It has no Docker socket, holds no secret, and only
-  # the API reaches it, on `plugins`.
+  # one workerd process per plugin, from the module the API or the plugin worker sends. It has no Docker socket, holds
+  # no secret, and only those two reach it, on `plugins`.
   # shortcut: on the shared staging VM every plugin's process shares this container's limits; production gives each
   # plugin its own pod and limits (apps/plugin-runner/docs/isolation.md).
   plugin-runner:
