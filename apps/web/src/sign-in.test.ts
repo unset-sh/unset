@@ -507,6 +507,21 @@ describe("public OAuth metadata", () => {
   });
 });
 
+describe("public profiles", () => {
+  test("a_cookieless_visitor_may_be_served_from_a_shared_cache_for_a_minute_and_nobody_else", async () => {
+    const visitor = await new Browser().call(`/@${OTHER}`);
+    expect(visitor.status).toBe(200);
+    expect(visitor.headers["cache-control"]).toBe("public, max-age=60");
+    expect(String(visitor.headers.vary)).toContain("Cookie");
+    const themed = new Browser();
+    themed.jar.set("__Host-theme", "light");
+    expect((await themed.call(`/@${OTHER}`)).headers["cache-control"]).toBe("private, no-store");
+    const member = await signedIn();
+    expect((await member.call(`/@${OTHER}`)).headers["cache-control"]).toBe("private, no-store");
+    expect((await new Browser().call(`/@${OTHER}/__data.json`)).headers["cache-control"]).not.toContain("public");
+  });
+});
+
 describe("explore", () => {
   test("a_visitor_browses_people_page_by_page_without_a_session", async () => {
     const browser = new Browser();
