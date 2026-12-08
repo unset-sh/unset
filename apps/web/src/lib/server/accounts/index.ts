@@ -446,6 +446,8 @@ export type Accounts = {
     token: string,
     deadline: AbortSignal,
   ): Promise<{ ok: true; blocked: readonly Person[]; muted: readonly Person[] } | Refusal>;
+  /** The DIDs of Unset's own accounts, which carry the official badge; none when the API does not answer. */
+  officialAccounts(deadline: AbortSignal): Promise<readonly string[]>;
   /** A community by its handle or DID, as anyone sees it; without `about`, only its members may read who it is. */
   community(
     actor: string,

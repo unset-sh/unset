@@ -155,6 +155,7 @@ function answer(method: string, path: string, token: string | undefined, body: R
       search: { indexable: false },
     });
   }
+  if (method === "GET" && path === "/official-accounts") return json(200, { data: [OTHER] });
   const live = token !== undefined && state.tokens.has(token);
   if (method === "POST" && path === "/auth/sign-out") {
     if (!live) return problem(401, "no_session");
@@ -995,7 +996,7 @@ describe("the app shell", () => {
         expect(page.body, path).toContain(`data-theme="${theme}"`);
       }
     }
-    expect(state.calls).toEqual([]);
+    expect(state.calls.filter((call) => call.path !== "/official-accounts")).toEqual([]);
     expect(browser.jar.has("__Host-sid")).toBe(false);
   });
 
@@ -1016,7 +1017,7 @@ describe("the app shell", () => {
       expect(browser.jar.get("__Host-theme")).toBe("light");
     }
     expect((await browser.call("/home")).body).toContain('data-theme="light"');
-    expect(state.calls).toEqual([]);
+    expect(state.calls.filter((call) => call.path !== "/official-accounts")).toEqual([]);
   });
 
   test("appearance_saves_the_theme_in_this_browser_and_every_page_wears_it", async () => {
@@ -1839,6 +1840,13 @@ describe("chat", () => {
     const refused = await browser.call(`/@${OTHER}?/report`, { form: new URLSearchParams([["did", OTHER]]) });
     expect(refused.body).toContain("Choose what is wrong.");
     expect(refused.body).toContain("Send report");
+  });
+
+  test("an_official_account_carries_the_badge_and_no_one_else_does", async () => {
+    const browser = await signedIn();
+    expect((await browser.call(`/@${OTHER}`)).body).toContain("Official Unset account");
+    state.publicPage = { documents: [] };
+    expect((await browser.call(`/@${DID}`)).body).not.toContain("Official Unset account");
   });
 
   test("no_ticket_reaches_a_log_line", () => {

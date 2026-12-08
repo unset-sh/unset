@@ -6,6 +6,7 @@
   carries when the oldest of those was sent (`u`), and a reload or a dismissal keeps listing them.
 -->
 <script lang="ts">
+  import OfficialBadge from "#lib/components/profile/official-badge.svelte";
   import { untrack } from "svelte";
   import { enhance } from "$app/forms";
   import { resolve } from "$app/paths";
@@ -224,11 +225,12 @@
                 <Icon name="tabler:users-plus" size={20} class="mt-0.5 shrink-0" />
                 <span class="min-w-0">
                   <span class="block truncate font-medium"
-                    ><span dir="auto">{nameOf(request)}</span>
+                    ><span dir="auto">{nameOf(request)}</span><OfficialBadge did={request.did} />
                     {request.kind === "follow" ? "wants to follow you" : "wants to be friends"}</span
                   >
                   <span class="block text-xs text-muted-foreground"
-                    >{request.kind === "follow" ? "Follow request" : "Friend request"} · {agoText(
+                    >{#if request.handle}@{request.handle} ·
+                    {/if}{request.kind === "follow" ? "Follow request" : "Friend request"} · {agoText(
                       request.createdAt,
                       now,
                     )}</span
@@ -361,7 +363,7 @@
   <div class="mt-3 flex items-center gap-3">
     <MemberAvatar did={request.did} size={40} avatar={request.avatar ?? null} />
     <h2 id="notification-detail-title" class="text-xl font-medium [overflow-wrap:anywhere]">
-      <span dir="auto">{name}</span>
+      <span dir="auto">{name}</span><OfficialBadge did={request.did} size={20} />
       {request.kind === "follow" ? "wants to follow you" : "wants to be friends"}
     </h2>
   </div>
