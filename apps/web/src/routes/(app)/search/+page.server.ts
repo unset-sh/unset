@@ -44,7 +44,10 @@ export const load: PageServerLoad = async ({ url, locals, cookies }) => {
     pictures: { choice: "never" as Preferences["externalContent"], shown: false },
   };
   if (locals.member === undefined) return { ...state, results: null, error: null };
-  const preferences = await searchPreferences(locals.member, locals.deadline, cookies);
+  const [preferences, capabilities] = await Promise.all([
+    searchPreferences(locals.member, locals.deadline, cookies),
+    searchCapabilities(locals.member, locals.deadline, cookies),
+  ]);
   if (!preferences.ok)
     return {
       ...state,
@@ -65,7 +68,6 @@ export const load: PageServerLoad = async ({ url, locals, cookies }) => {
     if (!effectiveUrl.searchParams.has(name)) effectiveUrl.searchParams.set(name, value);
   }
   category = categoryOf(effectiveUrl);
-  const capabilities = await searchCapabilities(locals.member, locals.deadline, cookies);
   if (!capabilities.ok) return { ...state, results: null, error: messageOf(capabilities.code) };
   const defaultEngines = effectiveSearchSources(capabilities, saved).filter((name) =>
     capabilities.engines.some(

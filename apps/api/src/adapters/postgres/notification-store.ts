@@ -169,13 +169,23 @@ export function createNotificationStore(pool: Pool) {
       `;
     },
 
-    async countRecent(userId, reason, topic, hours): Promise<number> {
-      const rows = await pool<{ count: number }[]>`
-        SELECT count(*)::int AS count FROM app.notification
-         WHERE user_id = ${userId}::uuid AND reason = ${reason} AND topic = ${topic}
-           AND created_at > now() - make_interval(hours => ${hours}::int)
-      `;
-      return rows[0]?.count ?? 0;
+    async insertUnder(userId, notification, limit, hours): Promise<boolean> {
+      // A transaction-scoped advisory lock on (member, reason, topic) makes concurrent sends count one after another.
+      return await pool.begin(async (tx) => {
+        await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`${userId}/${notification.reason}/${notification.topic ?? ""}`}, 0))`;
+        const rows = await tx<{ id: string }[]>`
+          INSERT INTO app.notification (user_id, reason, topic, text, dedupe_key)
+          SELECT ${userId}::uuid, ${notification.reason}, ${notification.topic ?? null}, ${notification.text ?? null},
+                 ${notification.dedupeKey ?? null}
+           WHERE (SELECT count(*) FROM app.notification
+                   WHERE user_id = ${userId}::uuid AND reason = ${notification.reason}
+                     AND topic IS NOT DISTINCT FROM ${notification.topic ?? null}
+                     AND created_at > now() - make_interval(hours => ${hours}::int)) < ${limit}::int
+          ON CONFLICT (user_id, dedupe_key) DO NOTHING
+          RETURNING id
+        `;
+        return rows.length > 0;
+      });
     },
 
     /**

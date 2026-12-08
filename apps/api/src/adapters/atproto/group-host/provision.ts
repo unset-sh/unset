@@ -21,6 +21,7 @@ import type { FoundFailure, FoundOutcome, NewCommunity } from "../../../modules/
 import type { PdsResult } from "../pds/pds-call.ts";
 import type { PdsCall } from "../pds/repo-record.ts";
 import type { Fetch } from "../../egress/index.ts";
+import type { Logger } from "../../../shared/log/index.ts";
 import { boundAtprotoFetch } from "../bounded-fetch.ts";
 import type { ServiceIdentity } from "../service-identity.ts";
 
@@ -77,6 +78,7 @@ export type GroupFoundingOptions = {
   readonly saveGrant: (member: Did, group: Did, session: Session) => Promise<void>;
   /** The egress guard's libraryFetch. */
   readonly fetch: Fetch;
+  readonly log: Logger;
 };
 
 const pdsFailure = (result: Exclude<PdsResult<unknown>, { kind: "ok" }>): FoundFailure => {
@@ -97,10 +99,15 @@ async function errorName(response: Response): Promise<string | undefined> {
   return typeof body.error === "string" ? body.error : undefined;
 }
 
+/** A fetch that never got an answer: the host is down or slow, not wrong. */
+const unreachable = (error: unknown): boolean =>
+  error instanceof Error &&
+  (error.name === "TimeoutError" || error.name === "AbortError" || error.name === "TypeError");
+
 const LABEL = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 
 export function createGroupFounding(options: GroupFoundingOptions) {
-  const { client, identity } = options;
+  const { client, identity, log } = options;
   const hostFetch = boundAtprotoFetch(options.fetch);
   const keyset = client.keyset;
   const kid = keyset && [...keyset.list({ usage: "sign", alg: "ES256" })].find((key) => key.kid)?.kid;
@@ -182,21 +189,39 @@ export function createGroupFounding(options: GroupFoundingOptions) {
     const refused = await redeem(redeemAuth.value, member).catch((): FoundFailure => "host_unreachable");
     if (refused !== undefined) return { ok: false, failure: refused };
 
-    const made = await provision(provisionAuth.value, {
-      handle,
-      displayName: community.displayName,
-      ...(community.description === undefined ? {} : { description: community.description }),
-      scope: options.scope,
-    }).catch(() => undefined);
-    if (made === undefined) return { ok: false, failure: "host_unreachable" };
+    let made: Awaited<ReturnType<typeof provision>>;
+    try {
+      made = await provision(provisionAuth.value, {
+        handle,
+        displayName: community.displayName,
+        ...(community.description === undefined ? {} : { description: community.description }),
+        scope: options.scope,
+      });
+    } catch (error) {
+      log.warn("community.found_failed", { phase: "provision", kind: error instanceof Error ? error.name : "unknown" });
+      return { ok: false, failure: unreachable(error) ? "host_unreachable" : "failed" };
+    }
     if (made instanceof Response) {
       const name = await errorName(made);
       if (name === "HandleTaken") return { ok: false, failure: "handle_taken" };
       if (name === "NotAllowed") return { ok: false, failure: "not_allowed" };
-      return { ok: false, failure: made.status >= 500 ? "host_unreachable" : "invalid" };
+      log.warn("community.found_failed", {
+        phase: "provision",
+        status: made.status,
+        ...(name ? { reason: name } : {}),
+      });
+      return { ok: false, failure: made.status >= 500 ? "host_unreachable" : "failed" };
     }
+    // The group now exists with the member as its founder, so only unset's grant on it can still be lost: one more try,
+    // then the member is told it exists.
     const group = made.tokenSet.sub as Did;
-    await options.saveGrant(member, group, made);
+    const save = () => options.saveGrant(member, group, made);
+    try {
+      await save().catch(save);
+    } catch (error) {
+      log.error("community.found_failed", { phase: "grant", kind: error instanceof Error ? error.name : "unknown" });
+      return { ok: false, failure: "incomplete" };
+    }
     return { ok: true, did: group, handle };
   };
 }
