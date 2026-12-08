@@ -1326,6 +1326,8 @@ services:
       - PG_SSLMODE=disable
       - PG_USER=backend
       - PICTURE_PROXY_KEY_FILE=/run/secrets/picture_proxy_key
+      - PLUGIN_DATA_ACCESS_KEY_FILE=/run/secrets/plugin_data_api_access_key
+      - PLUGIN_DATA_SECRET_KEY_FILE=/run/secrets/plugin_data_api_secret_key
       - PLUGIN_PACKAGES=efdcb513bb20c6fc7ca02cef410217cb5d47b68a042ab0b216261f1e8200d42e
       - PLUGIN_RUNNER_URL=http://plugin-runner:8080
       - PLUGIN_STORE_ACCESS_KEY_FILE=/run/secrets/plugin_packages_reader_access_key
@@ -1394,6 +1396,10 @@ services:
         target: /run/secrets/plugin_packages_reader_access_key
       - source: plugin_packages_reader_secret_key
         target: /run/secrets/plugin_packages_reader_secret_key
+      - source: plugin_data_api_access_key
+        target: /run/secrets/plugin_data_api_access_key
+      - source: plugin_data_api_secret_key
+        target: /run/secrets/plugin_data_api_secret_key
       - source: picture_proxy_key
         target: /run/secrets/picture_proxy_key
     security_opt:
