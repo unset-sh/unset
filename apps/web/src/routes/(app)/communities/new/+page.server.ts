@@ -6,6 +6,7 @@ import { services } from "#lib/server/compose.ts";
 import { refusalCode } from "#lib/server/route.ts";
 import type { Actions } from "./$types";
 
+const graphemes = (text: string): number => [...new Intl.Segmenter().segment(text)].length;
 const NAME = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 
 export const actions: Actions = {
@@ -21,10 +22,9 @@ export const actions: Actions = {
     const values = { name, displayName, description };
     if (!NAME.test(name))
       return fail(400, { values, error: "Use letters, numbers and hyphens for the address, up to 63." });
-    if (displayName === "" || [...displayName].length > 64)
+    if (displayName === "" || graphemes(displayName) > 64)
       return fail(400, { values, error: "Give it a name of up to 64 characters." });
-    if ([...description].length > 300)
-      return fail(400, { values, error: "Keep the description under 300 characters." });
+    if (graphemes(description) > 300) return fail(400, { values, error: "Keep the description under 300 characters." });
     const made = await services().accounts.foundCommunity(
       member.token,
       { name, displayName, ...(description === "" ? {} : { description }) },

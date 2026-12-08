@@ -206,6 +206,7 @@ const foundCommunity =
         scope: GROUP_SCOPE,
         saveGrant: (member, group, session) => groupGrants.forMember(member).set(group, savedSession(session)),
         fetch: libraryFetch(guard),
+        log,
       });
 const grant = createGrant({
   client,
