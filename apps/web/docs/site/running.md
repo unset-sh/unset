@@ -225,7 +225,7 @@ does not remove existing results.
 
 See [Adding public page metadata](seo.md) for the route and content requirements.
 
-`/health` answers 200 with the service and commit while the server runs, and 503 once it is draining. SIGTERM stops
+`/health` answers 200 with only `{"status":"ok"}` while the server runs, and 503 once it is draining. SIGTERM stops
 new connections, lets requests in flight finish within the grace period, and exits 0.
 
 ## Signing in

@@ -118,10 +118,10 @@ describe("hosts and headers", () => {
     expect((await call("/", { host: `${HOST}:8080` })).status).toBe(200);
   });
 
-  test("health_skips_the_host_check_and_says_only_service_and_commit", async () => {
+  test("health_skips_the_host_check_and_says_only_ok", async () => {
     const answer = await call("/health", { host: "anything.example" });
     expect(answer.status).toBe(200);
-    expect(JSON.parse(answer.body)).toEqual({ status: "ok", service: "web", commit: "c".repeat(40) });
+    expect(JSON.parse(answer.body)).toEqual({ status: "ok" });
     expect(answer.headers["cache-control"]).toBe("no-store");
   });
 
