@@ -282,9 +282,9 @@
     <Card.Header>
       <Card.Title><h2 id="chat-passkeys-title">Chat passkeys</h2></Card.Title>
       <Card.Description>
-        A chat passkey opens your messages{chatSite === null ? "" : ` on ${chatSite}`} with your fingerprint, face or device PIN.
-        Messages live on their own site, so they need their own passkeys, apart from the ones above; your password
-        manager lists them under that site. Your recovery key is the backup.
+        A chat passkey opens your messages{chatSite === null ? "" : ` on ${chatSite}`} with your fingerprint, face or device
+        PIN. Messages live on their own site, so they need their own passkeys, apart from the ones above; your password manager
+        lists them under that site. Your recovery key is the backup.
       </Card.Description>
     </Card.Header>
     <Card.Content>
@@ -352,7 +352,10 @@
   <Card.Root class="w-full" role="region" aria-labelledby="recovery-title">
     <Card.Header>
       <Card.Title><h2 id="recovery-title">Chat recovery</h2></Card.Title>
-      <Card.Description>Your recovery key opens your messages if you lose your devices and chat passkeys. Keep it written down or in a password manager.</Card.Description>
+      <Card.Description
+        >Your recovery key opens your messages if you lose your devices and chat passkeys. Keep it written down or in a
+        password manager.</Card.Description
+      >
     </Card.Header>
     <Card.Content class="flex flex-col gap-6">
       <div class="flex flex-col items-start gap-3">

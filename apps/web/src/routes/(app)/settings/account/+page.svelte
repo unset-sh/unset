@@ -88,7 +88,9 @@
 <Card.Root>
   <Card.Header>
     <Card.Title><h2>Your account</h2></Card.Title>
-    <Card.Description>Your handle is set by the company that holds your account (your account provider), so it cannot be changed here.</Card.Description>
+    <Card.Description
+      >Your handle is set by the company that holds your account (your account provider), so it cannot be changed here.</Card.Description
+    >
   </Card.Header>
   <Card.Content>
     {#if data.account !== null}
@@ -109,7 +111,9 @@
           <dt class={term}>Account ID (DID)</dt>
           <dd class="m-0 min-w-0">
             <code class="font-mono text-sm break-all">{data.account.did}</code>
-            <p class="m-0 mt-1 text-sm text-muted-foreground">Your permanent ID. It stays the same if your handle changes.</p>
+            <p class="m-0 mt-1 text-sm text-muted-foreground">
+              Your permanent ID. It stays the same if your handle changes.
+            </p>
           </dd>
         </div>
       </dl>
@@ -199,8 +203,8 @@
           <div class="flex flex-col gap-1">
             <Label for="delete-records">Also delete what Unset saved in your account</Label>
             <p class="m-0 text-sm text-muted-foreground">
-              Your profile, pages, cards, pictures, follows and friends, public and private. Your main account
-              and what other apps saved stay.
+              Your profile, pages, cards, pictures, follows and friends, public and private. Your main account and what
+              other apps saved stay.
             </p>
           </div>
         </div>

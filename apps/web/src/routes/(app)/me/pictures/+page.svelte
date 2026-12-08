@@ -114,8 +114,8 @@
   <header class="flex flex-col gap-1">
     <h1 class="text-2xl font-semibold">Your pictures</h1>
     <p class="text-muted-foreground">
-      Every picture you added to Unset, saved in your own account, not on our servers. A picture stays private until you put it on a card; then
-      it is seen by whoever can see that card.
+      Every picture you added to Unset, saved in your own account, not on our servers. A picture stays private until you
+      put it on a card; then it is seen by whoever can see that card.
     </p>
     <div class="mt-2 flex flex-wrap items-center gap-3">
       <input

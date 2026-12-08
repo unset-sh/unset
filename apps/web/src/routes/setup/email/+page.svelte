@@ -31,8 +31,8 @@
     : "Your account provider hasn't confirmed your email yet."}
 >
   <p class="m-0">
-    Your account provider{#if host !== null}, {host},{/if} holds your account and your password. Look for the confirmation message
-    it sent you, or open your account there to send a new one.
+    Your account provider{#if host !== null}, {host},{/if} holds your account and your password. Look for the confirmation
+    message it sent you, or open your account there to send a new one.
   </p>
   <p class="m-0 text-sm text-muted-foreground">When it's confirmed, come back here and choose Check again.</p>
   <p class="m-0 text-sm text-muted-foreground">Unset doesn't send this email and never sees your address.</p>

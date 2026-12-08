@@ -502,7 +502,8 @@
         </Feedback>
         <Button size="lg" variant="outline" onclick={copyKey}>{copied ? "Copied" : "Copy recovery key"}</Button>
         <p class="text-sm text-muted-foreground">
-          Keep this key private. You'll need it on a new device, or if you can't use a chat passkey. Without it, old messages stay locked.
+          Keep this key private. You'll need it on a new device, or if you can't use a chat passkey. Without it, old
+          messages stay locked.
         </p>
       </form>
       {#snippet actions()}
