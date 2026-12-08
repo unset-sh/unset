@@ -1,5 +1,6 @@
 // The backend process's composition root: load the configuration (refusing to start on a missing or invalid key),
 // build each dependency once, and hand them to the server. Nothing else constructs a dependency.
+import { loadServiceIdentity } from "./adapters/atproto/service-identity.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { CardRepo } from "./domains/profile/card-repo.ts";
 import { createGrant } from "./adapters/atproto/oauth/grant.ts";
@@ -183,6 +184,9 @@ const {
   oauthClientMetadata,
   pdsCall,
 } = await createAtprotoRuntime(config, pool, lockPool, log).catch(exitOnConfigError);
+const serviceIdentity = await loadServiceIdentity(config.WEB_ORIGIN, config.SERVICE_SIGNING_KEY).catch(
+  exitOnConfigError,
+);
 const grant = createGrant({
   client,
   dropTokenSet: (did) => sessionStore.del(did),
@@ -772,6 +776,7 @@ serve(
   {
     ready,
     oauthClientMetadata: () => oauthClientMetadata,
+    serviceDidDocument: () => serviceIdentity?.document(),
     signInServer: async (did) => (await sessionStore.get(did))?.tokenSet.iss ?? null,
     sessions: {
       ...sessions,

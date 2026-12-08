@@ -4,6 +4,18 @@ import type { EmailCheck } from "../../domains/identity/email.ts";
 import type { Did } from "../../domains/identity/index.ts";
 
 /** The public OAuth registration document. Only public ES256 coordinates can cross this boundary. */
+/** unset's did:web document: one `#atproto` Multikey. */
+export type ServiceDidDocument = {
+  readonly "@context": string[];
+  readonly id: string;
+  readonly verificationMethod: {
+    readonly id: string;
+    readonly type: "Multikey";
+    readonly controller: string;
+    readonly publicKeyMultibase: string;
+  }[];
+};
+
 export type OAuthClientMetadata = {
   readonly client_id: string;
   readonly application_type: "web" | "native";

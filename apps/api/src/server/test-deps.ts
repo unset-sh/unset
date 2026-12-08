@@ -206,6 +206,7 @@ export function testDeps(
   return {
     ready: async () => true,
     oauthClientMetadata: unused("oauthClientMetadata"),
+    serviceDidDocument: () => undefined,
     signInServer: unused("signInServer"),
     searchWeb: unused("searchWeb"),
     searchCapabilities: unused("searchCapabilities"),

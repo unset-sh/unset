@@ -191,6 +191,12 @@ export const backendConfig = defineEntrypointConfig("backend", {
   WEB_ORIGIN: withRule(origin({ protocols: ["http:", "https:"] }), oauthHolds),
   /** Private ES256 JWKS, placed by the operator; only API reads it. The adapter validates every key before serving. */
   ATPROTO_OAUTH_KEYSET: withRule(optionalSecretFile({ minBytes: 64 }), oauthHolds),
+  /**
+   * unset's own #atproto key, secp256k1 as 64 hex characters (adapters/atproto/service-identity.ts): the key of
+   * did:web at WEB_ORIGIN's host, which signs the admissions a group host takes to let a member found a community.
+   * Unset, unset has no service identity and no one founds a community through it.
+   */
+  SERVICE_SIGNING_KEY: optionalSecretFile({ minBytes: 64 }),
   PLC_URL: url({ protocols: ["https:"], default: "https://plc.directory/" }),
   /**
    * Hostnames the egress guard lets resolve to private addresses: a PDS and PLC directory inside a dev stack

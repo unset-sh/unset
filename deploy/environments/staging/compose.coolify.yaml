@@ -229,6 +229,9 @@ secrets:
   seal_keyring:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/seal-keyring.json
     name: unset-staging_seal_keyring
+  service_signing_key:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/service-signing-key
+    name: unset-staging_service_signing_key
   synapse_database.yaml:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/synapse-database.yaml
     name: unset-staging_synapse_database.yaml
@@ -325,6 +328,7 @@ services:
       PLUGIN_STORE_URL: http://rustfs:9000
       SEAL_KEYRING_FILE: /run/secrets/seal_keyring
       SEARXNG_URL: http://searxng:8080
+      SERVICE_SIGNING_KEY_FILE: /run/secrets/service_signing_key
       UNSET_COMMIT: ${UNSET_COMMIT:?Set UNSET_COMMIT}
       UNSET_ENV: prod
       UNSET_SERVICE: backend
@@ -397,6 +401,8 @@ services:
         target: /run/secrets/plugin_data_api_secret_key
       - source: picture_proxy_key
         target: /run/secrets/picture_proxy_key
+      - source: service_signing_key
+        target: /run/secrets/service_signing_key
     security_opt:
       - no-new-privileges:true
     stop_grace_period: 30s
@@ -529,6 +535,7 @@ services:
       PLUGIN_STORE_URL: http://rustfs:9000
       SEAL_KEYRING_FILE: /run/secrets/seal_keyring
       SEARXNG_URL: http://searxng:8080
+      SERVICE_SIGNING_KEY_FILE: /run/secrets/service_signing_key
       UNSET_COMMIT: ${UNSET_COMMIT:?Set UNSET_COMMIT}
       UNSET_ENV: prod
       UNSET_SERVICE: backend
@@ -595,6 +602,8 @@ services:
         target: /run/secrets/plugin_data_api_secret_key
       - source: picture_proxy_key
         target: /run/secrets/picture_proxy_key
+      - source: service_signing_key
+        target: /run/secrets/service_signing_key
     security_opt:
       - no-new-privileges:true
     stop_grace_period: 30s
@@ -1407,6 +1416,7 @@ services:
       - PLUGIN_STORE_URL=http://rustfs:9000
       - SEAL_KEYRING_FILE=/run/secrets/seal_keyring
       - SEARXNG_URL=http://searxng:8080
+      - SERVICE_SIGNING_KEY_FILE=/run/secrets/service_signing_key
       - UNSET_COMMIT=${UNSET_COMMIT:?Set UNSET_COMMIT}
       - UNSET_ENV=prod
       - UNSET_SERVICE=plugin-worker
@@ -1474,6 +1484,8 @@ services:
         target: /run/secrets/plugin_data_api_secret_key
       - source: picture_proxy_key
         target: /run/secrets/picture_proxy_key
+      - source: service_signing_key
+        target: /run/secrets/service_signing_key
     security_opt:
       - no-new-privileges:true
     stop_grace_period: 30s

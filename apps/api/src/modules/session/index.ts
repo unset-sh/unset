@@ -18,11 +18,13 @@ import {
   EmailUnavailable,
   LegalAccepted,
   SignInServer,
+  NoServiceIdentity,
   NoSession,
   SessionId,
   SessionInfo,
   SessionList,
   SessionNotFound,
+  ServiceDidDocument,
   SessionToken,
   SignInBody,
   SignInStarted,
@@ -32,12 +34,19 @@ import {
 } from "./model.ts";
 import { unreachable } from "../../shared/unreachable.ts";
 import type { Did } from "../../domains/identity/index.ts";
-import type { OAuthClientMetadata, SessionSummary, SessionsPort } from "./contracts.ts";
+import type {
+  OAuthClientMetadata,
+  ServiceDidDocument as DidDocument,
+  SessionSummary,
+  SessionsPort,
+} from "./contracts.ts";
 
 export type SessionDeps = {
   readonly sessions: SessionsPort;
   readonly authorizer: Authorizer;
   readonly oauthClientMetadata: () => OAuthClientMetadata;
+  /** unset's did:web document, or undefined where it has no service identity. */
+  readonly serviceDidDocument: () => DidDocument | undefined;
   /** The OAuth issuer that signed the member in (their sign-in server), from their saved token set; null if none. */
   readonly signInServer: (did: Did) => Promise<string | null>;
 };
@@ -48,7 +57,13 @@ const body = (s: SessionSummary) => ({
   lastActiveAt: s.lastActiveAt.toISOString(),
 });
 
-export function sessionRoutes({ sessions, authorizer, oauthClientMetadata, signInServer }: SessionDeps) {
+export function sessionRoutes({
+  sessions,
+  authorizer,
+  oauthClientMetadata,
+  serviceDidDocument,
+  signInServer,
+}: SessionDeps) {
   /** The caller's session, once the authorizer lets them manage their account's security; else why not. */
 
   return new Elysia({ name: "session" })
@@ -66,6 +81,21 @@ export function sessionRoutes({ sessions, authorizer, oauthClientMetadata, signI
         },
       },
       () => oauthClientMetadata(),
+    )
+    .get(
+      "/auth/service-did-document",
+      {
+        public: true,
+        response: { 200: ServiceDidDocument, 403: UNTRUSTED_ORIGIN, 404: NoServiceIdentity, ...ALWAYS },
+        detail: {
+          summary: "unset's own did:web document",
+          description:
+            "Web publishes this document at /.well-known/did.json. Its #atproto key signs service auth in unset's " +
+            "name, such as the admissions a group host takes to let a member found a community.",
+          tags: ["auth"],
+        },
+      },
+      ({ status }) => serviceDidDocument() ?? status(404, problem(404, "not_found")),
     )
     .post(
       "/auth/sign-in/atproto",

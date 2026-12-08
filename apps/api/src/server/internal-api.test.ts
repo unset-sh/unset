@@ -54,6 +54,28 @@ describe("OAuth client discovery", () => {
     expect(await response.json()).toEqual(metadata);
   });
 
+  test("service_did_document_is_public_and_absent_without_a_key", async () => {
+    const document = {
+      "@context": ["https://www.w3.org/ns/did/v1", "https://w3id.org/security/multikey/v1"],
+      id: "did:web:unset.test",
+      verificationMethod: [
+        {
+          id: "did:web:unset.test#atproto",
+          type: "Multikey" as const,
+          controller: "did:web:unset.test",
+          publicKeyMultibase: "zQ3shokFTS3brHcDQrn82RUDfCZESWL1ZdCEJwekUDPQiYBme",
+        },
+      ],
+    };
+    const served = await get(
+      internalApi(testDeps({ serviceDidDocument: () => document })),
+      "/auth/service-did-document",
+    );
+    expect(served.status).toBe(200);
+    expect(await served.json()).toEqual(document);
+    expect((await get(internalApi(testDeps()), "/auth/service-did-document")).status).toBe(404);
+  });
+
   test("a response that breaks its schema is 500 failed and is logged without the value", async () => {
     const lines: string[] = [];
     const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "test", write: (l) => lines.push(l) });
