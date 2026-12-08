@@ -85,6 +85,17 @@ describe("search page load", () => {
     });
     searchWeb.mockResolvedValue({ ok: true, results: [result], partial: true });
   });
+  test("asks for preferences and capabilities together", async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const prefs = await searchPreferences();
+    searchPreferences.mockImplementationOnce(async () => (await held, prefs));
+    const loading = load(event("q=garden"));
+    await Promise.resolve();
+    expect(searchCapabilities).toHaveBeenCalled();
+    release();
+    await loading.catch(() => undefined);
+  });
   test("does not call search for anonymous, unsupported or empty requests", async () => {
     await load(event("q=garden", false));
     expect(searchCapabilities).not.toHaveBeenCalled();
@@ -208,7 +219,6 @@ describe("search page load", () => {
       searchReady: false,
       error: expect.stringContaining("settings could not be loaded"),
     });
-    expect(searchCapabilities).not.toHaveBeenCalled();
     expect(searchWeb).not.toHaveBeenCalled();
   });
   test("capability outage cannot submit unresolved defaults and recovery keeps saved Strict", async () => {
