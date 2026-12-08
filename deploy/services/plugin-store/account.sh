@@ -1,7 +1,8 @@
 #!/bin/sh
-# Makes the two RustFS keys to the plugin-packages bucket, each a service account of the root key with an inline
-# policy, as deploy/services/synapse/media-account.sh does: the API's `plugin-packages-reader` (reader-policy.json:
-# gets, nothing else) and the publisher's `plugin-packages-publisher` (publisher-policy.json: puts and gets). A key
+# Makes the plugins' RustFS keys, each a service account of the root key with an inline policy, as
+# deploy/services/synapse/media-account.sh does: the API's `plugin-packages-reader` (reader-policy.json: gets on
+# plugin-packages, nothing else), the publisher's `plugin-packages-publisher` (publisher-policy.json: puts and gets), and
+# the API's `plugin-data-api` (../plugin-data/api-policy.json: gets, puts and deletes on plugin-data, nothing else). A key
 # that exists keeps its secret and gets its policy file again. The root key reaches curl through a netrc file and the
 # new keys through stdin, never argv.
 set -eu
@@ -33,3 +34,5 @@ account plugin-packages-reader /run/secrets/plugin_packages_reader_access_key \
   /run/secrets/plugin_packages_reader_secret_key /etc/plugin-store/reader-policy.json
 account plugin-packages-publisher /run/secrets/plugin_packages_publisher_access_key \
   /run/secrets/plugin_packages_publisher_secret_key /etc/plugin-store/publisher-policy.json
+account plugin-data-api /run/secrets/plugin_data_api_access_key \
+  /run/secrets/plugin_data_api_secret_key /etc/plugin-data/api-policy.json
