@@ -94,7 +94,7 @@ describe("search page load", () => {
     await Promise.resolve();
     expect(searchCapabilities).toHaveBeenCalled();
     release();
-    await loading.catch(() => undefined);
+    await Promise.resolve(loading).catch(() => undefined);
   });
   test("does not call search for anonymous, unsupported or empty requests", async () => {
     await load(event("q=garden", false));
