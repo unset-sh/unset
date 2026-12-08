@@ -53,9 +53,11 @@ const store: InstallationStore = {
   get: async (did, plugin) => records.get(`${did}/${plugin}`) ?? null,
   save: async (did, plugin, state) => void records.set(`${did}/${plugin}`, state),
   remove: async (did, plugin) => void records.delete(`${did}/${plugin}`),
+  granting: async () => [],
 };
 let core: CoreOperations = {
   readProfile: async (_member, profile) => ({ did: profile }),
+  notify: async () => "sent",
 };
 
 const sha = (text: string) => new Bun.CryptoHasher("sha256").update(text).digest("hex");
@@ -85,7 +87,7 @@ const plugins = (timeoutMs = 10_000, authorizer = () => access.authorizer) =>
     projection: access.plugins,
     runner: createPluginRunner({ url: `http://127.0.0.1:${port}`, timeoutMs }),
     authorizer: authorizer(),
-    core: { readProfile: (m, p) => core.readProfile(m, p) },
+    core: { readProfile: (m, p) => core.readProfile(m, p), notify: async () => "sent" },
   }));
 
 const readProfile = (did?: string) => ({

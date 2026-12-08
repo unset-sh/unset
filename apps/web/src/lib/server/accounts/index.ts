@@ -166,11 +166,12 @@ export type ChatPasskey = {
  */
 export type PasskeyRegistration = { readonly options: Record<string, unknown>; readonly ceremony: string };
 
-/** One inbox entry, as the bell and the notifications page show it. No text the member typed. */
+/** One inbox entry, as the bell and the notifications page show it. No text the member typed; a plugin's notice has the plugin's. */
 export type NotificationEntry = {
   readonly id: string;
   readonly reason: string;
   readonly topic: string | null;
+  readonly text: string | null;
   readonly sentAt: string;
   readonly seen: boolean;
 };
@@ -298,6 +299,8 @@ export type PluginOutcome =
 export type Accounts = {
   /** The authoritative public OAuth registration document, already JSON; no browser credentials are sent. */
   oauthClientMetadata(deadline: AbortSignal): Promise<string>;
+  /** unset's did:web document, already JSON, or null where unset has no service identity. */
+  serviceDidDocument(deadline: AbortSignal): Promise<string | null>;
   /** The authorization server's URL for `handle`, bound to this browser's `nonce`. */
   startSignIn(handle: string, nonce: string, deadline: AbortSignal): Promise<{ ok: true; url: string } | Refusal>;
   /**

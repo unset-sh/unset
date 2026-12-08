@@ -40,8 +40,8 @@ test("leaves out a package whose manifest names a file it does not hold", async 
   expect(await createPluginCatalog(store, [id], log).list()).toEqual([]);
 });
 
-test("leaves out a package that asks for an operation this Core does not answer yet", async () => {
-  const asks = JSON.stringify({ ...JSON.parse(manifest), operations: ["sh.unset.plugin.notify"] });
+test("leaves out a package that asks for an operation this Core does not offer", async () => {
+  const asks = JSON.stringify({ ...JSON.parse(manifest), operations: ["sh.unset.plugin.calendar.read"] });
   files.set(sha(asks), asks);
   const id = index({
     "manifest.json": sha(asks),

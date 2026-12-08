@@ -38,6 +38,7 @@ function app(setup: { routeDecision?: Decision; projectionFails?: boolean; signe
       get: async (_did, plugin) => records.get(plugin) ?? null,
       save: async (_did, plugin, state) => void records.set(plugin, state),
       remove: async (_did, plugin) => void records.delete(plugin),
+      granting: async () => [],
     },
     projection: {
       project: async () => {
@@ -46,7 +47,7 @@ function app(setup: { routeDecision?: Decision; projectionFails?: boolean; signe
     },
     runner: { timeoutMs: 1_000, run: async (_plugin, _module, input) => ({ ok: true, value: { echoed: input } }) },
     authorizer: { may: async () => "allow", ready: async () => true },
-    core: { readProfile: async () => null },
+    core: { readProfile: async () => null, notify: async () => "sent" },
   });
   const api = internalApi(
     testDeps({

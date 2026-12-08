@@ -24,7 +24,7 @@ export type Resources = {
 };
 
 /** The Core operations a member can grant a plugin (domains/plugins names their versions). */
-export type PluginOperation = "profile_read" | "storage_read" | "storage_write";
+export type PluginOperation = "profile_read" | "storage_read" | "storage_write" | "notify" | "run_hourly";
 export type ResourceKind = keyof Resources;
 export type Resource<K extends ResourceKind = ResourceKind> = {
   readonly kind: K;

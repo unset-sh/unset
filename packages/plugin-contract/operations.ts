@@ -1,5 +1,6 @@
-// The Core operations a plugin may call: each is a lexicon (lexicons/sh/unset/plugin), never changed once released, with
-// the grant it needs from the member and the sentence the member is asked to agree to.
+// What a plugin may ask its member to grant: the Core operations it calls, and the events Core runs it for. Each is a
+// lexicon (lexicons/sh/unset/plugin), never changed once released, with the grant it needs from the member and the
+// sentence the member is asked to agree to.
 import { sh } from "@unset-sh/lexicons";
 
 const lex = sh.unset.plugin;
@@ -28,7 +29,17 @@ const OPERATIONS = {
     consent: "Send you notifications",
     input: lex.notify.$input.schema,
   },
+  [lex.event.hourly.$nsid]: {
+    grant: "run_hourly",
+    consent: "Run on its own about once an hour, while you're away",
+    input: lex.event.hourly.main,
+  },
 } as const;
+
+/** The events Core runs a plugin for; a plugin cannot call them. */
+const EVENTS = [lex.event.hourly.$nsid] as const;
+export type EventName = (typeof EVENTS)[number];
+export const isEvent = (name: unknown): name is EventName => EVENTS.some((event) => event === name);
 
 type Operations = typeof OPERATIONS;
 export type OperationName = keyof Operations;
@@ -47,6 +58,7 @@ export type OperationTypes = {
   };
   [lex.storage.write.$nsid]: { input: sh.unset.plugin.storage.write.$InputBody; output: undefined };
   [lex.notify.$nsid]: { input: sh.unset.plugin.notify.$InputBody; output: undefined };
+  [lex.event.hourly.$nsid]: { input: sh.unset.plugin.event.hourly.Main; output: never };
 };
 export type Input<O extends OperationName> = OperationTypes[O]["input"];
 export type Output<O extends OperationName> = OperationTypes[O]["output"];

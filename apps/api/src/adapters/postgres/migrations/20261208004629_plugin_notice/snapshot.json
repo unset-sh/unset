@@ -1,0 +1,102 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "e847166e-a3ea-4881-86ec-83fb123171a7",
+  "prevIds": [
+    "4f716cf2-b1bd-4e91-8e7f-d802d802aaf5"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "app",
+        "notification",
+        "text"
+      ],
+      "writes": [
+        "s|col|app.notification.text",
+        "n|col|app.notification.text",
+        "e|col|app.notification.text"
+      ],
+      "reads": [
+        "n|tbl|app.notification",
+        "n|sch|app"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": [
+        "table",
+        "app",
+        "notification"
+      ],
+      "writes": [
+        "s|ck|app.notification.notification_text",
+        "n|ck|app.notification.notification_text",
+        "e|ck|app.notification.notification_text",
+        "n|con|app.notification.notification_text"
+      ],
+      "reads": [
+        "n|tbl|app.notification",
+        "n|sch|app",
+        "n|col|app.notification.reason",
+        "n|col|app.notification.text"
+      ]
+    },
+    {
+      "statementType": "alter_check",
+      "statementTarget": [
+        "table",
+        "app",
+        "notification"
+      ],
+      "writes": [
+        "s|ck|app.notification.notification_reason"
+      ],
+      "reads": [
+        "n|tbl|app.notification",
+        "n|sch|app",
+        "n|col|app.notification.reason",
+        "e|col|app.notification.reason"
+      ],
+      "sqlHash": "508b4bdf91e2866e"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "notification",
+        "name": "text",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "notification",
+        "name": "notification_text",
+        "value": "(\"reason\" = 'plugin') = (\"text\" IS NOT NULL) AND (\"text\" IS NULL OR length(\"text\") BETWEEN 1 AND 1400)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"app\",\"notification\",\"notification_reason\"]",
+      "set": {
+        "value": "\"reason\" IN ('sign_in', 'follow_request', 'friend_request', 'follow_accepted', 'friend_accepted', 'follow_ended', 'friend_ended', 'follower_removed', 'chat_key_reset', 'chat_history_deleted', 'new_follower', 'plugin')"
+      }
+    }
+  ]
+}

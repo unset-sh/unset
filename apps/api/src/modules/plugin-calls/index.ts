@@ -16,7 +16,7 @@ const Result = t.Union([
   closed({ ok: t.Literal(true), value: t.Unknown() }),
   closed({
     ok: t.Literal(false),
-    error: t.UnionEnum(["undeclared", "invalid", "denied", "not_found", "too_large", "unavailable"]),
+    error: t.UnionEnum(["undeclared", "invalid", "denied", "not_found", "too_large", "rate_limited", "unavailable"]),
   }),
 ]);
 const BEARER = /^Bearer ([A-Za-z0-9_-]{43})$/;
