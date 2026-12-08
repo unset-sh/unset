@@ -29,6 +29,7 @@ import type {
   DoorPasskeysPort,
   SpaceCopyPort,
   TicketOutcome,
+  PartnerIdentity,
 } from "./contracts.ts";
 
 export function createChat(deps: {
@@ -54,7 +55,7 @@ export function createChat(deps: {
   /** The door's lookups and the viewers' live sessions they are checked against; absent where chat is not configured. */
   readonly doorAsk?: { readonly read: ReadDoorAsk; readonly liveSessions: LiveSessions };
   /** A member's public name; absent, no name is answered. */
-  readonly name?: (did: Did) => Promise<string | null>;
+  readonly name?: (did: Did) => Promise<PartnerIdentity | null>;
   /** Absent, no member has a chat passkey, and every ticket needs the step-up. */
   readonly doorPasskeys?: DoorPasskeyFlags;
   /** Absent, every member's setup is `not_started`. */

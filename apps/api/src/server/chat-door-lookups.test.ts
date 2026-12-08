@@ -71,7 +71,8 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
         }),
         liveSessions: async (did) => (did === VIEWER ? [{ id: VIEWER_SESSION, createdAt: SIGNED_IN }] : []),
       },
-      name: async (did) => (did === OTHER ? "Other Member" : null),
+      name: async (did) =>
+        did === OTHER ? { name: "Other Member", handle: "other.example.com", official: false } : null,
       doorPasskeys: { has: async (did) => flags.get(did) === true, set: async (did, has) => void flags.set(did, has) },
       setups: {
         read: async () => expect.unreachable(),
@@ -161,7 +162,10 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
       "names",
       await envelope({ cmd: "name", viewer: VIEWER, sessionRef: REF, localpart: LOCAL }),
     );
-    expect(name).toEqual({ status: 200, body: JSON.stringify({ name: "Other Member" }) });
+    expect(name).toEqual({
+      status: 200,
+      body: JSON.stringify({ name: "Other Member", handle: "other.example.com", official: false }),
+    });
     expect(asked).toEqual([]);
   });
 
@@ -185,7 +189,10 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
       "names",
       await envelope({ cmd: "name", viewer: VIEWER, sessionRef: REF, localpart: LOCAL }),
     );
-    expect(found).toEqual({ status: 200, body: JSON.stringify({ name: "Other Member" }) });
+    expect(found).toEqual({
+      status: 200,
+      body: JSON.stringify({ name: "Other Member", handle: "other.example.com", official: false }),
+    });
     const unknown = await post(
       "names",
       await envelope({ cmd: "name", viewer: VIEWER, sessionRef: REF, localpart: "f".repeat(24) }),

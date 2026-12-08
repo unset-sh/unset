@@ -174,7 +174,12 @@ export function createLookups(options: Caller): Lookups {
     const body = response?.status === 200 ? await json(response) : undefined;
     const value = body?.[field];
     if (typeof value !== "string") return "unavailable";
-    return body?.friend === true ? { value, friend: true } : { value };
+    return {
+      value,
+      ...(body?.friend === true ? { friend: true } : {}),
+      ...(typeof body?.handle === "string" ? { handle: body.handle } : {}),
+      ...(body?.official === true ? { official: true } : {}),
+    };
   };
   return {
     contact: (viewer, did) =>
