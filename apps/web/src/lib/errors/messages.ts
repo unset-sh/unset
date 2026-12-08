@@ -73,6 +73,10 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "graph.unavailable": "That could not be done right now. Try again.",
   "report.sign_in_again": "Your sign-in is from before reporting existed. Sign in again, then report.",
   "report.unavailable": "Your report could not be sent right now. Try again.",
+  "community.handle_taken": "That address is taken. Choose another.",
+  "community.not_allowed": "Communities can't be started from your account yet.",
+  "community.sign_in_again": "Your sign-in is from before communities existed. Sign in again, then start one.",
+  "community.unavailable": "Your community could not be started right now. Try again.",
   "security.sign_in_again":
     "To add a passkey, you need to have signed in recently: within 10 minutes for your first one, within a day for another. Sign out, sign in again, then add it.",
   "security.expired": "That took too long, or the page was used twice. Try again.",

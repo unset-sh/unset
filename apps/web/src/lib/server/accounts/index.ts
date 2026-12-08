@@ -436,6 +436,12 @@ export type Accounts = {
     token: string,
     deadline: AbortSignal,
   ): Promise<{ ok: true; blocked: readonly Person[]; muted: readonly Person[] } | Refusal>;
+  /** Founds a community with the member as its founder; `name` is its address's first label. */
+  foundCommunity(
+    token: string,
+    community: { readonly name: string; readonly displayName: string; readonly description?: string },
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; did: string; handle: string } | Refusal>;
   /** Reports `did` to unset's moderators. */
   report(
     token: string,

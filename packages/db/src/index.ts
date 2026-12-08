@@ -7,6 +7,7 @@ export {
   chatAccount,
   chatJti,
   erasedMember,
+  groupGrant,
   notification,
   notificationAccountSeen,
   notificationSessionSeen,

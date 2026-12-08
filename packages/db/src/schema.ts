@@ -41,6 +41,27 @@ export const oauthSession = app.table("oauth_session", {
 });
 
 /**
+ * unset's OAuth grant on a community (an Atmosphere Group) through one member, the token set
+ * @atproto/oauth-client keeps for it: the group host checks that member's roles at every use, so each member who
+ * approved unset holds their own. `key` is `<group DID> <member DID>`, the row the seal is bound to.
+ */
+export const groupGrant = app.table(
+  "group_grant",
+  {
+    key: text().primaryKey(),
+    groupDid: did("group_did").notNull(),
+    memberDid: did("member_did").notNull(),
+    sealed: sealed().notNull(),
+    clientKid: text("client_kid").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull(),
+  },
+  (table) => [
+    check("group_grant_key", sql`${table.key} = ${table.groupDid} || ' ' || ${table.memberDid}`),
+    index("group_grant_member").on(table.memberDid),
+  ],
+);
+
+/**
  * One inbox row. Keyed by Better Auth's user
  * id, which never leaves the API. There is no foreign key to `auth.user`: the `backend` role cannot see the `auth`
  * schema. A later member-erasure path has to delete these rows itself. No text a person typed is stored; a plugin's

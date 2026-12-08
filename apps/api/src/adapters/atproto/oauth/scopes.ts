@@ -98,6 +98,19 @@ export const ACCOUNT_EMAIL_SCOPE = "account:email";
  */
 export const REPORT_SCOPE = "rpc:com.atproto.moderation.createReport?aud=*";
 
+/**
+ * Founding a community (adapters/atproto/group-host/provision.ts): service auth from the member's PDS to the group host,
+ * for redeeming unset's admission and for provisionGroup. Asked for, not part of REQUIRED_GRANT: a member signed in
+ * before they were asked for gets `scope_missing` when they found one, until they sign in again.
+ */
+export const GROUP_FOUNDING_SCOPES = [
+  "rpc:org.atgrp.internal.redeemAdmission?aud=*",
+  "rpc:org.atgrp.internal.provisionGroup?aud=*",
+] as const;
+
+/** What unset asks for on a community it founds. The host takes only scopes this client's metadata declares. */
+export const GROUP_SCOPE = "atproto";
+
 /** What the client requests and declares in its metadata. */
 export const SCOPE = [
   "atproto",
@@ -110,6 +123,7 @@ export const SCOPE = [
   SPACES_SCOPE,
   ACCOUNT_EMAIL_SCOPE,
   REPORT_SCOPE,
+  ...GROUP_FOUNDING_SCOPES,
 ].join(" ");
 
 type Requirement = { readonly scope: string; readonly granted: (permissions: ScopePermissions) => boolean };

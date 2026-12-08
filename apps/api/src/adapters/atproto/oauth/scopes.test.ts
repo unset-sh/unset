@@ -10,6 +10,7 @@ import {
   GRAPH_DECLARATION_SCOPE,
   PICTURE_SCOPES,
   REPORT_SCOPE,
+  GROUP_FOUNDING_SCOPES,
   SCOPE,
   SPACES_SCOPE,
 } from "./scopes.ts";
@@ -142,7 +143,7 @@ describe("scopes", () => {
       "atproto repo:sh.unset.actor.profile repo:sh.unset.actor.page repo:sh.unset.card blob:image/png " +
         `blob:image/webp repo:sh.unset.embed.image blob:application/json ${GRAPH_DECLARATION_SCOPE} ` +
         `repo:sh.unset.graph.follow repo:sh.unset.graph.friend ${SPACES_SCOPE} ${ACCOUNT_EMAIL_SCOPE} ` +
-        REPORT_SCOPE,
+        `${REPORT_SCOPE} ${GROUP_FOUNDING_SCOPES.join(" ")}`,
     );
     expect(new ScopePermissions(SCOPE.split(" ")).allowsBlob({ mime: "application/json" })).toBe(true);
   });
@@ -177,6 +178,15 @@ describe("scopes", () => {
     const aud = "did:plc:4ngex5buz33z3wmgznkempms#atproto_labeler";
     expect(permissions.allowsRpc({ aud, lxm: "com.atproto.moderation.createReport" })).toBe(true);
     expect(permissions.allowsRpc({ aud, lxm: "tools.ozone.moderation.emitEvent" })).toBe(false);
+  });
+
+  test("the_founding_scopes_allow_service_auth_to_a_group_host_for_redeeming_and_provisioning_only", () => {
+    const permissions = new ScopePermissions(SCOPE.split(" "));
+    const aud = "did:web:groups.staging.unset.ac#atgrp";
+    expect(permissions.allowsRpc({ aud, lxm: "org.atgrp.internal.redeemAdmission" })).toBe(true);
+    expect(permissions.allowsRpc({ aud, lxm: "org.atgrp.internal.provisionGroup" })).toBe(true);
+    expect(permissions.allowsRpc({ aud, lxm: "org.atgrp.internal.deleteGroup" })).toBe(false);
+    expect(grantCovers(SCOPE.replace(` ${GROUP_FOUNDING_SCOPES.join(" ")}`, ""))).toEqual({ ok: true });
   });
 
   test("the_email_scope_reads_the_email_and_changes_nothing", () => {

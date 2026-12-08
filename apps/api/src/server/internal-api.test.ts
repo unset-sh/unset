@@ -580,6 +580,78 @@ describe("the caller's profile", () => {
   });
 });
 
+describe("founding a community", () => {
+  const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
+  const GROUP = parseDid("did:plc:cccccccccccccccccccccccc") as Did;
+  const signedIn = { current: async () => ({ did: ME, expiresAt: new Date() }) };
+  const allowed = { may: async () => "allow" as const };
+  const post = (app: ReturnType<typeof internalApi>, body: unknown) =>
+    app.handle(
+      new Request("http://backend/communities", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+    );
+
+  test("founds it for the caller and answers its DID and handle", async () => {
+    const asked: unknown[] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: allowed,
+        found: async (member, community) => {
+          asked.push([member, community]);
+          return { ok: true, did: GROUP, handle: "riders.c.unset.test" };
+        },
+      }),
+    );
+    const response = await post(app, { name: "riders", displayName: " Riders ", description: "  " });
+    expect(response.status).toBe(201);
+    expect(await response.json()).toEqual({ did: GROUP, handle: "riders.c.unset.test" });
+    expect(asked).toEqual([[ME, { name: "riders", displayName: "Riders" }]]);
+  });
+
+  test("a taken handle, a refused admission and an old grant each say so", async () => {
+    for (const [failure, status, code] of [
+      ["handle_taken", 409, "handle_taken"],
+      ["not_allowed", 403, "not_allowed"],
+      ["scope_missing", 403, "scope_missing"],
+      ["host_unreachable", 503, "host_unreachable"],
+    ] as const) {
+      const app = internalApi(
+        testDeps({ sessions: signedIn, authorizer: allowed, found: async () => ({ ok: false, failure }) }),
+      );
+      const response = await post(app, { name: "riders", displayName: "Riders" });
+      expect(response.status).toBe(status);
+      expect(((await problemOf(response)) as { code: string }).code).toBe(code);
+    }
+  });
+
+  test("without a group host nothing is founded", async () => {
+    const app = internalApi(testDeps({ sessions: signedIn, authorizer: allowed, found: undefined }));
+    const response = await post(app, { name: "riders", displayName: "Riders" });
+    expect(response.status).toBe(503);
+    expect(((await problemOf(response)) as { code: string }).code).toBe("communities_unavailable");
+  });
+
+  test("a name that is no DNS label never reaches the host", async () => {
+    const app = internalApi(testDeps({ sessions: signedIn, authorizer: allowed }));
+    for (const name of ["", "Riders", "-riders", "rid.ers"]) {
+      expect((await post(app, { name, displayName: "Riders" })).status).toBe(422);
+    }
+  });
+
+  test("a denied or unanswered check founds nothing", async () => {
+    for (const may of [async () => "deny" as const, async () => "unavailable" as const]) {
+      const app = internalApi(testDeps({ sessions: signedIn, authorizer: { may } }));
+      expect([403, 503]).toContain((await post(app, { name: "riders", displayName: "Riders" })).status);
+    }
+    const anonymous = internalApi(testDeps({ sessions: { current: async () => null } }));
+    expect((await post(anonymous, { name: "riders", displayName: "Riders" })).status).toBe(401);
+  });
+});
+
 describe("who sees the caller's profile", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
   const signedIn = { current: async () => ({ did: ME, expiresAt: new Date() }) };
@@ -1725,6 +1797,7 @@ describe("route access", () => {
     "PATCH /me/preferences": { friendRequests: "anyone" },
     "POST /me/inbox/answers": { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", kind: "follow", answer: "approved" },
     "POST /reports": { subject: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", reason: "spam" },
+    "POST /communities": { name: "riders", displayName: "Riders" },
     "PUT /me/discoverability": { searchEngines: true, aiSearch: false },
     "PUT /me/plugins/:name": { operations: [] },
     "POST /me/plugins/:name/invoke": { input: null },

@@ -1,4 +1,7 @@
 {
+  "app.group_grant.sealed": {
+    "rowKey": "key"
+  },
   "app.oauth_session.sealed": {
     "rowKey": "did"
   },

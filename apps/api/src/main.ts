@@ -1,6 +1,8 @@
 // The backend process's composition root: load the configuration (refusing to start on a missing or invalid key),
 // build each dependency once, and hand them to the server. Nothing else constructs a dependency.
-import { loadServiceIdentity } from "./adapters/atproto/service-identity.ts";
+import { loadServiceIdentity, serviceDid } from "./adapters/atproto/service-identity.ts";
+import { type SavedSession, savedSession } from "./adapters/atproto/oauth/oauth-client.ts";
+import { GROUP_SCOPE } from "./adapters/atproto/oauth/scopes.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { CardRepo } from "./domains/profile/card-repo.ts";
 import { createGrant } from "./adapters/atproto/oauth/grant.ts";
@@ -21,6 +23,8 @@ import {
   newRecordKey,
 } from "./adapters/atproto/pds/space-repo.ts";
 import { createAccountReports } from "./adapters/atproto/pds/report.ts";
+import { createGroupFounding } from "./adapters/atproto/group-host/provision.ts";
+import { createGroupGrantStores } from "./adapters/postgres/group-grants.ts";
 import { createSpaceReader } from "./adapters/atproto/space-reader.ts";
 import { createAudiencePages } from "./adapters/atproto/audience-pages.ts";
 import { createGraph, INBOX } from "./domains/graph/graph.ts";
@@ -172,6 +176,7 @@ const authDatabase = createAuthDatabase({
 });
 
 const {
+  sealer,
   guard,
   plcUrl,
   network,
@@ -186,6 +191,21 @@ const {
 const serviceIdentity = await loadServiceIdentity(config.WEB_ORIGIN, config.SERVICE_SIGNING_KEY).catch(
   exitOnConfigError,
 );
+const groupGrants = createGroupGrantStores<SavedSession>({ pool, sealer, log });
+const groupHostDid = config.GROUP_HOST_URL === undefined ? undefined : serviceDid(config.GROUP_HOST_URL);
+const foundCommunity =
+  config.GROUP_HOST_URL === undefined || groupHostDid === undefined || serviceIdentity === undefined
+    ? undefined
+    : createGroupFounding({
+        url: new URL(config.GROUP_HOST_URL),
+        did: groupHostDid,
+        identity: serviceIdentity,
+        client,
+        pdsCall,
+        scope: GROUP_SCOPE,
+        saveGrant: (member, group, session) => groupGrants.forMember(member).set(group, savedSession(session)),
+        fetch: libraryFetch(guard),
+      });
 const grant = createGrant({
   client,
   dropTokenSet: (did) => sessionStore.del(did),
@@ -868,6 +888,7 @@ serve(
       config.MODERATION_SERVICE_DID === undefined
         ? undefined
         : createAccountReports(pdsCall, config.MODERATION_SERVICE_DID as Did, log),
+    found: foundCommunity,
     chat,
     plugins,
     authorizer,
