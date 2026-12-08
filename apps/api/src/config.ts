@@ -256,6 +256,11 @@ export const backendConfig = defineEntrypointConfig("backend", {
   /** Our SearXNG (deploy/services/searxng), inside the stack. Unset, web search answers `search_unavailable`. */
   SEARXNG_URL: optionalUrl({ protocols: ["http:", "https:"] }),
   /**
+   * Unset's own accounts, by DID: they carry the official badge and may use the reserved names
+   * (domains/identity/reserved-names.ts). Empty, no account is official.
+   */
+  OFFICIAL_ACCOUNTS: list(str({ pattern: /^did:(?:plc:[a-z2-7]{24}|web:[a-z0-9.-]+)$/ }), { default: [] }),
+  /**
    * The moderation service members' reports go to (Ozone's DID, the local OZONE_SERVER_DID). Unset, reporting answers
    * `reports_unavailable`.
    */

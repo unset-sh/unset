@@ -10,6 +10,7 @@ const COMMUNITY = {
   forbidden: "profile.forbidden",
   not_allowed: "community.not_allowed",
   handle_taken: "community.handle_taken",
+  name_reserved: "community.name_reserved",
   invalid_request: "community.unavailable",
   failed: "community.unavailable",
   incomplete: "community.incomplete",

@@ -17,6 +17,7 @@ import {
 } from "./model.ts";
 import {
   isSearchEngineSelection,
+  MAX_PEOPLE_PAGE,
   type PeopleSearchPort,
   type PictureLinkPort,
   type SearchCapabilitiesPort,
@@ -186,11 +187,10 @@ export function searchRoutes({
     .get(
       "/search/people",
       {
-        caller: true,
+        public: true,
         query: PeopleQuery,
         response: {
           200: PeopleResults,
-          401: SearchRefused[401],
           403: SearchRefused[403],
           503: SearchRefused[503],
           ...ALWAYS,
@@ -201,21 +201,28 @@ export function searchRoutes({
             "Up to 24 members whose handle or display name holds `q`, handle prefixes first; without `q`, the " +
             "latest profile edits. Every active member with an unset profile, whatever their page's audience: only " +
             "the public name, description and avatar are shown. Drawn from the AppView's index of public records, " +
-            "so a profile not indexed yet is missing. `avatar` is the chosen picture's CID. " +
-            "People the caller blocked or muted are left out. `search_unavailable` when the index, or the caller's " +
-            "blocks and mutes, cannot be read.",
+            "so a profile not indexed yet is missing. `avatar` is the chosen picture's CID. Public: a signed-out " +
+            "visitor may browse it. For a signed-in caller, people they blocked or muted are left out. `cursor` " +
+            "names the next page while there is one (at most 50). `search_unavailable` when the index, or the " +
+            "caller's blocks and mutes, cannot be read.",
           tags: ["search"],
         },
       },
-      async ({ session, query, status }) => {
-        const hidden = await graph.hidden(session.did);
-        // Fails closed: without the caller's blocks, a blocked account could be shown.
-        if (!hidden.ok) return status(503, problem(503, "search_unavailable"));
-        const people = await searchPeople(query.q ?? null, [...hidden.value.blocked, ...hidden.value.muted]).catch(
-          () => null,
-        );
-        if (people === null) return status(503, problem(503, "search_unavailable"));
-        return { data: people.map((person) => ({ ...person })) };
+      async ({ request, query, status }) => {
+        const viewer = await sessions.current(request.headers);
+        let excluded: string[] = [];
+        if (viewer !== null) {
+          const hidden = await graph.hidden(viewer.did);
+          // Fails closed: without the caller's blocks, a blocked account could be shown.
+          if (!hidden.ok) return status(503, problem(503, "search_unavailable"));
+          excluded = [...hidden.value.blocked, ...hidden.value.muted];
+        }
+        const page = Number(query.cursor ?? "1");
+        if (page > MAX_PEOPLE_PAGE) return { data: [] };
+        const found = await searchPeople(query.q ?? null, excluded, page).catch(() => null);
+        if (found === null) return status(503, problem(503, "search_unavailable"));
+        const next = found.more && page < MAX_PEOPLE_PAGE ? { cursor: String(page + 1) } : {};
+        return { data: found.people.map((person) => ({ ...person })), ...next };
       },
     );
 }
