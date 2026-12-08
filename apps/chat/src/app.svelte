@@ -266,6 +266,7 @@
       {dock}
       {box}
       blocks={webOrigin === null ? null : `${webOrigin}/settings/blocked`}
+      history={webOrigin === null ? null : `${webOrigin}/settings/security#recovery-title`}
       bind:menu={menuOpen}
     />
     {#if !dock}
