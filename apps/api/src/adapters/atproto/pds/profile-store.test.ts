@@ -111,6 +111,7 @@ function world(options: { restore?: () => never; answer?: (path: string) => Resp
     store: createProfileStore(pdsCall),
     handleOf: async () => options.handle,
     now: () => NOW,
+    official: () => false,
     avatar: { draw: async () => PNGS, upload: createPictureUpload(pdsCall), skipped: (reason) => skipped.push(reason) },
     // The one draft there is: a WebP whose only byte uploads as BLOB_CIDS[4].
     pictures: {

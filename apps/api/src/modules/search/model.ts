@@ -86,8 +86,11 @@ export const SearchRefused = {
   503: Problem(503, ["search_unavailable"]),
 } as const;
 
-/** No `q` lists the latest profile edits. */
-export const PeopleQuery = t.Object({ q: t.Optional(t.String({ minLength: 1, maxLength: MAX_QUERY })) });
+/** No `q` lists the latest profile edits. `cursor` is the page to read, as the previous answer named it. */
+export const PeopleQuery = t.Object({
+  q: t.Optional(t.String({ minLength: 1, maxLength: MAX_QUERY })),
+  cursor: t.Optional(t.String({ pattern: "^[1-9][0-9]?$" })),
+});
 
 export const PersonResult = closed({
   did: t.String({ minLength: 1, maxLength: 2048 }),
@@ -97,4 +100,7 @@ export const PersonResult = closed({
   avatar: t.Optional(t.String({ maxLength: 256 })),
 });
 
-export const PeopleResults = closed({ data: t.Array(PersonResult, { maxItems: MAX_PEOPLE }) });
+export const PeopleResults = closed({
+  data: t.Array(PersonResult, { maxItems: MAX_PEOPLE }),
+  cursor: t.Optional(t.String({ pattern: "^[1-9][0-9]?$" })),
+});

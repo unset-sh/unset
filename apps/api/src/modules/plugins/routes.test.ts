@@ -26,8 +26,13 @@ const UI = "<p>hello</p>";
 const UI_HASH = new Bun.CryptoHasher("sha256").update(UI).digest("hex");
 const BACKEND_HASH = "b".repeat(64);
 
-function app(setup: { routeDecision?: Decision; projectionFails?: boolean; signedIn?: boolean } = {}) {
+type Gate = "no_session" | "sign_in_again" | "passkey_required" | null;
+
+function app(
+  setup: { routeDecision?: Decision; projectionFails?: boolean; signedIn?: boolean; gate?: () => Gate } = {},
+) {
   const records = new Map<string, InstallationState>();
+  let gated = 0;
   const plugins = createPlugins({
     catalog: { list: async () => [{ package: "0".repeat(64), manifest: HELLO, backend: BACKEND_HASH, ui: UI_HASH }] },
     packages: {
@@ -53,6 +58,12 @@ function app(setup: { routeDecision?: Decision; projectionFails?: boolean; signe
     testDeps({
       sessions: { current: async () => (setup.signedIn === false ? null : { did: ME, expiresAt: new Date() }) },
       authorizer: { may: async () => setup.routeDecision ?? "allow" },
+      passkeys: {
+        gate: async () => {
+          gated += 1;
+          return setup.gate?.() ?? null;
+        },
+      },
       plugins,
     }),
   );
@@ -63,7 +74,7 @@ function app(setup: { routeDecision?: Decision; projectionFails?: boolean; signe
         ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
       }),
     );
-  return { call, records };
+  return { call, records, gated: () => gated };
 }
 
 describe("/me/plugins", () => {
@@ -113,5 +124,31 @@ describe("/me/plugins", () => {
     );
     expect((await app({ routeDecision: "unavailable" }).call("GET", "/me/plugins")).status).toBe(503);
     expect((await app().call("PUT", "/me/plugins/Bad!", { operations: [] })).status).toBe(422);
+  });
+
+  test("installing or granting more needs a fresh confirmation, revoking does not", async () => {
+    const READ = "sh.unset.plugin.profile.read";
+    let answer: Gate = "passkey_required";
+    const { call, records, gated } = app({ gate: () => answer });
+    const refused = await call("PUT", "/me/plugins/hello", { operations: [READ] });
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toMatchObject({ code: "passkey_required" });
+    expect(records.size).toBe(0);
+    answer = "sign_in_again";
+    expect(await (await call("PUT", "/me/plugins/hello", { operations: [] })).json()).toMatchObject({
+      code: "sign_in_again",
+    });
+    answer = "no_session";
+    expect((await call("PUT", "/me/plugins/hello", { operations: [READ] })).status).toBe(401);
+    answer = null;
+    expect((await call("PUT", "/me/plugins/hello", { operations: [READ] })).status).toBe(204);
+    answer = "passkey_required";
+    const before = gated();
+    expect((await call("PUT", "/me/plugins/hello", { operations: [READ] })).status).toBe(204);
+    expect((await call("PUT", "/me/plugins/hello", { operations: [] })).status).toBe(204);
+    expect(gated()).toBe(before);
+    expect(records.get("hello")).toEqual({ enabled: true, operations: [] });
+    expect((await call("PUT", "/me/plugins/hello", { operations: [READ] })).status).toBe(403);
+    expect(records.get("hello")).toEqual({ enabled: true, operations: [] });
   });
 });
