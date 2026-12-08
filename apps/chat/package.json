@@ -12,9 +12,9 @@
     "dev": "vite",
     "build": "vite build",
     "typecheck": "svelte-check --tsgo --tsconfig ./tsconfig.json --threshold warning --fail-on-warnings",
-    "lint": "bun --bun depcruise --config .dependency-cruiser.cjs src scripts",
+    "boundaries": "bun --bun depcruise --config .dependency-cruiser.cjs src scripts",
     "test": "bun test src scripts",
-    "check": "bun run typecheck && bun run lint && bun run test && bun run build"
+    "check": "bun run typecheck && bun run boundaries && bun run test && bun run build"
   },
   "dependencies": {
     "@matrix-org/matrix-sdk-crypto-wasm": "18.9.2",

@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { Did } from "../../domains/identity/index.ts";
-import type { PublicCard } from "../../domains/profile/public-page.ts";
+import { showsImage, type PublicCard } from "../../domains/profile/public-page.ts";
 import type { Visibility } from "../../domains/profile/visibility.ts";
-import { createVisibleCards, showsImage, type VisibleCardsDeps } from "./visible-cards.ts";
+import { createVisibleCards, type VisibleCardsDeps } from "./visible-cards.ts";
 
 const OWNER = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const VIEWER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;

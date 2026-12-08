@@ -34,7 +34,8 @@ operation's design even when its model lives in another package.
   `service.ts` framework-free operations when needed. Separate module contracts live in `contracts.ts`,
   including associated literal values and limits. Chat and notifications have `service.ts` implementations;
   notifications keeps its contracts beside its operations. Product rules belong in `src/domains/`; SDKs in
-  `src/adapters/`. `src/main.ts` wires dependencies.
+  `src/adapters/`. `src/main.ts` wires dependencies. One module reaches another only through that module's
+  `contracts.ts` (`bun run boundaries` refuses anything else); HTTP schemas two modules share live in `src/server/`.
 - Each route group accepts its ports and returns one specific `new Elysia({ name })` chain. Avoid generic
   factories that widen Eden types. `src/server/internal-api.ts` mounts groups/hooks. Each group `.use()`s the
   `authz` plugin (`src/server/authz.ts`), and every route declares one of its macros: `public: true`,

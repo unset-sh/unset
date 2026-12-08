@@ -6,13 +6,12 @@ import { Elysia, t } from "elysia";
 import { authz } from "../../server/authz.ts";
 import type { Authorizer } from "../../domains/authz/index.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
-import type { Pixels } from "../../domains/image/image.ts";
+import { showsImage } from "../../domains/profile/public-page.ts";
 import type { ImageUploads } from "../../domains/image/upload.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
-import type { GraphPort } from "../graph/contracts.ts";
-import type { AudiencePagesPort, PrivatePagesPort, PublicProfilesPort } from "../profile/contracts.ts";
-import { createVisibleCards, showsImage } from "../profile/visible-cards.ts";
+import type { LibraryImagesPort, PrivateImagesPort } from "./contracts.ts";
+import type { PublicProfilesPort, VisibleCardsPort } from "../profile/contracts.ts";
 import type { SessionsPort } from "../session/contracts.ts";
 import {
   AvatarParams,
@@ -25,43 +24,14 @@ import {
   UploadRefused,
 } from "./model.ts";
 
-/** A library image's file, read from its owner's PDS (adapters/atproto/public-image.ts). */
-export type LibraryImagesPort = {
-  read(
-    did: string,
-    rkey: string,
-    cid: string,
-  ): Promise<
-    /** `pixels`: the record's size, given for a library image (not the avatar). */
-    | { readonly ok: true; readonly bytes: Uint8Array; readonly pixels?: Pixels }
-    | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "failed" }
-  >;
-  /** The picture `did` chose as their avatar, and only when its blob CID is `cid` if one is given. */
-  readAvatar(did: string, cid: string | undefined): ReturnType<LibraryImagesPort["read"]>;
-};
-
-/** A private card's picture, in the owner's personal space, read with the owner's grant. */
-export type PrivateImagesPort = {
-  read(
-    did: Did,
-    rkey: string,
-    cid: string,
-  ): Promise<
-    | { readonly ok: true; readonly bytes: Uint8Array; readonly pixels?: Pixels }
-    | { readonly ok: false; readonly reason: "not_found" }
-  >;
-};
-
 export type ImageDeps = {
   readonly sessions: Pick<SessionsPort, "current">;
   readonly images: ImageUploads;
   readonly libraryImages: LibraryImagesPort;
   readonly privateImages: PrivateImagesPort;
   readonly authorizer: Authorizer;
-  readonly graph: Pick<GraphPort, "safety" | "side" | "sync">;
   readonly publicProfiles: PublicProfilesPort;
-  readonly privatePages: PrivatePagesPort;
-  readonly audiencePages: AudiencePagesPort;
+  readonly visibleCards: VisibleCardsPort;
 };
 
 export function imageRoutes({
@@ -70,18 +40,15 @@ export function imageRoutes({
   libraryImages,
   privateImages,
   authorizer,
-  graph,
   publicProfiles,
-  privatePages,
-  audiencePages,
+  visibleCards,
 }: ImageDeps) {
-  const visible = createVisibleCards({ privatePages, authorizer, audiencePages, graph });
   /** Whether `viewer` is shown a card of `owner`'s that names this version of the picture. */
   const embedSeen = async (viewer: Did, owner: Did, rkey: string, cid: string) => {
     if (viewer === owner) return true;
     const page = await publicProfiles.read(owner);
     if (!page.ok) return false;
-    const seen = await visible.seen(viewer, owner, page);
+    const seen = await visibleCards.seen(viewer, owner, page);
     return seen.ok && showsImage(seen.cards, owner, rkey, cid);
   };
   // One conversion per member at a time in this process, so one account cannot take several of the worker's slots.

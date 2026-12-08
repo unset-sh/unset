@@ -34,6 +34,8 @@ describe("dependency-cruiser rules", () => {
     expect(found.get("src/adapters/demo/files.ts")).toContain("bun-home");
     // Not listed by the server, so Bun's isolated install cannot resolve it either; listed, its home rule refuses it.
     expect(found.get("src/adapters/openfga/client.ts")?.some((rule) => /openfga|unresolvable/.test(rule))).toBe(true);
+    expect(found.get("src/modules/other/index.ts")).toContain("modules-meet-through-contracts");
+    expect(found.get("src/modules/demo/uses-other.ts")).toBeUndefined();
     expect(found.get("src/modules/demo/model.ts")).toBeUndefined();
   });
 });
