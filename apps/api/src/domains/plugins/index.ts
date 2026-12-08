@@ -15,6 +15,7 @@ const SERVED = [
   "sh.unset.plugin.profile.read",
   "sh.unset.plugin.storage.read",
   "sh.unset.plugin.storage.write",
+  "sh.unset.plugin.notify",
 ] as const satisfies readonly OperationName[];
 export type ServedOperation = (typeof SERVED)[number];
 export const isServed = (operation: unknown): operation is ServedOperation =>
@@ -143,7 +144,15 @@ export type CoreOperations = {
     member: Did,
     profile: Did,
   ): Promise<{ readonly did: Did; readonly displayName?: string; readonly handle?: string } | null>;
+  /**
+   * As sh.unset.plugin.notify sends it: `text` in the member's inbox under the plugin's `title`, unless they were sent
+   * NOTICES_PER_HOUR from that title in the last hour; `no_inbox` when the member has no account here.
+   */
+  notify(member: Did, title: string, text: string): Promise<"sent" | "rate_limited" | "no_inbox">;
 };
+
+/** Notices one plugin may send one member in an hour; past it, notify answers `rate_limited`. */
+export const NOTICES_PER_HOUR = 10;
 
 /**
  * The values one plugin stored for one member (adapters/plugin-data), as one object of key to value, stored and
@@ -260,6 +269,16 @@ export const broker =
         const written = await data.write(member, manifest.name, body.key, body.value as object).catch(() => null);
         if (written === null) return { ok: false, error: "unavailable" };
         return written === "too_large" ? { ok: false, error: "too_large" } : { ok: true, value: undefined };
+      }
+      case "sh.unset.plugin.notify": {
+        const body = parseInput(operation, input);
+        if (body === null) return { ok: false, error: "invalid" };
+        const decision = await granted;
+        if (decision !== "allow") return refusal(decision);
+        const sent = await core.notify(member, manifest.title, body.text).catch(() => null);
+        if (sent === null) return { ok: false, error: "unavailable" };
+        if (sent === "no_inbox") return { ok: false, error: "not_found" };
+        return sent === "rate_limited" ? { ok: false, error: "rate_limited" } : { ok: true, value: undefined };
       }
     }
   };

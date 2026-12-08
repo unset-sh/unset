@@ -46,7 +46,7 @@ function app(setup: { routeDecision?: Decision; projectionFails?: boolean; signe
     },
     runner: { timeoutMs: 1_000, run: async (_plugin, _module, input) => ({ ok: true, value: { echoed: input } }) },
     authorizer: { may: async () => "allow", ready: async () => true },
-    core: { readProfile: async () => null },
+    core: { readProfile: async () => null, notify: async () => "sent" },
   });
   const api = internalApi(
     testDeps({

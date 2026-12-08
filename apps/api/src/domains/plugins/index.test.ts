@@ -33,7 +33,7 @@ test(`a member past ${MAX_RUNS_PER_MEMBER} runs at once is answered unavailable,
       run: () => new Promise<RunOutcome>((done) => held.push(() => done({ ok: true, value: null }))),
     },
     authorizer: { may: async () => "allow", ready: async () => true },
-    core: { readProfile: async () => null },
+    core: { readProfile: async () => null, notify: async () => "sent" },
   });
   const first = Array.from({ length: MAX_RUNS_PER_MEMBER }, () => plugins.invoke(ALICE, "hello", null));
   expect(await plugins.invoke(ALICE, "hello", null)).toEqual({ ok: false, error: "unavailable" });
@@ -71,7 +71,7 @@ describe("a run token", () => {
         new Promise<RunOutcome>((done) => runs.push({ token, end: () => done({ ok: true, value: null }) })),
     },
     authorizer: { may: async () => "allow", ready: async () => true },
-    core: { readProfile: async (member) => ({ did: member }) },
+    core: { readProfile: async (member) => ({ did: member }), notify: async () => "sent" },
     now: () => clock,
   });
   const read = { ok: true, value: { did: ALICE } } as const;
@@ -98,7 +98,7 @@ describe("a run token", () => {
 
   test("checks each input against the operation's lexicon, and answers only what this Core serves", async () => {
     runs.length = 0;
-    const plugins = createPlugins({ ...ports(), core: { readProfile: async () => null } });
+    const plugins = createPlugins({ ...ports(), core: { readProfile: async () => null, notify: async () => "sent" } });
     const run = plugins.invoke(ALICE, "notes", null);
     await Bun.sleep(0);
     const [a] = runs;
@@ -188,7 +188,7 @@ describe("storage", () => {
           new Promise<RunOutcome>((done) => runs.push({ token, end: () => done({ ok: true, value: null }) })),
       },
       authorizer: { may: async () => (options.fga ?? "allow") as "allow", ready: async () => true },
-      core: { readProfile: async () => null },
+      core: { readProfile: async () => null, notify: async () => "sent" },
       ...(options.data === undefined ? {} : { data: options.data }),
     });
     const start = async (did: Did) => {
@@ -281,5 +281,77 @@ describe("storage", () => {
     const none = await setup({}).start(ALICE);
     expect(await none.call(READ, { key: "k" })).toEqual({ ok: false, error: "unavailable" });
     await none.end();
+  });
+});
+
+describe("notify", () => {
+  const notes = { name: "notes", title: "Notes", operations: ["sh.unset.plugin.notify"] } as unknown as Manifest;
+  const setup = (answer: () => Promise<"sent" | "rate_limited" | "no_inbox">, fga = "allow") => {
+    const runs: { token: string; end: () => void }[] = [];
+    const sent: [Did, string, string][] = [];
+    const plugins = createPlugins({
+      catalog: { list: async () => [{ package: "p", manifest: notes, backend: "b", ui: "u" }] },
+      packages: { file: async () => "export default () => null;" },
+      store: {
+        list: async () => new Map(),
+        get: async () => ({ enabled: true, operations: ["sh.unset.plugin.notify"] }),
+        save: async () => {},
+        remove: async () => {},
+      },
+      projection: { project: async () => {} },
+      runner: {
+        timeoutMs: 1_000,
+        run: (_plugin, _module, _input, token) =>
+          new Promise<RunOutcome>((done) => runs.push({ token, end: () => done({ ok: true, value: null }) })),
+      },
+      authorizer: { may: async () => fga as "allow", ready: async () => true },
+      core: {
+        readProfile: async () => null,
+        notify: async (member, title, text) => (sent.push([member, title, text]), answer()),
+      },
+    });
+    return { plugins, runs, sent };
+  };
+  const call = async (s: ReturnType<typeof setup>, input: unknown) => {
+    const pending = s.plugins.invoke(ALICE, "notes", null);
+    await Bun.sleep(0);
+    const run = s.runs.at(-1);
+    if (run === undefined) throw new Error("no run");
+    const result = await s.plugins.call(run.token, "sh.unset.plugin.notify", input);
+    run.end();
+    await pending;
+    return result;
+  };
+
+  test("sends the text to the member it runs for, under the plugin's title", async () => {
+    const s = setup(async () => "sent");
+    expect(await call(s, { text: "3 new posts" })).toEqual({ ok: true, value: undefined });
+    expect(s.sent).toEqual([[ALICE, "Notes", "3 new posts"]]);
+  });
+
+  test("answers rate_limited, not_found, invalid, denied and unavailable as Core does", async () => {
+    expect(
+      await call(
+        setup(async () => "rate_limited"),
+        { text: "x" },
+      ),
+    ).toEqual({ ok: false, error: "rate_limited" });
+    expect(
+      await call(
+        setup(async () => "no_inbox"),
+        { text: "x" },
+      ),
+    ).toEqual({ ok: false, error: "not_found" });
+    expect(
+      await call(
+        setup(async () => "sent"),
+        { text: "x".repeat(141) },
+      ),
+    ).toEqual({ ok: false, error: "invalid" });
+    const denied = setup(async () => "sent", "deny");
+    expect(await call(denied, { text: "x" })).toEqual({ ok: false, error: "denied" });
+    expect(denied.sent).toEqual([]);
+    const down = setup(() => Promise.reject(new Error("down")));
+    expect(await call(down, { text: "x" })).toEqual({ ok: false, error: "unavailable" });
   });
 });
