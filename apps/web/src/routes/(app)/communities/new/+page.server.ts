@@ -1,11 +1,13 @@
 // GET and POST /communities/new: start a community, with the member as its founder. A plain form, so it works with no
 // script; the API founds it on unset's group host (apps/api modules/communities).
-import { error, fail } from "@sveltejs/kit";
+import { error, fail, redirect } from "@sveltejs/kit";
+import { resolve } from "$app/paths";
 import { ERROR_CODES, messageOf } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
 import { refusalCode } from "#lib/server/route.ts";
 import type { Actions } from "./$types";
 
+const graphemes = (text: string): number => [...new Intl.Segmenter().segment(text)].length;
 const NAME = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 
 export const actions: Actions = {
@@ -21,10 +23,9 @@ export const actions: Actions = {
     const values = { name, displayName, description };
     if (!NAME.test(name))
       return fail(400, { values, error: "Use letters, numbers and hyphens for the address, up to 63." });
-    if (displayName === "" || [...displayName].length > 64)
+    if (displayName === "" || graphemes(displayName) > 64)
       return fail(400, { values, error: "Give it a name of up to 64 characters." });
-    if ([...description].length > 300)
-      return fail(400, { values, error: "Keep the description under 300 characters." });
+    if (graphemes(description) > 300) return fail(400, { values, error: "Keep the description under 300 characters." });
     const made = await services().accounts.foundCommunity(
       member.token,
       { name, displayName, ...(description === "" ? {} : { description }) },
@@ -34,6 +35,6 @@ export const actions: Actions = {
       const code = refusalCode(made, cookies);
       return fail(ERROR_CODES[code].status, { values, error: messageOf(code) });
     }
-    return { founded: { handle: made.handle, displayName } };
+    redirect(303, resolve("/(app)/@[actor=actor]", { actor: made.handle }));
   },
 };

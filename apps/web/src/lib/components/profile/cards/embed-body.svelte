@@ -33,7 +33,7 @@
 
   const frame = $derived(frameOf(card.uri));
   const title = $derived(card.title ?? (frame === undefined ? card.uri : `On ${frame.site}`));
-  const choice = $derived((page.data as { externalContent?: "always" | "click" | "never" }).externalContent ?? "click");
+  const choice = $derived((page.data as { externalContent?: "always" | "click" | "never" }).externalContent ?? "never");
   let played = $state(false);
   const playing = $derived(
     frame !== undefined &&

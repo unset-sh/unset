@@ -12,6 +12,7 @@ const COMMUNITY = {
   handle_taken: "community.handle_taken",
   invalid_request: "community.unavailable",
   failed: "community.unavailable",
+  incomplete: "community.incomplete",
   host_unreachable: "community.unavailable",
   authorization_unavailable: "community.unavailable",
   communities_unavailable: "community.unavailable",

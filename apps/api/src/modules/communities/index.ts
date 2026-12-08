@@ -4,7 +4,14 @@ import { Elysia } from "elysia";
 import { authz, type AuthzDeps } from "../../server/authz.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
 import type { FoundingPort } from "./contracts.ts";
-import { FoundBody, FoundedBody, FoundRefused } from "./model.ts";
+import {
+  DESCRIPTION_GRAPHEMES,
+  DISPLAY_NAME_GRAPHEMES,
+  FoundBody,
+  FoundedBody,
+  FoundRefused,
+  graphemes,
+} from "./model.ts";
 
 export type CommunityDeps = AuthzDeps & { readonly found: FoundingPort };
 
@@ -22,6 +29,7 @@ export function communityRoutes({ sessions, authorizer, found }: CommunityDeps) 
         401: FoundRefused[401],
         403: FoundRefused[403],
         409: FoundRefused[409],
+        502: FoundRefused[502],
         503: FoundRefused[503],
       },
       detail: {
@@ -35,10 +43,17 @@ export function communityRoutes({ sessions, authorizer, found }: CommunityDeps) 
     },
     async ({ session, body, status }) => {
       if (found === undefined) return status(503, problem(503, "communities_unavailable"));
+      const displayName = body.displayName.trim();
       const description = body.description?.trim();
+      if (
+        displayName === "" ||
+        graphemes(displayName) > DISPLAY_NAME_GRAPHEMES ||
+        (description !== undefined && graphemes(description) > DESCRIPTION_GRAPHEMES)
+      )
+        return status(400, problem(400, "invalid_request"));
       const made = await found(session.did, {
         name: body.name,
-        displayName: body.displayName.trim(),
+        displayName,
         ...(description ? { description } : {}),
       });
       if (made.ok) return status(201, { did: made.did, handle: made.handle });
@@ -53,6 +68,10 @@ export function communityRoutes({ sessions, authorizer, found }: CommunityDeps) 
           return status(401, problem(401, "session_ended"));
         case "invalid":
           return status(400, problem(400, "invalid_request"));
+        case "failed":
+          return status(502, problem(502, "failed"));
+        case "incomplete":
+          return status(502, problem(502, "incomplete"));
         default:
           return status(503, problem(503, "host_unreachable"));
       }
