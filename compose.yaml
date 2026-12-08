@@ -10,12 +10,14 @@ services:
       OPENFGA_AUTHN_PRESHARED_KEYS: local-only-key
       OPENFGA_PLAYGROUND_ENABLED: "false"
     ports: ["127.0.0.1:8080:8080"]
+    cpus: 0.5
   # apps/api's Postgres tests; the same image CI uses (postgres:18 index digest, as backend pinned it).
   postgres:
     image: postgres:18@sha256:f5cbc081c25690710f3fc6f4c61a7565382bae01ca0d0f2028a53d7926b85a20
     environment:
       POSTGRES_PASSWORD: local-only
     ports: ["127.0.0.1:5432:5432"]
+    cpus: 1.0
   # web's shared rate limits (apps/web/src/lib/server/valkey/) and the API's picture drafts
   # (apps/api/src/adapters/valkey/). Valkey 9.0.8 by digest (docker.io/valkey/valkey, tag
   # digest read 2026-11-26), the image CI starts; nothing kept on disk. For the tests:
@@ -25,6 +27,7 @@ services:
     command:
       ["valkey-server", "--requirepass", "local-only-valkey-password-for-tests", "--save", "", "--appendonly", "no"]
     ports: ["127.0.0.1:6379:6379"]
+    cpus: 0.5
   # unset.cc chat's Synapse with its module, for apps/chat-server-policy/test and apps/chat/test. Only with
   # `--profile chat`. Each extends its deploy/services definition: the same image and homeserver.yaml, on this file's
   # one network, with local-only values below in place of secrets and keys and an in-memory database.
@@ -47,6 +50,7 @@ services:
     read_only: false
     networks: !reset [default]
     ports: ["127.0.0.1:8008:8008"]
+    cpus: 1.0
   synapse-media-account:
     extends: { file: deploy/services/synapse/compose.yaml, service: synapse-media-account }
     profiles: [chat]
@@ -60,6 +64,7 @@ services:
     secrets: !reset []
     read_only: false
     networks: !reset [default]
+    cpus: 0.25
   # Synapse's media store, its data in memory. Published for apps/chat/test, which reads the stored objects with
   # Synapse's own key to check they are ciphertext, and deletes them with the API's: RUSTFS_URL=http://127.0.0.1:9100
   rustfs:
@@ -78,6 +83,7 @@ services:
     tmpfs: ["/tmp", "/data:uid=10001,gid=10001"]
     networks: !reset [default]
     ports: ["127.0.0.1:9100:9000"]
+    cpus: 0.5
   synapse-db:
     extends: { file: deploy/services/synapse/compose.yaml, service: synapse-db }
     profiles: [chat]
@@ -88,6 +94,7 @@ services:
     volumes: !reset []
     tmpfs: [/var/lib/postgresql]
     networks: !reset [default]
+    cpus: 0.5
 
 # Local-only values for the chat profile; nothing here protects anything. The keys are deliberately worthless:
 # Synapse's ed25519 seed is 32 zero bytes, the API's ticket key seed 32 bytes of 0x01, the chat door's 32 of 0x02 and
