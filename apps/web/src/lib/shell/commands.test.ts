@@ -37,9 +37,9 @@ describe("commandsFor", () => {
       (command) => "action" in command && command.action === "/settings/appearance",
     );
     expect(themes.map((command) => ("theme" in command ? command.theme : undefined))).toEqual([
-      "dark",
-      "light",
       "system",
+      "light",
+      "dark",
     ]);
   });
 
@@ -57,7 +57,7 @@ describe("palette prefixes", () => {
       .map((command) => command.label);
 
   test("a_prefix_alone_lists_its_whole_group", () => {
-    expect(matches(">")).toEqual(["Dark theme", "Light theme", "System theme", "Sign out"]);
+    expect(matches(">")).toEqual(["System theme", "Light theme", "Dark theme", "Sign out"]);
   });
 
   test("words_after_a_prefix_narrow_within_that_group", () => {

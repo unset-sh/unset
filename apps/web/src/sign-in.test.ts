@@ -232,8 +232,8 @@ function answer(method: string, path: string, token: string | undefined, body: R
   if (method === "GET" && path === "/me/inbox") {
     return state.notificationsMissing ? problem(404, "not_found") : json(200, { requests: [], notices: [] });
   }
-  if (method === "GET" && /^\/users\/did:[^/]+\/relationship$/.test(path)) {
-    return json(200, { follow: "none", friend: "none" });
+  if (method === "GET" && /^\/users\/did(?::|%3A)[^/]+\/relationship$/.test(path)) {
+    return json(200, { follow: "none", friend: "none", blocked: false, muted: false });
   }
   if (method === "GET" && path === "/me/page") return json(200, { visibility: state.visibility });
   const preferences = () => ({
@@ -1021,7 +1021,7 @@ describe("the app shell", () => {
 
   test("appearance_saves_the_theme_in_this_browser_and_every_page_wears_it", async () => {
     const browser = await signedIn();
-    expect((await browser.call("/settings/appearance")).body).toMatch(/id="theme-dark"[^>]*\schecked(?![\w:-])/);
+    expect((await browser.call("/settings/appearance")).body).toMatch(/id="theme-system"[^>]*\schecked(?![\w:-])/);
     const saved = await browser.call("/settings/appearance", { form: { theme: "light" } });
     expect(saved.status).toBe(200);
     expect(browser.jar.get("__Host-theme")).toBe("light");
@@ -1259,14 +1259,14 @@ describe("appearance POST responses", () => {
     }
   });
 
-  test("invalid_or_repeated_incoming_themes_fall_back_to_dark", async () => {
+  test("invalid_or_repeated_incoming_themes_fall_back_to_the_device", async () => {
     const browser = await signedIn();
     for (const cookie of ["blue", "%E0%A4%A", "light; __Host-theme=dark"]) {
       browser.jar.set("__Host-theme", cookie);
       const page = await browser.call("/settings/appearance");
       expect(page.status).toBe(200);
-      expect(page.body).toContain('data-theme="dark"');
-      expect(page.body).toMatch(/id="theme-dark"[^>]*\schecked(?![\w:-])/);
+      expect(page.body).toContain('data-theme="system"');
+      expect(page.body).toMatch(/id="theme-system"[^>]*\schecked(?![\w:-])/);
     }
   });
 
@@ -1287,13 +1287,13 @@ describe("appearance POST responses", () => {
     browser.jar.set("__Host-theme", "light; __Host-theme=system");
     const page = await browser.call("/legal/terms");
     expect(page.status).toBe(200);
-    expect(page.body).toContain('data-theme="dark"');
+    expect(page.body).toContain('data-theme="system"');
     expect(setCookies(page).some((cookie) => cookie.startsWith("__Host-theme="))).toBe(false);
   });
 
   test("the_welcome_page_keeps_its_appearance_choice_for_the_app", async () => {
     const browser = new Browser();
-    expect((await browser.call("/")).body).toContain('data-theme="dark"');
+    expect((await browser.call("/")).body).toContain('data-theme="system"');
     expect((await browser.call("/?/theme", { form: { theme: "light" } })).status).toBe(200);
     expect(browser.jar.get("__Host-theme")).toBe("light");
     expect((await browser.call("/")).body).toContain('data-theme="light"');
@@ -1822,6 +1822,23 @@ describe("chat", () => {
     // A visitor.
     state.restricted = false;
     expect((await new Browser().call(`/@${OTHER}`)).body).not.toContain("/dm/");
+  });
+
+  test("the_safety_menu_mutes_blocks_and_reports_with_no_script", async () => {
+    const browser = await signedIn();
+    const menu = (await browser.call(`/@${OTHER}`)).body;
+    expect(menu).toMatch(/popovertarget="[^"]+"/);
+    expect(menu).toContain('action="?/mute"');
+    expect(menu).toContain("?confirm=block");
+    expect(menu).toContain("?confirm=report");
+    expect(menu).not.toContain("Send report");
+    expect((await browser.call(`/@${OTHER}?confirm=block`)).body).toContain(`Block`);
+    const reportForm = (await browser.call(`/@${OTHER}?confirm=report`)).body;
+    expect(reportForm).toContain('action="?/report"');
+    expect(reportForm).toContain("Send report");
+    const refused = await browser.call(`/@${OTHER}?/report`, { form: new URLSearchParams([["did", OTHER]]) });
+    expect(refused.body).toContain("Choose what is wrong.");
+    expect(refused.body).toContain("Send report");
   });
 
   test("no_ticket_reaches_a_log_line", () => {

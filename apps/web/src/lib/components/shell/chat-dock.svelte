@@ -26,6 +26,7 @@
     setupHref,
   } from "#lib/shell/dock.ts";
   import { SHELL_TEXT as T } from "#lib/shell/nav.ts";
+  import { themeOr } from "#lib/theme.ts";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import { invalidate, invalidateAll } from "$app/navigation";
@@ -69,7 +70,7 @@
 
   const themeNow = () => {
     const theme = document.documentElement.dataset["theme"];
-    return theme === "light" || theme === "dark" || theme === "system" ? theme : "dark";
+    return themeOr(theme);
   };
 
   /** Asks the box for the menu or a chat, showing the frame as the box will draw it until the box reports. */

@@ -183,9 +183,10 @@ export function graphRoutes({ sessions, graph, publicProfiles, authorizer }: Gra
         detail: {
           summary: "Follow an account, or ask to be friends",
           description:
-            "A follow is made at once: anyone may follow anyone, unless the account blocked the caller (`blocked`). " +
-            "A friendship is asked for: the request waits in the account's inbox and the caller's side is pending " +
-            "until it answers. An account that never used unset has no inbox: `inbox_missing`.",
+            "A follow is made at once: anyone may follow anyone. A friendship is asked for: the request waits in the " +
+            "account's inbox and the caller's side is pending until it answers. When the account blocked the caller " +
+            "both look made on the caller's side and take effect if it unblocks them, so the block is not revealed. " +
+            "An account that never used unset has no inbox: `inbox_missing`.",
           tags: ["graph"],
         },
       },

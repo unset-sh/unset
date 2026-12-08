@@ -175,9 +175,9 @@ or above it as a row of tabs on a phone, which scrolls sideways when it is wider
 who sees the profile and, below it, **Search and AI**: whether search engines may list the page and whether AI search
 may show it, with an optional search title and description (both switches off until the member turns them on). The two
 forms post to their own actions (`?/visibility`, `?/search`) and need no script. Search and AI is disabled, with the
-stored choices kept, while the page is not shown to everyone. **Appearance** picks dark, light or the device's own preference for this browser: the `__Host-theme` cookie, which the gate
-applies to every private page rendered for it. The app shell keeps its dark default when there is no valid saved
-preference; a page a shared cache may keep also stays dark without reading a cookie. **Security** lists
+stored choices kept, while the page is not shown to everyone. **Appearance** picks the device's own preference, light or dark for this browser: the `__Host-theme` cookie, which the gate
+applies to every private page rendered for it. With no valid saved preference the app follows the device, and a page a
+shared cache may keep follows the device without reading a cookie. **Security** lists
 the member's passkeys and security keys, and adds, renames and removes them. Adding one needs script, and a sign-in
 from within the last day; while it runs, the `__Host-passkey` cookie (Strict, five minutes) holds the registration
 backend started, so the authenticator's answer goes back to the same one. **Devices** lists the browsers the member is
