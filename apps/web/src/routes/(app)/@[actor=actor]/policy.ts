@@ -7,9 +7,10 @@ export const policy = definePolicy({
   limit: "default",
   search: true,
   session: "optional",
-  // A signed-in visitor's follow and friend forms: a DID and a flag.
+  // A signed-in visitor's follow and friend forms, and a report whose 2000 characters of details take up to 9 bytes
+  // each URL-encoded.
   writeLimit: "profile",
-  maxBody: 1_024,
+  maxBody: 20_480,
   // Embed cards frame their players, once the viewer lets them.
   embedHost: true,
 });
