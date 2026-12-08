@@ -14,7 +14,7 @@ Where the folders sit and why is in [README.md](README.md#the-apps-and-their-bou
    outside system (PDS, Postgres) is a port the domain names and an adapter in `apps/api/src/adapters/` implements.
 4. **Route.** `apps/api/src/modules/<area>/`: `contracts.ts` (the port the routes call), `index.ts` (the routes) and a
    `routes.test.ts`. Every route declares exactly one of `public: true`, `caller: true` or
-   `authz: { resource, action }` (`apps/api/src/server/authz.ts`); `internal-api.test.ts` fails a route that declares
+   `authz: { resource, action }` (`apps/api/src/server/authz.ts`); `apps/api/src/server/internal-api.test.ts` fails a route that declares
    none. A new relation or permission also changes the OpenFGA model and `packages/authz/tests.fga.yaml`.
 5. **Wire it.** `apps/api/src/main.ts` builds the domain and passes it to the module. Add the fake to
    `apps/api/src/server/test-deps.ts` so the contract tests still build.

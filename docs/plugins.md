@@ -72,8 +72,10 @@ export default backend;
 ```
 
 Storage values are objects, not strings or numbers; a key matches `[A-Za-z0-9._:-]{1,128}` (a bad key fails at run
-time with `invalid`, not at compile time). The full example, with a stored `settings` object and a last-sent time, is
-in the plugin's `backend.ts`: it reads `settings`, reads `state`, notifies at most once per `everyHours`, writes `state`.
+time with `invalid`, not at compile time). To send at most once every N hours, keep a `settings` object and a last-sent
+time in storage, read both on each run and write the time back after notifying. The sample that ships in the repo is
+`apps/plugin-hello`: only its bundled `backend.js` is in the folder. It greets the member by name, counts greetings in
+storage, sends a notice on request and stores the time of each hourly run.
 Core runs a plugin at most once an hour, so "every N hours" means keeping your own last-run time.
 
 Bundle it with `bun build backend.ts --format=esm --outfile=backend.js`. One file, default export, no `node:` imports.

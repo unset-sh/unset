@@ -136,7 +136,7 @@ until Alex archives them.
 ## Working here
 
 Needs Bun 1.4.5 exactly (`.bun-version`; CI refuses any other), Docker Compose 2.20 or later, Python 3 (the root check
-runs three Python scripts) and, for Claude Code's prompt hook, Node 22.18 or later.
+runs two Python scripts) and, for Claude Code's prompt hook, Node 22.18 or later.
 
 ```sh
 bun install
