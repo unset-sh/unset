@@ -223,6 +223,7 @@ export function testDeps(
       members: unused("membership.members"),
     },
     tabs: unused("tabs"),
+    tabStore: unused("tabStore"),
     clearRecords: unused("clearRecords"),
     webOrigin: WEB_ORIGIN,
     members: { has: unused("members.has") },

@@ -96,3 +96,9 @@ export const PublicTabRefused = {
   502: Problem(502, ["failed"]),
   503: Problem(503, ["host_unreachable", "communities_unavailable"]),
 } as const;
+
+/** A community, and one of its two tabs. */
+export const TabParams = t.Object({
+  actor: t.String({ minLength: 3, maxLength: 2048 }),
+  tab: t.UnionEnum(["public", "members"]),
+});

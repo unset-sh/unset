@@ -176,14 +176,14 @@ export function createSpaceCardRepo(pdsCall: PdsCall, type: SpaceType = PRIVATE_
   };
 }
 
-function spaceWrite(write: DocumentWrite) {
+export function spaceWrite(write: DocumentWrite) {
   const at = { collection: write.collection, rkey: write.rkey };
   if (write.op === "delete") return { $type: "com.atproto.space.applyWrites#delete", ...at };
   return { $type: `com.atproto.space.applyWrites#${write.op}`, ...at, value: { ...write.record } };
 }
 
 /** Each create's and update's record, in write order, or undefined when the answer does not match the writes. */
-function recordsOf(results: unknown, writes: readonly DocumentWrite[]) {
+export function recordsOf(results: unknown, writes: readonly DocumentWrite[]) {
   if (!Array.isArray(results) || results.length !== writes.length) return undefined;
   const records: { rkey: string; cid: string }[] = [];
   for (const [index, write] of writes.entries()) {

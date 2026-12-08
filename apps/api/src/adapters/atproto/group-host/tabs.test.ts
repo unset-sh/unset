@@ -15,6 +15,7 @@ const inSpace = (tab: "public" | "members", repo: string, collection: string, rk
   uri: `${tabSpace(GROUP, tab)}/${repo}/${collection}/${rkey}`,
   repo,
   value,
+  cid: "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi",
 });
 const page = { $type: PAGE_COLLECTION, cards: [{ uri: NOTE }] };
 const note = (text: string) => ({ $type: CARD_COLLECTION, content: { $type: "sh.unset.md.defs#document", text } });

@@ -1,15 +1,21 @@
 // Communities are Atmosphere Groups on unset's group host (docs/protocol/community.md). The caller founds one for
 // themselves: unset vouches for them to the host and keeps its grant on the new group.
 import { Elysia, t } from "elysia";
+import type { StoreFailure } from "../../domains/profile/store.ts";
+import { readOwnedDocuments, saveOwnedDocuments } from "../../domains/profile/own-documents.ts";
 import { presentCards } from "../../domains/profile/public-page.ts";
+import { DocumentEditBody, OwnedDocumentsBody, SavedDocumentsBody } from "../../server/document-schema.ts";
 import { authz, type AuthzDeps } from "../../server/authz.ts";
-import { ALWAYS, problem } from "../../server/problem.ts";
+import { ALWAYS, Problem, problem } from "../../server/problem.ts";
+
+const BadTabBody = Problem(400, ["invalid_request"]);
 import type {
   CommunityDirectoryPort,
   CommunityTabsPort,
   FoundingPort,
   MemberFailure,
   MembershipPort,
+  TabStorePort,
 } from "./contracts.ts";
 import {
   CommunityBody,
@@ -28,6 +34,7 @@ import {
   StandingBody,
   StandingRefused,
   TabBody,
+  TabParams,
 } from "./model.ts";
 
 export type CommunityDeps = AuthzDeps & {
@@ -35,6 +42,7 @@ export type CommunityDeps = AuthzDeps & {
   readonly communities: CommunityDirectoryPort;
   readonly membership: MembershipPort;
   readonly tabs: CommunityTabsPort;
+  readonly tabStore: TabStorePort;
 };
 
 const MEMBER_FAILURE_STATUS = {
@@ -54,6 +62,10 @@ function refuseMember<S extends (code: never, body: never) => unknown>(status: S
   return send(MEMBER_FAILURE_STATUS[failure], problem(MEMBER_FAILURE_STATUS[failure], failure));
 }
 
+/** A tab store's failure, as the group host's. */
+const memberFailureOf = (failure: StoreFailure): MemberFailure =>
+  failure === "pds_unreachable" ? "host_unreachable" : failure;
+
 const memberRefusals = {
   ...ALWAYS,
   401: StandingRefused[401],
@@ -64,7 +76,15 @@ const memberRefusals = {
   503: StandingRefused[503],
 };
 
-export function communityRoutes({ sessions, authorizer, found, communities, membership, tabs }: CommunityDeps) {
+export function communityRoutes({
+  sessions,
+  authorizer,
+  found,
+  communities,
+  membership,
+  tabs,
+  tabStore,
+}: CommunityDeps) {
   /** The group `actor` names, by unset's own view of the host: its DID, or the problem to answer. */
   const groupOf = async (actor: string) => {
     if (communities === undefined || membership === undefined)
@@ -363,6 +383,77 @@ export function communityRoutes({ sessions, authorizer, found, communities, memb
         const read = await tabs(group.did, { tab: "members", member: session.did });
         if (read.ok) return { cards: presentCards(read.value) };
         return refuseMember(status, read.failure);
+      },
+    )
+    .get(
+      "/communities/:actor/tabs/:tab/documents",
+      {
+        caller: true,
+        params: TabParams,
+        response: { ...memberRefusals, 200: OwnedDocumentsBody },
+        detail: {
+          summary: "A community tab's cards, to edit",
+          description:
+            "The cards of the community tab `tab`, as `GET /me/page/documents` gives the caller's own, for a caller " +
+            "the group host lets write there as the group (org.atgrp.internal.getGroupAuth); `forbidden` otherwise. " +
+            "None for a tab never saved.",
+          tags: ["communities"],
+        },
+      },
+      async ({ session, params, status }) => {
+        const group = await groupOf(params.actor);
+        if (!group.ok || tabStore === undefined)
+          return !group.ok && group.failure !== "unavailable"
+            ? refuseMember(status, group.failure)
+            : status(503, problem(503, "communities_unavailable"));
+        const store = await tabStore(session.did, group.did, params.tab);
+        if (!store.ok) return refuseMember(status, store.failure);
+        const read = await readOwnedDocuments(store.value, group.did);
+        if (!read.ok) return refuseMember(status, memberFailureOf(read.reason));
+        return { cards: read.cards.map((card) => ({ ...card })) };
+      },
+    )
+    .patch(
+      "/communities/:actor/tabs/:tab/documents",
+      {
+        caller: true,
+        parse: "json",
+        params: TabParams,
+        body: DocumentEditBody,
+        response: { ...memberRefusals, 200: SavedDocumentsBody, 400: BadTabBody },
+        detail: {
+          summary: "Save a community tab's cards",
+          description:
+            "Saves the community tab `tab` as `PATCH /me/page/documents` saves the caller's own page, written as the " +
+            "group in its tab space (com.atproto.space.applyWrites with a token the group host gives the caller); the " +
+            "first save makes the space. Pictures cannot be added to a tab yet. `forbidden` for a caller the host " +
+            "lets write nothing there.",
+          tags: ["communities"],
+        },
+      },
+      async ({ session, params, body, status }) => {
+        const seen = new Set<string>();
+        for (const { rkey, cid } of body.documents) {
+          if ((rkey === "") !== (cid === "") || (rkey !== "" && seen.has(rkey)))
+            return status(400, problem(400, "invalid_request"));
+          seen.add(rkey);
+        }
+        const group = await groupOf(params.actor);
+        if (!group.ok || tabStore === undefined)
+          return !group.ok && group.failure !== "unavailable"
+            ? refuseMember(status, group.failure)
+            : status(503, problem(503, "communities_unavailable"));
+        const store = await tabStore(session.did, group.did, params.tab);
+        if (!store.ok) return refuseMember(status, store.failure);
+        const result = await saveOwnedDocuments(store.value, group.did, body.documents, new Date().toISOString());
+        return {
+          saved: result.saved.map((document) => ({ ...document })),
+          deleted: result.deleted.map((document) => ({ ...document })),
+          conflicts: result.conflicts.map((document) => ({ ...document })),
+          refused: result.refused.map((document) => ({ ...document })),
+          unsaved: result.unsaved.map((document) => ({ ...document })),
+          ...(result.stopped === undefined ? {} : { stopped: result.stopped }),
+        };
       },
     );
 }

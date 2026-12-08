@@ -198,6 +198,7 @@ describe("scopes", () => {
       "org.atgrp.leaveGroup",
       "org.atgrp.internal.listMembers",
       "org.atgrp.internal.listSpaceRecords",
+      "org.atgrp.internal.getGroupAuth",
     ])
       expect(permissions.allowsRpc({ aud, lxm })).toBe(true);
     expect(permissions.allowsRpc({ aud, lxm: "org.atgrp.denyJoinRequest" })).toBe(false);

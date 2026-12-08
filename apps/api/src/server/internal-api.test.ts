@@ -1,3 +1,4 @@
+import type { CardRepo } from "../domains/profile/card-repo.ts";
 import { describe, expect, test } from "bun:test";
 import type { EmailCheck } from "../domains/identity/email.ts";
 import { type Did, parseDid } from "../domains/identity/index.ts";
@@ -684,6 +685,7 @@ describe("a member and their communities", () => {
       ["DELETE", "/me/communities/riders.c.unset.test"],
       ["GET", "/communities/riders.c.unset.test/members"],
       ["GET", "/communities/riders.c.unset.test/tabs/members"],
+      ["GET", "/communities/riders.c.unset.test/tabs/public/documents"],
     ] as const)
       expect((await call(app, method, path)).status).toBe(401);
   });
@@ -845,6 +847,56 @@ describe("a member and their communities", () => {
     const response = await call(app, "GET", "/communities/riders.c.unset.test/tabs/members");
     expect(response.status).toBe(403);
     expect(((await response.json()) as { code: string }).code).toBe("forbidden");
+  });
+
+  test("a tab is edited as the group, and a member the host lets write nothing there is forbidden", async () => {
+    const asked: unknown[] = [];
+    const written: unknown[] = [];
+    const repo: CardRepo = {
+      latestCommit: async () => ({ ok: true, cid: "space" }),
+      loadPage: async () => ({ ok: true, value: null }),
+      loadCard: async () => ({ ok: false, failure: "not_found" }),
+      listRecords: async () => ({ ok: true, records: [] }),
+      allocateRkey: () => "3jzfcijpj2z2a",
+      uploadPicture: async () => ({ ok: false, failure: "failed" }),
+      recordCid: async () => "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi",
+      applyWrites: async (_did, writes) => {
+        written.push(writes);
+        return {
+          ok: true,
+          records: [{ rkey: "3jzfcijpj2z2a", cid: "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi" }],
+        };
+      },
+    };
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        tabStore: async (member, group, tab) => {
+          asked.push([member, group, tab]);
+          return tab === "public" ? { ok: true, value: repo } : { ok: false, failure: "forbidden" };
+        },
+      }),
+    );
+    const save = (tab: string) =>
+      app.handle(
+        new Request(`http://backend/communities/riders.c.unset.test/tabs/${tab}/documents`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ documents: [{ rkey: "", cid: "", text: "Welcome." }] }),
+        }),
+      );
+    const saved = await save("public");
+    expect(saved.status).toBe(200);
+    expect(((await saved.json()) as { saved: unknown[] }).saved).toHaveLength(1);
+    expect(written).toHaveLength(1);
+    expect((await save("members")).status).toBe(403);
+    expect((await call(app, "GET", "/communities/riders.c.unset.test/tabs/members/documents")).status).toBe(403);
+    expect(asked).toEqual([
+      [ME, GROUP, "public"],
+      [ME, GROUP, "members"],
+      [ME, GROUP, "members"],
+    ]);
   });
 });
 
@@ -2089,6 +2141,7 @@ describe("route access", () => {
     "PUT /me/plugins/:name": { operations: [] },
     "POST /me/plugins/:name/invoke": { input: null },
     "PATCH /me/page/documents": { documents: [] },
+    "PATCH /communities/:actor/tabs/:tab/documents": { documents: [] },
     "PUT /me/page/cards/:rkey/visibility": { cid: "bafyreicid", visibility: null },
     "POST /me/passkeys": { ceremony: "c", response: {} },
     "PATCH /me/passkeys/:id": { name: "Key" },
@@ -2218,6 +2271,7 @@ describe("route access", () => {
         .replace(":rkey", "3jzfcijpj2z2i")
         .replace(":file", "bafyfile")
         .replace(":name", "hello")
+        .replace(":tab", "public")
         .replace(":cid", "bafyreihldkhcwijkde7gx4rpkkuw7pl6lbyu5gieunyc7ihactn5bkd2nm")
         .concat(route === "GET /search/web" ? "?q=x" : "")
         .concat(
