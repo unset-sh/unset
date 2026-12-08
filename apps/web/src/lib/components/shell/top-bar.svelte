@@ -29,6 +29,7 @@
   import type { NotificationView } from "#lib/notifications/view.ts";
   import { type ChatSetup, type Destination, type Shell, SHELL_TEXT as T } from "#lib/shell/nav.ts";
   import { resolve } from "$app/paths";
+  import { staticRoute } from "#lib/static-route.ts";
   import { afterNavigate, goto } from "$app/navigation";
   import { onMount } from "svelte";
   import { page } from "$app/state";
@@ -242,6 +243,16 @@
 
 <svelte:window onkeydown={shortcut} />
 
+{#snippet placeRow(item: Destination)}
+  {#if item.route === undefined}{@render soonRow(item)}{:else}
+    <li>
+      <a class="{row} no-underline" href={resolve(...staticRoute(item.route))}
+        ><Icon name={item.icon} size={20} /><span>{item.label}</span></a
+      >
+    </li>
+  {/if}
+{/snippet}
+
 {#snippet soonRow(item: Destination)}
   <li>
     <button type="button" disabled class="{row} w-full text-muted-foreground opacity-60">
@@ -408,7 +419,7 @@
 <NativePopover id={MENU} aria-labelledby="{MENU}-title" class="{panel} right-auto left-3 max-sm:right-2 max-sm:left-2">
   {@render panelTitle(MENU, T.more, true)}
   <ul class="flex flex-col gap-1">
-    {#each shell.menu as item (item.label)}{@render soonRow(item)}{/each}
+    {#each shell.menu as item (item.label)}{@render placeRow(item)}{/each}
   </ul>
 </NativePopover>
 <!-- Without script: what the phone's search button opens. -->
@@ -431,7 +442,7 @@
   >
     {@render panelTitle(CREATE, T.create, true)}
     <ul class="flex flex-col gap-1">
-      {#each shell.create as item (item.label)}{@render soonRow(item)}{/each}
+      {#each shell.create as item (item.label)}{@render placeRow(item)}{/each}
     </ul>
   </NativePopover>
   {#each shell.panels as button (button.id)}

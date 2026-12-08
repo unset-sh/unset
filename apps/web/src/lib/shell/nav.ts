@@ -104,6 +104,7 @@ const CREATE: readonly Destination[] = [
   { label: "New post", icon: "edit" },
   { label: "Share a link", icon: "link" },
   { label: "Ask a question", icon: "help" },
+  { label: "Start a community", icon: "community", route: "/(app)/communities/new" },
 ];
 
 const PANELS: readonly Panel[] = [
