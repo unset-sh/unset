@@ -145,3 +145,15 @@ describe("chat settings", () => {
     expect(refusedMedia({ UNSET_ENV: "prod", ...media })).toEqual(MEDIA);
   });
 });
+
+describe("the queue Valkey", () => {
+  const holds = (config: Record<string, unknown>) =>
+    backendConfig.rules.filter((rule) => rule.key === "VALKEY_QUEUE_URL").every((rule) => rule.holds(config as never));
+
+  test("is optional, and beside a cache Valkey of the same scheme only", () => {
+    expect(holds({})).toBe(true);
+    expect(holds({ VALKEY_URL: "redis://valkey:6379", VALKEY_QUEUE_URL: "redis://valkey-queue:6379" })).toBe(true);
+    expect(holds({ VALKEY_QUEUE_URL: "redis://valkey-queue:6379" })).toBe(false);
+    expect(holds({ VALKEY_URL: "rediss://valkey:6379", VALKEY_QUEUE_URL: "redis://valkey-queue:6379" })).toBe(false);
+  });
+});
