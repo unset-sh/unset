@@ -7,6 +7,7 @@
   import { onMount } from "svelte";
   import { applyAction, deserialize } from "$app/forms";
   import { resolve } from "$app/paths";
+  import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import type { PageProps } from "./$types";
 
   let { data }: PageProps = $props();
@@ -45,6 +46,20 @@
     <h2 id="plugin-title" class="text-lg font-medium">{data.title}</h2>
     <a class="text-sm underline" href={resolve("/(app)/settings/plugins")}>Permissions</a>
   </div>
+  {#if data.notAllowed.length > 0}
+    <Alert.Root>
+      <Alert.Title>{data.title} asks for permissions you have not allowed</Alert.Title>
+      <Alert.Description>
+        <ul class="list-disc ps-4">
+          {#each data.notAllowed as consent (consent)}<li>{consent}</li>{/each}
+        </ul>
+        <p>
+          Until you allow them, it cannot do these.
+          <a class="underline" href={resolve("/(app)/settings/plugins")}>Review permissions</a>
+        </p>
+      </Alert.Description>
+    </Alert.Root>
+  {/if}
   <iframe
     bind:this={frame}
     title="{data.title} plugin"

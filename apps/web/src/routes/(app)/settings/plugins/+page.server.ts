@@ -2,6 +2,7 @@
 // with the permissions they tick, or remove it. A session that has ended sends the member to sign in again.
 import { error, fail } from "@sveltejs/kit";
 import { ERROR_CODES, messageOf } from "#lib/errors/index.ts";
+import { notAllowed } from "#lib/server/accounts/index.ts";
 import { services } from "#lib/server/compose.ts";
 import { memberOf, refusalCode } from "#lib/server/route.ts";
 import type { Actions, PageServerLoad } from "./$types";
@@ -10,7 +11,7 @@ const NAME = /^[a-z][a-z0-9-]{1,39}$/;
 
 export const load: PageServerLoad = async ({ locals, cookies }) => {
   const read = await services().accounts.plugins(memberOf(locals).token, locals.deadline);
-  if (read.ok) return { plugins: read.plugins };
+  if (read.ok) return { plugins: read.plugins.map((plugin) => ({ ...plugin, notAllowed: notAllowed(plugin) })) };
   const code = refusalCode(read, cookies);
   error(ERROR_CODES[code].status, code);
 };
