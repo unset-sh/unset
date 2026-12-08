@@ -184,7 +184,7 @@ beforeAll(async () => {
 test("alice and bob compare the same emoji and numbers, confirm, and each sees the other verified", async () => {
   expect((await viewUntil(aliceChat, room, "alice sees bob unverified", () => true)).conversation.verified).toBe(false);
   expect(await aliceChat.verify(room)).toBe(true);
-  (await verificationAt(bobChat, room, "incoming", "bob")).accept();
+  void (await verificationAt(bobChat, room, "incoming", "bob")).accept();
   const [mine, theirs] = await Promise.all([
     verificationAt(aliceChat, room, "compare", "alice"),
     verificationAt(bobChat, room, "compare", "bob"),
@@ -192,9 +192,9 @@ test("alice and bob compare the same emoji and numbers, confirm, and each sees t
   expect(mine.emoji).toHaveLength(7);
   expect(mine.emoji).toEqual(theirs.emoji);
   expect(mine.decimal).toEqual(theirs.decimal);
-  mine.match();
+  void mine.match();
   await verificationAt(aliceChat, room, "confirmed", "alice");
-  theirs.match();
+  void theirs.match();
   await Promise.all([verificationAt(aliceChat, room, "done", "alice"), verificationAt(bobChat, room, "done", "bob")]);
   await viewUntil(aliceChat, room, "alice sees bob verified", (v) => v.conversation.verified && v.composer === "on");
   await viewUntil(bobChat, room, "bob sees alice verified", (v) => v.conversation.verified);
