@@ -186,13 +186,22 @@ describe("createEmailConfirmation", () => {
     expect(await h.confirmation.check(member(NEVER), true)).toEqual({ status: "unknown", asked: "unavailable" });
   });
 
-  test("a dead grant is ended and writes nothing", async () => {
+  test("a dead grant is ended and, with no earlier answer, writes nothing", async () => {
     const h = harness(["ended"]);
-    expect(await h.confirmation.check(member({ confirmed: true, checkedAt: at(2000) }), true)).toEqual({
-      status: "ended",
-      asked: "ended",
-    });
+    expect(await h.confirmation.check(member(NEVER), false)).toEqual({ status: "ended", asked: "ended" });
     expect(h.saved).toEqual([]);
+  });
+
+  test("a dead grant found behind a stale cache empties it, so the next request ends the session", async () => {
+    const h = harness(["ended", "ended"]);
+    expect(await h.confirmation.check(member({ confirmed: true, checkedAt: at(2000) }), false)).toEqual({
+      status: "confirmed",
+      asked: null,
+    });
+    await settle();
+    expect(h.saved).toEqual([null]);
+    // The cache now holds no answer, so the next read waits for the PDS and sees the grant is gone.
+    expect(await h.confirmation.check(member(NEVER), false)).toEqual({ status: "ended", asked: "ended" });
   });
 
   test("one read at a time per member: a parallel request serves the cache", async () => {

@@ -116,8 +116,8 @@ export function createEmailConfirmation(ports: EmailPorts) {
     const write =
       answer === "confirmed" || answer === "unconfirmed"
         ? { confirmed: answer === "confirmed", checkedAt: new Date(now()) }
-        : answer === "unknown_scope" && member.cache.checkedAt !== null
-          ? null
+        : (answer === "unknown_scope" || answer === "ended") && member.cache.checkedAt !== null
+          ? null // a dead grant must not keep serving its old answer: the next check asks first, and ends the session
           : undefined;
     let after = holdAfter(answer, recheckS);
     if (write !== undefined) {

@@ -5,6 +5,7 @@
 import { fail } from "@sveltejs/kit";
 import { cookieValue, putCookie } from "#lib/server/sign-in/cookies.ts";
 import { savedSetup } from "#lib/server/setup.ts";
+import { services } from "#lib/server/compose.ts";
 import { reminder, steps } from "#lib/setup/steps.ts";
 import type { Actions, PageServerLoad } from "./$types";
 

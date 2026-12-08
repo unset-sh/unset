@@ -5,7 +5,6 @@ import { withErrorParam, type ErrorCode } from "#lib/errors/index.ts";
 import { AGREED_VERSIONS } from "#lib/legal/documents.ts";
 import type { Saved } from "#lib/setup/steps.ts";
 import { services } from "./compose.ts";
-import type { Profile } from "./accounts/index.ts";
 import { config } from "./runtime.ts";
 import { dropCookie } from "./sign-in/cookies.ts";
 
@@ -14,7 +13,7 @@ export async function savedSetup(
   cookies: Cookies,
   /** Set by the terms page right after it saved, before the session read carries it. */
   agreed = false,
-): Promise<{ ok: true; saved: Saved; profile: Profile | null } | { ok: false; code: ErrorCode }> {
+): Promise<{ ok: true; saved: Saved } | { ok: false; code: ErrorCode }> {
   const member = locals.member;
   if (member === undefined) throw new Error("setup: reached without a session");
   const accounts = services().accounts;
@@ -49,6 +48,5 @@ export async function savedSetup(
       chat: config.CHAT_ORIGIN !== undefined,
       chatSetup,
     },
-    profile: profile.ok ? profile.profile : null,
   };
 }
