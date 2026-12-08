@@ -751,20 +751,23 @@ const plugins =
               ...(handle === "handle.invalid" ? {} : { handle }),
             };
           },
-          // Under the plugin's title, counted against NOTICES_PER_HOUR from the inbox itself.
+          // Under the plugin's title, limited to NOTICES_PER_HOUR counted from the inbox itself.
           notify: async (member, title, text) => {
             const userId = await memberUser(member);
             if (userId === null) return "no_inbox";
             let topic = title;
             while (topic.length > 64) topic = `${[...topic].slice(0, -2).join("")}…`;
-            if ((await notificationStore.countRecent(userId, "plugin", topic, 1)) >= NOTICES_PER_HOUR)
-              return "rate_limited";
+            let inserted = false;
             const sent = await notify(
-              { insert: (notification) => notificationStore.insert(userId, notification, undefined) },
+              {
+                insert: async (notification) => {
+                  inserted = await notificationStore.insertUnder(userId, notification, NOTICES_PER_HOUR, 1);
+                },
+              },
               { reason: "plugin", topic, text },
             );
             if (!sent.ok) throw new Error("plugin notice refused");
-            return "sent";
+            return inserted ? "sent" : "rate_limited";
           },
         },
       });
