@@ -246,6 +246,7 @@ const auth = createAuth({
         chatAccounts,
         eraseChat: chatLifecycle?.erase,
         chatUnconfigured: () => log.warn("account.erase_chat_unconfigured", {}),
+        ...(plugins === undefined ? {} : { forgetPlugins: (did: Did) => plugins.forget(did) }),
         rows: createMemberRows(pool),
         endGrant: (did, signal) => grant.end(did, signal),
         facts,
