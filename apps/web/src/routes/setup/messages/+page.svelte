@@ -32,6 +32,6 @@
     </li>
   </ol>
   {#snippet actions()}
-    <Button href={data.chat} class="h-12">Set up messages</Button>
+    <Button href={data.setupUrl} class="h-12">Set up messages</Button>
   {/snippet}
 </SetupPage>
