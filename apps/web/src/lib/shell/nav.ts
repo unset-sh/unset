@@ -82,6 +82,7 @@ export const SHELL_TEXT = {
   messagesWaiting: (count: string) => `Messages, ${count} with new messages`,
   messagesSetup: "Messages, setup not finished",
   messagesBox: "Messages",
+  closeMessages: "Close Messages",
 } as const;
 
 const TABS: readonly Destination[] = [

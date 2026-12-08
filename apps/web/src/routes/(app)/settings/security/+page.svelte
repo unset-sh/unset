@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { settingsTitle } from "#lib/shell/settings.ts";
   // Settings › Security: the member's passkeys and security keys, and the browsers they are signed in on. Both passkey kinds are WebAuthn credentials, and
   // every one must confirm it is the member (a face, a fingerprint or a PIN). Adding one needs script: the page asks
   // the server to start, hands its options to the browser's own WebAuthn JSON methods
@@ -20,7 +21,7 @@
   import ConfirmMethods from "#lib/components/confirm/confirm-methods.svelte";
   import { removalTarget } from "#lib/passkey/removal.ts";
   import { enhance } from "$app/forms";
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { page } from "$app/state";
   import { focusReturn } from "#lib/components/confirm/focus-return.ts";
   import type { ActionResult, SubmitFunction } from "$app/forms";
@@ -44,6 +45,18 @@
   let addForm = $state<HTMLFormElement>();
   let startForm = $state<HTMLFormElement>();
   let busy = $state(false);
+  // The Add button is disabled while a passkey is being added, which drops its focus; it takes it back at the end.
+  let addButton = $state<HTMLElement | null>(null);
+  let wasBusy = false;
+  $effect(() => {
+    if (busy) wasBusy = true;
+    else if (wasBusy) {
+      wasBusy = false;
+      void tick().then(() => {
+        if (document.activeElement === null || document.activeElement === document.body) addButton?.focus();
+      });
+    }
+  });
 
   /**
    * A refusal that asks for the passkey step: run it, then send `form` again, once. True when it handled `result`;
@@ -168,7 +181,7 @@
   const deviceSignInAgain = $derived(form?.deviceSignInAgain ?? data.deviceSignInAgain);
 </script>
 
-<svelte:head><title>Security · Unset</title></svelte:head>
+<svelte:head><title>{settingsTitle("/(app)/settings/security")}</title></svelte:head>
 
 <ConfirmDialog bind:this={confirmDialog} methods={data.confirm} />
 <Card.Root class="w-full" role="region" aria-labelledby="passkeys-title">
@@ -261,7 +274,9 @@
   </Card.Content>
   <Card.Footer class="flex flex-col items-start gap-2">
     <form method="POST" action="?/start" use:enhance={starting} bind:this={startForm}>
-      <Button type="submit" disabled={busy}><Icon name="add" size={16} />Add a passkey or security key</Button>
+      <Button bind:ref={addButton} type="submit" disabled={busy}
+        ><Icon name="add" size={16} />Add a passkey or security key</Button
+      >
     </form>
     <form method="POST" action="?/remove" hidden bind:this={removeForm} use:enhance={removed}></form>
     <form method="POST" action="?/add" hidden bind:this={addForm} use:enhance={finished}>

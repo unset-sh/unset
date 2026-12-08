@@ -184,12 +184,12 @@ export type SasEmoji = { readonly symbol: string; readonly name: string };
  */
 export type Verification =
   | { readonly kind: "waiting"; readonly cancel: () => void }
-  | { readonly kind: "incoming"; readonly accept: () => void; readonly decline: () => void }
+  | { readonly kind: "incoming"; readonly accept: () => Promise<boolean>; readonly decline: () => void }
   | {
       readonly kind: "compare";
       readonly emoji: readonly SasEmoji[] | null;
       readonly decimal: readonly [number, number, number] | null;
-      readonly match: () => void;
+      readonly match: () => Promise<boolean>;
       readonly mismatch: () => void;
     }
   | { readonly kind: "confirmed"; readonly cancel: () => void }

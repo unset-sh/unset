@@ -62,7 +62,6 @@
       {#if message !== null && !blocked}
         <IconButton href={message} variant="ghost" icon="comment" label="Message {data.name}" />
       {/if}
-      <ShareButton url={page.url.href} name={data.name} />
       {#if data.relations !== null}
         <SafetyMenu
           did={data.profile.did}
@@ -72,6 +71,7 @@
           reportError={form && "error" in form && form.kind === "report" ? form.error : undefined}
         />
       {/if}
+      <ShareButton url={page.url.href} name={data.name} />
     {/snippet}
   </ProfileHeader>
   {#if blocked}

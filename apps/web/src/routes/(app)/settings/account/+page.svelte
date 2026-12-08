@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { settingsTitle } from "#lib/shell/settings.ts";
   // Settings › Account: who the member is, a link to their sign-in server for their password and email, signing out,
   // and deleting their unset.sh account; deleting the AT Protocol account itself is the sign-in server's. There is no
   // "sign out everywhere". Sign out and Delete are plain forms that post with no script. Deleting asks the member to
@@ -82,7 +83,7 @@
     "flex flex-col items-start gap-3 py-4 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between sm:gap-6";
 </script>
 
-<svelte:head><title>Account · Unset</title></svelte:head>
+<svelte:head><title>{settingsTitle("/(app)/settings/account")}</title></svelte:head>
 
 <ConfirmDialog bind:this={confirmDialog} methods={data.confirm} />
 <Card.Root>

@@ -36,6 +36,16 @@ test("the status line is on the page, empty, before the request is answered", ()
   expect(body).toContain("Accept request");
 });
 
+test("the answer buttons are not busy until an answer is on its way", () => {
+  const { body } = render(Page, { props: { data, form: null } as unknown as Props });
+  expect(body.match(/aria-busy="false"/g)).toHaveLength(2);
+});
+
+test("a row keeps focus when its detail opens beside the list", () => {
+  const { body } = render(Page, { props: { data, form: null } as unknown as Props });
+  expect(body).toMatch(/<a[^>]*data-sveltekit-keepfocus[^>]*>/);
+});
+
 test("answering fills that status line and removes the controls", () => {
   const form = { answered: { did: DID, kind: "friend", approved: true } };
   const { body } = render(Page, { props: { data, form } as unknown as Props });
