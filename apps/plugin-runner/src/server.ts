@@ -4,6 +4,7 @@
 // the token stays here and never reaches the isolate. It checks no caller: the API must be its only one, on a network
 // shared with nobody else.
 import type { RunOutcome } from "@unset-sh/plugin-sdk";
+import { isRequestId } from "@unset-sh/server-kit";
 import type { CoreCall } from "./core.ts";
 import type { WorkerdRunner } from "./workerd.ts";
 
@@ -37,6 +38,7 @@ export function runnerServer(isolates: WorkerdRunner, core: CoreCall) {
           token?: unknown;
           input?: unknown;
           timeoutMs?: unknown;
+          reqId?: unknown;
         };
         try {
           message = JSON.parse(String(raw)) as typeof message;
@@ -44,6 +46,7 @@ export function runnerServer(isolates: WorkerdRunner, core: CoreCall) {
           return ws.close(1003);
         }
         const { plugin, module, token } = message;
+        const reqId = isRequestId(message.reqId) ? message.reqId : undefined;
         if (
           message.type !== "run" ||
           typeof plugin !== "string" ||
@@ -65,7 +68,7 @@ export function runnerServer(isolates: WorkerdRunner, core: CoreCall) {
           input: message.input,
           timeoutMs,
           signal: ws.data.abort.signal,
-          onCall: (call) => core(token, call, ws.data.abort.signal),
+          onCall: (call) => core(token, call, ws.data.abort.signal, reqId),
         });
         void ran
           .then((outcome) => {

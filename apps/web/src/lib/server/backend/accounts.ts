@@ -26,6 +26,7 @@ export function createBackendAccounts(options: {
   readonly url: string;
   readonly tls?: BackendTls;
   readonly fetcher?: typeof fetch;
+  readonly requestId?: () => string | undefined;
 }): Accounts {
   const client: BackendClient = createBackendClient(options);
 

@@ -39,6 +39,25 @@ describe("request log", () => {
     expect(text).not.toContain("alice.example.com");
     expect(records()[0]).toMatchObject({ event: "http.request", route: "/*", status: 404 });
   });
+
+  test("carries web's request id when it sends a well-formed one", async () => {
+    const { log, records } = capture();
+    const app = createServer(testDeps({ ready: async () => true }), log);
+    const reqId = "0f8e2b9c-4d1a-4e6f-9a3b-7c5d1e2f3a4b";
+    await app.handle(new Request("http://backend/health", { headers: { "x-request-id": reqId } }));
+    await settle();
+    expect(records()[0]).toMatchObject({ event: "http.request", reqId });
+  });
+
+  test("gives a request without a usable id one of its own", async () => {
+    const { log, records } = capture();
+    const app = createServer(testDeps({ ready: async () => true }), log);
+    await app.handle(new Request("http://backend/health", { headers: { "x-request-id": "did:plc:abc" } }));
+    await settle();
+    const [line] = records();
+    expect(line?.reqId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(JSON.stringify(records())).not.toContain("did:plc");
+  });
 });
 
 describe("api listen", () => {

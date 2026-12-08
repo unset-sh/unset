@@ -30,4 +30,12 @@ export {
   postgresFields,
 } from "./postgres.ts";
 export { defineLogger, type LogFields, type Logger, type LoggerOptions } from "./logger.ts";
+export {
+  currentRequestId,
+  isRequestId,
+  REQUEST_ID_HEADER,
+  requestIdHeaders,
+  requestIdOf,
+  withRequestId,
+} from "./request-id.ts";
 export { scrub } from "./scrub.ts";
