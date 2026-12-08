@@ -10,4 +10,6 @@ const url = process.env.CORE_URL;
 if (url === undefined) throw new Error("CORE_URL names Core's plugin-call listener");
 const caFile = process.env.CORE_CA_FILE;
 const core = createCoreClient({ url, ...(caFile === undefined ? {} : { ca: await Bun.file(caFile).text() }) });
-Bun.serve({ port, ...runnerServer(await createWorkerdRunner(), core) });
+// For a developer's own machine only: plugin errors and console output on standard error.
+const debug = process.env.PLUGIN_RUNNER_DEBUG === "1";
+Bun.serve({ port, ...runnerServer(await createWorkerdRunner({ debug }), core) });
