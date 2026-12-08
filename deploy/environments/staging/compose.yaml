@@ -653,7 +653,7 @@ services:
     # The groups' database, blobs and keys (host-secrets.json): back this volume up. The image's /data is owned by
     # uid 1000 (node), which a new named volume inherits.
     volumes: [group-host-data:/data]
-    networks: [groups, egress]
+    networks: [groups, groups-egress]
     stop_grace_period: 30s
     mem_limit: 2g
     pids_limit: 256
@@ -815,6 +815,8 @@ networks:
     internal: true
   # Ozone's own way out, to plc.directory for reporters' DIDs.
   ozone-egress: {}
+  # The group host's own way out, so it shares no network with the API, Tap or SearXNG.
+  groups-egress: {}
   # Tap and the indexer only.
   index:
     internal: true
