@@ -1,6 +1,8 @@
 // Members' plugin installations (migration 20261207052731_plugin_installation), as `backend`: the authority the plugin
-// broker reads on every call. Each statement names one member's DID, the caller's own.
+// broker reads on every call. Each statement names one member's DID, the caller's own, except `granting`, which the
+// plugin worker pages through to find whom to run a plugin for.
 import { type InstallationState, type InstallationStore, isServed } from "../../domains/plugins/index.ts";
+import type { Did } from "../../domains/identity/index.ts";
 import type { Pool } from "./pool.ts";
 
 type Row = { plugin: string; enabled: boolean; operations: string[] };
@@ -30,6 +32,15 @@ export function createPluginInstallations(pool: Pool): InstallationStore {
         VALUES (${did}, ${plugin}, ${state.enabled}, ${JSON.stringify(state.operations)}::text::jsonb, now())
         ON CONFLICT (did, plugin) DO UPDATE SET enabled = excluded.enabled, operations = excluded.operations,
           updated_at = excluded.updated_at`;
+    },
+    async granting(operation, after, limit) {
+      const rows = (await pool`
+        SELECT did, plugin FROM app.plugin_installation
+         WHERE enabled AND operations @> ${JSON.stringify([operation])}::text::jsonb
+           AND (${after?.did ?? null}::text IS NULL OR (did, plugin) > (${after?.did ?? ""}, ${after?.plugin ?? ""}))
+         ORDER BY did, plugin
+         LIMIT ${limit}::int`) as { did: Did; plugin: string }[];
+      return rows;
     },
     async remove(did, plugin) {
       await pool`DELETE FROM app.plugin_installation WHERE did = ${did} AND plugin = ${plugin}`;

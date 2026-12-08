@@ -45,4 +45,22 @@ describe("plugin installations", () => {
       operations: ["sh.unset.plugin.profile.read"],
     });
   });
+
+  test("granting pages through enabled installations that hold an event, by member then plugin", async () => {
+    const store = createPluginInstallations(backend);
+    const HOURLY = "sh.unset.plugin.event.hourly" as const;
+    const CAROL = `did:plc:${"c".repeat(24)}` as Did;
+    const DAN = `did:plc:${"d".repeat(24)}` as Did;
+    await store.save(CAROL, "feed", { enabled: true, operations: [HOURLY] });
+    await store.save(CAROL, "notes", { enabled: true, operations: ["sh.unset.plugin.notify", HOURLY] });
+    await store.save(CAROL, "off", { enabled: false, operations: [HOURLY] });
+    await store.save(DAN, "feed", { enabled: true, operations: [HOURLY] });
+    await store.save(DAN, "quiet", { enabled: true, operations: ["sh.unset.plugin.notify"] });
+    const first = await store.granting(HOURLY, undefined, 2);
+    expect(first).toEqual([
+      { did: CAROL, plugin: "feed" },
+      { did: CAROL, plugin: "notes" },
+    ]);
+    expect(await store.granting(HOURLY, first[1], 2)).toEqual([{ did: DAN, plugin: "feed" }]);
+  });
 });
