@@ -278,14 +278,14 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] [data-slot="alert"][data-elevated][data-tone] {background:var(--card);color:var(--foreground)}
 @media(prefers-reduced-motion:reduce){[data-recipes="true"] :is([data-board-cell][data-dragging], [data-board-cell][data-dragging] > [data-board-content]) > [data-slot="card"] {transform:none}}
 
-/* The actions button (data-board-actions, the ⋯ that opens the card's menu) shows on the selected cell for touch, and
-   on any cell whose actions button has keyboard focus. It sits inside the top-end corner. On a touch screen only the
+/* The actions button (data-board-actions, the ⋯ that opens the card's menu) shows on a hovered cell or one with focus
+   inside it, and on every cell on a touch screen. It sits inside the top-end corner. On a touch screen only the
    bottom-end resize corner stays, so the 44px button and 44px corners never overlap (WCAG 2.5.8); the menu's size
    grid and Shift + arrows cover the other corners. */
 [data-recipes="true"] [data-board-actions] {position:absolute;z-index:2;inset-block-start:.375rem;inset-inline-end:.375rem;opacity:0;pointer-events:none}
-[data-recipes="true"] [data-board-actions]:focus-visible {opacity:1;pointer-events:auto}
+[data-recipes="true"] [data-board-cell]:is(:hover,:focus-within) [data-board-actions] {opacity:1;pointer-events:auto}
 @media(pointer:coarse) {
- [data-recipes="true"] [data-card-board][data-editing] [data-board-cell][data-selected] [data-board-actions] {opacity:1;pointer-events:auto}
+ [data-recipes="true"] [data-card-board][data-editing] [data-board-actions] {opacity:1;pointer-events:auto}
  [data-recipes="true"] [data-board-handle]:not([data-corner="se"]) {display:none!important}
 }
 /* The add tile (data-board-add), last in the grid: a dashed outline filling its cell. The consumer sets its span. */
