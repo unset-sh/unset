@@ -1373,12 +1373,14 @@ describe("confirmed email", () => {
     expect(emailAsks).toBe(1);
   });
 
-  test("a stale answer is asked again on the session read, and the new one replaces it", async () => {
+  test("a stale answer is served while the session read asks again, and the new one replaces it", async () => {
     const token = await signIn(DID_D);
     pdsEmail = "unconfirmed";
     await admin(`UPDATE auth."user" SET "emailCheckedAt" = now() - interval '16 minutes' WHERE "emailVerified"`);
     emailAsks = 0;
-    expect(await emailOf(token)).toBe("unconfirmed");
+    expect(await emailOf(token)).toBe("confirmed");
+    // The ask runs in the background: wait for its answer to land.
+    for (let i = 0; i < 50 && (await userRow()).startsWith("t|"); i++) await Bun.sleep(20);
     expect(emailAsks).toBe(1);
     expect(await userRow()).toBe(`f|t|${placeholderEmail(DID_D)}`);
     expect(await emailOf(token)).toBe("unconfirmed");

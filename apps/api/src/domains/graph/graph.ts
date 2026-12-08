@@ -236,10 +236,9 @@ export function createGraph(ports: GraphPorts) {
   /** A follow, made at once on both sides unless `other` blocked the member. */
   async function follow(me: Did, other: Did): Promise<Outcome<State>> {
     if (!(await ports.isMember(other))) return fail("inbox_missing");
-    const blocked = await own.get(other, BLOCK, me);
+    const [blocked, current] = await Promise.all([own.get(other, BLOCK, me), side(me, other, "follow")]);
     if (!blocked.ok) return fail(theirs(blocked.failure));
     if (blocked.value !== null) return fail("blocked");
-    const current = await side(me, other, "follow");
     if (!current.ok) return current;
     if (current.value === "accepted") return current;
     const admitted = await members.add(other, "sh.unset.space.followers", [me]);
@@ -257,7 +256,8 @@ export function createGraph(ports: GraphPorts) {
       createdAt: now(),
     });
     if (!kept.ok) return fail(kept.failure);
-    await tell(other, "new_follower", me);
+    // The follow is made; the notification is best-effort and must not delay the answer.
+    void tell(other, "new_follower", me).catch(() => undefined);
     return { ok: true, value: "accepted" };
   }
 

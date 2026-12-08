@@ -9,13 +9,14 @@ import { memberOf, shown } from "#lib/server/route.ts";
 import { returnTo, sinceOf } from "./query.ts";
 
 export const load: PageServerLoad = async ({ parent, url, locals }) => {
-  const data = await parent();
   const chosen = url.searchParams.get("n");
   // Follow and friend requests left in the member's inbox space, read now (flows 5 and 13); null when unreadable.
   // Any failure (a refusal, or no answer at all) shows the page without them and says so, never an error page.
-  const requests = await services()
+  // Started before the layout is awaited: it is the slow read, and it needs nothing from the layout.
+  const asked = services()
     .accounts.inbox(memberOf(locals).token, locals.deadline)
     .catch(() => null);
+  const [data, requests] = await Promise.all([parent(), asked]);
   return {
     inbox: data.inbox,
     requests: requests?.ok ? requests.inbox.requests : null,

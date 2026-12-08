@@ -521,15 +521,19 @@ const graph = createGraph({
   isMember: (did) => createMembers(pool).has(did),
   // A pointer in the other member's notification list, named by the actor's verified handle (else their DID).
   tell: async (to, reason, about) => {
-    const userId = await memberUser(to);
-    if (userId === null) return;
-    const verdict = await handles.verifyHandle(about);
-    const topic = verdict.status === "verified" && verdict.handle.length <= 64 ? verdict.handle : about;
-    await notify(
-      // One entry per reason and account a day, however often they follow, unfollow and follow again.
-      { insert: (notification) => notificationStore.insertUnder(userId, notification, 1, 24).then(() => undefined) },
-      { reason, topic },
-    );
+    try {
+      const userId = await memberUser(to);
+      if (userId === null) return;
+      const verdict = await handles.verifyHandle(about);
+      const topic = verdict.status === "verified" && verdict.handle.length <= 64 ? verdict.handle : about;
+      await notify(
+        // One entry per reason and account a day, however often they follow, unfollow and follow again.
+        { insert: (notification) => notificationStore.insertUnder(userId, notification, 1, 24).then(() => undefined) },
+        { reason, topic },
+      );
+    } catch {
+      log.warn("graph.tell_failed", { reason });
+    }
   },
   untell: async (to, reason, about) => {
     const userId = await memberUser(to);

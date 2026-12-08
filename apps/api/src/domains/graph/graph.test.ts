@@ -442,6 +442,15 @@ describe("telling the other member", () => {
     expect(follows.told).toEqual([`new_follower ${A} -> ${B}`, `new_follower ${C} -> ${A}`]);
   });
 
+  test("a follow is answered without waiting for the notification, and one that fails changes nothing", async () => {
+    const { graph, ports } = world();
+    const tells = [() => new Promise<void>(() => undefined), () => Promise.reject(new Error("down"))];
+    Object.assign(ports, { tell: () => tells.shift()?.() });
+    expect(await graph.ask(A, B, "follow")).toMatchObject({ ok: true });
+    expect(await graph.ask(C, B, "follow")).toMatchObject({ ok: true });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+
   test("a request from someone the member blocked or muted is never announced", async () => {
     const { graph, told } = world();
     await graph.block(B, A);
