@@ -22,7 +22,13 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
   const actor = params.actor;
   if (actor === undefined || actor === "") error(404, "http.not_found");
   const member = memberOf(locals);
-  const read = await services().accounts.profile(member.token, locals.deadline);
+  const asPublic = url.searchParams.get("view") === "public";
+  // None of the three needs another's answer; only the owner check and the redirect need the profile.
+  const [read, page, own] = await Promise.all([
+    services().accounts.profile(member.token, locals.deadline),
+    services().accounts.visibility(member.token, locals.deadline),
+    services().accounts.ownCards(member.token, locals.deadline),
+  ]);
   if (!read.ok)
     return {
       profile: null,
@@ -39,8 +45,6 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
   // The address names the handle when it has one; the session's DID is what ownsPage checked it against.
   const path = `/me${profilePath(read.profile)}`;
   if (url.pathname !== path) redirect(303, `${path}${url.search}`);
-  const asPublic = url.searchParams.get("view") === "public";
-  const page = await services().accounts.visibility(member.token, locals.deadline);
   const pageLevel = page.ok ? page.visibility : "public";
   if (asPublic) {
     // "Preview as": the API works out what that audience reads, by the rule it publishes with; a signed-out visitor
@@ -76,7 +80,6 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
       error: null,
     };
   }
-  const own = await services().accounts.ownCards(member.token, locals.deadline);
   return {
     profile: read.profile,
     name: profileName(read.profile),
