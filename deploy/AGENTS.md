@@ -34,7 +34,7 @@ for Ansible, OpenTofu, Podman and service-specific gaps; installed guidance does
 ## Operations and trust
 
 - Separate configuration validation from pulls, starts, provisioning, migrations and deployments. Act within authorization for the selected target; staging/production configuration needs Alex's review.
-- Pin images by digest and verify source/signature/attestation claims separately. Producer images stay in their apps; shared workflow implementation stays in `unset-sh/tooling`. Image publication is not deployment.
+- Pin images by digest and verify source/signature/attestation claims separately. Producer images stay in their apps; shared workflow implementation stays in `unset-sh/tooling`. Image publication is not deployment. Renovate (`.github/renovate.json`) proposes third-party image updates in Compose files and Dockerfiles after the 72-hour release age, keeping tag and digest together; it leaves our own `ghcr.io/unset-sh` images, Bun (tied to `.bun-version`), the tagless Bluesky digests and Postgres major versions to a person. Run `generate-coolify.py` if a bump touches only one staging file.
 - Commit secret references only. Alex supplies staging/production credentials and private keys (see the root's keys exception); never print expanded Compose or container environments containing them.
 - Preserve least privilege, private administrative surfaces, restricted networks/ports, storage ownership and resource limits. Keep certificate-chain/hostname verification and an available access/recovery path.
 - For stateful changes, verify deployment order, schema compatibility, backup/restore and partial-failure recovery. An image rollback does not reverse data changes.
