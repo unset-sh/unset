@@ -110,10 +110,35 @@ export function createEmailConfirmation(ports: EmailPorts) {
     holds.set(userId, untilMs);
   };
 
+  // Never rejects: the ask and the save are both caught.
+  async function ask(member: EmailMember): Promise<EmailCheck> {
+    const answer = await ports.ask(member.did).catch((): EmailAnswer => "unavailable");
+    const write =
+      answer === "confirmed" || answer === "unconfirmed"
+        ? { confirmed: answer === "confirmed", checkedAt: new Date(now()) }
+        : answer === "unknown_scope" && member.cache.checkedAt !== null
+          ? null
+          : undefined;
+    let after = holdAfter(answer, recheckS);
+    if (write !== undefined) {
+      try {
+        await ports.save(member.userId, write);
+      } catch {
+        ports.saveFailed?.();
+        after = EMAIL_RETRY_S;
+      }
+    }
+    if (after === null) holds.delete(member.userId);
+    else hold(member.userId, now() + after * 1000);
+    return { status: statusAfter(answer, member.cache), asked: answer };
+  }
+
   return {
     /**
      * The member's status: the cache while it is fresh or a hold is on, otherwise the PDS's answer. `fresh` asks
-     * whatever the cache and the holds say: at sign-in, and when the member asks for a check.
+     * whatever the cache and the holds say: at sign-in, and when the member asks for a check. A stale cache that
+     * once held an answer is served at once while the PDS is asked in the background; the answer lands for the
+     * next request.
      */
     async check(member: EmailMember, fresh: boolean): Promise<EmailCheck> {
       const at = now();
@@ -123,25 +148,10 @@ export function createEmailConfirmation(ports: EmailPorts) {
         if (until !== undefined && until > at) return { status: cachedStatus(member.cache), asked: null };
       }
       hold(member.userId, at + ASKING_S * 1000);
-      const answer = await ports.ask(member.did).catch((): EmailAnswer => "unavailable");
-      const write =
-        answer === "confirmed" || answer === "unconfirmed"
-          ? { confirmed: answer === "confirmed", checkedAt: new Date(now()) }
-          : answer === "unknown_scope" && member.cache.checkedAt !== null
-            ? null
-            : undefined;
-      let after = holdAfter(answer, recheckS);
-      if (write !== undefined) {
-        try {
-          await ports.save(member.userId, write);
-        } catch {
-          ports.saveFailed?.();
-          after = EMAIL_RETRY_S;
-        }
-      }
-      if (after === null) holds.delete(member.userId);
-      else hold(member.userId, now() + after * 1000);
-      return { status: statusAfter(answer, member.cache), asked: answer };
+      const asking = ask(member);
+      if (fresh || member.cache.checkedAt === null) return asking;
+      asking.catch(() => undefined); // a throwing saveFailed must not escape unhandled
+      return { status: cachedStatus(member.cache), asked: null };
     },
   };
 }
