@@ -21,8 +21,8 @@
   <Card.Header>
     <Card.Title><h2 id="plugins-title">Plugins</h2></Card.Title>
     <Card.Description>
-      A plugin runs apart from your account, with no internet access. It can only do what you allow here, and only what
-      you could do yourself. You can change or remove it at any time.
+      Plugins only reach what you grant them, and every plugin is reviewed before it's offered. A plugin can only do
+      what you could do yourself, and you can change or remove it at any time.
     </Card.Description>
   </Card.Header>
   <Card.Content class="flex flex-col gap-6">
