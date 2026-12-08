@@ -192,6 +192,7 @@ async function run(
       archive: () => archiveVault(door, session.deviceId),
       restart: () => start.renew("reset"),
       lost: () => start.renew("force-reset"),
+      renew: () => start.renew(),
       pushKey: () => pushKey(door, session.deviceId),
       logOut: () => logOutDevice(door, session.deviceId),
       names: publicNames(door, session.deviceId),

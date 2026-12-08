@@ -88,6 +88,8 @@ export type ChatOptions = {
     readonly restart: () => void;
     /** "Lost your passkey and recovery key?": the sign-in hop for a session and the erase key's ticket. */
     readonly lost: () => void;
+    /** The sign-in hop again, for a new device once `logOut` ended this one. */
+    readonly renew: () => void;
     readonly pushKey: () => Promise<PushTarget | null>;
     readonly logOut: () => Promise<boolean>;
     readonly names: (chatId: string) => Promise<string | null>;
@@ -192,6 +194,13 @@ export async function openChat(
   }
   const crypto = client.getCrypto();
   if (crypto === undefined) return fail("keys_unavailable");
+  // The door kept this browser's device, but its store is gone: the server refuses the new store's keys for that id.
+  if (!session.newDevice && (await storeLost(client, crypto, session))) {
+    if (!(await options.door.logOut())) return fail("unavailable");
+    chat.stop();
+    options.door.renew();
+    return chat;
+  }
   crypto.setDeviceIsolationMode(new OnlySignedDevicesIsolationMode());
   await client.startClient({ lazyLoadMembers: true });
   if (!(await firstSync(client))) return fail("sync_timeout");
@@ -428,6 +437,13 @@ export async function openChat(
   client.on(CryptoEvent.DevicesUpdated, (users) => users.includes(session.userId) && void report());
   await report();
   return chat;
+}
+
+/** The server holds other identity keys for this device than its store here, before the first sync uploads any. */
+async function storeLost(client: MatrixClient, crypto: CryptoApi, { userId, deviceId }: ChatSession): Promise<boolean> {
+  const answer = await client.downloadKeysForUsers([userId]).catch(() => null);
+  const onServer = answer?.device_keys[userId]?.[deviceId]?.keys[`ed25519:${deviceId}`];
+  return onServer !== undefined && onServer !== (await crypto.getOwnDeviceKeys()).ed25519;
 }
 
 /**
