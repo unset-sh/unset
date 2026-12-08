@@ -72,8 +72,8 @@
     <Card.Header>
       <Card.Title><h2 id="privacy-title">Page audience</h2></Card.Title>
       <Card.Description>
-        Your name, picture and description stay public on the AT Protocol network. Each card can also have its own level
-        from its menu in the editor; the stricter of the two wins.
+        Your name, picture and description are always public. This choice is for your cards. A card can also have its own
+        level from its menu in the editor; the stricter of the two wins.
       </Card.Description>
     </Card.Header>
     <Card.Content>
@@ -102,8 +102,8 @@
     <Card.Header>
       <Card.Title><h2 id="chosen-title">Close friends</h2></Card.Title>
       <Card.Description>
-        People you pick from the AT Protocol network. They can see your close-friends cards and anything you share with
-        friends, followers or everyone.
+        People you pick yourself. They can see your close-friends cards, and everything you share with friends, followers
+        or everyone.
       </Card.Description>
     </Card.Header>
     <Card.Content class="grid gap-4">

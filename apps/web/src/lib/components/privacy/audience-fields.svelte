@@ -12,17 +12,17 @@
   let { current, lists, listsError }: { current: string; lists: Lists | null; listsError: string | null } = $props();
 
   const CHOICES = [
-    { value: "public", label: "Public", hint: "Anyone can see your page." },
+    { value: "public", label: "Public", hint: "Anyone can see your cards." },
     {
       value: "followers",
       label: "Followers",
-      hint: "Your followers, friends and close friends. Anyone can follow you without approval.",
+      hint: "People who follow you, plus friends and close friends. Anyone can follow you without asking.",
     },
-    { value: "friends", label: "Friends", hint: "Your accepted friends and the people on your close-friends list." },
+    { value: "friends", label: "Friends", hint: "Friends you have accepted, plus close friends." },
     {
       value: "chosen",
       label: "Close friends",
-      hint: "People you pick in Settings › Privacy.",
+      hint: "Only the people you pick in Settings › Privacy.",
     },
     { value: "only-me", label: "Only me", hint: "Nobody else." },
   ] as const;
@@ -42,9 +42,9 @@
 </script>
 
 <fieldset class="m-0 grid gap-3 border-0 p-0">
-  <legend class="mb-3 text-sm font-medium">Who can see your page</legend>
+  <legend class="mb-3 text-sm font-medium">Who can see your cards</legend>
   <p class="m-0 text-sm text-muted-foreground">
-    Friends also see what you share with followers. Close friends see both. You always see all your cards.
+    Each choice also includes the ones below it in this list. You always see all your cards.
   </p>
   <NativeRadioGroup.Root name="visibility" value={current} required class="grid gap-3">
     {#each CHOICES as choice (choice.value)}
@@ -69,9 +69,9 @@
     </summary>
     <div class="grid gap-3 px-4 pb-4">
       <p class="m-0 text-sm text-muted-foreground">
-        A published list is a public copy of each follow or friendship in your AT Protocol account, which any app can
-        read. Turning a list off removes the copies; apps that already read them may keep them. These settings don't
-        control who can follow you or who can see your page.
+        Public list sharing lets anyone see who you follow, or who your friends are, including other apps. Turning it
+        off removes the public copy, but apps that already read it may keep theirs. It doesn't change who can follow you
+        or see your cards.
       </p>
       <label class="flex min-h-12 cursor-pointer items-center gap-3">
         <NativeCheckbox name="publicFollows" checked={lists.publicFollows} />
