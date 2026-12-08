@@ -184,10 +184,12 @@ async function sessionProblem(
     // SvelteKit's redirect keeps the cookie changes (a cleared stale cookie) and answers a client-side navigation in
     // the form its client expects (kit 3.2.0 src/runtime/server/respond.js).
     if (policy.session !== "optional") {
-      const { pathname, search } = event.url;
-      const back = pathname + (event.request.method === "GET" ? search : "");
-      if (SITE_PATH.test(back)) putCookie(event.cookies, "next", back);
-      redirect(303, withErrorParam("/login", "login.session_ended"));
+      // A form post's address may answer no GET, so only a page read is come back to.
+      const back = event.url.pathname + event.url.search;
+      if (event.request.method === "GET" && SITE_PATH.test(back)) putCookie(event.cookies, "next", back);
+      // Only a session cookie the API refused means a sign-in ended; a first-time visitor has none.
+      const ended = cookieValue(event.request.headers.get("cookie"), "session") !== null;
+      redirect(303, ended ? withErrorParam("/login", "login.session_ended") : "/login");
     }
     return undefined;
   }

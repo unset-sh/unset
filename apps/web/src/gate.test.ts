@@ -347,7 +347,7 @@ describe("requests", () => {
     // Reaching the sign-in gate proves the real built route accepted this declared form size before authentication.
     const accepted = await call("/settings/search?/save", { method: "POST", headers, body });
     expect(accepted.status).toBe(303);
-    expect(accepted.headers.location).toBe("/login?error=login.session_ended");
+    expect(accepted.headers.location).toBe("/login");
     expect(
       (
         await call("/settings/search?/save", {
@@ -398,13 +398,13 @@ describe("picture uploads", () => {
     // `onboarding` needs a member like `required`; only the email gate is left out (sign-in/email-gate.ts).
     const answer = await call("/setup/email");
     expect(answer.status).toBe(303);
-    expect(answer.headers.location).toBe("/login?error=login.session_ended");
+    expect(answer.headers.location).toBe("/login");
   });
 
   test("a_visitor's_upload_goes_to_sign_in", async () => {
     const answer = await call("/me/images", { method: "POST", headers: form(1000) });
     expect(answer.status).toBe(303);
-    expect(answer.headers.location).toBe("/login?error=login.session_ended");
+    expect(answer.headers.location).toBe("/login");
   });
 });
 

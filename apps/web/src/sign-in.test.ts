@@ -537,23 +537,28 @@ describe("signing in", () => {
   });
 
   test("a_visitor_sent_to_sign_in_from_a_page_comes_back_to_it", async () => {
+    state.displayName = "Alice";
+    state.passkeys = [{ id: "p1", synced: true, createdAt: new Date().toISOString() }];
     const browser = new Browser();
     const sent = await browser.call("/settings/profile?tab=name");
-    expect(sent.headers.location).toBe("/login?error=login.session_ended");
+    expect(sent.headers.location).toBe("/login");
+    await browser.call("/me/images", { method: "POST" });
     await browser.call("/login", { form: { handle: "alice.example.com" } });
-    const answer = await browser.call("/auth/callback?code=c&state=s");
-    expect(answer.headers.location).toBe("/settings/profile?tab=name");
+    expect((await browser.call("/auth/callback?code=c&state=s")).headers.location).toBe("/setup/continue");
+    expect((await browser.call("/setup/continue")).headers.location).toBe("/settings/profile?tab=name");
     expect(browser.jar.has("__Host-login_next")).toBe(false);
   });
 
   test("a_sign_in_link_names_its_way_back_and_a_foreign_address_is_ignored", async () => {
+    state.displayName = "Alice";
+    state.passkeys = [{ id: "p1", synced: true, createdAt: new Date().toISOString() }];
     const browser = new Browser();
     await browser.call("/login?next=//evil.example/x");
     expect(browser.jar.has("__Host-login_next")).toBe(false);
     await browser.call("/login?next=/@alice.example.com");
     await browser.call("/login", { form: { handle: "alice.example.com" } });
-    const answer = await browser.call("/auth/callback?code=c&state=s");
-    expect(answer.headers.location).toBe("/@alice.example.com");
+    await browser.call("/auth/callback?code=c&state=s");
+    expect((await browser.call("/setup/continue")).headers.location).toBe("/@alice.example.com");
   });
 
   test("the_initial_callback_cookie_ends_at_the_api_expiry", async () => {
@@ -647,7 +652,7 @@ describe("signing in", () => {
 
 describe("the profile", () => {
   test("a_visitor_goes_to_sign_in_and_a_stale_cookie_is_cleared", async () => {
-    expect((await new Browser().call("/settings/profile")).headers.location).toBe("/login?error=login.session_ended");
+    expect((await new Browser().call("/settings/profile")).headers.location).toBe("/login");
     const stale = new Browser();
     stale.jar.set("__Host-sid", `${"g".repeat(32)}.${"s".repeat(43)}=`);
     const answer = await stale.call("/settings/profile");
@@ -722,7 +727,7 @@ describe("the profile", () => {
 
 describe("who sees the profile", () => {
   test("a_visitor_goes_to_sign_in", async () => {
-    expect((await new Browser().call("/settings/privacy")).headers.location).toBe("/login?error=login.session_ended");
+    expect((await new Browser().call("/settings/privacy")).headers.location).toBe("/login");
   });
 
   test("the_choice_is_shown_and_saved", async () => {
@@ -831,7 +836,7 @@ describe("first-run setup", () => {
   });
 
   test("a_visitor_goes_to_sign_in", async () => {
-    expect((await new Browser().call("/setup")).headers.location).toBe("/login?error=login.session_ended");
+    expect((await new Browser().call("/setup")).headers.location).toBe("/login");
   });
 });
 
@@ -1126,7 +1131,7 @@ describe("signing out", () => {
     expect(answer.headers.location).toBe("/signed-out");
     expect(answer.headers["clear-site-data"]).toBe('"cache", "storage"');
     expect(here.jar.has("__Host-sid")).toBe(false);
-    expect((await here.call("/settings/profile")).headers.location).toBe("/login?error=login.session_ended");
+    expect((await here.call("/settings/profile")).headers.location).toBe("/login");
     expect((await there.call("/settings/profile")).status).toBe(200);
     expect((await here.call("/signed-out")).body).toContain("You are signed out of Unset");
   });
@@ -1229,7 +1234,7 @@ describe("the confirmed-email gate", () => {
   });
 
   test("a_visitor_is_sent_to_sign_in", async () => {
-    expect((await new Browser().call("/setup/email")).headers.location).toBe("/login?error=login.session_ended");
+    expect((await new Browser().call("/setup/email")).headers.location).toBe("/login");
   });
 });
 
