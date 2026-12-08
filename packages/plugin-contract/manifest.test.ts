@@ -48,7 +48,9 @@ test("a refusal says what the field must be", () => {
   const unknown = parseManifest({ ...valid, operations: ["sh.unset.plugin.calendar.read"] });
   expect(unknown).toMatchObject({ refused: "operations" });
   expect((unknown as { why: string }).why).toStartWith("Core offers no operation sh.unset.plugin.calendar.read.");
-  expect(parseManifest({ ...valid, title: undefined })).toMatchObject({ refused: "title", why: expect.any(String) });
+  const untitled = parseManifest({ ...valid, title: undefined });
+  expect(untitled).toMatchObject({ refused: "title" });
+  expect((untitled as { why: string }).why).not.toBe("");
 });
 
 test("fields Core does not read are ignored, and named for the developer", () => {
