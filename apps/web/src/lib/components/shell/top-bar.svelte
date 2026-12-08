@@ -251,29 +251,19 @@
 {#snippet panelTitle(id: string, title: string, focusClose: boolean)}
   <div class="flex items-center justify-between gap-2 py-1 pr-1 pl-3">
     <h2 id="{id}-title" class="font-semibold">{title}</h2>
-    {#if focusClose}
-      <!-- Nothing in this panel runs yet, so focus lands on its close button. -->
-      <IconButton
-        variant="ghost"
-        autofocus
-        popovertarget={id}
-        popovertargetaction="hide"
-        class={control}
-        icon="close"
-        iconSize={20}
-        label="{T.close} {title}"
-      />
-    {:else}
-      <IconButton
-        variant="ghost"
-        popovertarget={id}
-        popovertargetaction="hide"
-        class={control}
-        icon="close"
-        iconSize={20}
-        label="{T.close} {title}"
-      />
-    {/if}
+    <!-- Not an IconButton: its tooltip opens on focus and Bits UI's escape layer then swallows Escape, so the
+         popover would stay open. -->
+    <!-- svelte-ignore a11y_autofocus -->
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      autofocus={focusClose}
+      popovertarget={id}
+      popovertargetaction="hide"
+      class={control}
+    >
+      <Icon name="close" size={20} label="{T.close} {title}" />
+    </Button>
   </div>
 {/snippet}
 

@@ -1,0 +1,21 @@
+// top-bar.svelte as the server renders it: what a screen reader is told before any script runs.
+import { render } from "svelte/server";
+import { expect, test, vi } from "vitest";
+import { shellFor } from "#lib/shell/nav.ts";
+import TopBar from "./top-bar.svelte";
+
+vi.mock("$app/state", () => ({ page: { data: {}, route: { id: "/(app)/home" }, url: new URL("https://unset.test/home") } }));
+vi.mock("$app/navigation", () => ({ afterNavigate: () => {}, goto: () => {}, invalidateAll: () => {} }));
+vi.mock("$app/forms", () => ({ enhance: () => ({}) }));
+
+const { body } = render(TopBar, { props: { shell: shellFor(true), bell: null } });
+
+test("the search field says it is collapsed until its list is open", () => {
+  expect(body).toMatch(/<input[^>]*id="search-field"[^>]*aria-expanded="false"/);
+});
+
+test("a panel's Close is a plain button, so Escape reaches the popover and not a tooltip", () => {
+  const closes = [...body.matchAll(/<button[^>]*popovertargetaction="hide"[^>]*>/g)].map((match) => match[0]);
+  expect(closes.length).toBeGreaterThan(2);
+  for (const close of closes) expect(close).not.toContain("data-tooltip");
+});

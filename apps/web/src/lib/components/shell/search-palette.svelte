@@ -312,6 +312,7 @@
           {#snippet child({ props })}
             <InputGroup.Input
               {...props}
+              aria-expanded={listed}
               onkeydown={(event: KeyboardEvent) => {
                 // Escape clears the list but keeps the field, so the next words can be typed straight away.
                 if (event.key === "Escape" && open) {
