@@ -352,7 +352,10 @@
     <Dialog.Content
       class="cn-command-dialog top-1/3 translate-y-0 overflow-hidden p-0"
       showCloseButton={false}
-      onOpenAutoFocus={() => (pending = null)}
+      onOpenAutoFocus={() => {
+        pending = null;
+        search = "";
+      }}
       onCloseAutoFocus={afterClose}
     >
       <!-- Inside Content: Bits UI renders Title and Description unconditionally, so outside it a closed dialog would
