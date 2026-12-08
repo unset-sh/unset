@@ -5,7 +5,7 @@ import { type Did, parseDid } from "../../../domains/identity/index.ts";
 import type { PdsResult } from "../pds/pds-call.ts";
 import type { PdsCall } from "../pds/repo-record.ts";
 import { loadServiceIdentity } from "../service-identity.ts";
-import { createGroupFounding } from "./provision.ts";
+import { createGroupFounding, retryingNonce } from "./provision.ts";
 
 const MEMBER = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
 const HOST = "did:web:groups.unset.test";
@@ -118,5 +118,27 @@ describe("founding a community on the group host", () => {
       ok: false,
       failure: "host_unreachable",
     });
+  });
+
+  test("the host's resource-server nonce challenge is answered once with a fresh request", async () => {
+    const sent: number[] = [];
+    const nonce = new Response(null, { status: 401, headers: { "www-authenticate": 'DPoP error="use_dpop_nonce"' } });
+    const answers = [nonce, Response.json({ error: "HandleTaken" }, { status: 400 })];
+    const response = await retryingNonce(async () => {
+      sent.push(sent.length);
+      return answers[sent.length - 1] ?? new Response(null, { status: 500 });
+    });
+    expect(sent).toEqual([0, 1]);
+    expect(response.status).toBe(400);
+  });
+
+  test("a 401 that is no nonce challenge is not sent again", async () => {
+    let sent = 0;
+    const response = await retryingNonce(async () => {
+      sent += 1;
+      return new Response(null, { status: 401, headers: { "www-authenticate": 'DPoP error="invalid_token"' } });
+    });
+    expect(sent).toBe(1);
+    expect(response.status).toBe(401);
   });
 });
