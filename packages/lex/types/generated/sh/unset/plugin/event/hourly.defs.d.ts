@@ -5,7 +5,7 @@ export { $nsid };
 type Main = {
     $type?: 'sh.unset.plugin.event.hourly';
     /**
-     * The start of the hour this run is for. Core runs a plugin at most once for each hour, at some point within it.
+     * The start of the hour this run is for. Core raises it once for each hour, at some point within it; a run that did not finish may be retried, so the same hour can arrive more than once.
      */
     at: l.DatetimeString;
 };
@@ -29,7 +29,7 @@ export declare const $build: {
 export declare const $assert: (input: unknown, options?: l.ValidateOptions) => asserts input is {
     $type?: "sh.unset.plugin.event.hourly"
     /**
-     * The start of the hour this run is for. Core runs a plugin at most once for each hour, at some point within it.
+     * The start of the hour this run is for. Core raises it once for each hour, at some point within it; a run that did not finish may be retried, so the same hour can arrive more than once.
      */
      | undefined;
     at: l.DatetimeString;
@@ -38,7 +38,7 @@ export declare const $check: (input: unknown, options?: l.ValidateOptions) => vo
 export declare const $cast: <I>(input: I, options?: l.ValidateOptions) => I & {
     $type?: "sh.unset.plugin.event.hourly"
     /**
-     * The start of the hour this run is for. Core runs a plugin at most once for each hour, at some point within it.
+     * The start of the hour this run is for. Core raises it once for each hour, at some point within it; a run that did not finish may be retried, so the same hour can arrive more than once.
      */
      | undefined;
     at: l.DatetimeString;
@@ -46,7 +46,7 @@ export declare const $cast: <I>(input: I, options?: l.ValidateOptions) => I & {
 export declare const $ifMatches: <I>(input: I, options?: l.ValidateOptions) => (I & {
     $type?: "sh.unset.plugin.event.hourly"
     /**
-     * The start of the hour this run is for. Core runs a plugin at most once for each hour, at some point within it.
+     * The start of the hour this run is for. Core raises it once for each hour, at some point within it; a run that did not finish may be retried, so the same hour can arrive more than once.
      */
      | undefined;
     at: l.DatetimeString;
@@ -54,7 +54,7 @@ export declare const $ifMatches: <I>(input: I, options?: l.ValidateOptions) => (
 export declare const $matches: <I>(input: I, options?: l.ValidateOptions) => input is I & {
     $type?: "sh.unset.plugin.event.hourly"
     /**
-     * The start of the hour this run is for. Core runs a plugin at most once for each hour, at some point within it.
+     * The start of the hour this run is for. Core raises it once for each hour, at some point within it; a run that did not finish may be retried, so the same hour can arrive more than once.
      */
      | undefined;
     at: l.DatetimeString;
@@ -62,7 +62,7 @@ export declare const $matches: <I>(input: I, options?: l.ValidateOptions) => inp
 export declare const $parse: (input: unknown, options?: l.ParseOptions) => {
     $type?: "sh.unset.plugin.event.hourly"
     /**
-     * The start of the hour this run is for. Core runs a plugin at most once for each hour, at some point within it.
+     * The start of the hour this run is for. Core raises it once for each hour, at some point within it; a run that did not finish may be retried, so the same hour can arrive more than once.
      */
      | undefined;
     at: l.DatetimeString;
@@ -70,7 +70,7 @@ export declare const $parse: (input: unknown, options?: l.ParseOptions) => {
 export declare const $safeParse: (input: unknown, options?: l.ParseOptions) => l.ValidationResult<{
     $type?: "sh.unset.plugin.event.hourly"
     /**
-     * The start of the hour this run is for. Core runs a plugin at most once for each hour, at some point within it.
+     * The start of the hour this run is for. Core raises it once for each hour, at some point within it; a run that did not finish may be retried, so the same hour can arrive more than once.
      */
      | undefined;
     at: l.DatetimeString;
@@ -78,7 +78,7 @@ export declare const $safeParse: (input: unknown, options?: l.ParseOptions) => l
 export declare const $validate: <I>(input: I, options?: l.ValidateOptions) => I & {
     $type?: "sh.unset.plugin.event.hourly"
     /**
-     * The start of the hour this run is for. Core runs a plugin at most once for each hour, at some point within it.
+     * The start of the hour this run is for. Core raises it once for each hour, at some point within it; a run that did not finish may be retried, so the same hour can arrive more than once.
      */
      | undefined;
     at: l.DatetimeString;
@@ -86,7 +86,7 @@ export declare const $validate: <I>(input: I, options?: l.ValidateOptions) => I 
 export declare const $safeValidate: <I>(input: I, options?: l.ValidateOptions) => l.ValidationResult<I & {
     $type?: "sh.unset.plugin.event.hourly"
     /**
-     * The start of the hour this run is for. Core runs a plugin at most once for each hour, at some point within it.
+     * The start of the hour this run is for. Core raises it once for each hour, at some point within it; a run that did not finish may be retried, so the same hour can arrive more than once.
      */
      | undefined;
     at: l.DatetimeString;
