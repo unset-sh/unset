@@ -1528,8 +1528,8 @@ describe("the caller's notification inbox", () => {
   test("the list is the newest page, with a cursor only when older entries exist", async () => {
     const limits: number[] = [];
     const entries = [
-      { id: FIRST, reason: "sign_in", topic: null, sentAt: SENT, seen: false },
-      { id: SECOND, reason: "sign_in", topic: null, sentAt: SENT, seen: true },
+      { id: FIRST, reason: "sign_in", topic: null, text: null, sentAt: SENT, seen: false },
+      { id: SECOND, reason: "sign_in", topic: null, text: null, sentAt: SENT, seen: true },
     ] as const;
     for (const more of [true, false]) {
       limits.length = 0;

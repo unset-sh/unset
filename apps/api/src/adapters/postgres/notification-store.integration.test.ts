@@ -153,6 +153,24 @@ describe("notification store", () => {
     expect((await store.list(alice, 10)).map((entry) => entry.id)).toEqual([third]);
   });
 
+  test("a plugin's notice keeps its text, and is counted per member and title over the last hours", async () => {
+    const store = createNotificationStore(backend);
+    const alice = member(at(0));
+    const bob = member(at(0));
+    const notice = { reason: "plugin", topic: "Notes ✓", text: "3 new posts 🎉" } as const;
+    await store.insert(alice.userId, notice, new Date(Date.now() - 2 * 3_600_000));
+    await store.insert(alice.userId, notice, at(30));
+    await store.insert(alice.userId, notice, at(40));
+    await store.insert(alice.userId, { ...notice, topic: "Other" }, at(40));
+    await store.insert(bob.userId, notice, at(40));
+    expect(await store.countRecent(alice.userId, "plugin", "Notes ✓", 1)).toBe(2);
+    expect(await store.countRecent(alice.userId, "plugin", "Notes ✓", 3)).toBe(3);
+    const listed = await store.list(alice, 10);
+    expect(listed.map((e) => [e.topic, e.text])).toContainEqual(["Notes ✓", "3 new posts 🎉"]);
+    await expect(store.insert(alice.userId, { reason: "plugin", topic: "Notes" }, at(1))).rejects.toThrow();
+    await expect(store.insert(alice.userId, { reason: "sign_in", text: "no" }, at(1))).rejects.toThrow();
+  });
+
   test("a repeated dedupe key keeps one entry", async () => {
     const store = createNotificationStore(backend);
     const alice = member(at(0));
