@@ -22,6 +22,7 @@ import { type ProfileDeps, profileRoutes } from "../modules/profile/index.ts";
 import { createVisibleCards } from "../modules/profile/visible-cards.ts";
 import { type ReportDeps, reportRoutes } from "../modules/reports/index.ts";
 import { type CommunityDeps, communityRoutes } from "../modules/communities/index.ts";
+import { type OfficialDeps, officialRoutes } from "../modules/official/index.ts";
 import { type SearchDeps, searchRoutes } from "../modules/search/index.ts";
 import { type SessionDeps, sessionRoutes } from "../modules/session/index.ts";
 import type { Logger } from "../shared/log/index.ts";
@@ -43,6 +44,7 @@ export type InternalApiDeps = HealthDeps &
   SearchDeps &
   ReportDeps &
   CommunityDeps &
+  OfficialDeps &
   PluginDeps &
   ChatDeps & {
     /** Web's origin: a request that carries a cookie must come from it. */
@@ -118,6 +120,7 @@ export function internalApi(deps: InternalApiDeps, log?: Logger) {
       }
     })
     .use(healthRoutes(given))
+    .use(officialRoutes(given))
     .use(sessionRoutes(given))
     .use(accountRoutes(given))
     .use(profileRoutes(given))

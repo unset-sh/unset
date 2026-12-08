@@ -3,6 +3,7 @@
 // itself carries ADR 0099's CSP, framable by unset.sh only at `/?dock`. Every POST must come from the door's own
 // origin. A refusal is `{ code }` with a fixed word; none carries a ticket, token, key, DID or chat id, and the log
 // line is the route template, method and status only.
+import type { AuthenticationResponseJSON } from "@simplewebauthn/server";
 import { createHash } from "node:crypto";
 import { defineLogger } from "@unset-sh/server-kit";
 import { Elysia, NotFound, ParseError, t, ValidationError } from "elysia";
@@ -19,7 +20,15 @@ import {
 } from "./domain/browser.ts";
 import { createLimit } from "./domain/limit.ts";
 import { issuePushKey, type PushKeys } from "./domain/push.ts";
-import { forgetPasskeys, type Passkeys, registerPasskey, type RelyingParty } from "./domain/passkey.ts";
+import {
+  type CheckWeb,
+  forgetPasskeys,
+  linkWebPasskey,
+  type Passkeys,
+  registerPasskey,
+  type RelyingParty,
+  webSalt,
+} from "./domain/passkey.ts";
 import { claimSetup, releaseSetup, reportInterrupted, type SetupClaims, type SetupReport } from "./domain/setup.ts";
 import { ASSETS, type ChatPage, pageCsp } from "./page.ts";
 
@@ -29,8 +38,14 @@ export const createLogger = defineLogger(["http.request", "http.failed"], (error
 export type Logger = ReturnType<typeof createLogger>;
 
 /** One answer of the API: a value, none (its one 404), or no answer at all. */
-/** `friend` (contacts only): the request will be accepted at once. */
-export type Lookup = { readonly value: string; readonly friend?: boolean } | null | "unavailable";
+/**
+ * `friend` (contacts only): the request will be accepted at once. `handle` and `official` (names only): the handle that
+ * verifies, and whether the account is one of unset's own.
+ */
+export type Lookup =
+  | { readonly value: string; readonly friend?: boolean; readonly handle?: string; readonly official?: boolean }
+  | null
+  | "unavailable";
 /** Whom the door asks as: the member a browser signed in as, and the reference of the unset.sh session that did. */
 export type Viewer = { readonly did: string; readonly sessionRef: string };
 /** The API's answers for one viewer (apps/api POST /chat-door/contacts and /chat-door/names), and its end of one of
@@ -41,6 +56,11 @@ export type Lookups = {
   endDevice(viewer: Viewer, deviceId: string): Promise<boolean>;
   /** Tells the API whether the viewer has an unset.cc chat passkey (POST /chat-door/passkeys); true once it kept it. */
   passkeys(viewer: Viewer, has: boolean): Promise<boolean>;
+  /**
+   * Whether `assertion` is of one of the viewer's unset.sh passkeys and answers `challenge` (POST
+   * /chat-door/passkeys/verify): its credential id, or null for a refusal or no answer.
+   */
+  verifyPasskey(viewer: Viewer, challenge: string, assertion: AuthenticationResponseJSON): Promise<string | null>;
   /** Tells the API where the viewer's setup stands (POST /chat-door/setup); true once it kept it. */
   setup(viewer: Viewer, state: SetupReport): Promise<boolean>;
   /**
@@ -245,7 +265,12 @@ export function createDoor(deps: DoorDeps) {
       : outcome === "not_found"
         ? status(404, { code: "not_found" })
         : status(503, { code: "unavailable" });
-  const passkeyPorts = { ...deps, tellPasskeys: (row: Viewer, has: boolean) => deps.lookups.passkeys(row, has) };
+  const checkWeb: CheckWeb = (viewer, challenge, assertion) => deps.lookups.verifyPasskey(viewer, challenge, assertion);
+  const passkeyPorts = {
+    ...deps,
+    checkWeb,
+    tellPasskeys: (row: Viewer, has: boolean) => deps.lookups.passkeys(row, has),
+  };
   const setupPorts = { ...deps, tellSetup: (row: Viewer, state: SetupReport) => deps.lookups.setup(row, state) };
   const hex = (hash: Uint8Array) => Buffer.from(hash).toString("hex");
   const limited = { code: "rate_limited" } as const;
@@ -368,7 +393,18 @@ export function createDoor(deps: DoorDeps) {
           if (!redeemLimit(by === null ? "none" : hex(browserHashOf(by)))) return status(429, limited);
           const ticket = await readTicket(deps.apiKeys, body.ticket, deps.now());
           if (ticket?.gate !== "door") return status(401, { code: "ticket_refused" });
-          return { credentials: (await deps.passkeys.list(ticket.localpart)).map((passkey) => passkey.id) };
+          const listed = await deps.passkeys.list(ticket.localpart);
+          const ids = (rp: "door" | "web") =>
+            listed.filter((passkey) => passkey.rp === rp).map((passkey) => passkey.id);
+          const web = ids("web");
+          // The salt only to the browser holding the hop's one-time value, as the redeem would check it.
+          const state = cookieValue(cookie[STATE_COOKIE]?.value);
+          const mine = state !== null && state === ticket.state;
+          const salt = web.length === 0 || !mine ? null : await deps.passkeys.salt(ticket.localpart, deps.random(32));
+          return {
+            credentials: ids("door"),
+            web: salt === null ? null : { credentials: web, salt: Buffer.from(salt).toString("base64url") },
+          };
         },
       )
       .post(
@@ -396,7 +432,7 @@ export function createDoor(deps: DoorDeps) {
           const back = cookie[RETURN_COOKIE]?.value;
           const browser = held ?? newValue();
           const ticket = await readTicket(deps.apiKeys, body.ticket, deps.now());
-          const outcome = await redeem(deps, {
+          const outcome = await redeem(passkeyPorts, {
             token: body.ticket,
             ticket,
             state,
@@ -525,6 +561,38 @@ export function createDoor(deps: DoorDeps) {
           return outcome === "added" ? { added: true } : status(400, { code: "passkey_refused" });
         },
       )
+      // The member's PRF salt for their unset.sh passkey, while this browser holds its sign-in's challenge.
+      .post("/passkeys/salt", { body: Device }, async ({ body, browserHash, status }) => {
+        if (browserHash === null) return status(401, { code: "no_session" });
+        if (!passkeyLimit(hex(browserHash))) return status(429, limited);
+        const row = await browsers.findDevice(browserHash, body.deviceId);
+        if (row === null) return status(401, { code: "no_session" });
+        const salt = await webSalt(passkeyPorts, row);
+        if (salt === null) return status(403, { code: "sign_in_again" });
+        return { salt: Buffer.from(salt).toString("base64url") };
+      })
+      // The member's unset.sh passkey as a way to unlock: its assertion over the sign-in's challenge, and the key the
+      // page wrapped under its PRF output with that salt.
+      .post(
+        "/passkeys/link",
+        {
+          body: closed({
+            deviceId: t.String({ pattern: DEVICE_ID.source }),
+            assertion: Assertion,
+            wrappedKey: B64(1366),
+          }),
+        },
+        async ({ body, browserHash, status }) => {
+          if (browserHash === null) return status(401, { code: "no_session" });
+          if (!passkeyLimit(hex(browserHash))) return status(429, limited);
+          const row = await browsers.findDevice(browserHash, body.deviceId);
+          if (row === null) return status(401, { code: "no_session" });
+          const wrapped = new Uint8Array(Buffer.from(body.wrappedKey, "base64url"));
+          const outcome = await linkWebPasskey(passkeyPorts, row, body.assertion, wrapped);
+          if (outcome === "expired") return status(403, { code: "sign_in_again" });
+          return outcome === "added" ? { added: true } : status(400, { code: "passkey_refused" });
+        },
+      )
       // Every chat passkey of this browser's member, after its setup made a new recovery key their wrapped keys miss;
       // only within its sign-in's challenge, as /passkeys.
       .post("/passkeys/forget", { body: Device }, async ({ body, browserHash, status }) => {
@@ -582,7 +650,12 @@ export function createDoor(deps: DoorDeps) {
           if (local === null) return status(404, { code: "not_found" });
           const name = await deps.lookups.name(row, local);
           if (name === "unavailable") return status(503, { code: "unavailable" });
-          return name === null ? status(404, { code: "not_found" }) : { name: name.value };
+          if (name === null) return status(404, { code: "not_found" });
+          return {
+            name: name.value,
+            ...(name.handle === undefined ? {} : { handle: name.handle }),
+            official: name.official === true,
+          };
         },
       )
       // The member's encrypted key copy in their own space: only the page, with their recovery key, opens it.

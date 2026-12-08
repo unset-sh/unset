@@ -1,8 +1,9 @@
 // The rows `backend` keeps about one member, deleted when they delete their unset.sh account (domains/account
 // erasure.ts). One transaction, so a failure leaves every row in place for the retry. The inbox tables are keyed by
 // Better Auth's user and session ids, which this role cannot look up in `auth`, so they arrive as parameters; the chat
-// account, the Search and AI choices, plugin installations and unset's grants on communities through them are keyed by DID. The DID alone is then kept in app.erased_member, so people
-// search stops listing them, until they sign in again. A table added later that names a member is added here
+// account, the Search and AI choices, plugin installations, unset's grants on communities through them and the AppView
+// index's copy of their public records are keyed by DID. The DID alone is then kept in app.erased_member, so no read
+// serves their page or pictures and people search stops listing them, until they sign in again. A table added later that names a member is added here
 // (member-rows.integration.test.ts lists the tables it covers against the catalog).
 import type { ErasedMember, MemberRows } from "../../domains/account/erasure.ts";
 import type { Pool } from "./pool.ts";
@@ -18,6 +19,8 @@ export function createMemberRows(pool: Pool): MemberRows {
         await tx`DELETE FROM app.discoverability WHERE did = ${member.did}`;
         await tx`DELETE FROM app.plugin_installation WHERE did = ${member.did}`;
         await tx`DELETE FROM app.group_grant WHERE member_did = ${member.did}`;
+        await tx`DELETE FROM appview.record WHERE did = ${member.did}`;
+        await tx`DELETE FROM appview.account WHERE did = ${member.did}`;
         await tx`INSERT INTO app.erased_member (did) VALUES (${member.did}) ON CONFLICT (did) DO NOTHING`;
       });
     },

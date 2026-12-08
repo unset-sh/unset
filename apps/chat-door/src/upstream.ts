@@ -174,7 +174,12 @@ export function createLookups(options: Caller): Lookups {
     const body = response?.status === 200 ? await json(response) : undefined;
     const value = body?.[field];
     if (typeof value !== "string") return "unavailable";
-    return body?.friend === true ? { value, friend: true } : { value };
+    return {
+      value,
+      ...(body?.friend === true ? { friend: true } : {}),
+      ...(typeof body?.handle === "string" ? { handle: body.handle } : {}),
+      ...(body?.official === true ? { official: true } : {}),
+    };
   };
   return {
     contact: (viewer, did) =>
@@ -196,6 +201,21 @@ export function createLookups(options: Caller): Lookups {
       const response = await post("/chat-door/passkeys", fields);
       await response?.body?.cancel();
       return response?.status === 200;
+    },
+    async verifyPasskey(viewer, challenge, assertion) {
+      const fields = {
+        cmd: "verify_passkey",
+        viewer: viewer.did,
+        sessionRef: viewer.sessionRef,
+        challenge,
+      };
+      const response = await send("/chat-door/passkeys/verify", {
+        envelope: await seal(fields),
+        assertion,
+      });
+      const body = response?.status === 200 ? await json(response) : null;
+      if (response !== null && body === null) await response.body?.cancel();
+      return typeof body?.credentialId === "string" ? body.credentialId : null;
     },
     deleteMedia: async (viewer, mediaId) =>
       safety(

@@ -58,8 +58,8 @@ describe("the index", () => {
     ]);
   });
 
-  test("backend reads the index and cannot write it", async () => {
-    const denied = await db.backend`DELETE FROM appview.record`.then(
+  test("backend reads the index and cannot add to or change it, only delete an erased member's rows", async () => {
+    const denied = await db.backend`UPDATE appview.record SET did = did`.then(
       () => null,
       (error: unknown) => (error as { errno?: string }).errno,
     );

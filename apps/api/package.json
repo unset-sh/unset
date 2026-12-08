@@ -42,6 +42,7 @@
     "@better-auth/drizzle-adapter": "1.7.25",
     "@better-auth/passkey": "1.7.25",
     "@elysia/openapi": "2.0.0-rc.1",
+    "@simplewebauthn/server": "catalog:",
     "@unset-sh/authz": "workspace:*",
     "@unset-sh/avatar": "workspace:*",
     "@unset-sh/card-grid": "workspace:*",

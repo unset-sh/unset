@@ -1,4 +1,5 @@
 <script lang="ts">
+  import OfficialBadge from "#lib/components/profile/official-badge.svelte";
   import type { Snippet } from "svelte";
   import IconButton from "#lib/components/icon-button.svelte";
   import { resolve } from "$app/paths";
@@ -89,6 +90,7 @@
         class="min-w-0 text-2xl leading-8 font-bold tracking-tight [overflow-wrap:anywhere] md:text-3xl md:leading-9"
       >
         {name}
+        <OfficialBadge {did} size={20} />
       </h1>
       {#if origin !== undefined}
         <p data-profile-handle class="flex items-center gap-1">

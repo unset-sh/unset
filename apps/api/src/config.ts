@@ -103,6 +103,17 @@ const uploadFields = {
   VALKEY_PASSWORD: withRule(optionalSecretFile({ minBytes: 32 }), uploadsHold),
   VALKEY_TLS_CA: withRule(optionalSecretFile({ minBytes: 64 }), uploadsHold),
   VALKEY_TIMEOUT_MS: int({ min: 10, max: 5_000, default: 1_000 }),
+  /**
+   * The Valkey that keeps what a restart must not lose, the plugin event stream and run tokens, apart from the cache
+   * at VALKEY_URL (deploy/services/valkey). Same password and CA, and the same scheme. Unset: both live at VALKEY_URL.
+   */
+  VALKEY_QUEUE_URL: withRule(
+    optionalUrl({ protocols: ["redis:", "rediss:"] }),
+    (config) =>
+      config.VALKEY_QUEUE_URL === undefined ||
+      (typeof config.VALKEY_URL === "string" &&
+        new URL(config.VALKEY_URL).protocol === new URL(String(config.VALKEY_QUEUE_URL)).protocol),
+  ),
 };
 
 /**
@@ -163,6 +174,11 @@ const chatFields = {
   CHAT_ERASE_SIGNING_KEY: ed25519KeyFile(),
   /** The door's raw Ed25519 public key, base64url (key id `door`): it signs the lookups and Log outs it asks. */
   CHAT_DOOR_PUBLIC_KEY: withRule(doorPublicKey, chatHolds),
+  /**
+   * The chat page's public origin (https://unset.cc), the only origin a chat unlock with an unset.sh passkey may be
+   * made at (adapters/auth/chat-unlock.ts). Unset, chat unlocks only with its own chat passkeys.
+   */
+  CHAT_ORIGIN: optionalUrl({ protocols: ["https:", "http:"] }),
   /** The door's internal count port; unset, the count is null. */
   CHAT_DOOR_COUNT_URL: optionalUrl({ protocols: ["http:", "https:"] }),
   /**

@@ -45,6 +45,8 @@ roles their write permissions there. Only records the group itself wrote there c
 
 - Founding: unset calls the host's `provisionGroup` for the signed-in person (unset's client is in the host's
   `PROVISIONING_CLIENTS`), which makes the group with them as founder and admin and signs unset in to it at once.
+  Then unset ends the host-level founder status its admission gave (`removeFounder`, as one of the host's
+  `HOST_ADMINS`), so a member starts groups only through unset; the group and their admin role stay.
 - Joining: `org.atgrp.config.joinPolicy` is `open`, `approval` or `invite`. A person asks with
   `org.atgrp.requestJoin`, sent through their own PDS (`atproto-proxy` to the host's `#atgrp` service), then writes
   their `org.atgrp.confirmation`. Admins see and turn down requests with `listJoinRequests` and `denyJoinRequest`, and

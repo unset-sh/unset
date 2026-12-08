@@ -112,6 +112,59 @@ describe("founding a community on the group host", () => {
     expect(logged).toEqual([["community.found_failed", { phase: "provision", kind: "SyntaxError" }]]);
   });
 
+  test("the founder status the admission gave ends whatever provisioning did, by unset's own service auth", async () => {
+    const broken = {
+      ...client,
+      oauthResolver: {
+        getAuthorizationServerMetadata: async () => {
+          throw new SyntaxError("not the metadata expected");
+        },
+      },
+    } as unknown as OAuthClient;
+    const { found, asked } = founding(
+      { kind: "ok", value: "service-auth" },
+      (path) => describeServer(path) ?? Response.json({}),
+      broken,
+    );
+    expect(await found(MEMBER, { name: "riders", displayName: "Riders" })).toEqual({ ok: false, failure: "failed" });
+    const removal = asked.find((call) => call.path === "/xrpc/org.atgrp.internal.removeFounder");
+    if (removal === undefined) throw new Error("the founder status was kept");
+    expect(removal.body).toEqual({ did: MEMBER });
+    expect(decode((removal.auth ?? "").replace(/^Bearer /, ""))).toMatchObject({
+      iss: "did:web:unset.test",
+      aud: HOST,
+      lxm: "org.atgrp.internal.removeFounder",
+    });
+  });
+
+  test("a host that keeps the founder is logged and changes no outcome; a refused admission needs no removal", async () => {
+    const broken = {
+      ...client,
+      oauthResolver: {
+        getAuthorizationServerMetadata: async () => {
+          throw new SyntaxError("not the metadata expected");
+        },
+      },
+    } as unknown as OAuthClient;
+    const { found, asked, logged } = founding(
+      { kind: "ok", value: "service-auth" },
+      (path) =>
+        path === "/xrpc/org.atgrp.internal.removeFounder"
+          ? Response.json({ error: "Forbidden" }, { status: 403 })
+          : (describeServer(path) ?? Response.json({})),
+      broken,
+    );
+    expect(await found(MEMBER, { name: "riders", displayName: "Riders" })).toEqual({ ok: false, failure: "failed" });
+    expect(asked.filter((call) => call.path === "/xrpc/org.atgrp.internal.removeFounder")).toHaveLength(1);
+    expect(logged).toContainEqual(["community.founder_kept", { status: 403 }]);
+    const refused = founding(
+      { kind: "ok", value: "service-auth" },
+      (path) => describeServer(path) ?? Response.json({ error: "InvalidAdmission" }, { status: 400 }),
+    );
+    await refused.found(MEMBER, { name: "riders", displayName: "Riders" });
+    expect(refused.asked.map((call) => call.path)).not.toContain("/xrpc/org.atgrp.internal.removeFounder");
+  });
+
   test("a host that can't say its handle domain is unreachable", async () => {
     const { found } = founding({ kind: "ok", value: "service-auth" }, () => new Response(null, { status: 502 }));
     expect(await found(MEMBER, { name: "riders", displayName: "Riders" })).toEqual({
