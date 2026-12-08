@@ -1640,13 +1640,15 @@ describe("chat", () => {
     expect(state.calls.filter((c) => c.path === "/me/chat/tickets")).toEqual([]);
   });
 
-  test.each(["/notifications", "/no-such-page"])(
+  test.each(["/notifications", "/no-such-page", "/legal/privacy"])(
     "every_style_attribute_%s_is_drawn_with_is_one_its_csp_allows",
     async (path) => {
       const browser = await signedIn();
       const page = await browser.call(path);
       const allowed = /style-src-attr ([^;]*)/.exec(String(page.headers["content-security-policy"]))?.[1] ?? "";
       const styles = new Set([...page.body.matchAll(/<[a-z][^>]* style="([^"]*)"/g)].map((m) => m[1] ?? ""));
+      // An empty attribute applies nothing.
+      styles.delete("");
       expect(styles.size).toBeGreaterThan(0);
       for (const style of styles) {
         const value = style.replaceAll("&quot;", '"').replaceAll("&amp;", "&");
@@ -1669,6 +1671,10 @@ describe("chat", () => {
     expect(String((await browser.call("/home")).headers["content-security-policy"])).toContain(
       "frame-ancestors 'none'",
     );
+    for (const code of ["security.passkey_missing", "chat.closed", "chat.unavailable"]) {
+      expect((await browser.call(confirm(code))).body, code).toContain("Back to unset.sh");
+      expect((await browser.call(confirm(code, true))).body, code).not.toContain("Back to unset.sh");
+    }
     expect((await browser.call(confirm("security.passkey_missing"))).body).toContain("Add a passkey");
     expect((await browser.call(confirm("chat.unavailable"))).body).toContain("Try again");
     expect((await browser.call(`/chat/confirm?state=short&error=chat.closed`)).status).toBe(400);
