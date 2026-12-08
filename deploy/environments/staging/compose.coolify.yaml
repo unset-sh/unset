@@ -629,6 +629,7 @@ services:
       DATA_DIR: /data
       FOUNDER_ISSUERS: ${GROUP_HOST_FOUNDER_ISSUERS:-}
       HANDLE_DOMAIN: .c.staging.unset.name
+      HOST_ADMINS: did:web:staging.unset.sh
       INVITE_REQUIRED: "true"
       PDS_CRAWLERS: ""
       PLC_URL: https://plc.directory
