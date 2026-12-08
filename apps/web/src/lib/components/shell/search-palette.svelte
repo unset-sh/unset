@@ -260,7 +260,7 @@
                     <MemberAvatar did={person.did} size={24} avatar={person.avatar ?? null} />
                   </span>
                   <span class="flex min-w-0 flex-col">
-                    <span class="truncate">{person.displayName ?? person.handle ?? person.did}</span>
+                    <span dir="auto" class="truncate">{person.displayName ?? person.handle ?? person.did}</span>
                     {#if person.handle !== undefined}
                       <span class="truncate text-xs text-muted-foreground">@{person.handle}</span>
                     {/if}
