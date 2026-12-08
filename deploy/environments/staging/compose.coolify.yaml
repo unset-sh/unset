@@ -343,8 +343,8 @@ services:
     logging:
       driver: local
       options:
-        max-file: "3"
-        max-size: 10m
+        max-file: "5"
+        max-size: 50m
     mem_limit: 1g
     networks:
       app: null
@@ -452,8 +452,8 @@ services:
     logging:
       driver: local
       options:
-        max-file: "3"
-        max-size: 10m
+        max-file: "5"
+        max-size: 50m
     mem_limit: 512m
     networks:
       app: null
@@ -553,8 +553,8 @@ services:
     logging:
       driver: local
       options:
-        max-file: "3"
-        max-size: 10m
+        max-file: "5"
+        max-size: 50m
     mem_limit: 512m
     networks:
       data: null
@@ -634,8 +634,8 @@ services:
     logging:
       driver: local
       options:
-        max-file: "3"
-        max-size: 10m
+        max-file: "5"
+        max-size: 50m
     mem_limit: 2g
     networks:
       egress: null
@@ -670,8 +670,8 @@ services:
     logging:
       driver: local
       options:
-        max-file: "3"
-        max-size: 10m
+        max-file: "5"
+        max-size: 50m
     mem_limit: 512m
     networks:
       groups: null
@@ -696,8 +696,8 @@ services:
     logging:
       driver: local
       options:
-        max-file: "3"
-        max-size: 10m
+        max-file: "5"
+        max-size: 50m
     mem_limit: 1g
     networks:
       images: null
@@ -748,8 +748,8 @@ services:
     logging:
       driver: local
       options:
-        max-file: "3"
-        max-size: 10m
+        max-file: "5"
+        max-size: 50m
     mem_limit: 256m
     networks:
       data: null
@@ -841,8 +841,8 @@ services:
     logging:
       driver: local
       options:
-        max-file: "3"
-        max-size: 10m
+        max-file: "5"
+        max-size: 50m
     mem_limit: 512m
     networks:
       data: null
@@ -998,8 +998,8 @@ services:
     logging:
       driver: local
       options:
-        max-file: "3"
-        max-size: 10m
+        max-file: "5"
+        max-size: 50m
     mem_limit: 1g
     networks:
       moderation: null
@@ -1041,8 +1041,8 @@ services:
     logging:
       driver: local
       options:
-        max-file: "3"
-        max-size: 10m
+        max-file: "5"
+        max-size: 50m
     mem_limit: 512m
     networks:
       ozone: null
@@ -1093,8 +1093,8 @@ services:
     logging:
       driver: local
       options:
-        max-file: "3"
-        max-size: 10m
+        max-file: "5"
+        max-size: 50m
     mem_limit: 1g
     networks:
       pds: null
@@ -1133,8 +1133,8 @@ services:
     logging:
       driver: local
       options:
-        max-file: "3"
-        max-size: 10m
+        max-file: "5"
+        max-size: 50m
     mem_limit: 128m
     networks:
       picture-cache: null
@@ -1197,8 +1197,8 @@ services:
     logging:
       driver: local
       options:
-        max-file: "3"
-        max-size: 10m
+        max-file: "5"
+        max-size: 50m
     mem_limit: 512m
     networks:
       egress: null
@@ -1247,8 +1247,8 @@ services:
     logging:
       driver: local
       options:
-        max-file: "3"
-        max-size: 10m
+        max-file: "5"
+        max-size: 50m
     mem_limit: 128m
     networks:
       plugin-store: null
@@ -1281,8 +1281,8 @@ services:
     logging:
       driver: local
       options:
-        max-file: "3"
-        max-size: 10m
+        max-file: "5"
+        max-size: 50m
     mem_limit: 512m
     networks:
       plugins: null
@@ -1311,8 +1311,8 @@ services:
     logging:
       driver: local
       options:
-        max-file: "3"
-        max-size: 10m
+        max-file: "5"
+        max-size: 50m
     mem_limit: 128m
     networks:
       plugin-store: null
@@ -1435,8 +1435,8 @@ services:
     logging:
       driver: local
       options:
-        max-file: "3"
-        max-size: 10m
+        max-file: "5"
+        max-size: 50m
     mem_limit: 256m
     networks:
       data: null
@@ -1506,6 +1506,14 @@ services:
       - FOWNER
     cap_drop:
       - ALL
+    command:
+      - postgres
+      - -c
+      - max_connections=150
+      - -c
+      - shared_buffers=512MB
+      - -c
+      - log_min_duration_statement=500
     environment:
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
     healthcheck:
@@ -1519,8 +1527,8 @@ services:
     logging:
       driver: local
       options:
-        max-file: "3"
-        max-size: 10m
+        max-file: "5"
+        max-size: 50m
     mem_limit: 2g
     networks:
       data: null
@@ -1535,6 +1543,7 @@ services:
         target: /run/secrets/pg_migrator_password
     security_opt:
       - no-new-privileges:true
+    shm_size: 256m
     volumes:
       - source: postgres-data
         target: /var/lib/postgresql
@@ -1583,8 +1592,8 @@ services:
     logging:
       driver: local
       options:
-        max-file: "3"
-        max-size: 10m
+        max-file: "5"
+        max-size: 50m
     mem_limit: 1g
     networks:
       media-delete: null
@@ -1649,8 +1658,8 @@ services:
     logging:
       driver: local
       options:
-        max-file: "3"
-        max-size: 10m
+        max-file: "5"
+        max-size: 50m
     mem_limit: 512m
     networks:
       egress: null
@@ -1710,8 +1719,8 @@ services:
     logging:
       driver: local
       options:
-        max-file: "3"
-        max-size: 10m
+        max-file: "5"
+        max-size: 50m
     mem_limit: 3g
     networks:
       chat: null
@@ -1775,8 +1784,8 @@ services:
     logging:
       driver: local
       options:
-        max-file: "3"
-        max-size: 10m
+        max-file: "5"
+        max-size: 50m
     mem_limit: 1g
     networks:
       synapse-db: null
@@ -1806,8 +1815,8 @@ services:
     logging:
       driver: local
       options:
-        max-file: "3"
-        max-size: 10m
+        max-file: "5"
+        max-size: 50m
     mem_limit: 128m
     networks:
       synapse-media: null
@@ -1870,8 +1879,8 @@ services:
     logging:
       driver: local
       options:
-        max-file: "3"
-        max-size: 10m
+        max-file: "5"
+        max-size: 50m
     mem_limit: 256m
     networks:
       index: null
@@ -1905,8 +1914,8 @@ services:
     logging:
       driver: local
       options:
-        max-file: "3"
-        max-size: 10m
+        max-file: "5"
+        max-size: 50m
     network_mode: none
     read_only: true
     restart: "no"
@@ -1954,8 +1963,8 @@ services:
     logging:
       driver: local
       options:
-        max-file: "3"
-        max-size: 10m
+        max-file: "5"
+        max-size: 50m
     mem_limit: 256m
     networks:
       chat: null
@@ -2000,8 +2009,8 @@ services:
     logging:
       driver: local
       options:
-        max-file: "3"
-        max-size: 10m
+        max-file: "5"
+        max-size: 50m
     mem_limit: 256m
     networks:
       data: null
@@ -2037,8 +2046,8 @@ services:
     logging:
       driver: local
       options:
-        max-file: "3"
-        max-size: 10m
+        max-file: "5"
+        max-size: 50m
     mem_limit: 768m
     networks:
       app: null
@@ -2078,8 +2087,8 @@ volumes:
 x-logging:
   driver: local
   options:
-    max-file: "3"
-    max-size: 10m
+    max-file: "5"
+    max-size: 50m
 x-postgres:
   PG_DATABASE: unset
   PG_HOST: postgres

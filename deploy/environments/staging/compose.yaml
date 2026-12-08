@@ -14,8 +14,8 @@ x-postgres: &postgres
 x-logging: &logging
   driver: local
   options:
-    max-size: "10m"
-    max-file: "3"
+    max-size: "50m"
+    max-file: "5"
 
 services:
   postgres:
@@ -26,6 +26,10 @@ services:
     mem_limit: 2g
     pids_limit: 256
     logging: *logging
+    # Pools add up to about 83 connections for one of each service (api 21, graph-worker 21, OpenFGA, workers), so the
+    # default 100 leaves no room for a second API during a rolling restart. Docker's default /dev/shm is 64 MB.
+    command: [postgres, -c, max_connections=150, -c, shared_buffers=512MB, -c, log_min_duration_statement=500]
+    shm_size: 256m
     secrets: [pg_migrator_password]
     volumes: !override
       - postgres-data:/var/lib/postgresql
