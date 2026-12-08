@@ -32,6 +32,7 @@ import { createAudiencePages } from "./adapters/atproto/audience-pages.ts";
 import { createGraph, INBOX } from "./domains/graph/graph.ts";
 import { notify } from "./domains/notifications/notifications.ts";
 import { createMemberEmail, createMemberUser } from "./adapters/auth/member-user.ts";
+import { createChatUnlock } from "./adapters/auth/chat-unlock.ts";
 import { AUDIENCE_SPACES, publishAudience, withdrawAudience } from "./domains/profile/audience.ts";
 import { createPageStore } from "./adapters/atproto/pds/page-store.ts";
 import { createProfileStore } from "./adapters/atproto/pds/profile-store.ts";
@@ -695,6 +696,14 @@ const chat = createChat({
           liveSessions: createLiveSessions(authDatabase),
         },
         doorPasskeys: createDoorPasskeyFlags(pool),
+        ...(config.CHAT_ORIGIN
+          ? {
+              unsetPasskeys: createChatUnlock(authDatabase, {
+                chatOrigin: new URL(config.CHAT_ORIGIN).origin,
+                rpId: new URL(config.WEB_ORIGIN).hostname,
+              }),
+            }
+          : {}),
         setups: createChatSetups(pool),
         historyMarks: createChatHistoryMarks(pool),
         spaceCopies: chatKeyCopies,

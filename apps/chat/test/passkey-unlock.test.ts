@@ -99,6 +99,7 @@ const door = createDoor({
     spaceCopyStatus: () => Promise.resolve(null),
     saveSpaceCopy: () => Promise.resolve(false),
     readSpaceCopy: () => Promise.resolve("unavailable"),
+    verifyPasskey: () => Promise.resolve(null),
   },
   rp: { origin: PAGE.origin, rpId: PAGE.rpId },
   random: (bytes) => crypto.getRandomValues(new Uint8Array(bytes)),
@@ -182,7 +183,7 @@ async function signIn(browser: Browser, member: Member, passkey?: ReturnType<typ
   let answer: PasskeyAnswer | null = null;
   const listed = read?.gate === "door" ? await signInPasskeys(browser.fetchFn, ticket) : null;
   if (read?.gate === "door" && passkey !== undefined)
-    answer = await passkeySignIn(asAuthenticator(passkey), read.jti, listed ?? []);
+    answer = await passkeySignIn(asAuthenticator(passkey), read.jti, listed?.credentials ?? []);
   const redeemed = await redeem(browser.fetchFn, ticket, false, answer?.response);
   return { redeemed, answer, listed };
 }
@@ -321,7 +322,7 @@ test("a new browser unlocks with the chat passkey alone; the recovery key stays 
   const b5 = newBrowser();
   // The prompt is offered passkey 3 alone, never the removed ones the authenticator still holds.
   const stale = await signIn(b5, member, p1);
-  expect([stale.listed, stale.redeemed]).toEqual([[p3.id], { kind: "refused", code: "passkey_refused" }]);
+  expect([stale.listed, stale.redeemed]).toEqual([{ credentials: [p3.id], web: null }, { kind: "refused", code: "passkey_refused" }]);
   const fifth = await open(b5, await signIn(b5, member, p3), { keys: [] });
   expect(fifth.unwrapped).toBe(newKey);
   await fifth.at("ready");

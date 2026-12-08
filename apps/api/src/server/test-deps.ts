@@ -185,6 +185,7 @@ export function testDeps(
     doorAsk: unused("chat.doorAsk"),
     owner: unused("chat.owner"),
     doorPasskeys: unused("chat.doorPasskeys"),
+    doorVerifyPasskey: unused("chat.doorVerifyPasskey"),
     setup: unused("chat.setup"),
     doorSetup: unused("chat.doorSetup"),
     passkeys: unused("chat.passkeys"),

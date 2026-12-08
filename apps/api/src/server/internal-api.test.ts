@@ -1880,6 +1880,16 @@ describe("route access", () => {
     "POST /chat-door/names": { envelope: "a.b" },
     "POST /chat-door/devices/end": { envelope: "a.b" },
     "POST /chat-door/passkeys": { envelope: "a.b" },
+    "POST /chat-door/passkeys/verify": {
+      envelope: "a.b",
+      assertion: {
+        id: "AA",
+        rawId: "AA",
+        type: "public-key",
+        response: { clientDataJSON: "AA", authenticatorData: "AA", signature: "AA" },
+        clientExtensionResults: {},
+      },
+    },
     "POST /chat-door/setup": { envelope: "a.b" },
     "POST /chat-door/blocks": { envelope: "a.b" },
     "POST /chat-door/reports": { envelope: "a.b", reason: "spam", earlier: [] },

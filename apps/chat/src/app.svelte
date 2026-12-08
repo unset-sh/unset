@@ -526,7 +526,7 @@
     <SetupScreen
       eyebrow="Messages · Chat passkey"
       title="Confirm on your device"
-      text="Follow the prompt to add your chat passkey."
+      text="Follow the prompt to use your passkey."
       setup={back}
       compact={dock}
     >
@@ -539,7 +539,7 @@
     <SetupScreen
       eyebrow="Messages · Safari"
       title="Continue in a full tab"
-      text="Open messages in a full browser tab to add your chat passkey."
+      text="Open messages in a full browser tab to use your passkey."
       compact
     >
       <Feedback title="Your progress stays with you" text="Your saved-key confirmation is kept." />
@@ -567,7 +567,7 @@
     <SetupScreen
       eyebrow="Messages · Add passkey"
       title="Unlock your messages"
-      text="Add a chat passkey to unlock your encrypted messages."
+      text="Use your passkey to unlock your encrypted messages."
       setup={back}
       compact={dock}
     >
@@ -578,14 +578,14 @@
       {/if}
       <!-- In place, so reading it never leaves the step that offers the passkey. -->
       <details class="rounded-md border px-4 py-3 text-sm">
-        <summary class="cursor-pointer font-medium">Why a separate passkey?</summary>
+        <summary class="cursor-pointer font-medium">Which passkey?</summary>
         <p class="mt-2 text-muted-foreground">
-          Your Unset confirmation method protects account actions. Your chat passkey unlocks your encrypted messages. An
-          email or authenticator code does not replace your chat recovery key.
+          The passkey you sign in to Unset with unlocks your messages too. Where this browser can't use it, you add a
+          chat passkey instead. An email or authenticator code does not replace your chat recovery key.
         </p>
       </details>
       {#snippet actions()}
-        <Button size="lg" onclick={addPasskey}>Add a chat passkey</Button>
+        <Button size="lg" onclick={addPasskey}>Use your passkey</Button>
         {#if added === "failed" && dock}
           <Button size="lg" variant="outline" onclick={() => box?.setup()}>Continue in a full tab</Button>
         {/if}
@@ -597,13 +597,13 @@
   {:else if view.kind === "offer_passkey"}
     <SetupScreen
       eyebrow="Messages · Full tab"
-      title="Add your chat passkey"
+      title="Use your passkey"
       text="Use your device to finish messages setup."
       setup={back}
     >
       <Feedback title="Recovery key saved" text="You do not need to save it again." />
       {#snippet actions()}
-        <Button size="lg" onclick={addPasskey}>Add a chat passkey</Button>
+        <Button size="lg" onclick={addPasskey}>Use your passkey</Button>
         <Button size="lg" variant="ghost" href={back ?? undefined} onclick={back === null ? skipPasskey : undefined}>
           Return without adding
         </Button>
@@ -656,7 +656,7 @@
     <SetupScreen
       eyebrow="Messages · Locked"
       title="Unlock your messages"
-      text="Use your chat passkey to open encrypted messages."
+      text="Use your passkey to open encrypted messages."
       setup={back}
       compact={dock}
     >

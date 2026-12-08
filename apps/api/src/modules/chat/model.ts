@@ -47,6 +47,29 @@ export const DoorUnavailable = Problem(503, ["chat_unavailable", "authorization_
 export const DeviceEnded = closed({ ended: t.Literal(true) });
 export const MediaDeleted = closed({ deleted: t.Literal(true) });
 export const PasskeysRecorded = closed({ recorded: t.Literal(true) });
+/** WebAuthn's JSON encoding of bytes: base64url, no padding. */
+const B64 = (maxLength: number) => t.String({ pattern: "^[A-Za-z0-9_-]+$", maxLength });
+/**
+ * An assertion as the chat page sends it (apps/chat core/webauthn.ts), its extension results empty: the PRF output
+ * stays in the browser.
+ */
+export const DoorPasskeyCheck = closed({
+  envelope: t.String({ minLength: 1, maxLength: 4096 }),
+  assertion: closed({
+    id: B64(1366),
+    rawId: B64(1366),
+    type: t.Literal("public-key"),
+    response: closed({
+      clientDataJSON: B64(2048),
+      authenticatorData: B64(2048),
+      signature: B64(1024),
+      userHandle: t.Optional(B64(128)),
+    }),
+    clientExtensionResults: closed({}),
+  }),
+});
+export const PasskeyVerified = closed({ credentialId: B64(1366) });
+export const PasskeyCheckRefused = Problem(401, ["passkey_refused"]);
 export const SetupRecorded = closed({ recorded: t.Literal(true) });
 /** A chat passkey's credential id, as the door keeps it. */
 export const ChatPasskeyIdParam = t.Object({ id: t.String({ maxLength: 1366 }) });
