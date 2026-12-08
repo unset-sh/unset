@@ -102,14 +102,16 @@ export function pluginRoutes({ sessions, authorizer, plugins }: PluginDeps) {
         detail: {
           summary: "Remove a plugin",
           description:
-            "Deletes the installation, every grant it held and what the plugin stored for the caller. Removing one " +
-            "not installed is harmless, and retries a deletion that answered `plugin_data_unavailable`.",
+            "Revokes every grant the installation held, deletes what the plugin stored for the caller, then the " +
+            "installation. On a 503 the plugin stays installed with its grants revoked; removing again finishes. " +
+            "Removing one not installed is harmless.",
           tags: ["plugins"],
         },
       },
       async ({ session, params, status }) => {
-        if (plugins === undefined || (await plugins.remove(session.did, params.name))) return status(204, undefined);
-        return status(503, problem(503, "plugin_data_unavailable"));
+        const removed = plugins === undefined ? "removed" : await plugins.remove(session.did, params.name);
+        if (removed === "removed") return status(204, undefined);
+        return status(503, problem(503, removed === "data_unavailable" ? "plugin_data_unavailable" : removed));
       },
     )
     .get(
