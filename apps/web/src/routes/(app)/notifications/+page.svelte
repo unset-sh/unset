@@ -240,12 +240,9 @@
           {#each shown as entry (entry.id)}
             <li class="flex items-start gap-2">
               {#if data.selecting}
-                <NativeCheckbox
-                  class="mt-3"
-                  name="id"
-                  value={entry.id}
-                  aria-label="Select {entry.title}"
-                />
+                <span class="mt-3 flex">
+                  <NativeCheckbox name="id" value={entry.id} aria-label="Select {entry.title}" />
+                </span>
               {/if}
               <a
                 class={row}
