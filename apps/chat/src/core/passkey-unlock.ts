@@ -113,8 +113,9 @@ export async function passkeySignIn(
   authenticator: Authenticator,
   jti: string,
   allow: readonly string[] = [],
+  salt?: Uint8Array,
 ): Promise<PasskeyAnswer | null> {
-  return authenticator.get(await signInChallenge(jti), await prfSalt(), allow);
+  return authenticator.get(await signInChallenge(jti), salt ?? (await prfSalt()), allow);
 }
 
 /** How adding a passkey ended: `no_prf` is kept but cannot unlock, so the recovery key stays this browser's unlock. */
@@ -145,6 +146,26 @@ export async function addPasskey(
   const kept = await keep(made.response, wrapped);
   if (kept !== "added") return kept;
   return wrapped === null ? "no_prf" : "added";
+}
+
+/**
+ * The member's unset.sh passkey as their way to unlock (one passkey, Alex 2026-12-08): asked for on unset.sh's rpId
+ * with their salt from the door, which `link` posts the wrapped key to. Null when there is none to use here (no salt,
+ * a cancelled prompt, a browser without Related Origin Requests, or no PRF output), and the challenge is still unspent
+ * for a chat passkey of the door's own.
+ */
+export async function linkPasskey(
+  web: Authenticator,
+  salt: Uint8Array | null,
+  link: (response: PasskeyAnswer["response"], wrappedKey: string) => Promise<"added" | "sign_in_again" | "failed">,
+  challenge: Uint8Array,
+  userId: string,
+  recoveryKey: string,
+): Promise<AddOutcome | null> {
+  if (salt === null) return null;
+  const answer = await web.get(challenge, salt);
+  if (answer?.prf == null) return null;
+  return link(answer.response, await wrapKey(answer.prf, answer.response.id, userId, recoveryKey));
 }
 
 /**

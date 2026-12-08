@@ -80,6 +80,11 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "community.not_allowed": "Communities can't be started from your account yet.",
   "community.sign_in_again": "Your sign-in is from before communities existed. Sign in again, then start one.",
   "community.unavailable": "Your community could not be started right now. Try again.",
+  "community.renew_sign_in": "Your sign-in is from before you could join communities. Sign in again to continue.",
+  "community.join_closed": "This community takes new members by invitation only.",
+  "community.last_admin": "You're this community's only admin, so you can't leave it yet.",
+  "community.members_hidden": "Only this community's members can see who is in it.",
+  "community.unreachable": "Communities can't be reached right now. Try again.",
   "community.incomplete":
     "Your community was started, but unset couldn't finish setting it up. Don't start it again: its address is taken by it now.",
   "security.sign_in_again":

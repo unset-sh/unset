@@ -89,6 +89,12 @@ export const ERROR_CODES = {
   "community.sign_in_again": { status: 403, public: true },
   "community.unavailable": { status: 503, public: true },
   "community.incomplete": { status: 503, public: true },
+  // Joining, leaving and reading communities.
+  "community.renew_sign_in": { status: 403, public: true },
+  "community.join_closed": { status: 409, public: true },
+  "community.last_admin": { status: 409, public: true },
+  "community.members_hidden": { status: 403, public: true },
+  "community.unreachable": { status: 503, public: true },
   // Passkeys and security keys (Settings › Security).
   "security.sign_in_again": { status: 403, public: true },
   "security.expired": { status: 400, public: true },

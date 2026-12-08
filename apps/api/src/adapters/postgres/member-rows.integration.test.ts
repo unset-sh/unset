@@ -39,6 +39,9 @@ async function seed(letter: string) {
       VALUES ('${member.did}', 'hello', true, '["sh.unset.plugin.profile.read"]', now());
     INSERT INTO app.group_grant (key, group_did, member_did, sealed, client_kid, updated_at)
       VALUES ('did:plc:${"g".repeat(24)} ${member.did}', 'did:plc:${"g".repeat(24)}', '${member.did}', 's1.k1.AAAA', 'A', now());
+    INSERT INTO appview.account (did, handle, active, status) VALUES ('${member.did}', '${letter}.test', true, 'active');
+    INSERT INTO appview.record (did, collection, rkey, cid, rev, value)
+      VALUES ('${member.did}', 'sh.unset.actor.profile', 'self', 'bafy', '3n3pfgfshrz2d', '{}');
   `);
   return member;
 }
@@ -52,7 +55,9 @@ const countsOf = async (member: Awaited<ReturnType<typeof seed>>) =>
     (SELECT count(*) FROM app.chat_account WHERE did = '${member.did}'),
     (SELECT count(*) FROM app.discoverability WHERE did = '${member.did}'),
     (SELECT count(*) FROM app.plugin_installation WHERE did = '${member.did}'),
-    (SELECT count(*) FROM app.group_grant WHERE member_did = '${member.did}')`);
+    (SELECT count(*) FROM app.group_grant WHERE member_did = '${member.did}'),
+    (SELECT count(*) FROM appview.account WHERE did = '${member.did}'),
+    (SELECT count(*) FROM appview.record WHERE did = '${member.did}')`);
 
 describe("member rows", () => {
   test("forgets every row of one member and none of another's, and forgetting again is harmless", async () => {
@@ -60,15 +65,15 @@ describe("member rows", () => {
     const rows = createMemberRows(backend);
     await rows.forget(gone);
     await rows.forget(gone);
-    expect(await countsOf(gone)).toBe("0|0|0|0|0|0|0");
-    expect(await countsOf(kept)).toBe("1|1|2|1|1|1|1");
+    expect(await countsOf(gone)).toBe("0|0|0|0|0|0|0|0|0");
+    expect(await countsOf(kept)).toBe("1|1|2|1|1|1|1|1|1");
     expect(await admin(`SELECT did FROM app.erased_member`)).toBe(gone.did);
   });
 
   test("a member with no session left still loses the rest", async () => {
     const member = await seed("c");
     await createMemberRows(backend).forget({ ...member, sessionIds: [] });
-    expect(await countsOf(member)).toBe("0|0|2|0|0|0|0");
+    expect(await countsOf(member)).toBe("0|0|2|0|0|0|0|0|0");
   });
 
   test("every column in `app` that names a member is one erasure covers", async () => {

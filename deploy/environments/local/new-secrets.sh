@@ -37,9 +37,8 @@ YAML
 create openfga-config.yaml openfga_config
 
 create valkey-password random
-# Valkey reads its password from its config file (deploy/services/valkey/compose.yaml); it keeps nothing on disk.
-# maxmemory sits under the container's 256m limit and noeviction refuses writes at it, so a full store answers
-# errors instead of being OOM-killed with the plugin event stream in it.
+# Both Valkeys read their password and memory cap from this config file (deploy/services/valkey/compose.yaml), which
+# sets each one's persistence and eviction on its command line. maxmemory sits under the container's 256m limit.
 valkey_config() {
   cat <<CONF
 bind * -::*

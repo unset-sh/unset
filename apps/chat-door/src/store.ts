@@ -9,6 +9,7 @@ import type { PushKeys } from "./domain/push.ts";
 import type { SetupClaims } from "./domain/setup.ts";
 
 const LOCK_KEY = "door.browser.lock_key";
+const PRF_SALT = "door.prf_salt.salt";
 /** Postgres unique_violation. */
 const UNIQUE = "23505";
 
@@ -83,6 +84,7 @@ export function createStore(pool: SQL, sealer: Sealer) {
         await tx`DELETE FROM door.browser WHERE localpart = ${localpart}`;
         await tx`DELETE FROM door.chat_setup WHERE localpart = ${localpart}`;
         await tx`DELETE FROM door.passkey WHERE localpart = ${localpart}`;
+        await tx`DELETE FROM door.prf_salt WHERE localpart = ${localpart}`;
       });
     },
     async burn(jti, exp) {
@@ -135,30 +137,32 @@ export function createStore(pool: SQL, sealer: Sealer) {
   type PasskeyRow = {
     credential_id: string;
     localpart: string;
-    public_key: Uint8Array;
+    rp: string;
+    public_key: Uint8Array | null;
     sign_count: string | number;
     wrapped_key: Uint8Array | null;
   };
   const passkeyOf = (row: PasskeyRow): StoredPasskey => ({
     credentialId: row.credential_id,
     localpart: row.localpart,
-    publicKey: new Uint8Array(row.public_key),
+    rp: row.rp === "web" ? "web" : "door",
+    publicKey: row.public_key === null ? null : new Uint8Array(row.public_key),
     signCount: Number(row.sign_count),
     wrappedKey: row.wrapped_key === null ? null : new Uint8Array(row.wrapped_key),
   });
   const passkeys: Passkeys = {
     async find(credentialId) {
       const [row] = (await pool`
-        SELECT credential_id, localpart, public_key, sign_count, wrapped_key FROM door.passkey
+        SELECT credential_id, localpart, rp, public_key, sign_count, wrapped_key FROM door.passkey
          WHERE credential_id = ${credentialId}`) as PasskeyRow[];
       return row === undefined ? null : passkeyOf(row);
     },
     async add(passkey) {
       const wrapped = passkey.wrappedKey === null ? null : bytes(passkey.wrappedKey);
       const added: unknown[] = await pool`
-        INSERT INTO door.passkey (credential_id, localpart, public_key, sign_count, wrapped_key)
-        VALUES (${passkey.credentialId}, ${passkey.localpart}, ${bytes(passkey.publicKey)}, ${passkey.signCount},
-                ${wrapped})
+        INSERT INTO door.passkey (credential_id, localpart, rp, public_key, sign_count, wrapped_key)
+        VALUES (${passkey.credentialId}, ${passkey.localpart}, ${passkey.rp},
+                ${passkey.publicKey === null ? null : bytes(passkey.publicKey)}, ${passkey.signCount}, ${wrapped})
         ON CONFLICT (credential_id) DO NOTHING RETURNING credential_id`;
       return added.length === 1 ? "added" : "taken";
     },
@@ -173,9 +177,10 @@ export function createStore(pool: SQL, sealer: Sealer) {
     },
     async list(localpart) {
       const rows = (await pool`
-        SELECT credential_id, created_at, last_used_at, wrapped_key IS NOT NULL AS unlocks FROM door.passkey
+        SELECT credential_id, rp, created_at, last_used_at, wrapped_key IS NOT NULL AS unlocks FROM door.passkey
          WHERE localpart = ${localpart} ORDER BY created_at, credential_id`) as {
         credential_id: string;
+        rp: string;
         created_at: Date;
         last_used_at: Date | null;
         unlocks: boolean;
@@ -185,6 +190,7 @@ export function createStore(pool: SQL, sealer: Sealer) {
         createdAt: row.created_at.toISOString(),
         lastUsedAt: row.last_used_at?.toISOString() ?? null,
         unlocks: row.unlocks,
+        rp: row.rp === "web" ? "web" : "door",
       }));
     },
     async forgetOne(localpart, credentialId) {
@@ -212,6 +218,18 @@ export function createStore(pool: SQL, sealer: Sealer) {
         live: boolean;
       }[];
       return taken?.live === true ? new Uint8Array(taken.challenge) : null;
+    },
+    // Sealed to the member, so a salt copied to another member's row does not open.
+    async salt(localpart, fresh) {
+      await pool`
+        INSERT INTO door.prf_salt (localpart, salt)
+        VALUES (${localpart}, ${sealer.seal(fresh, sealContext(PRF_SALT, localpart))})
+        ON CONFLICT (localpart) DO NOTHING`;
+      const [row] = (await pool`SELECT salt FROM door.prf_salt WHERE localpart = ${localpart}`) as {
+        salt: string;
+      }[];
+      if (row === undefined) throw new Error("door: prf salt missing");
+      return sealer.unseal(row.salt, sealContext(PRF_SALT, localpart));
     },
     async held(row) {
       const [found] = (await pool`
