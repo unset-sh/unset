@@ -83,6 +83,9 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "community.join_closed": "This community takes new members by invitation only.",
   "community.last_admin": "You're this community's only admin, so you can't leave it yet.",
   "community.members_hidden": "Only this community's members can see who is in it.",
+  "community.not_an_editor": "Only this community's admins can change its pages.",
+  "community.card_invalid": "That card can't be saved. Check its text and try again.",
+  "community.changed": "This page changed since you opened it. Reload it, then try again.",
   "community.unreachable": "Communities can't be reached right now. Try again.",
   "community.incomplete":
     "Your community was started, but unset couldn't finish setting it up. Don't start it again: its address is taken by it now.",

@@ -1,5 +1,7 @@
+import { isOwnedKind } from "../../card-board/cards.ts";
 import { AppError, type ErrorCode } from "../../errors/index.ts";
 import type { Accounts } from "../accounts/index.ts";
+import { documentBody } from "./cards.ts";
 import type { Api, BackendClient } from "./client.ts";
 import { call, type CodesOf, mapped } from "./responses.ts";
 
@@ -35,6 +37,24 @@ const PUBLIC_TAB = {
   communities_unavailable: "community.unreachable",
 } as const satisfies Record<CodesOf<Api["communities"][":actor"]["tabs"]["public"]["get"]>, ErrorCode>;
 
+const TAB_EDIT = {
+  no_session: "login.session_ended",
+  session_ended: "login.session_ended",
+  scope_missing: "community.renew_sign_in",
+  forbidden: "community.not_an_editor",
+  not_found: "http.not_found",
+  join_closed: "community.unreachable",
+  last_admin: "community.unreachable",
+  invalid_request: "community.card_invalid",
+  failed: "community.unreachable",
+  host_unreachable: "community.unreachable",
+  communities_unavailable: "community.unreachable",
+} as const satisfies Record<
+  | CodesOf<Api["communities"][":actor"]["tabs"][":tab"]["documents"]["get"]>
+  | CodesOf<Api["communities"][":actor"]["tabs"][":tab"]["documents"]["patch"]>,
+  ErrorCode
+>;
+
 const MEMBER = {
   no_session: "login.session_ended",
   session_ended: "login.session_ended",
@@ -66,6 +86,8 @@ type CommunityPort = Pick<
   | "leaveCommunity"
   | "communityMembers"
   | "communityTab"
+  | "communityTabCards"
+  | "saveCommunityTab"
 >;
 
 export function createCommunities(client: BackendClient): CommunityPort {
@@ -109,6 +131,24 @@ export function createCommunities(client: BackendClient): CommunityPort {
         const result = await api.communities({ actor }).members.get(as(token, deadline));
         if (result.error) return mapped(result.error, MEMBER);
         return { ok: true, members: result.data.data };
+      }),
+    communityTabCards: (token, actor, tab, deadline) =>
+      call(async () => {
+        const result = await api.communities({ actor }).tabs({ tab }).documents.get(as(token, deadline));
+        if (result.error) return mapped(result.error, TAB_EDIT);
+        const { cards } = result.data;
+        if (!cards.every((card) => isOwnedKind(card.kind) && card.rkey !== "" && card.cid !== ""))
+          throw new AppError("service.unavailable");
+        return { ok: true, cards };
+      }),
+    saveCommunityTab: (token, actor, tab, documents, deadline) =>
+      call(async () => {
+        const result = await api
+          .communities({ actor })
+          .tabs({ tab })
+          .documents.patch({ documents: documents.map(documentBody) }, as(token, deadline));
+        if (result.error) return mapped(result.error, TAB_EDIT);
+        return { ok: true, save: result.data };
       }),
     communityTab: (actor, tab, deadline) =>
       call(async () => {
