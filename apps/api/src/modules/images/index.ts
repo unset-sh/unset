@@ -1,7 +1,8 @@
 // A member's new picture: `POST /me/images` turns it into a draft the next save can publish to their PDS
 // (domains/image/upload.ts). Adding a picture to one's own page is changing one's profile, so the route asks the
 // authorizer about the profile, as the page routes do. `GET /users/:actor/images/...`
-// answers anyone the file of a library image, read from its owner's PDS, for web to show on a page.
+// answers anyone the file of a library image, read from its owner's PDS, for web to show on a page. Both reads fetch
+// only for an account unset.sh knows (MembersPort.known), so no one can make the API fetch from any DID's PDS.
 import { Elysia, t } from "elysia";
 import { authz } from "../../server/authz.ts";
 import type { Authorizer } from "../../domains/authz/index.ts";
@@ -11,7 +12,7 @@ import type { ImageUploads } from "../../domains/image/upload.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
 import type { LibraryImagesPort, PrivateImagesPort } from "./contracts.ts";
-import type { PublicProfilesPort, VisibleCardsPort } from "../profile/contracts.ts";
+import type { MembersPort, PublicProfilesPort, VisibleCardsPort } from "../profile/contracts.ts";
 import type { SessionsPort } from "../session/contracts.ts";
 import {
   AvatarParams,
@@ -32,6 +33,7 @@ export type ImageDeps = {
   readonly authorizer: Authorizer;
   readonly publicProfiles: PublicProfilesPort;
   readonly visibleCards: VisibleCardsPort;
+  readonly members: Pick<MembersPort, "known">;
 };
 
 export function imageRoutes({
@@ -42,7 +44,18 @@ export function imageRoutes({
   authorizer,
   publicProfiles,
   visibleCards,
+  members,
 }: ImageDeps) {
+  /** not_found for a DID unset.sh does not know, unavailable when the database cannot tell. */
+  const knownOwner = async (actor: string): Promise<"known" | "not_found" | "unavailable"> => {
+    const did = parseDid(actor);
+    if (did === null) return "not_found";
+    try {
+      return (await members.known(did)) ? "known" : "not_found";
+    } catch {
+      return "unavailable";
+    }
+  };
   /** Whether `viewer` is shown a card of `owner`'s that names this version of the picture. */
   const embedSeen = async (viewer: Did, owner: Did, rkey: string, cid: string) => {
     if (viewer === owner) return true;
@@ -76,13 +89,16 @@ export function imageRoutes({
             "The WebP file of `actor`'s `sh.unset.embed.image` record `rkey` at version `cid`, as a card's image use " +
             "names it (`application/octet-stream`). Read from the owner's PDS with no session, and answered only " +
             "when it is WebP by its own bytes, at most 1,500,000 bytes, and the very file the record's blob CID " +
-            "names, so it never changes for that address. `actor` is the owner's DID; a handle is not taken. A picture that is not in the repo is answered only to its owner, or to a signed-in caller shown one of the owner's cards that names this version. `not_found`: no such DID, record, version or file, no such card for the caller, or the picture check refused it. " +
+            "names, so it never changes for that address. `actor` is the owner's DID; a handle is not taken, and an account unset.sh does not know is `not_found` with nothing fetched. A picture that is not in the repo is answered only to its owner, or to a signed-in caller shown one of the owner's cards that names this version. `not_found`: no such DID, record, version or file, no such card for the caller, or the picture check refused it. " +
             "`failed`: the PDS answered something else. `pds_unreachable`: the PDS or the DID's document could not " +
             "be read, or no picture check is mounted or answered (domains/image/served.ts).",
           tags: ["images"],
         },
       },
       async ({ params, request, set, status }) => {
+        const owner = await knownOwner(params.actor);
+        if (owner === "not_found") return status(404, problem(404, "not_found"));
+        if (owner === "unavailable") return status(503, problem(503, "pds_unreachable"));
         let result = await libraryImages.read(params.actor, params.rkey, params.cid);
         // Not in the repo: a picture in the owner's personal space, private wherever it is not embedded. It is shown
         // to the owner, and to a signed-in viewer only through a card of the owner's that viewer is shown and that
@@ -131,7 +147,7 @@ export function imageRoutes({
             "as WebP (`application/octet-stream`), and only when its blob CID is `cid` if the query names one. Read " +
             "from the owner's PDS with no session, and answered only when it is at most 1,500,000 bytes and the very " +
             "file its CID names; a PNG or JPEG is re-encoded to WebP by the image worker." +
-            " `actor` is the owner's DID. `not_found`: no such DID or profile, no " +
+            " `actor` is the owner's DID. `not_found`: no such DID or profile, an account unset.sh does not know (nothing is fetched), no " +
             "chosen picture, or another one than `cid`, or the picture check refused it. `failed`: the " +
             "PDS answered something else. `pds_unreachable`: the PDS or the DID's document could not be read, or no " +
             "picture check is mounted or answered (domains/image/served.ts).",
@@ -139,6 +155,9 @@ export function imageRoutes({
         },
       },
       async ({ params, query, set, status }) => {
+        const owner = await knownOwner(params.actor);
+        if (owner === "not_found") return status(404, problem(404, "not_found"));
+        if (owner === "unavailable") return status(503, problem(503, "pds_unreachable"));
         const result = await libraryImages.readAvatar(params.actor, query.cid);
         if (result.ok) {
           set.headers["content-type"] = "application/octet-stream";

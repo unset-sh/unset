@@ -5,12 +5,12 @@ import { fail } from "@sveltejs/kit";
 import { messageOf } from "#lib/errors/index.ts";
 import { putCookie } from "#lib/server/sign-in/cookies.ts";
 import { single } from "#lib/server/sign-in/sign-in.ts";
-import { isTheme } from "#lib/theme.ts";
+import { isTheme, themeOr } from "#lib/theme.ts";
 import type { Actions, PageServerLoad } from "./$types";
 
 export const load: PageServerLoad = ({ cookies }) => {
   const theme = cookies.get("__Host-theme");
-  return { theme: isTheme(theme) ? theme : "dark" };
+  return { theme: themeOr(theme) };
 };
 
 export const actions: Actions = {

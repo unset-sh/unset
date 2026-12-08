@@ -1,6 +1,7 @@
 <!--
-  Explore: find people on Unset. A plain GET form, so it works with no script; the palette opens this page with the
-  query. Each result shows only a profile's public basics and links to the member's page, which decides who sees it.
+  Explore: find people on Unset, open to visitors too. A plain GET form and plain page links, so it works with no
+  script; the palette opens this page with the query. Each result shows only a profile's public basics and links to
+  the member's page, which decides who sees it.
 -->
 <script lang="ts">
   import { pending } from "#lib/components/pending.ts";
@@ -9,11 +10,19 @@
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import * as Empty from "@unset-sh/ui/components/ui/empty/index.js";
+  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import { Input } from "@unset-sh/ui/components/ui/input/index.js";
   import { resolve } from "$app/paths";
   import type { PageProps } from "./$types";
 
   let { data }: PageProps = $props();
+  const pageHref = (page: number) => {
+    const parts = [
+      ...(data.query === "" ? [] : [`q=${encodeURIComponent(data.query)}`]),
+      ...(page > 1 ? [`page=${page}`] : []),
+    ];
+    return `${resolve("/(app)/explore")}${parts.length === 0 ? "" : `?${parts.join("&")}`}`;
+  };
 </script>
 
 <svelte:head><title>{data.query === "" ? "Explore" : `${data.query} · Explore`} · Unset</title></svelte:head>
@@ -23,6 +32,23 @@
     <h1 class="text-2xl font-semibold tracking-tight">Explore</h1>
     <p class="text-sm text-muted-foreground">Find people on Unset by name or handle.</p>
   </header>
+
+  {#if !data.signedIn}
+    <section
+      aria-labelledby="visitor-heading"
+      class="flex flex-col gap-2 rounded-xl border bg-card p-4 sm:flex-row sm:items-center"
+    >
+      <div class="flex min-w-0 flex-1 flex-col gap-1">
+        <h2 id="visitor-heading" class="text-sm font-medium">You're browsing as a visitor</h2>
+        <p class="text-sm text-muted-foreground">
+          Anyone can look around and open public pages. Sign in to follow people and make your own page.
+        </p>
+      </div>
+      <div class="flex gap-2">
+        <Button href={resolve("/login")} size="sm">Sign in</Button>
+      </div>
+    </section>
+  {/if}
 
   <form {@attach pending} method="GET" role="search" class="flex max-w-2xl gap-2">
     <label for="people-query" class="sr-only">Find people</label>
@@ -40,7 +66,9 @@
 
   <section aria-labelledby="people-heading" class="flex flex-col gap-3">
     <h2 id="people-heading" class="text-sm font-medium text-muted-foreground">
-      {data.query === "" ? "Recently updated profiles" : `People matching “${data.query}”`}
+      {data.query === "" ? "Recently updated" : `People matching “${data.query}”`}{data.page > 1
+        ? `, page ${data.page}`
+        : ""}
     </h2>
     {#if data.error !== null}
       <Alert.Root variant="destructive"><Alert.Description>{data.error}</Alert.Description></Alert.Root>
@@ -50,9 +78,19 @@
           <Empty.Media variant="icon"><Icon name="search" /></Empty.Media>
           <Empty.Title>No one found</Empty.Title>
           <Empty.Description>
-            {data.query === "" ? "No profiles yet." : "Try part of their name, or the start of their handle."}
+            {data.page > 1
+              ? "There are no more people on this list."
+              : data.query === ""
+                ? "No one has set up a page yet."
+                : "Try part of their name, or the start of their handle."}
           </Empty.Description>
         </Empty.Header>
+        {#if data.page > 1}
+          <Empty.Content><Button href={pageHref(1)} variant="outline">Back to the first page</Button></Empty.Content>
+        {:else if data.query !== ""}
+          <Empty.Content><Button href={resolve("/(app)/explore")} variant="outline">See everyone</Button></Empty.Content
+          >
+        {/if}
       </Empty.Root>
     {:else}
       <ul class="m-0 grid list-none grid-cols-1 gap-3 p-0 sm:grid-cols-2 lg:grid-cols-3">
@@ -79,6 +117,13 @@
           </li>
         {/each}
       </ul>
+    {/if}
+    {#if data.error === null && (data.page > 1 || data.next !== null)}
+      <nav aria-label="Pages of people" class="mt-4 flex flex-wrap items-center gap-3">
+        {#if data.page > 1}<Button href={pageHref(data.page - 1)} variant="outline" rel="prev">Previous page</Button
+          >{/if}
+        {#if data.next !== null}<Button href={pageHref(data.next)} variant="outline" rel="next">Next page</Button>{/if}
+      </nav>
     {/if}
   </section>
 </div>

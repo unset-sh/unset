@@ -671,6 +671,19 @@ describe("founding a community", () => {
     }
   });
 
+  test("a reserved handle or name never reaches the host, unless an official account founds it", async () => {
+    const founded = async () => ({ ok: true as const, did: GROUP, handle: "unset-help.c.unset.test" });
+    const app = internalApi(testDeps({ sessions: signedIn, authorizer: allowed, found: founded }));
+    const taken = await post(app, { name: "unset-help", displayName: "Riders" });
+    expect([taken.status, ((await problemOf(taken)) as { code: string }).code]).toEqual([409, "handle_taken"]);
+    const named = await post(app, { name: "riders", displayName: "Unset Support" });
+    expect([named.status, ((await problemOf(named)) as { code: string }).code]).toEqual([400, "name_reserved"]);
+    const official = internalApi(
+      testDeps({ sessions: signedIn, authorizer: allowed, found: founded, official: (did) => did === ME }),
+    );
+    expect((await post(official, { name: "unset-help", displayName: "Unset Support" })).status).toBe(201);
+  });
+
   test("without a group host nothing is founded", async () => {
     const app = internalApi(testDeps({ sessions: signedIn, authorizer: allowed, found: undefined }));
     const response = await post(app, { name: "riders", displayName: "Riders" });
@@ -2251,11 +2264,48 @@ describe("a library image", () => {
     ]);
     expect((await read(app, `/users/alice.example.com/avatar`)).status).toBe(422);
   });
+
+  test("an_account_unset_does_not_know_is_not_found_and_nothing_is_fetched", async () => {
+    const fetched: string[] = [];
+    const app = (known: () => Promise<boolean>) =>
+      internalApi(
+        testDeps({
+          members: { has: async () => false, known },
+          sessions: { current: async () => null },
+          libraryImages: {
+            read: async (did) => {
+              fetched.push(did);
+              return { ok: true, bytes: FILE };
+            },
+            readAvatar: async (did) => {
+              fetched.push(did);
+              return { ok: true, bytes: FILE };
+            },
+          },
+        }),
+      );
+    for (const path of [`/users/${DID}/images/${RKEY}/${VERSION}`, `/users/${DID}/avatar`]) {
+      const unknown = await read(
+        app(async () => false),
+        path,
+      );
+      expect(unknown.status).toBe(404);
+      expect(await unknown.json()).toMatchObject({ code: "not_found" });
+      const down = await read(
+        app(() => Promise.reject(new Error("down"))),
+        path,
+      );
+      expect(down.status).toBe(503);
+      expect(await down.json()).toMatchObject({ code: "pds_unreachable" });
+    }
+    expect(fetched).toEqual([]);
+  });
 });
 
 describe("people search", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
   const signedIn = { current: async () => ({ did: ME, expiresAt: new Date() }) };
+  const visitor = { current: async () => null };
   const find = (app: ReturnType<typeof internalApi>, query = "") =>
     app.handle(new Request(`http://backend/search/people${query}`));
   const ADA = { did: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", handle: "ada.test", displayName: "Ada" };
@@ -2273,7 +2323,7 @@ describe("people search", () => {
         graph: hiding(),
         searchPeople: async (words) => {
           asked.push(words);
-          return [ADA];
+          return { people: [ADA], more: false };
         },
       }),
     );
@@ -2284,9 +2334,43 @@ describe("people search", () => {
     expect(asked).toEqual(["ada", null]);
   });
 
-  test("without a session it is 401 and the index is never asked", async () => {
-    const app = internalApi(testDeps({ sessions: { current: async () => null } }));
-    expect((await find(app, "?q=ada")).status).toBe(401);
+  test("a visitor without a session browses everyone, and no blocks are read", async () => {
+    let read = 0;
+    const app = internalApi(
+      testDeps({
+        sessions: visitor,
+        graph: {
+          hidden: async () => {
+            read += 1;
+            return { ok: false, failure: "pds_unreachable" };
+          },
+        } as never,
+        searchPeople: async (_, excluded) => ({ people: excluded.length === 0 ? [ADA, BEA] : [], more: false }),
+      }),
+    );
+    const response = await find(app, "?q=a");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ data: [ADA, BEA] });
+    expect(read).toBe(0);
+  });
+
+  test("pages follow the cursor, which names the next page only while there is one", async () => {
+    const pages: number[] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: visitor,
+        searchPeople: async (_, __, page) => {
+          pages.push(page);
+          return { people: [page === 1 ? ADA : BEA], more: page === 1 };
+        },
+      }),
+    );
+    expect(await (await find(app)).json()).toEqual({ data: [ADA], cursor: "2" });
+    expect(await (await find(app, "?cursor=2")).json()).toEqual({ data: [BEA] });
+    expect(pages).toEqual([1, 2]);
+    for (const cursor of ["0", "x", "100", "-1"]) expect((await find(app, `?cursor=${cursor}`)).status).toBe(422);
+    expect(await (await find(app, "?cursor=51")).json()).toEqual({ data: [] });
+    expect(pages).toEqual([1, 2]);
   });
 
   test("an index that cannot answer is 503 search_unavailable", async () => {
@@ -2311,7 +2395,10 @@ describe("people search", () => {
           testDeps({
             sessions: signedIn,
             graph,
-            searchPeople: async (_, excluded) => [ADA, BEA].filter((person) => !excluded.includes(person.did)),
+            searchPeople: async (_, excluded) => ({
+              people: [ADA, BEA].filter((person) => !excluded.includes(person.did)),
+              more: false,
+            }),
           }),
         ),
         "?q=a",

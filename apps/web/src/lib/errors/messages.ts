@@ -36,6 +36,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "prefs.invalid": "Choose one of the options and save again.",
   "profile.invalid": "Something in your profile could not be read. Check it and try again.",
   "profile.too_long": "Part of your profile is too long.",
+  "profile.name_reserved": "That name is kept for Unset's own accounts. Choose another.",
   "profile.conflict": "Your profile changed somewhere else since you opened it. Reload to see it, then save again.",
   "profile.forbidden": "Your account is not allowed to see or change this profile.",
   "profile.pds_unavailable": "Your account provider is not answering. The save may be incomplete. Try again.",
@@ -74,6 +75,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "report.sign_in_again": "Your sign-in is from before reporting existed. Sign in again, then report.",
   "report.unavailable": "Your report could not be sent right now. Try again.",
   "community.handle_taken": "That address is taken. Choose another.",
+  "community.name_reserved": "That name is kept for Unset's own accounts. Choose another.",
   "community.not_allowed": "Communities can't be started from your account yet.",
   "community.sign_in_again": "Your sign-in is from before communities existed. Sign in again, then start one.",
   "community.unavailable": "Your community could not be started right now. Try again.",
@@ -119,6 +121,8 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "plugins.unavailable": "Plugins can't be reached right now. Try again.",
   "plugins.not_removed":
     "The plugin's permissions are off, but what it stored for you couldn't be deleted yet, so it is still listed. Remove it again to finish.",
+  "plugins.sign_in_again":
+    "To add a plugin or give it more permissions, sign out and sign in again, then come back within ten minutes.",
   "account.confirm_mismatch": "That does not match. Type it exactly as shown to delete your account.",
   "account.sign_in_again": "To delete your account, sign out and sign in again, then come back within ten minutes.",
   "account.forbidden": "Your account is not allowed to delete itself.",
