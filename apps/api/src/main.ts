@@ -931,6 +931,7 @@ serve(
     found: foundCommunity,
     communities: communityDirectory,
     official: (did: Did) => config.OFFICIAL_ACCOUNTS.includes(did),
+    officialAccounts: config.OFFICIAL_ACCOUNTS,
     chat,
     plugins,
     authorizer,
