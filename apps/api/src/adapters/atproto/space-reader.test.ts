@@ -123,7 +123,9 @@ describe("a scan of many pages", () => {
           return Response.json({
             "@context": ["https://www.w3.org/ns/did/v1"],
             id: DID,
-            verificationMethod: [{ id: `${DID}#atproto_kem`, type: "Multikey", controller: DID, publicKeyMultibase: key }],
+            verificationMethod: [
+              { id: `${DID}#atproto_kem`, type: "Multikey", controller: DID, publicKeyMultibase: key },
+            ],
             service: [{ id: "#atproto_pds", type: "AtprotoPersonalDataServer", serviceEndpoint: "https://pds.test" }],
           });
         if (url.pathname.endsWith("authorizeSpaceSync")) return Response.json({ credential: "credential" });

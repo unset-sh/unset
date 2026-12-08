@@ -33,7 +33,9 @@ export async function handle(raw: string, store: Store, log: ConsumeLog): Promis
     const sqlstate = typeof code === "string" && /^[0-9A-Z]{5}$/.test(code) ? code : undefined;
     log("store_failed", sqlstate === undefined ? {} : { sqlstate });
     // Classes 22 (data) and 23 (constraint) are about this event's content, so a retry fails the same way.
-    return sqlstate?.startsWith("22") || sqlstate?.startsWith("23") ? JSON.stringify({ type: "ack", id: parsed.event.id }) : null;
+    return sqlstate?.startsWith("22") || sqlstate?.startsWith("23")
+      ? JSON.stringify({ type: "ack", id: parsed.event.id })
+      : null;
   }
   return JSON.stringify({ type: "ack", id: parsed.event.id });
 }
