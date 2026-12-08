@@ -400,6 +400,9 @@
    * hands it focus (focusAdded).
    */
   function addCard(type: Kind) {
+    // A save drops an empty new text card, which would leave a gap where it stood, so the card added takes its place.
+    if (type !== "text")
+      documents = documents.filter((card) => card.rkey !== "" || card.text.trim() !== "" || card.card.kind !== "text");
     const draft = added(documents, type);
     documents.push(draft);
     selected = draft.id;
