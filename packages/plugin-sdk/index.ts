@@ -6,7 +6,10 @@ import type { Input, OperationName, Output } from "@unset-sh/plugin-contract";
 /** A Core operation's answer: its value, or why it was refused. */
 export type OperationResult<Value = unknown> =
   | { readonly ok: true; readonly value: Value }
-  | { readonly ok: false; readonly error: "undeclared" | "invalid" | "denied" | "not_found" | "unavailable" };
+  | {
+      readonly ok: false;
+      readonly error: "undeclared" | "invalid" | "denied" | "not_found" | "too_large" | "unavailable";
+    };
 
 /** How a run ended: the plugin's answer, or why there is none. Core's API and plugin runner both use this shape. */
 export type RunOutcome =

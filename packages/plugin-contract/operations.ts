@@ -59,8 +59,13 @@ export const grantOf = <O extends OperationName>(operation: O): GrantOf<O> => OP
 /** What the member is asked to agree to for an operation, in their words. */
 export const consentOf = (operation: OperationName): string => OPERATIONS[operation].consent;
 
+/** A stored value's key, as the storage lexicons describe it; their schemas hold only its length. */
+const STORAGE_KEY = /^[A-Za-z0-9._:-]{1,128}$/;
+
 /** A call's input as its lexicon allows it, or null. */
 export const parseInput = <O extends OperationName>(operation: O, input: unknown): Input<O> | null => {
   const result = OPERATIONS[operation].input.safeParse(input ?? {});
-  return result.success ? result.value : null;
+  if (!result.success) return null;
+  const keyed = operation === lex.storage.read.$nsid || operation === lex.storage.write.$nsid;
+  return !keyed || STORAGE_KEY.test((result.value as { key: string }).key) ? result.value : null;
 };

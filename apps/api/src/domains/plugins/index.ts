@@ -11,7 +11,11 @@ import type { Authorizer, Decision } from "../authz/index.ts";
 import { type Did, parseDid } from "../identity/index.ts";
 
 /** The contract's operations this Core answers. A package that asks for any other is refused. */
-const SERVED = ["sh.unset.plugin.profile.read"] as const satisfies readonly OperationName[];
+const SERVED = [
+  "sh.unset.plugin.profile.read",
+  "sh.unset.plugin.storage.read",
+  "sh.unset.plugin.storage.write",
+] as const satisfies readonly OperationName[];
 export type ServedOperation = (typeof SERVED)[number];
 export const isServed = (operation: unknown): operation is ServedOperation =>
   SERVED.some((served) => served === operation);
@@ -141,6 +145,49 @@ export type CoreOperations = {
   ): Promise<{ readonly did: Did; readonly displayName?: string; readonly handle?: string } | null>;
 };
 
+/**
+ * The values one plugin stored for one member (adapters/plugin-data), as one object of key to value, stored and
+ * replaced whole. Each plugin sees only its own, and only the member's it runs for. Both throw when the store cannot
+ * answer.
+ */
+export type PluginData = {
+  /** `{}` when nothing is stored. */
+  read(member: Did, plugin: string): Promise<Readonly<Record<string, object>>>;
+  /** Replaces what was stored; `{}` removes it. */
+  write(member: Did, plugin: string, values: Readonly<Record<string, object>>): Promise<void>;
+};
+
+/** One plugin's values for one member together, as JSON: past it a write answers `too_large`. */
+export const MAX_DATA_BYTES = 256 * 1024;
+
+/** Reads and writes each member's plugin values one at a time, so two runs' writes never lose one another. */
+function serialized(data: PluginData) {
+  // shortcut: one queue per (member, plugin) in this process; with API replicas, use conditional writes instead.
+  const queues = new Map<string, Promise<unknown>>();
+  const queued = <T>(member: Did, plugin: string, work: () => Promise<T>): Promise<T> => {
+    const id = `${member}/${plugin}`;
+    const next = (queues.get(id) ?? Promise.resolve()).then(work, work);
+    const settled = next.catch(() => {});
+    queues.set(id, settled);
+    void settled.then(() => {
+      if (queues.get(id) === settled) queues.delete(id);
+    });
+    return next;
+  };
+  return {
+    read: (member: Did, plugin: string, key: string) =>
+      queued(member, plugin, async () => (await data.read(member, plugin))[key]),
+    write: (member: Did, plugin: string, key: string, value: object) =>
+      queued(member, plugin, async (): Promise<"ok" | "too_large"> => {
+        const values = { ...(await data.read(member, plugin)), [key]: value };
+        if (new TextEncoder().encode(JSON.stringify(values)).length > MAX_DATA_BYTES) return "too_large";
+        await data.write(member, plugin, values);
+        return "ok";
+      }),
+    clear: (member: Did, plugin: string) => queued(member, plugin, () => data.write(member, plugin, {})),
+  };
+}
+
 const both = (a: Decision, b: Decision): Decision =>
   a === "unavailable" || b === "unavailable" ? "unavailable" : a === "allow" && b === "allow" ? "allow" : "deny";
 
@@ -162,6 +209,7 @@ export const broker =
     authorizer: Authorizer,
     store: Pick<InstallationStore, "get">,
     core: CoreOperations,
+    data: ReturnType<typeof serialized> | undefined,
   ): Broker =>
   async (token, operation, input) => {
     const grant = tokens.spend(token);
@@ -193,6 +241,26 @@ export const broker =
         const value = await core.readProfile(member, profile);
         return value === null ? { ok: false, error: "not_found" } : { ok: true, value };
       }
+      case "sh.unset.plugin.storage.read": {
+        const params = parseInput(operation, input);
+        if (params === null) return { ok: false, error: "invalid" };
+        const decision = await granted;
+        if (decision !== "allow") return refusal(decision);
+        if (data === undefined) return { ok: false, error: "unavailable" };
+        const value = await data.read(member, manifest.name, params.key).catch(() => null);
+        if (value === null) return { ok: false, error: "unavailable" };
+        return { ok: true, value: value === undefined ? { key: params.key } : { key: params.key, value } };
+      }
+      case "sh.unset.plugin.storage.write": {
+        const body = parseInput(operation, input);
+        if (body === null) return { ok: false, error: "invalid" };
+        const decision = await granted;
+        if (decision !== "allow") return refusal(decision);
+        if (data === undefined) return { ok: false, error: "unavailable" };
+        const written = await data.write(member, manifest.name, body.key, body.value as object).catch(() => null);
+        if (written === null) return { ok: false, error: "unavailable" };
+        return written === "too_large" ? { ok: false, error: "too_large" } : { ok: true, value: undefined };
+      }
     }
   };
 
@@ -204,6 +272,8 @@ export type PluginPorts = {
   readonly runner: PluginRunner;
   readonly authorizer: Authorizer;
   readonly core: CoreOperations;
+  /** Where plugins' values are kept; without it, storage calls answer `unavailable`. */
+  readonly data?: PluginData;
   readonly now?: () => number;
 };
 
@@ -221,7 +291,8 @@ export function createPlugins(ports: PluginPorts) {
   const running = new Map<Did, number>();
   const now = ports.now ?? Date.now;
   const tokens = createRunTokens(now);
-  const answer = broker(tokens, ports.authorizer, ports.store, ports.core);
+  const data = ports.data === undefined ? undefined : serialized(ports.data);
+  const answer = broker(tokens, ports.authorizer, ports.store, ports.core, data);
   const entry = async (name: string) => (await ports.catalog.list()).find((e) => e.manifest.name === name);
   const installed = async (did: Did, name: string) => {
     const found = await entry(name);
@@ -258,14 +329,22 @@ export function createPlugins(ports: PluginPorts) {
       return { ok: true };
     },
 
-    /** Removes the record, then the projection; a projection left behind grants nothing without the record. */
-    async remove(did: Did, name: string): Promise<void> {
+    /**
+     * Removes the record, then the projection, then what the plugin stored for the member; a projection left behind
+     * grants nothing without the record. False when the stored values could not be deleted: removing again retries.
+     */
+    async remove(did: Did, name: string): Promise<boolean> {
       await ports.store.remove(did, name);
       try {
         await ports.projection.project(did, name, null);
       } catch {
         // shortcut: a stale projection is inert without its record; a reconciler should delete it if any are seen.
       }
+      if (data === undefined) return true;
+      return data.clear(did, name).then(
+        () => true,
+        () => false,
+      );
     },
 
     /** The plugin's UI page and its hash, for a member who has it enabled; null otherwise. */

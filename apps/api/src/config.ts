@@ -128,6 +128,10 @@ const pluginsHold = (config: Readonly<Record<string, unknown>>): boolean => {
   ];
   return set.every((value) => value === undefined) || set.every((value) => value !== undefined);
 };
+/** The API's key to plugins' stored values: both or neither, and only with the package store, whose RustFS it uses. */
+const pluginDataHolds = (config: Readonly<Record<string, unknown>>): boolean =>
+  (config.PLUGIN_DATA_ACCESS_KEY === undefined) === (config.PLUGIN_DATA_SECRET_KEY === undefined) &&
+  (config.PLUGIN_DATA_ACCESS_KEY === undefined || config.PLUGIN_STORE_URL !== undefined);
 /** A raw Ed25519 public key, base64url: 32 bytes are 43 characters. */
 const doorPublicKey: Field<string | undefined> = { ...str({ pattern: /[A-Za-z0-9_-]{43}/ }), optional: true };
 /** Our Ozone and its moderation DID, which the picture check trusts labels from: both or neither. */
@@ -220,6 +224,12 @@ export const backendConfig = defineEntrypointConfig("backend", {
   PLUGIN_STORE_URL: withRule(optionalUrl({ protocols: ["http:", "https:"] }), pluginsHold),
   PLUGIN_STORE_ACCESS_KEY: withRule(optionalSecretFile({ minBytes: 3 }), pluginsHold),
   PLUGIN_STORE_SECRET_KEY: withRule(optionalSecretFile({ minBytes: 8 }), pluginsHold),
+  /**
+   * The API's key to plugins' stored values (RustFS bucket plugin-data, deploy/services/plugin-data), at
+   * PLUGIN_STORE_URL. Both or neither; unset, a plugin's storage calls answer `unavailable`.
+   */
+  PLUGIN_DATA_ACCESS_KEY: withRule(optionalSecretFile({ minBytes: 3 }), pluginDataHolds),
+  PLUGIN_DATA_SECRET_KEY: withRule(optionalSecretFile({ minBytes: 8 }), pluginDataHolds),
   PLUGIN_PACKAGES: list(str({ pattern: /^[0-9a-f]{64}$/ }), { default: [] }),
   /** The plugin runner's calls to Core (server/serve.ts `servePluginCalls`), when plugins are configured. */
   PLUGIN_CALLS_PORT: int({ min: 1024, max: 65535, default: 8082 }),

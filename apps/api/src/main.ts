@@ -76,8 +76,9 @@ import { createOpenFgaAuthz } from "./adapters/openfga/index.ts";
 import { createPluginRunner } from "./adapters/plugin-runner/index.ts";
 import { createPackageStore, MAX_FILE as MAX_PACKAGE_FILE } from "./adapters/plugin-store/index.ts";
 import { createPluginCatalog } from "./adapters/plugin-store/catalog.ts";
+import { createPluginData } from "./adapters/plugin-data/index.ts";
 import { createPluginInstallations } from "./adapters/postgres/plugin-installations.ts";
-import { createPlugins } from "./domains/plugins/index.ts";
+import { createPlugins, MAX_DATA_BYTES } from "./domains/plugins/index.ts";
 import { connectionOf } from "./adapters/postgres/config.ts";
 import { ping } from "@unset-sh/db";
 import { LockNamespace, withAdvisoryLock } from "./adapters/postgres/lock.ts";
@@ -687,6 +688,19 @@ const pluginStore =
         }),
       })
     : undefined;
+// Plugins' stored values, in the same RustFS with the API's own key to bucket plugin-data.
+const pluginData =
+  config.PLUGIN_STORE_URL && config.PLUGIN_DATA_ACCESS_KEY && config.PLUGIN_DATA_SECRET_KEY
+    ? createPluginData({
+        endpoint: new URL(config.PLUGIN_STORE_URL).origin,
+        accessKeyId: config.PLUGIN_DATA_ACCESS_KEY,
+        secretAccessKey: config.PLUGIN_DATA_SECRET_KEY,
+        fetch: guardedFetch(guard, internalPolicy("plugin-data", [new URL(config.PLUGIN_STORE_URL).origin]), {
+          timeoutMs: 5_000,
+          maxBytes: 2 * MAX_DATA_BYTES,
+        }),
+      })
+    : undefined;
 const plugins =
   config.PLUGIN_RUNNER_URL === undefined || pluginStore === undefined
     ? undefined
@@ -697,6 +711,7 @@ const plugins =
         projection: pluginProjection,
         runner: createPluginRunner({ url: config.PLUGIN_RUNNER_URL, timeoutMs: 10_000 }),
         authorizer,
+        ...(pluginData === undefined ? {} : { data: pluginData }),
         core: {
           // The public name, the same any member reads; the broker has already checked the member may read it.
           readProfile: async (_member, did) => {

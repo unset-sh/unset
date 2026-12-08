@@ -222,7 +222,7 @@ describe("the plugin boundary", () => {
     // OpenFGA says no while the record still says yes.
     expect(await runWith(() => access.plugins.project(ALICE, "driver", null))).toEqual(firstOnly);
     // Removed while running.
-    expect(await runWith(() => p.remove(ALICE, "driver"))).toEqual(firstOnly);
+    expect(await runWith(async () => void (await p.remove(ALICE, "driver")))).toEqual(firstOnly);
     expect(await p.invoke(ALICE, "driver", { calls })).toBeNull();
   });
 
