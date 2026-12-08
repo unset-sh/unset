@@ -1392,7 +1392,7 @@ describe("the owner's page", () => {
     expect(state.calls.at(-1)?.body).toEqual({ avatar: DRAFT });
     const settings = await browser.call("/settings/profile");
     expect(settings.body).toContain(`avatars/${DID}?v=${CHOSEN}"`);
-    expect(settings.body).toContain("Use generated avatar");
+    expect(settings.body).toContain("Remove picture");
     expect((await browser.call("/me/avatar", { form: {} })).status).toBe(204);
     expect(state.avatar).toBeUndefined();
     const refused = await browser.call("/me/avatar", { form: { draft: "../../me/page" } });
