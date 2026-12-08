@@ -444,9 +444,9 @@ describe("telling the other member", () => {
 
   test("a follow is answered without waiting for the notification, and one that fails changes nothing", async () => {
     const { graph, ports } = world();
-    ports.tell = () => new Promise(() => undefined);
+    const tells = [() => new Promise<void>(() => undefined), () => Promise.reject(new Error("down"))];
+    Object.assign(ports, { tell: () => tells.shift()?.() });
     expect(await graph.ask(A, B, "follow")).toMatchObject({ ok: true });
-    ports.tell = () => Promise.reject(new Error("down"));
     expect(await graph.ask(C, B, "follow")).toMatchObject({ ok: true });
     await new Promise((resolve) => setTimeout(resolve, 0));
   });

@@ -39,6 +39,8 @@ const EVENTS = [
   // Expired sessions: grants left with no live session are ended and expired rows deleted. Aggregate count only.
   "session.sweep_done",
   "session.sweep_failed",
+  // A follow or friend notification that could not be stored. The action itself already succeeded. Reason only.
+  "graph.tell_failed",
   // A sign-in alert that could not be stored. The sign-in itself already succeeded. No identifier.
   "notification.sign_in_failed",
   // The confirmed-email cache (domains/identity/email.ts): its write failed, or the check at sign-in threw. The answer
