@@ -54,6 +54,8 @@ export type ProfilesOptions = {
   readonly handleOf: (did: Did) => Promise<string | undefined>;
   /** An ISO 8601 time, for a first profile's createdAt. */
   readonly now: () => string;
+  /** Whether the account is one of Unset's own, which may take a reserved display name. */
+  readonly official: (did: Did) => boolean;
   /** Draws and uploads the member's generated avatar, for a record that has none yet. */
   readonly avatar: AvatarPorts;
   /** The member's picture drafts, and the upload of one draft's WebP to their PDS, for a chosen avatar. */
@@ -100,7 +102,7 @@ export function createProfiles(options: ProfilesOptions) {
       did: Did,
       raw: { readonly [F in ProfileField]?: unknown } & { readonly avatar?: string | null },
     ): Promise<{ ok: true; profile: Profile } | ({ ok: false } & EditRefusal)> {
-      const parsed = parseEdit(raw);
+      const parsed = parseEdit(raw, options.official(did));
       if (!parsed.ok) return { ok: false, reason: "field_refused", field: parsed.field, code: parsed.code };
       let picture: StoredBlob | null | undefined = raw.avatar === null ? null : undefined;
       if (typeof raw.avatar === "string") {

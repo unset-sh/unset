@@ -39,6 +39,7 @@ export const ERROR_CODES = {
   "prefs.invalid": { status: 400, public: true },
   "profile.invalid": { status: 400, public: true },
   "profile.too_long": { status: 400, public: true },
+  "profile.name_reserved": { status: 400, public: true },
   "profile.conflict": { status: 409, public: true },
   "profile.forbidden": { status: 403, public: true },
   "profile.pds_unavailable": { status: 503, public: true },
@@ -82,6 +83,7 @@ export const ERROR_CODES = {
   "report.unavailable": { status: 503, public: true },
   // Founding a community.
   "community.handle_taken": { status: 409, public: true },
+  "community.name_reserved": { status: 400, public: true },
   "community.not_allowed": { status: 403, public: true },
   "community.sign_in_again": { status: 403, public: true },
   "community.unavailable": { status: 503, public: true },
