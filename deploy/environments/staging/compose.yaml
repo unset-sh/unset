@@ -130,6 +130,7 @@ services:
       PICTURE_PROXY_KEY_FILE: /run/secrets/picture_proxy_key
       # did:web:staging.unset.sh's #atproto key (adapters/atproto/service-identity.ts): signs founders' admissions.
       SERVICE_SIGNING_KEY_FILE: /run/secrets/service_signing_key
+      GROUP_HOST_URL: https://groups.staging.unset.ac
       # The packages offered, each by its index's SHA-256, which its publisher below prints
       # (`bun deploy/services/plugin-store/publish.ts apps/plugin-hello --print` gives the same from a checkout).
       PLUGIN_PACKAGES: efdcb513bb20c6fc7ca02cef410217cb5d47b68a042ab0b216261f1e8200d42e

@@ -213,6 +213,7 @@ export function testDeps(
     searchMedia: unused("searchMedia"),
     searchPeople: unused("searchPeople"),
     report: unused("report"),
+    found: unused("found"),
     clearRecords: unused("clearRecords"),
     webOrigin: WEB_ORIGIN,
     members: { has: unused("members.has") },

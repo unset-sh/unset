@@ -197,6 +197,15 @@ export const backendConfig = defineEntrypointConfig("backend", {
    * Unset, unset has no service identity and no one founds a community through it.
    */
   SERVICE_SIGNING_KEY: optionalSecretFile({ minBytes: 64 }),
+  /**
+   * The community host (bluesky-social/group-host, https://groups.staging.unset.ac), whose service DID is did:web of
+   * its host. It needs SERVICE_SIGNING_KEY, which signs the admissions it takes from unset. Unset, no one founds a
+   * community through unset.
+   */
+  GROUP_HOST_URL: withRule(
+    optionalUrl({ protocols: ["https:"] }),
+    (config) => config.GROUP_HOST_URL === undefined || config.SERVICE_SIGNING_KEY !== undefined,
+  ),
   PLC_URL: url({ protocols: ["https:"], default: "https://plc.directory/" }),
   /**
    * Hostnames the egress guard lets resolve to private addresses: a PDS and PLC directory inside a dev stack
