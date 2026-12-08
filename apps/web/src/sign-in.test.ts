@@ -91,6 +91,8 @@ const state = {
   notificationsMissing: false,
   /** Whether `/users/:actor/profile` says the caller may not read the cards. */
   restricted: false,
+  /** Whether `/users/:actor/profile` says the page is private for now. */
+  unpublished: false,
   /** What `POST /me/chat/tickets` refuses with, as status and code; null signs a ticket. */
   ticketRefusal: null as [number, string] | null,
   /** What `GET /me/chat/count` answers: a count, null, or a failure. */
@@ -138,10 +140,14 @@ function answer(method: string, path: string, token: string | undefined, body: R
       handle: "handle.invalid",
       cards: [],
       ...(state.restricted ? { restricted: true } : {}),
+      ...(state.unpublished ? { unpublished: true } : {}),
       search: { indexable: false },
     });
   }
-  if (method === "GET" && decodeURIComponent(path) === `/users/${DID}/profile`) {
+  if (
+    method === "GET" &&
+    [`/users/${DID}/profile`, "/users/alice.example.com/profile"].includes(decodeURIComponent(path))
+  ) {
     if (state.publicPageBroken) return problem(503, "pds_unreachable");
     const shown = state.publicPage;
     if (shown === undefined) return problem(404, "not_found");
@@ -152,6 +158,7 @@ function answer(method: string, path: string, token: string | undefined, body: R
       ...(shown.description ? { description: shown.description } : {}),
       cards: state.restricted ? [] : [...shown.documents.map(({ text }) => ({ kind: "text", text }))],
       ...(state.restricted ? { restricted: true } : {}),
+      ...(state.unpublished ? { unpublished: true } : {}),
       search: { indexable: false },
     });
   }
@@ -452,6 +459,7 @@ beforeEach(() => {
   state.publicPage = undefined;
   state.publicPageBroken = false;
   state.restricted = false;
+  state.unpublished = false;
   state.ticketRefusal = null;
   state.chatCount = 0;
   state.chatSetup = null;
@@ -1822,6 +1830,19 @@ describe("chat", () => {
     // A visitor.
     state.restricted = false;
     expect((await new Browser().call(`/@${OTHER}`)).body).not.toContain("/dm/");
+  });
+
+  test("an_unpublished_page_reads_private_for_now_and_its_member_is_shown_how_to_publish", async () => {
+    state.restricted = true;
+    state.unpublished = true;
+    const visitor = (await new Browser().call(`/@${OTHER}`)).body;
+    expect(visitor).toContain("This page is private for now");
+    expect(visitor).not.toContain("Choose who sees your page");
+    state.restricted = false;
+    state.publicPage = { documents: [] };
+    const own = (await (await signedIn()).call("/@alice.example.com")).body;
+    expect(own).toContain("This page is private for now");
+    expect(own).toMatch(/href="[^"]*settings\/privacy">Choose who sees your page</);
   });
 
   test("no_ticket_reaches_a_log_line", () => {

@@ -347,7 +347,16 @@ export type Accounts = {
     /** The owner's "Preview as": the page as that audience reads it; the API ignores it for anyone else. */
     previewAs?: PreviewAudience,
   ): Promise<
-    { ok: true; profile: Profile; cards: readonly PublicCard[]; restricted?: true; search: SearchPresence } | Refusal
+    | {
+        ok: true;
+        profile: Profile;
+        cards: readonly PublicCard[];
+        restricted?: true;
+        /** Private for now: the member has not published the page yet. */
+        unpublished?: true;
+        search: SearchPresence;
+      }
+    | Refusal
   >;
   /**
    * The WebP file of a library image, by the address a card's image use names (owner DID, record key, record CID).

@@ -99,11 +99,18 @@ export function createProfile(client: BackendClient): Pick<Accounts, ProfileMeth
             token === undefined ? { query, fetch: { signal: deadline } } : { query, ...as(token, deadline) },
           );
         if (result.error) return mapped(result.error, PUBLIC_PROFILE);
-        const { cards, restricted, search, ...profile } = result.data;
+        const { cards, restricted, unpublished, search, ...profile } = result.data;
         if (!cards.every((card) => card.kind !== "text" || card.text.trim() !== "")) {
           throw new AppError("service.unavailable");
         }
-        return { ok: true, profile, cards, search, ...(restricted === true ? { restricted } : {}) };
+        return {
+          ok: true,
+          profile,
+          cards,
+          search,
+          ...(restricted === true ? { restricted } : {}),
+          ...(unpublished === true ? { unpublished } : {}),
+        };
       }),
 
     profile: (token, deadline) =>

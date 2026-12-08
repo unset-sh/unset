@@ -186,14 +186,20 @@ export async function publicPage(
   /** Which of the page's entries to show; every one when left out. Its cards are not read. */
   keep: (ref: CardRef) => boolean = () => true,
 ): Promise<
-  | { readonly ok: true; readonly cards: readonly PublicCard[]; readonly visibility: Visibility }
+  | {
+      readonly ok: true;
+      readonly cards: readonly PublicCard[];
+      readonly visibility: Visibility;
+      /** The member has saved no page yet. */
+      readonly noPage?: true;
+    }
   | { readonly ok: false; readonly reason: "unavailable" | "failed" }
 > {
   const stored = await read(PAGE_COLLECTION, MAIN_PAGE);
   if (!stored.ok) {
     switch (stored.reason) {
       case "not_found":
-        return { ok: true, cards: [], visibility: "public" };
+        return { ok: true, cards: [], visibility: "public", noPage: true };
       case "unavailable":
         return { ok: false, reason: "unavailable" };
       case "failed":
@@ -244,6 +250,8 @@ export async function publicMember(
       readonly cards: readonly PublicCard[];
       /** Who the member lets see their page (visibility.ts `readVisibility`). */
       readonly visibility: Visibility;
+      /** The member has saved no page yet. */
+      readonly noPage?: true;
     }
   | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "failed" }
 > {
@@ -255,7 +263,13 @@ export async function publicMember(
   }
   const page = await publicPage(did, read);
   return page.ok
-    ? { ok: true, profile: profile.ok ? profile.value : {}, cards: page.cards, visibility: page.visibility }
+    ? {
+        ok: true,
+        profile: profile.ok ? profile.value : {},
+        cards: page.cards,
+        visibility: page.visibility,
+        ...(page.noPage ? { noPage: true } : {}),
+      }
     : page;
 }
 

@@ -37,6 +37,11 @@ export const PublicProfileBody = closed({
   /** The member keeps their page from this caller: the name, avatar and description show, and no cards. */
   restricted: t.Optional(t.Literal(true)),
   /**
+   * The page is private for now: its member has not published it (no page yet, or one kept for themselves alone).
+   * Others see only the name, avatar and description; the member sees their cards and a way to publish.
+   */
+  unpublished: t.Optional(t.Literal(true)),
+  /**
    * How the page meets search (domains/profile/discoverability.ts `searchPresence`): `indexable` only for a public page
    * whose member let search engines list it, and the member's search title and description once they opted into
    * search engines or AI search. A read of the choices that fails answers not indexable and no override.

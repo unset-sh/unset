@@ -132,8 +132,34 @@ describe("GET /users/:actor/profile", () => {
     });
     const member = await get(DID, empty, true);
     expect(member.status).toBe(200);
-    expect(await member.json()).toEqual({ did: DID, handle: "ada.test", cards: [], search: { indexable: false } });
+    expect(await member.json()).toEqual({
+      did: DID,
+      handle: "ada.test",
+      cards: [],
+      restricted: true,
+      unpublished: true,
+      search: { indexable: false },
+    });
     expect((await get(DID, empty, false)).status).toBe(404);
+  });
+
+  test("a member with a profile and no page yet is private for now and unlisted", async () => {
+    const response = await get(DID, async () => ({
+      ok: true,
+      profile: { did: DID, handle: "ada.test", displayName: "Ada" },
+      visibility: "public",
+      cards: [],
+      noPage: true,
+    }));
+    expect(await response.json()).toEqual({
+      did: DID,
+      handle: "ada.test",
+      displayName: "Ada",
+      cards: [],
+      restricted: true,
+      unpublished: true,
+      search: { indexable: false },
+    });
   });
 
   test("an unknown actor and a missing record are the same not_found", async () => {
@@ -221,7 +247,7 @@ describe("who sees the page and its private cards", () => {
       }),
     );
     const response = await app.handle(new Request(`http://backend/users/${DID}/profile`));
-    return (await response.json()) as { cards: unknown[]; restricted?: true };
+    return (await response.json()) as { cards: unknown[]; restricted?: true; unpublished?: true };
   };
 
   test("a visitor sees the public cards and the private page is never read", async () => {
@@ -248,6 +274,13 @@ describe("who sees the page and its private cards", () => {
   test("a page kept from the caller shows its profile and no cards", async () => {
     expect(await as(null, "signed-in")).toMatchObject({ cards: [], restricted: true });
     expect(await as(BOB, "owner-only")).toMatchObject({ cards: [], restricted: true });
+  });
+
+  test("only a page its owner kept to themselves reads as not published yet", async () => {
+    expect((await as(BOB, "owner-only")).unpublished).toBe(true);
+    expect((await as(null, "signed-in")).unpublished).toBeUndefined();
+    expect((await as(DID, "owner-only")).unpublished).toBe(true);
+    expect((await as(DID, "public")).unpublished).toBeUndefined();
   });
 });
 
@@ -343,7 +376,7 @@ describe("the owner's Preview as", () => {
       }),
     );
     const response = await app.handle(new Request(`http://backend/users/${DID}/profile?as=${as}`));
-    return (await response.json()) as { cards: unknown[]; restricted?: true };
+    return (await response.json()) as { cards: unknown[]; restricted?: true; unpublished?: true };
   };
 
   test("followers see the public cards and theirs; the public sees only the public ones", async () => {

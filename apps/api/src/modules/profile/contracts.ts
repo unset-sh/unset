@@ -38,6 +38,8 @@ export type PublicProfilesPort = {
         cards: readonly PublicCard[];
         /** Who the member lets see their page: its cards and the private cards they marked. */
         visibility: Visibility;
+        /** The member has saved no page yet. */
+        noPage?: true;
       }
     | { ok: false; reason: "not_found" | "unavailable" | "failed" }
     /** The account resolves but holds neither an unset profile nor a page. */

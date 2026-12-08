@@ -31,6 +31,8 @@ export type PublicProfileResult =
       readonly profile: PublicProfile;
       readonly cards: readonly PublicCard[];
       readonly visibility: Visibility;
+      /** The member has saved no page yet. */
+      readonly noPage?: true;
     }
   | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "failed" }
   /** The account resolves but holds neither an unset profile nor a page. */
@@ -130,6 +132,7 @@ export function createPublicProfiles(options: PublicProfileOptions) {
         },
         cards: member.cards,
         visibility: member.visibility,
+        ...(member.noPage ? { noPage: true } : {}),
       };
     },
   };
