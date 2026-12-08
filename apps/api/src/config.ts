@@ -103,6 +103,17 @@ const uploadFields = {
   VALKEY_PASSWORD: withRule(optionalSecretFile({ minBytes: 32 }), uploadsHold),
   VALKEY_TLS_CA: withRule(optionalSecretFile({ minBytes: 64 }), uploadsHold),
   VALKEY_TIMEOUT_MS: int({ min: 10, max: 5_000, default: 1_000 }),
+  /**
+   * The Valkey that keeps what a restart must not lose, the plugin event stream and run tokens, apart from the cache
+   * at VALKEY_URL (deploy/services/valkey). Same password and CA, and the same scheme. Unset: both live at VALKEY_URL.
+   */
+  VALKEY_QUEUE_URL: withRule(
+    optionalUrl({ protocols: ["redis:", "rediss:"] }),
+    (config) =>
+      config.VALKEY_QUEUE_URL === undefined ||
+      (typeof config.VALKEY_URL === "string" &&
+        new URL(config.VALKEY_URL).protocol === new URL(String(config.VALKEY_QUEUE_URL)).protocol),
+  ),
 };
 
 /**

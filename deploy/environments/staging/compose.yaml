@@ -127,6 +127,7 @@ services:
       IMAGE_WORKER_URL: https://image-worker:8090
       IMAGE_WORKER_CA_FILE: /run/secrets/image_worker_ca
       VALKEY_URL: redis://valkey:6379
+      VALKEY_QUEUE_URL: redis://valkey-queue:6379
       VALKEY_PASSWORD_FILE: /run/secrets/valkey_password
       PLUGIN_RUNNER_URL: http://plugin-runner:8080
       PLUGIN_STORE_URL: http://rustfs:9000
@@ -524,11 +525,22 @@ services:
     pids_limit: 256
     logging: *logging
 
-  # Picture drafts between upload and publish; nothing on disk (deploy/services/valkey).
+  # The cache: picture drafts between upload and publish and check verdicts; nothing on disk (deploy/services/valkey).
   valkey:
     extends:
       file: ../../services/valkey/compose.yaml
       service: valkey
+    restart: unless-stopped
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 64
+    logging: *logging
+
+  # The plugin event stream and run tokens, kept across restarts in an append-only file (deploy/services/valkey).
+  valkey-queue:
+    extends:
+      file: ../../services/valkey/compose.yaml
+      service: valkey-queue
     restart: unless-stopped
     mem_limit: 256m
     cpus: 0.5
@@ -888,6 +900,7 @@ volumes:
   tap-data:
   ozone-data:
   group-host-data:
+  valkey-queue-data:
 
 configs:
   synapse_environment:

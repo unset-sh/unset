@@ -770,7 +770,9 @@ const plugins =
         authorizer,
         ...(pluginData === undefined ? {} : { data: pluginData }),
         // With Valkey, run tokens are shared with the plugin worker, whose runs call this API's broker.
-        ...(valkey === undefined ? {} : { runs: createPluginRuns(valkey) }),
+        ...(valkey === undefined
+          ? {}
+          : { runs: createPluginRuns({ ...valkey, url: config.VALKEY_QUEUE_URL ?? valkey.url }) }),
         core: {
           // The public name, the same any member reads; the broker has already checked the member may read it.
           readProfile: async (_member, did) => {
