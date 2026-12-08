@@ -98,7 +98,7 @@
       {/if}
     </Card.Content>
     <Card.Footer>
-      {#if current !== null}<Button type="submit" form="privacy-form">Save audience</Button>{/if}
+      {#if current !== null}<Button type="submit" form="privacy-form">Save who can see your page</Button>{/if}
     </Card.Footer>
   </Card.Root>
 
@@ -202,7 +202,7 @@
       {/if}
     </Card.Content>
     {#if data.connections !== null}
-      <Card.Footer><Button type="submit" form="connections-form">Save</Button></Card.Footer>
+      <Card.Footer><Button type="submit" form="connections-form">Save friend request and follower choices</Button></Card.Footer>
     {/if}
   </Card.Root>
 
@@ -252,7 +252,7 @@
       {/if}
     </Card.Content>
     {#if data.externalContent !== null}
-      <Card.Footer><Button type="submit" form="external-form">Save</Button></Card.Footer>
+      <Card.Footer><Button type="submit" form="external-form">Save content from other sites</Button></Card.Footer>
     {/if}
   </Card.Root>
 

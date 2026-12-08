@@ -28,3 +28,11 @@ test("a saved message can take focus, and each Save names it as where to land wi
 test("a refused save is the focus target too", () => {
   expect(draw({ connectionsError: "Try again." })).toMatch(/<div(?=[^>]*id="result")(?=[^>]*role="alert")(?=[^>]*tabindex="-1")[^>]*>/);
 });
+
+test("each Save button has its own name", () => {
+  const names = [...draw(null).matchAll(/<button(?=[^>]*\sform=")[^>]*>([\s\S]*?)<\/button>/g)].map((m) =>
+    m[1]?.replaceAll(/<!--[\s\S]*?-->/g, "").trim(),
+  );
+  expect(names.length).toBeGreaterThan(2);
+  expect(new Set(names).size).toBe(names.length);
+});
