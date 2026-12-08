@@ -174,6 +174,7 @@
     min-height: 0;
     overflow: hidden;
     pointer-events: none;
+    user-select: none;
     color: var(--ink);
   }
 

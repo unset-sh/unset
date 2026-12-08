@@ -331,7 +331,7 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
    container (.rounded-full), otherwise the square, whose corner follows the drawn size (data-corner small below 24px,
    medium to 63px, large from 64px). The consumer picks the ink (data-ink 1 to 5, the chart colours); frame glyphs,
    the ring and dots are data-part="frame", accent glyphs data-part="accent". */
-[data-generated-avatar] {display:block;flex-shrink:0;background:var(--avatar-ground);fill:var(--chart-1);font-family:var(--font-mono);font-weight:var(--font-weight-semibold);border-radius:var(--radius-md)}
+[data-generated-avatar] {user-select:none;display:block;flex-shrink:0;background:var(--avatar-ground);fill:var(--chart-1);font-family:var(--font-mono);font-weight:var(--font-weight-semibold);border-radius:var(--radius-md)}
 [data-generated-avatar][data-ink="2"] {fill:var(--chart-2)}
 [data-generated-avatar][data-ink="3"] {fill:var(--chart-3)}
 [data-generated-avatar][data-ink="4"] {fill:var(--chart-4)}
