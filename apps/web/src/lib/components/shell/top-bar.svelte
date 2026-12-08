@@ -88,8 +88,12 @@
   const newest = $derived(bell?.state === "ready" ? bell.entries[0] : undefined);
   const waiting = $derived(hidden?.count === serverCount && hidden.newestId === newest?.id ? 0 : serverCount);
   const bellLabel = $derived(waiting > 0 ? `Notifications, ${badgeText(waiting)} waiting` : "Notifications");
-  // On a phone Messages and Notifications sit under More, so More carries a dot while either has something waiting.
-  const moreWaiting = $derived(waiting > 0 || chatBadge !== null);
+  // On a phone Messages and Notifications sit under More, which carries both counts like the desktop badges.
+  const moreCount = $derived(waiting + (setupDue ? 0 : (chatCount ?? 0)));
+  const moreBadge = $derived(moreCount > 0 ? badgeText(moreCount) : setupDue ? "!" : null);
+  const moreLabel = $derived(
+    moreCount > 0 ? T.moreActionsWaiting(badgeText(moreCount)) : setupDue ? T.moreActionsSetup : T.moreActions,
+  );
   let seenForm = $state<HTMLFormElement | undefined>();
   function holdForm(node: HTMLFormElement) {
     seenForm = node;
@@ -196,6 +200,8 @@
   const CREATE = "create-menu";
   const ACTIONS = "actions-menu";
   const ACCOUNT = "account-menu";
+  // Opened from inside More, a panel counts as More's child and so leaves it open; More closes first.
+  const closeActions = () => document.getElementById(ACTIONS)?.hidePopover();
 
   /** The route a link points to is the page's own. */
   const current = (route: RouteId) => (page.route.id === route ? "page" : undefined);
@@ -366,10 +372,13 @@
           class="{control} relative sm:hidden"
           icon="more"
           iconSize={20}
-          label={moreWaiting ? T.moreActionsWaiting : T.moreActions}
+          label={moreLabel}
         >
-          {#if moreWaiting}
-            <span class="absolute -top-1 -right-1 size-3 rounded-full bg-primary" aria-hidden="true"></span>
+          {#if moreBadge !== null}
+            <span
+              class="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-xs font-medium text-primary-foreground"
+              aria-hidden="true">{moreBadge}</span
+            >
           {/if}
         </IconButton>
         <Button
@@ -537,6 +546,7 @@
           type="button"
           popovertarget={CREATE}
           popovertargetaction="show"
+          onclick={closeActions}
           class="{row} w-full"
           autofocus={shell.chat === null}
         >
@@ -545,7 +555,13 @@
       </li>
       {#each shell.panels as button (button.id)}
         <li>
-          <button type="button" popovertarget={button.id} popovertargetaction="show" class="{row} w-full">
+          <button
+            type="button"
+            popovertarget={button.id}
+            popovertargetaction="show"
+            onclick={closeActions}
+            class="{row} w-full"
+          >
             <Icon name={button.icon} size={20} /><span
               >{button.id === "notifications-menu" ? bellLabel : button.label}</span
             >
