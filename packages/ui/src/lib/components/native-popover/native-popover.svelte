@@ -26,7 +26,10 @@
 		if (event.key === "Escape") return ref?.hidePopover();
 		if (event.key !== "Tab" || ref === null) return;
 		const tabbable = ref.querySelectorAll(TABBABLE);
-		if (event.target === tabbable[event.shiftKey ? 0 : tabbable.length - 1]) ref.hidePopover();
+		if (event.target !== tabbable[event.shiftKey ? 0 : tabbable.length - 1]) return;
+		ref.hidePopover();
+		// Shift+Tab stops on the button focus went back to instead of skipping past it.
+		if (event.shiftKey) event.preventDefault();
 	}
 </script>
 
