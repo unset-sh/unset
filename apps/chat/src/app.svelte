@@ -480,7 +480,7 @@
     <SetupScreen
       eyebrow="Messages · Save key"
       title="Save your recovery key"
-      text="Save this key in your password manager. It is shown only during this setup."
+      text="Save this key in your password manager. It is shown only during this setup: if you reload this page, a new key is made and this one stops working."
       setup={back}
       onsetup={leave}
     >
