@@ -82,7 +82,7 @@ async function connect(session: string, scope: string): Promise<string> {
     authorize.searchParams.set(name, value);
   }
   const headers = new Headers({ authorization: `Bearer ${session}` });
-  const sent = await agents.oauth(new Request(authorize, { headers, redirect: "manual" }));
+  const sent = await agents.oauth(new Request(authorize.href, { headers, redirect: "manual" }));
   expect(sent.status).toBe(302);
   let back = new URL(sent.headers.get("location") ?? "", WEB);
   // A member asked before goes straight back to the agent; otherwise web's consent page asks them.
@@ -267,7 +267,7 @@ describe("the authorization server", () => {
       code_challenge_method: "S256",
       resource: `${WEB}/mcp`,
     }).toString();
-    const sent = await agents.oauth(new Request(authorize, { redirect: "manual" }));
+    const sent = await agents.oauth(new Request(authorize.href, { redirect: "manual" }));
     expect(sent.status).toBe(302);
     expect(new URL(sent.headers.get("location") ?? "", WEB).pathname).toBe("/connect");
   });
@@ -286,7 +286,7 @@ describe("the authorization server", () => {
       resource: `${WEB}/mcp`,
     }).toString();
     const headers = new Headers({ authorization: `Bearer ${sessionA}` });
-    const sent = await agents.oauth(new Request(authorize, { headers, redirect: "manual" }));
+    const sent = await agents.oauth(new Request(authorize.href, { headers, redirect: "manual" }));
     const query = new URL(sent.headers.get("location") ?? "", WEB).search.slice(1);
     const answered = await agents.consent(headers, query, false);
     if (!answered.ok) throw new Error("refusal failed");
