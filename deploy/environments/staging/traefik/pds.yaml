@@ -5,6 +5,7 @@ http:
     pds:
       entryPoints: [pdssecure]
       rule: Host(`staging.unset.ac`) || HostRegexp(`^[a-z0-9-]+\.staging\.unset\.(ac|name)$`)
+      middlewares: [pds-headers]
       service: pds
       tls:
         certResolver: letsencrypt
@@ -16,8 +17,25 @@ http:
       entryPoints: [pdssecure]
       rule: Host(`ozone.staging.unset.ac`)
       priority: 1000
+      middlewares: [ozone-headers]
       service: ozone
       tls: {}
+  # These upstream servers send no HSTS or nosniff, and Ozone no frame policy; an empty value removes the header.
+  # https://doc.traefik.io/traefik/v3.7/reference/routing-configuration/http/middlewares/headers/
+  middlewares:
+    pds-headers:
+      headers:
+        stsSeconds: 63072000
+        contentTypeNosniff: true
+        customResponseHeaders:
+          X-Powered-By: ""
+    ozone-headers:
+      headers:
+        stsSeconds: 63072000
+        contentTypeNosniff: true
+        frameDeny: true
+        customResponseHeaders:
+          X-Powered-By: ""
   services:
     ozone:
       loadBalancer:
