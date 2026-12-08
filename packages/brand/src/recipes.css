@@ -436,6 +436,8 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
    In a short cell the description gives way first, so the title and meta line stay whole. */
 [data-recipes="true"] :has(> [data-projects]) {container-type:inline-size}
 [data-recipes="true"] [data-projects] {--projects-in-view:1;list-style:none;margin:0;padding:0;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(calc((100% - (var(--projects-in-view) - 1) * .8rem) / var(--projects-in-view)),1fr);gap:.8rem;height:100%;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x mandatory}
+/* Narrower than two items, they stack and scroll down, so none hides off to the side with nothing to say it is there. */
+@container (width < 20.8rem) {[data-recipes="true"] [data-projects] {grid-auto-flow:row;grid-auto-columns:auto;grid-auto-rows:min-content;overflow:hidden auto;overscroll-behavior:contain;scroll-snap-type:y mandatory}}
 @container (min-width:20.8rem) {[data-recipes="true"] [data-projects] {--projects-in-view:2}}
 @container (min-width:31.6rem) {[data-recipes="true"] [data-projects] {--projects-in-view:3}}
 @container (min-width:42.4rem) {[data-recipes="true"] [data-projects] {--projects-in-view:4}}
