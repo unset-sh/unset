@@ -1,6 +1,7 @@
 // GET and POST /communities/new: start a community, with the member as its founder. A plain form, so it works with no
 // script; the API founds it on unset's group host (apps/api modules/communities).
-import { error, fail } from "@sveltejs/kit";
+import { error, fail, redirect } from "@sveltejs/kit";
+import { resolve } from "$app/paths";
 import { ERROR_CODES, messageOf } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
 import { refusalCode } from "#lib/server/route.ts";
@@ -34,6 +35,6 @@ export const actions: Actions = {
       const code = refusalCode(made, cookies);
       return fail(ERROR_CODES[code].status, { values, error: messageOf(code) });
     }
-    return { founded: { handle: made.handle, displayName } };
+    redirect(303, resolve("/(app)/@[actor=actor]", { actor: made.handle }));
   },
 };
