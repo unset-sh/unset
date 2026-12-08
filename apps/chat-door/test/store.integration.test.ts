@@ -58,6 +58,7 @@ function door() {
       spaceCopyStatus: () => Promise.resolve(null),
       saveSpaceCopy: () => Promise.resolve(false),
       readSpaceCopy: () => Promise.resolve("unavailable"),
+      verifyPasskey: () => Promise.resolve(null),
     },
     rp: { origin: ORIGIN, rpId: new URL(ORIGIN).hostname },
     random: (bytes) => crypto.getRandomValues(new Uint8Array(bytes)),
@@ -174,6 +175,7 @@ describe("the door's store", () => {
     await store.passkeys.add({
       credentialId: "ZXJhc2UtbWUtcGFzc2tleQ",
       localpart: LOCAL,
+      rp: "door",
       publicKey: new Uint8Array(32),
       signCount: 0,
       wrappedKey: new Uint8Array(60),
@@ -269,12 +271,40 @@ describe("the door's store", () => {
 
   test("one passkey goes from Security settings, as role door; the count of those left comes back", async () => {
     const { store } = door();
-    const passkey = { localpart: LOCAL, publicKey: new Uint8Array(32), signCount: 0, wrappedKey: null };
+    const passkey = {
+      localpart: LOCAL,
+      rp: "door" as const,
+      publicKey: new Uint8Array(32),
+      signCount: 0,
+      wrappedKey: null,
+    };
     await store.passkeys.add({ ...passkey, credentialId: "a".repeat(20) });
     await store.passkeys.add({ ...passkey, credentialId: "b".repeat(20) });
     expect(await store.passkeys.forgetOne(LOCAL, "a".repeat(20))).toBe(1);
     expect(await store.passkeys.forgetOne(LOCAL, "a".repeat(20))).toBeNull();
     expect(await store.passkeys.forgetOne(LOCAL, "b".repeat(20))).toBe(0);
+  });
+
+  test("an unset.sh passkey is kept without a key; the member's PRF salt is kept sealed, once", async () => {
+    const { store } = door();
+    const web = {
+      credentialId: "w".repeat(20),
+      localpart: LOCAL,
+      rp: "web" as const,
+      publicKey: null,
+      signCount: 0,
+    };
+    await store.passkeys.add({ ...web, wrappedKey: new Uint8Array(40) });
+    expect(await store.passkeys.find(web.credentialId)).toMatchObject({
+      rp: "web",
+      publicKey: null,
+    });
+    const salt = await store.passkeys.salt(LOCAL, new Uint8Array(32).fill(1));
+    expect(await store.passkeys.salt(LOCAL, new Uint8Array(32).fill(2))).toEqual(salt);
+    const [row] = (await db.pool`SELECT salt FROM door.prf_salt WHERE localpart = ${LOCAL}`) as {
+      salt: string;
+    }[];
+    expect(row?.salt).not.toContain(Buffer.from(salt).toString("base64"));
   });
 
   test("door cannot read the API's tables or rewrite whose row it is", async () => {

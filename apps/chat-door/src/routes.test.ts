@@ -126,7 +126,7 @@ function memory() {
     },
     name: (viewer, localpart) => {
       asked.push(`name ${viewer.did} ${viewer.sessionRef} ${localpart}`);
-      return done({ value: "Other" });
+      return done({ value: "Other", handle: "other.example.com", official: true });
     },
     endDevice: () => expect.unreachable(),
     passkeys: (viewer, has) => {
@@ -163,9 +163,15 @@ function memory() {
       asked.push(`copy read ${viewer.did}`);
       return done(copy.file === null ? null : { value: copy.file });
     },
+    verifyPasskey: (viewer, _challenge, assertion) => {
+      asked.push(`verify passkey ${viewer.did} ${viewer.sessionRef}`);
+      return done(webPasskeys.has(assertion.id) ? assertion.id : null);
+    },
   };
   const copy = { file: null as string | null };
   const kept = new Map<string, StoredPasskey>();
+  // Ids the API would find to be the member's unset.sh passkeys.
+  const webPasskeys = new Set<string>();
   const challenges = new Map<string, Uint8Array>();
   const passkeys: Passkeys = {
     find: (id) => done(kept.get(id) ?? null),
@@ -178,6 +184,7 @@ function memory() {
             createdAt: new Date(NOW).toISOString(),
             lastUsedAt: null,
             unlocks: p.wrappedKey !== null,
+            rp: p.rp,
           })),
       ),
     forgetOne: (localpart, id) => {
@@ -200,12 +207,15 @@ function memory() {
       return done(challenge);
     },
     held: (row) => done(challenges.has(row.id)),
+    salt: (localpart, fresh) => done(salts.get(localpart) ?? (salts.set(localpart, fresh), fresh)),
   };
+  const salts = new Map<string, Uint8Array>();
   return {
     rows,
     calls,
     asked,
     kept,
+    webPasskeys,
     ports: { browsers, chat, claims, pushKeys, lookups, passkeys },
     down: () => {
       serverDown = true;
@@ -448,7 +458,7 @@ describe("chat passkeys", () => {
     expect([bare.status, await bare.json()]).toEqual([401, { code: "passkey_refused" }]);
     // The member's passkeys, read without spending the ticket: the prompt offers only these.
     const listed = await post("/sign-in/passkeys", { ticket: gated });
-    expect([listed.status, await listed.json()]).toEqual([200, { credentials: [key.id] }]);
+    expect([listed.status, await listed.json()]).toEqual([200, { credentials: [key.id], web: null }]);
     const stepUp = await post("/sign-in/passkeys", { ticket: await ticket() });
     expect(stepUp.status).toBe(401);
     // The refusal came before the ticket and the one-time value were spent: with the assertion the same ticket redeems.
@@ -466,6 +476,41 @@ describe("chat passkeys", () => {
       },
     );
     expect(other.status).toBe(401);
+  });
+
+  test("the member's unset.sh passkey links with the salt, then opens a door-gated ticket through the API", async () => {
+    const { response, body } = await redeemed();
+    const browser = { [BROWSER_COOKIE]: browserOf(response) };
+    const deviceId = String(body.deviceId);
+    expect((await post("/passkeys/salt", { deviceId }, {})).status).toBe(401);
+    const salted = await post("/passkeys/salt", { deviceId }, browser);
+    const { salt } = (await salted.json()) as { salt: string };
+    expect(salt).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    const web = softPasskey(new TextEncoder().encode("web"));
+    world.webPasskeys.add(web.id);
+    const linkAssertion = web.get({ origin: ORIGIN, rpId: "unset.sh" }, String(body.passkeyChallenge), SALT).response;
+    const linked = await post("/passkeys/link", { deviceId, assertion: linkAssertion, wrappedKey: WRAPPED }, browser);
+    expect([linked.status, await linked.json()]).toEqual([200, { added: true }]);
+    expect(world.kept.get(web.id)).toMatchObject({
+      rp: "web",
+      publicKey: null,
+    });
+    // Its challenge is spent: neither the salt nor another link without a new sign-in.
+    expect((await post("/passkeys/salt", { deviceId }, browser)).status).toBe(403);
+    const gated = await ticket({ gate: "door" });
+    // The salt only to the browser holding the hop's one-time value.
+    const bare = await post("/sign-in/passkeys", { ticket: gated });
+    expect(await bare.json()).toEqual({ credentials: [], web: null });
+    const listed = await post("/sign-in/passkeys", { ticket: gated }, { [STATE_COOKIE]: STATE });
+    expect(await listed.json()).toEqual({
+      credentials: [],
+      web: { credentials: [web.id], salt },
+    });
+    const assertion = web.get({ origin: ORIGIN, rpId: "unset.sh" }, signInChallenge(jtiOf(gated)), SALT).response;
+    const opened = await post("/sign-in/redeem", { ticket: gated, assertion }, { [STATE_COOKIE]: STATE });
+    expect(opened.status).toBe(200);
+    expect(((await opened.json()) as { wrappedKey: unknown }).wrappedKey).toBe(WRAPPED);
+    expect(world.asked).toContain(`verify passkey ${DID} ${SESSION_REF}`);
   });
 
   test("a door-gated ticket redeems without a passkey on a browser this member signed in on before", async () => {
@@ -714,7 +759,7 @@ describe("the routes behind the browser cookie", () => {
     });
     expect((await post("/chat-id", { deviceId, did: DID }, browser)).status).toBe(404);
     const named = await post("/chat-name", { deviceId, chatId: `@${LOCAL}:unset.cc` }, browser);
-    expect(await named.json()).toEqual({ name: "Other" });
+    expect(await named.json()).toEqual({ name: "Other", handle: "other.example.com", official: true });
     // The viewer is the row's member and the reference of the unset.sh session that signed the row in.
     const as = `${DID} ${SESSION_REF}`;
     expect(world.asked).toEqual([`contact ${as} ${OTHER}`, `contact ${as} ${DID}`, `name ${as} ${LOCAL}`]);
@@ -1018,7 +1063,7 @@ describe("POST /accounts/erase on the count listener", () => {
   test("deletes every browser row, lock key and passkey of the member, once per envelope; others stay", async () => {
     await redeemed();
     await redeemed();
-    const passkey = { publicKey: new Uint8Array(32), signCount: 0, wrappedKey: null };
+    const passkey = { rp: "door" as const, publicKey: new Uint8Array(32), signCount: 0, wrappedKey: null };
     world.kept.set("mine", { ...passkey, credentialId: "mine", localpart: LOCAL });
     world.kept.set("other", { ...passkey, credentialId: "other", localpart: "b".repeat(24) });
     const door = countDoor();
@@ -1058,7 +1103,7 @@ describe("a member's chat passkeys for the API, on the count listener", () => {
   const SECOND = "s".repeat(20);
   const THEIRS = "t".repeat(20);
   const keep = () => {
-    const passkey = { publicKey: new Uint8Array(32), signCount: 0 };
+    const passkey = { rp: "door" as const, publicKey: new Uint8Array(32), signCount: 0 };
     world.kept.set(MINE, { ...passkey, credentialId: MINE, localpart: LOCAL, wrappedKey: new Uint8Array(40) });
     world.kept.set(SECOND, { ...passkey, credentialId: SECOND, localpart: LOCAL, wrappedKey: null });
     world.kept.set(THEIRS, { ...passkey, credentialId: THEIRS, localpart: "b".repeat(24), wrappedKey: null });

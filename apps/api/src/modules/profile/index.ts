@@ -204,7 +204,7 @@ export function profileRoutes({
           const owner = profile.did as Did;
           // A choice that cannot be read is no choice: the page stays out of search, and still shows.
           const choices =
-            visibility === "public"
+            visibility === "public" && result.noPage !== true
               ? await discoverability.get(owner).catch(() => DISCOVERABILITY_OFF)
               : DISCOVERABILITY_OFF;
           const search = searchPresence(visibility, choices);
@@ -235,21 +235,25 @@ export function profileRoutes({
           }
           const seen = await visible.seen(viewer === null ? null : (viewer.did as Did), owner, result);
           if (!seen.ok) return status(503, problem(503, seen.reason));
+          const unpublished = result.noPage === true || visibility === "only-me" || visibility === "owner-only";
           return {
             ...shown,
             cards: presentCards(seen.cards),
-            ...(seen.restricted ? { restricted: true as const } : {}),
+            ...(seen.restricted || (result.noPage === true && !isOwner) ? { restricted: true as const } : {}),
+            ...(unpublished ? { unpublished: true as const } : {}),
           };
         }
-        // A member who has not saved a profile or a page yet still has one: their handle, nothing else, and public.
+        // A member who has not saved a profile or a page yet still has one: their handle, private for now, unlisted.
         if (result.reason === "no_records") {
           if (await members.has(result.did)) {
-            const choices = await discoverability.get(result.did).catch(() => DISCOVERABILITY_OFF);
+            const viewer = await sessions.current(request.headers);
             return {
               did: result.did,
               handle: result.handle,
               cards: [],
-              search: { ...searchPresence("public", choices) },
+              ...(viewer?.did === result.did ? {} : { restricted: true as const }),
+              unpublished: true as const,
+              search: { ...searchPresence("only-me", DISCOVERABILITY_OFF) },
             };
           }
           return status(404, problem(404, "not_found"));

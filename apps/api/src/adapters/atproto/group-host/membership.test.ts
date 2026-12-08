@@ -1,0 +1,199 @@
+import { describe, expect, test } from "bun:test";
+import { type Did, parseDid } from "../../../domains/identity/index.ts";
+import type { PdsCall } from "../pds/repo-record.ts";
+import { createGroupMembership } from "./membership.ts";
+
+const HOST = "did:web:groups.unset.test";
+const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
+const GROUP = parseDid("did:plc:cccccccccccccccccccccccc") as Did;
+
+type Asked = {
+  method: string;
+  verb: string;
+  auth: string | null;
+  query: URLSearchParams;
+  body: unknown;
+};
+
+function membership(
+  host: (method: string, asked: Asked) => Response,
+  auth: Awaited<ReturnType<PdsCall>> | undefined = undefined,
+) {
+  const asked: Asked[] = [];
+  const signed: { aud: string; lxm: string }[] = [];
+  const pdsCall = (async (_ctx, did, op) => {
+    expect(did).toBe(ME);
+    if (auth !== undefined) return auth;
+    const agent = {
+      com: {
+        atproto: {
+          server: {
+            getServiceAuth: async (params: { aud: string; lxm: string }) => {
+              signed.push(params);
+              return { data: { token: `jwt-for-${params.lxm}` } };
+            },
+          },
+        },
+      },
+    };
+    return { kind: "ok", value: await op(agent as never) };
+  }) as PdsCall;
+  const port = createGroupMembership({
+    url: new URL("https://groups.unset.test"),
+    did: HOST,
+    pdsCall,
+    fetch: async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : input);
+      const method = url.pathname.replace("/xrpc/", "");
+      const call: Asked = {
+        method,
+        verb: init?.method ?? "GET",
+        auth: new Headers(init?.headers).get("authorization"),
+        query: url.searchParams,
+        body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
+      };
+      asked.push(call);
+      return host(method, call);
+    },
+  });
+  return { port, asked, signed };
+}
+
+describe("a member's dealings with groups", () => {
+  test("each call is signed by the member's PDS for that one method, to the host", async () => {
+    const { port, asked, signed } = membership(() =>
+      Response.json({
+        groups: [{ did: GROUP, handle: "riders.c.unset.test", displayName: "Riders" }, { did: "x" }],
+      }),
+    );
+    expect(await port.communitiesOf(ME)).toEqual({
+      ok: true,
+      value: [{ did: GROUP, handle: "riders.c.unset.test", displayName: "Riders" }],
+    });
+    expect(signed).toEqual([{ aud: HOST, lxm: "org.atgrp.internal.getActorGroups" }]);
+    expect(asked[0]?.auth).toBe("Bearer jwt-for-org.atgrp.internal.getActorGroups");
+    expect(asked[0]?.query.get("actor")).toBe(ME);
+  });
+
+  test("standing reads the viewer's membership, request and whether they admit", async () => {
+    const answer = (viewer: unknown) => () =>
+      Response.json({
+        group: { did: GROUP, joinPolicy: "approval", memberCount: 3, viewer },
+      });
+    expect(await membership(answer({ member: true, actions: ["admit", "invite"] })).port.standing(ME, GROUP)).toEqual({
+      ok: true,
+      value: {
+        status: "member",
+        joinPolicy: "approval",
+        memberCount: 3,
+        admits: true,
+      },
+    });
+    const pending = await membership(answer({ member: false, request: {} })).port.standing(ME, GROUP);
+    expect(pending.ok && pending.value.status).toBe("pending");
+    const none = await membership(answer({})).port.standing(ME, GROUP);
+    expect(none.ok && none.value).toEqual({
+      status: "none",
+      joinPolicy: "approval",
+      memberCount: 3,
+      admits: false,
+    });
+  });
+
+  test("joining posts requestJoin and reads whether the member is in or waiting", async () => {
+    const { port, asked } = membership(() => Response.json({ status: "admitted" }));
+    expect(await port.join(ME, GROUP)).toEqual({ ok: true, value: "member" });
+    expect(asked[0]).toMatchObject({
+      method: "org.atgrp.requestJoin",
+      verb: "POST",
+      body: { group: GROUP },
+    });
+    expect(await membership(() => Response.json({ status: "pending" })).port.join(ME, GROUP)).toEqual({
+      ok: true,
+      value: "pending",
+    });
+    const closed = membership(() => Response.json({ error: "JoinClosed" }, { status: 400 }));
+    expect(await closed.port.join(ME, GROUP)).toEqual({
+      ok: false,
+      failure: "join_closed",
+    });
+  });
+
+  test("leaving a group one only asked to join withdraws the request; with neither, nothing happens", async () => {
+    const cancel = membership((method) =>
+      method === "org.atgrp.leaveGroup" ? Response.json({ error: "NotAMember" }, { status: 400 }) : Response.json({}),
+    );
+    expect(await cancel.port.leave(ME, GROUP)).toEqual({
+      ok: true,
+      value: null,
+    });
+    expect(cancel.asked.map((call) => call.method)).toEqual(["org.atgrp.leaveGroup", "org.atgrp.cancelJoinRequest"]);
+    const neither = membership((method) =>
+      Response.json(
+        {
+          error: method === "org.atgrp.leaveGroup" ? "NotAMember" : "JoinRequestNotFound",
+        },
+        { status: 400 },
+      ),
+    );
+    expect(await neither.port.leave(ME, GROUP)).toEqual({
+      ok: true,
+      value: null,
+    });
+    const last = membership(() => Response.json({ error: "LastConfigurer" }, { status: 400 }));
+    expect(await last.port.leave(ME, GROUP)).toEqual({
+      ok: false,
+      failure: "last_admin",
+    });
+  });
+
+  test("the member list keeps each member's DID, handle and role keys", async () => {
+    const { port } = membership(() =>
+      Response.json({
+        members: [
+          {
+            actor: { did: ME, handle: "me.unset.test" },
+            roles: [{ role: "admin" }, { role: "member" }],
+          },
+          { actor: { did: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" }, roles: [] },
+          { actor: {} },
+        ],
+      }),
+    );
+    expect(await port.members(ME, GROUP)).toEqual({
+      ok: true,
+      value: [
+        { did: ME, handle: "me.unset.test", roles: ["admin", "member"] },
+        { did: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did, roles: [] },
+      ],
+    });
+    const outsider = membership(() => Response.json({ error: "Forbidden" }, { status: 403 }));
+    expect(await outsider.port.members(ME, GROUP)).toEqual({
+      ok: false,
+      failure: "forbidden",
+    });
+  });
+
+  test("a grant without the scope, an ended session and a host that is down each say so", async () => {
+    const never = () => {
+      throw new Error("the host was asked");
+    };
+    expect(await membership(never, { kind: "scope_missing" }).port.communitiesOf(ME)).toEqual({
+      ok: false,
+      failure: "scope_missing",
+    });
+    expect(await membership(never, { kind: "auth_dead" }).port.communitiesOf(ME)).toEqual({
+      ok: false,
+      failure: "session_ended",
+    });
+    expect(await membership(() => new Response("", { status: 502 })).port.communitiesOf(ME)).toEqual({
+      ok: false,
+      failure: "host_unreachable",
+    });
+    expect(
+      await membership(() => {
+        throw new TypeError("fetch failed");
+      }).port.communitiesOf(ME),
+    ).toEqual({ ok: false, failure: "host_unreachable" });
+  });
+});

@@ -11,6 +11,7 @@ import {
   PICTURE_SCOPES,
   REPORT_SCOPE,
   GROUP_FOUNDING_SCOPES,
+  GROUP_MEMBER_SCOPES,
   SCOPE,
   SPACES_SCOPE,
 } from "./scopes.ts";
@@ -143,7 +144,7 @@ describe("scopes", () => {
       "atproto repo:sh.unset.actor.profile repo:sh.unset.actor.page repo:sh.unset.card blob:image/png " +
         `blob:image/webp repo:sh.unset.embed.image blob:application/json ${GRAPH_DECLARATION_SCOPE} ` +
         `repo:sh.unset.graph.follow repo:sh.unset.graph.friend ${SPACES_SCOPE} ${ACCOUNT_EMAIL_SCOPE} ` +
-        `${REPORT_SCOPE} ${GROUP_FOUNDING_SCOPES.join(" ")}`,
+        `${REPORT_SCOPE} ${GROUP_FOUNDING_SCOPES.join(" ")} ${GROUP_MEMBER_SCOPES.join(" ")}`,
     );
     expect(new ScopePermissions(SCOPE.split(" ")).allowsBlob({ mime: "application/json" })).toBe(true);
   });
@@ -187,6 +188,15 @@ describe("scopes", () => {
     expect(permissions.allowsRpc({ aud, lxm: "org.atgrp.internal.provisionGroup" })).toBe(true);
     expect(permissions.allowsRpc({ aud, lxm: "org.atgrp.internal.deleteGroup" })).toBe(false);
     expect(grantCovers(SCOPE.replace(` ${GROUP_FOUNDING_SCOPES.join(" ")}`, ""))).toEqual({ ok: true });
+  });
+
+  test("the_member_scopes_allow_joining_leaving_and_reading_groups_but_not_managing_them", () => {
+    const permissions = new ScopePermissions(SCOPE.split(" "));
+    const aud = "did:web:groups.staging.unset.ac";
+    for (const lxm of ["org.atgrp.requestJoin", "org.atgrp.leaveGroup", "org.atgrp.internal.listMembers"])
+      expect(permissions.allowsRpc({ aud, lxm })).toBe(true);
+    expect(permissions.allowsRpc({ aud, lxm: "org.atgrp.denyJoinRequest" })).toBe(false);
+    expect(grantCovers(SCOPE.replace(` ${GROUP_MEMBER_SCOPES.join(" ")}`, ""))).toEqual({ ok: true });
   });
 
   test("the_email_scope_reads_the_email_and_changes_nothing", () => {

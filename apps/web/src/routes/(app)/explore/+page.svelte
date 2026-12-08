@@ -4,6 +4,7 @@
   the member's page, which decides who sees it.
 -->
 <script lang="ts">
+  import OfficialBadge from "#lib/components/profile/official-badge.svelte";
   import { pending } from "#lib/components/pending.ts";
   import IconButton from "#lib/components/icon-button.svelte";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
@@ -105,7 +106,11 @@
                 <MemberAvatar did={person.did} size={48} avatar={person.avatar ?? null} />
               </span>
               <span class="flex min-w-0 flex-col">
-                <span dir="auto" class="truncate font-medium">{person.displayName ?? person.handle ?? person.did}</span>
+                <span class="flex min-w-0 items-center gap-1"
+                  ><span dir="auto" class="truncate font-medium"
+                    >{person.displayName ?? person.handle ?? person.did}</span
+                  ><OfficialBadge did={person.did} /></span
+                >
                 {#if person.handle !== undefined}
                   <span class="truncate text-sm text-muted-foreground">@{person.handle}</span>
                 {/if}

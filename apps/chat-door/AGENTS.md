@@ -24,7 +24,10 @@ accepts, through the [specialist guide](../../.agents/specialists/README.md).
   challenge bound to the ticket's jti, `@simplewebauthn/server`) before the jti is burnt, and releases that passkey's
   wrapped recovery key, which only its PRF output in the page opens. A sign-in draws the 15-minute challenge
   `POST /passkeys` adds one with, and `/passkeys/forget` needs it live too (it does not take it); the API hears
-  `passkeys yes` after one is kept and `no` before a forget. Setup's claim lasts two minutes, renewed every 30 s by
+  `passkeys yes` after one is kept and `no` before a forget. The member's unset.sh passkey unlocks too (rp `web`): the
+  page asks for it through Related Origin Requests with their PRF salt (`door.prf_salt`, given by `/sign-in/passkeys`
+  only to the hop's browser and by `/passkeys/salt` within the challenge), `/passkeys/link` keeps its wrapped key, and
+  the API's `verify_passkey` ask checks each of its assertions against Better Auth's passkey. Setup's claim lasts two minutes, renewed every 30 s by
   the open page, given back by its `pagehide` keepalive fetch, and taken over by `takeOver: true`; `/setup/release` with
   `saved: true` follows a written vault, so the API then hears `setup key_saved`; `/setup/interrupted` tells it `needs_attention`. The API adds a chat passkey to
   a saved key to answer `ready`. A redeem's `reset`, a second ticket of the same hop and member gated `reset` (an unset.sh

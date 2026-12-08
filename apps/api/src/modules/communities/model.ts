@@ -40,3 +40,47 @@ export const CommunityRefused = {
   404: Problem(404, ["not_found"]),
   503: Problem(503, ["host_unreachable", "communities_unavailable"]),
 } as const;
+
+export const MyCommunitiesBody = closed({
+  data: t.Array(
+    closed({
+      did: t.String(),
+      handle: t.String(),
+      displayName: t.Optional(t.String()),
+    }),
+  ),
+});
+
+export const MyCommunitiesRefused = {
+  401: Problem(401, ["no_session", "session_ended"]),
+  403: Problem(403, ["untrusted_origin", "forbidden", "scope_missing"]),
+  502: Problem(502, ["failed"]),
+  503: Problem(503, ["host_unreachable", "communities_unavailable"]),
+} as const;
+
+export const StandingBody = closed({
+  did: t.String(),
+  status: t.Union([t.Literal("member"), t.Literal("pending"), t.Literal("none")]),
+  joinPolicy: t.Optional(t.Union([t.Literal("open"), t.Literal("approval"), t.Literal("invite")])),
+  memberCount: t.Optional(t.Integer({ minimum: 0 })),
+  admits: t.Boolean(),
+});
+
+export const StandingRefused = {
+  401: Problem(401, ["no_session", "session_ended"]),
+  403: Problem(403, ["untrusted_origin", "forbidden", "scope_missing"]),
+  404: Problem(404, ["not_found"]),
+  409: Problem(409, ["join_closed", "last_admin"]),
+  502: Problem(502, ["failed"]),
+  503: Problem(503, ["host_unreachable", "communities_unavailable"]),
+} as const;
+
+export const MembersBody = closed({
+  data: t.Array(
+    closed({
+      did: t.String(),
+      handle: t.Optional(t.String()),
+      roles: t.Array(t.String()),
+    }),
+  ),
+});

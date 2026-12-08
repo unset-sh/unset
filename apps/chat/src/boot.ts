@@ -29,10 +29,13 @@ import {
   saveSpaceCopy,
   setupInterrupted,
   signInPasskeys,
+  linkWebPasskey,
+  webPasskeySalt,
   spaceCopyStatus,
 } from "./core/door.ts";
 import {
   addPasskey,
+  linkPasskey,
   type PasskeyAnswer,
   passkeySignIn,
   ticketGate,
@@ -50,6 +53,10 @@ const DOCK_WAIT_MS = 15_000;
 
 const door = window.fetch.bind(window);
 const authenticator = browserAuthenticator(navigator.credentials, window.location.hostname);
+// The member's unset.sh passkey, asked for on unset.sh's rpId (its /.well-known/webauthn names this origin).
+const unsetSh = webOriginOf(document.querySelector('meta[name="unset-web-origin"]')?.getAttribute("content"));
+const webAuthenticator =
+  unsetSh === null ? null : browserAuthenticator(navigator.credentials, new URL(unsetSh).hostname);
 // shortcut: a user-agent sniff, since no feature test says a frame may not create a passkey; Safari refuses `create` in
 // a cross-origin frame (spike-prf Q2). Drop it once Safari allows it or exposes a test.
 const SAFARI = /^((?!chrome|chromium|android|crios|fxios|edg).)*safari/i.test(navigator.userAgent);
@@ -129,7 +136,12 @@ async function run(
     );
     if (!usePasskey) return start.renew("step-up");
     onState({ kind: "signing_in" });
-    answer = await passkeySignIn(authenticator, gate.jti, await signInPasskeys(door, ticket));
+    const known = await signInPasskeys(door, ticket);
+    // Their unset.sh passkey first; the door's own chat passkey where this browser cannot use it.
+    if (known.web !== null && webAuthenticator !== null)
+      answer = await passkeySignIn(webAuthenticator, gate.jti, known.web.credentials, known.web.salt);
+    if (answer === null && (known.web === null || known.credentials.length > 0))
+      answer = await passkeySignIn(authenticator, gate.jti, known.credentials);
     if (answer === null) return onState({ kind: "error", code: "passkey_refused" });
     redeemed = null;
   }
@@ -156,7 +168,17 @@ async function run(
         kind: "offer_passkey",
         made,
         tabOnly: start.dock && SAFARI,
-        add: () => addPasskey(authenticator, keep, passkey.challenge, session.userId, key),
+        add: async () =>
+          (webAuthenticator === null
+            ? null
+            : await linkPasskey(
+                webAuthenticator,
+                await webPasskeySalt(door, session.deviceId),
+                (response, wrapped) => linkWebPasskey(door, session.deviceId, response, wrapped),
+                passkey.challenge,
+                session.userId,
+                key,
+              )) ?? addPasskey(authenticator, keep, passkey.challenge, session.userId, key),
         skip: done,
       }),
     );

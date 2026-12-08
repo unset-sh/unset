@@ -324,17 +324,19 @@ export const doorJti = door.table(
 );
 
 /**
- * A member's unset.cc chat passkey (private chat passkey unlock, Alex 2026-12-02): its credential id, COSE public key
- * and signature counter, which the door checks at sign-in, and the member's recovery key wrapped by the browser with a
- * key only that passkey's PRF output gives (AES-GCM; null when the passkey has no PRF). The door never sees the PRF
- * output, so it cannot open what it keeps.
+ * A passkey that unlocks a member's chat (private chat passkey unlock, Alex 2026-12-02), and the member's recovery key
+ * wrapped by the browser with a key only that passkey's PRF output gives (AES-GCM; null when the passkey has no PRF).
+ * The door never sees the PRF output, so it cannot open what it keeps. `rp` `door`: the door's own unset.cc chat
+ * passkey, with its COSE public key and signature counter, which the door checks at sign-in. `web`: the member's
+ * unset.sh passkey (one passkey, Alex 2026-12-08), whose key and counter stay with the API, which checks it.
  */
 export const doorPasskey = door.table(
   "passkey",
   {
     credentialId: text("credential_id").primaryKey(),
     localpart: text().notNull(),
-    publicKey: bytea("public_key").notNull(),
+    rp: text().notNull().default("door"),
+    publicKey: bytea("public_key"),
     signCount: bigint("sign_count", { mode: "number" }).notNull(),
     wrappedKey: bytea("wrapped_key"),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
@@ -353,7 +355,25 @@ export const doorPasskey = door.table(
     check("passkey_localpart_form", sql`${table.localpart} ~ '^[a-z0-9]{24}$'`),
     check("passkey_sign_count", sql`${table.signCount} >= 0`),
     check("passkey_wrapped_length", sql`octet_length(${table.wrappedKey}) BETWEEN 29 AND 1024`),
+    check(
+      "passkey_rp",
+      sql`${table.rp} IN ('door', 'web') AND (${table.rp} = 'door') = (${table.publicKey} IS NOT NULL)`,
+    ),
   ],
+);
+
+/**
+ * The PRF salt a member's unset.sh passkey unlocks chat with: 32 random bytes, sealed to the member (packages/seal).
+ * An unset.sh page can ask that passkey for any salt, so this one is kept from it: only a chat page holding a live
+ * sign-in for the member is given it.
+ */
+export const doorPrfSalt = door.table(
+  "prf_salt",
+  {
+    localpart: text().primaryKey(),
+    salt: sealed().notNull(),
+  },
+  (table) => [check("prf_salt_localpart_form", sql`${table.localpart} ~ '^[a-z0-9]{24}$'`)],
 );
 
 /** The one challenge a browser may register a chat passkey with, drawn at its sign-in and good until `expires_at`. */

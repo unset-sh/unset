@@ -42,6 +42,7 @@
     REPORT_REASONS,
     type ReportReason,
     type Safety,
+    type Partner,
     type SendFileOutcome,
   } from "../../../core/conversations.ts";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
@@ -66,7 +67,7 @@
     safety = $bindable(null),
   }: {
     conversations: Conversations;
-    names: (chatId: string) => Promise<string | null>;
+    names: (chatId: string) => Promise<Partner | null>;
     blocks: string | null;
     /** unset.sh's settings spot where an earlier recovery key unlocks older messages. */
     history?: string | null;
@@ -301,8 +302,15 @@
   <p class="flex-1 p-4 text-sm" aria-live="polite">Loading…</p>
 {:else if view.composer === "request"}
   <div class="p-4">
-    {#await names(view.conversation.with) then name}
-      <RequestCard name={name ?? "Unset member"} detail="Wants to message you.">
+    {#await names(view.conversation.with) then partner}
+      <RequestCard
+        name={partner?.name ?? "Unset member"}
+        detail={[
+          ...(partner?.handle === undefined ? [] : [`@${partner.handle}`]),
+          ...(partner?.official ? ["Official Unset account"] : []),
+          "Wants to message you.",
+        ].join(" · ")}
+      >
         {#snippet actions()}
           <Button size="sm" onclick={() => answer(true)}>Accept</Button>
           <Button size="sm" variant="outline" onclick={() => answer(false)}>Decline</Button>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import OfficialBadge from "#lib/components/profile/official-badge.svelte";
   import { settingsTitle } from "#lib/shell/settings.ts";
   // Settings › Blocked and muted: the accounts the member blocked or muted, each with a plain form to lift it, so it
   // works with no script. Only the member sees these lists.
@@ -43,7 +44,7 @@
                   href={resolve("/(app)/@[actor=actor]", { actor: profilePath(person).slice(2) })}
                   class="min-w-0 truncate"
                 >
-                  {name}{#if person.handle && person.displayName}
+                  {name}<OfficialBadge did={person.did} />{#if person.handle && person.displayName}
                     <span class="text-muted-foreground text-sm"> @{person.handle}</span>{/if}
                 </a>
                 <form method="POST" action="?/lift" use:enhance={keepFocus}>
