@@ -55,12 +55,7 @@ function build(): Services {
   const sweeper = setInterval(() => limiter.sweep(), SWEEP_MS);
   sweeper.unref();
   // Nothing web depends on is checked yet: ready once it serves, 503 once it drains.
-  const health = createHealth({
-    service: config.UNSET_SERVICE,
-    commit: config.UNSET_COMMIT,
-    checks: [],
-    now: () => performance.now(),
-  });
+  const health = createHealth({ checks: [], now: () => performance.now() });
   health.setState("running");
   shutdown.draining.push(() => health.setState("draining"));
   shutdown.close.push(async () => clearInterval(sweeper));

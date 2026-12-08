@@ -1,5 +1,5 @@
-// `/health`: 200 with the service and commit when ready, 503 otherwise. Container and `docker-rollout`
-// probes read it, so it reveals nothing else.
+// `/health`: 200 `ok` when ready, 503 otherwise. Container and `docker-rollout` probes read it from anywhere, so it
+// names no service, version or commit.
 
 /** A readiness check. A throw, a rejection or a check slower than 1 s counts as not ready (fail closed). */
 export type Readiness = () => Promise<boolean>;
@@ -20,12 +20,7 @@ async function passes(check: Readiness): Promise<boolean> {
   }
 }
 
-export function createHealth(options: {
-  service: string;
-  commit: string;
-  checks: readonly Readiness[];
-  now: () => number;
-}) {
+export function createHealth(options: { checks: readonly Readiness[]; now: () => number }) {
   let state: HealthState = "starting";
   let everReady = false;
   let cached: { at: number; ready: boolean } | undefined;
@@ -50,10 +45,7 @@ export function createHealth(options: {
   };
 
   const body = (status: string, code: number) =>
-    Response.json(
-      { status, service: options.service, commit: options.commit },
-      { status: code, headers: { "cache-control": "no-store" } },
-    );
+    Response.json({ status }, { status: code, headers: { "cache-control": "no-store" } });
 
   return {
     setState: (next: HealthState) => {
