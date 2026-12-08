@@ -1386,6 +1386,7 @@ services:
       - CHAT_MEDIA_URL=http://rustfs:9000
       - CHAT_SERVER_URL=http://synapse:8008
       - CHAT_TICKET_SIGNING_KEY_FILE=/run/secrets/chat_ticket_signing_key
+      - GROUP_HOST_URL=https://groups.staging.unset.ac
       - IMAGE_WORKER_CA_FILE=/run/secrets/image_worker_ca
       - IMAGE_WORKER_URL=https://image-worker:8090
       - INTERNAL_TLS_CERT_FILE=/run/secrets/api_tls_cert
