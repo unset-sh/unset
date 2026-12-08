@@ -628,7 +628,14 @@
       setup={back}
       compact={dock}
     >
-      {#if view.restart === undefined}
+      {#if view.startOver !== undefined}
+        <Feedback
+          title="Start over to finish"
+          text="This setup stopped part way and can't be finished. Start over to get a new recovery key. You'll confirm it's you on unset.sh first. Any older messages stay locked until you enter the recovery key you had then."
+        />
+      {:else if dock}
+        <Feedback title="Finish in a full tab" text="Open messages in a tab to start setup over." />
+      {:else if view.restart === undefined}
         <Feedback
           title="Your messages remain locked"
           text="We need to resolve your recovery setup before you can finish."
@@ -642,12 +649,18 @@
         />
       {/if}
       {#snippet actions()}
-        {#if view.kind === "interrupted" && view.restart !== undefined}
+        {#if view.kind === "interrupted" && view.startOver !== undefined}
+          <Button size="lg" onclick={view.startOver}>Start over</Button>
+        {:else if view.kind === "interrupted" && view.restart !== undefined}
           <Button size="lg" onclick={view.restart}>Start setup again</Button>
+        {:else if dock}
+          <Button size="lg" onclick={() => box?.setup()}>Open messages tab</Button>
         {/if}
         {#if !dock && home !== null}
-          <Button size="lg" variant={view.kind === "interrupted" && view.restart ? "ghost" : "default"} href={home}
-            >Return to Unset</Button
+          <Button
+            size="lg"
+            variant={view.kind === "interrupted" && (view.restart ?? view.startOver) ? "ghost" : "default"}
+            href={home}>Return to Unset</Button
           >
         {/if}
       {/snippet}
