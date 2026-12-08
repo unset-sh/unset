@@ -124,6 +124,8 @@ services:
       PLUGIN_STORE_URL: http://rustfs:9000
       PLUGIN_STORE_ACCESS_KEY_FILE: /run/secrets/plugin_packages_reader_access_key
       PLUGIN_STORE_SECRET_KEY_FILE: /run/secrets/plugin_packages_reader_secret_key
+      PLUGIN_DATA_ACCESS_KEY_FILE: /run/secrets/plugin_data_api_access_key
+      PLUGIN_DATA_SECRET_KEY_FILE: /run/secrets/plugin_data_api_secret_key
       # Signs search pictures' links to the picture proxy below (domains/picture-proxy/link.ts).
       PICTURE_PROXY_KEY_FILE: /run/secrets/picture_proxy_key
       # The packages offered, each by its index's SHA-256, which its publisher below prints
@@ -148,6 +150,8 @@ services:
       - valkey_password
       - plugin_packages_reader_access_key
       - plugin_packages_reader_secret_key
+      - plugin_data_api_access_key
+      - plugin_data_api_secret_key
       - picture_proxy_key
     networks: [app, data, search, egress, chat, media-delete, plugins, plugin-store, moderation, images]
     mem_limit: 1g
@@ -277,7 +281,8 @@ services:
     pids_limit: 256
     logging: *logging
 
-  # The package store's keys (deploy/services/plugin-store/account.sh): the API's read-only one and the publisher's.
+  # The plugins' RustFS keys (deploy/services/plugin-store/account.sh): the API's read-only one to packages, the
+  # publisher's, and the API's to plugins' stored values.
   plugin-store-account:
     image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
     entrypoint: ["/bin/sh", "/etc/plugin-store/account.sh"]
@@ -293,8 +298,11 @@ services:
       - plugin_packages_reader_secret_key
       - plugin_packages_publisher_access_key
       - plugin_packages_publisher_secret_key
+      - plugin_data_api_access_key
+      - plugin_data_api_secret_key
     volumes:
       - ../../services/plugin-store/account.sh:/etc/plugin-store/account.sh:ro
+      - ../../services/plugin-data/api-policy.json:/etc/plugin-data/api-policy.json:ro
       - ../../services/plugin-store/reader-policy.json:/etc/plugin-store/reader-policy.json:ro
       - ../../services/plugin-store/publisher-policy.json:/etc/plugin-store/publisher-policy.json:ro
     depends_on:
@@ -888,6 +896,10 @@ secrets:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/plugin-packages-publisher-access-key
   plugin_packages_publisher_secret_key:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/plugin-packages-publisher-secret-key
+  plugin_data_api_access_key:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/plugin-data-api-access-key
+  plugin_data_api_secret_key:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/plugin-data-api-secret-key
   picture_proxy_key:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/picture-proxy-key
   picture_proxy_tls_cert:

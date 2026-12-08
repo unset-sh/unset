@@ -196,6 +196,12 @@ secrets:
   picture_proxy_tls_key:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/picture-proxy.key
     name: unset-staging_picture_proxy_tls_key
+  plugin_data_api_access_key:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/plugin-data-api-access-key
+    name: unset-staging_plugin_data_api_access_key
+  plugin_data_api_secret_key:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/plugin-data-api-secret-key
+    name: unset-staging_plugin_data_api_secret_key
   plugin_packages_publisher_access_key:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/plugin-packages-publisher-access-key
     name: unset-staging_plugin_packages_publisher_access_key
@@ -307,6 +313,8 @@ services:
       PG_SSLMODE: disable
       PG_USER: backend
       PICTURE_PROXY_KEY_FILE: /run/secrets/picture_proxy_key
+      PLUGIN_DATA_ACCESS_KEY_FILE: /run/secrets/plugin_data_api_access_key
+      PLUGIN_DATA_SECRET_KEY_FILE: /run/secrets/plugin_data_api_secret_key
       PLUGIN_PACKAGES: efdcb513bb20c6fc7ca02cef410217cb5d47b68a042ab0b216261f1e8200d42e
       PLUGIN_RUNNER_URL: http://plugin-runner:8080
       PLUGIN_STORE_ACCESS_KEY_FILE: /run/secrets/plugin_packages_reader_access_key
@@ -380,6 +388,10 @@ services:
         target: /run/secrets/plugin_packages_reader_access_key
       - source: plugin_packages_reader_secret_key
         target: /run/secrets/plugin_packages_reader_secret_key
+      - source: plugin_data_api_access_key
+        target: /run/secrets/plugin_data_api_access_key
+      - source: plugin_data_api_secret_key
+        target: /run/secrets/plugin_data_api_secret_key
       - source: picture_proxy_key
         target: /run/secrets/picture_proxy_key
     security_opt:
@@ -505,6 +517,8 @@ services:
       PG_SSLMODE: disable
       PG_USER: backend
       PICTURE_PROXY_KEY_FILE: /run/secrets/picture_proxy_key
+      PLUGIN_DATA_ACCESS_KEY_FILE: /run/secrets/plugin_data_api_access_key
+      PLUGIN_DATA_SECRET_KEY_FILE: /run/secrets/plugin_data_api_secret_key
       PLUGIN_PACKAGES: efdcb513bb20c6fc7ca02cef410217cb5d47b68a042ab0b216261f1e8200d42e
       PLUGIN_RUNNER_URL: http://plugin-runner:8080
       PLUGIN_STORE_ACCESS_KEY_FILE: /run/secrets/plugin_packages_reader_access_key
@@ -572,6 +586,10 @@ services:
         target: /run/secrets/plugin_packages_reader_access_key
       - source: plugin_packages_reader_secret_key
         target: /run/secrets/plugin_packages_reader_secret_key
+      - source: plugin_data_api_access_key
+        target: /run/secrets/plugin_data_api_access_key
+      - source: plugin_data_api_secret_key
+        target: /run/secrets/plugin_data_api_secret_key
       - source: picture_proxy_key
         target: /run/secrets/picture_proxy_key
     security_opt:
@@ -1229,6 +1247,10 @@ services:
         target: /run/secrets/plugin_packages_publisher_access_key
       - source: plugin_packages_publisher_secret_key
         target: /run/secrets/plugin_packages_publisher_secret_key
+      - source: plugin_data_api_access_key
+        target: /run/secrets/plugin_data_api_access_key
+      - source: plugin_data_api_secret_key
+        target: /run/secrets/plugin_data_api_secret_key
     security_opt:
       - no-new-privileges:true
     tmpfs:
@@ -1239,6 +1261,12 @@ services:
         read_only: true
         source: ./deploy/services/plugin-store/account.sh
         target: /etc/plugin-store/account.sh
+        type: bind
+      - bind:
+          create_host_path: true
+        read_only: true
+        source: ./deploy/services/plugin-data/api-policy.json
+        target: /etc/plugin-data/api-policy.json
         type: bind
       - bind:
           create_host_path: true
