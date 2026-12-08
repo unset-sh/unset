@@ -3,6 +3,12 @@
 // here only when an invite is the one way in, at most two people are in it, and it is Megolm-encrypted. The server
 // refuses every other room; the page does not trust that alone, since it encrypts to everyone in a room.
 
+/**
+ * A chat partner as the page shows them: their public name, the handle under it (unique, so it tells two people with
+ * one name apart, Alex 2026-12-08), and whether the account is one of unset's own.
+ */
+export type Partner = { readonly name: string; readonly handle?: string; readonly official: boolean };
+
 /** One conversation, by the id the adapter gave it. */
 export type ConversationId = string & { readonly __brand: "ConversationId" };
 

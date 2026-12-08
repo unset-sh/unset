@@ -3,7 +3,7 @@
 // chat id, and a report's reason and the text the member chose are ever sent; the token and lock key come back once,
 // at redeem, and stay in this page's memory.
 import type { ChatSession, ErrorCode } from "./chat.ts";
-import type { ChatReport, ReportOutcome } from "./conversations.ts";
+import type { ChatReport, Partner, ReportOutcome } from "./conversations.ts";
 import { fromBase64url, type PasskeyAnswer, toBase64url } from "./passkey-unlock.ts";
 
 export type Fetch = (url: string, init: RequestInit) => Promise<Response>;
@@ -228,18 +228,29 @@ const friends = new Set<string>();
 /** Whether the last lookup of `chatId` said a request to them is accepted at once (friends both ways). */
 export const isFriend = (chatId: string): boolean => friends.has(chatId);
 
+/** A handle as atproto writes one (https://atproto.com/specs/handle), or undefined. */
+const shownHandle = (raw: unknown): string | undefined =>
+  typeof raw === "string" &&
+  raw.length <= 253 &&
+  /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/i.test(raw)
+    ? raw.toLowerCase()
+    : undefined;
+
 /**
  * POST /chat-name, asked once per chat id while the page is open: a partner's public name, cleaned, or null. A 429 is
  * not kept, so the name is asked again the next time it is shown.
  */
-export function publicNames(fetchFn: Fetch, deviceId: string): (chatId: string) => Promise<string | null> {
-  const asked = new Map<string, Promise<string | null>>();
+export function publicNames(fetchFn: Fetch, deviceId: string): (chatId: string) => Promise<Partner | null> {
+  const asked = new Map<string, Promise<Partner | null>>();
   return (chatId) => {
     let answer = asked.get(chatId);
     if (answer === undefined) {
       answer = post(fetchFn, "/chat-name", { deviceId, chatId }).then((a) => {
         if (a?.status === 429) asked.delete(chatId);
-        return shownName(a?.body.name);
+        const name = shownName(a?.body.name);
+        if (name === null) return null;
+        const handle = shownHandle(a?.body.handle);
+        return { name, ...(handle === undefined ? {} : { handle }), official: a?.body.official === true };
       });
       asked.set(chatId, answer);
     }

@@ -719,8 +719,11 @@ const chat = createChat({
   name: async (did) => {
     const read = await publicProfiles.read(did);
     if (!read.ok) return null;
-    const { displayName, handle } = read.profile;
-    return displayName ?? (handle === "handle.invalid" ? null : handle);
+    const { displayName } = read.profile;
+    const handle = read.profile.handle === "handle.invalid" ? undefined : read.profile.handle;
+    const name = displayName ?? handle;
+    if (name === undefined) return null;
+    return { name, ...(handle === undefined ? {} : { handle }), official: config.OFFICIAL_ACCOUNTS.includes(did) };
   },
   count:
     doorCount === undefined || doorFetch === undefined || ticketSigner === undefined

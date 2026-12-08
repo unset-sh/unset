@@ -40,7 +40,11 @@ export const NoContact = Problem(404, ["not_found"]);
 /** The door's signed lookup (domains/chat/door-ask.ts); chat-envelope refuses anything longer. */
 export const DoorEnvelope = closed({ envelope: t.String({ minLength: 1, maxLength: 4096 }) });
 /** Lexicon displayName is at most 640 bytes; a handle is at most 253 characters. */
-export const PartnerName = closed({ name: t.String({ minLength: 1, maxLength: 640 }) });
+export const PartnerName = closed({
+  name: t.String({ minLength: 1, maxLength: 640 }),
+  handle: t.Optional(t.String({ minLength: 1, maxLength: 253 })),
+  official: t.Boolean(),
+});
 /** A door envelope that does not verify, names other fields, or was used before. */
 export const DoorRefused = Problem(401, ["door_refused"]);
 export const DoorUnavailable = Problem(503, ["chat_unavailable", "authorization_unavailable"]);

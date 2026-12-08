@@ -22,6 +22,7 @@
     type ConversationId,
     type Conversations,
     INTRO_MAX,
+    type Partner,
     type Safety,
   } from "../../../core/conversations.ts";
   import type { DockLayout, DockWindow as WindowState } from "../../../core/dock.ts";
@@ -48,7 +49,7 @@
     menu = $bindable(false),
   }: {
     conversations: Conversations;
-    names: (chatId: string) => Promise<string | null>;
+    names: (chatId: string) => Promise<Partner | null>;
     /** A Message link's chat id, "not_found", "rate_limited", or null; `openAt` tells one press of the link from the next. */
     openWith: string | null;
     openAt: number;
@@ -274,7 +275,9 @@
             label="Verified"
           />{/if}</span
       >
-      {#if !phone}<span class="text-xs font-normal text-muted-foreground">Messages</span>{/if}
+      <span class="truncate text-xs font-normal text-muted-foreground"
+        >{#await names(other) then partner}{#if partner?.handle !== undefined}@{partner.handle}{:else if !phone}Messages{/if}{/await}</span
+      >
     </span>
   {/if}
 {/snippet}

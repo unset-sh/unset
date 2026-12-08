@@ -29,8 +29,14 @@ export const createLogger = defineLogger(["http.request", "http.failed"], (error
 export type Logger = ReturnType<typeof createLogger>;
 
 /** One answer of the API: a value, none (its one 404), or no answer at all. */
-/** `friend` (contacts only): the request will be accepted at once. */
-export type Lookup = { readonly value: string; readonly friend?: boolean } | null | "unavailable";
+/**
+ * `friend` (contacts only): the request will be accepted at once. `handle` and `official` (names only): the handle that
+ * verifies, and whether the account is one of unset's own.
+ */
+export type Lookup =
+  | { readonly value: string; readonly friend?: boolean; readonly handle?: string; readonly official?: boolean }
+  | null
+  | "unavailable";
 /** Whom the door asks as: the member a browser signed in as, and the reference of the unset.sh session that did. */
 export type Viewer = { readonly did: string; readonly sessionRef: string };
 /** The API's answers for one viewer (apps/api POST /chat-door/contacts and /chat-door/names), and its end of one of
@@ -582,7 +588,12 @@ export function createDoor(deps: DoorDeps) {
           if (local === null) return status(404, { code: "not_found" });
           const name = await deps.lookups.name(row, local);
           if (name === "unavailable") return status(503, { code: "unavailable" });
-          return name === null ? status(404, { code: "not_found" }) : { name: name.value };
+          if (name === null) return status(404, { code: "not_found" });
+          return {
+            name: name.value,
+            ...(name.handle === undefined ? {} : { handle: name.handle }),
+            official: name.official === true,
+          };
         },
       )
       // The member's encrypted key copy in their own space: only the page, with their recovery key, opens it.

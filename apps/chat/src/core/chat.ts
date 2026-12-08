@@ -1,6 +1,6 @@
 // The chat page's own words for where it stands (Undefined6799/unset ADR 0099 decision 3). Screens see only these;
 // matrix/ turns the SDK's objects into them, so no SDK type reaches a screen.
-import type { Conversations } from "./conversations.ts";
+import type { Conversations, Partner } from "./conversations.ts";
 import type { AddOutcome } from "./passkey-unlock.ts";
 
 /** What the door handed this page at redeem. Held in this page's memory only, never stored. */
@@ -69,7 +69,7 @@ export type ChatState =
   | {
       readonly kind: "ready";
       readonly conversations: Conversations;
-      readonly names: (chatId: string) => Promise<string | null>;
+      readonly names: (chatId: string) => Promise<Partner | null>;
       readonly openWith: string | null;
       readonly newKey: () => void;
       readonly oldKey: (typed: string) => Promise<"unlocked" | "wrong_key" | "failed">;
