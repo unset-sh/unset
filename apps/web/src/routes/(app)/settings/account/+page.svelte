@@ -88,9 +88,7 @@
 <Card.Root>
   <Card.Header>
     <Card.Title><h2>Your account</h2></Card.Title>
-    <Card.Description
-      >Your handle is set by the company that holds your account (your account provider), so it cannot be changed here.</Card.Description
-    >
+    <Card.Description>Your handle is set by your account provider, so it cannot be changed here.</Card.Description>
   </Card.Header>
   <Card.Content>
     {#if data.account !== null}

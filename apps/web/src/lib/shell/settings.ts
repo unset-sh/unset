@@ -25,7 +25,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
       },
       {
         label: "Account",
-        description: "Your handle, password and account deletion.",
+        description: "Your handle, account ID and account deletion.",
         route: "/(app)/settings/account",
         keywords: ["email", "handle", "delete account"],
         icon: "settings",
