@@ -5,6 +5,7 @@
   import AvatarPicker from "#lib/components/avatar/avatar-picker.svelte";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
+  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import { NativePopover } from "@unset-sh/ui/components/native-popover/index.js";
   import * as CodeBlock from "@unset-sh/ui/components/ui/code-block/index.js";
 
@@ -169,14 +170,16 @@
         {#if editHref !== undefined}
           <IconButton href={editHref} variant="ghost" class="text-muted-foreground" icon="edit" label="Edit profile" />
         {/if}
-        <IconButton
+        <!-- Not an IconButton: its tooltip opens on focus and Bits UI's escape layer then swallows Escape. -->
+        <Button
           variant="ghost"
+          size="icon-sm"
           popovertarget={panelId}
           popovertargetaction="hide"
           class="text-muted-foreground"
-          icon="close"
-          label="Close"
-        />
+        >
+          <Icon name="close" label="Close" />
+        </Button>
       </div>
     </div>
     {#if editHref !== undefined}
