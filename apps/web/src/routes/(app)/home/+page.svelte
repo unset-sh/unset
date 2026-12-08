@@ -121,7 +121,7 @@
               </h1></Card.Title
             >
             <Card.Description class="truncate">
-              {data.profile?.handle === undefined ? "Your page on the AT Protocol network." : `@${data.profile.handle}`}
+              {data.profile?.handle === undefined ? "Your page on Unset." : `@${data.profile.handle}`}
             </Card.Description>
           {:else}
             <Card.Title><h1>Early app preview</h1></Card.Title>
@@ -131,7 +131,7 @@
       </Card.Header>
       {#if !data.shell.signedIn}
         <Card.Content class="flex flex-col gap-4 text-sm text-muted-foreground">
-          <p>Sign in with your AT Protocol handle to set up your page.</p>
+          <p>Sign in with your account handle, like you.bsky.social, to set up your page.</p>
           <p>Parts marked Soon aren’t ready yet.</p>
         </Card.Content>
       {/if}

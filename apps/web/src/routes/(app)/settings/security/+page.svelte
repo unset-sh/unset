@@ -188,9 +188,9 @@
   <Card.Header>
     <Card.Title><h2 id="passkeys-title">Account passkeys and security keys</h2></Card.Title>
     <Card.Description>
-      A passkey confirms it's you with your face, a fingerprint or a PIN. It can live in your phone, your computer or a
-      password manager. A security key is a small device you plug in or tap. Both work only on unset.sh, and we keep no
-      secret from them, only a public key.
+      A passkey lets you confirm it's you with your fingerprint, face or device PIN. It can live in your phone, your
+      computer or a password manager. A security key is a small device you plug in or tap. Both work only on unset.sh,
+      and we keep no secret from them, only a public key.
     </Card.Description>
   </Card.Header>
   <Card.Content>
@@ -297,8 +297,9 @@
     <Card.Header>
       <Card.Title><h2 id="chat-passkeys-title">Chat passkeys</h2></Card.Title>
       <Card.Description>
-        Chat passkeys unlock your messages{chatSite === null ? "" : ` on ${chatSite}`}. They are separate from the
-        passkeys above, so your password manager lists them under their own site. Your recovery key is the backup.
+        A chat passkey opens your messages{chatSite === null ? "" : ` on ${chatSite}`} with your fingerprint, face or device
+        PIN. Messages live on their own site, so they need their own passkeys, apart from the ones above; your password manager
+        lists them under that site. Your recovery key is the backup.
       </Card.Description>
     </Card.Header>
     <Card.Content>
@@ -366,7 +367,10 @@
   <Card.Root class="w-full" role="region" aria-labelledby="recovery-title">
     <Card.Header>
       <Card.Title><h2 id="recovery-title">Chat recovery</h2></Card.Title>
-      <Card.Description>Your recovery key is the backup for your encrypted messages.</Card.Description>
+      <Card.Description
+        >Your recovery key opens your messages if you lose your devices and chat passkeys. Keep it written down or in a
+        password manager.</Card.Description
+      >
     </Card.Header>
     <Card.Content class="flex flex-col gap-6">
       <div class="flex flex-col items-start gap-3">

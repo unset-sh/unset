@@ -17,7 +17,7 @@
   title={ready ? "Messages are set up" : "Set up messages"}
   description={ready
     ? "Your recovery key is saved. Nothing is left to do here."
-    : "Your messages are encrypted on your devices. Save your recovery key to finish setting up."}
+    : "Your messages are locked so only you can read them. Save your recovery key to finish setting up."}
 >
   {#if data.state === "needs_attention"}
     <Alert.Root role="status">
@@ -29,11 +29,16 @@
   {#if !ready}<ol class="m-0 grid list-none gap-3 p-0">
       <li class="rounded-lg border px-4 py-3">
         <span class="font-medium">1. Save your recovery key</span>
-        <span class="block text-sm text-muted-foreground">Keep it in your password manager.</span>
+        <span class="block text-sm text-muted-foreground"
+          >It opens your messages if you lose your devices. Write it down or save it in a password manager.</span
+        >
       </li>
       <li class="rounded-lg border px-4 py-3">
         <span class="font-medium">2. Add a chat passkey (optional)</span>
-        <span class="block text-sm text-muted-foreground">It unlocks your messages on this device.</span>
+        <span class="block text-sm text-muted-foreground"
+          >Opens your messages on this device with your fingerprint, face or device PIN. It is separate from your Unset
+          passkey because messages live on their own site.</span
+        >
       </li>
     </ol>{/if}
   {#snippet actions()}
