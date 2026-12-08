@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import type { Manifest } from "@unset-sh/plugin-contract";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import { MAX_CALLS, MAX_RUNS_PER_MEMBER, type RunGrant } from "../../domains/plugins/index.ts";
+import { clientOf } from "./client.ts";
 import { createPluginRuns } from "./plugin-runs.ts";
 
 const url = process.env.VALKEY_URL;
@@ -58,5 +59,18 @@ describe("plugin runs on Valkey", () => {
     for (let i = 0; i < MAX_RUNS_PER_MEMBER; i++) await runs.slots.take(bob, 50);
     await Bun.sleep(120);
     expect(await runs.slots.take(bob, 50)).toBe(true);
+  });
+
+  test("a call counter whose write was lost, as when Valkey is out of memory, still expires with its grant", async () => {
+    const token = await runs.tokens.issue(grant());
+    const calls = `plugin-run-calls:${new Bun.CryptoHasher("sha256").update(token).digest("hex")}`;
+    const client = clientOf({ url, password, timeoutMs: 2_000 });
+    await client.send("DEL", [calls]);
+    expect(await runs.tokens.spend(token)).not.toBeNull();
+    expect(Number(await client.send("PTTL", [calls]))).toBeGreaterThan(0);
+    await runs.tokens.revoke(token);
+    expect(await runs.tokens.spend(token)).toBeNull();
+    expect(Number(await client.send("EXISTS", [calls]))).toBe(0);
+    client.close();
   });
 });
