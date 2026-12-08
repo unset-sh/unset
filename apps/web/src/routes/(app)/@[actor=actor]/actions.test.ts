@@ -3,13 +3,18 @@ import { expect, test, vi } from "vitest";
 import { AppError } from "#lib/errors/index.ts";
 import { actions, load } from "./+page.server.ts";
 
-const { setSafety, publicProfile } = vi.hoisted(() => ({
+const { setSafety, publicProfile, community } = vi.hoisted(() => ({
   setSafety: vi.fn(),
   publicProfile: vi.fn(),
+  community: vi.fn(),
 }));
 vi.mock("#lib/server/runtime.ts", () => ({ config: {} }));
 vi.mock("#lib/server/compose.ts", () => ({
-  services: () => ({ accounts: { setSafety, publicProfile } }),
+  services: () => ({ accounts: { setSafety, publicProfile, community } }),
+}));
+vi.mock("$app/paths", () => ({
+  resolve: (route: string, params: { actor: string }) =>
+    route.replace("/(app)", "").replace("[actor=actor]", params.actor),
 }));
 
 const event = () =>
@@ -35,6 +40,7 @@ test("an unavailable backend fails the mute with a message and its kind", async 
 
 test("the page's load can be rerun alone by app:relations, after a follow or a friend request", async () => {
   publicProfile.mockResolvedValue({ ok: false, code: "http.not_found" });
+  community.mockResolvedValue({ ok: false, code: "http.not_found" });
   const depends = vi.fn();
   const event = {
     params: { actor: "a" },
@@ -44,4 +50,28 @@ test("the page's load can be rerun alone by app:relations, after a follow or a f
   } as unknown as Parameters<typeof load>[0];
   await expect(load(event)).rejects.toBeDefined();
   expect(depends).toHaveBeenCalledWith("app:relations");
+});
+
+test("a community's handle goes to its community page, and no member or community is a 404", async () => {
+  const visit = (actor: string) =>
+    Promise.resolve(
+      load({
+        params: { actor },
+        url: new URL(`https://unset.test/@${actor}`),
+        setHeaders: vi.fn(),
+        locals: { deadline: AbortSignal.timeout(5000) },
+        depends: vi.fn(),
+      } as unknown as Parameters<typeof load>[0]),
+    ).catch((cause: unknown) => cause);
+  publicProfile.mockResolvedValue({ ok: false, code: "http.not_found" });
+  community.mockResolvedValue({
+    ok: true,
+    community: { did: "did:plc:cccccccccccccccccccccccc", handle: "riders.c.unset.test" },
+  });
+  expect(await visit("riders.c.unset.test")).toMatchObject({
+    status: 302,
+    location: "/communities/riders.c.unset.test",
+  });
+  community.mockResolvedValue({ ok: false, code: "http.not_found" });
+  expect(await visit("nobody.example.com")).toMatchObject({ status: 404 });
 });

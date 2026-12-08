@@ -214,6 +214,7 @@ export function testDeps(
     searchPeople: unused("searchPeople"),
     report: unused("report"),
     found: unused("found"),
+    communities: unused("communities"),
     clearRecords: unused("clearRecords"),
     webOrigin: WEB_ORIGIN,
     members: { has: unused("members.has") },

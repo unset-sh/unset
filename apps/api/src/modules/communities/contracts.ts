@@ -24,5 +24,19 @@ export type FoundOutcome =
   | { readonly ok: true; readonly did: Did; readonly handle: string }
   | { readonly ok: false; readonly failure: FoundFailure };
 
+/** A community as anyone sees it. Without `about`, its group lets only members read who it is. */
+export type CommunityView = {
+  readonly did: Did;
+  readonly handle: string;
+  readonly about?: { readonly displayName: string; readonly description?: string };
+};
+
+export type CommunityRead =
+  | { readonly ok: true; readonly community: CommunityView }
+  | { readonly ok: false; readonly reason: "not_found" | "unavailable" };
+
+/** A community by its handle or DID; undefined when unset has no group host or no service identity. */
+export type CommunityDirectoryPort = ((actor: string) => Promise<CommunityRead>) | undefined;
+
 /** Undefined when unset has no group host or no service identity. */
 export type FoundingPort = ((member: Did, community: NewCommunity) => Promise<FoundOutcome>) | undefined;

@@ -78,8 +78,7 @@ with unset's members becoming founders through `FOUNDER_ISSUERS` (unset's DID).
 
 ## Not yet verified
 
-That unset's OAuth client can sign in to a group (DPoP, confidential client) and call `provisionGroup` against the pinned
-image; that our PDS image proxies `org.atgrp.requestJoin` to the host and lets members make an `org.atgrp.inbox`; and how
+That our PDS image proxies `org.atgrp.requestJoin` to the host and lets members make an `org.atgrp.inbox`; and how
 unset's members grant `org.atgrp.authParticipate`, which needs a renewed consent.
 
 ## Status (2026-12-08)
@@ -90,5 +89,11 @@ outsider was refused, and demoting the last admin was refused (`LastConfigurer`)
 a `did:web` with an encoded port is refused by our PDS's `getServiceAuth`. The earlier community records
 (`sh.unset.community.*`, `sh.unset.space.community`) are gone; none were ever published.
 
-To do: unset's service DID and admission signing for `FOUNDER_ISSUERS`, its group OAuth (one grant per group and
-member) through `provisionGroup`, the participation scopes (renewed consent), and the API and screens over `org.atgrp.*`.
+Since then: founding works on staging (unset's OAuth client calls `provisionGroup` with DPoP as a confidential client;
+the host's nonce challenge is a 401 it answers once). Members found communities from `/communities/new` (unset's service DID signs their admission, and its grant
+on the group is kept per group and member), and a community's page is `/communities/<handle>`, where `/@<handle>` also
+leads. That page shows what the host shows anyone who is not a member: unset asks `org.atgrp.internal.getGroup` as
+itself, so a community whose meta space is public shows its name and description, and one whose meta is members-only
+shows only its handle.
+
+To do: the participation scopes (renewed consent), joining, the community's own pages and cards, and its avatar.

@@ -3,6 +3,7 @@
 // member's search title and description once they opted in; the site's SEARCH_LISTING still has the last word
 // (#lib/server/seo.ts `isSearchVisible`, hooks.server.ts).
 import { error, fail, redirect } from "@sveltejs/kit";
+import { resolve } from "$app/paths";
 import { AppError, ERROR_CODES, messageOf, withErrorParam } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
 import { refusalCode } from "#lib/server/route.ts";
@@ -21,6 +22,10 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals, de
   const read = await services().accounts.publicProfile(actor, locals.deadline, locals.member?.token);
   if (!read.ok) {
     if (read.code === "http.not_found") {
+      // A community's handle names a group on unset's group host, not a member: its page is its own.
+      const community = await services().accounts.community(actor, locals.deadline);
+      if (community.ok)
+        redirect(302, resolve("/(app)/communities/[actor=actor]", { actor: community.community.handle }));
       setHeaders({ "cache-control": "no-cache" });
       error(404, "http.not_found");
     }

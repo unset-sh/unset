@@ -18,9 +18,23 @@ const COMMUNITY = {
   communities_unavailable: "community.unavailable",
 } as const satisfies Record<CodesOf<Api["communities"]["post"]>, ErrorCode>;
 
-export function createCommunities(client: BackendClient): Pick<Accounts, "foundCommunity"> {
+const READ = {
+  not_found: "http.not_found",
+  invalid_request: "http.not_found",
+  failed: "service.unavailable",
+  host_unreachable: "service.unavailable",
+  communities_unavailable: "http.not_found",
+} as const satisfies Record<CodesOf<Api["communities"][":actor"]["get"]>, ErrorCode>;
+
+export function createCommunities(client: BackendClient): Pick<Accounts, "foundCommunity" | "community"> {
   const { api, as } = client;
   return {
+    community: (actor, deadline) =>
+      call(async () => {
+        const result = await api.communities({ actor }).get({ fetch: { signal: deadline } });
+        if (result.error) return mapped(result.error, READ);
+        return { ok: true, community: result.data };
+      }),
     foundCommunity: (token, community, deadline) =>
       call(async () => {
         const result = await api.communities.post(community, as(token, deadline));

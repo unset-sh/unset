@@ -26,3 +26,17 @@ export const FoundRefused = {
   502: Problem(502, ["failed", "incomplete"]),
   503: Problem(503, ["authorization_unavailable", "host_unreachable", "communities_unavailable"]),
 } as const;
+
+export const CommunityParams = t.Object({ actor: t.String({ minLength: 3, maxLength: 2048 }) });
+
+export const CommunityBody = closed({
+  did: t.String(),
+  handle: t.String(),
+  /** Absent when the community lets only its members read who it is. */
+  about: t.Optional(closed({ displayName: t.String(), description: t.Optional(t.String()) })),
+});
+
+export const CommunityRefused = {
+  404: Problem(404, ["not_found"]),
+  503: Problem(503, ["host_unreachable", "communities_unavailable"]),
+} as const;
