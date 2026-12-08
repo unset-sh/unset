@@ -1,6 +1,7 @@
 // Separate process: raises the events plugins run for and runs them (server/plugin-worker.ts). It starts runs like the
 // API does, from the same package store, runner and installations, and shares run tokens with the API through Valkey,
-// so a plugin's calls to Core still go to the API's broker. Needs plugins and Valkey configured.
+// so a plugin's calls to Core still go to the API's broker. Needs plugins and Valkey configured; it uses only the queue
+// instance (VALKEY_QUEUE_URL, else VALKEY_URL).
 import { bootOrExit, ConfigError, exitOnConfigError } from "@unset-sh/server-kit";
 import { backendConfig } from "./config.ts";
 import { createOpenFgaAuthz } from "./adapters/openfga/index.ts";
@@ -29,7 +30,7 @@ if (!PLUGIN_RUNNER_URL || !PLUGIN_STORE_URL || !PLUGIN_STORE_ACCESS_KEY || !PLUG
     ),
   );
 const valkey = {
-  url: VALKEY_URL,
+  url: config.VALKEY_QUEUE_URL ?? VALKEY_URL,
   timeoutMs: config.VALKEY_TIMEOUT_MS,
   ...(config.VALKEY_PASSWORD ? { password: config.VALKEY_PASSWORD.reveal() } : {}),
   ...(config.VALKEY_TLS_CA ? { ca: config.VALKEY_TLS_CA.reveal() } : {}),

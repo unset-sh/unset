@@ -69,4 +69,18 @@ describe("the AppView index", () => {
     await postgres.sql(database, `INSERT INTO app.erased_member (did) VALUES ('did:plc:aaaaaaaaaaaaaaaaaaaaaaaa')`);
     expect(await handles("ada")).toEqual(["adafriends.test", "grace.test"]);
   });
+
+  test("answers nothing for someone who deleted their unset.sh account", async () => {
+    const did = "did:plc:dddddddddddddddddddddddd";
+    await postgres.sql(
+      database,
+      `INSERT INTO appview.record (did, collection, rkey, cid, rev, value)
+         VALUES ('${did}', 'sh.unset.actor.profile', 'self', 'bafy', '3n3pfgfshrz2d', '{}')`,
+    );
+    expect(await index.erased(did)).toBe(false);
+    expect(await index.read(did, "sh.unset.actor.profile", "self")).toEqual({ ok: true, value: {} });
+    await postgres.sql(database, `INSERT INTO app.erased_member (did) VALUES ('${did}')`);
+    expect(await index.erased(did)).toBe(true);
+    expect(await index.read(did, "sh.unset.actor.profile", "self")).toBeUndefined();
+  });
 });

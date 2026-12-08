@@ -144,6 +144,15 @@ describe("GET /health", () => {
   });
 });
 
+describe("GET /official-accounts", () => {
+  test("lists the official DIDs to anyone, and none when unset", async () => {
+    const official = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+    const listed = await get(internalApi(testDeps({ officialAccounts: [official] })), "/official-accounts");
+    expect([listed.status, await listed.json()]).toEqual([200, { data: [official] }]);
+    expect(await (await get(internalApi(testDeps({})), "/official-accounts")).json()).toEqual({ data: [] });
+  });
+});
+
 const problemOf = async (response: Response) => {
   expect(response.headers.get("content-type")).toBe("application/problem+json");
   return response.json();
@@ -2173,6 +2182,16 @@ describe("route access", () => {
     "POST /chat-door/names": { envelope: "a.b" },
     "POST /chat-door/devices/end": { envelope: "a.b" },
     "POST /chat-door/passkeys": { envelope: "a.b" },
+    "POST /chat-door/passkeys/verify": {
+      envelope: "a.b",
+      assertion: {
+        id: "AA",
+        rawId: "AA",
+        type: "public-key",
+        response: { clientDataJSON: "AA", authenticatorData: "AA", signature: "AA" },
+        clientExtensionResults: {},
+      },
+    },
     "POST /chat-door/setup": { envelope: "a.b" },
     "POST /chat-door/blocks": { envelope: "a.b" },
     "POST /chat-door/reports": { envelope: "a.b", reason: "spam", earlier: [] },

@@ -118,6 +118,8 @@ services:
       CHAT_TICKET_SIGNING_KEY_FILE: /run/secrets/chat_ticket_signing_key
       CHAT_ERASE_SIGNING_KEY_FILE: /run/secrets/chat_erase_signing_key
       CHAT_DOOR_PUBLIC_KEY: ${CHAT_DOOR_PUBLIC_KEY:?Set the door Ed25519 public key}
+      # The chat page's origin: the one an unset.sh passkey may unlock chat at (adapters/auth/chat-unlock.ts).
+      CHAT_ORIGIN: https://staging.unset.cc
       CHAT_DOOR_COUNT_URL: http://10.250.38.19:8090
       CHAT_MEDIA_URL: http://rustfs:9000
       CHAT_MEDIA_ACCESS_KEY_FILE: /run/secrets/synapse_media_deleter_access_key
@@ -127,6 +129,7 @@ services:
       IMAGE_WORKER_URL: https://image-worker:8090
       IMAGE_WORKER_CA_FILE: /run/secrets/image_worker_ca
       VALKEY_URL: redis://valkey:6379
+      VALKEY_QUEUE_URL: redis://valkey-queue:6379
       VALKEY_PASSWORD_FILE: /run/secrets/valkey_password
       PLUGIN_RUNNER_URL: http://plugin-runner:8080
       PLUGIN_STORE_URL: http://rustfs:9000
@@ -524,11 +527,22 @@ services:
     pids_limit: 256
     logging: *logging
 
-  # Picture drafts between upload and publish; nothing on disk (deploy/services/valkey).
+  # The cache: picture drafts between upload and publish and check verdicts; nothing on disk (deploy/services/valkey).
   valkey:
     extends:
       file: ../../services/valkey/compose.yaml
       service: valkey
+    restart: unless-stopped
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 64
+    logging: *logging
+
+  # The plugin event stream and run tokens, kept across restarts in an append-only file (deploy/services/valkey).
+  valkey-queue:
+    extends:
+      file: ../../services/valkey/compose.yaml
+      service: valkey-queue
     restart: unless-stopped
     mem_limit: 256m
     cpus: 0.5
@@ -676,6 +690,9 @@ services:
       INVITE_REQUIRED: "true"
       # unset's service DID, set in Coolify once the community work says how unset signs admissions.
       FOUNDER_ISSUERS: ${GROUP_HOST_FOUNDER_ISSUERS:-}
+      # unset's service DID as the host's operator, so it can end the founder status each admission gives
+      # (org.atgrp.internal.removeFounder, apps/api adapters/atproto/group-host/provision.ts). Operators are founders too.
+      HOST_ADMINS: did:web:staging.unset.sh
       PROVISIONING_CLIENTS: https://staging.unset.sh/oauth-client-metadata.json
       PDS_CRAWLERS: ""
       RUST_LOG: info
@@ -885,6 +902,7 @@ volumes:
   tap-data:
   ozone-data:
   group-host-data:
+  valkey-queue-data:
 
 configs:
   synapse_environment:

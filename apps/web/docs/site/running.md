@@ -120,7 +120,9 @@ Look again when adapter-bun exports a handler or a hook that runs for every resp
 Each route folder has a `policy.ts` beside its page or endpoint. It names the route's group, rate limit and body
 limit (`maxBody`). `server.ts` sets the adapter's body cap to the largest route limit; there is no separate
 environment setting for a default body limit. A route without a policy is refused. A page whose route reads the session is sent `private, no-store`, because
-what it shows can differ for each browser.
+what it shows can differ for each browser. The one exception is a route with `visitorCacheSeconds`, today the public
+profile (60 seconds): its HTML for a GET that sent no cookie at all is `public, max-age=60`, so a visitor may see a
+page up to a minute behind a visibility or audience change.
 
 ## The app shell
 
