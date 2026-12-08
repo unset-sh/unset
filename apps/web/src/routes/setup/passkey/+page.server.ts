@@ -10,7 +10,7 @@ import type { Actions, PageServerLoad } from "./$types";
 export const load: PageServerLoad = async ({ locals, cookies }) => {
   const read = await savedSetup(locals, cookies);
   if (!read.ok) return { added: false, next: "/setup", skip: "/home", error: messageOf(read.code) };
-  // Skipping goes where saving would; home then reminds the member until a passkey exists.
+  // Skipping goes where saving would; home then reminds the member until a passkey exists or they hide the reminder.
   const skip = after({ ...read.saved, passkey: true });
   return { added: read.saved.passkey, next: after(read.saved), skip, error: null };
 };

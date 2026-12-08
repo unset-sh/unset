@@ -263,14 +263,14 @@ describe("blocks and mutes", () => {
     expect([...list(B, "sh.unset.space.followers")]).toEqual([]);
   });
 
-  test("blocking someone who never followed tells them nothing", async () => {
+  test("blocking someone tells them nothing, whether or not they followed", async () => {
     const { graph, told } = world();
     await graph.block(A, B);
     expect(told).toEqual([]);
     const follower = world();
     await follower.graph.ask(B, A, "follow");
     await follower.graph.block(A, B);
-    expect(follower.told).toContain(`follower_removed ${A} -> ${B}`);
+    expect(follower.told.filter((line) => line.endsWith(`-> ${B}`))).toEqual([]);
   });
 
   test("a block is kept on the chat side and an unblock clears it; a chat side not kept fails, to be repeated", async () => {
@@ -393,13 +393,29 @@ describe("blocks and mutes", () => {
 });
 
 describe("telling the other member", () => {
-  test("a friend request, its approval and an ending each leave a pointer in the other's notifications", async () => {
+  test("a friend request and its approval each leave a pointer in the other's notifications", async () => {
     const { graph, told } = world();
     await graph.ask(A, B, "friend");
     await graph.answer(B, A, "friend", true);
     await graph.inbox(A);
-    await graph.end(A, B, "friend");
-    expect(told).toEqual([`friend_request ${A} -> ${B}`, `friend_accepted ${B} -> ${A}`, `friend_ended ${A} -> ${B}`]);
+    expect(told).toEqual([`friend_request ${A} -> ${B}`, `friend_accepted ${B} -> ${A}`]);
+  });
+
+  test("an unfriend, an unfollow or a removed follower is never announced", async () => {
+    const friends = world();
+    await friends.graph.ask(A, B, "friend");
+    await friends.graph.answer(B, A, "friend", true);
+    await friends.graph.inbox(A);
+    await friends.graph.end(A, B, "friend");
+    await friends.graph.inbox(B);
+    expect(friends.told.filter((line) => line.startsWith("friend_ended"))).toEqual([]);
+    expect(await friends.graph.side(B, A, "friend")).toEqual({ ok: true, value: "none" });
+    const follows = world();
+    await follows.graph.ask(A, B, "follow");
+    await follows.graph.end(A, B, "follow");
+    await follows.graph.ask(C, A, "follow");
+    await follows.graph.removeFollower(A, C);
+    expect(follows.told).toEqual([`new_follower ${A} -> ${B}`, `new_follower ${C} -> ${A}`]);
   });
 
   test("a request from someone the member blocked or muted is never announced", async () => {

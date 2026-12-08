@@ -6,7 +6,9 @@
   import { resolve } from "$app/paths";
   import type { PageProps } from "./$types";
 
-  let { data }: PageProps = $props();
+  let { data, form }: PageProps = $props();
+  /** The load that follows the hiding action still sees the old cookie header, so the action's answer hides it too. */
+  const shown = $derived(form?.hidden === "passkey" && data.reminder === "passkey" ? null : data.reminder);
   /** The member's page address: their handle, read back as their DID when the profile could not be read. */
   const actor = $derived(data.profile?.handle ?? data.ownActor);
   const CARD = {
@@ -36,15 +38,26 @@
 </svelte:head>
 
 {#snippet reminder()}
-  {#if data.reminder !== null}
+  {#if form?.hidden === "passkey"}
+    <p role="status" class="text-sm text-muted-foreground">
+      We won’t remind you again in this browser. You can add a passkey any time in
+      <a href={resolve("/(app)/settings/security")}>Settings › Security</a>.
+    </p>
+  {/if}
+  {#if shown !== null}
     <Card.Root class="w-full" role="region" aria-labelledby="finish-setup">
-      {@const card = CARD[data.reminder]}
+      {@const card = CARD[shown]}
       <Card.Header>
         <Card.Title><h2 id="finish-setup">{card.title}</h2></Card.Title>
         <Card.Description>{card.text}</Card.Description>
       </Card.Header>
-      <Card.Footer>
+      <Card.Footer class="flex flex-wrap items-center gap-2">
         <Button href={resolve(card.route)}>{card.action}</Button>
+        {#if shown === "passkey"}
+          <form method="POST" action="?/hidePasskey">
+            <Button type="submit" variant="ghost">Don’t remind me</Button>
+          </form>
+        {/if}
       </Card.Footer>
     </Card.Root>
   {/if}
