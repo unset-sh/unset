@@ -46,7 +46,10 @@
     {#if !compact}
       <p class="text-xs font-medium tracking-wide text-muted-foreground uppercase">{eyebrow}</p>
     {/if}
-    <h1 class={compact ? "text-base font-medium" : "text-3xl font-bold"}>{title}</h1>
+    <!-- In the box (compact) the window's own h2 heads the screen, so the title ranks below it. -->
+    <svelte:element this={compact ? "h3" : "h1"} class={compact ? "text-base font-medium" : "text-3xl font-bold"}
+      >{title}</svelte:element
+    >
     {#if text !== undefined}
       <p class={["text-muted-foreground", compact && "text-sm"]}>{text}</p>
     {/if}

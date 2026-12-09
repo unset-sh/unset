@@ -1,8 +1,17 @@
 <!--
-  A links card, by its `show` (bodies.ts linksShow): icons with labels, or icons only. Only an http(s) address is a link
-  (httpHref), opening in a new tab outside the router (NEW_TAB_NOTE). The list scrolls inside its cell, so the region takes
-  focus. In the editor (`editor`) a link is a button that opens link-form.svelte; its items join the tab order only while
-  the card is selected, and an add row follows the list.
+  A links card, by its `show` (bodies.ts linksShow): a list of icons with labels, or icons only, each named by its
+  label. Only an http(s) address is a link (the API drops any other, and the page checks again with httpHref, whose
+  normalised address is the one drawn); a link opens in a new tab outside SvelteKit's router (rel="external"), as a
+  text card's links do, and says so (NEW_TAB_NOTE). The list scrolls inside its cell as a text card's words do, so the
+  region takes focus to scroll from the keyboard. Brand draws the rows (data-link-list) and the icon tiles
+  (data-link-icons).
+
+  In the editor (`editor`) a link goes nowhere: it is a button with no address to follow (brand's data-editable-item,
+  drawn as brand's link rows and tiles) that opens its form (link-form.svelte) from a click, Enter or Space, or its
+  right-click menu, which also moves or removes it. Its items join the tab order only while the card is selected,
+  after the card's cell, so Tab crosses an unselected card in one stop. An add row (brand's data-role="add-item")
+  follows the list while the card has room (a tab stop only while it is selected). Why the last save refused the card shows under it while no form is open.
+  In the editor a card with no links says so in the gallery's Empty, which brand styles; readers hide it.
 -->
 <script lang="ts">
   import { tick } from "svelte";
@@ -177,7 +186,7 @@
         </li>
       {/each}
     </ul>
-    {#if edit.active && card.items.length < LINKS_LIMITS.items}
+    {#if card.items.length < LINKS_LIMITS.items}
       <ItemPopover
         id={itemId(edit, "add")}
         open={edit.open === "add"}
@@ -187,7 +196,9 @@
         closeFocus={() => takeAdded() ?? edit.formFocus()}
       >
         {#snippet trigger(props)}
-          <button {...props} type="button" data-role="add-item"><Icon name="add" size={16} />Add link</button>
+          <button {...props} type="button" tabindex={edit.active ? 0 : -1} data-role="add-item"
+            ><Icon name="add" size={16} />Add link</button
+          >
         {/snippet}
         <LinkForm onapply={(next) => apply(edit, edit.content.items.length, next)} />
       </ItemPopover>

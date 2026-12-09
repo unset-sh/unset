@@ -111,7 +111,7 @@ describe("chat key-copy orchestration", () => {
     expect(await ask("status")).toEqual({ ...STATUS, writable: false });
   });
 
-  // ASVS 8.3.1: refusal at the trusted service boundary must prevent provider access.
+  // A refusal at the trusted service boundary prevents provider access.
   test("a session no longer live cannot inspect, save or read a copy", async () => {
     const { ask, copies } = await world({ live: false });
     for (const op of ["status", "save", "read"] as const) expect(await ask(op)).toBeNull();

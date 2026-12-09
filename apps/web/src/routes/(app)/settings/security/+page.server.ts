@@ -1,13 +1,7 @@
-// GET and POST /settings/security: the member's passkeys and security keys, their chat passkeys on unset.cc, and the
-// browsers they are signed in on.
-// Backend does every check through Better Auth (its passkey plugin, and its sessions for the browsers); this page only
-// carries WebAuthn's JSON between the browser and backend.
-// Adding one runs the browser's `navigator.credentials.create`, so it needs script; renaming and removing are plain
-// forms that work without it. A session that has ended sends the member to sign in again. Adding a passkey beside
-// another and removing one first ask for one of them (`passkey_required`): with script the page runs that step and
-// sends the form again; the first passkey needs a recent sign-in instead (`sign_in_again`). Another browser signs out
-// with a plain form; this one signs out at /logout instead, so the AT Protocol grant ends with the account's last
-// session. There is no "sign out everywhere".
+// GET and POST /settings/security: passkeys, chat passkeys on unset.cc and signed-in browsers. Backend does every
+// check; this page carries WebAuthn's JSON. A second passkey or a removal first asks for a passkey (`passkey_required`),
+// the first passkey needs a recent sign-in (`sign_in_again`). This browser signs out at /logout so the AT Protocol
+// grant ends with the account's last session.
 import { type Cookies, fail } from "@sveltejs/kit";
 import { messageOf } from "#lib/errors/index.ts";
 import {

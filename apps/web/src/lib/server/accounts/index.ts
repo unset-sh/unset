@@ -1,6 +1,7 @@
 import type { SearchCategory, SearchFilters, SearchCapabilities } from "#lib/search.ts";
 // What web needs from the member's account: signing in and out, who a session belongs to, and the profile. Routes see
-// this contract only; backend/accounts.ts is its one adapter. Every refusal is a catalog code a page may show.
+// this contract only; backend/accounts.ts is its one adapter, over backend's internal API. Every refusal is a catalog code a
+// page may show, so no backend word reaches a route.
 import type { ReportReason } from "../../profile/report.ts";
 import type { ErrorCode } from "../../errors/index.ts";
 import type { Surface } from "@unset-sh/card-grid";
@@ -26,9 +27,11 @@ export type Profile = {
 };
 
 /**
- * One card in a save, in the page's reading order. An edit writes a text card's words; a place only orders and lays out
- * a saved card; a restyle changes its surface; a content entry writes what any other kind holds (#lib/card-board/content.ts);
- * a delete names the CID it opened. With an empty rkey and CID, an edit or content entry creates the card.
+ * One card in a save, in the page's reading order. An edit writes a text card's words: with an empty rkey and CID it
+ * creates the card; an absent layout or surface keeps the stored one. A place only orders and lays out a saved card of
+ * any kind. A restyle changes only its surface (and its layout when one is given). A content entry writes what a saved
+ * card of any kind but text holds (#lib/card-board/content.ts), and its surface when one is given; with an empty rkey
+ * and CID it creates a card of that kind, with its layout and surface. A delete names the CID it opened.
  */
 export type DocumentDraft =
   | {
@@ -72,13 +75,22 @@ export type DocumentSave = {
   readonly stopped?: "pds_unreachable" | "session_ended" | "scope_missing";
 };
 
-/** A picture the API converted and keeps for a day (POST /me/images): the id a save's image use names as `draft`, and its size in pixels. */
+/**
+ * A picture the API converted and keeps for a day (POST /me/images): the id a save's image use names as `draft`, and
+ * the stored file's size in pixels.
+ */
 export type ImageDraft = { readonly id: string; readonly width: number; readonly height: number };
 
-/** Who sees a member's profile; `signed-in` and `owner-only` are earlier levels, `owner-only` the same as `only-me`. */
+/**
+ * Who sees a member's profile: everyone, their followers, their friends, the people they picked by hand ("People I
+ * choose"), or only them; `signed-in` and `owner-only` are the earlier levels, `owner-only` the same as `only-me`.
+ */
 export type Visibility = "public" | "followers" | "friends" | "chosen" | "only-me" | "signed-in" | "owner-only";
 
-/** A member's Search and AI choices (Settings › Privacy), which count only while the page is public. */
+/**
+ * A member's Search and AI choices (Settings › Privacy): may search engines list their public page, may AI search show
+ * it, and an optional search title and description. They count only while the page is public.
+ */
 export type SearchChoices = {
   readonly searchEngines: boolean;
   readonly aiSearch: boolean;
@@ -88,7 +100,10 @@ export type SearchChoices = {
 /** The search choice texts a refused save can name. */
 export type SearchField = "title" | "description";
 
-/** How a public page meets search, as the API decides it: `indexable` only for a public page whose member allowed it, with the override title and description. */
+/**
+ * How a public page meets search, as the API decides it per page: `indexable` only for a public page whose member let
+ * search engines list it; the override title and description once they opted into either listing.
+ */
 export type SearchPresence = { readonly indexable: boolean; readonly title?: string; readonly description?: string };
 
 /** Which listing: the sitemap's (search engines) or robots.txt's AI search Allow lines. */
@@ -145,7 +160,10 @@ export type ChatPasskey = {
   readonly unlocks: boolean;
 };
 
-/** A started registration: `options` for `navigator.credentials.create`, and `ceremony`, which web keeps in an HttpOnly cookie. */
+/**
+ * A started registration: `options` for the browser's `navigator.credentials.create`, and `ceremony`, which binds its
+ * answer to this start. Web keeps `ceremony` in an HttpOnly cookie, never in the page.
+ */
 export type PasskeyRegistration = { readonly options: Record<string, unknown>; readonly ceremony: string };
 
 /** One inbox entry, as the bell and the notifications page show it. No text the member typed; a plugin's notice has the plugin's. */
@@ -237,7 +255,11 @@ export type ProfileField = "displayName" | "description";
 /** `avatar`: a picture draft to show as the avatar, or null to go back to the generated one. */
 export type ProfileEdit = { readonly [F in ProfileField]?: string } & { readonly avatar?: string | null };
 
-/** A refusal: the code a page shows, whether the session is gone, and for a refused profile edit, its field. */
+/**
+ * A refusal: the code a page shows, whether the session is gone (the cookie is cleared and the member signs in), and
+ * for a refused profile edit, the field it was about.
+ */
+/** A card's own level (sh.unset.actor.page#cardRef `visibility`). */
 export type CardLevel = Visibility;
 
 /** Who the owner previews their page as. */
@@ -257,7 +279,11 @@ export type Refusal = {
   readonly field?: ProfileField | SearchField;
 };
 
-/** Whether the member's email is confirmed, as their sign-in server last said; `unknown`: it has not said. Backend never keeps the address. */
+/**
+ * Whether the member's email is confirmed, as their sign-in server (their PDS) last said; backend asks it, caches the
+ * answer and never keeps the address. `unknown`: it has not said (a sign-in from before unset.sh asked to read it,
+ * or a server that has not answered yet).
+ */
 export type EmailStatus = "confirmed" | "unconfirmed" | "unknown";
 
 /** The versions (dates) of the terms and the privacy notice a member agreed to (#lib/legal/documents.ts). */
@@ -278,7 +304,10 @@ export type Plugin = {
   readonly installation?: { readonly enabled: boolean; readonly operations: readonly string[] };
 };
 
-/** What an installed plugin asks for that the member has not allowed, such as a permission a newer version added. Empty for a plugin not installed. */
+/**
+ * What an installed plugin asks for that the member has not allowed: a permission they left unticked, or one a newer
+ * version added since they saved. Each stays refused until they allow it. Empty for a plugin not installed.
+ */
 export const notAllowed = (plugin: Plugin): readonly string[] =>
   plugin.installation === undefined
     ? []
@@ -324,7 +353,10 @@ export type Accounts = {
   startSignIn(handle: string, nonce: string, deadline: AbortSignal): Promise<{ ok: true; url: string } | Refusal>;
   /** A new account at the deployment's sign-up server; the same callback signs it in. */
   startSignUp(nonce: string, deadline: AbortSignal): Promise<{ ok: true; url: string } | Refusal>;
-  /** The opaque token and expiry for the callback's `query`, when `nonce` is the sign-in's. `userAgent` names the browser in Settings › Security. */
+  /**
+   * The opaque token and expiry for the callback's `query`, when `nonce` is the one the sign-in started with.
+   * `userAgent`: the member's browser's, kept with the session so the API can name it in Settings › Security.
+   */
   completeSignIn(
     query: string,
     nonce: string,
@@ -366,7 +398,10 @@ export type Accounts = {
       }
     | Refusal
   >;
-  /** The WebP file of a library image, by the address a card's image use names (owner DID, record key, record CID). No session. */
+  /**
+   * The WebP file of a library image, by the address a card's image use names (owner DID, record key, record CID).
+   * Backend checked it is that file and WebP; the bytes never change for that address. No session.
+   */
   /** `token`: the viewer's session, for a private card's picture they may see. */
   libraryImage(
     image: LibraryImageAddress,
@@ -384,9 +419,15 @@ export type Accounts = {
     edit: ProfileEdit,
     deadline: AbortSignal,
   ): Promise<{ ok: true; profile: Profile } | Refusal>;
-  /** Every card on the member's page in page order, including ones a public page hides; cards of an unknown kind are `unknown`. */
+  /**
+   * Every card on the member's page, in page order, including ones a public page would hide: empty cards, and cards
+   * of a kind web does not know as `unknown`.
+   */
   ownCards(token: string, deadline: AbortSignal): Promise<{ ok: true; cards: readonly OwnedCard[] } | Refusal>;
-  /** Writes changed and new cards (an empty rkey), deletes, and the page's order and layouts in one commit. */
+  /**
+   * Writes changed cards, new cards (an empty rkey) and deletes, and the page's order and layouts, in one commit. The
+   * answer's rkey and CID replace the draft's.
+   */
   /** Who sees one card: its own level, or null to follow the page; the card may move between repo and space. */
   setCardVisibility(
     token: string,
@@ -400,7 +441,10 @@ export type Accounts = {
     documents: readonly DocumentDraft[],
     deadline: AbortSignal,
   ): Promise<{ ok: true; save: DocumentSave } | Refusal>;
-  /** Sends a picture's bytes, which the API checks, converts and keeps as a draft for a day; a save publishes it by id. */
+  /**
+   * Sends a picture's bytes (the received file itself, not a copy), which the API checks, converts and keeps as a
+   * draft for a day; a save then publishes it by its id. Nothing reaches the member's PDS here.
+   */
   uploadImage(token: string, picture: Blob, deadline: AbortSignal): Promise<{ ok: true; draft: ImageDraft } | Refusal>;
   /** The member's pictures, newest first, read from their PDS. */
   pictures(token: string, deadline: AbortSignal): Promise<{ ok: true; pictures: readonly Picture[] } | Refusal>;
@@ -451,7 +495,10 @@ export type Accounts = {
     token: string,
     deadline: AbortSignal,
   ): Promise<{ ok: true; blocked: readonly Person[]; muted: readonly Person[] } | Refusal>;
-  /** The member's bookmarks, newest first, from `cursor`; `subject` narrows to one page or card, `owner` to cards saved from that DID's page. */
+  /**
+   * The member's bookmarks, newest first, from `cursor` on; with `subject`, only the bookmark of that page or card; with
+   * `owner`, every card saved from that DID's page.
+   */
   bookmarks(
     token: string,
     query: { readonly subject?: string; readonly cursor?: string; readonly owner?: string },
@@ -577,7 +624,10 @@ export type Accounts = {
     choices: SearchChoices,
     deadline: AbortSignal,
   ): Promise<{ ok: true; choices: SearchChoices } | Refusal>;
-  /** The members whose page is public and who turned `kind` on, capped by the API. No session. Throws an AppError when the list cannot be had. */
+  /**
+   * The members whose page is public and who turned `kind` on, capped by the API. No session. Throws an AppError when
+   * the list cannot be had, so a caller never mistakes a failure for nobody.
+   */
   listedMembers(kind: ListingKind, deadline: AbortSignal): Promise<readonly ListedMember[]>;
   passkeys(token: string, deadline: AbortSignal): Promise<{ ok: true; passkeys: Passkey[] } | Refusal>;
   /** Starts adding a passkey. Refused with `security.sign_in_again` when the sign-in is more than a day old. */
@@ -600,7 +650,10 @@ export type Accounts = {
   removePasskey(token: string, id: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
   /** Starts a passkey assertion for this session: `options` for `navigator.credentials.get`, `ceremony` kept here. */
   startPasskeyCheck(token: string, deadline: AbortSignal): Promise<{ ok: true; check: PasskeyRegistration } | Refusal>;
-  /** Finishes it with WebAuthn's `AuthenticationResponseJSON`: this session may change passkeys or open chat for 5 min. `chatReset` ties it to a chat hop. */
+  /**
+   * Finishes it with WebAuthn's `AuthenticationResponseJSON`: this session may change passkeys or open chat for 5 min.
+   * `chatReset`: the chat hop's one-time value whose "Start setup again" it is made for, once.
+   */
   checkPasskey(
     token: string,
     answer: { readonly ceremony: string; readonly response: Record<string, unknown>; readonly chatReset?: string },
@@ -628,8 +681,9 @@ export type Accounts = {
     deadline: AbortSignal,
   ): Promise<{ ok: true } | Refusal>;
   /**
-   * A 60-second chat sign-in ticket for the door, bound to `state`. `stepUp`: the member chose their recovery key, so a
-   * passkey step-up is needed. `reset`: "Start setup again"'s ticket, which only an assertion made for this `state` signs.
+   * A 60-second chat sign-in ticket for the door, bound to `state`, the one-time value the door set in this browser.
+   * `stepUp`: the member chose their recovery key, so the unset.sh passkey step-up is needed even with a chat passkey.
+   * `reset`: "Start setup again"'s ticket, which only an assertion made for this `state` signs.
    */
   chatTicket(
     token: string,
@@ -671,9 +725,15 @@ export type Accounts = {
   chatPasskeys(token: string, deadline: AbortSignal): Promise<{ ok: true; passkeys: ChatPasskey[] } | Refusal>;
   /** Deletes one and its copy of the recovery key; needs a passkey step-up in the last five minutes. */
   removeChatPasskey(token: string, id: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
-  /** Deletes the old messages the member's chat key resets kept; needs a passkey step-up in the last five minutes. */
+  /**
+   * Deletes the old messages the member's chat key resets kept, for good; needs a passkey step-up in the last five
+   * minutes, and no other confirmation counts.
+   */
   deleteChatHistory(token: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
-  /** Deletes the member's unset.sh account and everything kept about them; refused with `account.sign_in_again` when the sign-in is over a day old. */
+  /**
+   * Deletes the member's unset.sh account and everything unset.sh keeps about them; their AT Protocol account stays on
+   * their sign-in server. Refused with `account.sign_in_again` when the sign-in is more than a day old.
+   */
   /** With `records`, every record Unset wrote on the member's PDS goes first; if that fails, nothing is deleted. */
   deleteAccount(token: string, deadline: AbortSignal, records: boolean): Promise<{ ok: true } | Refusal>;
   /** The caller's notifications, newest first, at most `limit`. */
@@ -703,7 +763,10 @@ export type Accounts = {
     deadline: AbortSignal,
     path: string,
   ): Promise<{ ok: true; bytes: ArrayBuffer; contentType: string } | Refusal>;
-  /** Up to 24 members whose handle or name holds `query`; null lists the latest profile edits. `next` is the page after `page`, while there is one. */
+  /**
+   * Up to 24 members whose handle, name or description holds `query`; null lists the latest profile edits. A visitor passes no
+   * token. `next` is the page after `page`, while there is one.
+   */
   searchPeople(
     token: string | undefined,
     deadline: AbortSignal,

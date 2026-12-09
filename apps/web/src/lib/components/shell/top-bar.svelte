@@ -1,7 +1,12 @@
 <!--
-  The app shell's top bar (routes/(app)/+layout.svelte): menu button, wordmark, search, and Create, Messages, Notifications
-  and the account menu for a member or Sign in for a visitor. Every menu is a native popover that works with no script.
-  Ctrl+K / Cmd+K and the phone's search button open the palette (search-palette.svelte), which needs the client script.
+  The app shell's top bar (routes/(app)/+layout.svelte): the menu button, the wordmark, search, and at the right edge
+  Create, Messages, Notifications and the account menu for a member, or Sign in for a visitor, with the panels they
+  open. It stays at the top while the page scrolls. Every menu is a native popover:
+  it opens from its button with no script, closes on Escape or a click outside, and gives focus back to its button
+  (https://html.spec.whatwg.org/multipage/popover.html). Clicking the search field lets the member type in it, with
+  matches listed under it; Ctrl+K / Cmd+K and the phone's search button open the Command palette (search-palette.svelte).
+  Both need SvelteKit's client: the shell's pages run it (routes/(app)/+layout.ts). Without script, the field finds
+  people on /explore and the phone's button opens a panel with the same plain form.
 -->
 <script lang="ts">
   import { focusReturn } from "#lib/components/confirm/focus-return.ts";
@@ -10,6 +15,7 @@
   import { Badge } from "@unset-sh/ui/components/ui/badge/index.js";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
+  import { Input } from "@unset-sh/ui/components/ui/input/index.js";
   import { NativePopover } from "@unset-sh/ui/components/native-popover/index.js";
   import * as AlertDialog from "@unset-sh/ui/components/ui/alert-dialog/index.js";
   import { pendingSave, signOut } from "#lib/shell/unsaved.ts";
@@ -20,7 +26,7 @@
   import { offerPageAction } from "#lib/shell/commands.ts";
   import { bareKey, goKey, type GoTarget, singleKeysOn } from "#lib/shell/shortcuts.ts";
   import { enhance } from "$app/forms";
-  import { badgeText, timeText } from "#lib/notifications/view.ts";
+  import { agoText, badgeText, timeText } from "#lib/notifications/view.ts";
   import type { NotificationView } from "#lib/notifications/view.ts";
   import { type ChatSetup, type Destination, type Shell, SHELL_TEXT as T } from "#lib/shell/nav.ts";
   import { resolve } from "$app/paths";
@@ -61,7 +67,7 @@
   // Messages, with chat on: the box's count while it runs, else the server's; none when it is not known.
   let dock = $state<ChatDock>();
   const chatCount = $derived(dock?.unread() ?? chatUnread);
-  // Until setup is ready, a "!" stays on Messages in place of the count.
+  // Until setup is ready, a "!" stays on Messages in place of the count (Figma desktop_setup_closed).
   const setupDue = $derived(chatSetup !== null && chatSetup !== "ready");
   const chatLabel = $derived(
     setupDue
@@ -90,6 +96,8 @@
   const moreLabel = $derived(
     moreCount > 0 ? T.moreActionsWaiting(badgeText(moreCount)) : setupDue ? T.moreActionsSetup : T.moreActions,
   );
+  // Entry times read as "12 min ago", fresh each time the bell opens.
+  let now = $state(Date.now());
   let seenForm = $state<HTMLFormElement | undefined>();
   function holdForm(node: HTMLFormElement) {
     seenForm = node;
@@ -98,12 +106,17 @@
     };
   }
 
-  // A client navigation keeps the layout, menus included, so an open menu closes once the new page is in.
+  // A client navigation keeps the layout, menus included, so an open menu closes once the new page is in, as the old
+  // app's shell did (its Navigation.tsx, hidePopover on navigation).
   afterNavigate(() => {
     for (const open of document.querySelectorAll<HTMLElement>("[popover]:popover-open")) open.hidePopover();
   });
 
-  /** The search palette is open: from the phone's search button, or Ctrl+K / Cmd+K. One-character keys have an off switch in the shortcuts dialog (WCAG 2.2 SC 2.1.4). */
+  /**
+   * The search palette is open: from the phone's search button, or Ctrl+K / Cmd+K. The keys of one character ("/" for
+   * the search field, "?" for the shortcuts, G and a letter to go somewhere) have the off switch WCAG 2.2 SC 2.1.4 asks
+   * for, in the shortcuts dialog (#lib/shell/shortcuts.ts).
+   */
   let searching = $state(false);
   /** The modifier the hint names: ⌘ on Apple devices, Ctrl everywhere else; empty until known, as pages drawn without script never know it. */
   let modifier = $state("");
@@ -177,7 +190,10 @@
       run: () => (showingShortcuts = true),
     }),
   );
-  /** With script, the phone's search button opens the palette; cancelling the click stops its action, which without script opens the plain search panel. */
+  /**
+   * With script, the phone's search button opens the palette. Cancelling the click stops the button's own action, which
+   * without script opens the plain search panel (https://html.spec.whatwg.org/multipage/popover.html).
+   */
   function openSearch(event: MouseEvent): void {
     event.preventDefault();
     searching = true;
@@ -202,7 +218,7 @@
   const row =
     "flex items-center gap-3 rounded-md px-3 py-2 text-foreground pointer-coarse:min-h-11 hover:bg-muted aria-[current=page]:bg-muted aria-[current=page]:font-medium";
 
-  // Sign out with unsaved edits asks first: save and sign out, sign out anyway, or keep editing.
+  // Sign out with unsaved edits asks first: save and sign out, sign out anyway, or keep editing (D006).
   let signOutForm = $state<HTMLFormElement>();
   let askingSave = $state(false);
   const saveFocus = focusReturn();
@@ -416,7 +432,10 @@
   class="{panel} right-3 left-auto max-sm:right-2 max-sm:left-2"
 >
   {@render panelTitle(SEARCH, T.search, true)}
-  <p class="px-3 pt-1 pb-3 text-sm text-muted-foreground">{T.searchSoon}</p>
+  <form method="GET" action={resolve("/(app)/explore")} role="search" class="flex gap-2 px-3 pt-1 pb-3">
+    <Input type="search" name="q" aria-label={T.findPeopleField} placeholder={T.findPeopleField} class="h-11" />
+    <Button type="submit" class="h-11">{T.find}</Button>
+  </form>
 </NativePopover>
 <SearchPalette bind:open={searching} signedIn={shell.signedIn} />
 <ShortcutsDialog bind:open={showingShortcuts} {modifier} signedIn={shell.signedIn} />
@@ -439,6 +458,7 @@
         aria-labelledby="{button.id}-title"
         class="{panel} right-3 left-auto max-sm:right-2 max-sm:left-2"
         ontoggle={(event) => {
+          if (event.newState === "open") now = Date.now();
           if (event.newState !== "open" || newest === undefined) return;
           hidden = { count: serverCount, newestId: newest.id };
           seenForm?.requestSubmit();
@@ -448,7 +468,7 @@
         {#if bell === null || bell.state === "unavailable"}
           <p class="px-3 pt-1 pb-3 text-sm text-muted-foreground">Notifications could not be loaded right now.</p>
         {:else if bell.entries.length === 0}
-          <p class="px-3 pt-1 pb-3 text-sm text-muted-foreground">No notifications.</p>
+          <p class="px-3 pt-1 pb-3 text-sm text-muted-foreground">{button.empty}</p>
         {:else}
           <ul class="m-0 flex list-none flex-col gap-1 p-0">
             {#each bell.entries as entry (entry.id)}
@@ -460,7 +480,9 @@
                       >{entry.title}</span
                     >
                     <span class="block truncate text-xs text-muted-foreground">{entry.hint}</span>
-                    <time class="text-xs text-muted-foreground" datetime={entry.sentAt}>{timeText(entry.sentAt)}</time>
+                    <time class="text-xs text-muted-foreground" datetime={entry.sentAt} title={timeText(entry.sentAt)}
+                      >{agoText(entry.sentAt, now)}</time
+                    >
                   </span>
                 </a>
               </li>
@@ -501,7 +523,7 @@
       </NativePopover>
     {/if}
   {/each}
-  <!-- Messages first and highlighted, then Create and Notifications, then Close. -->
+  <!-- Figma mobile_more: Messages first and highlighted, then Create and Notifications, then Close. -->
   <NativePopover
     id={ACTIONS}
     aria-labelledby="{ACTIONS}-title"

@@ -38,7 +38,7 @@ describe("the AppView index", () => {
     expect(await index.read(DID, "sh.unset.actor.profile", "self")).toBeUndefined();
   });
 
-  test("finds people by handle or name, whatever their page audience", async () => {
+  test("finds people by handle, name or description, whatever their page audience", async () => {
     const rows = [
       ["did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", "ada.test", "Ada", null],
       ["did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", "grace.test", "Grace Ada_", "signed-in"],
@@ -62,6 +62,13 @@ describe("the AppView index", () => {
     expect(await handles("ada")).toEqual(["adafriends.test", "ada.test", "grace.test"]);
     // A LIKE wildcard in the words is a plain character.
     expect(await handles("a_")).toEqual(["grace.test"]);
+    // The words may be in the description they wrote about themselves.
+    await postgres.sql(
+      database,
+      `UPDATE appview.record SET value = '{"displayName":"Ada F","description":"Pottery and kilns"}'
+         WHERE did = 'did:plc:cccccccccccccccccccccccc' AND collection = 'sh.unset.actor.profile'`,
+    );
+    expect(await handles("kiln")).toEqual(["adafriends.test"]);
     expect(await handles(null)).toHaveLength(3);
     // Blocked or muted people are left out before the limit, so they never take a result's place.
     expect(await handles(null, ["did:plc:cccccccccccccccccccccccc"])).toEqual(["grace.test", "ada.test"]);

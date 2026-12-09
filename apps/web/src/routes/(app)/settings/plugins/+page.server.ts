@@ -1,7 +1,5 @@
-// GET and POST /settings/plugins: the plugins Core offers, what the member installed, and plain forms to install one
-// with the permissions they tick, or remove it. A session that has ended sends the member to sign in again. Adding a
-// plugin or granting it more needs a fresh confirmation (`stepUp`), as deleting the account does: the page's script
-// runs that step and sends the form again; without script the page shows the code forms (lib/server/passkey-check.ts).
+// GET and POST /settings/plugins: the plugins Core offers and what the member installed, with plain forms to install
+// (with ticked permissions) or remove. Adding or granting more needs a fresh confirmation (`stepUp`), as account deletion does.
 import { error, fail } from "@sveltejs/kit";
 import { ERROR_CODES, messageOf } from "#lib/errors/index.ts";
 import { notAllowed } from "#lib/server/accounts/index.ts";
@@ -44,7 +42,7 @@ export const actions: Actions = {
         stepUp: code === "security.passkey_required",
       });
     }
-    return { done: "Saved." };
+    return { done: form.get("adding") === "yes" ? "Added. Open it with its Open button." : "Permissions saved." };
   },
   remove: async ({ request, locals, cookies }) => {
     const member = memberOf(locals);

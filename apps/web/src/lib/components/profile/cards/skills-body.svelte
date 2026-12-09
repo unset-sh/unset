@@ -1,7 +1,14 @@
 <!--
-  A skills card: brand's chips (data-chips), as many as the card's size has room for (bodies.ts skillsShown), the rest folded
-  into "+N". In the editor (`editor`) every skill shows in a scrolling region and is a chip button that opens
-  skill-form.svelte; its skills join the tab order only while the card is selected.
+  A skills card: brand's chips (data-chips), as many as the card's size has room for (bodies.ts skillsShown), and the rest folded
+  into "+N", a button that shows them all (and "Show fewer" folds them again) in a region that scrolls inside its cell.
+
+  In the editor (`editor`) every skill shows, none folded, in a region that scrolls inside its cell (brand's
+  data-board-scroll), so each can be reached. A skill is a chip that is a button (brand's data-chip and
+  data-editable-item) and opens its form (skill-form.svelte) from a click, Enter or Space, or its right-click menu, which
+  also moves or removes it. Its skills join the tab order only while the card is selected, after the card's cell, so
+  Tab crosses an unselected card in one stop. An add row (brand's data-role="add-item") follows the chips while the card
+  has room (a tab stop only while it is selected). Why the last save refused the card shows under it while no form is open.
+  In the editor a card with no skills says so in the gallery's Empty, which brand styles; readers hide it.
 -->
 <script lang="ts">
   import { tick } from "svelte";
@@ -28,6 +35,7 @@
 
   const shown = $derived(skillsShown(card.items.length, size));
   const folded = $derived(card.items.slice(shown));
+  let expanded = $state(false);
   /** The skill the last save refused. */
   const refused = $derived(itemField(editor?.problem?.field));
   /** The skill an add just made, which takes focus once the add form closes. */
@@ -86,15 +94,23 @@
 </script>
 
 {#if editor === undefined}
-  <Card.Content>
+  <Card.Content data-board-scroll={expanded || undefined}>
     <ul data-chips aria-label={label}>
-      {#each card.items.slice(0, shown) as skill, index (index)}
+      {#each expanded ? card.items : card.items.slice(0, shown) as skill, index (index)}
         <li data-chip>{skill}</li>
       {/each}
       {#if folded.length > 0}
-        <li data-chip title={folded.join(", ")}>
-          <span aria-hidden="true">+{folded.length}</span>
-          <span class="sr-only">and {folded.join(", ")}</span>
+        <li>
+          <button
+            type="button"
+            data-chip
+            aria-expanded={expanded}
+            title={expanded ? undefined : folded.join(", ")}
+            onclick={() => (expanded = !expanded)}
+          >
+            {expanded ? "Show fewer" : `+${folded.length}`}
+            {#if !expanded}<span class="sr-only">more: {folded.join(", ")}</span>{/if}
+          </button>
         </li>
       {/if}
     </ul>
@@ -140,7 +156,7 @@
         </li>
       {/each}
     </ul>
-    {#if edit.active && card.items.length < SKILLS_LIMITS.items}
+    {#if card.items.length < SKILLS_LIMITS.items}
       <ItemPopover
         id={itemId(edit, "add")}
         open={edit.open === "add"}
@@ -150,7 +166,9 @@
         closeFocus={() => takeAdded() ?? edit.formFocus()}
       >
         {#snippet trigger(props)}
-          <button {...props} type="button" data-role="add-item"><Icon name="add" size={16} />Add skill</button>
+          <button {...props} type="button" tabindex={edit.active ? 0 : -1} data-role="add-item"
+            ><Icon name="add" size={16} />Add skill</button
+          >
         {/snippet}
         <SkillForm onapply={(next) => apply(edit, edit.content.items.length, next)} />
       </ItemPopover>

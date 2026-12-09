@@ -21,6 +21,8 @@
   let busy = $state(false);
   let started = $state<{ uri: string; secret: string; backupCodes: readonly string[] } | null>(null);
   let codes = $state<readonly string[] | null>(null);
+  // New backup codes replace every old one, so the first press only asks.
+  let replacing = $state(false);
   let pendingEmail = $state<string | null>(null);
   let stepping = false;
   // onMount runs only in the browser, so without script every form below stays disabled, as the note at the foot says.
@@ -89,14 +91,33 @@
                 </ul>
               </div>
             {/if}
+            {#if replacing}
+              <div class="grid gap-2 rounded-md border p-3" role="group" aria-labelledby="replace-codes-title">
+                <p id="replace-codes-title" class="m-0 text-sm font-medium">Replace your backup codes?</p>
+                <p class="m-0 text-sm text-muted-foreground">
+                  Your {methods.backupCodes} remaining {methods.backupCodes === 1 ? "code stops" : "codes stop"} working as
+                  soon as the new ones are made.
+                </p>
+                <div class="flex flex-wrap gap-2">
+                  <form
+                    method="POST"
+                    action="?/backupNew"
+                    use:enhance={act((data) => ((codes = data["backupCodes"] as string[]), (replacing = false)))}
+                  >
+                    <Button type="submit" variant="destructive" disabled={busy}>Make new codes</Button>
+                  </form>
+                  <Button type="button" variant="outline" disabled={busy} onclick={() => (replacing = false)}
+                    >Keep my codes</Button
+                  >
+                </div>
+              </div>
+            {/if}
             <div class="flex flex-wrap gap-2">
-              <form
-                method="POST"
-                action="?/backupNew"
-                use:enhance={act((data) => (codes = data["backupCodes"] as string[]))}
-              >
-                <Button type="submit" variant="outline" disabled={busy}>New backup codes</Button>
-              </form>
+              {#if !replacing}
+                <Button type="button" variant="outline" disabled={busy} onclick={() => (replacing = true)}
+                  >New backup codes</Button
+                >
+              {/if}
               <form
                 method="POST"
                 action="?/authRemove"

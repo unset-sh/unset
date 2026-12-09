@@ -1,7 +1,22 @@
 // What the app shell (routes/(app)/+layout.svelte) offers, decided on the server by its layout load: the component only
-// draws the lists it is given. A visitor gets the menu, wordmark, search and Sign in; a member also gets Create,
-// Messages, Notifications and their account menu. Hiding an entry is presentation only: every route checks its own
-// policy. Features not built yet are drawn disabled, as "coming soon".
+// draws the lists it is given.
+//
+// A visitor gets the menu, the wordmark, search and Sign in; a member also gets Create, Messages, Notifications and
+// their account menu. Hiding an entry is only presentation: every route still checks its own
+// policy. When a real feature lands, its entry says what it needs and the layout load asks `may()` for it.
+//
+// Coming soon (show them inactive, and keep a note so they are not forgotten). Each is drawn
+// disabled: not a link, not focusable, its name read with "coming soon". What each needs when its feature lands:
+// - Search: the palette opens (shadcn's Command on Bits UI) with pages and commands
+//   (#lib/shell/commands.ts), and for a member people (Explore) and the web through SearXNG; searching posts needs a
+//   server route with its policy and honest results, then the palette lists them.
+// - New post, which waits for unset's other AT Protocol modules, and Ask a question, which waits for an AI agent that
+//   reads the docs (Create): a real flow or page each, with its route and policy; then its row becomes a link, with
+//   tests.
+// - Messages: with chat configured (CHAT_ORIGIN), the chat box (components/shell/chat-dock.svelte) from unset.cc,
+//   with its count, or a "!" until messages setup is ready; without script, a link to the chat page. Without chat,
+//   it says messages are not turned on.
+// - Notifications: the inbox at /notifications. The bell's count and rows come from the layout load.
 import type { IconName } from "@unset-sh/ui/components/icon/index.js";
 import type { StaticRoute } from "#lib/static-route.ts";
 
@@ -38,7 +53,8 @@ export const SHELL_TEXT = {
   more: "More on unset.sh",
   search: "Search unset.sh",
   results: "Search results",
-  searchSoon: "Search is coming soon. You will search unset.sh here.",
+  findPeopleField: "Find people by name or handle",
+  find: "Find",
   searchHelp: "Type to go to a page, run an action or find people. Searching posts is coming soon.",
   noMatch: "No page or command matches. Searching posts is coming soon.",
   people: "People",
@@ -69,6 +85,8 @@ export const SHELL_TEXT = {
   messagesSetup: "Messages, setup not finished",
   messagesBox: "Messages",
   messagesOpening: "Opening your messages…",
+  messagesSlow: "Messages are taking longer than usual to open.",
+  messagesRetry: "Try again",
   closeMessages: "Close Messages",
 } as const;
 
@@ -97,19 +115,22 @@ const PANELS: readonly Panel[] = [
     id: "messages-menu",
     label: "Messages",
     icon: "comment",
-    empty: "Messages are coming soon. Your conversations will appear here.",
+    empty: "Messages are not turned on here yet.",
     all: "Open inbox",
   },
   {
     id: "notifications-menu",
     label: "Notifications",
     icon: "notifications",
-    empty: "Notifications are coming soon. You will see them here.",
+    empty: "No notifications yet. Friend requests and account alerts show up here.",
     all: "View all notifications",
   },
 ];
 
-/** What the shell offers this caller: a member when the gate found a session, otherwise a visitor. With `chatOrigin`, a member's Messages is the chat on unset.cc. */
+/**
+ * What the shell offers this caller: a member when the gate found a session, otherwise a visitor. With `chatOrigin`
+ * (web's CHAT_ORIGIN), a member's Messages is the chat on unset.cc rather than a panel saying it is coming.
+ */
 export function shellFor(signedIn: boolean, chatOrigin?: string): Shell {
   if (!signedIn) return { signedIn, tabs: TABS, menu: VISITOR_MENU, create: [], panels: [], chat: null };
   const chat = chatOrigin ?? null;

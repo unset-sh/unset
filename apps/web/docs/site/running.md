@@ -294,6 +294,24 @@ sign-out and health are not gated. A member the server cannot judge (`unknown`: 
 to read the email, or a server that has not answered yet) is let through: the gate keeps out unconfirmed accounts,
 and backend still authorises every operation.
 
+### Chat door hop
+
+`GET /chat/sign-in?state=<door value>[&dock][&step-up][&reset|&force-reset]` is the unset.sh half of the chat door's
+sign-in. The door on unset.cc set `state` in this browser. For the signed-in member the API signs a 60-second ticket
+bound to it, and the browser goes back to the door with the ticket in the fragment: `CHAT_ORIGIN/#ticket=...` for a
+tab, `CHAT_ORIGIN/?dock#ticket=...` for the shell's chat box. Only this redirect's `Location` carries the ticket: no
+page, script or log line holds it, and a fragment never reaches a server or a `Referer`. Every refusal goes to
+`/chat/confirm`, which says what to do next and can be shown inside the box's frame.
+
+- `step-up`: the member chose their recovery key over their chat passkey, so the API asks for the unset.sh passkey
+  step-up as it does without one.
+- `reset` (with `step-up`): the chat page's "Start setup again". It needs a second ticket for the same value
+  (`reset=...` in the fragment beside the first) to reset the member's chat signing identity. The API signs it only
+  after a confirmation made for this value on `/chat/confirm`.
+- `force-reset` (with `step-up`, never with `reset`): "Lost your passkey and recovery key?". Its second ticket
+  (`force-reset=...`) is the API's erase-key ticket, which gives the member a new chat key whatever vault they have;
+  the old one is kept for an old recovery key. Gated the same way.
+
 ## The image
 
 `Dockerfile` builds the image that deployment runs: `vite build` in a build stage, then a distroless Bun 1.4.5 stage

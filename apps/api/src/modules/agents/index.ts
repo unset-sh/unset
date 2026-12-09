@@ -1,8 +1,5 @@
 // Agents: the OAuth authorization server's public paths, the MCP endpoint, and the consent a member gives an agent.
-// Web forwards the public paths from its own origin, where agents find them; each is named here, and no other path of
-// the authorization server answers. They are public, since an agent has no session: the server checks its own tokens
-// and signatures, and the MCP endpoint answers only a verified access token. Allowing an agent changes what it may
-// read of the member's, so describing and answering a request need `manage_security` on the caller's own account.
+// The public paths need no session (the server checks its own tokens); consent routes need `manage_security`.
 import { Elysia } from "elysia";
 import type { Authorizer } from "../../domains/authz/index.ts";
 import { authz } from "../../server/authz.ts";
