@@ -74,9 +74,12 @@ export function internalPolicy(name: string, origins: readonly string[], request
   return { name, kind: "internal", origins: [...origins], requestBytes };
 }
 
+/** The in-stack PLC directory's one origin, which `localPlc` reaches and PLC_URL may name in plain http. */
+export const LOCAL_PLC_ORIGIN = "http://plc:2582";
+
 /**
- * The local stack's own PLC directory: one exact origin, plain http inside the stack, private or loopback answers
- * (the internal kind). It matches the URL the local preflight requires, and a change to one changes the other.
- * net-guard stays env-blind: the policy is inert until a composition root selects it, only under UNSET_ENV=local.
+ * The stack's own PLC directory: one exact origin, plain http inside the stack, private or loopback answers (the
+ * internal kind). net-guard stays env-blind: the identity network and libraryFetch select it only when PLC_URL is
+ * exactly this origin, as staging's test PLC is.
  */
-export const localPlc: Policy = internalPolicy("plc", ["http://plc:2582"]);
+export const localPlc: Policy = internalPolicy("plc", [LOCAL_PLC_ORIGIN]);
