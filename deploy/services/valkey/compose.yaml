@@ -7,9 +7,11 @@
 #   write fails rather than a queued event silently going.
 #
 # Secrets: Valkey has no *_FILE setting for its password, but valkey-server takes a config file as its first
-# argument (https://valkey.io/topics/valkey.conf/). The environment mounts one as a secret, holding `requirepass` and
-# the memory cap, so the password is never in a command line or an environment variable. Both instances read it; the
-# arguments after it override its persistence and eviction lines.
+# argument (https://valkey.io/topics/valkey.conf/). The environment mounts one per instance as a secret, so a password
+# is never in a command line or an environment variable; the arguments after it override its persistence and eviction
+# lines. The cache's holds `requirepass` and the memory cap. The queue's holds the memory cap and ACL users
+# (https://valkey.io/topics/acl/): the default user off, and one user per service with its own password, so the
+# cache password opens nothing here and the plugin worker's opens only `plugin-*` keys.
 services:
   valkey:
     image: valkey/valkey:9.0.8@sha256:80def298b278d20a574e6b68d34e244c785f4600c7902fccd5f22c55743d5420
@@ -38,7 +40,7 @@ services:
     extends: { service: valkey }
     command:
       - valkey-server
-      - /run/secrets/valkey_config
+      - /run/secrets/valkey_queue_config
       - --save
       - ""
       - --appendonly
@@ -49,6 +51,7 @@ services:
       - noeviction
       - --dir
       - /data
+    secrets: !override [valkey_queue_config]
     volumes: [valkey-queue-data:/data]
 
 networks:
