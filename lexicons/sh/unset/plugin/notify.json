@@ -1,7 +1,7 @@
 {
   "lexicon": 1,
   "id": "sh.unset.plugin.notify",
-  "description": "A Core operation for plugins: send the member a notification from the plugin. It appears in their inbox under the plugin's title, with the text given.",
+  "description": "A Core operation for plugins: send the member a notification from the plugin. It appears in their inbox under the plugin's title, with the text given, and opens the plugin's page.",
   "defs": {
     "main": {
       "type": "procedure",
@@ -16,12 +16,31 @@
               "maxLength": 1400,
               "maxGraphemes": 140,
               "description": "Plain text, one line."
+            },
+            "topic": {
+              "type": "string",
+              "maxLength": 200,
+              "maxGraphemes": 20,
+              "description": "What the notice is about, shown after the plugin's title, such as 'Reminders'. Plain text, one line."
+            },
+            "href": {
+              "type": "string",
+              "maxLength": 200,
+              "description": "A place in the plugin's page to open: the page is loaded with it as its location hash. 1 to 200 of A-Z, a-z, 0-9 and -._~/?=&%."
+            },
+            "dedupeKey": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "A notice sent with the same key replaces the member's earlier one from this plugin, which moves to the top as unseen. 1 to 64 of A-Z, a-z, 0-9 and -._:."
             }
           }
         }
       },
       "errors": [
-        { "name": "RateLimited", "description": "The plugin sent this member too many notifications recently." }
+        {
+          "name": "RateLimited",
+          "description": "The plugin sent this member too many notifications recently."
+        }
       ]
     }
   }

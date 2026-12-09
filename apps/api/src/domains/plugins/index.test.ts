@@ -7,6 +7,7 @@ import {
   createPlugins,
   MAX_RUNS_PER_MEMBER,
   type InstallationState,
+  type PluginNotice,
   type PluginPorts,
   RUN_GRACE_MS,
   type RunOutcome,
@@ -351,7 +352,7 @@ describe("notify", () => {
   const notes = { name: "notes", title: "Notes", operations: ["sh.unset.plugin.notify"] } as unknown as Manifest;
   const setup = (answer: () => Promise<"sent" | "rate_limited" | "no_inbox">, fga = "allow") => {
     const runs: { token: string; end: () => void }[] = [];
-    const sent: [Did, string, string][] = [];
+    const sent: [Did, string, PluginNotice][] = [];
     const plugins = createPlugins({
       catalog: { list: async () => [{ package: "p", manifest: notes, backend: "b", ui: "u" }] },
       packages: { file: async () => "export default () => null;" },
@@ -371,7 +372,7 @@ describe("notify", () => {
       authorizer: { may: async () => fga as "allow", ready: async () => true },
       core: {
         readProfile: async () => null,
-        notify: async (member, title, text) => (sent.push([member, title, text]), answer()),
+        notify: async (member, plugin, notice) => (sent.push([member, plugin.name, notice]), answer()),
       },
     });
     return { plugins, runs, sent };
@@ -387,10 +388,22 @@ describe("notify", () => {
     return result;
   };
 
-  test("sends the text to the member it runs for, under the plugin's title", async () => {
+  test("sends the notice to the member it runs for, from the plugin", async () => {
     const s = setup(async () => "sent");
     expect(await call(s, { text: "3 new posts" })).toEqual({ ok: true, value: undefined });
-    expect(s.sent).toEqual([[ALICE, "Notes", "3 new posts"]]);
+    const notice = { text: "Due today", topic: "Reminders", href: "list/7?tab=due", dedupeKey: "due:7" };
+    expect(await call(s, notice)).toEqual({ ok: true, value: undefined });
+    expect(s.sent).toEqual([
+      [ALICE, "notes", { text: "3 new posts" }],
+      [ALICE, "notes", notice],
+    ]);
+  });
+
+  test("refuses a place or key outside their shapes", async () => {
+    const s = setup(async () => "sent");
+    for (const bad of [{ href: "<script>" }, { href: "" }, { dedupeKey: "a b" }, { topic: "a\nb" }])
+      expect(await call(s, { text: "x", ...bad })).toEqual({ ok: false, error: "invalid" });
+    expect(s.sent).toEqual([]);
   });
 
   test("answers rate_limited, not_found, invalid, denied and unavailable as Core does", async () => {

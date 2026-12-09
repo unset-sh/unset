@@ -1,7 +1,15 @@
 import { describe, expect, test } from "vitest";
 import { agoText, isSecurity, pointsAtRequest, viewOf } from "./view.ts";
 
-const entry = { id: "e1", reason: "sign_in", text: null, sentAt: "2026-12-02T23:00:00.000Z", seen: false };
+const entry = {
+  id: "e1",
+  reason: "sign_in",
+  text: null,
+  plugin: null,
+  place: null,
+  sentAt: "2026-12-02T23:00:00.000Z",
+  seen: false,
+};
 
 describe("notification view", () => {
   test("a sign-in names the browser it came from when the API says", () => {
@@ -18,6 +26,13 @@ describe("notification view", () => {
     const follow = { ...entry, reason: "new_follower" };
     expect(viewOf({ ...follow, topic: "ana.bsky.social" })?.body).toContain("ana.bsky.social followed you");
     expect(viewOf({ ...follow, topic: null })?.body).toContain("Someone followed you");
+  });
+
+  test("a plugin's notice that names its plugin opens the plugin's page, at the place it named", () => {
+    const notice = { ...entry, reason: "plugin", topic: "Notes", text: "1 due" };
+    expect(viewOf({ ...notice, plugin: "notes", place: "list/7" })?.plugin).toEqual({ name: "notes", at: "list/7" });
+    expect(viewOf({ ...notice, plugin: "notes" })?.plugin).toEqual({ name: "notes" });
+    expect(viewOf(notice)?.plugin).toBeUndefined();
   });
 
   test("an unknown reason is left out", () => {

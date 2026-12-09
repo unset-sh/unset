@@ -30,7 +30,7 @@ Read the limits at the end first: plugins are early, and only the operator of an
 ```
 
 `packages/plugin-contract/manifest.ts` (`parseManifest`) is the rule. `name` is `[a-z][a-z0-9-]{1,39}`; `version` is
-exactly `MAJOR.MINOR.PATCH`; `author` is a DID; `core` is a semver range that must take in `CORE_VERSION` (2.0.0);
+exactly `MAJOR.MINOR.PATCH`; `author` is a DID; `core` is a semver range that must take in `CORE_VERSION` (2.1.0);
 `title` and `description` are plain text with no control characters; `backend` ends in `.js` and `ui` in `.html`, each a
 lowercase path of `[a-z0-9-]` segments (no underscores). Fields it does not know are dropped without a warning. A refusal
 names only the first bad field.
@@ -81,6 +81,21 @@ time in storage, read both on each run and write the time back after notifying. 
 storage, sends a notice on request and stores the time of each hourly run.
 Core runs a plugin at most once an hour, so "every N hours" means keeping your own last-run time.
 
+A notice may say more than its text (Core 2.1.0, so ask for `"core": "^2.1.0"`):
+
+```ts
+await core.call("sh.unset.plugin.notify", {
+  text: "2 reminders are due",
+  topic: "Reminders", // shown after your title: "Daily quote · Reminders"
+  href: "due?list=7", // the member's inbox opens your page, and your page opens with this as its location hash
+  dedupeKey: "due", // replaces your earlier notice with this key, which moves to the top as unseen
+});
+```
+
+`href` is 1 to 200 of `A-Za-z0-9-._~/?=&%`, `dedupeKey` 1 to 64 of `A-Za-z0-9-._:`; anything else answers `invalid`. Every
+notice opens your page; read `location.hash` in `ui.html` to go to the place. Replacing a notice still counts toward
+the hourly limit, which is per plugin whatever the topic.
+
 Bundle it with `bun build backend.ts --format=esm --outfile=backend.js`. One file, default export, no `node:` imports.
 
 ## The page
@@ -121,8 +136,7 @@ Every `invoke` is a full backend run (see limits). The page has no shared stylin
 - **Run limits** (`LIMITS` in `packages/plugin-contract/operations.ts`, and `apps/plugin-runner/src/workerd.ts` for the answer size): 10 s per run, 50 Core
   calls per run, 2 concurrent runs per member, 256 KiB stored per member per plugin, 10 notices per plugin per member
   per hour, an answer of at most 1 MiB, page input of at most 16 KiB. Notify text is 140 graphemes, meant as one line.
-- **A notice cannot be updated or withdrawn.** It links to Settings > Plugins, not to your page, and the plugin cannot see
-  whether it was read.
+- **A notice cannot be withdrawn**, only replaced through its `dedupeKey`, and the plugin cannot see whether it was read.
 - **No settings in the manifest.** Options are your own form in `ui.html` plus storage; Core does not show or edit them.
 - **Only one event, no network, no member content.** The only event is hourly. The isolate has no outbound network. The
   only member data a plugin can read is a profile, through `profile.read`.

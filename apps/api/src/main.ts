@@ -876,12 +876,12 @@ const plugins =
               ...(handle === "handle.invalid" ? {} : { handle }),
             };
           },
-          // Under the plugin's title, limited to NOTICES_PER_HOUR. With Valkey the notices sent are counted, so clearing
-          // the inbox does not reset the count; without it the inbox's own entries are.
-          notify: async (member, title, text) => {
+          // Under the plugin's title, limited to NOTICES_PER_HOUR from the plugin. With Valkey the notices sent are
+          // counted, so clearing the inbox does not reset the count; without it the inbox's own entries are.
+          notify: async (member, plugin, notice) => {
             const userId = await memberUser(member);
             if (userId === null) return "no_inbox";
-            let topic = title;
+            let topic = notice.topic === undefined ? plugin.title : `${plugin.title} · ${notice.topic}`;
             while (topic.length > 64) topic = `${[...topic].slice(0, -2).join("")}…`;
             let inserted = false;
             const sent = await notify(
@@ -889,13 +889,21 @@ const plugins =
                 insert: async (notification) => {
                   if (noticeLimit === undefined) {
                     inserted = await notificationStore.insertUnder(userId, notification, NOTICES_PER_HOUR, 1);
-                  } else if (await noticeLimit(member, title)) {
+                  } else if (await noticeLimit(member, plugin.name)) {
                     await notificationStore.insert(userId, notification, undefined);
                     inserted = true;
                   }
                 },
               },
-              { reason: "plugin", topic, text },
+              {
+                reason: "plugin",
+                topic,
+                text: notice.text,
+                plugin: plugin.name,
+                ...(notice.href === undefined ? {} : { place: notice.href }),
+                // Keys are the plugin's own: another plugin's same key names another entry.
+                ...(notice.dedupeKey === undefined ? {} : { dedupeKey: `plugin/${plugin.name}/${notice.dedupeKey}` }),
+              },
             );
             if (!sent.ok) throw new Error("plugin notice refused");
             return inserted ? "sent" : "rate_limited";

@@ -20,6 +20,8 @@ const bodyOf = (entry: {
   readonly reason: string;
   readonly topic: string | null;
   readonly text: string | null;
+  readonly plugin: string | null;
+  readonly place: string | null;
   readonly sentAt: Date;
   readonly seen: boolean;
 }) => ({
@@ -27,6 +29,8 @@ const bodyOf = (entry: {
   reason: entry.reason,
   topic: entry.topic,
   text: entry.text,
+  plugin: entry.plugin,
+  place: entry.place,
   sentAt: entry.sentAt.toISOString(),
   seen: entry.seen,
 });
