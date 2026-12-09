@@ -408,6 +408,43 @@ describe("picture uploads", () => {
   });
 });
 
+describe("agents' protocol calls", () => {
+  test("a token request with no origin passes sveltekit's check and reaches backend", async () => {
+    const answer = await call("/api/auth/oauth2/token", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", cookie: "__Host-sid=x" },
+      body: "grant_type=authorization_code",
+    });
+    // Nothing listens at BACKEND_URL, so reaching it is unavailable rather than SvelteKit's 403.
+    expect(answer.status).toBe(503);
+    expect(answer.body).toBe("service.unavailable\n");
+  });
+
+  test("the mcp endpoint answers only post", async () => {
+    const answer = await call("/mcp");
+    expect(answer.status).toBe(405);
+    expect(answer.headers.allow).toBe("POST");
+  });
+
+  test("a body over the cap is refused before backend", async () => {
+    const answer = await call("/mcp", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "x".repeat(70 * 1024),
+    });
+    expect(answer.status).toBe(413);
+  });
+
+  test("a form post elsewhere with no origin is still refused", async () => {
+    const answer = await call("/api/auth/oauth2/consent", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: "accept=true",
+    });
+    expect(answer.status).toBe(403);
+  });
+});
+
 describe("limits", () => {
   test("a_client_address_over_its_limit_gets_429", async () => {
     // The default page policy holds 60 and refills 5 a second (http/limits/policies.ts), so the first 60 always pass.

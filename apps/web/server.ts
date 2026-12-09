@@ -5,10 +5,13 @@
 // src/runtime/server/respond.js), so what every response needs lives here, whatever produced it: the host check, the
 // security headers and the one log line. Headers are set before the handler; a header the app sets itself (a page's
 // CSP) replaces ours, because Node merges setHeader values into writeHead and the later write wins. We own listen and
-// the drain (src/lib/server/http/shutdown.ts). Settings load first and exit 78 when invalid.
+// the drain (src/lib/server/http/shutdown.ts). Settings load first and exit 78 when invalid. Agents' protocol calls
+// skip SvelteKit (src/lib/server/agents/lane.ts).
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { once } from "node:events";
+import { AGENT_MAX_BODY, AGENT_PATHS, type AgentLane } from "./src/lib/server/agents/paths.ts";
 import { BODY_CAP } from "./src/lib/server/http/body-cap.ts";
 import { bootOrExit, exitOnConfigError } from "@unset-sh/server-kit";
 import { schema } from "./src/lib/server/config/web.ts";
@@ -103,6 +106,7 @@ const { handler } = await import("#kit/handler").catch((error: unknown): never =
 // Read only these build-time IDs before listening; raw request paths never enter the trusted set.
 const { manifest } = await import("#kit/manifest");
 for (const route of manifest?.routes ?? []) routeIds.add(route.id);
+for (const path of AGENT_PATHS.keys()) routeIds.add(path);
 note.stylesheet = await buildStylesheet();
 
 /**
@@ -178,6 +182,43 @@ function keepStoredCsp(res: ServerResponse, request: RequestNote): void {
   }) as ServerResponse["writeHead"];
 }
 
+/**
+ * An agent's protocol call (src/lib/server/agents/lane.ts), outside SvelteKit: the body is read up to AGENT_MAX_BODY,
+ * and the answer streams back, as an MCP answer may be an event stream.
+ */
+async function agentCall(req: IncomingMessage, res: ServerResponse, lane: AgentLane): Promise<void> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req as AsyncIterable<Buffer>) {
+    size += chunk.length;
+    if (size > AGENT_MAX_BODY) {
+      res
+        .writeHead(413, { "content-type": "text/plain; charset=utf-8", connection: "close" })
+        .end("http.payload_too_large\n");
+      return;
+    }
+    chunks.push(chunk);
+  }
+  const headers = new Headers();
+  for (const [name, value] of Object.entries(req.headers)) {
+    for (const one of Array.isArray(value) ? value : value === undefined ? [] : [value]) headers.append(name, one);
+  }
+  const method = req.method ?? "GET";
+  const body = method === "GET" || method === "HEAD" ? undefined : Buffer.concat(chunks);
+  const answer = await lane(
+    new Request(new URL(req.url ?? "/", config.PUBLIC_ORIGIN), { method, headers, ...(body ? { body } : {}) }),
+    req.socket.remoteAddress,
+  );
+  res.writeHead(answer.status, Object.fromEntries(answer.headers));
+  const reader = answer.body?.getReader();
+  res.once("close", () => void reader?.cancel().catch(() => undefined));
+  for (let part = await reader?.read(); part !== undefined && !part.done; part = await reader?.read()) {
+    if (!res.write(part.value)) await Promise.race([once(res, "drain"), once(res, "close")]);
+    if (res.destroyed) return;
+  }
+  res.end();
+}
+
 let inFlight = 0;
 
 function serve(req: IncomingMessage, res: ServerResponse): void {
@@ -220,6 +261,18 @@ function serve(req: IncomingMessage, res: ServerResponse): void {
       res.writeHead(307, { location: alias }).end();
       return;
     }
+  }
+  const lane = note.agentLane;
+  if (lane !== undefined && AGENT_PATHS.has(pathOf(req))) {
+    request.route = pathOf(req);
+    note.requests.run(request, () =>
+      agentCall(req, res, lane).catch((error: unknown) => {
+        log.logError(error);
+        if (!res.headersSent) res.writeHead(500, { "content-type": "text/plain; charset=utf-8" });
+        res.end();
+      }),
+    );
+    return;
   }
   note.requests.run(request, () => handler(req, res, () => res.writeHead(404).end("http.not_found\n")));
 }

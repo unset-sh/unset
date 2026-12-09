@@ -4,6 +4,7 @@
 import { building } from "$app/env";
 import { bootOrExit } from "@unset-sh/server-kit";
 import { schema, type WebConfig } from "./config/web.ts";
+import type { AgentLane } from "./agents/paths.ts";
 import { publishedNote, type RequestNote, type Shutdown } from "./note.ts";
 
 const note = publishedNote();
@@ -17,3 +18,7 @@ export const sharedBuckets = note?.sharedBuckets;
 /** The build's stylesheet path for the gate's refusal page (server.ts sets it once it has loaded the build, so it is
  * read here per call); none under `vite dev`. */
 export const stylesheet = (): string | undefined => note?.stylesheet;
+/** Hands server.ts the agents' lane; under `vite dev` there is no server.ts, and agents cannot connect. */
+export const publishAgentLane = (lane: AgentLane): void => {
+  if (note) note.agentLane = lane;
+};

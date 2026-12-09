@@ -128,6 +128,9 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "plugins.not_requested": "That plugin did not ask for that permission.",
   "plugins.forbidden": "You can't change plugins from this session.",
   "plugins.unavailable": "Plugins can't be reached right now. Try again.",
+  "agents.expired": "This request has expired or was already answered. Start connecting again from the app.",
+  "agents.forbidden": "You can't connect apps from this session.",
+  "agents.unavailable": "Connecting apps isn't available right now. Try again.",
   "plugins.not_removed":
     "The plugin's permissions are off, but what it stored for you couldn't be deleted yet, so it is still listed. Remove it again to finish.",
   "plugins.sign_in_again":

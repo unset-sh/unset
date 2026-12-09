@@ -138,6 +138,9 @@ export const ERROR_CODES = {
   "plugins.not_requested": { status: 400, public: true },
   "plugins.forbidden": { status: 403, public: true },
   "plugins.unavailable": { status: 503, public: true },
+  "agents.expired": { status: 400, public: true },
+  "agents.forbidden": { status: 403, public: true },
+  "agents.unavailable": { status: 503, public: true },
   "plugins.not_removed": { status: 503, public: true },
   "plugins.sign_in_again": { status: 403, public: true },
   // Deleting the unset.sh account (Settings › Account).
