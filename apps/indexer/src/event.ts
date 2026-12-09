@@ -1,4 +1,4 @@
-// One message from Tap's channel (indigo cmd/tap): a record write or an account's identity, numbered so it can be
+// One message from Tap's channel: a record write or an account's identity, numbered so it can be
 // acknowledged. Tap checked the repo's signatures and structure; this checks the shape before anything reaches the
 // index, so a message the index cannot hold is refused, never half written.
 export type TapEvent =

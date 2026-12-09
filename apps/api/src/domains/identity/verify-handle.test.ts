@@ -25,8 +25,8 @@ const records = (...values: string[]): TxtOutcome => ({ kind: "records", records
 const NO_RECORD: TxtOutcome = { kind: "no_record" };
 
 /**
- * A stand-in network (PLC, DNS and handle domains are unmanaged dependencies, TE-1). Each answer can be changed
- * between calls; every request is recorded. The DID resolver and handle resolution are the real domain code.
+ * A stand-in network (PLC, DNS and handle domains). Each answer can change between calls and every request is recorded;
+ * the DID resolver and handle resolution are the real code.
  */
 function world() {
   const answers = {
@@ -121,8 +121,8 @@ describe("verifyHandle", () => {
   });
 
   test("first_valid_aka_is_the_claim_even_on_a_disallowed_tld", async () => {
-    // atproto.com/specs/did: "The first syntactically valid handle found in the ordered list is treated as the claimed
-    // handle ... Any other handle URIs should be ignored." A disallowed TLD fails that claim; it never moves to the next.
+    // The first syntactically valid handle is the claim (atproto.com/specs/did); a disallowed TLD fails that claim and
+    // never moves on.
     const w = world();
     w.answers.plc = json(doc(A, ["at://alice.local", "at://alice.example.com"]));
     w.answers.txt["_atproto.alice.example.com"] = records(`did=${A}`);
@@ -228,8 +228,7 @@ describe("verifyHandle", () => {
     expect(w.calls.txt).toEqual(["_atproto.alice.example.com", "_atproto.bob.example.com"]);
   });
 
-  // The shell names the member on every page from what an earlier check left, never by checking again (staging
-  // walkthrough 2026-11-19): a page must not wait on the network for the account button.
+  // The shell names the member on every page from what an earlier check left, never by checking again.
   test("verified_handle_reads_only_the_cache", async () => {
     const w = world();
     w.answers.txt["_atproto.alice.example.com"] = records(`did=${A}`);
@@ -318,9 +317,8 @@ describe("verifyHandle", () => {
 });
 
 /**
- * A verifier whose TXT answers wait until the test releases them, so checks overlap. PLC answers with a
- * document for whichever DID was asked, claiming alice.example.com: at once, or when released if `holdPlc` is set. The
- * resolver keeps no cache, so only the verifier's sharing is counted.
+ * A verifier whose TXT answers wait until released, so checks overlap. PLC answers for any DID, claiming
+ * alice.example.com, at once or on release with `holdPlc`. The resolver keeps no cache.
  */
 function heldVerifier(cacheMax = 10, holdPlc = false) {
   const held: ((outcome: TxtOutcome) => void)[] = [];

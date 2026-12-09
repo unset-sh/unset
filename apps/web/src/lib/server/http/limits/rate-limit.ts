@@ -30,12 +30,7 @@ const strict = (capacity: number) => Math.max(1, Math.floor(capacity / 10));
 export const pseudonymOf = (salt: Uint8Array, text: string): string =>
   createHmac("sha256", salt).update(text).digest("base64url").slice(0, 22);
 
-/**
- * The bucket for a server-checked client key. A missing key is one shared bucket of the entry's own size, so a caller
- * that omits or forges the cookie never receives a fresh full bucket per request. The web gate does not send such a
- * sign-in request here: it refuses it first (hooks.server.ts), so this bucket is a backstop, never a budget that
- * cookieless callers can spend for everyone else.
- */
+/** The bucket for a server-checked client key. A missing key shares one bucket, so a forged cookie never gets a fresh one. */
 function clientBucket(
   prefix: string,
   entry: PolicyEntry,
@@ -60,10 +55,7 @@ function ipBucket(
   return { key: `${prefix}ip:${pseudonym(subject.ip.rateKey())}`, capacity: entry.capacity };
 }
 
-/**
- * Step 1: the bucket key and capacity for one entry, or none when the entry's scope is not this subject's. Shared with
- * the store that holds buckets for every copy of web (shared-limit.ts), so both name a bucket the same way.
- */
+/** Step 1: the bucket key and capacity for one entry, or none when its scope is not this subject's; shared with shared-limit.ts. */
 export function bucketKey(
   prefix: string,
   entry: PolicyEntry,
@@ -151,10 +143,7 @@ export function createRateLimiter(table: PolicyTable, options: RateLimiterOption
         return { ok: false, retryAfterS: 1 }; // fail closed (OWASP A10)
       }
     },
-    /**
-     * Steps 5–6, run every 10 s: drop a bucket only once refill alone has filled it and it has been idle 60 s, so a
-     * pause never resets a longer window; every 24 h, replace the salt and clear the map.
-     */
+    /** Steps 5–6, every 10 s: drop a bucket once it is full and idle 60 s; every 24 h replace the salt and clear the map. */
     sweep(): void {
       const at = now();
       if (at - saltAt >= SALT_TTL_MS) {

@@ -23,8 +23,8 @@ export type RecordStore<R, E extends string> = {
     did: Did,
   ): Promise<{ readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly failure: StoreFailure }>;
   /**
-   * Reads the record, builds the new one from it and writes it back only if it has not changed since the read
-   * (compare-and-swap at the PDS).
+   * Reads the record, builds the new one from it and writes it back only if it has not changed since (compare-and-swap
+   * at the PDS).
    */
   save(
     did: Did,

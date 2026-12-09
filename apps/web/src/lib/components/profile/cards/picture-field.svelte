@@ -1,13 +1,8 @@
 <!--
-  A picture in an item's form (a project's picture, an article's cover): what it holds now, as two lines (its name or
-  description, then its size and whether it is saved), with an icon-only Remove, in brand's data-picture-now row; a file
-  field that adds a new one (whose description starts empty, as the old text described another picture); and its
-  description. Choosing a file sends it at once (ItemEditor `upload`); while it goes the field says so, and once added
-  the picture is a draft the form's Done keeps (content.ts DraftImage) and the next save publishes. The page cannot draw
-  a draft (its CSP allows no blob: image), so a draft shows its file's name and size, and a picture already saved is
-  drawn in its tile (picture-placeholder.svelte) and named by its description. Why a file was not added shows under the
-  field. The description is held as typed; the form trims it on Done (content.ts withAlt). Under it, the crop this use
-  shows (crop-field.svelte), when the picture can be drawn: a draft added on this page, or a saved library image.
+  A picture in an item's form (a project's picture, an article's cover): what it holds now, an icon-only Remove, a file
+  field that adds a new one, and its description. Choosing a file sends it at once (ItemEditor `upload`) and it becomes a
+  draft that Done keeps (content.ts DraftImage) and the next save publishes. A draft shows its file's name and size, since
+  the CSP allows no blob: image. Under it, the crop this use shows (crop-field.svelte).
 -->
 <script lang="ts">
   import IconButton from "#lib/components/icon-button.svelte";
@@ -78,11 +73,7 @@
     return [use.alt.trim() === "" ? "No description" : use.alt, "Saved"];
   });
 
-  /**
-   * The file field's value, bound through the gallery's Input (which binds its own `value`): emptied once a file is
-   * taken, so choosing the same file again (a retry) is a change too. Set on the element directly, the Input's binding
-   * would write the old name back, which a file field refuses.
-   */
+  /** The file field's value, emptied once a file is taken so choosing the same file again is a change. Set on the element directly, as the Input's binding would write the old name back. */
   let picked = $state("");
 
   /** Takes the chosen file and empties the field. */

@@ -1,15 +1,6 @@
-// A browser's chat sign-in and Log out on unset.cc (Undefined6799/unset ADRs 0093 decision 4 and 0095 decisions 4 and
-// 5). Redeem checks, in order: the ticket's signature, audience and time (the API's key), that this browser holds the
-// hop's one-time value the ticket names, and that its jti is new, which the door records before anything else
-// happens. Then the homeserver signs this browser's device in for the member the ticket names: the door forwards the
-// ticket itself inside its own envelope, and Synapse's ticket login (apps/chat-server-policy) checks both and burns the
-// ticket again, so the door cannot name the member. The same device when the browser already holds one for them, so
-// its keys and the browser's store still open after a session ended; else a new device and lock key the door draws.
-// Log out has the API end the device first (only the API's ticket can sign in to end it) and forgets the row, its lock
-// key with it, only then, so a failure leaves the row for another try. The door holds a token only within the call
-// that minted it. A ticket whose gate is `door` also needs an assertion of one of the member's unset.cc chat passkeys
-// (domain/passkey.ts) before its jti is burnt: that assertion is then the sign-in's gate, in place of the unset.sh
-// step-up the API skipped. Every sign-in draws the challenge the browser may add a passkey with.
+// A browser's chat sign-in and Log out. Redeem checks the ticket, the hop's one-time value and a fresh jti, then has
+// Synapse sign the device in with the ticket itself; a `door`-gated ticket also needs a chat passkey assertion.
+// See docs/design.md.
 import type { AuthenticationResponseJSON } from "@simplewebauthn/server";
 import { timingSafeEqual } from "node:crypto";
 import {
@@ -26,12 +17,7 @@ import { type PasskeyPorts, REGISTER_S, verifySignIn } from "./passkey.ts";
 
 const API_KID = "api";
 const DEVICE_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-/**
- * door.browser.session_id is now only renew's compare-and-set token: a sign-in moves the row only from the sign-in it
- * read. The column held MAS session ids, and its CHECK still wants their form (26 of Crockford's base 32), so the
- * token is drawn in it: 130 random bits, enough for a token that only has to differ. Dropping the form would be a
- * migration that changes nothing the door does.
- */
+/** door.browser.session_id's CHECK wants 26 characters of Crockford's base 32, so the renew token is drawn in that form. */
 const SIGN_IN_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
 /** One member signed in on one browser. `lockKey` is the 32 raw bytes; the store seals it. */
@@ -133,8 +119,7 @@ export async function redeem(
   // The gate. `passkey`: the API verified a fresh unset.sh passkey step-up. `door`: the API checked only the session,
   // and this member's chat passkey, verified here, is the gate. Either way the PRF output alone decrypts.
   let wrappedKey: Uint8Array | null = null;
-  // A browser this member signed in on before is its own device and redeems without one: only a new browser is asked
-  // for the passkey (Alex). Log out, unset.sh's sign-out and erasure remove the row, so after them it is asked again.
+  // A browser this member signed in on before redeems without a passkey; Log out, sign-out and erasure remove the row.
   const known =
     ticket.gate === "door" && assertion === null ? await ports.browsers.find(browserHash, ticket.did) : null;
   if (ticket.gate === "door" && known?.localpart !== ticket.localpart) {

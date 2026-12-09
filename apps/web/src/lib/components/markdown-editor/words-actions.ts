@@ -58,7 +58,7 @@ export function createWordsActions(crepe: Crepe, kit: Kit): WordsActions {
     const editor = view();
     const { selection } = editor.state;
     if (selection.empty) return false;
-    // The same serialising a copy key press runs (prosemirror-view 1.44.0 `serializeForClipboard`), so a paste
+    // The same serialising a copy key press runs (`serializeForClipboard`), so a paste
     // elsewhere in the editor behaves as a paste of copied words.
     const { dom, text } = editor.serializeForClipboard(selection.content());
     try {

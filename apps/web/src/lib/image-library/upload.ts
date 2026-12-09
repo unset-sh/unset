@@ -1,11 +1,7 @@
-// Adding a picture to the member's image library (sh.unset.embed.image), from a card or the avatar picker: the file
-// goes to web's own POST /me/images (routes/(app)/me/images), never to backend, which sends it on and answers the
-// draft a save then names (card-board/content.ts DraftImage). Every failure
-// is a catalog code: the route's own as plain text, or the gate's (a 413, a 429), which answer the same way, and a
-// visitor's request is redirected to sign in. The page shows no preview of the file: its CSP allows images from its
-// own origin only (vite.config.ts `img-src 'self'`), so a picture added stands in as its file name and size.
-// The file leaves the browser without its metadata (@unset-sh/picture-metadata: no GPS position, camera, date or
-// author, the pixels untouched) and under a neutral name, so neither the photo's details nor its file name are sent.
+// Adding a picture to the member's image library, from a card or the avatar picker: the file goes to web's own POST
+// /me/images, which sends it on and answers the draft a save then names. Every failure is a catalog code. The page shows
+// no preview (its CSP allows images from its own origin only), so a new picture stands in as its file name and size.
+// The file leaves the browser without its metadata (@unset-sh/picture-metadata) and under a neutral name.
 import { stripMetadata } from "@unset-sh/picture-metadata";
 import { type ErrorCode, isErrorCode, messageOf } from "#lib/errors/index.ts";
 import { MAX_PICTURE_BYTES } from "./picture-limit.ts";
@@ -13,10 +9,7 @@ import { MAX_PICTURE_BYTES } from "./picture-limit.ts";
 /** The formats backend converts (apps/image-worker src/convert.ts): JPEG, PNG, WebP and AVIF, a still picture each. */
 export const PICTURE_TYPES = "image/jpeg,image/png,image/webp,image/avif";
 
-/**
- * The file a draft was added from, and the stored file's pixel size (the draft answer's), which a crop is exact to.
- * The crop editor draws the file itself: the page's CSP allows no blob: image.
- */
+/** The file a draft was added from, and the stored file's pixel size, which a crop is exact to. The crop editor draws the file itself, as the CSP allows no blob: image. */
 export type UploadedFile = {
   readonly file: File;
   readonly name: string;
@@ -76,11 +69,7 @@ export async function uploadedOf(response: Response, file: File): Promise<Upload
   return refused(AS_PICTURE[code] ?? code);
 }
 
-/**
- * Sends `file` to `url` (web's POST /me/images) as the form's `picture`, stripped of its metadata. A file over the
- * limit, in another format or whose structure does not parse is refused here, before anything is sent; anything else
- * is backend's to judge.
- */
+/** Sends `file` to `url` (web's POST /me/images) as the form's `picture`, stripped of its metadata. A file over the limit, in another format or unparseable is refused here; anything else is backend's to judge. */
 export async function uploadPicture(file: File, url: string, send: typeof fetch = fetch): Promise<Uploaded> {
   if (file.size > MAX_PICTURE_BYTES) return refused("picture.too_large");
   const read = await file.arrayBuffer().catch(() => null);
@@ -93,10 +82,7 @@ export async function uploadPicture(file: File, url: string, send: typeof fetch 
   return response === null ? refused("picture.unavailable") : uploadedOf(response, file);
 }
 
-/**
- * A picture from the member's own pictures (/me/pictures): its stored WebP, which the crop editor draws as it draws an
- * added file, and the library image record a draft is made of instead of uploading it again.
- */
+/** A picture from the member's own pictures (/me/pictures): its stored WebP, which the crop editor draws, and the library image record a draft is made of. */
 export class LibraryFile extends File {
   constructor(
     bytes: Blob,
@@ -106,10 +92,7 @@ export class LibraryFile extends File {
   }
 }
 
-/**
- * A draft of `file`'s library record, from `url` (web's POST /me/pictures/library), answered as an upload's is: the
- * same file, not sent again, so a save reuses its record.
- */
+/** A draft of `file`'s library record, from `url` (web's POST /me/pictures/library), answered as an upload's is, so a save reuses its record. */
 export async function reusePicture(file: LibraryFile, url: string, send: typeof fetch = fetch): Promise<Uploaded> {
   const body = new FormData();
   body.append("rkey", file.record.rkey);

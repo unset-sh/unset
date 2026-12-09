@@ -1,0 +1,24 @@
+name: staging plc image
+
+# The did-method-plc server for staging's own PLC directory (deploy/environments/staging), built from a pinned upstream
+# commit. Staging pins its digest in compose.yaml like plugin-runner, so Deploy to Staging does not read this run.
+# Each image has its own run because tooling names the image artifact by run id.
+on:
+  push:
+    branches: [staging]
+
+permissions: {}
+
+jobs:
+  image:
+    uses: unset-sh/tooling/.github/workflows/image-staging.yml@b779ee50512ff9d93559a664b9d755116171d85c
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    with:
+      image-name: plc
+      context: .
+      dockerfile: deploy/services/plc/Dockerfile
+      platform: linux/amd64

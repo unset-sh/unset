@@ -17,10 +17,7 @@ type Base = Readonly<{ id: string; label: string; icon: IconName; keywords?: str
 export type GoTo = Base & Readonly<{ group: "goto"; route: StaticRoute }>;
 export type Action = Base &
   Readonly<{ group: "do"; action: "/logout" } | { group: "do"; action: "/settings/appearance"; theme: Theme }>;
-/**
- * An action the page that is open offers (the profile editor's "Add a card"), or a page only the shell can name (your
- * own page, Messages): it runs on that page, never posts.
- */
+/** An action the open page offers (the profile editor's "Add a card"), or a page only the shell can name (your own page, Messages): it runs on that page, never posts. */
 export type PageAction = Base & Readonly<{ group: "goto" | "do"; run: () => void }>;
 export type Command = GoTo | Action | PageAction;
 
@@ -105,11 +102,7 @@ export function commandsFor(signedIn: boolean): readonly Command[] {
   ];
 }
 
-/**
- * The palette's prefixes: ">" narrows a search to the actions, and "?" asks for this list. Pages are found by their
- * plain names: "/" navigation was removed (Alex, 2026-12-07). A search with no prefix also offers the web
- * (search-palette.svelte).
- */
+/** The palette's prefixes: ">" narrows a search to the actions, and "?" asks for this list. A search with no prefix also offers the web (search-palette.svelte). */
 export const PREFIXES = [{ key: ">", group: "do", help: "actions" }] as const;
 export const HELP_KEY = "?";
 
@@ -126,10 +119,7 @@ export function parseSearch(search: string): { group: Command["group"] | "help" 
 export const WEB_VALUE = "web:";
 /** The value prefix of a person the live search found; its name and handle are the keywords, so it ranks as a match. */
 export const PERSON_VALUE = `${WEB_VALUE}person:`;
-/**
- * Live people suggestions wait for this many characters, and for typing to pause (search-palette.svelte). They come
- * from Unset's own index; the web is searched only when the member picks "Search the web for …".
- */
+/** Live people suggestions wait for this many characters and for typing to pause. They come from Unset's own index; the web is searched only when the member picks "Search the web for …". */
 export const PEOPLE_MIN_CHARS = 3;
 export const PEOPLE_PAUSE_MS = 400;
 
@@ -139,10 +129,7 @@ export function webWords(search: string): string {
   return group === undefined ? words.trim() : "";
 }
 
-/**
- * The filter Bits UI's Command takes (bits-ui 2.20.6, CommandRootProps.filter): its own scoring of the words after any
- * prefix, and no match outside the prefix's group. The help prefix matches nothing, so the palette shows its help text.
- */
+/** The filter Bits UI's Command takes: its own scoring of the words after any prefix, and no match outside the prefix's group. The help prefix matches nothing. */
 export function filterFor(commands: readonly Command[]) {
   const groupOf = new Map(commands.map((command) => [command.label, command.group]));
   return (value: string, search: string, keywords?: string[]): number => {

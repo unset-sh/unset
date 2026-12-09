@@ -1,7 +1,6 @@
-// One wrapper for every call to a member's PDS. It restores the OAuth session,
-// classifies the failure, retries only an idempotent read, and never turns a nonce handshake or an outage into a
-// logout. @atproto/api 0.32.7 Agent is the XRPC client: its constructor takes a FetchHandlerObject, which is what
-// OAuthSession is (fetchHandler, @atproto/oauth-client 0.9.8 dist/oauth-session.js).
+// One wrapper for every call to a member's PDS. It restores the OAuth session, classifies the failure, retries only an
+// idempotent read, and never turns a nonce handshake or an outage into a logout. The XRPC Agent takes a
+// FetchHandlerObject, which is what OAuthSession is.
 import { Agent } from "@atproto/api";
 import type { Did } from "../../../domains/identity/index.ts";
 import type { Logger } from "../../../shared/log/index.ts";
@@ -23,15 +22,14 @@ export type PdsContext = {
   readonly memo: Map<string, unknown>;
   readonly deadline: AbortSignal;
   /**
-   * When `deadline` fires, on `performance.now()`'s clock: the route handler's own `deadlineAt` (shared/http
-   * routes.ts), passed through unchanged, so a retry can tell whether it still fits (README rule 8a). Monotonic:
-   * never a wall-clock time.
+   * When `deadline` fires, on `performance.now()`'s clock: the route handler's own `deadlineAt` (shared/http routes.ts),
+   * passed through unchanged, so a retry can tell whether it still fits. Monotonic, never a wall-clock time.
    */
   readonly deadlineAt: number;
   clearSession?: () => void;
 };
 
-/** What `OAuthSession.fetchHandler` is (@atproto/oauth-client 0.9.8). `Agent` takes this shape. */
+/** What `OAuthSession.fetchHandler` is. `Agent` takes this shape. */
 type SessionFetch = {
   fetchHandler(url: string, init: RequestInit): Promise<Response>;
 };

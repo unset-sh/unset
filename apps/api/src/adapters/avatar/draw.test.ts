@@ -7,7 +7,7 @@ import { drawAvatar } from "./draw.ts";
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
-/** Width and height from the PNG's IHDR chunk, which follows the signature (https://www.w3.org/TR/png-3/#11IHDR). */
+/** Width and height from the PNG's IHDR chunk, which follows the signature. */
 function size(png: Uint8Array): [number, number] {
   const view = new DataView(png.buffer, png.byteOffset, png.byteLength);
   return [view.getUint32(16), view.getUint32(20)];

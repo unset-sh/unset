@@ -1,7 +1,6 @@
-// The accounts contract (../accounts) over the server's internal API, through Eden Treaty on the type the server
-// generates from its routes (apps/api/internal/app.d.ts, exported as `@unset-sh/api/app`). Server-side only: the session token travels as a bearer header, never a
-// cookie, so backend's Origin rule for cookies does not apply. Backend's problem codes become catalog codes
-// here, and a backend that cannot be reached or answers out of contract is `service.unavailable`.
+// The accounts contract (../accounts) over the server's internal API, through Eden Treaty on `@unset-sh/api/app`.
+// Server-side only: the session token travels as a bearer header, never a cookie. Backend's problem codes become catalog
+// codes here, and an unreachable or out-of-contract backend is `service.unavailable`.
 import type { Accounts } from "../accounts/index.ts";
 import { createBookmarks } from "./bookmarks.ts";
 import { createAgents } from "./agents.ts";

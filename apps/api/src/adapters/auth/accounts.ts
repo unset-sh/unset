@@ -1,10 +1,8 @@
-// Deleting the caller's unset.sh account through Better Auth's own `deleteUser` (better-auth 1.7.25
-// dist/api/routes/update-user.mjs), whose `beforeDelete` runs the erasure (better-auth.ts). No Better Auth type
-// leaves this file.
-// The account route checks the member's fresh confirmation first (`PasskeysPort.gate`); that is the proof, in place of
-// Better Auth's one-day `freshAge`. So this calls `deleteUser` with a delete token, the plugin's own way past
-// `freshAge` (`deleteUserWithToken`: the verification row `delete-account-<token>` whose value is the user's id),
-// minted here for this one call and never sent anywhere.
+// Deleting the caller's unset.sh account through Better Auth's own `deleteUser`, whose `beforeDelete` runs the erasure
+// (better-auth.ts). No Better Auth type leaves this file. The account route checks the member's fresh confirmation
+// first (`PasskeysPort.gate`); that is the proof, in place of Better Auth's one-day `freshAge`. So this calls
+// `deleteUser` with a delete token, the plugin's own way past `freshAge` (the verification row
+// `delete-account-<token>` whose value is the user's id), minted here for this one call and never sent anywhere.
 import { randomBytes } from "node:crypto";
 import { APIError } from "better-auth/api";
 import { ErasureIncomplete } from "../../domains/account/erasure.ts";

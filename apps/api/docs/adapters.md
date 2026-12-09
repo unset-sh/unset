@@ -1,0 +1,72 @@
+---
+title: "How backend's adapters talk to the outside"
+description: "Design notes for the outbound egress guard, the OAuth sign-in lock, community founding and the chat homeserver client."
+weight: 30
+params:
+  doc_kind: explanation
+---
+
+The adapters in `src/adapters/` wrap every SDK and outside service. Each file keeps a short header saying what it is
+for; this page holds the longer explanations behind four of them.
+
+## Egress guard (`adapters/egress`)
+
+Every outbound request that a caller can influence names a policy. The guard resolves the host once, vets every
+answer against the policy (public or private addresses, never a reserved range), and connects to the vetted address
+itself. A check followed by a second resolution would lose to DNS rebinding, so the name is never resolved again.
+
+On Bun the connection is `fetch` to the vetted address, with the original name kept for `Host`, SNI and the
+certificate check. An undici `Agent` with a pinned lookup is not used: Bun replaces undici with a shim whose connect
+hooks do nothing, so a guard built on them would stop guarding without any error.
+
+Redirects are followed only when a GET asks for them, and each hop is vetted again as a new request. Time, raw bytes
+and decompressed bytes are all capped. Idempotent requests give each address but the last a short window to answer
+before trying the next; a POST keeps its whole deadline on one address, since a timeout does not prove the request was
+not applied.
+
+## Sign-in lock (`adapters/atproto/oauth/sign-in-lock.ts`)
+
+The OAuth library's `callback` revokes the account's stored token set and deletes it before it stores the new one.
+Every unset.sh session rides on its DID's token set and is deleted with it (migration 0006). Without a lock:
+
+- a sign-in on a second browser would delete the first browser's session and every other session of the account;
+- a last browser signing out at the same moment could count no sessions and then revoke the set the new sign-in had
+  just stored.
+
+So a sign-in (`during`) and a last-browser sign-out (`exclusive`) each hold the account's own OAuth lock, the one the
+library takes around every token read, from first use until the scope ends. Inside a scope, the library's lock calls
+for that account reuse what the scope holds, so one scope uses one lock and one lock-pool client however often the
+library asks (a second client from the same bounded pool could wait on itself). A delete inside a sign-in waits for the
+scope to end and is dropped when a store follows it, so the old set is replaced in place.
+
+## Founding a community (`adapters/atproto/group-host/provision.ts`)
+
+The group host starts groups only for its founders and takes unset's word for who one is: an admission unset signs with
+its `#atproto` key. For the signed-in member, unset:
+
+1. asks the member's PDS for service auth to the host, for `redeemAdmission` and for `provisionGroup`;
+2. redeems its admission for them (`org.atgrp.internal.redeemAdmission`; a founder already is answered the same);
+3. calls `org.atgrp.internal.provisionGroup`, open to anyone who asks to join, as an OAuth client: the member's service
+   auth names the founder, and the body carries unset's client assertion with a DPoP proof, as at the host's token
+   endpoint. The answer holds a token response for the new group, kept as the member's grant on it;
+4. ends the founder status the admission gave (`org.atgrp.internal.removeFounder`, by unset's own service auth, which
+   the host takes from its operators), whatever step 3 did. A member founds only through unset and its checks, never by
+   calling `createGroup` on the host directly. Their groups stay.
+
+The DPoP proof and client assertion come from the OAuth library's own `OAuthServerAgent`, extended only to post to the
+XRPC route and answer its nonce challenge. Its token set is checked as `exchangeCode` checks one: the group's DID must
+name this host as its authorization server.
+
+## Chat homeserver (`adapters/chat-server`)
+
+The API signs in to the homeserver with its own server ticket (kid `api`, audience `chat-server`, exactly `localpart`),
+which the policy module (`apps/chat-server-policy` `ticket_login.py`) trades at `/_synapse/client/unset/server-login`
+for an `m.login.token`. That sign-in passes no user-interactive auth, so this key cannot reset a member's cross-signing.
+
+Deleting an account is the one request behind that auth. It passes only with the separate erase key (kid `erase`), which
+the module accepts for `/account/deactivate` and, in its own ticket form, for listing and deleting the member's uploads
+(`media_delete.py`, `/_synapse/client/unset/media/delete`).
+
+Synapse is one fixed, configured origin on the internal network `chat`, reached through the egress guard. There is no
+admin API and no admin token: ending a device is a sign-in on it followed by `/logout`, and ending all of them is that
+for each device. Each token lives only for the call that uses it.

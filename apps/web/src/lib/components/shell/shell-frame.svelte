@@ -27,7 +27,7 @@
   <div class="flex min-h-svh flex-col">
     <TopBar {shell} {ownActor} {ownAvatar} {bell} {chatUnread} {chatSetup} />
     <TabRow tabs={shell.tabs} />
-    <main id="main" tabindex="-1" class="flex w-full flex-1 flex-col">
+    <main id="main" tabindex="-1" class={["flex w-full flex-1 flex-col", shell.signedIn && "max-sm:pb-20"]}>
       <div
         class={[
           "mx-auto w-full flex-1 px-4 py-8",

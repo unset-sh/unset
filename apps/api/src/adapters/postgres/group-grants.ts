@@ -1,5 +1,5 @@
-// unset's grants on communities, one per group and member (schema `group_grant`): the token sets @atproto/oauth-client
-// 0.9.8 keeps for a group session, sealed to their row as oauth-stores.ts seals a member's. `forMember` gives the
+// unset's grants on communities, one per group and member (schema `group_grant`): the token sets the OAuth library
+// keeps for a group session, sealed to their row as oauth-stores.ts seals a member's. `forMember` gives the
 // library the get/set/del store it wants (`SimpleStore` keyed by the token set's `sub`, here the group's DID), bound
 // to the member who approved, so two members' grants on one group never meet.
 import { and, eq, sql } from "drizzle-orm";

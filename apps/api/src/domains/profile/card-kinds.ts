@@ -1,8 +1,6 @@
-// What a reader is given for one sh.unset.card: its kind, its surface and its body, from a record the lexicon has
-// already validated. The kind is this app's name for the content's $type, so web never reads lexicon types. A value
-// the lexicon leaves open (knownValues) is passed on only when this version knows it; absent means the lexicon's
-// default. A link whose scheme is not http or https is dropped, as the lexicon tells readers to ignore it, so a
-// javascript: or data: address never reaches a page. A card with nothing to show is hidden, as sh.unset.card says.
+// What a reader is given for one sh.unset.card: kind, surface and body, from a record the lexicon already validated.
+// The kind is this app's name for the content's $type. A link whose scheme is not http or https is dropped, and a card
+// with nothing to show is hidden, as sh.unset.card says.
 import { sh } from "@unset-sh/lexicons";
 import { type ImageUse, imageUses, parseDocument } from "../image/document.ts";
 
@@ -10,9 +8,8 @@ import { type ImageUse, imageUses, parseDocument } from "../image/document.ts";
 export type KnownValues<T> = T extends string ? (string extends T ? never : T) : never;
 
 /**
- * The surfaces sh.unset.card `surface` knows. The generated code carries the lexicon's knownValues only as a type,
- * so each list here is checked against it: a value the lexicon does not know fails to compile. Absent, or a value
- * not here, is drawn filled.
+ * The surfaces sh.unset.card `surface` knows, checked against the generated knownValues type. Absent or unknown is
+ * drawn filled.
  */
 export const SURFACES = ["filled", "outlined", "plain"] as const satisfies readonly KnownValues<
   sh.unset.card.Main["surface"]
@@ -66,10 +63,7 @@ export type ProjectItem = {
   readonly image?: ImageUse;
 };
 
-/**
- * A card's body by kind. Surface is per kind: pictures and code never carry filled. The arrays are fresh copies, so
- * the route returns them as they are.
- */
+/** A card's body by kind. Surface is per kind (pictures and code never carry filled); the arrays are fresh copies. */
 export type CardBody =
   | { readonly kind: "text"; readonly surface?: Surface; readonly text: string; readonly images?: ImageUse[] }
   | {
@@ -175,26 +169,21 @@ const present = <T>(items: readonly (T | undefined)[]): T[] => items.filter((ite
 
 type CardRecord = { readonly content: sh.unset.card.Main["content"]; readonly surface?: string | undefined };
 
-/**
- * The body a reader shows for a validated card, or undefined when its kind is one this version does not know, or
- * it has nothing to show: a blank or broken document, no pictures, links, buttons, items or code text left.
- */
+/** The body a reader shows for a validated card, or undefined for an unknown kind or a card with nothing to show. */
 export function cardBody(record: CardRecord): CardBody | undefined {
   const body = bodyOf(record, false);
   return typeof body === "string" ? undefined : body;
 }
 
 /**
- * A card the owner's editor cannot show: a kind this version does not know, or a known kind whose body is broken. The
- * owner sees it, to place or delete, without a body.
+ * A card the owner's editor cannot show: an unknown kind, or a known kind with a broken body. The owner sees it to
+ * place or delete it.
  */
 export type UnknownCard = { readonly kind: "unknown"; readonly surface?: Surface };
 
 /**
- * The body the owner's editor shows for a validated card: an empty card too (no pictures, links, buttons, items, or
- * blank text), so it can be filled or deleted. A kind this version does not know, and a broken card (a document
- * whose pictures are not library images, a picture with a broken crop, an article whose address is not http or https),
- * is `unknown`, so it keeps its place. A link that is not http or https is still dropped.
+ * The body the owner's editor shows for a validated card, empty cards included so they can be filled or deleted. An
+ * unknown kind or a broken card is `unknown` and keeps its place.
  */
 export function ownerCardBody(record: CardRecord): CardBody | UnknownCard {
   const body = bodyOf(record, true);

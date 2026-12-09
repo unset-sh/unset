@@ -1,5 +1,4 @@
-// The inbox's store. The postgres adapter implements it. A domain file so the module names the port and the
-// adapter depends inward.
+// The inbox's store port, implemented by the postgres adapter.
 import type { Entry, Notification, NotificationId, Reason } from "./notifications.ts";
 
 /** The browser this inbox is read as. The user id and session id never leave the API. */
@@ -20,7 +19,7 @@ export type NotificationStore = {
   markSeen(viewer: NotificationViewer, upTo: NotificationId): Promise<void>;
   /**
    * Inserts the notification unless the member was already sent `limit` with its reason and topic in the last `hours`;
-   * true when inserted. Inserts at once for one member and topic are counted one after another, so none pass the limit.
+   * true when inserted. Concurrent inserts for one member and topic are counted one after another.
    */
   insertUnder(userId: string, notification: Notification, limit: number, hours: number): Promise<boolean>;
   /** Deletes the member's entries with `reason` whose topic is one of `topics`. */

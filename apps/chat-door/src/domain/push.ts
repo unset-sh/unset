@@ -1,8 +1,5 @@
-// The chat count (Undefined6799/unset ADRs 0094 and 0101): how many conversations have new messages, for unset.sh's
-// chat icon. The chat page registers a pusher with a key the door gave its browser row, so Synapse tells the door the
-// member's number and nothing else (`include_content: false`). A browser gets a key only through the device it holds,
-// a new key replaces its last one, and only the key's sha256 is kept. A notification for a key the door does not hold
-// is rejected, which makes Synapse drop that pusher (Matrix spec v1.18 push gateway API, `rejected`).
+// The chat count: the page registers a pusher with a key the door gave its browser row, so Synapse reports the
+// member's unread number and nothing else. Only the key's sha256 is kept; an unknown key is rejected. See docs/design.md.
 import { createHash } from "node:crypto";
 import type { BrowserRow, Browsers } from "./browser.ts";
 

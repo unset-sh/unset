@@ -1,7 +1,5 @@
-// The chat page the door serves on unset.cc (Undefined6799/unset ADRs 0099 decision 1 and 0115): apps/chat's Vite
-// build, read once at start. The document is served at `/`; every built file at /assets/<name>, content-hashed by
-// Vite, so it is cached for good. The document gets WEB_ORIGIN, a config origin (no quote or angle bracket). Only the kinds the page ships are served, each with its one type; any other file in
-// the build stops the start. Outside production a missing build serves a placeholder; in production it stops the start.
+// The chat page the door serves: apps/chat's Vite build, read once at start. The document is at `/`, built files at
+// /assets/<name>. See docs/design.md.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { extname, join } from "node:path";
 
@@ -45,10 +43,10 @@ export function loadChatPage(dir: string, production: boolean, webOrigin: string
 }
 
 /**
- * The page's CSP, ADR 0099's value: scripts, styles and fonts from /assets/ only, WebAssembly compilation for the key
+ * The page's CSP: scripts, styles and fonts from /assets/ only, WebAssembly compilation for the key
  * store ('wasm-unsafe-eval'), fetches to its own origin only, and the one Trusted Types policy Svelte creates. Images
  * also from blob: URLs, which the page makes of the pictures it decrypts (apps/chat attachment.svelte). `framer`
- * is unset.sh's origin, given only for the chat box at `/?dock` (ADR 0115); otherwise nothing may frame it.
+ * is unset.sh's origin, given only for the chat box at `/?dock`; otherwise nothing may frame it.
  */
 export const pageCsp = (origin: string, framer?: string): string =>
   [

@@ -1,12 +1,8 @@
-// "Lost your passkey and recovery key?", headless against Synapse from the root compose.yaml's `chat` profile
-// (deploy/services/synapse/README.md, "Run it"), on the page's own matrix/ adapter and matrix-js-sdk's real Rust crypto,
-// its store in memory as in two-members.test.ts. A member with a vault loses everything twice; each time the page,
-// back from its hop with the API's erase-key ticket (`org.unset.force_reset`), archives the vault, replaces the
-// identity and sets up a fresh key, keeping the old backup. The partner is warned of each key change. In a fresh
-// browser, each old recovery key alone opens its own era, and once both are in, the current backup holds every era.
-// Last, the API's history deletion (apps/api adapters/chat-server deleteHistory; its passkey gate is the API's
-// routes.test.ts) leaves the old eras unreadable for good. Needs SYNAPSE_URL; it fails, not skips, without it. Not part
-// of `bun run check`.
+// "Lost your passkey and recovery key?", headless against Synapse from the root compose.yaml's `chat` profile. A member
+// with a vault loses everything twice; each time the page, back from its hop with the erase-key ticket, archives the
+// vault, replaces the identity and sets up a fresh key, keeping the old backup. In a fresh browser each old recovery
+// key alone opens its own era, and once both are in the current backup holds every era. The API's history deletion
+// then leaves the old eras unreadable. Needs SYNAPSE_URL; fails, not skips, without it. Not part of `bun run check`.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createChatServer, createTicketSigner } from "../../api/src/adapters/chat-server/index.ts";
 import type { Localpart } from "../../api/src/domains/chat/account.ts";

@@ -1,14 +1,8 @@
 // The API's side of the chat envelopes (packages/chat-envelope) and of the chat homeserver: the Ed25519 keys it signs
 // with, the door's lookups it verifies, and what it does to a member's Matrix account through Synapse's client API
-// (Matrix client-server API v1.18). It signs in with its own server ticket (kid `api`, aud `chat-server`, exactly
-// `localpart`), which apps/chat-server-policy ticket_login.py trades at `/_synapse/client/unset/server-login` for an
-// `m.login.token`: a sign-in that passes no user-interactive auth, so this key cannot reset a member's cross-signing.
-// Deleting an account is the one request behind that auth, and passes it only with the separate erase key (kid
-// `erase`), which the module accepts for `/account/deactivate`, and, in its own ticket form, for listing and deleting
-// the member's uploads (media_delete.py, `/_synapse/client/unset/media/delete`). Synapse is one fixed, configured origin on the
-// internal network `chat`, reached through the egress guard. No admin API, no admin token: ending a device is a
-// sign-in on it and `/logout`, and ending them all is that for each device. Each token lives only for the call that
-// uses it. Nothing here logs a localpart, DID or token.
+// (see docs/adapters.md, "Chat homeserver"). It signs in with its own server ticket (kid `api`); the separate erase
+// key (kid `erase`) is accepted only to deactivate an account and to list and delete that member's uploads. Nothing
+// here logs a localpart, DID or token.
 import { createPrivateKey } from "node:crypto";
 import { type EnvelopeBody, EnvelopeError, type KeyMap, signEnvelope, verifyEnvelope } from "@unset-sh/chat-envelope";
 import { type Field, Secret } from "@unset-sh/server-kit";

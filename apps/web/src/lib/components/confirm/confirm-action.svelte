@@ -1,9 +1,7 @@
 <!--
-  A destructive action that asks first, with and without script (Alex, 2026-12-07). Its opener is a link to the same
-  page with `?confirm=<key>`: with no script that page shows the question in place as a plain form, and Cancel is a
-  link back. With script the opener calls `openFrom(element)` instead, and the question is shadcn-svelte's
-  AlertDialog; the form posts through `use:enhance`. However it closes, focus goes back to the element that opened it,
-  or, when the answer removed that element, to the nearest control still there (focus-return.ts).
+  A destructive action that asks first, with and without script. Its opener links to the same page with `?confirm=<key>`,
+  which shows the question in place as a plain form; with script the opener calls `openFrom(element)` and the question is
+  an AlertDialog posting through `use:enhance`. Focus returns as focus-return.ts describes.
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";

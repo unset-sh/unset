@@ -39,7 +39,7 @@ export async function savedSetup(
       legal:
         agreed || (member.legal?.terms === AGREED_VERSIONS.terms && member.legal.privacy === AGREED_VERSIONS.privacy),
       // A member who went on to choose who sees their page finished this step; removing their name later does not
-      // reopen it, the page falls back to their handle (docs/discrepancies.md D005).
+      // reopen it, the page falls back to their handle.
       profile: (profile.ok && profile.profile.displayName !== undefined) || (page?.ok === true && page.chosen === true),
       privacy: page?.ok !== true || page.chosen !== false,
       passkey:

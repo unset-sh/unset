@@ -1,8 +1,5 @@
-// The one table of non-public address ranges. Every egress decision and the forward proxy's
-// deny list derive from this table; never write a second copy of "private".
-//
-// Sources: IANA IPv4 and IPv6 Special-Purpose Address Registries
-// (https://www.iana.org/assignments/iana-ipv4-special-registry, …/iana-ipv6-special-registry).
+// The one table of non-public address ranges. Every egress decision and the forward proxy's deny list derive from it.
+// Sources: the IANA IPv4 and IPv6 Special-Purpose Address Registries.
 //
 // Classes: `private` is the address space our own internal services live on (Docker networks, unique-local IPv6),
 // the only space an internal-only policy accepts besides loopback. Link-local (cloud metadata), CGNAT (also used for

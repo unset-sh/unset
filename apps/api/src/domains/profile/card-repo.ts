@@ -44,9 +44,9 @@ export type CardRepo = {
   /** The CID the PDS gives `record` (its JSON form) when it stores it: a strong ref can name it in the same commit. */
   recordCid(record: Readonly<Record<string, unknown>>): Promise<string>;
   /**
-   * One commit, refused unless the repo is still at `swapCommit`. `records` holds each create's and update's new
-   * CID, in write order; a delete answers none. `conflict` is the repo having moved on; nothing was written. `unconfirmed` is a commit
-   * that may have landed: a timeout, a server error, or results that could not be read. Any other failure wrote nothing.
+   * One commit, refused unless the repo is still at `swapCommit`. `records` holds each create's and update's new CID in
+   * write order. `conflict`: the repo moved on, nothing written. `unconfirmed`: the commit may have landed (timeout,
+   * server error, unreadable result).
    */
   applyWrites(
     did: Did,

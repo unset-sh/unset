@@ -1,7 +1,7 @@
-// Web search through our own SearXNG (deploy/services/searxng), its JSON API: `GET /search?q=…&format=json`
-// (https://docs.searxng.org/dev/search_api.html, read 2026-12-02). The fetch it is given is the egress guard's, under
-// an internal policy for SearXNG's one origin, so the time, size, no-redirect and content-type limits are the guard's.
-// SearXNG is trusted to search, not to be right: every result is checked before it leaves this adapter.
+// Web search through our own SearXNG (deploy/services/searxng), its JSON API: `GET /search?q=…&format=json`. The fetch
+// it is given is the egress guard's, under an internal policy for SearXNG's one origin, so the time, size, no-redirect
+// and content-type limits are the guard's. SearXNG is trusted to search, not to be right: every result is checked
+// before it leaves this adapter.
 import { classifyAddress, isInternalName, type Fetch } from "../egress/index.ts";
 import {
   MAX_QUERY,
@@ -77,7 +77,7 @@ const dimension = (value: unknown): number | undefined =>
 const samePage = (url: URL): string =>
   `${url.hostname.replace(/^www\./, "")}${url.pathname.replace(/\/+$/, "")}${url.search}`;
 
-/** ASVS 2.2.1: validate each upstream field without discarding usable neighbours for optional bad data. */
+/** Validates each upstream field without discarding usable neighbours for optional bad data. */
 function record(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -197,7 +197,6 @@ export function createWebSearch(options: { readonly origin: string; readonly fet
       q: query,
       format: "json",
       // Native parse_generic unions categories with explicit engines. Omit categories for an exact source selection.
-      // https://github.com/searxng/searxng/blob/21ec6283b/searx/webadapter.py (checked 2026-12-05).
       ...(filters.engines === undefined
         ? { categories: category === "web" ? "general" : category }
         : { engines: filters.engines.join(",") }),
@@ -213,9 +212,8 @@ export function createWebSearch(options: { readonly origin: string; readonly fet
       if (response.status !== 200) return { ok: false, reason: "unavailable" };
       const body: unknown = await response.json();
       const results = resultsOf(body, category);
-      // Pinned SearXNG 21ec6283b webutils.get_json_response emits [engine, translated-error] pairs.
-      // https://github.com/searxng/searxng/blob/21ec6283b/searx/webutils.py (checked 2026-12-04).
-      // Do not expose those errors or claim no matches when sources could not answer.
+      // SearXNG's get_json_response emits [engine, translated-error] pairs. Those errors are not exposed, and the
+      // answer does not claim no matches when sources could not answer.
       const failures = record(body)?.unresponsive_engines;
       if (
         failures !== undefined &&

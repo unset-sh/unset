@@ -1169,7 +1169,7 @@ describe("the app shell", () => {
     const dismissed = await browser.call("/notifications?/dismiss", { form: { id } });
     expect([dismissed.status, dismissed.headers.location]).toEqual([303, "/notifications"]);
     expect(state.notifications).toEqual([]);
-    expect((await browser.call("/notifications")).body).toContain("No notifications.");
+    expect((await browser.call("/notifications")).body).toContain("No notifications yet");
   });
 
   test("unread_keeps_what_this_visit_found_unread_when_an_entry_is_opened_or_selecting_starts", async () => {

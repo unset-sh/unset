@@ -1,6 +1,5 @@
-// The private-space CardRepo over a fake PDS that answers com.atproto.space.* as @atproto/pds 0.6.0 does (checked
-// against the local PDS on 2026-12-02): the space is made on the first write, a stale rev is a conflict, and a card
-// that is not there is not_found.
+// The private-space CardRepo over a fake PDS that answers com.atproto.space.* as the PDS does: the space is made on the
+// first write, a stale rev is a conflict, and a card that is not there is not_found.
 import { describe, expect, test } from "bun:test";
 import type { Agent } from "@atproto/api";
 import type { Did } from "../../../domains/identity/index.ts";
@@ -152,7 +151,7 @@ describe("a library image in a member's private space", () => {
   });
 });
 
-/** A raw-codec sha256 CIDv1 (https://atproto.com/specs/blob), as a PDS names an uploaded file. */
+/** A raw-codec sha256 CIDv1, as a PDS names an uploaded file. */
 async function cidOf(bytes: Uint8Array): Promise<string> {
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(bytes)));
   const all = [0x01, 0x55, 0x12, 0x20, ...digest];
@@ -172,7 +171,7 @@ async function cidOf(bytes: Uint8Array): Promise<string> {
 }
 
 describe("a member's chat key copy in their private space", () => {
-  /** uploadBlob, then the space's record and blob calls, as @atproto/pds 0.6.0 answers them. */
+  /** uploadBlob, then the space's record and blob calls, as the PDS answers them. */
   function keyPds(spaces = true, scope = SCOPE, failure?: Exclude<PdsResult<never>, { kind: "ok" }>) {
     const state = {
       space: null as string | null,

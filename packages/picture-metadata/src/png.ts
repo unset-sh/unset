@@ -1,10 +1,5 @@
-// PNG: the chunks that draw the picture, copied byte for byte with their CRCs, and nothing else. The PNG specification
-// (W3C, github.com/w3c/png index.html, the Fourth Edition draft read 2026-12-01) gives the layout: the 8-byte
-// signature, then chunks of a 4-byte length, a 4-byte type, the data and a CRC-32 over type and data, ending with IEND.
-//
-// Kept: the critical chunks (IHDR, PLTE, IDAT, IEND), the ones that set how pixels look (tRNS, gAMA, cHRM, sRGB,
-// iCCP, sBIT, cICP, mDCV, cLLI, hRWL). An animated PNG (acTL) is refused as a moving picture. Dropped: text (tEXt, zTXt, iTXt, where software writes authors, comments and XMP), eXIf, tIME, pHYs, every
-// other ancillary or private chunk, and anything after IEND. Orientation goes back as an eXIf chunk of its own.
+// PNG: copies the critical chunks and those that set how pixels look, with their CRCs, and drops text, eXIf and every
+// other ancillary chunk; an animated file is refused. See docs/formats.md.
 import { Animated, ascii, be32, concat, fourcc, Malformed, slice, startsWith, u32 } from "./bytes.ts";
 import { orientationOf, orientationTiff } from "./exif.ts";
 

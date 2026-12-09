@@ -90,10 +90,7 @@ export function shortcutGroups(modifier: string, signedIn: boolean): readonly Sh
   ];
 }
 
-/**
- * Whether a key press is a bare printable key the page may take as a shortcut: no Ctrl, Command or Alt, not while
- * composing, and not typed into a field, an editable area, or a dialog or menu that has its own keys.
- */
+/** Whether a key press is a bare printable key the page may take as a shortcut: no Ctrl, Command or Alt, not composing, and not typed into a field, editable area, dialog or menu with its own keys. */
 export function bareKey(event: KeyboardEvent): boolean {
   if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return false;
   const target = event.target;

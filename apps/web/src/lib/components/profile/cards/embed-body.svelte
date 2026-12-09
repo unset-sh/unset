@@ -1,12 +1,9 @@
 <!--
   An embed card: another site's player (#lib/embeds/providers.ts), framed only as the viewer chose (page data
-  `externalContent`: always, click, or never; click for a visitor). Until it plays, the card shows its title and the site and
-  makes no request to that site. Play is a link to this page with `?play=<the card's address>`, so without JavaScript
-  the server draws that card framed; with it, the card plays in place. An address no known site plays, and the never
-  choice, show a link to the address instead. The frame is sandboxed, sends only this origin as its referrer
-  (YouTube refuses a frame with none), and is named by the card's title.
-
-  In the editor (`editor`) nothing is framed: the title is a button that opens the card's form (embed-form.svelte).
+  `externalContent`: always, click, or never; click for a visitor). Until it plays the card shows its title and site and
+  makes no request to that site. Play links to `?play=<address>`, so without script the server draws the framed card. The
+  frame is sandboxed and sends only this origin as its referrer (YouTube refuses a frame with none). In the editor nothing is
+  framed: the title opens embed-form.svelte.
 -->
 <script lang="ts">
   import { page } from "$app/state";

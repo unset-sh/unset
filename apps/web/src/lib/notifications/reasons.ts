@@ -94,7 +94,7 @@ export const REASON_SCREENS = {
     icon: "tabler:user-minus",
     href: "/(app)/notifications",
   },
-  // Chat: the member's chat key, or the old history its resets kept. The topic is when, "2026-12-03 03:15 UTC".
+  // Chat: the member's chat key, or the old history its resets kept. The topic is when, in UTC.
   chat_key_reset: {
     title: "Your chat key was reset",
     topicTitle: "Your chat key was reset on {topic}",

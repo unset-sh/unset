@@ -14,6 +14,7 @@ beforeAll(async () => {
   backends.hello = await source("../../plugin-hello/backend.js");
   for (const fixture of ["escape", "forge", "hog", "state"])
     backends[fixture] = await source(`fixtures/${fixture}/backend.js`);
+  backends.nothing = "export default () => {};";
 });
 afterAll(() => runner?.close());
 
@@ -90,6 +91,10 @@ describe("a plugin in a workerd isolate", () => {
   test("starts every run in a fresh isolate, so runs share no module state", async () => {
     expect(await run("state", "first").outcome).toEqual({ ok: true, value: ["first"] });
     expect(await run("state", "second").outcome).toEqual({ ok: true, value: ["second"] });
+  });
+
+  test("a plugin that returns nothing answers null, so every success carries a value", async () => {
+    expect(await run("nothing").outcome).toEqual({ ok: true, value: null });
   });
 
   test("is stopped at its deadline, and a spinning plugin holds up no other plugin", async () => {

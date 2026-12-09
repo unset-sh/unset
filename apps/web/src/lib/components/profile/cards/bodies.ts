@@ -20,10 +20,7 @@ export function picturesShow(
 export const linksShow = (card: CardOf<"links">, size: CardSize): "list" | "icons" =>
   size.w === 1 && size.h === 1 ? "icons" : (card.show ?? "list");
 
-/**
- * Brand's drawing for each link icon name. Tangled's logo is brand's pinned Simple Icons drawing; Leaflet has none
- * (Simple Icons' "leaflet" is the mapping library, not leaflet.pub), so it draws as a website until brand has one.
- */
+/** Brand's drawing for each link icon name. Leaflet has no Simple Icons drawing (that is the mapping library), so it draws as a website. */
 const LINK_ICONS: Record<LinkIconName, IconName> = {
   website: "tabler:world",
   email: "tabler:mail",
@@ -63,10 +60,7 @@ export const linkIcon = (item: LinkItem): IconName => LINK_ICONS[linkIconName(it
 /** What a link says: its label, or its address's host. */
 export const linkLabel = (item: LinkItem): string => item.label ?? hostOf(item.uri) ?? item.uri;
 
-/**
- * A mailto link for a published address, or undefined when the address could add anything to the link but itself (a
- * second recipient, a subject, a body): one plain address (content.ts isPlainAddress), which the editor also requires.
- */
+/** A mailto link for a published address, or undefined when the address could add more than itself to the link (see content.ts isPlainAddress). */
 export const mailtoHref = (address: string): string | undefined =>
   isPlainAddress(address) ? `mailto:${address}` : undefined;
 
@@ -93,10 +87,7 @@ export function skillsShown(count: number, size: CardSize): number {
   return count > room ? room : count;
 }
 
-/**
- * An article's date as the page shows it ("30 Nov 2026"), in UTC so the server and the browser draw the same, or
- * undefined when it is not a date.
- */
+/** An article's date as the page shows it ("30 Nov 2026"), in UTC so server and browser agree, or undefined when it is not a date. */
 export function publishedDay(publishedAt: string | undefined): string | undefined {
   if (publishedAt === undefined) return undefined;
   const date = new Date(publishedAt);
@@ -104,11 +95,7 @@ export function publishedDay(publishedAt: string | undefined): string | undefine
   return new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "UTC" }).format(date);
 }
 
-/**
- * The id of the page's one visually hidden note, "Opens in a new tab.", which every link a card opens in a new tab
- * names with aria-describedby (WCAG 2.2 G201), so an icon-only link with its own aria-label says it too. The page that
- * draws the cards renders the note once.
- */
+/** The id of the page's one visually hidden note, "Opens in a new tab.", that every new-tab link names with aria-describedby (WCAG 2.2 G201). The page renders it once. */
 export const NEW_TAB_NOTE = "new-tab-note";
 
 /** The host an article lives on, as its card names it. */

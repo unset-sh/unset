@@ -42,7 +42,7 @@ describe("recordCid", () => {
   });
 
   test("matches_the_atproto_interop_fixture_with_a_link_bytes_and_a_blob", async () => {
-    // bluesky-social/atproto-interop-tests data-model/data-model-fixtures.json, second entry (read 2026-12-01).
+    // The second entry of the atproto interop data-model fixtures.
     const json = {
       a: { $link: "bafyreidfayvfuwqa7qlnopdjiqrxzs6blmoeu4rujcjtnci5beludirz2a" },
       b: { $bytes: "nFERjvLLiw9qm45JrqH9QTzyC2Lu1Xb4ne6+sBrCzI0" },
@@ -63,7 +63,7 @@ describe("recordCid", () => {
 
 describe("bytesMatchCid", () => {
   const bytes = new TextEncoder().encode("hello world");
-  // The raw sha256 CID of "hello world" (https://cid.ipfs.tech, read 2026-12-01).
+  // The raw sha256 CID of "hello world".
   const HELLO = "bafkreifzjut3te2nhyekklss27nh3k72ysco7y32koao5eei66wof36n5e";
 
   test("matches_the_bytes_a_raw_sha256_cid_names", async () => {

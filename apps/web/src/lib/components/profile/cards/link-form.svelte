@@ -1,9 +1,7 @@
 <!--
-  The form a link opens in the editor (item-popover.svelte): its address, its label and its icon. The fields start as
-  the link holds them, and Done hands back the link they make (content.ts linkOf), or says what is wrong next to each
-  field and puts focus on the first; Cancel and Escape leave the link as it was. Automatic leaves the icon to the
-  address, and shows the one the page would draw (bodies.ts linkIconName). A field the last save refused shows why
-  under it while it holds the value that was refused, unless the member's own check says something else.
+  The form a link opens in the editor (item-popover.svelte): address, label and icon. Automatic leaves the icon to the
+  address (bodies.ts linkIconName). Done hands back the link (content.ts linkOf) or shows what is wrong next to each field;
+  Cancel and Escape leave it as it was.
 -->
 <script lang="ts">
   import IconButton from "#lib/components/icon-button.svelte";

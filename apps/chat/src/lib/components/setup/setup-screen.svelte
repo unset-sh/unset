@@ -1,8 +1,7 @@
 <!--
-  The layout every Figma setup and unlock frame shares (chat figma-gap §1): a header with the wordmark and, when the
-  page came from unset.sh, a "Setup" link back; then the eyebrow, the title, the body and the screen's own content;
-  then the actions, pinned to the bottom. In the box's menu and window (`compact`, Figma desktop_setup and
-  desktop_unlock) the header and eyebrow go, the title is the popover's 16px, and the actions follow the content.
+  The layout every setup and unlock screen shares: a header with the wordmark and, when the page came from unset.sh, a
+  "Setup" link back; then the eyebrow, title, body and the screen's own content; then the actions, pinned to the bottom.
+  In the box's menu and window (`compact`) the header and eyebrow go and the actions follow the content.
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
@@ -46,7 +45,10 @@
     {#if !compact}
       <p class="text-xs font-medium tracking-wide text-muted-foreground uppercase">{eyebrow}</p>
     {/if}
-    <h1 class={compact ? "text-base font-medium" : "text-3xl font-bold"}>{title}</h1>
+    <!-- In the box (compact) the window's own h2 heads the screen, so the title ranks below it. -->
+    <svelte:element this={compact ? "h3" : "h1"} class={compact ? "text-base font-medium" : "text-3xl font-bold"}
+      >{title}</svelte:element
+    >
     {#if text !== undefined}
       <p class={["text-muted-foreground", compact && "text-sm"]}>{text}</p>
     {/if}

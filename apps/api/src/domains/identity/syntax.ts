@@ -1,6 +1,4 @@
-// DID and handle syntax, as atproto defines them: https://atproto.com/specs/handle ("Handle Identifier
-// Syntax", "Additional Non-Syntax Restrictions") and https://atproto.com/specs/did ("Blessed DID Methods",
-// "did:web in AT Protocol"), read from github.com/bluesky-social/atproto-website at 7937e9c. Every identifier that
+// DID and handle syntax as atproto defines it (atproto.com/specs/handle, atproto.com/specs/did). Every identifier that
 // reaches the network is parsed here first, so a local or internal name never leaves as a lookup.
 
 declare const didBrand: unique symbol;
@@ -38,7 +36,7 @@ function isResolvableHostname(name: string): boolean {
 
 /**
  * `did:plc:` and 24 base32 characters, or `did:web:` and a lowercase hostname a handle could use (no port, path or
- * percent sign). DIDs are case-sensitive, so nothing is normalised. Anything else: null.
+ * percent sign). DIDs are case-sensitive, so nothing is normalised.
  */
 export function parseDid(raw: string): Did | null {
   if (PLC.test(raw)) return raw as Did;
@@ -47,8 +45,8 @@ export function parseDid(raw: string): Did | null {
 }
 
 /**
- * Whether `raw` has handle syntax (atproto.com/specs/handle, "Handle Identifier Syntax"), before the TLD rule: a DID
- * document's first such handle is its claim even when its TLD may not be resolved (atproto.com/specs/did).
+ * Whether `raw` has handle syntax, before the TLD rule: a DID document's first such handle is its claim even when its
+ * TLD may not be resolved.
  */
 export function isHandleSyntax(raw: string): boolean {
   if (!PRINTABLE_ASCII.test(raw)) return false;
