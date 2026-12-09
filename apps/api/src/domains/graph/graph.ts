@@ -63,8 +63,13 @@ export function createGraph(ports: GraphPorts) {
       kind === "friend" ? friendships.end(me, other) : follows.end(me, other),
 
     /** Answers a request the member received: approving admits the asker to the matching space and tells them. */
-    answer: (me: Did, other: Did, kind: Kind, approved: boolean): Promise<Outcome> =>
-      kind === "friend" ? friendships.answer(me, other, approved, inbox.sync) : follows.answer(me, other, approved),
+    async answer(me: Did, other: Did, kind: Kind, approved: boolean): Promise<Outcome> {
+      if (kind === "follow") return follows.answer(me, other, approved);
+      const answered = await friendships.answer(me, other, approved, inbox.sync);
+      // The request is no longer waiting, so its pointer goes too; a new request from them is announced again.
+      if (answered.ok) await ports.untell?.(me, "friend_request", other).catch(() => undefined);
+      return answered;
+    },
 
     removeFollower: follows.removeFollower,
     ensureInbox: inbox.ensureInbox,

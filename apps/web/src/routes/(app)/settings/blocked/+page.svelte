@@ -7,9 +7,9 @@
   import { resolve } from "$app/paths";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
-  import IconButton from "#lib/components/icon-button.svelte";
+  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import { focus, keepFocus } from "#lib/components/keep-focus.ts";
-  import { profileName, profilePath } from "#lib/profile/path.ts";
+  import { hasName, profileName, profilePath } from "#lib/profile/path.ts";
   import type { PageProps } from "./$types";
 
   let { data, form }: PageProps = $props();
@@ -39,24 +39,28 @@
           <ul class="flex flex-col divide-y">
             {#each section.people as person (person.did)}
               {@const name = profileName(person)}
-              <li class="flex items-center justify-between gap-2 py-2">
+              <li class="flex items-center justify-between gap-4 py-3">
                 <a
                   href={resolve("/(app)/@[actor=actor]", { actor: profilePath(person).slice(2) })}
-                  class="min-w-0 truncate"
+                  class="flex min-w-0 flex-col"
                 >
-                  {name}<OfficialBadge did={person.did} />{#if person.handle && person.displayName}
-                    <span class="text-muted-foreground text-sm"> @{person.handle}</span>{/if}
+                  <span dir="auto" class="truncate">{name}<OfficialBadge did={person.did} /></span>
+                  {#if person.handle && hasName(person)}
+                    <span class="text-muted-foreground truncate text-sm">@{person.handle}</span>
+                  {/if}
                 </a>
                 <form method="POST" action="?/lift" use:enhance={keepFocus}>
                   <input type="hidden" name="did" value={person.did} />
                   <input type="hidden" name="which" value={section.which} />
                   <input type="hidden" name="name" value={name} />
-                  <IconButton
+                  <Button
                     type="submit"
-                    variant="ghost"
-                    icon={section.which === "block" ? "tabler:user-x" : "tabler:volume"}
-                    label="{section.which === 'block' ? 'Unblock' : 'Unmute'} {name}"
-                  />
+                    variant="outline"
+                    size="sm"
+                    aria-label="{section.which === 'block' ? 'Unblock' : 'Unmute'} {name}"
+                  >
+                    {section.which === "block" ? "Unblock" : "Unmute"}
+                  </Button>
                 </form>
               </li>
             {/each}

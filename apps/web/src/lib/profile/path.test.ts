@@ -16,8 +16,8 @@ describe("profileName", () => {
     expect(profileName({ did: "did:plc:abc", handle: "ada.example.com", displayName: "Ada" })).toBe("Ada");
   });
 
-  test("the handle without a display name", () => {
-    expect(profileName({ did: "did:plc:abc", handle: "ada.example.com" })).toBe("ada.example.com");
+  test("the handle, as @handle, without a display name", () => {
+    expect(profileName({ did: "did:plc:abc", handle: "ada.example.com" })).toBe("@ada.example.com");
   });
 
   test("the DID when the handle is handle.invalid", () => {
@@ -25,7 +25,7 @@ describe("profileName", () => {
   });
 
   test("a blank display name falls through", () => {
-    expect(profileName({ did: "did:plc:abc", handle: "ada.example.com", displayName: "   " })).toBe("ada.example.com");
+    expect(profileName({ did: "did:plc:abc", handle: "ada.example.com", displayName: "   " })).toBe("@ada.example.com");
   });
 
   test("the DID without a handle", () => {
