@@ -31,10 +31,7 @@ export type State = "none" | "pending" | "accepted";
 export const DECLINED = "friend-declined";
 export type NoticeKind = "follow-accepted" | "follow-ended" | "friend-accepted" | "friend-ended" | "follower-removed";
 /** The notices the recipient hears about. An unfollow, an unfriend or a removal changes their side quietly (Alex, 2026-12-08). */
-export const ANNOUNCED = {
-  "follow-accepted": "follow_accepted",
-  "friend-accepted": "friend_accepted",
-} as const;
+export const ANNOUNCED = { "follow-accepted": "follow_accepted", "friend-accepted": "friend_accepted" } as const;
 export type TellReason =
   "new_follower" | "follow_request" | "friend_request" | (typeof ANNOUNCED)[keyof typeof ANNOUNCED];
 
@@ -43,10 +40,7 @@ export type Done<T> = Promise<
 >;
 export type Read =
   | { readonly ok: true; readonly value: unknown }
-  | {
-      readonly ok: false;
-      readonly reason: "forbidden" | "not_found" | "unavailable";
-    };
+  | { readonly ok: false; readonly reason: "forbidden" | "not_found" | "unavailable" };
 
 export type GraphPorts = {
   /** The member's own records in their private space. */
@@ -79,12 +73,11 @@ export type GraphPorts = {
   /** Reading a space as the member, through its host. */
   readonly serialize?: <T>(did: Did, work: () => Promise<T>) => Promise<T>;
   readonly reader: {
-    discoverInbox(did: Did): Promise<
+    discoverInbox(
+      did: Did,
+    ): Promise<
       | { readonly ok: true; readonly space: string }
-      | {
-          readonly ok: false;
-          readonly reason: "not_found" | "unavailable" | "unsupported";
-        }
+      | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "unsupported" }
     >;
     read(viewer: Did, space: string, repo: Did, collection: string, rkey: string): Promise<Read>;
     list(
@@ -93,24 +86,15 @@ export type GraphPorts = {
       repo: Did,
       collection: string,
     ): Promise<
-      | {
-          readonly ok: true;
-          readonly records: readonly { rkey: string; value: unknown }[];
-        }
-      | {
-          readonly ok: false;
-          readonly reason: "forbidden" | "not_found" | "unavailable";
-        }
+      | { readonly ok: true; readonly records: readonly { rkey: string; value: unknown }[] }
+      | { readonly ok: false; readonly reason: "forbidden" | "not_found" | "unavailable" }
     >;
     writers(
       viewer: Did,
       space: string,
     ): Promise<
       | { readonly ok: true; readonly repos: readonly Did[] }
-      | {
-          readonly ok: false;
-          readonly reason: "forbidden" | "not_found" | "unavailable";
-        }
+      | { readonly ok: false; readonly reason: "forbidden" | "not_found" | "unavailable" }
     >;
   };
   /**
@@ -152,26 +136,12 @@ export const grantGone = (failure: Failure) => failure === "session_ended" || fa
 export const theirs = (failure: Failure): Failure => (grantGone(failure) ? "inbox_missing" : failure);
 export const OK = { ok: true as const, value: undefined };
 
-export type Request = {
-  readonly did: Did;
-  readonly kind: Kind;
-  readonly createdAt: string;
-};
-export type Notice = {
-  readonly did: Did;
-  readonly kind: NoticeKind;
-  readonly createdAt: string;
-};
+export type Request = { readonly did: Did; readonly kind: Kind; readonly createdAt: string };
+export type Notice = { readonly did: Did; readonly kind: NoticeKind; readonly createdAt: string };
 /** Whom the member blocked and muted, by DID. */
-export type Hidden = {
-  readonly blocked: ReadonlySet<string>;
-  readonly muted: ReadonlySet<string>;
-};
+export type Hidden = { readonly blocked: ReadonlySet<string>; readonly muted: ReadonlySet<string> };
 
-export const REQUEST = {
-  follow: FOLLOW_REQUEST,
-  friend: FRIEND_REQUEST,
-} as const;
+export const REQUEST = { follow: FOLLOW_REQUEST, friend: FRIEND_REQUEST } as const;
 export const SIDE = { follow: FOLLOW, friend: FRIEND } as const;
 
 export const idOf = (value: unknown): string | undefined => {
