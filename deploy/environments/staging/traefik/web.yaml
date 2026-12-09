@@ -12,7 +12,7 @@ http:
     login:
       entryPoints: [websecure]
       rule: Host(`staging.unset.sh`) && (Path(`/login`) || PathPrefix(`/login/`))
-      middlewares: [login-per-address]
+      middlewares: [login-per-address, compress]
       service: web
       tls:
         certResolver: letsencrypt
