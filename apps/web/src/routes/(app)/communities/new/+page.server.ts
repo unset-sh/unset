@@ -5,10 +5,16 @@ import { resolve } from "$app/paths";
 import { ERROR_CODES, messageOf } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
 import { refusalCode } from "#lib/server/route.ts";
-import type { Actions } from "./$types";
+import type { Actions, PageServerLoad } from "./$types";
 
 const graphemes = (text: string): number => [...new Intl.Segmenter().segment(text)].length;
 const NAME = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
+
+/** What follows the address in the handle, shown as they type; null while the host cannot say. */
+export const load: PageServerLoad = async ({ locals }) => {
+  const read = await services().accounts.communityHandleDomain(locals.deadline);
+  return { handleDomain: read.ok ? read.domain : null };
+};
 
 export const actions: Actions = {
   default: async ({ request, locals, cookies }) => {
