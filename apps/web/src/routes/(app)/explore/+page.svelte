@@ -31,7 +31,9 @@
 <div class="mx-auto flex w-full max-w-5xl flex-col gap-6">
   <header class="flex flex-col gap-1">
     <h1 class="text-2xl font-semibold tracking-tight">Explore</h1>
-    <p class="text-sm text-muted-foreground">Search people on Unset by name or handle.</p>
+    <p class="text-sm text-muted-foreground">
+      Search people on Unset by name, handle or what they say about themselves.
+    </p>
   </header>
 
   {#if !data.signedIn}

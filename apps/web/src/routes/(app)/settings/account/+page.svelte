@@ -256,8 +256,11 @@
           {/if}
         </Field.Field>
         <div>
-          <Button type="submit" variant="destructive" disabled={scripted && !matches}
-            ><Icon name="delete" size={16} />Delete my Unset account</Button
+          <Button
+            type="submit"
+            variant="destructive"
+            class="disabled:border disabled:border-dashed disabled:border-destructive disabled:opacity-100"
+            disabled={scripted && !matches}><Icon name="delete" size={16} />Delete my Unset account</Button
           >
         </div>
       </form>

@@ -68,13 +68,14 @@
         <Card.Title><h1>Add a way to confirm first</h1></Card.Title>
         <Card.Description>
           Messages asks you to confirm it's you each time it opens on a new browser. Add a passkey, an authenticator app
-          or an email for codes, then open chat again.
+          or an email for codes, then open Messages again.
         </Card.Description>
       </Card.Header>
       <Card.Footer class="flex flex-col items-start gap-3">
         <Button href={resolve("/(app)/settings/security")} {...away}
           ><Icon name="add" size={16} />Add a way to confirm</Button
         >
+        <Button href={data.hop} variant="outline" data-sveltekit-reload>I've added one, open Messages</Button>
         {#if !data.dock}<Button href={resolve("/(app)/home")} variant="ghost">Back to Unset</Button>{/if}
       </Card.Footer>
     {:else if data.code === "login.session_ended"}
@@ -82,8 +83,8 @@
         <Card.Title><h1>Sign in again</h1></Card.Title>
         <Card.Description>
           {data.dock
-            ? "Your Unset session has ended. Reload this page to sign in again, then open chat."
-            : "Your Unset session has ended. Sign in again, then open chat."}
+            ? "Your Unset session has ended. Reload this page to sign in again, then open Messages."
+            : "Your Unset session has ended. Sign in again, then open Messages."}
         </Card.Description>
       </Card.Header>
       {#if !data.dock}

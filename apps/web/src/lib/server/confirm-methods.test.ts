@@ -92,6 +92,9 @@ describe("confirm methods", () => {
       status: 400,
       stepUp: false,
     });
+    for (const email of ["a@b", "a@b.", "a b@c.d", "@x.y"]) {
+      expect(failed(await actions.emailStart(event({ email }).event)), email).toMatchObject({ status: 400 });
+    }
     expect(asked).toEqual([]);
   });
 

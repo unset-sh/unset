@@ -10,10 +10,13 @@ import { dropCookie } from "#lib/server/sign-in/cookies.ts";
 import { after } from "#lib/setup/steps.ts";
 import type { Actions, PageServerLoad } from "./$types";
 
-export const load: PageServerLoad = ({ locals }) => ({
+export const load: PageServerLoad = ({ locals }) => {
+  const legal = locals.member?.legal;
+  // Already agreed to what is served now: nothing is left here, so the roadmap picks up the next step.
+  if (legal?.terms === AGREED_VERSIONS.terms && legal.privacy === AGREED_VERSIONS.privacy) redirect(303, "/setup");
   // An earlier agreement means a document changed since: the page says so.
-  changed: locals.member?.legal !== null,
-});
+  return { changed: legal !== null };
+};
 
 export const actions: Actions = {
   default: async ({ locals, cookies }) => {

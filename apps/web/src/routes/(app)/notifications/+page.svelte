@@ -337,7 +337,9 @@
   <h2 id="notification-detail-title" class="flex items-center gap-2 text-xl font-medium">
     <Icon name={entry.icon} size={20} />{entry.title}
   </h2>
-  <time class="text-sm text-muted-foreground" datetime={entry.sentAt}>{timeText(entry.sentAt)}</time>
+  <time class="text-sm text-muted-foreground" datetime={entry.sentAt} title={timeText(entry.sentAt)}
+    >{agoText(entry.sentAt, now)}</time
+  >
   <p class="mt-3 text-sm">{entry.body}</p>
   <div class="mt-4 flex flex-wrap items-center gap-2">
     {#if entry.href !== "/(app)/notifications"}

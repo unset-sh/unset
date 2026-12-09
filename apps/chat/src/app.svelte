@@ -579,7 +579,7 @@
     >
       <Feedback title="Your progress stays with you" text="Your saved-key confirmation is kept." />
       {#snippet actions()}
-        <Button size="lg" onclick={() => box?.setup()}>Open messages tab</Button>
+        <Button size="lg" onclick={() => box?.setup()}>Open messages in a new tab</Button>
         <Button size="lg" variant="ghost" onclick={skipPasskey}>Later</Button>
       {/snippet}
     </SetupScreen>
@@ -660,7 +660,7 @@
       compact
     >
       {#snippet actions()}
-        <Button size="lg" onclick={() => box?.setup()}>Continue setup</Button>
+        <Button size="lg" onclick={() => box?.setup()}>Continue setup in a new tab</Button>
       {/snippet}
     </SetupScreen>
   {:else if view.kind === "interrupted"}
@@ -697,7 +697,7 @@
         {:else if view.kind === "interrupted" && view.restart !== undefined}
           <Button size="lg" onclick={view.restart}>Start setup again</Button>
         {:else if dock}
-          <Button size="lg" onclick={() => box?.setup()}>Open messages tab</Button>
+          <Button size="lg" onclick={() => box?.setup()}>Open messages in a new tab</Button>
         {/if}
         {#if !dock && home !== null}
           <Button
