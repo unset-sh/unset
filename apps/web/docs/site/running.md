@@ -116,10 +116,10 @@ Look again when adapter-bun exports a handler or a hook that runs for every resp
 - A deadline. Past it the visitor gets 503.
 - One log line per response, naming the route template, the method, the status and the time taken. It never holds
   the path, a query, an address or an account.
-- Step times. The route limit, the session read, the member's limit, each read of the app shell (official accounts,
-  the bell, the chat count and chat setup) and the page's own render are timed. The response carries them as a
-  `Server-Timing` header (`session;dur=42.1`), so a browser's network panel shows them, and the log line as `steps`
-  (`session=42,bell=30`). Steps can overlap, since the shell's reads run side by side.
+- Step times. The route limit, the session read, the member's limit, every call to backend (named after the account
+  method, such as `notifications` or `chat-count`) and the page's own render (`resolve`) are timed. The response
+  carries them as a `Server-Timing` header (`session;dur=42.1`), so a browser's network panel shows them, and the log
+  line as `steps` (`session=42,notifications=30`). Steps can overlap, since loads call backend side by side.
 
 Each route folder has a `policy.ts` beside its page or endpoint. It names the route's group, rate limit and body
 limit (`maxBody`). `server.ts` sets the adapter's body cap to the largest route limit; there is no separate
