@@ -497,3 +497,16 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 /* A card scrolled into view while editing stops clear of the save bar with its corner handles showing. The page already
    pads the bar's height (scroll-padding); this adds only the half handle that sits outside the cell. */
 [data-recipes="true"] [data-card-board][data-editing] :is([data-board-cell],[data-board-add]) {scroll-margin-block:calc(var(--target-compact) / 2 + .25rem)}
+
+/* A member's page look (sh.unset.actor.style): an accent replaces links, focus and the primary action; a typography choice replaces the faces. */
+:where([data-page-accent="blue"]) {--page-accent:var(--page-accent-blue)}
+:where([data-page-accent="violet"]) {--page-accent:var(--page-accent-violet)}
+:where([data-page-accent="rose"]) {--page-accent:var(--page-accent-rose)}
+:where([data-page-accent="orange"]) {--page-accent:var(--page-accent-orange)}
+:where([data-page-accent="green"]) {--page-accent:var(--page-accent-green)}
+:where([data-page-accent]:not([data-page-accent="default"])) {--link:var(--page-accent);--link-hover:var(--page-accent);--ring:var(--page-accent);--primary:var(--page-accent)}
+:where([data-page-type="editorial"]) {--font-heading:var(--font-page-serif)}
+:where([data-page-type="classic"]) {--font-heading:var(--font-page-serif);--font-sans:var(--font-page-serif)}
+:where([data-page-type="mono"]) {--font-heading:var(--font-mono)}
+:where([data-page-type="system"]) {--font-heading:var(--font-page-system);--font-sans:var(--font-page-system)}
+:where([data-page-type]:not([data-page-type="default"])) {font-family:var(--font-sans)}
