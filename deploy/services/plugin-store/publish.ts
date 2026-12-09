@@ -1,13 +1,7 @@
-// Publishes one plugin package into the package store (RustFS bucket plugin-packages), each file and the package's
-// index under the SHA-256 of its bytes, and prints the package's id: the index's SHA-256, which PLUGIN_PACKAGES pins.
-// The package is the manifest and the two files it names, `backend` (one bundled ES module) and `ui`; nothing else in
-// the folder is published. With --print it only prints the id, so the id can be read from a checkout.
+// Publishes one plugin package into the package store, each file and the index under the SHA-256 of its bytes, and
+// prints the package's id: the index's SHA-256, which PLUGIN_PACKAGES pins. See deploy/README.md.
 //
 //   bun publish.ts <package folder> [--print]
-//
-// Staging runs it as the plugin image's one-shot service (compose.yaml), with that image's /plugin as the folder and
-// the publisher key (PLUGIN_STORE_ACCESS_KEY_FILE, PLUGIN_STORE_SECRET_KEY_FILE), whose policy is put and get on this bucket only. Nothing here is trusted: the API reads a file
-// only when its bytes hash to the name it asked by, so a wrong upload can fail a package but never change one.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { S3Client } from "bun";

@@ -1,9 +1,7 @@
-// The encrypted key copy in the member's own atproto space, headless against Synapse as two-members.test.ts runs: the
-// page's own matrix/ adapter on the real Rust crypto, with the door and the space as a stand-in that keeps the file in
-// memory (the API's way to the PDS is apps/api space-repo.ts, tested there and against a local PDS). Alice and bob
-// talk; alice gets a new recovery key, which copies her keys at once; then the chat server loses every key backup of
-// hers. A fresh browser of alice's unlocks with the new key and reads nothing old, until "Restore from my space" with
-// that key opens the copy. Needs SYNAPSE_URL; it fails, not skips, without it. Not part of `bun run check`.
+// The encrypted key copy in the member's own atproto space, headless against Synapse, with the door and the space as a
+// stand-in that keeps the file in memory. Alice gets a new recovery key, which copies her keys; the chat server then
+// loses every key backup of hers. A fresh browser unlocks with the new key and reads nothing old, until "Restore from my
+// space" opens the copy. Needs SYNAPSE_URL; fails, not skips, without it. Not part of `bun run check`.
 import { afterAll, expect, test } from "bun:test";
 import {
   doorArchive,

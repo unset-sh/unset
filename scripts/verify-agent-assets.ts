@@ -1,14 +1,7 @@
-// Re-checks .agents/installed-skills.json against the worktree and the generated MCP clients.
+// Re-checks .agents/installed-skills.json against the worktree and the generated MCP clients: file hashes and lengths,
+// symlink targets, specialist export hashes, then `export-clients.py --check`.
 //
 //   bun scripts/verify-agent-assets.ts
-//
-// Every files[] sha256 and byte length must match the file on disk. A recorded symlink's sha256 is the
-// SHA-256 of its relative target text; that is how the manifest records the three OWASP references links.
-// Every links[] target must match, stay relative, and resolve inside this repository. Every symlink in the
-// Git index or the untracked, non-ignored worktree must appear in links[], except those three paths: they
-// are shared dataset links, documented in .agents/README.md, and they stay in files[] where their targets
-// and hashes are still checked. Specialist export hashes must match the central definition and the native
-// copy. The command then runs `python3 .agents/tools/export-clients.py --check`.
 
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";

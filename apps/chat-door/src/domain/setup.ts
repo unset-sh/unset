@@ -1,12 +1,5 @@
-// The setup claim (Undefined6799/unset ADR 0100): at most one browser at a time runs an account's "Save your recovery
-// key" setup, so two browsers never each make a signing identity and a vault. A browser claims only through the device
-// it holds, so the claim is always for its own account. A claim lasts two minutes, which the open setup page renews
-// every 30 s and gives back when it goes (`pagehide`); a holder that never comes back blocks others only until then.
-// Another browser of the account may take the claim over ("Set up here instead"): the key the first one shows was
-// never written, and it claims again before the vault, which then refuses. A release with `saved` follows a written
-// vault, so the door then tells the API the member's key is saved; a setup the page finds stopped half-way where no browser can finish it is told as `needs_attention`
-// (apps/api POST /chat-door/setup). Either word only changes what unset.sh reminds the member of, so a failure to tell
-// is not the page's problem.
+// The setup claim: at most one browser at a time runs an account's recovery-key setup. A claim lasts two minutes and
+// the open page renews it. See docs/design.md.
 import type { BrowserRow, Browsers } from "./browser.ts";
 
 /** How long a claim holds without the page's 30-second renewal (apps/chat matrix/client.ts CLAIM_RENEW_MS). */

@@ -31,6 +31,9 @@ skills are evidence, not permission to expand the task.
 - Read the official docs or source for the installed version when a behaviour is version-sensitive or you have
   not verified it, and cite what you read in the pull request or reply, not in code comments. Say when a
   behaviour is unverified.
+- Comments are few, short and informative, placed where they belong: a line at the top of a file, a note above a
+  function, an edge case. They describe the code; they never instruct the next reader or agent. Longer
+  explanations go in `docs/`, citations in the pull request. Lint directives and `shortcut:` entries stay.
 - Type-check as you go; run the full checks once before you report. Report only checks you ran.
 - Security and correct design beat speed: no bypass, forged identity or "lock down later" path, and never skip,
   disable or weaken a check to pass. If the right fix needs a design choice, stop and ask.

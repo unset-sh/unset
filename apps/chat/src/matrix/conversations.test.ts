@@ -1,5 +1,5 @@
 // The conversation service on stand-in rooms: what it asks the homeserver to make, and what it lets through before
-// both people have joined (private chat design, fix 3).
+// both people have joined.
 import { expect, test } from "bun:test";
 import { EventEmitter } from "node:events";
 import type { CryptoApi } from "matrix-js-sdk/lib/crypto-api/index.js";

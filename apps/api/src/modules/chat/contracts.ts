@@ -85,7 +85,7 @@ export type ChatPort = {
    * confirmed it, or when the member has no chat account left; null when the envelope is refused.
    */
   endDevice(token: string): Promise<boolean | null | "unavailable">;
-  /** The member's public name for a chat partner (ADR 0107): their display name, else their handle; null when neither. */
+  /** The member's public name for a chat partner: their display name, else their handle; null when neither. */
   name(did: Did): Promise<PartnerIdentity | null>;
   /** The door's word on whether the member has a chat passkey: true once kept, null when the envelope is refused. */
   doorPasskeys(token: string): Promise<true | null | "unavailable">;

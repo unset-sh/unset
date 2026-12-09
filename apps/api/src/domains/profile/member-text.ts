@@ -1,7 +1,5 @@
-// What text a member may write on their page: printable text only. A control character draws nothing, and the index's
-// store (Postgres jsonb) refuses a NUL and a lone surrogate outright (postgresql.org/docs/current/datatype-json.html),
-// so a record carrying one is left out of the index and the public page goes missing (index-plan.ts storable; staging
-// break test 2026-11-21). Checked when the member saves, so the save is refused instead.
+// What text a member may write on their page: printable text only. Postgres jsonb refuses a NUL or lone surrogate,
+// which would drop the record from the index, so the save is refused instead (index-plan.ts storable).
 
 /** Every control character (Unicode general category Cc: C0, DEL and C1), NUL included. */
 const CONTROL = /\p{Cc}/u;
@@ -9,12 +7,9 @@ const CONTROL = /\p{Cc}/u;
 const CONTROL_EXCEPT_LINES = /(?![\n\t])\p{Cc}/u;
 
 /**
- * What a name may not hold, so it cannot be shown reversed or out of order, or look the same as another name
- * (unicode.org/reports/tr36, "Bidirectional Text Spoofing"; unicode.org/reports/tr9 for the controls):
- * - the bidirectional embeddings, overrides and isolates, U+202A..U+202E and U+2066..U+2069;
- * - characters that draw nothing: zero width space U+200B, word joiner U+2060, zero width no-break space U+FEFF,
- *   soft hyphen U+00AD, Mongolian vowel separator U+180E, and the Hangul fillers U+115F, U+1160, U+3164, U+FFA0.
- * The joiners U+200C and U+200D stay: Persian, the Indic scripts and emoji sequences need them.
+ * What a name may not hold, so it cannot be shown reversed or out of order or look like another name (unicode.org/reports/tr36):
+ * bidirectional embeddings, overrides and isolates (U+202A..U+202E, U+2066..U+2069), and characters that draw nothing
+ * (U+200B, U+2060, U+FEFF, U+00AD, U+180E and the Hangul fillers). The joiners U+200C and U+200D stay for Persian, Indic scripts and emoji.
  */
 const NAME_SPOOF = /[‪-‮⁦-⁩​⁠﻿­᠎ᅟᅠㅤﾠ]/u;
 
@@ -27,4 +22,25 @@ export function isPlainText(text: string, multiline: boolean): boolean {
 /** Whether `name` is plain one-line text with no bidirectional control and no invisible character. */
 export function isPlainName(name: string): boolean {
   return isPlainText(name, false) && !NAME_SPOOF.test(name);
+}
+
+/**
+ * Characters a card's words may not carry, removed when the member saves: the bidirectional embeddings, overrides and
+ * isolates (U+202A..U+202E, U+2066..U+2069), which reorder text so it reads other than it is stored (unicode.org/
+ * reports/tr36), and the characters that draw nothing: zero width space U+200B and zero width no-break space U+FEFF.
+ * The joiners U+200C and U+200D stay, since emoji sequences, Persian and the Indic scripts need them.
+ */
+const INVISIBLE = /[\u202A-\u202E\u2066-\u2069\u200B\uFEFF]/gu;
+
+/** `text` without the bidirectional controls and zero width characters of `INVISIBLE`. */
+export const withoutInvisible = (text: string): string => text.replace(INVISIBLE, "");
+
+/** `value` with every string in it (in nested objects and lists too) passed through `withoutInvisible`. */
+export function withoutInvisibleDeep<T>(value: T): T {
+  if (typeof value === "string") return withoutInvisible(value) as T;
+  if (Array.isArray(value)) return value.map((each: unknown) => withoutInvisibleDeep(each)) as T;
+  if (typeof value === "object" && value !== null) {
+    return Object.fromEntries(Object.entries(value).map(([key, each]) => [key, withoutInvisibleDeep(each)])) as T;
+  }
+  return value;
 }

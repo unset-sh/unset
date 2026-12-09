@@ -75,8 +75,7 @@ function optionalLang(source: Fields): string | undefined {
   if (typeof lang !== "string") throw new Refusal("invalid-input", "lang");
   if (lang.length > LIMITS.lang) throw new Refusal("input-too-large", "lang");
   try {
-    // Native validation covers Unicode BCP 47 locale identifiers, not every legacy BCP 47 tag.
-    // https://tc39.es/ecma402/#sec-language-tags — retain the caller's spelling after validation.
+    // Native validation covers Unicode BCP 47 locale identifiers, not every legacy tag; the caller's spelling is kept.
     Intl.getCanonicalLocales(lang);
   } catch (error) {
     if (error instanceof RangeError) throw new Refusal("invalid-input", "lang");

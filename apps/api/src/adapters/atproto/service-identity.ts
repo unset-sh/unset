@@ -1,7 +1,6 @@
 // unset's own atproto identity: did:web at WEB_ORIGIN's host, whose `#atproto` key (secp256k1, as an account's) signs
 // service auth in unset's own name. Its first use is the admission a group host takes from an app it trusts
-// (FOUNDER_ISSUERS) to make a member a founder (group-host docs/design/groups.md "An app vouching for someone", 0.13.0).
-// The JWT is shaped as atproto service auth (atproto.com/specs/xrpc#inter-service-authentication-jwt).
+// (FOUNDER_ISSUERS) to make a member a founder. The JWT is shaped as atproto inter-service authentication.
 import { Secp256k1Keypair } from "@atproto/crypto";
 import type { Secret } from "@unset-sh/server-kit";
 import { ConfigError } from "@unset-sh/server-kit";

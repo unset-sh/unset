@@ -1,65 +1,6 @@
 """Sign-in to unset.cc chat by the API's Ed25519 tickets: no MAS, no admin credential, no other way in.
 
-Four login types, which are also the only user-interactive auth (UIA) stages a chat user is offered, registered with
-`register_password_auth_provider_callbacks(auth_checkers=...)` (docs/modules/password_auth_provider_callbacks.md at
-element-hq/synapse v1.165.0):
-
-- `org.unset.door {identifier, envelope, session}`: a browser's sign-in, from the chat door, and never a UIA stage.
-  `envelope` is the door's (kid `door`, aud `chat-server`, exactly `ticket` beside aud, exp and jti), carrying the
-  API's sign-in ticket as the browser gave it (kid `api`, aud `chat-door`, exactly did, localpart, sessionRef, state
-  and gate). The door co-signs only after it matched the ticket's state with the browser's cookie, so a ticket carried
-  off to another browser cannot be redeemed here directly. `session` must be exactly `login`: in UIA the auth dict's
-  session is either empty (Synapse then makes a new one) or one Synapse made and found, 24 random letters
-  (storage/databases/main/ui_auth.py create_ui_auth_session), so a door envelope passes no UIA at all, neither a
-  cross-signing reset nor `/account/deactivate`.
-- `org.unset.reset {identifier, envelope, session}`: "Start setup again" (apps/chat). The door's envelope around a
-  ticket whose gate is `reset`, which passes only the UIA of `POST /keys/device_signing/upload`, and only while the
-  member has no key backup (`e2e_room_keys_versions`) and no default secret storage key (an `account_data` row of
-  `m.secret_storage.default_key`, whatever its content): an identity nothing was ever locked under.
-- `org.unset.erase {identifier, ticket, session}`: the API's erase ticket (kid `erase`, its own key, aud
-  `chat-server`, exactly `localpart`), which passes only the UIA of `POST /account/deactivate`.
-- `org.unset.force_reset {identifier, envelope, session}`: a member who lost both their recovery key and every chat
-  passkey starts over. The door's envelope (as `org.unset.door`'s) around the API's ticket signed with the erase key
-  (kid `erase`, aud `chat-server`, exactly `localpart` and `cmd` `force_reset`): the API signs it only with an unset.sh
-  step-up made for that hop and tells the member, and the door wraps it only in the redeem whose sign-in ticket names
-  the same member, so neither key alone replaces an identity. It passes only the UIA of `POST
-  /keys/device_signing/upload`, and it skips the reset type's vault check: it replaces the cross-signing identity and
-  nothing else. Neither it nor any other path here deletes a key backup or account data; the old backup versions stay
-  readable.
-
-The API's server ticket (kid `api`, aud `chat-server`, exactly `localpart`) is not a login type, so it passes no UIA:
-an auth checker is told only the user and its declared fields (handlers/auth.py:1332-1361), the same at /login and in
-UIA, so it cannot tell a sign-in from a cross-signing reset. The ticket goes instead to `POST
-/_synapse/client/unset/server-login` (`register_web_resource`, docs/modules/writing_a_module.md), which answers a
-two-minute `m.login.token` (`create_login_token`); /login takes that type unconditionally (rest/client/login.py:247)
-and it is no UIA stage (handlers/auth.py:398-425, 702-722). The API signs in with it to end a device (`/logout`) or
-to make the user. The edge refuses `/_synapse/*` from the internet.
-
-`POST /_synapse/client/unset/archive-vault {envelope}` (the door's, kid `door`, exactly `localpart` and `cmd`
-`archive_vault`) appends the member's current vault to `sh.unset.chat.archived_vaults`, read by the module itself
-(`ModuleApi.account_data_manager`, and the current backup version read from `e2e_room_keys_versions`), unless an equal
-entry is there. Nothing here removes one. Twisted's DeferredLock (Synapse's own reactor) keeps two appends from
-losing one another.
-
-The erase, reset and force_reset types are told which operation they authorise only through the UIA session they
-name, and it must be one their ticket's user started signed in: Synapse writes that user, from the access token, as
-`request_user_id` in the session's `serverdict` when it makes it (handlers/auth.py validate_user_via_ui_auth). So at
-/login, which a checker cannot tell from UIA, they open nothing without a session that user's own token began. The
-documented exceptions to ModuleApi alone are reads of Synapse's `ui_auth_sessions` (schema
-main/delta/58/03persist_ui_auth.sql, unchanged to 1.165.0) and, for a reset (not a force_reset),
-`e2e_room_keys_versions` (`deleted` 0 for a live version) and `account_data` (main/full_schemas), through
-`run_db_interaction` in one transaction, never a cache. Every one of them is a read. A changed table makes the read
-fail, which refuses.
-
-All are JWS compact tokens as packages/chat-envelope signs them: protected header exactly {alg: Ed25519, kid}, a flat
-payload, exp at most 65 s ahead. The identifier must name the ticket's localpart. The ticket's jti is burnt in the
-module's own table, unset_chat_ticket_jti (created if missing, through run_db_interaction), before the login is
-allowed, so each ticket signs in once, across restarts and workers. A door or server ticket for a user who does not
-exist yet registers them: an account is made by its first sign-in. Synapse refuses a deactivated user after this
-check (synapse/rest/client/login.py:426-430). The device id is the client's: Synapse takes login_submission["device_id"]
-(login.py:435) and keeps an existing device and its keys (handlers/device.py check_device_registered).
-
-PyNaCl verifies the signatures: Synapse itself pins it (requirements.txt), and the standard library has no Ed25519.
+The four login types, the server ticket's web resource, archive-vault and the UIA rules are in docs/modules.md.
 """
 
 import base64
@@ -79,7 +20,7 @@ DOOR_LOGIN = "org.unset.door"
 RESET_LOGIN = "org.unset.reset"
 ERASE_LOGIN = "org.unset.erase"
 FORCE_RESET_LOGIN = "org.unset.force_reset"
-# The door's `session` at /login: never a UIA session id (see the module docstring).
+# The door's `session` at /login: never a UIA session id (see docs/modules.md).
 DOOR_SESSION = "login"
 SERVER_LOGIN_PATH = "/_synapse/client/unset/server-login"
 ARCHIVE_PATH = "/_synapse/client/unset/archive-vault"
@@ -95,7 +36,7 @@ VAULT_SECRETS = (
     "m.megolm_backup.v1",
 )
 LOGIN_TOKEN_MS = 120_000
-# The only request an erase ticket authorises (UIA keeps the session's uri and method fixed: handlers/auth.py:540-552).
+# The only request an erase ticket authorises.
 DEACTIVATE = re.compile(r"/_matrix/client/(?:r0|v3)/account/deactivate")
 # The only request a reset ticket authorises (rest/client/keys.py SigningKeyUploadServlet).
 DEVICE_SIGNING_UPLOAD = re.compile(r"/_matrix/client/(?:r0|v3|unstable)/keys/device_signing/upload")

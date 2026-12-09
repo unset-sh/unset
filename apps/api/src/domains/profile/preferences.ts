@@ -1,7 +1,6 @@
 // The member's choices every app acting for them should honour: sh.unset.actor.preferences/self in their private space
-// (lexicons/sh/unset/actor/preferences.json). Read with the lexicon's defaults, so a missing record or field means the
-// same to every app: anyone may send a friend request, the follower count is the member's
-// alone, and follows and friendships stay private.
+// (lexicons/sh/unset/actor/preferences.json), read with the lexicon's defaults so a missing record means the same to
+// every app.
 
 import { fromJson, sh } from "@unset-sh/lexicons";
 import type { Did } from "../identity/index.ts";
@@ -93,7 +92,10 @@ export function readPreferences(stored: unknown): Preferences {
   };
 }
 
-/** The record to write over `existing`: the edit applied, every field written out, other fields (theme, muted words) kept. */
+/**
+ * The record to write over `existing`: the edit applied, every field written out, other fields (theme, muted words)
+ * kept.
+ */
 export function withPreferences(edit: Partial<Preferences>, existing: unknown, now: string) {
   const kept = typeof existing === "object" && existing !== null && !Array.isArray(existing) ? existing : {};
   return { ...kept, ...readPreferences(existing), ...edit, $type: PREFERENCES_COLLECTION, updatedAt: now };
@@ -140,8 +142,8 @@ export function createPreferences(store: Store, now: () => string) {
 }
 
 /**
- * Whether one field holds what the lexicon says (the generated validator). Edited fields must; a kept field that does
- * not (another app's bad `theme`) is dropped, so it never blocks an edit. Fields the lexicon does not define pass.
+ * Whether one field holds what the lexicon says. Edited fields must; a kept field that does not (another app's bad
+ * `theme`) is dropped so it never blocks an edit.
  */
 function valid(key: string, value: unknown): boolean {
   try {
@@ -152,10 +154,9 @@ function valid(key: string, value: unknown): boolean {
 }
 
 /**
- * `preferences` with each edit under the member's graph lock, so two edits never merge over each other's stale read.
- * A change to publicFollows or publicFriends then publishes or clears the public copies (graph `publish`, which takes
- * the lock itself); copies it could not clear answer pds_unreachable, so the member is not told they are gone, or
- * session_ended / scope_missing when the member's sign-in is what stopped it.
+ * `preferences` with each edit under the member's graph lock, so two edits never merge over a stale read. A change to
+ * publicFollows or publicFriends then publishes or clears the public copies; copies it could not clear answer
+ * pds_unreachable, or session_ended / scope_missing when the sign-in stopped it.
  */
 export function lockedPreferences(
   preferences: ReturnType<typeof createPreferences>,

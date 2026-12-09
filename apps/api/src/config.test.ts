@@ -167,6 +167,18 @@ describe("the queue Valkey", () => {
     expect(holds({ VALKEY_QUEUE_URL: "redis://valkey-queue:6379" })).toBe(false);
     expect(holds({ VALKEY_URL: "rediss://valkey:6379", VALKEY_QUEUE_URL: "redis://valkey-queue:6379" })).toBe(false);
   });
+
+  test("has its own password outside dev and test, and none without a queue", () => {
+    const passwordHolds = (config: Record<string, unknown>) =>
+      backendConfig.rules
+        .filter((rule) => rule.key === "VALKEY_QUEUE_PASSWORD")
+        .every((rule) => rule.holds(config as never));
+    const queue = { UNSET_ENV: "prod", VALKEY_QUEUE_URL: "redis://api@valkey-queue:6379" };
+    expect(passwordHolds(queue)).toBe(false);
+    expect(passwordHolds({ ...queue, VALKEY_QUEUE_PASSWORD: "x".repeat(32) })).toBe(true);
+    expect(passwordHolds({ ...queue, UNSET_ENV: "test" })).toBe(true);
+    expect(passwordHolds({ UNSET_ENV: "prod", VALKEY_QUEUE_PASSWORD: "x".repeat(32) })).toBe(false);
+  });
 });
 
 describe("the plugin worker", () => {

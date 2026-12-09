@@ -1,11 +1,9 @@
-// Envelope encryption for values the app must store and read back itself (OWASP ASVS V11). Each
-// value gets a fresh 32-byte data key (DEK), wrapped by the active key-encryption key (KEK) named in the value, and the
-// data is bound to its column and row by the context as additional data. AES-256-GCM throughout (node:crypto,
-// https://nodejs.org/docs/latest-v26.x/api/crypto.html#class-cipher).
+// Envelope encryption for values the app must store and read back itself. Each value gets a fresh 32-byte data key
+// (DEK), wrapped by the active key-encryption key (KEK) named in the value, and the data is bound to its column and
+// row by the context as additional data. AES-256-GCM throughout.
 //
-// Random IVs are safe here: every value has its own DEK, so a data IV never repeats under a key, and a KEK wraps one
-// DEK per value with a random 96-bit IV, far below NIST SP 800-38D's 2^32 bound for random IVs per key. The per-kid
-// wrap count lets rotation happen long before that.
+// Random IVs are safe here: every value has its own DEK, and a KEK wraps one DEK per value, far below NIST SP
+// 800-38D's 2^32 bound for random IVs per key. The per-kid wrap count lets rotation happen long before that.
 import { createCipheriv, createDecipheriv } from "node:crypto";
 import type { SealContext } from "./context.ts";
 import { SealError } from "./error.ts";
@@ -71,7 +69,7 @@ export function wrapDek(keys: Keys, dek: Buffer): string {
   return `${kid}.${b64(wrapIv)}.${b64(encrypt(kek, wrapIv, dek, WRAP_AAD + kid))}`;
 }
 
-/** Steps 2 to 4 for the key: the DEK the three wrap parts hold, or the code that refuses them. */
+/** The DEK the three wrap parts hold, or the code that refuses them. */
 export function unwrapDek(keys: Keys, kid: string, wrapIv: string, wrapped: string): Buffer {
   const kek = KID.test(kid) ? keys.keyring.key(kid) : undefined;
   if (kek === undefined) throw new SealError("seal.unknown_kid");

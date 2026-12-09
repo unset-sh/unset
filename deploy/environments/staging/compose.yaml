@@ -27,8 +27,9 @@ services:
     cpus: 2.0
     pids_limit: 256
     logging: *logging
-    # Pools add up to about 83 connections for one of each service (api 21, graph-worker 21, OpenFGA, workers), so the
-    # default 100 leaves no room for a second API during a rolling restart. Docker's default /dev/shm is 64 MB.
+    # Pools add up to about 85 connections for one of each service (api 21, graph-worker 21, OpenFGA 30, workers), and
+    # a second API during a rolling restart adds 21; scripts/staging-connection-budget.test.ts keeps the sum under this.
+    # Docker's default /dev/shm is 64 MB.
     command: [postgres, -c, max_connections=150, -c, shared_buffers=512MB, -c, log_min_duration_statement=500]
     shm_size: 256m
     secrets: [pg_migrator_password]
@@ -129,8 +130,9 @@ services:
       IMAGE_WORKER_URL: https://image-worker:8090
       IMAGE_WORKER_CA_FILE: /run/secrets/image_worker_ca
       VALKEY_URL: redis://valkey:6379
-      VALKEY_QUEUE_URL: redis://valkey-queue:6379
       VALKEY_PASSWORD_FILE: /run/secrets/valkey_password
+      VALKEY_QUEUE_URL: redis://api@valkey-queue:6379
+      VALKEY_QUEUE_PASSWORD_FILE: /run/secrets/valkey_queue_api_password
       PLUGIN_RUNNER_URL: http://plugin-runner:8080
       PLUGIN_STORE_URL: http://rustfs:9000
       PLUGIN_STORE_ACCESS_KEY_FILE: /run/secrets/plugin_packages_reader_access_key
@@ -163,6 +165,7 @@ services:
       - synapse_media_deleter_secret_key
       - image_worker_ca
       - valkey_password
+      - valkey_queue_api_password
       - plugin_packages_reader_access_key
       - plugin_packages_reader_secret_key
       - plugin_data_api_access_key
@@ -218,8 +221,8 @@ services:
       OPENFGA_MODEL_ID: ${OPENFGA_MODEL_ID:-}
       OPENFGA_KEY_FILE: /run/secrets/openfga_key
       NODE_EXTRA_CA_CERTS: /run/secrets/openfga_tls_ca
-      VALKEY_URL: redis://valkey-queue:6379
-      VALKEY_PASSWORD_FILE: /run/secrets/valkey_password
+      VALKEY_URL: redis://plugin-worker@valkey-queue:6379
+      VALKEY_PASSWORD_FILE: /run/secrets/valkey_queue_worker_password
       PLUGIN_RUNNER_URL: http://plugin-runner:8080
       PLUGIN_STORE_URL: http://rustfs:9000
       PLUGIN_STORE_ACCESS_KEY_FILE: /run/secrets/plugin_packages_reader_access_key
@@ -229,7 +232,7 @@ services:
       - pg_backend_password
       - openfga_key
       - openfga_tls_ca
-      - valkey_password
+      - valkey_queue_worker_password
       - plugin_packages_reader_access_key
       - plugin_packages_reader_secret_key
     networks: [data, plugins, plugin-store]
@@ -999,6 +1002,12 @@ secrets:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/valkey.conf
   valkey_password:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/valkey-password
+  valkey_queue_config:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/valkey-queue.conf
+  valkey_queue_api_password:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/valkey-queue-api-password
+  valkey_queue_worker_password:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/valkey-queue-worker-password
   image_worker_tls_cert:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/image-worker.crt
   image_worker_tls_key:

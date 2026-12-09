@@ -1,11 +1,10 @@
-// The chat page's own words for conversations. Screens see only these; matrix/conversations.ts turns the SDK's rooms
-// and events into them. Chat is one-to-one and encrypted only (private chat design, fix 3): a room is a conversation
-// here only when an invite is the one way in, at most two people are in it, and it is Megolm-encrypted. The server
-// refuses every other room; the page does not trust that alone, since it encrypts to everyone in a room.
+// The chat page's own words for conversations; matrix/conversations.ts turns the SDK's rooms and events into them. A room
+// is a conversation here only when an invite is the one way in, at most two people are in it, and it is Megolm-encrypted.
+// The server refuses every other room, and the page checks too, since it encrypts to everyone in a room.
 
 /**
  * A chat partner as the page shows them: their public name, the handle under it (unique, so it tells two people with
- * one name apart, Alex 2026-12-08), and whether the account is one of unset's own.
+ * one name apart, and whether the account is one of unset's own.
  */
 export type Partner = { readonly name: string; readonly handle?: string; readonly official: boolean };
 
@@ -14,7 +13,7 @@ export type ConversationId = string & { readonly __brand: "ConversationId" };
 
 export type Conversation = {
   readonly id: ConversationId;
-  /** The other person's chat id: never shown, only looked up for a name (old ADR 0107). */
+  /** The other person's chat id: never shown, only looked up for a name. */
   readonly with: string;
   /** Someone asked to talk and this member has not answered yet (the invite is the request). */
   readonly request: boolean;
@@ -129,17 +128,16 @@ export const sizeLabel = (bytes: number): string =>
   }).format(bytes < 1e6 ? Math.max(1, Math.round(bytes / 1e3)) : bytes / 1e6);
 
 /**
- * - request: this member is invited; accept or decline first, and only the intro shows before that;
- * - waiting: the other person has not accepted this member's request yet; nothing can be sent until both are in;
+ * - request: this member is invited; only the intro shows until they accept or decline;
+ * - waiting: the other person has not accepted yet; nothing can be sent until both are in;
  * - they_left: the other person left, or declined;
- * - blocked: this member blocked the other person; the server takes no message either way until they unblock;
+ * - blocked: this member blocked the other person; the server takes no message either way;
  * - waiting_for_encryption: this browser's encryption is not on for the room yet;
- * - verified_changed: the member verified the other person, and their identity changed since: nothing is sent until
- *   the member withdraws that verification on purpose (withdrawVerification), which accepts the new identity unverified;
- *   they can verify it again after. The SDK will not encrypt to the new identity before (OnlySignedDevicesIsolationMode),
- *   so a new verification cannot start first;
- * - key_changed: the other person's security key (their cryptographic identity) changed since this member's browsers
- *   first saw it; nothing is sent until the member accepts the new one, since a server of ours could have reset it;
+ * - verified_changed: a verified person's identity changed; nothing is sent until the member withdraws the verification
+ *   (withdrawVerification), which accepts the new identity unverified. A new verification cannot start first, since the
+ *   SDK will not encrypt to the new identity;
+ * - key_changed: the other person's security key changed since this member's browsers first saw it; nothing is sent
+ *   until the member accepts it, since a server of ours could have reset it;
  * - on: the composer sends.
  */
 export type Composer =
@@ -176,11 +174,11 @@ export const availableOf = (facts: {
   readonly algorithm: unknown;
 }): boolean => facts.joinRule === "invite" && facts.people <= 2 && facts.algorithm === "m.megolm.v1.aes-sha2";
 
-/** One of the 7 emoji both people compare, with its name (spec v1.18 "SAS method: emoji"). */
+/** One of the 7 emoji both people compare, with its name. */
 export type SasEmoji = { readonly symbol: string; readonly name: string };
 
 /**
- * Verifying the other person, in this conversation (spec v1.18 "Key verification framework", SAS):
+ * Verifying the other person, in this conversation:
  * - waiting: for the other person to accept this member's request, or, once accepted, for the codes;
  * - incoming: the other person asks; `accept` or `decline`;
  * - compare: both sides show the same 7 emoji, or the same three 4-digit numbers; `match` or `mismatch`;
@@ -257,7 +255,7 @@ export type Conversations = {
   readonly find: (chatId: string) => Promise<ConversationId | null>;
   /**
    * Sends a request: a new encrypted room with this person invited and, unless blank, `intro` (at most INTRO_MAX) as
-   * its one message, whose delivery shows on it. Null when the room was not made.
+   * its one message. Null when the room was not made.
    */
   readonly start: (chatId: string, intro?: string) => Promise<ConversationId | null>;
   readonly accept: (id: ConversationId) => Promise<boolean>;
@@ -266,12 +264,11 @@ export type Conversations = {
   readonly acceptKey: (id: ConversationId) => Promise<boolean>;
   /** Asks the other person to compare security codes (a joined conversation, composer on or key_changed). */
   readonly verify: (id: ConversationId) => Promise<boolean>;
-  /** Withdraws this member's verification of a person whose identity changed (verified_changed), accepting the new one
-   * unverified; only their press calls it. */
+  /** Withdraws the verification of a person whose identity changed (verified_changed); only the member's press calls it. */
   readonly withdrawVerification: (id: ConversationId) => Promise<boolean>;
   /**
-   * Sends only while the composer is on, and at most MESSAGE_MAX long; `replyTo` answers a sent message here. True once the message is in the conversation as "sending"; its delivery then
-   * shows on the message. False when nothing was sent.
+   * Sends only while the composer is on, and at most MESSAGE_MAX long; `replyTo` answers a sent message here. True once
+   * the message is in the conversation as "sending"; false when nothing was sent.
    */
   readonly send: (id: ConversationId, text: string, replyTo?: string) => Promise<boolean>;
   /** Adds this member's `key` to a sent message, or takes it back when they gave it already; only while on. */
@@ -280,8 +277,7 @@ export type Conversations = {
   readonly remove: (id: ConversationId, messageId: string) => Promise<boolean>;
   /**
    * Strips a picture's metadata (packages/picture-metadata), encrypts the file in this browser, uploads the ciphertext
-   * and sends it as an encrypted m.image or m.file, only while the composer is on. The upload shows as this member's
-   * message with its progress, then its delivery; a failed upload is retried with `retry`.
+   * and sends it as an encrypted m.image or m.file, only while the composer is on; a failed upload is retried with `retry`.
    */
   readonly sendFile: (id: ConversationId, file: File) => Promise<SendFileOutcome>;
   /**

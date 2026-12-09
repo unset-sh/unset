@@ -1,4 +1,4 @@
-// One applyWrites is the commit, swapped on the repo head. @atproto/api 0.32.7 sends whole records and has no
+// One applyWrites is the commit, swapped on the repo head. The Agent sends whole records and has no
 // per-record swapRecord, only the batch's swapCommit.
 import { describe, expect, test } from "bun:test";
 import type { Did } from "../../../domains/identity/index.ts";

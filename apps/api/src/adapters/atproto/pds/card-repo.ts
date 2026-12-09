@@ -73,7 +73,7 @@ export function createCardRepo(pdsCall: PdsCall): CardRepo {
       return result.kind === "ok" ? { ok: true, records: result.value } : { ok: false, failure: failureOf(result) };
     },
     // The lexicon's card key is a TID. TID.nextStr is monotonic within a process, so two cards in one save never share
-    // one (@atproto/common-web 0.5.20 dist/tid.js keeps the last timestamp and a counter as module state).
+    // one (the TID generator keeps the last timestamp and a counter as module state).
     allocateRkey: () => TID.nextStr(),
     uploadPicture: createWebpUpload(pdsCall),
     // The PDS computes the same CID when it stores the record (@unset-sh/lexicons `recordCid`). The save checks the CID

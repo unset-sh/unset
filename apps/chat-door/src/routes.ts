@@ -1,8 +1,5 @@
-// The door's public listener on unset.cc (Undefined6799/unset ADRs 0093 decision 4, 0095, 0099, 0100, 0101, 0107 and
-// 0115). Every answer carries the security headers and no-store, except the page's content-hashed files; the page
-// itself carries ADR 0099's CSP, framable by unset.sh only at `/?dock`. Every POST must come from the door's own
-// origin. A refusal is `{ code }` with a fixed word; none carries a ticket, token, key, DID or chat id, and the log
-// line is the route template, method and status only.
+// The door's public listener on unset.cc. Every answer carries the security headers and no-store, except the page's
+// content-hashed files; every POST must come from the door's own origin. A refusal is `{ code }` with a fixed word.
 import type { AuthenticationResponseJSON } from "@simplewebauthn/server";
 import { createHash } from "node:crypto";
 import { defineLogger } from "@unset-sh/server-kit";
@@ -214,7 +211,7 @@ const Assertion = Answer({
 });
 const Registration = Answer({ clientDataJSON: B64(2048), attestationObject: B64(4096) });
 
-/** A cookie as the box (framed on unset.sh, ADR 0115) or a unset.cc tab keeps it. */
+/** A cookie as the box (framed on unset.sh) or a unset.cc tab keeps it. */
 const cookieFor = (dock: boolean, maxAge: number, tab: "lax" | "strict") => ({
   path: "/",
   secure: true,
@@ -376,7 +373,7 @@ export function createDoor(deps: DoorDeps) {
           return redirect(`${webOrigin}/chat/sign-in?state=${state}${stepUp}`, 303);
         },
       )
-      // The hop from the box (ADR 0115 decision 2): its one-time value, partitioned to the box, which the box hands
+      // The hop from the box: its one-time value, partitioned to the box, which the box hands
       // the shell; the shell's own navigation of the frame then reaches unset.sh with its cookies.
       .post("/sign-in/dock", ({ cookie }) => {
         const state = newValue();
@@ -611,7 +608,7 @@ export function createDoor(deps: DoorDeps) {
         const pushkey = await issuePushKey(keys, deps.random, browserHash, body.deviceId);
         return pushkey === null ? status(401, { code: "no_session" }) : { pushkey, url: deps.notifyUrl };
       })
-      // The chat id behind a profile's Message link, asked as the member this browser signed in as (ADR 0101 d3).
+      // The chat id behind a profile's Message link, asked as the member this browser signed in as.
       .post(
         "/chat-id",
         {
@@ -632,7 +629,7 @@ export function createDoor(deps: DoorDeps) {
             : { chatId: userId(localpart.value), friend: localpart.friend === true };
         },
       )
-      // A chat partner's public name (ADR 0107), asked the same way.
+      // A chat partner's public name, asked the same way.
       .post(
         "/chat-name",
         {

@@ -1,10 +1,9 @@
-// The OAuth client's state and session stores, in the get/set/del shape
-// @atproto/oauth-client 0.9.8 takes (`SimpleStore`, @atproto-labs/simple-store). Each value is sealed with the
-// context of its own row (sealed-columns.json), so a dump yields nothing usable and a value moved to another row does
-// not open. A row whose seal is damaged or does not belong to it is deleted and reads as missing: an expired login for
-// state, a new sign-in for a token set. A row sealed under a key id this process does not hold is kept and the read
-// fails as unavailable, because a corrected key ring would open it. Database errors are thrown; the library surfaces
-// them as a failed sign-in.
+// The OAuth client's state and session stores, in the get/set/del shape the library takes (`SimpleStore`). Each value
+// is sealed with the context of its own row (sealed-columns.json), so a dump yields nothing usable and a value moved
+// to another row does not open. A row whose seal is damaged or does not belong to it is deleted and reads as missing:
+// an expired login for state, a new sign-in for a token set. A row sealed under a key id this process does not hold is
+// kept and the read fails as unavailable, because a corrected key ring would open it. Database errors are thrown; the
+// library surfaces them as a failed sign-in.
 import { and, eq, notExists, sql } from "drizzle-orm";
 import { AppError } from "../../shared/errors/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
@@ -14,9 +13,8 @@ import type { Pool } from "./pool.ts";
 import { sealedContext } from "./sealed-columns.ts";
 
 /**
- * `get`'s second argument is `GetOptions` from @atproto-labs/simple-store 0.5.2 (`dist/simple-store.d.ts`):
- * `{ signal?: AbortSignal }`. The library passes `set` and `del` no options; `del`'s optional signal is ours, for a
- * caller outside the library with a deadline (sign-out's fallback delete). The signal is the caller's deadline.
+ * `get`'s second argument is the simple-store `GetOptions` (`{ signal?: AbortSignal }`). The library passes `set` and
+ * `del` no options; `del`'s optional signal is ours, the deadline of a caller outside the library (sign-out's fallback delete).
  */
 export type SealedStore<V> = {
   get(key: string, options?: { readonly signal?: AbortSignal }): Promise<V | undefined>;
@@ -26,9 +24,9 @@ export type SealedStore<V> = {
 type Options = { readonly pool: Pool; readonly sealer: Sealer; readonly log: Logger };
 
 /**
- * The query's result, run only while `signal` (the caller's deadline) has not fired. A query is lazy until awaited
- * (Bun 1.4.5 docs/runtime/sql.mdx, "Execute and Cancelling Queries"), so one past its deadline never takes a
- * connection; one that is running when it fires is cancelled on the server. Either way the caller gets http.deadline.
+ * The query's result, run only while `signal` (the caller's deadline) has not fired. A query is lazy until awaited, so
+ * one past its deadline never takes a connection; one running when it fires is cancelled on the server. Either way
+ * the caller gets http.deadline.
  */
 async function untilAbort<T>(query: PromiseLike<T> & { cancel(): unknown }, signal?: AbortSignal): Promise<T> {
   if (signal === undefined) return await query;

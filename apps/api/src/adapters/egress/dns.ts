@@ -1,7 +1,5 @@
-// DNS TXT lookups through net-guard, for `_atproto.<handle>` (https://atproto.com/specs/handle). c-ares via a
-// `node:dns` Resolver, off the libuv threadpool, bounded by our own timer: Resolver options and error codes as
-// documented for Node v26.10.0 (doc/api/dns.md, "Resolver([options])", "resolver.cancel()", "Error codes"); Node 26.10
-// bundles c-ares 1.34.8, whose per-try timeout grows between tries up to maxTimeout (docs/ares_init_options.3).
+// DNS TXT lookups through net-guard, for `_atproto.<handle>`: c-ares via a `node:dns` Resolver, off the libuv
+// threadpool, bounded by our own timer, since c-ares's per-try timeout grows between tries.
 import { CANCELLED, NODATA, NOTFOUND, Resolver, TIMEOUT } from "node:dns/promises";
 import { NetGuardError } from "./resolve.ts";
 

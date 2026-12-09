@@ -2,7 +2,9 @@
   import OfficialBadge from "#lib/components/profile/official-badge.svelte";
   import type { Snippet } from "svelte";
   import IconButton from "#lib/components/icon-button.svelte";
+  import { page } from "$app/state";
   import { resolve } from "$app/paths";
+  import ShareButton from "#lib/components/profile/share-button.svelte";
   import AvatarPicker from "#lib/components/avatar/avatar-picker.svelte";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
@@ -31,8 +33,8 @@
     editHref?: string;
     /** The owner's editor is showing: the pencil leads back to viewing. */
     editing?: boolean;
-    /** The member's own page (`/me/@<actor>`), to offer the owner controls. */
-    ownPage?: string;
+    /** The member's own page, to offer the owner controls; the editor is addressed like the public page. */
+    ownPage?: boolean;
     /** This site's origin, on the member's own page: their public address shows, with a copy button. */
     origin?: string;
     /** The CID of the picture the member chose as their avatar; absent shows the generated one. */
@@ -110,8 +112,8 @@
         <p data-profile-handle>@{handle}</p>
       {/if}
     </div>
-    {#if ownPage !== undefined}
-      {@const editorHref = resolve("/(app)/me/@[actor=actor]", { actor: ownPage })}
+    {#if ownPage}
+      {@const editorHref = resolve("/(app)/me/@[actor=actor]", { actor: publicActor })}
       <!-- Owner controls: settings, the pencil that toggles editing, and View as. Visitors never get them. -->
       <div class="ms-auto flex shrink-0 items-center gap-1 [anchor-name:--owner-controls]" data-owner-controls>
         <IconButton
@@ -127,6 +129,7 @@
           icon="edit"
           label={editing ? "Stop editing" : "Edit page"}
         />
+        {#if shared}<ShareButton url={new URL(`/@${publicActor}`, page.url.origin).href} {name} />{/if}
         <IconButton
           variant={viewingAs === undefined ? "ghost" : "secondary"}
           popovertarget={viewAsId}

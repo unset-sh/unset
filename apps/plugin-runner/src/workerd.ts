@@ -1,20 +1,5 @@
-// Plugin calls in workerd isolates (main.ts): each run's outcome (RunOutcome), the calls it makes to Core (Call), its
-// deadline and cancel.
-//
-// Each plugin gets its own workerd process, started on its first run and supervised here. Inside it, every run is a
-// new isolate with no network and no bindings (workerd/host.js). Open-source workerd enforces no CPU or memory limit
-// on an isolate (src/workerd/server/factory/single-tenant-policy.h, workerd 1.20261202.1: "no limits"), so a run that
-// spins or allocates would hold or crash the whole process. The process is therefore the unit of containment: a run
-// past its deadline, or cancelled, kills its plugin's process, which also ends that plugin's other runs in flight,
-// and the next run starts a new one. Other plugins never share it.
-//
-// workerd talks to this process over unix sockets in a private directory: the host worker listens on one, and calls
-// back on another, which answers only a run id this process issued. Socket names are short, since a unix socket's
-// path is limited (104 bytes on macOS, whose temporary directory is long).
-//
-// workerd's output can carry what a plugin logged about a member, so it is dropped, except that a process that never
-// started reports why. With `debug`, for a developer's own machine, a failed run's error and everything workerd prints,
-// the plugins' console output included, go to the report.
+// Plugin calls in workerd isolates: each plugin gets its own workerd process, and every run is a new isolate with no
+// network and no bindings. A run past its deadline, or cancelled, kills its plugin's process. See docs/isolation.md.
 import { writeFileSync } from "node:fs";
 import { chmod, copyFile, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -207,7 +192,7 @@ export async function createWorkerdRunner(settings: WorkerdSettings = {}) {
       const text = await answer.text();
       if (text.length > MAX_ANSWER) return { ok: false, error: "protocol" };
       const message = JSON.parse(text) as { type?: unknown; value?: unknown; detail?: unknown };
-      if (message.type === "done") return { ok: true, value: message.value };
+      if (message.type === "done") return { ok: true, value: message.value ?? null };
       if (message.type === "failed") {
         if (debug) report(`plugin ${request.plugin} failed: ${String(message.detail)}`);
         return { ok: false, error: "failed" };

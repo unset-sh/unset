@@ -2,9 +2,8 @@
 // outbound request names one. There is no model-provider policy: moderation is local.
 
 /**
- * The largest request body a policy sends, when it names none: 1 MiB. A policy may name a larger one for its own
- * calls, up to REQUEST_BODY_CEILING; the caps below are the only ones that do, each bound to one
- * call or one internal origin, and every other request keeps 1 MiB.
+ * The largest request body a policy sends when it names none: 1 MiB. A policy may name more for its own calls, up to
+ * REQUEST_BODY_CEILING; each such cap is bound to one call or one internal origin.
  */
 export const DEFAULT_REQUEST_BYTES = 1024 * 1024;
 /** No policy may name more: web's call to review, a 64 MiB upload with room to spare. */
@@ -41,14 +40,12 @@ export const agentClientMetadata: Policy = { name: "agent-client-metadata", kind
 /** Pictures other sites serve, which the picture proxy fetches for a link Unset signed (domains/picture-proxy). */
 export const pictureSource: Policy = { name: "picture-source", kind: "public" };
 
-/**
- * A picture's main version, the largest object a hop carries: up to 5,000,000 bytes, so 5 MiB gives each hop a little room and nothing more.
- */
+/** A picture's main version, the largest object a hop carries: up to 5,000,000 bytes, so 5 MiB. */
 export const PICTURE_HOP_BYTES = 5 * 1024 * 1024;
 
 /**
- * A member's picture to their PDS (`com.atproto.repo.uploadBlob`): the atproto policy,
- * with a body of up to 5 MiB, room for the 5,000,000-byte main version. libraryFetch picks it for that one call only.
+ * A member's picture to their PDS (`com.atproto.repo.uploadBlob`): the atproto policy with a body of up to 5 MiB.
+ * libraryFetch picks it for that one call only.
  */
 export const atprotoBlobUpload: Policy = { name: "atproto-upload", kind: "public", requestBytes: PICTURE_HOP_BYTES };
 
@@ -81,11 +78,8 @@ export function internalPolicy(name: string, origins: readonly string[], request
 export const LOCAL_PLC_ORIGIN = "http://plc:2582";
 
 /**
- * The stack's own PLC directory (architecture record 2026-10-13-local-plc, Amendment 4): one exact origin,
- * plain http inside the stack, private or loopback answers (the internal kind); never a private range. It matches the
- * URL preflight C28 requires under --env local (the did-method-plc server's default port, @did-plc/server 0.0.1
- * src/bin.ts:18), and a change to one changes the other. net-guard stays env-blind: the identity network and
- * libraryFetch select it only when PLC_URL is exactly this origin, as staging's in-stack test PLC is (it answers the
- * DIDs its group host creates and passes the rest to plc.directory).
+ * The stack's own PLC directory: one exact origin, plain http inside the stack, private or loopback answers (the
+ * internal kind). net-guard stays env-blind: the identity network and libraryFetch select it only when PLC_URL is
+ * exactly this origin, as staging's test PLC is.
  */
 export const localPlc: Policy = internalPolicy("plc", [LOCAL_PLC_ORIGIN]);

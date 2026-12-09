@@ -1,5 +1,5 @@
 // Module boundaries for the chat page (dependency-cruiser 18.7.2, doc/rules-reference.md). matrix-js-sdk is imported
-// only in src/matrix/, so no SDK type reaches a screen (old ADR 0099 decision 3); src/core/ is framework-free: no SDK,
+// only in src/matrix/, so no SDK type reaches a screen; src/core/ is framework-free: no SDK,
 // no Svelte, no adapter. scripts/boundaries.test.ts cruises a fixture that breaks each rule.
 module.exports = {
   forbidden: [

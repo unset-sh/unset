@@ -1,7 +1,5 @@
-// Web search and people search for a signed-in member. A session is all either needs: web search reads nothing of
-// anyone's, and people search shows only profile basics, which are public on the network (domains/profile/people.ts),
-// so there is no resource to ask the authorizer about. A query is never logged; web search's leaves the stack only
-// through the provider, and people search's never leaves it.
+// Web search and people search for a signed-in member. A session is all either needs; no resource is asked of the
+// authorizer. A query is never logged.
 import { Elysia } from "elysia";
 import { authz, type AuthzDeps } from "../../server/authz.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
@@ -198,7 +196,7 @@ export function searchRoutes({
         detail: {
           summary: "Find people on Unset",
           description:
-            "Up to 24 members whose handle or display name holds `q`, handle prefixes first; without `q`, the " +
+            "Up to 24 members whose handle, display name or description holds `q`, handle prefixes first; without `q`, the " +
             "latest profile edits. Every active member with an unset profile, whatever their page's audience: only " +
             "the public name, description and avatar are shown. Drawn from the AppView's index of public records, " +
             "so a profile not indexed yet is missing. `avatar` is the chosen picture's CID. Public: a signed-out " +

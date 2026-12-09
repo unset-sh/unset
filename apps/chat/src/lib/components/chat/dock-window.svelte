@@ -1,9 +1,8 @@
 <!--
-  The box's conversation window (Figma desktop_maya, desktop_unlock, mobile_maya): a 64px header (`title`, with an
-  optional back arrow, `actions`, Minimise and Close), then `children`, which scroll inside it. Alone, it fills the
-  frame the shell sized to it (360×560 at the bottom right, the whole screen on a phone); while the menu is open in
-  the same frame (`floating`), it keeps that size and place itself. `phone` draws the phone header: 72px, a back arrow
-  and no Minimise ("windows do not overlap on a phone").
+  The box's conversation window: a 64px header (`title`, an optional back arrow, `actions`, Minimise and Close), then
+  `children`, which scroll inside it. Alone, it fills the frame the shell sized to it (360×560 at the bottom right, the
+  whole screen on a phone); while the menu is open in the same frame (`floating`), it keeps that size and place. `phone`
+  draws the phone header: 72px, a back arrow and no Minimise.
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
