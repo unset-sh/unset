@@ -1,13 +1,8 @@
 <script lang="ts">
   import { settingsTitle } from "#lib/shell/settings.ts";
-  // Settings › Security: the member's passkeys and security keys, and the browsers they are signed in on. Both passkey kinds are WebAuthn credentials, and
-  // every one must confirm it is the member (a face, a fingerprint or a PIN). Adding one needs script: the page asks
-  // the server to start, hands its options to the browser's own WebAuthn JSON methods
-  // (`PublicKeyCredential.parseCreationOptionsFromJSON`, `PublicKeyCredential.toJSON`, WebAuthn Level 3
-  // https://www.w3.org/TR/webauthn-3/#sctn-parseCreationOptionsFromJSON), so no WebAuthn package is needed, and posts
-  // the answer back. Renaming and removing are plain forms that work with no script. Adding a second passkey and
-  // removing one first need a confirmation: on `stepUp` the page runs it (#lib/components/confirm) and sends the
-  // same form once more.
+  // Settings › Security: passkeys, security keys and signed-in browsers. Adding a passkey needs script (the browser's
+  // WebAuthn JSON methods); renaming and removing are plain forms. On `stepUp` the page runs the confirmation and
+  // sends the same form once more.
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import IconButton from "#lib/components/icon-button.svelte";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
@@ -127,10 +122,8 @@
       await update();
     };
 
-  // Removing a passkey asks first. The Remove button stays a submit button of its rename form, so with no script it
-  // still removes; with script its click opens the dialog instead, and the dialog posts `?/remove` itself. The dialog
-  // acts only on the passkey it was opened for, sent as `id` (also after the passkey step), and closes once the
-  // answer is in, so a second click can never reach another row.
+  // Remove stays a submit button of its rename form, so it works without script; with script its click opens a dialog
+  // that posts `?/remove` for the one passkey it was opened for (`id`).
   let removing = $state<{ id: string; name: string; chat?: true } | null>(null);
   const removeFocus = focusReturn();
   let sending = $state(false);

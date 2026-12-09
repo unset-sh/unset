@@ -1,7 +1,6 @@
-// Global setup: three new members on the stack's PDS for each run, so every run starts from a member with no passkey
-// and no chat. The handles stay tester-01 to tester-03 (names the edge serves), so last run's accounts are first
-// renamed out of the way with the PDS's admin password. The calls go from a page on the PDS's origin, through the
-// browser's name mapping and certificate pin. Handles and passwords reach the tests in process.env only.
+// Global setup: three new members on the stack's PDS per run, each with no passkey and no chat. Handles stay
+// tester-01 to tester-03 (names the edge serves), so last run's accounts are renamed away first. Calls go from a page
+// on the PDS's origin. Handles and passwords reach the tests in process.env only.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { chromium, type FullConfig } from "@playwright/test";

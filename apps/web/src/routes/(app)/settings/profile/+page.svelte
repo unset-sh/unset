@@ -25,8 +25,7 @@
   const nameError = $derived(form?.refused?.displayName ?? (field === "displayName" ? error : null));
   const descriptionError = $derived(form?.refused?.description ?? (field === "description" ? error : null));
   const formError = $derived(field === null ? error : null);
-  // A save reloads the page, which leaves focus on the document. Put it on what the save produced: the field it refused,
-  // or the notice (Svelte attachments, svelte.dev/docs/svelte/@attach).
+  // A save reloads the page, so focus moves to the refused field or the notice.
   const focus: Attachment<HTMLElement> = (node) => node.focus();
 
   // Leaving with typed but unsaved words asks first, as the page editor does; saving is a plain POST, so it is let go.

@@ -38,6 +38,8 @@ export function linkErrors(fields: LinkFields): { uri?: string; label?: string }
   const uri = withScheme(fields.uri.trim());
   const errors: { uri?: string; label?: string } = {};
   if (uri === "") errors.uri = "Enter the address the link opens.";
+  else if (/^mailto:/i.test(uri))
+    errors.uri = "A link opens a web page. Add an email address as a Contact card button.";
   else if (!isWebAddress(uri)) errors.uri = "Use an address that starts with https:// or http://.";
   else if (!withinLimit(uri, LINKS_LIMITS.uri)) errors.uri = "That address is too long.";
   if (!withinLimit(fields.label.trim(), LINKS_LIMITS.label)) {

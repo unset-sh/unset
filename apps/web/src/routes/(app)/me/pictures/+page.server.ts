@@ -1,7 +1,5 @@
-// GET and POST /me/pictures: the member's pictures, read from their PDS through backend, one per file with the cards
-// that show it; keeping a new one privately; and deleting one. A delete always asks first: the first post answers
-// `confirming`, and only a post with `confirm=yes` deletes, taking the picture out of every card that shows it.
-// Listing and deleting work with no script; adding a picture sends the file first (lib/image-library/upload.ts).
+// GET and POST /me/pictures: the member's pictures from their PDS, one per file with the cards that show it; keeping a
+// new one privately; deleting one. A delete first answers `confirming`; only `confirm=yes` deletes.
 import { fail } from "@sveltejs/kit";
 import { ERROR_CODES, messageOf } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";

@@ -2,7 +2,9 @@
   import OfficialBadge from "#lib/components/profile/official-badge.svelte";
   import type { Snippet } from "svelte";
   import IconButton from "#lib/components/icon-button.svelte";
+  import { page } from "$app/state";
   import { resolve } from "$app/paths";
+  import ShareButton from "#lib/components/profile/share-button.svelte";
   import AvatarPicker from "#lib/components/avatar/avatar-picker.svelte";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
@@ -127,6 +129,7 @@
           icon="edit"
           label={editing ? "Stop editing" : "Edit page"}
         />
+        {#if shared}<ShareButton url={new URL(`/@${publicActor}`, page.url.origin).href} {name} />{/if}
         <IconButton
           variant={viewingAs === undefined ? "ghost" : "secondary"}
           popovertarget={viewAsId}

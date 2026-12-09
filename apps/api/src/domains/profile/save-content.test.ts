@@ -34,6 +34,15 @@ describe("saveContent", () => {
     ).toEqual({ ok: false, code: "text_too_long", field: "buttons/0/label" });
   });
 
+  test("strips bidirectional controls and zero width characters from every string", () => {
+    const saved = saveContent(links, {
+      kind: "links",
+      title: "A\u202Eb",
+      items: [{ uri: site.uri, label: "x\u200By\uFEFF" }],
+    });
+    expect(saved.ok && saved.record.content).toMatchObject({ title: "Ab", items: [{ label: "xy" }] });
+  });
+
   test("a link that is not http or https is refused by its place, the address unparsed too", () => {
     for (const uri of ["javascript:alert(1)", "data:text/html,hi", "mailto:ada@example.com", "not an address"]) {
       expect(saveContent(links, { kind: "links", items: [site, { uri }] }), uri).toEqual({
