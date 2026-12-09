@@ -10,7 +10,7 @@ const VERSION = "bafyreihldkhcwijkde7gx4rpkkuw7pl6lbyu5gieunyc7ihactn5bkd2nm";
 const WEBP = new TextEncoder().encode(
   "RIFF8\x00\x00\x00WEBPVP8X\n\x00\x00\x00\x04\x00\x00\x00\x00\x00\x00\x00\x00\x00VP8L\x06\x00\x00\x00pixelsXMP \x0b\x00\x00\x00<x>Jane</x>\x00",
 );
-// The raw sha256 CID of WEBP (@atproto/lex-data 0.1.11 cidForRawBytes).
+// The raw sha256 CID of WEBP.
 const WEBP_CID = "bafkreih4j5i765zcp45qgcgt4eprrhjytufkk6xtshmulofcf7tju7dlum";
 
 const didDocument = {

@@ -1,10 +1,7 @@
-// The one atproto OAuth client, on the runtime-neutral
-// @atproto/oauth-client 0.9.8. DPoP-bound tokens; state and token sets live in the
-// sealed Postgres stores (src/adapters/postgres/oauth-stores.ts); a refresh is serialised across replicas by the
-// advisory lock; every request goes through the egress guard; identities resolve through the identity domain
-// (identity-resolvers.ts). Constructor options: dist/oauth-client.d.ts `OAuthClientOptions`.
-//
-// Localhost uses atproto's loopback exception; HTTPS uses private_key_jwt with an API-only keyset the operator places.
+// The one atproto OAuth client. DPoP-bound tokens; state and token sets live in the sealed Postgres stores
+// (postgres/oauth-stores.ts); a refresh is serialised across replicas by the advisory lock; every request goes through
+// the egress guard; identities resolve through the identity domain (identity-resolvers.ts). Localhost uses atproto's
+// loopback exception; HTTPS uses private_key_jwt with an API-only keyset the operator places.
 import { JoseKey } from "@atproto/jwk-jose";
 import {
   type InternalStateData,
@@ -79,7 +76,7 @@ function withJwk<V extends { dpopKey: Key }, S extends { dpopJwk: PrivateJwk }>(
   };
 }
 
-/** WebCrypto's name for each digest the library asks for (dist/runtime-implementation.d.ts `DigestAlgorithm`). */
+/** WebCrypto's name for each digest the library asks for. */
 const DIGEST = { sha256: "SHA-256", sha384: "SHA-384", sha512: "SHA-512" } as const;
 
 /** Keys from @atproto/jwk-jose, randomness and digests from WebCrypto, and the cross-replica lock. */
@@ -111,8 +108,8 @@ export function clientMetadata(redirectUri: string) {
 }
 
 /**
- * Import the owner-provided private JWKS once. JoseKey 0.2.4 imports key material lazily, so a local sign/verify
- * checks the pair before boot succeeds. No probe JWT leaves this process. Errors name only the config key.
+ * Imports the owner-provided private JWKS once. Key material imports lazily, so a local sign/verify checks the pair
+ * before boot succeeds. No probe JWT leaves this process; errors name only the config key.
  */
 async function signingKeys(redirectUri: string, secret: Secret | undefined): Promise<Keyset | undefined> {
   if (new URL(redirectUri).protocol !== "https:" && secret === undefined) return undefined;
@@ -236,16 +233,15 @@ export async function createOAuthClient(options: OAuthClientOptions) {
       stateStore: withJwk<InternalStateData, SavedState>(options.stateStore),
       sessionStore: withJwk<Session, SavedSession>(sessionStore),
       runtimeImplementation: runtimeImplementation(options.requestLock),
-      // The library's Fetch type is Bun's `typeof fetch`, which adds `preconnect`; no @atproto package calls it, and a
-      // preconnect would open a socket outside the guard, so it does nothing here. boundAtprotoFetch counts the
-      // response before the library parses it, including when this fetch is already the egress guard's.
+      // The library's Fetch type is Bun's `typeof fetch`, which adds `preconnect`; it does nothing here, since it would
+      // open a socket outside the guard. boundAtprotoFetch counts the response before the library parses it.
       fetch: Object.assign(boundAtprotoFetch(options.fetch), {
         preconnect: () => undefined,
       }),
       handleResolver: handleResolverForOAuth(options.network),
       didResolver: didResolverForOAuth(options.resolveDid),
       // No library cache in front of ours: by default it keeps DID documents an hour and handles ten minutes, longer
-      // than atproto.com/specs/oauth allows for auth and past our own "fresh" lookup.
+      // than the OAuth spec allows and past our own "fresh" lookup.
       didCache: NO_CACHE,
       handleCache: NO_CACHE,
       allowHttp: false,

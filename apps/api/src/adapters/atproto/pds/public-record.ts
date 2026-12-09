@@ -1,7 +1,7 @@
 // A public repo record, read with no OAuth session. @atproto/api Agent is the XRPC client; this file is the
 // unauthenticated caller, and pds-call.ts remains the only place a session is restored (pds-call.guard.test.ts).
 // The value comes back as the JSON the PDS sent: the Agent reads a blob as a BlobRef class and a link as a CID
-// (@atproto/api 0.32.7), and `lexToJson` turns them back, as repo-record.ts does.
+// and `lexToJson` turns them back, as repo-record.ts does.
 import { Agent, lexToJson } from "@atproto/api";
 import type { Fetch } from "../../egress/library-fetch.ts";
 import { isXrpcError } from "./repo-record.ts";

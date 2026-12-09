@@ -1,9 +1,7 @@
 // One record in the member's own repo, read and written over pdsCall: the profile (profile-record.ts) and each card
-// (card-records.ts). A repo without the record answers RecordNotFound (@atproto/api 0.32.7 com.atproto.repo.getRecord,
-// RecordNotFoundError), which is not a failure. Values are returned unparsed, as the JSON the PDS sent: the Agent turns a
-// blob into a BlobRef class and a link into a CID (@atproto/api 0.32.7 through @atproto/lexicon 0.7.22 jsonToLex), and
-// `lexToJson` turns them back, so the owning domain reads and validates the record's JSON (@unset-sh/lexicons fromJson).
-// putRecord sends a JSON blob back unchanged (stringifyLex walks a plain object as it is).
+// (card-records.ts). A repo without the record answers RecordNotFound, which is not a failure. Values are returned
+// unparsed, as the JSON the PDS sent: the Agent turns a blob into a BlobRef and a link into a CID and `lexToJson`
+// turns them back, so the owning domain reads and validates the record's JSON. putRecord sends a JSON blob back unchanged.
 import { type Agent, type ComAtprotoRepoApplyWrites, lexToJson } from "@atproto/api";
 import type { DocumentWrite } from "../../../domains/profile/page-commit.ts";
 import type { Did } from "../../../domains/identity/index.ts";
@@ -54,11 +52,8 @@ export type SaveOutcome<C extends string> =
 
 /**
  * Reads the stored record, lets `build` make the new one from it, and writes it back with `swapRecord` set to the CID
- * it read, so a change made in between is a conflict rather than lost (DA-4: compare-and-swap at the PDS;
- * https://atproto.com/specs/repository and com.atproto.repo.putRecord `swapRecord`, InvalidSwapError in @atproto/api
- * 0.32.7). A first record swaps on null, which the PDS reads as "must not exist yet" (putRecord's swapRecord is
- * nullable: @atproto/api 0.32.7 dist/client/lexicons.js, putRecord `nullable: ['swapRecord']`), so two first saves cannot
- * overwrite each other. The write is not retried (not idempotent).
+ * it read, so a change made in between is a conflict rather than lost. A first record swaps on null, which the PDS
+ * reads as "must not exist yet", so two first saves cannot overwrite each other. The write is not retried (not idempotent).
  */
 export async function saveRecord<C extends string>(
   pdsCall: PdsCall,
@@ -84,8 +79,7 @@ export async function saveRecord<C extends string>(
           record: { ...built.record },
           swapRecord: swap,
         });
-        // A PDS answers no commit when the record was already exactly this (@atproto/pds 0.5.51 putRecord.ts;
-        // the commit is optional in @atproto/api 0.32.7's putRecord output).
+        // A PDS answers no commit when the record was already exactly this.
         return data.commit === undefined ? { kind: "saved" } : { kind: "saved", rev: data.commit.rev };
       } catch (error: unknown) {
         if (isXrpcError(error, "InvalidSwap")) return { kind: "conflict" };
@@ -96,10 +90,7 @@ export async function saveRecord<C extends string>(
   );
 }
 
-/**
- * The repo's current commit CID (com.atproto.sync.getLatestCommit, @atproto/api 0.32.7). Read before the records a
- * save builds on, so `applyRecordWrites` can swap on it.
- */
+/** The repo's current commit CID (com.atproto.sync.getLatestCommit). Read before the records a save builds on, so `applyRecordWrites` can swap on it. */
 export function latestCommit(pdsCall: PdsCall, ctx: PdsContext | null, did: Did): Promise<PdsResult<string>> {
   return pdsCall(
     ctx,
@@ -121,9 +112,9 @@ export type ApplyOutcome =
   | { readonly kind: "unconfirmed" };
 
 /**
- * One `com.atproto.repo.applyWrites` swapped on the repo commit (@atproto/api 0.32.7: the batch has `swapCommit` and
- * no per-record swap). `swapCommit` is the head read before the records the writes were built from, so any write to
- * the repo since then, from another tab or client, refuses the whole commit with InvalidSwap. The call is not retried.
+ * One `com.atproto.repo.applyWrites` swapped on the repo commit (the batch has `swapCommit` and no per-record swap).
+ * `swapCommit` is the head read before the records the writes were built from, so any write to the repo since then
+ * refuses the whole commit with InvalidSwap. The call is not retried.
  */
 export function applyRecordWrites(
   pdsCall: PdsCall,

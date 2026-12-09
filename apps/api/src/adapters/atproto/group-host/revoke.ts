@@ -1,6 +1,6 @@
 // Ending unset's grants on communities that came through one member (adapters/postgres/group-grants.ts), when the
-// member's account is erased: each is revoked at its group's host and deleted, through @atproto/oauth-client 0.9.8's
-// own `revoke` (oauth-client.js: revocation endpoint, then the stored token set deleted in any case).
+// member's account is erased: each is revoked at its group's host and deleted, through the library's own `revoke`
+// (revocation endpoint, then the stored token set deleted in any case).
 // shortcut: a host that can't be reached keeps the token alive until it expires, since the library deletes the
 // stored set even when the revocation failed; keep the row and retry if a group host ever needs that guarantee.
 import type { OAuthClient } from "@atproto/oauth-client";

@@ -1,13 +1,12 @@
-// The per-key advisory lock: work keyed on one DID, above all an OAuth token
-// refresh, runs in at most one place at a time across every backend replica, so two replicas never spend the same
-// refresh token. A transaction-level lock in the two-int4 key space (namespace, hashtext(key)), which never overlaps
-// the migration runner's bigint lock, and which Postgres releases when the transaction ends, however it ends
-// (https://www.postgresql.org/docs/18/functions-admin.html#FUNCTIONS-ADVISORY-LOCKS). On Bun.sql each lock is one
-// `sql.begin` transaction on its own pool, so waiting on a lock never takes a connection from normal queries.
+// The per-key advisory lock: work keyed on one DID, above all an OAuth token refresh, runs in at most one place at a
+// time across every backend replica, so two replicas never spend the same refresh token. A transaction-level lock in
+// the two-int4 key space (namespace, hashtext(key)), which never overlaps the migration runner's bigint lock and which
+// Postgres releases when the transaction ends. On Bun.sql each lock is one `sql.begin` transaction on its own pool, so
+// waiting on a lock never takes a connection from normal queries.
 import type { Logger } from "../../shared/log/index.ts";
 import { type Pool, sqlstateOf } from "./pool.ts";
 
-/** What each lock serialises: the first int4 of the lock key. Closed; a new use adds a line, never reuses a number. */
+/** What each lock serialises: the first int4 of the lock key. */
 export const LockNamespace = {
   oauth: 1,
   codeAttempts: 2,
@@ -77,9 +76,8 @@ export async function withAdvisoryLock<T>(
           : error;
       }
       await tx`SELECT set_config('statement_timeout', ${String(roleTimeout[0]?.value ?? "0")}, true)`;
-      // Page saves can make many bounded PDS calls. PostgreSQL's local idle timeout is disabled for
-      // this opt-in operation, so the transaction lock lives until fn finishes or the connection is lost.
-      // The watchdog still reports long holds; other lock users retain their existing idle timeout.
+      // Page saves can make many bounded PDS calls, so this opt-in operation disables the idle timeout: the lock lives
+      // until fn finishes or the connection is lost. The watchdog still reports long holds.
       running = runWatched(lock.log, namespace, fn, holdMs);
       await running;
     });
@@ -95,7 +93,7 @@ export async function withAdvisoryLock<T>(
   return settle(outcome);
 }
 
-/** The OAuth client's `requestLock` (@atproto/oauth-client 0.9.8 `RuntimeLock`, dist/runtime-implementation.d.ts). */
+/** The OAuth client's `requestLock` (the library's `RuntimeLock`). */
 export function createRequestLock(lock: LockPool) {
   return <T>(name: string, fn: () => T | PromiseLike<T>): Promise<T> =>
     withAdvisoryLock(lock, LockNamespace.oauth, name, async () => fn());

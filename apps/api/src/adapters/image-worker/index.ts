@@ -1,9 +1,9 @@
 // The image worker's client (apps/image-worker, `POST /convert`): the picture's bytes go out, the WebP and its pixel
 // size come back in the `image-width` and `image-height` headers, and a refusal is a problem document with the
 // worker's code. Over mutual TLS outside dev and test, as every service hop is: the API shows its internal
-// certificate and trusts only the CA that signed the worker's (Bun 1.4.5 `fetch` option `tls`, as web's
-// mutualTlsFetch in apps/web/src/lib/server/backend/accounts.ts). The worker is one fixed, configured origin on a
-// private network, so the public egress guard (adapters/egress) does not apply.
+// certificate and trusts only the CA that signed the worker's (Bun's `fetch` `tls` option, as web's mutualTlsFetch).
+// The worker is one fixed, configured origin on a private network, so the public egress guard (adapters/egress) does
+// not apply.
 import { requestIdHeaders } from "@unset-sh/server-kit";
 import type { ImageConverter, PictureCode } from "../../domains/image/upload.ts";
 import { MAX_WEBP_BYTES } from "../../domains/image/upload.ts";

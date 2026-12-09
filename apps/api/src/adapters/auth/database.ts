@@ -1,4 +1,4 @@
-// Better Auth's connection to Postgres: a `pg` 8.23.1 pool under Drizzle (drizzle-orm/node-postgres), which Better
+// Better Auth's connection to Postgres: a `pg` pool under Drizzle (drizzle-orm/node-postgres), which Better
 // Auth's Drizzle adapter writes through, for Better Auth's own tables only. Backend's own tables stay on Bun.sql. The
 // pool logs in as `backend_auth`, whose search_path is empty (migration 0002), so it sets `auth` for its own sessions;
 // the generated schema (./schema.ts) qualifies the tables with `auth` as well.

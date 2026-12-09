@@ -1,11 +1,9 @@
-// A member's own dealings with groups on unset's group host (bluesky-social/group-host 0.13.0): which groups they are
-// in, where they stand with one, joining, leaving and the member list. Each call carries service auth the member's PDS
-// signs for that one method (com.atproto.server.getServiceAuth, aud the host's DID, lxm the method), so the host
-// answers as it would the member themselves: it alone decides who is in a group and what their roles allow.
-// requestJoin needs no atproto-proxy; the host takes the member's service auth directly (crates/group-host
-// group_join.rs, `signed_in`).
-// Admitting someone is no method of the host's: it is the group writing their membership in its members space
-// (org.atgrp.listJoinRequests), so it goes as the group, with a token as-group.ts gets for the admin.
+// A member's own dealings with groups on unset's group host: which groups they are in, where they stand with one,
+// joining, leaving and the member list. Each call carries service auth the member's PDS signs for that one method
+// (com.atproto.server.getServiceAuth), so the host answers as it would the member themselves: it alone decides who is
+// in a group and what their roles allow. requestJoin needs no atproto-proxy. Admitting someone is no method of the
+// host's: it is the group writing their membership in its members space, so it goes as the group, with a token
+// as-group.ts gets for the admin.
 import type { Did } from "../../../domains/identity/index.ts";
 import type {
   CommunityMember,
@@ -36,7 +34,7 @@ export const MEMBER_METHODS = {
   deny: "org.atgrp.denyJoinRequest",
 } as const;
 
-/** A group's members space, where its memberships are (crates/group-host group.rs `members_space`). */
+/** A group's members space, where its memberships are. */
 export const membersSpace = (group: Did) => `at:space/${group}/org.atgrp.members/self`;
 
 export type GroupMembershipOptions = {

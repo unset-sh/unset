@@ -69,10 +69,9 @@ const NOT_SCANNED = /\bNOT\s+VALID\b|\bUSING\s+INDEX\b/i;
 
 const EVENT = "(?:INSERT|UPDATE|DELETE|TRUNCATE)";
 /**
- * A `CREATE TRIGGER` clause from `CREATE` through `ON`, events joined by `OR` with no `UPDATE OF` column list
- * (PostgreSQL 18 CREATE TRIGGER, https://www.postgresql.org/docs/18/sql-createtrigger.html). TRUNCATE here names a
- * trigger event, which guards a table rather than emptying it, so the expand rule skips it there and nowhere else.
- * A clause that does not match keeps its TRUNCATE reported.
+ * A `CREATE TRIGGER` clause from `CREATE` through `ON`, events joined by `OR` with no `UPDATE OF` column list. TRUNCATE
+ * here names a trigger event, which guards a table rather than emptying it, so the expand rule skips it there and
+ * nowhere else. A clause that does not match keeps its TRUNCATE reported.
  */
 const TRIGGER_EVENTS = new RegExp(
   `\\bCREATE\\s+(?:OR\\s+REPLACE\\s+)?(?:CONSTRAINT\\s+)?TRIGGER\\s+(?:\\w+|"[^"]+")\\s+` +

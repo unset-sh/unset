@@ -1,6 +1,6 @@
-// Agents over Better Auth's MCP plugin (@better-auth/mcp 1.7.25) and the MCP server SDK (@modelcontextprotocol/server
-// 2.4.0). The authorization server's public paths reach `auth.handler` only through modules/agents, which names each one;
-// an MCP request runs once `requireMcpAuth` has checked its token's signature, issuer, audience and expiry.
+// Agents over Better Auth's MCP plugin and the MCP server SDK. The authorization server's public paths reach
+// `auth.handler` only through modules/agents, which names each one; an MCP request runs once `requireMcpAuth` has
+// checked its token's signature, issuer, audience and expiry.
 import { requireMcpAuth } from "@better-auth/mcp";
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { APIError } from "better-auth/api";
