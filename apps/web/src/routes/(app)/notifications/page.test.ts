@@ -97,13 +97,13 @@ test("after a reload marked them read, Unread still lists what was new at the vi
   expect(body).toMatch(/action="\?\/dismissSelected&amp;u=2026-12-07T10%3A00%3A00\.000Z&amp;f=unread"/);
 });
 
-test("a failed load says so with a way to try again, never 'No notifications.'", () => {
+test("a failed load says so with a way to try again, never 'No notifications yet'", () => {
   const { body } = render(Page, {
     props: { data: { ...listed, filter: null, inbox: null }, form: null } as unknown as Props,
   });
   expect(body).toContain("Your notifications could not be loaded");
   expect(body).toContain("Try again");
-  expect(body).not.toContain("No notifications.");
+  expect(body).not.toContain("No notifications yet");
 });
 
 test("with no script, Dismiss all is a link to a plain confirmation form on the page", () => {
