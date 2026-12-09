@@ -132,12 +132,15 @@
 
   async function answer(accept: boolean) {
     const done = accept ? await conversations.accept(id) : await conversations.decline(id);
-    if (!done) problem = "That did not go through. Try again in a moment.";
+    if (!done)
+      problem = accept
+        ? "The request could not be accepted. Try again in a moment."
+        : "The request could not be declined. Try again in a moment.";
     else if (!accept) onDeclined();
   }
 
   async function acceptKey() {
-    if (!(await conversations.acceptKey(id))) problem = "That did not go through. Try again in a moment.";
+    if (!(await conversations.acceptKey(id))) problem = "Their new key could not be accepted. Try again in a moment.";
   }
 
   async function verify(step: () => Promise<boolean>) {
@@ -145,7 +148,8 @@
   }
 
   async function withdraw() {
-    if (!(await conversations.withdrawVerification(id))) problem = "That did not go through. Try again in a moment.";
+    if (!(await conversations.withdrawVerification(id)))
+      problem = "The verification could not be cancelled. Try again in a moment.";
   }
 
   /** The message whose reactions are open, the one being answered, and the one the member is asked to delete. */
@@ -162,13 +166,14 @@
   }
 
   async function react(messageId: string, key: QuickReaction) {
-    if (!(await conversations.react(id, messageId, key))) problem = "That did not go through. Try again in a moment.";
+    if (!(await conversations.react(id, messageId, key)))
+      problem = "Your reaction could not be added. Try again in a moment.";
   }
 
   async function remove(messageId: string) {
     deleting = null;
     const done = await conversations.remove(id, messageId);
-    if (!done) problem = "That did not go through. Try again in a moment.";
+    if (!done) problem = "The message could not be deleted. Try again in a moment.";
     await tick();
     // Deleted, the message has no Delete action left, so focus goes to the message itself.
     document.getElementById(done ? `message-${messageId}` : `delete-action-${messageId}`)?.focus();
