@@ -123,6 +123,7 @@ export const GROUP_MEMBER_SCOPES = [
   "rpc:org.atgrp.requestJoin?aud=*",
   "rpc:org.atgrp.leaveGroup?aud=*",
   "rpc:org.atgrp.cancelJoinRequest?aud=*",
+  "rpc:org.atgrp.denyJoinRequest?aud=*",
 ] as const;
 
 /** What unset asks for on a community it founds. The host takes only scopes this client's metadata declares. */

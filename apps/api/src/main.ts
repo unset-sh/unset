@@ -228,13 +228,24 @@ const communityDirectory =
         identity: serviceIdentity,
         fetch: libraryFetch(guard),
       });
-const communityMembership =
+const actAsGroup =
   config.GROUP_HOST_URL === undefined || groupHostDid === undefined
+    ? undefined
+    : createActAsGroup({
+        url: new URL(config.GROUP_HOST_URL),
+        did: groupHostDid,
+        client,
+        pdsCall,
+        fetch: libraryFetch(guard),
+      });
+const communityMembership =
+  config.GROUP_HOST_URL === undefined || groupHostDid === undefined || actAsGroup === undefined
     ? undefined
     : createGroupMembership({
         url: new URL(config.GROUP_HOST_URL),
         did: groupHostDid,
         pdsCall,
+        asGroup: actAsGroup,
         fetch: libraryFetch(guard),
       });
 const communityTabs =
@@ -248,20 +259,14 @@ const communityTabs =
         fetch: libraryFetch(guard),
       });
 const communityTabStore =
-  config.GROUP_HOST_URL === undefined || groupHostDid === undefined
+  config.GROUP_HOST_URL === undefined || groupHostDid === undefined || actAsGroup === undefined
     ? undefined
     : createTabStore({
         url: new URL(config.GROUP_HOST_URL),
         did: groupHostDid,
         pdsCall,
         fetch: libraryFetch(guard),
-        asGroup: createActAsGroup({
-          url: new URL(config.GROUP_HOST_URL),
-          did: groupHostDid,
-          client,
-          pdsCall,
-          fetch: libraryFetch(guard),
-        }),
+        asGroup: actAsGroup,
       });
 const grant = createGrant({
   client,
