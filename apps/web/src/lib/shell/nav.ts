@@ -15,7 +15,7 @@
 //   tests.
 // - Messages: with chat configured (CHAT_ORIGIN), the chat box (components/shell/chat-dock.svelte) from unset.cc,
 //   with its count, or a "!" until messages setup is ready; without script, a link to the chat page. Without chat,
-//   it says it is coming.
+//   it says messages are not turned on.
 // - Notifications: the inbox at /notifications. The bell's count and rows come from the layout load.
 import type { IconName } from "@unset-sh/ui/components/icon/index.js";
 import type { StaticRoute } from "#lib/static-route.ts";
@@ -53,7 +53,8 @@ export const SHELL_TEXT = {
   more: "More on unset.sh",
   search: "Search unset.sh",
   results: "Search results",
-  searchSoon: "Search is coming soon. You will search unset.sh here.",
+  findPeopleField: "Find people by name or handle",
+  find: "Find",
   searchHelp: "Type to go to a page, run an action or find people. Searching posts is coming soon.",
   noMatch: "No page or command matches. Searching posts is coming soon.",
   people: "People",
@@ -112,14 +113,14 @@ const PANELS: readonly Panel[] = [
     id: "messages-menu",
     label: "Messages",
     icon: "comment",
-    empty: "Messages are coming soon. Your conversations will appear here.",
+    empty: "Messages are not turned on here yet.",
     all: "Open inbox",
   },
   {
     id: "notifications-menu",
     label: "Notifications",
     icon: "notifications",
-    empty: "Notifications are coming soon. You will see them here.",
+    empty: "No notifications yet. Friend requests and account alerts show up here.",
     all: "View all notifications",
   },
 ];
