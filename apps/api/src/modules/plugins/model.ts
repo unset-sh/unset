@@ -26,6 +26,21 @@ export const PluginList = closed({
   ),
 });
 
+const Described = { label: t.String(), description: t.Optional(t.String()) };
+/** A plugin's option as Core draws it (manifest `settings`). */
+const Setting = t.Union([
+  closed({ key: t.String(), ...Described, kind: t.Literal("toggle") }),
+  closed({ key: t.String(), ...Described, kind: t.Literal("text"), maxLength: t.Integer({ minimum: 1 }) }),
+  closed({ key: t.String(), ...Described, kind: t.Literal("choice"), choices: t.Array(t.String()) }),
+]);
+const SettingValues = t.Record(t.String({ pattern: "^[a-z][a-zA-Z0-9]{0,39}$" }), t.Union([t.Boolean(), t.String()]), {
+  maxProperties: 16,
+});
+export const SettingsBody = closed({ settings: t.Array(Setting, { maxItems: 16 }), values: SettingValues });
+export const SaveSettingsBody = closed({ values: SettingValues });
+export const SettingsRefused = Problem(400, ["invalid_request", "setting_invalid", "settings_too_large"]);
+export const SettingsUnavailable = Problem(503, ["plugin_data_unavailable"]);
+
 export const InstallBody = closed({ operations: t.Array(Operation, { maxItems: 16 }) });
 /** The plugin's own UI page and its SHA-256, served by web in a sandboxed frame with no origin and no network. */
 export const UiBody = closed({ html: t.String({ maxLength: 1 << 20 }), hash: t.String({ pattern: "^[0-9a-f]{64}$" }) });

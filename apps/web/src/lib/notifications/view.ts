@@ -6,8 +6,12 @@ import type { ReasonScreen } from "./reasons.ts";
 export type NotificationView = Omit<ReasonScreen, "topicTitle" | "topicBody"> & {
   readonly id: string;
   readonly reason: string;
+  /** What the entry is about, as the API wrote it: a handle or DID for a request, else a label. */
+  readonly topic: string | null;
   readonly sentAt: string;
   readonly seen: boolean;
+  /** A plugin's notice opens the plugin's page, at the place it named, in place of `href`. */
+  readonly plugin?: { readonly name: string; readonly at?: string };
 };
 
 const time = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", dateStyle: "medium", timeStyle: "short" });
@@ -49,5 +53,37 @@ export function viewOf(entry: NotificationEntry): NotificationView | undefined {
   const body =
     entry.text ??
     (topicBody !== undefined && entry.topic !== null ? topicBody.replace("{topic}", entry.topic) : shown.body);
-  return { ...shown, title, body, id: entry.id, reason: entry.reason, sentAt: entry.sentAt, seen: entry.seen };
+  const plugin =
+    entry.plugin === null
+      ? {}
+      : { plugin: { name: entry.plugin, ...(entry.place === null ? {} : { at: entry.place }) }, action: "Open plugin" };
+  return {
+    ...shown,
+    title,
+    body,
+    id: entry.id,
+    reason: entry.reason,
+    topic: entry.topic,
+    sentAt: entry.sentAt,
+    seen: entry.seen,
+    ...plugin,
+  };
+}
+
+const REQUEST_REASONS = { follow_request: "follow", friend_request: "friend" } as const;
+
+/**
+ * Whether `entry` is the pointer to a request the member can answer in the requests list, which then shows it once.
+ * A request is named by its writer's handle, else their DID, as the pointer's topic is.
+ */
+export function pointsAtRequest(
+  entry: Pick<NotificationView, "reason" | "topic">,
+  requests: readonly { readonly kind: string; readonly did: string; readonly handle?: string }[],
+): boolean {
+  const kind = REQUEST_REASONS[entry.reason as keyof typeof REQUEST_REASONS];
+  return (
+    kind !== undefined &&
+    entry.topic !== null &&
+    requests.some((request) => request.kind === kind && (request.handle === entry.topic || request.did === entry.topic))
+  );
 }

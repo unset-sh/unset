@@ -1,0 +1,226 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "dcfb64cb-2858-4bbc-8e59-ff635350644e",
+  "prevIds": [
+    "c33f73a9-8ded-47ff-a5fd-2d40fb4ba33d",
+    "0911a638-e7ac-44d9-b30d-e66f107cfe27",
+    "09fa40bb-5b88-4336-ba0f-8a127349a63b"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "app",
+        "notification",
+        "plugin"
+      ],
+      "writes": [
+        "s|col|app.notification.plugin",
+        "n|col|app.notification.plugin",
+        "e|col|app.notification.plugin"
+      ],
+      "reads": [
+        "n|tbl|app.notification",
+        "n|sch|app"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "app",
+        "notification",
+        "plugin_place"
+      ],
+      "writes": [
+        "s|col|app.notification.plugin_place",
+        "n|col|app.notification.plugin_place",
+        "e|col|app.notification.plugin_place"
+      ],
+      "reads": [
+        "n|tbl|app.notification",
+        "n|sch|app"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": [
+        "table",
+        "app",
+        "notification"
+      ],
+      "writes": [
+        "s|ck|app.notification.notification_plugin",
+        "n|ck|app.notification.notification_plugin",
+        "e|ck|app.notification.notification_plugin",
+        "n|con|app.notification.notification_plugin"
+      ],
+      "reads": [
+        "n|tbl|app.notification",
+        "n|sch|app",
+        "n|col|app.notification.plugin",
+        "n|col|app.notification.reason",
+        "n|col|app.notification.plugin_place"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "notification",
+        "name": "plugin",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "notification",
+        "name": "plugin_place",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "notification",
+        "name": "notification_plugin",
+        "value": "(\"plugin\" IS NULL OR \"reason\" = 'plugin') AND (\"plugin_place\" IS NULL OR \"plugin\" IS NOT NULL) AND (\"plugin\" IS NULL OR length(\"plugin\") BETWEEN 2 AND 40) AND (\"plugin_place\" IS NULL OR length(\"plugin_place\") BETWEEN 1 AND 200)",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "fks\u0000[\"auth\",\"oauthAccessToken\",\"oauthAccessToken_clientId_oauthClient_clientId_fkey\"]",
+      "set": {
+        "nameExplicit": true
+      }
+    },
+    {
+      "op": "alter",
+      "key": "fks\u0000[\"auth\",\"oauthAccessToken\",\"oauthAccessToken_sessionId_session_id_fkey\"]",
+      "set": {
+        "nameExplicit": true
+      }
+    },
+    {
+      "op": "alter",
+      "key": "fks\u0000[\"auth\",\"oauthAccessToken\",\"oauthAccessToken_userId_user_id_fkey\"]",
+      "set": {
+        "nameExplicit": true
+      }
+    },
+    {
+      "op": "alter",
+      "key": "fks\u0000[\"auth\",\"oauthAccessToken\",\"oauthAccessToken_refreshId_oauthRefreshToken_id_fkey\"]",
+      "set": {
+        "nameExplicit": true
+      }
+    },
+    {
+      "op": "alter",
+      "key": "fks\u0000[\"auth\",\"oauthClient\",\"oauthClient_userId_user_id_fkey\"]",
+      "set": {
+        "nameExplicit": true
+      }
+    },
+    {
+      "op": "alter",
+      "key": "fks\u0000[\"auth\",\"oauthClientResource\",\"oauthClientResource_clientId_oauthClient_clientId_fkey\"]",
+      "set": {
+        "nameExplicit": true
+      }
+    },
+    {
+      "op": "alter",
+      "key": "fks\u0000[\"auth\",\"oauthClientResource\",\"oauthClientResource_resourceId_oauthResource_identifier_fkey\"]",
+      "set": {
+        "nameExplicit": true
+      }
+    },
+    {
+      "op": "alter",
+      "key": "fks\u0000[\"auth\",\"oauthConsent\",\"oauthConsent_clientId_oauthClient_clientId_fkey\"]",
+      "set": {
+        "nameExplicit": true
+      }
+    },
+    {
+      "op": "alter",
+      "key": "fks\u0000[\"auth\",\"oauthConsent\",\"oauthConsent_userId_user_id_fkey\"]",
+      "set": {
+        "nameExplicit": true
+      }
+    },
+    {
+      "op": "alter",
+      "key": "fks\u0000[\"auth\",\"oauthRefreshToken\",\"oauthRefreshToken_clientId_oauthClient_clientId_fkey\"]",
+      "set": {
+        "nameExplicit": true
+      }
+    },
+    {
+      "op": "alter",
+      "key": "fks\u0000[\"auth\",\"oauthRefreshToken\",\"oauthRefreshToken_sessionId_session_id_fkey\"]",
+      "set": {
+        "nameExplicit": true
+      }
+    },
+    {
+      "op": "alter",
+      "key": "fks\u0000[\"auth\",\"oauthRefreshToken\",\"oauthRefreshToken_userId_user_id_fkey\"]",
+      "set": {
+        "nameExplicit": true
+      }
+    },
+    {
+      "op": "alter",
+      "key": "uniques\u0000[\"auth\",\"oauthAccessToken\",\"oauthAccessToken_token_key\"]",
+      "set": {
+        "nameExplicit": true
+      }
+    },
+    {
+      "op": "alter",
+      "key": "uniques\u0000[\"auth\",\"oauthClient\",\"oauthClient_clientId_key\"]",
+      "set": {
+        "nameExplicit": true
+      }
+    },
+    {
+      "op": "alter",
+      "key": "uniques\u0000[\"auth\",\"oauthRefreshToken\",\"oauthRefreshToken_token_key\"]",
+      "set": {
+        "nameExplicit": true
+      }
+    },
+    {
+      "op": "alter",
+      "key": "uniques\u0000[\"auth\",\"oauthResource\",\"oauthResource_identifier_key\"]",
+      "set": {
+        "nameExplicit": true
+      }
+    }
+  ]
+}

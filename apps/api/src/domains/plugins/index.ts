@@ -8,6 +8,10 @@ import {
   type Manifest,
   type OperationName,
   parseInput,
+  parseSettingValues,
+  type Setting,
+  type SettingValues,
+  settingValues,
 } from "@unset-sh/plugin-contract";
 import type { OperationResult, RunOutcome } from "@unset-sh/plugin-sdk";
 import type { Authorizer, Decision } from "../authz/index.ts";
@@ -184,10 +188,24 @@ export type CoreOperations = {
     readonly handle?: string;
   } | null>;
   /**
-   * As sh.unset.plugin.notify sends it: `text` under the plugin's `title` unless NOTICES_PER_HOUR were sent from it in
-   * the last hour; `no_inbox` when the member has no account here.
+   * As sh.unset.plugin.notify sends it: under the plugin's `title`, opening its page, unless NOTICES_PER_HOUR were
+   * sent from it in the last hour; `no_inbox` when the member has no account here.
    */
-  notify(member: Did, title: string, text: string): Promise<"sent" | "rate_limited" | "no_inbox">;
+  notify(
+    member: Did,
+    plugin: { readonly name: string; readonly title: string },
+    notice: PluginNotice,
+  ): Promise<"sent" | "rate_limited" | "no_inbox">;
+};
+
+/** A plugin's notice, as sh.unset.plugin.notify takes it. */
+export type PluginNotice = {
+  readonly text: string;
+  readonly topic?: string | undefined;
+  /** A place in the plugin's page, which opens with it as its location hash. */
+  readonly href?: string | undefined;
+  /** Replaces the member's earlier notice from this plugin with the same key. */
+  readonly dedupeKey?: string | undefined;
 };
 
 /** Notices one plugin may send one member in an hour; past it, notify answers `rate_limited`. */
@@ -203,6 +221,12 @@ export type PluginData = {
   /** Replaces what was stored; `{}` removes it. */
   write(member: Did, plugin: string, values: Readonly<Record<string, object>>): Promise<void>;
 };
+
+/**
+ * Where Core keeps the member's options for a plugin, among the plugin's own values. The storage operations' keys
+ * cannot name it, so only Core writes it and the plugin reads it through sh.unset.plugin.settings.read.
+ */
+const SETTINGS_KEY = "$settings";
 
 /** One plugin's values for one member together, as JSON: past it a write answers `too_large`. */
 export const MAX_DATA_BYTES = LIMITS.storedBytes;
@@ -288,6 +312,8 @@ export const broker =
     });
     switch (operation) {
       case "sh.unset.plugin.event.hourly":
+      case "sh.unset.plugin.event.daily":
+      case "sh.unset.plugin.event.profileChanged":
         return { ok: false, error: "undeclared" };
       case "sh.unset.plugin.profile.read": {
         const params = parseInput(operation, input);
@@ -317,6 +343,18 @@ export const broker =
           value: value === undefined ? { key: params.key } : { key: params.key, value },
         };
       }
+      case "sh.unset.plugin.settings.read": {
+        if (parseInput(operation, input) === null) return { ok: false, error: "invalid" };
+        const decision = await granted;
+        if (decision !== "allow") return refusal(decision);
+        if (data === undefined) return { ok: false, error: "unavailable" };
+        const stored = await data.read(member, manifest.name, SETTINGS_KEY).then(
+          (value) => ({ value }),
+          () => null,
+        );
+        if (stored === null) return { ok: false, error: "unavailable" };
+        return { ok: true, value: { values: settingValues(manifest.settings ?? [], stored.value) } };
+      }
       case "sh.unset.plugin.storage.write": {
         const body = parseInput(operation, input);
         if (body === null) return { ok: false, error: "invalid" };
@@ -332,7 +370,7 @@ export const broker =
         if (body === null) return { ok: false, error: "invalid" };
         const decision = await granted;
         if (decision !== "allow") return refusal(decision);
-        const sent = await core.notify(member, manifest.title, body.text).catch(() => null);
+        const sent = await core.notify(member, { name: manifest.name, title: manifest.title }, body).catch(() => null);
         if (sent === null) return { ok: false, error: "unavailable" };
         if (sent === "no_inbox") return { ok: false, error: "not_found" };
         return sent === "rate_limited" ? { ok: false, error: "rate_limited" } : { ok: true, value: undefined };
@@ -478,6 +516,42 @@ export function createPlugins(ports: PluginPorts) {
       const found = await installed(did, name);
       const html = found === undefined ? null : await ports.packages.file(found.ui);
       return found === undefined || html === null ? null : { html, hash: found.ui };
+    },
+
+    /**
+     * The options the member set for an enabled plugin, each with its value; null when it is not installed and enabled,
+     * `unavailable` when the values cannot be read. A plugin with no settings answers an empty list.
+     */
+    async settings(
+      did: Did,
+      name: string,
+    ): Promise<{ readonly settings: readonly Setting[]; readonly values: SettingValues } | null | "unavailable"> {
+      const found = await installed(did, name);
+      if (found === undefined) return null;
+      const { settings } = found.manifest;
+      if (settings.length === 0) return { settings, values: {} };
+      if (data === undefined) return "unavailable";
+      const stored = await data.read(did, name, SETTINGS_KEY).then(
+        (value) => ({ value }),
+        () => null,
+      );
+      return stored === null ? "unavailable" : { settings, values: settingValues(settings, stored.value) };
+    },
+
+    /** Saves the options the member sent for an enabled plugin, each checked against its setting. */
+    async saveSettings(
+      did: Did,
+      name: string,
+      sent: unknown,
+    ): Promise<"saved" | "not_found" | { readonly refused: string } | "too_large" | "unavailable"> {
+      const found = await installed(did, name);
+      if (found === undefined || found.manifest.settings.length === 0) return "not_found";
+      const parsed = parseSettingValues(found.manifest.settings, sent);
+      if (!parsed.ok) return { refused: parsed.refused };
+      if (data === undefined) return "unavailable";
+      const written = await data.write(did, name, SETTINGS_KEY, parsed.values).catch(() => null);
+      if (written === null) return "unavailable";
+      return written === "too_large" ? "too_large" : "saved";
     },
 
     /** One call a running plugin makes to Core, presented with its run's token (server/plugin-calls.ts). */

@@ -1,0 +1,33 @@
+{
+  "lexicon": 1,
+  "id": "sh.unset.actor.style",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "literal:self",
+      "description": "How an account's pages look, chosen by the account: an accent colour and a pairing of typefaces, each a name from a fixed list that readers map to their own checked colours and fonts. Never CSS: a reader draws only choices it knows. Public in the account's repo, so the look travels with the account to any app that honours it. Absent means each reader's default look.",
+      "record": {
+        "type": "object",
+        "properties": {
+          "accent": {
+            "type": "string",
+            "maxLength": 32,
+            "knownValues": ["default", "blue", "violet", "rose", "orange", "green"],
+            "description": "The colour of links, focus rings and the main button on the account's pages. Absent, or a value the reader does not know, means default."
+          },
+          "typography": {
+            "type": "string",
+            "maxLength": 32,
+            "knownValues": ["default", "editorial", "classic", "mono", "system"],
+            "description": "The typefaces of the account's pages, as a pairing for headings and text: default (the reader's own), editorial (serif headings, sans-serif text), classic (serif throughout), mono (monospaced headings) or system (the device's own typeface). Absent, or a value the reader does not know, means default."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "datetime",
+            "description": "When the account first chose a look."
+          }
+        }
+      }
+    }
+  }
+}

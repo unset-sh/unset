@@ -1,8 +1,5 @@
-// GET and POST /me/@<actor>: the signed-in member's page, every card of every kind. Save sends changed text cards, new
-// cards with an empty rkey, the content of cards whose items changed, restyled and deleted cards and, after a move, a place for every other card, in reading order, with each card's place on the grid
-// and surface when they changed. A save that succeeds reloads the cards, and their rkeys and CIDs are what the editor
-// stores next. A save that fails, or a session that ended, stays on the page with the words unsaved. `?view=public`
-// previews the public read.
+// GET and POST /me/@<actor>: the signed-in member's page, and its save action (docs/site/profile-editor.md). A failed
+// save or an ended session stays on the page with the words unsaved. `?view=public` previews the public read.
 import { error, fail, redirect } from "@sveltejs/kit";
 import { ERROR_CODES, messageOf } from "#lib/errors/index.ts";
 import { layoutField } from "#lib/card-board/layout.ts";
@@ -23,12 +20,14 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
   if (actor === undefined || actor === "") error(404, "http.not_found");
   const member = memberOf(locals);
   const asPublic = url.searchParams.get("view") === "public";
-  // None of the three needs another's answer; only the owner check and the redirect need the profile.
-  const [read, page, own] = await Promise.all([
+  // None of these needs another's answer; only the owner check and the redirect need the profile.
+  const [read, page, own, look] = await Promise.all([
     services().accounts.profile(member.token, locals.deadline),
     services().accounts.visibility(member.token, locals.deadline),
     services().accounts.ownCards(member.token, locals.deadline),
+    services().accounts.style(member.token, locals.deadline),
   ]);
+  const style = look.ok ? look.style : null;
   if (!read.ok)
     return {
       profile: null,
@@ -39,6 +38,7 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
       previewAs: null,
       restricted: false,
       pageLevel: "public" as const,
+      style,
       error: messageOf(read.code),
     };
   if (!ownsPage(actor, read.profile)) error(404, "http.not_found");
@@ -65,6 +65,7 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
         previewAs,
         restricted: false,
         pageLevel,
+        style,
         error: messageOf(shown.code),
       };
     }
@@ -77,6 +78,7 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
       previewAs,
       restricted: shown.restricted === true,
       pageLevel,
+      style: shown.style,
       error: null,
     };
   }
@@ -89,6 +91,7 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
     previewAs: null,
     restricted: false,
     pageLevel,
+    style,
     error: own.ok ? null : messageOf(own.code),
   };
 };

@@ -1,6 +1,6 @@
 // The keyboard shortcuts' go-to sequences and the list the shortcuts dialog shows.
 import { describe, expect, test } from "vitest";
-import { goKey, goPending, goStep, shortcutGroups } from "./shortcuts.ts";
+import { goKey, goPending, goStep, shortcutGroups, spokenKey } from "./shortcuts.ts";
 
 describe("go-to sequences", () => {
   test("G then a letter names its page, in either case", () => {
@@ -38,4 +38,15 @@ describe("the go-to sequence across key presses", () => {
     expect(goKey("e")).toBe("explore");
     expect(goPending()).toBe(false);
   });
+});
+
+test("symbol keys are named for screen readers and letters stay as they are", () => {
+  expect(["⌘", "K", "/", "?", "Esc", "Arrows"].map(spokenKey)).toEqual([
+    "Command",
+    "K",
+    "Slash",
+    "Question mark",
+    "Escape",
+    "arrow keys",
+  ]);
 });

@@ -18,6 +18,11 @@
 >
   <nav aria-label="Settings" class="hidden min-w-0 md:block">
     <a
+      href="#settings-content"
+      class="sr-only focus:not-sr-only focus:mb-2 focus:inline-flex focus:min-h-11 focus:items-center focus:rounded-md focus:px-3"
+      >Skip to {current?.label ?? "settings"}</a
+    >
+    <a
       href={resolve("/(app)/settings")}
       class="mb-8 inline-flex min-h-10 items-center font-heading text-xl font-semibold">Settings</a
     >
@@ -43,7 +48,7 @@
       {/each}
     </div>
   </nav>
-  <div class="flex min-w-0 flex-col gap-8">
+  <div id="settings-content" tabindex="-1" class="flex min-w-0 flex-col gap-8 outline-none">
     {#if current}
       <a
         href={resolve("/(app)/settings")}

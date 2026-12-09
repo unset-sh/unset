@@ -6,9 +6,10 @@
   import { applyAction, deserialize } from "$app/forms";
   import { resolve } from "$app/paths";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
+  import PluginSettingsForm from "#lib/components/plugins/plugin-settings-form.svelte";
   import type { PageProps } from "./$types";
 
-  let { data }: PageProps = $props();
+  let { data, form }: PageProps = $props();
   let frame: HTMLIFrameElement | undefined = $state();
   let listening = $state(false);
   onMount(() => {
@@ -58,10 +59,23 @@
       </Alert.Description>
     </Alert.Root>
   {/if}
+  {#if data.settings.length > 0}
+    <PluginSettingsForm
+      title={data.title}
+      settings={data.settings}
+      values={data.values}
+      saved={form !== null && "settingsSaved" in form}
+      error={(form !== null && "settingsError" in form ? form.settingsError : null) ?? null}
+    />
+  {:else if data.settingsError !== null}
+    <p class="text-muted-foreground text-sm">{data.settingsError}</p>
+  {/if}
   <iframe
     bind:this={frame}
     title="{data.title} plugin"
-    src={listening ? resolve("/(app)/plugins/[name]/frame/[ui]", { name: data.name, ui: data.ui }) : undefined}
+    src={listening
+      ? `${resolve("/(app)/plugins/[name]/frame/[ui]", { name: data.name, ui: data.ui })}${data.at === null ? "" : `#${data.at}`}`
+      : undefined}
     sandbox="allow-scripts"
     class="h-96 w-full rounded-md border"
   ></iframe>

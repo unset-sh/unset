@@ -193,7 +193,9 @@ export function profileRoutes({
             "card without one, or one that overlaps another, in the next free full-width row. A member with a page and no profile record " +
             "has no name or description. A member with neither record has their handle and no cards; an unknown actor, or an account with neither record that never signed in or opened chat, is not_found. A lookup that could not finish is pds_unreachable. " +
             "`search` says whether the page may be indexed and carries the member's search title and description " +
-            "(app data, `GET /me/discoverability`); only a public page whose member opted in has either.",
+            "(app data, `GET /me/discoverability`); only a public page whose member opted in has either. " +
+            "`style` is the member's `sh.unset.actor.style/self` (index first, then their PDS), given whatever the " +
+            "page's visibility; one that cannot be read is the default look and never fails the page.",
           tags: ["profile"],
         },
       },
@@ -215,6 +217,7 @@ export function profileRoutes({
             ...(profile.description === undefined ? {} : { description: profile.description }),
             ...(profile.avatar === undefined ? {} : { avatar: profile.avatar }),
             search: { ...search },
+            style: result.style,
           };
           const viewer = await sessions.current(request.headers);
           const isOwner = viewer?.did === owner;
@@ -257,6 +260,7 @@ export function profileRoutes({
               ...(viewer?.did === result.did ? {} : { restricted: true as const }),
               unpublished: true as const,
               search: { ...searchPresence("only-me", DISCOVERABILITY_OFF) },
+              style: result.style,
             };
           }
           return status(404, problem(404, "not_found"));

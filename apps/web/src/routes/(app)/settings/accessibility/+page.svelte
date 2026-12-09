@@ -21,7 +21,7 @@
 
 <Card.Root class="w-full" role="region" aria-labelledby="accessibility-title">
   <Card.Header>
-    <Card.Title><h2 id="accessibility-title">Accessibility</h2></Card.Title>
+    <Card.Title><h2 id="accessibility-title">Reading and motion</h2></Card.Title>
     <Card.Description
       >Make Unset easier to see, read and use. These choices are saved in this browser and apply to the pages you see
       signed in.</Card.Description

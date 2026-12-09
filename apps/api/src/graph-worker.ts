@@ -59,7 +59,7 @@ const graph = createGraph({
   own: createPrivateRecords(pdsCall),
   foreign: createForeignSpaceWrites(pdsCall),
   members: createMemberLists(pdsCall),
-  reader: createSpaceReader({ pdsCall, fetch: libraryFetch(guard), plcUrl }),
+  reader: createSpaceReader({ pdsCall, fetch: libraryFetch(guard, plcUrl), plcUrl }),
   isMember: (did) => createMembers(pool).has(did),
   serialize: (did, fn) =>
     withAdvisoryLock({ pool: graphLockPool, log }, LockNamespace.graph, did, fn, { keepAlive: true }),

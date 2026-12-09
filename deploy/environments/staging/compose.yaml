@@ -149,7 +149,7 @@ services:
       SIGN_UP_SERVER: https://staging.unset.ac
       # The packages offered, each by its index's SHA-256, which its publisher below prints
       # (`bun deploy/services/plugin-store/publish.ts apps/plugin-hello --print` gives the same from a checkout).
-      PLUGIN_PACKAGES: &plugin-packages 4ca1a3aeae07713246f544745d2d5b044c16199122657bc0f78a1b5ce847e147
+      PLUGIN_PACKAGES: &plugin-packages 8f68c1e7ee1d6ccacc6852ed14e784cbbbf0c164429ff34e847fa4b89000a0c3
     secrets:
       - pg_backend_password
       - pg_backend_auth_password
@@ -372,13 +372,13 @@ services:
     pids_limit: 64
     logging: *logging
 
-  # The Hello plugin's package (apps/plugin-hello, image-staging-plugin-hello.yml at 11aa0ed), published from its image
+  # The Hello plugin's package (apps/plugin-hello, image-staging-plugin-hello.yml at 5e59f64), published from its image
   # into the package store by deploy/services/plugin-store/publish.ts, run with the image's Bun: the publisher key is
   # only as safe as a first-party image, which is why marketplace packages will arrive another way. The API still
   # checks every file against PLUGIN_PACKAGES. A new version is a new digest here and a new id there, with no Core
   # release.
   plugin-hello:
-    image: ghcr.io/unset-sh/staging/plugin-hello@sha256:c1276bb8431239b39f3dbaf6ecc734fd84e11a296eaf505aa2904929237f8155
+    image: ghcr.io/unset-sh/staging/plugin-hello@sha256:a1b9ca11861cf5705b0f94d21a692977de41a46c2c28de17898cff456b24aa2b
     platform: linux/amd64
     entrypoint: ["/usr/local/bin/bun", "/etc/plugin-store/publish.ts", "/plugin"]
     read_only: true

@@ -41,10 +41,12 @@ import { createChatUnlock } from "./adapters/auth/chat-unlock.ts";
 import { AUDIENCE_SPACES, publishAudience, withdrawAudience } from "./domains/profile/audience.ts";
 import { createPageStore } from "./adapters/atproto/pds/page-store.ts";
 import { createProfileStore } from "./adapters/atproto/pds/profile-store.ts";
+import { createRecordStore } from "./adapters/atproto/pds/record-store.ts";
 import { createPublicImages } from "./adapters/atproto/public-image.ts";
 import { createOzoneCheck } from "./adapters/ozone/index.ts";
 import { IMAGE_COLLECTION } from "./domains/profile/page-commit.ts";
 import { PROFILE_COLLECTION } from "./domains/profile/profile.ts";
+import { createStyles, STYLE_COLLECTION, STYLE_KEY } from "./domains/profile/style.ts";
 import { MAIN_PAGE } from "./domains/profile/visibility.ts";
 import { createPublicProfiles } from "./adapters/atproto/public-profile.ts";
 import { createAppviewIndex } from "./adapters/postgres/appview-index.ts";
@@ -96,6 +98,8 @@ import { createPlugins, MAX_DATA_BYTES, NOTICES_PER_HOUR, PLUGIN_RUN_TIMEOUT_MS 
 import { createPluginRuns } from "./adapters/valkey/plugin-runs.ts";
 import { createNoticeLimit } from "./adapters/valkey/plugin-notices.ts";
 import { reportOnce } from "./adapters/valkey/report-once.ts";
+import { createPluginEvents } from "./adapters/valkey/plugin-events.ts";
+import { type MemberEvent, raiseFor } from "./domains/plugins/events.ts";
 import { connectionOf } from "./adapters/postgres/config.ts";
 import { ping } from "@unset-sh/db";
 import { LockNamespace, withAdvisoryLock } from "./adapters/postgres/lock.ts";
@@ -218,7 +222,7 @@ const foundCommunity =
         pdsCall,
         scope: GROUP_SCOPE,
         saveGrant: (member, group, session) => groupGrants.forMember(member).set(group, savedSession(session)),
-        fetch: libraryFetch(guard),
+        fetch: libraryFetch(guard, plcUrl),
         log,
       });
 const communityDirectory =
@@ -228,7 +232,7 @@ const communityDirectory =
         url: new URL(config.GROUP_HOST_URL),
         did: groupHostDid,
         identity: serviceIdentity,
-        fetch: libraryFetch(guard),
+        fetch: libraryFetch(guard, plcUrl),
       });
 const actAsGroup =
   config.GROUP_HOST_URL === undefined || groupHostDid === undefined
@@ -238,7 +242,7 @@ const actAsGroup =
         did: groupHostDid,
         client,
         pdsCall,
-        fetch: libraryFetch(guard),
+        fetch: libraryFetch(guard, plcUrl),
       });
 const communityMembership =
   config.GROUP_HOST_URL === undefined || groupHostDid === undefined || actAsGroup === undefined
@@ -248,7 +252,7 @@ const communityMembership =
         did: groupHostDid,
         pdsCall,
         asGroup: actAsGroup,
-        fetch: libraryFetch(guard),
+        fetch: libraryFetch(guard, plcUrl),
       });
 const communityTabs =
   config.GROUP_HOST_URL === undefined || groupHostDid === undefined || serviceIdentity === undefined
@@ -258,7 +262,7 @@ const communityTabs =
         did: groupHostDid,
         identity: serviceIdentity,
         pdsCall,
-        fetch: libraryFetch(guard),
+        fetch: libraryFetch(guard, plcUrl),
       });
 const communityTabStore =
   config.GROUP_HOST_URL === undefined || groupHostDid === undefined || actAsGroup === undefined
@@ -267,7 +271,7 @@ const communityTabStore =
         url: new URL(config.GROUP_HOST_URL),
         did: groupHostDid,
         pdsCall,
-        fetch: libraryFetch(guard),
+        fetch: libraryFetch(guard, plcUrl),
         asGroup: actAsGroup,
       });
 const grant = createGrant({
@@ -418,7 +422,7 @@ const images = createImageUploads({
 
 // A picture read from the network passes the upload's check before it is served (domains/image/served.ts).
 const publicImages = createPublicImages({
-  fetch: libraryFetch(guard),
+  fetch: libraryFetch(guard, plcUrl),
   // The file's own cap: the lexicon's largest file, over atproto's 1 MiB for everything else.
   fileFetch: guardedFetch(guard, atproto, { timeoutMs: 10_000, maxBytes: MAX_FILE_BYTES }),
   plcUrl,
@@ -519,7 +523,7 @@ const searchPictureLink =
 const { CHAT_SERVER_URL: chatServerUrl, CHAT_TICKET_SIGNING_KEY: ticketKey, CHAT_DOOR_PUBLIC_KEY: doorKey } = config;
 const appview = createAppviewIndex(pool);
 const publicProfiles = createPublicProfiles({
-  fetch: libraryFetch(guard),
+  fetch: libraryFetch(guard, plcUrl),
   plcUrl,
   dnsTimeoutMs: config.IDENTITY_DNS_TIMEOUT_MS,
   index: appview,
@@ -573,7 +577,7 @@ const publishAudiences = async (did: Did): Promise<boolean> => {
 const memberUser = createMemberUser(authDatabase);
 const memberEmail = createMemberEmail(authDatabase);
 const memberLists = createMemberLists(pdsCall);
-const spaceReader = createSpaceReader({ pdsCall, fetch: libraryFetch(guard), plcUrl });
+const spaceReader = createSpaceReader({ pdsCall, fetch: libraryFetch(guard, plcUrl), plcUrl });
 const memberPreferences = createPreferences(createPrivateRecord(pdsCall, PREFERENCES_COLLECTION, PREFERENCES_KEY), () =>
   new Date().toISOString(),
 );
@@ -834,13 +838,14 @@ const noticeLimit =
   valkey === undefined
     ? undefined
     : createNoticeLimit({ ...valkey, url: config.VALKEY_QUEUE_URL ?? valkey.url }, NOTICES_PER_HOUR);
+const pluginInstallations = createPluginInstallations(pool);
 const plugins =
   config.PLUGIN_RUNNER_URL === undefined || pluginStore === undefined
     ? undefined
     : createPlugins({
         catalog: createPluginCatalog(pluginStore, config.PLUGIN_PACKAGES, log),
         packages: pluginStore,
-        store: createPluginInstallations(pool),
+        store: pluginInstallations,
         projection: pluginProjection,
         runner: createPluginRunner({ url: config.PLUGIN_RUNNER_URL, timeoutMs: PLUGIN_RUN_TIMEOUT_MS }),
         authorizer,
@@ -874,12 +879,12 @@ const plugins =
               ...(handle === "handle.invalid" ? {} : { handle }),
             };
           },
-          // Under the plugin's title, limited to NOTICES_PER_HOUR. With Valkey the notices sent are counted, so clearing
-          // the inbox does not reset the count; without it the inbox's own entries are.
-          notify: async (member, title, text) => {
+          // Under the plugin's title, limited to NOTICES_PER_HOUR from the plugin. With Valkey the notices sent are
+          // counted, so clearing the inbox does not reset the count; without it the inbox's own entries are.
+          notify: async (member, plugin, notice) => {
             const userId = await memberUser(member);
             if (userId === null) return "no_inbox";
-            let topic = title;
+            let topic = notice.topic === undefined ? plugin.title : `${plugin.title} · ${notice.topic}`;
             while (topic.length > 64) topic = `${[...topic].slice(0, -2).join("")}…`;
             let inserted = false;
             const sent = await notify(
@@ -887,19 +892,39 @@ const plugins =
                 insert: async (notification) => {
                   if (noticeLimit === undefined) {
                     inserted = await notificationStore.insertUnder(userId, notification, NOTICES_PER_HOUR, 1);
-                  } else if (await noticeLimit(member, title)) {
+                  } else if (await noticeLimit(member, plugin.name)) {
                     await notificationStore.insert(userId, notification, undefined);
                     inserted = true;
                   }
                 },
               },
-              { reason: "plugin", topic, text },
+              {
+                reason: "plugin",
+                topic,
+                text: notice.text,
+                plugin: plugin.name,
+                ...(notice.href === undefined ? {} : { place: notice.href }),
+                // Keys are the plugin's own: another plugin's same key names another entry.
+                ...(notice.dedupeKey === undefined ? {} : { dedupeKey: `plugin/${plugin.name}/${notice.dedupeKey}` }),
+              },
             );
             if (!sent.ok) throw new Error("plugin notice refused");
             return inserted ? "sent" : "rate_limited";
           },
         },
       });
+// The events about a member that Core raises for their plugins, on the plugin worker's queue. A raise that fails is
+// logged and dropped: the member's own action has already succeeded.
+const pluginEvents =
+  plugins === undefined || valkey === undefined
+    ? undefined
+    : createPluginEvents({ ...valkey, url: config.VALKEY_QUEUE_URL ?? valkey.url });
+const raisePluginEvent = (did: Did, event: MemberEvent, input: object, key: string): void => {
+  if (pluginEvents === undefined) return;
+  raiseFor({ installations: pluginInstallations, queue: pluginEvents }, did, event, input, key).catch(() =>
+    log.warn("plugin.event_raise_failed"),
+  );
+};
 // The runner's calls to Core, admitted by run token on their own listener.
 const pluginCalls = plugins === undefined ? undefined : servePluginCalls(plugins, config.PLUGIN_CALLS_PORT, log, tls);
 const noteCleanup = startCleanup({
@@ -962,10 +987,15 @@ serve(
     clearRecords: createMemberRecordsCleanup(pdsCall),
     profiles: {
       ...profiles,
-      edit: (...args) =>
-        pageLease.getStore()?.active === false
-          ? Promise.resolve({ ok: false, reason: "pds_unreachable" })
-          : profiles.edit(...args),
+      edit: async (...args) => {
+        if (pageLease.getStore()?.active === false) return { ok: false, reason: "pds_unreachable" };
+        const edited = await profiles.edit(...args);
+        if (edited.ok) {
+          const at = new Date().toISOString();
+          raisePluginEvent(args[0], "sh.unset.plugin.event.profileChanged", { at }, at);
+        }
+        return edited;
+      },
     },
     publicProfiles,
     agents: createAgents({
@@ -991,6 +1021,9 @@ serve(
       memberPreferences,
       (did, fn) => withAdvisoryLock({ pool: graphLockPool, log }, LockNamespace.graph, did, fn),
       graph.publish,
+    ),
+    styles: createStyles(createRecordStore(pdsCall, { collection: STYLE_COLLECTION, rkey: STYLE_KEY }), () =>
+      new Date().toISOString(),
     ),
     privatePages: createPrivatePages(pdsCall),
     privateImages: createPrivateImages(pdsCall),

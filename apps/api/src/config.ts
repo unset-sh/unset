@@ -2,6 +2,7 @@
 // LISTEN_PORT) and those of each dependency it builds. A missing or invalid key refuses boot (exit 78). Secrets come
 // only from `<KEY>_FILE` files, which the operator places.
 import { ed25519KeyFile } from "./adapters/chat-server/index.ts";
+import { LOCAL_PLC_ORIGIN } from "./adapters/egress/index.ts";
 import { openFgaFields } from "./adapters/openfga/index.ts";
 import { poolFields, postgresFields } from "./adapters/postgres/config.ts";
 import { sealFields } from "@unset-sh/seal";
@@ -19,6 +20,17 @@ import {
   url,
   withRule,
 } from "@unset-sh/server-kit";
+
+/** https anywhere, or plain http to exactly the in-stack PLC directory (adapters/egress `localPlc`). */
+const anyPlcUrl = url({ protocols: ["http:", "https:"], default: "https://plc.directory/" });
+const plcUrl: Field<string> = {
+  ...anyPlcUrl,
+  parse: (raw) => {
+    const href = anyPlcUrl.parse(raw);
+    return href?.startsWith("https:") || href === `${LOCAL_PLC_ORIGIN}/` ? href : undefined;
+  },
+  allowed: `https:, or ${LOCAL_PLC_ORIGIN}`,
+};
 
 const HOSTNAME = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
 const internalHostsHold = (config: Readonly<Record<string, unknown>>): boolean =>
@@ -232,7 +244,7 @@ export const backendConfig = defineEntrypointConfig("backend", {
     optionalUrl({ protocols: ["https:"] }),
     (config) => config.GROUP_HOST_URL === undefined || config.SERVICE_SIGNING_KEY !== undefined,
   ),
-  PLC_URL: url({ protocols: ["https:"], default: "https://plc.directory/" }),
+  PLC_URL: plcUrl,
   /**
    * Hostnames the egress guard lets resolve to private addresses: a PDS and PLC directory inside a dev stack
    * (deploy/services/pds). Dev and test only; anywhere else it must stay empty.

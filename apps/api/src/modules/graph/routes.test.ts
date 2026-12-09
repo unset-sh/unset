@@ -1,6 +1,7 @@
 // The graph routes: the caller's own side, a request to an account with no inbox, and the inbox with names.
 import { describe, expect, test } from "bun:test";
 import type { Did } from "../../domains/identity/index.ts";
+import { DEFAULT_STYLE } from "../../domains/profile/style.ts";
 import { internalApi } from "../../server/internal-api.ts";
 import { testDeps, WEB_ORIGIN } from "../../server/test-deps.ts";
 
@@ -41,6 +42,7 @@ describe("graph routes", () => {
             profile: { did: OTHER, handle: "b.test", displayName: "Bea" },
             cards: [],
             visibility: "public",
+            style: DEFAULT_STYLE,
           }),
         },
       }),
@@ -159,7 +161,7 @@ describe("graph routes", () => {
           hidden: async () => ({ ok: true, value: { blocked: new Set([OTHER]), muted: new Set<string>() } }),
         } as never,
         publicProfiles: {
-          read: async () => ({ ok: false, reason: "no_records", did: OTHER, handle: "b.test" }),
+          read: async () => ({ ok: false, reason: "no_records", did: OTHER, handle: "b.test", style: DEFAULT_STYLE }),
         } as never,
       }),
     );

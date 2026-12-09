@@ -52,7 +52,7 @@ export async function createAtprotoRuntime(config: BackendConfig, pool: Pool, lo
     stateStore,
     sessionStore: signInLock.tokenSets,
     requestLock: signInLock.requestLock,
-    fetch: libraryFetch(guard),
+    fetch: libraryFetch(guard, plcUrl),
     network,
     resolveDid,
     log,

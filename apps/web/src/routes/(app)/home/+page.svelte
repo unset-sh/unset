@@ -56,7 +56,7 @@
 </script>
 
 <svelte:head>
-  <title>Dashboard · Unset</title>
+  <title>Home · Unset</title>
 </svelte:head>
 
 {#snippet reminder()}
@@ -104,7 +104,7 @@
             {...data.profile === null ? {} : { avatar: data.profile.avatar ?? null }}
           />
           <div class="grid min-w-0 gap-1">
-            <Card.Title><h3>Your profile</h3></Card.Title>
+            <Card.Title><h3>Your page</h3></Card.Title>
             <Card.Description class="truncate">@{actor}</Card.Description>
           </div>
         </Card.Header>
@@ -112,7 +112,7 @@
           >See your page as others do, or make a few changes.</Card.Content
         >
         <Card.Footer>
-          <a href={resolve("/(app)/@[actor=actor]", { actor })}>Open profile →</a>
+          <a href={resolve("/(app)/@[actor=actor]", { actor })}>Open page →</a>
         </Card.Footer>
       </Card.Root>
     </section>
@@ -137,7 +137,7 @@
     </section>
     <section aria-labelledby="find-new" class="flex flex-col gap-3">
       <h2 id="find-new" class="text-lg font-medium">Find something new</h2>
-      <a class="self-start" href={resolve("/(app)/explore")}>Explore people →</a>
+      <a class="self-start" href={resolve("/(app)/explore")}>Explore →</a>
     </section>
   </div>
 {:else}
@@ -158,11 +158,11 @@
             <Card.Title
               ><h1 dir="auto" class="truncate">
                 {data.profile?.displayName ??
-                  (data.profile?.handle === undefined ? "Your profile" : `@${data.profile.handle}`)}
+                  (data.profile?.handle === undefined ? "Your page" : `@${data.profile.handle}`)}
               </h1></Card.Title
             >
             <Card.Description class="truncate">
-              {data.profile?.handle === undefined ? "Your profile on Unset." : `@${data.profile.handle}`}
+              {data.profile?.handle === undefined ? "Your page on Unset." : `@${data.profile.handle}`}
             </Card.Description>
           {:else}
             <Card.Title><h1>Early app preview</h1></Card.Title>
@@ -178,7 +178,7 @@
       {/if}
       <Card.Footer class="gap-2">
         {#if data.shell.signedIn}
-          <Button href={resolve("/(app)/settings/profile")}>Set up your profile</Button>
+          <Button href={resolve("/(app)/settings/profile")}>Set up your page</Button>
         {:else}
           <Button href={resolve("/login")}>Sign in</Button>
           <Button href={resolve("/")} variant="outline" data-sveltekit-reload>Back to welcome</Button>

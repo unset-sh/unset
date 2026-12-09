@@ -6,6 +6,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { Secret } from "@unset-sh/server-kit";
 import { makeSignature } from "better-auth/crypto";
 import type { Did } from "../../domains/identity/index.ts";
+import { DEFAULT_STYLE } from "../../domains/profile/style.ts";
 import type { AgentsPort } from "../../modules/agents/contracts.ts";
 import { agentTools } from "../../modules/agents/tools.ts";
 import type { PublicProfilesPort } from "../../modules/profile/contracts.ts";
@@ -41,6 +42,7 @@ const publicProfiles: Pick<PublicProfilesPort, "read"> = {
       profile: { did, handle: did === A ? "a.test" : "b.test", displayName: did === A ? "Amara" : "Bram secret" },
       cards: [{ kind: "text", text: "hello", sourceUri: `at://${did}/sh.unset.card.text/3jzfcijpj2z2a` }],
       visibility,
+      style: DEFAULT_STYLE,
     } as Awaited<ReturnType<PublicProfilesPort["read"]>>;
   },
 };

@@ -1,10 +1,12 @@
-// The identity domain's network contract on net-guard: did:plc documents under the fixed `plc` policy,
+// The identity domain's network contract on net-guard: did:plc documents under the fixed `plc` policy (or `localPlc`),
 // did:web documents and handle domains under `atproto`, TXT through net-guard's c-ares lookup. Each
 // net-guard code becomes one of the domain's three failures; any other error is a programming error and is thrown.
 import type { FetchRequest, HttpOutcome, IdentityNetwork, TxtOutcome } from "../../domains/identity/index.ts";
 import { ConfigError } from "@unset-sh/server-kit";
 import {
   atproto,
+  LOCAL_PLC_ORIGIN,
+  localPlc,
   type NetGuard,
   type NetGuardCode,
   NetGuardError,
@@ -66,14 +68,17 @@ function failure(error: unknown): Failure {
 }
 
 /**
- * Throws (a configuration error) unless PLC_URL is https on a host net-guard's `plc` policy allows, or on one of the
- * guard's internal hosts (the local stack's PLC directory, under the `atproto` policy that honours them).
+ * Throws (a configuration error) unless PLC_URL is https on a host net-guard's `plc` policy allows, on one of the
+ * guard's internal hosts (the local stack's PLC directory, under the `atproto` policy that honours them), or exactly
+ * the in-stack directory's origin (staging's test PLC, under `localPlc`).
  */
 export function createIdentityNetwork(options: IdentityNetworkOptions): IdentityNetwork {
   const { plcUrl } = options;
+  const inStack = plcUrl.origin === LOCAL_PLC_ORIGIN;
   const local = plcUrl.protocol === "https:" && (options.internalHosts ?? []).includes(plcUrl.hostname);
-  const plcPolicy = local ? atproto : plc;
-  if (!local && (plc.kind !== "fixed" || plcUrl.protocol !== "https:" || !plc.hosts.includes(plcUrl.hostname))) {
+  const plcPolicy = inStack ? localPlc : local ? atproto : plc;
+  const fixed = plc.kind === "fixed" && plcUrl.protocol === "https:" && plc.hosts.includes(plcUrl.hostname);
+  if (!inStack && !local && !fixed) {
     // A configuration mistake, so the server exits 78 with config.invalid like any other bad key.
     throw new ConfigError([{ key: "PLC_URL", reason: "invalid" }]);
   }

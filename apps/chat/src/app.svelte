@@ -105,7 +105,7 @@
     setup_failed: "Your messages could not be protected.",
     session_refused: "Your session was ended.",
     tab_lock_unavailable: "This browser cannot keep messages to one tab.",
-    no_shell: "The chat box could not reach unset.sh.",
+    no_shell: "The Messages box could not reach Unset.",
   };
 
   async function copyKey() {
@@ -120,7 +120,7 @@
   function downloadKey() {
     if (view.kind !== "save_key") return;
     const text = [
-      "Your unset.cc messages recovery key",
+      "Your Messages recovery key",
       "",
       view.key,
       "",
@@ -290,7 +290,7 @@
       <footer class="mx-auto flex w-full max-w-3xl justify-end p-4">
         {#if view.copySignIn}
           <p class="mr-auto self-center text-sm text-muted-foreground" role="status">
-            Sign out of unset.sh and sign in again to keep a copy of your message keys in your own space.
+            Sign out of Unset and sign in again to keep a copy of your message keys in your own space.
           </p>
         {/if}
         {#if view.fromSpace !== undefined}
@@ -333,7 +333,7 @@
 <!-- What "Print" puts on paper: the key and what it is for, nothing else of the page. -->
 {#if view.kind === "save_key"}
   <section class="hidden flex-col gap-4 p-8 text-black print:flex">
-    <h1 class="text-xl font-semibold">Your unset.cc messages recovery key</h1>
+    <h1 class="text-xl font-semibold">Your Messages recovery key</h1>
     <p class="font-mono text-lg break-all">{view.key}</p>
     <p>It opens your messages on a new device, or if you can't use your passkey. Keep this paper private.</p>
   </section>
@@ -358,13 +358,13 @@
     <SetupScreen
       eyebrow="Messages · Start over"
       title="Start over with a new recovery key?"
-      text="If you've lost your recovery key and every chat passkey, you can reset your messages key."
+      text="If you've lost your recovery key and every Messages passkey, you can reset your messages key."
     >
       <ul class="m-0 flex list-disc flex-col gap-2 ps-5 text-sm">
         <li>Your old messages stay locked until you enter your old recovery key. If you find it later, they unlock.</li>
         <li>People you've chatted with will see that your security key changed.</li>
         <li>
-          You'll confirm it's you on unset.sh, and we'll put a notice in your inbox, so you'll know if it wasn't you.
+          You'll confirm it's you on Unset, and we'll put a notice in your inbox, so you'll know if it wasn't you.
         </li>
       </ul>
       {#snippet actions()}
@@ -468,11 +468,11 @@
     <SetupScreen
       eyebrow="Messages · New key"
       title="Get a new recovery key?"
-      text="Your current recovery key and every chat passkey stop unlocking your chat. You'll save the new key and add a chat passkey again on each device."
+      text="Your current recovery key and every Messages passkey stop unlocking your messages. You'll save the new key and add a Messages passkey again on each device."
     >
       <Feedback
         title="Your messages stay"
-        text="Your message history moves to the new key. Your old key still unlocks older messages, until you delete your message history in unset.sh."
+        text="Your message history moves to the new key. Your old key still unlocks older messages, until you delete your message history in Unset."
       />
       {#snippet actions()}
         <Button
@@ -514,7 +514,7 @@
     <SetupScreen
       eyebrow="Messages · Save key"
       title="Save your recovery key"
-      text="This key opens your messages if you lose your devices or chat passkeys. Copy it into a password manager, download it, or print it. It is shown only once: if you reload this page, a new key is made and this one stops working."
+      text="This key opens your messages if you lose your devices or Messages passkeys. Copy it into a password manager, download it, or print it. It is shown only once: if you reload this page, a new key is made and this one stops working."
       setup={back}
       onsetup={leave}
     >
@@ -540,7 +540,7 @@
           <Button size="lg" variant="outline" class="flex-1" onclick={() => window.print()}>Print</Button>
         </div>
         <p class="text-sm text-muted-foreground">
-          Keep this key private. You'll need it on a new device, or if you can't use a chat passkey. Without it, old
+          Keep this key private. You'll need it on a new device, or if you can't use a Messages passkey. Without it, old
           messages stay locked.
         </p>
       </form>
@@ -555,7 +555,7 @@
     </SetupScreen>
   {:else if view.kind === "offer_passkey" && adding}
     <SetupScreen
-      eyebrow="Messages · Chat passkey"
+      eyebrow="Messages · Passkey"
       title="Confirm on your device"
       text="Follow the prompt to use your passkey."
       setup={back}
@@ -584,11 +584,15 @@
       {#if added === "no_prf"}
         <Feedback
           live
-          title="Chat passkey added"
+          title="Messages passkey added"
           text="This passkey can't unlock your messages on its own, so keep your recovery key. You can add another passkey later."
         />
       {:else}
-        <Feedback live title="Sign in again to add a passkey" text="This sign-in is too old to add a chat passkey." />
+        <Feedback
+          live
+          title="Sign in again to add a passkey"
+          text="This sign-in is too old to add a Messages passkey."
+        />
       {/if}
       {#snippet actions()}
         <Button size="lg" onclick={skipPasskey}>Continue</Button>
@@ -603,7 +607,11 @@
       compact={dock}
     >
       {#if added === "failed"}
-        <Feedback live title="Recovery key saved" text="Your chat passkey wasn't added. Try again when you're ready." />
+        <Feedback
+          live
+          title="Recovery key saved"
+          text="Your Messages passkey wasn't added. Try again when you're ready."
+        />
       {:else}
         <Feedback title="Recovery key saved" text="You told us you saved it. Keep it somewhere safe." />
       {/if}
@@ -612,7 +620,7 @@
         <summary class="cursor-pointer font-medium">Which passkey?</summary>
         <p class="mt-2 text-muted-foreground">
           The passkey you sign in to Unset with unlocks your messages too. Where this browser can't use it, you add a
-          chat passkey instead. An email or authenticator code does not replace your chat recovery key.
+          Messages passkey instead. An email or authenticator code does not replace your recovery key.
         </p>
       </details>
       {#snippet actions()}
@@ -644,7 +652,7 @@
     <SetupScreen
       eyebrow="Messages"
       title="Finish setting up messages"
-      text="Save your recovery key to finish. A chat passkey is optional."
+      text="Save your recovery key to finish. A Messages passkey is optional."
       compact
     >
       {#snippet actions()}
@@ -662,7 +670,7 @@
       {#if view.startOver !== undefined}
         <Feedback
           title="Start over to finish"
-          text="This setup stopped part way and can't be finished. Start over to get a new recovery key. You'll confirm it's you on unset.sh first. Any older messages stay locked until you enter the recovery key you had then."
+          text="This setup stopped part way and can't be finished. Start over to get a new recovery key. You'll confirm it's you on Unset first. Any older messages stay locked until you enter the recovery key you had then."
         />
       {:else if dock}
         <Feedback title="Finish in a full tab" text="Open messages in a tab to start setup over." />
@@ -760,8 +768,8 @@
   {:else if view.kind === "open_elsewhere"}
     <SetupScreen
       eyebrow="Messages"
-      title="Chat is open in another tab"
-      text="Chat runs in one tab at a time. Carry on there, or use it here instead."
+      title="Messages is open in another tab"
+      text="Messages runs in one tab at a time. Carry on there, or use it here instead."
       compact={dock}
     >
       {#snippet actions()}

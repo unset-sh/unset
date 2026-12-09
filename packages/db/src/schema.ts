@@ -76,6 +76,9 @@ export const notification = app.table(
     reason: text("reason").notNull(),
     topic: text("topic"),
     text: text("text"),
+    /** A plugin's notice only: the plugin's name, whose page it opens, and the place in that page. */
+    plugin: text("plugin"),
+    pluginPlace: text("plugin_place"),
     dedupeKey: text("dedupe_key"),
     olderSessionsOnly: boolean("older_sessions_only").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
@@ -95,6 +98,10 @@ export const notification = app.table(
     check(
       "notification_text",
       sql`(${table.reason} = 'plugin') = (${table.text} IS NOT NULL) AND (${table.text} IS NULL OR length(${table.text}) BETWEEN 1 AND 1400)`,
+    ),
+    check(
+      "notification_plugin",
+      sql`(${table.plugin} IS NULL OR ${table.reason} = 'plugin') AND (${table.pluginPlace} IS NULL OR ${table.plugin} IS NOT NULL) AND (${table.plugin} IS NULL OR length(${table.plugin}) BETWEEN 2 AND 40) AND (${table.pluginPlace} IS NULL OR length(${table.pluginPlace}) BETWEEN 1 AND 200)`,
     ),
     check("notification_topic", sql`${table.topic} IS NULL OR length(${table.topic}) BETWEEN 1 AND 64`),
     check("notification_dedupe_key", sql`${table.dedupeKey} IS NULL OR length(${table.dedupeKey}) BETWEEN 1 AND 128`),

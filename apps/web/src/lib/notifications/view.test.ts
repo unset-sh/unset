@@ -1,7 +1,15 @@
 import { describe, expect, test } from "vitest";
-import { agoText, isSecurity, viewOf } from "./view.ts";
+import { agoText, isSecurity, pointsAtRequest, viewOf } from "./view.ts";
 
-const entry = { id: "e1", reason: "sign_in", text: null, sentAt: "2026-12-02T23:00:00.000Z", seen: false };
+const entry = {
+  id: "e1",
+  reason: "sign_in",
+  text: null,
+  plugin: null,
+  place: null,
+  sentAt: "2026-12-02T23:00:00.000Z",
+  seen: false,
+};
 
 describe("notification view", () => {
   test("a sign-in names the browser it came from when the API says", () => {
@@ -20,6 +28,13 @@ describe("notification view", () => {
     expect(viewOf({ ...follow, topic: null })?.body).toContain("Someone followed you");
   });
 
+  test("a plugin's notice that names its plugin opens the plugin's page, at the place it named", () => {
+    const notice = { ...entry, reason: "plugin", topic: "Notes", text: "1 due" };
+    expect(viewOf({ ...notice, plugin: "notes", place: "list/7" })?.plugin).toEqual({ name: "notes", at: "list/7" });
+    expect(viewOf({ ...notice, plugin: "notes" })?.plugin).toEqual({ name: "notes" });
+    expect(viewOf(notice)?.plugin).toBeUndefined();
+  });
+
   test("an unknown reason is left out", () => {
     expect(viewOf({ ...entry, reason: "later", topic: null })).toBeUndefined();
   });
@@ -36,7 +51,7 @@ describe("notification view", () => {
     expect(agoText("2026-12-01T09:00:00.000Z", now)).toBe("1 Dec");
   });
 
-  test("sign-ins and chat key changes go under Security, follows do not", () => {
+  test("sign-ins and Messages key changes go under Security, follows do not", () => {
     const security = (reason: string) => {
       const view = viewOf({ ...entry, reason, topic: null });
       return view !== undefined && isSecurity(view);
@@ -44,5 +59,14 @@ describe("notification view", () => {
     expect(security("sign_in")).toBe(true);
     expect(security("chat_key_reset")).toBe(true);
     expect(security("new_follower")).toBe(false);
+  });
+
+  test("a request's pointer is covered by the listed request from the same writer, by handle or DID", () => {
+    const requests = [{ kind: "friend", did: "did:plc:a", handle: "ada.example.com" }];
+    expect(pointsAtRequest({ reason: "friend_request", topic: "ada.example.com" }, requests)).toBe(true);
+    expect(pointsAtRequest({ reason: "friend_request", topic: "did:plc:a" }, requests)).toBe(true);
+    expect(pointsAtRequest({ reason: "follow_request", topic: "ada.example.com" }, requests)).toBe(false);
+    expect(pointsAtRequest({ reason: "friend_request", topic: "bob.example.com" }, requests)).toBe(false);
+    expect(pointsAtRequest({ reason: "sign_in", topic: "ada.example.com" }, requests)).toBe(false);
   });
 });

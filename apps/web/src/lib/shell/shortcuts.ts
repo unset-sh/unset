@@ -18,7 +18,7 @@ export const GO_TO = {
 export type GoTarget = (typeof GO_TO)[keyof typeof GO_TO];
 
 const GO_LABELS: Record<GoTarget, string> = {
-  home: "Go to Dashboard",
+  home: "Go to Home",
   explore: "Go to Explore",
   notifications: "Go to Notifications",
   pictures: "Go to your pictures",
@@ -41,6 +41,19 @@ export function goKey(key: string): GoTarget | undefined {
   const step = goStep(goPending(), key);
   goPressedAt = step.started ? performance.now() : Number.NEGATIVE_INFINITY;
   return step.target;
+}
+
+const SPOKEN: Readonly<Record<string, string>> = {
+  "⌘": "Command",
+  "/": "Slash",
+  "?": "Question mark",
+  Esc: "Escape",
+  Arrows: "arrow keys",
+};
+
+/** A key as a screen reader should say it: symbols by name, letters and words as they are. */
+export function spokenKey(key: string): string {
+  return SPOKEN[key] ?? key;
 }
 
 /** The list the shortcuts dialog shows. `modifier` is ⌘ on Apple devices and Ctrl elsewhere. */

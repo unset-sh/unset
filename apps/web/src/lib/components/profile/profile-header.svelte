@@ -120,7 +120,7 @@
           href={resolve("/(app)/settings/profile")}
           variant="ghost"
           icon="settings"
-          label="Profile settings"
+          label="Name and picture"
         />
         <IconButton
           href={editing ? resolve("/(app)/@[actor=actor]", { actor: publicActor }) : editorHref}
@@ -177,7 +177,7 @@
       <h2 id={titleId} class="text-muted-foreground font-mono text-xs tracking-wider uppercase">About</h2>
       <div class="-me-2 flex items-center gap-1">
         {#if editHref !== undefined}
-          <IconButton href={editHref} variant="ghost" class="text-muted-foreground" icon="edit" label="Edit profile" />
+          <IconButton href={editHref} variant="ghost" class="text-muted-foreground" icon="edit" label="Edit page" />
         {/if}
         <!-- Not an IconButton: its tooltip opens on focus and Bits UI's escape layer then swallows Escape. -->
         <Button

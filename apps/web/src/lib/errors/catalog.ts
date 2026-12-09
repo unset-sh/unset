@@ -68,6 +68,11 @@ export const ERROR_CODES = {
   "privacy.unavailable": { status: 503, public: true },
   /** The member signed in before unset.sh asked for their private space (GET/PATCH /me/preferences `scope_missing`). */
   "privacy.sign_in_again": { status: 403, public: true },
+  // The look of a member's pages (GET and PATCH /me/style).
+  "style.conflict": { status: 409, public: true },
+  "style.unavailable": { status: 503, public: true },
+  /** The member signed in before unset.sh asked to write their look (PATCH /me/style `scope_missing`). */
+  "style.sign_in_again": { status: 403, public: true },
   // Search and AI (Settings › Privacy).
   "discoverability.unavailable": { status: 503, public: true },
   // Follow and friend requests, and the inbox they arrive in.
@@ -144,6 +149,9 @@ export const ERROR_CODES = {
   "agents.unavailable": { status: 503, public: true },
   "plugins.not_removed": { status: 503, public: true },
   "plugins.sign_in_again": { status: 403, public: true },
+  "plugins.setting_invalid": { status: 400, public: true },
+  "plugins.settings_full": { status: 400, public: true },
+  "plugins.settings_unavailable": { status: 503, public: true },
   // Deleting the unset.sh account (Settings › Account).
   "account.confirm_mismatch": { status: 400, public: true },
   "account.sign_in_again": { status: 403, public: true },

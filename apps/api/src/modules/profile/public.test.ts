@@ -5,6 +5,7 @@ import { testDeps } from "../../server/test-deps.ts";
 import type { PublicCard } from "../../domains/profile/public-page.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import { DISCOVERABILITY_OFF, type Discoverability } from "../../domains/profile/discoverability.ts";
+import { DEFAULT_STYLE } from "../../domains/profile/style.ts";
 import type { PublicProfilesPort } from "./contracts.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -28,6 +29,7 @@ describe("GET /users/:actor/profile", () => {
       ok: true,
       profile: { did: DID, handle: "handle.invalid", displayName: "Ada" },
       visibility: "public",
+      style: DEFAULT_STYLE,
       cards: [],
     }));
     expect(response.status).toBe(200);
@@ -37,6 +39,7 @@ describe("GET /users/:actor/profile", () => {
       displayName: "Ada",
       cards: [],
       search: { indexable: false },
+      style: DEFAULT_STYLE,
     });
   });
 
@@ -45,6 +48,7 @@ describe("GET /users/:actor/profile", () => {
       ok: true,
       profile: { did: DID, handle: "ada.example.com" },
       visibility: "public",
+      style: DEFAULT_STYLE,
       cards: [{ kind: "text", text: "Public", sourceUri: `at://${DID}/sh.unset.card/internal` }],
     }));
     expect(response.status).toBe(200);
@@ -59,6 +63,7 @@ describe("GET /users/:actor/profile", () => {
       ok: true,
       profile: { did: DID, handle: "ada.example.com", description: "Writes about coasts." },
       visibility: "public",
+      style: DEFAULT_STYLE,
       cards: [
         { kind: "text", text: "# First" },
         { kind: "text", text: "Second, with *emphasis*." },
@@ -74,6 +79,7 @@ describe("GET /users/:actor/profile", () => {
         { kind: "text", text: "Second, with *emphasis*." },
       ],
       search: { indexable: false },
+      style: DEFAULT_STYLE,
     });
   });
 
@@ -118,6 +124,7 @@ describe("GET /users/:actor/profile", () => {
       profile: { did: DID, handle: "ada.example.com" },
       cards,
       visibility: "public",
+      style: DEFAULT_STYLE,
     }));
     expect(response.status).toBe(200);
     expect(((await response.json()) as { cards: unknown }).cards).toEqual(cards);
@@ -129,6 +136,7 @@ describe("GET /users/:actor/profile", () => {
       reason: "no_records",
       did: DID as Did,
       handle: "ada.test",
+      style: DEFAULT_STYLE,
     });
     const member = await get(DID, empty, true);
     expect(member.status).toBe(200);
@@ -139,8 +147,36 @@ describe("GET /users/:actor/profile", () => {
       restricted: true,
       unpublished: true,
       search: { indexable: false },
+      style: DEFAULT_STYLE,
     });
     expect((await get(DID, empty, false)).status).toBe(404);
+  });
+
+  test("the member's look is given whatever the page's visibility", async () => {
+    const style = { accent: "rose", typography: "classic" } as const;
+    const shown = await get(DID, async () => ({
+      ok: true,
+      profile: { did: DID, handle: "ada.test" },
+      visibility: "public",
+      style,
+      cards: [],
+    }));
+    expect(await shown.json()).toMatchObject({ style });
+    const kept = await get(DID, async () => ({
+      ok: true,
+      profile: { did: DID, handle: "ada.test" },
+      visibility: "public",
+      style,
+      cards: [],
+      noPage: true,
+    }));
+    expect(await kept.json()).toMatchObject({ restricted: true, unpublished: true, style });
+    const unpublished = await get(
+      DID,
+      async () => ({ ok: false, reason: "no_records", did: DID as Did, handle: "ada.test", style }),
+      true,
+    );
+    expect(await unpublished.json()).toMatchObject({ restricted: true, unpublished: true, style });
   });
 
   test("a member with a profile and no page yet is private for now and unlisted", async () => {
@@ -148,6 +184,7 @@ describe("GET /users/:actor/profile", () => {
       ok: true,
       profile: { did: DID, handle: "ada.test", displayName: "Ada" },
       visibility: "public",
+      style: DEFAULT_STYLE,
       cards: [],
       noPage: true,
     }));
@@ -159,6 +196,7 @@ describe("GET /users/:actor/profile", () => {
       restricted: true,
       unpublished: true,
       search: { indexable: false },
+      style: DEFAULT_STYLE,
     });
   });
 
@@ -203,7 +241,13 @@ describe("who sees the page and its private cards", () => {
   const MINE = { kind: "text", text: "Only me" } as const;
   const read =
     (visibility: "public" | "signed-in" | "owner-only"): PublicProfilesPort["read"] =>
-    async () => ({ ok: true, profile: { did: DID, handle: "ada.example.com" }, cards: [NOTE], visibility });
+    async () => ({
+      ok: true,
+      profile: { did: DID, handle: "ada.example.com" },
+      cards: [NOTE],
+      visibility,
+      style: DEFAULT_STYLE,
+    });
   // The space holds one card for signed-in members and one for the owner; `keep` picks.
   const space = (asked: string[]) => ({
     read: async (did: string, keep: (ref: { visibility?: string }) => boolean) => {
@@ -273,7 +317,7 @@ describe("who sees the page and its private cards", () => {
 
   test("a page kept from the caller shows its profile and no cards", async () => {
     expect(await as(null, "signed-in")).toMatchObject({ cards: [], restricted: true });
-    expect(await as(BOB, "owner-only")).toMatchObject({ cards: [], restricted: true });
+    expect(await as(BOB, "owner-only")).toMatchObject({ cards: [], restricted: true, style: DEFAULT_STYLE });
   });
 
   test("only a page its owner kept to themselves reads as not published yet", async () => {
@@ -299,7 +343,13 @@ describe("how the public page meets search", () => {
     const app = internalApi(
       testDeps({
         publicProfiles: {
-          read: async () => ({ ok: true, profile: { did: DID, handle: "ada.example.com" }, cards: [], visibility }),
+          read: async () => ({
+            ok: true,
+            profile: { did: DID, handle: "ada.example.com" },
+            cards: [],
+            visibility,
+            style: DEFAULT_STYLE,
+          }),
         },
         discoverability: {
           get: async (did) => {
@@ -365,6 +415,7 @@ describe("the owner's Preview as", () => {
             profile: { did: DID, handle: "ada.example.com" },
             cards: visibility === "public" ? [PUBLIC] : [],
             visibility,
+            style: DEFAULT_STYLE,
           }),
         },
         discoverability: noChoices,

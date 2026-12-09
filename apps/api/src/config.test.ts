@@ -93,6 +93,17 @@ describe("OAuth deployment settings", () => {
   });
 });
 
+describe("PLC directory URL", () => {
+  test("https_or_exactly_the_in_stack_plc_directory", () => {
+    const parse = backendConfig.fields.PLC_URL.parse;
+    expect(parse("https://plc.directory/")).toBe("https://plc.directory/");
+    expect(parse("http://plc:2582")).toBe("http://plc:2582/");
+    for (const raw of ["http://plc:2583", "http://evil:2582", "http://plc.directory", "http://plc:2582/x"]) {
+      expect(parse(raw), raw).toBeUndefined();
+    }
+  });
+});
+
 describe("internal hosts", () => {
   test("only_dev_and_test_may_name_private_hosts", () => {
     const holds = backendConfig.rules.find((entry) => entry.key === "INTERNAL_HOSTS")?.holds;

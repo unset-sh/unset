@@ -57,6 +57,11 @@ type Main = {
    * The plugin's page, an HTML file relative to the package root.
    */
   ui: string
+
+  /**
+   * Options the member sets for the plugin, in a form Core draws on the plugin's page. The plugin reads them with sh.unset.plugin.settings.read.
+   */
+  settings?: Setting[]
 }
 
 export type { Main }
@@ -77,6 +82,12 @@ const main = /*#__PURE__*/ l.typedObject<Main>(
     ),
     backend: /*#__PURE__*/ l.string({ maxLength: 128 }),
     ui: /*#__PURE__*/ l.string({ maxLength: 128 }),
+    settings: /*#__PURE__*/ l.optional(
+      /*#__PURE__*/ l.array(
+        /*#__PURE__*/ l.ref<Setting>((() => setting) as any),
+        { maxLength: 16 },
+      ),
+    ),
   }),
 )
 
@@ -99,3 +110,65 @@ export const $parse = /*#__PURE__*/ main.parse.bind(main)
 export const $safeParse = /*#__PURE__*/ main.safeParse.bind(main)
 export const $validate = /*#__PURE__*/ main.validate.bind(main)
 export const $safeValidate = /*#__PURE__*/ main.safeValidate.bind(main)
+
+type Setting = {
+  $type?: 'sh.unset.plugin.manifest#setting'
+
+  /**
+   * The option's name in the values the plugin reads: a lowercase letter, then up to 39 of a-z, A-Z and 0-9.
+   */
+  key: string
+
+  /**
+   * What the member sees beside it. Plain text, one line.
+   */
+  label: string
+
+  /**
+   * A sentence under it, if it needs one. Plain text, one line.
+   */
+  description?: string
+
+  /**
+   * toggle: on or off, off until set. text: one line, empty until set. choice: one of `choices`, the first until set.
+   */
+  kind: 'toggle' | 'text' | 'choice' | l.UnknownString
+
+  /**
+   * For a choice only: 2 to 12 distinct options, each what the member sees and the value the plugin reads.
+   */
+  choices?: string[]
+
+  /**
+   * For text only: the most characters it takes. 200 when left out.
+   */
+  maxLength?: number
+}
+
+export type { Setting }
+
+const setting = /*#__PURE__*/ l.typedObject<Setting>(
+  $nsid,
+  'setting',
+  /*#__PURE__*/ l.object({
+    key: /*#__PURE__*/ l.string({ maxLength: 40 }),
+    label: /*#__PURE__*/ l.string({ maxLength: 600, maxGraphemes: 60 }),
+    description: /*#__PURE__*/ l.optional(
+      /*#__PURE__*/ l.string({ maxLength: 2000, maxGraphemes: 200 }),
+    ),
+    kind: /*#__PURE__*/ l.string<{
+      knownValues: ['toggle', 'text', 'choice']
+    }>(),
+    choices: /*#__PURE__*/ l.optional(
+      /*#__PURE__*/ l.array(
+        /*#__PURE__*/ l.string({ maxLength: 400, maxGraphemes: 40 }),
+        { maxLength: 12 },
+      ),
+    ),
+    maxLength: /*#__PURE__*/ l.optional(
+      /*#__PURE__*/ l.integer({ minimum: 1, maximum: 500 }),
+    ),
+  }),
+)
+
+export { setting }

@@ -111,7 +111,7 @@ describe("request body caps", () => {
 
   test("caps.blob_upload: uploadBlob alone carries 5 MiB; any other atproto call keeps 1 MiB", async () => {
     expect(atprotoBlobUpload).toEqual({ name: "atproto-upload", kind: "public", requestBytes: 5 * MiB });
-    const fetch = libraryFetch(guardOn(https.port));
+    const fetch = libraryFetch(guardOn(https.port), new URL("https://plc.directory/"));
     const post = async (path: string, bytes: number, method = "POST") => {
       try {
         const res = await fetch(`https://bsky.social${path}`, { method, body: new Uint8Array(bytes) });
@@ -129,7 +129,7 @@ describe("request body caps", () => {
   });
 
   test("caps.space_blob: only the key copy's getBlob answers up to 5 MiB; a picture's and any other keep 1 MiB", async () => {
-    const fetch = libraryFetch(guardOn(https.port));
+    const fetch = libraryFetch(guardOn(https.port), new URL("https://plc.directory/"));
     const get = async (path: string, bytes: number, keyCopy = false) => {
       try {
         const headers = keyCopy ? { [KEY_COPY_READ]: "1" } : undefined;

@@ -96,8 +96,8 @@ export const REASON_SCREENS = {
   },
   // Chat: the member's chat key, or the old history its resets kept. The topic is when, in UTC.
   chat_key_reset: {
-    title: "Your chat key was reset",
-    topicTitle: "Your chat key was reset on {topic}",
+    title: "Your Messages key was reset",
+    topicTitle: "Your Messages key was reset on {topic}",
     hint: "Not you? Review Security now.",
     body: "Your messages now use a new recovery key. Your old messages stay locked until you enter your old recovery key. If this wasn't you, review your signed-in browsers and passkeys in Security.",
     action: "Open Security",

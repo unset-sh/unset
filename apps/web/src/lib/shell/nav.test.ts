@@ -6,7 +6,7 @@ describe("shellFor", () => {
   test("a_visitor_gets_tabs_and_the_menu_but_nothing_a_member_does", () => {
     const shell = shellFor(false);
     expect(shell.signedIn).toBe(false);
-    expect(shell.tabs.map((t) => t.label)).toEqual(["Dashboard", "Community", "Explore"]);
+    expect(shell.tabs.map((t) => t.label)).toEqual(["Home", "Community", "Explore"]);
     expect(shell.create).toEqual([]);
     expect(shell.panels).toEqual([]);
     expect(shell.chat).toBeNull();

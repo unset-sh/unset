@@ -26,11 +26,12 @@ const whereOf = (problem: Problem) => {
   return place === undefined ? "" : ` (${place})`;
 };
 
-/** The kinds of card the add dialog lists, every one, in the registry's order with its names, icons and descriptions. */
+/** The kinds of card the add dialog lists, in the registry's order. */
 export type Kind = (typeof KIND_ORDER)[number];
 
-/** A card's name, by its place in the page's reading order. */
-export const nameAt = (index: number) => `Card ${index + 1}`;
+/** A card's name, by its kind and its place in the page's reading order: "Text card 2". */
+export const nameAt = (draft: Draft, index: number) =>
+  draft.card.kind === "unknown" ? `Card ${index + 1}` : `${cardName(draft.card.kind)} ${index + 1}`;
 
 export const cellId = (draft: Draft) => `card-${draft.id}`;
 
@@ -47,12 +48,9 @@ export class BoardState {
   /** Plain counter for the ids of cards not saved yet; never read by the template. */
   #nextDraft = 0;
 
-  /** The cards as the member edits them. They outlive a reload of the page's data, which never drops typed words. */
+  /** The cards as the member edits them; they outlive a reload of the page's data. */
   documents = $state<Draft[]>([]);
-  /**
-   * The cards the last save left unwritten and why, by draft id. A card that sent words or content shows its own while
-   * it holds what was sent; any other shows it until the next save.
-   */
+  /** The cards the last save left unwritten and why, by draft id; shown while the card still holds what was sent. */
   problems = $state.raw<ReadonlyMap<string, Problem>>(new SvelteMap());
   /** What each card's editor offers its right-click menu, by draft id; an entry is null until that editor exists. */
   words = $state<Record<string, WordsActions | null | undefined>>({});
@@ -61,27 +59,27 @@ export class BoardState {
   /** What the last card action did, read out by assistive technology. */
   announcement = $state("");
   /**
-   * What the member last deleted (a card, or an item of one), which the save bar's Undo brings back: what to call it,
-   * the drafts before and after, and the id that takes focus once it is back. Undo stays, with no time limit (WCAG 2.2
-   * SC 2.2.1), until the next change or a save that goes through: any change to the drafts ends it.
+   * The last delete or move, which the save bar's Undo brings back: its name, the drafts before and after, and the id
+   * that takes focus. It has no time limit (WCAG 2.2 SC 2.2.1) and ends with the next change to the drafts.
    */
   undoable = $state.raw<{ what: string; before: Draft[]; after: string; focus: string } | null>(null);
   // Typing and item edits end Undo themselves, so this whole-board compare only runs for the rarer changes.
   canUndo = $derived(this.undoable !== null && JSON.stringify(this.documents) === this.undoable.after);
 
-  /** The cards on the grid, in reading order, which a move keeps the same as the order they show in. */
+  /** The cards on the grid, in reading order. */
   placed = $derived(shown(this.documents));
-  /**
-   * What the save bar says of each card the last save left unwritten: its name and why. A deleted card has left the
-   * grid, so it is named by its kind.
-   */
+  /** What the save bar says of each card the last save left unwritten; a deleted card is named by its kind. */
   unwritten = $derived([
     ...this.placed.flatMap(({ item, index }) =>
-      emptyPictures(item) ? [`${nameAt(index)} has no pictures, so it isn't saved. Add a picture or delete it.`] : [],
+      emptyPictures(item)
+        ? [`${nameAt(item, index)} has no pictures, so it isn't saved. Add a picture or delete it.`]
+        : [],
     ),
     ...this.placed.flatMap(({ item, index }) => {
       const problem = this.problemOf(item);
-      return problem === undefined ? [] : [`${nameAt(index)} couldn't be saved${whereOf(problem)}: ${problem.reason}`];
+      return problem === undefined
+        ? []
+        : [`${nameAt(item, index)} couldn't be saved${whereOf(problem)}: ${problem.reason}`];
     }),
     ...this.documents.flatMap((draft) => {
       const problem = draft.deleted ? this.problemOf(draft) : undefined;
@@ -128,8 +126,7 @@ export class BoardState {
   };
 
   /**
-   * Gives the card new content, and says so. A change `undo` names (a removed item) is offered back in the save bar,
-   * as a deleted card is; one a right-click row made hands focus to `focus` once the menu closes.
+   * Gives the card new content, and says so. `undo` offers the change back; `focus` takes focus once the menu closes.
    */
   changeContent = (draft: Draft, content: ItemContent, change: { message: string; undo?: string; focus?: string }) => {
     const before = change.undo === undefined ? null : $state.snapshot(this.documents);
@@ -143,9 +140,8 @@ export class BoardState {
   };
 
   /**
-   * Lays the board out again with `change`, animated by a view transition where the browser has one and motion is
-   * welcome (brand names every cell and times the animation); flushSync makes the change inside the transition. The
-   * transition runs the change later, so this resolves once the page shows it (its `updateCallbackDone`).
+   * Lays the board out again with `change`, in a view transition where motion is welcome; resolves once the page
+   * shows it.
    */
   relayout = async (change: () => void): Promise<void> => {
     if (typeof document.startViewTransition !== "function" || prefersReducedMotion.current) {
@@ -154,7 +150,7 @@ export class BoardState {
     } else await document.startViewTransition(() => flushSync(change)).updateCallbackDone;
   };
 
-  /** Where the card `id` is among `drafts`, as an announcement says it. Cards are numbered in the order they show. */
+  /** Where the card `id` is among `drafts`, as an announcement says it. */
   whereIs = (id: string, drafts: readonly Draft[]): string => {
     const at = shown(drafts).findIndex((each) => each.item.id === id);
     const place = drafts.find((each) => each.id === id)?.layout;
@@ -162,10 +158,7 @@ export class BoardState {
     return `now card ${at + 1}${where}`;
   };
 
-  /**
-   * Moves or widens the card, and says so; null when that changes nothing, else a promise that resolves once the page
-   * shows the change.
-   */
+  /** Moves or widens the card, and says so; null when that changes nothing. */
   move = (draft: Draft, how: Move): Promise<void> | null => {
     const next = draftsAfterMove(this.documents, draft.id, how);
     if (next === null) return null;
@@ -199,19 +192,13 @@ export class BoardState {
     this.undoable = { what, before, after: JSON.stringify(next), focus: cellId(draft) };
   };
 
-  /**
-   * The cell after the card's on the screen, or the add tile: where focus goes once the card is deleted. The cells are
-   * in the order the board shows them (card-board.svelte).
-   */
+  /** The cell after the card's on the screen, or the add tile: where focus goes once the card is deleted. */
   #nextFocus = (draft: Draft): string => {
     const cells = [...document.querySelectorAll("[data-board-cell]")].map((cell) => cell.id);
     return cells[cells.indexOf(cellId(draft)) + 1] ?? "add-card";
   };
 
-  /**
-   * Deletes the card, which leaves the grid at once, offers Undo in the save bar, and answers the id of the control
-   * that takes focus next: the next card, or the add tile.
-   */
+  /** Deletes the card, offers Undo, and answers the id of the control that takes focus next. */
   remove = (draft: Draft): string => {
     const next = this.#nextFocus(draft);
     const before = $state.snapshot(this.documents);
@@ -225,10 +212,7 @@ export class BoardState {
     return next;
   };
 
-  /**
-   * Puts the drafts back as they stood before the change Undo is for, which no other change has followed, and gives
-   * focus to what it brought back.
-   */
+  /** Puts the drafts back as they stood before the change Undo is for, and focuses what came back. */
   undo = async () => {
     if (!this.canUndo || this.undoable === null) return;
     const { before, focus } = this.undoable;

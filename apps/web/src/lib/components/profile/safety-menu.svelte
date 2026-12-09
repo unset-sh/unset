@@ -1,5 +1,5 @@
 <!--
-  A visitor's "More" menu on someone's page: mute or unmute, block or unblock, and report to unset's moderators. Blocks and
+  A visitor's "More" menu on someone's page: mute or unmute, block or unblock, and report to Unset's moderators. Blocks and
   mutes are private. It works with no script: the menu is a NativePopover of plain forms and links, and Block and Report
   open ConfirmAction's `?confirm=` question in place; with script they open dialogs.
 -->
@@ -126,7 +126,7 @@
   key="block"
   action="?/block"
   title="Block {name}?"
-  description="You stop following each other and stop being friends, and they can't send you requests or see your pages for followers, friends or close friends. You won't see them on unset. They aren't told. Your public page stays public."
+  description="You stop following each other and stop being friends, and they can't send you requests or see your pages for followers, friends or close friends. You won't see them on Unset. They aren't told. Your public page stays public."
   confirmLabel="Block"
 >
   {#snippet fields()}
@@ -142,7 +142,7 @@
         <Card.Header>
           <Card.Title id="report-inline-title">Report {name}</Card.Title>
           <Card.Description
-            >unset's moderators review every report. {name} isn't told who reported them.</Card.Description
+            >Unset's moderators review every report. {name} isn't told who reported them.</Card.Description
           >
         </Card.Header>
         <Card.Content class="flex flex-col gap-4">{@render reportFields("report-inline")}</Card.Content>
@@ -174,7 +174,7 @@
       <Dialog.Header>
         <Dialog.Title>Report {name}</Dialog.Title>
         <Dialog.Description>
-          unset's moderators review every report. {name} isn't told who reported them.
+          Unset's moderators review every report. {name} isn't told who reported them.
         </Dialog.Description>
       </Dialog.Header>
       {@render reportFields("report")}

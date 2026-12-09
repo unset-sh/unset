@@ -351,6 +351,50 @@ The route's work is in `receive.ts`, with its numbers in `limits.ts`:
   and an action on the owner page would share its policy, raising Save's 24 KB body limit to 30 MB. The gate answers
   its own refusals as plain text, which SvelteKit's `deserialize` can't read either way.
 
+### Drafts and saves
+
+`drafts.ts` holds each card as a `Draft`: the record it opened from (`rkey`, `cid`, `card` and the `opened…` fields)
+and how it stands now. `card` is what the owner's read sent, without keys and place; a text card's words are `text`,
+and a card with items holds them in `content` (null for the other kinds). `deleted` marks a saved card the next save
+deletes: it leaves the grid but stays among the drafts until then. Drafts stay in reading order, which a move rewrites
+to match the grid, and new cards take the first free cells after the last one, so a save sends their place with them.
+A new article without an address and title, or an embed without an address, is `unfinished`: the lexicon requires
+them, so it is not sent, and closing its form takes it away. A new pictures card with no picture is left out of a save.
+
+`toSend` follows the table above with these details:
+
+- A saved card whose content and surface both changed goes as one `content` entry, since the API takes one entry per
+  card (`card_repeated`).
+- When any card moved, or the drafts stand in another order than the page as it was read, every other saved card goes
+  as a `place`, since the page keeps the order of the cards a save names. A saved card's layout goes only when it
+  changed; a new card's always does.
+- Empty words are never sent. Emptying a card does not delete it: it keeps its stored words and is still restyled and
+  placed.
+
+`draftsAfterSave` reconciles the drafts once a save has answered and the cards reloaded:
+
+- A draft keeps its edits and its id. A deleted card the answer names leaves the page; if its delete was undone while
+  the save was out, it stays as a new card (text or content) that the next save creates again.
+- A saved draft takes the reloaded card's `cid` only when that card holds the words or content and surface that were
+  sent. A card still on the opened CID was not written; one with other words was changed elsewhere, so the draft keeps
+  its CID and its next save reports the conflict. Its layout is taken once the card sits where it was sent. The API
+  stores the text it is sent unchanged (`apps/api/src/domains/profile/save-document.ts`).
+- A new card takes the `rkey` that `saved` gives its entry, and only when the card there is a new one of its kind
+  holding what was sent: two new empty cards of one kind hold the same, so only the answer tells them apart. When the
+  answer names none (a conflict, or a commit that may have landed), a card that came back is taken only if it is the one
+  new card holding what the draft sent and that draft was the only sender of it; else the draft stays new, so its next
+  save never makes a second card from one draft.
+- A confirmed create keeps the answer's `rkey` and `cid` even if the reload is missing or differs. Its fields stay
+  dirty, so a retry updates that identity or conflicts instead of creating another card.
+
+A reload that is not a save's (a theme change, the way back from the public view) lets unedited drafts follow their
+card and adds cards no draft holds. Edited drafts, new cards and drafts whose card is missing stay as they are, so a
+reload never drops typed words; a page holding only empty new cards takes the reloaded cards instead.
+
+`saveBytes` measures the request body as SvelteKit's `enhance` sends it, `application/x-www-form-urlencoded`
+(`new URLSearchParams(form_data)`, SvelteKit 3.2.0 `src/runtime/app/forms/client.js`), which the gate checks against
+the route's `maxBody`.
+
 ### Tests
 
 From `apps/web`:

@@ -55,6 +55,7 @@ const state = {
   description: undefined as string | undefined,
   visibility: "public" as string,
   preferences: { publicFollows: false, publicFriends: false } as Record<string, unknown>,
+  style: { accent: "default", typography: "default" } as Record<string, string>,
   passkeys: [] as { id: string; synced: boolean; createdAt: string }[],
   /** The legal versions the member agreed to; the current ones by default, so other tests pass the terms gate. */
   legal: CURRENT_LEGAL as { terms: string; privacy: string } | null,
@@ -84,7 +85,16 @@ const state = {
   publicPage: undefined as { displayName?: string; description?: string; documents: { text: string }[] } | undefined,
   publicPageBroken: false,
   /** The member's inbox, newest first, as `/me/notifications` lists it. */
-  notifications: [] as { id: string; reason: string; topic: null; text: null; sentAt: string; seen: boolean }[],
+  notifications: [] as {
+    id: string;
+    reason: string;
+    topic: null;
+    text: null;
+    plugin: null;
+    place: null;
+    sentAt: string;
+    seen: boolean;
+  }[],
   /** Set to answer the inbox routes as a backend without them would: 404, outside their contract. */
   notificationsMissing: false,
   /** Whether `/users/:actor/profile` says the caller may not read the cards. */
@@ -264,6 +274,11 @@ function answer(method: string, path: string, token: string | undefined, body: R
   if (method === "GET" && path === "/me/passkeys") return json(200, { data: state.passkeys });
   if (method === "GET" && path === "/me/confirmation-methods") {
     return json(200, { passkeys: state.passkeys.length, authenticator: false, backupCodes: 0, email: null });
+  }
+  if (method === "GET" && path === "/me/style") return json(200, state.style);
+  if (method === "PATCH" && path === "/me/style") {
+    state.style = { ...state.style, ...(body as Record<string, string>) };
+    return json(200, state.style);
   }
   if (method === "GET" && path === "/me/preferences") return json(200, preferences());
   if (method === "PATCH" && path === "/me/preferences") {
@@ -458,6 +473,7 @@ afterAll(() => {
 
 beforeEach(() => {
   state.legal = CURRENT_LEGAL;
+  state.style = { accent: "default", typography: "default" };
   state.callbackResult = undefined;
   state.signUpClosed = false;
   state.peopleAsked = [];
@@ -1038,7 +1054,7 @@ describe("the app shell", () => {
     expect(page.body).toContain("@alice.example.com");
     expect(page.body).toContain(DID);
     expect(page.body).toMatch(/<form method="POST" action="\/logout"/);
-    expect(page.body).toContain("Delete your unset.sh account");
+    expect(page.body).toContain("Delete your Unset account");
     expect(page.body).not.toContain("everywhere");
   });
 
@@ -1124,6 +1140,24 @@ describe("the app shell", () => {
     expect(browser.jar.get("__Host-theme")).toBe("light");
   });
 
+  test("appearance_saves_the_page_look_to_the_account_sending_only_what_changed", async () => {
+    const browser = await signedIn();
+    expect((await browser.call("/settings/appearance")).body).toMatch(/id="accent-default"[^>]*\schecked(?![\w:-])/);
+    state.calls.length = 0;
+    const saved = await browser.call("/settings/appearance", {
+      form: { accent: "violet", typography: "default", "was-accent": "default", "was-typography": "default" },
+    });
+    expect(saved.status).toBe(200);
+    expect(state.calls.filter((call) => call.path === "/me/style").map((call) => call.body)).toContainEqual({
+      accent: "violet",
+    });
+    expect(saved.body).toMatch(/id="accent-violet"[^>]*\schecked(?![\w:-])/);
+    expect(browser.jar.get("__Host-theme")).toBeUndefined();
+    const refused = await browser.call("/settings/appearance", { form: { accent: "crimson", typography: "default" } });
+    expect(refused.status).toBe(400);
+    expect(state.style.accent).toBe("violet");
+  });
+
   test("accessibility_saves_its_choices_in_this_browser_and_every_signed_in_page_follows_them", async () => {
     const browser = await signedIn();
     expect((await browser.call("/settings/accessibility")).body).toMatch(/id="text-default"[^>]*\schecked(?![\w:-])/);
@@ -1151,7 +1185,16 @@ describe("the app shell", () => {
   test("the_bell_lists_the_inbox_and_the_notifications_page_marks_it_seen", async () => {
     const id = "00000000-0000-4000-8000-000000000001";
     state.notifications = [
-      { id, reason: "sign_in", topic: null, text: null, sentAt: "2026-11-28T06:30:25.000Z", seen: false },
+      {
+        id,
+        reason: "sign_in",
+        topic: null,
+        text: null,
+        plugin: null,
+        place: null,
+        sentAt: "2026-11-28T06:30:25.000Z",
+        seen: false,
+      },
     ];
     const browser = await signedIn();
     const home = await browser.call("/home");
@@ -1175,7 +1218,16 @@ describe("the app shell", () => {
   test("unread_keeps_what_this_visit_found_unread_when_an_entry_is_opened_or_selecting_starts", async () => {
     const id = "00000000-0000-4000-8000-000000000002";
     state.notifications = [
-      { id, reason: "sign_in", topic: null, text: null, sentAt: "2026-11-28T06:30:25.000Z", seen: false },
+      {
+        id,
+        reason: "sign_in",
+        topic: null,
+        text: null,
+        plugin: null,
+        place: null,
+        sentAt: "2026-11-28T06:30:25.000Z",
+        seen: false,
+      },
     ];
     const browser = await signedIn();
     const unread = await browser.call("/notifications?f=unread");
@@ -1796,8 +1848,8 @@ describe("chat", () => {
     expect(page.status).toBe(200);
     expect(page.body).toContain("Confirm it's you");
     // Docked, the shell's box closes it; in a tab of its own the page needs a way out.
-    expect(page.body).not.toContain("Back to unset.sh");
-    expect((await browser.call(confirm("security.passkey_required"))).body).toContain("Back to unset.sh");
+    expect(page.body).not.toContain("Back to Unset");
+    expect((await browser.call(confirm("security.passkey_required"))).body).toContain("Back to Unset");
     expect(String(page.headers["content-security-policy"])).toContain("frame-ancestors 'self'");
     expect(page.headers["x-frame-options"]).toBe("SAMEORIGIN");
     // Every other page still refuses any frame.
@@ -1805,8 +1857,8 @@ describe("chat", () => {
       "frame-ancestors 'none'",
     );
     for (const code of ["security.passkey_missing", "chat.closed", "chat.unavailable"]) {
-      expect((await browser.call(confirm(code))).body, code).toContain("Back to unset.sh");
-      expect((await browser.call(confirm(code, true))).body, code).not.toContain("Back to unset.sh");
+      expect((await browser.call(confirm(code))).body, code).toContain("Back to Unset");
+      expect((await browser.call(confirm(code, true))).body, code).not.toContain("Back to Unset");
     }
     expect((await browser.call(confirm("security.passkey_missing"))).body).toContain("Add a passkey");
     expect((await browser.call(confirm("chat.unavailable"))).body).toContain("Try again");

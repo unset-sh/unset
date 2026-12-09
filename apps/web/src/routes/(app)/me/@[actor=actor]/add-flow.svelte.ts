@@ -63,12 +63,12 @@ export class AddFlow {
   }
 
   /**
-   * Adds an empty card of `type` after the others, at its kind's starting size, selected, and closes the dialog, which
-   * hands it focus (focusAdded).
+   * Adds an empty card of `type` after the others, selected, and closes the dialog, which hands it focus
+   * (focusAdded).
    */
   addCard = (type: Kind) => {
     const board = this.#board;
-    // A save drops an empty new text card, which would leave a gap where it stood, so the card added takes its place.
+    // A save drops an empty new text card, so the card added takes its place.
     if (type !== "text")
       board.documents = board.documents.filter(
         (card) => card.rkey !== "" || card.text.trim() !== "" || card.card.kind !== "text",
@@ -84,12 +84,8 @@ export class AddFlow {
   };
 
   /**
-   * Once the add dialog closes on a new card, the card (selected by addCard, so its handles and add row show) scrolls
-   * to the middle of the window once the page shows it, smoothly unless motion is unwelcome, and its first useful
-   * control takes focus: the words of a text card, the add row of a card of items, the code form of a code card, the
-   * form of an article card, which needs an address and a title before it can be saved, and otherwise the card. Bits UI's own return of focus to
-   * the dialog's opener is held back, so it cannot land after the card's form opens; it does so only when the dialog
-   * closed without a card.
+   * Once the dialog closes on a new card, scrolls it to the middle of the window and focuses its first useful control.
+   * Bits UI's return of focus to the opener is held back so it cannot land after the card's form opens.
    */
   focusAdded = async (event: Event) => {
     const draft = this.#addedNow;
@@ -110,10 +106,7 @@ export class AddFlow {
     }
   };
 
-  /**
-   * N opens the add dialog while focus is on the page or the board, outside a field, the words or a dialog. Ctrl+N and
-   * Command+N stay the browser's.
-   */
+  /** N opens the add dialog while focus is on the page or the board, outside a field, the words or a dialog. */
   shortcut = (event: KeyboardEvent) => {
     if (event.defaultPrevented || event.isComposing || event.repeat) return;
     if (event.shiftKey || event.ctrlKey || event.metaKey || event.altKey || event.key.toLowerCase() !== "n") return;
