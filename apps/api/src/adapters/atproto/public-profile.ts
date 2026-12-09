@@ -8,6 +8,7 @@ import { AtprotoIdentityResolver, IdentityResolverError } from "@atproto-labs/id
 import { asDid, DidError, extractPdsUrl } from "@atproto/did";
 import { type PublicCard, publicMember, publicPage } from "../../domains/profile/public-page.ts";
 import { chosenAvatar, readField } from "../../domains/profile/profile.ts";
+import { type MemberStyle, publicStyle } from "../../domains/profile/style.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import type { Visibility } from "../../domains/profile/visibility.ts";
 import { NetGuardError, resolveTxt } from "../egress/index.ts";
@@ -32,10 +33,18 @@ export type PublicProfileResult =
       readonly visibility: Visibility;
       /** The member has saved no page yet. */
       readonly noPage?: true;
+      /** Public whatever the page's visibility; the default look when it cannot be read. */
+      readonly style: MemberStyle;
     }
   | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "failed" }
   /** The account resolves but holds neither an unset profile nor a page. */
-  | { readonly ok: false; readonly reason: "no_records"; readonly did: Did; readonly handle: string };
+  | {
+      readonly ok: false;
+      readonly reason: "no_records";
+      readonly did: Did;
+      readonly handle: string;
+      readonly style: MemberStyle;
+    };
 
 export type PublicProfileOptions = {
   readonly fetch: Fetch;
@@ -117,15 +126,13 @@ export function createPublicProfiles(options: PublicProfileOptions) {
       } catch {
         return { ok: false, reason: "not_found" };
       }
-      const member = await publicMember(
-        resolved.did,
-        async (collection, rkey) =>
-          (await options.index?.read(resolved.did, collection, rkey)) ??
-          readPublicRecord(fetch, service, resolved.did, collection, rkey),
-      );
+      const record = async (collection: string, rkey: string) =>
+        (await options.index?.read(resolved.did, collection, rkey)) ??
+        readPublicRecord(fetch, service, resolved.did, collection, rkey);
+      const [member, style] = await Promise.all([publicMember(resolved.did, record), publicStyle(record)]);
       if (!member.ok) {
         return member.reason === "not_found"
-          ? { ok: false, reason: "no_records", did: resolved.did as Did, handle: resolved.handle }
+          ? { ok: false, reason: "no_records", did: resolved.did as Did, handle: resolved.handle, style }
           : member;
       }
       const displayName = readField("displayName", member.profile);
@@ -143,6 +150,7 @@ export function createPublicProfiles(options: PublicProfileOptions) {
         cards: member.cards,
         visibility: member.visibility,
         ...(member.noPage ? { noPage: true } : {}),
+        style,
       };
     },
   };

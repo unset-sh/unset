@@ -41,10 +41,12 @@ import { createChatUnlock } from "./adapters/auth/chat-unlock.ts";
 import { AUDIENCE_SPACES, publishAudience, withdrawAudience } from "./domains/profile/audience.ts";
 import { createPageStore } from "./adapters/atproto/pds/page-store.ts";
 import { createProfileStore } from "./adapters/atproto/pds/profile-store.ts";
+import { createRecordStore } from "./adapters/atproto/pds/record-store.ts";
 import { createPublicImages } from "./adapters/atproto/public-image.ts";
 import { createOzoneCheck } from "./adapters/ozone/index.ts";
 import { IMAGE_COLLECTION } from "./domains/profile/page-commit.ts";
 import { PROFILE_COLLECTION } from "./domains/profile/profile.ts";
+import { createStyles, STYLE_COLLECTION, STYLE_KEY } from "./domains/profile/style.ts";
 import { MAIN_PAGE } from "./domains/profile/visibility.ts";
 import { createPublicProfiles } from "./adapters/atproto/public-profile.ts";
 import { createAppviewIndex } from "./adapters/postgres/appview-index.ts";
@@ -991,6 +993,9 @@ serve(
       memberPreferences,
       (did, fn) => withAdvisoryLock({ pool: graphLockPool, log }, LockNamespace.graph, did, fn),
       graph.publish,
+    ),
+    styles: createStyles(createRecordStore(pdsCall, { collection: STYLE_COLLECTION, rkey: STYLE_KEY }), () =>
+      new Date().toISOString(),
     ),
     privatePages: createPrivatePages(pdsCall),
     privateImages: createPrivateImages(pdsCall),

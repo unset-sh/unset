@@ -66,6 +66,9 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "privacy.sign_in_again": "To save these choices, unset needs a fresh sign-in. Sign in again, then save.",
   "privacy.unavailable":
     "Your choice could not be read or saved right now. Try again. Until then, no more people see your profile than before.",
+  "style.conflict": "Your page's look changed somewhere else since you opened this. Reload, then choose again.",
+  "style.unavailable": "Your page's look could not be read or saved right now. Try again.",
+  "style.sign_in_again": "To save your page's look, unset needs a fresh sign-in. Sign in again, then save.",
   // Nothing was saved (server PUT /me/discoverability records the page's level before it saves).
   "discoverability.unavailable": "Your Search and AI choices could not be read or saved right now. Try again.",
   "graph.inbox_missing": "This member can't take requests yet. They will once they next open unset.",

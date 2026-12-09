@@ -55,6 +55,7 @@ const state = {
   description: undefined as string | undefined,
   visibility: "public" as string,
   preferences: { publicFollows: false, publicFriends: false } as Record<string, unknown>,
+  style: { accent: "default", typography: "default" } as Record<string, string>,
   passkeys: [] as { id: string; synced: boolean; createdAt: string }[],
   /** The legal versions the member agreed to; the current ones by default, so other tests pass the terms gate. */
   legal: CURRENT_LEGAL as { terms: string; privacy: string } | null,
@@ -265,6 +266,11 @@ function answer(method: string, path: string, token: string | undefined, body: R
   if (method === "GET" && path === "/me/confirmation-methods") {
     return json(200, { passkeys: state.passkeys.length, authenticator: false, backupCodes: 0, email: null });
   }
+  if (method === "GET" && path === "/me/style") return json(200, state.style);
+  if (method === "PATCH" && path === "/me/style") {
+    state.style = { ...state.style, ...(body as Record<string, string>) };
+    return json(200, state.style);
+  }
   if (method === "GET" && path === "/me/preferences") return json(200, preferences());
   if (method === "PATCH" && path === "/me/preferences") {
     state.preferences = { ...state.preferences, ...(body as object) };
@@ -458,6 +464,7 @@ afterAll(() => {
 
 beforeEach(() => {
   state.legal = CURRENT_LEGAL;
+  state.style = { accent: "default", typography: "default" };
   state.callbackResult = undefined;
   state.signUpClosed = false;
   state.peopleAsked = [];
@@ -1122,6 +1129,24 @@ describe("the app shell", () => {
     const refused = await browser.call("/settings/appearance", { form: { theme: "blue" } });
     expect(refused.status).toBe(400);
     expect(browser.jar.get("__Host-theme")).toBe("light");
+  });
+
+  test("appearance_saves_the_page_look_to_the_account_sending_only_what_changed", async () => {
+    const browser = await signedIn();
+    expect((await browser.call("/settings/appearance")).body).toMatch(/id="accent-default"[^>]*\schecked(?![\w:-])/);
+    state.calls.length = 0;
+    const saved = await browser.call("/settings/appearance", {
+      form: { accent: "violet", typography: "default", "was-accent": "default", "was-typography": "default" },
+    });
+    expect(saved.status).toBe(200);
+    expect(state.calls.filter((call) => call.path === "/me/style").map((call) => call.body)).toContainEqual({
+      accent: "violet",
+    });
+    expect(saved.body).toMatch(/id="accent-violet"[^>]*\schecked(?![\w:-])/);
+    expect(browser.jar.get("__Host-theme")).toBeUndefined();
+    const refused = await browser.call("/settings/appearance", { form: { accent: "crimson", typography: "default" } });
+    expect(refused.status).toBe(400);
+    expect(state.style.accent).toBe("violet");
   });
 
   test("accessibility_saves_its_choices_in_this_browser_and_every_signed_in_page_follows_them", async () => {

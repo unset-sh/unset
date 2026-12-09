@@ -3,6 +3,7 @@ import { TOKEN, deadline, over, problem, respondWith } from "./accounts-test-fix
 
 const DID = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
 const DRAFT = "0193b2a8-0000-7000-8000-000000000001";
+const STYLE = { accent: "green", typography: "mono" };
 const PREFERENCES = {
   friendRequests: "followers",
   followerCount: "friends",
@@ -64,16 +65,58 @@ describe("backend profile characterization", () => {
     );
   });
 
+  test("style reads the member's look with the supplied session and deadline", async () => {
+    const { accounts, seen } = over(200, STYLE);
+    const signal = deadline();
+    expect(await accounts.style(TOKEN, signal)).toEqual({ ok: true, style: STYLE });
+    expect(seen[0]).toMatchObject({ url: "http://backend.internal:3000/me/style", method: "GET", body: undefined });
+    expect(seen[0]?.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
+    expect(seen[0]?.signal).toBe(signal);
+  });
+
+  test("setStyle sends only the edited field and keeps the saved look", async () => {
+    const { accounts, seen } = over(200, STYLE);
+    expect(await accounts.setStyle(TOKEN, { accent: "blue" }, deadline())).toEqual({ ok: true, style: STYLE });
+    expect(seen[0]).toMatchObject({ url: "http://backend.internal:3000/me/style", method: "PATCH" });
+    expect(seen[0]?.body).toEqual({ accent: "blue" });
+  });
+
+  test("style refusals map to codes a page can show", async () => {
+    for (const [status, code, expected] of [
+      [401, "session_ended", "login.session_ended"],
+      [403, "scope_missing", "style.sign_in_again"],
+      [403, "forbidden", "profile.forbidden"],
+      [409, "conflict", "style.conflict"],
+      [422, "invalid_request", "prefs.invalid"],
+      [502, "failed", "style.unavailable"],
+      [503, "pds_unreachable", "style.unavailable"],
+      [503, "authorization_unavailable", "service.unavailable"],
+    ] as const) {
+      const refused = await over(status, problem(status, code)).accounts.setStyle(
+        TOKEN,
+        { accent: "blue" },
+        deadline(),
+      );
+      expect(refused).toMatchObject({ ok: false, code: expected });
+    }
+    const failed = respondWith(() => {
+      throw new TypeError("synthetic backend unavailable");
+    }).accounts;
+    await expect(failed.style(TOKEN, deadline())).rejects.toThrow("service.unavailable");
+  });
+
   test("publicProfile forwards the signed-in preview and separates restricted metadata", async () => {
     const profile = { did: DID, handle: "fixture.invalid", avatar: "bafysyntheticavatar" };
     const search = { indexable: false };
-    const { accounts, seen } = over(200, { ...profile, cards: [], search, restricted: true, unpublished: true });
+    const style = { accent: "rose", typography: "classic" };
+    const { accounts, seen } = over(200, { ...profile, cards: [], search, style, restricted: true, unpublished: true });
     const signal = deadline();
     expect(await accounts.publicProfile(DID, signal, TOKEN, "friends")).toEqual({
       ok: true,
       profile,
       cards: [],
       search,
+      style,
       restricted: true,
       unpublished: true,
     });

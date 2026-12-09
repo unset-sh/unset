@@ -68,6 +68,11 @@ export const ERROR_CODES = {
   "privacy.unavailable": { status: 503, public: true },
   /** The member signed in before unset.sh asked for their private space (GET/PATCH /me/preferences `scope_missing`). */
   "privacy.sign_in_again": { status: 403, public: true },
+  // The look of a member's pages (GET and PATCH /me/style).
+  "style.conflict": { status: 409, public: true },
+  "style.unavailable": { status: 503, public: true },
+  /** The member signed in before unset.sh asked to write their look (PATCH /me/style `scope_missing`). */
+  "style.sign_in_again": { status: 403, public: true },
   // Search and AI (Settings › Privacy).
   "discoverability.unavailable": { status: 503, public: true },
   // Follow and friend requests, and the inbox they arrive in.
