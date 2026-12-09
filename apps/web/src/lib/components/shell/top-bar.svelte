@@ -25,7 +25,7 @@
   import { offerPageAction } from "#lib/shell/commands.ts";
   import { bareKey, goKey, type GoTarget, singleKeysOn } from "#lib/shell/shortcuts.ts";
   import { enhance } from "$app/forms";
-  import { badgeText, timeText } from "#lib/notifications/view.ts";
+  import { agoText, badgeText, timeText } from "#lib/notifications/view.ts";
   import type { NotificationView } from "#lib/notifications/view.ts";
   import { type ChatSetup, type Destination, type Shell, SHELL_TEXT as T } from "#lib/shell/nav.ts";
   import { resolve } from "$app/paths";
@@ -95,6 +95,8 @@
   const moreLabel = $derived(
     moreCount > 0 ? T.moreActionsWaiting(badgeText(moreCount)) : setupDue ? T.moreActionsSetup : T.moreActions,
   );
+  // Entry times read as "12 min ago", fresh each time the bell opens.
+  let now = $state(Date.now());
   let seenForm = $state<HTMLFormElement | undefined>();
   function holdForm(node: HTMLFormElement) {
     seenForm = node;
@@ -452,6 +454,7 @@
         aria-labelledby="{button.id}-title"
         class="{panel} right-3 left-auto max-sm:right-2 max-sm:left-2"
         ontoggle={(event) => {
+          if (event.newState === "open") now = Date.now();
           if (event.newState !== "open" || newest === undefined) return;
           hidden = { count: serverCount, newestId: newest.id };
           seenForm?.requestSubmit();
@@ -473,7 +476,9 @@
                       >{entry.title}</span
                     >
                     <span class="block truncate text-xs text-muted-foreground">{entry.hint}</span>
-                    <time class="text-xs text-muted-foreground" datetime={entry.sentAt}>{timeText(entry.sentAt)}</time>
+                    <time class="text-xs text-muted-foreground" datetime={entry.sentAt} title={timeText(entry.sentAt)}
+                      >{agoText(entry.sentAt, now)}</time
+                    >
                   </span>
                 </a>
               </li>

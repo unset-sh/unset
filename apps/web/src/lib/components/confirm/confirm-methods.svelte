@@ -96,8 +96,8 @@
               <div class="grid gap-2 rounded-md border p-3" role="group" aria-labelledby="replace-codes-title">
                 <p id="replace-codes-title" class="m-0 text-sm font-medium">Replace your backup codes?</p>
                 <p class="m-0 text-sm text-muted-foreground">
-                  Your {methods.backupCodes} remaining {methods.backupCodes === 1 ? "code stops" : "codes stop"} working
-                  as soon as the new ones are made.
+                  Your {methods.backupCodes} remaining {methods.backupCodes === 1 ? "code stops" : "codes stop"} working as
+                  soon as the new ones are made.
                 </p>
                 <div class="flex flex-wrap gap-2">
                   <form
