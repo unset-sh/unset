@@ -7,6 +7,8 @@ const accounts = vi.hoisted(() => ({
   communityStanding: vi.fn(),
   communityMembers: vi.fn(),
   setCommunityJoinPolicy: vi.fn(),
+  communityJoinForm: vi.fn(),
+  saveCommunityJoinForm: vi.fn(),
 }));
 vi.mock("#lib/server/compose.ts", () => ({ services: () => ({ accounts }) }));
 vi.mock("$app/paths", () => ({
@@ -26,18 +28,21 @@ const visit = (member?: typeof ME) =>
       cookies: { delete: () => undefined, set: () => undefined },
     } as never),
   ).catch((cause: unknown) => cause);
-const save = (fields: Record<string, string>, member: typeof ME | null = ME) =>
+const post = (action: "joinPolicy" | "joinForm", body: URLSearchParams, member: typeof ME | null = ME) =>
   Promise.resolve(
-    actions.default?.({
+    actions[action]?.({
       params: { actor: GROUP.handle },
       request: new Request(`https://unset.test/communities/${GROUP.handle}/settings`, {
         method: "POST",
-        body: new URLSearchParams(fields),
+        body,
       }),
       locals: locals(member ?? undefined),
       cookies: { delete: () => undefined, set: () => undefined },
     } as never),
   ).catch((cause: unknown) => cause);
+const save = (fields: Record<string, string>, member: typeof ME | null = ME) =>
+  post("joinPolicy", new URLSearchParams(fields), member);
+const FORM = { rules: [{ title: "Be kind", text: "No insults." }], questions: ["Why join?"] };
 
 beforeEach(() => {
   for (const mock of Object.values(accounts)) mock.mockReset();
@@ -47,12 +52,14 @@ beforeEach(() => {
     standing: { status: "member", joinPolicy: "approval", admits: true },
   });
   accounts.communityMembers.mockResolvedValue({ ok: true, members: [{ did: ME.did, roles: ["member", "admin"] }] });
+  accounts.communityJoinForm.mockResolvedValue({ ok: true, form: FORM });
 });
 
 test("an admin sees how people join now", async () => {
   expect(await visit(ME)).toEqual({
     community: { ...GROUP, about: { displayName: "Riders" } },
     joinPolicy: "approval",
+    form: FORM,
   });
 });
 
@@ -84,4 +91,29 @@ test("saving sends the choice as the member; the API's refusal and a made-up cho
   expect(accounts.setCommunityJoinPolicy).toHaveBeenCalledTimes(2);
   const signedOut = await save({ joinPolicy: "open" }, null);
   expect(isRedirect(signedOut)).toBe(true);
+});
+
+test("saving the join form sends its rules and questions as the member, and shows a refusal with what they wrote", async () => {
+  accounts.saveCommunityJoinForm.mockResolvedValue({ ok: true });
+  const body = new URLSearchParams();
+  for (const [key, value] of [
+    ["ruleTitle", "Be kind"],
+    ["ruleText", "No insults."],
+    ["ruleTitle", ""],
+    ["ruleText", ""],
+    ["question", "Why join?"],
+    ["question", ""],
+  ] as const)
+    body.append(key, value);
+  expect(await post("joinForm", body)).toEqual({ formSaved: true });
+  expect(accounts.saveCommunityJoinForm.mock.calls[0]?.slice(0, 3)).toEqual([
+    "t",
+    GROUP.handle,
+    { rules: [{ title: "Be kind", text: "No insults." }], questions: ["Why join?"] },
+  ]);
+  accounts.saveCommunityJoinForm.mockResolvedValue({ ok: false, code: "community.settings_forbidden" });
+  expect(await post("joinForm", body)).toMatchObject({
+    status: 403,
+    data: { formError: expect.stringContaining("admins"), form: FORM },
+  });
 });

@@ -54,6 +54,13 @@ roles their write permissions there. Only records the group itself wrote there c
   `org.atgrp.requestJoin`, sent through their own PDS (`atproto-proxy` to the host's `#atgrp` service), then writes
   their `org.atgrp.confirmation`. Admins see and turn down requests with `listJoinRequests` and `denyJoinRequest`, and
   let someone in by writing their membership.
+- Asking to join: a community that approves members keeps a join form, `sh.unset.community.joinForm/self` in its
+  Public space (anyone reads it): up to 10 rules and 5 questions. Admins save it on the settings page as the group; a
+  Public space made before join forms first gets the tabs' current policy (`updateSpace`), which lets admins write the
+  collection there. The request form at `/communities/<handle>/join` shows the rules and asks the questions; the
+  answers go in `requestJoin`'s `message`, each question on its line with the answer below, which the host keeps
+  private to the asker and those who admit, and admins see it beside each request. AG's own `org.atgrp.rule` sits in
+  the members space, which people asking to join cannot read, so it is not used for this.
 - Inviting: an `org.atgrp.invite` the group writes in the invitee's inbox, which unset makes for its members at their
   PDS; it admits them whatever the policy when they call `requestJoin` with it.
 - Leaving and removal: `org.atgrp.leaveGroup`, or deleting the membership as the group; the host revokes credentials

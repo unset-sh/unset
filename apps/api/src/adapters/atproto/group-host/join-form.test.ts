@@ -49,7 +49,13 @@ function host(answer: (token: number, nsid: string) => Response = () => Response
 }
 
 const forms = (fetch: ReturnType<typeof index>, asGroup: ActAsGroup = host().asGroup) =>
-  createJoinForms({ url: new URL("https://groups.unset.test"), did: "did:web:groups.unset.test", identity, asGroup, fetch });
+  createJoinForms({
+    url: new URL("https://groups.unset.test"),
+    did: "did:web:groups.unset.test",
+    identity,
+    asGroup,
+    fetch,
+  });
 
 describe("a community's join form on the group host", () => {
   test("anyone reads it from the Public space, as unset; none at all is an empty form", async () => {
@@ -78,7 +84,11 @@ describe("a community's join form on the group host", () => {
       [1, "com.atproto.space.createSpace"],
       [2, "com.atproto.space.putRecord"],
     ]);
-    expect(calls[0]?.[2]).toEqual({ spaceType: "sh.unset.community", skey: "public", policy: tabPolicy(GROUP, "public") });
+    expect(calls[0]?.[2]).toEqual({
+      spaceType: "sh.unset.community",
+      skey: "public",
+      policy: tabPolicy(GROUP, "public"),
+    });
   });
 
   test("a Public space made before join forms gets the policy that allows one, then the save is tried again", async () => {
@@ -97,12 +107,17 @@ describe("a community's join form on the group host", () => {
   });
 
   test("a member whose roles may not write there, or change the space, is forbidden", async () => {
-    expect(await forms(index(undefined), async () => ({ ok: false, failure: "forbidden" })).write(ME, GROUP, RECORD)).toEqual({
+    expect(
+      await forms(index(undefined), async () => ({ ok: false, failure: "forbidden" })).write(ME, GROUP, RECORD),
+    ).toEqual({
       ok: false,
       failure: "forbidden",
     });
     const { asGroup, calls } = host(() => Response.json({ error: "NotAuthorized" }, { status: 403 }));
-    expect(await forms(index(undefined), asGroup).write(ME, GROUP, RECORD)).toEqual({ ok: false, failure: "forbidden" });
+    expect(await forms(index(undefined), asGroup).write(ME, GROUP, RECORD)).toEqual({
+      ok: false,
+      failure: "forbidden",
+    });
     expect(calls.map(([, nsid]) => nsid)).toEqual(["com.atproto.space.putRecord", "com.atproto.space.updateSpace"]);
     const down = host(() => Response.json({}, { status: 503 }));
     expect(await forms(index(undefined), down.asGroup).write(ME, GROUP, RECORD)).toEqual({

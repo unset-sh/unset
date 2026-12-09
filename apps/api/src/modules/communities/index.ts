@@ -266,7 +266,13 @@ export function communityRoutes({
       {
         public: true,
         params: CommunityParams,
-        response: { ...ALWAYS, 200: JoinFormBody, 404: CommunityRefused[404], 502: StandingRefused[502], 503: CommunityRefused[503] },
+        response: {
+          ...ALWAYS,
+          200: JoinFormBody,
+          404: CommunityRefused[404],
+          502: StandingRefused[502],
+          503: CommunityRefused[503],
+        },
         detail: {
           summary: "A community's join form",
           description:
@@ -281,9 +287,13 @@ export function communityRoutes({
         if (!group.ok)
           return group.failure === "not_found"
             ? status(404, problem(404, "not_found"))
-            : status(503, problem(503, group.failure === "unavailable" ? "communities_unavailable" : "host_unreachable"));
+            : status(
+                503,
+                problem(503, group.failure === "unavailable" ? "communities_unavailable" : "host_unreachable"),
+              );
         const read = await joinForms.read(group.did);
-        if (read.ok) return { rules: read.value.rules.map((rule) => ({ ...rule })), questions: [...read.value.questions] };
+        if (read.ok)
+          return { rules: read.value.rules.map((rule) => ({ ...rule })), questions: [...read.value.questions] };
         return read.failure === "host_unreachable"
           ? status(503, problem(503, "host_unreachable"))
           : status(502, problem(502, "failed"));
