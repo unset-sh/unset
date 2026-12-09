@@ -175,6 +175,9 @@ const stateOf = <K extends ChatState["kind"]>(device: Device, kind: K) =>
     const state = device.state();
     if (state.kind === "error") throw new Error(`${device.id}: error ${state.code}`);
     return state.kind === kind ? (state as Extract<ChatState, { kind: K }>) : undefined;
+  }).catch((error: unknown) => {
+    // Where it stopped, for a run that times out.
+    throw new Error(`${String(error)} (still ${device.state().kind})`, { cause: error });
   });
 
 /** Setup with a generated recovery key, as the page runs it: the key is shown, saved, then the vault and backup made. */
@@ -533,7 +536,14 @@ describe("two members chat end to end", () => {
     expect(await aChat.send(firstRoom, "held")).toBe(false);
     expect((olmSentBy.get(a.token) ?? new Set()).has(`${bob.userId}|${intruder.id}`)).toBe(false);
 
-    // matrix-js-sdk alone does not hold it: made to send anyway, it shares the room key with the intruder's browser.
+    // matrix-js-sdk alone does not hold it: made to send anyway, it shares the room key with the intruder's browser,
+    // once A has its signature by B's new key. The warning can come first: the new identity lands before the
+    // intruder's device signature, and a device seen unsigned is withheld (m.unverified).
+    await until(
+      "A sees the intruder signed",
+      async () =>
+        (await a.client.getCrypto()?.getDeviceVerificationStatus(bob.userId, intruder.id))?.signedByOwner || undefined,
+    );
     await a.client.sendTextMessage(firstRoom, "past the page's hold");
     expect((olmSentBy.get(a.token) ?? new Set()).has(`${bob.userId}|${intruder.id}`)).toBe(true);
 
