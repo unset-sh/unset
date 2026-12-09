@@ -223,6 +223,10 @@ import it, and is not committed. CI tests the generated OpenAPI document's route
 
 Logs never carry a DID, handle, email, address or token, so a route's log line names its outcome only.
 
+Each response's `http.request` line adds up the request's outside calls in `steps`: time and count for PDS calls
+(`pds`, `pds-n`), the OAuth lock (`oauth-lock`), token-set reads (`token-read`), the OAuth client's fetches
+(`pds-fetch`) and space reads (`space-fetch`). Calls side by side each count in full, so a total can pass `ms`.
+
 ## What each module asks the authorizer
 
 A module's routes act on the caller's own resources, so most ask the authorizer about the caller's own account or
