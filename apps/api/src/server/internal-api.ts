@@ -15,6 +15,7 @@ import { type NotificationDeps, notificationRoutes } from "../modules/notificati
 import { type PageDeps, pageRoutes } from "../modules/page/index.ts";
 import { type PasskeyDeps, passkeyRoutes } from "../modules/passkey/index.ts";
 import { type PluginDeps, pluginRoutes } from "../modules/plugins/index.ts";
+import { type PluginWorkerDeps, pluginWorkerRoutes } from "../modules/plugin-worker/index.ts";
 import { type PreferencesDeps, preferencesRoutes } from "../modules/preferences/index.ts";
 import { type ProfileDeps, profileRoutes } from "../modules/profile/index.ts";
 import { createVisibleCards } from "../modules/profile/visible-cards.ts";
@@ -47,6 +48,7 @@ export type InternalApiDeps = HealthDeps &
   CommunityDeps &
   OfficialDeps &
   PluginDeps &
+  PluginWorkerDeps &
   AgentDeps &
   ChatDeps & {
     /** Web's origin: a request that carries a cookie must come from it. */
@@ -141,6 +143,7 @@ export function internalApi(deps: InternalApiDeps, log?: Logger) {
     .use(communityRoutes(given))
     .use(chatRoutes(given))
     .use(pluginRoutes(given))
+    .use(pluginWorkerRoutes({ ...given, log }))
     .use(agentRoutes(given));
   for (const route of app.routes) templates.add(route.path);
   return app;

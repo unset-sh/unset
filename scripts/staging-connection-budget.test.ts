@@ -4,7 +4,7 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
 import { declarations, type Fields, type Schema } from "../packages/server-kit/src/index.ts";
-import { backendConfig, pluginWorkerConfig } from "../apps/api/src/config.ts";
+import { backendConfig } from "../apps/api/src/config.ts";
 import { configSchema as chatDoorConfig } from "../apps/chat-door/src/config.ts";
 import { configSchema as indexerConfig } from "../apps/indexer/src/config.ts";
 
@@ -37,7 +37,6 @@ const POOLS: Record<string, () => number> = {
     setting("graph-worker", backendConfig, "LOCK_POOL_MAX") +
     2 +
     setting("graph-worker", backendConfig, "PG_AUTH_POOL_MAX"),
-  "plugin-worker": () => setting("plugin-worker", pluginWorkerConfig, "PG_POOL_MAX"),
   indexer: () => setting("indexer", indexerConfig, "PG_POOL_MAX"),
   "chat-door": () => setting("chat-door", chatDoorConfig, "PG_POOL_MAX"),
   migrate: () => 2,

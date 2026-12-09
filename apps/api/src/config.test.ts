@@ -191,10 +191,21 @@ describe("the queue Valkey", () => {
 });
 
 describe("the plugin worker", () => {
-  test("reads none of the API's session, seal, OAuth, chat, mail, picture or plugin-data secrets", () => {
+  test("holds no secret it shares with the API: no database role, OpenFGA, package store or API key", () => {
     const keys = Object.keys(pluginWorkerConfig.fields);
     for (const key of [
+      "PG_PASSWORD",
+      "PG_USER",
       "PG_AUTH_PASSWORD",
+      "PG_POOL_MAX",
+      "OPENFGA_URL",
+      "OPENFGA_KEY",
+      "PLUGIN_RUNNER_URL",
+      "PLUGIN_STORE_URL",
+      "PLUGIN_STORE_ACCESS_KEY",
+      "PLUGIN_STORE_SECRET_KEY",
+      "PLUGIN_PACKAGES",
+      "INTERNAL_HOSTS",
       "BETTER_AUTH_SECRET",
       "SEAL_KEYRING",
       "ATPROTO_OAUTH_KEYSET",
@@ -208,6 +219,20 @@ describe("the plugin worker", () => {
       "INTERNAL_TLS_KEY",
     ])
       expect(keys).not.toContain(key);
-    expect(keys).toContain("PLUGIN_STORE_SECRET_KEY");
+    expect(keys).toContain("PLUGIN_WORKER_SIGNING_KEY");
+    expect(keys).toContain("API_INTERNAL_URL");
+  });
+
+  test("its TLS to the API is all three files over https, or none only in dev and test", () => {
+    const refusedTls = (config: Record<string, unknown>) =>
+      pluginWorkerConfig.rules
+        .filter((rule) => ["API_TLS_CERT", "API_TLS_KEY", "API_CA", "API_INTERNAL_URL"].includes(rule.key))
+        .filter((rule) => !rule.holds(config as never))
+        .map((rule) => rule.key);
+    const files = { API_TLS_CERT: {}, API_TLS_KEY: {}, API_CA: {} };
+    expect(refusedTls({ UNSET_ENV: "prod", API_INTERNAL_URL: "https://api:8080", ...files })).toEqual([]);
+    expect(refusedTls({ UNSET_ENV: "prod", API_INTERNAL_URL: "http://api:8080", ...files })).toHaveLength(4);
+    expect(refusedTls({ UNSET_ENV: "prod", API_INTERNAL_URL: "https://api:8080" })).toHaveLength(4);
+    expect(refusedTls({ UNSET_ENV: "dev", API_INTERNAL_URL: "http://api:8080" })).toEqual([]);
   });
 });

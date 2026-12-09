@@ -2,6 +2,7 @@
 // (server/plugin-worker.ts). Publishing is idempotent by key; an event goes to one worker at a time and is redelivered
 // if unfinished.
 import type { EventName } from "@unset-sh/plugin-contract";
+import type { RunOutcome } from "@unset-sh/plugin-sdk";
 import type { Did } from "../identity/index.ts";
 import type { InstallationStore } from "./index.ts";
 
@@ -12,6 +13,9 @@ export type PluginEvent = {
   /** What the plugin's backend is given: the event's lexicon object. */
   readonly input: unknown;
 };
+
+/** How an event's run ended, without the plugin's answer, which the worker is never given. */
+export type RunEnd = { readonly ok: true } | Extract<RunOutcome, { readonly ok: false }>;
 
 export type Taken = PluginEvent & {
   /** The queue's id for this delivery, to finish it with. */
@@ -30,6 +34,11 @@ export type EventQueue = {
   take(consumer: string, count: number, blockMs: number, retryMs: number): Promise<readonly Taken[]>;
   /** The event is handled, or given up on: it is not handed out again. */
   finish(id: string): Promise<void>;
+  /**
+   * The event a delivery id names, read from the queue itself, while it is handed out and unfinished: `unknown` when no
+   * such event is queued, `not_pending` when it was never handed out or is already finished.
+   */
+  held(id: string): Promise<PluginEvent | "unknown" | "not_pending">;
 };
 
 const HOUR_MS = 3_600_000;
@@ -70,7 +79,7 @@ export type MemberEvent = Exclude<EventName, ScheduledEvent>;
  * each run may go ahead is decided again when it starts (Plugins.runEvent).
  */
 export async function raiseFor(
-  ports: { readonly installations: Pick<InstallationStore, "list">; readonly queue: EventQueue },
+  ports: { readonly installations: Pick<InstallationStore, "list">; readonly queue: Pick<EventQueue, "publish"> },
   did: Did,
   event: MemberEvent,
   input: object,
@@ -86,6 +95,34 @@ export async function raiseFor(
       DAY_MS,
     );
     if (published) queued++;
+  }
+  return queued;
+}
+
+const PAGE = 200;
+
+/** Raises each scheduled event for each installation now due; answers how many were newly queued. */
+export async function schedule(ports: {
+  readonly installations: Pick<InstallationStore, "granting">;
+  readonly queue: Pick<EventQueue, "publish">;
+  readonly now?: () => number;
+}): Promise<number> {
+  const now = (ports.now ?? Date.now)();
+  let queued = 0;
+  for (const event of Object.keys(SCHEDULES) as ScheduledEvent[]) {
+    let after: { readonly did: Did; readonly plugin: string } | undefined;
+    // shortcut: every installation granting it is read each minute; past a few thousand, keep due times in Valkey.
+    for (;;) {
+      const page = await ports.installations.granting(event, after, PAGE);
+      for (const { did, plugin } of page) {
+        const due = scheduledDue(event, did, plugin, now);
+        if (due === null) continue;
+        const input = { $type: event, at: due.at };
+        if (await ports.queue.publish({ did, plugin, event, input }, due.key, 2 * SCHEDULES[event])) queued++;
+      }
+      if (page.length < PAGE) break;
+      after = page.at(-1);
+    }
   }
   return queued;
 }

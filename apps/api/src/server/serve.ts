@@ -146,14 +146,21 @@ export const serverTls = (tls: InternalTls) =>
   ({ cert: tls.cert, key: tls.key, ca: tls.clientCa, requestCert: true, rejectUnauthorized: true }) as const;
 
 /**
+ * Seconds a connection may sit silent before Bun closes it, longer than the slowest route: a plugin worker's run waits
+ * for the plugin's whole timeout and grace. A socket closed mid-run would have the worker run the event again.
+ */
+export const API_IDLE_TIMEOUT_S = 60;
+
+/**
  * The listen options for the internal API. Plain HTTP is dev and test only (config.ts), so it stays on loopback and
  * is not reachable on the machine's other addresses. Mutual TLS names `0.0.0.0` on purpose: inside the image the
  * published port is that interface, and the client certificate is what admits a caller. Hostname and
  * `maxRequestBodySize` are always set, so Bun's defaults (and its 128 MiB body limit) never apply.
  */
 export function apiListen(port: number, tls?: InternalTls) {
-  if (tls === undefined) return { hostname: "127.0.0.1", port, maxRequestBodySize: SOCKET_BODY_BYTES } as const;
-  return { hostname: "0.0.0.0", port, maxRequestBodySize: SOCKET_BODY_BYTES, tls: serverTls(tls) } as const;
+  const base = { port, maxRequestBodySize: SOCKET_BODY_BYTES, idleTimeout: API_IDLE_TIMEOUT_S } as const;
+  if (tls === undefined) return { hostname: "127.0.0.1", ...base } as const;
+  return { hostname: "0.0.0.0", ...base, tls: serverTls(tls) } as const;
 }
 
 /**

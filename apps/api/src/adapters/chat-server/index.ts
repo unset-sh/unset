@@ -37,9 +37,11 @@ const isEd25519 = (pem: string): boolean => {
  * An Ed25519 private key as a PKCS #8 PEM file named by `<KEY>_FILE` (`openssl genpkey -algorithm ed25519`), optional
  * like any feature key; the chat rule in config.ts says when it must be set.
  */
-export const ed25519KeyFile = (): Field<Secret | undefined> => ({
+export const ed25519KeyFile = (): Field<Secret | undefined> => ({ ...requiredEd25519KeyFile(), optional: true });
+
+/** The same key file where the entrypoint cannot start without it (the plugin worker's signing key). */
+export const requiredEd25519KeyFile = (): Field<Secret> => ({
   kind: "secretFile",
-  optional: true,
   allowed: "an Ed25519 private key, PKCS #8 PEM",
   parse: (raw) => (isEd25519(raw) ? new Secret(raw) : undefined),
 });
