@@ -1,22 +1,7 @@
 // What the app shell (routes/(app)/+layout.svelte) offers, decided on the server by its layout load: the component only
-// draws the lists it is given.
-//
-// A visitor gets the menu, the wordmark, search and Sign in; a member also gets Create, Messages, Notifications and
-// their account menu. Hiding an entry is only presentation: every route still checks its own
-// policy. When a real feature lands, its entry says what it needs and the layout load asks `may()` for it.
-//
-// Coming soon (show them inactive, and keep a note so they are not forgotten). Each is drawn
-// disabled: not a link, not focusable, its name read with "coming soon". What each needs when its feature lands:
-// - Search: the palette opens (shadcn's Command on Bits UI) with pages and commands
-//   (#lib/shell/commands.ts), and for a member people (Explore) and the web through SearXNG; searching posts needs a
-//   server route with its policy and honest results, then the palette lists them.
-// - New post, which waits for unset's other AT Protocol modules, and Ask a question, which waits for an AI agent that
-//   reads the docs (Create): a real flow or page each, with its route and policy; then its row becomes a link, with
-//   tests.
-// - Messages: with chat configured (CHAT_ORIGIN), the chat box (components/shell/chat-dock.svelte) from unset.cc,
-//   with its count, or a "!" until messages setup is ready; without script, a link to the chat page. Without chat,
-//   it says it is coming.
-// - Notifications: the inbox at /notifications. The bell's count and rows come from the layout load.
+// draws the lists it is given. A visitor gets the menu, wordmark, search and Sign in; a member also gets Create,
+// Messages, Notifications and their account menu. Hiding an entry is presentation only: every route checks its own
+// policy. Features not built yet are drawn disabled, as "coming soon".
 import type { IconName } from "@unset-sh/ui/components/icon/index.js";
 import type { StaticRoute } from "#lib/static-route.ts";
 
@@ -124,10 +109,7 @@ const PANELS: readonly Panel[] = [
   },
 ];
 
-/**
- * What the shell offers this caller: a member when the gate found a session, otherwise a visitor. With `chatOrigin`
- * (web's CHAT_ORIGIN), a member's Messages is the chat on unset.cc rather than a panel saying it is coming.
- */
+/** What the shell offers this caller: a member when the gate found a session, otherwise a visitor. With `chatOrigin`, a member's Messages is the chat on unset.cc. */
 export function shellFor(signedIn: boolean, chatOrigin?: string): Shell {
   if (!signedIn) return { signedIn, tabs: TABS, menu: VISITOR_MENU, create: [], panels: [], chat: null };
   const chat = chatOrigin ?? null;

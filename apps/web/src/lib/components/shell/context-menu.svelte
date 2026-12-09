@@ -1,13 +1,8 @@
 <!--
-  The site's one right-click menu, around the whole shell (rules and registry: #lib/shell/context-menu.ts). Bits UI's
-  context-menu trigger always prevents the browser's menu and starts a 700 ms long-press (bits-ui 2.20.6,
-  dist/bits/menu/menu.svelte.js, ContextMenuTriggerState `oncontextmenu`, `onpointerdown`). Both are wrong for a whole
-  page: the long-press would take touch selection from every page, and the browser's menu must stay for Shift and for
-  fields. So only `oncontextmenu` is passed on, and only when `collect` has something to offer. The trigger's one style
-  attribute, `pointer-events: auto;`, is left out because the page's CSP refuses it (vite.config.ts, `style-src-attr`);
-  nothing here needs it. A menu opened by the keyboard gives focus back to the element that had it. The trigger's id is fixed: Bits UI numbers
-  its generated ids per process (`bits-1`, `bits-2`), which would change the HTML of every shell page between requests
-  and break its ETag (src/seo.test.ts, conditional responses).
+  The site's one right-click menu, around the whole shell (rules: #lib/shell/context-menu.ts). Bits UI's trigger always
+  prevents the browser's menu and starts a long-press, both wrong for a whole page, so only `oncontextmenu` is passed on,
+  and only when `collect` has something to offer. The trigger's id is fixed: Bits UI's generated ids would change the HTML
+  between requests and break its ETag.
 -->
 <script lang="ts">
   import { type Snippet, tick } from "svelte";

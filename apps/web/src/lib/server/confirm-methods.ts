@@ -1,7 +1,6 @@
-// The form actions that add and remove the ways to confirm besides a passkey: an authenticator app with its backup
-// codes, and an email for codes. Settings › Security and the setup pages share them. Each answers `fail()` with the
-// text to show and `stepUp` when the API asks for a fresh confirmation first (`passkey_required`): the page's
-// script then runs the confirm dialog and sends the same form again. A session that has ended goes to sign in.
+// The form actions that add and remove the ways to confirm besides a passkey: an authenticator app with backup codes, and
+// an email for codes. Each answers `fail()` with the text to show, and `stepUp` when the API asks for a fresh
+// confirmation first, so the page runs the confirm dialog and sends the form again.
 import { type Action, type Cookies, fail, redirect } from "@sveltejs/kit";
 import { ERROR_CODES, messageOf, withErrorParam } from "../errors/index.ts";
 import type { Refusal } from "./accounts/index.ts";

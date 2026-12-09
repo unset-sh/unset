@@ -1,18 +1,8 @@
 <!--
-  A projects card: its title, then its projects side by side, each with its tag and, unless `show` is titles, its
-  description. A project with an http(s) address is a link that opens in a new tab, outside SvelteKit's router
-  (rel="external") and says so (NEW_TAB_NOTE). Brand's projects recipe scrolls the list sideways itself, so the list
-  takes focus and the keyboard scrolls it too. A project whose picture is a library image shows it first, above its
-  title, as brand's picture tile (picture-placeholder.svelte, drawn from library-image.ts drawingOf); a project with no
-  picture, or a draft one, has no tile, as brand's recipe expects.
-
-  In the editor (`editor`) a project goes nowhere: its title is a button (brand's data-editable-item, inside the
-  recipe's <strong>, since a button holds no paragraph) that opens its form (project-form.svelte) from a click, Enter
-  or Space, or its right-click menu, which also moves or removes it. Its picture shows as it does to readers. Its projects join the
-  tab order only while the card is selected, after the card's cell, so Tab crosses an unselected card in one stop, and
-  the list scrolls to the one that takes focus. An add row (brand's data-role="add-item") ends the list while the card
-  is selected and has room. Why the last save refused the card shows under it while no form is open.
-  In the editor a card with no projects says so in the gallery's Empty, which brand styles; readers hide it.
+  A projects card: its title, then its projects side by side, each with a tag and, unless `show` is titles, a description.
+  A project with an http(s) address is a link opening in a new tab (NEW_TAB_NOTE). A library-image picture shows first as a
+  tile; none, or a draft, has no tile. In the editor (`editor`) a project's title is a button that opens project-form.svelte;
+  its projects join the tab order only while the card is selected.
 -->
 <script lang="ts">
   import { tick } from "svelte";

@@ -1,12 +1,8 @@
 /**
- * The site's right-click menu, decided in one place. The shell (components/shell/context-menu.svelte) owns one menu;
- * a page or component that has actions for an element registers a provider on it with `{@attach contextActions(...)}`,
- * and a right-click collects the providers on the element and its ancestors, innermost first, after the defaults for
- * what was clicked: a link's address, selected text, and the page itself when nothing else applies.
- *
- * Shift + right-click always keeps the browser's menu, which has what a page cannot offer (spelling suggestions,
- * autofill, "Inspect"), and so does a click on a text field or editable text that no provider has claimed. A touch
- * long-press keeps the browser's selection handles; the page's own buttons reach the same actions for touch.
+ * The site's right-click menu. The shell owns one menu; a page or component registers a provider on an element with
+ * `{@attach contextActions(...)}`, and a right-click collects the providers on the element and its ancestors, innermost
+ * first, after the defaults for what was clicked. Shift + right-click, and a text field no provider claimed, keep the
+ * browser's menu; a touch long-press keeps the browser's selection handles.
  */
 import type { Attachment } from "svelte/attachments";
 import type { IconName } from "@unset-sh/ui/components/icon/index.js";
@@ -92,10 +88,7 @@ const EDITABLE = 'input, textarea, select, [contenteditable="true"]';
 
 export type Collected = Contribution & { hint: string };
 
-/**
- * What a right-click on `target` offers, or null when the browser's own menu should open. `selected` is the text
- * selected on the page now, read before the menu opens and takes focus.
- */
+/** What a right-click on `target` offers, or null when the browser's own menu should open. `selected` is the text selected now, read before the menu takes focus. */
 export function collect(
   target: Element,
   selected: string,

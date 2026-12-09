@@ -1,9 +1,6 @@
 <!--
-  The card's "More" button: a dropdown of the same rows (card-actions.ts) the site's right-click menu shows for the card
-  (the page hands the shell those with `contextActions` on the card's cell), so keyboard and touch reach every one.
-  `groups` are those rows (`cardGroups`): for a text card, its words as Markdown first.
-  Bits UI owns the dropdown's keyboard, focus and ARIA (bits-ui 2.20.6 DropdownMenu). Closing it gives focus back to
-  the card's cell, or to the control a row named.
+  The card's "More" button: a dropdown of the same rows (card-actions.ts) the right-click menu shows, so keyboard and touch
+  reach every one. `groups` are those rows (`cardGroups`). Closing it returns focus to the card's cell or the control a row named.
 -->
 <script lang="ts">
   import { type Snippet, tick } from "svelte";
@@ -39,10 +36,7 @@
   }
 </script>
 
-<!--
-  The More button is brand's board actions button (data-board-actions) over the card's top end corner. Brand shows it
-  while the card is hovered or holds focus, and on every card on a touch screen; a right-click opens the same rows.
--->
+<!-- The More button is brand's board actions button (data-board-actions), shown on hover, focus and on touch screens. -->
 <div data-board-content class="relative">
   {@render children()}
   <DropdownMenu.Root>

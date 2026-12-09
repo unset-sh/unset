@@ -15,10 +15,7 @@ export class ClientIp {
     this.#key = key;
   }
 
-  /**
-   * A literal address, or null. An IPv4-mapped IPv6 address becomes IPv4, so one client keys one bucket. Zone ids,
-   * hostnames and anything `node:net` does not accept as an address are null.
-   */
+  /** A literal address, or null. An IPv4-mapped IPv6 address becomes IPv4; zone ids and hostnames are null. */
   static parse(text: string): ClientIp | null {
     const address = unmapV4(text);
     if (isIPv4(address)) return new ClientIp("v4", address);
@@ -44,12 +41,7 @@ export class ClientIp {
   }
 }
 
-/**
- * An IPv4-mapped IPv6 address (`::ffff:a.b.c.d`, or its hex form `::ffff:a00:2`) as `a.b.c.d`; anything else unchanged.
- * Node 26.10's BlockList also matches mapped forms against IPv4 rules (nodejs.org/docs/v26.10.0/api/net.html,
- * blockList.check; test mapped_forms_match_like_v4); we unmap first anyway, as net-guard does, so the rate key never
- * depends on how a proxy wrote the address.
- */
+/** An IPv4-mapped IPv6 address (`::ffff:a.b.c.d` or its hex form) as `a.b.c.d`; anything else unchanged, so the rate key ignores how a proxy wrote it. */
 export function unmapV4(text: string): string {
   const dotted = MAPPED_V4.exec(text)?.[1];
   if (dotted !== undefined) return dotted;

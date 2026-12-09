@@ -1,12 +1,7 @@
 <!--
-  The app shell's top bar (routes/(app)/+layout.svelte): the menu button, the wordmark, search, and at the right edge
-  Create, Messages, Notifications and the account menu for a member, or Sign in for a visitor, with the panels they
-  open. It stays at the top while the page scrolls. Every menu is a native popover:
-  it opens from its button with no script, closes on Escape or a click outside, and gives focus back to its button
-  (https://html.spec.whatwg.org/multipage/popover.html). Clicking the search field lets the member type in it, with
-  matches listed under it; Ctrl+K / Cmd+K and the phone's search button open the Command palette (search-palette.svelte).
-  Both need SvelteKit's client: the shell's pages run it (routes/(app)/+layout.ts). Without script, the field finds
-  people on /explore and the phone's button opens a plain panel that says search is coming.
+  The app shell's top bar (routes/(app)/+layout.svelte): menu button, wordmark, search, and Create, Messages, Notifications
+  and the account menu for a member or Sign in for a visitor. Every menu is a native popover that works with no script.
+  Ctrl+K / Cmd+K and the phone's search button open the palette (search-palette.svelte), which needs the client script.
 -->
 <script lang="ts">
   import { focusReturn } from "#lib/components/confirm/focus-return.ts";
@@ -66,7 +61,7 @@
   // Messages, with chat on: the box's count while it runs, else the server's; none when it is not known.
   let dock = $state<ChatDock>();
   const chatCount = $derived(dock?.unread() ?? chatUnread);
-  // Until setup is ready, a "!" stays on Messages in place of the count (Figma desktop_setup_closed).
+  // Until setup is ready, a "!" stays on Messages in place of the count.
   const setupDue = $derived(chatSetup !== null && chatSetup !== "ready");
   const chatLabel = $derived(
     setupDue
@@ -103,17 +98,12 @@
     };
   }
 
-  // A client navigation keeps the layout, menus included, so an open menu closes once the new page is in, as the old
-  // app's shell did (its Navigation.tsx, hidePopover on navigation).
+  // A client navigation keeps the layout, menus included, so an open menu closes once the new page is in.
   afterNavigate(() => {
     for (const open of document.querySelectorAll<HTMLElement>("[popover]:popover-open")) open.hidePopover();
   });
 
-  /**
-   * The search palette is open: from the phone's search button, or Ctrl+K / Cmd+K. The keys of one character ("/" for
-   * the search field, "?" for the shortcuts, G and a letter to go somewhere) have the off switch WCAG 2.2 SC 2.1.4 asks
-   * for, in the shortcuts dialog (#lib/shell/shortcuts.ts).
-   */
+  /** The search palette is open: from the phone's search button, or Ctrl+K / Cmd+K. One-character keys have an off switch in the shortcuts dialog (WCAG 2.2 SC 2.1.4). */
   let searching = $state(false);
   /** The modifier the hint names: ⌘ on Apple devices, Ctrl everywhere else; empty until known, as pages drawn without script never know it. */
   let modifier = $state("");
@@ -187,10 +177,7 @@
       run: () => (showingShortcuts = true),
     }),
   );
-  /**
-   * With script, the phone's search button opens the palette. Cancelling the click stops the button's own action, which
-   * without script opens the plain search panel (https://html.spec.whatwg.org/multipage/popover.html).
-   */
+  /** With script, the phone's search button opens the palette; cancelling the click stops its action, which without script opens the plain search panel. */
   function openSearch(event: MouseEvent): void {
     event.preventDefault();
     searching = true;
@@ -215,7 +202,7 @@
   const row =
     "flex items-center gap-3 rounded-md px-3 py-2 text-foreground pointer-coarse:min-h-11 hover:bg-muted aria-[current=page]:bg-muted aria-[current=page]:font-medium";
 
-  // Sign out with unsaved edits asks first: save and sign out, sign out anyway, or keep editing (D006).
+  // Sign out with unsaved edits asks first: save and sign out, sign out anyway, or keep editing.
   let signOutForm = $state<HTMLFormElement>();
   let askingSave = $state(false);
   const saveFocus = focusReturn();
@@ -514,7 +501,7 @@
       </NativePopover>
     {/if}
   {/each}
-  <!-- Figma mobile_more: Messages first and highlighted, then Create and Notifications, then Close. -->
+  <!-- Messages first and highlighted, then Create and Notifications, then Close. -->
   <NativePopover
     id={ACTIONS}
     aria-labelledby="{ACTIONS}-title"

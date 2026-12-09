@@ -1,14 +1,7 @@
 <!--
-  A skills card: brand's chips (data-chips), as many as the card's size has room for (bodies.ts skillsShown), and the rest folded
-  into "+N", which names them to a screen reader and on hover.
-
-  In the editor (`editor`) every skill shows, none folded, in a region that scrolls inside its cell (brand's
-  data-board-scroll), so each can be reached. A skill is a chip that is a button (brand's data-chip and
-  data-editable-item) and opens its form (skill-form.svelte) from a click, Enter or Space, or its right-click menu, which
-  also moves or removes it. Its skills join the tab order only while the card is selected, after the card's cell, so
-  Tab crosses an unselected card in one stop. An add row (brand's data-role="add-item") follows the chips while the card
-  is selected and has room. Why the last save refused the card shows under it while no form is open.
-  In the editor a card with no skills says so in the gallery's Empty, which brand styles; readers hide it.
+  A skills card: brand's chips (data-chips), as many as the card's size has room for (bodies.ts skillsShown), the rest folded
+  into "+N". In the editor (`editor`) every skill shows in a scrolling region and is a chip button that opens
+  skill-form.svelte; its skills join the tab order only while the card is selected.
 -->
 <script lang="ts">
   import { tick } from "svelte";

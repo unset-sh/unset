@@ -1,16 +1,7 @@
 <!--
-  A contact card: its heading, its words and its buttons, the first one filled. A card one cell wide shows its first
-  button alone. A link is http(s) (the API drops any other, and the page checks again) and opens
-  in a new tab, which it says (NEW_TAB_NOTE); an email address becomes a mailto link only when it is one address and
-  nothing else (bodies.ts mailtoHref), else its words. The card is a group named by its label, laid out by brand's
-  contact recipe (data-contact, its buttons in data-contact-actions).
-
-  In the editor (`editor`) a button goes nowhere: it opens its form (button-form.svelte) from a click, Enter or Space,
-  or its right-click menu, which also moves or removes it. Every button shows, whatever the card's width, so each can
-  be edited. Its buttons join the tab order only while the card is selected, after the card's cell. An add row
-  (brand's data-role="add-item") follows them while the card is selected and has room. Why the last save refused the
-  card shows under it while no form is open.
-  In the editor a card with no buttons says so in the gallery's Empty, which brand styles; readers hide it.
+  A contact card: heading, words and buttons, the first one filled. A link is http(s) and opens in a new tab (NEW_TAB_NOTE);
+  an email becomes a mailto link only when it is one address (bodies.ts mailtoHref). In the editor (`editor`) a button
+  opens its form (button-form.svelte); its buttons join the tab order only while the card is selected.
 -->
 <script lang="ts">
   import { tick } from "svelte";

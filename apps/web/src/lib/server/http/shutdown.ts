@@ -27,10 +27,7 @@ async function runHook(hook: CloseHook): Promise<boolean> {
   }
 }
 
-/**
- * Drains `server`: no new connections, idle keep-alive sockets closed, in-flight requests given `graceMs`. Returns 0
- * when every request finished, 1 when some were destroyed at the deadline. Hooks run either way (DB pools later).
- */
+/** Drains `server`: no new connections, idle sockets closed, in-flight requests given `graceMs`. Returns 0 when all finished, 1 when some were destroyed. */
 export async function drain(
   server: Drainable,
   options: { graceMs: number; inFlight: () => number; hooks: readonly CloseHook[] },

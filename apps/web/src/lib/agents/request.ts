@@ -34,10 +34,7 @@ const BROWSER_SCHEMES = new Set([
   "wss:",
 ]);
 
-/**
- * `address` when the browser may be sent there to return to the agent, else null: https, http on this device only
- * (RFC 8252 §7.3), or an app's own scheme. Never with a user or password.
- */
+/** `address` when the browser may be sent there to return to the agent (https, http on this device only, or an app's own scheme), else null. */
 export function returnAddress(address: string): string | null {
   if (!URL.canParse(address)) return null;
   const url = new URL(address);

@@ -16,10 +16,7 @@ import ProjectsBody from "./projects-body.svelte";
 import SkillsBody from "./skills-body.svelte";
 import TextBody from "./text-body.svelte";
 
-/**
- * What every body is given: its card, the card's accessible name, its size where the board draws it, and the DID of
- * the profile it is on (`owner`), whose library images alone a body draws.
- */
+/** What every body is given: its card, the card's accessible name, its size where drawn, and the DID of the profile it is on (`owner`), whose library images alone a body draws. */
 export type BodyProps<K extends CardKind> = { card: CardOf<K>; label: string; size: CardSize; owner: string };
 
 type Kind<K extends CardKind> = {
@@ -72,11 +69,7 @@ export const KIND_ORDER = [
 /** The component that draws a card of `kind`. */
 export const bodyOf = <K extends CardKind>(kind: K): Component<BodyProps<K>> => CARD_KINDS[kind].body;
 
-/**
- * A card's name, as the board's labels and announcements say it ("Pictures card"). A card the owner's read sends as
- * `unknown` (a kind this version does not know, or one that breaks Unset's rules) is another app's, as far as the
- * member can tell.
- */
+/** A card's name, as the board's labels and announcements say it ("Pictures card"). An `unknown` card reads as another app's. */
 export const cardName = (kind: CardKind | "unknown"): string =>
   kind === "unknown" ? "A card from another app" : `${CARD_KINDS[kind].name} card`;
 

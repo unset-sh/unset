@@ -1,4 +1,4 @@
-// Reading aloud with the browser's own speech (Web Speech API, https://webaudio.github.io/web-speech-api/). Only a
+// Reading aloud with the browser's own speech (Web Speech API). Only a
 // voice that runs on the device (`localService`) is used: a remote voice would send the page's text to its vendor.
 
 /** The device's voice for `lang` ("en-GB" matches "en"), else any device voice, else null: then nothing is read. */

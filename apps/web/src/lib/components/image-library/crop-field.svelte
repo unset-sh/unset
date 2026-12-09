@@ -1,12 +1,8 @@
 <!--
-  How one use of a picture is cropped (sh.unset.embed.defs#crop): a 1:1, 2:1 or 1:2 window, never the whole picture.
-  The member moves it by dragging it, tapping where it should be centred, the arrow keys (Shift for bigger steps) or
-  the Move buttons, and zooms it with the wheel, a pinch, + and − or the Zoom buttons; every one has a button, so a
-  single pointer and a keyboard each do all of it. The library image itself stays whole, so each use (a card's
-  picture, a cover) keeps its own window. The picture is drawn on a canvas from its file, the draft's own or the library image's (the
-  page's CSP allows no blob: image), at most PREVIEW px a side whatever the file's size, so a large photo neither
-  passes a phone's canvas limit nor repaints at full size. A window keeps its aspect in the stored file's pixels
-  (crop.ts cropAt), which a draft knows from its answer and a library image from its file.
+  How one use of a picture is cropped (sh.unset.embed.defs#crop): a 1:1, 2:1 or 1:2 window. Move it by dragging, tapping,
+  arrow keys or buttons; zoom with the wheel, a pinch, + and − or buttons, so a single pointer and a keyboard each do all of it.
+  The library image stays whole; each use keeps its own window. The picture is drawn on a canvas from its file, at most
+  PREVIEW px a side (the CSP allows no blob: image).
 -->
 <script lang="ts">
   import type { Crop } from "#lib/card-board/cards.ts";

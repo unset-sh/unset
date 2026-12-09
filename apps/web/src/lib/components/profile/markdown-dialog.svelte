@@ -1,8 +1,6 @@
 <!--
-  "Edit as Markdown": a card's words as the Markdown the card already stores (the editor reads and writes Markdown,
-  markdown-editor.svelte), in a plain text box, with a Markdown file to import in their place. Nothing replaces the
-  card's words until Apply, so an imported file is always seen first. Bits UI owns the dialog's focus trap, Escape and
-  ARIA (bits-ui 2.20.6 Dialog); the browser's file input picks the file. The page decides where focus goes after.
+  "Edit as Markdown": a card's words as the Markdown the card stores, in a plain text box, with a Markdown file to import
+  in their place. Nothing replaces the card's words until Apply, so an imported file is always seen first.
 -->
 <script lang="ts">
   import IconButton from "#lib/components/icon-button.svelte";

@@ -1,4 +1,4 @@
-// picture-placeholder.svelte as the server renders it (svelte/server render(), Svelte 5.57.3): a library image is
+// picture-placeholder.svelte as the server renders it (svelte/server render()): a library image is
 // drawn as an <img> named by its description, and the tile stops being an image itself; without a drawing the tile is
 // the image. The drop of a failed drawing is picture-drawing.test.ts's, and the Chromium pass's.
 import { render } from "svelte/server";

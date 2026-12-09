@@ -1,8 +1,4 @@
-/**
- * Keeps a bound `value` and the editor's own document in step. Crepe takes `value` once, as its default; after
- * that, a `value` the editor did not report (Discard, a reload) is written in, and the markdown the editor reports
- * for that write is not passed back, since it is the editor's serialisation of the same text, not an edit.
- */
+/** Keeps a bound `value` and the editor's own document in step: a `value` the editor did not report (Discard, a reload) is written in, and the markdown reported for that write is not passed back. */
 export class ValueSync {
   /** The markdown the editor holds, as last reported by it or written into it. */
   #shown: string;
@@ -33,10 +29,7 @@ export class ValueSync {
     return markdown;
   }
 
-  /**
-   * Markdown read from the editor now, ahead of its own report: the value to pass on, or null when the editor holds
-   * what was last passed on or written in. The echo of a write is left for that report to drop.
-   */
+  /** Markdown read from the editor now, ahead of its own report: the value to pass on, or null when the editor holds what was last passed on or written in. */
   read(markdown: string): string | null {
     if (markdown === this.#shown || markdown === this.#echo) return null;
     this.#shown = markdown;

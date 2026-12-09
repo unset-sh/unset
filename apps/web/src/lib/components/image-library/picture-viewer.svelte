@@ -1,9 +1,6 @@
 <!--
-  Pictures shown large, one at a time, in a dialog that fills nearly the whole window, laid out as shadcn's carousel
-  is: the picture in the middle, round previous and next buttons at its sides, and a count under it. The slides are a
-  CSS scroll-snap row, so a swipe or a trackpad moves them as the platform does, and the buttons and the arrow keys
-  scroll it by one slide. Full screen asks the browser to show the dialog alone (the Fullscreen API); Escape leaves
-  full screen first, then closes the dialog.
+  Pictures shown large, one at a time, in a dialog laid out like shadcn's carousel: a CSS scroll-snap row with previous and
+  next buttons and a count. Full screen asks the browser to show the dialog alone; Escape leaves it first, then closes.
 -->
 <script lang="ts">
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
