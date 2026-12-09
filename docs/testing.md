@@ -1,0 +1,42 @@
+# Running the tests
+
+`bun run test` at the repository root runs every test suite. Plain `bun test` runs only the Bun suites and stops with
+an error for any test whose service is not running. `bun run check` calls `bun run test --strict`.
+
+`bun run test` runs, in order:
+
+1. `bun test` across every workspace and the root `scripts/`.
+2. Web's Vitest suite (`bun run --filter @unset-sh/web test`), which Bun's runner cannot run because Vite compiles the
+   `.svelte` files.
+3. The Python tests under `.agents/tools/` (`python3 <file>`), and the Node tests there (`node --test <file>`) when the
+   pinned runtime in `.agents/tools/.runtime/node` is installed (`.agents/tools/README.md`).
+
+A suite that needs a service runs only when that service is available: its environment variables are set, or OpenFGA
+answers. The rest are listed under `NOT RUN` in the summary with the command that starts the service. `--strict` turns
+any `NOT RUN` into a failing exit code, so a run that skipped a service cannot pass for a full one. Not every
+`NOT RUN` line is a service: the Node tests in `.agents/tools/` appear there too until the runtime is installed.
+
+Build first: web's tests need `bun run --filter @unset-sh/ui build` and `bun run --filter @unset-sh/web build`
+(`bun run --filter @unset-sh/web check` does the second), and the API's need `bun run --filter @unset-sh/rendering build`.
+Without them the tests fail rather than skip.
+
+## Which tests need which service
+
+| Service  | Tests                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Turned on by                                                                                                       | Start                                                                                                                                                                                                                                                                                      |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Postgres | `apps/api/src/adapters/auth/*.integration.test.ts`, `apps/api/src/adapters/postgres/*.integration.test.ts`, `migrate.test.ts`, `roles.test.ts` and `schema.test.ts` in `apps/api/src/adapters/postgres/`, `apps/api/src/server/chat-contact.integration.test.ts`, `apps/api/src/server/sign-in.integration.test.ts`, `apps/indexer/src/store.integration.test.ts`, `apps/chat-door/test/store.integration.test.ts`, `apps/chat/test/passkey-unlock.test.ts` (also needs Synapse) | `PGHOST` and `PGUSER` (superuser); `PGPORT`, `PGPASSWORD`, `PGDATABASE` if not default                             | `docker compose up -d postgres`, then `PGHOST=127.0.0.1 PGUSER=postgres PGPASSWORD=local-only`                                                                                                                                                                                             |
+| Valkey   | `apps/api/src/adapters/valkey/*.test.ts`, `apps/web/src/lib/server/valkey/buckets.test.ts` (Vitest)                                                                                                                                                                                                                                                                                                                                                                              | `VALKEY_URL` and `VALKEY_PASSWORD`                                                                                 | `docker compose up -d valkey`, then `VALKEY_URL=redis://127.0.0.1:6379 VALKEY_PASSWORD=local-only-valkey-password-for-tests`                                                                                                                                                               |
+| OpenFGA  | `apps/api/src/adapters/openfga/authz.integration.test.ts`, `apps/api/src/adapters/plugin-runner/runner.integration.test.ts`, `packages/authz/src/openfga/model.test.ts`, `packages/authz/src/openfga/openfga.test.ts`                                                                                                                                                                                                                                                            | A server answering `/healthz` at `FGA_URL` (default `http://127.0.0.1:8080`); `FGA_KEY` (default `local-only-key`) | `docker compose up -d openfga`                                                                                                                                                                                                                                                             |
+| Synapse  | `apps/chat-server-policy/test/*.test.ts` and `apps/chat/test/*.test.ts`, black-box tests against the `chat` profile of the root `compose.yaml`, with RustFS for attachments and a second Synapse whose sessions end after 90 seconds                                                                                                                                                                                                                                             | `SYNAPSE_URL`, `SYNAPSE_EXPIRY_URL` and `RUSTFS_URL`; `SERVER_NAME` if not `unset.test`                            | `docker compose -p unset-fulltest --profile chat up -d --build --wait synapse rustfs`, then `docker compose -f apps/chat-server-policy/test/compose.yaml up -d --wait`, then `SYNAPSE_URL=http://127.0.0.1:8008 SYNAPSE_EXPIRY_URL=http://127.0.0.1:8009 RUSTFS_URL=http://127.0.0.1:9100` |
+
+The project name `unset-fulltest` is the one the Synapse tests expect for the database container they run commands in
+(`SYNAPSE_DB_CONTAINER`). Every other test needs no service. Postgres tests make their own databases and drop them, so a
+shared server is safe; do not delete a compose volume to fix a failing test.
+
+The table follows `scripts/test-services.ts`, which `bun run test` reads. `scripts/test-services.test.ts` fails when a
+test that reads one of these variables, or starts a test database, is missing from it.
+
+## In CI
+
+Each workspace's CI job runs its own `check` and `bun test <path>` with the services that job starts. The Synapse tests
+run in the `chat` job. The root `bun run test` is the local command that combines them.

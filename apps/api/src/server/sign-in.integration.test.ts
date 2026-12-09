@@ -170,6 +170,7 @@ beforeAll(async () => {
     webOrigin: WEB_ORIGIN,
     grant,
     facts,
+    clientMetadataFetch: async () => new Response(null, { status: 404 }),
     // The real erasure over the real rows, grant and chat lifecycle; only the homeserver, the door and the
     // authorization engine stand in.
     erase: (member, deadline) =>

@@ -97,6 +97,9 @@ export const ERROR_CODES = {
   "community.join_closed": { status: 409, public: true },
   "community.last_admin": { status: 409, public: true },
   "community.members_hidden": { status: 403, public: true },
+  "community.not_an_editor": { status: 403, public: true },
+  "community.card_invalid": { status: 400, public: true },
+  "community.changed": { status: 409, public: true },
   "community.unreachable": { status: 503, public: true },
   // Passkeys and security keys (Settings › Security).
   "security.sign_in_again": { status: 403, public: true },
@@ -138,6 +141,9 @@ export const ERROR_CODES = {
   "plugins.not_requested": { status: 400, public: true },
   "plugins.forbidden": { status: 403, public: true },
   "plugins.unavailable": { status: 503, public: true },
+  "agents.expired": { status: 400, public: true },
+  "agents.forbidden": { status: 403, public: true },
+  "agents.unavailable": { status: 503, public: true },
   "plugins.not_removed": { status: 503, public: true },
   "plugins.sign_in_again": { status: 403, public: true },
   // Deleting the unset.sh account (Settings › Account).

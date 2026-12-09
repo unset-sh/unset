@@ -22,6 +22,8 @@ const SDK_HOMES = [
   // Better Auth: the auth adapter. Its database driver and query builder: the file that opens its pool.
   { sdk: "better-auth", home: "^src/adapters/auth/" },
   { sdk: "@better-auth/[^/]+", home: "^src/adapters/auth/" },
+  // The MCP server SDK: the agents adapter, which serves it behind Better Auth's token check.
+  { sdk: "@modelcontextprotocol/[^/]+", home: "^src/adapters/auth/agents\\.ts$" },
   { sdk: "pg", home: "^src/adapters/auth/database\\.ts$" },
   { sdk: "drizzle-orm", home: "^src/adapters/(auth|postgres)/" },
   // Outbound mail over SMTP: the mail adapter.

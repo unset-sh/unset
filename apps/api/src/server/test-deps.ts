@@ -228,6 +228,12 @@ export function testDeps(
     tabStore: unused("tabStore"),
     clearRecords: unused("clearRecords"),
     webOrigin: WEB_ORIGIN,
+    agents: {
+      oauth: unused("agents.oauth"),
+      mcp: unused("agents.mcp"),
+      describe: unused("agents.describe"),
+      consent: unused("agents.consent"),
+    },
     members: { has: unused("members.has"), known: async () => true },
     // No audience space admits a viewer unless a test says so.
     audiencePages: { read: async () => ({ ok: false, reason: "forbidden" }) },

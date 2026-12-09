@@ -19,6 +19,7 @@ import type { Auth } from "./better-auth.ts";
 export { createAuth, TELEMETRY_VARIABLES, telemetryVariablesSet } from "./better-auth.ts";
 export { createAuthDatabase } from "./database.ts";
 export { createAccounts } from "./accounts.ts";
+export { createAgents } from "./agents.ts";
 export { createCodeAttempts } from "./code-attempts.ts";
 export { createConfirmations } from "./confirmations.ts";
 export { createPasskeys } from "./passkeys.ts";

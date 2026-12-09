@@ -108,6 +108,8 @@ const EVENTS = [
   // message, which can carry request data), and an idle connection of its pg pool that failed (the class as kind).
   "auth.library",
   "auth.database_error",
+  // The MCP server (src/adapters/auth/agents.ts) failed a request out of band: its error class as kind.
+  "agents.mcp_failed",
   // The picture proxy (picture-proxy.ts): one line per request, its status, time and size, never the link or source;
   // and a cache read or write that failed (the operation as phase).
   "picture.request",

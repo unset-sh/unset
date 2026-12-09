@@ -118,5 +118,8 @@ may write there. The first save makes the space, under a policy that gives `admi
 for Members gives `member` read; a fresh token then holds those writes. A member the host gives no write there is
 `forbidden`. Reads for the editor come from the space index, as the admin.
 
-To do: admitting people (approval and invitations), the tab editor on the community's page, pictures on the tabs, and
-the avatar.
+On the community's page, an admin sees "Edit this page" (`?edit`), which lists the tab's cards with a Remove button each
+and a form for a new text card. Both are plain forms, so they work without JavaScript.
+
+To do: admitting people (approval and invitations), the full card editor on the tabs (every kind of card, layout and
+sizes), pictures on the tabs, and the avatar.

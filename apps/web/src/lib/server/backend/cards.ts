@@ -12,7 +12,7 @@ type DocumentCodes =
   | CodesOf<Api["me"]["page"]["cards"][":rkey"]["visibility"]["put"]>;
 
 /** A save's entry as the request's body takes it, a content entry's list copied into one the body may own. */
-function documentBody(document: DocumentDraft) {
+export function documentBody(document: DocumentDraft) {
   if (!("content" in document)) return document;
   const { content } = document;
   switch (content.kind) {

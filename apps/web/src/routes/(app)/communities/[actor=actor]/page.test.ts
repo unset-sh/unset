@@ -19,6 +19,9 @@ const page = (community: object, more: object = {}) =>
         tab: "public",
         cards: [],
         tabProblem: null,
+        self: null,
+        editing: null,
+        editProblem: null,
         standing: null,
         members: null,
         problem: null,
@@ -85,4 +88,28 @@ test("the Public tab shows its cards, and the Members tab tells a stranger it is
   expect(shown).toMatch(/href="\/communities\/riders.c.unset.test" aria-current="page">(<!---->)?Public/);
   const hidden = page(GROUP, { tab: "members", cards: null });
   expect(hidden).toContain("Only members of riders.c.unset.test can see this page.");
+});
+
+test("an admin is offered editing, and editing lists the cards with forms that keep the tab", () => {
+  const ME = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+  const offered = member({ status: "member", admits: true }, [{ did: ME, roles: ["admin", "member"] }]);
+  expect(page(GROUP, {})).not.toContain("Edit this page");
+  const admin = page(
+    { ...GROUP, about: { displayName: "Riders" } },
+    {
+      shell: { signedIn: true },
+      self: ME,
+      standing: { status: "member", admits: true },
+      members: [{ did: ME, roles: ["admin"] }],
+    },
+  );
+  expect(admin).toContain("Edit this page");
+  expect(offered).not.toContain("Edit this page");
+  const editing = page(GROUP, {
+    tab: "members",
+    editing: [{ kind: "text", text: "Rules: be kind.", rkey: "r", cid: "c" }],
+  });
+  expect(editing).toContain("Rules: be kind.");
+  expect(editing).toContain('action="/communities/riders.c.unset.test?tab=members&amp;edit&amp;/addCard"');
+  expect(editing).toContain("Done");
 });

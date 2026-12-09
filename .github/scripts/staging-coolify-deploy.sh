@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Pins the source commit and four image digests in the Coolify app, triggers its deploy and waits.
-# Inputs (env): COOLIFY_URL, COOLIFY_TOKEN, APP_UUID, SHA, API, WEB, CHAT_DOOR, SYNAPSE (digests as 64 hex, no prefix).
+# Inputs (env): COOLIFY_URL, COOLIFY_TOKEN, APP_UUID, SHA, API, WEB, CHAT_DOOR, SYNAPSE (digests as 64 hex, no prefix),
+# WEB_VERSION (the web image's _app/version.json version).
 set -euo pipefail
 api_call() { # <method> <path> [json body] -> body in $out, status in $code
   local args=(-sS -o "$RUNNER_TEMP/coolify.json" -w '%{http_code}' -X "$1"
@@ -11,12 +12,7 @@ api_call() { # <method> <path> [json body] -> body in $out, status in $code
 }
 fail() { echo "::error::$1 (HTTP $code): $(jq -r '.message // empty' <<<"$out")"; exit 1; }
 
-# The web image's SvelteKit build version (build/client/_app/version.json, a build-time stamp the site already serves
-# for its update check), read from the image before deploying: after the deploy, staging must serve this very build.
-container="$(docker create --pull always "ghcr.io/unset-sh/staging/web@sha256:$WEB")"
-expected="$(docker cp "$container:/app/build/client/_app/version.json" - | tar -xO | jq -r '.version // empty')"
-docker rm "$container" > /dev/null
-[ -n "$expected" ] || { echo "::error::The web image at $WEB has no _app/version.json."; exit 1; }
+expected="${WEB_VERSION:?the web build version, read from the image by the attestation step}"
 
 body="$(jq -n --arg c "$SHA" '{git_commit_sha:$c}')"
 api_call PATCH "/applications/$APP_UUID" "$body"

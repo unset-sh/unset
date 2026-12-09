@@ -317,7 +317,34 @@ export const notAllowed = (plugin: Plugin): readonly string[] =>
 export type PluginOutcome =
   { readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly error: string };
 
+/** An agent asking the member for access, as the consent page shows it. */
+export type AgentRequest = {
+  readonly client: { readonly id: string; readonly name?: string };
+  readonly scopes: readonly string[];
+  /** Where the signed request sends the browser back to. */
+  readonly returnTo: string;
+};
+
 export type Accounts = {
+  /** The agent and scopes the authorization server's signed `oauthQuery` asks the member to allow. */
+  agentRequest(
+    token: string,
+    deadline: AbortSignal,
+    oauthQuery: string,
+  ): Promise<{ ok: true; request: AgentRequest } | Refusal>;
+  /** Records the member's answer; `url` returns their browser to the agent. */
+  agentConsent(
+    token: string,
+    deadline: AbortSignal,
+    oauthQuery: string,
+    accept: boolean,
+  ): Promise<{ ok: true; url: string } | Refusal>;
+  /** The authorization server's next address for an agent's authorize `search`, as the member if signed in. */
+  agentAuthorize(
+    token: string | undefined,
+    deadline: AbortSignal,
+    search: string,
+  ): Promise<{ ok: true; location: string } | Refusal>;
   /** The authoritative public OAuth registration document, already JSON; no browser credentials are sent. */
   oauthClientMetadata(deadline: AbortSignal): Promise<string>;
   /** unset's did:web document, already JSON, or null where unset has no service identity. */
@@ -519,6 +546,21 @@ export type Accounts = {
     actor: string,
     deadline: AbortSignal,
   ): Promise<{ ok: true; members: readonly CommunityMember[] } | Refusal>;
+  /** A community tab's cards with the keys a save names them by, for a member who may edit the tab as the group. */
+  communityTabCards(
+    token: string,
+    actor: string,
+    tab: "public" | "members",
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; cards: readonly OwnedCard[] } | Refusal>;
+  /** Saves a community tab as `saveDocuments` saves the member's own page, written as the group. */
+  saveCommunityTab(
+    token: string,
+    actor: string,
+    tab: "public" | "members",
+    documents: readonly DocumentDraft[],
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; save: DocumentSave } | Refusal>;
   /** The cards on a community's Public tab, for anyone; or on its Members tab, read as the member `token` names. */
   communityTab(
     actor: string,
