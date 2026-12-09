@@ -77,11 +77,15 @@ export function internalPolicy(name: string, origins: readonly string[], request
   return { name, kind: "internal", origins: [...origins], requestBytes };
 }
 
+/** The in-stack PLC directory's one origin, which `localPlc` reaches and PLC_URL may name in plain http. */
+export const LOCAL_PLC_ORIGIN = "http://plc:2582";
+
 /**
- * The local stack's own PLC directory (architecture record 2026-10-13-local-plc, Amendment 4): one exact origin,
+ * The stack's own PLC directory (architecture record 2026-10-13-local-plc, Amendment 4): one exact origin,
  * plain http inside the stack, private or loopback answers (the internal kind); never a private range. It matches the
  * URL preflight C28 requires under --env local (the did-method-plc server's default port, @did-plc/server 0.0.1
- * src/bin.ts:18), and a change to one changes the other. net-guard stays env-blind: the policy is inert until a
- * composition root selects it, only under UNSET_ENV=local.
+ * src/bin.ts:18), and a change to one changes the other. net-guard stays env-blind: the identity network and
+ * libraryFetch select it only when PLC_URL is exactly this origin, as staging's in-stack test PLC is (it answers the
+ * DIDs its group host creates and passes the rest to plc.directory).
  */
-export const localPlc: Policy = internalPolicy("plc", ["http://plc:2582"]);
+export const localPlc: Policy = internalPolicy("plc", [LOCAL_PLC_ORIGIN]);

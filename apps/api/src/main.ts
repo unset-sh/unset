@@ -216,7 +216,7 @@ const foundCommunity =
         pdsCall,
         scope: GROUP_SCOPE,
         saveGrant: (member, group, session) => groupGrants.forMember(member).set(group, savedSession(session)),
-        fetch: libraryFetch(guard),
+        fetch: libraryFetch(guard, plcUrl),
         log,
       });
 const communityDirectory =
@@ -226,7 +226,7 @@ const communityDirectory =
         url: new URL(config.GROUP_HOST_URL),
         did: groupHostDid,
         identity: serviceIdentity,
-        fetch: libraryFetch(guard),
+        fetch: libraryFetch(guard, plcUrl),
       });
 const actAsGroup =
   config.GROUP_HOST_URL === undefined || groupHostDid === undefined
@@ -236,7 +236,7 @@ const actAsGroup =
         did: groupHostDid,
         client,
         pdsCall,
-        fetch: libraryFetch(guard),
+        fetch: libraryFetch(guard, plcUrl),
       });
 const communityMembership =
   config.GROUP_HOST_URL === undefined || groupHostDid === undefined || actAsGroup === undefined
@@ -246,7 +246,7 @@ const communityMembership =
         did: groupHostDid,
         pdsCall,
         asGroup: actAsGroup,
-        fetch: libraryFetch(guard),
+        fetch: libraryFetch(guard, plcUrl),
       });
 const communityTabs =
   config.GROUP_HOST_URL === undefined || groupHostDid === undefined || serviceIdentity === undefined
@@ -256,7 +256,7 @@ const communityTabs =
         did: groupHostDid,
         identity: serviceIdentity,
         pdsCall,
-        fetch: libraryFetch(guard),
+        fetch: libraryFetch(guard, plcUrl),
       });
 const communityTabStore =
   config.GROUP_HOST_URL === undefined || groupHostDid === undefined || actAsGroup === undefined
@@ -265,7 +265,7 @@ const communityTabStore =
         url: new URL(config.GROUP_HOST_URL),
         did: groupHostDid,
         pdsCall,
-        fetch: libraryFetch(guard),
+        fetch: libraryFetch(guard, plcUrl),
         asGroup: actAsGroup,
       });
 const grant = createGrant({
@@ -416,7 +416,7 @@ const images = createImageUploads({
 
 // A picture read from the network passes the upload's check before it is served (domains/image/served.ts).
 const publicImages = createPublicImages({
-  fetch: libraryFetch(guard),
+  fetch: libraryFetch(guard, plcUrl),
   // The file's own cap: the lexicon's largest file, over atproto's 1 MiB for everything else.
   fileFetch: guardedFetch(guard, atproto, { timeoutMs: 10_000, maxBytes: MAX_FILE_BYTES }),
   plcUrl,
@@ -517,7 +517,7 @@ const searchPictureLink =
 const { CHAT_SERVER_URL: chatServerUrl, CHAT_TICKET_SIGNING_KEY: ticketKey, CHAT_DOOR_PUBLIC_KEY: doorKey } = config;
 const appview = createAppviewIndex(pool);
 const publicProfiles = createPublicProfiles({
-  fetch: libraryFetch(guard),
+  fetch: libraryFetch(guard, plcUrl),
   plcUrl,
   dnsTimeoutMs: config.IDENTITY_DNS_TIMEOUT_MS,
   index: appview,
@@ -571,7 +571,7 @@ const publishAudiences = async (did: Did): Promise<boolean> => {
 const memberUser = createMemberUser(authDatabase);
 const memberEmail = createMemberEmail(authDatabase);
 const memberLists = createMemberLists(pdsCall);
-const spaceReader = createSpaceReader({ pdsCall, fetch: libraryFetch(guard), plcUrl });
+const spaceReader = createSpaceReader({ pdsCall, fetch: libraryFetch(guard, plcUrl), plcUrl });
 const memberPreferences = createPreferences(createPrivateRecord(pdsCall, PREFERENCES_COLLECTION, PREFERENCES_KEY), () =>
   new Date().toISOString(),
 );
