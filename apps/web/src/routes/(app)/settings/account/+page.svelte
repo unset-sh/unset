@@ -144,6 +144,31 @@
 </Card.Root>
 
 <Card.Root>
+  <Card.Header>
+    <Card.Title><h2>Your data</h2></Card.Title>
+    <Card.Description>
+      Your profile and public cards are records in your own account, at your account provider, so other AT Protocol apps
+      can read them and they move with you if you change provider. Cards for fewer people than everyone stay in a
+      private space there. What unset.sh itself keeps is listed under deleting your account, below.
+    </Card.Description>
+  </Card.Header>
+  {#if data.server !== null && data.account !== null}
+    <Card.Content class={action}>
+      <p class="m-0 text-sm text-muted-foreground">
+        A copy of your public records as one file (a CAR file, the format AT Protocol tools read). Private cards are not
+        in it.
+      </p>
+      <Button
+        variant="outline"
+        class="shrink-0"
+        href="{data.server}/xrpc/com.atproto.sync.getRepo?did={encodeURIComponent(data.account.did)}"
+        download="{data.account.handle ?? 'account'}.car"><Icon name="download" size={16} />Download a copy</Button
+      >
+    </Card.Content>
+  {/if}
+</Card.Root>
+
+<Card.Root>
   <Card.Header><Card.Title><h2>Sign out</h2></Card.Title></Card.Header>
   <Card.Content>
     <form method="POST" action="/logout" class={action}>
