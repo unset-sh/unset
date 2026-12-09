@@ -26,6 +26,12 @@ services:
         "--maxmemory-policy",
         "allkeys-lru",
       ]
+    # The image starts as root only to chown /data and drop to this user, so running as it needs no capabilities.
+    user: valkey
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     secrets: [valkey_config]
     healthcheck:
       # Answers PONG, or NOAUTH when a password is set, either way proving the server is up without the password
@@ -51,6 +57,11 @@ services:
       - noeviction
       - --dir
       - /data
+    user: valkey
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     secrets: [valkey_queue_config]
     healthcheck:
       test: ["CMD-SHELL", "valkey-cli ping | grep -qE 'PONG|NOAUTH'"]

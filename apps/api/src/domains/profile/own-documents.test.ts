@@ -25,12 +25,26 @@ const card = {
   createdAt: "2026-11-25T15:00:00.000Z",
 };
 
+/** The cards the page names, each as `loadCard` answers it: the listing a PDS would give. */
+async function listedCards(from: CardRepo, did: Did) {
+  const loaded = await from.loadPage(did);
+  const refs = loaded.ok ? ((loaded.value as { cards?: { uri: string }[] } | null)?.cards ?? []) : [];
+  const records = [];
+  for (const { uri } of refs) {
+    const rkey = uri.split("/").pop() ?? "";
+    const stored = await from.loadCard(did, rkey);
+    if (stored.ok && stored.cid !== null) records.push({ rkey, cid: stored.cid, value: stored.value });
+  }
+  return records;
+}
+
 function repo(overrides: Partial<CardRepo> = {}): CardRepo {
-  return {
+  const built: CardRepo = {
     latestCommit: async () => ({ ok: true, cid: HEAD }),
     loadPage: async () => ({ ok: true, value: page }),
     loadCard: async () => ({ ok: true, value: card, cid: CID }),
-    listRecords: async () => ({ ok: true, records: [] }),
+    listRecords: async (did, collection) =>
+      collection === "sh.unset.card" ? { ok: true, records: await listedCards(built, did) } : { ok: true, records: [] },
     allocateRkey: () => NEW,
     uploadPicture: () => {
       throw new Error("no picture is uploaded");
@@ -41,6 +55,7 @@ function repo(overrides: Partial<CardRepo> = {}): CardRepo {
     applyWrites: async () => ({ ok: true, records: [{ rkey: NEW, cid: NEXT }] }),
     ...overrides,
   };
+  return built;
 }
 
 describe("readOwnedDocuments", () => {
@@ -114,6 +129,19 @@ describe("readOwnedDocuments", () => {
         { kind: "text", rkey: "3jzfcijpj2z2a", cid: "bafyrei-3jzfcijpj2z2a", text: "Shore" },
       ],
     });
+  });
+});
+
+test("the page's cards come from one listing, not a read per card", async () => {
+  const listing = repo({
+    loadCard: () => {
+      throw new Error("no card is read on its own");
+    },
+    listRecords: async () => ({ ok: true, records: [{ rkey: "3jzfcijpj2z2a", cid: CID, value: card }] }),
+  });
+  expect(await readOwnedDocuments(listing, DID)).toEqual({
+    ok: true,
+    cards: [{ kind: "text", rkey: "3jzfcijpj2z2a", cid: CID, text: "Shore" }],
   });
 });
 

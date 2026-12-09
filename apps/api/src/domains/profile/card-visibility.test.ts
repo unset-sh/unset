@@ -47,7 +47,11 @@ function store(records: Map<string, unknown>, name: string) {
       ok: true,
       records: [...records]
         .filter(([key]) => key.startsWith(`${KINDS[collection]}/`))
-        .map(([key, value]) => ({ rkey: key.split("/")[1] as string, cid: `${name}-${key}`, value })),
+        .map(([key, value]) => ({
+          rkey: key.split("/")[1] as string,
+          cid: key.startsWith("card/") ? `${name}-cid` : `${name}-${key}`,
+          value,
+        })),
     }),
     allocateRkey: () => `${name}-new`,
     uploadPicture: async (_did, bytes) =>

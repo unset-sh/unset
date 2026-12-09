@@ -3,6 +3,8 @@
 import type { ImageUploads } from "../domains/image/upload.ts";
 import type { Authorizer } from "../domains/authz/index.ts";
 import type { CardRepo } from "../domains/profile/card-repo.ts";
+import { CARD_COLLECTION, cardRefs } from "../domains/profile/public-page.ts";
+import type { Did } from "../domains/identity/index.ts";
 import type { AccountsPort } from "../modules/account/contracts.ts";
 import type { ChatPort } from "../modules/chat/contracts.ts";
 import type { ConfirmationsPort } from "../modules/confirmation/contracts.ts";
@@ -18,6 +20,19 @@ import type { InternalApiDeps } from "./internal-api.ts";
 const unused = (name: string) => () => {
   throw new Error(`test called ${name}, which it did not provide`);
 };
+
+/** The page's cards as a PDS would list them, from the repo's own `loadPage` and `loadCard`. */
+async function listedCards(repo: CardRepo, did: Did, collection: string) {
+  if (collection !== CARD_COLLECTION) return { ok: true as const, records: [] };
+  const page = await repo.loadPage(did);
+  if (!page.ok) return page;
+  const records = [];
+  for (const ref of cardRefs(did, page.value)) {
+    const card = await repo.loadCard(did, ref.rkey);
+    if (card.ok && card.cid !== null) records.push({ rkey: ref.rkey, cid: card.cid, value: card.value });
+  }
+  return { ok: true as const, records };
+}
 
 export const WEB_ORIGIN = "http://127.0.0.1:8080";
 
@@ -109,7 +124,7 @@ export function testDeps(
     latestCommit: unused("cards.latestCommit"),
     loadPage: unused("cards.loadPage"),
     loadCard: unused("cards.loadCard"),
-    listRecords: unused("cards.listRecords"),
+    listRecords: (did, collection) => listedCards(cards, did, collection),
     allocateRkey: unused("cards.allocateRkey"),
     uploadPicture: unused("cards.uploadPicture"),
     recordCid: unused("cards.recordCid"),
@@ -121,7 +136,7 @@ export function testDeps(
     latestCommit: unused("privateCards.latestCommit"),
     loadPage: async () => ({ ok: true, value: null }),
     loadCard: unused("privateCards.loadCard"),
-    listRecords: async () => ({ ok: true, records: [] }),
+    listRecords: (did, collection) => listedCards(privateCards, did, collection),
     allocateRkey: unused("privateCards.allocateRkey"),
     uploadPicture: unused("privateCards.uploadPicture"),
     recordCid: unused("privateCards.recordCid"),
@@ -215,7 +230,7 @@ export function testDeps(
     searchMedia: unused("searchMedia"),
     searchPeople: unused("searchPeople"),
     report: unused("report"),
-    found: unused("found"),
+    found: Object.assign(unused("found"), { handleDomain: unused("found.handleDomain") }),
     communities: unused("communities"),
     membership: {
       communitiesOf: unused("membership.communitiesOf"),
@@ -223,6 +238,7 @@ export function testDeps(
       join: unused("membership.join"),
       leave: unused("membership.leave"),
       members: unused("membership.members"),
+      answer: unused("membership.answer"),
     },
     tabs: unused("tabs"),
     tabStore: unused("tabStore"),

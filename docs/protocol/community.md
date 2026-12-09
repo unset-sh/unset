@@ -101,10 +101,14 @@ shows only its handle.
 
 Members join and leave from the community's page, and `/communities` lists theirs. Each of those calls is the member's
 own: their PDS signs service auth for that one method (`getActorGroups`, `getGroup`, `listMembers`, `requestJoin`,
-`leaveGroup`, `cancelJoinRequest`), sent straight to the host, which needs no `atproto-proxy` for it; the member's
-grant asks for those `rpc:` scopes, so a member signed in earlier signs in again once. Communities are founded open
-to anyone who asks to join, since unset has no screen for admitting people yet. A member sees the member list, as the
-host lets members read the members space, and an invite link, which is the page's own address.
+`leaveGroup`, `cancelJoinRequest`, `denyJoinRequest`), sent straight to the host, which needs no `atproto-proxy` for
+it; the member's grant asks for those `rpc:` scopes, so a member signed in earlier signs in again once. Communities are
+founded open to anyone who asks to join. In one that approves members, an admin sees the requests waiting (`getGroup`
+gives them to a role that may `admit`), turns one down with `denyJoinRequest`, and lets one in by writing their
+`org.atgrp.membership` (role `member`) in the members space as the group, with a group token; the host has no approve
+method. A member sees the member list, as the host lets members read the members space, and an invite link, which is
+the page's own address. The founding form shows the whole handle as it is typed, with the host's handle domain
+(`GET /communities/handle-domain`, from its `describeServer`).
 
 A community's page shows its Public tab to anyone and its Members tab (`?tab=members`) to members. unset reads both
 from the host's space index (`org.atgrp.internal.listSpaceRecords`): Public as itself, which a `publicRead` policy lets

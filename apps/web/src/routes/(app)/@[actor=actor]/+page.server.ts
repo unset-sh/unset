@@ -9,7 +9,7 @@ import { services } from "#lib/server/compose.ts";
 import { refusalCode } from "#lib/server/route.ts";
 import { config } from "#lib/server/runtime.ts";
 import { publicPageSeo } from "#lib/server/seo.ts";
-import { bookmarkAction, bookmarkOf } from "#lib/server/bookmarks.ts";
+import { bookmarkAction, bookmarkOf, cardBookmarksOf } from "#lib/server/bookmarks.ts";
 import { pageSubject } from "#lib/bookmarks/subject.ts";
 import type { Actions, PageServerLoad } from "./$types";
 import { profileName, profilePath } from "#lib/profile/path.ts";
@@ -40,7 +40,8 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals, de
   const indexable = read.restricted !== true && read.search.indexable;
   // The viewer's follow and friendship with this member, for the header's actions; none signed out or on their own.
   const member = locals.member;
-  const [relations, preferences, bookmark] = await Promise.all([
+  const others = member?.did !== read.profile.did;
+  const [relations, preferences, bookmark, cardBookmarks] = await Promise.all([
     member === undefined || member.did === read.profile.did
       ? null
       : // No answer leaves the actions out, never the page.
@@ -53,7 +54,10 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals, de
       : services()
           .accounts.preferences(member.token, locals.deadline)
           .catch(() => null),
-    member?.did === read.profile.did ? null : bookmarkOf(member, pageSubject(read.profile.did), locals.deadline),
+    others ? bookmarkOf(member, pageSubject(read.profile.did), locals.deadline) : null,
+    others && read.cards.some((card) => card.rkey !== undefined)
+      ? cardBookmarksOf(member, read.profile.did, locals.deadline)
+      : null,
   ]);
   locals.searchVisible = indexable;
   return {
@@ -65,6 +69,8 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals, de
     own: member?.did === read.profile.did,
     signedIn: locals.member !== undefined,
     bookmark,
+    /** The viewer's bookmarks of this page's public cards, card key to bookmark key; null shows no card buttons. */
+    cardBookmarks,
     externalContent: preferences?.ok === true ? preferences.preferences.externalContent : "click",
     relations: relations?.ok
       ? { follow: relations.follow, friend: relations.friend, blocked: relations.blocked, muted: relations.muted }

@@ -76,9 +76,9 @@
                   >
                 {:else}
                   <a
-                    href={resolve("/(app)/@[actor=actor]", {
+                    href="{resolve('/(app)/@[actor=actor]', {
                       actor: profilePath({ did: bookmark.did, ...bookmark.owner }).slice(2),
-                    })}
+                    })}{bookmark.kind === 'card' ? `#card-${bookmark.rkey}` : ''}"
                     class="truncate">{name}</a
                   ><OfficialBadge did={bookmark.did} />
                 {/if}

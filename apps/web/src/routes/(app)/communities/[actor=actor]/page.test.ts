@@ -51,7 +51,7 @@ test("a members-only community shows only its handle, and says why", () => {
 });
 
 test("someone not in it can join an open one, ask to join one that approves, and not join an invite-only one", () => {
-  expect(member({ status: "none", joinPolicy: "open", admits: false })).toContain("Join community");
+  expect(member({ status: "none", joinPolicy: "open", admits: false })).toContain(">Join<");
   expect(member({ status: "none", joinPolicy: "approval", admits: false })).toContain("Ask to join");
   const closed = member({
     status: "none",
@@ -79,7 +79,7 @@ test("a member sees the count, the invite link, the members and can leave", () =
   expect(body).toContain("Anyone with this link can join.");
   expect(body).toContain("@ana.unset.test");
   expect(body).toContain("Admin");
-  expect(body).toContain("Leave community");
+  expect(body).toContain("Leave Riders");
 });
 
 test("the Public tab shows its cards, and the Members tab tells a stranger it is for members", () => {
@@ -93,7 +93,7 @@ test("the Public tab shows its cards, and the Members tab tells a stranger it is
 test("an admin is offered editing, and editing lists the cards with forms that keep the tab", () => {
   const ME = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
   const offered = member({ status: "member", admits: true }, [{ did: ME, roles: ["admin", "member"] }]);
-  expect(page(GROUP, {})).not.toContain("Edit this page");
+  expect(page(GROUP, {})).not.toContain("Edit page");
   const admin = page(
     { ...GROUP, about: { displayName: "Riders" } },
     {
@@ -103,13 +103,13 @@ test("an admin is offered editing, and editing lists the cards with forms that k
       members: [{ did: ME, roles: ["admin"] }],
     },
   );
-  expect(admin).toContain("Edit this page");
-  expect(offered).not.toContain("Edit this page");
+  expect(admin).toContain("Edit page");
+  expect(offered).not.toContain("Edit page");
   const editing = page(GROUP, {
     tab: "members",
     editing: [{ kind: "text", text: "Rules: be kind.", rkey: "r", cid: "c" }],
   });
   expect(editing).toContain("Rules: be kind.");
   expect(editing).toContain('action="/communities/riders.c.unset.test?tab=members&amp;edit&amp;/addCard"');
-  expect(editing).toContain("Done");
+  expect(editing).toContain("Stop editing");
 });

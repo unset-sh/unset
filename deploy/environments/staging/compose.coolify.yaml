@@ -1320,7 +1320,7 @@ services:
       CORE_CA_FILE: /run/secrets/api_server_ca
       CORE_URL: https://api:8082
       LISTEN_PORT: "8080"
-    image: ghcr.io/unset-sh/staging/plugin-runner@sha256:9f9740c92ee3d2ca46be4af5ad313f4d660167ce10d6082085af461a354fd832
+    image: ghcr.io/unset-sh/staging/plugin-runner@sha256:55accf981cbddc20809a6dec54d2f73f62152eb9f91087180a4a051f5bc488d9
     logging:
       driver: local
       options:
@@ -1990,6 +1990,8 @@ services:
         target: /var/lib/traefik
         type: bind
   valkey:
+    cap_drop:
+      - ALL
     command:
       - valkey-server
       - /run/secrets/valkey_config
@@ -2017,11 +2019,19 @@ services:
     networks:
       data: null
     pids_limit: 64
+    read_only: true
     restart: unless-stopped
     secrets:
       - source: valkey_config
         target: /run/secrets/valkey_config
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    user: valkey
   valkey-queue:
+    cap_drop:
+      - ALL
     command:
       - valkey-server
       - /run/secrets/valkey_queue_config
@@ -2053,10 +2063,16 @@ services:
     networks:
       data: null
     pids_limit: 64
+    read_only: true
     restart: unless-stopped
     secrets:
       - source: valkey_queue_config
         target: /run/secrets/valkey_queue_config
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    user: valkey
     volumes:
       - source: valkey-queue-data
         target: /data

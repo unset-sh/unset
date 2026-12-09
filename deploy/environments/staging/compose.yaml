@@ -318,7 +318,7 @@ services:
   # plugin its own pod and limits (apps/plugin-runner/docs/isolation.md).
   plugin-runner:
     # image-staging-plugin-runner.yml at 1bc43de3 (attested digest from its run log, 2026-12-07).
-    image: ghcr.io/unset-sh/staging/plugin-runner@sha256:9f9740c92ee3d2ca46be4af5ad313f4d660167ce10d6082085af461a354fd832
+    image: ghcr.io/unset-sh/staging/plugin-runner@sha256:55accf981cbddc20809a6dec54d2f73f62152eb9f91087180a4a051f5bc488d9
     platform: linux/amd64
     read_only: true
     tmpfs: [/tmp]

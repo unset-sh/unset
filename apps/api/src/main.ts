@@ -228,13 +228,24 @@ const communityDirectory =
         identity: serviceIdentity,
         fetch: libraryFetch(guard),
       });
-const communityMembership =
+const actAsGroup =
   config.GROUP_HOST_URL === undefined || groupHostDid === undefined
+    ? undefined
+    : createActAsGroup({
+        url: new URL(config.GROUP_HOST_URL),
+        did: groupHostDid,
+        client,
+        pdsCall,
+        fetch: libraryFetch(guard),
+      });
+const communityMembership =
+  config.GROUP_HOST_URL === undefined || groupHostDid === undefined || actAsGroup === undefined
     ? undefined
     : createGroupMembership({
         url: new URL(config.GROUP_HOST_URL),
         did: groupHostDid,
         pdsCall,
+        asGroup: actAsGroup,
         fetch: libraryFetch(guard),
       });
 const communityTabs =
@@ -248,20 +259,14 @@ const communityTabs =
         fetch: libraryFetch(guard),
       });
 const communityTabStore =
-  config.GROUP_HOST_URL === undefined || groupHostDid === undefined
+  config.GROUP_HOST_URL === undefined || groupHostDid === undefined || actAsGroup === undefined
     ? undefined
     : createTabStore({
         url: new URL(config.GROUP_HOST_URL),
         did: groupHostDid,
         pdsCall,
         fetch: libraryFetch(guard),
-        asGroup: createActAsGroup({
-          url: new URL(config.GROUP_HOST_URL),
-          did: groupHostDid,
-          client,
-          pdsCall,
-          fetch: libraryFetch(guard),
-        }),
+        asGroup: actAsGroup,
       });
 const grant = createGrant({
   client,
@@ -826,6 +831,8 @@ const plugins =
         runner: createPluginRunner({ url: config.PLUGIN_RUNNER_URL, timeoutMs: PLUGIN_RUN_TIMEOUT_MS }),
         authorizer,
         ...(pluginData === undefined ? {} : { data: pluginData }),
+        // Read, merge and write of one member's values hold this lock, so API replicas never lose each other's writes.
+        serialize: (key, work) => withAdvisoryLock({ pool: lockPool, log }, LockNamespace.pluginData, key, work),
         // With Valkey, run tokens are shared with the plugin worker, whose runs call this API's broker.
         ...(valkey === undefined
           ? {}

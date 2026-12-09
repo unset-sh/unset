@@ -8,5 +8,4 @@ export const policy = definePolicy({
   writeLimit: "plugins",
   maxBody: 16_384,
   session: "required",
-  pluginHost: true,
 });

@@ -29,9 +29,17 @@ export type PublicCard = CardBody & {
   readonly sourceUri?: string;
 };
 
-/** The public response shape, without the internal identity used while merging authorized sources. */
-export function presentCards(cards: readonly PublicCard[]) {
-  return cards.map(({ sourceUri: _sourceUri, ...card }) => card);
+/**
+ * The public response shape, without the internal identity used while merging authorized sources. A card in `public`
+ * (the member's repo, readable on the network anyway) carries its record key, so a reader can bookmark it.
+ */
+export function presentCards(cards: readonly PublicCard[], public_: readonly PublicCard[] = []) {
+  const open = new Set(public_.flatMap((card) => (card.sourceUri === undefined ? [] : [card.sourceUri])));
+  return cards.map(({ sourceUri, ...card }) =>
+    sourceUri !== undefined && open.has(sourceUri)
+      ? { ...card, rkey: sourceUri.slice(sourceUri.lastIndexOf("/") + 1) }
+      : card,
+  );
 }
 
 /** Stable identity deduplication; equal content in two different cards is still two cards. First source wins. */
