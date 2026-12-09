@@ -429,7 +429,18 @@ describe("telling the other member", () => {
     await graph.ask(A, B, "friend");
     await graph.answer(B, A, "friend", true);
     await graph.inbox(A);
-    expect(told).toEqual([`friend_request ${A} -> ${B}`, `friend_accepted ${B} -> ${A}`]);
+    expect(told).toEqual([`friend_accepted ${B} -> ${A}`]);
+  });
+
+  test("an answered friend request takes its pointer back, approved or declined", async () => {
+    const { graph, told } = world();
+    await graph.ask(A, B, "friend");
+    await graph.ask(C, B, "friend");
+    expect(told).toEqual([`friend_request ${A} -> ${B}`, `friend_request ${C} -> ${B}`]);
+    await graph.answer(B, C, "friend", false);
+    expect(told).toEqual([`friend_request ${A} -> ${B}`]);
+    await graph.answer(B, A, "friend", true);
+    expect(told.filter((line) => line.startsWith("friend_request"))).toEqual([]);
   });
 
   test("a withdrawn friend request takes its pointer back; an ended friendship keeps the old ones", async () => {
@@ -441,7 +452,7 @@ describe("telling the other member", () => {
     await graph.answer(B, C, "friend", true);
     await graph.inbox(C);
     await graph.end(C, B, "friend");
-    expect(told).toEqual([`friend_request ${C} -> ${B}`, `friend_accepted ${B} -> ${C}`]);
+    expect(told).toEqual([`friend_accepted ${B} -> ${C}`]);
   });
 
   test("an unfriend, an unfollow or a removed follower is never announced", async () => {

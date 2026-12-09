@@ -124,7 +124,7 @@ export type GraphPorts = {
    * ending). Only a pointer: the inbox stays the record. Never fails the step that sent it.
    */
   readonly tell: (to: Did, reason: TellReason, about: Did) => Promise<void>;
-  /** Takes back the pointer `tell` left `to` for `about`'s friend request, once withdrawn. Never fails the withdrawal. */
+  /** Takes back the pointer `tell` left `to` for `about`'s friend request, once withdrawn or answered. Never fails that step. */
   readonly untell?: (to: Did, reason: "friend_request", about: Did) => Promise<void>;
   /** Keeps a block (`on`) or its end on the chat side (domains/chat createChatBlocks); absent, chat has none. */
   readonly chat?: (me: Did, other: Did, on: boolean) => Promise<boolean>;
@@ -721,7 +721,12 @@ export function createGraph(ports: GraphPorts) {
 
     /** Answers a request the member received: approving admits the asker to the matching space and tells them. */
     async answer(me: Did, other: Did, kind: Kind, approved: boolean): Promise<Outcome> {
-      if (kind === "friend") return answerFriend(me, other, approved);
+      if (kind === "friend") {
+        const answered = await answerFriend(me, other, approved);
+        // The request is no longer waiting, so its pointer goes too; a new request from them is announced again.
+        if (answered.ok) await ports.untell?.(me, "friend_request", other).catch(() => undefined);
+        return answered;
+      }
       const answered = await own.put(me, ANSWER, `${kind}:${other}`, {
         $type: ANSWER,
         subject: other,
