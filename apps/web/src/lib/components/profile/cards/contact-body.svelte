@@ -173,7 +173,9 @@
           closeFocus={() => takeAdded() ?? edit.formFocus()}
         >
           {#snippet trigger(props)}
-            <button {...props} type="button" tabindex={edit.active ? 0 : -1} data-role="add-item"><Icon name="add" size={16} />Add button</button>
+            <button {...props} type="button" tabindex={edit.active ? 0 : -1} data-role="add-item"
+              ><Icon name="add" size={16} />Add button</button
+            >
           {/snippet}
           <ButtonForm onapply={(next) => apply(edit, edit.content.buttons.length, next)} />
         </ItemPopover>
