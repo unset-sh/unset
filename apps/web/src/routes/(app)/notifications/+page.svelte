@@ -354,10 +354,11 @@
       <Button href={resolve(...staticRoute(entry.href))} size="sm">{entry.action}</Button>
     {:else}
       {@const pending = requests.filter((request) => REQUEST_REASONS[request.kind] === entry.reason)}
+      {@const only = pending.length === 1 ? pending[0] : undefined}
       {#if pending.length > 0}
         <Button
           href={resolve(
-            `/(app)/notifications?${queryOf(pending.length === 1 ? { r: `${pending[0]!.kind}:${pending[0]!.did}` } : { f: "requests" }, false)}`,
+            `/(app)/notifications?${queryOf(only ? { r: `${only.kind}:${only.did}` } : { f: "requests" }, false)}`,
           )}
           size="sm">{entry.action}</Button
         >
