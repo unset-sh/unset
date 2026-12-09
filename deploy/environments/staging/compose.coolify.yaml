@@ -1305,7 +1305,7 @@ services:
       CORE_CA_FILE: /run/secrets/api_server_ca
       CORE_URL: https://api:8082
       LISTEN_PORT: "8080"
-    image: ghcr.io/unset-sh/staging/plugin-runner@sha256:9f9740c92ee3d2ca46be4af5ad313f4d660167ce10d6082085af461a354fd832
+    image: ghcr.io/unset-sh/staging/plugin-runner@sha256:55accf981cbddc20809a6dec54d2f73f62152eb9f91087180a4a051f5bc488d9
     logging:
       driver: local
       options:
