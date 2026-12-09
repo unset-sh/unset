@@ -161,7 +161,7 @@ after `docker compose up -d`: `PGHOST=127.0.0.1`, `PGUSER=postgres`, `PGPASSWORD
 Tests of the chat services need `docker compose --profile chat up -d --build synapse rustfs`, with
 `SYNAPSE_URL=http://127.0.0.1:8008` and `RUSTFS_URL=http://127.0.0.1:9100`; `bun test` skips them (see `bunfig.toml`).
 
-Outside code contributions are not accepted for now. A pull request into `staging` follows [AGENTS.md](AGENTS.md#git-and-managed-assets).
+Outside code contributions are not accepted for now. How changes land, and the house rules for comments and migrations, are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Licensed under the GNU Affero General Public License v3.0 only. Copyright (c) 2026 Alex (Undefined6799).
 Runtime third-party notices are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

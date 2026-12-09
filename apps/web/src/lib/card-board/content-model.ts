@@ -1,11 +1,7 @@
 import { graphemeCount } from "#lib/profile-limits.ts";
 import type { CardOf, Crop, ImageUse, LinkIconName, OwnedBody, ProjectItem } from "./cards.ts";
 
-/**
- * A picture added since the page opened, before a save publishes it: the id of the draft POST /me/images answered,
- * which lasts a day, with its description and crop (apps/api src/modules/profile/model.ts `ImageWrite`). A save that
- * names a draft that has gone is refused with `image_draft_missing`, naming the field.
- */
+/** A picture added since the page opened, before a save publishes it: the id of the draft POST /me/images answered (kept a day), its description and crop. A gone draft is refused with `image_draft_missing`. */
 export type DraftImage = { readonly draft: string; readonly alt: string; readonly crop?: Crop };
 
 /** An image use a save may send: a library image already on the card, or a draft. */
@@ -174,12 +170,8 @@ export function contentOf(body: OwnedBody): ItemContent | null {
 }
 
 /**
- * Whether two contents hold the same. Content keeps the key order the owner's read gives it (apps/api src/domains/
- * profile/card-kinds.ts: a card's kind, title or heading and text, show, then its list; a link's uri, label,
- * description, icon; a button's type, address or uri, preset, label; a project's title, tag, description, uri, image;
- * a code card's kind, fileName, language, text; an article's kind, uri, title, description, cover, publishedAt; a
- * pictures card's kind, images, show; an image use's image, alt, crop), which contentOf keeps and every builder here
- * follows, so their JSON compares them.
+ * Whether two contents hold the same. Content keeps the key order the owner's read gives it, which `contentOf` keeps and
+ * every builder here follows, so their JSON compares them.
  */
 export const sameContent = (a: ItemContent | null, b: ItemContent | null): boolean =>
   JSON.stringify(a) === JSON.stringify(b);
@@ -220,11 +212,7 @@ export function movedItem<T>(list: readonly T[], from: number, to: number): T[] 
 export const withItem = <T>(list: readonly T[], at: number, entry: T): T[] =>
   at >= list.length ? [...list, entry] : list.with(at, entry);
 
-/**
- * The item a refusal's `field` names inside the content ("items/3/uri": item 3, its `uri`; "images/4/crop/x": picture
- * 4, its `crop`), or undefined when it names a field of the card itself (apps/api src/domains/profile/save-content.ts
- * `CONTENT_FIELD`).
- */
+/** The item a refusal's `field` names inside the content ("items/3/uri", "images/4/crop/x"), or undefined when it names a field of the card itself. */
 export function itemField(field: string | undefined): { index: number; key: string | undefined } | undefined {
   const found =
     field === undefined ? null : /^(?:items|buttons|images)\/([0-9]{1,3})(?:\/([a-z]+)(?:\/[a-z]+)?)?$/i.exec(field);
@@ -238,10 +226,6 @@ export function isWebAddress(uri: string): boolean {
   return protocol === "http:" || protocol === "https:";
 }
 
-/**
- * Whether `address` is one plain email address: one @, a dot in the domain, no white space and none of mailto's
- * separators (RFC 6068 §2), so a mailto link made of it cannot add a recipient, a header or a body. The API refuses
- * any other (apps/api src/domains/profile/save-content.ts PLAIN_ADDRESS), and a reader draws no link for one.
- */
+/** Whether `address` is one plain email address: no white space or mailto separators (RFC 6068 §2), so a mailto link cannot add a recipient, header or body. */
 export const isPlainAddress = (address: string): boolean =>
   /^[^\s@?#&%,;:/\\<>"]+@[^\s@?#&%,;:/\\<>"]+\.[^\s@?#&%,;:/\\<>".]+$/.test(address);

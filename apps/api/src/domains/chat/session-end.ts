@@ -1,7 +1,6 @@
-// Log out of unset.sh ends that browser's chat devices (private chat design, goals). Every ended unset.sh session is
-// queued in the same transaction that deletes it (migration chat_session_end); the API then asks the door to end the
-// chat devices signed in under its reference, at once and again from the hourly session sweep, and forgets the session
-// only once the door answers. The door being down never fails the sign-out; the row waits for the next try.
+// Log out of unset.sh ends that browser's chat devices. Each ended session is queued in the transaction that deletes it
+// (migration chat_session_end); the API asks the door to end its chat devices at once and from the hourly sweep, and
+// forgets the session once the door answers. A door outage never fails the sign-out.
 import { sessionRef, TICKET_AUDIENCE } from "./ticket.ts";
 
 /** The signed body of `end_sessions`: the envelope's aud, jti and exp, the command and the session reference. */
@@ -68,8 +67,7 @@ type Ending = {
 };
 
 /**
- * Sign-out and Devices' sign-out with the door told at once. The database queued the session as it went; the try
- * here never changes the outcome, and a failed one is the sweep's.
+ * Sign-out and Devices' sign-out with the door told at once; a failed try never changes the outcome and is the sweep's.
  */
 export function endingChatDevices(
   sessions: Ending,

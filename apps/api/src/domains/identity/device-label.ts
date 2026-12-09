@@ -1,8 +1,6 @@
-// A short name for a signed-in browser, such as "Firefox on Linux", from the User-Agent it sent at sign-in. Only for
-// the member to tell their browsers apart: a User-Agent is the browser's own claim, so nothing is decided by it.
-// The tokens are the ones each browser documents for its User-Agent (MDN "User-Agent" header, "Browser name and
-// version" and "Platform", https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/User-Agent). Order
-// matters: Edge and Opera also say Chrome, Chrome also says Safari, and Android also says Linux.
+// A short name for a signed-in browser, such as "Firefox on Linux", from its sign-in User-Agent, so the member can tell
+// browsers apart; nothing is decided by it. Tokens follow MDN's "User-Agent" header page. Order matters: Edge and Opera
+// also say Chrome, Chrome also says Safari, and Android also says Linux.
 const BROWSERS: readonly (readonly [RegExp, string])[] = [
   [/\bEdg(e|A|iOS)?\//, "Edge"],
   [/\b(OPR|Opera)\//, "Opera"],

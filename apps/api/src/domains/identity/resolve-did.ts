@@ -1,7 +1,5 @@
-// DID → DID document (13). The outcome keeps "does not exist" (not_found) apart from
-// "could not tell right now" (unavailable), so an outage is never read as a missing account. Only successes are
-// cached, and a fresh read replaces the cached entry unless a later-started lookup already wrote. Callers asking about
-// the same DID at once share one lookup (in-flight.ts).
+// DID to DID document. `not_found` is kept apart from `unavailable`, so an outage is never read as a missing account.
+// Only successes are cached; callers asking about one DID at once share a lookup (in-flight.ts).
 
 import type { HttpOutcome, IdentityNetwork } from "./contract.ts";
 import { parseDidDoc, type ResolvedDid } from "./did-doc.ts";
@@ -33,9 +31,8 @@ export type DidResolverOptions = {
 };
 
 /**
- * `cached` may answer from the cache or join a lookup already running; `fresh` always starts its own lookup (and
- * refreshes the cache). Phase 2 has no PLC replica, so both read PLC_URL; a later replica may serve `cached` reads
- * only. A caller whose `signal` aborts stops waiting with `unavailable`; the lookup carries on for anyone else.
+ * `cached` may answer from the cache or join a running lookup; `fresh` always starts its own and refreshes the cache. A
+ * caller whose `signal` aborts stops waiting with `unavailable`; the lookup carries on for others.
  */
 export type Consistency = { readonly consistency: "fresh" | "cached"; readonly signal?: AbortSignal };
 
@@ -69,7 +66,7 @@ function documentOf(outcome: HttpOutcome, did: Did): ResolvedDid {
 
 export function createDidResolver(options: DidResolverOptions) {
   const now = options.now ?? Date.now;
-  // A Map keeps insertion order: re-inserting on use makes the first key the least recently used.
+  // A Map keeps insertion order, so re-inserting on use makes the first key the least recently used.
   const cache = new Map<Did, { resolved: ResolvedDid; at: number }>();
 
   const remember = (resolved: ResolvedDid): void => {

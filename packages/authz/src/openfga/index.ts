@@ -1,4 +1,4 @@
-// The only folder that imports OpenFGA's SDK (@openfga/sdk 0.9.8, github.com/openfga/js-sdk). It turns the
+// The only folder that imports OpenFGA's SDK. It turns the
 // Authorizer port into Check calls and Facts into tuples. Model: ../../model/fga.mod, tested by tests.fga.yaml.
 import {
   ClientWriteRequestOnDuplicateWrites,
@@ -43,8 +43,7 @@ export const openFgaClient = (s: OpenFgaSettings): OpenFgaClient =>
     credentials: { method: CredentialsMethod.ApiToken, config: { token: s.key } },
     // The SDK retries by default for about two seconds; a check either answers now or is `unavailable`.
     retryParams: { maxRetry: 0 },
-    // Spread into every axios request (@openfga/sdk 0.9.8 dist/api.js `RequestBuilder(request, {
-    // ...configuration.baseOptions, ...options })`), so a server that accepts and never answers fails the call.
+    // Spread into every axios request, so a server that accepts and never answers fails the call.
     baseOptions: { timeout: s.timeoutMs },
   });
 
@@ -155,7 +154,7 @@ const retractions = (fact: Fact): Tuple[] => {
   }
 };
 
-// Both calls are one Write request (the SDK's default transaction mode, @openfga/sdk 0.9.8 dist/client.js `write`), so
+// Both calls are one Write request (the SDK's default transaction mode), so
 // a level is swapped for another at once or not at all. Writing what exists and deleting what is gone are no-ops.
 export const openFgaFactWriter = (client: OpenFgaClient): FactWriter => ({
   async record(fact) {

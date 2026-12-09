@@ -46,7 +46,7 @@ export function guardedFetch(guard: NetGuard, policy: Policy, defaults: FetchDef
   };
 }
 
-/** The one call that sends a member's picture or key copy to their PDS (https://atproto.com/specs/xrpc). */
+/** The one call that sends a member's picture or key copy to their PDS. */
 const BLOB_UPLOAD_PATH = "/xrpc/com.atproto.repo.uploadBlob";
 /** The one call that reads a file back from a member's space (a private picture, their key copy). */
 const SPACE_BLOB_PATH = "/xrpc/com.atproto.space.getBlob";

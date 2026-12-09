@@ -1,19 +1,10 @@
 <!--
-  Search, in two forms that share one palette. `bar` is the top bar's own field: clicking it lets the member type
-  there, and the matches open in a list under it. `dialog` is the palette Ctrl+K / Cmd+K and the phone's search button
-  open. The palette uses Bits UI 2.20.6's default filtering, ranking and keyboard selection
-  (https://bits-ui.com/docs/components/command). Item values are the displayed labels; keywords add aliases.
-  Viewport lets Command sort the groups and keeps the input's active-descendant linked to its selected item
-  (bits-ui dist/bits/command/command.svelte.js, CommandRootState and CommandInputState).
-
-  Brand's pinned wrappers provide the styling. Groups are composed as brand's command-group.svelte because its
-  wrapper does not type-check under web's exactOptionalPropertyTypes. Every entry opens a page, posts a real
-  form to its route, which checks its own policy, or runs an action the open page offers (commands.ts
-  `offerPageAction`). For a member, a search with no prefix also offers people and the web. "Find people named …" opens
-  /explore, and once typing pauses (commands.ts PEOPLE_MIN_CHARS, PEOPLE_PAUSE_MS) the first people are fetched from
-  /search/people, Unset's own index, and listed as links to their pages. "Search the web for …" opens /search: typed
-  words leave for the web only when the member picks it. A live answer never navigates: a gate's redirect (session
-  ended, email not confirmed) or refusal shows as a line in the palette. Searching posts is not built yet.
+  Search, in two forms that share one palette: `bar` is the top bar's field, whose matches open under it; `dialog` is the
+  palette Ctrl+K / Cmd+K and the phone's search button open. Bits UI's Command supplies filtering, ranking and keyboard
+  selection; item values are the displayed labels. Every entry opens a page, posts a form to its route, or runs an action
+  the open page offers (commands.ts `offerPageAction`). For a member, "Find people named …" opens /explore, and after a
+  pause people come from /search/people; "Search the web for …" sends words out only when picked. A live answer never
+  navigates: a redirect or refusal shows as a line in the palette.
 -->
 <script lang="ts">
   import { hasName, profileName } from "#lib/profile/path.ts";
@@ -143,20 +134,14 @@
     if (form instanceof HTMLFormElement) form.requestSubmit();
   }
 
-  /**
-   * The page's action that waits for the palette to close, so a dialog it opens is not left to the palette's focus.
-   * Opening the palette forgets it, so a close that never reached `afterClose` cannot run it on a later close.
-   */
+  /** The page's action that waits for the palette to close, so a dialog it opens is not left to the palette's focus. Opening the palette forgets it. */
   let pending: PageAction | null = null;
   function runOnPage(command: PageAction): void {
     pending = command;
     close();
     if (variant === "bar") afterClose();
   }
-  /**
-   * Once the palette has closed and Bits UI has given focus back to where it was (bits-ui 2.20.6 focus-scope
-   * `#handleCloseAutoFocus`, which runs after this handler), the waiting page action runs.
-   */
+  /** Once the palette has closed and Bits UI has returned focus, the waiting page action runs. */
   function afterClose(): void {
     const command = pending;
     pending = null;
@@ -164,12 +149,9 @@
   }
 
   /**
-   * A theme is posted with SvelteKit's `enhance` (https://svelte.dev/docs/kit/form-actions#Progressive-enhancement),
-   * so the member stays on their page: on success the result is not handed to `update`, which in kit 3.2 navigates to
-   * the page the action belongs to (src/runtime/app/forms/client.js `fallback_callback`). The page was drawn in the
-   * old theme by the server, so the saved theme is put on in place, as the gate draws it (hooks.server.ts `themed`),
-   * and the page's data is loaded again in case it shows the theme. A refusal or error goes to the action's page, as
-   * a plain form post would.
+   * A theme is posted with `enhance` so the member stays on their page: on success the result is not handed to `update`,
+   * which would navigate to the action's page. The saved theme is put on in place, as the gate draws it (hooks.server.ts
+   * `themed`), and the page's data is loaded again. A refusal or error goes to the action's page, as a plain post would.
    */
   const submitted: SubmitFunction = ({ formData }) => {
     const theme = formData.get("theme");

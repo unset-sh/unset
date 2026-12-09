@@ -1,8 +1,7 @@
 <!--
-  "Confirm it's you" as plain forms, for a browser without script: the confirm dialog's codes (an authenticator app, an
-  email, a backup code) posted to the page's own confirmCodeSend and codeCheck actions (lib/server/passkey-check.ts),
-  each answer a page load. A passkey needs script, so it is only named. `answer` is the page's `form` after one of those
-  actions, or after the action that asked for the confirmation (`stepUp`); the page shows this only then.
+  "Confirm it's you" as plain forms, for a browser without script: codes posted to the page's confirmCodeSend and
+  codeCheck actions (lib/server/passkey-check.ts). A passkey needs script, so it is only named. `answer` is the page's
+  `form` after one of those actions or the one that asked (`stepUp`).
 -->
 <script lang="ts">
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";

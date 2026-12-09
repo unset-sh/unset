@@ -1,14 +1,9 @@
 // The generated avatar `ascii-framed-v1`: a mirrored field of ASCII symbols drawn from a member's DID, shown wherever
-// the member has no picture.
-// The seed, the generator and the order of its draws are the spec: the same DID gives the same avatar on every page,
-// device and server, and ascii-framed.test.ts pins fixed DIDs so a change cannot slip through. A future v2 gets its own
-// version prefix and never changes a v1 avatar. Colours are brand's (the `data-generated-avatar` recipe); this module
-// only says which glyph goes where and which of the five inks it uses.
-//
-// One build per DID; the shape is a drawing choice: a person's avatar is a circle, a community's a square, and the
-// symbols, ink and accents are the same in both. 16 symbols rather than 8, so fewer avatars look alike; and the small
-// field (below 24px) is the centre of the full one rather than a separate draw, so a mention matches the profile
-// it names.
+// the member has no picture. The seed, the generator and the order of its draws are the spec: the same DID gives the
+// same avatar everywhere, and ascii-framed.test.ts pins fixed DIDs. Colours are brand's (the `data-generated-avatar`
+// recipe); this module only says which glyph goes where and which of the five inks it uses. One build per DID: a
+// person's avatar is a circle and a community's a square, with the same symbols in both, and the small field is the
+// centre of the full one so a mention matches the profile it names.
 import { sha256 } from "@noble/hashes/sha2.js";
 
 const VERSION = "ascii-framed-v1";

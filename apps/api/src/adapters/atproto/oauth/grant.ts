@@ -58,9 +58,9 @@ export type FinishResult =
   | { readonly ok: true; readonly did: Did }
   /**
    * A callback that is not this browser's, not for the account it typed, or whose grant misses a required scope.
-   * The server's grant for `stray` is kept, since the library put it in place of that account's token set, which
-   * its other sessions ride on; the caller ends it with `endIfLast` once the sign-in's scope is over, and only
-   * when no other session remains. A missing scope is a failed attempt, not evidence those sessions are compromised.
+   * The server's grant for `stray` is kept, since the library put it in place of that account's token set, which its
+   * other sessions ride on; the caller ends it with `endIfLast`. A missing scope is a failed attempt, not evidence
+   * those sessions are compromised.
    */
   | {
       readonly ok: false;
@@ -131,7 +131,7 @@ export function createGrant(options: GrantOptions): Grant {
   const { client, log } = options;
   async function end(did: Did, deadline: AbortSignal): Promise<void> {
     try {
-      // oauth-client 0.9.8 `revoke` (dist/oauth-client.js): calls the revocation endpoint, then deletes the set.
+      // The library's `revoke` calls the revocation endpoint, then deletes the set.
       await withRevokeTimeout(client.revoke(did), deadline);
     } catch (cause) {
       log.warn("oauth.revoke_failed", { kind: className(cause) });
@@ -161,7 +161,7 @@ export function createGrant(options: GrantOptions): Grant {
     async finish(query, nonce) {
       const result = await completeAuthorization(client, query, log);
       if (!result.ok) {
-        // A refusal the server explains (consent denied, a page needed) is a failed sign-in here: no retry path yet.
+        // A refusal the server explains (consent denied, a page needed) is a failed sign-in.
         return result.reason === "interaction_required"
           ? { ok: false, reason: "failed" }
           : { ok: false, reason: result.reason };

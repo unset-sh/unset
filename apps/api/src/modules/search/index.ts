@@ -1,7 +1,5 @@
-// Web search and people search for a signed-in member. A session is all either needs: web search reads nothing of
-// anyone's, and people search shows only profile basics, which are public on the network (domains/profile/people.ts),
-// so there is no resource to ask the authorizer about. A query is never logged; web search's leaves the stack only
-// through the provider, and people search's never leaves it.
+// Web search and people search for a signed-in member. A session is all either needs; no resource is asked of the
+// authorizer. A query is never logged.
 import { Elysia } from "elysia";
 import { authz, type AuthzDeps } from "../../server/authz.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";

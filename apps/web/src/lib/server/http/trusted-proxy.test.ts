@@ -112,8 +112,7 @@ describe("header mode", () => {
   });
 
   test("mapped_forms_match_like_v4", () => {
-    // DO-3: Node 26.10's BlockList matches mapped forms against IPv4 rules itself ("IPv6 notation for IPv4 addresses
-    // works", https://nodejs.org/docs/v26.10.0/api/net.html#blocklistcheckaddress-type); unmapV4 keeps that independent.
+    // Node's BlockList matches mapped forms against IPv4 rules itself; unmapV4 keeps that independent.
     const list = new BlockList();
     list.addSubnet("10.0.0.0", 8, "ipv4");
     expect(list.check("::ffff:10.0.0.2", "ipv6")).toBe(true);

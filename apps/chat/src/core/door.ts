@@ -201,7 +201,7 @@ export async function dockState(fetchFn: Fetch): Promise<string | null> {
 export type ClaimOutcome = "claimed" | "elsewhere" | "unavailable";
 
 /**
- * POST /setup/claim: this browser alone runs the account's recovery-key setup (old ADR 0100), for two minutes the
+ * POST /setup/claim: this browser alone runs the account's recovery-key setup, for two minutes the
  * page renews; `takeOver` ("Set up here instead") takes it from another browser.
  */
 export async function claimSetup(fetchFn: Fetch, deviceId: string, takeOver = false): Promise<ClaimOutcome> {

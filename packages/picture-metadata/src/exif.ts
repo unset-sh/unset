@@ -1,7 +1,5 @@
-// The one Exif field a stripped picture keeps: Orientation (TIFF tag 0x0112), which says how to turn the stored pixels
-// upright. Read from TIFF-structured Exif (JPEG APP1, PNG eXIf, WebP EXIF; "Exif\0\0" before it is skipped) and written
-// back as a TIFF block holding that tag alone. TIFF 6.0 section 2 and Exif (CIPA DC-008) 4.6.2 give the layout: a
-// byte-order mark ("II" little-endian, "MM" big-endian), 42, the offset of IFD0, then IFD0's 12-byte entries.
+// The one Exif field a stripped picture keeps: Orientation (TIFF tag 0x0112), read from TIFF-structured Exif and
+// written back as a TIFF block holding that tag alone. See docs/formats.md.
 import { concat, Malformed, startsWith, u16, u32 } from "./bytes.ts";
 
 const ORIENTATION_TAG = 0x0112;

@@ -1,10 +1,7 @@
 <!--
-  A picture as brand's picture tile (data-picture: the sunken surface and the photo icon). With `src` (a library image's
-  address, library-image.ts drawingOf) its drawing goes after the icon as an <img> named by the description, which
-  brand lays over the tile; until it loads the tile shows through. Without one, or once the drawing fails (a 404 or
-  503 from the image route), there is no <img> and the tile itself is the image, named by its description, so a screen
-  reader hears what the picture shows either way. With `crop`, only that window of it is drawn (cropped-image.svelte).
-  Other attributes (data-article-cover) pass on.
+  A picture as brand's picture tile (data-picture). With `src` (library-image.ts drawingOf) its drawing goes after the
+  icon as an <img> named by the description; without one, or once the drawing fails, the tile itself is the image, named by
+  its description. With `crop`, only that window is drawn (cropped-image.svelte). Other attributes pass on.
 -->
 <script lang="ts">
   import { Icon } from "@unset-sh/ui/components/icon/index.js";

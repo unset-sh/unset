@@ -1,9 +1,7 @@
 <!--
-  The notifications page. A row is a link to its detail, and each filter is a link, so both work with no script.
-  On a wide screen the list sits beside the detail. On a phone the detail replaces the list until Back, which keeps
-  the filter. Pending follow and friend requests are rows too, answered in their detail; reading one answers nothing.
-  Unread is what was new when this visit opened the page: opening the page marks the list seen, so the Unread link
-  carries when the oldest of those was sent (`u`), and a reload or a dismissal keeps listing them.
+  The notifications page. Rows and filters are links, so both work with no script. Pending follow and friend requests
+  are rows too, answered in their detail. Unread is what was new when this visit opened the page; its link carries
+  when the oldest was sent (`u`), so a reload or a dismissal keeps listing them.
 -->
 <script lang="ts">
   import OfficialBadge from "#lib/components/profile/official-badge.svelte";
@@ -199,14 +197,23 @@
         >Show all notifications</Button
       >
     </section>
+  {:else if filter === "requests" && data.requests === null}
+    <p class="text-sm text-muted-foreground">Follow and friend requests could not be loaded right now. Try again.</p>
   {:else if filter === "requests"}
-    <p class="text-sm text-muted-foreground">
-      {data.requests === null
-        ? "Follow and friend requests could not be loaded right now. Try again."
-        : "No pending requests."}
-    </p>
+    <section class="max-w-md rounded-lg border p-5">
+      <h2 class="text-lg font-medium">No pending requests</h2>
+      <p class="mt-2 text-sm text-muted-foreground">
+        When someone asks to follow you or to be friends, you answer them here.
+      </p>
+    </section>
   {:else}
-    <p class="text-sm text-muted-foreground">No notifications.</p>
+    <section class="max-w-md rounded-lg border p-5">
+      <h2 class="text-lg font-medium">No notifications yet</h2>
+      <p class="mt-2 text-sm text-muted-foreground">
+        Friend requests, answers to yours and account alerts show up here.
+      </p>
+      <Button href={resolve("/(app)/explore")} variant="outline" size="sm" class="mt-4">Find people</Button>
+    </section>
   {/if}
 {:else}
   <div class="grid grid-cols-[minmax(0,1fr)] items-start gap-6 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">

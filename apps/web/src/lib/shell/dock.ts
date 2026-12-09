@@ -1,14 +1,7 @@
-// The shell's half of the chat box (the box's half is apps/chat src/core/dock.ts). The chat icon and a profile's
-// Message link open the chat page from unset.cc in a frame here (`CHAT_ORIGIN/?dock`); without script they stay plain
-// links to the chat page. The shell takes a message only from that frame's window and only from
-// CHAT_ORIGIN, and posts only to CHAT_ORIGIN (HTML "Cross-document messaging": check origin and source). The ticket
-// never passes through here: on `sign_in` the shell only points the frame at web's GET /chat/sign-in.
-//
-//   box -> shell  unset.dock.sign_in { state, stepUp? } | layout { menu, window } | count { unread } | close
-//                 | logged_out { done } | setup (the box's "Continue setup": the shell opens the setup tab, since only
-//                 it knows the path to come back to; posted inside the member's click, so the popup is allowed)
-//                 | blocked (the member blocked someone in the box: the shell reloads its data)
-//   shell -> box  unset.dock.open { did } | menu { open } | shown { shown } | theme { theme } | log_out
+// The shell's half of the chat box (the box's half is apps/chat src/core/dock.ts). The chat icon and a profile's Message
+// link open the chat page from unset.cc in a frame (`CHAT_ORIGIN/?dock`); without script they are plain links. The shell
+// takes a message only from that frame's window and CHAT_ORIGIN, and posts only to CHAT_ORIGIN. The sign-in ticket never
+// passes through here. The messages are listed in apps/web/docs/site/running.md.
 
 export const DOCK = "unset.dock.";
 const STATE = /^[A-Za-z0-9_-]{43}$/;
@@ -63,10 +56,7 @@ export type Ask = { readonly did: string } | { readonly menu: boolean };
 const askMessage = (ask: Ask) =>
   "did" in ask ? { type: `${DOCK}open`, did: ask.did } : { type: `${DOCK}menu`, open: ask.menu };
 
-/**
- * The shell's last ask, kept until the box reports ready (a `count` with a number): until then, a sign-in hop reloads
- * the box's page, which drops what it was told, so each new chat page load is told again.
- */
+/** The shell's last ask, kept until the box reports ready (a `count` with a number): a sign-in hop reloads the box's page, so each new load is told again. */
 export function pendingAsk() {
   let asked: Ask | null = null;
   let ready = false;
@@ -86,17 +76,11 @@ export function pendingAsk() {
   };
 }
 
-/**
- * Where the frame goes to sign the box in: web's hop, which comes back to `CHAT_ORIGIN/?dock#ticket=…`. `stepUp`: the
- * member chose their recovery key over their chat passkey, so the hop asks for the unset.sh passkey step-up.
- */
+/** Where the frame goes to sign the box in: web's hop, which returns to `CHAT_ORIGIN/?dock#ticket=…`. `stepUp` asks for the unset.sh passkey step-up. */
 export const dockSignIn = (state: string, stepUp = false): string =>
   `/chat/sign-in?${new URLSearchParams({ state, dock: "", ...(stepUp ? { "step-up": "" } : {}) })}`;
 
-/**
- * The frame's `allow`: WebAuthn for the chat origin, which asks for and adds its own unset.cc passkeys, and for web's
- * own /chat/confirm, which asks for the unset.sh passkey inside the frame. In `allow`, `'self'` is the shell's origin.
- */
+/** The frame's `allow`: WebAuthn for the chat origin and for web's own /chat/confirm; `'self'` is the shell's origin. */
 export const dockAllow = (chatOrigin: string): string =>
   `publickey-credentials-get 'self' ${chatOrigin}; publickey-credentials-create ${chatOrigin}`;
 
@@ -121,11 +105,7 @@ export function dmTarget(href: string, chatOrigin: string): string | null {
   return DID.test(did) ? did : null;
 }
 
-/**
- * A profile's Message link, or null: only for a signed-in member, with chat on, on a profile that is not their own,
- * whatever its privacy (anyone can be sent a request, Alex 2026-12-03). A request to a member who blocked them stays
- * pending, never shown to that member.
- */
+/** A profile's Message link, or null: only for a signed-in member, with chat on, on a profile that is not their own, whatever its privacy. A request to a member who blocked them stays pending. */
 export function messageHref(page: {
   readonly chat: string | null;
   readonly viewer: string | null;

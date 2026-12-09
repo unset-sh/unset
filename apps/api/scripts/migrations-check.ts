@@ -1,6 +1,6 @@
 // `bun run db:check`: fails when the Drizzle schemas (drizzle.config.ts `schema`) have changed without the migration
 // Drizzle Kit would write for them, so a schema change cannot land without its migration. It runs Drizzle Kit's own
-// `generate --output json` (drizzle-kit 1.0.0-rc.6) against a copy of the migrations folder; the committed folder
+// `generate --output json` against a copy of the migrations folder; the committed folder
 // is never written. Only the documented no_changes result with an unchanged copy is a pass.
 import { createHash } from "node:crypto";
 import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";

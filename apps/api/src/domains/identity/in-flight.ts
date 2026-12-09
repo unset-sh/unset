@@ -1,9 +1,9 @@
-// Shares one in-flight lookup between callers asking about the same DID; the resolver and the handle verifier each
-// keep one. The flight runs on its own: the network's timeout bounds it, and no caller's abort cancels it for the others.
+// Shares one in-flight lookup between callers asking about the same DID. The flight runs on its own, bounded by the
+// network timeout; no caller's abort cancels it for the others.
 
 /**
- * Asked by a running task just before it writes its cache: true when no lookup for the DID that started later has
- * written, and no drop came since this one started. A true answer records the write, so call it only to write.
+ * Asked by a running task just before it writes its cache: true when no later-started lookup has written and no drop
+ * came since. A true answer records the write.
  */
 export type MayWrite = () => boolean;
 
@@ -18,9 +18,9 @@ function run<T>(task: (mayWrite: MayWrite) => Promise<T>, mayWrite: MayWrite): P
 
 export function createInFlight<K, T>(max: number) {
   const flights = new Map<K, Promise<T>>();
-  // Cache writes are ordered by when each lookup started, not by which one holds the map entry: an older lookup's
-  // success still lands when a newer one fails. Per DID, only while any lookup for it runs:
-  // how many run, the start number of the latest-started lookup that wrote, and the start number at the last drop.
+  // Cache writes are ordered by when each lookup started, so an older lookup's success still lands when a newer one
+  // fails. Per DID while any lookup runs: how many run, the latest-started writer, and the start number at the last
+  // drop.
   const order = new Map<K, { running: number; written: number; dropped: number }>();
   let started = 0;
 
@@ -41,8 +41,8 @@ export function createInFlight<K, T>(max: number) {
 
   return {
     /**
-     * Joins the DID's flight, or starts `task` as a new one. A `fresh` call never joins: it must read after now, so it
-     * starts its own flight, which later callers join. When the map is full, a new DID runs `task` alone, as before.
+     * Joins the DID's flight, or starts `task` as a new one. A `fresh` call never joins; it starts a flight later
+     * callers join. A full map runs `task` alone.
      */
     share(key: K, fresh: boolean, task: (mayWrite: MayWrite) => Promise<T>): Promise<T> {
       const joined = fresh ? undefined : flights.get(key);
@@ -60,7 +60,7 @@ export function createInFlight<K, T>(max: number) {
         if (flights.get(key) === flight) flights.delete(key);
       });
       flight.catch(() => {
-        // Each caller handles the outcome it awaits; this keeps a flight whose callers all detached from becoming an
+        // Each caller handles the outcome it awaits; this stops a flight whose callers all detached from becoming an
         // unhandled rejection.
       });
       if (flights.has(key) || flights.size < max) flights.set(key, flight);

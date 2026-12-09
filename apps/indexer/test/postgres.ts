@@ -1,7 +1,5 @@
-// A disposable database for the indexer's store tests, on the Postgres PGHOST/PGPORT/PGUSER/PGPASSWORD name (the root
-// compose's, or CI's `postgres-image`); none set fails the tests rather than skipping them. The schema is the API's
-// migrations, applied in order as `migrator` from their SQL files, as apps/chat-door/test/postgres.ts does. Each run
-// gives `indexer` and `backend` passwords only it knows.
+// A disposable database for the indexer's store tests, on the PGHOST/PGPORT/PGUSER/PGPASSWORD Postgres; none set fails
+// the tests. The schema is the API's migrations applied in order, as apps/chat-door/test/postgres.ts does.
 import { randomBytes } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";

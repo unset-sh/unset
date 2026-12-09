@@ -56,7 +56,7 @@ describe("setup steps", () => {
     expect(reminder(steps({ ...done, passkey: false, chatSetup: "ready" }))).toBe("passkey");
     expect(reminder(steps({ ...done, passkey: false, chatSetup: "not_started" }))).toBe("messages");
     expect(reminder(steps({ ...done, profile: false, passkey: false }))).toBe("setup");
-    // A skipped passkey never holds the member in setup; Messages does until the key is saved (D001).
+    // A skipped passkey never holds the member in setup; Messages does until the key is saved.
     expect(requiredLeft(steps({ ...done, passkey: false, chatSetup: "ready" }))).toBe(false);
     expect(requiredLeft(steps({ ...done, chatSetup: "not_started" }))).toBe(true);
     expect(requiredLeft(steps({ ...done, chatSetup: "needs_attention" }))).toBe(true);

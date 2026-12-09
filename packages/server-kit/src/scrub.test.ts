@@ -44,9 +44,8 @@ describe("logger", () => {
     ["after a word character", `user_did%3Aplc%3A${ID}`, "user_[redacted]"],
     ["percent-encoded did:web", "did%3Aweb%3Aexample.com", "[redacted]"],
   ])("logger_scrubs_encoded_dids %s", (_kind, value, scrubbed) => {
-    // A client may send a DID's colons percent-encoded, in either hex case (RFC 3986 2.1), or encoded twice. A method
-    // may hold digits, or be only digits (W3C did-core method-char). `alice` and `3:alice` are obvious placeholders
-    // that fail Veres One and did:3 syntax, and `aaaa::1` fails did:plc syntax, so none can name anyone (SE-7a).
+    // A client may send a DID's colons percent-encoded, in either hex case, or encoded twice. A method may hold
+    // digits, or be only digits. `alice`, `3:alice` and `aaaa::1` are placeholders that fail real DID syntax.
     expect(scrub(value)).toBe(scrubbed);
   });
 
@@ -62,7 +61,7 @@ describe("logger", () => {
 
   test("logger_redacts_did_inside_a_word", () => {
     // The pattern has no word boundary, so it also matches after `%22` or `_`; a word ending in "did" followed by
-    // two colon parts is redacted too, the cost architecture accepted for failing closed (07:11Z).
+    // two colon parts is redacted too, which fails closed.
     expect(scrub("candid:camera:roll")).toBe("can[redacted]");
   });
 

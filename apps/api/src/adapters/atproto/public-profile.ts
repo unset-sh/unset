@@ -1,8 +1,7 @@
 // A public profile: the installed AT Protocol resolvers, then each record from the AppView's index, or from the
-// member's PDS (com.atproto.repo.getRecord) when the index has not got it. The index goes first by Alex's choice
-// (2026-12-03): a page's level or card changed moments ago can show as it was until the indexer catches up, which is
-// accepted over a PDS read on every visit. Their fetch and DNS options are this app's
-// egress guard. No second handle scanner or TXT policy: the libraries' own results stand.
+// member's PDS (com.atproto.repo.getRecord) when the index has not got it. The index goes first: a page's level or card
+// changed moments ago can show as it was until the indexer catches up, which is accepted over a PDS read on every
+// visit. Their fetch and DNS options are this app's egress guard; the libraries' own handle and TXT results stand.
 import { createDidResolver } from "@atproto-labs/did-resolver";
 import { AtprotoHandleResolver, CachedHandleResolver } from "@atproto-labs/handle-resolver";
 import { AtprotoIdentityResolver, IdentityResolverError } from "@atproto-labs/identity-resolver";

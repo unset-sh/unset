@@ -1,8 +1,6 @@
-// The plugin worker's loop (entry: src/plugin-worker.ts), a process apart from the API, as the graph worker is. Each
-// minute it raises the hourly event for every installation that granted it and whose place in the hour has come; the
-// queue keeps one per installation and hour, however many workers raise it. Between those it takes events off the
-// queue and runs each plugin for its member. A run the runner could not start is tried again later, up to
-// MAX_DELIVERIES times; a plugin's own failure is not retried. Logs carry counts and reasons, never members or plugins.
+// The plugin worker's loop (entry: src/plugin-worker.ts), a process apart from the API. Each minute it raises the
+// hourly event for installations that are due, then takes events off the queue and runs each plugin for its member.
+// A run the runner could not start is retried up to MAX_DELIVERIES times.
 import type { RunOutcome } from "@unset-sh/plugin-sdk";
 import type { Did } from "../domains/identity/index.ts";
 import { type EventQueue, hourlyDue, type Taken } from "../domains/plugins/events.ts";

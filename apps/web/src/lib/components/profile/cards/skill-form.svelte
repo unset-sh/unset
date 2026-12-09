@@ -1,8 +1,6 @@
 <!--
-  The form a skill opens in the editor (item-popover.svelte): the skill's words. The field starts as the skill holds
-  them, and Done hands back the skill (trimmed), or says what is wrong under the field and puts focus on it (content.ts
-  skillError); Cancel and Escape leave the skill as it was. The last save's refusal shows under the field while it
-  holds the value that was refused, unless the member's own check says something else.
+  The form a skill opens in the editor (item-popover.svelte): the skill's words. Done hands back the skill, trimmed
+  (content.ts skillError), or shows what is wrong; Cancel and Escape leave it as it was.
 -->
 <script lang="ts">
   import IconButton from "#lib/components/icon-button.svelte";

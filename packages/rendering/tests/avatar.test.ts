@@ -146,7 +146,7 @@ test("a glyph turns about its centre: a dash turned 90 degrees stands upright wh
 });
 
 test("a glyph sits where web's text-anchor middle and dy .35em put it", async () => {
-  // Measured against Chrome drawing web's SVG at 512px with the same font (2026-12-01): the whole avatar lines up
+  // Measured against Chrome drawing web's SVG at 512px with the same font: the whole avatar lines up
   // within half a pixel. There a "+" of size 20 centred on (25, 75) inks from 103 to 152 across and 362 to 410 down,
   // its centre 2.5px below the point, because .35em is not quite the middle of the font's ascent and descent.
   const glyph = { x: 25, y: 75, ch: "+", part: "ink", size: 20 } as const;

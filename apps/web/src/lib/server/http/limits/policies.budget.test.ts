@@ -1,12 +1,6 @@
-// Normal use fits inside the web process's own limits. The real limiter (shared/http createRateLimiter) runs this file's table on a fake
-// clock, called as hooks.server.ts calls it: every request once by address under its route's policy (a POST under the
-// route's writeLimit when it has one), and a signed-in request to a page that needs a session once more by the
-// member's DID. Each policy gets the use a person really makes, which must pass, and a flood, which must not. No test
-// changes a limit; a realistic use refused here would be written as `test.fails` and reported.
-//
-// Staging and production run in socket mode (TRUSTED_PROXY_MODE: socket): the
-// edge holds each address to its zones. Here the site-wide and per-member buckets stay, and sign-in adds a per-client
-// bucket keyed by the server-checked login cookie, plus the shared ceiling.
+// Normal use fits inside the web process's own limits. The real limiter runs this table on a fake clock as
+// hooks.server.ts calls it: each policy gets realistic use, which must pass, and a flood, which must not. Staging and
+// production run in socket mode, where the site-wide, per-member and per-client sign-in buckets stay.
 
 import { describe, expect, test } from "vitest";
 import { createClientIpResolver, createRateLimiter, type PolicyName } from "../index.ts";

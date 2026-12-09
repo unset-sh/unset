@@ -1,9 +1,7 @@
-// The passkey unlock end to end, headless: the real door (apps/chat-door createDoor on its Postgres store, signing in on
-// Synapse with the ticket login), the page's core/ (redeem, the passkey sign-in, wrap and unwrap, add and forget) and
-// its matrix/ adapter (openChat on real Rust crypto), against Synapse from the root compose.yaml's `chat` profile. The
-// one stand-in is at the WebAuthn boundary: a software passkey with a PRF (apps/chat-door test/authenticator.ts) in
-// place of navigator.credentials. The API is a stand-in too: it signs tickets with the root compose's local-only key,
-// with gate `door` once the door has said the member has a chat passkey (its gate rules are apps/api's unit tests).
+// The passkey unlock end to end, headless: the real door (apps/chat-door createDoor on Postgres), the page's core/ and
+// matrix/ on real Rust crypto, against Synapse from the root compose.yaml's `chat` profile. Stand-ins: a software passkey
+// with a PRF (apps/chat-door test/authenticator.ts) for navigator.credentials, and an API that signs tickets with the
+// local-only key, with gate `door` once the member has a chat passkey.
 //
 //   setup on B1, which adds passkey 1 -> B2 unlocks with passkey 1 alone -> B3 uses the recovery key instead and adds
 //   passkey 2 -> B4 unlocks with passkey 2 -> a reset on B1 makes a new key: the old passkeys go, passkey 3 is added,

@@ -1,61 +1,7 @@
 """The room policy: every room is an end-to-end encrypted direct message between two people.
 
-An allowlist, failing closed: an exception in a callback rejects the request too. Callbacks are Synapse 1.165.0's
-(docs/modules/third_party_rules_callbacks.md and spam_checker_callbacks.md at element-hq/synapse v1.165.0).
-
-- `on_create_room` sees every /createRoom body, a server admin's included. It takes only
-  `{preset: trusted_private_chat, is_direct: true, invite: [one user]}`. Megolm m.room.encryption comes from
-  homeserver.yaml (`encryption_enabled_by_default_for_room_type: all`), so no initial state is taken.
-- `user_may_create_room` refuses room upgrades, whose synthesised body carries other keys.
-- `user_may_invite` and `user_may_join_room` refuse a third person: anyone with no membership event in the room
-  once two people have one. Leave and ban count, so a room one person left never takes a newcomer.
-- An invite from someone the invitee ignores (`m.ignored_user_list`, which apps/api keeps in step with unset's blocks)
-  is taken like any other, as Synapse takes it alone: Synapse keeps it out of the invitee's sync (handlers/sync.py)
-  and push (visibility.py), so the inviter cannot tell a block from a request nobody answered. So is its intro, which
-  the intro resource then never serves. An invite from a blocker to the person they ignore is refused.
-- A block stops messages both ways: no message or reaction in a room whose two people are joined while either ignores
-  the other. Read from Synapse's `ignored_users` table, which it writes with the account data.
-- `user_may_invite` also throttles message requests from new accounts: an account younger than YOUNG_ACCOUNT_SECONDS
-  sends at most YOUNG_INVITES_PER_DAY invites in any 24 hours. homeserver.yaml's `rc_room_creation` limits everyone
-  else, since a request is a /createRoom, whose invites skip `rc_invites` (handlers/room.py, ratelimit=False). For the
-  person asked, which no Synapse setting reaches, it takes at most PENDING_PER_DAY requests from distinct people in
-  any 24 hours that are still pending, not counting people they ignore, whose requests they never see.
-- `check_event_allowed` sees every event built for a local client, membership included:
-  _local_membership_update calls event_creation_handler.create_event (synapse/handlers/room_member.py:482), which runs
-  this callback (synapse/handlers/message.py:1435), in the 1.165.0 image. It takes an m.room.member event only with
-  keys from MEMBER_KEYS, so no `reason` or other text reaches an invitee before they accept.
-- `check_event_for_spam` runs for every non-member event a local client sends (/send, /state but m.room.member,
-  /redact), inside Synapse's per-room event creation lock, which also covers persisting it (handlers/message.py:1093,
-  max_count 1), so a check that reads the room's events sees every earlier send. shortcut: that lock is per process,
-  so "exactly one" intro holds only while one Synapse process creates events; enforce it in the database (a unique
-  constraint) before adding event-creator workers. It refuses every state event after
-  creation. While the invitee is only invited it takes one intro from the inviter: their first m.room.encrypted, bare
-  Megolm with at most INTRO_CIPHERTEXT characters of ciphertext. Megolm here, intro or not, is unpadded base64 with
-  key fields of exactly one 32-byte key each, and a device id, if any, that is the sending device's own. Every
-  other message and reaction waits until both people have joined. Then it takes only:
-  - m.room.encrypted with exactly Megolm's keys, optionally a reply `{m.in_reply_to: {event_id}}` to a message here,
-    or a reference `{rel_type: m.reference, event_id}` to one: the in-room verification of a partner (spec v1.18
-    "Key verification framework"), whose m.key.verification.* events relate to the request by reference and which
-    the chat page sends Megolm-encrypted (apps/chat matrix/verification.ts), the relation staying in the clear;
-  - m.reaction, exactly an annotation of a message here with one of the eight quick reactions, since a free key
-    would be text in the clear;
-  - a redaction, with no reason, of the sender's own encrypted message or reaction here.
-
-- `on_new_event` skips the request between friends: an invite whose inviter the API vouched for as the invitee's
-  friend in the last FRIEND_GRANT_SECONDS (ticket_login.py `friend`, asked when the inviter looked them up) joins
-  the invitee at once, unless they ignore the inviter, and lists the room in their m.direct, as Synapse's own
-  auto_accept_invites does (synapse/events/auto_accept_invites.py). Every rule above still holds: the invite was
-  taken first, and the join is checked like any other.
-
-`GET /_synapse/client/unset/intro?room_id=` (`register_web_resource`) gives an invitee that intro before they join,
-which Synapse's client API does not: an invited member reads no room event (rest/client/room.py
-check_user_in_room_or_world_readable, visibility.py under `shared`), and since MSC4319 their sync's own invite carries
-no event id to anchor /context on. It answers only the room's invitee, with the joined inviter's intro as Synapse
-stored it (ciphertext), or 404: only their first encrypted event after the current invite, so not one from before a
-decline, and not a later one once the first is redacted. No module callback sees a to-device send (handlers/devicemessage.py), so an Olm intro
-could be neither counted nor capped.
-
-Not covered, by Synapse's design: a server admin skips the invite, join and create checks. No chat account is an admin.
+An allowlist that fails closed: an exception in a callback rejects the request too. Rules and callbacks are in
+docs/modules.md.
 """
 
 import binascii
@@ -88,7 +34,7 @@ KEY_FIELDS = ("session_id", "sender_key")
 CREATE_ROOM_KEYS = frozenset({"preset", "is_direct", "invite"})
 MEMBER = "m.room.member"
 # displayname and avatar_url are the global profile: with allow_per_room_profiles off Synapse drops a client's own and
-# adds the profile's (synapse/handlers/room_member.py:806-812, 850-865). is_direct comes from /createRoom (room.py:1345).
+# adds the profile's. is_direct comes from /createRoom.
 MEMBER_KEYS = frozenset({"membership", "is_direct", "displayname", "avatar_url"})
 DIRECT = "m.direct"
 ENCRYPTION = "m.room.encryption"
@@ -100,7 +46,7 @@ REDACTABLE = frozenset({ENCRYPTED, REACTION})
 INTRO_PATH = "/_synapse/client/unset/intro"
 # Base64 Megolm of 500 UTF-16 units at 3 UTF-8 bytes each, plus the event's JSON, padding, MAC and signature.
 INTRO_CIPHERTEXT = 2400
-# element-web v1.12.35 packages/shared-components/src/core/EmojiPicker/QuickReactions.tsx:22, as code points.
+# The eight quick reactions, as code points.
 QUICK_REACTIONS = frozenset(
     {
         "\U0001f44d",  # thumbs up

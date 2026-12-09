@@ -95,7 +95,7 @@ const ACCOUNT_DELETE = {
   sign_in_again: "account.sign_in_again",
   passkey_required: "security.passkey_required",
   authorization_unavailable: "account.unavailable",
-  // A step of the erasure did not finish; trying again is safe (apps/api domains/account/erasure.ts).
+  // A step of the erasure did not finish; trying again is safe.
   failed: "account.delete_failed",
   records_failed: "account.records_failed",
   // Web sends only the one `records` value the route takes, so it never gets this.

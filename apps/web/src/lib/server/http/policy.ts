@@ -3,10 +3,7 @@
 // page and its rules live together and no shared table needs editing. This file imports nothing that imports it.
 import type { PolicyName } from "./limits/policies.ts";
 
-/**
- * The CSP group of a response (csp.ts). `app` pages run SvelteKit's client under its script policy; a `public` page
- * runs no script (`csr = false`); `static` is never a page.
- */
+/** The CSP group of a response (csp.ts): `app` runs SvelteKit's client, `public` runs no script, `static` is never a page. */
 export type PageGroup = "app" | "public" | "static";
 
 export type RoutePolicy = Readonly<{
@@ -18,43 +15,28 @@ export type RoutePolicy = Readonly<{
   /** The policy a POST counts against instead of `limit`, address and member buckets both (a page whose writes cost
    * more than its reads). */
   writeLimit?: PolicyName;
-  /**
-   * The policy a POST to one of the page's named form actions (`?/name`) counts against, in place of `writeLimit`, so
-   * a page can keep a strict limit for some actions only.
-   */
+  /** The policy a POST to a named form action (`?/name`) counts against, in place of `writeLimit`. */
   actionLimits?: Readonly<Record<string, PolicyName>>;
   /** Largest POST body accepted, in bytes (Content-Length). Absent means the route takes no body. */
   maxBody?: number;
   /** This route's own deadline; otherwise REQUEST_DEADLINE_MS. */
   deadlineMs?: number;
   /**
-   * Whether the route reads the member's session (one call to backend). `required`: a visitor goes to /login, and a
-   * member whose email is not confirmed goes to /setup/email (sign-in/email-gate.ts). `onboarding`: as required,
-   * without the email gate, for the pages that gate sends members to. `optional`: anyone may see the page, and a
-   * member sees it as signed in. Absent: no session is read.
+   * Whether the route reads the member's session. `required`: visitors go to /login and unconfirmed members to
+   * /setup/email. `onboarding`: as required, without the email gate. `optional`: anyone may see it. Absent: no read.
    */
   session?: "required" | "onboarding" | "optional";
   /** A page unset.sh's own chat box frame may show (`frame-ancestors 'self'`); every other page refuses any frame. */
   framable?: true;
-  /**
-   * A plugin's own UI page (routes/(app)/plugins/[name]/frame/[ui]): served under PLUGIN_FRAME_CSP, a sandbox with no
-   * origin and no network, framed by this origin only.
-   */
+  /** A plugin's own UI page: served under PLUGIN_FRAME_CSP, a sandbox with no origin and no network, framed by this origin only. */
   pluginFrame?: true;
-  /**
-   * Seconds a shared cache may keep the page as a visitor sees it: only an HTML 200 for a GET that sent no cookie at
-   * all, so nothing personal (session, theme, accessibility) went into it. Every other answer stays private.
-   */
+  /** Seconds a shared cache may keep an HTML 200 for a GET that sent no cookie at all; every other answer stays private. */
   visitorCacheSeconds?: number;
   /** /health only: no host check and no rate limit, so the container probe always reaches it. */
   probe?: true;
 }>;
 
-/**
- * The policy this request counts against: a POST uses its form action's policy when the route names one, else the
- * route's write policy when it has one, else `limit`. The action is the query's first key starting with `/`, as
- * SvelteKit picks it (kit 3.2.0 src/runtime/server/page/actions.js).
- */
+/** The policy this request counts against: its form action's, else the route's write policy, else `limit`. The action is the query's first key starting with `/`. */
 export function limitFor(method: string, url: URL, policy: RoutePolicy): PolicyName {
   if (method !== "POST") return policy.limit;
   const action = [...url.searchParams.keys()].find((key) => key.startsWith("/"))?.slice(1);

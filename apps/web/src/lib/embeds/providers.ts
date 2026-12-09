@@ -1,7 +1,6 @@
 // The sites whose players an embed card (sh.unset.card.embed) may frame, and the frame each share link becomes. Only
-// these sites are ever framed: the page's frame-src names their player origins alone (`FRAME_SOURCES`), so a link to
-// any other site, or a path on a known site that is not a player, stays a plain link. Each frame is the site's own
-// privacy-minded player where it has one (YouTube's youtube-nocookie.com, Vimeo's `dnt=1`).
+// these are framed (the page's frame-src names their player origins alone); any other link stays a plain link. Each
+// frame is the site's privacy-minded player where it has one (youtube-nocookie.com, Vimeo's `dnt=1`).
 
 /** A frame for one share link: the site's name, as readers show it, and the player address to frame. */
 export type Frame = { readonly site: string; readonly src: string };

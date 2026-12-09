@@ -1,9 +1,7 @@
 <!--
-  "From your pictures": a button that opens a dialog of the member's pictures (GET /me/pictures/library), newest first;
-  choosing one fetches its stored WebP and hands it on as a LibraryFile (lib/image-library/upload.ts), which the
-  editor adds as it adds a chosen file, except that the draft is made from the picture's own record instead of a new
-  upload. The picture keeps its file, so a save reuses the record a store already has of it, and copies a private one
-  into the repo when a public card uses it (apps/api own-documents.ts publishDrafts). It needs the page's script.
+  "From your pictures": a dialog of the member's pictures (GET /me/pictures/library), newest first. Choosing one fetches
+  its stored WebP and hands it on as a LibraryFile (lib/image-library/upload.ts); the draft is made from the picture's own
+  record rather than a new upload. Needs script.
 -->
 <script lang="ts">
   import { resolve } from "$app/paths";

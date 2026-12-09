@@ -25,8 +25,7 @@ export const SEARCH_CATEGORIES = [
 ] as const;
 export type SearchCategory = (typeof SEARCH_CATEGORIES)[number];
 export const MAX_MEDIA_BYTES = 5 * 1024 * 1024;
-// Native ranges in pinned SearXNG 21ec6283b webadapter.parse_time_range include week (checked 2026-12-05).
-// https://github.com/searxng/searxng/blob/21ec6283b/searx/webadapter.py
+// SearXNG's native time ranges include week.
 export const SEARCH_FRESHNESS = ["anytime", "day", "week", "month", "year"] as const;
 export type SearchFreshness = (typeof SEARCH_FRESHNESS)[number];
 export type SafeSearch = 0 | 1 | 2;

@@ -1,13 +1,7 @@
 <!--
-  An article card: what the member saved about a post (its cover, title, description, site and date), linking to it in
-  a new tab outside SvelteKit's router (rel="external"), which it says (NEW_TAB_NOTE). The card is a group named by
-  its label. The page never fetches the post (packages/lex/docs/decisions/0001-card-grid-format.md). Its cover is
-  its picture tile (picture-placeholder.svelte), drawn once it is a library image. Brand's article recipe (data-article) sets the cover beside the words.
-
-  In the editor (`editor`) the title goes nowhere: it is a button (brand's data-editable-item) that opens the card's
-  form (article-form.svelte) from a click, Enter or Space; the card's menu opens it too, and then the form's close
-  gives focus to the card's cell. The cover stays as it is. The title joins the tab order only while the card is
-  selected, after the card's cell. Why the last save refused the card shows under it while the form is closed.
+  An article card: what the member saved about a post (cover, title, description, site, date), linking to it in a new tab
+  (NEW_TAB_NOTE). The page never fetches the post. The cover is a picture tile (picture-placeholder.svelte).
+  In the editor (`editor`) the title is a button that opens article-form.svelte; it joins the tab order only while the card is selected.
 -->
 <script lang="ts">
   import type { CardOf } from "#lib/card-board/cards.ts";

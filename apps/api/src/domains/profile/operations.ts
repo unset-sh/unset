@@ -1,7 +1,5 @@
-// The profile operations the internal API offers the signed-in member: read their profile, edit its display name
-// and description (adding their generated avatar to a record without one), and choose who sees it. The record lives
-// in the member's own repo, reached through the ProfileStore port (./store.ts); the handle is the one identity
-// verified both ways, or none.
+// The profile operations for the signed-in member: read their profile, edit its name and description, and choose who
+// sees it. The record lives in their repo behind the ProfileStore port (./store.ts).
 import type { AuthzFacts } from "../authz/index.ts";
 import type { Did } from "../identity/index.ts";
 import type { DraftPictures } from "./own-documents.ts";
@@ -43,8 +41,8 @@ export type EditRefusal =
   | { readonly reason: "avatar_refused"; readonly code: AvatarCode }
   | { readonly reason: WriteFailure };
 /**
- * Why a chosen picture was refused: its draft expired or is not the member's, its file is over the lexicon's size, or
- * the draft store did not answer.
+ * Why a chosen picture was refused: its draft expired or is not the member's, it is over the lexicon's size, or the
+ * draft store did not answer.
  */
 export type AvatarCode = "image_draft_missing" | "image_too_large" | "drafts_unavailable";
 
@@ -90,13 +88,9 @@ export function createProfiles(options: ProfilesOptions) {
     },
 
     /**
-     * Changes the fields the edit names, removing any left empty after trimming. Every other field is kept. A record
-     * without a generated avatar gains one: its pictures are uploaded first, since an upload is not part of the
-     * compare-and-swap, and the save names them only if the record still has none. When the avatar cannot be drawn
-     * or uploaded, the edit is saved without it and the next edit tries again. A picture uploaded for a save that
-     * then fails is named by no record, and the PDS may delete it (https://atproto.com/specs/blob).
-     * `avatar` names a picture draft to show as the member's avatar in every frame, uploaded first like the generated
-     * one, or null to go back to the generated avatar; left out, the avatar is kept.
+     * Changes the fields the edit names, removing any left empty after trimming; other fields are kept. A record without
+     * a generated avatar gains one, uploaded before the compare-and-swap save; if that fails the edit saves without it.
+     * `avatar` names a picture draft to show instead, or null for the generated one; left out, the avatar is kept.
      */
     async edit(
       did: Did,
@@ -153,15 +147,11 @@ export type VisibilityOptions = {
 const narrower = (left: Visibility, right: Visibility): Visibility => (narrows(left, right) ? right : left);
 
 /**
- * Who sees the member's profile: read from their main page, and changed there and in the authorizer. The two are
- * kept so that a failure halfway never shows the profile to more people than the member chose. A narrowing is
- * recorded with the authorizer before the page is written, a widening only after. When the narrowing's write
- * fails, the page is read again and the level it holds is recorded; a lost answer or another save can leave the
- * page narrower than this call first saw. When that reread fails, the narrower of the level first read and the
- * level asked for is recorded.
- * Unset enforces the level when it answers a profile (modules/profile), from the authorizer's tuples, which are not
- * reconciled with the PDS records. The page record is public on the network, so another app may still show its
- * cards: the lexicon calls the choice a request to apps.
+ * Who sees the member's profile: read from their main page, changed there and in the authorizer. A narrowing is
+ * recorded with the authorizer before the page is written, a widening only after, so a failure halfway never shows the
+ * profile to more people than chosen. If the narrowing's write fails the page is reread and its level recorded (the
+ * narrower of the two when that fails too). Unset enforces the level from the authorizer's tuples; the page record is
+ * public on the network, so another app may still show its cards.
  */
 export function createProfileVisibility(options: VisibilityOptions) {
   const { store, facts } = options;
@@ -205,9 +195,8 @@ export function createProfileVisibility(options: VisibilityOptions) {
     },
 
     /**
-     * Records the level the page holds now. A member who never chose one has no viewer tuples (public is the record's
-     * default), so a card they mark for signed-in members would reach nobody until this is recorded. False when the
-     * page could not be read or the authorizer could not take it; the card's level stands either way.
+     * Records the level the page holds now; a member who never chose one has no viewer tuples. False when the page or
+     * the authorizer could not answer.
      */
     async sync(did: Did): Promise<boolean> {
       const loaded = await store.load(did);

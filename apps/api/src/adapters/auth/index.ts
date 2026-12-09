@@ -101,8 +101,8 @@ export type SessionsOptions = {
 
 export function createSessions(auth: Auth, options: SessionsOptions): Sessions {
   // One session read per request: the authz macro's `current` and a route's own `email` share it, keyed by the
-  // request's Headers object (the same object for the whole request in Bun and Elysia 2.0.0-rc.6). `disableCookieCache`
-  // keeps every read on the database, so a session ended elsewhere is seen on the next request.
+  // request's Headers object. `disableCookieCache` keeps every read on the database, so a session ended elsewhere is
+  // seen on the next request.
   const reads = new WeakMap<Headers, ReturnType<Auth["api"]["getSession"]>>();
   const get = (headers: Headers) => {
     const known = reads.get(headers);
@@ -113,8 +113,7 @@ export function createSessions(auth: Auth, options: SessionsOptions): Sessions {
   };
   const confirmation = createEmailConfirmation({
     ask: options.askEmail,
-    // Better Auth's own user write (better-auth 1.7.25 dist/db/internal-adapter.mjs `updateUser`), on the row it
-    // already holds; `emailCheckedAt` is its additional field (better-auth.ts).
+    // Better Auth's own user write, on the row it already holds; `emailCheckedAt` is its additional field (better-auth.ts).
     save: async (userId, answer) => {
       const context = await auth.$context;
       await context.internalAdapter.updateUser(
@@ -155,9 +154,8 @@ export function createSessions(auth: Auth, options: SessionsOptions): Sessions {
     acceptLegal,
     start: (handle, nonce) => auth.api.atprotoSignIn({ body: { handle, nonce } }),
     create: (nonce) => auth.api.atprotoSignUp({ body: { nonce } }),
-    // Better Auth keeps the request's User-Agent with the session it creates (better-auth 1.7.25
-    // dist/db/internal-adapter.mjs `createSession`), so the browser's, as web passes it on, goes in as that header.
-    // No other header goes with it: the call stays a server call with no origin to check.
+    // Better Auth keeps the request's User-Agent with the session it creates, so the browser's, as web passes it on,
+    // goes in as that header. No other header goes with it: the call stays a server call with no origin to check.
     async complete(query, nonce, userAgent) {
       const result = await auth.api.atprotoCallback({
         body: { query, nonce },
@@ -193,8 +191,8 @@ export function createSessions(auth: Auth, options: SessionsOptions): Sessions {
       }
     },
 
-    // Better Auth's own `listSessions`, which answers only the caller's live sessions and asks for a fresh one
-    // (better-auth 1.7.25 dist/api/routes/session.mjs). Its rows carry each token; none leaves this file.
+    // Better Auth's `listSessions` answers only the caller's live sessions and asks for a fresh one. Its rows carry
+    // each token; none leaves this file.
     async list(headers) {
       const me = await auth.api.getSession({ headers, query: { disableCookieCache: true } });
       if (me === null) return { ok: false, reason: "no_session" };

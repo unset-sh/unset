@@ -1,5 +1,4 @@
-// The space reader's own rules. The read itself was proven against the local PDS (2026-12-02): a member of a member
-// space reads its record, a non-member is refused, the owner reads it.
+// The space reader's own rules: a member of a member space reads its record, a non-member is refused, the owner reads it.
 import { describe, expect, spyOn, test } from "bun:test";
 import { P256Keypair } from "@atproto/crypto";
 import type { Did } from "../../domains/identity/index.ts";

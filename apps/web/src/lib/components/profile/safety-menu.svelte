@@ -1,9 +1,7 @@
 <!--
-  A visitor's "More" menu on someone's page: mute or unmute, block (after a confirmation) or unblock, and report to
-  unset's moderators. Blocks and mutes are private: the other member is not told. It works with no script (Alex,
-  2026-12-08): the menu is a NativePopover of plain forms and links, Block opens ConfirmAction's `?confirm=block`
-  question and Report the same way shows its form in place (`?confirm=report`). With script those two open dialogs
-  instead, and focus goes back to More after each.
+  A visitor's "More" menu on someone's page: mute or unmute, block or unblock, and report to unset's moderators. Blocks and
+  mutes are private. It works with no script: the menu is a NativePopover of plain forms and links, and Block and Report
+  open ConfirmAction's `?confirm=` question in place; with script they open dialogs.
 -->
 <script lang="ts">
   import { enhance, type SubmitFunction } from "$app/forms";

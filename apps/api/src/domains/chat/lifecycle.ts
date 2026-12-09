@@ -1,20 +1,18 @@
-// The chat side of the unset.sh account's lifecycle (domains/chat/account.ts has the states): lock, unlock and erase,
-// through the homeserver's client API (adapters/chat-server), never an admin credential, and for erase the chat door
-// too (adapters/chat-door), which keeps the member's browsers, lock keys and passkeys, and the key copy in their space.
+// The chat side of the unset.sh account's lifecycle (states in account.ts): lock, unlock and erase through the
+// homeserver's client API (adapters/chat-server), and for erase the chat door's rows and key copy (adapters/chat-door).
 import type { Did } from "../identity/index.ts";
 import type { ChatAccountStore, ChatServer, Localpart } from "./account.ts";
 import type { DeleteChatMedia } from "./media.ts";
 import { TICKET_LIFETIME_S } from "./ticket.ts";
 
 /**
- * The chat side of the unset.sh account's lifecycle, for account deletion and locking to call. Each is safe to repeat
- * and false while the homeserver could not be reached; the account state is set first, so no ticket is signed meanwhile.
+ * The chat side of account deletion and locking. Each is safe to repeat and false while the homeserver could not be
+ * reached; the account state is set first, so no ticket is signed meanwhile.
  */
 export type ChatAccountLifecycle = {
   /**
-   * Deleted for good: tickets refused, the Matrix user deactivated and erased (Synapse then refuses its sign-in), every
-   * file they sent deleted from the homeserver and the media bucket, and every row the door keeps for them deleted.
-   * Until all confirm, the account is only locked, and deleting the unset.sh account again finishes it.
+   * Deleted for good: tickets refused, the Matrix user erased, every uploaded file and every door row deleted. Until
+   * all confirm the account stays locked, and deleting again finishes it.
    */
   erase(did: Did): Promise<boolean>;
   /** Tickets refused and every device ended; the account, its rooms and its keys stay for unlock. */
@@ -41,18 +39,18 @@ export function createChatAccountLifecycle(
     async erase(did) {
       const account = await store.find(did);
       if (account === null) return true;
-      // Locked while the homeserver and the door work: no ticket is signed, and a deletion that stops here leaves an
-      // account the member can still unlock. Deleted only once both confirmed.
+      // Locked while the homeserver and the door work, so a deletion that stops here leaves an account the member can
+      // unlock.
       await store.close(did, "locked");
-      // The files after the deactivation, which ends every token, so no upload can slip in after the list.
+      // The files after the deactivation, which ends every token, so no upload slips in after the list.
       const [deactivated, erased] = await Promise.all([
         server
           .deactivate(account.localpart)
           .then(async (done) => done && (await server.deleteMedia(account.localpart, "all")) === "deleted"),
         eraseAtDoor(account.localpart),
       ]);
-      // After the door's rows, so no open tab copies the keys back. Tried, not required: a PDS that never answers must
-      // not keep the member from deleting their unset.sh account.
+      // After the door's rows, so no open tab copies the keys back; best effort, so a silent PDS cannot block deleting
+      // the account.
       if (spaceCopy !== undefined && !(await spaceCopy.forget(did).catch(() => false))) spaceCopy.left();
       if (!(deactivated && erased)) return false;
       await store.close(did, "deleted");

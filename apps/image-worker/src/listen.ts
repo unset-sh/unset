@@ -1,9 +1,5 @@
-// Where and how the worker listens. Every service hop is mutual TLS, so the worker answers only
-// a caller whose certificate verifies against INTERNAL_TLS_CLIENT_CA, as the API's own server does (apps/api
-// src/server/serve.ts `serverTls`; Bun 1.4.5 bun-types TLSOptions: `requestCert` asks for the certificate and
-// `rejectUnauthorized`, true by default, refuses one that does not verify against `ca`). The three files come from
-// deployment as <KEY>_FILE paths, all or none; none is allowed only when UNSET_ENV is dev or test, and then the worker
-// listens on loopback only. Any other mix refuses to start. The image's health check uses a plain loopback probe.
+// Where and how the worker listens: mutual TLS from deployment's <KEY>_FILE paths, loopback-only without them in dev
+// and test. See docs/design.md.
 import { ConfigError, defineConfig, int, loadConfig, oneOf, optionalSecretFile, withRule } from "@unset-sh/server-kit";
 
 const TLS_KEYS = ["INTERNAL_TLS_CERT", "INTERNAL_TLS_KEY", "INTERNAL_TLS_CLIENT_CA"] as const;

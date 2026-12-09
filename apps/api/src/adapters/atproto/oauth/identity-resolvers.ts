@@ -1,9 +1,7 @@
-// The OAuth library's identity resolvers over the identity domain, so a login resolves handles and
-// DIDs exactly as the rest of the app does: the domain's checks, its cache, its fail-closed outcomes and the egress
-// guard under it. @atproto/oauth-client 0.9.8 takes a `handleResolver` (`resolve(handle) -> did | null`) and a
-// `didResolver` (`resolve(did) -> DID document`) through CreateIdentityResolverOptions
-// (@atproto-labs/identity-resolver dist/create-identity-resolver.d.ts). "Could not tell" throws, so an outage never
-// reads as "no such handle". Accounts on any PDS sign in ("any pds is fine").
+// The OAuth library's identity resolvers over the identity domain, so a login resolves handles and DIDs exactly as the
+// rest of the app does: the domain's checks, its cache, its fail-closed outcomes and the egress guard under it. The
+// library takes a `handleResolver` (`resolve(handle) -> did | null`) and a `didResolver` (`resolve(did) -> DID
+// document`). "Could not tell" throws, so an outage never reads as "no such handle". Accounts on any PDS sign in.
 import {
   type AtprotoDid,
   type AtprotoIdentityDidMethods,
@@ -49,7 +47,7 @@ export function handleResolverForOAuth(network: IdentityNetwork) {
  * The document the library reads, rebuilt from what the domain checked: the id, the PDS service and `alsoKnownAs`,
  * which the library compares with the handle it was given (the one accepted exception to "only verifyHandle reads
  * alsoKnownAs"). An unusable PDS endpoint means no service, so the login fails. The library checks the token's `sub`
- * against this document's PDS and that PDS's authorization server (oauth-client 0.9.8 dist/oauth-server-agent.js).
+ * against this document's PDS and that PDS's authorization server.
  */
 export function didResolverForOAuth(resolveDid: ResolveDid): DidResolver<AtprotoIdentityDidMethods> {
   return {
