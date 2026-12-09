@@ -227,6 +227,7 @@ export const handle: Handle = async (input) => {
   const { event } = input;
   const note = requestNote() ?? { reqId: randomUUID() };
   note.route = event.route.id ?? "/unmatched";
+  if (event.request.method === "GET" || event.request.method === "HEAD") note.reads = new Map();
   event.locals.reqId = note.reqId;
   let response: Response;
   try {

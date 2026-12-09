@@ -70,7 +70,13 @@ const state = {
     },
   ],
   documentWrites: [] as unknown[],
-  calls: [] as { path: string; authorization: string | undefined; cookie: string | undefined; body: unknown }[],
+  calls: [] as {
+    path: string;
+    method: string | undefined;
+    authorization: string | undefined;
+    cookie: string | undefined;
+    body: unknown;
+  }[],
   issued: 0,
   callbackResult: undefined as Record<string, unknown> | undefined,
   /** When every session ends, as `/me/session` answers it: 3 days from each test. */
@@ -415,7 +421,7 @@ beforeAll(async () => {
       const body = text === "" ? {} : (JSON.parse(text) as Record<string, string>);
       const path = new URL(req.url ?? "/", "http://backend").pathname;
       if (path === "/search/people") state.peopleAsked.push(new URL(req.url ?? "/", "http://backend").search);
-      state.calls.push({ path, authorization, cookie: req.headers.cookie, body });
+      state.calls.push({ path, method: req.method, authorization, cookie: req.headers.cookie, body });
       if (
         path === "/me/profile" &&
         ((req.method === "PATCH" && state.profileWriteDropped) || (req.method === "GET" && state.profileReadDropped))
@@ -524,7 +530,7 @@ describe("public OAuth metadata", () => {
     expect(response.headers["set-cookie"]).toBeUndefined();
     expect(JSON.parse(response.body)).toEqual(CLIENT_METADATA);
     expect(state.calls).toEqual([
-      { path: "/auth/oauth-client-metadata", authorization: undefined, cookie: undefined, body: {} },
+      { path: "/auth/oauth-client-metadata", method: "GET", authorization: undefined, cookie: undefined, body: {} },
     ]);
   });
 
@@ -610,6 +616,18 @@ describe("session reads", () => {
     expect(asked()).toBe(before + 2);
     await browser.call("/explore");
     expect(asked()).toBe(before + 3);
+  });
+
+  test("a_page_asks_backend_once_for_a_read_its_layout_and_helpers_share", async () => {
+    const browser = await signedIn();
+    const reads = (path: string) => state.calls.filter((call) => call.path === path && call.method === "GET").length;
+    const profile = reads("/me/profile");
+    const setup = reads("/me/chat/setup");
+    expect((await browser.call("/home")).status).toBe(200);
+    expect(reads("/me/profile")).toBe(profile + 1);
+    expect(reads("/me/chat/setup")).toBe(setup + 1);
+    expect((await browser.call("/home")).status).toBe(200);
+    expect(reads("/me/profile")).toBe(profile + 2);
   });
 
   test("another_browser's_session_is_never_answered_from_this_one's", async () => {

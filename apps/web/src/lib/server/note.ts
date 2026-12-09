@@ -16,6 +16,8 @@ export type RequestNote = {
   searchVisible?: boolean;
   /** How long each named step took (timing.ts), for Server-Timing and the log line. */
   steps?: StepTime[];
+  /** Backend reads this GET or HEAD request shares (shared-reads.ts); absent for any other method. */
+  reads?: Map<string, unknown>;
 };
 
 /** What the SvelteKit side registers for shutdown: `draining` runs first (health answers 503), `close` after drain. */

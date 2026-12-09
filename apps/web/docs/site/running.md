@@ -120,6 +120,9 @@ Look again when adapter-bun exports a handler or a hook that runs for every resp
   method, such as `notifications` or `chat-count`) and the page's own render (`resolve`) are timed. The response
   carries them as a `Server-Timing` header (`session;dur=42.1`), so a browser's network panel shows them, and the log
   line as `steps` (`session=42,notifications=30`). Steps can overlap, since loads call backend side by side.
+- Shared reads. Within one GET or HEAD request, the profile, chat setup, page visibility and confirmation methods are
+  read from backend once per member, so a layout and a page, or two helpers of one page, share the answer. A form post
+  reads them again, after its action.
 
 Each route folder has a `policy.ts` beside its page or endpoint. It names the route's group, rate limit and body
 limit (`maxBody`). `server.ts` sets the adapter's body cap to the largest route limit; there is no separate
