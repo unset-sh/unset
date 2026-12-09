@@ -15,10 +15,4 @@ export {
   type Output,
   parseInput,
 } from "./operations.ts";
-export {
-  ignoredFields,
-  type Manifest,
-  parseManifest,
-  type Refusal,
-  runsOnCore,
-} from "./manifest.ts";
+export { ignoredFields, type Manifest, parseManifest, type Refusal, runsOnCore } from "./manifest.ts";

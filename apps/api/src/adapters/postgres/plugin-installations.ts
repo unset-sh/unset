@@ -2,10 +2,7 @@
 // broker reads on every call. Each statement names one member's DID, the caller's own, except `granting`, which the
 // plugin worker pages through to find whom to run a plugin for.
 import { isOperation } from "@unset-sh/plugin-contract";
-import type {
-  InstallationState,
-  InstallationStore,
-} from "../../domains/plugins/index.ts";
+import type { InstallationState, InstallationStore } from "../../domains/plugins/index.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import type { Pool } from "./pool.ts";
 

@@ -53,8 +53,7 @@ const OPERATIONS = {
 /** The events Core runs a plugin for; a plugin cannot call them. */
 const EVENTS = [lex.event.hourly.$nsid] as const;
 export type EventName = (typeof EVENTS)[number];
-export const isEvent = (name: unknown): name is EventName =>
-  EVENTS.some((event) => event === name);
+export const isEvent = (name: unknown): name is EventName => EVENTS.some((event) => event === name);
 
 type Operations = typeof OPERATIONS;
 export type OperationName = keyof Operations;
@@ -88,34 +87,23 @@ export type Input<O extends OperationName> = OperationTypes[O]["input"];
 export type Output<O extends OperationName> = OperationTypes[O]["output"];
 
 /** Every operation and event in the contract. */
-export const OPERATION_NAMES = Object.keys(
-  OPERATIONS,
-) as readonly OperationName[];
+export const OPERATION_NAMES = Object.keys(OPERATIONS) as readonly OperationName[];
 
 export const isOperation = (name: unknown): name is OperationName =>
   typeof name === "string" && Object.hasOwn(OPERATIONS, name);
 
-export const grantOf = <O extends OperationName>(operation: O): GrantOf<O> =>
-  OPERATIONS[operation].grant;
+export const grantOf = <O extends OperationName>(operation: O): GrantOf<O> => OPERATIONS[operation].grant;
 
 /** What the member is asked to agree to for an operation, in their words. */
-export const consentOf = (operation: OperationName): string =>
-  OPERATIONS[operation].consent;
+export const consentOf = (operation: OperationName): string => OPERATIONS[operation].consent;
 
 /** A stored value's key, as the storage lexicons describe it; their schemas hold only its length. */
 const STORAGE_KEY = /^[A-Za-z0-9._:-]{1,128}$/;
 
 /** A call's input as its lexicon allows it, or null. */
-export const parseInput = <O extends OperationName>(
-  operation: O,
-  input: unknown,
-): Input<O> | null => {
+export const parseInput = <O extends OperationName>(operation: O, input: unknown): Input<O> | null => {
   const result = OPERATIONS[operation].input.safeParse(input ?? {});
   if (!result.success) return null;
-  const keyed =
-    operation === lex.storage.read.$nsid ||
-    operation === lex.storage.write.$nsid;
-  return !keyed || STORAGE_KEY.test((result.value as { key: string }).key)
-    ? result.value
-    : null;
+  const keyed = operation === lex.storage.read.$nsid || operation === lex.storage.write.$nsid;
+  return !keyed || STORAGE_KEY.test((result.value as { key: string }).key) ? result.value : null;
 };
