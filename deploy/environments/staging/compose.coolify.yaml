@@ -366,7 +366,8 @@ services:
       UNSET_SERVICE: backend
       VALKEY_PASSWORD_FILE: /run/secrets/valkey_password
       VALKEY_QUEUE_PASSWORD_FILE: /run/secrets/valkey_queue_api_password
-      VALKEY_QUEUE_URL: redis://api@valkey-queue:6379
+      VALKEY_QUEUE_URL: redis://valkey-queue:6379
+      VALKEY_QUEUE_USER: api
       VALKEY_URL: redis://valkey:6379
       WEB_ORIGIN: https://staging.unset.sh
     image: ghcr.io/unset-sh/staging/api@sha256:${API_IMAGE_DIGEST:?Set the reviewed
@@ -584,7 +585,8 @@ services:
       UNSET_SERVICE: backend
       VALKEY_PASSWORD_FILE: /run/secrets/valkey_password
       VALKEY_QUEUE_PASSWORD_FILE: /run/secrets/valkey_queue_api_password
-      VALKEY_QUEUE_URL: redis://api@valkey-queue:6379
+      VALKEY_QUEUE_URL: redis://valkey-queue:6379
+      VALKEY_QUEUE_USER: api
       VALKEY_URL: redis://valkey:6379
       WEB_ORIGIN: https://staging.unset.sh
     healthcheck:
@@ -1607,7 +1609,8 @@ services:
       UNSET_ENV: prod
       UNSET_SERVICE: plugin-worker
       VALKEY_PASSWORD_FILE: /run/secrets/valkey_queue_worker_password
-      VALKEY_URL: redis://plugin-worker@valkey-queue:6379
+      VALKEY_URL: redis://valkey-queue:6379
+      VALKEY_USER: plugin-worker
     healthcheck:
       disable: true
     image: ghcr.io/unset-sh/staging/api@sha256:${API_IMAGE_DIGEST:?Set the reviewed

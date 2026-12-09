@@ -131,7 +131,8 @@ services:
       IMAGE_WORKER_CA_FILE: /run/secrets/image_worker_ca
       VALKEY_URL: redis://valkey:6379
       VALKEY_PASSWORD_FILE: /run/secrets/valkey_password
-      VALKEY_QUEUE_URL: redis://api@valkey-queue:6379
+      VALKEY_QUEUE_URL: redis://valkey-queue:6379
+      VALKEY_QUEUE_USER: api
       VALKEY_QUEUE_PASSWORD_FILE: /run/secrets/valkey_queue_api_password
       PLUGIN_RUNNER_URL: http://plugin-runner:8080
       PLUGIN_STORE_URL: http://rustfs:9000
@@ -223,7 +224,8 @@ services:
       OPENFGA_MODEL_ID: ${OPENFGA_MODEL_ID:-}
       OPENFGA_KEY_FILE: /run/secrets/openfga_key
       NODE_EXTRA_CA_CERTS: /run/secrets/openfga_tls_ca
-      VALKEY_URL: redis://plugin-worker@valkey-queue:6379
+      VALKEY_URL: redis://valkey-queue:6379
+      VALKEY_USER: plugin-worker
       VALKEY_PASSWORD_FILE: /run/secrets/valkey_queue_worker_password
       PLUGIN_RUNNER_URL: http://plugin-runner:8080
       PLUGIN_STORE_URL: http://rustfs:9000

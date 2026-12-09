@@ -82,6 +82,9 @@ const tlsFields = {
   INTERNAL_TLS_CLIENT_CA: withRule(optionalSecretFile({ minBytes: 64 }), tlsHolds),
 };
 
+/** A Valkey ACL user name (https://valkey.io/topics/acl/); `default` is the user `requirepass` sets. */
+const VALKEY_USER = /[a-z][a-z0-9-]{0,63}/;
+
 /**
  * Picture uploads (domains/image/upload.ts): the image worker's origin and the CA that signed its certificate, and
  * the Valkey that keeps drafts. All optional together: with none, uploads answer `uploads_off`. The worker is
@@ -116,8 +119,8 @@ const uploadFields = {
   VALKEY_TIMEOUT_MS: int({ min: 10, max: 5_000, default: 1_000 }),
   /**
    * The Valkey that keeps what a restart must not lose, the plugin event stream and run tokens, apart from the cache
-   * at VALKEY_URL (deploy/services/valkey). Same CA and scheme; its own password (VALKEY_QUEUE_PASSWORD) and, where
-   * it has ACL users, the user in the URL. Unset: both live at VALKEY_URL.
+   * at VALKEY_URL (deploy/services/valkey). Same CA and scheme; its own ACL user (VALKEY_QUEUE_USER) and password
+   * (VALKEY_QUEUE_PASSWORD), never in the URL. Unset: both live at VALKEY_URL.
    */
   VALKEY_QUEUE_URL: withRule(
     optionalUrl({ protocols: ["redis:", "rediss:"] }),
@@ -126,6 +129,7 @@ const uploadFields = {
       (typeof config.VALKEY_URL === "string" &&
         new URL(config.VALKEY_URL).protocol === new URL(String(config.VALKEY_QUEUE_URL)).protocol),
   ),
+  VALKEY_QUEUE_USER: str({ pattern: VALKEY_USER, default: "default" }),
   VALKEY_QUEUE_PASSWORD: withRule(optionalSecretFile({ minBytes: 32 }), (config) =>
     config.VALKEY_QUEUE_URL === undefined
       ? config.VALKEY_QUEUE_PASSWORD === undefined
@@ -365,6 +369,7 @@ export const pluginWorkerConfig = defineEntrypointConfig("plugin-worker", {
   INTERNAL_HOSTS: withRule(list(str({ pattern: HOSTNAME }), { default: [] }), internalHostsHold),
   /** The queue Valkey (VALKEY_QUEUE_URL in the API's configuration) as the worker's own ACL user, its password and CA. */
   VALKEY_URL: url({ protocols: ["redis:", "rediss:"] }),
+  VALKEY_USER: str({ pattern: VALKEY_USER, default: "default" }),
   VALKEY_PASSWORD: withRule(
     optionalSecretFile({ minBytes: 32 }),
     (config) => config.UNSET_ENV === "dev" || config.UNSET_ENV === "test" || config.VALKEY_PASSWORD !== undefined,

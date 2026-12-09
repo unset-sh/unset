@@ -23,6 +23,7 @@ const log = createLogger({ service: config.UNSET_SERVICE, commit: config.UNSET_C
 const { PLUGIN_RUNNER_URL, PLUGIN_STORE_URL, PLUGIN_STORE_ACCESS_KEY, PLUGIN_STORE_SECRET_KEY } = config;
 const valkey = {
   url: config.VALKEY_URL,
+  username: config.VALKEY_USER,
   timeoutMs: config.VALKEY_TIMEOUT_MS,
   ...(config.VALKEY_PASSWORD ? { password: config.VALKEY_PASSWORD.reveal() } : {}),
   ...(config.VALKEY_TLS_CA ? { ca: config.VALKEY_TLS_CA.reveal() } : {}),

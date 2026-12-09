@@ -398,6 +398,17 @@ const valkey =
         ...(config.VALKEY_PASSWORD ? { password: config.VALKEY_PASSWORD.reveal() } : {}),
         ...(config.VALKEY_TLS_CA ? { ca: config.VALKEY_TLS_CA.reveal() } : {}),
       };
+// The queue Valkey: plugin events, run tokens and notice limits, as the API's own ACL user with its own password.
+const queueValkey =
+  valkey === undefined || config.VALKEY_QUEUE_URL === undefined
+    ? valkey
+    : {
+        url: config.VALKEY_QUEUE_URL,
+        timeoutMs: valkey.timeoutMs,
+        username: config.VALKEY_QUEUE_USER,
+        ...(config.VALKEY_QUEUE_PASSWORD ? { password: config.VALKEY_QUEUE_PASSWORD.reveal() } : {}),
+        ...(valkey.ca === undefined ? {} : { ca: valkey.ca }),
+      };
 const imageConverter =
   config.IMAGE_WORKER_URL === undefined
     ? undefined
@@ -834,10 +845,7 @@ const reports =
     : createAccountReports(pdsCall, config.MODERATION_SERVICE_DID as Did, log);
 const accountReports =
   reports === undefined || valkey === undefined ? reports : reportOnce(valkey, reports, REPORT_WINDOW_MS);
-const noticeLimit =
-  valkey === undefined
-    ? undefined
-    : createNoticeLimit({ ...valkey, url: config.VALKEY_QUEUE_URL ?? valkey.url }, NOTICES_PER_HOUR);
+const noticeLimit = queueValkey === undefined ? undefined : createNoticeLimit(queueValkey, NOTICES_PER_HOUR);
 const pluginInstallations = createPluginInstallations(pool);
 const plugins =
   config.PLUGIN_RUNNER_URL === undefined || pluginStore === undefined
@@ -853,20 +861,7 @@ const plugins =
         // Read, merge and write of one member's values hold this lock, so API replicas never lose each other's writes.
         serialize: (key, work) => withAdvisoryLock({ pool: lockPool, log }, LockNamespace.pluginData, key, work),
         // With Valkey, run tokens are shared with the plugin worker, whose runs call this API's broker.
-        ...(valkey === undefined
-          ? {}
-          : {
-              runs: createPluginRuns(
-                config.VALKEY_QUEUE_URL === undefined
-                  ? valkey
-                  : {
-                      url: config.VALKEY_QUEUE_URL,
-                      timeoutMs: valkey.timeoutMs,
-                      ...(config.VALKEY_QUEUE_PASSWORD ? { password: config.VALKEY_QUEUE_PASSWORD.reveal() } : {}),
-                      ...(valkey.ca === undefined ? {} : { ca: valkey.ca }),
-                    },
-              ),
-            }),
+        ...(queueValkey === undefined ? {} : { runs: createPluginRuns(queueValkey) }),
         core: {
           // The public name, the same any member reads; the broker has already checked the member may read it.
           readProfile: async (_member, did) => {
@@ -915,10 +910,7 @@ const plugins =
       });
 // The events about a member that Core raises for their plugins, on the plugin worker's queue. A raise that fails is
 // logged and dropped: the member's own action has already succeeded.
-const pluginEvents =
-  plugins === undefined || valkey === undefined
-    ? undefined
-    : createPluginEvents({ ...valkey, url: config.VALKEY_QUEUE_URL ?? valkey.url });
+const pluginEvents = plugins === undefined || queueValkey === undefined ? undefined : createPluginEvents(queueValkey);
 const raisePluginEvent = (did: Did, event: MemberEvent, input: object, key: string): void => {
   if (pluginEvents === undefined) return;
   raiseFor({ installations: pluginInstallations, queue: pluginEvents }, did, event, input, key).catch(() =>

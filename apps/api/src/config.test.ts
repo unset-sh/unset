@@ -168,6 +168,15 @@ describe("the queue Valkey", () => {
     expect(holds({ VALKEY_URL: "rediss://valkey:6379", VALKEY_QUEUE_URL: "redis://valkey-queue:6379" })).toBe(false);
   });
 
+  test("takes its ACL user apart from a URL that carries no credentials", () => {
+    expect(backendConfig.fields.VALKEY_QUEUE_URL.parse("redis://valkey-queue:6379")).toBe("redis://valkey-queue:6379");
+    expect(backendConfig.fields.VALKEY_QUEUE_URL.parse("redis://api@valkey-queue:6379")).toBeUndefined();
+    expect(backendConfig.fields.VALKEY_QUEUE_USER.parse("api")).toBe("api");
+    expect(backendConfig.fields.VALKEY_QUEUE_USER.default).toBe("default");
+    expect(pluginWorkerConfig.fields.VALKEY_USER.parse("plugin-worker")).toBe("plugin-worker");
+    expect(pluginWorkerConfig.fields.VALKEY_USER.parse("a b")).toBeUndefined();
+  });
+
   test("has its own password outside dev and test, and none without a queue", () => {
     const passwordHolds = (config: Record<string, unknown>) =>
       backendConfig.rules
