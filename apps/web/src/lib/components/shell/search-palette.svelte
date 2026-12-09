@@ -263,8 +263,9 @@
                   </span>
                   <span class="flex min-w-0 flex-col">
                     <span class="flex min-w-0 items-center gap-1"
-                      ><span dir="auto" class="truncate">{profileName(person)}</span
-                      ><OfficialBadge did={person.did} /></span
+                      ><span dir="auto" class="truncate">{profileName(person)}</span><OfficialBadge
+                        did={person.did}
+                      /></span
                     >
                     {#if person.handle !== undefined && hasName(person)}
                       <span class="truncate text-xs text-muted-foreground">@{person.handle}</span>

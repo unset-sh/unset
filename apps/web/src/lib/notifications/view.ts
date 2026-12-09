@@ -49,7 +49,16 @@ export function viewOf(entry: NotificationEntry): NotificationView | undefined {
     topicTitle !== undefined && entry.topic !== null ? topicTitle.replace("{topic}", entry.topic) : shown.title;
   // A plugin's notice says what the plugin wrote; shown as text, never markup.
   const body = entry.text ?? shown.body;
-  return { ...shown, title, body, id: entry.id, reason: entry.reason, topic: entry.topic, sentAt: entry.sentAt, seen: entry.seen };
+  return {
+    ...shown,
+    title,
+    body,
+    id: entry.id,
+    reason: entry.reason,
+    topic: entry.topic,
+    sentAt: entry.sentAt,
+    seen: entry.seen,
+  };
 }
 
 const REQUEST_REASONS = { follow_request: "follow", friend_request: "friend" } as const;

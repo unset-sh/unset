@@ -10,7 +10,9 @@ const props = { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", name: "Ada", follow: "n
 
 test("Friends is a button in a GET form to the same page's confirmation, so it works with no script", () => {
   const { body } = render(RelationActions, { props });
-  expect(body).toMatch(/<form method="GET" action="\/@ada\.example\.com"[^>]*>(?:(?!<\/form>)[\s\S])*name="confirm" value="unfriend"/);
+  expect(body).toMatch(
+    /<form method="GET" action="\/@ada\.example\.com"[^>]*>(?:(?!<\/form>)[\s\S])*name="confirm" value="unfriend"/,
+  );
   expect(body).toMatch(/<button[^>]*type="submit"[^>]*>(?:(?!<\/button>)[\s\S])*End the friendship/);
   expect(body).not.toMatch(/<a[^>]*confirm=unfriend/);
   expect(body).not.toContain("End your friendship");
