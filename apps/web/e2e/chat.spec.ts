@@ -579,16 +579,14 @@ test("10. The window: Figma's menu, minimised tab, drafts and delivery", async (
   await expect(icon).toBeFocused();
 });
 
-test("11. A phone: More opens Messages first, the menu inset and the conversation full screen", async () => {
+test("11. A phone: the bottom bar opens Messages, the menu inset and the conversation full screen", async () => {
   const { page } = a;
   await page.setViewportSize({ width: 390, height: 844 });
   try {
     await page.goto(`${WEB}/home`);
-    await page.getByRole("button", { name: "More actions" }).click();
-    const more = page.locator("#actions-menu");
-    await expect(more.getByRole("link").first()).toHaveText(/^Messages/);
+    const bar = page.getByRole("navigation", { name: "Sections" });
     await page.screenshot({ path: `${FIGMA}mobile_more.png` });
-    await more.getByRole("link", { name: /^Messages/ }).click();
+    await bar.getByRole("link", { name: /^Messages/ }).click();
     const frame = box(page);
     const row = frame.getByRole("listitem").getByRole("button").first();
     // The box signs in again on this fresh page load, its device kept: ready, or unlocked with the passkey.
