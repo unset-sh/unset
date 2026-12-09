@@ -94,6 +94,7 @@ import { createPluginData, pluginDataPolicy } from "./adapters/plugin-data/index
 import { createPluginInstallations } from "./adapters/postgres/plugin-installations.ts";
 import { createPlugins, MAX_DATA_BYTES, NOTICES_PER_HOUR, PLUGIN_RUN_TIMEOUT_MS } from "./domains/plugins/index.ts";
 import { createPluginRuns } from "./adapters/valkey/plugin-runs.ts";
+import { createNoticeLimit } from "./adapters/valkey/plugin-notices.ts";
 import { connectionOf } from "./adapters/postgres/config.ts";
 import { ping } from "@unset-sh/db";
 import { LockNamespace, withAdvisoryLock } from "./adapters/postgres/lock.ts";
@@ -815,6 +816,10 @@ const pluginData =
         }),
       })
     : undefined;
+const noticeLimit =
+  valkey === undefined
+    ? undefined
+    : createNoticeLimit({ ...valkey, url: config.VALKEY_QUEUE_URL ?? valkey.url }, NOTICES_PER_HOUR);
 const plugins =
   config.PLUGIN_RUNNER_URL === undefined || pluginStore === undefined
     ? undefined
@@ -842,7 +847,8 @@ const plugins =
               ...(handle === "handle.invalid" ? {} : { handle }),
             };
           },
-          // Under the plugin's title, limited to NOTICES_PER_HOUR counted from the inbox itself.
+          // Under the plugin's title, limited to NOTICES_PER_HOUR. With Valkey the notices sent are counted, so clearing
+          // the inbox does not reset the count; without it the inbox's own entries are.
           notify: async (member, title, text) => {
             const userId = await memberUser(member);
             if (userId === null) return "no_inbox";
@@ -852,7 +858,12 @@ const plugins =
             const sent = await notify(
               {
                 insert: async (notification) => {
-                  inserted = await notificationStore.insertUnder(userId, notification, NOTICES_PER_HOUR, 1);
+                  if (noticeLimit === undefined) {
+                    inserted = await notificationStore.insertUnder(userId, notification, NOTICES_PER_HOUR, 1);
+                  } else if (await noticeLimit(member, title)) {
+                    await notificationStore.insert(userId, notification, undefined);
+                    inserted = true;
+                  }
                 },
               },
               { reason: "plugin", topic, text },
