@@ -29,6 +29,7 @@ import { createGroupMembership } from "./adapters/atproto/group-host/membership.
 import { createCommunityTabs } from "./adapters/atproto/group-host/tabs.ts";
 import { createActAsGroup } from "./adapters/atproto/group-host/as-group.ts";
 import { createTabStore } from "./adapters/atproto/group-host/tab-store.ts";
+import { createJoinForms } from "./adapters/atproto/group-host/join-form.ts";
 import { createGroupGrantRevocation } from "./adapters/atproto/group-host/revoke.ts";
 import { createGroupGrantStores } from "./adapters/postgres/group-grants.ts";
 import { createSpaceReader } from "./adapters/atproto/space-reader.ts";
@@ -275,6 +276,19 @@ const communityTabStore =
         url: new URL(config.GROUP_HOST_URL),
         did: groupHostDid,
         pdsCall,
+        fetch: libraryFetch(guard, plcUrl),
+        asGroup: actAsGroup,
+      });
+const communityJoinForms =
+  config.GROUP_HOST_URL === undefined ||
+  groupHostDid === undefined ||
+  serviceIdentity === undefined ||
+  actAsGroup === undefined
+    ? undefined
+    : createJoinForms({
+        url: new URL(config.GROUP_HOST_URL),
+        did: groupHostDid,
+        identity: serviceIdentity,
         fetch: libraryFetch(guard, plcUrl),
         asGroup: actAsGroup,
       });
@@ -1089,6 +1103,7 @@ serve(
     membership: communityMembership,
     tabs: communityTabs,
     tabStore: communityTabStore,
+    joinForms: communityJoinForms,
     official: (did: Did) => config.OFFICIAL_ACCOUNTS.includes(did),
     officialAccounts: config.OFFICIAL_ACCOUNTS,
     chat,

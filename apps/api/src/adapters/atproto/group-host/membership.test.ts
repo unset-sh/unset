@@ -118,14 +118,19 @@ describe("a member's dealings with groups", () => {
     });
   });
 
-  test("one who admits sees the requests waiting, with each asker's handle", async () => {
+  test("one who admits sees the requests waiting, with each asker's handle and what they wrote", async () => {
     const { port } = membership(() =>
       Response.json({
         group: {
           did: GROUP,
           viewer: { member: true, actions: ["admit"] },
           joinRequests: [
-            { member: ASKER, createdAt: "2026-12-09T01:00:00.000Z", actor: { did: ASKER, handle: "b.unset.test" } },
+            {
+              member: ASKER,
+              createdAt: "2026-12-09T01:00:00.000Z",
+              actor: { did: ASKER, handle: "b.unset.test" },
+              message: "Why join?\nFun",
+            },
             { member: "nobody", createdAt: "2026-12-09T01:00:00.000Z" },
           ],
         },
@@ -133,7 +138,7 @@ describe("a member's dealings with groups", () => {
     );
     const read = await port.standing(ME, GROUP);
     expect(read.ok && read.value.requests).toEqual([
-      { did: ASKER, handle: "b.unset.test", createdAt: "2026-12-09T01:00:00.000Z" },
+      { did: ASKER, handle: "b.unset.test", createdAt: "2026-12-09T01:00:00.000Z", message: "Why join?\nFun" },
     ]);
   });
 
@@ -221,6 +226,9 @@ describe("a member's dealings with groups", () => {
       verb: "POST",
       body: { group: GROUP },
     });
+    const answered = membership(() => Response.json({ status: "pending" }));
+    await answered.port.join(ME, GROUP, "Why join?\nFun");
+    expect(answered.asked[0]?.body).toEqual({ group: GROUP, message: "Why join?\nFun" });
     expect(await membership(() => Response.json({ status: "pending" })).port.join(ME, GROUP)).toEqual({
       ok: true,
       value: "pending",

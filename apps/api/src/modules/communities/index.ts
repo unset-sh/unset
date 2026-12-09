@@ -8,12 +8,14 @@ import { DocumentEditBody, OwnedDocumentsBody, SavedDocumentsBody } from "../../
 import { type Did, isReservedName, parseDid } from "../../domains/identity/index.ts";
 import { authz, type AuthzDeps } from "../../server/authz.ts";
 import { ALWAYS, Problem, problem } from "../../server/problem.ts";
+import { checkAnswers, joinFormRecord, joinMessage } from "../../domains/communities/join-form.ts";
 
 const BadTabBody = Problem(400, ["invalid_request"]);
 import type {
   CommunityDirectoryPort,
   CommunityTabsPort,
   FoundingPort,
+  JoinFormPort,
   MemberFailure,
   MembershipPort,
   Standing,
@@ -28,6 +30,9 @@ import {
   DESCRIPTION_GRAPHEMES,
   DISPLAY_NAME_GRAPHEMES,
   FoundBody,
+  JoinBody,
+  JoinFormBody,
+  JoinRefused,
   FoundedBody,
   HandleDomainBody,
   FoundRefused,
@@ -48,6 +53,7 @@ export type CommunityDeps = AuthzDeps & {
   readonly membership: MembershipPort;
   readonly tabs: CommunityTabsPort;
   readonly tabStore: TabStorePort;
+  readonly joinForms: JoinFormPort;
   /** Unset's own accounts, which may found a community under a reserved name. Left out, none is. */
   readonly official?: (did: Did) => boolean;
 };
@@ -96,6 +102,7 @@ export function communityRoutes({
   membership,
   tabs,
   tabStore,
+  joinForms,
   official,
 }: CommunityDeps) {
   /** The group `actor` names, by unset's own view of the host: its DID, or the problem to answer. */
@@ -255,6 +262,66 @@ export function communityRoutes({
       },
     )
     .get(
+      "/communities/:actor/join-form",
+      {
+        public: true,
+        params: CommunityParams,
+        response: { ...ALWAYS, 200: JoinFormBody, 404: CommunityRefused[404], 502: StandingRefused[502], 503: CommunityRefused[503] },
+        detail: {
+          summary: "A community's join form",
+          description:
+            "The rules people asking to join the community `actor` names see, and the questions they answer " +
+            "(sh.unset.community.joinForm in its Public space, which anyone may read). Empty when it has none.",
+          tags: ["communities"],
+        },
+      },
+      async ({ params, status }) => {
+        if (joinForms === undefined) return status(503, problem(503, "communities_unavailable"));
+        const group = await groupOf(params.actor);
+        if (!group.ok)
+          return group.failure === "not_found"
+            ? status(404, problem(404, "not_found"))
+            : status(503, problem(503, group.failure === "unavailable" ? "communities_unavailable" : "host_unreachable"));
+        const read = await joinForms.read(group.did);
+        if (read.ok) return { rules: read.value.rules.map((rule) => ({ ...rule })), questions: [...read.value.questions] };
+        return read.failure === "host_unreachable"
+          ? status(503, problem(503, "host_unreachable"))
+          : status(502, problem(502, "failed"));
+      },
+    )
+    .put(
+      "/communities/:actor/join-form",
+      {
+        caller: true,
+        params: CommunityParams,
+        parse: "json",
+        body: JoinFormBody,
+        response: { ...memberRefusals, 204: t.Void(), 400: BadTabBody },
+        detail: {
+          summary: "Save a community's join form",
+          description:
+            "Replaces the rules and questions of the community `actor` names: up to 10 rules (a title of up to 64 " +
+            "characters, text up to 500) and up to 5 questions of up to 120. Empty entries are dropped; anything " +
+            "longer is `invalid_request`. Written as the group, as the caller, whose roles must let them write its " +
+            "Public space; `forbidden` when they may not.",
+          tags: ["communities"],
+        },
+      },
+      async ({ session, params, body, status }) => {
+        const record = joinFormRecord(body);
+        if (!record.ok) return status(400, problem(400, "invalid_request"));
+        if (joinForms === undefined) return status(503, problem(503, "communities_unavailable"));
+        const group = await groupOf(params.actor);
+        if (!group.ok)
+          return group.failure === "unavailable"
+            ? status(503, problem(503, "communities_unavailable"))
+            : refuseMember(status, group.failure);
+        const saved = await joinForms.write(session.did, group.did, record.record);
+        if (saved.ok) return status(204, undefined);
+        return refuseMember(status, saved.failure);
+      },
+    )
+    .get(
       "/me/communities",
       {
         caller: true,
@@ -314,17 +381,19 @@ export function communityRoutes({
       {
         caller: true,
         params: CommunityParams,
-        response: { ...memberRefusals, 200: StandingBody },
+        body: JoinBody,
+        response: { ...memberRefusals, 200: StandingBody, 400: JoinRefused[400] },
         detail: {
           summary: "Join a community",
           description:
             "Asks to join the community `actor` names (org.atgrp.requestJoin as the caller). An open community lets " +
-            "them in at once; one that approves members leaves their request waiting. `join_closed` for one that " +
-            "takes members only by invitation. Asking again changes nothing. Answers where they stand afterwards.",
+            "them in at once; one that approves members leaves their request waiting, with `answers` to its join " +
+            "form's questions in order (`answers_needed` until each has one of up to 250 characters). `join_closed` " +
+            "for one that takes members only by invitation. Asking again changes nothing. Answers where they stand afterwards.",
           tags: ["communities"],
         },
       },
-      async ({ session, params, status }) => {
+      async ({ session, params, body, status }) => {
         const group = await groupOf(params.actor);
         if (!group.ok)
           return group.failure === "unavailable"
@@ -332,7 +401,15 @@ export function communityRoutes({
             : refuseMember(status, group.failure);
         const before = await group.membership.standing(session.did, group.did);
         if (before.ok && before.value.status !== "none") return standingBody(group.did, before.value);
-        const joined = await group.membership.join(session.did, group.did);
+        let message: string | undefined;
+        if (before.ok && before.value.joinPolicy === "approval" && joinForms !== undefined) {
+          const form = await joinForms.read(group.did);
+          if (!form.ok) return refuseMember(status, form.failure);
+          const answers = checkAnswers(form.value.questions, body?.answers);
+          if (!answers.ok) return status(400, problem(400, "answers_needed"));
+          message = joinMessage(form.value.questions, answers.answers);
+        }
+        const joined = await group.membership.join(session.did, group.did, message);
         if (!joined.ok) return refuseMember(status, joined.failure);
         const after = await group.membership.standing(session.did, group.did);
         if (after.ok) return standingBody(group.did, after.value);

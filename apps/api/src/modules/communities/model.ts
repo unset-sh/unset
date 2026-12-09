@@ -72,7 +72,16 @@ export const StandingBody = closed({
   memberCount: t.Optional(t.Integer({ minimum: 0 })),
   admits: t.Boolean(),
   requests: t.Optional(
-    t.Array(closed({ did: t.String(), handle: t.Optional(t.String()), createdAt: t.String() }), { maxItems: 100 }),
+    t.Array(
+      closed({
+        did: t.String(),
+        handle: t.Optional(t.String()),
+        createdAt: t.String(),
+        /** What they wrote with the request: each join form question with its answer. */
+        message: t.Optional(t.String()),
+      }),
+      { maxItems: 100 },
+    ),
   ),
 });
 
@@ -120,3 +129,19 @@ export const TabParams = t.Object({
   actor: t.String({ minLength: 3, maxLength: 2048 }),
   tab: t.UnionEnum(["public", "members"]),
 });
+
+/** A community's join form: its rules and the questions people asking to join answer. The route checks the limits. */
+export const JoinFormBody = closed({
+  rules: t.Array(closed({ title: t.String({ maxLength: 640 }), text: t.Optional(t.String({ maxLength: 5000 })) }), {
+    maxItems: 20,
+  }),
+  questions: t.Array(t.String({ maxLength: 1200 }), { maxItems: 20 }),
+});
+
+/** Answers to the join form's questions, in order, sent with a request to join. */
+export const JoinBody = t.Optional(closed({ answers: t.Array(t.String({ maxLength: 2500 }), { maxItems: 5 }) }));
+
+export const JoinRefused = {
+  ...StandingRefused,
+  400: Problem(400, ["answers_needed"]),
+} as const;

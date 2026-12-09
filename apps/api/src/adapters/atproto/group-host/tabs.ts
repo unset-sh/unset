@@ -48,13 +48,14 @@ export type TabRecords =
     }
   | { readonly ok: false; readonly failure: MemberFailure };
 
-/** Reads a tab's page and cards from the host's space index, as whoever `bearer` is service auth for. */
+/** Reads a tab's page and cards, or other `collections`, from the host's space index, as whoever `bearer` is service auth for. */
 export async function readTab(
   hostFetch: Fetch,
   url: URL,
   group: Did,
   tab: CommunityTab["tab"],
   bearer: string,
+  collections: readonly string[] = [PAGE_COLLECTION, CARD_COLLECTION],
 ): Promise<TabRecords> {
   const space = tabSpace(group, tab);
   const records = new Map<string, { value: unknown; cid: string }>();
@@ -96,7 +97,7 @@ export async function readTab(
     return "done" as const;
   };
   try {
-    for (const collection of [PAGE_COLLECTION, CARD_COLLECTION]) {
+    for (const collection of collections) {
       const listed = await list(collection);
       if (listed === "empty") return { ok: true, exists: false, records: new Map() };
       if (listed !== "done") return { ok: false, failure: listed };

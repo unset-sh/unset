@@ -2,6 +2,9 @@
 import type { Did } from "../../domains/identity/index.ts";
 import type { PublicCard } from "../../domains/profile/public-page.ts";
 import type { CardRepo } from "../../domains/profile/card-repo.ts";
+import type { JoinForm } from "../../domains/communities/join-form.ts";
+
+export type { JoinForm };
 
 export type NewCommunity = {
   /** The handle's first label; the host's handle domain follows it. */
@@ -95,6 +98,8 @@ export type JoinRequest = {
   readonly did: Did;
   readonly handle?: string;
   readonly createdAt: string;
+  /** What they wrote with the request: their answers to the join form's questions. */
+  readonly message?: string;
 };
 
 export type CommunityMember = {
@@ -111,7 +116,8 @@ export type MembershipPort =
   | {
       readonly communitiesOf: (member: Did) => Promise<MemberResult<readonly MemberCommunity[]>>;
       readonly standing: (member: Did, group: Did) => Promise<MemberResult<Standing>>;
-      readonly join: (member: Did, group: Did) => Promise<MemberResult<"member" | "pending">>;
+      /** `message` goes with a request that waits on an admin: the answers to the join form's questions. */
+      readonly join: (member: Did, group: Did, message?: string) => Promise<MemberResult<"member" | "pending">>;
       readonly leave: (member: Did, group: Did) => Promise<MemberResult<null>>;
       readonly members: (member: Did, group: Did) => Promise<MemberResult<readonly CommunityMember[]>>;
       /** Lets `requester` in, or turns them away: `forbidden` when the member may not admit, or nobody waits. */
@@ -137,3 +143,14 @@ export type CommunityTabsPort =
  */
 export type TabStorePort =
   ((member: Did, group: Did, tab: CommunityTab["tab"]) => Promise<MemberResult<CardRepo>>) | undefined;
+
+/**
+ * A community's join form, in its Public space: anyone reads it; an admin's save writes `record` as the group, or is
+ * `forbidden` when the group host gives them no write there. Undefined when no group host is configured.
+ */
+export type JoinFormPort =
+  | {
+      readonly read: (group: Did) => Promise<MemberResult<JoinForm>>;
+      readonly write: (member: Did, group: Did, record: Record<string, unknown>) => Promise<MemberResult<null>>;
+    }
+  | undefined;
