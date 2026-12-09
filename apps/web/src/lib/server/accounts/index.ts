@@ -754,7 +754,7 @@ export type Accounts = {
     path: string,
   ): Promise<{ ok: true; bytes: ArrayBuffer; contentType: string } | Refusal>;
   /**
-   * Up to 24 members whose handle or name holds `query`; null lists the latest profile edits. A visitor passes no
+   * Up to 24 members whose handle, name or description holds `query`; null lists the latest profile edits. A visitor passes no
    * token. `next` is the page after `page`, while there is one.
    */
   searchPeople(
