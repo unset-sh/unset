@@ -77,10 +77,12 @@ function world(
     conflictWith?: unknown;
     rereadFails?: boolean;
     factFails?: (visibility: Visibility) => boolean;
+    factFailsTimes?: number;
   } = {},
 ) {
   let value: unknown = options.stored ?? null;
   let reads = 0;
+  let factFailures = 0;
   const events: string[] = [];
   const store: PageStore = {
     load: async () => {
@@ -115,7 +117,8 @@ function world(
     store,
     facts: {
       recordProfileVisibility: async (_did, level) => {
-        if (options.factFails?.(level)) {
+        if (options.factFails?.(level) || factFailures < (options.factFailsTimes ?? 0)) {
+          factFailures += 1;
           events.push(`fact ${level} failed`);
           throw new Error("openfga down");
         }
@@ -123,6 +126,7 @@ function world(
       },
     },
     now: () => NOW,
+    pause: async () => undefined,
   });
   return { visibility, events, value: () => value };
 }
@@ -143,7 +147,7 @@ describe("changing who sees the profile", () => {
   test("a narrowing the authorizer cannot take writes nothing", async () => {
     const w = world({ factFails: () => true });
     expect(await w.visibility.set(DID, "signed-in")).toEqual({ ok: false, reason: "authorization_unavailable" });
-    expect(w.events).toEqual(["fact signed-in failed"]);
+    expect(w.events).toEqual(["fact signed-in failed", "fact signed-in failed", "fact signed-in failed"]);
     expect(w.value()).toBeNull();
   });
 
@@ -180,7 +184,25 @@ describe("changing who sees the profile", () => {
   test("a widening the authorizer cannot take leaves the profile as narrow as it was, and says so", async () => {
     const w = world({ stored: { visibility: "owner-only", createdAt: NOW }, factFails: (level) => level === "public" });
     expect(await w.visibility.set(DID, "public")).toEqual({ ok: false, reason: "authorization_unavailable" });
-    expect(w.events).toEqual(["page public", "fact public failed"]);
+    expect(w.events).toEqual(["page public", "fact public failed", "fact public failed", "fact public failed"]);
+  });
+
+  test("a level the authorizer refuses once is written again until it lands", async () => {
+    const w = world({ factFailsTimes: 2 });
+    expect(await w.visibility.set(DID, "signed-in")).toEqual({ ok: true, visibility: "signed-in" });
+    expect(w.events).toEqual(["fact signed-in failed", "fact signed-in failed", "fact signed-in", "page signed-in"]);
+  });
+
+  test("a reconcile records the level the page record holds, whatever the authorizer had", async () => {
+    const w = world({ stored: { visibility: "owner-only", createdAt: NOW } });
+    expect(await w.visibility.sync(DID)).toBe(true);
+    expect(w.events).toEqual(["fact owner-only"]);
+    const down = world({ stored: { visibility: "owner-only", createdAt: NOW }, factFails: () => true });
+    expect(await down.visibility.sync(DID)).toBe(false);
+    const unread = world({ rereadFails: true });
+    await unread.visibility.get(DID);
+    expect(await unread.visibility.sync(DID)).toBe(false);
+    expect(unread.events).toEqual([]);
   });
 
   test("a stored page another client broke still takes a new level, its other fields kept", async () => {
