@@ -94,6 +94,7 @@ import { createPluginData, pluginDataPolicy } from "./adapters/plugin-data/index
 import { createPluginInstallations } from "./adapters/postgres/plugin-installations.ts";
 import { createPlugins, MAX_DATA_BYTES, NOTICES_PER_HOUR, PLUGIN_RUN_TIMEOUT_MS } from "./domains/plugins/index.ts";
 import { createPluginRuns } from "./adapters/valkey/plugin-runs.ts";
+import { reportOnce } from "./adapters/valkey/report-once.ts";
 import { connectionOf } from "./adapters/postgres/config.ts";
 import { ping } from "@unset-sh/db";
 import { LockNamespace, withAdvisoryLock } from "./adapters/postgres/lock.ts";
@@ -663,6 +664,8 @@ const chatServer =
       };
 /** How long an ended session waits for a door that is not configured: 30 days. */
 const SESSION_END_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
+/** How long a member's report of an account stands as their one open report of it. */
+const REPORT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const sessionEndStore = createChatSessionEndStore(pool);
 // Without the door's URL and the ticket key there is nothing to end the queued sessions on: rows older than
 // SESSION_END_KEEP_MS go in the hourly sweep, so a stack without chat keeps no unbounded list of ended sessions, and one
@@ -820,6 +823,12 @@ const pluginData =
         }),
       })
     : undefined;
+const reports =
+  config.MODERATION_SERVICE_DID === undefined
+    ? undefined
+    : createAccountReports(pdsCall, config.MODERATION_SERVICE_DID as Did, log);
+const accountReports =
+  reports === undefined || valkey === undefined ? reports : reportOnce(valkey, reports, REPORT_WINDOW_MS);
 const plugins =
   config.PLUGIN_RUNNER_URL === undefined || pluginStore === undefined
     ? undefined
@@ -996,10 +1005,7 @@ serve(
     searchMedia,
     searchPeople,
     ...(searchPictureLink === undefined ? {} : { pictureLink: searchPictureLink }),
-    report:
-      config.MODERATION_SERVICE_DID === undefined
-        ? undefined
-        : createAccountReports(pdsCall, config.MODERATION_SERVICE_DID as Did, log),
+    report: accountReports,
     found: foundCommunity,
     communities: communityDirectory,
     membership: communityMembership,
