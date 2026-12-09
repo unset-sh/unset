@@ -142,12 +142,12 @@
     },
     {
       "path": "dist/recipes.css",
-      "sha256": "043b29f05aa875d347fbaf57d2b8c5c45e078e154387193b7f5ed2cb9fbf2ad4",
+      "sha256": "be0d28ac07fc41d8a21431340757848cbe57e0a42fa7d302598edca866f6952c",
       "origin": "repository-build"
     },
     {
       "path": "dist/shadcn.css",
-      "sha256": "8ce62e795f412dfb1e09042241814db0a0b52445902a8747d1c7fa04ac6f5d50",
+      "sha256": "c28e68b920256311f0975b37fe5c891e7e98ef27916789b26baa6f131da6412a",
       "origin": "repository-build"
     },
     {
