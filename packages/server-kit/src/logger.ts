@@ -33,6 +33,8 @@ export type LogFields<Code extends string = string> = Partial<{
   version: number;
   /** A Postgres SQLSTATE such as `42P01`: five characters, no message text. */
   sqlstate: string;
+  /** Named step durations in whole milliseconds, such as `session=12,bell=30`: fixed step names, no request data. */
+  steps: string;
 }>;
 
 export type HttpMethod = "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS";
@@ -54,6 +56,7 @@ const ALLOWED: ReadonlySet<string> = new Set([
   "attempt",
   "version",
   "sqlstate",
+  "steps",
 ]);
 /** Fixed labels for requests without a registered route; none contains request data. */
 const SYNTHETIC_ROUTES: ReadonlySet<string> = new Set(["/unlisted", "/unmatched", "/unrouted"]);
@@ -63,6 +66,7 @@ const ROUTE_SEGMENT =
   /^(?:@?:[A-Za-z][A-Za-z0-9_]*|\*|[a-z]{1,32}(?:[-_][a-z]{1,32}){0,3}(?:\.(?:json|txt))?|\.well-known|)$/;
 /** A SQLSTATE is five digits or uppercase letters (postgresql.org/docs/18/errcodes-appendix.html). */
 const SQLSTATE = /^[0-9A-Z]{5}$/;
+const STEPS = /^[a-z][a-z-]{0,23}=\d{1,6}(?:,[a-z][a-z-]{0,23}=\d{1,6}){0,23}$/;
 const MAX_FRAMES = 10;
 /**
  * Fields that hold one fixed word. Callers type them as literal unions where they
@@ -99,6 +103,7 @@ function cleanString(key: string, value: string, routeIds: ReadonlySet<string> |
   }
   if (key === "reqId") return isRequestId(value) ? value : "[reqId]";
   if (key === "sqlstate") return SQLSTATE.test(value) ? value : "[sqlstate]";
+  if (key === "steps") return STEPS.test(value) ? value : "[steps]";
   const word = WORD_FIELDS[key];
   if (word !== undefined) return word.test(value) ? value : `[${key}]`;
   return scrub(value);

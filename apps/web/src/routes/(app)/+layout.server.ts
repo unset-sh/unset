@@ -8,6 +8,7 @@ import { shellFor } from "#lib/shell/nav.ts";
 import { services } from "#lib/server/compose.ts";
 import { config } from "#lib/server/runtime.ts";
 import { cookieValue, dropCookie } from "#lib/server/sign-in/cookies.ts";
+import { timed } from "#lib/server/timing.ts";
 import type { LayoutServerLoad } from "./$types";
 
 const BELL_LIMIT = 5;
@@ -18,7 +19,7 @@ export const load: LayoutServerLoad = async ({ locals, cookies, url, request, de
   depends("app:chat-count");
   const shell = shellFor(locals.member !== undefined, config.CHAT_ORIGIN);
   // Unset's own accounts, for the official badge (#lib/components/profile/official-badge.svelte), with no answer read as none.
-  const listingOfficial = services().accounts.officialAccounts(locals.deadline);
+  const listingOfficial = timed("official", () => services().accounts.officialAccounts(locals.deadline));
   if (locals.member === undefined)
     return {
       shell,
@@ -29,23 +30,28 @@ export const load: LayoutServerLoad = async ({ locals, cookies, url, request, de
       chatUnread: null,
       chatSetup: null,
     };
+  const member = locals.member;
   // Asked first and awaited last, so they run beside the inbox; chatCount and chatSetup never throw.
   const counting =
-    shell.chat === null ? Promise.resolve(null) : services().accounts.chatCount(locals.member.token, locals.deadline);
+    shell.chat === null
+      ? Promise.resolve(null)
+      : timed("chat-count", () => services().accounts.chatCount(member.token, locals.deadline));
   const settingUp =
-    shell.chat === null ? Promise.resolve(null) : services().accounts.chatSetup(locals.member.token, locals.deadline);
+    shell.chat === null
+      ? Promise.resolve(null)
+      : timed("chat-setup", () => services().accounts.chatSetup(member.token, locals.deadline));
   // The caller's DID, for links to their own page (`/me/@[actor=actor]`).
   const ownActor = locals.member.did;
   // The avatar this browser just chose, so the top bar shows it before /avatars/<did>'s five-minute cache runs out.
   const chosen = cookieValue(request.headers.get("cookie"), "avatar");
   const ownAvatar = chosen === null ? undefined : chosen === "none" ? null : chosen;
   const onInbox = url.pathname === "/notifications";
-  const read = await services()
-    .accounts.notifications(locals.member.token, locals.deadline, onInbox ? PAGE_LIMIT : BELL_LIMIT)
-    .catch((cause: unknown) => {
-      if (cause instanceof AppError && cause.code === "service.unavailable") return null;
-      throw cause;
-    });
+  const read = await timed("bell", () =>
+    services().accounts.notifications(member.token, locals.deadline, onInbox ? PAGE_LIMIT : BELL_LIMIT),
+  ).catch((cause: unknown) => {
+    if (cause instanceof AppError && cause.code === "service.unavailable") return null;
+    throw cause;
+  });
   const officialAccounts = await listingOfficial;
   const unavailable = {
     shell,

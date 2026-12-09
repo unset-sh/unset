@@ -15,6 +15,7 @@ import { createLogger, type LogFields } from "./src/lib/server/log/index.ts";
 import { NOTE_KEY, type ProcessNote, type RequestNote } from "./src/lib/server/note.ts";
 import { createValkeyBuckets } from "./src/lib/server/valkey/buckets.ts";
 import { DEFAULT_SHARE_IMAGE_PATH } from "./src/lib/server/seo.ts";
+import { stepsField } from "./src/lib/server/timing.ts";
 
 const config = bootOrExit(schema);
 const routeIds = new Set<string>();
@@ -218,6 +219,7 @@ function serve(req: IncomingMessage, res: ServerResponse): void {
       status: res.statusCode,
       ms: Math.round(performance.now() - started),
       reqId: request.reqId,
+      ...(request.steps === undefined ? {} : { steps: stepsField(request.steps) }),
     });
   });
   for (const [name, value] of Object.entries(BASE_HEADERS)) res.setHeader(name, value);
