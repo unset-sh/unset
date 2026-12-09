@@ -2,6 +2,7 @@
 // picture destination that is not one of those links is refused, including a browser blob: URL and an http(s) address.
 import { fromJson, sh } from "@unset-sh/lexicons";
 import { parseDocument } from "../image/document.ts";
+import { withoutInvisible } from "./member-text.ts";
 import { SURFACES, type Surface } from "./card-kinds.ts";
 import { CARD_COLLECTION, DOCUMENT_TYPE } from "./public-page.ts";
 
@@ -18,11 +19,12 @@ export function surfaceOf(value: unknown): Surface | undefined {
 /** `surface` absent keeps the stored one, a value this version may not know included. */
 export function saveDocument(
   existing: unknown,
-  text: string,
+  words: string,
   surface?: Surface,
 ):
   | { readonly ok: true; readonly record: Readonly<Record<string, unknown>> }
   | { readonly ok: false; readonly code: SaveDocumentCode } {
+  const text = withoutInvisible(words);
   if (text.trim() === "") return { ok: false, code: "document_empty" };
   const stored = objectOf(existing);
   const styled = surface === undefined ? {} : { surface };
@@ -45,12 +47,13 @@ export function saveDocument(
 
 /** A new markdown card, with no surface (filled) unless one is chosen. The page lists the card and lays it out. */
 export function createDocument(
-  text: string,
+  words: string,
   now: string,
   surface?: Surface,
 ):
   | { readonly ok: true; readonly record: Readonly<Record<string, unknown>> }
   | { readonly ok: false; readonly code: SaveDocumentCode } {
+  const text = withoutInvisible(words);
   if (text.trim() === "") return { ok: false, code: "document_empty" };
   const record = {
     $type: CARD_COLLECTION,
