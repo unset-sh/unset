@@ -71,6 +71,17 @@ networks:
   pictures:
     internal: true
     name: unset-staging_pictures
+  plc:
+    internal: true
+    name: unset-staging_plc
+  plc-clients:
+    internal: true
+    name: unset-staging_plc-clients
+  plc-db:
+    internal: true
+    name: unset-staging_plc-db
+  plc-egress:
+    name: unset-staging_plc-egress
   plugin-store:
     internal: true
     name: unset-staging_plugin-store
@@ -203,6 +214,9 @@ secrets:
   picture_proxy_tls_key:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/picture-proxy.key
     name: unset-staging_picture_proxy_tls_key
+  plc_db_password:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/plc-db-password
+    name: unset-staging_plc_db_password
   plugin_data_api_access_key:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/plugin-data-api-access-key
     name: unset-staging_plugin_data_api_access_key
@@ -335,6 +349,7 @@ services:
       PG_SSLMODE: disable
       PG_USER: backend
       PICTURE_PROXY_KEY_FILE: /run/secrets/picture_proxy_key
+      PLC_URL: http://plc:2582
       PLUGIN_DATA_ACCESS_KEY_FILE: /run/secrets/plugin_data_api_access_key
       PLUGIN_DATA_SECRET_KEY_FILE: /run/secrets/plugin_data_api_secret_key
       PLUGIN_PACKAGES: 8f68c1e7ee1d6ccacc6852ed14e784cbbbf0c164429ff34e847fa4b89000a0c3
@@ -370,6 +385,7 @@ services:
       images: null
       media-delete: null
       moderation: null
+      plc-clients: null
       plugin-store: null
       plugins: null
       search: null
@@ -551,6 +567,7 @@ services:
       PG_SSLMODE: disable
       PG_USER: backend
       PICTURE_PROXY_KEY_FILE: /run/secrets/picture_proxy_key
+      PLC_URL: http://plc:2582
       PLUGIN_DATA_ACCESS_KEY_FILE: /run/secrets/plugin_data_api_access_key
       PLUGIN_DATA_SECRET_KEY_FILE: /run/secrets/plugin_data_api_secret_key
       PLUGIN_PACKAGES: 8f68c1e7ee1d6ccacc6852ed14e784cbbbf0c164429ff34e847fa4b89000a0c3
@@ -583,6 +600,7 @@ services:
     networks:
       data: null
       egress: null
+      plc-clients: null
     pids_limit: 256
     platform: linux/amd64
     read_only: true
@@ -646,6 +664,10 @@ services:
     command:
       - group-host
     cpus: 1
+    depends_on:
+      plc:
+        condition: service_healthy
+        required: true
     environment:
       DATA_DIR: /data
       FOUNDER_ISSUERS: ${GROUP_HOST_FOUNDER_ISSUERS:-}
@@ -653,7 +675,7 @@ services:
       HOST_ADMINS: did:web:staging.unset.sh
       INVITE_REQUIRED: "true"
       PDS_CRAWLERS: ""
-      PLC_URL: https://plc.directory
+      PLC_URL: http://plc:2582
       PORT: "2600"
       PROVISIONING_CLIENTS: https://staging.unset.sh/oauth-client-metadata.json
       PUBLIC_URL: https://groups.staging.unset.ac
@@ -1270,6 +1292,145 @@ services:
     tmpfs:
       - /tmp
     user: 65532:65532
+  plc:
+    cap_drop:
+      - ALL
+    command:
+      - bun
+      - /overlay.ts
+    cpus: 0.25
+    depends_on:
+      plc-directory:
+        condition: service_healthy
+        required: true
+    healthcheck:
+      interval: 10s
+      retries: 6
+      test:
+        - CMD
+        - bun
+        - -e
+        - "fetch('http://127.0.0.1:2582/_health').then((r) => process.exit(r.ok
+          ? 0 : 1), () => process.exit(1))"
+      timeout: 5s
+    image: oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643
+    logging:
+      driver: local
+      options:
+        max-file: "5"
+        max-size: 50m
+    mem_limit: 128m
+    networks:
+      groups: null
+      plc: null
+      plc-clients: null
+      plc-egress: null
+    pids_limit: 64
+    read_only: true
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    user: 65532:65532
+    volumes:
+      - bind:
+          create_host_path: true
+        read_only: true
+        source: ./deploy/services/plc/overlay.ts
+        target: /overlay.ts
+        type: bind
+  plc-db:
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+      - DAC_OVERRIDE
+      - FOWNER
+    cap_drop:
+      - ALL
+    cpus: 0.5
+    environment:
+      POSTGRES_DB: plc
+      POSTGRES_PASSWORD_FILE: /run/secrets/plc_db_password
+      POSTGRES_USER: plc
+    healthcheck:
+      interval: 5s
+      retries: 10
+      test:
+        - CMD-SHELL
+        - pg_isready -U plc
+      timeout: 5s
+    image: postgres:18@sha256:f5cbc081c25690710f3fc6f4c61a7565382bae01ca0d0f2028a53d7926b85a20
+    logging:
+      driver: local
+      options:
+        max-file: "5"
+        max-size: 50m
+    mem_limit: 512m
+    networks:
+      plc-db: null
+    pids_limit: 128
+    restart: unless-stopped
+    secrets:
+      - source: plc_db_password
+        target: /run/secrets/plc_db_password
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - source: plc-data
+        target: /var/lib/postgresql
+        type: volume
+        volume: {}
+  plc-directory:
+    cap_drop:
+      - ALL
+    cpus: 0.5
+    depends_on:
+      plc-db:
+        condition: service_healthy
+        required: true
+    entrypoint:
+      - /bin/sh
+      - -c
+      - DB_CREDS_JSON="{\"host\":\"plc-db\",\"username\":\"plc\",\"database\":\"plc\",\"password\":\"$$(cat
+        /run/secrets/plc_db_password)\"}" DB_MIGRATE_CREDS_JSON="$$DB_CREDS_JSON"
+        exec dumb-init -- node --enable-source-maps --import=@did-plc/server/telemetry
+        index.js
+    environment:
+      ENABLE_MIGRATIONS: "true"
+      PORT: "2582"
+    healthcheck:
+      interval: 10s
+      retries: 6
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:2582/_health').then((r) => process.exit(r.ok
+          ? 0 : 1), () => process.exit(1))"
+      timeout: 5s
+    image: ghcr.io/unset-sh/staging/plc@sha256:75ae531fbbe6992fe974bc0f6bcade7a07f81490db8ace043b8c294f1ceb5e3a
+    logging:
+      driver: local
+      options:
+        max-file: "5"
+        max-size: 50m
+    mem_limit: 512m
+    networks:
+      plc: null
+      plc-db: null
+    pids_limit: 256
+    platform: linux/amd64
+    read_only: true
+    restart: unless-stopped
+    secrets:
+      - source: plc_db_password
+        target: /run/secrets/plc_db_password
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
   plugin-hello:
     cap_drop:
       - ALL
@@ -2137,6 +2298,8 @@ volumes:
     name: unset-staging_ozone-data
   pds-data:
     name: unset-staging_pds-data
+  plc-data:
+    name: unset-staging_plc-data
   postgres-data:
     name: unset-staging_postgres-data
   rustfs-data:

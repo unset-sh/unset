@@ -144,6 +144,8 @@ services:
       # did:web:staging.unset.sh's #atproto key (adapters/atproto/service-identity.ts): signs founders' admissions.
       SERVICE_SIGNING_KEY_FILE: /run/secrets/service_signing_key
       GROUP_HOST_URL: https://groups.staging.unset.ac
+      # Staging's own PLC directory behind its fall-through (`plc` below), where the groups' DIDs live.
+      PLC_URL: http://plc:2582
       SIGN_UP_SERVER: https://staging.unset.ac
       # The packages offered, each by its index's SHA-256, which its publisher below prints
       # (`bun deploy/services/plugin-store/publish.ts apps/plugin-hello --print` gives the same from a checkout).
@@ -172,7 +174,7 @@ services:
       - plugin_data_api_secret_key
       - picture_proxy_key
       - service_signing_key
-    networks: [app, data, search, egress, chat, media-delete, plugins, plugin-store, moderation, images]
+    networks: [app, data, search, egress, chat, media-delete, plugins, plugin-store, moderation, images, plc-clients]
     mem_limit: 1g
     cpus: 1.0
     pids_limit: 256
@@ -188,7 +190,7 @@ services:
     extends:
       service: api
     command: ["src/graph-worker.ts"]
-    networks: !override [data, egress]
+    networks: !override [data, egress, plc-clients]
     mem_limit: 512m
     cpus: 0.5
     # The image's probe asks the API's /health, which this process does not serve.
@@ -724,7 +726,9 @@ services:
       PUBLIC_URL: https://groups.staging.unset.ac
       HANDLE_DOMAIN: .c.staging.unset.name
       DATA_DIR: /data
-      PLC_URL: https://plc.directory
+      # Staging's own PLC directory behind its fall-through: it makes each group's did:plc there, and still resolves
+      # members' DIDs from the public directory.
+      PLC_URL: http://plc:2582
       INVITE_REQUIRED: "true"
       # unset's service DID, set in Coolify once the community work says how unset signs admissions.
       FOUNDER_ISSUERS: ${GROUP_HOST_FOUNDER_ISSUERS:-}
@@ -738,6 +742,8 @@ services:
     # uid 1000 (node), which a new named volume inherits.
     volumes: [group-host-data:/data]
     networks: [groups, groups-egress]
+    depends_on:
+      plc: { condition: service_healthy }
     stop_grace_period: 30s
     mem_limit: 2g
     cpus: 1.0
@@ -764,6 +770,105 @@ services:
     mem_limit: 512m
     cpus: 0.5
     pids_limit: 256
+    logging: *logging
+
+  # Staging's own PLC directory, for the groups' did:plc only (members stay on plc.directory, so the PDS, Ozone and Tap
+  # are unchanged). Three services: the directory, its Postgres, and the `plc` fall-through the readers use.
+  # Image: deploy/services/plc/Dockerfile, built by image-staging-plc.yml.
+  plc-directory:
+    # image-staging-plc.yml at c9d67563 (attested digest from its run log, 2026-12-09).
+    image: ghcr.io/unset-sh/staging/plc@sha256:75ae531fbbe6992fe974bc0f6bcade7a07f81490db8ace043b8c294f1ceb5e3a
+    platform: linux/amd64
+    # The server has no *_FILE settings, so the shell reads the password into its own environment (as the local stack's
+    # plc does): never in a file Compose records, a command line or `docker inspect`.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >-
+        DB_CREDS_JSON="{\"host\":\"plc-db\",\"username\":\"plc\",\"database\":\"plc\",\"password\":\"$$(cat /run/secrets/plc_db_password)\"}"
+        DB_MIGRATE_CREDS_JSON="$$DB_CREDS_JSON"
+        exec dumb-init -- node --enable-source-maps --import=@did-plc/server/telemetry index.js
+    secrets: [plc_db_password]
+    environment:
+      ENABLE_MIGRATIONS: "true"
+      PORT: "2582"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:2582/_health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    depends_on:
+      plc-db: { condition: service_healthy }
+    networks: [plc, plc-db]
+    mem_limit: 512m
+    cpus: 0.5
+    pids_limit: 256
+    logging: *logging
+
+  # Its own Postgres, so the directory leaves the shared server's databases alone. Same image as
+  # deploy/services/postgres. Back up plc-data: it is the only copy of the groups' DID histories.
+  plc-db:
+    image: postgres:18@sha256:f5cbc081c25690710f3fc6f4c61a7565382bae01ca0d0f2028a53d7926b85a20
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE, FOWNER]
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: plc
+      POSTGRES_DB: plc
+      POSTGRES_PASSWORD_FILE: /run/secrets/plc_db_password
+    secrets: [plc_db_password]
+    volumes:
+      - plc-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U plc"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks: [plc-db]
+    mem_limit: 512m
+    cpus: 0.5
+    pids_limit: 128
+    logging: *logging
+
+  # The one PLC address for the API, the graph worker and the group host (deploy/services/plc/overlay.ts, run by the
+  # Bun image of .bun-version): GETs ask plc-directory, then plc.directory on a 404; POSTs go to plc-directory only.
+  # Nothing else on its networks is called `plc`.
+  plc:
+    image: oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643
+    command: ["bun", "/overlay.ts"]
+    user: "65532:65532"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    volumes:
+      - ../../services/plc/overlay.ts:/overlay.ts:ro
+    healthcheck:
+      test:
+        - CMD
+        - bun
+        - -e
+        - "fetch('http://127.0.0.1:2582/_health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    depends_on:
+      plc-directory: { condition: service_healthy }
+    networks: [plc, plc-clients, groups, plc-egress]
+    mem_limit: 128m
+    cpus: 0.25
+    pids_limit: 64
     logging: *logging
 
   # Operator-invoked once the store exists. Never starts with ordinary `up`.
@@ -931,6 +1036,17 @@ networks:
   # Traefik and the group host's two containers only.
   groups:
     internal: true
+  # The PLC directory and its fall-through only.
+  plc:
+    internal: true
+  # The PLC directory and its Postgres only.
+  plc-db:
+    internal: true
+  # The fall-through, the API and the graph worker: the readers of community DIDs (the group host uses `groups`).
+  plc-clients:
+    internal: true
+  # The fall-through's own way out, to plc.directory only for what the directory does not know.
+  plc-egress: {}
 
 volumes:
   postgres-data:
@@ -940,6 +1056,7 @@ volumes:
   tap-data:
   ozone-data:
   group-host-data:
+  plc-data:
   valkey-queue-data:
 
 configs:
@@ -1084,5 +1201,7 @@ secrets:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/ozone-signing-key
   ozone_admin_password:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/ozone-admin-password
+  plc_db_password:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/plc-db-password
   ozone_db_password:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/ozone-db-password
