@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { agoText, isSecurity, viewOf } from "./view.ts";
+import { agoText, isSecurity, pointsAtRequest, viewOf } from "./view.ts";
 
 const entry = { id: "e1", reason: "sign_in", text: null, sentAt: "2026-12-02T23:00:00.000Z", seen: false };
 
@@ -38,5 +38,14 @@ describe("notification view", () => {
     expect(security("sign_in")).toBe(true);
     expect(security("chat_key_reset")).toBe(true);
     expect(security("new_follower")).toBe(false);
+  });
+
+  test("a request's pointer is covered by the listed request from the same writer, by handle or DID", () => {
+    const requests = [{ kind: "friend", did: "did:plc:a", handle: "ada.example.com" }];
+    expect(pointsAtRequest({ reason: "friend_request", topic: "ada.example.com" }, requests)).toBe(true);
+    expect(pointsAtRequest({ reason: "friend_request", topic: "did:plc:a" }, requests)).toBe(true);
+    expect(pointsAtRequest({ reason: "follow_request", topic: "ada.example.com" }, requests)).toBe(false);
+    expect(pointsAtRequest({ reason: "friend_request", topic: "bob.example.com" }, requests)).toBe(false);
+    expect(pointsAtRequest({ reason: "sign_in", topic: "ada.example.com" }, requests)).toBe(false);
   });
 });

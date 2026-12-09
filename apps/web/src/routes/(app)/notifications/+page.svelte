@@ -22,7 +22,7 @@
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
   import IconButton from "#lib/components/icon-button.svelte";
   import { holdFocus } from "#lib/components/keep-focus.ts";
-  import { agoText, isSecurity, timeText } from "#lib/notifications/view.ts";
+  import { agoText, isSecurity, pointsAtRequest, timeText } from "#lib/notifications/view.ts";
   import type { NotificationView } from "#lib/notifications/view.ts";
   import type { PageProps } from "./$types";
   import { oldestUnseen } from "./query.ts";
@@ -38,8 +38,9 @@
   type Filter = (typeof FILTERS)[number][0];
 
   const inbox = $derived(data.inbox);
-  const entries = $derived(inbox?.entries ?? []);
   const requests = $derived(data.requests ?? []);
+  // A request's pointer is left out while the request itself is listed, so it shows once.
+  const entries = $derived((inbox?.entries ?? []).filter((entry) => !pointsAtRequest(entry, requests)));
   const filter = $derived<Filter>(FILTERS.find(([key]) => key === data.filter)?.[0] ?? "all");
   // Read once, when the page opens: this visit marks the entries seen, so any later load of the layout lists them seen.
   const visitStart = untrack(() => oldestUnseen(data.inbox?.entries ?? []));
@@ -58,7 +59,7 @@
     unread: entries.filter(isUnread).length,
     requests: requests.length,
   });
-  const chosen = $derived(entries.find((entry) => entry.id === data.chosen) ?? null);
+  const chosen = $derived(inbox?.entries.find((entry) => entry.id === data.chosen) ?? null);
   const chosenRequest = $derived(requests.find((request) => `${request.kind}:${request.did}` === data.request) ?? null);
   const open = $derived(chosen !== null || chosenRequest !== null);
   // A failed answer to the request on screen is shown beside it, not again at the top.
