@@ -14,12 +14,3 @@ export const Layout = closed({
   w: t.Integer({ minimum: 1, maximum: 999 }),
   h: t.Integer({ minimum: 1, maximum: 999 }),
 });
-
-/** How a plugin run ended (@unset-sh/plugin-sdk `RunOutcome`): its answer, or why there is none. */
-export const PluginOutcome = t.Union([
-  closed({ ok: t.Literal(true), value: t.Unknown() }),
-  closed({
-    ok: t.Literal(false),
-    error: t.UnionEnum(["failed", "timeout", "cancelled", "crashed", "protocol", "unavailable"]),
-  }),
-]);

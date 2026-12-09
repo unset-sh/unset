@@ -16,6 +16,7 @@ const { API_TLS_CERT: cert, API_TLS_KEY: tlsKey, API_CA: ca } = config;
 const api = createWorkerApiClient({
   origin: new URL(config.API_INTERNAL_URL).origin,
   key: await importSigningKey(config.PLUGIN_WORKER_SIGNING_KEY),
+  log,
   ...(cert && tlsKey && ca ? { tls: { cert: cert.reveal(), key: tlsKey.reveal(), ca: ca.reveal() } } : {}),
 });
 const queue = createPluginEvents({

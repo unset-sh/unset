@@ -2,6 +2,7 @@
 // (server/plugin-worker.ts) reads. Publishing is idempotent by key, so any number of producers may raise the same
 // event; each event is handed to one worker at a time, and one left unfinished is handed out again.
 import type { EventName } from "@unset-sh/plugin-contract";
+import type { RunOutcome } from "@unset-sh/plugin-sdk";
 import type { Did } from "../identity/index.ts";
 import type { InstallationStore } from "./index.ts";
 
@@ -12,6 +13,9 @@ export type PluginEvent = {
   /** What the plugin's backend is given: the event's lexicon object. */
   readonly input: unknown;
 };
+
+/** How an event's run ended, without the plugin's answer, which the worker is never given. */
+export type RunEnd = { readonly ok: true } | Extract<RunOutcome, { readonly ok: false }>;
 
 export type Taken = PluginEvent & {
   /** The queue's id for this delivery, to finish it with. */
@@ -28,6 +32,11 @@ export type EventQueue = {
   take(consumer: string, count: number, blockMs: number, retryMs: number): Promise<readonly Taken[]>;
   /** The event is handled, or given up on: it is not handed out again. */
   finish(id: string): Promise<void>;
+  /**
+   * The event a delivery id names, read from the queue itself, while it is handed out and unfinished: `unknown` when no
+   * such event is queued, `not_pending` when it was never handed out or is already finished.
+   */
+  held(id: string): Promise<PluginEvent | "unknown" | "not_pending">;
 };
 
 const HOUR_MS = 3_600_000;

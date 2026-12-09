@@ -123,5 +123,15 @@ export function createPluginEvents(options: ValkeyOptions, stream = STREAM): Eve
       }
     },
     finish,
+    async held(id) {
+      const entries = (await client.send("XRANGE", [stream, id, id])) as Entry[] | null;
+      const event = eventOf(entries?.[0]?.[1] ?? null);
+      if (event === null) return "unknown";
+      const pending = await client.send("XPENDING", [stream, GROUP, id, id, "1"]).catch((error: unknown) => {
+        if (lostGroup(error)) return [];
+        throw error;
+      });
+      return Array.isArray(pending) && pending.length > 0 ? event : "not_pending";
+    },
   };
 }

@@ -2219,12 +2219,7 @@ describe("route access", () => {
     "POST /chat-door/media/delete": { envelope: "a.b" },
     "POST /me/agent-consents": { oauth_query: "client_id=x", accept: true },
     "POST /internal/plugin-worker/session": { envelope: "a.b" },
-    "POST /internal/plugin-worker/run": {
-      did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
-      plugin: "hello",
-      event: "sh.unset.plugin.event.hourly",
-      input: {},
-    },
+    "POST /internal/plugin-worker/run": { id: "1-0" },
   };
   const call = (app: ReturnType<typeof internalApi>, route: string) => {
     const [method, path] = route.split(" ") as [string, string];

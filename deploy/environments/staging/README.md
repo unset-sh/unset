@@ -150,6 +150,10 @@ Chat and PDS additionally require these files in the same restricted directory:
 | `ozone-admin-password`, `ozone-db-password`                                         | Independent random secrets: Ozone's admin password, and its database's (Ozone and `ozone-db`)             |
 | `service-signing-key`                                                               | unset's own `#atproto` key (`did:web:staging.unset.sh`): secp256k1 scalar, 64 hex characters; API only    |
 
+After rotating or removing the plugin worker's key, delete its open sessions in the queue Valkey, or they keep
+working for up to 10 minutes: `valkey-cli --scan --pattern 'plugin-worker-token:*' | xargs -r valkey-cli del` inside
+`valkey-queue`, authenticated with `valkey-password`.
+
 The public ticket and door key values also populate `CHAT_TICKET_PUBLIC_KEY` and `CHAT_DOOR_PUBLIC_KEY`
 in Coolify. These are public settings, never private keys. The Synapse database file has this shape, with
 its password matching `synapse-db-password`:

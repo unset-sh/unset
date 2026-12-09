@@ -6,6 +6,7 @@
 import { Elysia } from "elysia";
 import type { Did } from "../domains/identity/index.ts";
 import { type Authorizer, principalOf, type ResourceKind, type Resources } from "../domains/authz/index.ts";
+import type { Logger } from "../shared/log/index.ts";
 import { problem } from "./problem.ts";
 
 export type AuthzDeps = {
@@ -57,14 +58,20 @@ const BEARER = /^Bearer (\S+)$/;
  * `worker: true`: a bearer token the plugin worker's session opened, refused (401) unless live, and 503 when the token
  * store cannot answer. Undefined `check` is a deployment with no plugin worker: every such route is off (503).
  */
-export const workerAuthz = (check: CheckWorker | undefined) =>
+export const workerAuthz = (check: CheckWorker | undefined, log?: Logger) =>
   new Elysia({ name: "worker-authz" }).macro({
     worker: {
       detail: { "x-authz": "worker" satisfies RouteAuthz },
       async derive({ request, status }) {
         if (check === undefined) return status(503, problem(503, "plugin_worker_off"));
         const token = BEARER.exec(request.headers.get("authorization") ?? "")?.[1];
-        const verdict = token === undefined ? "refused" : await check(token).catch(() => "unavailable" as const);
+        const verdict =
+          token === undefined
+            ? "refused"
+            : await check(token).catch(() => {
+                log?.warn("plugin.worker_check_failed", { reason: "store" });
+                return "unavailable" as const;
+              });
         if (verdict === "unavailable") return status(503, problem(503, "plugin_worker_unavailable"));
         if (verdict === "refused") return status(401, problem(401, "worker_refused"));
         return {};

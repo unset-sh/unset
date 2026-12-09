@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
-import type { RunOutcome } from "@unset-sh/plugin-sdk";
 import { type Did, parseDid } from "../domains/identity/index.ts";
-import type { EventQueue, PluginEvent, Taken } from "../domains/plugins/events.ts";
+import type { EventQueue, PluginEvent, RunEnd, Taken } from "../domains/plugins/events.ts";
 import { createLogger } from "../shared/log/index.ts";
 import { handle, MAX_DELIVERIES, type PluginWorkerPorts } from "./plugin-worker.ts";
 
@@ -25,23 +24,22 @@ function memoryQueue() {
     async finish(id) {
       finished.push(id);
     },
+    held: async () => "unknown",
   };
   return { queue, queued, finished };
 }
 
-const ports = (
-  queue: EventQueue,
-  run: (did: Did, plugin: string) => Promise<RunOutcome | null>,
-): PluginWorkerPorts => ({
-  api: { schedule: async () => 0, runEvent: (event) => run(event.did, event.plugin) },
+/** The fake API runs a delivery by its id, which these tests set to the plugin's name. */
+const ports = (queue: EventQueue, run: (id: string) => Promise<RunEnd | null>): PluginWorkerPorts => ({
+  api: { schedule: async () => 0, runEvent: run },
   queue,
   log,
   consumer: "c",
 });
 
 test("handle finishes runs that ended, leaves an unavailable one for a retry, and gives up after the last try", async () => {
-  const outcomes: Record<string, RunOutcome | null> = {
-    a: { ok: true, value: null },
+  const outcomes: Record<string, RunEnd | null> = {
+    a: { ok: true },
     b: { ok: false, error: "crashed" },
     c: null,
     d: { ok: false, error: "unavailable" },
@@ -54,7 +52,7 @@ test("handle finishes runs that ended, leaves an unavailable one for a retry, an
     ["d", 1],
   ] as const)
     queued.push({ did: did(0), plugin, event: "sh.unset.plugin.event.hourly", input: {}, id: plugin, deliveries });
-  const p = ports(queue, async (_did, plugin) => outcomes[plugin] ?? null);
+  const p = ports(queue, async (id) => outcomes[id] ?? null);
   expect(await handle(p, 0)).toBe(4);
   expect(finished.sort()).toEqual(["a", "b", "c"]);
   queued.push({

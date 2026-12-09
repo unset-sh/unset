@@ -1,9 +1,10 @@
 // The plugin worker's calls to the API's internal listener (modules/plugin-worker): it opens a session with an
 // envelope signed by its own key, then schedules and runs with the token it gets, renewed a minute before it ends or
-// when the API answers 401. Mutual TLS outside dev and test, as the chat door's. Nothing here logs the token.
-import type { RunOutcome } from "@unset-sh/plugin-sdk";
-import type { PluginEvent } from "../../domains/plugins/events.ts";
+// when the API answers 401. A run names only the delivery's queue id; the API reads the event itself. Mutual TLS
+// outside dev and test, as the chat door's. Nothing here logs the token.
+import type { RunEnd } from "../../domains/plugins/events.ts";
 import { WORKER_TOKEN } from "../../domains/plugins/worker-session.ts";
+import type { Logger } from "../../shared/log/index.ts";
 import { signWorkerEnvelope } from "./envelope.ts";
 
 const SESSION_TIMEOUT_MS = 5_000;
@@ -13,13 +14,14 @@ const RENEW_BEFORE_MS = 60_000;
 
 export type ApiTls = { readonly cert: string; readonly key: string; readonly ca: string };
 
-const isOutcome = (value: unknown): value is RunOutcome | null =>
+const isEnd = (value: unknown): value is RunEnd | null =>
   value === null || (typeof value === "object" && typeof (value as { ok?: unknown }).ok === "boolean");
 
 export function createWorkerApiClient(options: {
   readonly origin: string;
   readonly key: CryptoKey;
   readonly tls?: ApiTls;
+  readonly log?: Logger;
   readonly fetcher?: typeof fetch;
   readonly now?: () => number;
 }) {
@@ -46,6 +48,8 @@ export function createWorkerApiClient(options: {
     const response = await post("/internal/plugin-worker/session", { envelope }, SESSION_TIMEOUT_MS);
     if (response.status !== 200) {
       await response.body?.cancel();
+      // A refused envelope is most often this clock against the API's, or a key that is not PLUGIN_WORKER_PUBLIC_KEY's.
+      if (response.status === 401) options.log?.error("plugin.worker_session_refused", { status: 401 });
       throw new Error(`plugin worker session answered ${response.status}`);
     }
     const { token, expiresAt } = (await response.json()) as { token?: unknown; expiresAt?: unknown };
@@ -64,7 +68,8 @@ export function createWorkerApiClient(options: {
           opening = undefined;
         }));
 
-  async function call(path: string, body: unknown): Promise<unknown> {
+  /** The API's answer once authenticated; a second 401, after a fresh session, is returned as it is. */
+  async function call(path: string, body: unknown): Promise<Response> {
     let used = await token();
     let response = await post(path, body, CALL_TIMEOUT_MS, used);
     if (response.status === 401) {
@@ -74,22 +79,31 @@ export function createWorkerApiClient(options: {
       used = await token();
       response = await post(path, body, CALL_TIMEOUT_MS, used);
     }
-    if (response.status !== 200) {
-      await response.body?.cancel();
-      throw new Error(`${path} answered ${response.status}`);
-    }
-    return response.json();
+    return response;
+  }
+  async function bodyOf(path: string, response: Response): Promise<unknown> {
+    if (response.status === 200) return response.json();
+    await response.body?.cancel();
+    throw new Error(`${path} answered ${response.status}`);
   }
 
   return {
     async schedule(): Promise<number> {
-      const { queued } = (await call("/internal/plugin-worker/schedule", {})) as { queued?: unknown };
+      const path = "/internal/plugin-worker/schedule";
+      const { queued } = (await bodyOf(path, await call(path, {}))) as { queued?: unknown };
       if (typeof queued !== "number") throw new Error("schedule answered no count");
       return queued;
     },
-    async runEvent(event: PluginEvent): Promise<RunOutcome | null> {
-      const { outcome } = (await call("/internal/plugin-worker/run", event)) as { outcome?: unknown };
-      if (!isOutcome(outcome)) throw new Error("run answered no outcome");
+    async runEvent(id: string): Promise<RunEnd | null> {
+      const path = "/internal/plugin-worker/run";
+      const response = await call(path, { id });
+      // The queue no longer holds it as handed out: nothing to run, so the worker finishes it.
+      if (response.status === 404 || response.status === 409) {
+        await response.body?.cancel();
+        return null;
+      }
+      const { outcome } = (await bodyOf(path, response)) as { outcome?: unknown };
+      if (!isEnd(outcome)) throw new Error("run answered no outcome");
       return outcome;
     },
   };

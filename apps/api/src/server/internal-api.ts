@@ -144,7 +144,7 @@ export function internalApi(deps: InternalApiDeps, log?: Logger) {
     .use(communityRoutes(given))
     .use(chatRoutes(given))
     .use(pluginRoutes(given))
-    .use(pluginWorkerRoutes(given))
+    .use(pluginWorkerRoutes({ ...given, log }))
     .use(agentRoutes(given));
   for (const route of app.routes) templates.add(route.path);
   return app;

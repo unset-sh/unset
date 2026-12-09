@@ -30,6 +30,13 @@ export const InstallBody = closed({ operations: t.Array(Operation, { maxItems: 1
 /** The plugin's own UI page and its SHA-256, served by web in a sandboxed frame with no origin and no network. */
 export const UiBody = closed({ html: t.String({ maxLength: 1 << 20 }), hash: t.String({ pattern: "^[0-9a-f]{64}$" }) });
 export const InvokeBody = closed({ input: t.Unknown() });
+export const Outcome = t.Union([
+  closed({ ok: t.Literal(true), value: t.Unknown() }),
+  closed({
+    ok: t.Literal(false),
+    error: t.UnionEnum(["failed", "timeout", "cancelled", "crashed", "protocol", "unavailable"]),
+  }),
+]);
 
 export const Refused = {
   401: Problem(401, ["no_session"]),

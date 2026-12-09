@@ -881,6 +881,7 @@ const pluginWorker =
           store: createWorkerTokenStore(queueValkey),
         }),
         schedule: () => scheduleHourly({ installations: pluginInstallations, queue: workerQueue }),
+        held: (id: string) => workerQueue.held(id),
         runEvent: ({ did, plugin, event, input }: PluginEvent) => plugins.runEvent(did, plugin, event, input),
       };
 // The runner's calls to Core, admitted by run token on their own listener.

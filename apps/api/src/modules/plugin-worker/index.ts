@@ -5,25 +5,40 @@
 // the member's installation and OpenFGA (domains/plugins `runEvent`) before it starts. With no worker key or queue
 // Valkey configured, every route answers `plugin_worker_off`.
 import { Elysia } from "elysia";
-import { isEvent } from "@unset-sh/plugin-contract";
 import type { RunOutcome } from "@unset-sh/plugin-sdk";
-import { parseDid } from "../../domains/identity/index.ts";
 import { authz, type AuthzDeps, workerAuthz } from "../../server/authz.ts";
 import { ALWAYS, problem, UNTRUSTED_ORIGIN } from "../../server/problem.ts";
+import type { Logger } from "../../shared/log/index.ts";
 import type { PluginWorkerPort } from "./contracts.ts";
-import { Queued, RunAnswer, RunBody, SessionBody, WorkerRefused, WorkerSession, WorkerUnavailable } from "./model.ts";
+import {
+  EventNotPending,
+  EventUnknown,
+  Queued,
+  RunAnswer,
+  RunBody,
+  SessionBody,
+  WorkerRefused,
+  WorkerSession,
+  WorkerUnavailable,
+} from "./model.ts";
 
 export type PluginWorkerDeps = AuthzDeps & {
   /** Undefined where PLUGIN_WORKER_PUBLIC_KEY, the queue Valkey or plugins are not configured. */
   readonly pluginWorker?: PluginWorkerPort | undefined;
+  /** Failures the routes answer for: a reason word only, never a member, plugin or token. */
+  readonly log?: Logger | undefined;
 };
 
 const unavailable: RunOutcome = { ok: false, error: "unavailable" };
 
-export function pluginWorkerRoutes({ sessions, authorizer, pluginWorker }: PluginWorkerDeps) {
+/** The outcome without the plugin's own answer, which the worker has no use for. */
+const endOf = (outcome: RunOutcome | null) =>
+  outcome === null ? null : outcome.ok ? { ok: true as const } : { ok: false as const, error: outcome.error };
+
+export function pluginWorkerRoutes({ sessions, authorizer, pluginWorker, log }: PluginWorkerDeps) {
   return new Elysia({ name: "plugin-worker" })
     .use(authz({ sessions, authorizer }))
-    .use(workerAuthz(pluginWorker === undefined ? undefined : (token) => pluginWorker.check(token)))
+    .use(workerAuthz(pluginWorker === undefined ? undefined : (token) => pluginWorker.check(token), log))
     .post(
       "/internal/plugin-worker/session",
       {
@@ -70,6 +85,7 @@ export function pluginWorkerRoutes({ sessions, authorizer, pluginWorker }: Plugi
         try {
           return { queued: await pluginWorker.schedule() };
         } catch {
+          log?.warn("plugin.worker_run_failed", { reason: "schedule" });
           return status(503, problem(503, "plugin_worker_unavailable"));
         }
       },
@@ -80,24 +96,43 @@ export function pluginWorkerRoutes({ sessions, authorizer, pluginWorker }: Plugi
         worker: true,
         parse: "json",
         body: RunBody,
-        response: { 200: RunAnswer, 401: WorkerRefused, 403: UNTRUSTED_ORIGIN, 503: WorkerUnavailable, ...ALWAYS },
+        response: {
+          200: RunAnswer,
+          401: WorkerRefused,
+          403: UNTRUSTED_ORIGIN,
+          404: EventUnknown,
+          409: EventNotPending,
+          503: WorkerUnavailable,
+          ...ALWAYS,
+        },
         detail: {
           summary: "Runs a plugin for an event the plugin worker took off the queue",
           description:
-            "Runs only while the member still has the plugin installed and enabled with the event granted, and " +
-            "OpenFGA agrees; otherwise `outcome` is null. A run that could not start is `unavailable`, which the " +
-            "worker retries.",
+            "The body names the delivery by its queue id only: the API reads the event (member, plugin, event and " +
+            "input) from the queue itself, and runs it only while it is handed out and unfinished; otherwise " +
+            "`event_unknown` or `event_not_pending`, which the worker finishes. It runs only while the member still " +
+            "has the plugin installed and enabled with the event granted, and OpenFGA agrees; otherwise `outcome` is " +
+            "null. The answer says how the run ended, never what the plugin answered. A run that could not start is " +
+            "`unavailable`, which the worker retries.",
           tags: ["plugins"],
         },
       },
       async ({ body, status }) => {
         if (pluginWorker === undefined) return status(503, problem(503, "plugin_worker_off"));
-        const did = parseDid(body.did);
-        if (did === null || !isEvent(body.event)) return status(422, problem(422, "invalid_request"));
-        const outcome = await pluginWorker
-          .runEvent({ did, plugin: body.plugin, event: body.event, input: body.input })
-          .catch(() => unavailable);
-        return { outcome };
+        let held;
+        try {
+          held = await pluginWorker.held(body.id);
+        } catch {
+          log?.warn("plugin.worker_run_failed", { reason: "queue" });
+          return status(503, problem(503, "plugin_worker_unavailable"));
+        }
+        if (held === "unknown") return status(404, problem(404, "event_unknown"));
+        if (held === "not_pending") return status(409, problem(409, "event_not_pending"));
+        const outcome = await pluginWorker.runEvent(held).catch(() => {
+          log?.warn("plugin.worker_run_failed", { reason: "run" });
+          return unavailable;
+        });
+        return { outcome: endOf(outcome) };
       },
     );
 }
