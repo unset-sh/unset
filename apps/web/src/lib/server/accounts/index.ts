@@ -302,6 +302,24 @@ export type EmailStatus = "confirmed" | "unconfirmed" | "unknown";
 export type LegalVersions = { readonly terms: string; readonly privacy: string };
 
 /** A plugin Core offers, and what the member installed and granted (absent: not installed). */
+/** One of a plugin's options (its manifest's `settings`), drawn by Core. */
+export type PluginSetting =
+  | { readonly key: string; readonly label: string; readonly description?: string; readonly kind: "toggle" }
+  | {
+      readonly key: string;
+      readonly label: string;
+      readonly description?: string;
+      readonly kind: "text";
+      readonly maxLength: number;
+    }
+  | {
+      readonly key: string;
+      readonly label: string;
+      readonly description?: string;
+      readonly kind: "choice";
+      readonly choices: readonly string[];
+    };
+
 export type Plugin = {
   readonly name: string;
   readonly version: string;
@@ -739,6 +757,20 @@ export type Accounts = {
     input: unknown,
     deadline: AbortSignal,
   ): Promise<{ ok: true; outcome: PluginOutcome } | Refusal>;
+  /** An installed plugin's options as Core draws them, and the member's value for each. */
+  pluginSettings(
+    token: string,
+    name: string,
+    deadline: AbortSignal,
+  ): Promise<
+    { ok: true; settings: readonly PluginSetting[]; values: Readonly<Record<string, boolean | string>> } | Refusal
+  >;
+  savePluginSettings(
+    token: string,
+    name: string,
+    values: Readonly<Record<string, boolean | string>>,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true } | Refusal>;
   /** The member's signed-in browsers, newest first. Refused with `devices.sign_in_again` after a day. */
   devices(token: string, deadline: AbortSignal): Promise<{ ok: true; devices: Device[] } | Refusal>;
   /** Signs out another of the member's browsers; this one signs out with `signOut` instead. */

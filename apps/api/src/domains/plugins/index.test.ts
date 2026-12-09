@@ -169,9 +169,17 @@ describe("a run token", () => {
 describe("storage", () => {
   const notes = {
     name: "notes",
-    operations: ["sh.unset.plugin.storage.read", "sh.unset.plugin.storage.write"],
+    operations: ["sh.unset.plugin.storage.read", "sh.unset.plugin.storage.write", "sh.unset.plugin.settings.read"],
+    settings: [
+      { key: "digest", label: "Daily digest", kind: "toggle" },
+      { key: "tone", label: "Tone", kind: "choice", choices: ["Warm", "Plain"] },
+    ],
   } as unknown as Manifest;
-  const both = ["sh.unset.plugin.storage.read", "sh.unset.plugin.storage.write"] as InstallationState["operations"];
+  const both = [
+    "sh.unset.plugin.storage.read",
+    "sh.unset.plugin.storage.write",
+    "sh.unset.plugin.settings.read",
+  ] as InstallationState["operations"];
   const setup = (options: {
     granted?: InstallationState["operations"];
     data?: PluginPorts["data"];
@@ -238,6 +246,33 @@ describe("storage", () => {
     const bob = await start(BOB);
     expect(await bob.call(READ, { key: "cursor" })).toEqual({ ok: true, value: { key: "cursor" } });
     await Promise.all([alice.end(), bob.end()]);
+    expect(await plugins.remove(ALICE, "notes")).toBe("removed");
+    expect(objects.size).toBe(0);
+  });
+
+  test("the member's options reach the plugin through settings.read, never through storage", async () => {
+    const { objects, data } = memory();
+    const { plugins, start } = setup({ data });
+    const SETTINGS = "sh.unset.plugin.settings.read";
+    expect(await plugins.settings(ALICE, "notes")).toEqual({
+      settings: notes.settings,
+      values: { digest: false, tone: "Warm" },
+    });
+    expect(await plugins.saveSettings(ALICE, "notes", { tone: "Loud" })).toEqual({ refused: "tone" });
+    expect(await plugins.saveSettings(ALICE, "other", { tone: "Plain" })).toBe("not_found");
+    expect(await plugins.saveSettings(ALICE, "notes", { digest: true, tone: "Plain" })).toBe("saved");
+    const run = await start(ALICE);
+    expect(await run.call(SETTINGS, {})).toEqual({ ok: true, value: { values: { digest: true, tone: "Plain" } } });
+    expect(await run.call(READ, { key: "$settings" })).toEqual({ ok: false, error: "invalid" });
+    expect(await run.call(WRITE, { key: "$settings", value: {} })).toEqual({ ok: false, error: "invalid" });
+    await run.end();
+    const bob = await start(BOB);
+    expect(await bob.call(SETTINGS, {})).toEqual({ ok: true, value: { values: { digest: false, tone: "Warm" } } });
+    await bob.end();
+    const ungranted = await setup({ data, granted: [READ] as InstallationState["operations"] }).start(ALICE);
+    expect(await ungranted.call(SETTINGS, {})).toEqual({ ok: false, error: "denied" });
+    await ungranted.end();
+    expect(await setup({}).plugins.settings(ALICE, "notes")).toBe("unavailable");
     expect(await plugins.remove(ALICE, "notes")).toBe("removed");
     expect(objects.size).toBe(0);
   });

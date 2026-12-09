@@ -1,0 +1,23 @@
+{
+  "lexicon": 1,
+  "id": "sh.unset.plugin.settings.read",
+  "description": "A Core operation for plugins: read the options the member set for the plugin, as its manifest's settings declare them. An option the member never set has its default.",
+  "defs": {
+    "main": {
+      "type": "query",
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": ["values"],
+          "properties": {
+            "values": {
+              "type": "unknown",
+              "description": "An object of each setting's key to its value: a boolean for a toggle, a string for text and choice."
+            }
+          }
+        }
+      }
+    }
+  }
+}

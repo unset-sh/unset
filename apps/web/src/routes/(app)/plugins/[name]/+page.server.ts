@@ -1,6 +1,7 @@
 // GET /plugins/<name>: the plugin's page, for the member who has it enabled. Its `invoke` action runs the plugin's
 // backend with the input its frame sent, and answers the outcome for the page to pass back to the frame. `?at=` is a
-// place in the plugin's page, as its notices name one; the frame opens with it as its location hash.
+// place in the plugin's page, as its notices name one; the frame opens with it as its location hash. The page also
+// draws the plugin's options (its manifest's `settings`), which the `settings` action saves.
 import { error, fail } from "@sveltejs/kit";
 import { ERROR_CODES, messageOf } from "#lib/errors/index.ts";
 import { notAllowed } from "#lib/server/accounts/index.ts";
@@ -19,16 +20,39 @@ export const load: PageServerLoad = async ({ params, url, locals, cookies }) => 
   const plugin = read.plugins.find((p) => p.name === params.name && p.installation?.enabled === true);
   if (plugin === undefined) error(404, "plugins.not_found");
   const at = url.searchParams.get("at");
+  const options = await services().accounts.pluginSettings(memberOf(locals).token, plugin.name, locals.deadline);
   return {
     name: plugin.name,
     title: plugin.title,
     ui: plugin.ui,
     at: at !== null && PLACE.test(at) ? at : null,
+    settings: options.ok ? options.settings : [],
+    values: options.ok ? options.values : {},
+    settingsError: options.ok ? null : messageOf(refusalCode(options, cookies)),
     notAllowed: notAllowed(plugin),
   };
 };
 
 export const actions: Actions = {
+  settings: async ({ params, request, locals, cookies }) => {
+    const member = memberOf(locals);
+    const form = await request.formData();
+    const read = await services().accounts.pluginSettings(member.token, params.name, locals.deadline);
+    if (!read.ok)
+      return fail(ERROR_CODES[refusalCode(read, cookies)].status, {
+        settingsError: messageOf(refusalCode(read, cookies)),
+      });
+    // A box left unticked sends nothing: off. Any other option sends its value, which the API checks.
+    const values = Object.fromEntries(
+      read.settings.map((s) => [s.key, s.kind === "toggle" ? form.has(s.key) : String(form.get(s.key) ?? "")]),
+    );
+    const saved = await services().accounts.savePluginSettings(member.token, params.name, values, locals.deadline);
+    if (!saved.ok) {
+      const code = refusalCode(saved, cookies);
+      return fail(ERROR_CODES[code].status, { settingsError: messageOf(code) });
+    }
+    return { settingsSaved: true };
+  },
   invoke: async ({ params, request, locals, cookies }) => {
     const member = memberOf(locals);
     let input: unknown;

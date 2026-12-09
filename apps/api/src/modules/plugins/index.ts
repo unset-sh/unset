@@ -18,6 +18,10 @@ import {
   PluginParams,
   Refused,
   RemoveUnavailable,
+  SaveSettingsBody,
+  SettingsBody,
+  SettingsRefused,
+  SettingsUnavailable,
   UiBody,
 } from "./model.ts";
 
@@ -169,6 +173,72 @@ export function pluginRoutes({ sessions, authorizer, passkeys, plugins }: Plugin
       async ({ session, params, status }) => {
         const page = plugins === undefined ? null : await plugins.ui(session.did, params.name);
         return page === null ? status(404, problem(404, "not_found")) : { html: page.html, hash: page.hash };
+      },
+    )
+    .get(
+      "/me/plugins/:name/settings",
+      {
+        caller: true,
+        params: PluginParams,
+        response: {
+          200: SettingsBody,
+          401: Refused[401],
+          403: Refused[403],
+          404: Refused[404],
+          503: SettingsUnavailable,
+          ...ALWAYS,
+        },
+        detail: {
+          summary: "An installed plugin's options and the caller's values",
+          description:
+            "The settings the plugin's manifest declares, for Core to draw as a form, with the value the caller set " +
+            "for each (its default when never set). An empty list for a plugin with none.",
+          tags: ["plugins"],
+        },
+      },
+      async ({ session, params, status }) => {
+        const found = plugins === undefined ? null : await plugins.settings(session.did, params.name);
+        if (found === null) return status(404, problem(404, "not_found"));
+        if (found === "unavailable") return status(503, problem(503, "plugin_data_unavailable"));
+        return {
+          settings: found.settings.map((setting) =>
+            setting.kind === "choice" ? { ...setting, choices: [...setting.choices] } : { ...setting },
+          ),
+          values: { ...found.values },
+        };
+      },
+    )
+    .put(
+      "/me/plugins/:name/settings",
+      {
+        caller: true,
+        params: PluginParams,
+        parse: "json",
+        body: SaveSettingsBody,
+        response: {
+          204: t.Undefined(),
+          401: Refused[401],
+          403: Refused[403],
+          404: Refused[404],
+          503: SettingsUnavailable,
+          ...ALWAYS,
+          400: SettingsRefused,
+        },
+        detail: {
+          summary: "Set the caller's options for an installed plugin",
+          description:
+            "Saves a value for each setting, each one the setting takes (`setting_invalid` otherwise); a setting left " +
+            "out goes back to its default. The plugin reads them with sh.unset.plugin.settings.read once granted.",
+          tags: ["plugins"],
+        },
+      },
+      async ({ session, params, body, status }) => {
+        if (plugins === undefined) return status(404, problem(404, "not_found"));
+        const saved = await plugins.saveSettings(session.did, params.name, body.values);
+        if (saved === "saved") return status(204, undefined);
+        if (saved === "not_found") return status(404, problem(404, "not_found"));
+        if (saved === "unavailable") return status(503, problem(503, "plugin_data_unavailable"));
+        return status(400, problem(400, saved === "too_large" ? "settings_too_large" : "setting_invalid"));
       },
     )
     .post(

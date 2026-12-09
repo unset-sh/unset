@@ -6,7 +6,7 @@ import { sh } from "@unset-sh/lexicons";
 const lex = sh.unset.plugin;
 
 /** The Core contract this build offers; a manifest names the range of versions it runs on. */
-export const CORE_VERSION = "2.2.0";
+export const CORE_VERSION = "2.3.0";
 
 /** What Core allows one plugin, the same for every plugin; Core enforces each. */
 export const LIMITS = {
@@ -37,6 +37,11 @@ const OPERATIONS = {
     grant: "storage_write",
     consent: "Store data for you",
     input: lex.storage.write.$input.schema,
+  },
+  [lex.settings.read.$nsid]: {
+    grant: "settings_read",
+    consent: "Read the options you set for it",
+    input: lex.settings.read.$params,
   },
   [lex.notify.$nsid]: {
     grant: "notify",
@@ -83,6 +88,10 @@ export type OperationTypes = {
   [lex.storage.write.$nsid]: {
     input: sh.unset.plugin.storage.write.$InputBody;
     output: undefined;
+  };
+  [lex.settings.read.$nsid]: {
+    input: sh.unset.plugin.settings.read.$Params;
+    output: sh.unset.plugin.settings.read.$OutputBody;
   };
   [lex.notify.$nsid]: {
     input: sh.unset.plugin.notify.$InputBody;

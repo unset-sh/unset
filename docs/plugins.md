@@ -30,10 +30,10 @@ Read the limits at the end first: plugins are early, and only the operator of an
 ```
 
 `packages/plugin-contract/manifest.ts` (`parseManifest`) is the rule. `name` is `[a-z][a-z0-9-]{1,39}`; `version` is
-exactly `MAJOR.MINOR.PATCH`; `author` is a DID; `core` is a semver range that must take in `CORE_VERSION` (2.2.0);
+exactly `MAJOR.MINOR.PATCH`; `author` is a DID; `core` is a semver range that must take in `CORE_VERSION` (2.3.0);
 `title` and `description` are plain text with no control characters; `backend` ends in `.js` and `ui` in `.html`, each a
-lowercase path of `[a-z0-9-]` segments (no underscores). Fields it does not know are dropped without a warning. A refusal
-names only the first bad field.
+lowercase path of `[a-z0-9-]` segments (no underscores). A field Core does not know is refused, so a manifest written for a
+newer Core fails loudly instead of losing options. A refusal names only the first bad field.
 
 ## Operations
 
@@ -46,6 +46,7 @@ Each one is a lexicon in `lexicons/sh/unset/plugin/` and has a plain-words line 
 | `sh.unset.plugin.storage.read`         | Read what it stored for you                          |
 | `sh.unset.plugin.storage.write`        | Store data for you                                   |
 | `sh.unset.plugin.notify`               | Send you notifications                               |
+| `sh.unset.plugin.settings.read`        | Read the options you set for it                      |
 | `sh.unset.plugin.event.hourly`         | Run on its own about once an hour, while you're away |
 | `sh.unset.plugin.event.daily`          | Run on its own about once a day, while you're away   |
 | `sh.unset.plugin.event.profileChanged` | Run when you change your profile                     |
@@ -55,6 +56,23 @@ of the hour or UTC day for `hourly` and `daily` (Core 2.2.0 for `daily`), and wh
 `profileChanged`, which says nothing else (call `profile.read` for the new one). Switch on `input.$type`. An event may
 arrive more than once if a run did not finish. Core refuses a package that
 lists an operation not in this table.
+
+## Options
+
+A manifest may list up to 16 `settings`; Core draws them above the plugin's page and stores what the member picks.
+Each has a `key` (`[a-z][a-zA-Z0-9]{0,39}`), a `label`, an optional `description` and a `kind`:
+
+```json
+"settings": [
+  { "key": "quiet", "label": "Quiet hours", "kind": "toggle" },
+  { "key": "city", "label": "City", "kind": "text", "maxLength": 60 },
+  { "key": "tone", "label": "Tone", "kind": "choice", "choices": ["calm", "bold"] }
+]
+```
+
+The backend reads them with `core.call("sh.unset.plugin.settings.read", {})`, which answers `{ values }` with every key
+filled in: a toggle the member never set is `false`, text is `""`, a choice is its first entry. Options live with the
+plugin's storage and count toward its size limit. `packages/plugin-contract/settings.ts` is the rule.
 
 ## The backend
 
@@ -142,7 +160,7 @@ Every `invoke` is a full backend run (see limits). The page has no shared stylin
   calls per run, 2 concurrent runs per member, 256 KiB stored per member per plugin, 10 notices per plugin per member
   per hour, an answer of at most 1 MiB, page input of at most 16 KiB. Notify text is 140 graphemes, meant as one line.
 - **A notice cannot be withdrawn**, only replaced through its `dedupeKey`, and the plugin cannot see whether it was read.
-- **No settings in the manifest.** Options are your own form in `ui.html` plus storage; Core does not show or edit them.
+- **Options are simple.** A toggle, one line of text or a fixed choice; no numbers, lists or per-option validation.
 - **Few events, no network, little member content.** The events are hourly, daily and profile changes. The isolate has no outbound network. The
   only member data a plugin can read is a profile, through `profile.read`.
 - **The backend does not know who it runs for** unless it calls `profile.read` and the member granted it.

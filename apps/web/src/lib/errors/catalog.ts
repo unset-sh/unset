@@ -149,6 +149,9 @@ export const ERROR_CODES = {
   "agents.unavailable": { status: 503, public: true },
   "plugins.not_removed": { status: 503, public: true },
   "plugins.sign_in_again": { status: 403, public: true },
+  "plugins.setting_invalid": { status: 400, public: true },
+  "plugins.settings_full": { status: 400, public: true },
+  "plugins.settings_unavailable": { status: 503, public: true },
   // Deleting the unset.sh account (Settings › Account).
   "account.confirm_mismatch": { status: 400, public: true },
   "account.sign_in_again": { status: 403, public: true },
