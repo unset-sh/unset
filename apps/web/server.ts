@@ -10,6 +10,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { once } from "node:events";
 import { AGENT_MAX_BODY, AGENT_PATHS, type AgentLane } from "./src/lib/server/agents/paths.ts";
 import { BODY_CAP } from "./src/lib/server/http/body-cap.ts";
 import { bootOrExit, exitOnConfigError } from "@unset-sh/server-kit";
@@ -209,7 +210,12 @@ async function agentCall(req: IncomingMessage, res: ServerResponse, lane: AgentL
     req.socket.remoteAddress,
   );
   res.writeHead(answer.status, Object.fromEntries(answer.headers));
-  if (answer.body !== null) for await (const chunk of answer.body) res.write(chunk);
+  const reader = answer.body?.getReader();
+  res.once("close", () => void reader?.cancel().catch(() => undefined));
+  for (let part = await reader?.read(); part !== undefined && !part.done; part = await reader?.read()) {
+    if (!res.write(part.value)) await Promise.race([once(res, "drain"), once(res, "close")]);
+    if (res.destroyed) return;
+  }
   res.end();
 }
 

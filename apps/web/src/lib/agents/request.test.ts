@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { hostOf, returnAddress, scopeSentence } from "./request.ts";
+import { hostOf, returnAddress, returnPlace, scopeSentence } from "./request.ts";
 
 describe("the consent page's wording", () => {
   test("a known scope is a sentence, and an agent's host is read from its address", () => {
@@ -12,7 +12,12 @@ describe("the consent page's wording", () => {
     expect(returnAddress("http://127.0.0.1:3334/callback?code=x")).toBe("http://127.0.0.1:3334/callback?code=x");
     expect(returnAddress("cursor://anysphere.cursor-mcp/oauth/callback")).not.toBeNull();
     expect(returnAddress("javascript:alert(1)")).toBeNull();
+    expect(returnAddress("intent://x#Intent;scheme=y;end")).toBeNull();
+    expect(returnAddress("http://agent.example/callback")).toBeNull();
+    expect(returnAddress("https://claude.ai/api/mcp/auth_callback")).not.toBeNull();
     expect(returnAddress("data:text/html,x")).toBeNull();
     expect(returnAddress("https://user:pass@agent.example/cb")).toBeNull();
+    expect(returnPlace("cursor://anysphere.cursor-mcp/oauth/callback")).toBe("cursor");
+    expect(returnPlace("http://127.0.0.1:3334/callback")).toBe("127.0.0.1:3334");
   });
 });

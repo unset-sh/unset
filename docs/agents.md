@@ -42,3 +42,10 @@ A later tool that reads more, such as cards for friends or data in the member's 
 scope and an OpenFGA grant for the agent that is checked together with the member's own permission, the same way
 plugin installations work. `apps/api/src/adapters/auth/agents.integration.test.ts` holds the boundary tests every
 new tool extends.
+
+## Known limits
+
+- An access token lasts an hour (the oauth-provider default). Refusing or removing an agent stops new tokens and
+  refreshes, but a token already issued keeps working until it expires.
+- The `agents` rate limit counts per address. Hosted MCP clients that share an address share its bucket.
+- The lane answers no CORS preflight, so an agent that runs in a browser cannot connect yet.

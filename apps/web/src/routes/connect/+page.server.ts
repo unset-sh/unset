@@ -3,7 +3,7 @@
 // agent with a meta refresh, as Chromium applies `form-action 'self'` to a form's redirects (see routes/login/continue).
 import { error, fail, redirect } from "@sveltejs/kit";
 import { ERROR_CODES, messageOf } from "#lib/errors/index.ts";
-import { hostOf, returnAddress, scopeSentence } from "#lib/agents/request.ts";
+import { hostOf, returnAddress, returnPlace, scopeSentence } from "#lib/agents/request.ts";
 import { services } from "#lib/server/compose.ts";
 import { cookieValue, decodeTarget, dropCookie, encodeTarget, putCookie } from "#lib/server/sign-in/cookies.ts";
 import type { Actions, PageServerLoad } from "./$types";
@@ -24,11 +24,14 @@ export const load: PageServerLoad = async ({ url, locals, cookies, request, setH
   }
   const asked = await services().accounts.agentRequest(locals.member.token, locals.deadline, query);
   if (!asked.ok) error(ERROR_CODES[asked.code].status, asked.code);
-  const { client, scopes } = asked.request;
+  const { client, scopes, returnTo } = asked.request;
+  const returnsTo = returnPlace(returnTo);
+  if (returnsTo === null) error(400, "agents.expired");
   return {
     query,
     name: client.name ?? null,
-    host: hostOf(client.uri) ?? hostOf(client.id),
+    host: hostOf(client.id),
+    returnsTo,
     abilities: scopes.map(scopeSentence),
   };
 };
@@ -57,6 +60,6 @@ export const actions: Actions = {
     dropCookie(cookies, "agent");
     const target = returnAddress(result.url);
     if (target === null) return fail(503, { error: messageOf("agents.unavailable") });
-    return { allowed: answer === "allow", target, host: hostOf(target) };
+    return { allowed: answer === "allow", target, host: returnPlace(target) };
   },
 };

@@ -53,7 +53,11 @@ beforeEach(() => {
   answers.length = 0;
   asked = {
     ok: true,
-    request: { client: { id: "https://agent.example/c.json", name: "Agent" }, scopes: ["profile.read"] },
+    request: {
+      client: { id: "https://agent.example/c.json", name: "Agent" },
+      scopes: ["profile.read", "offline_access"],
+      returnTo: "http://127.0.0.1:3334/callback",
+    },
   };
   consented = { ok: true, url: "http://127.0.0.1:3334/callback?code=x" };
 });
@@ -74,8 +78,15 @@ describe("the consent page", () => {
       query: QUERY,
       name: "Agent",
       host: "agent.example",
-      abilities: ["See your page as the public sees it."],
+      returnsTo: "127.0.0.1:3334",
+      abilities: ["See your page as the public sees it.", "Keep this access without asking you again."],
     });
+  });
+
+  test("a request that would return the browser somewhere unsafe is never shown", async () => {
+    asked = { ok: true, request: { client: { id: "c" }, scopes: ["profile.read"], returnTo: "javascript:alert(1)" } };
+    const refused = await run(load as never, event(`https://unset.test/connect?${QUERY}`, true).event);
+    expect(isHttpError(refused) && refused.status).toBe(400);
   });
 
   test("no request, or one the server refuses, is an error page", async () => {

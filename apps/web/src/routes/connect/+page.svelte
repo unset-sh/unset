@@ -36,8 +36,8 @@
           </h1>
         </Card.Title>
         <Card.Description>
-          {#if data.host}It comes from <strong>{data.host}</strong>.
-          {/if}An app picks its own name, so only allow it if you started this.
+          {#if data.host}It comes from <strong>{data.host}</strong> and{:else}It{/if} will take you back to
+          <strong>{data.returnsTo}</strong>. An app picks its own name, so only allow it if you started this.
         </Card.Description>
       </Card.Header>
       <Card.Content>

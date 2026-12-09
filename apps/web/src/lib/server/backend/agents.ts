@@ -47,8 +47,8 @@ export function createAgents({ api, as, fetcher, url }: BackendClient): Pick<Acc
           ...as(token, deadline),
         });
         if (result.error) return mapped(result.error, AGENTS);
-        const { client, scopes } = result.data;
-        return { ok: true, request: { client, scopes } };
+        const { client, scopes, returnTo } = result.data;
+        return { ok: true, request: { client, scopes, returnTo } };
       }),
 
     agentConsent: (token, deadline, oauthQuery, accept) =>

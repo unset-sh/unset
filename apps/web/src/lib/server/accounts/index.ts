@@ -308,8 +308,10 @@ export type PluginOutcome =
 
 /** An agent asking the member for access, as the consent page shows it. */
 export type AgentRequest = {
-  readonly client: { readonly id: string; readonly name?: string; readonly uri?: string };
+  readonly client: { readonly id: string; readonly name?: string };
   readonly scopes: readonly string[];
+  /** Where the signed request sends the browser back to. */
+  readonly returnTo: string;
 };
 
 export type Accounts = {
