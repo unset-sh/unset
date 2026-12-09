@@ -26,11 +26,15 @@ available, and can still be removed.
 
 ## Routes
 
-| Route                       | Needs                            | Does                                                      |
-| --------------------------- | -------------------------------- | --------------------------------------------------------- |
-| `GET /me/bookmarks`         | `profile` `read` on the caller   | Newest first, 30 a page (`?cursor=`); `?subject=` for one |
-| `POST /me/bookmarks`        | `profile` `update` on the caller | Saves `{ subject }` and answers its key                   |
-| `DELETE /me/bookmarks/:key` | `profile` `update` on the caller | Removes the caller's bookmark with that key               |
+| Route                       | Needs                            | Does                                                                                                          |
+| --------------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `GET /me/bookmarks`         | `profile` `read` on the caller   | Newest first, 30 a page (`?cursor=`); `?subject=` for one; `?owner=<did>` for every card saved from that page |
+| `POST /me/bookmarks`        | `profile` `update` on the caller | Saves `{ subject }` and answers its key                                                                       |
+| `DELETE /me/bookmarks/:key` | `profile` `update` on the caller | Removes the caller's bookmark with that key                                                                   |
 
-On the web, the bookmark button on profile and community pages posts to the page's `?/bookmark` action, and
-`/me/bookmarks` lists them with a remove form on each row. Both work without JavaScript.
+Only public cards can be bookmarked one by one: the profile API gives a public card its record key (`rkey`), which is
+already readable in the member's repo, and gives cards shared with followers or friends none (Alex, 2026-12-09).
+
+On the web, the bookmark button on profile and community pages, and on each public card, posts to the page's
+`?/bookmark` action. `/me/bookmarks` lists the bookmarks with a remove form on each row, and links a card bookmark to
+`#card-<rkey>` on its page. Both work without JavaScript.

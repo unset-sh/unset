@@ -20,7 +20,14 @@ export const ProfileBody = closed({
   /** The CID of the picture the member chose; absent shows their generated avatar. */
   avatar: t.Optional(t.String({ minLength: 1 })),
 });
-const PublicCard = cardSchema({ layout: t.Optional(Layout) }, { keepEmpty: false });
+const PublicCard = cardSchema(
+  {
+    layout: t.Optional(Layout),
+    /** A public card's record key (at://<did>/sh.unset.card/<rkey>), to bookmark it; cards shared privately have none. */
+    rkey: t.Optional(t.String({ pattern: "^[A-Za-z0-9._:~-]{1,512}$" })),
+  },
+  { keepEmpty: false },
+);
 
 /**
  * A public profile plus the cards on its main page, in page order, each with its layout there. Text is the document

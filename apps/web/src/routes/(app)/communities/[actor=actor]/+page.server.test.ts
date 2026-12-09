@@ -169,10 +169,18 @@ test("a member sees whether they bookmarked it, and its bookmark form saves or r
       request: new Request("https://unset.test/x", { method: "POST", body: new URLSearchParams(fields) }),
     }) as never;
   accounts.addBookmark.mockResolvedValue({ ok: true, key: "a".repeat(32) });
-  expect(await bookmark(post({ subject: page }))).toEqual({ kind: "bookmark", bookmarked: "a".repeat(32) });
+  expect(await bookmark(post({ subject: page }))).toEqual({
+    kind: "bookmark",
+    subject: page,
+    bookmarked: "a".repeat(32),
+  });
   expect(accounts.addBookmark).toHaveBeenCalledWith("t", page, expect.anything());
   accounts.removeBookmark.mockResolvedValue({ ok: true });
-  expect(await bookmark(post({ subject: page, key: "a".repeat(32) }))).toEqual({ kind: "bookmark", bookmarked: "" });
+  expect(await bookmark(post({ subject: page, key: "a".repeat(32) }))).toEqual({
+    kind: "bookmark",
+    subject: page,
+    bookmarked: "",
+  });
   expect(accounts.removeBookmark).toHaveBeenCalledWith("t", "a".repeat(32), expect.anything());
   accounts.addBookmark.mockResolvedValue({ ok: false, code: "bookmarks.full" });
   expect(await bookmark(post({ subject: page }))).toMatchObject({

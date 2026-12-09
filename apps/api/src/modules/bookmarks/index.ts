@@ -115,7 +115,8 @@ export function bookmarkRoutes({ sessions, bookmarks, publicProfiles, communitie
         detail: {
           summary: "The caller's bookmarks, newest first",
           description:
-            "Read from the caller's private space. With `subject`, only the bookmark of that page or card, if any. " +
+            "Read from the caller's private space. With `subject`, only the bookmark of that page or card, if any; " +
+            "with `owner`, every card saved from that DID's page. " +
             "Each names who holds what was saved when their profile or community reads.",
           tags: ["bookmarks"],
         },
@@ -130,6 +131,12 @@ export function bookmarkRoutes({ sessions, bookmarks, publicProfiles, communitie
         }
         const held = await bookmarks.list(session.did);
         if (!held.ok) return refusal(status, held.failure);
+        if (query.owner !== undefined) {
+          const owner = query.owner;
+          return {
+            data: await present(held.value.filter(({ subject }) => subject.did === owner && subject.kind === "card")),
+          };
+        }
         const from = Number(query.cursor ?? "0");
         const to = from + (query.limit ?? PAGE_SIZE);
         const data = await present(held.value.slice(from, to));

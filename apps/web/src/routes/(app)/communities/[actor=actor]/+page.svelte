@@ -32,7 +32,6 @@
     if (form.changed === "withdraw") return standing?.status === "none" ? "Your request was withdrawn." : "";
     return standing?.status === "member" ? `You joined ${name}.` : "Your request to join was sent.";
   });
-  const bookmark = $derived(form && "bookmarked" in form ? form.bookmarked : data.bookmark);
   const count = (n: number) => (n === 1 ? "1 member" : `${n} members`);
   const rulesOf = (card: PublicCard) => CARD_TYPES[card.kind];
   const placed = $derived(arrange(data.cards ?? [], (card) => card.layout ?? null, rulesOf));
@@ -82,8 +81,8 @@
       {:else if admin}
         <IconButton href={editHref} variant="ghost" icon="edit" label="Edit page" />
       {/if}
-      {#if bookmark !== null}
-        <BookmarkButton subject={pageSubject(data.community.did)} saved={bookmark} {name} />
+      {#if data.bookmark !== null}
+        <BookmarkButton subject={pageSubject(data.community.did)} saved={data.bookmark} {name} />
       {/if}
       <ShareButton url={page.url.href} {name} />
     {/snippet}

@@ -24,11 +24,15 @@ const BOOKMARKS = {
 export function createBookmarks(client: BackendClient): Pick<Accounts, "bookmarks" | "addBookmark" | "removeBookmark"> {
   const { api, as } = client;
   return {
-    bookmarks: (token, { subject, cursor }, deadline) =>
+    bookmarks: (token, { subject, cursor, owner }, deadline) =>
       call(async () => {
         const result = await api.me.bookmarks.get({
           ...as(token, deadline),
-          query: { ...(subject === undefined ? {} : { subject }), ...(cursor === undefined ? {} : { cursor }) },
+          query: {
+            ...(subject === undefined ? {} : { subject }),
+            ...(cursor === undefined ? {} : { cursor }),
+            ...(owner === undefined ? {} : { owner }),
+          },
         });
         if (result.error) return mapped(result.error, BOOKMARKS);
         const { data, cursor: next } = result.data;

@@ -1,8 +1,8 @@
 import { isRedirect } from "@sveltejs/kit";
 import { beforeEach, expect, test, vi } from "vitest";
-import { bookmarkAction } from "./bookmarks.ts";
+import { bookmarkAction, cardBookmarksOf } from "./bookmarks.ts";
 
-const accounts = vi.hoisted(() => ({ addBookmark: vi.fn(), removeBookmark: vi.fn() }));
+const accounts = vi.hoisted(() => ({ addBookmark: vi.fn(), removeBookmark: vi.fn(), bookmarks: vi.fn() }));
 vi.mock("#lib/server/compose.ts", () => ({ services: () => ({ accounts }) }));
 
 const SUBJECT = "at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/sh.unset.actor.page/self";
@@ -29,13 +29,25 @@ test("saves without a key, removes with one, and passes a refusal on", async () 
   accounts.addBookmark.mockResolvedValue({ ok: true, key: "k".repeat(32) });
   expect(await bookmarkAction(event({ subject: SUBJECT }, MEMBER))).toEqual({
     kind: "bookmark",
+    subject: SUBJECT,
     bookmarked: "k".repeat(32),
   });
   accounts.removeBookmark.mockResolvedValue({ ok: true });
   expect(await bookmarkAction(event({ subject: SUBJECT, key: "k".repeat(32) }, MEMBER))).toEqual({
     kind: "bookmark",
+    subject: SUBJECT,
     bookmarked: "",
   });
   accounts.addBookmark.mockResolvedValue({ ok: false, code: "bookmarks.full" });
   expect(await bookmarkAction(event({ subject: SUBJECT }, MEMBER))).toMatchObject({ status: 409 });
+});
+
+test("the cards saved from a page come back by card key, and none signed out or on failure", async () => {
+  accounts.bookmarks.mockResolvedValue({ ok: true, bookmarks: [{ rkey: "3lzy", key: "k".repeat(32) }] });
+  const owner = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+  expect(await cardBookmarksOf(MEMBER as never, owner, AbortSignal.timeout(5000))).toEqual({ "3lzy": "k".repeat(32) });
+  expect(accounts.bookmarks).toHaveBeenCalledWith("t", { owner }, expect.anything());
+  expect(await cardBookmarksOf(undefined, owner, AbortSignal.timeout(5000))).toBeNull();
+  accounts.bookmarks.mockRejectedValue(new Error("down"));
+  expect(await cardBookmarksOf(MEMBER as never, owner, AbortSignal.timeout(5000))).toBeNull();
 });

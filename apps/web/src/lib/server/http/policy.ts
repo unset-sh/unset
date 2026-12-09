@@ -41,10 +41,6 @@ export type RoutePolicy = Readonly<{
    * origin and no network, framed by this origin only.
    */
   pluginFrame?: true;
-  /** A page that frames a plugin's UI page: its frame-src admits /plugins/ on this origin and nothing more. */
-  pluginHost?: true;
-  /** A page that shows embed cards: its frame-src admits the known players (#lib/embeds/providers.ts) and no other. */
-  embedHost?: true;
   /**
    * Seconds a shared cache may keep the page as a visitor sees it: only an HTML 200 for a GET that sent no cookie at
    * all, so nothing personal (session, theme, accessibility) went into it. Every other answer stays private.
