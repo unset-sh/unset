@@ -1,11 +1,7 @@
-// GET /images/<did>/<rkey>/<cid>: a library image's WebP file, read through backend from its owner's PDS
-// (lib/image-library/library-image.ts). Backend checked the bytes are the very file the record version names, but the
-// picture may be deleted, taken down by moderation, or leave the cards the reader may see, so an answer is kept five
-// minutes, the time moderation promises a takedown in (deploy/services/ozone). A signed-in member's session goes along,
-// so backend can answer a private card's picture from the owner's personal space when they may see it; that answer is
-// kept for the same five minutes in this browser's own cache only, never a shared one, and varies on the session
-// cookie, so a reload does not spend the image limit again. Sign-out and account deletion clear this origin's cache
-// (Clear-Site-Data "cache"), so it is not left on a shared device.
+// GET /images/<did>/<rkey>/<cid>: a library image's WebP file, read through backend from its owner's PDS. An answer
+// is kept five minutes, the time moderation promises a takedown in. A signed-in member's session goes along so a
+// private card's picture can be answered; that answer is kept in this browser's private cache only and varies on the
+// session cookie. Sign-out and account deletion clear this origin's cache.
 import { error } from "@sveltejs/kit";
 import { libraryImageAddress } from "#lib/image-library/library-image.ts";
 import { AppError, ERROR_CODES } from "#lib/errors/index.ts";

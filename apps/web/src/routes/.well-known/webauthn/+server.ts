@@ -1,6 +1,5 @@
-// WebAuthn Related Origin Requests (WebAuthn L3 §5.11.1, https://www.w3.org/TR/webauthn-3/#sctn-related-origins): the
-// browser reads this before it lets the chat page on CHAT_ORIGIN use a passkey whose rpId is this host. Without chat
-// there is nothing to relate, so it is not found.
+// WebAuthn Related Origin Requests (WebAuthn L3 section 5.11.1): browsers read this before letting the chat page on
+// CHAT_ORIGIN use a passkey whose rpId is this host. Without chat it is not found.
 import { error } from "@sveltejs/kit";
 import { config } from "#lib/server/runtime.ts";
 import type { RequestHandler } from "./$types";

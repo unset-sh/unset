@@ -96,7 +96,7 @@ export function createChat(deps: {
       // The gate, decided before the chat account is made, so a refused session changes nothing:
       // - for a member whose door holds an unset.cc chat passkey, unless they chose their recovery key, the ticket says
       //   `door`, even with a fresh step-up: the door verifies that passkey before it redeems (apps/chat-door
-      //   domain/browser.ts redeem), so a new browser asks for one passkey, the chat one (Alex);
+      //   domain/browser.ts redeem), so a new browser asks for one passkey, the chat one;
       // - else a fresh unset.sh passkey step-up gates, and the ticket says `passkey`.
       // The door reported the flag, so a door that is not trusted can lower this gate to its own check, and still
       // decrypts nothing: only the chat passkey's PRF output, in the browser, unwraps the recovery key.

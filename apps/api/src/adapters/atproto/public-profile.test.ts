@@ -127,3 +127,22 @@ describe("the member's look", () => {
     expect(read).toMatchObject({ ok: false, reason: "no_records", style: { accent: "green", typography: "default" } });
   });
 });
+
+describe("a handle", () => {
+  test("is resolved once and then answered from memory", async () => {
+    const asked: string[] = [];
+    const fetch: Fetch = async (input) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      asked.push(url.host);
+      return url.pathname === "/.well-known/atproto-did"
+        ? new Response(DID)
+        : url.host === "plc.test"
+          ? new Response("", { status: 404 })
+          : new Response("", { status: 500 });
+    };
+    const profiles = createPublicProfiles({ fetch, plcUrl: new URL("https://plc.test"), dnsTimeoutMs: 100 });
+    await profiles.read("alice.example.com");
+    await profiles.read("alice.example.com");
+    expect(asked.filter((host) => host === "alice.example.com")).toEqual(["alice.example.com"]);
+  });
+});

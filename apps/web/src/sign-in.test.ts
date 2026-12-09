@@ -1,7 +1,5 @@
-// Signing in, the profile and signing out, on the built server (`bun server.ts`, as production starts it) against a
-// stand-in for backend that answers its route schemas (documented at backend's /openapi/json). The
-// browser is played by hand: each request sends exactly the cookies
-// a browser would, so every cookie the server sets or clears is checked. With no build this file fails, never skips.
+// Signing in, the profile and signing out, on the built server (`bun server.ts`) against a stand-in backend. The
+// browser is played by hand, sending exactly the cookies a browser would. With no build this file fails, never skips.
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { createServer as createHttpServer, request as httpRequest, type Server } from "node:http";
@@ -1196,7 +1194,7 @@ describe("the app shell", () => {
     const dismissed = await browser.call("/notifications?/dismiss", { form: { id } });
     expect([dismissed.status, dismissed.headers.location]).toEqual([303, "/notifications"]);
     expect(state.notifications).toEqual([]);
-    expect((await browser.call("/notifications")).body).toContain("No notifications.");
+    expect((await browser.call("/notifications")).body).toContain("No notifications yet");
   });
 
   test("unread_keeps_what_this_visit_found_unread_when_an_entry_is_opened_or_selecting_starts", async () => {

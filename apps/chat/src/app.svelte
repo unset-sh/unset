@@ -565,7 +565,7 @@
       setup={back}
       compact={dock}
     >
-      <Feedback title="Device prompt" text="Your browser or password manager handles this step." />
+      <Feedback title="Waiting for your device" text="Your browser or password manager shows the passkey prompt." />
       {#snippet actions()}
         <Button size="lg" disabled>Adding…</Button>
       {/snippet}
@@ -577,9 +577,9 @@
       text="Open messages in a full browser tab to use your passkey."
       compact
     >
-      <Feedback title="Your progress stays with you" text="Your saved-key confirmation is kept." />
+      <Feedback title="Nothing is lost" text="Your recovery key is saved. The new tab picks up from here." />
       {#snippet actions()}
-        <Button size="lg" onclick={() => box?.setup()}>Open messages tab</Button>
+        <Button size="lg" onclick={() => box?.setup()}>Open messages in a new tab</Button>
         <Button size="lg" variant="ghost" onclick={skipPasskey}>Later</Button>
       {/snippet}
     </SetupScreen>
@@ -652,7 +652,7 @@
       compact
     >
       {#snippet actions()}
-        <Button size="lg" onclick={() => box?.setup()}>Continue setup</Button>
+        <Button size="lg" onclick={() => box?.setup()}>Continue setup in a new tab</Button>
       {/snippet}
     </SetupScreen>
   {:else if view.kind === "interrupted"}
@@ -689,7 +689,7 @@
         {:else if view.kind === "interrupted" && view.restart !== undefined}
           <Button size="lg" onclick={view.restart}>Start setup again</Button>
         {:else if dock}
-          <Button size="lg" onclick={() => box?.setup()}>Open messages tab</Button>
+          <Button size="lg" onclick={() => box?.setup()}>Open messages in a new tab</Button>
         {/if}
         {#if !dock && home !== null}
           <Button
@@ -802,7 +802,7 @@
     <SetupScreen
       eyebrow="Messages"
       title={view.kind === "setting_up" ? "Protecting your messages" : "Opening your messages"}
-      text="One moment."
+      text={view.kind === "setting_up" ? "Setting up encryption in this browser…" : "Unlocking your conversations…"}
       compact={dock}
     />
   {/if}

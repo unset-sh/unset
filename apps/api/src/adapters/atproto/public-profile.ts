@@ -4,7 +4,7 @@
 // accepted over a PDS read on every visit. Their fetch and DNS options are this app's
 // egress guard. No second handle scanner or TXT policy: the libraries' own results stand.
 import { createDidResolver } from "@atproto-labs/did-resolver";
-import { AtprotoHandleResolver } from "@atproto-labs/handle-resolver";
+import { AtprotoHandleResolver, CachedHandleResolver } from "@atproto-labs/handle-resolver";
 import { AtprotoIdentityResolver, IdentityResolverError } from "@atproto-labs/identity-resolver";
 import { asDid, DidError, extractPdsUrl } from "@atproto/did";
 import { type PublicCard, publicMember, publicPage } from "../../domains/profile/public-page.ts";
@@ -70,11 +70,15 @@ export function createPublicProfiles(options: PublicProfileOptions) {
   // The resolvers and the Agent parse the response, so it is capped first (bounded-fetch.ts).
   // Bun's Fetch type adds preconnect. Nothing here calls it, and a preconnect would open a socket outside the guard.
   const fetch = Object.assign(boundAtprotoFetch(options.fetch), { preconnect: () => undefined });
+  // Both keep answers in memory: DID documents for an hour, handles (and handles that do not resolve) for ten
+  // minutes, 1,000 at most, the libraries' defaults (did-cache-memory.js, cached-handle-resolver.js).
   const dids = createDidResolver({ fetch, plcDirectoryUrl: options.plcUrl });
-  const handles = new AtprotoHandleResolver({
-    fetch,
-    resolveTxt: (hostname) => txtFor(hostname, options.dnsTimeoutMs),
-  });
+  const handles = new CachedHandleResolver(
+    new AtprotoHandleResolver({
+      fetch,
+      resolveTxt: (hostname) => txtFor(hostname, options.dnsTimeoutMs),
+    }),
+  );
   const identity = new AtprotoIdentityResolver(dids, handles);
 
   return {

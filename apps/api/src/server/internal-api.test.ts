@@ -194,7 +194,7 @@ describe("every refusal is an RFC 9457 problem document", () => {
   });
 
   test("malformed JSON on a route with no body schema follows the method", async () => {
-    // Elysia 2.0.0-rc.6 parses a body for methods other than GET and HEAD, even when the route declares no body
+    // Elysia parses a body for methods other than GET and HEAD, even when the route declares no body
     // schema, and raises ParseError. GET /health leaves the body unread.
     const app = internalApi(testDeps({ ready: async () => true, sessions: { signOut: async () => "ok" } }));
     const health = await app.handle(

@@ -1,9 +1,7 @@
 <script lang="ts">
-  // A plugin's page: its own UI in a sandboxed frame with no origin and no network. The frame asks this page to run
-  // the plugin's backend by postMessage; this page sends that through the `invoke` action and posts the outcome back.
-  // Only messages from this frame's window are read. The result echoes the message's `id`, so the frame can tell which
-  // of its requests it answers. A session that ended sends the member to sign in again, as any form would.
-  // The frame loads only once this page listens, so a press in a frame that shows before hydration is not lost.
+  // A plugin's page: its UI in a sandboxed frame with no origin and no network. The frame asks this page by
+  // postMessage to run the plugin's backend; the page sends that through the `invoke` action and posts back the
+  // outcome with the message's `id`. Only this frame's window is read, and the frame loads once the page listens.
   import { onMount } from "svelte";
   import { applyAction, deserialize } from "$app/forms";
   import { resolve } from "$app/paths";

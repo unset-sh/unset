@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { Sent } from "./drafts.ts";
-import { problemsOf, reasonOf } from "./refusals.ts";
+import { placeOf, problemsOf, reasonOf } from "./refusals.ts";
 
 const edit = (id: string, text: string): Sent => ({ id, rkey: `r-${id}`, cid: "c", text });
 const sent = new Map<string, Sent>([
@@ -114,5 +114,15 @@ describe("problemsOf", () => {
       field: "images/0",
     });
     expect(reasonOf("image_draft_missing", false)).toMatch(/expired.*add it again/);
+  });
+});
+
+describe("placeOf", () => {
+  test("names the item and the part of it a refusal names", () => {
+    expect(placeOf("items/3/uri")).toBe("Item 4, address");
+    expect(placeOf("buttons/0/address")).toBe("Button 1, email address");
+    expect(placeOf("images/1")).toBe("Picture 2");
+    expect(placeOf("heading")).toBe("heading");
+    expect(placeOf(undefined)).toBeUndefined();
   });
 });

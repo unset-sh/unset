@@ -1,9 +1,7 @@
 <!--
-  The notifications page. A row is a link to its detail, and each filter is a link, so both work with no script.
-  On a wide screen the list sits beside the detail. On a phone the detail replaces the list until Back, which keeps
-  the filter. Pending follow and friend requests are rows too, answered in their detail; reading one answers nothing.
-  Unread is what was new when this visit opened the page: opening the page marks the list seen, so the Unread link
-  carries when the oldest of those was sent (`u`), and a reload or a dismissal keeps listing them.
+  The notifications page. Rows and filters are links, so both work with no script. Pending follow and friend requests
+  are rows too, answered in their detail. Unread is what was new when this visit opened the page; its link carries
+  when the oldest was sent (`u`), so a reload or a dismissal keeps listing them.
 -->
 <script lang="ts">
   import OfficialBadge from "#lib/components/profile/official-badge.svelte";
@@ -59,6 +57,8 @@
     requests: requests.length,
   });
   const chosen = $derived(entries.find((entry) => entry.id === data.chosen) ?? null);
+  /** The notification each kind of pending request comes with, so its detail can lead to the answer. */
+  const REQUEST_REASONS = { follow: "follow_request", friend: "friend_request" } as const;
   const chosenRequest = $derived(requests.find((request) => `${request.kind}:${request.did}` === data.request) ?? null);
   const open = $derived(chosen !== null || chosenRequest !== null);
   // A failed answer to the request on screen is shown beside it, not again at the top.
@@ -156,6 +156,14 @@
 {#if form?.error && !("answered" in form) && !answerFailed}
   <Alert.Root variant="destructive" class="mb-4"><Alert.Description>{form.error}</Alert.Description></Alert.Root>
 {/if}
+<!-- Without script the answer reloads the page, where the request is no longer listed: the outcome shows here. -->
+{#if form && "answered" in form && form.answered && chosenRequest === null}
+  <Alert.Root class="mb-4" role="status">
+    <Alert.Description
+      >{form.answered.approved ? "Request accepted." : "Request declined. They aren't told."}</Alert.Description
+    >
+  </Alert.Root>
+{/if}
 
 {#if inbox === null}
   <Alert.Root class="mb-4">
@@ -188,14 +196,23 @@
         >Show all notifications</Button
       >
     </section>
+  {:else if filter === "requests" && data.requests === null}
+    <p class="text-sm text-muted-foreground">Follow and friend requests could not be loaded right now. Try again.</p>
   {:else if filter === "requests"}
-    <p class="text-sm text-muted-foreground">
-      {data.requests === null
-        ? "Follow and friend requests could not be loaded right now. Try again."
-        : "No pending requests."}
-    </p>
+    <section class="max-w-md rounded-lg border p-5">
+      <h2 class="text-lg font-medium">No pending requests</h2>
+      <p class="mt-2 text-sm text-muted-foreground">
+        When someone asks to follow you or to be friends, you answer them here.
+      </p>
+    </section>
   {:else}
-    <p class="text-sm text-muted-foreground">No notifications.</p>
+    <section class="max-w-md rounded-lg border p-5">
+      <h2 class="text-lg font-medium">No notifications yet</h2>
+      <p class="mt-2 text-sm text-muted-foreground">
+        Friend requests, answers to yours and account alerts show up here.
+      </p>
+      <Button href={resolve("/(app)/explore")} variant="outline" size="sm" class="mt-4">Find people</Button>
+    </section>
   {/if}
 {:else}
   <div class="grid grid-cols-[minmax(0,1fr)] items-start gap-6 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
@@ -337,11 +354,26 @@
   <h2 id="notification-detail-title" class="flex items-center gap-2 text-xl font-medium">
     <Icon name={entry.icon} size={20} />{entry.title}
   </h2>
-  <time class="text-sm text-muted-foreground" datetime={entry.sentAt}>{timeText(entry.sentAt)}</time>
+  <time class="text-sm text-muted-foreground" datetime={entry.sentAt} title={timeText(entry.sentAt)}
+    >{agoText(entry.sentAt, now)}</time
+  >
   <p class="mt-3 text-sm">{entry.body}</p>
   <div class="mt-4 flex flex-wrap items-center gap-2">
     {#if entry.href !== "/(app)/notifications"}
       <Button href={resolve(...staticRoute(entry.href))} size="sm">{entry.action}</Button>
+    {:else}
+      {@const pending = requests.filter((request) => REQUEST_REASONS[request.kind] === entry.reason)}
+      {@const only = pending.length === 1 ? pending[0] : undefined}
+      {#if pending.length > 0}
+        <Button
+          href={resolve(
+            `/(app)/notifications?${queryOf(only ? { r: `${only.kind}:${only.did}` } : { f: "requests" }, false)}`,
+          )}
+          size="sm">{entry.action}</Button
+        >
+      {:else if entry.reason === "follow_request" || entry.reason === "friend_request"}
+        <p class="text-sm text-muted-foreground">This request has been answered or withdrawn.</p>
+      {/if}
     {/if}
     <form method="POST" action="?/dismiss&{returnQuery}">
       <input type="hidden" name="id" value={entry.id} />

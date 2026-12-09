@@ -85,6 +85,8 @@ export const SHELL_TEXT = {
   messagesSetup: "Messages, setup not finished",
   messagesBox: "Messages",
   messagesOpening: "Opening your messages…",
+  messagesSlow: "Messages are taking longer than usual to open.",
+  messagesRetry: "Try again",
   closeMessages: "Close Messages",
 } as const;
 

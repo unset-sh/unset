@@ -97,13 +97,13 @@ test("after a reload marked them read, Unread still lists what was new at the vi
   expect(body).toMatch(/action="\?\/dismissSelected&amp;u=2026-12-07T10%3A00%3A00\.000Z&amp;f=unread"/);
 });
 
-test("a failed load says so with a way to try again, never 'No notifications.'", () => {
+test("a failed load says so with a way to try again, never 'No notifications yet'", () => {
   const { body } = render(Page, {
     props: { data: { ...listed, filter: null, inbox: null }, form: null } as unknown as Props,
   });
   expect(body).toContain("Your notifications could not be loaded");
   expect(body).toContain("Try again");
-  expect(body).not.toContain("No notifications.");
+  expect(body).not.toContain("No notifications yet");
 });
 
 test("with no script, Dismiss all is a link to a plain confirmation form on the page", () => {
@@ -117,4 +117,30 @@ test("with no script, Dismiss all is a link to a plain confirmation form on the 
   expect(body).toMatch(/<form method="POST" action="\?\/dismissAll&amp;[^"]*"[^>]*>/);
   expect(body).toContain('name="upTo" value="a"');
   expect(body).toMatch(/<a[^>]*href="\/notifications\?select=1"[^>]*>(<!---->)?Keep notifications/);
+});
+
+test("a friend-request notification leads to its pending request, so it can be answered without script", () => {
+  const notice = {
+    ...entry("f", "2026-12-07T10:00:00.000Z"),
+    reason: "friend_request",
+    href: "/(app)/notifications",
+    action: "Answer requests",
+  };
+  const props = {
+    data: { ...data, request: null, chosen: "f", inbox: { entries: [notice], more: false } },
+    form: null,
+  } as unknown as Props;
+  expect(render(Page, { props }).body).toMatch(
+    /<a[^>]*href="\/notifications\?r=friend%3Adid%3Aplc%3Aa+"[^>]*>(<!---->)?Answer requests/,
+  );
+  const answered = { data: { ...props.data, requests: [] }, form: null } as unknown as Props;
+  expect(render(Page, { props: answered }).body).toContain("This request has been answered or withdrawn.");
+});
+
+test("without script, the reloaded page says how the answer went though the request has left the list", () => {
+  const form = { answered: { did: DID, kind: "friend", approved: true } };
+  const { body } = render(Page, {
+    props: { data: { ...data, requests: [], request: null }, form } as unknown as Props,
+  });
+  expect(body).toContain("Request accepted.");
 });
