@@ -9,6 +9,8 @@ import { services } from "#lib/server/compose.ts";
 import { refusalCode } from "#lib/server/route.ts";
 import { config } from "#lib/server/runtime.ts";
 import { publicPageSeo } from "#lib/server/seo.ts";
+import { bookmarkAction, bookmarkOf } from "#lib/server/bookmarks.ts";
+import { pageSubject } from "#lib/bookmarks/subject.ts";
 import type { Actions, PageServerLoad } from "./$types";
 import { profileName, profilePath } from "#lib/profile/path.ts";
 import { isReportReason } from "#lib/profile/report.ts";
@@ -38,7 +40,7 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals, de
   const indexable = read.restricted !== true && read.search.indexable;
   // The viewer's follow and friendship with this member, for the header's actions; none signed out or on their own.
   const member = locals.member;
-  const [relations, preferences] = await Promise.all([
+  const [relations, preferences, bookmark] = await Promise.all([
     member === undefined || member.did === read.profile.did
       ? null
       : // No answer leaves the actions out, never the page.
@@ -51,6 +53,7 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals, de
       : services()
           .accounts.preferences(member.token, locals.deadline)
           .catch(() => null),
+    member?.did === read.profile.did ? null : bookmarkOf(member, pageSubject(read.profile.did), locals.deadline),
   ]);
   locals.searchVisible = indexable;
   return {
@@ -61,6 +64,7 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals, de
     unpublished: read.unpublished === true,
     own: member?.did === read.profile.did,
     signedIn: locals.member !== undefined,
+    bookmark,
     externalContent: preferences?.ok === true ? preferences.preferences.externalContent : "click",
     relations: relations?.ok
       ? { follow: relations.follow, friend: relations.friend, blocked: relations.blocked, muted: relations.muted }
@@ -156,4 +160,5 @@ export const actions: Actions = {
   block: (event) => answering("block", () => protect(event, "block")),
   mute: (event) => answering("mute", () => protect(event, "mute")),
   report: (event) => answering("report", () => report(event)),
+  bookmark: (event) => answering("bookmark", () => bookmarkAction(event)),
 };

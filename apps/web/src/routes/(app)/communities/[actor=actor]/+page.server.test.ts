@@ -5,6 +5,7 @@ import { actions, load } from "./+page.server.ts";
 type Action = NonNullable<(typeof actions)[string]>;
 const join = actions.join as Action;
 const leave = actions.leave as Action;
+const bookmark = actions.bookmark as Action;
 const addCard = actions.addCard as Action;
 const removeCard = actions.removeCard as Action;
 
@@ -13,15 +14,20 @@ const accounts = vi.hoisted(() => ({
   communityStanding: vi.fn(),
   communityMembers: vi.fn(),
   leaveCommunity: vi.fn(),
+  bookmarks: vi.fn(),
+  addBookmark: vi.fn(),
+  removeBookmark: vi.fn(),
   communityTab: vi.fn(),
   communityTabCards: vi.fn(),
   saveCommunityTab: vi.fn(),
 }));
 vi.mock("#lib/server/compose.ts", () => ({ services: () => ({ accounts }) }));
-vi.mock("$app/paths", () => ({
-  resolve: (route: string, params: { actor: string }) =>
+const paths = vi.hoisted(() => ({
+  resolve: vi.fn((route: string, params: { actor: string }) =>
     route.replace("/(app)", "").replace("[actor=actor]", params.actor),
+  ),
 }));
+vi.mock("$app/paths", () => paths);
 
 const GROUP = {
   did: "did:plc:cccccccccccccccccccccccc",
@@ -46,6 +52,7 @@ beforeEach(() => {
     ok: true,
     community: { ...GROUP, about: { displayName: "Riders" } },
   });
+  accounts.bookmarks.mockResolvedValue({ ok: true, bookmarks: [] });
   accounts.communityTab.mockResolvedValue({ ok: true, cards: [WELCOME] });
 });
 
@@ -61,9 +68,11 @@ test("a visitor sees the community at its handle, its Public tab and nothing of 
     editing: null,
     editProblem: null,
     problem: null,
+    bookmark: null,
   });
   expect(accounts.communityStanding).not.toHaveBeenCalled();
   expect(accounts.communityTab).toHaveBeenCalledWith(GROUP.did, { tab: "public" }, expect.anything());
+  expect(accounts.bookmarks).not.toHaveBeenCalled();
 });
 
 test("the Members tab is read as a member, and not read at all for anyone else", async () => {
@@ -141,6 +150,39 @@ test("joining and leaving go to the API as the member, and a refusal shows on th
     status: 409,
     data: { error: expect.stringContaining("only admin") },
   });
+});
+
+test("a member sees whether they bookmarked it, and its bookmark form saves or removes it", async () => {
+  const page = `at://${GROUP.did}/sh.unset.actor.page/self`;
+  accounts.communityStanding.mockResolvedValue({ ok: true, standing: { status: "none", admits: false } });
+  accounts.bookmarks.mockResolvedValue({ ok: true, bookmarks: [{ key: "k".repeat(32) }] });
+  expect(await visit("riders.c.unset.test", MEMBER)).toMatchObject({ bookmark: "k".repeat(32) });
+  expect(accounts.bookmarks).toHaveBeenCalledWith("t", { subject: page }, expect.anything());
+  accounts.bookmarks.mockRejectedValue(new Error("down"));
+  expect(await visit("riders.c.unset.test", MEMBER)).toMatchObject({ bookmark: null });
+
+  const post = (fields: Record<string, string>) =>
+    ({
+      ...(event("riders.c.unset.test", MEMBER) as object),
+      request: new Request("https://unset.test/x", { method: "POST", body: new URLSearchParams(fields) }),
+    }) as never;
+  accounts.addBookmark.mockResolvedValue({ ok: true, key: "a".repeat(32) });
+  expect(await bookmark(post({ subject: page }))).toEqual({ kind: "bookmark", bookmarked: "a".repeat(32) });
+  expect(accounts.addBookmark).toHaveBeenCalledWith("t", page, expect.anything());
+  accounts.removeBookmark.mockResolvedValue({ ok: true });
+  expect(await bookmark(post({ subject: page, key: "a".repeat(32) }))).toEqual({ kind: "bookmark", bookmarked: "" });
+  expect(accounts.removeBookmark).toHaveBeenCalledWith("t", "a".repeat(32), expect.anything());
+  accounts.addBookmark.mockResolvedValue({ ok: false, code: "bookmarks.full" });
+  expect(await bookmark(post({ subject: page }))).toMatchObject({
+    status: 409,
+    data: { kind: "bookmark", error: expect.stringContaining("as many bookmarks") },
+  });
+  expect(await bookmark(post({ subject: "nope" }))).toMatchObject({ status: 400 });
+});
+
+test("a relative path from resolve, as SSR answers it, still matches the page's own address", async () => {
+  paths.resolve.mockReturnValueOnce("../communities/riders.c.unset.test");
+  expect(await visit("riders.c.unset.test")).toMatchObject({ community: { did: GROUP.did } });
 });
 
 test("a visitor's form goes to sign-in", async () => {

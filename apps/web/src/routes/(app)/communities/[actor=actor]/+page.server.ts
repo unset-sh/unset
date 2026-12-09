@@ -6,6 +6,8 @@ import { resolve } from "$app/paths";
 import { ERROR_CODES, messageOf, withErrorParam } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
 import { refusalCode } from "#lib/server/route.ts";
+import { bookmarkAction, bookmarkOf } from "#lib/server/bookmarks.ts";
+import { pageSubject } from "#lib/bookmarks/subject.ts";
 import type { Actions, PageServerLoad } from "./$types";
 
 export const load: PageServerLoad = async ({ params, url, locals, setHeaders, cookies }) => {
@@ -14,16 +16,17 @@ export const load: PageServerLoad = async ({ params, url, locals, setHeaders, co
     setHeaders({ "cache-control": "no-cache" });
     error(read.code === "http.not_found" ? 404 : 503, read.code);
   }
-  const path = resolve("/(app)/communities/[actor=actor]", {
-    actor: read.community.handle,
-  });
+  // During SSR, resolve() answers a path relative to the request ("../communities/x"), so compare the absolute one.
+  const path = new URL(resolve("/(app)/communities/[actor=actor]", { actor: read.community.handle }), url).pathname;
   if (url.pathname !== path) redirect(301, `${path}${url.search}`);
   const tab: Tab = url.searchParams.get("tab") === "members" ? "members" : "public";
   const accounts = services().accounts;
   const did = read.community.did;
   const member = locals.member;
-  const standing =
-    member === undefined ? null : await accounts.communityStanding(member.token, did, "read", locals.deadline);
+  const [standing, bookmark] = await Promise.all([
+    member === undefined ? null : accounts.communityStanding(member.token, did, "read", locals.deadline),
+    bookmarkOf(member, pageSubject(did), locals.deadline),
+  ]);
   const isMember = standing?.ok === true && standing.standing.status === "member";
   const editing = url.searchParams.has("edit") && member !== undefined && isMember;
   const [cards, members, owned] = await Promise.all([
@@ -48,6 +51,7 @@ export const load: PageServerLoad = async ({ params, url, locals, setHeaders, co
     editing: owned?.ok ? owned.cards : null,
     editProblem: owned != null && !owned.ok ? messageOf(refusalCode(owned, cookies)) : null,
     problem: standing !== null && !standing.ok ? messageOf(refusalCode(standing, cookies)) : null,
+    bookmark,
   };
 };
 
@@ -106,6 +110,7 @@ async function editTab({ params, locals, cookies, request }: Parameters<Actions[
 export const actions: Actions = {
   join: (event) => change(event, "join"),
   leave: (event) => change(event, "leave"),
+  bookmark: bookmarkAction,
   addCard: (event) => editTab(event, "add"),
   removeCard: (event) => editTab(event, "remove"),
 };
