@@ -40,7 +40,7 @@
   const NONE: DockLayout = { menu: false, window: "none" };
   const place = (layout: DockLayout): string => {
     if (layout.menu) return "inset-x-0 top-(--shell-header-height) bottom-0";
-    if (layout.window === "minimised") return "right-5.5 bottom-4 h-16 w-72";
+    if (layout.window === "minimised") return "right-5.5 bottom-4 h-16 w-72 max-sm:bottom-20";
     return "right-5.5 bottom-4 h-[min(35rem,calc(100dvh-6rem))] w-90 max-sm:inset-0 max-sm:h-auto max-sm:w-auto";
   };
 
