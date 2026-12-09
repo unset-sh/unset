@@ -15,7 +15,7 @@
   /** The member's page address: their handle, read back as their DID when the profile could not be read. */
   const actor = $derived(data.profile?.handle ?? data.ownActor);
   const starters = $derived(form?.hidden === "starters" ? null : data.starters);
-  const news = $derived(data.breakUntil === null ? since(data.bell, data.chatUnread) : null);
+  const news = $derived(data.breakUntil === null ? since(data.bell, data.chatUnread, data.hideCounts) : null);
   const breakDay = new Intl.DateTimeFormat("en-GB", {
     weekday: "long",
     day: "numeric",
