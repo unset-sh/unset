@@ -7,6 +7,7 @@ import { MAX_UPLOAD_BYTES } from "../modules/images/model.ts";
 import { pluginCallRoutes } from "../modules/plugin-calls/index.ts";
 import { MAX_PREFERENCES_BODY_BYTES } from "../modules/preferences/model.ts";
 import type { Logger } from "../shared/log/index.ts";
+import { stepsField, withSteps } from "../shared/log/steps.ts";
 import type { Plugins } from "../domains/plugins/index.ts";
 import { type InternalApiDeps, internalApi } from "./internal-api.ts";
 import { apiDocumentation } from "./openapi.ts";
@@ -78,11 +79,11 @@ async function bodyLength(request: Request, cap: number): Promise<number | undef
   }
 }
 
-/** Runs each request under its request id: web's, when it sent a well-formed one, or a new one. */
+/** Runs each request under its request id (web's, when it sent a well-formed one, or a new one) and its own step totals. */
 const underRequestId =
   (handle: (request: Request, ...rest: unknown[]) => Response | Promise<Response>) =>
   (request: Request, ...rest: unknown[]) =>
-    withRequestId(requestIdOf(request.headers), () => handle(request, ...rest));
+    withRequestId(requestIdOf(request.headers), () => withSteps(() => handle(request, ...rest)));
 
 /** The internal API with its request log, not yet listening. */
 export function createServer(deps: InternalApiDeps, log: Logger) {
@@ -103,11 +104,13 @@ export function createServer(deps: InternalApiDeps, log: Logger) {
     .onAfterResponse(({ request, route, path, set }) => {
       const begun = started.get(request);
       const template = route ?? path;
+      const steps = stepsField();
       log.info("http.request", {
         route: templates.has(template) ? template : "/*",
         ...(isMethod(request.method) ? { method: request.method } : {}),
         status: typeof set.status === "number" ? set.status : 200,
         ...(begun === undefined ? {} : { ms: Math.round(performance.now() - begun) }),
+        ...(steps === undefined ? {} : { steps }),
       });
     })
     .use(api)

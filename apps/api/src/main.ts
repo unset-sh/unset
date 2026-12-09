@@ -159,6 +159,7 @@ import { createAtprotoRuntime } from "./server/atproto-runtime.ts";
 import { startCleanup } from "./server/cleanup.ts";
 import { bootOrExit, ConfigError, exitOnConfigError } from "@unset-sh/server-kit";
 import { createLogger } from "./shared/log/index.ts";
+import { timedStep } from "./shared/log/steps.ts";
 
 // Better Auth sends telemetry once both of these are set, whatever its config says (better-auth.ts). Checked first, so
 // no other key can hide it.
@@ -591,7 +592,12 @@ const publishAudiences = async (did: Did): Promise<boolean> => {
 const memberUser = createMemberUser(authDatabase);
 const memberEmail = createMemberEmail(authDatabase);
 const memberLists = createMemberLists(pdsCall);
-const spaceReader = createSpaceReader({ pdsCall, fetch: libraryFetch(guard, plcUrl), plcUrl });
+const spaceFetch = libraryFetch(guard, plcUrl);
+const spaceReader = createSpaceReader({
+  pdsCall,
+  fetch: (input, init) => timedStep("space-fetch", () => spaceFetch(input, init)),
+  plcUrl,
+});
 const memberPreferences = createPreferences(createPrivateRecord(pdsCall, PREFERENCES_COLLECTION, PREFERENCES_KEY), () =>
   new Date().toISOString(),
 );

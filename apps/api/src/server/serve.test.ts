@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createLogger } from "../shared/log/index.ts";
+import { timedStep } from "../shared/log/steps.ts";
 import type { Did } from "../domains/identity/index.ts";
 import { createPreferences } from "../domains/profile/preferences.ts";
 import { MAX_PREFERENCES_BODY_BYTES } from "../modules/preferences/model.ts";
@@ -27,6 +28,19 @@ describe("request log", () => {
     expect(response.status).toBe(503);
     expect(records()).toEqual([
       expect.objectContaining({ event: "http.request", route: "/health", method: "GET", status: 503 }),
+    ]);
+  });
+
+  test("the line adds up the request's outside calls", async () => {
+    const { log, records } = capture();
+    const ready = () => timedStep("pds", async () => true);
+    const app = createServer(testDeps({ ready }), log);
+    await app.handle(new Request("http://backend/health"));
+    await app.handle(new Request("http://backend/health"));
+    await settle();
+    expect(records().map((line) => line.steps)).toEqual([
+      expect.stringMatching(/^pds=\d+,pds-n=1$/),
+      expect.stringMatching(/^pds=\d+,pds-n=1$/),
     ]);
   });
 
