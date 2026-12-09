@@ -15,14 +15,18 @@
 		ref = $bindable(null),
 		class: className,
 		children,
+		onkeydown,
 		...restProps
 	}: HTMLAttributes<HTMLElement> & { id: string; ref?: HTMLElement | null; children: Snippet } = $props();
 
 	const TABBABLE = 'a[href], button:not(:disabled), input:not([type="hidden"]):not(:disabled), [tabindex]:not([tabindex="-1"])';
 
-	// Escape closes from anywhere inside, and Tab past either end closes too, so focus goes back to the button and carries on
-	// from it; a popover leaves focus where it is otherwise, with the panel still open behind it.
-	function keep(event: KeyboardEvent) {
+	// The caller's onkeydown runs first and may take the key. Escape closes from anywhere inside, and Tab past either end
+	// closes too, so focus goes back to the button and carries on from it; a popover leaves focus where it is otherwise,
+	// with the panel still open behind it.
+	function keep(event: KeyboardEvent & { currentTarget: EventTarget & HTMLElement }) {
+		onkeydown?.(event);
+		if (event.defaultPrevented) return;
 		if (event.key === "Escape") return ref?.hidePopover();
 		if (event.key !== "Tab" || ref === null) return;
 		const tabbable = ref.querySelectorAll(TABBABLE);
