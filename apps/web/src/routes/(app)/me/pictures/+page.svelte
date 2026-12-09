@@ -304,6 +304,18 @@
             <MemberAvatar did={data.did} size={240} avatar={data.avatar} class="size-full" />
           </a>
         </li>
+        {#if data.avatar !== null}
+          <li>
+            <a
+              href="{here}?open=avatar"
+              class={tile}
+              aria-current={open === "avatar" ? "true" : undefined}
+              aria-label="Your avatar, square"
+            >
+              <MemberAvatar did={data.did} size={240} avatar={data.avatar} class="size-full" />
+            </a>
+          </li>
+        {/if}
         {#each (data.pictures ?? []).slice(0, limit) as picture (picture.file)}
           <li>
             <a
