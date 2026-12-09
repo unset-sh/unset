@@ -11,7 +11,7 @@
   or Space, or its right-click menu, which also moves or removes it. Its picture shows as it does to readers. Its projects join the
   tab order only while the card is selected, after the card's cell, so Tab crosses an unselected card in one stop, and
   the list scrolls to the one that takes focus. An add row (brand's data-role="add-item") ends the list while the card
-  is selected and has room. Why the last save refused the card shows under it while no form is open.
+  has room (a tab stop only while it is selected). Why the last save refused the card shows under it while no form is open.
   In the editor a card with no projects says so in the gallery's Empty, which brand styles; readers hide it.
 -->
 <script lang="ts">
@@ -210,7 +210,7 @@
           {#if item.tag !== undefined}<span data-project-meta>{item.tag}</span>{/if}
         </li>
       {/each}
-      {#if edit.active && card.items.length < PROJECTS_LIMITS.items}
+      {#if card.items.length < PROJECTS_LIMITS.items}
         <li>
           <ItemPopover
             id={itemId(edit, "add")}
@@ -221,7 +221,7 @@
             closeFocus={() => takeAdded() ?? edit.formFocus()}
           >
             {#snippet trigger(props)}
-              <button {...props} type="button" data-role="add-item"><Icon name="add" size={16} />Add project</button>
+              <button {...props} type="button" tabindex={edit.active ? 0 : -1} data-role="add-item"><Icon name="add" size={16} />Add project</button>
             {/snippet}
             <ProjectForm
               onapply={(next) => apply(edit, edit.content.items.length, next)}

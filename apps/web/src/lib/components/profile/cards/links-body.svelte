@@ -10,7 +10,7 @@
   drawn as brand's link rows and tiles) that opens its form (link-form.svelte) from a click, Enter or Space, or its
   right-click menu, which also moves or removes it. Its items join the tab order only while the card is selected,
   after the card's cell, so Tab crosses an unselected card in one stop. An add row (brand's data-role="add-item")
-  follows the list while the card is selected and has room. Why the last save refused the card shows under it while no form is open.
+  follows the list while the card has room (a tab stop only while it is selected). Why the last save refused the card shows under it while no form is open.
   In the editor a card with no links says so in the gallery's Empty, which brand styles; readers hide it.
 -->
 <script lang="ts">
@@ -186,7 +186,7 @@
         </li>
       {/each}
     </ul>
-    {#if edit.active && card.items.length < LINKS_LIMITS.items}
+    {#if card.items.length < LINKS_LIMITS.items}
       <ItemPopover
         id={itemId(edit, "add")}
         open={edit.open === "add"}
@@ -196,7 +196,7 @@
         closeFocus={() => takeAdded() ?? edit.formFocus()}
       >
         {#snippet trigger(props)}
-          <button {...props} type="button" data-role="add-item"><Icon name="add" size={16} />Add link</button>
+          <button {...props} type="button" tabindex={edit.active ? 0 : -1} data-role="add-item"><Icon name="add" size={16} />Add link</button>
         {/snippet}
         <LinkForm onapply={(next) => apply(edit, edit.content.items.length, next)} />
       </ItemPopover>
