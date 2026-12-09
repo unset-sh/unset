@@ -44,6 +44,8 @@ const backendConfig = {
   BACKEND_TLS_CERT: withRule(optionalSecretFile({ minBytes: 64 }), backendHolds),
   BACKEND_TLS_KEY: withRule(optionalSecretFile({ minBytes: 64 }), backendHolds),
   BACKEND_TLS_CA: withRule(optionalSecretFile({ minBytes: 64 }), backendHolds),
+  /** How long the gate reuses backend's answer for a session before asking again; 0 asks on every request. */
+  SESSION_FRESH_MS: int({ min: 0, max: 10_000, default: 10_000 }),
 };
 
 /**

@@ -279,6 +279,12 @@ Web holds no grant and no account data. It keeps three cookies, all `__Host-`, `
 The settings pages need a session; without one they send the visitor to `/login`. `POST /logout` ends this browser's session
 only, and the account's other browsers stay signed in.
 
+The gate asks backend whose a session is, then reuses that answer for page reads by the same token for up to
+`SESSION_FRESH_MS` (10 seconds), so a sign-out in another browser reaches an open tab within that time. A form post
+always asks backend, and the next page read asks again, so signing out, agreeing to the terms or confirming an email
+takes effect at once. `__Host-sid` is sent again only when backend moves the session's end, which it does at most once
+a day.
+
 A sign-in lands on `/setup/continue`, which shows the setup roadmap (`/setup`) while a required step is left and
 goes home otherwise. Each step's state comes from what the member saved (`src/lib/setup/steps.ts`): the terms, a
 display name, a passkey. Only the terms and the profile hold a member in setup: the passkey step offers **Skip for
