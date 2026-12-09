@@ -18,15 +18,7 @@ import { createFollows } from "./follows.ts";
 import { createFriendships } from "./friendships.ts";
 import { createInbox } from "./inbox.ts";
 import { createPublisher } from "./publish.ts";
-import {
-  fail,
-  type GraphPorts,
-  type Kind,
-  type Notice,
-  type Outcome,
-  type Request,
-  type State,
-} from "./types.ts";
+import { fail, type GraphPorts, type Kind, type Notice, type Outcome, type Request, type State } from "./types.ts";
 
 export {
   ANSWER,
@@ -63,9 +55,7 @@ export function createGraph(ports: GraphPorts) {
      */
     async ask(me: Did, other: Did, kind: Kind): Promise<Outcome<State>> {
       if (me === other) return fail("self");
-      return kind === "follow"
-        ? follows.follow(me, other)
-        : friendships.ask(me, other);
+      return kind === "follow" ? follows.follow(me, other) : friendships.ask(me, other);
     },
 
     /** Withdraws a request, or ends a follow or a friendship, telling the other account when it had accepted. */
@@ -73,24 +63,11 @@ export function createGraph(ports: GraphPorts) {
       kind === "friend" ? friendships.end(me, other) : follows.end(me, other),
 
     /** Answers a request the member received: approving admits the asker to the matching space and tells them. */
-    async answer(
-      me: Did,
-      other: Did,
-      kind: Kind,
-      approved: boolean,
-    ): Promise<Outcome> {
+    async answer(me: Did, other: Did, kind: Kind, approved: boolean): Promise<Outcome> {
       if (kind === "follow") return follows.answer(me, other, approved);
-      const answered = await friendships.answer(
-        me,
-        other,
-        approved,
-        inbox.sync,
-      );
+      const answered = await friendships.answer(me, other, approved, inbox.sync);
       // The request is no longer waiting, so its pointer goes too; a new request from them is announced again.
-      if (answered.ok)
-        await ports
-          .untell?.(me, "friend_request", other)
-          .catch(() => undefined);
+      if (answered.ok) await ports.untell?.(me, "friend_request", other).catch(() => undefined);
       return answered;
     },
 
@@ -106,14 +83,10 @@ export function createGraph(ports: GraphPorts) {
 
   // The composition root supplies a cross-replica actor lock. Internal calls use `graph`, avoiding nested locks.
   const locked =
-    <Args extends readonly unknown[], T>(
-      operation: (me: Did, ...args: Args) => Promise<Outcome<T>>,
-    ) =>
+    <Args extends readonly unknown[], T>(operation: (me: Did, ...args: Args) => Promise<Outcome<T>>) =>
     async (me: Did, ...args: Args): Promise<Outcome<T>> => {
       try {
-        return ports.serialize
-          ? await ports.serialize(me, () => operation(me, ...args))
-          : await operation(me, ...args);
+        return ports.serialize ? await ports.serialize(me, () => operation(me, ...args)) : await operation(me, ...args);
       } catch {
         return fail("failed");
       }
@@ -125,16 +98,12 @@ export function createGraph(ports: GraphPorts) {
     answer: locked(publishing(graph.answer)),
     removeFollower: locked(publishing(graph.removeFollower)),
     /** The remote reads run outside the lock, so a slow host cannot hold up the member's block or answer. */
-    async inbox(
-      me: Did,
-    ): Promise<Outcome<{ requests: Request[]; notices: Notice[] }>> {
+    async inbox(me: Did): Promise<Outcome<{ requests: Request[]; notices: Notice[] }>> {
       try {
         const space = await locked(graph.ensureInbox)(me);
         if (!space.ok) return space;
         const fetched = await graph.fetchInbox(me, space.value, true);
-        return fetched.ok
-          ? await locked(publishing(graph.settleInbox))(me, fetched.value)
-          : fetched;
+        return fetched.ok ? await locked(publishing(graph.settleInbox))(me, fetched.value) : fetched;
       } catch {
         return fail("failed");
       }
