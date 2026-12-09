@@ -1,17 +1,12 @@
 <!--
-  The conversations: the recent-chat rows and one open conversation. A Message link (`/dm/<did>`, `?with=<did>`, or
-  the shell's open) opens the conversation already had with that person, or offers to send them a request, which makes
-  the room only on that press. The request can carry one short intro, the only text before it is accepted. A member
-  the door does not answer for reads the same as one who cannot be messaged, so the page never says whether someone
-  has chat.
-  In the box (`dock`, Figma 18:6267–18:10579) the rows are the menu (dock-menu.svelte), which the shell's chat icon
-  opens and closes through `menu`, and the conversation is one window (dock-window.svelte) that the menu opens over,
-  that minimises to a 288×64 tab (wider than Figma's 228, Alex: it names the draft or the new messages), and that keeps each conversation's unsent text while the member switches. The
-  window's options menu holds "Verify <name>", which starts the comparison of security codes that conversation.svelte
-  then shows, and "Block <name>" and "Report <name>", whose panels it shows too; a verified person carries a check in
-  the rows and the header. This
-  component reports what it shows to the shell (`box.layout`); nothing of a conversation crosses. In a tab, the rows
-  and the conversation sit side by side, one at a time on a narrow screen.
+  The conversations: the recent-chat rows and one open conversation. A Message link (`/dm/<did>`, `?with=<did>`, or the
+  shell's open) opens the conversation already had with that person, or offers a request, which makes the room only on
+  that press and can carry one short intro. A member the door does not answer for reads the same as one who cannot be
+  messaged, so the page never says whether someone has chat.
+  In the box (`dock`) the rows are the menu (dock-menu.svelte) and the conversation is one window (dock-window.svelte)
+  that minimises to a tab and keeps each conversation's unsent text. The window's options menu holds Verify, Block and
+  Report. This component reports what it shows to the shell (`box.layout`); nothing of a conversation crosses. In a tab,
+  the rows and the conversation sit side by side, one at a time on a narrow screen.
 -->
 <script lang="ts">
   import { SvelteMap } from "svelte/reactivity";
@@ -199,7 +194,7 @@
 
   const other = $derived(openItem?.with ?? asking);
   const friend = $derived(asking !== null && isFriend(asking));
-  /** The minimised tab's note (Alex): "N new" first, then "Draft", else none ("Open conversation" below the name). */
+  /** The minimised tab's note: "N new" first, then "Draft", else none ("Open conversation" below the name). */
   const tabNote = $derived(
     (openItem?.unread ?? 0) > 0
       ? `${openItem?.unread} new`

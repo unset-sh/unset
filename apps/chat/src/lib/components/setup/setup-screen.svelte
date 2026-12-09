@@ -1,8 +1,7 @@
 <!--
-  The layout every Figma setup and unlock frame shares (chat figma-gap §1): a header with the wordmark and, when the
-  page came from unset.sh, a "Setup" link back; then the eyebrow, the title, the body and the screen's own content;
-  then the actions, pinned to the bottom. In the box's menu and window (`compact`, Figma desktop_setup and
-  desktop_unlock) the header and eyebrow go, the title is the popover's 16px, and the actions follow the content.
+  The layout every setup and unlock screen shares: a header with the wordmark and, when the page came from unset.sh, a
+  "Setup" link back; then the eyebrow, title, body and the screen's own content; then the actions, pinned to the bottom.
+  In the box's menu and window (`compact`) the header and eyebrow go and the actions follow the content.
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";

@@ -1,10 +1,3 @@
-<!--
-  A file in a message. While this member's upload runs it shows the file and how much is sent. A picture
-  (core INLINE_TYPES) is downloaded, decrypted and checked once it shows, then drawn from a blob: URL with its file
-  name as alt text; any other file is a button that does the same on press and saves it under its name. The blob is
-  application/octet-stream unless its bytes are the inline picture its message claims, and only then is it drawn.
-  Every blob URL is revoked when it is no longer shown, and one made after the message left the page at once.
--->
 <script lang="ts">
   import {
     type Attachment,
@@ -70,6 +63,14 @@
     if (picture !== null) URL.revokeObjectURL(picture);
   });
 </script>
+
+<!--
+  A file in a message. While this member's upload runs it shows the file and how much is sent. A picture is downloaded,
+  decrypted and checked once it shows, then drawn from a blob: URL with its file name as alt text; any other file is a
+  button that does the same on press and saves it under its name. A blob is drawn only when its bytes are the inline
+  picture its message claims, and every blob URL is revoked when it is no longer shown.
+-->
+-->
 
 {#if uploading}
   <p class="flex items-center gap-2">

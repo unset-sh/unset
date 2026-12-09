@@ -1,28 +1,18 @@
 <!--
-  One conversation's body, under the window's header (dock-window.svelte). The invitee sees accept or decline, with the
-  request's one intro, before any other text; the inviter sees their intro and that the request waits, and no
-  composer, until both have joined, since the server takes no other message before that (private chat design, fix 3). Text only; a message this browser cannot decrypt says so, and while any does, a dismissible notice at the top
-  points to unset.sh's chat recovery settings, where an earlier recovery key unlocks older messages. When the
-  other person's security key changed, nothing is sent until the member accepts it here: a server could have reset it
-  to read what they send next; when the member had verified them, the warning is stronger and only withdrawing that
-  verification lets sending go on. A verification under way (the header's "Verify <name>", or the other person's
-  request) shows above the composer: both compare the same 7 emoji or numbers over a call, in person or another app,
-  never in this chat, whose server could be the one lying. Only the messages scroll; the newest stays in view while the member is at the bottom.
+  One conversation's body, under the window's header. The invitee sees accept or decline with the request's one intro;
+  the inviter sees their intro and that the request waits, with no composer until both have joined. A message this
+  browser cannot decrypt says so, and a dismissible notice points to unset.sh's recovery settings.
+  When the other person's security key changed, nothing is sent until the member accepts it here, since a server could
+  have reset it; for a verified person the warning is stronger and only withdrawing the verification lets sending go on.
+  A verification under way shows above the composer; the codes are compared outside this chat, whose server could be the
+  one lying. Blocking and reporting show above the composer the same way. A report sends only what the member picks.
   Message text is the sender's own: Svelte escapes it, and nothing renders markup. Its http(s) addresses are links that
-  open in a new tab with no referrer (core linkParts); no other scheme is.
-  Sending clears the composer at once: the message shows "Sending…", then "Sent" while it is the newest, or "Not
-  sent." with Try again (Figma desktop_sending, desktop_sent, desktop_failed). The unsent text lives in `drafts`, which
-  the list keeps per conversation, so it outlasts a switch, a minimise and the menu.
-  With someone the member blocked (from their profile, which keeps the conversation), it says so, with Unblock on
-  unset.sh, and has no composer: the server takes no message either way.
-  Under each sent message: React, a disclosure (not ui's dropdown, whose inline styles this page refuses) of the eight
-  quick reactions the server takes; Reply, which quotes the message above the composer; and Delete on the member's own,
-  after a confirm. Reactions show under the message with who gave them, and pressing one toggles the member's own. A
-  reply quotes its original's sender and start, and the quote moves focus to the original while it is loaded here.
-  Blocking and reporting (the window's options, or "Report" under a message) show above the composer as verification
-  does. A report sends only what the member picks: the message and up to 5 before it, as this browser decrypted them.
-  Files: the composer's Attach button, or a drop on the conversation, sends each file encrypted (attachment.svelte
-  shows it); a picture goes without its metadata, and nothing past 25 MB goes.
+  open in a new tab with no referrer (core linkParts).
+  Sending clears the composer at once and the message shows "Sending…", "Sent" or "Not sent." with Try again; the unsent
+  text lives in `drafts`, which the list keeps per conversation. Files go through Attach or a drop, encrypted, and a
+  picture goes without its metadata (attachment.svelte shows it).
+  With someone the member blocked, it says so with Unblock on unset.sh and has no composer. Under each sent message: React
+  (the eight quick reactions the server takes), Reply, and Delete on the member's own after a confirm.
 -->
 <script lang="ts">
   import type { SvelteMap } from "svelte/reactivity";

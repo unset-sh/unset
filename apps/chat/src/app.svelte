@@ -1,14 +1,10 @@
 <!--
-  The chat page (old ADR 0099): one setup or unlock screen for where the page stands (Figma file 9G0LXS0SDN24Rt2r9TzvEW,
-  page 01; .agents/artifacts/private-chat/figma-gap.md), then the conversations. Setup runs only in a unset.cc tab,
-  at `/setup?return=<path>` when onboarding sends the member: the key is shown once, and "I've saved my recovery key"
-  is the confirmation (copying it is not). Leaving an unconfirmed key asks first. Then a chat passkey is offered: on
-  Safari in the box, a tab is offered before WebAuthn runs, since Safari makes no passkey in a frame. A cancelled or
-  failed passkey stays on the form with the reason inline. The key fields follow Chromium's documented form shape so a
-  password manager can offer to save and fill them (unverified). A browser that is not cross-signed is locked: the
-  chat passkey, or the recovery key beside it, unlocks it (private chat design, fix 1).
-  In the box framed on unset.sh (`/?dock`, old ADR 0115) only the locked, unlock, setup-prompt and ready states show;
-  the box tells the shell what it shows (figma-gap §4 contract).
+  The chat page: one setup or unlock screen for where the page stands, then the conversations. Setup runs only in a
+  unset.cc tab, at `/setup?return=<path>` when onboarding sends the member; the key is shown once and "I've saved my
+  recovery key" is the confirmation. A chat passkey is then offered (on Safari in the box, a tab first, since Safari
+  makes no passkey in a frame). A browser that is not cross-signed is locked until the passkey or recovery key unlocks it.
+  In the box framed on unset.sh (`/?dock`) only the locked, unlock, setup-prompt and ready states show, and the box tells
+  the shell what it shows.
 -->
 <script lang="ts">
   import { onMount, tick } from "svelte";
