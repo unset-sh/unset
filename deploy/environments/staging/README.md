@@ -12,7 +12,12 @@ Browser → HTTPS Pangolin → tunnel + HTTPS Traefik :8443 → private HTTP web
                                                         API → Postgres / HTTPS OpenFGA
 PDS apex → HTTPS Pangolin → verified HTTPS Traefik :8444 → private HTTP PDS :2583
 PDS handles → Pangolin TCP/TLS passthrough → Traefik :8444 (browser verifies VM646 certificate)
+API, graph worker → HTTPS Traefik :443 on pds-api (as staging.unset.ac) → private HTTP PDS :2583
 ```
+
+The API and graph worker reach our own PDS inside the VM: on the `pds-api` network Traefik answers as
+`staging.unset.ac` with the same certificate, and `INTERNAL_HOSTS` lets the API's egress guard accept that private
+address for this one host. Out through the Pangolin gate and back cost about 50 ms per PDS call.
 
 Only Traefik joins the connector network. Web, API, Postgres and OpenFGA publish no host ports. The API has
 an egress network for identity/PDS requests; Postgres and OpenFGA stay on the private data network. Web uses
