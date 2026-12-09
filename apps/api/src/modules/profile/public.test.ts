@@ -40,7 +40,7 @@ describe("GET /users/:actor/profile", () => {
     });
   });
 
-  test("internal source identities never appear in the public response", async () => {
+  test("a public card carries its record key, never its source address", async () => {
     const response = await get(DID, async () => ({
       ok: true,
       profile: { did: DID, handle: "ada.example.com" },
@@ -51,7 +51,7 @@ describe("GET /users/:actor/profile", () => {
     const body = await response.text();
     expect(body).not.toContain("sourceUri");
     expect(body).not.toContain("/sh.unset.card/internal");
-    expect(JSON.parse(body).cards).toEqual([{ kind: "text", text: "Public" }]);
+    expect(JSON.parse(body).cards).toEqual([{ kind: "text", text: "Public", rkey: "internal" }]);
   });
 
   test("returns the markdown cards in order, as source text", async () => {

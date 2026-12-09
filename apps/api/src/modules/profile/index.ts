@@ -223,14 +223,17 @@ export function profileRoutes({
           if (isOwner && query.as !== undefined && query.as !== "me") {
             const as = query.as;
             if (!audienceIncludes(as, visibility)) return { ...shown, cards: [], restricted: true as const };
-            if (as === "public") return { ...shown, cards: presentCards(result.cards) };
+            if (as === "public") return { ...shown, cards: presentCards(result.cards, result.cards) };
             const extra = await privatePages.read(owner, (ref) =>
               audienceIncludes(as, cardVisibility(visibility, ref.visibility)),
             );
             if (!extra.ok) return status(503, problem(503, "pds_unreachable"));
             return {
               ...shown,
-              cards: presentCards(uniqueCards([...(visibility === "public" ? result.cards : []), ...extra.cards])),
+              cards: presentCards(
+                uniqueCards([...(visibility === "public" ? result.cards : []), ...extra.cards]),
+                result.cards,
+              ),
             };
           }
           const seen = await visible.seen(viewer === null ? null : (viewer.did as Did), owner, result);
@@ -238,7 +241,7 @@ export function profileRoutes({
           const unpublished = result.noPage === true || visibility === "only-me" || visibility === "owner-only";
           return {
             ...shown,
-            cards: presentCards(seen.cards),
+            cards: presentCards(seen.cards, result.cards),
             ...(seen.restricted || (result.noPage === true && !isOwner) ? { restricted: true as const } : {}),
             ...(unpublished ? { unpublished: true as const } : {}),
           };

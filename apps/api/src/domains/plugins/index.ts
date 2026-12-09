@@ -5,25 +5,24 @@
 // session. The plugin reaches Core only through `call`, which answers an operation only for a live token that names it,
 // after three more checks: the installation record (the authority) is enabled and holds the
 // operation; OpenFGA's projection of it agrees; and the member may do it on the resource.
-import { type EventName, grantOf, type Manifest, type OperationName, parseInput } from "@unset-sh/plugin-contract";
+import {
+  type EventName,
+  grantOf,
+  isOperation,
+  LIMITS,
+  type Manifest,
+  type OperationName,
+  parseInput,
+} from "@unset-sh/plugin-contract";
 import type { OperationResult, RunOutcome } from "@unset-sh/plugin-sdk";
 import type { Authorizer, Decision } from "../authz/index.ts";
 import { type Did, parseDid } from "../identity/index.ts";
 
-/** The contract's operations this Core answers. A package that asks for any other is refused. */
-const SERVED = [
-  "sh.unset.plugin.profile.read",
-  "sh.unset.plugin.storage.read",
-  "sh.unset.plugin.storage.write",
-  "sh.unset.plugin.notify",
-  "sh.unset.plugin.event.hourly",
-] as const satisfies readonly OperationName[];
-export type ServedOperation = (typeof SERVED)[number];
-export const isServed = (operation: unknown): operation is ServedOperation =>
-  SERVED.some((served) => served === operation);
-
 /** What a member chose for one plugin. No record: not installed. */
-export type InstallationState = { readonly enabled: boolean; readonly operations: readonly ServedOperation[] };
+export type InstallationState = {
+  readonly enabled: boolean;
+  readonly operations: readonly OperationName[];
+};
 
 /** The authority on installations (adapters/postgres). */
 export type InstallationStore = {
@@ -33,7 +32,7 @@ export type InstallationStore = {
   remove(did: Did, plugin: string): Promise<void>;
   /** Enabled installations that hold `operation`, ordered by member then plugin, `limit` after `after`. */
   granting(
-    operation: ServedOperation,
+    operation: OperationName,
     after: { readonly did: Did; readonly plugin: string } | undefined,
     limit: number,
   ): Promise<readonly { readonly did: Did; readonly plugin: string }[]>;
@@ -101,11 +100,11 @@ export type PluginRunner = {
 };
 
 /** How long a run may take, in the API and the plugin worker alike. */
-export const PLUGIN_RUN_TIMEOUT_MS = 10_000;
+export const PLUGIN_RUN_TIMEOUT_MS = LIMITS.runMs;
 /** Past a run's timeout, how long its token still answers: the runner client's own wait for a silent runner. */
 export const RUN_GRACE_MS = 5_000;
 /** Core calls one run may make; past it the token is revoked. */
-export const MAX_CALLS = 50;
+export const MAX_CALLS = LIMITS.callsPerRun;
 
 /** What a run token stands for. */
 export type RunGrant = {
@@ -113,7 +112,7 @@ export type RunGrant = {
   readonly manifest: Manifest;
   readonly package: string;
   /** The operations granted when the run began; a grant added later is not in it, one revoked since still refuses. */
-  readonly operations: readonly ServedOperation[];
+  readonly operations: readonly OperationName[];
   /** Epoch milliseconds. */
   readonly expires: number;
 };
@@ -140,7 +139,10 @@ export type RunSlots = {
 export const newRunToken = (): string => Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
 
 /** Run tokens and places held in this process alone: for tests, and a Core with no Valkey. */
-export function createLocalRuns(now: () => number = Date.now): { tokens: RunTokens; slots: RunSlots } {
+export function createLocalRuns(now: () => number = Date.now): {
+  tokens: RunTokens;
+  slots: RunSlots;
+} {
   const grants = new Map<string, RunGrant & { calls: number }>();
   const running = new Map<Did, number>();
   return {
@@ -184,7 +186,11 @@ export type CoreOperations = {
   readProfile(
     member: Did,
     profile: Did,
-  ): Promise<{ readonly did: Did; readonly displayName?: string; readonly handle?: string } | null>;
+  ): Promise<{
+    readonly did: Did;
+    readonly displayName?: string;
+    readonly handle?: string;
+  } | null>;
   /**
    * As sh.unset.plugin.notify sends it: `text` in the member's inbox under the plugin's `title`, unless they were sent
    * NOTICES_PER_HOUR from that title in the last hour; `no_inbox` when the member has no account here.
@@ -193,7 +199,7 @@ export type CoreOperations = {
 };
 
 /** Notices one plugin may send one member in an hour; past it, notify answers `rate_limited`. */
-export const NOTICES_PER_HOUR = 10;
+export const NOTICES_PER_HOUR = LIMITS.noticesPerHour;
 
 /**
  * The values one plugin stored for one member (adapters/plugin-data), as one object of key to value, stored and
@@ -208,14 +214,15 @@ export type PluginData = {
 };
 
 /** One plugin's values for one member together, as JSON: past it a write answers `too_large`. */
-export const MAX_DATA_BYTES = 256 * 1024;
+export const MAX_DATA_BYTES = LIMITS.storedBytes;
 
-/** Reads and writes each member's plugin values one at a time, so two runs' writes never lose one another. */
-function serialized(data: PluginData) {
-  // shortcut: one queue per (member, plugin) in this process; with API replicas, use conditional writes instead.
+/** Runs `work` for one member's values of one plugin while no other run, in any API process, touches them. */
+export type Serialize = <T>(key: string, work: () => Promise<T>) => Promise<T>;
+
+/** One queue per key in this process: enough with one API process, and for tests. */
+function localQueue(): Serialize {
   const queues = new Map<string, Promise<unknown>>();
-  const queued = <T>(member: Did, plugin: string, work: () => Promise<T>): Promise<T> => {
-    const id = `${member}/${plugin}`;
+  return <T>(id: string, work: () => Promise<T>): Promise<T> => {
     const next = (queues.get(id) ?? Promise.resolve()).then(work, work);
     const settled = next.catch(() => {});
     queues.set(id, settled);
@@ -224,6 +231,12 @@ function serialized(data: PluginData) {
     });
     return next;
   };
+}
+
+/** Reads and writes each member's plugin values one at a time, so two runs' writes never lose one another. */
+function serialized(data: PluginData, serialize: Serialize) {
+  const queued = <T>(member: Did, plugin: string, work: () => Promise<T>): Promise<T> =>
+    serialize(`${member}/${plugin}`, work);
   return {
     read: (member: Did, plugin: string, key: string) =>
       queued(member, plugin, async () => (await data.read(member, plugin))[key]),
@@ -267,7 +280,7 @@ export const broker =
     if (grant === undefined) return { ok: false, error: "unavailable" };
     if (grant === null) return { ok: false, error: "denied" };
     const { member, manifest } = grant;
-    if (!isServed(operation) || !manifest.operations.includes(operation)) return { ok: false, error: "undeclared" };
+    if (!isOperation(operation) || !manifest.operations.includes(operation)) return { ok: false, error: "undeclared" };
     if (!grant.operations.includes(operation)) return { ok: false, error: "denied" };
     let state: InstallationState | null;
     try {
@@ -291,7 +304,13 @@ export const broker =
         // No DID: the member's own profile.
         const profile = params === null ? null : params.did === undefined ? member : parseDid(params.did);
         if (profile === null) return { ok: false, error: "invalid" };
-        const decision = both(await granted, await authorizer.may(principal, "read", { kind: "profile", id: profile }));
+        const decision = both(
+          await granted,
+          await authorizer.may(principal, "read", {
+            kind: "profile",
+            id: profile,
+          }),
+        );
         if (decision !== "allow") return refusal(decision);
         const value = await core.readProfile(member, profile);
         return value === null ? { ok: false, error: "not_found" } : { ok: true, value };
@@ -304,7 +323,10 @@ export const broker =
         if (data === undefined) return { ok: false, error: "unavailable" };
         const value = await data.read(member, manifest.name, params.key).catch(() => null);
         if (value === null) return { ok: false, error: "unavailable" };
-        return { ok: true, value: value === undefined ? { key: params.key } : { key: params.key, value } };
+        return {
+          ok: true,
+          value: value === undefined ? { key: params.key } : { key: params.key, value },
+        };
       }
       case "sh.unset.plugin.storage.write": {
         const body = parseInput(operation, input);
@@ -339,6 +361,8 @@ export type PluginPorts = {
   readonly core: CoreOperations;
   /** Where plugins' values are kept; without it, storage calls answer `unavailable`. */
   readonly data?: PluginData;
+  /** Keeps one member's values of one plugin to one writer at a time; this process's own queue when absent. */
+  readonly serialize?: Serialize;
   /** Shared with the plugin worker when Valkey is configured; this process's own otherwise. */
   readonly runs?: { readonly tokens: RunTokens; readonly slots: RunSlots };
   readonly now?: () => number;
@@ -346,17 +370,19 @@ export type PluginPorts = {
 
 export type { OperationResult, RunOutcome };
 
-export type PluginListing = CatalogEntry & { readonly installation: InstallationState | null };
+export type PluginListing = CatalogEntry & {
+  readonly installation: InstallationState | null;
+};
 type Unknown = { readonly ok: false; readonly reason: "unknown" };
 
 /** Runs one member may have going at once; past it a run answers `unavailable`. */
-export const MAX_RUNS_PER_MEMBER = 2;
+export const MAX_RUNS_PER_MEMBER = LIMITS.runsAtOnce;
 
 /** A member's plugins: what Core offers, what they installed, and running an installed one for them. */
 export function createPlugins(ports: PluginPorts) {
   const now = ports.now ?? Date.now;
   const { tokens, slots } = ports.runs ?? createLocalRuns(now);
-  const data = ports.data === undefined ? undefined : serialized(ports.data);
+  const data = ports.data === undefined ? undefined : serialized(ports.data, ports.serialize ?? localQueue());
   const answer = broker(tokens, ports.authorizer, ports.store, ports.core, data);
   const entry = async (name: string) => (await ports.catalog.list()).find((e) => e.manifest.name === name);
   const installed = async (did: Did, name: string) => {
@@ -397,7 +423,10 @@ export function createPlugins(ports: PluginPorts) {
   return {
     async list(did: Did): Promise<PluginListing[]> {
       const [catalog, mine] = await Promise.all([ports.catalog.list(), ports.store.list(did)]);
-      return catalog.map((e) => ({ ...e, installation: mine.get(e.manifest.name) ?? null }));
+      return catalog.map((e) => ({
+        ...e,
+        installation: mine.get(e.manifest.name) ?? null,
+      }));
     },
 
     /**
@@ -407,7 +436,7 @@ export function createPlugins(ports: PluginPorts) {
     async install(
       did: Did,
       name: string,
-      operations: readonly ServedOperation[],
+      operations: readonly OperationName[],
     ): Promise<{ ok: true } | Unknown | { ok: false; reason: "not_requested" | "unavailable" }> {
       const found = await entry(name);
       if (found === undefined) return { ok: false, reason: "unknown" };

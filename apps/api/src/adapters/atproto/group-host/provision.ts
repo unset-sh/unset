@@ -245,7 +245,7 @@ export function createGroupFounding(options: GroupFoundingOptions) {
     return { ok: true, did: group, handle };
   };
 
-  return async function found(member: Did, community: NewCommunity): Promise<FoundOutcome> {
+  const found = async (member: Did, community: NewCommunity): Promise<FoundOutcome> => {
     if (!LABEL.test(community.name)) return { ok: false, failure: "invalid" };
     const handle = await domain()
       .then((suffix) => `${community.name}${suffix}`)
@@ -264,4 +264,5 @@ export function createGroupFounding(options: GroupFoundingOptions) {
       await endFounder(member);
     }
   };
+  return Object.assign(found, { handleDomain: () => domain().catch(() => undefined) });
 }

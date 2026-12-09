@@ -6,6 +6,7 @@
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
   import { Input } from "@unset-sh/ui/components/ui/input/index.js";
+  import Wordmark from "#lib/components/wordmark.svelte";
   import type { PageProps } from "./$types";
 
   let { data }: PageProps = $props();
@@ -13,7 +14,8 @@
 
 <svelte:head><title>Sign in · Unset</title></svelte:head>
 
-<main class="mx-auto flex min-h-svh w-full max-w-md items-center px-4">
+<main class="mx-auto flex min-h-svh w-full max-w-md flex-col justify-center gap-4 px-4">
+  <Wordmark class="self-center" />
   <Card.Root class="w-full" role="region" aria-labelledby="sign-in-title">
     <Card.Header>
       <Card.Title><h1 id="sign-in-title">Sign in</h1></Card.Title>

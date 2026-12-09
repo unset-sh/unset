@@ -305,14 +305,6 @@ export const handle: Handle = async (input) => {
   ) {
     out.headers.set("cache-control", `public, max-age=${policy.visitorCacheSeconds}`);
   }
-  if (policy?.pluginHost === true) {
-    const csp = out.headers.get("content-security-policy") ?? "";
-    out.headers.set("content-security-policy", withFrameSource(csp, `${config.PUBLIC_ORIGIN}/plugins/`));
-  }
-  if (policy?.embedHost === true && group === "app") {
-    const csp = out.headers.get("content-security-policy") ?? "";
-    out.headers.set("content-security-policy", withFrameSource(csp, FRAME_SOURCES.join(" ")));
-  }
   return out;
 };
 
@@ -347,12 +339,16 @@ function withGroupHeaders(
 
 /**
  * SvelteKit's own policy for a page that runs its client, narrowed to our paths. Under `vite dev` Vite serves files
- * from other paths, so 'self' stays.
+ * from other paths, so 'self' stays. The client keeps the policy of the page it started on across its navigations,
+ * so every app page admits the frames any app page shows: embed players and plugin pages.
  */
 const kitPolicy = (kit: string): string =>
-  dev
-    ? withChatFrames(kit, config.PUBLIC_ORIGIN, config.CHAT_ORIGIN)
-    : narrowed(kit, config.PUBLIC_ORIGIN, config.CHAT_ORIGIN);
+  withFrameSource(
+    dev
+      ? withChatFrames(kit, config.PUBLIC_ORIGIN, config.CHAT_ORIGIN)
+      : narrowed(kit, config.PUBLIC_ORIGIN, config.CHAT_ORIGIN),
+    [...FRAME_SOURCES, `${config.PUBLIC_ORIGIN}/plugins/`].join(" "),
+  );
 
 /**
  * An error a route did not answer itself, as the text a page shows: kit's static error page (a +server route's

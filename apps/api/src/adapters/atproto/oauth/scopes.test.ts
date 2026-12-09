@@ -190,7 +190,7 @@ describe("scopes", () => {
     expect(grantCovers(SCOPE.replace(` ${GROUP_FOUNDING_SCOPES.join(" ")}`, ""))).toEqual({ ok: true });
   });
 
-  test("the_member_scopes_allow_joining_leaving_and_reading_groups_but_not_managing_them", () => {
+  test("the_member_scopes_allow_joining_leaving_reading_and_answering_requests_but_not_running_groups", () => {
     const permissions = new ScopePermissions(SCOPE.split(" "));
     const aud = "did:web:groups.staging.unset.ac";
     for (const lxm of [
@@ -199,9 +199,10 @@ describe("scopes", () => {
       "org.atgrp.internal.listMembers",
       "org.atgrp.internal.listSpaceRecords",
       "org.atgrp.internal.getGroupAuth",
+      "org.atgrp.denyJoinRequest",
     ])
       expect(permissions.allowsRpc({ aud, lxm })).toBe(true);
-    expect(permissions.allowsRpc({ aud, lxm: "org.atgrp.denyJoinRequest" })).toBe(false);
+    expect(permissions.allowsRpc({ aud, lxm: "org.atgrp.internal.deactivateGroup" })).toBe(false);
     expect(grantCovers(SCOPE.replace(` ${GROUP_MEMBER_SCOPES.join(" ")}`, ""))).toEqual({ ok: true });
   });
 

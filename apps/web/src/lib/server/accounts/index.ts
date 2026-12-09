@@ -495,10 +495,13 @@ export type Accounts = {
     token: string,
     deadline: AbortSignal,
   ): Promise<{ ok: true; blocked: readonly Person[]; muted: readonly Person[] } | Refusal>;
-  /** The member's bookmarks, newest first, from `cursor` on; with `subject`, only the bookmark of that page or card. */
+  /**
+   * The member's bookmarks, newest first, from `cursor` on; with `subject`, only the bookmark of that page or card; with
+   * `owner`, every card saved from that DID's page.
+   */
   bookmarks(
     token: string,
-    query: { readonly subject?: string; readonly cursor?: string },
+    query: { readonly subject?: string; readonly cursor?: string; readonly owner?: string },
     deadline: AbortSignal,
   ): Promise<{ ok: true; bookmarks: readonly Bookmark[]; cursor?: string } | Refusal>;
   /** Bookmarks a page or card (its at:// address); saving it again keeps the first. */
@@ -540,6 +543,16 @@ export type Accounts = {
     deadline: AbortSignal,
   ): Promise<{ ok: true; standing: CommunityStanding } | Refusal>;
   leaveCommunity(token: string, actor: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
+  /** What follows a new community's name in its handle, such as `.c.unset.name`. */
+  communityHandleDomain(deadline: AbortSignal): Promise<{ ok: true; domain: string } | Refusal>;
+  /** Lets someone who asked to join a community in, or turns them down, for a member whose roles admit people. */
+  answerJoinRequest(
+    token: string,
+    actor: string,
+    requester: string,
+    admit: boolean,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true } | Refusal>;
   /** A community's members, for a member the group host lets read them. */
   communityMembers(
     token: string,
@@ -773,6 +786,8 @@ export type CommunityStanding = {
   readonly joinPolicy?: "open" | "approval" | "invite";
   readonly memberCount?: number;
   readonly admits: boolean;
+  /** The requests waiting, for one who admits. */
+  readonly requests?: readonly { readonly did: string; readonly handle?: string; readonly createdAt: string }[];
 };
 
 export type CommunityMember = {

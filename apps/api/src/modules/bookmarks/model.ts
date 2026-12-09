@@ -11,6 +11,8 @@ export const SubjectBody = closed({ subject: SubjectUri });
 export const KeyParams = t.Object({ key: t.String({ minLength: 32, maxLength: 32, pattern: "^[a-z2-7]{32}$" }) });
 export const ListQuery = t.Object({
   subject: t.Optional(SubjectUri),
+  /** Only the cards saved from this member's or community's page, all of them, with no cursor. */
+  owner: t.Optional(t.String({ minLength: 8, maxLength: 2048, pattern: "^did:" })),
   limit: t.Optional(t.Numeric({ minimum: 1, maximum: 100 })),
   cursor: t.Optional(t.String({ maxLength: 8, pattern: "^[0-9]+$" })),
 });

@@ -3,14 +3,17 @@ import { expect, test, vi } from "vitest";
 import { AppError } from "#lib/errors/index.ts";
 import { actions, load } from "./+page.server.ts";
 
-const { setSafety, publicProfile, community } = vi.hoisted(() => ({
+const { setSafety, publicProfile, community, relationship, bookmarks } = vi.hoisted(() => ({
   setSafety: vi.fn(),
   publicProfile: vi.fn(),
   community: vi.fn(),
+  relationship: vi.fn(),
+  bookmarks: vi.fn(),
 }));
 vi.mock("#lib/server/runtime.ts", () => ({ config: {} }));
+vi.mock("#lib/server/seo.ts", () => ({ publicPageSeo: () => ({}) }));
 vi.mock("#lib/server/compose.ts", () => ({
-  services: () => ({ accounts: { setSafety, publicProfile, community } }),
+  services: () => ({ accounts: { setSafety, publicProfile, community, relationship, bookmarks } }),
 }));
 vi.mock("$app/paths", () => ({
   resolve: (route: string, params: { actor: string }) =>
@@ -76,4 +79,38 @@ test("a community's handle goes to its community page, and no member or communit
   expect(await visit("nobody.example.com")).toMatchObject({ status: 404 });
   community.mockResolvedValue({ ok: false, code: "service.unavailable" });
   expect(await visit("riders.c.unset.test")).toMatchObject({ status: 503 });
+});
+
+test("a member sees which of the page's public cards they saved; on their own page nothing is read", async () => {
+  const BEA = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+  publicProfile.mockResolvedValue({
+    ok: true,
+    profile: { did: BEA, handle: "bea.test" },
+    cards: [
+      { kind: "text", text: "Hi", rkey: "3lzy" },
+      { kind: "text", text: "Friends only" },
+    ],
+    search: { indexable: false },
+  });
+  relationship.mockResolvedValue({ ok: false });
+  bookmarks.mockImplementation(async (_token: string, query: { owner?: string }) =>
+    query.owner === undefined
+      ? { ok: true, bookmarks: [] }
+      : { ok: true, bookmarks: [{ rkey: "3lzy", key: "k".repeat(32) }] },
+  );
+  const visit = (did: string) =>
+    load({
+      params: { actor: "bea.test" },
+      url: new URL("https://unset.test/@bea.test"),
+      setHeaders: vi.fn(),
+      locals: { member: { did, token: "t" }, deadline: AbortSignal.timeout(5000) },
+      depends: vi.fn(),
+    } as unknown as Parameters<typeof load>[0]) as Promise<{ cardBookmarks: unknown; bookmark: unknown }>;
+  expect(await visit("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa")).toMatchObject({
+    bookmark: "",
+    cardBookmarks: { "3lzy": "k".repeat(32) },
+  });
+  bookmarks.mockClear();
+  expect(await visit(BEA)).toMatchObject({ bookmark: null, cardBookmarks: null });
+  expect(bookmarks).not.toHaveBeenCalled();
 });

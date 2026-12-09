@@ -44,7 +44,21 @@ export async function bookmarkAction({
     const code = refusalCode(done, cookies);
     return fail(ERROR_CODES[code].status, { error: messageOf(code), kind: "bookmark" as const });
   }
-  return { kind: "bookmark" as const, bookmarked: "key" in done ? done.key : "" };
+  return { kind: "bookmark" as const, subject, bookmarked: "key" in done ? done.key : "" };
+}
+
+/**
+ * The cards the member saved from `owner`'s page, as card record key to bookmark key, or null when signed out or the
+ * read fails (the cards then show no button).
+ */
+export async function cardBookmarksOf(member: Member | undefined, owner: string, deadline: AbortSignal) {
+  if (member === undefined) return null;
+  try {
+    const read = await services().accounts.bookmarks(member.token, { owner }, deadline);
+    return read.ok ? Object.fromEntries(read.bookmarks.map((saved) => [saved.rkey, saved.key])) : null;
+  } catch {
+    return null;
+  }
 }
 
 /** The form's one text value under `name`, else null. */

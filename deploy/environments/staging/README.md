@@ -301,9 +301,10 @@ Use the native Coolify **Deploy** action for the complete stack. Before deployin
 attested for that same SHA. Configure these values together; do not mix old chat images with a new API.
 A deployment reuses existing storage and runs the required one-shot migrations/media account setup.
 
-The optional GitHub `Deploy to Staging` helper currently selects only API/web and is **not ready for this
-expanded stack**. Do not use it to deploy these services; its repair is separate work. Native Coolify does
-not require a GitHub deployment API token. This setup targets Coolify 4.7.10; successful configuration
+The GitHub `Deploy to Staging` workflow does this: it picks the newest staging commit whose ci and all five
+staging image builds passed, verifies each image's attestation for that commit, writes the commit and the five
+digests into Coolify and deploys. The plugin runner and group host stay pinned in `compose.yaml`. Native Coolify
+does not require a GitHub deployment API token. This setup targets Coolify 4.7.10; successful configuration
 validation still needs the checks in [Verify and recover](#verify-and-recover).
 
 Coolify's YAML loader rejects the `!override` tags in the canonical [compose.yaml](compose.yaml), even in

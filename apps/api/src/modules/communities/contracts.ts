@@ -40,8 +40,15 @@ export type CommunityRead =
 /** A community by its handle or DID; undefined when unset has no group host or no service identity. */
 export type CommunityDirectoryPort = ((actor: string) => Promise<CommunityRead>) | undefined;
 
-/** Undefined when unset has no group host or no service identity. */
-export type FoundingPort = ((member: Did, community: NewCommunity) => Promise<FoundOutcome>) | undefined;
+/**
+ * Founds a community; `handleDomain` is what follows its name in the handle (such as `.c.unset.name`), undefined while
+ * the host cannot say. Undefined when unset has no group host or no service identity.
+ */
+export type FoundingPort =
+  | (((member: Did, community: NewCommunity) => Promise<FoundOutcome>) & {
+      readonly handleDomain: () => Promise<string | undefined>;
+    })
+  | undefined;
 
 /** Why the group host could not answer for a member. */
 export type MemberFailure =
@@ -78,6 +85,15 @@ export type Standing = {
   readonly memberCount?: number;
   /** Whether their roles let them admit people, so see and answer requests. */
   readonly admits: boolean;
+  /** The first hundred requests waiting, as the host lists them; only to one who admits. */
+  readonly requests?: readonly JoinRequest[];
+};
+
+/** Someone asking to join. */
+export type JoinRequest = {
+  readonly did: Did;
+  readonly handle?: string;
+  readonly createdAt: string;
 };
 
 export type CommunityMember = {
@@ -97,6 +113,8 @@ export type MembershipPort =
       readonly join: (member: Did, group: Did) => Promise<MemberResult<"member" | "pending">>;
       readonly leave: (member: Did, group: Did) => Promise<MemberResult<null>>;
       readonly members: (member: Did, group: Did) => Promise<MemberResult<readonly CommunityMember[]>>;
+      /** Lets `requester` in, or turns them away: `forbidden` when the member may not admit, or nobody waits. */
+      readonly answer: (member: Did, group: Did, requester: Did, admit: boolean) => Promise<MemberResult<null>>;
     }
   | undefined;
 

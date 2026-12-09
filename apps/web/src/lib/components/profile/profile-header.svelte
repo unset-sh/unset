@@ -122,6 +122,7 @@
         />
         <IconButton
           href={editing ? resolve("/(app)/@[actor=actor]", { actor: publicActor }) : editorHref}
+          data-sveltekit-preload-data="hover"
           variant={editing ? "secondary" : "ghost"}
           icon="edit"
           label={editing ? "Stop editing" : "Edit page"}

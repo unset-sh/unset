@@ -176,6 +176,7 @@ describe("storage", () => {
     data?: PluginPorts["data"];
     fga?: string;
     projection?: PluginPorts["projection"];
+    serialize?: PluginPorts["serialize"];
   }) => {
     const runs: { token: string; end: () => void }[] = [];
     const removed: string[] = [];
@@ -198,6 +199,7 @@ describe("storage", () => {
       authorizer: { may: async () => (options.fga ?? "allow") as "allow", ready: async () => true },
       core: { readProfile: async () => null, notify: async () => "sent" },
       ...(options.data === undefined ? {} : { data: options.data }),
+      ...(options.serialize === undefined ? {} : { serialize: options.serialize }),
     });
     const start = async (did: Did) => {
       const pending = plugins.invoke(did, "notes", null);
@@ -264,6 +266,28 @@ describe("storage", () => {
     await Promise.all([run.call(WRITE, { key: "a", value: {} }), run.call(WRITE, { key: "b", value: {} })]);
     expect(objects.get(`${ALICE}/notes`)).toEqual({ a: {}, b: {} });
     await run.end();
+  });
+
+  test("two API processes writing one member's values at once both land through the shared lock", async () => {
+    const { objects, data } = memory();
+    const slow = { ...data, read: async (m: Did, p: string) => (await Bun.sleep(5), data.read(m, p)) };
+    let held = Promise.resolve();
+    const keys: string[] = [];
+    const lock: NonNullable<PluginPorts["serialize"]> = (key, work) => {
+      keys.push(key);
+      const next = held.then(work);
+      held = next.then(
+        () => undefined,
+        () => undefined,
+      );
+      return next;
+    };
+    const one = await setup({ data: slow, serialize: lock }).start(ALICE);
+    const two = await setup({ data: slow, serialize: lock }).start(ALICE);
+    await Promise.all([one.call(WRITE, { key: "a", value: {} }), two.call(WRITE, { key: "b", value: {} })]);
+    expect(objects.get(`${ALICE}/notes`)).toEqual({ a: {}, b: {} });
+    expect(keys).toEqual([`${ALICE}/notes`, `${ALICE}/notes`]);
+    await Promise.all([one.end(), two.end()]);
   });
 
   test(`values past ${MAX_DATA_BYTES} bytes together are too_large, and nothing changes`, async () => {
