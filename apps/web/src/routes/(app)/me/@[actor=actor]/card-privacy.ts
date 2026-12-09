@@ -5,8 +5,8 @@ import { type CardPrivacy, PRIVACY_NAMES } from "#lib/components/profile/card-ac
 import type { Draft } from "./drafts.ts";
 
 /**
- * Who sees one saved card, at once rather than at the next save: the card may move between the member's repo and
- * their personal space, and its CID changes with it. A refusal is said and the card stays as it was.
+ * Sets who sees one saved card at once. The card may move between the member's repo and personal space, changing its
+ * CID.
  */
 export async function setPrivacy(
   draft: Draft,

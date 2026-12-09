@@ -59,8 +59,7 @@ export class BoardKeys {
   };
 
   /**
-   * Delete or Backspace (the Mac's Delete key) deletes the selected card, wherever focus sits on the board or the page,
-   * unless it is in a field or the words' editor, where the key edits text. Undo in the save bar brings it back.
+   * Delete or Backspace deletes the selected card, except in a field or the words' editor, where the key edits text.
    */
   deleteShortcut = (event: KeyboardEvent) => {
     if (event.defaultPrevented || event.isComposing || event.repeat) return;
@@ -85,18 +84,16 @@ export class BoardKeys {
   };
 
   /**
-   * A key on a card's cell. Only the cell itself takes the board's keys, never a field or a button inside it, so
-   * typing in the words is never a move; Escape inside the card comes back to the cell, and on the cell clears the
-   * selection with focus staying.
+   * A key on a card's cell. Only the cell itself takes the board's keys; Escape inside the card returns to the cell.
    */
   keyOnCell = (event: KeyboardEvent & { currentTarget: HTMLElement }, draft: Draft, name: string, columns: number) => {
     const board = this.#board;
-    // A drag owns the board until it ends; its own Escape cancels it.
+    // A drag owns the board until it ends.
     if (this.#drag.dragging !== null) return;
     const cell = event.currentTarget;
     if (event.key === "Escape") {
       if (event.target === cell) board.selected = null;
-      // The words' editor takes Escape for itself (ProseMirror's selectParentNode), so it is the card's from there too.
+      // ProseMirror takes Escape for itself (selectParentNode), so from there it is the card's too.
       else if (!event.defaultPrevented || (event.target instanceof HTMLElement && event.target.isContentEditable)) {
         event.preventDefault();
         cell.focus();
@@ -129,7 +126,7 @@ export class BoardKeys {
       void tick().then(() => document.getElementById(next)?.focus());
     } else if (event.key === "Enter" && !event.altKey && !event.shiftKey) {
       event.preventDefault();
-      // A text card's words, a code card's form, or the first of a card's items (its add row when it has none).
+      // A text card's words, a code card's form, or the first item (its add row when there is none).
       if (draft.content === null) board.words[draft.id]?.focus();
       else if (draft.content.kind === "code") this.#dialogs.editCode(draft);
       else
@@ -143,14 +140,13 @@ export class BoardKeys {
   // A press anywhere but the board, a menu, a dialog or the save bar lets go of the selected card.
   deselectOutside = (event: PointerEvent) => {
     if (this.#board.selected === null || !(event.target instanceof Element)) return;
-    // A press on a card or the add tile keeps it; one in the gaps between cards or an empty cell lets go, as elsewhere.
+    // A press on a card or the add tile keeps it; one in the gaps or an empty cell lets go.
     if (!keepsSelection(event.target)) this.#board.selected = null;
   };
 
   /**
-   * Focus leaving the selected card for somewhere that does not keep it (Tab past the board) lets go too. Focus into
-   * the card's own words or button stays inside the cell, and its menu is a menu. No `relatedTarget` is the window
-   * losing focus or a press on nothing focusable, which the press above decides.
+   * Focus leaving the selected card for somewhere that does not keep it lets go too; no `relatedTarget` is left to
+   * the press.
    */
   deselectOnLeave = (event: FocusEvent, draft: Draft) => {
     const to = event.relatedTarget;
@@ -159,12 +155,8 @@ export class BoardKeys {
   };
 
   /**
-   * While the member edits, a link in a text card goes nowhere: a click, a middle click or a drag of it would leave
-   * the page or carry its address away mid-edit. The words' editor draws the links, so the board stops their events,
-   * in the capture phase ahead of SvelteKit's link handling, rather than marking each one draggable="false". A links
-   * card's links, a contact card's buttons, a projects card's projects and an article's title have no address while the
-   * member edits (links-body.svelte, contact-body.svelte, projects-body.svelte, article-body.svelte), and every other card is inert (ProfileCard
-   * `editing`), so their links take no events at all.
+   * While editing, a link in a text card goes nowhere. The words' editor draws the links, so the board stops their
+   * events in the capture phase, ahead of SvelteKit's link handling. Other cards' links are inert already.
    */
   inertLink = (event: MouseEvent | DragEvent) => {
     if (this.#view().data.asPublic || !(event.target instanceof Element)) return;

@@ -18,21 +18,21 @@ import { type Draft, draftsAfterDelete, unfinished } from "./drafts.ts";
 export class ItemForms {
   /** The item whose form is open, in the card with that draft id: its index, or "add" for a new one. */
   openItem = $state<{ id: string; which: number | "add" } | null>(null);
-  /** Where the sticky header ends in the window, measured when an item's form opens, which keeps clear of it. */
+  /** Where the sticky header ends in the window, measured when an item's form opens. */
   headerBottom = $state(0);
   /** The room an item's form keeps clear of: the header at the top, the save bar and its gap at the bottom. */
   itemPadding = $derived.by(() => ({ top: this.headerBottom, bottom: this.#barRoom() }));
   /**
-   * The files pictures were added from since the page opened, by draft id: what a draft picture shows in their place.
-   * A draft lasts a day on backend, so a page reloaded after that shows the picture by its description only.
+   * The files pictures were added from since the page opened, by draft id; a reload after the draft's day shows only
+   * the description.
    */
   uploads = $state<Record<string, UploadedFile>>({});
-  /** The cards a picture is being added to: their menu's Add picture row waits, as their Add picture tile does. */
+  /** The cards a picture is being added to, whose Add picture row and tile wait. */
   addingTo = new SvelteSet<string>();
 
   /**
-   * The cell that takes focus when the open form closes, because a menu row opened it: Bits would hand focus back to
-   * that row, which is gone by then. Null when the item itself opened it, which takes focus back.
+   * The cell that takes focus when a form a menu row opened closes, since that row is gone; null when the item opened
+   * it.
    */
   #focusAfterForm: string | null = null;
   #board: BoardState;
@@ -44,10 +44,7 @@ export class ItemForms {
     this.#barRoom = barRoom;
   }
 
-  /**
-   * Opens the form of the card's item `which`, or closes the card's form (null); the card stays selected. A form a menu
-   * row opens (`fromMenu`) gives focus to the card's cell when it closes, as the code form does.
-   */
+  /** Opens the form of the card's item `which`, or closes the card's form (null); the card stays selected. */
   openForm = (draft: Draft, which: number | "add" | null, fromMenu = false) => {
     if (which === null) {
       if (this.openItem?.id === draft.id) this.openItem = null;
@@ -60,15 +57,11 @@ export class ItemForms {
     this.#focusAfterForm = fromMenu ? cellId(draft) : null;
   };
 
-  /**
-   * Takes away a new article card whose form closed without an address and a title, which it cannot be saved without.
-   * Focus goes to the add tile that made it.
-   */
+  /** Takes away a new article card whose form closed without an address and a title; focus goes to the add tile. */
   #dropUnfinished = (draft: Draft) => {
     const board = this.#board;
     this.#focusAfterForm = "add-card";
-    // On the next tick, once Bits has closed the form: taking the card away while its popover was still closing left
-    // the board's placed cards stale, so the next card added did not show (seen in Chromium on the built page).
+    // After Bits has closed the form: removing the card mid-close left the placed cards stale in Chromium.
     void tick().then(() => {
       board.documents = draftsAfterDelete(board.documents, draft.id) ?? board.documents;
       if (board.selected === draft.id) board.selected = null;
@@ -82,14 +75,11 @@ export class ItemForms {
     return next;
   };
 
-  /**
-   * Sends a picture for card `id` to web's own POST /me/images (upload.ts), never to backend, and keeps what it was
-   * added from.
-   */
+  /** Sends a picture for card `id` to web's own POST /me/images (upload.ts) and keeps what it was added from. */
   addPicture = async (id: string, file: File): Promise<Uploaded> => {
     this.addingTo.add(id);
     try {
-      // A picture from the member's pictures is drafted from its own record, not uploaded again.
+      // A library picture is drafted from its own record, not uploaded again.
       const answer =
         file instanceof LibraryFile
           ? await reusePicture(file, resolve("/(app)/me/pictures/library"))

@@ -23,8 +23,8 @@ export class BoardDrag {
   };
 
   /**
-   * The board as the drag would leave it, drawn while it goes on. A move on a tablet or a phone goes only up and down,
-   * and a resize there changes the dragged axis of the desktop size, from its bottom end corner.
+   * The board as the drag would leave it. On a tablet or phone a move goes only up and down, and a resize changes the
+   * desktop size's dragged axis.
    */
   preview = (draft: Draft, gesture: Gesture, columns: number) => {
     const before = this.#before;
