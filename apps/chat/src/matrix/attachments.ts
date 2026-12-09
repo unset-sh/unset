@@ -1,8 +1,6 @@
-// Encrypted attachments (spec v1.18 "Sending encrypted attachments"): AES-256-CTR with a fresh key and IV per file, and
-// the ciphertext's SHA-256, all inside the Megolm event's `file` block, so the server stores and serves only
-// ciphertext. matrix-js-sdk 43.0.0 has no attachment encryption of its own (lib/@types/media.d.ts has only the
-// EncryptedFile type); the Rust crypto it runs does: matrix-sdk-crypto-wasm 18.9.2's Attachment.encrypt and
-// Attachment.decrypt, which checks the hash and refuses a mismatch (pkg/matrix_sdk_crypto_wasm.d.ts).
+// Encrypted attachments (spec "Sending encrypted attachments"): AES-256-CTR with a fresh key and IV per file and the
+// ciphertext's SHA-256, inside the Megolm event's `file` block, so the server stores only ciphertext. The SDK has no
+// attachment encryption of its own; matrix-sdk-crypto-wasm's Attachment encrypts and decrypts (and checks the hash).
 import { Attachment, EncryptedAttachment, initAsync } from "@matrix-org/matrix-sdk-crypto-wasm";
 import { stripMetadata } from "@unset-sh/picture-metadata";
 import type { EncryptedFile } from "matrix-js-sdk/lib/@types/media.js";
@@ -68,11 +66,7 @@ export function sniffType(bytes: Uint8Array): string | null {
   return brands.some((brand) => /^avi[fs]$/.test(brand)) ? "image/avif" : null;
 }
 
-/**
- * Containers that can carry where a photo or video was taken, by their first bytes, refused whole rather than by brand:
- * GIF, TIFF and the camera RAWs built on it (ORF, RW2), Fujifilm RAF, JPEG XL, Matroska/WebM, any RIFF but WebP (AVI),
- * and any ISO-BMFF or QuickTime box first (HEIF, MP4, MOV, 3GP, JPEG 2000, JPEG XL's container).
- */
+/** Containers that can carry where a photo or video was taken, refused whole by their first bytes rather than by brand. */
 const LOCATION_MAGICS = [
   "GIF8",
   "II*\0",
@@ -87,9 +81,8 @@ const LOCATION_MAGICS = [
 const LOCATION_CONTAINERS = [/^RIFF[^]{4}(?!WEBP)/, /^[^]{4}(ftyp|moov|mdat|wide|free|skip|pnot|jP {2}|JXL )/];
 
 /**
- * The bytes to send: a JPEG, PNG, WebP or AVIF without its metadata as an m.image; any other file as it is, as an
- * m.file. A picture that cannot be stripped is refused, never sent with its GPS position, and so is any container
- * that can carry one and that packages/picture-metadata does not strip.
+ * The bytes to send: a JPEG, PNG, WebP or AVIF without its metadata as an m.image; any other file as an m.file. A
+ * picture that cannot be stripped, or a container packages/picture-metadata does not strip, is refused.
  */
 export function prepare(
   bytes: Uint8Array,

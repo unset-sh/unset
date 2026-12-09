@@ -1,14 +1,7 @@
-// The chat client on the session the door handed over, as matrix-js-sdk 43.0.0 ships it, in Element's order
-// (element-web v1.12.35 MatrixClientPeg.ts):
-//   createClient({ baseUrl, accessToken, userId, deviceId, cryptoCallbacks })
-//   initRustCrypto({ storageKey, cryptoDatabasePrefix: "unset-chat:<chat id>" })
-//   setDeviceIsolationMode(new OnlySignedDevicesIsolationMode())
-//   startClient({ lazyLoadMembers: true }), with the default in-memory sync store
-// OnlySignedDevicesIsolationMode (private chat design, fix 1; replaces old ADR 0104's AllDevicesIsolationMode): room
-// keys go only to devices their owner cross-signed, and only messages from such devices decrypt. A browser that has not
-// entered the recovery key is not cross-signed, so it gets no keys and the page shows it locked, with no messages; so
-// does any device our servers mint. The import is lib/matrix.js, not the browser entry, which would also open a legacy
-// crypto store for every account (old ADR 0099).
+// The chat client on the session the door handed over, as matrix-js-sdk ships it: createClient, initRustCrypto with the
+// lock key as storageKey and the store prefix "unset-chat:<chat id>", OnlySignedDevicesIsolationMode, then startClient.
+// Room keys go only to devices their owner cross-signed, so a browser that has not entered the recovery key shows no
+// messages. The import is lib/matrix.js, not the browser entry, which would also open a legacy crypto store.
 import { CryptoEvent, OnlySignedDevicesIsolationMode } from "matrix-js-sdk/lib/crypto-api/index.js";
 import type { CryptoApi, CryptoCallbacks } from "matrix-js-sdk/lib/crypto-api/index.js";
 import type { CryptoBackend } from "matrix-js-sdk/lib/common-crypto/CryptoBackend.js";
@@ -45,16 +38,15 @@ import {
 } from "./recovery.ts";
 import { encryptVerification } from "./verification.ts";
 
-// Every room key goes to the backup as soon as it is made or received, not after the SDK's random wait of up to 10 s
-// (spread for big rooms' many devices): a browser closed within it never backed up what it sent or read there.
+// Every room key goes to the backup as soon as it is made or received, not after the SDK's random wait of up to 10 s.
 Object.assign(RustBackupManager, { maxBackupLoopStartDelayMillis: 0 });
 
-/** The account's own key store: another account in this browser opens other databases (old ADR 0095 decision 4). */
+/** The account's own key store: another account in this browser opens other databases. */
 export const storePrefix = (userId: string): string => `unset-chat:${userId}`;
 
 /** How long the first sync may take before the page says so. */
 const FIRST_SYNC_MS = 30_000;
-/** How long Log out waits for the key backup to catch up (old ADR 0095 decision 5). */
+/** How long Log out waits for the key backup to catch up. */
 const BACKUP_WAIT_MS = 15_000;
 /** How often a message that did not decrypt is tried again, for a key another browser backs up later. */
 // shortcut: a key never backed up costs one backup request per 30 s while the page is open; back off (doubling to ten
@@ -110,10 +102,7 @@ export type ChatOptions = {
   readonly seen: () => boolean;
   /** The chat box: it never makes a key (setup runs only in a unset.cc tab), so it shows `setup_prompt` instead. */
   readonly box?: boolean;
-  /**
-   * The recovery key is in hand: `made` just now by setup (its vault is stored), or typed into an unlock that worked.
-   * The page may forget stale chat passkeys and offer a new one before the chat shows; trust events wait meanwhile.
-   */
+  /** The recovery key is in hand: `made` just now by setup, or typed into an unlock that worked. Trust events wait. */
   readonly afterKey?: (key: string, made: boolean) => Promise<void>;
 };
 
@@ -209,8 +198,8 @@ export async function openChat(
   let resetEnvelope = options.resetEnvelope ?? null;
   let forceResetEnvelope = options.forceResetEnvelope ?? null;
   let takeOver = false;
-  // Every write a setup makes (the identity, the vault) follows a claim taken just before it, so a browser another one
-  // took the setup from is refused before it writes. While claimed, the claim is renewed until it is released.
+  // Every write a setup makes follows a claim taken just before it, so a browser another one took the setup from is
+  // refused before it writes. While claimed, the claim is renewed until it is released.
   const claim = async () => {
     const claimed = await options.door.claim(takeOver);
     takeOver = false;
@@ -245,8 +234,7 @@ export async function openChat(
   };
   const unclaimed = (claimed: ClaimOutcome) => (claimed === "elsewhere" ? tell(elsewhere) : fail("unavailable"));
   const conversations = createConversations(client, crypto, session.userId, options.seen, options.door);
-  // The last copy in the member's space as the door last said, null where their PDS keeps none. Copies run one at a
-  // time, so one asked for while another runs sees the time that one saved.
+  // The last copy in the member's space as the door last said, null where their PDS keeps none. Copies run one at a time.
   let spaceSaved: number | null = null;
   /** The door said this session may not write a copy: the grant lacks its scope, or history was deleted since. */
   let copyBlocked = false;
@@ -280,7 +268,7 @@ export async function openChat(
     return file == null ? "failed" : restoreSpaceCopy(keys, file, typed);
   };
   let pusher: Promise<unknown> | undefined;
-  // Each report makes earlier ones stale, so trust events arriving together start one setup, never a second key.
+  // Each report makes earlier ones stale, so trust events arriving together start one setup.
   let latest = 0;
   const report = async () => {
     const mine = ++latest;
@@ -379,9 +367,8 @@ export async function openChat(
     await report();
   };
   /**
-   * Old ADR 0100 decision 3, without its typed check: claim, make the key, show it; `save` stores it once the member
-   * says it is saved. A restart before that makes and shows a fresh key: the unconfirmed one never reached the server.
-   * `replacing`: "Get a new recovery key" in an unlocked browser, which the member may still cancel.
+   * Claim, make the key, show it; `save` stores it once the member says it is saved. A restart before that shows a
+   * fresh key. `replacing`: "Get a new recovery key" in an unlocked browser, which the member may still cancel.
    */
   const setUp = async (before: KeyFacts, replacing: boolean) => {
     busy = true;
@@ -404,20 +391,17 @@ export async function openChat(
   };
   const store = async (key: Parameters<typeof storeKey>[1], before: KeyFacts, replacing: boolean) => {
     tell({ kind: "setting_up" });
-    // The claim may have run out, or gone to another browser, while the key was being saved: it is taken again before
-    // the vault is written, and a browser that lost it writes nothing.
+    // The claim may have run out or gone to another browser meanwhile: it is taken again before the vault is written.
     const claimed = await claim();
     if (claimed !== "claimed") return unclaimed(claimed);
-    // Another browser may have written meanwhile (taken over, then done): the server is read again, and any change
-    // stops this setup before it writes, so its key never replaces theirs.
+    // The server is read again, and any change stops this setup before it writes.
     const now = await readFacts(client, crypto, session.userId).catch(() => null);
     if (now === null || !sameVault(before, now)) {
       await release(false);
       return fail("setup_failed");
     }
     const hasIdentity = before.hasIdentity;
-    // A new key replaces a working one: history the old backup alone holds comes here first, so the new backup has it,
-    // and the old vault is archived for the old key. The old backup version stays on the server either way.
+    // A new key replaces a working one: history only the old backup holds comes here first, and the old vault is archived.
     if (replacing && !(await keepHistory(keys))) return failHeld("setup_failed");
     if (replacing && !(await options.door.archive().catch(() => false))) return failHeld("setup_failed");
     if (!(await storeKey(keys, key, hasIdentity).catch(() => false))) return failHeld("setup_failed");
@@ -433,7 +417,7 @@ export async function openChat(
     await options.afterKey?.(key, made).catch(() => undefined);
     busy = false;
   };
-  // This device's own signature, made by an unlock, arrives with the next /keys/query for us (old ADR 0100 d5).
+  // This device's own signature, made by an unlock, arrives with the next /keys/query for us.
   client.on(CryptoEvent.UserTrustStatusChanged, (userId) => userId === session.userId && void report());
   client.on(CryptoEvent.KeysChanged, () => void report());
   client.on(CryptoEvent.DevicesUpdated, (users) => users.includes(session.userId) && void report());
@@ -449,8 +433,7 @@ async function storeLost(client: MatrixClient, crypto: CryptoApi, { userId, devi
 }
 
 /**
- * This device's pusher, so the door counts unread conversations (old ADRs 0094 and 0101): `event_id_only`, so the
- * door is sent ids and counts, never a sender or a message.
+ * This device's pusher, so the door counts unread conversations: `event_id_only` sends the door ids and counts only.
  */
 async function registerPusher(client: MatrixClient, target: PushTarget): Promise<void> {
   await client
@@ -468,9 +451,8 @@ async function registerPusher(client: MatrixClient, target: PushTarget): Promise
 }
 
 /**
- * Whether the key backup may still have keys to upload, from the SDK's own events: KeyBackupStatus, and
- * KeyBackupSessionsRemaining, whose 0 means the upload loop has nothing left (src/rust-crypto/backup.ts). A loop that
- * keeps failing never says 0, so Log out's wait is bounded; a key made in its last seconds is then lost.
+ * Whether the key backup may still have keys to upload (KeyBackupStatus, KeyBackupSessionsRemaining; 0 means nothing
+ * left). A failing loop never says 0, so Log out's wait is bounded and a key made in its last seconds is lost.
  */
 function followBackup(client: MatrixClient) {
   let pending = false;
@@ -499,10 +481,7 @@ function followBackup(client: MatrixClient) {
   };
 }
 
-/**
- * Every loaded message that did not decrypt is tried again. The SDK asks the key backup for a missing key on each
- * failed try (PerSessionKeyBackupDownloader), but only then: nothing tells it when another browser uploads the key.
- */
+/** Every loaded message that did not decrypt is tried again, since nothing tells the SDK when another browser uploads a key. */
 function retryFailed(client: MatrixClient, crypto: CryptoApi): void {
   for (const room of client.getRooms())
     for (const event of room.getLiveTimeline().getEvents())

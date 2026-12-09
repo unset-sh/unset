@@ -1,8 +1,7 @@
 <!--
-  The box's recent-chat menu (Figma desktop_recent, mobile_recent): a 320px popover at the top right of the frame,
-  which the shell sizes to the whole viewport below its toolbar while the menu is open (core/dock.ts). Behind it a
-  transparent scrim dismisses it, as Escape does. Focus goes to the first `[data-menu-item]` in `children`, else to
-  Close. On a phone (the frame is the viewport's width) it is inset 8px on both sides.
+  The box's recent-chat menu: a 320px popover at the top right of the frame, which the shell sizes to the whole viewport
+  below its toolbar while the menu is open (core/dock.ts). A transparent scrim behind it dismisses it, as Escape does.
+  Focus goes to the first `[data-menu-item]` in `children`, else to Close. On a phone it is inset 8px on both sides.
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
