@@ -5,6 +5,7 @@
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import { resolve } from "$app/paths";
+  import { since } from "#lib/home/since.ts";
   import type { PageProps } from "./$types";
 
   let { data, form }: PageProps = $props();
@@ -13,6 +14,7 @@
   /** The member's page address: their handle, read back as their DID when the profile could not be read. */
   const actor = $derived(data.profile?.handle ?? data.ownActor);
   const starters = $derived(form?.hidden === "starters" ? null : data.starters);
+  const news = $derived(since(data.bell, data.chatUnread));
   const CARD = {
     setup: {
       title: "Finish setting up",
@@ -33,6 +35,7 @@
       route: "/setup/messages",
     },
   } as const;
+  const ICONS = { people: "community", plugins: "apps", security: "private", messages: "comment" } as const;
   const PLACES = [
     {
       label: "Pictures",
@@ -144,6 +147,39 @@
           </form>
         </Card.Footer>
       </Card.Root>
+    {/if}
+    {#if news !== null}
+      <section aria-labelledby="since" class="flex flex-col gap-3">
+        <h2 id="since" class="text-lg font-medium">
+          {news.state === "caught-up" ? "You’re caught up" : "Since your last visit"}
+        </h2>
+        {#if news.state === "caught-up"}
+          <p class="text-muted-foreground">Nothing new since you last looked. Enjoy the quiet, or make something.</p>
+        {:else}
+          <ul class="m-0 grid list-none grid-cols-1 gap-2 p-0 sm:grid-cols-2">
+            {#each news.lines as line (line.key)}
+              {@const row =
+                "flex min-h-11 items-center gap-3 rounded-lg border bg-card px-3 py-2 font-medium text-foreground no-underline hover:bg-accent focus-visible:bg-accent"}
+              <li>
+                {#if line.key === "messages"}
+                  {#if data.shell.chat !== null}
+                    <a href="{data.shell.chat}/" rel="external" class={row}
+                      ><Icon name={ICONS[line.key]} size={20} />{line.text}</a
+                    >
+                  {/if}
+                {:else}
+                  <a href="{resolve('/(app)/notifications')}?f={line.key}" class={row}
+                    ><Icon name={ICONS[line.key]} size={20} />{line.text}</a
+                  >
+                {/if}
+              </li>
+            {/each}
+          </ul>
+          {#if news.more}
+            <a class="self-start" href={resolve("/(app)/notifications")}>See everything new →</a>
+          {/if}
+        {/if}
+      </section>
     {/if}
     <section aria-labelledby="pick-up" class="flex flex-col gap-3">
       <h2 id="pick-up" class="text-lg font-medium">Pick up where you left off</h2>
