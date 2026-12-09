@@ -40,6 +40,8 @@ services:
     command: run
     environment:
       OPENFGA_DATASTORE_ENGINE: postgres
+      # OpenFGA's own default (v1.20 configuration docs), set here so the Postgres connection budget can count it.
+      OPENFGA_DATASTORE_MAX_OPEN_CONNS: "30"
       OPENFGA_AUTHN_METHOD: preshared
       OPENFGA_PLAYGROUND_ENABLED: "false"
     # The image ships grpc_health_probe; gRPC stays plaintext on loopback where staging enables HTTP TLS.
