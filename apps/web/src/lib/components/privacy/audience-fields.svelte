@@ -22,7 +22,7 @@
     {
       value: "chosen",
       label: "Close friends",
-      hint: "Only the people you pick in Settings › Privacy.",
+      hint: "Only the people you add to your close friends list.",
     },
     { value: "only-me", label: "Only me", hint: "Nobody else." },
   ] as const;
