@@ -187,8 +187,8 @@ async function setUpChat(member: Member, name: string) {
   await page.getByRole("button", { name: "I've saved my recovery key" }).click();
   // Its explanation opens in place: the passkey stays offered.
   await page.getByText("Why a separate passkey?").click();
-  await expect(page.getByText("does not replace your chat recovery key")).toBeVisible();
-  await page.getByRole("button", { name: "Add a chat passkey" }).click();
+  await expect(page.getByText("does not replace your recovery key")).toBeVisible();
+  await page.getByRole("button", { name: "Add a Messages passkey" }).click();
   await expect(page.getByRole("link", { name: "Back to home" })).toBeVisible();
   await shot(page, `${name}-chat-passkey-added`);
 
@@ -625,7 +625,7 @@ test("13. The Messages icon opens only the menu, in place; a conversation opens 
 
 test("14. A second unset.sh tab says calmly that chat is open in the first; Use here moves it", async () => {
   const first = a.page;
-  const calm = (page: Page) => box(page).getByRole("heading", { name: "Chat is open in another tab" });
+  const calm = (page: Page) => box(page).getByRole("heading", { name: "Messages is open in another tab" });
   const second = await a.context.newPage();
   try {
     await second.goto(`${WEB}/home`);
@@ -708,7 +708,7 @@ test("12. Settings › Security: Remove closes its dialog and removes only the p
   await expect(page.getByRole("status").filter({ hasText: "Passkey removed." })).toBeVisible();
   await expect(removeButtons).toHaveCount(1);
 
-  const chat = page.getByRole("region", { name: "Chat passkeys" });
+  const chat = page.getByRole("region", { name: "Messages passkeys" });
   // Rows tell passkeys added the same day apart by the time.
   await expect(chat.getByRole("listitem").first()).toContainText(
     /Added \w{3} \d{1,2}, \d{4}, \d{1,2}:\d{2}\s[AP]M UTC/,
@@ -719,6 +719,6 @@ test("12. Settings › Security: Remove closes its dialog and removes only the p
     .click();
   await dialog.getByRole("button", { name: "Remove" }).click();
   await expect(dialog).toBeHidden();
-  await expect(chat.getByRole("status")).toHaveText("Chat passkey removed.");
+  await expect(chat.getByRole("status")).toHaveText("Messages passkey removed.");
   await expect(removeButtons).toHaveCount(1);
 });

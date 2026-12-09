@@ -1045,7 +1045,7 @@ describe("the app shell", () => {
     expect(page.body).toContain("@alice.example.com");
     expect(page.body).toContain(DID);
     expect(page.body).toMatch(/<form method="POST" action="\/logout"/);
-    expect(page.body).toContain("Delete your unset.sh account");
+    expect(page.body).toContain("Delete your Unset account");
     expect(page.body).not.toContain("everywhere");
   });
 
@@ -1821,8 +1821,8 @@ describe("chat", () => {
     expect(page.status).toBe(200);
     expect(page.body).toContain("Confirm it's you");
     // Docked, the shell's box closes it; in a tab of its own the page needs a way out.
-    expect(page.body).not.toContain("Back to unset.sh");
-    expect((await browser.call(confirm("security.passkey_required"))).body).toContain("Back to unset.sh");
+    expect(page.body).not.toContain("Back to Unset");
+    expect((await browser.call(confirm("security.passkey_required"))).body).toContain("Back to Unset");
     expect(String(page.headers["content-security-policy"])).toContain("frame-ancestors 'self'");
     expect(page.headers["x-frame-options"]).toBe("SAMEORIGIN");
     // Every other page still refuses any frame.
@@ -1830,8 +1830,8 @@ describe("chat", () => {
       "frame-ancestors 'none'",
     );
     for (const code of ["security.passkey_missing", "chat.closed", "chat.unavailable"]) {
-      expect((await browser.call(confirm(code))).body, code).toContain("Back to unset.sh");
-      expect((await browser.call(confirm(code, true))).body, code).not.toContain("Back to unset.sh");
+      expect((await browser.call(confirm(code))).body, code).toContain("Back to Unset");
+      expect((await browser.call(confirm(code, true))).body, code).not.toContain("Back to Unset");
     }
     expect((await browser.call(confirm("security.passkey_missing"))).body).toContain("Add a passkey");
     expect((await browser.call(confirm("chat.unavailable"))).body).toContain("Try again");

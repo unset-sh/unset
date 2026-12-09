@@ -278,7 +278,7 @@
             >
           {/if}
           <p class="text-sm text-muted-foreground">
-            Your avatar is part of your public profile. Choose another, or go back to your generated one.
+            Your avatar is part of your public page. Choose another, or go back to your generated one.
           </p>
           <AvatarPicker chosen={data.avatar !== null} />
         {/if}

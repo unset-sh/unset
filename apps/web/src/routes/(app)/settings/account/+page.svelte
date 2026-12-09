@@ -104,7 +104,7 @@
           </dd>
         </div>
         <div class={row}>
-          <dt class={term}>Account ID (DID)</dt>
+          <dt class={term}>Account ID</dt>
           <dd class="m-0 min-w-0">
             <code class="font-mono text-sm break-all">{data.account.did}</code>
             <p class="m-0 mt-1 text-sm text-muted-foreground">
@@ -144,9 +144,9 @@
   <Card.Header>
     <Card.Title><h2>Your data</h2></Card.Title>
     <Card.Description>
-      Your profile and public cards are records in your own account, at your account provider, so other AT Protocol apps
+      Your page and public cards are records in your own account, at your account provider, so other AT Protocol apps
       can read them and they move with you if you change provider. Cards for fewer people than everyone stay in a
-      private space there. What unset.sh itself keeps is listed under deleting your account, below.
+      private space there. What Unset itself keeps is listed under deleting your account, below.
     </Card.Description>
   </Card.Header>
   {#if data.server !== null && data.account !== null}
@@ -169,7 +169,7 @@
   <Card.Header><Card.Title><h2>Sign out</h2></Card.Title></Card.Header>
   <Card.Content>
     <form method="POST" action="/logout" class={action}>
-      <p class="m-0 text-sm text-muted-foreground">Signs this browser out of unset.sh.</p>
+      <p class="m-0 text-sm text-muted-foreground">Signs this browser out of Unset.</p>
       <Button type="submit" variant="outline" class="shrink-0"><Icon name="signout" size={16} />Sign out</Button>
     </form>
   </Card.Content>
@@ -177,22 +177,22 @@
 
 <Card.Root role="region" aria-labelledby="delete-title">
   <Card.Header>
-    <Card.Title><h2 id="delete-title">Delete your unset.sh account</h2></Card.Title>
+    <Card.Title><h2 id="delete-title">Delete your Unset account</h2></Card.Title>
     <Card.Description>
-      Removes what unset.sh keeps about you and stops it using your account. Your main account is not deleted: it stays
+      Removes what Unset keeps about you and stops it using your account. Your main account is not deleted: it stays
       with your account provider.
     </Card.Description>
   </Card.Header>
   <Card.Content class="flex flex-col gap-4">
     <div class="grid gap-4 text-sm sm:grid-cols-2">
       <div>
-        <h3 class="font-medium">Deleted from unset.sh</h3>
+        <h3 class="font-medium">Deleted from Unset</h3>
         <ul class="mt-1 list-disc ps-5 text-muted-foreground">
-          <li>Your unset.sh account, passkeys and signed-in browsers</li>
+          <li>Your Unset account, passkeys and signed-in browsers</li>
           <li>Your notifications</li>
-          <li>Your chat account, which is closed for good</li>
-          <li>unset.sh's permission to use your account</li>
-          <li>Your page on unset.sh and our copy of your public profile</li>
+          <li>Your Messages account, which is closed for good</li>
+          <li>Unset's permission to use your account</li>
+          <li>Your page on Unset and our copy of your public page</li>
         </ul>
       </div>
       <div>
@@ -202,15 +202,15 @@
           {#if clearRecords}
             <li>Anything other apps saved there</li>
           {:else}
-            <li>Your profile, pages and cards, public and private</li>
+            <li>Your page, cards and pictures, public and private</li>
             <li>Your pictures, follows and friends</li>
           {/if}
         </ul>
       </div>
     </div>
     <p class="m-0 text-sm text-muted-foreground">
-      This cannot be undone. Signing in again later starts a new, empty unset.sh account. Other apps and services on the
-      network that copied your public profile drop it on their own schedule; unset.sh cannot remove those copies.
+      This cannot be undone. Signing in again later starts a new, empty Unset account. Other apps and services on the
+      network that copied your public page drop it on their own schedule; Unset cannot remove those copies.
     </p>
     {#if confirmation !== null}
       {#if plainConfirm !== null}
@@ -226,8 +226,8 @@
           <div class="flex flex-col gap-1">
             <Label for="delete-records">Also delete what Unset saved in your account</Label>
             <p class="m-0 text-sm text-muted-foreground">
-              Your profile, pages, cards, pictures, follows and friends, public and private. Your main account and what
-              other apps saved stay.
+              Your page, cards, pictures, follows and friends, public and private. Your main account and what other apps
+              saved stay.
             </p>
           </div>
         </div>
@@ -257,7 +257,7 @@
             type="submit"
             variant="destructive"
             class="disabled:border disabled:border-dashed disabled:border-destructive disabled:opacity-100"
-            disabled={scripted && !matches}><Icon name="delete" size={16} />Delete my unset.sh account</Button
+            disabled={scripted && !matches}><Icon name="delete" size={16} />Delete my Unset account</Button
           >
         </div>
       </form>
@@ -273,11 +273,11 @@
 <AlertDialog.Root bind:open={asking}>
   <AlertDialog.Content>
     <AlertDialog.Header>
-      <AlertDialog.Title>Delete your unset.sh account for good?</AlertDialog.Title>
+      <AlertDialog.Title>Delete your Unset account for good?</AlertDialog.Title>
       <AlertDialog.Description>
         {clearRecords
-          ? "Your unset.sh account goes, and so does everything Unset saved in your account: your profile, pages, cards and pictures. Nobody can bring them back."
-          : "Your unset.sh account goes. Your profile, pages, cards and pictures stay with your account provider."}
+          ? "Your Unset account goes, and so does everything Unset saved in your account: your page, cards and pictures. Nobody can bring them back."
+          : "Your Unset account goes. Your page, cards and pictures stay with your account provider."}
       </AlertDialog.Description>
     </AlertDialog.Header>
     <AlertDialog.Footer>

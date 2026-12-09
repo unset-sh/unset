@@ -40,7 +40,7 @@ export function commandsFor(signedIn: boolean): readonly Command[] {
   const home: GoTo = {
     id: "home",
     group: "goto",
-    label: "Dashboard",
+    label: "Home",
     icon: "tabler:layout-dashboard",
     route: "/(app)/home",
   };

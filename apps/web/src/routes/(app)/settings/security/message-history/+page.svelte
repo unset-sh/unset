@@ -47,7 +47,7 @@
   <Card.Header>
     <Card.Title><h1 id="history-title">Delete your message history?</h1></Card.Title>
     <Card.Description>
-      When your chat key is reset or you get a new recovery key, your old messages are kept, locked, so your old
+      When your Messages key is reset or you get a new recovery key, your old messages are kept, locked, so your old
       recovery key can still open them.
     </Card.Description>
   </Card.Header>

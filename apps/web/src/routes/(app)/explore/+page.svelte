@@ -32,7 +32,9 @@
 <div class="mx-auto flex w-full max-w-5xl flex-col gap-6">
   <header class="flex flex-col gap-1">
     <h1 class="text-2xl font-semibold tracking-tight">Explore</h1>
-    <p class="text-sm text-muted-foreground">Find people on Unset by name, handle or what they say about themselves.</p>
+    <p class="text-sm text-muted-foreground">
+      Search people on Unset by name, handle or what they say about themselves.
+    </p>
   </header>
 
   {#if !data.signedIn}
@@ -53,7 +55,7 @@
   {/if}
 
   <form {@attach pending} method="GET" role="search" class="flex max-w-2xl gap-2">
-    <label for="people-query" class="sr-only">Find people</label>
+    <label for="people-query" class="sr-only">Search people</label>
     <Input
       id="people-query"
       type="search"

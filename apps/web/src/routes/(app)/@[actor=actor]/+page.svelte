@@ -28,7 +28,7 @@
   const status = $derived.by(() => {
     if (!form) return "";
     if ("error" in form) return failed ? form.error : "";
-    if ("reported" in form) return "Thanks. Your report was sent to unset's moderators.";
+    if ("reported" in form) return "Thanks. Your report was sent to Unset's moderators.";
     if (!("on" in form)) return "";
     if (form.kind === "mute") return form.on ? `${data.name} is muted.` : `${data.name} is unmuted.`;
     if (form.kind === "block") return form.on ? `${data.name} is blocked.` : `${data.name} is unblocked.`;

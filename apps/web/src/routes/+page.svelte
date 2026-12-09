@@ -64,13 +64,13 @@
 <div class="homepage" id="top">
   <header class="site-header">
     <div class="header-inner wrap">
-      <a class="brand" href="#top" aria-label="unset home">
+      <a class="brand" href="#top" aria-label="Unset">
         <span class="brand-mark">{@render mark()}</span>
         <span>unset<span class="brand-suffix">.sh</span></span>
       </a>
       <span class="header-note">A space to be yourself</span>
       <nav aria-label="Main navigation">
-        <a class="about-link" href="#about">About unset</a>
+        <a class="about-link" href="#about">About Unset</a>
         <form
           class="theme-controls bg-accent dark:bg-card"
           method="POST"
@@ -121,8 +121,8 @@
         <div class="hero-copy">
           <h1 id="hero-title"><span>Your corner</span><span>of the internet.</span></h1>
           <p class="hero-description">
-            A place for what you make, what you care about, and where to find you. We’re building profiles that feel
-            like you.
+            A place for what you make, what you care about, and where to find you. We’re building pages that feel like
+            you.
           </p>
           {#if data.signedIn}
             <div class="hero-actions">
@@ -139,7 +139,7 @@
                 data-sveltekit-reload
                 size="lg"
                 disabled={savingTheme}
-                aria-describedby="signin-guidance">Sign in to unset</Button
+                aria-describedby="signin-guidance">Sign in to Unset</Button
               >
               <Button
                 class="visitor-button"
@@ -165,7 +165,7 @@
             <span class="status-dot" aria-hidden="true"></span> In development
           </p>
           <div class="status-actions">
-            <a href="#about">Meet unset <span aria-hidden="true">↓</span></a>
+            <a href="#about">Meet Unset <span aria-hidden="true">↓</span></a>
           </div>
         </div>
       </div>
@@ -186,7 +186,7 @@
         </article>
         <article>
           <h3>An identity you own.</h3>
-          <p>Your public profile is kept in your own account, so you can take it with you.</p>
+          <p>Your public page is kept in your own account, so you can take it with you.</p>
         </article>
         <article>
           <h3>Built on open foundations.</h3>
@@ -199,8 +199,8 @@
   <footer class="site-footer wrap">
     <a class="footer-brand" href="#top">unset.sh</a>
     <p>Your corner of the internet.</p>
-    <nav aria-label="More about unset">
-      <a href="#about">About unset</a><a href={resolve("/legal/[document=legal]", { document: "terms" })}>Terms</a><a
+    <nav aria-label="More about Unset">
+      <a href="#about">About Unset</a><a href={resolve("/legal/[document=legal]", { document: "terms" })}>Terms</a><a
         href={resolve("/legal/[document=legal]", { document: "privacy" })}>Privacy</a
       ><a href="https://github.com/unset-sh">GitHub</a>
     </nav>
