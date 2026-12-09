@@ -5,7 +5,7 @@
 http:
   routers:
     pds:
-      entryPoints: [pdssecure, pdsinternal]
+      entryPoints: [pdssecure]
       rule: (Host(`staging.unset.ac`) || HostRegexp(`^[a-z0-9-]+\.staging\.unset\.(ac|name)$`)) && !PathRegexp(`(?i)^/xrpc/com\.atproto\.(admin\.|server\.createinvitecode)`)
       middlewares: [pds-headers]
       service: pds
@@ -14,6 +14,13 @@ http:
         domains:
           - main: staging.unset.ac
             sans: ["*.staging.unset.name", "*.staging.unset.ac"]
+    # The API and graph worker reach the PDS here, on pds-api (compose.yaml), by its own name only.
+    pds-internal:
+      entryPoints: [pdsinternal]
+      rule: Host(`staging.unset.ac`) && !PathRegexp(`(?i)^/xrpc/com\.atproto\.(admin\.|server\.createinvitecode)`)
+      middlewares: [pds-headers]
+      service: pds
+      tls: {}
     # Ozone (compose.yaml), under the same certificate's *.staging.unset.ac name; its priority beats the handle rule.
     ozone:
       entryPoints: [pdssecure]

@@ -276,6 +276,7 @@ test("staging isolates the PDS listener from every web and chat router", async (
   for (const [name, port] of [
     ["websecure", 8443],
     ["pdssecure", 8444],
+    ["pdsinternal", 443],
   ] as const) {
     expect(command).toContain(`--entrypoints.${name}.address=:${port}`);
     expect(command).toContain(`--entrypoints.${name}.http.tls=true`);
@@ -295,7 +296,14 @@ test("staging isolates the PDS listener from every web and chat router", async (
     const dynamic = (await parse(file)) as Dynamic;
     for (const [name, router] of Object.entries(dynamic.http?.routers ?? {})) {
       const entryPoints = router.entryPoints ?? defaults;
-      expect(entryPoints).toEqual(onPdsListener.has(String(router.service)) ? ["pdssecure"] : ["websecure"]);
+      // The API's own listener (pds-api) has one router, to the PDS by its own name.
+      const expected =
+        name === "pds-internal"
+          ? ["pdsinternal"]
+          : onPdsListener.has(String(router.service))
+            ? ["pdssecure"]
+            : ["websecure"];
+      expect(entryPoints).toEqual(expected);
       routes.push({
         name,
         entryPoints,
@@ -331,7 +339,14 @@ test("staging isolates the PDS listener from every web and chat router", async (
       "/xrpc/com.atproto.ADMIN.deleteAccount",
       "/xrpc/COM.ATPROTO.SERVER.CREATEINVITECODE",
     ])
-      expect(selected("pdssecure", host, path)).toEqual([]);
+      for (const entryPoint of ["pdssecure", "pdsinternal"]) expect(selected(entryPoint, host, path)).toEqual([]);
+  expect(selected("pdsinternal", "staging.unset.ac", "/xrpc/com.atproto.repo.getRecord").map((r) => r.service)).toEqual(
+    ["pds"],
+  );
+  expect(selected("pdsinternal", "ozone.staging.unset.ac", "/")).toEqual([]);
+  expect(selected("pdsinternal", "groups.staging.unset.ac", "/")).toEqual([]);
+  expect(selected("pdsinternal", "staging.unset.sh", "/")).toEqual([]);
+  expect(selected("pdsinternal", "tester.staging.unset.name", "/")).toEqual([]);
   expect(selected("pdssecure", "staging.unset.ac", "/xrpc/com.atproto.server.createAccount")).toHaveLength(1);
   expect(selected("websecure", "tester.staging.unset.name", "/")).toEqual([]);
   expect(selected("websecure", "tester.staging.unset.ac", "/")).toEqual([]);
