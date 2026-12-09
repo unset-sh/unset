@@ -74,6 +74,7 @@
     shown,
     toSend,
     unfinished,
+    emptyPictures,
   } from "./drafts.ts";
   import { cardTextRefusal, MAX_SAVE_BYTES, MAX_TEXT_GRAPHEMES } from "./limits.ts";
   import { type Problem, problemsOf } from "./refusals.ts";
@@ -121,6 +122,9 @@
    * grid, so it is named by its kind.
    */
   const unwritten = $derived([
+    ...placed.flatMap(({ item, index }) =>
+      emptyPictures(item) ? [`${nameAt(index)} has no pictures, so it isn't saved. Add a picture or delete it.`] : [],
+    ),
     ...placed.flatMap(({ item, index }) => {
       const problem = problemOf(item);
       return problem === undefined ? [] : [`${nameAt(item, index)} couldn't be saved: ${problem.reason}`];

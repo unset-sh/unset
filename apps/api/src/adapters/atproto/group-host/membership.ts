@@ -4,10 +4,13 @@
 // answers as it would the member themselves: it alone decides who is in a group and what their roles allow.
 // requestJoin needs no atproto-proxy; the host takes the member's service auth directly (crates/group-host
 // group_join.rs, `signed_in`).
+// Admitting someone is no method of the host's: it is the group writing their membership in its members space
+// (org.atgrp.listJoinRequests), so it goes as the group, with a token as-group.ts gets for the admin.
 import type { Did } from "../../../domains/identity/index.ts";
 import type {
   CommunityMember,
   JoinPolicy,
+  JoinRequest,
   MemberCommunity,
   MemberFailure,
   MemberResult,
@@ -18,6 +21,7 @@ import type { Fetch } from "../../egress/index.ts";
 import type { PdsResult } from "../pds/pds-call.ts";
 import type { PdsCall } from "../pds/repo-record.ts";
 import { boundAtprotoFetch } from "../bounded-fetch.ts";
+import { xrpc } from "../pds/space-client.ts";
 
 const CALL_TIMEOUT_MS = 10_000;
 const PAGE = 100;
@@ -29,7 +33,11 @@ export const MEMBER_METHODS = {
   join: "org.atgrp.requestJoin",
   leave: "org.atgrp.leaveGroup",
   cancel: "org.atgrp.cancelJoinRequest",
+  deny: "org.atgrp.denyJoinRequest",
 } as const;
+
+/** A group's members space, where its memberships are (crates/group-host group.rs `members_space`). */
+export const membersSpace = (group: Did) => `at:space/${group}/org.atgrp.members/self`;
 
 export type GroupMembershipOptions = {
   /** The host's public URL. */
@@ -37,6 +45,8 @@ export type GroupMembershipOptions = {
   /** Its service DID. */
   readonly did: string;
   readonly pdsCall: PdsCall;
+  /** as-group.ts's ActAsGroup, which itself signs with memberServiceAuth here. */
+  readonly asGroup: (member: Did, group: Did, space: string) => Promise<MemberResult<Parameters<typeof xrpc>[0]>>;
   /** The egress guard's libraryFetch. */
   readonly fetch: Fetch;
 };
@@ -75,6 +85,7 @@ function refusal(answer: Answer): MemberFailure {
     case "LastConfigurer":
       return "last_admin";
     case "Forbidden":
+    case "NotAssignable":
     case "NotAMember":
     case "JoinRequestNotFound":
       return "forbidden";
@@ -106,6 +117,17 @@ export async function memberServiceAuth(
     { idempotent: true },
   );
   return auth.kind === "ok" ? { ok: true, value: auth.value } : failed(pdsFailure(auth));
+}
+
+/** The waiting requests in a getGroup answer; any the host shaped unexpectedly are left out. */
+function requestsOf(raw: unknown): JoinRequest[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((entry) => {
+    const { member, createdAt, actor } = (entry ?? {}) as Record<string, unknown>;
+    if (!isDid(member) || typeof createdAt !== "string") return [];
+    const handle = text((actor as Record<string, unknown> | undefined)?.handle);
+    return [{ did: member, createdAt, ...(handle === undefined ? {} : { handle }) }];
+  });
 }
 
 export function createGroupMembership(options: GroupMembershipOptions): NonNullable<MembershipPort> {
@@ -183,6 +205,7 @@ export function createGroupMembership(options: GroupMembershipOptions): NonNulla
         ...(policy !== undefined && JOIN_POLICIES.includes(policy) ? { joinPolicy: policy as JoinPolicy } : {}),
         ...(typeof count === "number" && Number.isInteger(count) && count >= 0 ? { memberCount: count } : {}),
         admits: actions.includes("admit"),
+        ...(actions.includes("admit") ? { requests: requestsOf(view.joinRequests) } : {}),
       };
       return { ok: true, value: standing };
     },
@@ -209,6 +232,38 @@ export function createGroupMembership(options: GroupMembershipOptions): NonNulla
         body: { group },
       });
       return cancelled.ok || cancelled.failure === "forbidden" ? { ok: true, value: null } : cancelled;
+    },
+
+    async answer(member, group, requester, admit) {
+      if (!admit) {
+        const denied = await call(member, MEMBER_METHODS.deny, { body: { group, member: requester } });
+        return denied.ok ? { ok: true, value: null } : denied;
+      }
+      const space = membersSpace(group);
+      const session = await options.asGroup(member, group, space);
+      if (!session.ok) return session;
+      try {
+        await xrpc(session.value, "com.atproto.space.applyWrites", {
+          body: {
+            space,
+            repo: group,
+            writes: [
+              {
+                $type: "com.atproto.space.applyWrites#create",
+                collection: "org.atgrp.membership",
+                // did_rkey: a did:web's encoded port written plain.
+                rkey: requester.replaceAll("%3A", ":"),
+                // The host gives everyone the member role whatever else they hold; it is the one new members get.
+                value: { $type: "org.atgrp.membership", roles: ["member"], createdAt: new Date().toISOString() },
+              },
+            ],
+          },
+        });
+        return { ok: true, value: null };
+      } catch (error) {
+        const { status, error: name } = error as { status?: unknown; error?: unknown };
+        return failed(refusal({ status: typeof status === "number" ? status : 502, body: { error: name } }));
+      }
     },
 
     async members(member, group) {

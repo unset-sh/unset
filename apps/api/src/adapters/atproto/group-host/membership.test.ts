@@ -15,11 +15,15 @@ type Asked = {
   body: unknown;
 };
 
+const ASKER = parseDid("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb") as Did;
+
 function membership(
   host: (method: string, asked: Asked) => Response,
   auth: Awaited<ReturnType<PdsCall>> | undefined = undefined,
+  asTheGroup: (path: string, body: unknown) => Response = () => Response.json({ results: [{}] }),
 ) {
   const asked: Asked[] = [];
+  const wrote: { space: string; path: string; body: unknown }[] = [];
   const signed: { aud: string; lxm: string }[] = [];
   const pdsCall = (async (_ctx, did, op) => {
     expect(did).toBe(ME);
@@ -42,6 +46,19 @@ function membership(
     url: new URL("https://groups.unset.test"),
     did: HOST,
     pdsCall,
+    asGroup: async (member, group, space) => {
+      expect([member, group]).toEqual([ME, GROUP]);
+      return {
+        ok: true,
+        value: {
+          fetchHandler: async (path: string, init: RequestInit) => {
+            const body = typeof init.body === "string" ? JSON.parse(init.body) : undefined;
+            wrote.push({ space, path, body });
+            return asTheGroup(path, body);
+          },
+        },
+      };
+    },
     fetch: async (input, init) => {
       const url = new URL(input instanceof Request ? input.url : input);
       const method = url.pathname.replace("/xrpc/", "");
@@ -56,7 +73,7 @@ function membership(
       return host(method, call);
     },
   });
-  return { port, asked, signed };
+  return { port, asked, signed, wrote };
 }
 
 describe("a member's dealings with groups", () => {
@@ -87,6 +104,7 @@ describe("a member's dealings with groups", () => {
         joinPolicy: "approval",
         memberCount: 3,
         admits: true,
+        requests: [],
       },
     });
     const pending = await membership(answer({ member: false, request: {} })).port.standing(ME, GROUP);
@@ -98,6 +116,67 @@ describe("a member's dealings with groups", () => {
       memberCount: 3,
       admits: false,
     });
+  });
+
+  test("one who admits sees the requests waiting, with each asker's handle", async () => {
+    const { port } = membership(() =>
+      Response.json({
+        group: {
+          did: GROUP,
+          viewer: { member: true, actions: ["admit"] },
+          joinRequests: [
+            { member: ASKER, createdAt: "2026-12-09T01:00:00.000Z", actor: { did: ASKER, handle: "b.unset.test" } },
+            { member: "nobody", createdAt: "2026-12-09T01:00:00.000Z" },
+          ],
+        },
+      }),
+    );
+    const read = await port.standing(ME, GROUP);
+    expect(read.ok && read.value.requests).toEqual([
+      { did: ASKER, handle: "b.unset.test", createdAt: "2026-12-09T01:00:00.000Z" },
+    ]);
+  });
+
+  test("admitting writes the asker's membership in the members space as the group", async () => {
+    const { port, wrote, asked } = membership(() => Response.json({}));
+    expect(await port.answer(ME, GROUP, ASKER, true)).toEqual({ ok: true, value: null });
+    expect(asked).toEqual([]);
+    expect(wrote).toHaveLength(1);
+    expect(wrote[0]).toMatchObject({
+      space: `at:space/${GROUP}/org.atgrp.members/self`,
+      path: "/xrpc/com.atproto.space.applyWrites",
+      body: {
+        space: `at:space/${GROUP}/org.atgrp.members/self`,
+        repo: GROUP,
+        writes: [{ collection: "org.atgrp.membership", rkey: ASKER, value: { roles: ["member"] } }],
+      },
+    });
+  });
+
+  test("admitting one with no request waiting, or without the right to, is forbidden", async () => {
+    for (const error of ["JoinRequestNotFound", "NotAssignable"]) {
+      const { port } = membership(
+        () => Response.json({}),
+        undefined,
+        () => Response.json({ error }, { status: 400 }),
+      );
+      expect(await port.answer(ME, GROUP, ASKER, true)).toEqual({ ok: false, failure: "forbidden" });
+    }
+    const down = membership(
+      () => Response.json({}),
+      undefined,
+      () => Response.json({}, { status: 503 }),
+    );
+    expect(await down.port.answer(ME, GROUP, ASKER, true)).toEqual({ ok: false, failure: "host_unreachable" });
+  });
+
+  test("turning someone down posts denyJoinRequest as the member, naming them", async () => {
+    const { port, asked, signed } = membership(() => Response.json({}));
+    expect(await port.answer(ME, GROUP, ASKER, false)).toEqual({ ok: true, value: null });
+    expect(signed).toEqual([{ aud: HOST, lxm: "org.atgrp.denyJoinRequest" }]);
+    expect(asked[0]).toMatchObject({ verb: "POST", body: { group: GROUP, member: ASKER } });
+    const gone = membership(() => Response.json({ error: "JoinRequestNotFound" }, { status: 400 }));
+    expect(await gone.port.answer(ME, GROUP, ASKER, false)).toEqual({ ok: false, failure: "forbidden" });
   });
 
   test("joining posts requestJoin and reads whether the member is in or waiting", async () => {
