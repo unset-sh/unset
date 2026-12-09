@@ -113,9 +113,9 @@ Do not put secrets in `staging.env`, shell arguments, Compose values or captured
 | `seal-keyring.json`                                                   | Sealing keyring accepted by the [seal keyring parser](../../../packages/seal/src/keyring.ts)                                                                                                                                                                                     |
 | `atproto-oauth-keyset.json`                                           | API-only private JWKS for confidential OAuth; unique `kid`, active ES256/P-256 key                                                                                                                                                                                               |
 | `api.crt`, `api.key`                                                  | API server certificate/key, DNS SAN `api`, server-auth usage                                                                                                                                                                                                                     |
-| `server-ca.crt`                                                       | CA trusted by web and the door for the API server certificate                                                                                                                                                                                                                    |
+| `server-ca.crt`                                                       | CA trusted by web, the door and the plugin worker for the API server certificate                                                                                                                                                                                                 |
 | `web.crt`, `web.key`                                                  | Web's separate client certificate/key, client-auth usage                                                                                                                                                                                                                         |
-| `client-ca.crt`                                                       | CA trusted by API for web and door client certificates                                                                                                                                                                                                                           |
+| `client-ca.crt`                                                       | CA trusted by API for web, door and plugin worker client certificates                                                                                                                                                                                                            |
 | `openfga.crt`, `openfga.key`                                          | OpenFGA HTTPS server certificate/key, DNS SAN `openfga`                                                                                                                                                                                                                          |
 | `openfga-ca.crt`                                                      | Dedicated internal CA trusted by API and OpenFGA bootstrap commands                                                                                                                                                                                                              |
 | `desec-token`                                                         | Restricted DNS-01 credential, read by Traefik through `DESEC_TOKEN_FILE`                                                                                                                                                                                                         |
@@ -125,27 +125,30 @@ Do not put secrets in `staging.env`, shell arguments, Compose values or captured
 
 Chat and PDS additionally require these files in the same restricted directory:
 
-| Files                                                                               | Content and consumer                                                                                   |
-| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `door.crt`, `door.key`                                                              | Separate client-auth identity for chat-door, signed by the existing client CA                          |
-| `door-seal-keyring.json`                                                            | Separate door seal keyring using the same schema as `seal-keyring.json`                                |
-| `chat-ticket-signing-key`, `chat-erase-signing-key`                                 | Ed25519 PKCS #8 PEM private keys; API only                                                             |
-| `chat-door-signing-key`                                                             | Ed25519 PKCS #8 PEM private key; door only                                                             |
-| `chat-ticket-public-key`, `chat-door-public-key`, `chat-erase-public-key`           | Corresponding raw Ed25519 public keys as unpadded base64url; mounted as Synapse configs                |
-| `synapse-signing-key`                                                               | `ed25519 a_staging BASE64_SEED` line, with a random 32-byte seed encoded as unpadded standard base64   |
-| `synapse-macaroon-secret-key`, `synapse-form-secret`                                | Independent random secrets for Synapse                                                                 |
-| `synapse-db-password`, `synapse-database.yaml`                                      | Matching password and Synapse `database` config below                                                  |
-| `rustfs-access-key`, `rustfs-secret-key`                                            | Root credentials, only RustFS and its one-shot account provisioner                                     |
-| `synapse-media-access-key`, `synapse-media-secret-key`, `synapse-media-credentials` | Dedicated media writer credentials and matching AWS shared credentials INI for Synapse                 |
-| `synapse-media-deleter-access-key`, `synapse-media-deleter-secret-key`              | Dedicated API delete-only credentials; provisioner applies the restricted policy                       |
-| `plugin-packages-reader-access-key`, `plugin-packages-reader-secret-key`            | API read-only key to the plugin package store; `plugin-store-account` applies its policy               |
-| `plugin-packages-publisher-access-key`, `plugin-packages-publisher-secret-key`      | Publishers' put-and-get key to the plugin package store, for the one-shot plugin services              |
-| `plugin-data-api-access-key`, `plugin-data-api-secret-key`                          | API key to plugins' stored values (bucket `plugin-data`); `plugin-store-account` applies its policy    |
-| `pds-jwt-secret`, `pds-admin-password`                                              | Independent random 32-byte hex secrets                                                                 |
-| `pds-plc-rotation-key`                                                              | Valid secp256k1 private scalar, 64 hex characters; PDS only                                            |
-| `ozone-signing-key`                                                                 | Ozone's labeler key: a secp256k1 private scalar, 64 hex characters; Ozone only (UID 1000)              |
-| `ozone-admin-password`, `ozone-db-password`                                         | Independent random secrets: Ozone's admin password, and its database's (Ozone and `ozone-db`)          |
-| `service-signing-key`                                                               | unset's own `#atproto` key (`did:web:staging.unset.sh`): secp256k1 scalar, 64 hex characters; API only |
+| Files                                                                               | Content and consumer                                                                                      |
+| ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `door.crt`, `door.key`                                                              | Separate client-auth identity for chat-door, signed by the existing client CA                             |
+| `door-seal-keyring.json`                                                            | Separate door seal keyring using the same schema as `seal-keyring.json`                                   |
+| `chat-ticket-signing-key`, `chat-erase-signing-key`                                 | Ed25519 PKCS #8 PEM private keys; API only                                                                |
+| `chat-door-signing-key`                                                             | Ed25519 PKCS #8 PEM private key; door only                                                                |
+| `plugin-worker.crt`, `plugin-worker.key`                                            | Separate client-auth identity for the plugin worker, signed by the existing client CA                     |
+| `plugin-worker-signing-key`                                                         | Ed25519 PKCS #8 PEM private key; plugin worker only. It opens the worker's 10-minute session with the API |
+| `plugin-worker-public-key`                                                          | Its raw Ed25519 public key as unpadded base64url; populates `PLUGIN_WORKER_PUBLIC_KEY` in Coolify         |
+| `chat-ticket-public-key`, `chat-door-public-key`, `chat-erase-public-key`           | Corresponding raw Ed25519 public keys as unpadded base64url; mounted as Synapse configs                   |
+| `synapse-signing-key`                                                               | `ed25519 a_staging BASE64_SEED` line, with a random 32-byte seed encoded as unpadded standard base64      |
+| `synapse-macaroon-secret-key`, `synapse-form-secret`                                | Independent random secrets for Synapse                                                                    |
+| `synapse-db-password`, `synapse-database.yaml`                                      | Matching password and Synapse `database` config below                                                     |
+| `rustfs-access-key`, `rustfs-secret-key`                                            | Root credentials, only RustFS and its one-shot account provisioner                                        |
+| `synapse-media-access-key`, `synapse-media-secret-key`, `synapse-media-credentials` | Dedicated media writer credentials and matching AWS shared credentials INI for Synapse                    |
+| `synapse-media-deleter-access-key`, `synapse-media-deleter-secret-key`              | Dedicated API delete-only credentials; provisioner applies the restricted policy                          |
+| `plugin-packages-reader-access-key`, `plugin-packages-reader-secret-key`            | API read-only key to the plugin package store; `plugin-store-account` applies its policy                  |
+| `plugin-packages-publisher-access-key`, `plugin-packages-publisher-secret-key`      | Publishers' put-and-get key to the plugin package store, for the one-shot plugin services                 |
+| `plugin-data-api-access-key`, `plugin-data-api-secret-key`                          | API key to plugins' stored values (bucket `plugin-data`); `plugin-store-account` applies its policy       |
+| `pds-jwt-secret`, `pds-admin-password`                                              | Independent random 32-byte hex secrets                                                                    |
+| `pds-plc-rotation-key`                                                              | Valid secp256k1 private scalar, 64 hex characters; PDS only                                               |
+| `ozone-signing-key`                                                                 | Ozone's labeler key: a secp256k1 private scalar, 64 hex characters; Ozone only (UID 1000)                 |
+| `ozone-admin-password`, `ozone-db-password`                                         | Independent random secrets: Ozone's admin password, and its database's (Ozone and `ozone-db`)             |
+| `service-signing-key`                                                               | unset's own `#atproto` key (`did:web:staging.unset.sh`): secp256k1 scalar, 64 hex characters; API only    |
 
 The public ticket and door key values also populate `CHAT_TICKET_PUBLIC_KEY` and `CHAT_DOOR_PUBLIC_KEY`
 in Coolify. These are public settings, never private keys. The Synapse database file has this shape, with
@@ -345,7 +348,7 @@ API image, reading Tap) connects as that role.
 Complete these prerequisites:
 
 - **Variables in Coolify:** `UNSET_COMMIT`, all five image digests, `CHAT_TICKET_PUBLIC_KEY`,
-  `CHAT_DOOR_PUBLIC_KEY`, `STAGING_SECRETS_DIR`, `ACME_EMAIL`, `ACME_CA_SERVER` (optional),
+  `CHAT_DOOR_PUBLIC_KEY`, `PLUGIN_WORKER_PUBLIC_KEY`, `STAGING_SECRETS_DIR`, `ACME_EMAIL`, `ACME_CA_SERVER` (optional),
   `OPENFGA_STORE_ID` and `OPENFGA_MODEL_ID`. Compose refuses empty required values.
 - **On VM646:** the secret/config files under `STAGING_SECRETS_DIR`, the existing persistent ACME
   directory, the `unset-staging-connector` network and connector, and read-only registry access when needed.

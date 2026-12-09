@@ -1,7 +1,7 @@
 // The backend process's configuration: the keys every entrypoint has (UNSET_ENV, UNSET_SERVICE, UNSET_COMMIT,
 // LISTEN_PORT) and those of each dependency it builds. A missing or invalid key refuses boot (exit 78). Secrets come
 // only from `<KEY>_FILE` files, which the operator places.
-import { ed25519KeyFile } from "./adapters/chat-server/index.ts";
+import { ed25519KeyFile, requiredEd25519KeyFile } from "./adapters/chat-server/index.ts";
 import { openFgaFields } from "./adapters/openfga/index.ts";
 import { poolFields, postgresFields } from "./adapters/postgres/config.ts";
 import { sealFields } from "@unset-sh/seal";
@@ -144,7 +144,7 @@ const pluginDataHolds = (config: Readonly<Record<string, unknown>>): boolean =>
   (config.PLUGIN_DATA_ACCESS_KEY === undefined) === (config.PLUGIN_DATA_SECRET_KEY === undefined) &&
   (config.PLUGIN_DATA_ACCESS_KEY === undefined || config.PLUGIN_STORE_URL !== undefined);
 /** A raw Ed25519 public key, base64url: 32 bytes are 43 characters. */
-const doorPublicKey: Field<string | undefined> = { ...str({ pattern: /[A-Za-z0-9_-]{43}/ }), optional: true };
+const rawPublicKey: Field<string | undefined> = { ...str({ pattern: /[A-Za-z0-9_-]{43}/ }), optional: true };
 /** Our Ozone and its moderation DID, which the picture check trusts labels from: both or neither. */
 const ozoneHolds = (config: Readonly<Record<string, unknown>>): boolean =>
   (config.OZONE_URL === undefined) === (config.OZONE_DID === undefined);
@@ -173,7 +173,7 @@ const chatFields = {
    */
   CHAT_ERASE_SIGNING_KEY: ed25519KeyFile(),
   /** The door's raw Ed25519 public key, base64url (key id `door`): it signs the lookups and Log outs it asks. */
-  CHAT_DOOR_PUBLIC_KEY: withRule(doorPublicKey, chatHolds),
+  CHAT_DOOR_PUBLIC_KEY: withRule(rawPublicKey, chatHolds),
   /**
    * The chat page's public origin (https://unset.cc), the only origin a chat unlock with an unset.sh passkey may be
    * made at (adapters/auth/chat-unlock.ts). Unset, chat unlocks only with its own chat passkeys.
@@ -267,6 +267,11 @@ export const backendConfig = defineEntrypointConfig("backend", {
   PLUGIN_DATA_ACCESS_KEY: withRule(optionalSecretFile({ minBytes: 3 }), pluginDataHolds),
   PLUGIN_DATA_SECRET_KEY: withRule(optionalSecretFile({ minBytes: 8 }), pluginDataHolds),
   PLUGIN_PACKAGES: list(str({ pattern: /^[0-9a-f]{64}$/ }), { default: [] }),
+  /**
+   * The plugin worker's raw Ed25519 public key, base64url (key id `plugin-worker`): it signs the envelope that opens its
+   * session (modules/plugin-worker). Unset, or without Valkey or plugins, the worker's routes answer `plugin_worker_off`.
+   */
+  PLUGIN_WORKER_PUBLIC_KEY: rawPublicKey,
   /** The plugin runner's calls to Core (server/serve.ts `servePluginCalls`), when plugins are configured. */
   PLUGIN_CALLS_PORT: int({ min: 1024, max: 65535, default: 8082 }),
   /**
@@ -336,16 +341,31 @@ export const pictureProxyConfig = defineEntrypointConfig("picture-proxy", {
   PROBE_PORT: int({ min: 1024, max: 65535, default: 8081 }),
 });
 
+/** Mutual TLS to the API's internal listener: the worker's client certificate, its key and the API's CA, or none in dev and test. */
+const WORKER_TLS = ["API_TLS_CERT", "API_TLS_KEY", "API_CA"] as const;
+const workerTlsHolds = (config: Readonly<Record<string, unknown>>): boolean => {
+  const set = WORKER_TLS.filter((key) => config[key] !== undefined).length;
+  const https = String(config.API_INTERNAL_URL).startsWith("https:");
+  return (
+    (set === WORKER_TLS.length && https) || (set === 0 && (config.UNSET_ENV === "dev" || config.UNSET_ENV === "test"))
+  );
+};
+const workerTlsFile = () => withRule(optionalSecretFile({ minBytes: 64 }), workerTlsHolds);
+
 /**
- * The plugin worker (src/plugin-worker.ts), run from this image as its own service. It holds only what it uses: the
- * backend database role for installations, OpenFGA for grants, the queue Valkey, the runner and the package store's
- * read-only key. No session, seal, OAuth, chat, mail or picture key: a compromised worker leaks none of them.
+ * The plugin worker (src/plugin-worker.ts), run from this image as its own service. It holds no secret it shares with
+ * the API (decision 9): its own signing key, whose public half the API holds, opens a 10-minute session token, and the
+ * API raises events and runs plugins for it. Besides that it has its own client certificate to the API and the queue
+ * Valkey it takes events from. No database role, OpenFGA key, package store key or runner address.
  */
 export const pluginWorkerConfig = defineEntrypointConfig("plugin-worker", {
-  ...postgresFields,
-  ...poolFields,
-  ...openFgaFields,
-  INTERNAL_HOSTS: withRule(list(str({ pattern: HOSTNAME }), { default: [] }), internalHostsHold),
+  /** The API's internal listener, https://api:8080 outside dev and test. */
+  API_INTERNAL_URL: withRule(url({ protocols: ["https:", "http:"] }), workerTlsHolds),
+  API_TLS_CERT: workerTlsFile(),
+  API_TLS_KEY: workerTlsFile(),
+  API_CA: workerTlsFile(),
+  /** The worker's own Ed25519 private key, PKCS #8 PEM; the API's PLUGIN_WORKER_PUBLIC_KEY is its public half. */
+  PLUGIN_WORKER_SIGNING_KEY: requiredEd25519KeyFile(),
   /** The queue Valkey (VALKEY_QUEUE_URL in the API's configuration), with its password and CA. */
   VALKEY_URL: url({ protocols: ["redis:", "rediss:"] }),
   VALKEY_PASSWORD: withRule(
@@ -357,9 +377,4 @@ export const pluginWorkerConfig = defineEntrypointConfig("plugin-worker", {
     (config) => config.VALKEY_TLS_CA === undefined || String(config.VALKEY_URL).startsWith("rediss:"),
   ),
   VALKEY_TIMEOUT_MS: int({ min: 10, max: 5_000, default: 1_000 }),
-  PLUGIN_RUNNER_URL: url({ protocols: ["http:"] }),
-  PLUGIN_STORE_URL: url({ protocols: ["http:", "https:"] }),
-  PLUGIN_STORE_ACCESS_KEY: secretFile({ minBytes: 3 }),
-  PLUGIN_STORE_SECRET_KEY: secretFile({ minBytes: 8 }),
-  PLUGIN_PACKAGES: list(str({ pattern: /^[0-9a-f]{64}$/ }), { default: [] }),
 });

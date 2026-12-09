@@ -3,6 +3,7 @@
 // event; each event is handed to one worker at a time, and one left unfinished is handed out again.
 import type { EventName } from "@unset-sh/plugin-contract";
 import type { Did } from "../identity/index.ts";
+import type { InstallationStore } from "./index.ts";
 
 export type PluginEvent = {
   readonly did: Did;
@@ -43,4 +44,30 @@ export function hourlyDue(did: Did, plugin: string, now: number): { readonly key
   if (now - hour < offset) return null;
   const at = new Date(hour).toISOString();
   return { key: `sh.unset.plugin.event.hourly:${did}/${plugin}:${at}`, at };
+}
+
+const HOURLY = "sh.unset.plugin.event.hourly";
+const PAGE = 200;
+
+/** Raises the hourly event for each installation now due; answers how many were newly queued. */
+export async function scheduleHourly(ports: {
+  readonly installations: Pick<InstallationStore, "granting">;
+  readonly queue: Pick<EventQueue, "publish">;
+  readonly now?: () => number;
+}): Promise<number> {
+  const now = (ports.now ?? Date.now)();
+  let after: { readonly did: Did; readonly plugin: string } | undefined;
+  let queued = 0;
+  // shortcut: every installation granting it is read each minute; past a few thousand, keep due times in Valkey.
+  for (;;) {
+    const page = await ports.installations.granting(HOURLY, after, PAGE);
+    for (const { did, plugin } of page) {
+      const due = hourlyDue(did, plugin, now);
+      if (due === null) continue;
+      const input = { $type: HOURLY, at: due.at };
+      if (await ports.queue.publish({ did, plugin, event: HOURLY, input }, due.key, 2 * HOUR_MS)) queued++;
+    }
+    if (page.length < PAGE) return queued;
+    after = page.at(-1);
+  }
 }

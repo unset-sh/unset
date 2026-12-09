@@ -1,5 +1,5 @@
-// Plugin run tokens and each member's running places (domains/plugins `RunTokens`, `RunSlots`) on Valkey, so the API
-// that answers a plugin's calls and the plugin worker that starts scheduled runs share them. A token is a bearer
+// Plugin run tokens and each member's running places (domains/plugins `RunTokens`, `RunSlots`) on Valkey, so every API
+// process that starts runs or answers a plugin's calls shares them. A token is a bearer
 // credential, so only its SHA-256 names keys. A grant and its call count expire with the run's deadline, and a
 // member's places with the longest run's, so nothing sweeps and a lost release frees itself.
 import {

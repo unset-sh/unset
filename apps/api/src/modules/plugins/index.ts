@@ -9,6 +9,7 @@ import { consentOf } from "@unset-sh/plugin-contract";
 import { isServed, type Plugins } from "../../domains/plugins/index.ts";
 import { authz } from "../../server/authz.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
+import { PluginOutcome } from "../../server/schema.ts";
 import type { PasskeysPort } from "../passkey/contracts.ts";
 import type { SessionsPort } from "../session/contracts.ts";
 import {
@@ -16,7 +17,6 @@ import {
   InstallRefused,
   InvokeBody,
   NotRequested,
-  Outcome,
   PluginList,
   PluginParams,
   Refused,
@@ -155,7 +155,7 @@ export function pluginRoutes({ sessions, authorizer, passkeys, plugins }: Plugin
         params: PluginParams,
         parse: "json",
         body: InvokeBody,
-        response: { 200: Outcome, 401: Refused[401], 403: Refused[403], 404: Refused[404], ...ALWAYS },
+        response: { 200: PluginOutcome, 401: Refused[401], 403: Refused[403], 404: Refused[404], ...ALWAYS },
         detail: {
           summary: "Run an installed plugin's backend once",
           description:
