@@ -6,23 +6,12 @@
 // through each environment's Traefik rules as Traefik would (the highest priority match, a rule's length by default);
 // it needs no Synapse. apps/chat/test/matrix-calls.ts checks the other side: the page makes no call the list lacks.
 import { describe, expect, test } from "bun:test";
-import {
-  ALLOWLIST,
-  allowed,
-  GENERATED,
-  traefikRoutes,
-} from "../../../deploy/services/synapse/client-routes.ts";
+import { ALLOWLIST, allowed, GENERATED, traefikRoutes } from "../../../deploy/services/synapse/client-routes.ts";
 
 const ROOT = new URL("../../../", import.meta.url).pathname;
 const SYNAPSE = /\bsynapse:8008\b/;
 
-type Router = {
-  rule?: unknown;
-  service?: unknown;
-  priority?: unknown;
-  middlewares?: unknown;
-  entryPoints?: string[];
-};
+type Router = { rule?: unknown; service?: unknown; priority?: unknown; middlewares?: unknown; entryPoints?: string[] };
 type Dynamic = {
   http?: {
     routers?: Record<string, Router>;
@@ -35,24 +24,14 @@ type Dynamic = {
         rateLimit?: { sourceCriterion?: { ipStrategy?: { depth?: unknown } } };
       }
     >;
-    services?: Record<
-      string,
-      { loadBalancer?: { servers?: { url?: unknown }[] } }
-    >;
+    services?: Record<string, { loadBalancer?: { servers?: { url?: unknown }[] } }>;
   };
 };
 
-const files = (pattern: string) => [
-  ...new Bun.Glob(pattern).scanSync({ cwd: ROOT, dot: false }),
-];
-const parse = async (path: string): Promise<unknown> =>
-  Bun.YAML.parse(await Bun.file(`${ROOT}${path}`).text());
+const files = (pattern: string) => [...new Bun.Glob(pattern).scanSync({ cwd: ROOT, dot: false })];
+const parse = async (path: string): Promise<unknown> => Bun.YAML.parse(await Bun.file(`${ROOT}${path}`).text());
 
-type Request = {
-  readonly host: string;
-  readonly method: string;
-  readonly path: string;
-};
+type Request = { readonly host: string; readonly method: string; readonly path: string };
 
 /**
  * A Traefik v3 rule as a predicate: Host, Method, Path, PathPrefix and PathRegexp matchers joined by `&&`, `||`, `!` and
@@ -60,8 +39,7 @@ type Request = {
  */
 function matcher(rule: string): (request: Request) => boolean {
   const tokens = rule.match(/[A-Za-z]+\(`[^`]*`\)|&&|\|\||!|\(|\)/gu) ?? [];
-  if (tokens.join("") !== rule.replace(/\s+/gu, ""))
-    throw new Error(`unread rule: ${rule}`);
+  if (tokens.join("") !== rule.replace(/\s+/gu, "")) throw new Error(`unread rule: ${rule}`);
   let at = 0;
   const primary = (): ((r: Request) => boolean) => {
     const token = tokens[at++] ?? "";
@@ -74,8 +52,7 @@ function matcher(rule: string): (request: Request) => boolean {
       at++;
       return inner;
     }
-    const [, name = "", arg = ""] =
-      /^([A-Za-z]+)\(`([^`]*)`\)$/u.exec(token) ?? [];
+    const [, name = "", arg = ""] = /^([A-Za-z]+)\(`([^`]*)`\)$/u.exec(token) ?? [];
     if (name === "Host") return (r) => r.host === arg;
     if (name === "HostRegexp") return (r) => new RegExp(arg, "u").test(r.host);
     if (name === "Method") return (r) => r.method === arg;
@@ -110,41 +87,27 @@ function matcher(rule: string): (request: Request) => boolean {
 
 /** Every router of an environment's Traefik files, with whether its service is Synapse. */
 async function environment(dir: string) {
-  const routers: {
-    name: string;
-    rule: string;
-    priority: number;
-    synapse: boolean;
-    match: (r: Request) => boolean;
-  }[] = [];
-  const dynamics = await Promise.all(
-    files(`${dir}/*.{yaml,yml}`).map(
-      async (path) => (await parse(path)) as Dynamic,
-    ),
-  );
-  const services = Object.assign(
-    {},
-    ...dynamics.map((d) => d.http?.services ?? {}),
-  ) as NonNullable<NonNullable<Dynamic["http"]>["services"]>;
+  const routers: { name: string; rule: string; priority: number; synapse: boolean; match: (r: Request) => boolean }[] =
+    [];
+  const dynamics = await Promise.all(files(`${dir}/*.{yaml,yml}`).map(async (path) => (await parse(path)) as Dynamic));
+  const services = Object.assign({}, ...dynamics.map((d) => d.http?.services ?? {})) as NonNullable<
+    NonNullable<Dynamic["http"]>["services"]
+  >;
   for (const dynamic of dynamics)
     for (const [name, router] of Object.entries(dynamic.http?.routers ?? {})) {
       const rule = String(router.rule);
-      const servers =
-        services[String(router.service)]?.loadBalancer?.servers ?? [];
+      const servers = services[String(router.service)]?.loadBalancer?.servers ?? [];
       routers.push({
         name,
         rule,
-        priority:
-          typeof router.priority === "number" ? router.priority : rule.length,
+        priority: typeof router.priority === "number" ? router.priority : rule.length,
         synapse: servers.some((s) => SYNAPSE.test(String(s.url))),
         match: matcher(rule),
       });
     }
   /** Whether Traefik sends `request` to Synapse. */
   return (request: Request) =>
-    routers
-      .filter((r) => r.match(request))
-      .sort((a, b) => b.priority - a.priority)[0]?.synapse === true;
+    routers.filter((r) => r.match(request)).sort((a, b) => b.priority - a.priority)[0]?.synapse === true;
 }
 
 const ENVIRONMENTS = [
@@ -212,8 +175,7 @@ const REFUSED: readonly [string, string][] = [
 ];
 
 test("each environment's generated routes are the allowlist's, up to date", async () => {
-  for (const { file, host } of GENERATED)
-    expect(await Bun.file(`${ROOT}${file}`).text()).toBe(traefikRoutes(host));
+  for (const { file, host } of GENERATED) expect(await Bun.file(`${ROOT}${file}`).text()).toBe(traefikRoutes(host));
 });
 
 test("only the generated files route to Synapse", async () => {
@@ -223,10 +185,7 @@ test("only the generated files route to Synapse", async () => {
     if (generated.has(path)) continue;
     const dynamic = (await parse(path)) as Dynamic | null;
     for (const service of Object.values(dynamic?.http?.services ?? {}))
-      if (
-        service.loadBalancer?.servers?.some((s) => SYNAPSE.test(String(s.url)))
-      )
-        others.push(path);
+      if (service.loadBalancer?.servers?.some((s) => SYNAPSE.test(String(s.url)))) others.push(path);
   }
   expect(others).toEqual([]);
 });
@@ -244,36 +203,24 @@ describe.each(ENVIRONMENTS)("the edge in $dir", ({ dir, host }) => {
 
   test("refuses the dangerous calls and everything not listed", async () => {
     const routes = await environment(dir);
-    expect(
-      REFUSED.filter(([method, path]) => routes({ host, method, path })).map(
-        (c) => c.join(" "),
-      ),
-    ).toEqual([]);
+    expect(REFUSED.filter(([method, path]) => routes({ host, method, path })).map((c) => c.join(" "))).toEqual([]);
   });
 });
 
 test("each entry's example matches its own pattern, and no dangerous call any pattern", () => {
-  for (const entry of ALLOWLIST)
-    expect(new RegExp(entry.path, "u").test(entry.example)).toBe(true);
+  for (const entry of ALLOWLIST) expect(new RegExp(entry.path, "u").test(entry.example)).toBe(true);
   expect(REFUSED.filter(([method, path]) => allowed(method, path))).toEqual([]);
 });
 
 /** Every port a Synapse service publishes on more than loopback: "<file> <service>: <port>". */
 async function publishedSynapse(): Promise<string[]> {
   const found: string[] = [];
-  for (const path of [
-    "compose.yaml",
-    ...files("deploy/**/compose.yaml"),
-    ...files("apps/*/test/compose.yaml"),
-  ]) {
-    const compose = (await parse(path)) as {
-      services?: Record<string, { ports?: unknown[] }>;
-    } | null;
+  for (const path of ["compose.yaml", ...files("deploy/**/compose.yaml"), ...files("apps/*/test/compose.yaml")]) {
+    const compose = (await parse(path)) as { services?: Record<string, { ports?: unknown[] }> } | null;
     for (const [name, service] of Object.entries(compose?.services ?? {})) {
       if (!name.startsWith("synapse") || name.endsWith("-db")) continue;
       for (const port of service.ports ?? [])
-        if (!String(port).startsWith("127.0.0.1:"))
-          found.push(`${path} ${name}: ${String(port)}`);
+        if (!String(port).startsWith("127.0.0.1:")) found.push(`${path} ${name}: ${String(port)}`);
     }
   }
   return found;
@@ -283,31 +230,16 @@ test("the edge holds no body in memory and lets one address have two uploads ope
   const UPLOAD = "/_matrix/media/v3/upload";
   for (const { file, host } of GENERATED) {
     const { http } = (await parse(file)) as Dynamic;
-    expect(
-      Object.values(http?.middlewares ?? {}).filter(
-        (m) => m.buffering !== undefined,
-      ),
-    ).toEqual([]);
+    expect(Object.values(http?.middlewares ?? {}).filter((m) => m.buffering !== undefined)).toEqual([]);
     const limits = Object.entries(http?.routers ?? {}).map(([, router]) => {
-      const [middleware] = Array.isArray(router.middlewares)
-        ? (router.middlewares as string[])
-        : [];
-      const amount =
-        middleware === undefined
-          ? null
-          : http?.middlewares?.[middleware]?.inFlightReq?.amount;
+      const [middleware] = Array.isArray(router.middlewares) ? (router.middlewares as string[]) : [];
+      const amount = middleware === undefined ? null : http?.middlewares?.[middleware]?.inFlightReq?.amount;
       return {
-        upload: matcher(String(router.rule))({
-          host: host ?? "local.unset.cc",
-          method: "POST",
-          path: UPLOAD,
-        }),
+        upload: matcher(String(router.rule))({ host: host ?? "local.unset.cc", method: "POST", path: UPLOAD }),
         amount,
       };
     });
-    expect(limits.filter((l) => l.amount !== null)).toEqual([
-      { upload: true, amount: 2 },
-    ]);
+    expect(limits.filter((l) => l.amount !== null)).toEqual([{ upload: true, amount: 2 }]);
   }
 });
 
@@ -315,18 +247,10 @@ test("an upload reaches Synapse only once its token passes whoami, so no anonymo
   for (const { file, host } of GENERATED) {
     const { http } = (await parse(file)) as Dynamic;
     const guarded = Object.values(http?.routers ?? {}).filter(
-      (router) =>
-        Array.isArray(router.middlewares) &&
-        router.middlewares.includes("matrix-signed-in"),
+      (router) => Array.isArray(router.middlewares) && router.middlewares.includes("matrix-signed-in"),
     );
-    const upload = {
-      host: host ?? "local.unset.cc",
-      method: "POST",
-      path: "/_matrix/media/v3/upload",
-    };
-    expect(
-      guarded.map((router) => matcher(String(router.rule))(upload)),
-    ).toEqual([true]);
+    const upload = { host: host ?? "local.unset.cc", method: "POST", path: "/_matrix/media/v3/upload" };
+    expect(guarded.map((router) => matcher(String(router.rule))(upload))).toEqual([true]);
     expect(http?.middlewares?.["matrix-signed-in"]?.forwardAuth?.address).toBe(
       "http://synapse:8008/_matrix/client/v3/account/whoami",
     );
@@ -339,44 +263,19 @@ test("no Synapse publishes a port beyond loopback", async () => {
 
 // The wildcard PDS tunnel passes TLS through. A different HTTP Host must not select web/chat on that listener.
 test("staging isolates the PDS listener from every web and chat router", async () => {
-  const compose = (await parse(
-    "deploy/environments/staging/compose.coolify.yaml",
-  )) as {
-    services: Record<
-      string,
-      {
-        command?: string[];
-        ports?: unknown[];
-        environment?: Record<string, string>;
-      }
-    >;
+  const compose = (await parse("deploy/environments/staging/compose.coolify.yaml")) as {
+    services: Record<string, { command?: string[]; ports?: unknown[]; environment?: Record<string, string> }>;
   };
-  expect(compose.services.pds?.environment?.PDS_HOSTNAME).toBe(
-    "staging.unset.ac",
-  );
-  expect(compose.services.pds?.environment?.PDS_SERVICE_HANDLE_DOMAINS).toBe(
-    ".staging.unset.name",
-  );
-  const pdsRoute = (await parse(
-    "deploy/environments/staging/traefik/pds.yaml",
-  )) as {
-    http: {
-      routers: {
-        pds: { tls: { domains: { main: string; sans: string[] }[] } };
-      };
-    };
+  expect(compose.services.pds?.environment?.PDS_HOSTNAME).toBe("staging.unset.ac");
+  expect(compose.services.pds?.environment?.PDS_SERVICE_HANDLE_DOMAINS).toBe(".staging.unset.name");
+  const pdsRoute = (await parse("deploy/environments/staging/traefik/pds.yaml")) as {
+    http: { routers: { pds: { tls: { domains: { main: string; sans: string[] }[] } } } };
   };
   expect(pdsRoute.http.routers.pds.tls.domains).toEqual([
-    {
-      main: "staging.unset.ac",
-      sans: ["*.staging.unset.name", "*.staging.unset.ac"],
-    },
+    { main: "staging.unset.ac", sans: ["*.staging.unset.name", "*.staging.unset.ac"] },
   ]);
   const command = compose.services.traefik?.command ?? [];
-  const defaults = command.flatMap(
-    (arg) =>
-      /^--entrypoints\.([a-z]+)\.asdefault=true$/u.exec(arg)?.slice(1) ?? [],
-  );
+  const defaults = command.flatMap((arg) => /^--entrypoints\.([a-z]+)\.asdefault=true$/u.exec(arg)?.slice(1) ?? []);
   expect(defaults).toEqual(["websecure"]);
   for (const [name, port] of [
     ["websecure", 8443],
@@ -384,20 +283,11 @@ test("staging isolates the PDS listener from every web and chat router", async (
   ] as const) {
     expect(command).toContain(`--entrypoints.${name}.address=:${port}`);
     expect(command).toContain(`--entrypoints.${name}.http.tls=true`);
-    expect(command).toContain(
-      `--entrypoints.${name}.http.aliasheadersstrategy=delete`,
-    );
+    expect(command).toContain(`--entrypoints.${name}.http.aliasheadersstrategy=delete`);
   }
-  expect(
-    Object.values(compose.services).flatMap((service) => service.ports ?? []),
-  ).toEqual([]);
+  expect(Object.values(compose.services).flatMap((service) => service.ports ?? [])).toEqual([]);
   // The PDS, Ozone (its moderation service) and the group host are the only services on the PDS listener.
-  const onPdsListener = new Set([
-    "pds",
-    "ozone",
-    "group-host",
-    "group-host-console",
-  ]);
+  const onPdsListener = new Set(["pds", "ozone", "group-host", "group-host-console"]);
   const routes: {
     name: string;
     entryPoints: string[];
@@ -409,60 +299,33 @@ test("staging isolates the PDS listener from every web and chat router", async (
     const dynamic = (await parse(file)) as Dynamic;
     for (const [name, router] of Object.entries(dynamic.http?.routers ?? {})) {
       const entryPoints = router.entryPoints ?? defaults;
-      expect(entryPoints).toEqual(
-        onPdsListener.has(String(router.service))
-          ? ["pdssecure"]
-          : ["websecure"],
-      );
+      expect(entryPoints).toEqual(onPdsListener.has(String(router.service)) ? ["pdssecure"] : ["websecure"]);
       routes.push({
         name,
         entryPoints,
         service: router.service,
-        priority:
-          typeof router.priority === "number"
-            ? router.priority
-            : String(router.rule).length,
+        priority: typeof router.priority === "number" ? router.priority : String(router.rule).length,
         match: matcher(String(router.rule)),
       });
     }
   }
   const selected = (entryPoint: string, host: string, path: string) =>
-    routes.filter(
-      (route) =>
-        route.entryPoints.includes(entryPoint) &&
-        route.match({ host, method: "GET", path }),
-    );
+    routes.filter((route) => route.entryPoints.includes(entryPoint) && route.match({ host, method: "GET", path }));
   const chosen = (entryPoint: string, host: string) =>
-    selected(entryPoint, host, "/").sort((a, b) => b.priority - a.priority)[0]
-      ?.service;
+    selected(entryPoint, host, "/").sort((a, b) => b.priority - a.priority)[0]?.service;
   expect(chosen("pdssecure", "ozone.staging.unset.ac")).toBe("ozone");
-  expect(chosen("pdssecure", "groups.staging.unset.ac")).toBe(
-    "group-host-console",
-  );
+  expect(chosen("pdssecure", "groups.staging.unset.ac")).toBe("group-host-console");
   expect(
-    selected("pdssecure", "groups.staging.unset.ac", "/xrpc/_health").sort(
-      (a, b) => b.priority - a.priority,
-    )[0]?.service,
+    selected("pdssecure", "groups.staging.unset.ac", "/xrpc/_health").sort((a, b) => b.priority - a.priority)[0]
+      ?.service,
   ).toBe("group-host");
-  expect(
-    selected("pdssecure", "club.c.staging.unset.name", "/").map(
-      (r) => r.service,
-    ),
-  ).toEqual(["group-host"]);
+  expect(selected("pdssecure", "club.c.staging.unset.name", "/").map((r) => r.service)).toEqual(["group-host"]);
   expect(selected("websecure", "groups.staging.unset.ac", "/")).toEqual([]);
   expect(selected("websecure", "ozone.staging.unset.ac", "/")).toEqual([]);
-  expect(
-    selected("pdssecure", "tester.staging.unset.name", "/").map(
-      (r) => r.service,
-    ),
-  ).toEqual(["pds"]);
+  expect(selected("pdssecure", "tester.staging.unset.name", "/").map((r) => r.service)).toEqual(["pds"]);
   // The old host remains routed; the predeployment DNS TXT bridge preserves its existing identity.
-  expect(
-    selected("pdssecure", "tester.staging.unset.ac", "/").map((r) => r.service),
-  ).toEqual(["pds"]);
-  expect(
-    selected("pdssecure", "staging.unset.ac", "/").map((r) => r.service),
-  ).toEqual(["pds"]);
+  expect(selected("pdssecure", "tester.staging.unset.ac", "/").map((r) => r.service)).toEqual(["pds"]);
+  expect(selected("pdssecure", "staging.unset.ac", "/").map((r) => r.service)).toEqual(["pds"]);
   for (const host of ["staging.unset.ac", "tester.staging.unset.name"])
     for (const path of [
       "/xrpc/com.atproto.admin.deleteAccount",
@@ -473,60 +336,38 @@ test("staging isolates the PDS listener from every web and chat router", async (
       "/xrpc/COM.ATPROTO.SERVER.CREATEINVITECODE",
     ])
       expect(selected("pdssecure", host, path)).toEqual([]);
-  expect(
-    selected(
-      "pdssecure",
-      "staging.unset.ac",
-      "/xrpc/com.atproto.server.createAccount",
-    ),
-  ).toHaveLength(1);
+  expect(selected("pdssecure", "staging.unset.ac", "/xrpc/com.atproto.server.createAccount")).toHaveLength(1);
   expect(selected("websecure", "tester.staging.unset.name", "/")).toEqual([]);
   expect(selected("websecure", "tester.staging.unset.ac", "/")).toEqual([]);
-  expect(
-    selected("pdssecure", "tester.staging.unset.name.attacker.example", "/"),
-  ).toEqual([]);
+  expect(selected("pdssecure", "tester.staging.unset.name.attacker.example", "/")).toEqual([]);
   expect(selected("websecure", "staging.unset.ac", "/")).toEqual([]);
   expect(selected("pdssecure", "staging.unset.sh", "/")).toEqual([]);
   expect(selected("pdssecure", "staging.unset.cc", "/")).toEqual([]);
-  expect(
-    selected("pdssecure", "staging.unset.cc", "/_matrix/client/v3/sync"),
-  ).toEqual([]);
+  expect(selected("pdssecure", "staging.unset.cc", "/_matrix/client/v3/sync")).toEqual([]);
 });
 
 // deploy/environments/staging/traefik/README.md, "Limit requests per client address".
 test("staging limits the sign-in pages per visitor address, keyed on the address Pangolin forwards", async () => {
-  const compose = (await parse(
-    "deploy/environments/staging/compose.coolify.yaml",
-  )) as {
+  const compose = (await parse("deploy/environments/staging/compose.coolify.yaml")) as {
     services: Record<string, { command?: string[] }>;
   };
   const command = compose.services.traefik?.command ?? [];
   expect(command.filter((arg) => arg.includes("forwardedheaders"))).toEqual([
     "--entrypoints.websecure.forwardedheaders.trustedips=172.21.0.0/16",
   ]);
-  const web = (await parse(
-    "deploy/environments/staging/traefik/web.yaml",
-  )) as Dynamic;
-  const routers = Object.entries(web.http?.routers ?? {}).map(
-    ([name, router]) => ({
-      name,
-      middlewares: router.middlewares,
-      priority: String(router.rule).length,
-      match: matcher(String(router.rule)),
-    }),
-  );
+  const web = (await parse("deploy/environments/staging/traefik/web.yaml")) as Dynamic;
+  const routers = Object.entries(web.http?.routers ?? {}).map(([name, router]) => ({
+    name,
+    middlewares: router.middlewares,
+    priority: String(router.rule).length,
+    match: matcher(String(router.rule)),
+  }));
   const chosen = (path: string) =>
     routers
-      .filter((r) =>
-        r.match({ host: "staging.unset.sh", method: "POST", path }),
-      )
+      .filter((r) => r.match({ host: "staging.unset.sh", method: "POST", path }))
       .sort((a, b) => b.priority - a.priority)[0]?.middlewares;
-  for (const path of ["/login", "/login/continue"])
-    expect(chosen(path)).toEqual(["login-per-address", "compress"]);
+  for (const path of ["/login", "/login/continue"]) expect(chosen(path)).toEqual(["login-per-address", "compress"]);
   for (const path of ["/", "/loginx", "/auth/callback", "/settings/security"])
     expect(chosen(path) ?? []).not.toContain("login-per-address");
-  expect(
-    web.http?.middlewares?.["login-per-address"]?.rateLimit?.sourceCriterion
-      ?.ipStrategy?.depth,
-  ).toBe(1);
+  expect(web.http?.middlewares?.["login-per-address"]?.rateLimit?.sourceCriterion?.ipStrategy?.depth).toBe(1);
 });
