@@ -140,6 +140,45 @@ describe("expand lint", () => {
   });
 });
 
+describe("contract lock rule", () => {
+  test("contract_lock_needs_a_reason", () => {
+    expect(contract("ALTER TABLE x ALTER COLUMN y TYPE bigint;")).toEqual([{ line: 2, rule: "lock_comment" }]);
+    expect(contract("ALTER TABLE x ALTER COLUMN y SET NOT NULL;")).toEqual([{ line: 2, rule: "lock_comment" }]);
+    expect(contract("ALTER TABLE x ADD CONSTRAINT x_y CHECK (y > 0);")).toEqual([{ line: 2, rule: "lock_comment" }]);
+    expect(contract("ALTER TABLE x\n  DROP CONSTRAINT c,\n  ADD CONSTRAINT c UNIQUE (y);")).toEqual([
+      { line: 4, rule: "lock_comment" },
+    ]);
+    expect(contract("UPDATE x SET y = 1;")).toEqual([{ line: 2, rule: "lock_comment" }]);
+  });
+
+  test("contract_lock_with_a_reason_passes", () => {
+    expect(contract("-- lock: x holds a few hundred rows\nALTER TABLE x ALTER COLUMN y TYPE bigint;")).toEqual([]);
+    expect(contract("-- lock: x is small\n-- More context.\nALTER TABLE x\n  ALTER COLUMN y SET NOT NULL;")).toEqual(
+      [],
+    );
+    expect(contract("-- lock:\nALTER TABLE x ALTER COLUMN y SET NOT NULL;")).toEqual([
+      { line: 3, rule: "lock_comment" },
+    ]);
+  });
+
+  test("contract_without_a_long_lock_passes", () => {
+    expect(contract("ALTER TABLE x ADD CONSTRAINT x_y CHECK (y > 0) NOT VALID;")).toEqual([]);
+    expect(contract("ALTER TABLE x VALIDATE CONSTRAINT x_y;")).toEqual([]);
+    expect(contract("UPDATE x SET y = 1 WHERE id = 2;")).toEqual([]);
+    expect(contract("GRANT SELECT, UPDATE ON x TO backend;")).toEqual([]);
+    expect(
+      contract("ALTER TABLE x ADD CONSTRAINT x_y FOREIGN KEY (y) REFERENCES z (id) ON UPDATE CASCADE NOT VALID;"),
+    ).toEqual([]);
+    expect(contract("CREATE TABLE x (y int);\nALTER TABLE x ALTER COLUMN y TYPE bigint;")).toEqual([]);
+  });
+
+  test("contract_lock_rule_can_be_off_for_applied_files", () => {
+    expect(lintMigration("-- phase: contract\nUPDATE x SET y = 1;", "contract", repo, { lockComments: false })).toEqual(
+      [],
+    );
+  });
+});
+
 describe("index comment rule", () => {
   test("index_needs_query_comment", () => {
     expect(contract("CREATE INDEX x_idx ON x (y);")).toEqual([{ line: 2, rule: "index_comment" }]);

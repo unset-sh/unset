@@ -3,6 +3,7 @@
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
+  import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import { resolve } from "$app/paths";
   import type { PageProps } from "./$types";
 
@@ -27,14 +28,35 @@
     messages: {
       title: "Set up messages",
       text: "Save your recovery key to finish setting up.",
-      action: "Finish setup",
+      action: "Save your recovery key",
       route: "/setup/messages",
     },
   } as const;
+  const PLACES = [
+    {
+      label: "Pictures",
+      hint: "Upload and crop the pictures your cards show",
+      icon: "carousel",
+      route: "/(app)/me/pictures",
+    },
+    { label: "Bookmarks", hint: "Pages and cards you saved for later", icon: "saved", route: "/(app)/me/bookmarks" },
+    {
+      label: "Communities",
+      hint: "Groups you belong to, or start one",
+      icon: "community",
+      route: "/(app)/communities",
+    },
+    {
+      label: "Notifications",
+      hint: "Friend requests and account alerts",
+      icon: "notifications",
+      route: "/(app)/notifications",
+    },
+  ] as const;
 </script>
 
 <svelte:head>
-  <title>Unset</title>
+  <title>Dashboard · Unset</title>
 </svelte:head>
 
 {#snippet reminder()}
@@ -94,6 +116,25 @@
         </Card.Footer>
       </Card.Root>
     </section>
+    <section aria-labelledby="your-things" class="flex flex-col gap-3">
+      <h2 id="your-things" class="text-lg font-medium">Your things</h2>
+      <ul class="m-0 grid list-none grid-cols-1 gap-2 p-0 sm:grid-cols-2">
+        {#each PLACES as place (place.label)}
+          <li>
+            <a
+              href={resolve(place.route)}
+              class="flex min-h-11 items-center gap-3 rounded-lg border bg-card px-3 py-2 text-foreground no-underline hover:bg-accent focus-visible:bg-accent"
+            >
+              <Icon name={place.icon} size={20} />
+              <span class="grid min-w-0">
+                <span class="font-medium">{place.label}</span>
+                <span class="text-sm text-muted-foreground">{place.hint}</span>
+              </span>
+            </a>
+          </li>
+        {/each}
+      </ul>
+    </section>
     <section aria-labelledby="find-new" class="flex flex-col gap-3">
       <h2 id="find-new" class="text-lg font-medium">Find something new</h2>
       <a class="self-start" href={resolve("/(app)/explore")}>Explore people →</a>
@@ -117,11 +158,11 @@
             <Card.Title
               ><h1 dir="auto" class="truncate">
                 {data.profile?.displayName ??
-                  (data.profile?.handle === undefined ? "Your page" : `@${data.profile.handle}`)}
+                  (data.profile?.handle === undefined ? "Your profile" : `@${data.profile.handle}`)}
               </h1></Card.Title
             >
             <Card.Description class="truncate">
-              {data.profile?.handle === undefined ? "Your page on Unset." : `@${data.profile.handle}`}
+              {data.profile?.handle === undefined ? "Your profile on Unset." : `@${data.profile.handle}`}
             </Card.Description>
           {:else}
             <Card.Title><h1>Early app preview</h1></Card.Title>
@@ -137,7 +178,7 @@
       {/if}
       <Card.Footer class="gap-2">
         {#if data.shell.signedIn}
-          <Button href={resolve("/(app)/settings/profile")}>Set up your page</Button>
+          <Button href={resolve("/(app)/settings/profile")}>Set up your profile</Button>
         {:else}
           <Button href={resolve("/login")}>Sign in</Button>
           <Button href={resolve("/")} variant="outline" data-sveltekit-reload>Back to welcome</Button>

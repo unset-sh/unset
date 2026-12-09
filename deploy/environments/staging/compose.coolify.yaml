@@ -1970,6 +1970,8 @@ services:
         target: /var/lib/traefik
         type: bind
   valkey:
+    cap_drop:
+      - ALL
     command:
       - valkey-server
       - /run/secrets/valkey_config
@@ -1997,11 +1999,19 @@ services:
     networks:
       data: null
     pids_limit: 64
+    read_only: true
     restart: unless-stopped
     secrets:
       - source: valkey_config
         target: /run/secrets/valkey_config
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    user: valkey
   valkey-queue:
+    cap_drop:
+      - ALL
     command:
       - valkey-server
       - /run/secrets/valkey_config
@@ -2033,10 +2043,16 @@ services:
     networks:
       data: null
     pids_limit: 64
+    read_only: true
     restart: unless-stopped
     secrets:
       - source: valkey_config
         target: /run/secrets/valkey_config
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    user: valkey
     volumes:
       - source: valkey-queue-data
         target: /data

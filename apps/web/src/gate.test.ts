@@ -269,12 +269,14 @@ describe("the app shell", () => {
   });
 
   test("search_still_answers_without_script", async () => {
-    // Without script the bar is a GET form that finds people on /explore, and the phone's button opens a panel.
+    // Without script the bar is a GET form that finds people on /explore, and the phone's button opens a panel with one.
     const answer = await call("/home");
     expect(answer.body).toMatch(/<form[^>]*method="GET"[^>]*action="[^"]*explore"[^>]*role="search"[\s\S]*?name="q"/);
     const buttons = answer.body.match(/<button[^>]*popovertarget="search-menu" popovertargetaction="toggle"/g) ?? [];
     expect(buttons.length).toBe(1);
-    expect(answer.body).toMatch(/<section id="search-menu" popover="auto"[^>]*>[\s\S]*?Search is coming soon/);
+    expect(answer.body).toMatch(
+      /<section id="search-menu" popover="auto"[^>]*>[\s\S]*?<form[^>]*method="GET"[^>]*action="[^"]*explore"[\s\S]*?name="q"/,
+    );
   });
 
   test("a_shell_page_wears_the_theme_cookie_and_is_never_stored", async () => {

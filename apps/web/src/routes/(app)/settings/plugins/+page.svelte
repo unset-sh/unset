@@ -110,7 +110,9 @@
             {/each}
           </Field.Set>
           <div class="flex flex-wrap gap-2">
-            <Button type="submit">{plugin.installation ? "Save permissions" : `Add ${plugin.title}`}</Button>
+            <Button type="submit" name="adding" value={plugin.installation ? "no" : "yes"}
+              >{plugin.installation ? "Save permissions" : `Add ${plugin.title}`}</Button
+            >
             {#if plugin.installation}
               <Button type="submit" variant="destructive" formaction="?/remove">Remove {plugin.title}</Button>
             {/if}
