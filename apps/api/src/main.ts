@@ -26,6 +26,9 @@ import { createAccountReports } from "./adapters/atproto/pds/report.ts";
 import { createGroupFounding } from "./adapters/atproto/group-host/provision.ts";
 import { createGroupDirectory } from "./adapters/atproto/group-host/directory.ts";
 import { createGroupMembership } from "./adapters/atproto/group-host/membership.ts";
+import { createCommunityTabs } from "./adapters/atproto/group-host/tabs.ts";
+import { createActAsGroup } from "./adapters/atproto/group-host/as-group.ts";
+import { createTabStore } from "./adapters/atproto/group-host/tab-store.ts";
 import { createGroupGrantRevocation } from "./adapters/atproto/group-host/revoke.ts";
 import { createGroupGrantStores } from "./adapters/postgres/group-grants.ts";
 import { createSpaceReader } from "./adapters/atproto/space-reader.ts";
@@ -233,6 +236,32 @@ const communityMembership =
         pdsCall,
         fetch: libraryFetch(guard),
       });
+const communityTabs =
+  config.GROUP_HOST_URL === undefined || groupHostDid === undefined || serviceIdentity === undefined
+    ? undefined
+    : createCommunityTabs({
+        url: new URL(config.GROUP_HOST_URL),
+        did: groupHostDid,
+        identity: serviceIdentity,
+        pdsCall,
+        fetch: libraryFetch(guard),
+      });
+const communityTabStore =
+  config.GROUP_HOST_URL === undefined || groupHostDid === undefined
+    ? undefined
+    : createTabStore({
+        url: new URL(config.GROUP_HOST_URL),
+        did: groupHostDid,
+        pdsCall,
+        fetch: libraryFetch(guard),
+        asGroup: createActAsGroup({
+          url: new URL(config.GROUP_HOST_URL),
+          did: groupHostDid,
+          client,
+          pdsCall,
+          fetch: libraryFetch(guard),
+        }),
+      });
 const grant = createGrant({
   client,
   dropTokenSet: (did) => sessionStore.del(did),
@@ -241,6 +270,7 @@ const grant = createGrant({
     const parsed = parseHandle(handle);
     return parsed === null ? { status: "not_found" } : resolveHandle(network, parsed);
   },
+  signUpServer: config.SIGN_UP_SERVER,
   log,
 });
 // Every decision on who may do what goes to OpenFGA, and sign-in records what it decides from.
@@ -964,6 +994,8 @@ serve(
     found: foundCommunity,
     communities: communityDirectory,
     membership: communityMembership,
+    tabs: communityTabs,
+    tabStore: communityTabStore,
     official: (did: Did) => config.OFFICIAL_ACCOUNTS.includes(did),
     officialAccounts: config.OFFICIAL_ACCOUNTS,
     chat,

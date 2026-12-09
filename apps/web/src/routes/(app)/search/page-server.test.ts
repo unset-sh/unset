@@ -154,7 +154,6 @@ describe("search page load", () => {
     expect(found?.results?.[0]?.thumbnailPath).toBe(thumbnailPicture);
     expect(found?.results?.[0]?.previewPath).toBe("/search/media?" + new URLSearchParams({ path: nativePath }));
     expect(found?.results?.[0]).not.toHaveProperty("thumbnailPicture");
-    expect(found?.results?.[0]).not.toHaveProperty("previewRemote");
   });
   test("canonicalizes omitted options before search and preserves explicit zero", async () => {
     await expect(load(event("q=garden&safeSearch=0"))).rejects.toMatchObject({
@@ -272,17 +271,17 @@ describe("search page load", () => {
     });
     expect(searchWeb.mock.calls[0]?.[3]).toBe("!wikipedia :fr Paris");
   });
-  test("loads pictures from their sites only as the member chose, and only when the proxy cannot", async () => {
+  test("never_loads_a_picture_from_its_own_site_whatever_the_member_chose", async () => {
     searchCapabilities.mockResolvedValue({ ok: true, ...filterCaps, categories: ["images"], media: false });
     searchWeb.mockResolvedValue({
       ok: true,
       results: [
-        { ...result, thumbnailUrl: "https://media.example/thumb.png" },
-        { ...result, imageUrl: "http://plain.example/a.png" },
+        { ...result, thumbnailUrl: "https://media.example/thumb.png", imageUrl: "https://media.example/photo.png" },
       ],
       partial: false,
     });
-    const pictures = (choice: string) =>
+    const query = "q=garden&category=images&page=2&language=default&freshness=anytime&safeSearch=1";
+    for (const choice of ["never", "click", "always"]) {
       searchPreferences.mockResolvedValue({
         ok: true,
         preferences: {
@@ -295,35 +294,12 @@ describe("search page load", () => {
           externalContent: choice,
         },
       });
-    const query = "q=garden&category=images&page=2&language=default&freshness=anytime&safeSearch=1";
-    const cases = [
-      ["never", query + "&pictures=show", false],
-      ["click", query, false],
-      ["click", query + "&pictures=show", true],
-      ["always", query, true],
-    ] as const;
-    for (const [choice, address, shown] of cases) {
-      pictures(choice);
-      const page = event(address);
-      const found = await load(page);
-      expect(found).toMatchObject({ pictures: { choice, shown } });
-      expect(page.locals.remotePictures).toBe(choice !== "never");
-      const [first, plain] = found?.results ?? [];
-      if (shown) {
-        expect(first).toMatchObject({
-          thumbnailRemote: "https://media.example/thumb.png",
-          previewRemote: "https://media.example/photo.png",
-        });
-        expect(plain).not.toHaveProperty("previewRemote");
-      } else {
-        expect(first).not.toHaveProperty("thumbnailRemote");
-        expect(first).not.toHaveProperty("previewRemote");
-      }
+      const page = event(query + "&pictures=show");
+      const [first] = (await load(page))?.results ?? [];
+      expect(first).not.toHaveProperty("thumbnailPath");
+      expect(first).not.toHaveProperty("previewPath");
+      expect(JSON.stringify(first)).not.toMatch(/Remote/);
+      expect(page.locals).not.toHaveProperty("remotePictures");
     }
-    searchCapabilities.mockResolvedValue({ ok: true, ...filterCaps, categories: ["images"], media: true });
-    pictures("always");
-    const proxied = (await load(event()))?.results?.[0];
-    expect(proxied).toHaveProperty("thumbnailPath");
-    expect(proxied).not.toHaveProperty("previewRemote");
   });
 });

@@ -23,8 +23,6 @@ import {
   CardVisibilityAnswer,
   CardVisibilityBody,
   CardVisibilityParams,
-  DocumentEditBody,
-  OwnedDocumentsBody,
   PageBody,
   PageEditBody,
   PageRefused,
@@ -35,10 +33,10 @@ import {
   PictureParams,
   PicturesBody,
   ReadFailed,
-  SavedDocumentsBody,
   WriteConflict,
   WriteFailed,
 } from "./model.ts";
+import { DocumentEditBody, OwnedDocumentsBody, SavedDocumentsBody } from "../../server/document-schema.ts";
 import type { PagesPort } from "./contracts.ts";
 
 export type PageDeps = {

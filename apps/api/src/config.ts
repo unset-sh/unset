@@ -218,6 +218,11 @@ export const backendConfig = defineEntrypointConfig("backend", {
    * its host. It needs SERVICE_SIGNING_KEY, which signs the admissions it takes from unset. Unset, no one founds a
    * community through unset.
    */
+  /**
+   * The PDS where "Create an account" sends a new member (prompt=create, which its OAuth metadata must list in
+   * prompt_values_supported). Unset leaves sign-up closed without it.
+   */
+  SIGN_UP_SERVER: optionalUrl({ protocols: ["https:"] }),
   GROUP_HOST_URL: withRule(
     optionalUrl({ protocols: ["https:"] }),
     (config) => config.GROUP_HOST_URL === undefined || config.SERVICE_SIGNING_KEY !== undefined,
@@ -329,4 +334,32 @@ export const pictureProxyConfig = defineEntrypointConfig("picture-proxy", {
   /** Source pictures fetched at once; past it a request answers 503 at once. */
   PICTURE_PROXY_MAX_IN_FLIGHT: int({ min: 1, max: 64, default: 8 }),
   PROBE_PORT: int({ min: 1024, max: 65535, default: 8081 }),
+});
+
+/**
+ * The plugin worker (src/plugin-worker.ts), run from this image as its own service. It holds only what it uses: the
+ * backend database role for installations, OpenFGA for grants, the queue Valkey, the runner and the package store's
+ * read-only key. No session, seal, OAuth, chat, mail or picture key: a compromised worker leaks none of them.
+ */
+export const pluginWorkerConfig = defineEntrypointConfig("plugin-worker", {
+  ...postgresFields,
+  ...poolFields,
+  ...openFgaFields,
+  INTERNAL_HOSTS: withRule(list(str({ pattern: HOSTNAME }), { default: [] }), internalHostsHold),
+  /** The queue Valkey (VALKEY_QUEUE_URL in the API's configuration), with its password and CA. */
+  VALKEY_URL: url({ protocols: ["redis:", "rediss:"] }),
+  VALKEY_PASSWORD: withRule(
+    optionalSecretFile({ minBytes: 32 }),
+    (config) => config.UNSET_ENV === "dev" || config.UNSET_ENV === "test" || config.VALKEY_PASSWORD !== undefined,
+  ),
+  VALKEY_TLS_CA: withRule(
+    optionalSecretFile({ minBytes: 64 }),
+    (config) => config.VALKEY_TLS_CA === undefined || String(config.VALKEY_URL).startsWith("rediss:"),
+  ),
+  VALKEY_TIMEOUT_MS: int({ min: 10, max: 5_000, default: 1_000 }),
+  PLUGIN_RUNNER_URL: url({ protocols: ["http:"] }),
+  PLUGIN_STORE_URL: url({ protocols: ["http:", "https:"] }),
+  PLUGIN_STORE_ACCESS_KEY: secretFile({ minBytes: 3 }),
+  PLUGIN_STORE_SECRET_KEY: secretFile({ minBytes: 8 }),
+  PLUGIN_PACKAGES: list(str({ pattern: /^[0-9a-f]{64}$/ }), { default: [] }),
 });

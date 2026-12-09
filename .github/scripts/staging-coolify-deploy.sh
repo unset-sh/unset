@@ -11,6 +11,13 @@ api_call() { # <method> <path> [json body] -> body in $out, status in $code
 }
 fail() { echo "::error::$1 (HTTP $code): $(jq -r '.message // empty' <<<"$out")"; exit 1; }
 
+# The web image's SvelteKit build version (build/client/_app/version.json, a build-time stamp the site already serves
+# for its update check), read from the image before deploying: after the deploy, staging must serve this very build.
+container="$(docker create --pull always "ghcr.io/unset-sh/staging/web@sha256:$WEB")"
+expected="$(docker cp "$container:/app/build/client/_app/version.json" - | tar -xO | jq -r '.version // empty')"
+docker rm "$container" > /dev/null
+[ -n "$expected" ] || { echo "::error::The web image at $WEB has no _app/version.json."; exit 1; }
+
 body="$(jq -n --arg c "$SHA" '{git_commit_sha:$c}')"
 api_call PATCH "/applications/$APP_UUID" "$body"
 [ "${code:0:1}" = 2 ] || fail "Coolify refused the source commit update"
@@ -38,7 +45,18 @@ for _ in $(seq 1 240); do # up to 40 minutes
   sleep 10
 done
 [ "${status:-}" = finished ] || { echo "::error::Timed out waiting for Coolify deployment $id."; exit 1; }
-# Coolify's "finished" does not mean the services are healthy; the site must answer with this commit.
-live="$(curl -fsS --retry 6 --retry-delay 10 --retry-all-errors https://staging.unset.sh/health | jq -r '.commit // empty')" || live=""
-[ "$live" = "$SHA" ] || { echo "::error::Deployment $id finished but staging serves '${live:-no answer}', not $SHA."; exit 1; }
-echo "Deployment finished; staging serves $SHA." >> "$GITHUB_STEP_SUMMARY"
+# Coolify's "finished" does not mean the services are healthy: staging must answer /health and serve the web build
+# just deployed. Public /health names no commit (apps/web src/lib/server/http/health.ts), so the build version stands in.
+live="" healthy=""
+for _ in $(seq 1 18); do # up to 3 minutes
+  healthy="$(curl -fsS -m 10 https://staging.unset.sh/health | jq -r '.status // empty')" || healthy=""
+  live="$(curl -fsS -m 10 https://staging.unset.sh/_app/version.json | jq -r '.version // empty')" || live=""
+  [ "$healthy" = ok ] && [ "$live" = "$expected" ] && break
+  sleep 10
+done
+[ "$healthy" = ok ] || { echo "::error::Deployment $id finished but staging /health answers '${healthy:-nothing}', not ok."; exit 1; }
+[ "$live" = "$expected" ] || {
+  echo "::error::Deployment $id finished but staging serves web build '${live:-none}', not $expected (image $WEB)."
+  exit 1
+}
+echo "Deployment finished; staging serves $SHA (web build $expected)." >> "$GITHUB_STEP_SUMMARY"

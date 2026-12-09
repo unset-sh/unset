@@ -28,6 +28,7 @@ import { isDpopNonceHandshake } from "../pds/pds-errors.ts";
 import type { Fetch } from "../../egress/index.ts";
 import type { Logger } from "../../../shared/log/index.ts";
 import { boundAtprotoFetch } from "../bounded-fetch.ts";
+import { clientAuth, hostAgent } from "./host-agent.ts";
 import type { ServiceIdentity } from "../service-identity.ts";
 
 const REDEEM = "org.atgrp.internal.redeemAdmission";
@@ -128,10 +129,7 @@ const LABEL = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 export function createGroupFounding(options: GroupFoundingOptions) {
   const { client, identity, log } = options;
   const hostFetch = boundAtprotoFetch(options.fetch);
-  const keyset = client.keyset;
-  const kid = keyset && [...keyset.list({ usage: "sign", alg: "ES256" })].find((key) => key.kid)?.kid;
-  if (keyset === undefined || kid === undefined) throw new Error("founding needs unset's ES256 client signing key");
-  const authMethod = { method: "private_key_jwt", kid } as const;
+  const { authMethod } = clientAuth(client);
   let handleDomain: Promise<string> | undefined;
 
   /** The host's one handle domain (com.atproto.server.describeServer availableUserDomains, such as `.c.unset.name`). */
@@ -199,21 +197,9 @@ export function createGroupFounding(options: GroupFoundingOptions) {
   };
 
   const provision = async (bearer: string, input: Record<string, unknown>) => {
-    const metadata = await client.oauthResolver.getAuthorizationServerMetadata(options.url.origin);
-    const dpopKey = await client.runtime.generateKey(metadata.dpop_signing_alg_values_supported ?? ["ES256"]);
-    const agent = new GroupProvisioning(
-      authMethod,
-      dpopKey,
-      metadata,
-      client.clientMetadata,
-      client.serverFactory.dpopNonceCache,
-      client.oauthResolver,
-      client.runtime,
-      keyset,
-      Object.assign(hostFetch, { preconnect: () => undefined }),
-    );
+    const agent = await hostAgent(GroupProvisioning, client, options.url, hostFetch);
     const answer = await agent.provision(bearer, input);
-    return answer instanceof Response ? answer : { dpopKey, authMethod, tokenSet: answer };
+    return answer instanceof Response ? answer : { dpopKey: agent.dpopKey, authMethod, tokenSet: answer };
   };
 
   const provisionFor = async (

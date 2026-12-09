@@ -46,7 +46,7 @@ const NOT_CLAIMED = "does not include the handle";
 /** The library's prefix for every failure of the identity step (@atproto/oauth-resolver dist/oauth-resolver.js). */
 const IDENTITY_STEP = "Failed to resolve identity";
 
-/** `input` is a handle; the library also takes a DID or a server's URL, which the sign-in route never sends. */
+/** `input` is a handle, or the sign-up server's URL for a new account; the library also takes a DID. */
 export async function authorize(
   client: Pick<Client, "authorize">,
   input: string,

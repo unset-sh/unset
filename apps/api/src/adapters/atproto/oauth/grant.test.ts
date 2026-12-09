@@ -121,6 +121,45 @@ describe("grant", () => {
     expect(grant.start("alice.example.com", "web", AbortSignal.timeout(1000))).rejects.toThrow(RangeError);
   });
 
+  test("create_asks_the_sign_up_server_with_prompt_create_and_seals_no_did", async () => {
+    const seen: unknown[] = [];
+    const fake = {
+      authorize: async (input: string, options: { state?: string; prompt?: string }) => {
+        seen.push(input, options.prompt, options.state);
+        return new URL("https://pds.example/authorize?request_uri=urn%3Aexample");
+      },
+    } as unknown as GrantOptions["client"];
+    const open = createGrant({ client: fake, ...deps, signUpServer: "https://pds.example" });
+    expect((await open.create(NONCE, AbortSignal.timeout(1000))).ok).toBe(true);
+    expect(seen).toEqual(["https://pds.example", "create", JSON.stringify({ v: 1, nonce: NONCE, did: null })]);
+    expect(open.create("web", AbortSignal.timeout(1000))).rejects.toThrow(RangeError);
+  });
+
+  test("create_is_closed_without_a_sign_up_server_and_asks_nobody", async () => {
+    let asked = 0;
+    const fake = {
+      authorize: async () => {
+        asked += 1;
+        return new URL("https://pds.example/authorize?request_uri=urn%3Aexample");
+      },
+    } as unknown as GrantOptions["client"];
+    const grant = createGrant({ client: fake, ...deps });
+    expect(await grant.create(NONCE, AbortSignal.timeout(1000))).toEqual({ ok: false, reason: "sign_up_closed" });
+    expect(asked).toBe(0);
+  });
+
+  test("finish_takes_the_new_account_for_a_sign_up_but_only_from_its_browser", async () => {
+    const signUp = JSON.stringify({ v: 1, nonce: NONCE, did: null });
+    const { fake } = client(signUp, SCOPE);
+    const grant = createGrant({ client: fake, ...deps });
+    expect(await grant.finish(new URLSearchParams("code=c"), NONCE)).toEqual({ ok: true, did: DID });
+    expect(await grant.finish(new URLSearchParams("code=c"), OTHER_NONCE)).toEqual({
+      ok: false,
+      reason: "state_mismatch",
+      stray: DID,
+    });
+  });
+
   test("start_refuses_a_handle_that_names_no_account_before_asking_a_server", async () => {
     let asked = 0;
     const fake = {

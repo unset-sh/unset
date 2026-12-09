@@ -10,7 +10,7 @@ const SDK_HOMES = [
   // type with the script that declares it. A new file in src/server/ that needs Elysia is a new name here, reviewed with it.
   {
     sdk: "elysia",
-    home: "^(src/server/(internal-api|serve|problem|schema|card-schema|openapi|authz(\\.test)?)\\.ts$|src/modules/[^/]+/(index|model)\\.ts$|scripts/app-type\\.ts$)",
+    home: "^(src/server/(internal-api|serve|problem|schema|card-schema|document-schema|openapi|authz(\\.test)?)\\.ts$|src/modules/[^/]+/(index|model)\\.ts$|scripts/app-type\\.ts$)",
   },
   // Elysia's OpenAPI plugin serves documentation; Eden calls the published type in its test.
   { sdk: "@elysia/[^/]+", home: "^(src/server/openapi\\.ts$|scripts/app-types\\.test\\.ts$)" },

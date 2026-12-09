@@ -5,12 +5,17 @@ import { actions, load } from "./+page.server.ts";
 type Action = NonNullable<(typeof actions)[string]>;
 const join = actions.join as Action;
 const leave = actions.leave as Action;
+const addCard = actions.addCard as Action;
+const removeCard = actions.removeCard as Action;
 
 const accounts = vi.hoisted(() => ({
   community: vi.fn(),
   communityStanding: vi.fn(),
   communityMembers: vi.fn(),
   leaveCommunity: vi.fn(),
+  communityTab: vi.fn(),
+  communityTabCards: vi.fn(),
+  saveCommunityTab: vi.fn(),
 }));
 vi.mock("#lib/server/compose.ts", () => ({ services: () => ({ accounts }) }));
 vi.mock("$app/paths", () => ({
@@ -23,16 +28,17 @@ const GROUP = {
   handle: "riders.c.unset.test",
 };
 const MEMBER = { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", token: "t" };
-const event = (actor: string, member?: typeof MEMBER) =>
+const event = (actor: string, member?: typeof MEMBER, search = "") =>
   ({
     params: { actor },
-    url: new URL(`https://unset.test/communities/${actor}`),
+    url: new URL(`https://unset.test/communities/${actor}${search}`),
     locals: { deadline: AbortSignal.timeout(5000), member },
     setHeaders: () => undefined,
     cookies: { delete: () => undefined, set: () => undefined },
   }) as never;
-const visit = (actor: string, member?: typeof MEMBER) =>
-  Promise.resolve(load(event(actor, member))).catch((cause: unknown) => cause);
+const visit = (actor: string, member?: typeof MEMBER, search = "") =>
+  Promise.resolve(load(event(actor, member, search))).catch((cause: unknown) => cause);
+const WELCOME = { kind: "text", text: "Welcome." };
 
 beforeEach(() => {
   for (const mock of Object.values(accounts)) mock.mockReset();
@@ -40,16 +46,44 @@ beforeEach(() => {
     ok: true,
     community: { ...GROUP, about: { displayName: "Riders" } },
   });
+  accounts.communityTab.mockResolvedValue({ ok: true, cards: [WELCOME] });
 });
 
-test("a visitor sees the community at its handle and nothing of standing", async () => {
+test("a visitor sees the community at its handle, its Public tab and nothing of standing", async () => {
   expect(await visit("riders.c.unset.test")).toEqual({
     community: { ...GROUP, about: { displayName: "Riders" } },
+    self: null,
+    tab: "public",
+    cards: [WELCOME],
+    tabProblem: null,
     standing: null,
     members: null,
+    editing: null,
+    editProblem: null,
     problem: null,
   });
   expect(accounts.communityStanding).not.toHaveBeenCalled();
+  expect(accounts.communityTab).toHaveBeenCalledWith(GROUP.did, { tab: "public" }, expect.anything());
+});
+
+test("the Members tab is read as a member, and not read at all for anyone else", async () => {
+  accounts.communityStanding.mockResolvedValue({ ok: true, standing: { status: "member", admits: false } });
+  accounts.communityMembers.mockResolvedValue({ ok: true, members: [] });
+  expect(await visit("riders.c.unset.test", MEMBER, "?tab=members")).toMatchObject({
+    tab: "members",
+    cards: [WELCOME],
+  });
+  expect(accounts.communityTab).toHaveBeenCalledWith(GROUP.did, { tab: "members", token: "t" }, expect.anything());
+  accounts.communityTab.mockClear();
+  accounts.communityStanding.mockResolvedValue({ ok: true, standing: { status: "none", admits: false } });
+  expect(await visit("riders.c.unset.test", MEMBER, "?tab=members")).toMatchObject({ tab: "members", cards: null });
+  expect(await visit("riders.c.unset.test", undefined, "?tab=members")).toMatchObject({ cards: null });
+  expect(accounts.communityTab).not.toHaveBeenCalled();
+});
+
+test("a tab the host can't read shows a problem, not an error page", async () => {
+  accounts.communityTab.mockResolvedValue({ ok: false, code: "community.unreachable" });
+  expect(await visit("riders.c.unset.test")).toMatchObject({ cards: [], tabProblem: expect.any(String) });
 });
 
 test("a member in it sees where they stand and who else is in it", async () => {
@@ -133,4 +167,64 @@ test("no such community is a 404, and a host that can't answer a 503", async () 
   const down = await visit("riders.c.unset.test");
   expect(isHttpError(down) && down.status).toBe(503);
   expect(isRedirect(down)).toBe(false);
+});
+
+const posted = (fields: Record<string, string>) =>
+  ({
+    params: { actor: "riders.c.unset.test" },
+    url: new URL("https://unset.test/communities/riders.c.unset.test?edit"),
+    locals: { deadline: AbortSignal.timeout(5000), member: MEMBER },
+    cookies: { delete: () => undefined, set: () => undefined },
+    request: new Request("https://unset.test/", { method: "POST", body: new URLSearchParams(fields) }),
+  }) as never;
+const SAVED = { saved: [], deleted: [], conflicts: [], refused: [], unsaved: [] };
+
+test("a member editing a tab reads its cards with their keys", async () => {
+  accounts.communityStanding.mockResolvedValue({ ok: true, standing: { status: "member", admits: true } });
+  accounts.communityMembers.mockResolvedValue({ ok: true, members: [] });
+  const owned = [{ kind: "text", text: "Welcome.", rkey: "3jzfcijpj2z2a", cid: "bafy" }];
+  accounts.communityTabCards.mockResolvedValue({ ok: true, cards: owned });
+  expect(await visit("riders.c.unset.test", MEMBER, "?tab=members&edit")).toMatchObject({ editing: owned });
+  expect(accounts.communityTabCards).toHaveBeenCalledWith("t", GROUP.did, "members", expect.anything());
+  accounts.communityTabCards.mockResolvedValue({ ok: false, code: "community.not_an_editor" });
+  expect(await visit("riders.c.unset.test", MEMBER, "?edit")).toMatchObject({
+    editing: null,
+    editProblem: expect.stringContaining("admins"),
+  });
+});
+
+test("an admin adds a text card and removes one, as the API's save", async () => {
+  accounts.saveCommunityTab.mockResolvedValue({
+    ok: true,
+    save: { ...SAVED, saved: [{ rkey: "r", cid: "c", index: 0 }] },
+  });
+  expect(await addCard(posted({ tab: "members", text: " Hello " }))).toEqual({ edited: "add" });
+  expect(accounts.saveCommunityTab).toHaveBeenCalledWith(
+    "t",
+    "riders.c.unset.test",
+    "members",
+    [{ rkey: "", cid: "", text: "Hello" }],
+    expect.anything(),
+  );
+  accounts.saveCommunityTab.mockResolvedValue({ ok: true, save: { ...SAVED, deleted: [{ rkey: "r", index: 0 }] } });
+  expect(await removeCard(posted({ tab: "public", rkey: "r", cid: "c" }))).toEqual({ edited: "remove" });
+  expect(accounts.saveCommunityTab).toHaveBeenLastCalledWith(
+    "t",
+    "riders.c.unset.test",
+    "public",
+    [{ rkey: "r", cid: "c", delete: true }],
+    expect.anything(),
+  );
+});
+
+test("an empty card is refused here, and a stranger's save is refused by the API", async () => {
+  expect(await addCard(posted({ tab: "public", text: "  " }))).toMatchObject({ status: 400 });
+  expect(accounts.saveCommunityTab).not.toHaveBeenCalled();
+  accounts.saveCommunityTab.mockResolvedValue({ ok: false, code: "community.not_an_editor" });
+  expect(await addCard(posted({ tab: "public", text: "Hi" }))).toMatchObject({
+    status: 403,
+    data: { editing: true, error: expect.stringContaining("admins") },
+  });
+  accounts.saveCommunityTab.mockResolvedValue({ ok: true, save: { ...SAVED, conflicts: [{ rkey: "r", index: 0 }] } });
+  expect(await removeCard(posted({ tab: "public", rkey: "r", cid: "c" }))).toMatchObject({ status: 409 });
 });
