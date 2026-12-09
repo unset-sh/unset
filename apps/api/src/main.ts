@@ -831,6 +831,8 @@ const plugins =
         runner: createPluginRunner({ url: config.PLUGIN_RUNNER_URL, timeoutMs: PLUGIN_RUN_TIMEOUT_MS }),
         authorizer,
         ...(pluginData === undefined ? {} : { data: pluginData }),
+        // Read, merge and write of one member's values hold this lock, so API replicas never lose each other's writes.
+        serialize: (key, work) => withAdvisoryLock({ pool: lockPool, log }, LockNamespace.pluginData, key, work),
         // With Valkey, run tokens are shared with the plugin worker, whose runs call this API's broker.
         ...(valkey === undefined
           ? {}

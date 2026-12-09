@@ -48,6 +48,8 @@
       .filter(Boolean)
       .join(", ") || "not used";
 
+  const PAGE_SIZE = 60;
+  const MAX_SHOWN = 6000;
   const here = resolve("/(app)/me/pictures");
   // A delete asking first answers the picture it asks about: the post's own address has no `open`, so the picture
   // stays open from the answer, with or without the page's script.
@@ -56,6 +58,13 @@
   const selected = $derived(data.pictures?.find((picture) => picture.file === open));
   const confirming = $derived(selected !== undefined && asking === selected.file);
   const error = $derived(form !== null && "error" in form ? form.error : data.error);
+  /** How many picture tiles are drawn; "Show more" asks for the next page (?shown=), which works with no script. */
+  const limit = $derived(
+    Math.min(Math.max(Number(page.url.searchParams.get("shown")) || PAGE_SIZE, PAGE_SIZE), MAX_SHOWN),
+  );
+  const moreHref = $derived(
+    `${here}?shown=${limit + PAGE_SIZE}${page.url.searchParams.has("open") && open !== null ? `&open=${encodeURIComponent(open)}` : ""}`,
+  );
   const panelOpen = $derived(selected !== undefined || open === "avatar");
 
   const avatarSrc = $derived(
@@ -150,6 +159,12 @@
       <p class="text-sm text-muted-foreground" role="status">
         {addFailure ?? (form !== null && "added" in form ? "Added to your pictures, privately." : "")}
       </p>
+      <noscript>
+        <p class="text-sm text-muted-foreground">
+          Adding a picture needs JavaScript turned on, because each picture is cleaned of its location and camera
+          details in your browser before it is sent. You can still look at, download and delete your pictures.
+        </p>
+      </noscript>
     </div>
   </header>
 
@@ -301,7 +316,7 @@
             </a>
           </li>
         {/if}
-        {#each data.pictures ?? [] as picture (picture.file)}
+        {#each (data.pictures ?? []).slice(0, limit) as picture (picture.file)}
           <li>
             <a
               href="{here}?open={picture.file}"
@@ -327,10 +342,16 @@
           </li>
         {/each}
       </ul>
+      {#if (data.pictures?.length ?? 0) > limit}
+        <p class="mt-4 flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
+          Showing {limit} of {data.pictures?.length}.
+          <Button href={moreHref} variant="outline" size="sm">Show more</Button>
+        </p>
+      {/if}
       {#if data.pictures !== null && data.pictures.length === 0}
         <Empty.Root class="mt-4">
           <Empty.Header>
-            <Empty.Title>No pictures yet</Empty.Title>
+            <Empty.Title>No other pictures yet</Empty.Title>
             <Empty.Description>Add a picture here, or to one of your cards, and it shows up here.</Empty.Description>
           </Empty.Header>
         </Empty.Root>
