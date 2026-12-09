@@ -41,6 +41,8 @@ const COOKIES = {
   quiet: { name: "__Host-quiet", sameSite: "lax", maxAge: 31_536_000, shape: /^passkey$/ },
   /** Home's "Get started" card, hidden in this browser for a year by its "Hide this". */
   started: { name: "__Host-started", sameSite: "lax", maxAge: 31_536_000, shape: /^hidden$/ },
+  /** Home's "Take a break": when it ends (#lib/focus/break.ts). Eight days, past the longest break. */
+  break: { name: "__Host-break", sameSite: "lax", maxAge: 691_200, shape: /^\d{13}$/ },
   /** The passkey registration this browser started: backend's signed `ceremony`. Strict; five minutes, the plugin's own limit. */
   passkey: { name: "__Host-passkey", sameSite: "strict", maxAge: 300, shape: /^[A-Za-z0-9._~%+/=-]{1,512}$/ },
   /** The chat hop's one-time value (GET /chat/sign-in), so the callback returns there. Lax; ten minutes. */
