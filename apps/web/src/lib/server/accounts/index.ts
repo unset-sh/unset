@@ -499,6 +499,21 @@ export type Accounts = {
     actor: string,
     deadline: AbortSignal,
   ): Promise<{ ok: true; members: readonly CommunityMember[] } | Refusal>;
+  /** A community tab's cards with the keys a save names them by, for a member who may edit the tab as the group. */
+  communityTabCards(
+    token: string,
+    actor: string,
+    tab: "public" | "members",
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; cards: readonly OwnedCard[] } | Refusal>;
+  /** Saves a community tab as `saveDocuments` saves the member's own page, written as the group. */
+  saveCommunityTab(
+    token: string,
+    actor: string,
+    tab: "public" | "members",
+    documents: readonly DocumentDraft[],
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; save: DocumentSave } | Refusal>;
   /** The cards on a community's Public tab, for anyone; or on its Members tab, read as the member `token` names. */
   communityTab(
     actor: string,
