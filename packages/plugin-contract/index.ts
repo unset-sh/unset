@@ -8,6 +8,8 @@ export {
   type Input,
   isEvent,
   isOperation,
+  LIMITS,
+  OPERATION_NAMES,
   type OperationName,
   type OperationTypes,
   type Output,
