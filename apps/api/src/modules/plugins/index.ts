@@ -2,8 +2,8 @@
 // running it. Each route acts on the caller's own installations; installing more access also needs a fresh confirmation.
 import { Elysia, t } from "elysia";
 import type { Authorizer } from "../../domains/authz/index.ts";
-import { consentOf } from "@unset-sh/plugin-contract";
-import { isServed, type Plugins } from "../../domains/plugins/index.ts";
+import { consentOf, isOperation } from "@unset-sh/plugin-contract";
+import type { Plugins } from "../../domains/plugins/index.ts";
 import { authz } from "../../server/authz.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
 import type { PasskeysPort } from "../passkey/contracts.ts";
@@ -38,7 +38,13 @@ export function pluginRoutes({ sessions, authorizer, passkeys, plugins }: Plugin
       "/me/plugins",
       {
         authz: manage,
-        response: { 200: PluginList, 401: Refused[401], 403: Refused[403], 503: Refused[503], ...ALWAYS },
+        response: {
+          200: PluginList,
+          401: Refused[401],
+          403: Refused[403],
+          503: Refused[503],
+          ...ALWAYS,
+        },
         detail: {
           summary: "The plugins Core offers and the caller's installations",
           description: "Each plugin with the operations it asks for, and what the caller installed and granted.",
@@ -52,11 +58,19 @@ export function pluginRoutes({ sessions, authorizer, passkeys, plugins }: Plugin
           title: manifest.title,
           description: manifest.description,
           author: manifest.author,
-          operations: manifest.operations.map((id) => ({ id, consent: consentOf(id) })),
+          operations: manifest.operations.map((id) => ({
+            id,
+            consent: consentOf(id),
+          })),
           ui,
           ...(installation === null
             ? {}
-            : { installation: { enabled: installation.enabled, operations: [...installation.operations] } }),
+            : {
+                installation: {
+                  enabled: installation.enabled,
+                  operations: [...installation.operations],
+                },
+              }),
         })),
       }),
     )
@@ -88,7 +102,7 @@ export function pluginRoutes({ sessions, authorizer, passkeys, plugins }: Plugin
       },
       async ({ request, session, params, body, status }) => {
         if (plugins === undefined) return status(404, problem(404, "not_found"));
-        if (!body.operations.every(isServed)) return status(400, problem(400, "not_requested"));
+        if (!body.operations.every(isOperation)) return status(400, problem(400, "not_requested"));
         const held = (await plugins.list(session.did)).find(
           ({ manifest }) => manifest.name === params.name,
         )?.installation;
@@ -110,7 +124,13 @@ export function pluginRoutes({ sessions, authorizer, passkeys, plugins }: Plugin
       {
         authz: manage,
         params: PluginParams,
-        response: { 204: t.Undefined(), 401: Refused[401], 403: Refused[403], 503: RemoveUnavailable, ...ALWAYS },
+        response: {
+          204: t.Undefined(),
+          401: Refused[401],
+          403: Refused[403],
+          503: RemoveUnavailable,
+          ...ALWAYS,
+        },
         detail: {
           summary: "Remove a plugin",
           description:
@@ -131,7 +151,13 @@ export function pluginRoutes({ sessions, authorizer, passkeys, plugins }: Plugin
       {
         caller: true,
         params: PluginParams,
-        response: { 200: UiBody, 401: Refused[401], 403: Refused[403], 404: Refused[404], ...ALWAYS },
+        response: {
+          200: UiBody,
+          401: Refused[401],
+          403: Refused[403],
+          404: Refused[404],
+          ...ALWAYS,
+        },
         detail: {
           summary: "An installed plugin's UI page",
           description:
@@ -152,7 +178,13 @@ export function pluginRoutes({ sessions, authorizer, passkeys, plugins }: Plugin
         params: PluginParams,
         parse: "json",
         body: InvokeBody,
-        response: { 200: Outcome, 401: Refused[401], 403: Refused[403], 404: Refused[404], ...ALWAYS },
+        response: {
+          200: Outcome,
+          401: Refused[401],
+          403: Refused[403],
+          404: Refused[404],
+          ...ALWAYS,
+        },
         detail: {
           summary: "Run an installed plugin's backend once",
           description:

@@ -12,7 +12,10 @@ MIT, like the SDK that plugin authors build on it.
 - An operation's lexicon never changes once released: a breaking change is a new NSID beside it.
 - A change to `Manifest` or `parseManifest` changes what released packages rely on: keep it compatible, or raise the
   major `CORE_VERSION`.
-- An operation the API does not serve yet stays out of its `SERVED` list, so Core refuses a package that asks for it.
+- `OPERATIONS` is the one table of operations and grants: Core serves every operation in it. A new operation also needs
+  its `granted_`/`can_` relations in `packages/authz/model/plugins.fga` and its grant in `PLUGIN_OPERATIONS`;
+  `apps/api/src/adapters/openfga/plugin-grants.test.ts` fails until they agree.
+- `LIMITS` is what Core allows every plugin; the API reads its limits from it.
 
 ## Completion checks
 
