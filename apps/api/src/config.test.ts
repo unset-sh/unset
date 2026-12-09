@@ -105,13 +105,14 @@ describe("PLC directory URL", () => {
 });
 
 describe("internal hosts", () => {
-  test("only_dev_and_test_may_name_private_hosts", () => {
+  test("outside_dev_and_test_only_our_own_pds_may_be_private", () => {
     const holds = backendConfig.rules.find((entry) => entry.key === "INTERNAL_HOSTS")?.holds;
     if (holds === undefined) throw new Error("INTERNAL_HOSTS has no rule");
-    const hosts = ["pds.local.unset.sh"];
-    expect(holds({ UNSET_ENV: "dev", INTERNAL_HOSTS: hosts } as never)).toBe(true);
-    expect(holds({ UNSET_ENV: "test", INTERNAL_HOSTS: hosts } as never)).toBe(true);
-    expect(holds({ UNSET_ENV: "prod", INTERNAL_HOSTS: hosts } as never)).toBe(false);
+    const stack = ["pds.local.unset.sh", "plc.local.unset.sh"];
+    expect(holds({ UNSET_ENV: "dev", INTERNAL_HOSTS: stack } as never)).toBe(true);
+    expect(holds({ UNSET_ENV: "test", INTERNAL_HOSTS: stack } as never)).toBe(true);
+    expect(holds({ UNSET_ENV: "prod", INTERNAL_HOSTS: stack } as never)).toBe(false);
+    expect(holds({ UNSET_ENV: "prod", INTERNAL_HOSTS: ["staging.unset.ac"] } as never)).toBe(true);
     expect(holds({ UNSET_ENV: "prod", INTERNAL_HOSTS: [] } as never)).toBe(true);
     const parse = backendConfig.fields.INTERNAL_HOSTS.parse;
     expect(parse("pds.local.unset.sh,plc.local.unset.sh")).toEqual(["pds.local.unset.sh", "plc.local.unset.sh"]);

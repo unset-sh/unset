@@ -63,6 +63,9 @@ networks:
   pds:
     internal: true
     name: unset-staging_pds
+  pds-api:
+    internal: true
+    name: unset-staging_pds-api
   pds-egress:
     name: unset-staging_pds-egress
   picture-cache:
@@ -337,6 +340,7 @@ services:
       GROUP_HOST_URL: https://groups.staging.unset.ac
       IMAGE_WORKER_CA_FILE: /run/secrets/image_worker_ca
       IMAGE_WORKER_URL: https://image-worker:8090
+      INTERNAL_HOSTS: staging.unset.ac
       INTERNAL_TLS_CERT_FILE: /run/secrets/api_tls_cert
       INTERNAL_TLS_CLIENT_CA_FILE: /run/secrets/api_client_ca
       INTERNAL_TLS_KEY_FILE: /run/secrets/api_tls_key
@@ -397,6 +401,7 @@ services:
       images: null
       media-delete: null
       moderation: null
+      pds-api: null
       plc-clients: null
       plugin-store: null
       plugins: null
@@ -558,6 +563,7 @@ services:
       GROUP_HOST_URL: https://groups.staging.unset.ac
       IMAGE_WORKER_CA_FILE: /run/secrets/image_worker_ca
       IMAGE_WORKER_URL: https://image-worker:8090
+      INTERNAL_HOSTS: staging.unset.ac
       INTERNAL_TLS_CERT_FILE: /run/secrets/api_tls_cert
       INTERNAL_TLS_CLIENT_CA_FILE: /run/secrets/api_client_ca
       INTERNAL_TLS_KEY_FILE: /run/secrets/api_tls_key
@@ -615,6 +621,7 @@ services:
     networks:
       data: null
       egress: null
+      pds-api: null
       plc-clients: null
     pids_limit: 256
     platform: linux/amd64
@@ -2095,6 +2102,9 @@ services:
       - --entrypoints.pdssecure.address=:8444
       - --entrypoints.pdssecure.http.tls=true
       - --entrypoints.pdssecure.http.aliasheadersstrategy=delete
+      - --entrypoints.pdsinternal.address=:443
+      - --entrypoints.pdsinternal.http.tls=true
+      - --entrypoints.pdsinternal.http.aliasheadersstrategy=delete
       - --providers.file.directory=/etc/traefik/dynamic
       - --providers.file.watch=true
       - --certificatesresolvers.letsencrypt.acme.email=${ACME_EMAIL:?Set your certificate
@@ -2122,12 +2132,15 @@ services:
         max-size: 50m
     mem_limit: 256m
     networks:
-      chat: null
-      connector: null
-      edge: null
-      groups: null
-      pds: null
-      pictures: null
+      chat: {}
+      connector: {}
+      edge: {}
+      groups: {}
+      pds: {}
+      pds-api:
+        aliases:
+          - staging.unset.ac
+      pictures: {}
     pids_limit: 512
     read_only: true
     restart: unless-stopped
@@ -2136,6 +2149,8 @@ services:
         target: /run/secrets/desec_token
     security_opt:
       - no-new-privileges:true
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: "0"
     user: 65534:65534
     volumes:
       - bind:

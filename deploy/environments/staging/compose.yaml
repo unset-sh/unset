@@ -150,6 +150,8 @@ services:
       # Staging's own PLC directory behind its fall-through (`plc` below), where the groups' DIDs live.
       PLC_URL: http://plc:2582
       SIGN_UP_SERVER: https://staging.unset.ac
+      # Our own PDS, reached through Traefik inside the VM (`pds-api` below) rather than out to the Pangolin gate and back.
+      INTERNAL_HOSTS: staging.unset.ac
       # The packages offered, each by its index's SHA-256, which its publisher below prints
       # (`bun deploy/services/plugin-store/publish.ts apps/plugin-hello --print` gives the same from a checkout).
       PLUGIN_PACKAGES: &plugin-packages 8f68c1e7ee1d6ccacc6852ed14e784cbbbf0c164429ff34e847fa4b89000a0c3
@@ -177,7 +179,8 @@ services:
       - plugin_data_api_secret_key
       - picture_proxy_key
       - service_signing_key
-    networks: [app, data, search, egress, chat, media-delete, plugins, plugin-store, moderation, images, plc-clients]
+    networks:
+      [app, data, search, egress, chat, media-delete, plugins, plugin-store, moderation, images, plc-clients, pds-api]
     mem_limit: 1g
     cpus: 1.0
     pids_limit: 256
@@ -193,7 +196,7 @@ services:
     extends:
       service: api
     command: ["src/graph-worker.ts"]
-    networks: !override [data, egress, plc-clients]
+    networks: !override [data, egress, plc-clients, pds-api]
     mem_limit: 512m
     cpus: 0.5
     # The image's probe asks the API's /health, which this process does not serve.
@@ -675,6 +678,10 @@ services:
       - --entrypoints.pdssecure.address=:8444
       - --entrypoints.pdssecure.http.tls=true
       - --entrypoints.pdssecure.http.aliasheadersstrategy=delete
+      # The PDS for the API and graph worker on `pds-api`, at the port its URL names (traefik/pds.yaml).
+      - --entrypoints.pdsinternal.address=:443
+      - --entrypoints.pdsinternal.http.tls=true
+      - --entrypoints.pdsinternal.http.aliasheadersstrategy=delete
       - --providers.file.directory=/etc/traefik/dynamic
       - --providers.file.watch=true
       - --certificatesresolvers.letsencrypt.acme.email=${ACME_EMAIL:?Set your certificate contact email}
@@ -700,7 +707,18 @@ services:
         target: /var/lib/traefik
         bind:
           create_host_path: false
-    networks: [connector, edge, chat, pds, pictures, groups]
+    networks:
+      connector: {}
+      edge: {}
+      chat: {}
+      pds: {}
+      pictures: {}
+      groups: {}
+      pds-api:
+        aliases: [staging.unset.ac]
+    # Lets the unprivileged user listen on 443 for `pdsinternal`; Docker's own default, stated.
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: "0"
     depends_on:
       web:
         condition: service_healthy
@@ -984,6 +1002,9 @@ networks:
   tap-egress: {}
   pds-egress: {}
   pds:
+    internal: true
+  # Traefik, the API and the graph worker only: staging.unset.ac answered inside the VM.
+  pds-api:
     internal: true
   chat:
     internal: true

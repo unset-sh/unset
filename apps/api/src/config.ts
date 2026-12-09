@@ -34,9 +34,7 @@ const plcUrl: Field<string> = {
 
 const HOSTNAME = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
 const internalHostsHold = (config: Readonly<Record<string, unknown>>): boolean =>
-  config.UNSET_ENV === "dev" ||
-  config.UNSET_ENV === "test" ||
-  (config.INTERNAL_HOSTS as readonly string[]).length === 0;
+  config.UNSET_ENV === "dev" || config.UNSET_ENV === "test" || (config.INTERNAL_HOSTS as readonly string[]).length <= 1;
 
 /** A From address: `name@host`, or `Name <name@host>`, with no line break. */
 const MAIL_FROM = /^(?:[^<>\r\n]{1,64} <[^\s@<>]+@[^\s@<>]+>|[^\s@<>]+@[^\s@<>]+)$/;
@@ -251,7 +249,8 @@ export const backendConfig = defineEntrypointConfig("backend", {
   PLC_URL: plcUrl,
   /**
    * Hostnames the egress guard lets resolve to private addresses: a PDS and PLC directory inside a dev stack
-   * (deploy/services/pds). Dev and test only; anywhere else it must stay empty.
+   * (deploy/services/pds). Anywhere else, at most one: our own PDS, reached inside the stack rather than out and back
+   * through the public edge.
    */
   INTERNAL_HOSTS: withRule(list(str({ pattern: HOSTNAME }), { default: [] }), internalHostsHold),
   IDENTITY_HTTP_TIMEOUT_MS: int({ min: 100, max: 30_000, default: 5_000 }),
