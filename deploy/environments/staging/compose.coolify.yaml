@@ -1410,7 +1410,7 @@ services:
         - "fetch('http://127.0.0.1:2582/_health').then((r) => process.exit(r.ok
           ? 0 : 1), () => process.exit(1))"
       timeout: 5s
-    image: ghcr.io/unset-sh/staging/plc@sha256:0000000000000000000000000000000000000000000000000000000000000000
+    image: ghcr.io/unset-sh/staging/plc@sha256:75ae531fbbe6992fe974bc0f6bcade7a07f81490db8ace043b8c294f1ceb5e3a
     logging:
       driver: local
       options:

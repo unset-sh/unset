@@ -776,9 +776,8 @@ services:
   # are unchanged). Three services: the directory, its Postgres, and the `plc` fall-through the readers use.
   # Image: deploy/services/plc/Dockerfile, built by image-staging-plc.yml.
   plc-directory:
-    # PLACEHOLDER: replace the zeros with the digest of the first image-staging-plc.yml run (attested, from its log),
-    # and name the run's commit in this comment, as plugin-runner's does. Compose cannot pull until then.
-    image: ghcr.io/unset-sh/staging/plc@sha256:0000000000000000000000000000000000000000000000000000000000000000
+    # image-staging-plc.yml at c9d67563 (attested digest from its run log, 2026-12-09).
+    image: ghcr.io/unset-sh/staging/plc@sha256:75ae531fbbe6992fe974bc0f6bcade7a07f81490db8ace043b8c294f1ceb5e3a
     platform: linux/amd64
     # The server has no *_FILE settings, so the shell reads the password into its own environment (as the local stack's
     # plc does): never in a file Compose records, a command line or `docker inspect`.
