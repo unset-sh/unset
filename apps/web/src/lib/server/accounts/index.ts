@@ -324,6 +324,8 @@ export type Accounts = {
   serviceDidDocument(deadline: AbortSignal): Promise<string | null>;
   /** The authorization server's URL for `handle`, bound to this browser's `nonce`. */
   startSignIn(handle: string, nonce: string, deadline: AbortSignal): Promise<{ ok: true; url: string } | Refusal>;
+  /** A new account at the deployment's sign-up server; the same callback signs it in. */
+  startSignUp(nonce: string, deadline: AbortSignal): Promise<{ ok: true; url: string } | Refusal>;
   /**
    * The opaque token and expiry for the callback's `query`, when `nonce` is the one the sign-in started with.
    * `userAgent`: the member's browser's, kept with the session so the API can name it in Settings › Security.
@@ -517,6 +519,12 @@ export type Accounts = {
     actor: string,
     deadline: AbortSignal,
   ): Promise<{ ok: true; members: readonly CommunityMember[] } | Refusal>;
+  /** The cards on a community's Public tab, for anyone; or on its Members tab, read as the member `token` names. */
+  communityTab(
+    actor: string,
+    tab: { readonly tab: "public" } | { readonly tab: "members"; readonly token: string },
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; cards: readonly PublicCard[] } | Refusal>;
   /** Reports `did` to unset's moderators. */
   report(
     token: string,

@@ -25,6 +25,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "login.identity_unavailable": "That handle could not be looked up right now. Try again soon.",
   "login.pds_unreachable": "Your account provider could not be reached. Try again soon.",
   "login.failed": "Sign-in could not start. Try again.",
+  "login.sign_up_closed": "Creating an account here isn't open yet. You can sign in with an account you already have.",
   "login.expired": "That sign-in step expired. Start again.",
   "login.state_mismatch": "That sign-in was started in another browser or tab. Start again here.",
   "login.consent_denied": "Sign-in was cancelled at the account's server.",

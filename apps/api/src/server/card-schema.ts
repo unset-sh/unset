@@ -29,7 +29,7 @@ const ImageUse = closed({
   crop: t.Optional(Crop),
 });
 /**
- * A content write's image use (src/modules/page/model.ts): a library image, or a draft from `POST /me/images`, by its
+ * A content write's image use (src/server/document-schema.ts): a library image, or a draft from `POST /me/images`, by its
  * id, that the save publishes to the member's PDS as a library image.
  */
 export const ImageWrite = t.Union([
@@ -45,7 +45,7 @@ const FramedSurface = t.UnionEnum(FRAMED_SURFACES);
 
 /**
  * A links card's body (sh.unset.card.links) without its surface; `least` items at least. The owner's content write
- * (src/modules/page/model.ts) takes it too.
+ * (src/server/document-schema.ts) takes it too.
  */
 export const linksFields = (least: number) => ({
   title: t.Optional(t.String({ maxLength: 1000 })),
@@ -132,7 +132,7 @@ export const embedFields = {
 
 /**
  * One card as a reader shows it, by `kind` (the content's lexicon type, named for web), with `placed`'s fields on
- * every kind: the layout on a public page, and the record key and CID too for the owner (src/modules/page/model.ts).
+ * every kind: the layout on a public page, and the record key and CID too for the owner (src/server/document-schema.ts).
  * A kind this version does not know is not sent here. A card with nothing to show is not sent to a reader; the owner's
  * editor gets it (`keepEmpty`), so its lists and text may be empty there. Links are http or https only; email
  * addresses are as published, for the reader to check before building a mailto link.

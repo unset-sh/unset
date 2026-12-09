@@ -1,3 +1,4 @@
+import type { CardRepo } from "../domains/profile/card-repo.ts";
 import { describe, expect, test } from "bun:test";
 import type { EmailCheck } from "../domains/identity/email.ts";
 import { type Did, parseDid } from "../domains/identity/index.ts";
@@ -234,6 +235,22 @@ describe("every refusal is an RFC 9457 problem document", () => {
     }
     const callback = await post(app, "/auth/sign-in/atproto/callback", JSON.stringify({ query: "code=c" }));
     expect(callback.status).toBe(422);
+  });
+
+  test("sign-up answers the server's URL, 400 sign_up_closed when closed, and 422 without a nonce", async () => {
+    const open = internalApi(
+      testDeps({ sessions: { create: async () => ({ ok: true, url: "https://pds.example/oauth/authorize" }) } }),
+    );
+    const started = await post(open, "/auth/sign-up/atproto", JSON.stringify({ nonce: NONCE }));
+    expect(started.status).toBe(200);
+    expect(await started.json()).toEqual({ url: "https://pds.example/oauth/authorize" });
+    expect((await post(open, "/auth/sign-up/atproto", JSON.stringify({ nonce: "web" }))).status).toBe(422);
+    const closed = internalApi(
+      testDeps({ sessions: { create: async () => ({ ok: false, reason: "sign_up_closed" }) } }),
+    );
+    const refused = await post(closed, "/auth/sign-up/atproto", JSON.stringify({ nonce: NONCE }));
+    expect(refused.status).toBe(400);
+    expect(((await problemOf(refused)) as { code: string }).code).toBe("sign_up_closed");
   });
 
   test("an error no handler caught is 500 failed, without its message", async () => {
@@ -692,6 +709,8 @@ describe("a member and their communities", () => {
       ["PUT", "/me/communities/riders.c.unset.test"],
       ["DELETE", "/me/communities/riders.c.unset.test"],
       ["GET", "/communities/riders.c.unset.test/members"],
+      ["GET", "/communities/riders.c.unset.test/tabs/members"],
+      ["GET", "/communities/riders.c.unset.test/tabs/public/documents"],
     ] as const)
       expect((await call(app, method, path)).status).toBe(401);
   });
@@ -821,6 +840,88 @@ describe("a member and their communities", () => {
     const response = await call(none, "GET", "/me/communities/riders.c.unset.test");
     expect(response.status).toBe(503);
     expect(((await problemOf(response)) as { code: string }).code).toBe("communities_unavailable");
+  });
+
+  test("the Public tab is open to anyone; the Members tab is read as the caller", async () => {
+    const read: unknown[] = [];
+    const card = { sourceUri: "at://x", kind: "text", text: "Welcome." } as const;
+    const tabs = async (group: Did, tab: unknown) => {
+      read.push([group, tab]);
+      return { ok: true, value: [card] } as const;
+    };
+    const visitor = internalApi(testDeps({ sessions: { current: async () => null }, communities: riders, tabs }));
+    const open = await call(visitor, "GET", "/communities/riders.c.unset.test/tabs/public");
+    expect(open.status).toBe(200);
+    expect(await open.json()).toEqual({ cards: [{ kind: "text", text: "Welcome." }] });
+    const member = internalApi(testDeps({ sessions: signedIn, communities: riders, tabs }));
+    expect((await call(member, "GET", "/communities/riders.c.unset.test/tabs/members")).status).toBe(200);
+    expect(read).toEqual([
+      [GROUP, { tab: "public" }],
+      [GROUP, { tab: "members", member: ME }],
+    ]);
+  });
+
+  test("a stranger reading the Members tab is forbidden", async () => {
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        tabs: async () => ({ ok: false, failure: "forbidden" }),
+      }),
+    );
+    const response = await call(app, "GET", "/communities/riders.c.unset.test/tabs/members");
+    expect(response.status).toBe(403);
+    expect(((await response.json()) as { code: string }).code).toBe("forbidden");
+  });
+
+  test("a tab is edited as the group, and a member the host lets write nothing there is forbidden", async () => {
+    const asked: unknown[] = [];
+    const written: unknown[] = [];
+    const repo: CardRepo = {
+      latestCommit: async () => ({ ok: true, cid: "space" }),
+      loadPage: async () => ({ ok: true, value: null }),
+      loadCard: async () => ({ ok: false, failure: "not_found" }),
+      listRecords: async () => ({ ok: true, records: [] }),
+      allocateRkey: () => "3jzfcijpj2z2a",
+      uploadPicture: async () => ({ ok: false, failure: "failed" }),
+      recordCid: async () => "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi",
+      applyWrites: async (_did, writes) => {
+        written.push(writes);
+        return {
+          ok: true,
+          records: [{ rkey: "3jzfcijpj2z2a", cid: "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi" }],
+        };
+      },
+    };
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        tabStore: async (member, group, tab) => {
+          asked.push([member, group, tab]);
+          return tab === "public" ? { ok: true, value: repo } : { ok: false, failure: "forbidden" };
+        },
+      }),
+    );
+    const save = (tab: string) =>
+      app.handle(
+        new Request(`http://backend/communities/riders.c.unset.test/tabs/${tab}/documents`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ documents: [{ rkey: "", cid: "", text: "Welcome." }] }),
+        }),
+      );
+    const saved = await save("public");
+    expect(saved.status).toBe(200);
+    expect(((await saved.json()) as { saved: unknown[] }).saved).toHaveLength(1);
+    expect(written).toHaveLength(1);
+    expect((await save("members")).status).toBe(403);
+    expect((await call(app, "GET", "/communities/riders.c.unset.test/tabs/members/documents")).status).toBe(403);
+    expect(asked).toEqual([
+      [ME, GROUP, "public"],
+      [ME, GROUP, "members"],
+      [ME, GROUP, "members"],
+    ]);
   });
 });
 
@@ -2066,6 +2167,7 @@ describe("route access", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
   const bodyFor: Record<string, unknown> = {
     "POST /auth/sign-in/atproto": { handle: "alice.example.com", nonce: NONCE },
+    "POST /auth/sign-up/atproto": { nonce: NONCE },
     "POST /auth/sign-in/atproto/callback": { query: "code=x&state=y", nonce: NONCE },
     "PATCH /me/profile": { displayName: "Alice" },
     "PATCH /me/page": { visibility: "public" },
@@ -2079,6 +2181,7 @@ describe("route access", () => {
     "PUT /me/plugins/:name": { operations: [] },
     "POST /me/plugins/:name/invoke": { input: null },
     "PATCH /me/page/documents": { documents: [] },
+    "PATCH /communities/:actor/tabs/:tab/documents": { documents: [] },
     "PUT /me/page/cards/:rkey/visibility": { cid: "bafyreicid", visibility: null },
     "POST /me/passkeys": { ceremony: "c", response: {} },
     "PATCH /me/passkeys/:id": { name: "Key" },
@@ -2220,6 +2323,7 @@ describe("route access", () => {
         .replace(":file", "bafyfile")
         .replace(":name", "hello")
         .replace(":key", "a".repeat(32))
+        .replace(":tab", "public")
         .replace(":cid", "bafyreihldkhcwijkde7gx4rpkkuw7pl6lbyu5gieunyc7ihactn5bkd2nm")
         .concat(route === "GET /search/web" ? "?q=x" : "")
         .concat(

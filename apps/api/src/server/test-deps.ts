@@ -65,6 +65,7 @@ export function testDeps(
 ) {
   const sessions: SessionsPort = {
     start: unused("sessions.start"),
+    create: unused("sessions.create"),
     complete: unused("sessions.complete"),
     current: unused("sessions.current"),
     email: unused("sessions.email"),
@@ -223,6 +224,8 @@ export function testDeps(
       leave: unused("membership.leave"),
       members: unused("membership.members"),
     },
+    tabs: unused("tabs"),
+    tabStore: unused("tabStore"),
     clearRecords: unused("clearRecords"),
     webOrigin: WEB_ORIGIN,
     members: { has: unused("members.has"), known: async () => true },
