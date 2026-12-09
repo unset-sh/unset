@@ -27,6 +27,7 @@
   const said = $derived.by(() => {
     if (!form || !("changed" in form)) return "";
     if (form.changed === "leave") return standing?.status === "none" ? `You left ${name}.` : "";
+    if (form.changed === "withdraw") return standing?.status === "none" ? "Your request was withdrawn." : "";
     return standing?.status === "member" ? `You joined ${name}.` : "Your request to join was sent.";
   });
   const bookmark = $derived(form && "bookmarked" in form ? form.bookmarked : data.bookmark);
@@ -41,7 +42,13 @@
   const editHref = $derived(`${here}${here.includes("?") ? "&" : "?"}edit`);
   /** Admins edit; the group host decides for certain when they save. */
   const admin = $derived(data.members?.some((each) => each.did === data.self && each.roles.includes("admin")) === true);
-  const edited = $derived(form && "edited" in form ? (form.edited === "add" ? "Card added." : "Card removed.") : "");
+  const edited = $derived(data.saved === "add" ? "Card added." : data.saved === "remove" ? "Card removed." : "");
+  /** The host refuses to let a group's last admin go; say so rather than offer it. */
+  const onlyAdmin = $derived(admin && data.members?.filter((each) => each.roles.includes("admin")).length === 1);
+  const answered = $derived(
+    form && "answered" in form ? (form.answered === "admitted" ? "They're in." : "Request declined.") : "",
+  );
+  const requests = $derived(standing?.admits === true ? (standing.requests ?? []) : []);
   const preview = (card: OwnedCard) => (card.kind === "text" ? card.text.slice(0, 120) : cardName(card.kind));
 </script>
 
@@ -53,8 +60,7 @@
       <Badge variant="outline" class="w-fit">Community</Badge>
       <Card.Title><h1 id="community-title">{name}</h1></Card.Title>
       <Card.Description>
-        @{data.community.handle}{#if standing?.memberCount !== undefined}
-          · {count(standing.memberCount)}{/if}
+        @{data.community.handle}{#if standing?.memberCount !== undefined}{` · ${count(standing.memberCount)}`}{/if}
       </Card.Description>
     </Card.Header>
     <Card.Content class="flex flex-col gap-4">
@@ -75,12 +81,16 @@
         <Button href="{resolve('/login')}?next={encodeURIComponent(page.url.pathname)}">Sign in to join</Button>
       {:else if standing?.status === "member"}
         <Badge variant="secondary">You're a member</Badge>
-        <form {@attach pending} method="POST" action="?/leave">
-          <Button type="submit" variant="outline">Leave community</Button>
-        </form>
+        {#if onlyAdmin}
+          <p class="text-sm text-muted-foreground">You're its only admin, so you can't leave yet.</p>
+        {:else}
+          <form {@attach pending} method="POST" action="?/leave">
+            <Button type="submit" variant="outline">Leave community</Button>
+          </form>
+        {/if}
       {:else if standing?.status === "pending"}
         <p class="text-sm">Your request to join is waiting for an admin.</p>
-        <form {@attach pending} method="POST" action="?/leave">
+        <form {@attach pending} method="POST" action="?/withdraw">
           <Button type="submit" variant="outline">Withdraw request</Button>
         </form>
       {:else if standing?.joinPolicy === "invite"}
@@ -181,6 +191,40 @@
       </CardBoard>
     {/if}
   </section>
+
+  {#if standing?.admits === true && (requests.length > 0 || answered !== "")}
+    <Card.Root role="region" aria-labelledby="requests-title">
+      <Card.Header>
+        <Card.Title><h2 id="requests-title">Asking to join</h2></Card.Title>
+        <Card.Description>People waiting for an admin to let them in.</Card.Description>
+      </Card.Header>
+      <Card.Content class="flex flex-col gap-2">
+        <p role="status" class="text-sm">{answered}</p>
+        {#if requests.length === 0}
+          <p class="text-muted-foreground">Nobody else is waiting.</p>
+        {:else}
+          <ul class="flex flex-col gap-2">
+            {#each requests as request (request.did)}
+              {@const who = request.handle ?? request.did}
+              <li class="flex flex-wrap items-center justify-between gap-3">
+                <a class="truncate underline" href={resolve("/(app)/@[actor=actor]", { actor: who })}>@{who}</a>
+                <span class="flex gap-2">
+                  <form {@attach pending} method="POST" action="?/admit">
+                    <input type="hidden" name="did" value={request.did} />
+                    <Button type="submit" size="sm" aria-label="Let @{who} in">Let in</Button>
+                  </form>
+                  <form {@attach pending} method="POST" action="?/decline">
+                    <input type="hidden" name="did" value={request.did} />
+                    <Button type="submit" size="sm" variant="outline" aria-label="Decline @{who}">Decline</Button>
+                  </form>
+                </span>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      </Card.Content>
+    </Card.Root>
+  {/if}
 
   {#if standing?.status === "member"}
     <Card.Root role="region" aria-labelledby="invite-title">

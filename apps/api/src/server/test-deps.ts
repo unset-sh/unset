@@ -215,7 +215,7 @@ export function testDeps(
     searchMedia: unused("searchMedia"),
     searchPeople: unused("searchPeople"),
     report: unused("report"),
-    found: unused("found"),
+    found: Object.assign(unused("found"), { handleDomain: unused("found.handleDomain") }),
     communities: unused("communities"),
     membership: {
       communitiesOf: unused("membership.communitiesOf"),
@@ -223,6 +223,7 @@ export function testDeps(
       join: unused("membership.join"),
       leave: unused("membership.leave"),
       members: unused("membership.members"),
+      answer: unused("membership.answer"),
     },
     tabs: unused("tabs"),
     tabStore: unused("tabStore"),
