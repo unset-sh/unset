@@ -51,7 +51,7 @@
     did={data.profile.did}
     description={data.profile.description}
     avatar={data.profile.avatar}
-    ownPage={data.ownActor === data.profile.did ? data.profile.did : undefined}
+    ownPage={data.ownActor === data.profile.did}
   >
     {#snippet actions()}
       {#if data.relations !== null && !blocked}
