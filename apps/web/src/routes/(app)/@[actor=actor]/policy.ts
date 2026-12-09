@@ -11,8 +11,6 @@ export const policy = definePolicy({
   // each URL-encoded.
   writeLimit: "profile",
   maxBody: 20_480,
-  // Embed cards frame their players, once the viewer lets them.
-  embedHost: true,
   // Alex (2026-12-08): a visitor's copy may be a minute behind a visibility or audience change.
   visitorCacheSeconds: 60,
 });
