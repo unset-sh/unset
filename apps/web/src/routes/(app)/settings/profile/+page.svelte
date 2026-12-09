@@ -35,7 +35,7 @@
   beforeNavigate(({ cancel, willUnload }) => {
     if (!edited || saving || signOut.leaving) return;
     // On an unload the browser asks itself (SvelteKit beforeNavigate, `willUnload`).
-    if (willUnload || !confirm("Leave this page? Your unsaved profile changes will be lost.")) cancel();
+    if (willUnload || !confirm("Leave this page? Your unsaved changes will be lost.")) cancel();
   });
 
   let profileForm = $state<HTMLFormElement>();
@@ -59,7 +59,7 @@
 
 <Card.Root class="w-full" role="region" aria-labelledby="profile-title">
   <Card.Header>
-    <Card.Title><h2 id="profile-title">{data.profile?.displayName ?? "Your profile"}</h2></Card.Title>
+    <Card.Title><h2 id="profile-title">{data.profile?.displayName ?? "Name and picture"}</h2></Card.Title>
     {#if data.profile !== null}
       <Card.Description>
         {#if data.profile.handle !== undefined}@{data.profile.handle}{:else}Your handle could not be confirmed.{/if}

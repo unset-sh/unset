@@ -373,7 +373,7 @@
   </p>
   {#if request.description}<p dir="auto" class="mt-3">{request.description}</p>{/if}
   <a class="mt-3 inline-block text-sm" href={resolve("/(app)/@[actor=actor]", { actor: request.handle ?? request.did })}
-    >View profile →</a
+    >View page →</a
   >
   <!-- Always on the page, so a change of its text is read out; a region inserted already filled often is not. -->
   <div role="status">

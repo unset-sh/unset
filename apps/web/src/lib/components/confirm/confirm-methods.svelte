@@ -61,8 +61,8 @@
   <Card.Header>
     <Card.Title><h2 id="methods-title">Other ways to confirm</h2></Card.Title>
     <Card.Description>
-      Unset asks you to confirm it's you before sensitive actions, like opening chat on a new browser or deleting your
-      account. Besides a passkey, you can use an authenticator app or a code sent to an email address.
+      Unset asks you to confirm it's you before sensitive actions, like opening Messages on a new browser or deleting
+      your account. Besides a passkey, you can use an authenticator app or a code sent to an email address.
     </Card.Description>
   </Card.Header>
   <Card.Content class="grid gap-6">

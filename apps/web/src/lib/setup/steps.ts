@@ -28,9 +28,9 @@ export type Saved = Readonly<{
 const STEPS: readonly Omit<Step, "state">[] = [
   // The email check needs no step of its own: the gate sends a member whose email is unconfirmed to /setup/email.
   { id: "account", title: "Account", hint: "Terms and email", href: "/setup/terms" },
-  { id: "profile", title: "Profile", hint: "Your name, picture and privacy", href: "/setup/profile" },
+  { id: "profile", title: "Your page", hint: "Your name, picture and privacy", href: "/setup/profile" },
   { id: "confirmations", title: "Confirmations", hint: "A way to confirm actions", href: "/setup/passkey" },
-  { id: "messages", title: "Messages", hint: "Set up encrypted chat", href: "/setup/messages" },
+  { id: "messages", title: "Messages", hint: "Set up Messages", href: "/setup/messages" },
 ];
 
 const shown = (chat: boolean) => STEPS.filter((step) => step.id !== "messages" || chat);

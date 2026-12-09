@@ -14,7 +14,7 @@
 </script>
 
 <SetupPage
-  eyebrow="Profile · Privacy"
+  eyebrow="Your page · Privacy"
   step="profile"
   title="Your privacy"
   description="Choose who can see your cards. Your name, picture and description are always public. You can change this later in Settings."

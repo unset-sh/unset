@@ -15,7 +15,7 @@ import type { Actions, PageServerLoad } from "./$types";
 import { profileName, profilePath } from "#lib/profile/path.ts";
 import { isReportReason } from "#lib/profile/report.ts";
 
-const FALLBACK_DESCRIPTION = "A profile on unset.";
+const FALLBACK_DESCRIPTION = "A page on Unset.";
 
 export const load: PageServerLoad = async ({ params, url, setHeaders, locals, depends }) => {
   depends("app:relations");

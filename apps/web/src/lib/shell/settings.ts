@@ -17,7 +17,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
     label: "You",
     pages: [
       {
-        label: "Profile",
+        label: "Name and picture",
         description: "Your picture, name and introduction.",
         route: "/(app)/settings/profile",
         keywords: ["avatar", "picture", "bio", "display name"],
@@ -84,7 +84,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
       },
       {
         label: "Security & access",
-        description: "Manage verification, chat recovery and signed-in browsers.",
+        description: "Manage verification, Messages recovery and signed-in browsers.",
         route: "/(app)/settings/security",
         keywords: ["password", "passkey", "sessions", "recovery key"],
         icon: "tabler:shield",

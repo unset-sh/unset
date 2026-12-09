@@ -30,7 +30,7 @@ describe("notification view", () => {
     expect(agoText("2026-12-01T09:00:00.000Z", now)).toBe("1 Dec");
   });
 
-  test("sign-ins and chat key changes go under Security, follows do not", () => {
+  test("sign-ins and Messages key changes go under Security, follows do not", () => {
     const security = (reason: string) => {
       const view = viewOf({ ...entry, reason, topic: null });
       return view !== undefined && isSecurity(view);

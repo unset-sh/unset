@@ -80,7 +80,7 @@ describe("palette prefixes", () => {
   });
 
   test("settings_pages_are_found_by_familiar_words", () => {
-    expect(matches("avatar")).toContain("Profile settings");
+    expect(matches("avatar")).toContain("Name and picture settings");
     expect(matches("visibility")).toContain("Privacy & visibility settings");
     expect(matches("passkey")).toContain("Security & access settings");
   });

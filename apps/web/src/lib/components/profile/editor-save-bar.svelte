@@ -58,7 +58,7 @@
         {:else if status.sessionEnded}
           That sign-in ended. {@render loginLink()} again. Your words are still here.
         {:else if status.signInAgain}
-          To save pictures, unset needs a fresh sign-in. {@render loginLink()} again, then save.
+          To save pictures, Unset needs a fresh sign-in. {@render loginLink()} again, then save.
         {:else if status.saveIncomplete}
           Some changes may already be saved. Retry to finish saving and update who can see your cards. Your unsaved
           changes are still here.

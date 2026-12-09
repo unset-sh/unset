@@ -24,11 +24,11 @@
 </script>
 
 <SetupPage
-  eyebrow="Profile"
+  eyebrow="Your page"
   step="profile"
-  title={form?.error ? "Your profile didn't save" : "Introduce yourself"}
+  title={form?.error ? "Your page didn't save" : "Introduce yourself"}
   description={form?.error
-    ? "Your changes are still here and your saved profile is unchanged. Please try again."
+    ? "Your changes are still here and your saved page is unchanged. Please try again."
     : "Add a name and a little about yourself. Your name, picture and bio are public on the network."}
 >
   {#if data.profile !== null}
