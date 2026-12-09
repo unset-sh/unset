@@ -1204,7 +1204,7 @@
           >
             <Icon name="add" size={16} />
             Add a card
-            <Kbd aria-hidden="true">N</Kbd>
+            <Kbd aria-hidden="true" class="pointer-coarse:hidden">N</Kbd>
           </button>
         {/snippet}
       </CardBoard>

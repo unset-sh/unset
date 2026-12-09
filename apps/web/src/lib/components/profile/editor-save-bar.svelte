@@ -153,6 +153,6 @@
 
 {#snippet saveButton(disabled: boolean)}
   <Button type="submit" size="xs" {disabled} aria-keyshortcuts="Control+S Meta+S"
-    >{status.saveIncomplete ? "Retry" : "Save"} <Kbd aria-hidden="true">{saveKeys}</Kbd></Button
+    >{status.saveIncomplete ? "Retry" : "Save"} <Kbd aria-hidden="true" class="pointer-coarse:hidden">{saveKeys}</Kbd></Button
   >
 {/snippet}
