@@ -56,6 +56,7 @@ import {
 } from "./domains/profile/preferences.ts";
 import {
   createAccounts,
+  createAgents,
   createAuth,
   createAuthDatabase,
   createCodeAttempts,
@@ -80,7 +81,7 @@ import {
   createEraseAtDoor,
 } from "./adapters/chat-door/index.ts";
 import { drawAvatar } from "./adapters/avatar/draw.ts";
-import { atproto, guardedFetch, internalPolicy, libraryFetch } from "./adapters/egress/index.ts";
+import { agentClientMetadata, atproto, guardedFetch, internalPolicy, libraryFetch } from "./adapters/egress/index.ts";
 import { createMediaBucket } from "./adapters/media-bucket/index.ts";
 import { createImageConverter } from "./adapters/image-worker/index.ts";
 import { ONCE_LINK_S, pictureLink } from "./domains/picture-proxy/link.ts";
@@ -127,6 +128,7 @@ import { MAX_FILE_BYTES } from "./domains/image/image.ts";
 import { createHandleVerifier, type Did, parseHandle, resolveHandle } from "./domains/identity/index.ts";
 import { createDiscoverability } from "./domains/profile/discoverability.ts";
 import { createProfiles, createProfileVisibility } from "./domains/profile/operations.ts";
+import { agentTools } from "./modules/agents/tools.ts";
 import { createChat } from "./modules/chat/service.ts";
 import { chatNoticeMail } from "./modules/chat/notices.ts";
 import { createChatAccountMaker, createChatBlocks, type Localpart } from "./domains/chat/account.ts";
@@ -310,6 +312,11 @@ const auth = createAuth({
     ),
   // Only where chat is configured (chatAccountMaker below), so a stack without chat keeps no chat rows.
   drawChatAccount: async (did) => chatAccountMaker?.draw(did),
+  clientMetadataFetch: guardedFetch(guard, agentClientMetadata, {
+    timeoutMs: 5_000,
+    maxBytes: 64 * 1024,
+    accept: ["application/json"],
+  }),
   log,
 });
 
@@ -922,6 +929,13 @@ serve(
           : profiles.edit(...args),
     },
     publicProfiles,
+    agents: createAgents({
+      auth,
+      database: authDatabase,
+      webOrigin: config.WEB_ORIGIN,
+      tools: agentTools({ publicProfiles }),
+      log,
+    }),
     members: createMembers(pool),
     graph,
     audiencePages: createAudiencePages(spaceReader),
