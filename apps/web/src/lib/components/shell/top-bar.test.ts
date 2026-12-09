@@ -1,5 +1,6 @@
 // top-bar.svelte as the server renders it: what a screen reader is told before any script runs.
 import { render } from "svelte/server";
+import { page } from "$app/state";
 import { expect, test, vi } from "vitest";
 import { shellFor } from "#lib/shell/nav.ts";
 import TopBar from "./top-bar.svelte";
@@ -33,4 +34,15 @@ test("a member's phone gets one bottom bar with the five places in order, Create
 test("a visitor gets no bottom bar", () => {
   const visitor = render(TopBar, { props: { shell: shellFor(false), bell: null } }).body;
   expect(visitor).not.toContain('aria-label="Sections"');
+});
+
+test("Hide counts leaves the number off the bell and its name", () => {
+  const bell = { state: "ready", entries: [], count: 3, more: false } as const;
+  const counted = render(TopBar, { props: { shell: shellFor(true), bell } }).body;
+  expect(counted).toContain("Notifications, 3 waiting");
+  Object.assign(page.data, { hideCounts: true });
+  const quiet = render(TopBar, { props: { shell: shellFor(true), bell } }).body;
+  Object.assign(page.data, { hideCounts: false });
+  expect(quiet).not.toContain("3 waiting");
+  expect(quiet).toContain("Notifications");
 });

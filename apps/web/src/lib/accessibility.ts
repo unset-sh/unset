@@ -14,6 +14,7 @@ export type Access = Readonly<{
   textSize: TextSize;
   moreContrast: boolean;
   readAloud: boolean;
+  hideCounts: boolean;
 }>;
 
 export const NO_ACCESS_CHOICES: Access = {
@@ -21,9 +22,10 @@ export const NO_ACCESS_CHOICES: Access = {
   textSize: "default",
   moreContrast: false,
   readAloud: false,
+  hideCounts: false,
 };
 
-const WORDS = new Set(["reduce-motion", "text-large", "text-larger", "more-contrast", "read-aloud"]);
+const WORDS = new Set(["reduce-motion", "text-large", "text-larger", "more-contrast", "read-aloud", "hide-counts"]);
 
 /** The cookie's words as choices; a cookie with any unknown word, or none, is no choice at all. */
 export function accessOf(value: string | undefined): Access {
@@ -35,6 +37,7 @@ export function accessOf(value: string | undefined): Access {
     textSize: words.includes("text-larger") ? "text-larger" : words.includes("text-large") ? "text-large" : "default",
     moreContrast: words.includes("more-contrast"),
     readAloud: words.includes("read-aloud"),
+    hideCounts: words.includes("hide-counts"),
   };
 }
 
@@ -45,6 +48,7 @@ export function accessWords(access: Access): string[] {
     access.textSize === "default" ? null : access.textSize,
     access.moreContrast ? "more-contrast" : null,
     access.readAloud ? "read-aloud" : null,
+    access.hideCounts ? "hide-counts" : null,
   ].filter((word) => word !== null);
 }
 

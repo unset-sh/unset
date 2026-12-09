@@ -68,7 +68,9 @@
 
   // Messages, with chat on: the box's count while it runs, else the server's; none when it is not known.
   let dock = $state<ChatDock>();
-  const chatCount = $derived(dock?.unread() ?? chatUnread);
+  // Settings › Accessibility's "Hide counts": the bell and Messages keep their place but show no number.
+  const hideCounts = $derived(page.data.hideCounts === true);
+  const chatCount = $derived(hideCounts ? null : (dock?.unread() ?? chatUnread));
   // Until setup is ready, a "!" stays on Messages in place of the count (Figma desktop_setup_closed).
   const setupDue = $derived(chatSetup !== null && chatSetup !== "ready");
   const chatLabel = $derived(
@@ -84,7 +86,7 @@
     ownActor !== null && page.data.profile?.did === ownActor && page.route.id?.endsWith("@[actor=actor]") === true,
   );
 
-  const serverCount = $derived(bell?.state === "ready" ? bell.count : 0);
+  const serverCount = $derived(bell?.state === "ready" && !hideCounts ? bell.count : 0);
   // Opening the bell marks the server seen without reloading the page, which would close the panel.
   // The hidden marker names the newest entry too, so a later batch with the same count shows its badge again.
   let hidden = $state<{ count: number; newestId: string } | null>(null);
