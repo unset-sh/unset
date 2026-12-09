@@ -1,8 +1,5 @@
 // A member's plugins: what Core offers, installing one with the grants they choose, removing it, its UI page and
-// running it (domains/plugins). Each route acts on the caller's own installations only. Installing and removing
-// change what a plugin may read of theirs, so they need `manage_security` on the caller's account, and installing or
-// granting more also a fresh confirmation (PasskeysPort.gate), so a stolen session alone cannot grant a plugin anything.
-// Using an installed plugin needs a session, and every operation the plugin then calls is decided again by the broker.
+// running it. Each route acts on the caller's own installations; installing more access also needs a fresh confirmation.
 import { Elysia, t } from "elysia";
 import type { Authorizer } from "../../domains/authz/index.ts";
 import { consentOf } from "@unset-sh/plugin-contract";

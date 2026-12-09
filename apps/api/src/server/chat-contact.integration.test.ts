@@ -1,8 +1,5 @@
-// GET /users/:actor/chat-contact on real Postgres (as `backend`). Any member whose chat is ready is found, whatever
-// their page privacy (Alex, 2026-12-03: anyone can be sent a request, which they must accept), and a member who blocked
-// the caller too, whose request then stays pending in chat. A DID nobody signed in with answers 404. A member who just signed up,
-// and one who signed in before chat was configured (no chat row at all), are found once the sweep has run.
-// Fails, never skips, without Postgres.
+// GET /users/:actor/chat-contact on real Postgres (as `backend`): any member whose chat is ready is found, whatever
+// their page privacy or blocks; a DID nobody signed in with answers 404. Fails, never skips, without Postgres.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createChatAccountStore } from "../adapters/postgres/chat-account-store.ts";
 import type { Pool } from "../adapters/postgres/pool.ts";

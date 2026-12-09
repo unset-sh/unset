@@ -1,7 +1,6 @@
-// The declaration `bun scripts/app-types.ts` emits: the internal API's type, for Eden Treaty in web. The
-// function is never called; it gives tsc a return type to write out in full, so the emitted file names no backend
-// module and imports only `elysia`. The app's macros (server/authz.ts) are left out:
-// they name backend types, and Eden needs only the routes and their errors.
+// The declaration `bun scripts/app-types.ts` emits: the internal API's type, for Eden Treaty in web. The function is
+// never called; it gives tsc a return type to write out in full, so the emitted file imports only `elysia`. Macros
+// (server/authz.ts) are left out since they name backend types.
 import type { DefaultMetadata, DefaultSingleton, Elysia } from "elysia";
 import { internalApi } from "../src/server/internal-api.ts";
 

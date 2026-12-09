@@ -1,9 +1,5 @@
-// The internal API: the operations only web's server calls, over the private network.
-// Each feature's routes and schemas live in src/modules/<feature>/ (Elysia's feature layout,
-// https://elysiajs.com/essential/best-practice.html); this file adds what every route shares, the problem documents
-// and the origin gate, and mounts them. Its route schemas are the contract; serve.ts adds the official OpenAPI
-// documentation routes. A public API, when there is one, is a separate group with its own contract, never
-// added here.
+// The internal API: the operations only web's server calls, over the private network. Each feature's routes and
+// schemas live in src/modules/<feature>/; this file adds the problem documents and the origin gate, and mounts them.
 import { Elysia, ElysiaStatus, NotFound, ParseError, ValidationError } from "elysia";
 import type { Authorizer } from "../domains/authz/index.ts";
 import { type AccountDeps, accountRoutes } from "../modules/account/index.ts";
@@ -80,7 +76,7 @@ export function internalApi(deps: InternalApiDeps, log?: Logger) {
   const app = new Elysia({ name: "internal-api" })
     // Every refusal is a problem document (./problem.ts), including the ones Elysia makes: a body that does not
     // parse or match its schema, a path with no route, and an error no handler caught. Elysia's own answers carry
-    // the input and the error's message (Elysia 2.0.0-rc.6 dist/error.mjs `ValidationError`), so none is passed
+    // the input and the error's message, so none is passed
     // on. That class sets `type` to the slot that failed and status 500 when the slot is `response` (the server
     // broke its own schema). Request validation stays 422. The log names the route template and the word
     // `response` only: `message` and `value` hold the invalid body, so they are not read. Global, so a path no

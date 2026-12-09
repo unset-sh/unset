@@ -779,7 +779,7 @@ const chat = createChat({
           : {}),
       }
     : {}),
-  // A chat partner's name is their public one (ADR 0107): the display name, else a handle that verifies.
+  // A chat partner's name is their public one: the display name, else a handle that verifies.
   name: async (did) => {
     const read = await publicProfiles.read(did);
     if (!read.ok) return null;

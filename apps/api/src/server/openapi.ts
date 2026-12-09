@@ -1,5 +1,4 @@
 // Elysia's official documentation routes, on the same internal listener as the API.
-// https://next.elysiajs.com/patterns/openapi (Elysia 2.0.0-rc.6, @elysia/openapi 2.0.0-rc.1).
 import { openapi } from "@elysia/openapi";
 import type { AnyElysia } from "elysia";
 import { PROBLEM_CONTENT_TYPE } from "./problem.ts";
@@ -9,8 +8,7 @@ type Document = { paths: Record<string, Record<string, { responses?: Record<stri
 
 /**
  * The pinned plugin's toResponseContent labels every object application/json, and its generated responses override
- * detail.responses. Preserve the former export's correction until upstream supports response media types:
- * @elysia/openapi 2.0.0-rc.1 dist/openapi.mjs: toResponseContent and toOpenAPISchema.
+ * detail.responses. This corrects it until upstream supports response media types.
  * This changes documentation only; the route schemas and HTTP responses remain authoritative.
  */
 function labelProblems(document: Document) {

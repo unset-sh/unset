@@ -38,8 +38,7 @@ const mailHolds = (config: Readonly<Record<string, unknown>>): boolean =>
 const LOOPBACK_ORIGIN = /^http:\/\/(?:127\.0\.0\.1|localhost):[0-9]{1,5}$/;
 
 /**
- * Web's OAuth callback. atproto's loopback client may not name localhost in a redirect URI (@atproto/oauth-types 0.8.0
- * oauth-redirect-uri.js, RFC 8252 §8.3), so a localhost web is called back on 127.0.0.1, which web sends on to localhost.
+ * Web's OAuth callback. atproto's loopback client may not name localhost in a redirect URI (RFC 8252 §8.3), so a localhost web is called back on 127.0.0.1, which web sends on to localhost.
  */
 export const oauthRedirectUri = (webOrigin: string): string =>
   `${webOrigin.replace(/^http:\/\/localhost:/, "http://127.0.0.1:")}/auth/callback`;
