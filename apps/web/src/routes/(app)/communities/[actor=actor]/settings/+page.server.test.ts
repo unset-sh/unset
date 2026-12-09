@@ -1,0 +1,87 @@
+import { isHttpError, isRedirect } from "@sveltejs/kit";
+import { beforeEach, expect, test, vi } from "vitest";
+import { actions, load } from "./+page.server.ts";
+
+const accounts = vi.hoisted(() => ({
+  community: vi.fn(),
+  communityStanding: vi.fn(),
+  communityMembers: vi.fn(),
+  setCommunityJoinPolicy: vi.fn(),
+}));
+vi.mock("#lib/server/compose.ts", () => ({ services: () => ({ accounts }) }));
+vi.mock("$app/paths", () => ({
+  resolve: (route: string, params: { actor: string }) =>
+    route.replace("/(app)", "").replace("[actor=actor]", params.actor),
+}));
+
+const GROUP = { did: "did:plc:cccccccccccccccccccccccc", handle: "riders.c.unset.test" };
+const ME = { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", token: "t" };
+const locals = (member?: typeof ME) => ({ deadline: AbortSignal.timeout(5000), member });
+const visit = (member?: typeof ME) =>
+  Promise.resolve(
+    load({
+      params: { actor: GROUP.handle },
+      url: new URL(`https://unset.test/communities/${GROUP.handle}/settings`),
+      locals: locals(member),
+      cookies: { delete: () => undefined, set: () => undefined },
+    } as never),
+  ).catch((cause: unknown) => cause);
+const save = (fields: Record<string, string>, member: typeof ME | null = ME) =>
+  Promise.resolve(
+    actions.default?.({
+      params: { actor: GROUP.handle },
+      request: new Request(`https://unset.test/communities/${GROUP.handle}/settings`, {
+        method: "POST",
+        body: new URLSearchParams(fields),
+      }),
+      locals: locals(member ?? undefined),
+      cookies: { delete: () => undefined, set: () => undefined },
+    } as never),
+  ).catch((cause: unknown) => cause);
+
+beforeEach(() => {
+  for (const mock of Object.values(accounts)) mock.mockReset();
+  accounts.community.mockResolvedValue({ ok: true, community: { ...GROUP, about: { displayName: "Riders" } } });
+  accounts.communityStanding.mockResolvedValue({
+    ok: true,
+    standing: { status: "member", joinPolicy: "approval", admits: true },
+  });
+  accounts.communityMembers.mockResolvedValue({ ok: true, members: [{ did: ME.did, roles: ["member", "admin"] }] });
+});
+
+test("an admin sees how people join now", async () => {
+  expect(await visit(ME)).toEqual({
+    community: { ...GROUP, about: { displayName: "Riders" } },
+    joinPolicy: "approval",
+  });
+});
+
+test("a visitor is sent to sign in, and a member who is no admin is refused", async () => {
+  const visitor = await visit();
+  expect(isRedirect(visitor)).toBe(true);
+  expect(visitor).toMatchObject({ status: 303 });
+  accounts.communityMembers.mockResolvedValue({ ok: true, members: [{ did: ME.did, roles: ["member"] }] });
+  const member = await visit(ME);
+  expect(isHttpError(member)).toBe(true);
+  expect(member).toMatchObject({ status: 403 });
+  accounts.communityStanding.mockResolvedValue({ ok: true, standing: { status: "none", admits: false } });
+  accounts.communityMembers.mockResolvedValue({ ok: false, code: "community.members_hidden" });
+  expect(await visit(ME)).toMatchObject({ status: 403 });
+});
+
+test("saving sends the choice as the member; the API's refusal and a made-up choice are shown", async () => {
+  accounts.setCommunityJoinPolicy.mockResolvedValue({ ok: true });
+  expect(await save({ joinPolicy: "invite" })).toEqual({ saved: "invite" });
+  expect(accounts.setCommunityJoinPolicy.mock.calls.map((call) => call.slice(0, 3))).toEqual([
+    ["t", GROUP.handle, "invite"],
+  ]);
+  expect(await save({ joinPolicy: "anyone" })).toMatchObject({ status: 400 });
+  accounts.setCommunityJoinPolicy.mockResolvedValue({ ok: false, code: "community.settings_forbidden" });
+  expect(await save({ joinPolicy: "open" })).toMatchObject({
+    status: 403,
+    data: { error: expect.stringContaining("admins") },
+  });
+  expect(accounts.setCommunityJoinPolicy).toHaveBeenCalledTimes(2);
+  const signedOut = await save({ joinPolicy: "open" }, null);
+  expect(isRedirect(signedOut)).toBe(true);
+});

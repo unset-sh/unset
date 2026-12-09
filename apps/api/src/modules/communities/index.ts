@@ -24,6 +24,7 @@ import {
   CommunityParams,
   CommunityPersonParams,
   CommunityRefused,
+  CommunitySettingsBody,
   DESCRIPTION_GRAPHEMES,
   DISPLAY_NAME_GRAPHEMES,
   FoundBody,
@@ -202,6 +203,7 @@ export function communityRoutes({
           name: body.name,
           displayName,
           ...(description ? { description } : {}),
+          joinPolicy: body.joinPolicy ?? "open",
         });
         if (made.ok) return status(201, { did: made.did, handle: made.handle });
         switch (made.failure) {
@@ -222,6 +224,34 @@ export function communityRoutes({
           default:
             return status(503, problem(503, "host_unreachable"));
         }
+      },
+    )
+    .patch(
+      "/communities/:actor",
+      {
+        caller: true,
+        params: CommunityParams,
+        parse: "json",
+        body: CommunitySettingsBody,
+        response: { ...memberRefusals, 204: t.Void() },
+        detail: {
+          summary: "Change how people join a community",
+          description:
+            "Sets how people join the community `actor` names: `open` lets anyone in at once, `approval` leaves each " +
+            "request waiting for an admin, `invite` takes members by invitation only. The group writes its config " +
+            "record (org.atgrp.config) as the caller, whose roles must let them change it; `forbidden` when they may not.",
+          tags: ["communities"],
+        },
+      },
+      async ({ session, params, body, status }) => {
+        const group = await groupOf(params.actor);
+        if (!group.ok)
+          return group.failure === "unavailable"
+            ? status(503, problem(503, "communities_unavailable"))
+            : refuseMember(status, group.failure);
+        const set = await group.membership.setJoinPolicy(session.did, group.did, body.joinPolicy);
+        if (set.ok) return status(204, undefined);
+        return refuseMember(status, set.failure);
       },
     )
     .get(

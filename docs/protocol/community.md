@@ -47,7 +47,10 @@ roles their write permissions there. Only records the group itself wrote there c
   `PROVISIONING_CLIENTS`), which makes the group with them as founder and admin and signs unset in to it at once.
   Then unset ends the host-level founder status its admission gave (`removeFounder`, as one of the host's
   `HOST_ADMINS`), so a member starts groups only through unset; the group and their admin role stay.
-- Joining: `org.atgrp.config.joinPolicy` is `open`, `approval` or `invite`. A person asks with
+- Joining: `org.atgrp.config.joinPolicy` is `open`, `approval` or `invite`. The founder picks one on the founding
+  form (open unless they choose), and `provisionGroup` writes it. An admin changes it on the community's settings page
+  (`PATCH /communities/:actor`): unset writes the config record in the meta space as the group, with a token from
+  `getGroupAuth` for the meta space, which the host gives only to roles that may write it. A person asks with
   `org.atgrp.requestJoin`, sent through their own PDS (`atproto-proxy` to the host's `#atgrp` service), then writes
   their `org.atgrp.confirmation`. Admins see and turn down requests with `listJoinRequests` and `denyJoinRequest`, and
   let someone in by writing their membership.

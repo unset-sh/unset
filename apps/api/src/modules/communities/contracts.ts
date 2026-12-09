@@ -8,6 +8,7 @@ export type NewCommunity = {
   readonly name: string;
   readonly displayName: string;
   readonly description?: string;
+  readonly joinPolicy: JoinPolicy;
 };
 
 export type FoundFailure =
@@ -115,6 +116,8 @@ export type MembershipPort =
       readonly members: (member: Did, group: Did) => Promise<MemberResult<readonly CommunityMember[]>>;
       /** Lets `requester` in, or turns them away: `forbidden` when the member may not admit, or nobody waits. */
       readonly answer: (member: Did, group: Did, requester: Did, admit: boolean) => Promise<MemberResult<null>>;
+      /** Changes how people join, as the group: `forbidden` unless the member's roles write its config. */
+      readonly setJoinPolicy: (member: Did, group: Did, joinPolicy: JoinPolicy) => Promise<MemberResult<null>>;
     }
   | undefined;
 

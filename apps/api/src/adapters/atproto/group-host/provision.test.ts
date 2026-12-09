@@ -57,7 +57,10 @@ const describeServer = (path: string) =>
 describe("founding a community on the group host", () => {
   test("a name that is no DNS label asks nothing", async () => {
     const { found, asked } = founding({ kind: "ok", value: "service-auth" }, () => new Response(null, { status: 500 }));
-    expect(await found(MEMBER, { name: "Rid.ers", displayName: "Riders" })).toEqual({ ok: false, failure: "invalid" });
+    expect(await found(MEMBER, { name: "Rid.ers", displayName: "Riders", joinPolicy: "open" })).toEqual({
+      ok: false,
+      failure: "invalid",
+    });
     expect(asked).toEqual([]);
   });
 
@@ -66,7 +69,7 @@ describe("founding a community on the group host", () => {
       { kind: "scope_missing" },
       (path) => describeServer(path) ?? new Response(null, { status: 500 }),
     );
-    expect(await found(MEMBER, { name: "riders", displayName: "Riders" })).toEqual({
+    expect(await found(MEMBER, { name: "riders", displayName: "Riders", joinPolicy: "open" })).toEqual({
       ok: false,
       failure: "scope_missing",
     });
@@ -78,7 +81,7 @@ describe("founding a community on the group host", () => {
       { kind: "ok", value: "member-service-auth" },
       (path) => describeServer(path) ?? Response.json({ error: "InvalidAdmission" }, { status: 400 }),
     );
-    expect(await found(MEMBER, { name: "riders", displayName: "Riders" })).toEqual({
+    expect(await found(MEMBER, { name: "riders", displayName: "Riders", joinPolicy: "open" })).toEqual({
       ok: false,
       failure: "not_allowed",
     });
@@ -108,7 +111,10 @@ describe("founding a community on the group host", () => {
       (path) => describeServer(path) ?? Response.json({ issuer: HOST }),
       broken,
     );
-    expect(await found(MEMBER, { name: "riders", displayName: "Riders" })).toEqual({ ok: false, failure: "failed" });
+    expect(await found(MEMBER, { name: "riders", displayName: "Riders", joinPolicy: "open" })).toEqual({
+      ok: false,
+      failure: "failed",
+    });
     expect(logged).toEqual([["community.found_failed", { phase: "provision", kind: "SyntaxError" }]]);
   });
 
@@ -126,7 +132,10 @@ describe("founding a community on the group host", () => {
       (path) => describeServer(path) ?? Response.json({}),
       broken,
     );
-    expect(await found(MEMBER, { name: "riders", displayName: "Riders" })).toEqual({ ok: false, failure: "failed" });
+    expect(await found(MEMBER, { name: "riders", displayName: "Riders", joinPolicy: "open" })).toEqual({
+      ok: false,
+      failure: "failed",
+    });
     const removal = asked.find((call) => call.path === "/xrpc/org.atgrp.internal.removeFounder");
     if (removal === undefined) throw new Error("the founder status was kept");
     expect(removal.body).toEqual({ did: MEMBER });
@@ -154,20 +163,23 @@ describe("founding a community on the group host", () => {
           : (describeServer(path) ?? Response.json({})),
       broken,
     );
-    expect(await found(MEMBER, { name: "riders", displayName: "Riders" })).toEqual({ ok: false, failure: "failed" });
+    expect(await found(MEMBER, { name: "riders", displayName: "Riders", joinPolicy: "open" })).toEqual({
+      ok: false,
+      failure: "failed",
+    });
     expect(asked.filter((call) => call.path === "/xrpc/org.atgrp.internal.removeFounder")).toHaveLength(1);
     expect(logged).toContainEqual(["community.founder_kept", { status: 403 }]);
     const refused = founding(
       { kind: "ok", value: "service-auth" },
       (path) => describeServer(path) ?? Response.json({ error: "InvalidAdmission" }, { status: 400 }),
     );
-    await refused.found(MEMBER, { name: "riders", displayName: "Riders" });
+    await refused.found(MEMBER, { name: "riders", displayName: "Riders", joinPolicy: "open" });
     expect(refused.asked.map((call) => call.path)).not.toContain("/xrpc/org.atgrp.internal.removeFounder");
   });
 
   test("a host that can't say its handle domain is unreachable", async () => {
     const { found } = founding({ kind: "ok", value: "service-auth" }, () => new Response(null, { status: 502 }));
-    expect(await found(MEMBER, { name: "riders", displayName: "Riders" })).toEqual({
+    expect(await found(MEMBER, { name: "riders", displayName: "Riders", joinPolicy: "open" })).toEqual({
       ok: false,
       failure: "host_unreachable",
     });

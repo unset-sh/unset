@@ -3,7 +3,7 @@
 // (com.atproto.server.getServiceAuth), so the host answers as it would the member themselves: it alone decides who is
 // in a group and what their roles allow. requestJoin needs no atproto-proxy. Admitting someone is no method of the
 // host's: it is the group writing their membership in its members space, so it goes as the group, with a token
-// as-group.ts gets for the admin.
+// as-group.ts gets for the admin, and so is changing how people join, its config record in its meta space.
 import type { Did } from "../../../domains/identity/index.ts";
 import type {
   CommunityMember,
@@ -36,6 +36,8 @@ export const MEMBER_METHODS = {
 
 /** A group's members space, where its memberships are. */
 export const membersSpace = (group: Did) => `at:space/${group}/org.atgrp.members/self`;
+/** A group's meta space, where its about and config records are. */
+export const metaSpace = (group: Did) => `at:space/${group}/org.atgrp.meta/self`;
 
 export type GroupMembershipOptions = {
   /** The host's public URL. */
@@ -255,6 +257,27 @@ export function createGroupMembership(options: GroupMembershipOptions): NonNulla
                 value: { $type: "org.atgrp.membership", roles: ["member"], createdAt: new Date().toISOString() },
               },
             ],
+          },
+        });
+        return { ok: true, value: null };
+      } catch (error) {
+        const { status, error: name } = error as { status?: unknown; error?: unknown };
+        return failed(refusal({ status: typeof status === "number" ? status : 502, body: { error: name } }));
+      }
+    },
+
+    async setJoinPolicy(member, group, joinPolicy) {
+      const space = metaSpace(group);
+      const session = await options.asGroup(member, group, space);
+      if (!session.ok) return session;
+      try {
+        await xrpc(session.value, "com.atproto.space.putRecord", {
+          body: {
+            space,
+            repo: group,
+            collection: "org.atgrp.config",
+            rkey: "self",
+            record: { $type: "org.atgrp.config", joinPolicy },
           },
         });
         return { ok: true, value: null };

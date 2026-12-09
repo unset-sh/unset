@@ -239,6 +239,7 @@ export function testDeps(
       leave: unused("membership.leave"),
       members: unused("membership.members"),
       answer: unused("membership.answer"),
+      setJoinPolicy: unused("membership.setJoinPolicy"),
     },
     tabs: unused("tabs"),
     tabStore: unused("tabStore"),

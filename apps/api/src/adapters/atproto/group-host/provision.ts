@@ -204,7 +204,7 @@ export function createGroupFounding(options: GroupFoundingOptions) {
         displayName: community.displayName,
         ...(community.description === undefined ? {} : { description: community.description }),
         scope: options.scope,
-        joinPolicy: "open",
+        joinPolicy: community.joinPolicy,
       });
     } catch (error) {
       log.warn("community.found_failed", { phase: "provision", kind: error instanceof Error ? error.name : "unknown" });
