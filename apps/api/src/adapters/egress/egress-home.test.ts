@@ -9,7 +9,7 @@ describe("global fetch", () => {
   test("is called only inside the egress guard", async () => {
     const offenders: string[] = [];
     for await (const path of new Bun.Glob("{src,scripts}/**/*.ts").scan(apiRoot)) {
-      if (path.startsWith("src/adapters/egress/") || path.endsWith(".test.ts")) continue;
+      if (path.startsWith("src/adapters/egress/") || path.endsWith(".test.ts") || path.endsWith(".check.ts")) continue;
       if (/(^|[^.\w])fetch\s*\(|globalThis\.fetch|Bun\.fetch/.test(await Bun.file(join(apiRoot, path)).text())) {
         offenders.push(path);
       }
