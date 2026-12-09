@@ -16,6 +16,7 @@
   ended, email not confirmed) or refusal shows as a line in the palette. Searching posts is not built yet.
 -->
 <script lang="ts">
+  import { hasName, profileName } from "#lib/profile/path.ts";
   import OfficialBadge from "#lib/components/profile/official-badge.svelte";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
@@ -262,10 +263,10 @@
                   </span>
                   <span class="flex min-w-0 flex-col">
                     <span class="flex min-w-0 items-center gap-1"
-                      ><span dir="auto" class="truncate">{person.displayName ?? person.handle ?? person.did}</span
+                      ><span dir="auto" class="truncate">{profileName(person)}</span
                       ><OfficialBadge did={person.did} /></span
                     >
-                    {#if person.handle !== undefined}
+                    {#if person.handle !== undefined && hasName(person)}
                       <span class="truncate text-xs text-muted-foreground">@{person.handle}</span>
                     {/if}
                   </span>

@@ -13,6 +13,7 @@
   import { page } from "$app/state";
   import ConfirmAction from "#lib/components/confirm/confirm-action.svelte";
   import { confirmHref } from "#lib/components/confirm/confirm-href.ts";
+  import { hasName, profileName } from "#lib/profile/path.ts";
   import { staticRoute } from "#lib/static-route.ts";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
@@ -90,8 +91,7 @@
   /** Where a dismissal returns: this filter, and for Unread, the visit's start. */
   const returnQuery = $derived(queryOf(filter === "all" ? {} : { f: filter }, false));
 
-  const nameOf = (request: { displayName?: string; handle?: string }) =>
-    request.displayName ?? (request.handle ? `@${request.handle}` : "A member");
+  const nameOf = (request: { did: string; displayName?: string; handle?: string }) => profileName(request);
 
   /** An answer is on its way: the buttons say so to a screen reader. */
   let answering = $state(false);
@@ -230,7 +230,7 @@
                     {request.kind === "follow" ? "wants to follow you" : "wants to be friends"}</span
                   >
                   <span class="block text-xs text-muted-foreground"
-                    >{#if request.handle}@{request.handle} ·
+                    >{#if request.handle && hasName(request)}@{request.handle} ·
                     {/if}{request.kind === "follow" ? "Follow request" : "Friend request"} · {agoText(
                       request.createdAt,
                       now,
@@ -369,7 +369,7 @@
     </h2>
   </div>
   <p class="mt-2 text-sm text-muted-foreground">
-    {#if request.handle}@{request.handle} ·{/if}
+    {#if request.handle && hasName(request)}@{request.handle} ·{/if}
     <time datetime={request.createdAt} title={timeText(request.createdAt)}>{agoText(request.createdAt, now)}</time>
   </p>
   {#if request.description}<p dir="auto" class="mt-3">{request.description}</p>{/if}
