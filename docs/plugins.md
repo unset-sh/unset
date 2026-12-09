@@ -48,8 +48,8 @@ Each one is a lexicon in `lexicons/sh/unset/plugin/` and has a plain-words line 
 | `sh.unset.plugin.notify`        | Send you notifications                               |
 | `sh.unset.plugin.event.hourly`  | Run on its own about once an hour, while you're away |
 
-`event.hourly` is not called; Core runs your backend for it. Core refuses a package that lists an operation the API does
-not serve yet (`SERVED` in `apps/api/src/domains/plugins/index.ts`).
+`event.hourly` is not called; Core runs your backend for it, with `{ $type, at }` as input. Core refuses a package that
+lists an operation not in this table.
 
 ## The backend
 
@@ -66,7 +66,9 @@ export const backend: Backend = async (input, core) => {
   // The hourly event arrives as { at } and so can anything the page sends. Treat both as untrusted.
   const at = (input as { at?: string } | null)?.at;
   if (typeof at !== "string") return { error: "unknown input" };
-  const sent = await core.call("sh.unset.plugin.notify", { text: "Make it work, then make it right." });
+  const sent = await core.call("sh.unset.plugin.notify", {
+    text: "Make it work, then make it right.",
+  });
   return sent.ok ? { sent: true } : { sent: false, error: sent.error };
 };
 export default backend;
@@ -116,7 +118,7 @@ Every `invoke` is a full backend run (see limits). The page has no shared stylin
 - **Errors tell the author nothing.** Any throw, bad module, `node:` import or non-JSON result is
   `{ ok: false, error: "failed" }`, and `console.log` goes nowhere. A function returning `undefined` gives `{ ok: true }` with no
   `value`. Return `null` or an object. A manifest or package refusal is a server log line the author never sees.
-- **Run limits** (`apps/api/src/domains/plugins/index.ts`, `apps/plugin-runner/src/workerd.ts`): 10 s per run, 50 Core
+- **Run limits** (`LIMITS` in `packages/plugin-contract/operations.ts`, and `apps/plugin-runner/src/workerd.ts` for the answer size): 10 s per run, 50 Core
   calls per run, 2 concurrent runs per member, 256 KiB stored per member per plugin, 10 notices per plugin per member
   per hour, an answer of at most 1 MiB, page input of at most 16 KiB. Notify text is 140 graphemes, meant as one line.
 - **A notice cannot be updated or withdrawn.** It links to Settings > Plugins, not to your page, and the plugin cannot see

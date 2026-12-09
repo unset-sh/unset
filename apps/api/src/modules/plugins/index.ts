@@ -5,8 +5,8 @@
 // Using an installed plugin needs a session, and every operation the plugin then calls is decided again by the broker.
 import { Elysia, t } from "elysia";
 import type { Authorizer } from "../../domains/authz/index.ts";
-import { consentOf } from "@unset-sh/plugin-contract";
-import { isServed, type Plugins } from "../../domains/plugins/index.ts";
+import { consentOf, isOperation } from "@unset-sh/plugin-contract";
+import type { Plugins } from "../../domains/plugins/index.ts";
 import { authz } from "../../server/authz.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
 import type { PasskeysPort } from "../passkey/contracts.ts";
@@ -34,32 +34,55 @@ export type PluginDeps = {
 
 const manage = { resource: "account", action: "manage_security" } as const;
 
-export function pluginRoutes({ sessions, authorizer, passkeys, plugins }: PluginDeps) {
+export function pluginRoutes({
+  sessions,
+  authorizer,
+  passkeys,
+  plugins,
+}: PluginDeps) {
   return new Elysia({ name: "plugins" })
     .use(authz({ sessions, authorizer }))
     .get(
       "/me/plugins",
       {
         authz: manage,
-        response: { 200: PluginList, 401: Refused[401], 403: Refused[403], 503: Refused[503], ...ALWAYS },
+        response: {
+          200: PluginList,
+          401: Refused[401],
+          403: Refused[403],
+          503: Refused[503],
+          ...ALWAYS,
+        },
         detail: {
           summary: "The plugins Core offers and the caller's installations",
-          description: "Each plugin with the operations it asks for, and what the caller installed and granted.",
+          description:
+            "Each plugin with the operations it asks for, and what the caller installed and granted.",
           tags: ["plugins"],
         },
       },
       async ({ session }) => ({
-        data: (plugins === undefined ? [] : await plugins.list(session.did)).map(({ manifest, ui, installation }) => ({
+        data: (plugins === undefined
+          ? []
+          : await plugins.list(session.did)
+        ).map(({ manifest, ui, installation }) => ({
           name: manifest.name,
           version: manifest.version,
           title: manifest.title,
           description: manifest.description,
           author: manifest.author,
-          operations: manifest.operations.map((id) => ({ id, consent: consentOf(id) })),
+          operations: manifest.operations.map((id) => ({
+            id,
+            consent: consentOf(id),
+          })),
           ui,
           ...(installation === null
             ? {}
-            : { installation: { enabled: installation.enabled, operations: [...installation.operations] } }),
+            : {
+                installation: {
+                  enabled: installation.enabled,
+                  operations: [...installation.operations],
+                },
+              }),
         })),
       }),
     )
@@ -90,21 +113,34 @@ export function pluginRoutes({ sessions, authorizer, passkeys, plugins }: Plugin
         },
       },
       async ({ request, session, params, body, status }) => {
-        if (plugins === undefined) return status(404, problem(404, "not_found"));
-        if (!body.operations.every(isServed)) return status(400, problem(400, "not_requested"));
+        if (plugins === undefined)
+          return status(404, problem(404, "not_found"));
+        if (!body.operations.every(isOperation))
+          return status(400, problem(400, "not_requested"));
         const held = (await plugins.list(session.did)).find(
           ({ manifest }) => manifest.name === params.name,
         )?.installation;
-        const widens = !held?.enabled || body.operations.some((operation) => !held.operations.includes(operation));
+        const widens =
+          !held?.enabled ||
+          body.operations.some(
+            (operation) => !held.operations.includes(operation),
+          );
         if (widens) {
           const gate = await passkeys.gate(request.headers);
-          if (gate === "no_session") return status(401, problem(401, "no_session"));
+          if (gate === "no_session")
+            return status(401, problem(401, "no_session"));
           if (gate !== null) return status(403, problem(403, gate));
         }
-        const result = await plugins.install(session.did, params.name, body.operations);
+        const result = await plugins.install(
+          session.did,
+          params.name,
+          body.operations,
+        );
         if (result.ok) return status(204, undefined);
-        if (result.reason === "unknown") return status(404, problem(404, "not_found"));
-        if (result.reason === "not_requested") return status(400, problem(400, "not_requested"));
+        if (result.reason === "unknown")
+          return status(404, problem(404, "not_found"));
+        if (result.reason === "not_requested")
+          return status(400, problem(400, "not_requested"));
         return status(503, problem(503, "authorization_unavailable"));
       },
     )
@@ -113,7 +149,13 @@ export function pluginRoutes({ sessions, authorizer, passkeys, plugins }: Plugin
       {
         authz: manage,
         params: PluginParams,
-        response: { 204: t.Undefined(), 401: Refused[401], 403: Refused[403], 503: RemoveUnavailable, ...ALWAYS },
+        response: {
+          204: t.Undefined(),
+          401: Refused[401],
+          403: Refused[403],
+          503: RemoveUnavailable,
+          ...ALWAYS,
+        },
         detail: {
           summary: "Remove a plugin",
           description:
@@ -124,9 +166,20 @@ export function pluginRoutes({ sessions, authorizer, passkeys, plugins }: Plugin
         },
       },
       async ({ session, params, status }) => {
-        const removed = plugins === undefined ? "removed" : await plugins.remove(session.did, params.name);
+        const removed =
+          plugins === undefined
+            ? "removed"
+            : await plugins.remove(session.did, params.name);
         if (removed === "removed") return status(204, undefined);
-        return status(503, problem(503, removed === "data_unavailable" ? "plugin_data_unavailable" : removed));
+        return status(
+          503,
+          problem(
+            503,
+            removed === "data_unavailable"
+              ? "plugin_data_unavailable"
+              : removed,
+          ),
+        );
       },
     )
     .get(
@@ -134,7 +187,13 @@ export function pluginRoutes({ sessions, authorizer, passkeys, plugins }: Plugin
       {
         caller: true,
         params: PluginParams,
-        response: { 200: UiBody, 401: Refused[401], 403: Refused[403], 404: Refused[404], ...ALWAYS },
+        response: {
+          200: UiBody,
+          401: Refused[401],
+          403: Refused[403],
+          404: Refused[404],
+          ...ALWAYS,
+        },
         detail: {
           summary: "An installed plugin's UI page",
           description:
@@ -144,8 +203,13 @@ export function pluginRoutes({ sessions, authorizer, passkeys, plugins }: Plugin
         },
       },
       async ({ session, params, status }) => {
-        const page = plugins === undefined ? null : await plugins.ui(session.did, params.name);
-        return page === null ? status(404, problem(404, "not_found")) : { html: page.html, hash: page.hash };
+        const page =
+          plugins === undefined
+            ? null
+            : await plugins.ui(session.did, params.name);
+        return page === null
+          ? status(404, problem(404, "not_found"))
+          : { html: page.html, hash: page.hash };
       },
     )
     .post(
@@ -155,7 +219,13 @@ export function pluginRoutes({ sessions, authorizer, passkeys, plugins }: Plugin
         params: PluginParams,
         parse: "json",
         body: InvokeBody,
-        response: { 200: Outcome, 401: Refused[401], 403: Refused[403], 404: Refused[404], ...ALWAYS },
+        response: {
+          200: Outcome,
+          401: Refused[401],
+          403: Refused[403],
+          404: Refused[404],
+          ...ALWAYS,
+        },
         detail: {
           summary: "Run an installed plugin's backend once",
           description:
@@ -166,8 +236,13 @@ export function pluginRoutes({ sessions, authorizer, passkeys, plugins }: Plugin
         },
       },
       async ({ session, params, body, status }) => {
-        const outcome = plugins === undefined ? null : await plugins.invoke(session.did, params.name, body.input);
-        return outcome === null ? status(404, problem(404, "not_found")) : outcome;
+        const outcome =
+          plugins === undefined
+            ? null
+            : await plugins.invoke(session.did, params.name, body.input);
+        return outcome === null
+          ? status(404, problem(404, "not_found"))
+          : outcome;
       },
     );
 }

@@ -4,7 +4,6 @@
 import { parseManifest } from "@unset-sh/plugin-contract";
 import {
   type CatalogEntry,
-  isServed,
   type PackageStore,
   type PluginCatalog,
   parsePackageIndex,
@@ -33,14 +32,18 @@ const read = async (store: PackageStore, id: string): Promise<Read> => {
   }
   const manifest = parseManifest(raw);
   if ("refused" in manifest) return manifest;
-  if (!manifest.operations.every(isServed)) return { refused: "operations" };
   const backend = files.get(manifest.backend);
   const ui = files.get(manifest.ui);
-  if (backend === undefined || ui === undefined) return { refused: "files missing" };
+  if (backend === undefined || ui === undefined)
+    return { refused: "files missing" };
   return { package: id, manifest, backend, ui };
 };
 
-export function createPluginCatalog(store: PackageStore, packages: readonly string[], log: Logger): PluginCatalog {
+export function createPluginCatalog(
+  store: PackageStore,
+  packages: readonly string[],
+  log: Logger,
+): PluginCatalog {
   const known = new Map<string, CatalogEntry | "refused">();
   // One read per package at a time, shared by every listing that waits for it.
   const reading = new Map<string, Promise<void>>();
@@ -57,7 +60,9 @@ export function createPluginCatalog(store: PackageStore, packages: readonly stri
   };
   return {
     async list() {
-      const due = packages.filter((id) => !known.has(id) && (retryAt.get(id) ?? 0) <= Date.now());
+      const due = packages.filter(
+        (id) => !known.has(id) && (retryAt.get(id) ?? 0) <= Date.now(),
+      );
       await Promise.all(
         due.map((id) => {
           let pending = reading.get(id);
@@ -68,9 +73,14 @@ export function createPluginCatalog(store: PackageStore, packages: readonly stri
           return pending;
         }),
       );
-      const entries = packages.map((id) => known.get(id)).filter((e): e is CatalogEntry => typeof e === "object");
+      const entries = packages
+        .map((id) => known.get(id))
+        .filter((e): e is CatalogEntry => typeof e === "object");
       // One plugin per name: the first package listed.
-      return entries.filter((e, i) => entries.findIndex((f) => f.manifest.name === e.manifest.name) === i);
+      return entries.filter(
+        (e, i) =>
+          entries.findIndex((f) => f.manifest.name === e.manifest.name) === i,
+      );
     },
   };
 }

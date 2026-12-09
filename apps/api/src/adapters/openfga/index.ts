@@ -16,13 +16,16 @@ import type { AuthzFacts, Authorizer } from "../../domains/authz/index.ts";
 import type { Secret } from "@unset-sh/server-kit";
 import { int, secretFile, str, url, withRule } from "@unset-sh/server-kit";
 import type { Logger } from "../../shared/log/index.ts";
-import { grantOf, type GrantOf } from "@unset-sh/plugin-contract";
-import type { InstallationProjection, ServedOperation } from "../../domains/plugins/index.ts";
+import { grantOf, type Grant } from "@unset-sh/plugin-contract";
+import type { InstallationProjection } from "../../domains/plugins/index.ts";
 
 // The domain's port (domains/authz) and packages/authz each spell out the resources, actions and decisions: the
 // domain imports no package, so it cannot take them from there. These lines fail the type check the moment the two
 // differ, so a resource or action added on one side has to be added on the other.
-type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
+type Same<A, B> =
+  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
+    ? true
+    : false;
 type Holds<T extends true> = T;
 export type PortsAgree = [
   Holds<Same<Domain.Resources, Engine.Resources>>,
@@ -31,7 +34,7 @@ export type PortsAgree = [
   Holds<Same<Domain.Principal["kind"], Engine.Principal["kind"]>>,
   Holds<Same<Domain.ProfileVisibility, Engine.Visibility>>,
   Holds<Same<Domain.PluginOperation, Engine.PluginOperation>>,
-  Holds<Same<GrantOf<ServedOperation>, Domain.PluginOperation>>,
+  Holds<Same<Grant, Domain.PluginOperation>>,
 ];
 
 /** An OpenFGA store or model id: a ULID (OpenFGA's `CreateStore` and `WriteAuthorizationModel` answer one). */
@@ -42,15 +45,24 @@ const ULID = /[0-9A-HJKMNP-TV-Z]{26}/;
  * the store id, the model id and the preshared key are not sent in the clear and a Check answer cannot be rewritten
  * on the path.
  */
-const openFgaUrlIsLocalOrHttps = (config: Readonly<Record<string, unknown>>): boolean => {
+const openFgaUrlIsLocalOrHttps = (
+  config: Readonly<Record<string, unknown>>,
+): boolean => {
   const value = config.OPENFGA_URL;
   if (typeof value !== "string") return false;
-  return config.UNSET_ENV === "dev" || config.UNSET_ENV === "test" || value.startsWith("https:");
+  return (
+    config.UNSET_ENV === "dev" ||
+    config.UNSET_ENV === "test" ||
+    value.startsWith("https:")
+  );
 };
 
 export const openFgaFields = {
   /** OpenFGA's HTTP API, reachable only by backend. */
-  OPENFGA_URL: withRule(url({ protocols: ["http:", "https:"] }), openFgaUrlIsLocalOrHttps),
+  OPENFGA_URL: withRule(
+    url({ protocols: ["http:", "https:"] }),
+    openFgaUrlIsLocalOrHttps,
+  ),
   OPENFGA_STORE_ID: str({ pattern: ULID }),
   /** The model backend checks against, written from packages/authz/model by its `write-model` step. */
   OPENFGA_MODEL_ID: str({ pattern: ULID }),
@@ -88,7 +100,9 @@ export function createOpenFgaAuthz(options: OpenFgaOptions): {
       await write();
     } catch (error) {
       // The class only. The SDK message can carry the request URL.
-      options.log.warn("openfga.fact_failed", { kind: error instanceof Error ? error.name : "unknown" });
+      options.log.warn("openfga.fact_failed", {
+        kind: error instanceof Error ? error.name : "unknown",
+      });
       throw error;
     }
   };
@@ -97,23 +111,32 @@ export function createOpenFgaAuthz(options: OpenFgaOptions): {
       async may(principal, action, resource) {
         const decision = await decide.may(principal, action, resource);
         // packages/authz swallows the error so no allow can come of it; the line says only that it happened.
-        if (decision === "unavailable") options.log.logError(new Error("openfga: no decision"));
+        if (decision === "unavailable")
+          options.log.logError(new Error("openfga: no decision"));
         return decision;
       },
       ready: () => openFgaReady(client),
     },
     facts: {
       // Owner only: who else sees the profile is the member's choice, recorded when they make it.
-      recordProfileOwner: (did) => record(() => writer.record({ kind: "profile-owner", did })),
-      recordAccountOwner: (did) => record(() => writer.record({ kind: "account-owner", did })),
+      recordProfileOwner: (did) =>
+        record(() => writer.record({ kind: "profile-owner", did })),
+      recordAccountOwner: (did) =>
+        record(() => writer.record({ kind: "account-owner", did })),
       recordProfileVisibility: (did, visibility) =>
-        record(() => writer.record({ kind: "profile-visibility", did, visibility })),
+        record(() =>
+          writer.record({ kind: "profile-visibility", did, visibility }),
+        ),
       // Retracting the `public` level deletes every viewer tuple a level can write (packages/authz
       // src/openfga/index.ts `visibilityTuples`: public is the other two levels' tuples and more), whichever level was
       // recorded. Each retraction ignores a tuple already gone, so an erasure cut short finishes on its next try.
       forgetMember: (did) =>
         record(async () => {
-          await writer.retract({ kind: "profile-visibility", did, visibility: "public" });
+          await writer.retract({
+            kind: "profile-visibility",
+            did,
+            visibility: "public",
+          });
           await writer.retract({ kind: "profile-owner", did });
           await writer.retract({ kind: "account-owner", did });
           await openFgaForgetInstallations(client, did);
@@ -123,7 +146,13 @@ export function createOpenFgaAuthz(options: OpenFgaOptions): {
       project: (did, plugin, state) =>
         record(() =>
           state === null
-            ? writer.retract({ kind: "plugin-installation", did, plugin, enabled: false, operations: [] })
+            ? writer.retract({
+                kind: "plugin-installation",
+                did,
+                plugin,
+                enabled: false,
+                operations: [],
+              })
             : writer.record({
                 kind: "plugin-installation",
                 did,
