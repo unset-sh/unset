@@ -582,6 +582,22 @@ export type Accounts = {
     joinPolicy: JoinPolicy,
     deadline: AbortSignal,
   ): Promise<{ ok: true } | Refusal>;
+  /** A community's rules and the questions people asking to join it answer; anyone may read them. */
+  communityJoinForm(actor: string, deadline: AbortSignal): Promise<{ ok: true; form: JoinForm } | Refusal>;
+  /** Replaces a community's join form, for a member whose roles let them write its Public space. */
+  saveCommunityJoinForm(
+    token: string,
+    actor: string,
+    form: JoinForm,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true } | Refusal>;
+  /** Asks to join a community that approves members, with an answer to each of its join form's questions. */
+  askToJoinCommunity(
+    token: string,
+    actor: string,
+    answers: readonly string[],
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; standing: CommunityStanding } | Refusal>;
   /** The communities the member is in, as the group host lists them for them. */
   myCommunities(
     token: string,
@@ -856,7 +872,19 @@ export type CommunityStanding = {
   readonly memberCount?: number;
   readonly admits: boolean;
   /** The requests waiting, for one who admits. */
-  readonly requests?: readonly { readonly did: string; readonly handle?: string; readonly createdAt: string }[];
+  readonly requests?: readonly {
+    readonly did: string;
+    readonly handle?: string;
+    readonly createdAt: string;
+    /** What they wrote with the request: each join form question with their answer. */
+    readonly message?: string;
+  }[];
+};
+
+/** What a community shows people asking to join: its rules, and the questions they answer. */
+export type JoinForm = {
+  readonly rules: readonly { readonly title: string; readonly text?: string }[];
+  readonly questions: readonly string[];
 };
 
 export type CommunityMember = {

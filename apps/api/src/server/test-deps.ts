@@ -243,6 +243,7 @@ export function testDeps(
     },
     tabs: unused("tabs"),
     tabStore: unused("tabStore"),
+    joinForms: { read: unused("joinForms.read"), write: unused("joinForms.write") },
     clearRecords: unused("clearRecords"),
     webOrigin: WEB_ORIGIN,
     agents: {

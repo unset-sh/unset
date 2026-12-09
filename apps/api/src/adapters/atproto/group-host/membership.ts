@@ -123,10 +123,18 @@ export async function memberServiceAuth(
 function requestsOf(raw: unknown): JoinRequest[] {
   if (!Array.isArray(raw)) return [];
   return raw.flatMap((entry) => {
-    const { member, createdAt, actor } = (entry ?? {}) as Record<string, unknown>;
+    const { member, createdAt, actor, message } = (entry ?? {}) as Record<string, unknown>;
     if (!isDid(member) || typeof createdAt !== "string") return [];
     const handle = text((actor as Record<string, unknown> | undefined)?.handle);
-    return [{ did: member, createdAt, ...(handle === undefined ? {} : { handle }) }];
+    const said = text(message);
+    return [
+      {
+        did: member,
+        createdAt,
+        ...(handle === undefined ? {} : { handle }),
+        ...(said === undefined ? {} : { message: said }),
+      },
+    ];
   });
 }
 
@@ -210,9 +218,9 @@ export function createGroupMembership(options: GroupMembershipOptions): NonNulla
       return { ok: true, value: standing };
     },
 
-    async join(member, group) {
+    async join(member, group, message) {
       const answer = await call(member, MEMBER_METHODS.join, {
-        body: { group },
+        body: { group, ...(message === undefined ? {} : { message }) },
       });
       if (!answer.ok) return answer;
       return {

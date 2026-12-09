@@ -126,3 +126,32 @@ test("the invite link is the page's own address, whatever the visit carried, and
   expect(body).not.toContain('/join"');
   expect(body).toContain('action="/communities/riders.c.unset.test?tab=members&amp;/leave"');
 });
+
+test("asking to join one that approves opens its request form, and an admin sees each request's answers", () => {
+  const asking = member({ status: "none", joinPolicy: "approval", admits: false });
+  expect(asking).toContain('href="/communities/riders.c.unset.test/join"');
+  expect(asking).not.toContain("?/join");
+  const ME = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+  const admin = page(
+    { ...GROUP, about: { displayName: "Riders" } },
+    {
+      shell: { signedIn: true },
+      self: ME,
+      standing: {
+        status: "member",
+        admits: true,
+        requests: [
+          {
+            did: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb",
+            handle: "b.unset.test",
+            createdAt: "2026-12-09T01:00:00.000Z",
+            message: "Why join?\nTo ride",
+          },
+        ],
+      },
+      members: [{ did: ME, roles: ["admin"] }],
+    },
+  );
+  expect(admin).toContain("Why join?\nTo ride");
+  expect(admin).toContain("Community settings");
+});

@@ -1,0 +1,37 @@
+{
+  "lexicon": 1,
+  "id": "sh.unset.community.joinForm",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "literal:self",
+      "description": "What a community shows people who ask to join it: its rules, and the questions they answer on the request. Written by the group in its public space of type sh.unset.community (skey public), so anyone may read it. The answers travel in the request's message (org.atgrp.requestJoin), which only the person asking and those who admit people see.",
+      "record": {
+        "type": "object",
+        "required": ["rules", "questions"],
+        "properties": {
+          "rules": {
+            "type": "array",
+            "maxLength": 10,
+            "items": { "type": "ref", "ref": "#rule" },
+            "description": "In the order they are shown."
+          },
+          "questions": {
+            "type": "array",
+            "maxLength": 5,
+            "items": { "type": "string", "minLength": 1, "maxLength": 1200, "maxGraphemes": 120 },
+            "description": "In the order they are asked."
+          }
+        }
+      }
+    },
+    "rule": {
+      "type": "object",
+      "required": ["title"],
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 640, "maxGraphemes": 64 },
+        "text": { "type": "string", "maxLength": 5000, "maxGraphemes": 500 }
+      }
+    }
+  }
+}

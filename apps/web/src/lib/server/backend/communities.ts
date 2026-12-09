@@ -63,6 +63,7 @@ const MEMBER = {
   not_found: "http.not_found",
   join_closed: "community.join_closed",
   last_admin: "community.last_admin",
+  answers_needed: "community.answers_needed",
   invalid_request: "http.not_found",
   failed: "community.unreachable",
   host_unreachable: "community.unreachable",
@@ -92,10 +93,19 @@ const SETTINGS = {
   invalid_request: "community.unreachable",
 } as const satisfies Record<CodesOf<Api["communities"][":actor"]["patch"]>, ErrorCode>;
 
+const JOIN_FORM_EDIT = {
+  ...TAB_EDIT,
+  forbidden: "community.settings_forbidden",
+  invalid_request: "community.join_form_invalid",
+} as const satisfies Record<CodesOf<Api["communities"][":actor"]["join-form"]["put"]>, ErrorCode>;
+
 type CommunityPort = Pick<
   Accounts,
   | "foundCommunity"
   | "setCommunityJoinPolicy"
+  | "communityJoinForm"
+  | "saveCommunityJoinForm"
+  | "askToJoinCommunity"
   | "community"
   | "myCommunities"
   | "communityStanding"
@@ -128,6 +138,26 @@ export function createCommunities(client: BackendClient): CommunityPort {
         const result = await api.communities({ actor }).patch({ joinPolicy }, as(token, deadline));
         if (result.error) return mapped(result.error, SETTINGS);
         return { ok: true };
+      }),
+    communityJoinForm: (actor, deadline) =>
+      call(async () => {
+        const result = await api.communities({ actor })["join-form"].get({ fetch: { signal: deadline } });
+        if (result.error) return mapped(result.error, PUBLIC_TAB);
+        return { ok: true, form: result.data };
+      }),
+    saveCommunityJoinForm: (token, actor, form, deadline) =>
+      call(async () => {
+        const body = { rules: form.rules.map((rule) => ({ ...rule })), questions: [...form.questions] };
+        const result = await api.communities({ actor })["join-form"].put(body, as(token, deadline));
+        if (result.error) return mapped(result.error, JOIN_FORM_EDIT);
+        return { ok: true };
+      }),
+    askToJoinCommunity: (token, actor, answers, deadline) =>
+      call(async () => {
+        const result = await api.me.communities({ actor }).put({ answers: [...answers] }, as(token, deadline));
+        if (result.error) return mapped(result.error, MEMBER);
+        const { did: _did, ...standing } = result.data;
+        return { ok: true, standing };
       }),
     myCommunities: (token, deadline) =>
       call(async () => {

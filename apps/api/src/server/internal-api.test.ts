@@ -648,6 +648,10 @@ describe("a community as anyone sees it", () => {
   });
 });
 
+const unusedWrite = async (): Promise<never> => {
+  throw new Error("the join form was written");
+};
+
 describe("a member and their communities", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
   const GROUP = parseDid("did:plc:cccccccccccccccccccccccc") as Did;
@@ -757,6 +761,99 @@ describe("a member and their communities", () => {
     });
     expect((await call(app, "PUT", "/me/communities/riders.c.unset.test")).status).toBe(200);
     expect(joins).toEqual([[ME, GROUP]]);
+  });
+
+  test("asking to join sends the answers to the join form's questions with the request", async () => {
+    const joins: [Did, Did, string | undefined][] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        membership: membership({
+          standing: async () => ({ ok: true, value: { status: "none", joinPolicy: "approval", admits: false } }),
+          join: async (member, group, message) => {
+            joins.push([member, group, message]);
+            return { ok: true, value: "pending" };
+          },
+        }),
+        joinForms: {
+          read: async () => ({ ok: true, value: { rules: [], questions: ["Why join?", "Where do you ride?"] } }),
+          write: unusedWrite,
+        },
+      }),
+    );
+    const ask = (body?: unknown) =>
+      app.handle(
+        new Request("http://backend/me/communities/riders.c.unset.test", {
+          method: "PUT",
+          ...(body === undefined
+            ? {}
+            : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+        }),
+      );
+    expect((await ask({ answers: ["Fun", " Hills "] })).status).toBe(200);
+    const missing = await ask();
+    expect([missing.status, ((await missing.json()) as { code: string }).code]).toEqual([400, "answers_needed"]);
+    expect((await ask({ answers: ["Fun", ""] })).status).toBe(400);
+    expect((await ask({ answers: ["Fun", "h".repeat(251)] })).status).toBe(400);
+    expect(joins).toEqual([[ME, GROUP, "Why join?\nFun\n\nWhere do you ride?\nHills"]]);
+  });
+
+  test("an open community takes no answers, and its join form is never read", async () => {
+    const joins: (string | undefined)[] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        membership: membership({
+          standing: async () => ({ ok: true, value: { status: "none", joinPolicy: "open", admits: false } }),
+          join: async (_member, _group, message) => {
+            joins.push(message);
+            return { ok: true, value: "member" };
+          },
+        }),
+      }),
+    );
+    expect((await call(app, "PUT", "/me/communities/riders.c.unset.test")).status).toBe(200);
+    expect(joins).toEqual([undefined]);
+  });
+
+  test("anyone reads a community's join form; an admin saves it as the group, and others are forbidden", async () => {
+    const written: unknown[] = [];
+    let allowed = true;
+    const joinForms = {
+      read: async (group: Did) => {
+        expect(group).toBe(GROUP);
+        return { ok: true, value: { rules: [{ title: "Be kind" }], questions: ["Why join?"] } } as const;
+      },
+      write: async (member: Did, group: Did, record: Record<string, unknown>) => {
+        written.push([member, group, record]);
+        return allowed ? ({ ok: true, value: null } as const) : ({ ok: false, failure: "forbidden" } as const);
+      },
+    };
+    const visitor = internalApi(testDeps({ sessions: { current: async () => null }, communities: riders, joinForms }));
+    const read = await call(visitor, "GET", "/communities/riders.c.unset.test/join-form");
+    expect(read.status).toBe(200);
+    expect(await read.json()).toEqual({ rules: [{ title: "Be kind" }], questions: ["Why join?"] });
+    const app = internalApi(testDeps({ sessions: signedIn, communities: riders, joinForms }));
+    const save = (target: ReturnType<typeof internalApi>, body: unknown) =>
+      target.handle(
+        new Request("http://backend/communities/riders.c.unset.test/join-form", {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+      );
+    expect((await save(app, { rules: [{ title: " Be kind " }], questions: ["Why join?"] })).status).toBe(204);
+    expect(written).toEqual([
+      [ME, GROUP, { $type: "sh.unset.community.joinForm", rules: [{ title: "Be kind" }], questions: ["Why join?"] }],
+    ]);
+    const long = await save(app, { rules: [], questions: ["q".repeat(121)] });
+    expect([long.status, ((await long.json()) as { code: string }).code]).toEqual([400, "invalid_request"]);
+    expect((await save(visitor, { rules: [], questions: [] })).status).toBe(401);
+    allowed = false;
+    expect((await save(app, { rules: [], questions: [] })).status).toBe(403);
+    expect(written).toHaveLength(2);
   });
 
   test("refusals from the host keep their meaning", async () => {
@@ -2297,6 +2394,7 @@ describe("route access", () => {
     "PATCH /me/page/documents": { documents: [] },
     "PATCH /communities/:actor/tabs/:tab/documents": { documents: [] },
     "PATCH /communities/:actor": { joinPolicy: "open" },
+    "PUT /communities/:actor/join-form": { rules: [], questions: [] },
     "PUT /me/page/cards/:rkey/visibility": { cid: "bafyreicid", visibility: null },
     "POST /me/passkeys": { ceremony: "c", response: {} },
     "PATCH /me/passkeys/:id": { name: "Key" },

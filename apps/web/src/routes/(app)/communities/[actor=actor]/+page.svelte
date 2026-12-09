@@ -75,9 +75,13 @@
         <form {@attach pending} method="POST" action={withQuery("/withdraw")}>
           <Button type="submit" size="sm" variant="outline">Withdraw request</Button>
         </form>
+      {:else if data.shell.signedIn && standing?.joinPolicy === "approval"}
+        <Button href={resolve("/(app)/communities/[actor=actor]/join", { actor: data.community.handle })} size="sm"
+          >Ask to join</Button
+        >
       {:else if data.shell.signedIn && standing !== null && standing.joinPolicy !== "invite"}
         <form {@attach pending} method="POST" action={withQuery("/join")}>
-          <Button type="submit" size="sm">{standing.joinPolicy === "approval" ? "Ask to join" : "Join"}</Button>
+          <Button type="submit" size="sm">Join</Button>
         </form>
       {/if}
       {#if data.editing !== null}
@@ -213,7 +217,12 @@
             {#each requests as request (request.did)}
               {@const who = request.handle ?? request.did}
               <li class="flex flex-wrap items-center justify-between gap-3">
-                <a class="truncate underline" href={resolve("/(app)/@[actor=actor]", { actor: who })}>@{who}</a>
+                <span class="flex min-w-0 flex-col gap-1">
+                  <a class="truncate underline" href={resolve("/(app)/@[actor=actor]", { actor: who })}>@{who}</a>
+                  {#if request.message !== undefined}
+                    <span class="text-sm whitespace-pre-line text-muted-foreground">{request.message}</span>
+                  {/if}
+                </span>
                 <span class="flex gap-2">
                   <form {@attach pending} method="POST" action={withQuery("/admit")}>
                     <input type="hidden" name="did" value={request.did} />
