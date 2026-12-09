@@ -65,6 +65,9 @@ networks:
     name: unset-staging_pds
   pds-api:
     internal: true
+    ipam:
+      config:
+        - subnet: 10.250.38.32/28
     name: unset-staging_pds-api
   pds-egress:
     name: unset-staging_pds-egress
