@@ -3,13 +3,15 @@
 // opens a new pool, or a new service on this Postgres, adds its line to POOLS.
 import { expect, test } from "bun:test";
 import { join } from "node:path";
-import { declarations, type Fields, type Schema } from "../../../packages/server-kit/src/index.ts";
-import { backendConfig, pluginWorkerConfig } from "../../../apps/api/src/config.ts";
-import { configSchema as chatDoorConfig } from "../../../apps/chat-door/src/config.ts";
-import { configSchema as indexerConfig } from "../../../apps/indexer/src/config.ts";
+import { declarations, type Fields, type Schema } from "../packages/server-kit/src/index.ts";
+import { backendConfig, pluginWorkerConfig } from "../apps/api/src/config.ts";
+import { configSchema as chatDoorConfig } from "../apps/chat-door/src/config.ts";
+import { configSchema as indexerConfig } from "../apps/indexer/src/config.ts";
 
 type Service = { environment?: Record<string, string>; command?: string[] | string };
-const compose = Bun.YAML.parse(await Bun.file(join(import.meta.dir, "compose.coolify.yaml")).text()) as {
+const compose = Bun.YAML.parse(
+  await Bun.file(join(import.meta.dir, "..", "deploy", "environments", "staging", "compose.coolify.yaml")).text(),
+) as {
   services: Record<string, Service>;
 };
 

@@ -28,7 +28,7 @@ services:
     pids_limit: 256
     logging: *logging
     # Pools add up to about 85 connections for one of each service (api 21, graph-worker 21, OpenFGA 30, workers), and
-    # a second API during a rolling restart adds 21; connection-budget.test.ts keeps the sum under this.
+    # a second API during a rolling restart adds 21; scripts/staging-connection-budget.test.ts keeps the sum under this.
     # Docker's default /dev/shm is 64 MB.
     command: [postgres, -c, max_connections=150, -c, shared_buffers=512MB, -c, log_min_duration_statement=500]
     shm_size: 256m
