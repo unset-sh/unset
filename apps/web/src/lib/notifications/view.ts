@@ -34,9 +34,11 @@ export function agoText(sentAt: string, now: number): string {
   return day.format(new Date(sentAt));
 }
 
+export type Source = "people" | "plugins" | "security";
 const SECURITY_REASONS: ReadonlySet<string> = new Set(["sign_in", "chat_key_reset", "chat_history_deleted"]);
-/** Whether an entry belongs under the Security filter. */
-export const isSecurity = (view: NotificationView): boolean => SECURITY_REASONS.has(view.reason);
+/** Where an entry comes from, for the page's source filters: a person, a plugin, or the account's own safety. */
+export const sourceOf = (view: Pick<NotificationView, "reason">): Source =>
+  SECURITY_REASONS.has(view.reason) ? "security" : view.reason === "plugin" ? "plugins" : "people";
 
 /** The badge text. 10 means at least 10, which the bell shows as 9+. */
 export const badgeText = (count: number): string => (count >= 10 ? "9+" : String(count));
@@ -61,6 +63,7 @@ export function viewOf(entry: NotificationEntry): NotificationView | undefined {
     ...shown,
     title,
     body,
+    hint: entry.text ?? shown.hint,
     id: entry.id,
     reason: entry.reason,
     topic: entry.topic,

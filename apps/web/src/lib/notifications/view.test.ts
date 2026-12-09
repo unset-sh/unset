@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { agoText, isSecurity, pointsAtRequest, viewOf } from "./view.ts";
+import { agoText, pointsAtRequest, sourceOf, viewOf } from "./view.ts";
 
 const entry = {
   id: "e1",
@@ -19,7 +19,7 @@ describe("notification view", () => {
 
   test("a plugin's notice is titled by the plugin and says what it wrote", () => {
     const view = viewOf({ ...entry, reason: "plugin", topic: "Bluesky reader", text: "3 new posts" });
-    expect([view?.title, view?.body]).toEqual(["Bluesky reader", "3 new posts"]);
+    expect([view?.title, view?.body, view?.hint]).toEqual(["Bluesky reader", "3 new posts", "3 new posts"]);
   });
 
   test("a follower's detail names them when the API does", () => {
@@ -51,14 +51,12 @@ describe("notification view", () => {
     expect(agoText("2026-12-01T09:00:00.000Z", now)).toBe("1 Dec");
   });
 
-  test("sign-ins and Messages key changes go under Security, follows do not", () => {
-    const security = (reason: string) => {
-      const view = viewOf({ ...entry, reason, topic: null });
-      return view !== undefined && isSecurity(view);
-    };
-    expect(security("sign_in")).toBe(true);
-    expect(security("chat_key_reset")).toBe(true);
-    expect(security("new_follower")).toBe(false);
+  test("each entry comes from people, a plugin or the account's security", () => {
+    expect(sourceOf({ reason: "sign_in" })).toBe("security");
+    expect(sourceOf({ reason: "chat_key_reset" })).toBe("security");
+    expect(sourceOf({ reason: "new_follower" })).toBe("people");
+    expect(sourceOf({ reason: "friend_accepted" })).toBe("people");
+    expect(sourceOf({ reason: "plugin" })).toBe("plugins");
   });
 
   test("a request's pointer is covered by the listed request from the same writer, by handle or DID", () => {

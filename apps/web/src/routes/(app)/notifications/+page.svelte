@@ -21,7 +21,7 @@
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
   import IconButton from "#lib/components/icon-button.svelte";
   import { holdFocus } from "#lib/components/keep-focus.ts";
-  import { agoText, isSecurity, pointsAtRequest, timeText } from "#lib/notifications/view.ts";
+  import { agoText, pointsAtRequest, sourceOf, timeText } from "#lib/notifications/view.ts";
   import type { NotificationView } from "#lib/notifications/view.ts";
   import type { PageProps } from "./$types";
   import { oldestUnseen } from "./query.ts";
@@ -32,6 +32,8 @@
     ["all", "All"],
     ["unread", "Unread"],
     ["requests", "Requests"],
+    ["people", "People"],
+    ["plugins", "Plugins"],
     ["security", "Security"],
   ] as const;
   type Filter = (typeof FILTERS)[number][0];
@@ -50,10 +52,10 @@
     filter === "requests"
       ? []
       : entries.filter((entry) =>
-          filter === "unread" ? isUnread(entry) : filter === "security" ? isSecurity(entry) : true,
+          filter === "all" ? true : filter === "unread" ? isUnread(entry) : sourceOf(entry) === filter,
         ),
   );
-  const listedRequests = $derived(filter === "all" || filter === "requests" ? requests : []);
+  const listedRequests = $derived(filter === "all" || filter === "requests" || filter === "people" ? requests : []);
   const counts = $derived({
     unread: entries.filter(isUnread).length,
     requests: requests.length,
@@ -205,6 +207,20 @@
       <p class="mt-2 text-sm text-muted-foreground">
         When someone asks to follow you or to be friends, you answer them here.
       </p>
+    </section>
+  {:else if filter !== "all"}
+    <section class="max-w-md rounded-lg border p-5">
+      <h2 class="text-lg font-medium">Nothing here right now</h2>
+      <p class="mt-2 text-sm text-muted-foreground">
+        {filter === "plugins"
+          ? "Notices from plugins you installed show up here."
+          : filter === "security"
+            ? "Sign-ins from new browsers and changes to your Messages keys show up here."
+            : "New followers and answers to your requests show up here."}
+      </p>
+      <Button href={resolve(`/(app)/notifications?${queryOf({}, false)}`)} variant="outline" size="sm" class="mt-4"
+        >Show all notifications</Button
+      >
     </section>
   {:else}
     <section class="max-w-md rounded-lg border p-5">

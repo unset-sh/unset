@@ -11,6 +11,7 @@ import {
   REQUESTER_HIDDEN_HOURS,
   type Reason,
   REASONS,
+  RETIRED_REASONS,
 } from "../../domains/notifications/notifications.ts";
 import type { NotificationStore, NotificationViewer } from "../../domains/notifications/store.ts";
 import type { Pool } from "./pool.ts";
@@ -110,6 +111,7 @@ export function createNotificationStore(pool: Pool) {
           LEFT JOIN app.notification_session_seen ss ON ss.session_id = ${viewer.sessionId}::uuid
           LEFT JOIN app.notification_account_seen ac ON ac.user_id = n.user_id
          WHERE n.user_id = ${viewer.userId}::uuid
+           AND n.reason <> ALL(${RETIRED_REASONS}::text[])
            AND (NOT n.older_sessions_only OR n.created_at > ${viewer.sessionCreatedAt.toISOString()}::timestamptz)
            AND (n.requester_session_id IS DISTINCT FROM ${viewer.sessionId}::uuid
                 OR n.created_at <= now() - make_interval(hours => ${REQUESTER_HIDDEN_HOURS}::int))

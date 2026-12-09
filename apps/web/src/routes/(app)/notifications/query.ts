@@ -1,6 +1,6 @@
 // The notifications page's own query: the filter and, for Unread, when the visit's unread entries began. Dismissing
 // returns to the page with both, so Unread still lists what was unread when the member first opened it.
-const FILTERS = new Set(["unread", "requests", "security"]);
+const FILTERS = new Set(["unread", "requests", "people", "plugins", "security"]);
 
 /** `u`: the sending time of the oldest entry unread when the visit began, as ISO text, or null when absent or bad. */
 export function sinceOf(value: string | null): string | null {
