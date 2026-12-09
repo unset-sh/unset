@@ -12,6 +12,7 @@
   const shown = $derived(form?.hidden === "passkey" && data.reminder === "passkey" ? null : data.reminder);
   /** The member's page address: their handle, read back as their DID when the profile could not be read. */
   const actor = $derived(data.profile?.handle ?? data.ownActor);
+  const starters = $derived(form?.hidden === "starters" ? null : data.starters);
   const CARD = {
     setup: {
       title: "Finish setting up",
@@ -93,6 +94,57 @@
       <p class="text-muted-foreground mt-2">Your starting point on Unset.</p>
     </div>
     {@render reminder()}
+    {#if form?.hidden === "starters"}
+      <p role="status" class="text-sm text-muted-foreground">
+        Hidden in this browser. Your page is ready whenever you are.
+      </p>
+    {/if}
+    {#if starters !== null}
+      {@const done = starters.filter((step) => step.done).length}
+      <Card.Root class="w-full" role="region" aria-labelledby="get-started">
+        <Card.Header>
+          <Card.Title><h2 id="get-started">Get started</h2></Card.Title>
+          <Card.Description
+            >{done} of {starters.length} done. Take them in any order, whenever you like.</Card.Description
+          >
+        </Card.Header>
+        <Card.Content>
+          <ul class="m-0 grid list-none gap-1 p-0">
+            {#each starters as step (step.id)}
+              {@const href =
+                step.id === "card"
+                  ? resolve("/(app)/me/@[actor=actor]", { actor })
+                  : resolve("/(app)/settings/profile")}
+              <li>
+                <a
+                  {href}
+                  class="flex min-h-11 items-center gap-3 rounded-lg px-2 py-2 text-foreground no-underline hover:bg-accent focus-visible:bg-accent"
+                >
+                  <span
+                    class={[
+                      "flex size-6 shrink-0 items-center justify-center rounded-full border",
+                      step.done && "border-primary bg-primary text-primary-foreground",
+                    ]}
+                  >
+                    {#if step.done}<Icon name="done" size={16} />{/if}
+                  </span>
+                  <span class="grid min-w-0">
+                    <span class={["font-medium", step.done && "text-muted-foreground line-through"]}>{step.title}</span>
+                    <span class="text-sm text-muted-foreground">{step.hint}</span>
+                  </span>
+                  <span class="sr-only">{step.done ? "(done)" : ""}</span>
+                </a>
+              </li>
+            {/each}
+          </ul>
+        </Card.Content>
+        <Card.Footer>
+          <form method="POST" action="?/hideStarters">
+            <Button type="submit" variant="ghost">Hide this</Button>
+          </form>
+        </Card.Footer>
+      </Card.Root>
+    {/if}
     <section aria-labelledby="pick-up" class="flex flex-col gap-3">
       <h2 id="pick-up" class="text-lg font-medium">Pick up where you left off</h2>
       <Card.Root class="w-full md:max-w-sm">

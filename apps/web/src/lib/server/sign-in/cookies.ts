@@ -39,6 +39,8 @@ const COOKIES = {
   },
   /** Home's passkey reminder, hidden in this browser for a year by its "Don't remind me" (routes/(app)/home). */
   quiet: { name: "__Host-quiet", sameSite: "lax", maxAge: 31_536_000, shape: /^passkey$/ },
+  /** Home's "Get started" card, hidden in this browser for a year by its "Hide this". */
+  started: { name: "__Host-started", sameSite: "lax", maxAge: 31_536_000, shape: /^hidden$/ },
   /** The passkey registration this browser started: backend's signed `ceremony`. Strict; five minutes, the plugin's own limit. */
   passkey: { name: "__Host-passkey", sameSite: "strict", maxAge: 300, shape: /^[A-Za-z0-9._~%+/=-]{1,512}$/ },
   /** The chat hop's one-time value (GET /chat/sign-in), so the callback returns there. Lax; ten minutes. */
