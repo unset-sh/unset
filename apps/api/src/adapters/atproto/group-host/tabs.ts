@@ -6,7 +6,12 @@
 import type { Did } from "../../../domains/identity/index.ts";
 import { CARD_COLLECTION, publicPage, type PublicRecordRead } from "../../../domains/profile/public-page.ts";
 import { PAGE_COLLECTION } from "../../../domains/profile/visibility.ts";
-import type { CommunityTab, CommunityTabsPort, MemberFailure } from "../../../modules/communities/contracts.ts";
+import type {
+  CommunityTab,
+  CommunityTabsPort,
+  MemberFailure,
+  MemberResult,
+} from "../../../modules/communities/contracts.ts";
 import type { Fetch } from "../../egress/index.ts";
 import type { PdsCall } from "../pds/repo-record.ts";
 import { boundAtprotoFetch } from "../bounded-fetch.ts";
@@ -34,21 +39,33 @@ export type CommunityTabsOptions = {
   readonly fetch: Fetch;
 };
 
-type Listed =
-  | { readonly ok: true; readonly records: Map<string, unknown> }
+/** A tab's records the group itself wrote, by `<collection>/<rkey>`; `exists` is false for a space never made. */
+export type TabRecords =
+  | {
+      readonly ok: true;
+      readonly exists: boolean;
+      readonly records: ReadonlyMap<string, { readonly value: unknown; readonly cid: string }>;
+    }
   | { readonly ok: false; readonly failure: MemberFailure };
 
-export function createCommunityTabs(options: CommunityTabsOptions): NonNullable<CommunityTabsPort> {
-  const hostFetch = boundAtprotoFetch(options.fetch);
-
-  /** Every record of `collection` the group itself wrote in `space`, by rkey; newest first, so the first one wins. */
-  const list = async (group: Did, space: string, collection: string, bearer: string, into: Map<string, unknown>) => {
+/** Reads a tab's page and cards from the host's space index, as whoever `bearer` is service auth for. */
+export async function readTab(
+  hostFetch: Fetch,
+  url: URL,
+  group: Did,
+  tab: CommunityTab["tab"],
+  bearer: string,
+): Promise<TabRecords> {
+  const space = tabSpace(group, tab);
+  const records = new Map<string, { value: unknown; cid: string }>();
+  /** Every record of `collection` in the space, newest first, so the first one of a key wins. */
+  const list = async (collection: string) => {
     const prefix = `${space}/${group}/${collection}/`;
     let cursor: string | undefined;
     for (let pages = 0; pages < MOST_PAGES; pages++) {
       const query = new URLSearchParams({ group, space, collection, limit: String(PAGE) });
       if (cursor !== undefined) query.set("cursor", cursor);
-      const response = await hostFetch(new URL(`/xrpc/${LIST_RECORDS}?${query}`, options.url), {
+      const response = await hostFetch(new URL(`/xrpc/${LIST_RECORDS}?${query}`, url), {
         headers: { authorization: `Bearer ${bearer}` },
         signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
       });
@@ -63,48 +80,56 @@ export function createCommunityTabs(options: CommunityTabsOptions): NonNullable<
         return body.error === "NotAuthorized" ? ("forbidden" as const) : ("failed" as const);
       }
       for (const record of Array.isArray(body.records) ? body.records : []) {
-        const { uri, repo, value } = (record ?? {}) as { uri?: unknown; repo?: unknown; value?: unknown };
-        if (repo !== group || typeof uri !== "string" || !uri.startsWith(prefix)) continue;
+        const { uri, repo, value, cid } = (record ?? {}) as {
+          uri?: unknown;
+          repo?: unknown;
+          value?: unknown;
+          cid?: unknown;
+        };
+        if (repo !== group || typeof uri !== "string" || !uri.startsWith(prefix) || typeof cid !== "string") continue;
         const key = `${collection}/${uri.slice(prefix.length)}`;
-        if (!into.has(key)) into.set(key, value);
+        if (!records.has(key)) records.set(key, { value, cid });
       }
       if (typeof body.cursor !== "string") return "done" as const;
       cursor = body.cursor;
     }
     return "done" as const;
   };
-
-  const bearer = async (tab: CommunityTab) =>
-    tab.tab === "public"
-      ? {
-          ok: true as const,
-          value: await options.identity.signServiceJwt({ aud: options.did, lxm: LIST_RECORDS, ttlS: AUTH_TTL_S }),
-        }
-      : memberServiceAuth(options.pdsCall, options.did, tab.member, LIST_RECORDS);
-
-  const records = async (group: Did, tab: CommunityTab): Promise<Listed> => {
-    const space = tabSpace(group, tab.tab);
-    const found = new Map<string, unknown>();
-    try {
-      const auth = await bearer(tab);
-      if (!auth.ok) return auth;
-      for (const collection of [PAGE_COLLECTION, CARD_COLLECTION]) {
-        const listed = await list(group, space, collection, auth.value, found);
-        if (listed === "empty") return { ok: true, records: new Map() };
-        if (listed !== "done") return { ok: false, failure: listed };
-      }
-    } catch {
-      return { ok: false, failure: "host_unreachable" };
+  try {
+    for (const collection of [PAGE_COLLECTION, CARD_COLLECTION]) {
+      const listed = await list(collection);
+      if (listed === "empty") return { ok: true, exists: false, records: new Map() };
+      if (listed !== "done") return { ok: false, failure: listed };
     }
-    return { ok: true, records: found };
+  } catch {
+    return { ok: false, failure: "host_unreachable" };
+  }
+  return { ok: true, exists: true, records };
+}
+
+export function createCommunityTabs(options: CommunityTabsOptions): NonNullable<CommunityTabsPort> {
+  const hostFetch = boundAtprotoFetch(options.fetch);
+
+  const bearer = async (tab: CommunityTab): Promise<MemberResult<string>> => {
+    if (tab.tab !== "public") return memberServiceAuth(options.pdsCall, options.did, tab.member, LIST_RECORDS);
+    try {
+      return {
+        ok: true,
+        value: await options.identity.signServiceJwt({ aud: options.did, lxm: LIST_RECORDS, ttlS: AUTH_TTL_S }),
+      };
+    } catch {
+      return { ok: false, failure: "failed" };
+    }
   };
 
   return async (group, tab) => {
-    const listed = await records(group, tab);
+    const auth = await bearer(tab);
+    if (!auth.ok) return auth;
+    const listed = await readTab(hostFetch, options.url, group, tab.tab, auth.value);
     if (!listed.ok) return listed;
     const read = async (collection: string, rkey: string): Promise<PublicRecordRead> => {
-      const value = listed.records.get(`${collection}/${rkey}`);
-      return value === undefined ? { ok: false, reason: "not_found" } : { ok: true, value };
+      const record = listed.records.get(`${collection}/${rkey}`);
+      return record === undefined ? { ok: false, reason: "not_found" } : { ok: true, value: record.value };
     };
     const page = await publicPage(group, read);
     return page.ok ? { ok: true, value: page.cards } : { ok: false, failure: "failed" };

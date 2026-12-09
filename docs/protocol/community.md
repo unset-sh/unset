@@ -111,5 +111,12 @@ from the host's space index (`org.atgrp.internal.listSpaceRecords`): Public as i
 any signed-in caller do, and Members as the member, with service auth their PDS signs. A tab whose space was never
 made is empty.
 
-To do: admitting people (approval and invitations), admins editing the tabs (as the group, with the short-lived token
-`org.atgrp.internal.getGroupAuth` mints from their own service auth), pictures on the tabs, and the avatar.
+Admins save a tab through `PATCH /communities/<actor>/tabs/<tab>/documents`, which takes what a member's own page
+save takes. unset asks `org.atgrp.internal.getGroupAuth` with the admin's service auth and a DPoP proof from a key made
+for that one token, and writes as the group with the 15-minute token the host answers, scoped to what the admin's roles
+may write there. The first save makes the space, under a policy that gives `admin` the page and card writes there, and
+for Members gives `member` read; a fresh token then holds those writes. A member the host gives no write there is
+`forbidden`. Reads for the editor come from the space index, as the admin.
+
+To do: admitting people (approval and invitations), the tab editor on the community's page, pictures on the tabs, and
+the avatar.

@@ -1,6 +1,7 @@
 // What the community routes call: founding one on the group host for the caller. No Elysia here.
 import type { Did } from "../../domains/identity/index.ts";
 import type { PublicCard } from "../../domains/profile/public-page.ts";
+import type { CardRepo } from "../../domains/profile/card-repo.ts";
 
 export type NewCommunity = {
   /** The handle's first label; the host's handle domain follows it. */
@@ -108,3 +109,10 @@ export type CommunityTab = { readonly tab: "public" } | { readonly tab: "members
  */
 export type CommunityTabsPort =
   ((group: Did, tab: CommunityTab) => Promise<MemberResult<readonly PublicCard[]>>) | undefined;
+
+/**
+ * A tab's cards for `member` to edit as the group, or `forbidden` when the group host gives them no write there.
+ * Undefined when no group host is configured.
+ */
+export type TabStorePort =
+  ((member: Did, group: Did, tab: CommunityTab["tab"]) => Promise<MemberResult<CardRepo>>) | undefined;
