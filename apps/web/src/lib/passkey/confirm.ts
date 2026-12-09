@@ -1,9 +1,6 @@
-// The browser's half of the passkey step (lib/server/passkey-check.ts): this page's `?/passkeyOptions` action gives
-// WebAuthn's request options, the browser's own JSON methods turn them into `navigator.credentials.get` and its answer
-// back into JSON (WebAuthn Level 3 `parseRequestOptionsFromJSON` and `toJSON`,
-// https://www.w3.org/TR/webauthn-3/#sctn-parseRequestOptionsFromJSON), so no WebAuthn package is needed, and
-// `?/passkeyCheck` gives it to the API. Actions are called as SvelteKit documents for a form posted by script
-// (`deserialize` from `$app/forms`, https://svelte.dev/docs/kit/form-actions#Progressive-enhancement-Custom-event-listener).
+// The browser's half of the passkey step (lib/server/passkey-check.ts): `?/passkeyOptions` gives WebAuthn's request
+// options, the browser's own JSON methods turn them into `navigator.credentials.get` and its answer back into JSON, so
+// no WebAuthn package is needed, and `?/passkeyCheck` gives it to the API.
 import { deserialize } from "$app/forms";
 
 export const PASSKEY_TEXT = {
@@ -29,10 +26,7 @@ const textOf = (result: Awaited<ReturnType<typeof post>>): string => {
   return typeof error === "string" ? error : PASSKEY_TEXT.failed;
 };
 
-/**
- * Asks for one of the member's passkeys. Null once this session is stepped up; otherwise the text to show. `chatReset`:
- * the chat hop value whose "Start setup again" the assertion is for (/chat/confirm).
- */
+/** Asks for one of the member's passkeys. Null once this session is stepped up, otherwise the text to show. `chatReset` is the chat hop value the assertion is for (/chat/confirm). */
 export async function confirmPasskey(chatReset: string | null = null): Promise<string | null> {
   if (!passkeysSupported()) return PASSKEY_TEXT.unsupported;
   try {

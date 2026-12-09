@@ -15,10 +15,7 @@ export const THRESHOLD = 4;
 /** Whether a press that has travelled `dx` across and `dy` down is a drag. */
 export const pastThreshold = (dx: number, dy: number): boolean => Math.hypot(dx, dy) >= THRESHOLD;
 
-/**
- * From one column's start to the next (`x`) and one row's to the next (`y`), on a board `width` wide with `columns`
- * columns and the gaps between them. Rows are square, as tall as a column is wide.
- */
+/** From one column's start to the next (`x`) and one row's to the next (`y`), on a board `width` wide with `columns` columns and gaps. Rows are square. */
 export function cellPitch(width: number, columns: number, columnGap: number, rowGap: number): { x: number; y: number } {
   const cell = (width - (columns - 1) * columnGap) / columns;
   return { x: cell + columnGap, y: cell + rowGap };

@@ -12,17 +12,13 @@ export function httpHref(href: string): string | undefined {
   }
 }
 
-/** A token as svelte-streamdown 5.1.1's `lex` (marked 18.0.12 and its extensions) returns it, as far as this reads. */
+/** A token as svelte-streamdown's `lex` returns it, as far as this reads. */
 type Token = { readonly type?: unknown; readonly raw?: unknown; readonly text?: unknown };
 
 /** One stretch of the source and what replaces it. */
 type Cut = { at: number; end: number; text: string };
 
-/**
- * The tokens a token holds (inline tokens, list items, table cells, a footnote reference's footnote), in document
- * order. Arrays and objects are both followed: a footnote reference holds its footnote in `content`. A picture's
- * tokens are its alt, so it holds none.
- */
+/** The tokens a token holds (inline tokens, list items, table cells, a footnote reference's footnote), in document order. A picture holds none. */
 function childrenOf(token: Token): Token[] {
   if (token.type === "image") return [];
   const out: Token[] = [];
@@ -34,10 +30,7 @@ function childrenOf(token: Token): Token[] {
   return out;
 }
 
-/**
- * A footnote's body, read as the popover reads it. Streamdown 5.1.1 keeps it as source lines (`lines`, with `tokens`
- * empty) and renders each line as its own block (dist/marked/marked-footnotes.js, dist/Elements/FootnoteRef.svelte).
- */
+/** A footnote's body, read as the popover reads it: Streamdown keeps it as source lines with empty `tokens`. */
 function footnoteBody(token: Token): Token[] {
   if (token.type !== "footnote" || !("lines" in token) || !Array.isArray(token.lines)) return [];
   return token.lines.flatMap((line: unknown) => (typeof line === "string" ? lex(line) : []));
@@ -58,10 +51,7 @@ const plain = (token: Token): string =>
 
 const escapeRegExp = (text: string): string => text.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/**
- * Where a token's source sits in `markdown`, from `from` on. A blockquote or a list strips its line prefixes (`>`,
- * the indent) from what it holds, so a token over several lines may have one before each of its lines.
- */
+/** Where a token's source sits in `markdown`, from `from` on. Blockquotes and lists strip line prefixes, so a multi-line token may have one before each line. */
 function locate(markdown: string, raw: string, from: number): { at: number; end: number } | undefined {
   const at = markdown.indexOf(raw, from);
   if (at >= 0) return { at, end: at + raw.length };
@@ -72,10 +62,7 @@ function locate(markdown: string, raw: string, from: number): { at: number; end:
   return match === null ? undefined : { at: match.index, end: match.index + match[0].length };
 }
 
-/**
- * Every leaf token in document order, with where its source sits (or undefined when it cannot be placed). Each is
- * looked for from where the last one placed ended. A footnote reference is a leaf: its footnote sits elsewhere.
- */
+/** Every leaf token in document order, with where its source sits (undefined when it cannot be placed). A footnote reference is a leaf. */
 function eachLeaf(markdown: string, take: (token: Token, place: { at: number; end: number } | undefined) => void) {
   let cursor = 0;
   const visit = (token: Token): void => {
@@ -102,15 +89,10 @@ function applyCuts(markdown: string, cuts: readonly Cut[]): string {
   return out + markdown.slice(from);
 }
 
-/** A footnote definition at the start of a line, as Streamdown 5.1.1 reads one (dist/marked/marked-footnotes.js). */
+/** A footnote definition at the start of a line, as Streamdown reads one. */
 const footnoteStart = /^\[(?=\^[\w:-]{1,200}\]:)/gm;
 
-/**
- * Footnotes as plain text: a reference reads `[^1]` where it stands and its footnote reads `[^1]: …` where it was
- * written. Streamdown shows a footnote only in a popover that a script opens, and the public page has none
- * (`csr = false`). Each is escaped where the lexer found it, so code is left alone. Streamdown's `lex` drops a
- * top-level footnote, so those are found in the source between the blocks it returns, which is never code.
- */
+/** Footnotes as plain text (`[^1]` and `[^1]: …` where written), since Streamdown shows them only in a script-opened popover and the public page runs no script. Code is left alone. */
 export function plainFootnotes(markdown: string): string {
   const cuts: Cut[] = [];
   eachLeaf(markdown, (token, place) => {
@@ -139,28 +121,18 @@ export function plainFootnotes(markdown: string): string {
   );
 }
 
-/**
- * Stored page text as the display shows it: kept empty lines, footnotes as plain text, then every picture as its
- * description.
- */
+/** Stored page text as the display shows it: kept empty lines, footnotes as plain text, then every picture as its description. */
 export function displayMarkdown(markdown: string): string {
   return hidePictureAddresses(plainFootnotes(emptyLines(markdown)));
 }
 
-/** What the editor writes for an empty line it keeps (@milkdown/preset-commonmark 7.23.0 `EMPTY_LINE_PLACEHOLDER`). */
+/** What the editor writes for an empty line it keeps (Milkdown's `EMPTY_LINE_PLACEHOLDER`). */
 const EMPTY_LINE = "<br />";
 
-/**
- * A line of nothing but spaces, written as character references: the editor writes `&#x20;` for a line it holds only
- * a space on (mdast-util-to-markdown 2.2.4 encodes a leading space), and older text holds `&nbsp;`.
- */
+/** A line of nothing but spaces, written as character references (`&#x20;` from the editor, `&nbsp;` in older text). */
 const BLANK_REFERENCES = /^(?:&nbsp;|&#x0*(?:20|a0);|&#0*(?:32|160);)+$/i;
 
-/**
- * The editor keeps an empty line as an HTML `<br />` block, and the display shows raw HTML and character references
- * as text, so each such block, and each line of nothing but space references, is a non-breaking space character
- * instead: the line stays and reads as empty. Found with the lexer, so code is left alone.
- */
+/** The editor keeps an empty line as an HTML `<br />` block; the display shows raw HTML as text, so each becomes a non-breaking space and the line reads as empty. Code is left alone. */
 export function emptyLines(markdown: string): string {
   const cuts: Cut[] = [];
   eachLeaf(markdown, (token, place) => {
@@ -177,17 +149,7 @@ export function emptyLines(markdown: string): string {
   return applyCuts(markdown, cuts);
 }
 
-/**
- * A picture is its description. Streamdown 5.1.1 shows a picture it refuses as "[Image blocked: …]" with the
- * address in a title, and it refuses every at://did:… address, since the URL parser does (dist/Elements/Image.svelte,
- * dist/utils/url.js), so no picture may reach it.
- *
- * Pictures are found with Streamdown's own lexer, so code spans, indented and fenced code and an escaped `\![` are
- * left alone. Each token is found in the text in document order from where the last one ended, past the prefixes a
- * blockquote or a list strips. Should a picture still be read in what is left, every `![` is escaped in the
- * top-level blocks that read one (never a code block) and in the footnotes between them, so a picture is never left
- * in.
- */
+/** A picture is its description: Streamdown refuses at://did:… addresses, so none may reach it. Found with its own lexer, so code and an escaped `\![` are left alone. */
 export function hidePictureAddresses(markdown: string): string {
   const cuts: Cut[] = [];
   eachLeaf(markdown, (token, place) => {

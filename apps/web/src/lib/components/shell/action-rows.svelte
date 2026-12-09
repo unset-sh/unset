@@ -1,10 +1,7 @@
 <!--
-  The rows of a context menu or a dropdown menu from groups of actions (#lib/shell/context-menu.ts), one group after
-  another with a separator between. A group whose actions carry `checked` is a radio group; one with `columns` is laid
-  out as brand's menu grid (data-menu-grid), which takes the choices as its direct children, so its heading sits in an
-  outer group and names the grid by id. A group with `submenu` is one row, its heading, that opens its rows, whatever kind they are. A row's `shortcut` is the menu's Shortcut, hidden from assistive technology: the keys work on the card,
-  not in the menu. Rows are Bits UI's, so its keyboard, focus and ARIA come with them (bits-ui 2.20.6 ContextMenu and
-  DropdownMenu).
+  The rows of a context menu or dropdown menu from groups of actions (#lib/shell/context-menu.ts), separated by lines. A
+  group with `checked` is a radio group; `columns` lays it out as brand's menu grid; `submenu` makes one row that opens its
+  rows. A row's `shortcut` is hidden from assistive technology, as the keys work on the card, not in the menu.
 -->
 <script lang="ts">
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
@@ -24,11 +21,7 @@
     run: (action: ContextAction) => void;
   } = $props();
 
-  /**
-   * Where a submenu opens. Beside its row on a wide screen; on a narrow one neither side has room, and Bits UI only
-   * shifts a menu along its row's edge (bits-ui 2.20.6 use-floating-layer: shift with crossAxis false), so it opens
-   * below its row, where the shift keeps it on screen.
-   */
+  /** Where a submenu opens: beside its row on a wide screen, below it on a narrow one, where Bits UI's shift keeps it on screen. */
   const narrow = new MediaQuery("max-width: 40rem");
 
   /** The id of a grid group's heading, which names its radio group too. */

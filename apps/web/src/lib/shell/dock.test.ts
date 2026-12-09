@@ -81,7 +81,7 @@ describe("links", () => {
   });
 
   test("the_frame_delegates_webauthn_to_the_chat_origin_and_to_web's_own_confirm_page", () => {
-    // 'self' alone delegates nothing to the box, which is CHAT's (spike-prf, Chrome 156).
+    // 'self' alone delegates nothing to the box, which is CHAT's.
     expect(dockAllow(CHAT)).toBe(
       "publickey-credentials-get 'self' https://unset.cc; publickey-credentials-create https://unset.cc",
     );

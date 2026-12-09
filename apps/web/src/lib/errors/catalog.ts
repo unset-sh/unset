@@ -2,10 +2,7 @@
 
 type Status = 400 | 401 | 403 | 404 | 405 | 409 | 413 | 415 | 421 | 422 | 429 | 500 | 503;
 
-/**
- * Every error code, `area.reason` in lowercase ASCII, with its HTTP status and whether a page may show it. A
- * non-public code never appears in a URL or a response body. Later steps add their codes here.
- */
+/** Every error code, `area.reason` in lowercase ASCII, with its HTTP status and whether a page may show it. A non-public code never appears in a URL or response body. */
 export const ERROR_CODES = {
   "http.bad_request": { status: 400, public: true },
   "http.not_found": { status: 404, public: true },

@@ -1,7 +1,5 @@
-// The members robots.txt and the sitemap list, kept for as long as those files say they may be cached. Without it each
-// fetch of either file, by anyone, would make the API check every opted-in member with the authorizer and verify each
-// handle. One read at a time per kind: requests that arrive while it runs share it. A failed read is not kept, so the
-// next request asks again and the files answer 503 meanwhile.
+// The members robots.txt and the sitemap list, kept as long as those files may be cached, so each fetch does not make
+// the API check every opted-in member. One read per kind at a time; a failed read is not kept and the files answer 503.
 import type { ListedMember, ListingKind } from "./accounts/index.ts";
 
 /** As long as robots.txt and the sitemap are cached (`max-age=300`). */

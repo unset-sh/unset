@@ -88,10 +88,7 @@ const integer = (value: unknown, least: number, most: number): boolean =>
 /** A draft's id as the API's schema takes it: a UUID (apps/api src/modules/profile/model.ts `ImageWrite`). */
 const DRAFT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/**
- * An image use as the API's schema takes it in a save (apps/api src/modules/profile/model.ts `ImageWrite`: a library
- * image's `ImageUse`, or a draft by its id; `Crop`), or null.
- */
+/** An image use as the API's schema takes it in a save (a library image's `ImageUse`, or a draft by its id), or null. */
 function imageUseOf(value: unknown): ImageWrite | null {
   if (!isObject(value)) return null;
   const { image, draft, alt, crop } = value;
@@ -163,10 +160,7 @@ function embedOfJson(value: Json): EmbedContent | null {
   return optionalString(title, EMBED_LIMITS.title.bytes) ? (value as EmbedContent) : null;
 }
 
-/**
- * A pictures card's content. A picture listed twice, and one not already on the card, are left to the API, which
- * names the picture (`image_repeat`, `image_new`) so the editor can say which.
- */
+/** A pictures card's content. A repeated picture, and one not already on the card, are left to the API, which names them (`image_repeat`, `image_new`). */
 function picturesOfJson(value: Json): PicturesContent | null {
   if (!onlyKeys(value, ["kind", "images", "show"])) return null;
   const { images, show } = value;
@@ -184,11 +178,9 @@ function linksOfJson(value: Json): LinksContent | null {
 }
 
 /**
- * A card's content as the save form carries it (JSON), or null when it is not one the API would take as a whole (an
- * unknown key, kind, show, icon, button type, preset or crop aspect value, a field of the wrong type, a list over its
- * limit, a string over the API schema's length, or a crop number outside its range) or not one the editor makes: an address that is not http or https, or an email
- * that is not one plain address, which the action refuses before the API is called. Grapheme and byte limits the API
- * answers card by card.
+ * A card's content as the save form carries it (JSON), or null when the API would not take it whole (an unknown key,
+ * kind or value, a wrong type, a list or string over its limit, a crop out of range) or the editor does not make it
+ * (an address that is not http or https, or an email that is not one plain address). Grapheme and byte limits the API answers card by card.
  */
 export function parseContent(json: string): ItemContent | null {
   let value: unknown;

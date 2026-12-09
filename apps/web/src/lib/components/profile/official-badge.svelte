@@ -1,7 +1,6 @@
 <!--
-  The official badge beside the name of one of Unset's own accounts (Alex, 2026-12-08), from the list the root layout
-  loads (`officialAccounts`). Nothing for anyone else. With the handle shown under every name, it is what tells staff
-  from someone who only took a staff-like name.
+  The official badge beside the name of one of Unset's own accounts, from the list the root layout loads
+  (`officialAccounts`). Nothing for anyone else.
 -->
 <script lang="ts">
   import { page } from "$app/state";
