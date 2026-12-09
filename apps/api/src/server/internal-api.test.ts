@@ -2,6 +2,7 @@ import type { CardRepo } from "../domains/profile/card-repo.ts";
 import { describe, expect, test } from "bun:test";
 import type { EmailCheck } from "../domains/identity/email.ts";
 import { type Did, parseDid } from "../domains/identity/index.ts";
+import { DEFAULT_STYLE } from "../domains/profile/style.ts";
 import { type NotificationId, PAGE_LIMIT } from "../domains/notifications/notifications.ts";
 import { createLogger } from "../shared/log/index.ts";
 import { WEBAUTHN_JSON_BYTES } from "../modules/passkey/model.ts";
@@ -2223,6 +2224,7 @@ describe("route access", () => {
     "PATCH /me/page": { visibility: "public" },
     "PUT /me/legal": { terms: "2026-12-01", privacy: "2026-12-01" },
     "PATCH /me/preferences": { friendRequests: "anyone" },
+    "PATCH /me/style": { accent: "blue" },
     "POST /me/inbox/answers": { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", kind: "follow", answer: "approved" },
     "POST /reports": { subject: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", reason: "spam" },
     "POST /me/bookmarks": { subject: "at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/sh.unset.actor.page/self" },
@@ -2586,6 +2588,7 @@ describe("a library image", () => {
               profile: { did: DID, handle: "owner.test" },
               cards: [],
               visibility: "public",
+              style: DEFAULT_STYLE,
             }),
           },
           privatePages: { read: async () => ({ ok: true, cards: privateCards }) },

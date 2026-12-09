@@ -442,8 +442,9 @@ describe("backend accounts", () => {
       { kind: "skills", items: ["Svelte"], layout: { x: 0, y: 2, w: 2, h: 1 } },
     ];
     const search = { indexable: true, title: "Ada — notes" };
-    const { accounts, seen } = over(200, { ...profile, cards, search });
-    expect(await accounts.publicProfile(profile.did, deadline())).toEqual({ ok: true, profile, cards, search });
+    const style = { accent: "default", typography: "default" };
+    const { accounts, seen } = over(200, { ...profile, cards, search, style });
+    expect(await accounts.publicProfile(profile.did, deadline())).toEqual({ ok: true, profile, cards, search, style });
     expect(seen[0]?.headers.has("authorization")).toBe(false);
     expect(seen[0]?.url).toBe(`http://backend.internal:3000/users/${encodeURIComponent(profile.did)}/profile`);
     await expect(

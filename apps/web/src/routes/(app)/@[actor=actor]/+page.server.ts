@@ -64,6 +64,8 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals, de
     profile: read.profile,
     name,
     cards: read.cards,
+    /** The member's look, drawn even when the page keeps its cards from this viewer. */
+    style: read.style,
     restricted: read.restricted === true,
     unpublished: read.unpublished === true,
     own: member?.did === read.profile.did,

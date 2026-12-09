@@ -2,7 +2,7 @@
 import { t } from "elysia";
 import { FieldProblem, Problem } from "../../server/problem.ts";
 import { cardSchema } from "../../server/card-schema.ts";
-import { closed, Layout } from "../../server/schema.ts";
+import { closed, Layout, Style } from "../../server/schema.ts";
 
 /** The path's actor: a DID (at most 2048 characters) or a handle (at most 253). */
 export const ActorParam = closed({ actor: t.String({ minLength: 1, maxLength: 2048 }) });
@@ -58,6 +58,8 @@ export const PublicProfileBody = closed({
     title: t.Optional(t.String({ minLength: 1, maxLength: 280 })),
     description: t.Optional(t.String({ minLength: 1, maxLength: 800 })),
   }),
+  /** The member's look (sh.unset.actor.style), public whatever the page's visibility; the default when unread. */
+  style: Style,
 });
 /**
  * The fields an edit changes, at least one. The lexicon's byte limits bound the code units too
