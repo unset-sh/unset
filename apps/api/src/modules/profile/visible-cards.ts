@@ -64,8 +64,10 @@ export function createVisibleCards({ privatePages, authorizer, audiencePages, gr
         ? { ok: false, reason: "pds_unreachable" }
         : restricted;
     }
-    // Another page that is not public is the authorizer's to show; an unavailable decision shows nothing.
+    // Another page that is not public shows only where both its record and the authorizer let the viewer in, so
+    // tuples that lag the record never open it; an unavailable decision shows nothing.
     if (visibility !== "public" && !isOwner) {
+      if (viewer === null || visibility !== "signed-in") return restricted;
       const decision = await authorizer.may(principal, "read", ownProfile(owner));
       if (decision === "unavailable") return { ok: false, reason: "authorization_unavailable" };
       if (decision === "deny") return restricted;
