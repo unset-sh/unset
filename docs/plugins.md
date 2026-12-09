@@ -116,8 +116,8 @@ Every `invoke` is a full backend run (see limits). The page has no shared stylin
   in this monorepo (`bun install` needs `$GITHUB_PACKAGES_TOKEN` for the `@unset-sh` scope). The contract is MIT; the SDK's
   `package.json` says AGPL-3.0-only while `packages/plugin-contract/AGENTS.md` calls it MIT. That is unsettled.
 - **Errors tell the author nothing.** Any throw, bad module, `node:` import or non-JSON result is
-  `{ ok: false, error: "failed" }`, and `console.log` goes nowhere. A function returning `undefined` gives `{ ok: true }` with no
-  `value`. Return `null` or an object. A manifest or package refusal is a server log line the author never sees.
+  `{ ok: false, error: "failed" }`, and `console.log` goes nowhere. A function returning `undefined` gives `{ ok: true, value: null }`.
+  A manifest or package refusal is a server log line the author never sees.
 - **Run limits** (`LIMITS` in `packages/plugin-contract/operations.ts`, and `apps/plugin-runner/src/workerd.ts` for the answer size): 10 s per run, 50 Core
   calls per run, 2 concurrent runs per member, 256 KiB stored per member per plugin, 10 notices per plugin per member
   per hour, an answer of at most 1 MiB, page input of at most 16 KiB. Notify text is 140 graphemes, meant as one line.
