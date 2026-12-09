@@ -1144,7 +1144,7 @@ describe("the app shell", () => {
     });
     expect(saved.body).toMatch(/id="accent-violet"[^>]*\schecked(?![\w:-])/);
     expect(browser.jar.get("__Host-theme")).toBeUndefined();
-    const refused = await browser.call("/settings/appearance", { form: { accent: "#ff0000", typography: "default" } });
+    const refused = await browser.call("/settings/appearance", { form: { accent: "crimson", typography: "default" } });
     expect(refused.status).toBe(400);
     expect(state.style.accent).toBe("violet");
   });
