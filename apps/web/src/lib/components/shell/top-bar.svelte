@@ -21,6 +21,7 @@
   import { pendingSave, signOut } from "#lib/shell/unsaved.ts";
   import BottomBar from "./bottom-bar.svelte";
   import ChatDock from "./chat-dock.svelte";
+  import { menuKeys } from "./menu-keys.ts";
   import SearchPalette from "./search-palette.svelte";
   import ShortcutsDialog from "./shortcuts-dialog.svelte";
   import ReadAloud from "./read-aloud.svelte";
@@ -394,7 +395,12 @@
   </div>
 </header>
 
-<NativePopover id={MENU} aria-labelledby="{MENU}-title" class="{panel} right-auto left-3 max-sm:right-2 max-sm:left-2">
+<NativePopover
+  onkeydown={menuKeys}
+  id={MENU}
+  aria-labelledby="{MENU}-title"
+  class="{panel} right-auto left-3 max-sm:right-2 max-sm:left-2"
+>
   {@render panelTitle(MENU, T.more, true)}
   <ul class="flex flex-col gap-1">
     {#each shell.menu as item (item.label)}{@render placeRow(item)}{/each}
@@ -427,7 +433,7 @@
 {/if}
 {#if shell.chat !== null}<ChatDock bind:this={dock} origin={shell.chat} serverCount={chatUnread} />{/if}
 {#if shell.signedIn}
-  <NativePopover id={CREATE} aria-labelledby="{CREATE}-title" class="{panel} {fromBottomBar}">
+  <NativePopover onkeydown={menuKeys} id={CREATE} aria-labelledby="{CREATE}-title" class="{panel} {fromBottomBar}">
     {@render panelTitle(CREATE, T.create, true)}
     <ul class="flex flex-col gap-1">
       {#each shell.create as item (item.label)}{@render placeRow(item)}{/each}
@@ -436,6 +442,7 @@
   {#each shell.panels as button (button.id)}
     {#if button.id === "notifications-menu"}
       <NativePopover
+        onkeydown={menuKeys}
         id={button.id}
         aria-labelledby="{button.id}-title"
         class="{panel} right-3 left-auto max-sm:right-2 max-sm:left-2"
@@ -502,6 +509,7 @@
     {/if}
   {/each}
   <NativePopover
+    onkeydown={menuKeys}
     id={ACCOUNT}
     aria-labelledby="{ACCOUNT}-title"
     class="{panel} right-3 left-auto max-sm:right-2 max-sm:left-2"

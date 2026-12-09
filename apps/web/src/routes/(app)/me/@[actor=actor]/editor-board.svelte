@@ -59,7 +59,7 @@
 
   /** A card as its menus see it: the cell's right-click menu and its More button show the same rows. */
   function actionsOf({ item: draft, index, place, columns }: Shown<Draft>): CardActions {
-    const name = nameAt(index);
+    const name = nameAt(draft, index);
     return {
       rules: rulesOf(draft),
       size: place,
@@ -143,14 +143,14 @@
       oncontextmenu: () => (board.selected = draft.id),
       [cellMenu]: contextActions((target) => cardContribution(actionsOf(entry), target)),
       onkeydown: (event: KeyboardEvent & { currentTarget: HTMLElement }) =>
-        keys.keyOnCell(event, draft, nameAt(index), columns),
+        keys.keyOnCell(event, draft, nameAt(draft, index), columns),
     };
   }}
 >
   {#snippet cell(entry: Shown<Draft>)}
     {@const { item: draft, index, columns, place } = entry}
     {@const card = draft.card}
-    {@const name = nameAt(index)}
+    {@const name = nameAt(draft, index)}
     {@const actions = actionsOf(entry)}
     {#if board.selected === draft.id}
       <BoardHandles

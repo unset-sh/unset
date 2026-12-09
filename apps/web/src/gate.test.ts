@@ -259,7 +259,8 @@ describe("the app shell", () => {
     const answer = await call("/home");
     expect(answer.status).toBe(200);
     expect(answer.body).toContain('<header class="sticky top-0');
-    expect(answer.body).toMatch(/<main id="main"[^>]*>\s*<nav aria-label="Main"/);
+    // The tab row comes before <main>, so Skip to content lands past it.
+    expect(answer.body).toMatch(/<nav aria-label="Main"[\s\S]*?<\/nav>[\s\S]*?<main id="main"/);
     // SvelteKit's resolve() writes links relative to the page (kit 3.2.0 $app/paths).
     expect(answer.body).toMatch(/<a [^>]*href="\.\/login"[^>]*>[\s\S]*?Sign in/);
     expect(answer.body).toMatch(/<a href="\.\/home" aria-current="page"/);

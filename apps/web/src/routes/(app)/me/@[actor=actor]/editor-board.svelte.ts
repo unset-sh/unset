@@ -29,8 +29,9 @@ const whereOf = (problem: Problem) => {
 /** The kinds of card the add dialog lists, every one, in the registry's order with its names, icons and descriptions. */
 export type Kind = (typeof KIND_ORDER)[number];
 
-/** A card's name, by its place in the page's reading order. */
-export const nameAt = (index: number) => `Card ${index + 1}`;
+/** A card's name, by its kind and its place in the page's reading order: "Text card 2". */
+export const nameAt = (draft: Draft, index: number) =>
+  draft.card.kind === "unknown" ? `Card ${index + 1}` : `${cardName(draft.card.kind)} ${index + 1}`;
 
 export const cellId = (draft: Draft) => `card-${draft.id}`;
 
@@ -77,11 +78,15 @@ export class BoardState {
    */
   unwritten = $derived([
     ...this.placed.flatMap(({ item, index }) =>
-      emptyPictures(item) ? [`${nameAt(index)} has no pictures, so it isn't saved. Add a picture or delete it.`] : [],
+      emptyPictures(item)
+        ? [`${nameAt(item, index)} has no pictures, so it isn't saved. Add a picture or delete it.`]
+        : [],
     ),
     ...this.placed.flatMap(({ item, index }) => {
       const problem = this.problemOf(item);
-      return problem === undefined ? [] : [`${nameAt(index)} couldn't be saved${whereOf(problem)}: ${problem.reason}`];
+      return problem === undefined
+        ? []
+        : [`${nameAt(item, index)} couldn't be saved${whereOf(problem)}: ${problem.reason}`];
     }),
     ...this.documents.flatMap((draft) => {
       const problem = draft.deleted ? this.problemOf(draft) : undefined;
