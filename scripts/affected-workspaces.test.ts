@@ -138,7 +138,8 @@ describe("this repository", () => {
       ["lex", []],
       ["picture-metadata", []],
       ["plugin-contract", ["@unset-sh/lexicons"]],
-      ["plugin-runner", ["@unset-sh/plugin-sdk", "@unset-sh/server-kit"]],
+      ["plugin-hello", ["@unset-sh/plugin-contract", "@unset-sh/plugin-sdk"]],
+      ["plugin-runner", ["@unset-sh/plugin-contract", "@unset-sh/plugin-sdk", "@unset-sh/server-kit"]],
       ["plugin-sdk", ["@unset-sh/plugin-contract"]],
       ["rendering", ["@unset-sh/brand"]],
       ["seal", ["@unset-sh/server-kit"]],
@@ -204,6 +205,7 @@ describe("this repository", () => {
       "api",
       "lex",
       "plugin-contract",
+      "plugin-hello",
       "plugin-runner",
       "plugin-sdk",
       "web",
@@ -212,6 +214,7 @@ describe("this repository", () => {
       "api",
       "lex",
       "plugin-contract",
+      "plugin-hello",
       "plugin-runner",
       "plugin-sdk",
       "web",
@@ -231,6 +234,7 @@ describe("this repository", () => {
       "api",
       "lex",
       "plugin-contract",
+      "plugin-hello",
       "plugin-runner",
       "plugin-sdk",
       "rendering",
@@ -246,7 +250,7 @@ describe("this repository", () => {
       "plugin-runner",
       "web",
     ]);
-    expect(sorted(affectedIds(["apps/plugin-hello/backend.js"], workspaces))).toEqual(["plugin-runner"]);
+    expect(sorted(affectedIds(["apps/plugin-hello/backend.js"], workspaces))).toEqual(["plugin-hello"]);
     expect(sorted(affectedIds(["apps/chat-door/src/door.ts"], workspaces))).toEqual(["chat", "chat-door"]);
     expect(sorted(affectedIds(["apps/chat-server-policy/Dockerfile"], workspaces))).toEqual(["chat"]);
     expect(sorted(affectedIds(["deploy/services/synapse/homeserver.yaml"], workspaces))).toEqual(["chat"]);
@@ -313,6 +317,7 @@ describe("script output", () => {
         "lex=false",
         "picture-metadata=false",
         "plugin-contract=false",
+        "plugin-hello=false",
         "plugin-runner=false",
         "plugin-sdk=false",
         "rendering=true",
@@ -343,6 +348,7 @@ describe("script output", () => {
         "lex=false",
         "picture-metadata=false",
         "plugin-contract=false",
+        "plugin-hello=false",
         "plugin-runner=false",
         "plugin-sdk=false",
         "rendering=false",
@@ -384,6 +390,7 @@ describe("script output", () => {
         "lex=true",
         "picture-metadata=true",
         "plugin-contract=true",
+        "plugin-hello=true",
         "plugin-runner=true",
         "plugin-sdk=true",
         "rendering=true",

@@ -138,10 +138,15 @@ Every `invoke` is a full backend run (see limits). The page has no shared stylin
 
 ## Build, test and package
 
-- **Test.** The SDK has no runner. Write a fake `Core` whose `call` checks inputs with `parseInput` from
-  `@unset-sh/plugin-contract` and records what was written; call your backend with it. For the real isolate, use
-  `createWorkerdRunner` in `apps/plugin-runner/src/workerd.ts` (see its `workerd.test.ts`). On macOS a long `$TMPDIR`
-  makes workerd's socket path too long and every run answers `unavailable`; run with `TMPDIR=/tmp/x`.
+- **Check.** `bun packages/plugin-contract/validate.ts <folder>` reads the folder as Core will and says why it would
+  refuse it.
+- **Test.** `fakeCore({ manifest })` from `@unset-sh/plugin-sdk/testing` answers every operation as Core does for one
+  member, from memory: it checks inputs against their lexicons, refuses undeclared and ungranted operations, keeps
+  storage and options, and records `calls` and `notices`. Pass `granted`, `profile`, `stored` or `settings` to set the
+  scene. `apps/plugin-hello/backend.test.ts` is an example.
+- **Run in the real isolate.** `bun apps/plugin-runner/src/dev.ts <folder> '{"action":"get"}'` runs the backend once in
+  workerd against the fake Core and prints each call and its answer, your `console.log` output, the error and stack of
+  a failed run, the outcome, and what was stored or sent. It needs nothing else running.
 - **Package id.** `bun deploy/services/plugin-store/publish.ts <folder> --print` prints the id without uploading.
 - **Install.** The operator adds the id to `PLUGIN_PACKAGES` in the environment's compose file and uploads the files
   with `publish.ts`. There is no submission or review flow. A new version is a new id; the first package listed for a
@@ -153,9 +158,10 @@ Every `invoke` is a full backend run (see limits). The page has no shared stylin
 - **No outside authors yet.** `@unset-sh/plugin-sdk` and `plugin-contract` are private packages, so a plugin has to live
   in this monorepo (`bun install` needs `$GITHUB_PACKAGES_TOKEN` for the `@unset-sh` scope). The contract is MIT; the SDK's
   `package.json` says AGPL-3.0-only while `packages/plugin-contract/AGENTS.md` calls it MIT. That is unsettled.
-- **Errors tell the author nothing.** Any throw, bad module, `node:` import or non-JSON result is
-  `{ ok: false, error: "failed" }`, and `console.log` goes nowhere. A function returning `undefined` gives `{ ok: true, value: null }`.
-  A manifest or package refusal is a server log line the author never sees.
+- **Errors reach only the dev runner.** On a real instance any throw, bad module, `node:` import or non-JSON result is
+  `{ ok: false, error: "failed" }`, and `console.log` goes nowhere; run it through `dev.ts` to see why. A function
+  returning `undefined` gives `{ ok: true, value: null }`. A package refusal on an instance is a server log line the
+  author never sees.
 - **Run limits** (`LIMITS` in `packages/plugin-contract/operations.ts`, and `apps/plugin-runner/src/workerd.ts` for the answer size): 10 s per run, 50 Core
   calls per run, 2 concurrent runs per member, 256 KiB stored per member per plugin, 10 notices per plugin per member
   per hour, an answer of at most 1 MiB, page input of at most 16 KiB. Notify text is 140 graphemes, meant as one line.

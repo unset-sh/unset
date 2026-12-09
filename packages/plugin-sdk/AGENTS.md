@@ -1,13 +1,15 @@
 # Plugin SDK package
 
 Apply the [root instructions](../../AGENTS.md). This package owns the contract between Core and a plugin's backend:
-the types a backend is given (`index.ts`). The API's
+the types a backend is given (`index.ts`), and `testing.ts`, the fake Core plugin tests and the runner's
+`src/dev.ts` use, which answers as the API's plugins domain does. The API's
 plugins domain and the plugin runner take `OperationResult` and `RunOutcome` from here, so the shapes live once.
 
 ## Local rules
 
 - A change to `Backend`, `Core`, `OperationResult` or `RunOutcome` changes what released plugins rely on: keep it
   compatible, or raise the major `CORE_VERSION` (packages/plugin-contract).
+- When the API's plugins broker changes how it answers an operation, change `fakeCore` to match.
 
 ## Completion checks
 

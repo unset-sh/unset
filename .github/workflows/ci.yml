@@ -44,6 +44,7 @@ jobs:
       db: ${{ steps.affected.outputs.db }}
       image-worker: ${{ steps.affected.outputs.image-worker }}
       indexer: ${{ steps.affected.outputs.indexer }}
+      plugin-hello: ${{ steps.affected.outputs.plugin-hello }}
       plugin-runner: ${{ steps.affected.outputs.plugin-runner }}
       lex: ${{ steps.affected.outputs.lex }}
       picture-metadata: ${{ steps.affected.outputs.picture-metadata }}
@@ -256,6 +257,17 @@ jobs:
       install: true
       command: bun run --filter @unset-sh/image-worker check
 
+  plugin-hello:
+    needs: changes
+    if: needs.changes.outputs.plugin-hello == 'true'
+    uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
+    permissions:
+      contents: read
+      packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
+    with:
+      install: true
+      command: bun run --filter @unset-sh/plugin-hello check
+
   plugin-runner:
     needs: changes
     if: needs.changes.outputs.plugin-runner == 'true'
@@ -387,6 +399,7 @@ jobs:
         db,
         image-worker,
         indexer,
+        plugin-hello,
         plugin-runner,
         lex,
         picture-metadata,
@@ -441,6 +454,8 @@ jobs:
           IMAGE_WORKER_AFFECTED: ${{ needs.changes.outputs.image-worker }}
           INDEXER: ${{ needs.indexer.result }}
           INDEXER_AFFECTED: ${{ needs.changes.outputs.indexer }}
+          PLUGIN_HELLO: ${{ needs.plugin-hello.result }}
+          PLUGIN_HELLO_AFFECTED: ${{ needs.changes.outputs.plugin-hello }}
           PLUGIN_RUNNER: ${{ needs.plugin-runner.result }}
           PLUGIN_RUNNER_AFFECTED: ${{ needs.changes.outputs.plugin-runner }}
           LEX: ${{ needs.lex.result }}

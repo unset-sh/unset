@@ -1,0 +1,20 @@
+{
+  "name": "@unset-sh/plugin-hello",
+  "version": "2.1.0",
+  "private": true,
+  "description": "The Hello plugin: a small plugin that shows how plugins work.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "validate": "bun ../../packages/plugin-contract/validate.ts .",
+    "dev": "bun ../plugin-runner/src/dev.ts .",
+    "test": "bun test",
+    "check": "tsc -p . && bun run validate && bun test"
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:",
+    "@unset-sh/plugin-contract": "workspace:*",
+    "@unset-sh/plugin-sdk": "workspace:*",
+    "typescript": "7.0.2"
+  }
+}
