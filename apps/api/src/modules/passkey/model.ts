@@ -19,18 +19,11 @@ export const PasskeyId = closed({ id: t.String({ minLength: 1, maxLength: 64 }) 
 
 /** The name a member gives a passkey: at least one character that is not a space. */
 const Name = t.String({ minLength: 1, maxLength: 64, pattern: "\\S" });
-/**
- * WebAuthn's own JSON forms (https://www.w3.org/TR/webauthn-3/, `PublicKeyCredentialCreationOptionsJSON` and
- * `RegistrationResponseJSON`), passed between the browser and Better Auth's passkey plugin, which checks them
- * (@better-auth/passkey 1.7.25 with @simplewebauthn/server 13). Not described here, so this contract does not mirror
- * WebAuthn's.
- */
+/** WebAuthn's own JSON forms, passed between the browser and Better Auth's passkey plugin, which checks them. */
 const WebAuthnJson = t.Record(t.String(), t.Unknown());
 /**
- * The authenticator's answer, which the client chooses. 16 KiB is twice web's 8 KiB form limit for this body
- * (about 1.2 KiB measured for "none" attestation on 2026-11-26) and stays inside the listener's 32 KiB cap.
- * Creation options are the server's own JSON and stay `WebAuthnJson`: a long `excludeCredentials` list must not
- * become a 500 from this cap.
+ * The authenticator's answer, which the client chooses: twice web's 8 KiB form limit, inside the listener's 32 KiB
+ * cap. Creation options are the server's own JSON and stay `WebAuthnJson`, so a long `excludeCredentials` is no 500.
  */
 export const WEBAUTHN_JSON_BYTES = 16 * 1024;
 const fitsWebAuthnJson = (value: unknown): boolean => {
@@ -46,8 +39,7 @@ const WebAuthnAnswer = t.Refine(
 );
 /**
  * What binds an answer to the registration it answers; web keeps it server-side between the two calls.
- * Cookie-octet only (RFC 6265): the finish route places this value in a Cookie header, so a semicolon, a comma,
- * a space, a backslash or a control character would add or fold a header field. The pattern is anchored because
+ * Cookie-octet only (RFC 6265), since the finish route places it in a Cookie header. The pattern is anchored because
  * TypeBox tests it unanchored.
  */
 const COOKIE_OCTET = "^[\\u0021\\u0023-\\u002B\\u002D-\\u003A\\u003C-\\u005B\\u005D-\\u007E]{1,512}$";

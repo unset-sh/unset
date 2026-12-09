@@ -1,5 +1,5 @@
-// Unset's own accounts, by DID, so web and chat can mark them with the official badge (Alex, 2026-12-08). Public: the
-// badge is meant to be seen by everyone, and the list is the OFFICIAL_ACCOUNTS setting.
+// Unset's own accounts, by DID, so web and chat can mark them with the official badge. Public; the list is the
+// OFFICIAL_ACCOUNTS setting.
 import { Elysia, t } from "elysia";
 import { authz, type AuthzDeps } from "../../server/authz.ts";
 import { ALWAYS, UNTRUSTED_ORIGIN } from "../../server/problem.ts";
