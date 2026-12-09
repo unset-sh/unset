@@ -7,6 +7,7 @@ import { request as httpRequest } from "node:http";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { FRAME_SOURCES } from "#lib/embeds/providers.ts";
 import { policy as searchSettingsPolicy } from "./routes/(app)/settings/search/policy.ts";
 
 const WEB = join(import.meta.dirname, "..");
@@ -165,8 +166,10 @@ describe("csp", () => {
     expect(csp).toMatch(/script-src [^;]*'sha256-/);
     expect(csp).not.toContain("unsafe-inline");
     expect(csp).toContain("require-trusted-types-for 'script'");
-    // No CHAT_ORIGIN here: nothing may be framed, and the chat hop does not exist.
-    expect(csp).not.toContain("frame-src");
+    // No CHAT_ORIGIN here, so the chat hop does not exist. Every shell page admits the embed players and plugin
+    // pages, because a client navigation to a profile or plugin keeps the policy of the page it started on.
+    expect(csp).toContain(`frame-src ${[...FRAME_SOURCES, `${ORIGIN}/plugins/`].join(" ")}`);
+    expect(csp.match(/frame-src/g)).toHaveLength(1);
     expect(answer.body).toContain("<script");
     expect((await call(`/chat/sign-in?state=${"a".repeat(43)}`)).status).toBe(404);
   });
@@ -266,12 +269,14 @@ describe("the app shell", () => {
   });
 
   test("search_still_answers_without_script", async () => {
-    // Without script the bar is a GET form that finds people on /explore, and the phone's button opens a panel.
+    // Without script the bar is a GET form that finds people on /explore, and the phone's button opens a panel with one.
     const answer = await call("/home");
     expect(answer.body).toMatch(/<form[^>]*method="GET"[^>]*action="[^"]*explore"[^>]*role="search"[\s\S]*?name="q"/);
     const buttons = answer.body.match(/<button[^>]*popovertarget="search-menu" popovertargetaction="toggle"/g) ?? [];
     expect(buttons.length).toBe(1);
-    expect(answer.body).toMatch(/<section id="search-menu" popover="auto"[^>]*>[\s\S]*?Search is coming soon/);
+    expect(answer.body).toMatch(
+      /<section id="search-menu" popover="auto"[^>]*>[\s\S]*?<form[^>]*method="GET"[^>]*action="[^"]*explore"[\s\S]*?name="q"/,
+    );
   });
 
   test("a_shell_page_wears_the_theme_cookie_and_is_never_stored", async () => {

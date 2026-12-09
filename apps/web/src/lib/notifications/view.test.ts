@@ -14,6 +14,12 @@ describe("notification view", () => {
     expect([view?.title, view?.body]).toEqual(["Bluesky reader", "3 new posts"]);
   });
 
+  test("a follower's detail names them when the API does", () => {
+    const follow = { ...entry, reason: "new_follower" };
+    expect(viewOf({ ...follow, topic: "ana.bsky.social" })?.body).toContain("ana.bsky.social followed you");
+    expect(viewOf({ ...follow, topic: null })?.body).toContain("Someone followed you");
+  });
+
   test("an unknown reason is left out", () => {
     expect(viewOf({ ...entry, reason: "later", topic: null })).toBeUndefined();
   });

@@ -61,6 +61,8 @@
     requests: requests.length,
   });
   const chosen = $derived(inbox?.entries.find((entry) => entry.id === data.chosen) ?? null);
+  /** The notification each kind of pending request comes with, so its detail can lead to the answer. */
+  const REQUEST_REASONS = { follow: "follow_request", friend: "friend_request" } as const;
   const chosenRequest = $derived(requests.find((request) => `${request.kind}:${request.did}` === data.request) ?? null);
   const open = $derived(chosen !== null || chosenRequest !== null);
   // A failed answer to the request on screen is shown beside it, not again at the top.
@@ -156,6 +158,14 @@
 
 {#if form?.error && !("answered" in form) && !answerFailed}
   <Alert.Root variant="destructive" class="mb-4"><Alert.Description>{form.error}</Alert.Description></Alert.Root>
+{/if}
+<!-- Without script the answer reloads the page, where the request is no longer listed: the outcome shows here. -->
+{#if form && "answered" in form && form.answered && chosenRequest === null}
+  <Alert.Root class="mb-4" role="status">
+    <Alert.Description
+      >{form.answered.approved ? "Request accepted." : "Request declined. They aren't told."}</Alert.Description
+    >
+  </Alert.Root>
 {/if}
 
 {#if inbox === null}
@@ -338,11 +348,26 @@
   <h2 id="notification-detail-title" class="flex items-center gap-2 text-xl font-medium">
     <Icon name={entry.icon} size={20} />{entry.title}
   </h2>
-  <time class="text-sm text-muted-foreground" datetime={entry.sentAt}>{timeText(entry.sentAt)}</time>
+  <time class="text-sm text-muted-foreground" datetime={entry.sentAt} title={timeText(entry.sentAt)}
+    >{agoText(entry.sentAt, now)}</time
+  >
   <p class="mt-3 text-sm">{entry.body}</p>
   <div class="mt-4 flex flex-wrap items-center gap-2">
     {#if entry.href !== "/(app)/notifications"}
       <Button href={resolve(...staticRoute(entry.href))} size="sm">{entry.action}</Button>
+    {:else}
+      {@const pending = requests.filter((request) => REQUEST_REASONS[request.kind] === entry.reason)}
+      {@const only = pending.length === 1 ? pending[0] : undefined}
+      {#if pending.length > 0}
+        <Button
+          href={resolve(
+            `/(app)/notifications?${queryOf(only ? { r: `${only.kind}:${only.did}` } : { f: "requests" }, false)}`,
+          )}
+          size="sm">{entry.action}</Button
+        >
+      {:else if entry.reason === "follow_request" || entry.reason === "friend_request"}
+        <p class="text-sm text-muted-foreground">This request has been answered or withdrawn.</p>
+      {/if}
     {/if}
     <form method="POST" action="?/dismiss&{returnQuery}">
       <input type="hidden" name="id" value={entry.id} />

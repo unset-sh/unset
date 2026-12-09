@@ -124,6 +124,8 @@ export function parseSearch(search: string): { group: Command["group"] | "help" 
 
 /** The value prefix of the palette's web-search items, which match any search with no prefix (search-palette.svelte). */
 export const WEB_VALUE = "web:";
+/** The value prefix of a person the live search found; its name and handle are the keywords, so it ranks as a match. */
+export const PERSON_VALUE = `${WEB_VALUE}person:`;
 /**
  * Live people suggestions wait for this many characters, and for typing to pause (search-palette.svelte). They come
  * from Unset's own index; the web is searched only when the member picks "Search the web for …".
@@ -146,6 +148,14 @@ export function filterFor(commands: readonly Command[]) {
   return (value: string, search: string, keywords?: string[]): number => {
     const { group, words } = parseSearch(search);
     // The lowest score that still shows: a page or action whose name matches comes first, so Enter opens it.
+    if (value.startsWith(PERSON_VALUE)) {
+      const found = webWords(search);
+      if (found === "") return 0;
+      const names = keywords ?? [];
+      // A name typed in full is the best match there is, above any page whose words merely contain it.
+      if (names.some((name) => name.toLowerCase() === found.toLowerCase())) return 2;
+      return Math.max(Number.MIN_VALUE, ...names.map((name) => computeCommandScore(name, found)));
+    }
     if (value.startsWith(WEB_VALUE)) return webWords(search) === "" ? 0 : Number.MIN_VALUE;
     if (group === "help") return 0;
     if (group !== undefined && groupOf.get(value) !== group) return 0;

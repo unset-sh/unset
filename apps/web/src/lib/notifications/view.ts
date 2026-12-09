@@ -3,7 +3,7 @@ import type { NotificationEntry } from "#lib/server/accounts/index.ts";
 import { reasonScreen } from "./reasons.ts";
 import type { ReasonScreen } from "./reasons.ts";
 
-export type NotificationView = Omit<ReasonScreen, "topicTitle"> & {
+export type NotificationView = Omit<ReasonScreen, "topicTitle" | "topicBody"> & {
   readonly id: string;
   readonly reason: string;
   /** What the entry is about, as the API wrote it: a handle or DID for a request, else a label. */
@@ -43,12 +43,14 @@ export const badgeText = (count: number): string => (count >= 10 ? "9+" : String
 export function viewOf(entry: NotificationEntry): NotificationView | undefined {
   const screen = reasonScreen(entry.reason);
   if (screen === undefined) return undefined;
-  const { topicTitle, ...shown } = screen;
+  const { topicTitle, topicBody, ...shown } = screen;
   // A topic is the API's own words (a sign-in's "Firefox on macOS") or a plugin's title, never text a person typed.
   const title =
     topicTitle !== undefined && entry.topic !== null ? topicTitle.replace("{topic}", entry.topic) : shown.title;
   // A plugin's notice says what the plugin wrote; shown as text, never markup.
-  const body = entry.text ?? shown.body;
+  const body =
+    entry.text ??
+    (topicBody !== undefined && entry.topic !== null ? topicBody.replace("{topic}", entry.topic) : shown.body);
   return {
     ...shown,
     title,

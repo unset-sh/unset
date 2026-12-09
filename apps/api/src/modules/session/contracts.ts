@@ -19,6 +19,10 @@ export type ServiceDidDocument = {
 export type OAuthClientMetadata = {
   readonly client_id: string;
   readonly application_type: "web" | "native";
+  readonly client_name?: string;
+  readonly client_uri?: string;
+  readonly tos_uri?: string;
+  readonly policy_uri?: string;
   readonly redirect_uris: string[];
   readonly scope: string;
   readonly response_types: ["code"];

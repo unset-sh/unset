@@ -42,7 +42,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "profile.forbidden": "Your account is not allowed to see or change this profile.",
   "profile.pds_unavailable": "Your account provider is not answering. The save may be incomplete. Try again.",
   "profile.sign_in_again":
-    "Your sign-in is from before pictures could be added, so they were not saved. Sign in again, then save.",
+    "Your pictures were not saved: unset needs a fresh sign-in for them. Sign in again, then save.",
   "picture.off": "Pictures can't be added here yet.",
   "picture.forbidden": "Your account is not allowed to add pictures.",
   "picture.too_large":
@@ -63,7 +63,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
     "A card's text still points at this picture in a way Unset can't remove for you. Edit that card's text, then try again.",
   "privacy.conflict": "Your page changed somewhere else since you opened this. Reload, then choose again.",
   // Every failure of a change leaves the profile shown to no more people than before (server PATCH /me/page).
-  "privacy.sign_in_again": "Your sign-in is from before these choices existed. Sign in again, then save.",
+  "privacy.sign_in_again": "To save these choices, unset needs a fresh sign-in. Sign in again, then save.",
   "privacy.unavailable":
     "Your choice could not be read or saved right now. Try again. Until then, no more people see your profile than before.",
   // Nothing was saved (server PUT /me/discoverability records the page's level before it saves).
@@ -75,18 +75,19 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "graph.unavailable": "That could not be done right now. Try again.",
   "bookmarks.full": "You've saved as many bookmarks as you can. Remove one to save another.",
   "bookmarks.unavailable": "Your bookmarks could not be reached right now. Try again.",
-  "report.sign_in_again": "Your sign-in is from before reporting existed. Sign in again, then report.",
+  "report.sign_in_again": "To report, unset needs a fresh sign-in. Sign in again, then report.",
   "report.unavailable": "Your report could not be sent right now. Try again.",
   "community.handle_taken": "That address is taken. Choose another.",
   "community.name_reserved": "That name is kept for Unset's own accounts. Choose another.",
   "community.not_allowed": "Communities can't be started from your account yet.",
-  "community.sign_in_again": "Your sign-in is from before communities existed. Sign in again, then start one.",
+  "community.sign_in_again": "To start a community, unset needs a fresh sign-in. Sign in again, then start one.",
   "community.unavailable": "Your community could not be started right now. Try again.",
-  "community.renew_sign_in": "Your sign-in is from before you could join communities. Sign in again to continue.",
+  "community.renew_sign_in": "To join communities, unset needs a fresh sign-in. Sign in again to continue.",
   "community.join_closed": "This community takes new members by invitation only.",
   "community.last_admin": "You're this community's only admin, so you can't leave it yet.",
   "community.members_hidden": "Only this community's members can see who is in it.",
   "community.not_an_editor": "Only this community's admins can change its pages.",
+  "community.request_gone": "That request is no longer waiting, or only this community's admins can answer it.",
   "community.card_invalid": "That card can't be saved. Check its text and try again.",
   "community.changed": "This page changed since you opened it. Reload it, then try again.",
   "community.unreachable": "Communities can't be reached right now. Try again.",

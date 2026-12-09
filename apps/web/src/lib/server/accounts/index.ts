@@ -543,6 +543,16 @@ export type Accounts = {
     deadline: AbortSignal,
   ): Promise<{ ok: true; standing: CommunityStanding } | Refusal>;
   leaveCommunity(token: string, actor: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
+  /** What follows a new community's name in its handle, such as `.c.unset.name`. */
+  communityHandleDomain(deadline: AbortSignal): Promise<{ ok: true; domain: string } | Refusal>;
+  /** Lets someone who asked to join a community in, or turns them down, for a member whose roles admit people. */
+  answerJoinRequest(
+    token: string,
+    actor: string,
+    requester: string,
+    admit: boolean,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true } | Refusal>;
   /** A community's members, for a member the group host lets read them. */
   communityMembers(
     token: string,
@@ -754,7 +764,7 @@ export type Accounts = {
     path: string,
   ): Promise<{ ok: true; bytes: ArrayBuffer; contentType: string } | Refusal>;
   /**
-   * Up to 24 members whose handle or name holds `query`; null lists the latest profile edits. A visitor passes no
+   * Up to 24 members whose handle, name or description holds `query`; null lists the latest profile edits. A visitor passes no
    * token. `next` is the page after `page`, while there is one.
    */
   searchPeople(
@@ -776,6 +786,8 @@ export type CommunityStanding = {
   readonly joinPolicy?: "open" | "approval" | "invite";
   readonly memberCount?: number;
   readonly admits: boolean;
+  /** The requests waiting, for one who admits. */
+  readonly requests?: readonly { readonly did: string; readonly handle?: string; readonly createdAt: string }[];
 };
 
 export type CommunityMember = {

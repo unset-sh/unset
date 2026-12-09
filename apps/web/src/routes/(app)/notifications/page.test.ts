@@ -118,3 +118,29 @@ test("with no script, Dismiss all is a link to a plain confirmation form on the 
   expect(body).toContain('name="upTo" value="a"');
   expect(body).toMatch(/<a[^>]*href="\/notifications\?select=1"[^>]*>(<!---->)?Keep notifications/);
 });
+
+test("a friend-request notification leads to its pending request, so it can be answered without script", () => {
+  const notice = {
+    ...entry("f", "2026-12-07T10:00:00.000Z"),
+    reason: "friend_request",
+    href: "/(app)/notifications",
+    action: "Answer requests",
+  };
+  const props = {
+    data: { ...data, request: null, chosen: "f", inbox: { entries: [notice], more: false } },
+    form: null,
+  } as unknown as Props;
+  expect(render(Page, { props }).body).toMatch(
+    /<a[^>]*href="\/notifications\?r=friend%3Adid%3Aplc%3Aa+"[^>]*>(<!---->)?Answer requests/,
+  );
+  const answered = { data: { ...props.data, requests: [] }, form: null } as unknown as Props;
+  expect(render(Page, { props: answered }).body).toContain("This request has been answered or withdrawn.");
+});
+
+test("without script, the reloaded page says how the answer went though the request has left the list", () => {
+  const form = { answered: { did: DID, kind: "friend", approved: true } };
+  const { body } = render(Page, {
+    props: { data: { ...data, requests: [], request: null }, form } as unknown as Props,
+  });
+  expect(body).toContain("Request accepted.");
+});

@@ -77,6 +77,15 @@ const MEMBER = {
   ErrorCode
 >;
 
+const ANSWER = {
+  ...MEMBER,
+  forbidden: "community.request_gone",
+} as const satisfies Record<
+  | CodesOf<Api["communities"][":actor"]["members"][":did"]["put"]>
+  | CodesOf<Api["communities"][":actor"]["requests"][":did"]["delete"]>,
+  ErrorCode
+>;
+
 type CommunityPort = Pick<
   Accounts,
   | "foundCommunity"
@@ -84,6 +93,8 @@ type CommunityPort = Pick<
   | "myCommunities"
   | "communityStanding"
   | "leaveCommunity"
+  | "communityHandleDomain"
+  | "answerJoinRequest"
   | "communityMembers"
   | "communityTab"
   | "communityTabCards"
@@ -124,6 +135,21 @@ export function createCommunities(client: BackendClient): CommunityPort {
       call(async () => {
         const result = await api.me.communities({ actor }).delete(undefined, as(token, deadline));
         if (result.error) return mapped(result.error, MEMBER);
+        return { ok: true };
+      }),
+    communityHandleDomain: (deadline) =>
+      call(async () => {
+        const result = await api.communities["handle-domain"].get({ fetch: { signal: deadline } });
+        if (result.error) return mapped(result.error, PUBLIC_TAB);
+        return { ok: true, domain: result.data.domain };
+      }),
+    answerJoinRequest: (token, actor, requester, admit, deadline) =>
+      call(async () => {
+        const community = api.communities({ actor });
+        const result = admit
+          ? await community.members({ did: requester }).put(undefined, as(token, deadline))
+          : await community.requests({ did: requester }).delete(undefined, as(token, deadline));
+        if (result.error) return mapped(result.error, ANSWER);
         return { ok: true };
       }),
     communityMembers: (token, actor, deadline) =>
