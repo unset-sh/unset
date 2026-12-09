@@ -49,6 +49,8 @@ type Migration = MigrationMeta & { readonly legacyMillis?: number };
 /** Drizzle's default ledger, unchanged by the v1 upgrade. */
 const LEDGER = "drizzle.__drizzle_migrations";
 const PHASE_LINE = /^-- phase: (expand|contract)\s*$/;
+/** Contract files from here on name each whole-table lock (sql-lint.ts `locks_table`); older ones were applied unchanged. */
+const LOCK_RULE_FROM = "20261209000000";
 const SQLSTATE = /^[0-9A-Z]{5}$/;
 const LOCK_POLL_MS = 250;
 
@@ -87,7 +89,7 @@ export function readMigrations(dir: string, queryFiles: QueryFiles): Migration[]
       const sql = readFileSync(join(dir, m.name, "migration.sql"), "utf8");
       const phase = PHASE_LINE.exec(sql.split("\n")[0] ?? "")?.[1] as Phase | undefined;
       if (phase === undefined) return failure(1, "no_phase_header", { ...at(m), line: 1 });
-      const problem: LintProblem | undefined = lintMigration(sql, phase, queryFiles)[0];
+      const problem: LintProblem | undefined = lintMigration(sql, phase, queryFiles, m.name >= LOCK_RULE_FROM)[0];
       if (problem !== undefined) return failure(1, `lint_${problem.rule}`, { ...at(m), line: problem.line });
     }
     return migrations;

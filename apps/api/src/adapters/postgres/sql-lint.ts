@@ -80,6 +80,20 @@ const TRIGGER_EVENTS = new RegExp(
   "gi",
 );
 
+/**
+ * What a contract migration does under a lock that blocks every read and write of a table already holding rows
+ * (PostgreSQL 18 ALTER TABLE notes, https://www.postgresql.org/docs/18/sql-altertable.html#SQL-ALTERTABLE-NOTES): a
+ * column type change rewrites the table, SET NOT NULL and a new constraint scan it, CLUSTER rewrites it. Each needs a
+ * `-- lock: <why>` line just above, the author saying the table is small or the pause is accepted. A constraint can
+ * avoid it: add it NOT VALID, then VALIDATE CONSTRAINT, which lets reads and writes go on.
+ */
+const LOCKING: readonly { rule: string; pattern: RegExp }[] = [
+  { rule: "locks_table", pattern: /\bALTER\s+COLUMN\s+\S+\s+(?:SET\s+DATA\s+)?TYPE\b/gi },
+  { rule: "locks_table", pattern: /\bALTER\s+COLUMN\s+\S+\s+SET\s+NOT\s+NULL\b/gi },
+  { rule: "locks_table", pattern: /\bCLUSTER\b/gi },
+];
+const LOCK_LINE = /^\s*--\s*lock:\s*\S/;
+
 const CREATE_INDEX = /\bCREATE\s+(?:UNIQUE\s+)?INDEX\b(?:\s+CONCURRENTLY)?(?:\s+IF\s+NOT\s+EXISTS)?\s+("?)(\w+)\1/gi;
 const QUERY_LINE = /^\s*--\s*query:\s*(\S+)\s*$/;
 const WHY_LINE = /^\s*--\s*why:\s*(?:unique|foreign-key|speed)\s*$/;
@@ -95,14 +109,40 @@ const lineAt = (sql: string, offset: number): number => sql.slice(0, offset).spl
  * (`path` or `path:symbol`), or from `../` one in another app of the workspace (the chat door's store, whose `door`
  * schema the API migrates).
  */
-export function lintMigration(sql: string, phase: Phase, queryFiles: QueryFiles): LintProblem[] {
+export function lintMigration(
+  sql: string,
+  phase: Phase,
+  queryFiles: QueryFiles,
+  /** False for contract files written before the lock rule, whose bytes cannot change once applied. */
+  lockChecks = true,
+): LintProblem[] {
   const code = withoutComments(sql);
   const problems: LintProblem[] = [
     ...indexProblems(sql, code, queryFiles),
     ...[...code.matchAll(CONCURRENTLY)].map((m) => ({ line: lineAt(code, m.index), rule: "concurrently" })),
   ];
   if (phase === "expand") problems.push(...expandProblems(code));
+  if (phase === "contract" && lockChecks) problems.push(...lockProblems(sql, code));
   return problems.sort((a, b) => a.line - b.line);
+}
+
+function lockProblems(sql: string, code: string): LintProblem[] {
+  const lines = sql.split("\n");
+  const created = new Set([...code.matchAll(CREATE_TABLE)].map((m) => tableName(m[1] ?? "")));
+  const onNewTable = (offset: number): boolean => {
+    const target = [...code.matchAll(ALTER_TABLE)].filter((m) => m.index < offset).at(-1);
+    return target !== undefined && created.has(tableName(target[1] ?? ""));
+  };
+  const found = [
+    ...LOCKING.flatMap(({ rule, pattern }) => [...code.matchAll(pattern)].map((m) => ({ index: m.index, rule }))),
+    ...[...code.matchAll(ADD_CONSTRAINT)]
+      .filter((m) => !NOT_SCANNED.test(clauseFrom(code, m.index)))
+      .map((m) => ({ index: m.index, rule: "locks_table" })),
+  ];
+  return found
+    .filter(({ index }) => !onNewTable(index))
+    .map(({ index, rule }) => ({ line: lineAt(code, index), rule }))
+    .filter(({ line }) => !LOCK_LINE.test(lines[line - 2] ?? ""));
 }
 
 /** The code with each TRUNCATE inside a trigger's event list blanked in place, so offsets and lines stay the same. */

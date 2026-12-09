@@ -388,7 +388,9 @@ compatible; the session-expiry API change must precede its web update. Run migra
 then update web and confirm the same checks. Monitor readiness failures, authentication errors, migration
 errors and certificate renewal failures; stop rollout on any critical-flow failure.
 
-Restore previous app digests only after checking schema compatibility. Migration 0007 converts auth IDs
+Restore previous app digests only after checking schema compatibility. An image rollback never undoes a migration:
+after a `-- phase: contract` file has run, the previous release may not work with the schema at all, and going back
+means a database restore ([migrations](../../../apps/api/docs/drizzle-migrations.md#apply-through-the-existing-runner)). Migration 0007 converts auth IDs
 to UUID and explicitly assumes no earlier deployed data; an older image is not automatically compatible.
 There are no automatic down migrations. A database restore needs an operator decision because it can
 discard newer writes. Keep volumes and keys intact; `down -v` is not a rollback procedure.

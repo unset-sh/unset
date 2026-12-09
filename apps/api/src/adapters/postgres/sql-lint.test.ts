@@ -133,6 +133,26 @@ describe("expand lint", () => {
     ]);
   });
 
+  test("contract_names_each_whole_table_lock", () => {
+    const locks = { rule: "locks_table" };
+    expect(contract("ALTER TABLE x ALTER COLUMN y TYPE uuid USING y::uuid;")).toEqual([{ line: 2, ...locks }]);
+    expect(contract("ALTER TABLE x ALTER COLUMN y SET NOT NULL;")).toEqual([{ line: 2, ...locks }]);
+    expect(contract("ALTER TABLE x ADD CONSTRAINT c CHECK (y > 0);")).toEqual([{ line: 2, ...locks }]);
+    expect(contract("CLUSTER x USING x_pkey;")).toEqual([{ line: 2, ...locks }]);
+    expect(contract("-- lock: x holds a few rows\nALTER TABLE x ALTER COLUMN y SET NOT NULL;")).toEqual([]);
+    expect(
+      contract("ALTER TABLE x ADD CONSTRAINT c CHECK (y > 0) NOT VALID;\nALTER TABLE x VALIDATE CONSTRAINT c;"),
+    ).toEqual([]);
+    expect(contract("CREATE TABLE n (y int);\nALTER TABLE n ADD CONSTRAINT c CHECK (y > 0);")).toEqual([]);
+    const before = lintMigration(
+      "-- phase: contract\nALTER TABLE x ALTER COLUMN y SET NOT NULL;",
+      "contract",
+      repo,
+      false,
+    );
+    expect(before).toEqual([]);
+  });
+
   test("contract_may_remove", () => {
     expect(contract("ALTER TABLE x DROP COLUMN y;\nDROP TABLE z;\nALTER TABLE x RENAME TO w;")).toEqual([]);
     expect(contract("DROP TYPE t;\nALTER TABLE x DROP CONSTRAINT c;\nREVOKE ALL ON x FROM backend;")).toEqual([]);
