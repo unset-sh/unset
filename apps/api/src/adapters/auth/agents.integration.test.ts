@@ -24,6 +24,7 @@ const B = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
 let postgres: TestPostgres;
 let database: string;
 let closeAuth: () => Promise<void>;
+let signJwt: (payload: Record<string, unknown>) => Promise<string>;
 let agents: AgentsPort;
 let clientId: string;
 const read: Did[] = [];
@@ -88,8 +89,13 @@ async function connect(session: string, scope: string): Promise<string> {
   // A member asked before goes straight back to the agent; otherwise web's consent page asks them.
   if (back.pathname === "/connect") {
     const query = back.search.slice(1);
-    const described = await agents.describe(headers, query);
-    expect(described).toMatchObject({ ok: true, request: { client: { id: clientId, name: "Test agent" } } });
+    // A request for no agent scope is refused at the page, so only the consent endpoint is reached for it here.
+    if (scope !== "offline_access") {
+      expect(await agents.describe(headers, query)).toMatchObject({
+        ok: true,
+        request: { client: { id: clientId, name: "Test agent" }, returnTo: REDIRECT },
+      });
+    }
     const answered = await agents.consent(headers, query, true);
     if (!answered.ok) throw new Error("consent refused");
     back = new URL(answered.url);
@@ -159,6 +165,7 @@ beforeAll(async () => {
     clientMetadataFetch: async () => new Response(null, { status: 404 }),
     log,
   });
+  signJwt = async (payload) => (await auth.api.signJWT({ body: { payload } })).token;
   agents = createAgents({ auth, database: authDatabase, webOrigin: WEB, tools: agentTools({ publicProfiles }), log });
   sessionA = await member(A, "a");
   sessionB = await member(B, "b");
@@ -243,6 +250,18 @@ describe("the MCP server refuses", () => {
     expect((await rpc(forged, "tools/list")).status).toBe(401);
   });
 
+  test("a token signed by our key but for another resource or issuer", async () => {
+    const token = await connect(sessionA, "profile.read");
+    const claims = JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString());
+    const { exp, iat, ...kept } = claims;
+    expect(exp).toBeNumber();
+    expect(iat).toBeNumber();
+    const fresh = { ...kept, exp: Math.floor(Date.now() / 1000) + 600 };
+    expect((await rpc(await signJwt(fresh), "tools/list")).status).toBe(200);
+    expect((await rpc(await signJwt({ ...fresh, aud: "https://elsewhere.test/mcp" }), "tools/list")).status).toBe(401);
+    expect((await rpc(await signJwt({ ...fresh, iss: "https://elsewhere.test" }), "tools/list")).status).toBe(401);
+  });
+
   test("a token whose member deleted their account", async () => {
     const session = await member("did:plc:cccccccccccccccccccccccc" as Did, "c");
     const token = await connect(session, "profile.read");
@@ -255,6 +274,12 @@ describe("the MCP server refuses", () => {
 });
 
 describe("the authorization server", () => {
+  test("describes no request that asks for no agent scope", async () => {
+    const headers = new Headers({ authorization: `Bearer ${sessionA}` });
+    const query = new URLSearchParams({ client_id: clientId, redirect_uri: REDIRECT, scope: "offline_access" });
+    expect(await agents.describe(headers, query.toString())).toEqual({ ok: false, reason: "invalid_request" });
+  });
+
   test("sends a browser with no session to /connect, and gives no code without consent", async () => {
     const { challenge } = pkce();
     const authorize = new URL("http://backend/api/auth/oauth2/authorize");

@@ -6,6 +6,9 @@ import type { Did } from "../../domains/identity/index.ts";
 /** The scopes an agent may ask for, one per kind of access. A later tool that reads more asks a new scope. */
 export const AGENT_SCOPES = ["profile.read"] as const;
 export type AgentScope = (typeof AGENT_SCOPES)[number];
+/** What a member may allow: the agent scopes, and `offline_access` to stay connected past the access token. */
+export const CONSENT_SCOPES = ["offline_access", ...AGENT_SCOPES] as const;
+export type ConsentScope = (typeof CONSENT_SCOPES)[number];
 
 /** What a tool answers: data an agent may read, or a refusal it may show the member. */
 export type ToolAnswer =
@@ -21,10 +24,11 @@ export type AgentTool = {
   run(member: Did): Promise<ToolAnswer>;
 };
 
-/** An agent's request as its member's consent page shows it. */
+/** An agent's request as its member's consent page shows it. `returnTo` is the redirect URI the signed request names. */
 export type AgentRequest = {
-  readonly client: { readonly id: string; readonly name?: string; readonly uri?: string };
-  readonly scopes: readonly AgentScope[];
+  readonly client: { readonly id: string; readonly name?: string };
+  readonly scopes: readonly ConsentScope[];
+  readonly returnTo: string;
 };
 
 export type AgentsPort = {

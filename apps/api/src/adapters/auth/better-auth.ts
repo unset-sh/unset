@@ -17,7 +17,7 @@ import { jwt } from "better-auth/plugins/jwt";
 import { twoFactor } from "better-auth/plugins/two-factor";
 import { and, eq, inArray, like, or } from "drizzle-orm";
 import type { ErasedMember } from "../../domains/account/erasure.ts";
-import { AGENT_SCOPES } from "../../modules/agents/contracts.ts";
+import { CONSENT_SCOPES } from "../../modules/agents/contracts.ts";
 import type { Fetch } from "../egress/index.ts";
 import type { AuthzFacts } from "../../domains/authz/index.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
@@ -133,7 +133,7 @@ export async function forgetVerifications(db: AuthDatabase["db"], userId: string
 }
 
 /** The scopes an agent may ask for: each tool's (modules/agents/contracts.ts), and a refresh token to stay connected. */
-const OAUTH_SCOPES = ["offline_access", ...AGENT_SCOPES];
+const OAUTH_SCOPES = [...CONSENT_SCOPES];
 
 /** Where agents reach Unset's MCP server: web's origin, which forwards it to backend (modules/agents). */
 export const agentResource = (webOrigin: string) => `${webOrigin}/mcp`;

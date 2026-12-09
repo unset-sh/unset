@@ -8,8 +8,10 @@ import { and, eq } from "drizzle-orm";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import {
   AGENT_SCOPES,
+  CONSENT_SCOPES,
   type AgentRequest,
   type AgentScope,
+  type ConsentScope,
   type AgentsPort,
   type AgentTool,
 } from "../../modules/agents/contracts.ts";
@@ -29,6 +31,7 @@ export type AgentsOptions = {
 };
 
 const isAgentScope = (scope: string): scope is AgentScope => (AGENT_SCOPES as readonly string[]).includes(scope);
+const isConsentScope = (scope: string): scope is ConsentScope => (CONSENT_SCOPES as readonly string[]).includes(scope);
 
 /** The same request as web received it, at web's origin. */
 const atWebOrigin = (request: Request, webOrigin: string): Request => {
@@ -113,17 +116,19 @@ export function createAgents({ auth, database, webOrigin, tools, log }: AgentsOp
     async describe(headers, oauthQuery) {
       const query = new URLSearchParams(oauthQuery);
       const clientId = query.get("client_id");
-      const scopes = (query.get("scope") ?? "").split(" ").filter(isAgentScope);
-      if (clientId === null) return { ok: false, reason: "invalid_request" };
+      const returnTo = query.get("redirect_uri");
+      const scopes = (query.get("scope") ?? "").split(" ").filter(isConsentScope);
+      if (clientId === null || returnTo === null || !scopes.some(isAgentScope))
+        return { ok: false, reason: "invalid_request" };
       try {
         const client = await auth.api.getOAuthClientPublic({ headers, query: { client_id: clientId } });
         const request: AgentRequest = {
           client: {
             id: clientId,
             ...(typeof client.client_name === "string" ? { name: client.client_name } : {}),
-            ...(typeof client.client_uri === "string" ? { uri: client.client_uri } : {}),
           },
           scopes,
+          returnTo,
         };
         return { ok: true, request };
       } catch (error) {
