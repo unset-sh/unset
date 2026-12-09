@@ -8,7 +8,9 @@ describe("search URL state", () => {
   test("decodes Unicode and reserved characters, trimming only edges", () => {
     expect(queryOf(url(new URLSearchParams({ q: ' 日本 + "a&b" ' }).toString()))).toBe('日本 + "a&b"');
     expect(queryOf(url("q=" + "x".repeat(256)))).toHaveLength(256);
-    for (const query of ["", "q=", "q=%20%20", "q=" + "x".repeat(257)]) expect(queryOf(url(query))).toBeNull();
+    expect(queryOf(url("q=a%00b%0Ac"))).toBe("a b c");
+    for (const query of ["", "q=", "q=%00", "q=%00%1F", "q=%20%20", "q=" + "x".repeat(257)])
+      expect(queryOf(url(query))).toBeNull();
   });
   test("bounds paging before the request", () => {
     for (const value of ["", "0", "-1", "1.5", "NaN", "101", "1e2", "01", "9999999999"])
