@@ -61,6 +61,13 @@ export type Notification = {
   readonly requesterSessionId?: string;
   /** A plugin's notice only, and always there: one line of plain text, 1 to 1400 characters. */
   readonly text?: string;
+  /**
+   * A plugin's notice only: the plugin's name, whose page the entry opens. The plugin's notices are counted and
+   * replaced by it, and a `dedupeKey` replaces the earlier entry rather than keep it.
+   */
+  readonly plugin?: string;
+  /** With `plugin` only: a place in the plugin's page, which opens with it as its location hash. */
+  readonly place?: string;
 };
 
 export const REQUESTER_HIDDEN_HOURS = 24;
@@ -72,6 +79,9 @@ export type Entry = {
   readonly topic: string | null;
   /** A plugin's notice's text; null for every other reason. */
   readonly text: string | null;
+  /** The plugin whose page a plugin's notice opens, and the place in it; null for every other entry. */
+  readonly plugin: string | null;
+  readonly place: string | null;
   readonly sentAt: Date;
   /** This browser has shown it. The badge no longer counts it. It stays listed until it is dismissed. */
   readonly seen: boolean;
@@ -86,6 +96,8 @@ export const COUNT_CAP = 10;
 export const KEEP_DAYS = 30;
 
 const KEY = /^[\x21-\x7e]+$/;
+const PLUGIN_NAME = /^[a-z][a-z0-9-]{1,39}$/;
+const PLACE = /^[A-Za-z0-9._~/?=&%-]+$/;
 const TOPIC = /^[\x21-\x7e](?:[\x20-\x7e]*[\x21-\x7e])?$/;
 // eslint-disable-next-line no-control-regex -- the refused characters are the control characters
 const PLAIN = /^[^\u0000-\u001f\u007f]+$/u;
@@ -107,6 +119,12 @@ export async function notify(outbox: Outbox, notification: Notification): Promis
     return { ok: false, error: "notification_invalid" };
   }
   if (!fits(notification.topic, 64, plugin ? PLAIN : TOPIC) || !fits(notification.dedupeKey, 128)) {
+    return { ok: false, error: "notification_invalid" };
+  }
+  if (
+    (notification.plugin !== undefined && (!plugin || !PLUGIN_NAME.test(notification.plugin))) ||
+    (notification.place !== undefined && (notification.plugin === undefined || !fits(notification.place, 200, PLACE)))
+  ) {
     return { ok: false, error: "notification_invalid" };
   }
   if (notification.requesterSessionId !== undefined && !UUID.test(notification.requesterSessionId)) {

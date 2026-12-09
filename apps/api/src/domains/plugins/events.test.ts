@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
 import { type Did, parseDid } from "../identity/index.ts";
-import { hourlyDue } from "./events.ts";
+import { raiseFor, scheduledDue } from "./events.ts";
+import type { InstallationState } from "./index.ts";
+
+const hourlyDue = (did: Did, plugin: string, now: number) =>
+  scheduledDue("sh.unset.plugin.event.hourly", did, plugin, now);
 
 const ALICE = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
 const HOUR = 3_600_000;
@@ -23,4 +27,43 @@ test("installations spread over the hour", () => {
     }),
   );
   expect(places.size).toBeGreaterThan(5);
+});
+
+test("a daily installation is due once its place in the UTC day has come, keyed by that day", () => {
+  const day = Date.parse("2026-12-08T00:00:00.000Z");
+  const hours = Array.from({ length: 24 }, (_, h) =>
+    scheduledDue("sh.unset.plugin.event.daily", ALICE, "notes", day + h * HOUR + HOUR - 1),
+  );
+  const first = hours.findIndex((due) => due !== null);
+  expect(first).toBeGreaterThanOrEqual(0);
+  expect(hours.slice(first).every((due) => due?.at === "2026-12-08T00:00:00.000Z")).toBe(true);
+  expect(hours[first]?.key).toStartWith("sh.unset.plugin.event.daily:");
+});
+
+test("an event about a member queues once for each enabled installation that holds it", async () => {
+  const PROFILE = "sh.unset.plugin.event.profileChanged";
+  const installed = new Map<string, InstallationState>([
+    ["notes", { enabled: true, operations: [PROFILE] }],
+    ["off", { enabled: false, operations: [PROFILE] }],
+    ["quiet", { enabled: true, operations: ["sh.unset.plugin.notify"] }],
+  ]);
+  const keys = new Set<string>();
+  const published: unknown[] = [];
+  const ports = {
+    installations: { list: async () => installed },
+    queue: {
+      publish: async (event: unknown, key: string) => {
+        if (keys.has(key)) return false;
+        keys.add(key);
+        published.push(event);
+        return true;
+      },
+      take: async () => [],
+      finish: async () => {},
+    },
+  };
+  const at = "2026-12-08T01:02:03.000Z";
+  expect(await raiseFor(ports, ALICE, PROFILE, { at }, at)).toBe(1);
+  expect(await raiseFor(ports, ALICE, PROFILE, { at }, at)).toBe(0);
+  expect(published).toEqual([{ did: ALICE, plugin: "notes", event: PROFILE, input: { $type: PROFILE, at } }]);
 });

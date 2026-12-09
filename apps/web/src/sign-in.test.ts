@@ -85,7 +85,16 @@ const state = {
   publicPage: undefined as { displayName?: string; description?: string; documents: { text: string }[] } | undefined,
   publicPageBroken: false,
   /** The member's inbox, newest first, as `/me/notifications` lists it. */
-  notifications: [] as { id: string; reason: string; topic: null; text: null; sentAt: string; seen: boolean }[],
+  notifications: [] as {
+    id: string;
+    reason: string;
+    topic: null;
+    text: null;
+    plugin: null;
+    place: null;
+    sentAt: string;
+    seen: boolean;
+  }[],
   /** Set to answer the inbox routes as a backend without them would: 404, outside their contract. */
   notificationsMissing: false,
   /** Whether `/users/:actor/profile` says the caller may not read the cards. */
@@ -1176,7 +1185,16 @@ describe("the app shell", () => {
   test("the_bell_lists_the_inbox_and_the_notifications_page_marks_it_seen", async () => {
     const id = "00000000-0000-4000-8000-000000000001";
     state.notifications = [
-      { id, reason: "sign_in", topic: null, text: null, sentAt: "2026-11-28T06:30:25.000Z", seen: false },
+      {
+        id,
+        reason: "sign_in",
+        topic: null,
+        text: null,
+        plugin: null,
+        place: null,
+        sentAt: "2026-11-28T06:30:25.000Z",
+        seen: false,
+      },
     ];
     const browser = await signedIn();
     const home = await browser.call("/home");
@@ -1200,7 +1218,16 @@ describe("the app shell", () => {
   test("unread_keeps_what_this_visit_found_unread_when_an_entry_is_opened_or_selecting_starts", async () => {
     const id = "00000000-0000-4000-8000-000000000002";
     state.notifications = [
-      { id, reason: "sign_in", topic: null, text: null, sentAt: "2026-11-28T06:30:25.000Z", seen: false },
+      {
+        id,
+        reason: "sign_in",
+        topic: null,
+        text: null,
+        plugin: null,
+        place: null,
+        sentAt: "2026-11-28T06:30:25.000Z",
+        seen: false,
+      },
     ];
     const browser = await signedIn();
     const unread = await browser.call("/notifications?f=unread");

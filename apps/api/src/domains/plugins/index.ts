@@ -184,10 +184,24 @@ export type CoreOperations = {
     readonly handle?: string;
   } | null>;
   /**
-   * As sh.unset.plugin.notify sends it: `text` under the plugin's `title` unless NOTICES_PER_HOUR were sent from it in
-   * the last hour; `no_inbox` when the member has no account here.
+   * As sh.unset.plugin.notify sends it: under the plugin's `title`, opening its page, unless NOTICES_PER_HOUR were
+   * sent from it in the last hour; `no_inbox` when the member has no account here.
    */
-  notify(member: Did, title: string, text: string): Promise<"sent" | "rate_limited" | "no_inbox">;
+  notify(
+    member: Did,
+    plugin: { readonly name: string; readonly title: string },
+    notice: PluginNotice,
+  ): Promise<"sent" | "rate_limited" | "no_inbox">;
+};
+
+/** A plugin's notice, as sh.unset.plugin.notify takes it. */
+export type PluginNotice = {
+  readonly text: string;
+  readonly topic?: string | undefined;
+  /** A place in the plugin's page, which opens with it as its location hash. */
+  readonly href?: string | undefined;
+  /** Replaces the member's earlier notice from this plugin with the same key. */
+  readonly dedupeKey?: string | undefined;
 };
 
 /** Notices one plugin may send one member in an hour; past it, notify answers `rate_limited`. */
@@ -288,6 +302,8 @@ export const broker =
     });
     switch (operation) {
       case "sh.unset.plugin.event.hourly":
+      case "sh.unset.plugin.event.daily":
+      case "sh.unset.plugin.event.profileChanged":
         return { ok: false, error: "undeclared" };
       case "sh.unset.plugin.profile.read": {
         const params = parseInput(operation, input);
@@ -332,7 +348,7 @@ export const broker =
         if (body === null) return { ok: false, error: "invalid" };
         const decision = await granted;
         if (decision !== "allow") return refusal(decision);
-        const sent = await core.notify(member, manifest.title, body.text).catch(() => null);
+        const sent = await core.notify(member, { name: manifest.name, title: manifest.title }, body).catch(() => null);
         if (sent === null) return { ok: false, error: "unavailable" };
         if (sent === "no_inbox") return { ok: false, error: "not_found" };
         return sent === "rate_limited" ? { ok: false, error: "rate_limited" } : { ok: true, value: undefined };

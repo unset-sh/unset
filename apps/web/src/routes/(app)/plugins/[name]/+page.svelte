@@ -61,7 +61,9 @@
   <iframe
     bind:this={frame}
     title="{data.title} plugin"
-    src={listening ? resolve("/(app)/plugins/[name]/frame/[ui]", { name: data.name, ui: data.ui }) : undefined}
+    src={listening
+      ? `${resolve("/(app)/plugins/[name]/frame/[ui]", { name: data.name, ui: data.ui })}${data.at === null ? "" : `#${data.at}`}`
+      : undefined}
     sandbox="allow-scripts"
     class="h-96 w-full rounded-md border"
   ></iframe>

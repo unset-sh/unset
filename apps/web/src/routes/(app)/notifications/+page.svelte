@@ -360,7 +360,14 @@
   >
   <p class="mt-3 text-sm">{entry.body}</p>
   <div class="mt-4 flex flex-wrap items-center gap-2">
-    {#if entry.href !== "/(app)/notifications"}
+    {#if entry.plugin !== undefined}
+      <Button
+        href="{resolve('/(app)/plugins/[name]', { name: entry.plugin.name })}{entry.plugin.at === undefined
+          ? ''
+          : `?${new URLSearchParams({ at: entry.plugin.at })}`}"
+        size="sm">{entry.action}</Button
+      >
+    {:else if entry.href !== "/(app)/notifications"}
       <Button href={resolve(...staticRoute(entry.href))} size="sm">{entry.action}</Button>
     {:else}
       {@const pending = requests.filter((request) => REQUEST_REASONS[request.kind] === entry.reason)}

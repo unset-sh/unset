@@ -30,7 +30,7 @@ Read the limits at the end first: plugins are early, and only the operator of an
 ```
 
 `packages/plugin-contract/manifest.ts` (`parseManifest`) is the rule. `name` is `[a-z][a-z0-9-]{1,39}`; `version` is
-exactly `MAJOR.MINOR.PATCH`; `author` is a DID; `core` is a semver range that must take in `CORE_VERSION` (2.0.0);
+exactly `MAJOR.MINOR.PATCH`; `author` is a DID; `core` is a semver range that must take in `CORE_VERSION` (2.2.0);
 `title` and `description` are plain text with no control characters; `backend` ends in `.js` and `ui` in `.html`, each a
 lowercase path of `[a-z0-9-]` segments (no underscores). Fields it does not know are dropped without a warning. A refusal
 names only the first bad field.
@@ -40,15 +40,20 @@ names only the first bad field.
 Each one is a lexicon in `lexicons/sh/unset/plugin/` and has a plain-words line the member agrees to
 (`packages/plugin-contract/operations.ts`):
 
-| Operation                       | The member agrees to                                 |
-| ------------------------------- | ---------------------------------------------------- |
-| `sh.unset.plugin.profile.read`  | Read profiles you can see, your own included         |
-| `sh.unset.plugin.storage.read`  | Read what it stored for you                          |
-| `sh.unset.plugin.storage.write` | Store data for you                                   |
-| `sh.unset.plugin.notify`        | Send you notifications                               |
-| `sh.unset.plugin.event.hourly`  | Run on its own about once an hour, while you're away |
+| Operation                              | The member agrees to                                 |
+| -------------------------------------- | ---------------------------------------------------- |
+| `sh.unset.plugin.profile.read`         | Read profiles you can see, your own included         |
+| `sh.unset.plugin.storage.read`         | Read what it stored for you                          |
+| `sh.unset.plugin.storage.write`        | Store data for you                                   |
+| `sh.unset.plugin.notify`               | Send you notifications                               |
+| `sh.unset.plugin.event.hourly`         | Run on its own about once an hour, while you're away |
+| `sh.unset.plugin.event.daily`          | Run on its own about once a day, while you're away   |
+| `sh.unset.plugin.event.profileChanged` | Run when you change your profile                     |
 
-`event.hourly` is not called; Core runs your backend for it, with `{ $type, at }` as input. Core refuses a package that
+The `event.*` entries are not called; Core runs your backend for them, with `{ $type, at }` as input: `at` is the start
+of the hour or UTC day for `hourly` and `daily` (Core 2.2.0 for `daily`), and when the member saved their profile for
+`profileChanged`, which says nothing else (call `profile.read` for the new one). Switch on `input.$type`. An event may
+arrive more than once if a run did not finish. Core refuses a package that
 lists an operation not in this table.
 
 ## The backend
@@ -80,6 +85,21 @@ time in storage, read both on each run and write the time back after notifying. 
 `apps/plugin-hello`: only its bundled `backend.js` is in the folder. It greets the member by name, counts greetings in
 storage, sends a notice on request and stores the time of each hourly run.
 Core runs a plugin at most once an hour, so "every N hours" means keeping your own last-run time.
+
+A notice may say more than its text (Core 2.1.0, so ask for `"core": "^2.1.0"`):
+
+```ts
+await core.call("sh.unset.plugin.notify", {
+  text: "2 reminders are due",
+  topic: "Reminders", // shown after your title: "Daily quote · Reminders"
+  href: "due?list=7", // the member's inbox opens your page, and your page opens with this as its location hash
+  dedupeKey: "due", // replaces your earlier notice with this key, which moves to the top as unseen
+});
+```
+
+`href` is 1 to 200 of `A-Za-z0-9-._~/?=&%`, `dedupeKey` 1 to 64 of `A-Za-z0-9-._:`; anything else answers `invalid`. Every
+notice opens your page; read `location.hash` in `ui.html` to go to the place. Replacing a notice still counts toward
+the hourly limit, which is per plugin whatever the topic.
 
 Bundle it with `bun build backend.ts --format=esm --outfile=backend.js`. One file, default export, no `node:` imports.
 
@@ -121,10 +141,9 @@ Every `invoke` is a full backend run (see limits). The page has no shared stylin
 - **Run limits** (`LIMITS` in `packages/plugin-contract/operations.ts`, and `apps/plugin-runner/src/workerd.ts` for the answer size): 10 s per run, 50 Core
   calls per run, 2 concurrent runs per member, 256 KiB stored per member per plugin, 10 notices per plugin per member
   per hour, an answer of at most 1 MiB, page input of at most 16 KiB. Notify text is 140 graphemes, meant as one line.
-- **A notice cannot be updated or withdrawn.** It links to Settings > Plugins, not to your page, and the plugin cannot see
-  whether it was read.
+- **A notice cannot be withdrawn**, only replaced through its `dedupeKey`, and the plugin cannot see whether it was read.
 - **No settings in the manifest.** Options are your own form in `ui.html` plus storage; Core does not show or edit them.
-- **Only one event, no network, no member content.** The only event is hourly. The isolate has no outbound network. The
+- **Few events, no network, little member content.** The events are hourly, daily and profile changes. The isolate has no outbound network. The
   only member data a plugin can read is a profile, through `profile.read`.
 - **The backend does not know who it runs for** unless it calls `profile.read` and the member granted it.
 - **No communities, cards or marketplace.** The contract has no operation for them (the roadmap calls a marketplace research).

@@ -181,6 +181,9 @@ export type NotificationEntry = {
   readonly reason: string;
   readonly topic: string | null;
   readonly text: string | null;
+  /** The plugin a plugin's notice opens, and the place in its page; null for every other entry. */
+  readonly plugin: string | null;
+  readonly place: string | null;
   readonly sentAt: string;
   readonly seen: boolean;
 };

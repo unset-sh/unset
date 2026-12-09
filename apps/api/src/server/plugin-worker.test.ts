@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { RunOutcome } from "@unset-sh/plugin-sdk";
 import { type Did, parseDid } from "../domains/identity/index.ts";
-import { type EventQueue, hourlyDue, type PluginEvent, type Taken } from "../domains/plugins/events.ts";
+import { type EventQueue, type PluginEvent, scheduledDue, type Taken } from "../domains/plugins/events.ts";
 import { createLogger } from "../shared/log/index.ts";
 import { handle, MAX_DELIVERIES, type PluginWorkerPorts, schedule } from "./plugin-worker.ts";
 
@@ -36,7 +36,8 @@ const ports = (
   now = Date.parse("2026-12-08T01:59:59.000Z"),
 ): PluginWorkerPorts => ({
   installations: {
-    granting: async (_op, after, limit) => {
+    granting: async (op, after, limit) => {
+      if (op !== "sh.unset.plugin.event.hourly") return [];
       const from =
         after === undefined ? 0 : rows.findIndex((r) => r.did === after.did && r.plugin === after.plugin) + 1;
       return rows.slice(from, from + limit);
@@ -53,7 +54,7 @@ test("schedule queues each due installation once an hour, across pages and repea
   const rows = Array.from({ length: 450 }, (_, i) => ({ did: did(i % 26), plugin: `p-${i}` }));
   const { queue, queued } = memoryQueue();
   const now = Date.parse("2026-12-08T01:59:59.000Z");
-  const due = rows.filter((r) => hourlyDue(r.did, r.plugin, now) !== null).length;
+  const due = rows.filter((r) => scheduledDue("sh.unset.plugin.event.hourly", r.did, r.plugin, now) !== null).length;
   const p = ports(rows, queue, async () => null, now);
   expect(await schedule(p)).toBe(due);
   expect(await schedule(p)).toBe(0);

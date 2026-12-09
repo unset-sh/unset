@@ -10,6 +10,8 @@ export type NotificationView = Omit<ReasonScreen, "topicTitle" | "topicBody"> & 
   readonly topic: string | null;
   readonly sentAt: string;
   readonly seen: boolean;
+  /** A plugin's notice opens the plugin's page, at the place it named, in place of `href`. */
+  readonly plugin?: { readonly name: string; readonly at?: string };
 };
 
 const time = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", dateStyle: "medium", timeStyle: "short" });
@@ -51,6 +53,10 @@ export function viewOf(entry: NotificationEntry): NotificationView | undefined {
   const body =
     entry.text ??
     (topicBody !== undefined && entry.topic !== null ? topicBody.replace("{topic}", entry.topic) : shown.body);
+  const plugin =
+    entry.plugin === null
+      ? {}
+      : { plugin: { name: entry.plugin, ...(entry.place === null ? {} : { at: entry.place }) }, action: "Open plugin" };
   return {
     ...shown,
     title,
@@ -60,6 +66,7 @@ export function viewOf(entry: NotificationEntry): NotificationView | undefined {
     topic: entry.topic,
     sentAt: entry.sentAt,
     seen: entry.seen,
+    ...plugin,
   };
 }
 
