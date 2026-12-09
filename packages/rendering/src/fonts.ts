@@ -1,11 +1,9 @@
 // Every font file a preview is drawn with, and the order each kind of text tries them in.
 //
 // The brand's two files come from @unset-sh/brand, through brand.ts. The design sheet ships one slice of each
-// typeface: Space Grotesk with Western European letters only (230 characters, no Polish, Czech or Turkish), and
-// JetBrains Mono without Vietnamese. The other slices of the same two typefaces are read here from the Fontsource
-// packages, which repackage the Google Fonts builds (https://fontsource.org/docs/getting-started/introduction,
-// version 5.3.0). The brand's Space Grotesk file is byte for byte the "latin" slice of that same build, which
-// tests/fonts.test.ts holds it to.
+// typeface: Space Grotesk with Western European letters only (no Polish, Czech or Turkish), and JetBrains Mono
+// without Vietnamese. The other slices are read here from the Fontsource packages, which repackage the Google Fonts
+// builds; the brand's Space Grotesk file is byte for byte the "latin" slice of that build (tests/fonts.test.ts).
 //
 // shortcut: the brand typefaces are read from Fontsource here, not @unset-sh/brand; move them once the design
 // sheet ships them whole.

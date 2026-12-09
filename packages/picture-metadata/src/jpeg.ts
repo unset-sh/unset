@@ -1,11 +1,5 @@
-// JPEG: the segments a decoder needs, copied byte for byte, and nothing else. ITU-T T.81 Annex B gives the layout:
-// markers 0xFF xx, each segment but SOI, EOI, RSTn and TEM followed by a 2-byte length that counts itself, and after
-// each SOS header the entropy-coded data, in which 0xFF is followed by 0x00 (a stuffed byte) or RSTn.
-//
-// Kept: the tables, frame and scan headers (SOFn, DHT, DAC, DQT, DRI, DNL, SOS, DHP, EXP), restart markers, the
-// ICC profile (APP2 "ICC_PROFILE", so colours stay right) and Adobe's APP14 (it says how to read the colour channels).
-// Dropped: every other APPn (Exif with its GPS position, camera and date; XMP; JFIF and its thumbnail; MPF and its
-// secondary images; maker notes), comments, JPGn and reserved markers, and anything after EOI. Orientation goes back as an Exif APP1 of its own.
+// JPEG: copies the segments a decoder needs, the ICC profile and Adobe APP14, and drops every other APPn, comment and
+// trailing byte. See docs/formats.md.
 import { ascii, be16, concat, Malformed, slice, startsWith, u16 } from "./bytes.ts";
 import { EXIF_HEADER, orientationOf, orientationTiff } from "./exif.ts";
 

@@ -12,9 +12,7 @@ export type PictureProblem = "invalid-input" | "input-too-large" | "picture-unre
 const startsWith = (bytes: Uint8Array, signature: readonly number[], at = 0) =>
   signature.every((byte, index) => bytes[at + index] === byte);
 
-// JPEG: https://www.w3.org/Graphics/JPEG/itu-t81.pdf (SOI marker FF D8, then a marker FF)
-// PNG: https://www.w3.org/TR/png-3/#3PNGsignature
-// WebP: https://developers.google.com/speed/webp/docs/riff_container#webp_file_header ("RIFF", size, "WEBP")
+// File signatures: JPEG starts FF D8 FF, PNG with its 8-byte signature, WebP with "RIFF", a size, "WEBP".
 const SIGNATURES: Record<Picture["mediaType"], (bytes: Uint8Array) => boolean> = {
   "image/jpeg": (bytes) => startsWith(bytes, [0xff, 0xd8, 0xff]),
   "image/png": (bytes) => startsWith(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
