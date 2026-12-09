@@ -1,4 +1,5 @@
-// The migration lint: expand-then-contract, and every index names the query it serves. It reads SQL as text, so a
+// The migration lint: expand-then-contract, every index names the query it serves, and a contract file says why a
+// long lock is fine. It reads SQL as text, so a
 // keyword inside a string or a function body also counts: the lint fails closed rather than parse SQL.
 import { existsSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
@@ -81,18 +82,17 @@ const TRIGGER_EVENTS = new RegExp(
 );
 
 /**
- * What a contract migration does under a lock that blocks every read and write of a table already holding rows
- * (PostgreSQL 18 ALTER TABLE notes, https://www.postgresql.org/docs/18/sql-altertable.html#SQL-ALTERTABLE-NOTES): a
- * column type change rewrites the table, SET NOT NULL and a new constraint scan it, CLUSTER rewrites it. Each needs a
- * `-- lock: <why>` line just above, the author saying the table is small or the pause is accepted. A constraint can
- * avoid it: add it NOT VALID, then VALIDATE CONSTRAINT, which lets reads and writes go on.
+ * What makes a contract file lock a table while PostgreSQL rewrites or scans every row, or lock every row at once:
+ * a type change, `SET NOT NULL`, a constraint checked against existing rows, and an `UPDATE`
+ * or `DELETE` with no `WHERE`. Each needs `-- lock: <reason>` in the comments just above its statement.
  */
-const LOCKING: readonly { rule: string; pattern: RegExp }[] = [
-  { rule: "locks_table", pattern: /\bALTER\s+COLUMN\s+\S+\s+(?:SET\s+DATA\s+)?TYPE\b/gi },
-  { rule: "locks_table", pattern: /\bALTER\s+COLUMN\s+\S+\s+SET\s+NOT\s+NULL\b/gi },
-  { rule: "locks_table", pattern: /\bCLUSTER\b/gi },
+const LONG_LOCK: readonly RegExp[] = [
+  /\bALTER\s+COLUMN\s+\S+\s+(?:SET\s+DATA\s+)?TYPE\b/gi,
+  /\bALTER\s+COLUMN\s+\S+\s+SET\s+NOT\s+NULL\b/gi,
 ];
+const WHOLE_TABLE = /(?<=^|;)\s*(?:UPDATE|DELETE\s+FROM)\b[^;]*/gi;
 const LOCK_LINE = /^\s*--\s*lock:\s*\S/;
+const COMMENT_LINE = /^\s*--/;
 
 const CREATE_INDEX = /\bCREATE\s+(?:UNIQUE\s+)?INDEX\b(?:\s+CONCURRENTLY)?(?:\s+IF\s+NOT\s+EXISTS)?\s+("?)(\w+)\1/gi;
 const QUERY_LINE = /^\s*--\s*query:\s*(\S+)\s*$/;
@@ -113,8 +113,7 @@ export function lintMigration(
   sql: string,
   phase: Phase,
   queryFiles: QueryFiles,
-  /** False for contract files written before the lock rule, whose bytes cannot change once applied. */
-  lockChecks = true,
+  { lockComments }: { readonly lockComments: boolean } = { lockComments: true },
 ): LintProblem[] {
   const code = withoutComments(sql);
   const problems: LintProblem[] = [
@@ -122,27 +121,45 @@ export function lintMigration(
     ...[...code.matchAll(CONCURRENTLY)].map((m) => ({ line: lineAt(code, m.index), rule: "concurrently" })),
   ];
   if (phase === "expand") problems.push(...expandProblems(code));
-  if (phase === "contract" && lockChecks) problems.push(...lockProblems(sql, code));
+  if (phase === "contract" && lockComments) problems.push(...lockProblems(sql, code));
   return problems.sort((a, b) => a.line - b.line);
+}
+
+/** Whether the ALTER TABLE statement that holds `offset` targets a table the same file creates, and so is empty. */
+function onTableCreatedHere(code: string): (offset: number) => boolean {
+  const created = new Set([...code.matchAll(CREATE_TABLE)].map((m) => tableName(m[1] ?? "")));
+  const alters = [...code.matchAll(ALTER_TABLE)];
+  return (offset) => {
+    const target = alters.filter((m) => m.index < offset).at(-1);
+    return target !== undefined && created.has(tableName(target[1] ?? ""));
+  };
+}
+
+/** The line a statement starts on: the first non-blank character after the previous semicolon. */
+function statementLine(code: string, offset: number): number {
+  let start = code.lastIndexOf(";", offset - 1) + 1;
+  while (start < offset && /\s/.test(code[start] ?? "")) start++;
+  return lineAt(code, start);
 }
 
 function lockProblems(sql: string, code: string): LintProblem[] {
   const lines = sql.split("\n");
-  const created = new Set([...code.matchAll(CREATE_TABLE)].map((m) => tableName(m[1] ?? "")));
-  const onNewTable = (offset: number): boolean => {
-    const target = [...code.matchAll(ALTER_TABLE)].filter((m) => m.index < offset).at(-1);
-    return target !== undefined && created.has(tableName(target[1] ?? ""));
-  };
-  const found = [
-    ...LOCKING.flatMap(({ rule, pattern }) => [...code.matchAll(pattern)].map((m) => ({ index: m.index, rule }))),
+  const empty = onTableCreatedHere(code);
+  const offsets = [
+    ...LONG_LOCK.flatMap((pattern) => [...code.matchAll(pattern)].map((m) => m.index)),
     ...[...code.matchAll(ADD_CONSTRAINT)]
       .filter((m) => !NOT_SCANNED.test(clauseFrom(code, m.index)))
-      .map((m) => ({ index: m.index, rule: "locks_table" })),
-  ];
-  return found
-    .filter(({ index }) => !onNewTable(index))
-    .map(({ index, rule }) => ({ line: lineAt(code, index), rule }))
-    .filter(({ line }) => !LOCK_LINE.test(lines[line - 2] ?? ""));
+      .map((m) => m.index),
+    ...[...code.matchAll(WHOLE_TABLE)].filter((m) => !/\bWHERE\b/i.test(m[0])).map((m) => m.index + m[0].search(/\S/)),
+  ].filter((offset) => !empty(offset));
+  return offsets.flatMap((offset) => {
+    let line = statementLine(code, offset) - 1;
+    while (line >= 1 && COMMENT_LINE.test(lines[line - 1] ?? "")) {
+      if (LOCK_LINE.test(lines[line - 1] ?? "")) return [];
+      line--;
+    }
+    return [{ line: lineAt(code, offset), rule: "lock_comment" }];
+  });
 }
 
 /** The code with each TRUNCATE inside a trigger's event list blanked in place, so offsets and lines stay the same. */
@@ -163,12 +180,7 @@ function clauseFrom(code: string, start: number): string {
 
 function expandProblems(code: string): LintProblem[] {
   const checked = withoutTriggerEvents(code);
-  const created = new Set([...code.matchAll(CREATE_TABLE)].map((m) => tableName(m[1] ?? "")));
-  /** Whether the ALTER TABLE statement that holds `offset` targets a table this file creates. */
-  const onNewTable = (offset: number): boolean => {
-    const target = [...code.matchAll(ALTER_TABLE)].filter((m) => m.index < offset).at(-1);
-    return target !== undefined && created.has(tableName(target[1] ?? ""));
-  };
+  const onNewTable = onTableCreatedHere(code);
   const problems = EXPAND_FORBIDDEN.flatMap(({ rule, pattern }) =>
     [...checked.matchAll(pattern)].map((m) => ({ line: lineAt(checked, m.index), rule })),
   );

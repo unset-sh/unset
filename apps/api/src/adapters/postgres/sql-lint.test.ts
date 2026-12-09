@@ -133,30 +133,49 @@ describe("expand lint", () => {
     ]);
   });
 
-  test("contract_names_each_whole_table_lock", () => {
-    const locks = { rule: "locks_table" };
-    expect(contract("ALTER TABLE x ALTER COLUMN y TYPE uuid USING y::uuid;")).toEqual([{ line: 2, ...locks }]);
-    expect(contract("ALTER TABLE x ALTER COLUMN y SET NOT NULL;")).toEqual([{ line: 2, ...locks }]);
-    expect(contract("ALTER TABLE x ADD CONSTRAINT c CHECK (y > 0);")).toEqual([{ line: 2, ...locks }]);
-    expect(contract("CLUSTER x USING x_pkey;")).toEqual([{ line: 2, ...locks }]);
-    expect(contract("-- lock: x holds a few rows\nALTER TABLE x ALTER COLUMN y SET NOT NULL;")).toEqual([]);
-    expect(
-      contract("ALTER TABLE x ADD CONSTRAINT c CHECK (y > 0) NOT VALID;\nALTER TABLE x VALIDATE CONSTRAINT c;"),
-    ).toEqual([]);
-    expect(contract("CREATE TABLE n (y int);\nALTER TABLE n ADD CONSTRAINT c CHECK (y > 0);")).toEqual([]);
-    const before = lintMigration(
-      "-- phase: contract\nALTER TABLE x ALTER COLUMN y SET NOT NULL;",
-      "contract",
-      repo,
-      false,
-    );
-    expect(before).toEqual([]);
-  });
-
   test("contract_may_remove", () => {
     expect(contract("ALTER TABLE x DROP COLUMN y;\nDROP TABLE z;\nALTER TABLE x RENAME TO w;")).toEqual([]);
     expect(contract("DROP TYPE t;\nALTER TABLE x DROP CONSTRAINT c;\nREVOKE ALL ON x FROM backend;")).toEqual([]);
     expect(contract("ALTER TABLE x ADD COLUMN y text NOT NULL;\nALTER TABLE x SET SCHEMA s;")).toEqual([]);
+  });
+});
+
+describe("contract lock rule", () => {
+  test("contract_lock_needs_a_reason", () => {
+    expect(contract("ALTER TABLE x ALTER COLUMN y TYPE bigint;")).toEqual([{ line: 2, rule: "lock_comment" }]);
+    expect(contract("ALTER TABLE x ALTER COLUMN y SET NOT NULL;")).toEqual([{ line: 2, rule: "lock_comment" }]);
+    expect(contract("ALTER TABLE x ADD CONSTRAINT x_y CHECK (y > 0);")).toEqual([{ line: 2, rule: "lock_comment" }]);
+    expect(contract("ALTER TABLE x\n  DROP CONSTRAINT c,\n  ADD CONSTRAINT c UNIQUE (y);")).toEqual([
+      { line: 4, rule: "lock_comment" },
+    ]);
+    expect(contract("UPDATE x SET y = 1;")).toEqual([{ line: 2, rule: "lock_comment" }]);
+  });
+
+  test("contract_lock_with_a_reason_passes", () => {
+    expect(contract("-- lock: x holds a few hundred rows\nALTER TABLE x ALTER COLUMN y TYPE bigint;")).toEqual([]);
+    expect(contract("-- lock: x is small\n-- More context.\nALTER TABLE x\n  ALTER COLUMN y SET NOT NULL;")).toEqual(
+      [],
+    );
+    expect(contract("-- lock:\nALTER TABLE x ALTER COLUMN y SET NOT NULL;")).toEqual([
+      { line: 3, rule: "lock_comment" },
+    ]);
+  });
+
+  test("contract_without_a_long_lock_passes", () => {
+    expect(contract("ALTER TABLE x ADD CONSTRAINT x_y CHECK (y > 0) NOT VALID;")).toEqual([]);
+    expect(contract("ALTER TABLE x VALIDATE CONSTRAINT x_y;")).toEqual([]);
+    expect(contract("UPDATE x SET y = 1 WHERE id = 2;")).toEqual([]);
+    expect(contract("GRANT SELECT, UPDATE ON x TO backend;")).toEqual([]);
+    expect(
+      contract("ALTER TABLE x ADD CONSTRAINT x_y FOREIGN KEY (y) REFERENCES z (id) ON UPDATE CASCADE NOT VALID;"),
+    ).toEqual([]);
+    expect(contract("CREATE TABLE x (y int);\nALTER TABLE x ALTER COLUMN y TYPE bigint;")).toEqual([]);
+  });
+
+  test("contract_lock_rule_can_be_off_for_applied_files", () => {
+    expect(lintMigration("-- phase: contract\nUPDATE x SET y = 1;", "contract", repo, { lockComments: false })).toEqual(
+      [],
+    );
   });
 });
 

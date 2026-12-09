@@ -36,13 +36,13 @@ previous release, so review it); `SET SCHEMA`; truncation; and
 `REVOKE` unless `PUBLIC` is its only grantee. A contract file may do these. The lint reads text, so a keyword inside a
 string also counts: it fails closed. Each created index needs adjacent `-- query:` and `-- why:` comments.
 
-A contract file may change a table, but some changes hold a lock that blocks every read and write while PostgreSQL
-rewrites or scans the table: a column type change, `SET NOT NULL`, `CLUSTER`, and adding a constraint that is not
-`NOT VALID` ([ALTER TABLE notes](https://www.postgresql.org/docs/18/sql-altertable.html#SQL-ALTERTABLE-NOTES)). The lint
-refuses each of these (`locks_table`) on a table the file does not create, unless the line just above says
-`-- lock: <why>`, for example that the table is small. For a constraint, add it `NOT VALID` and then
-`VALIDATE CONSTRAINT`, which lets reads and writes continue. Contract files named before `20261209000000` were applied
-before this rule, so the runner does not apply it to them; their bytes must not change.
+A contract file may lock a table while every row is rewritten, scanned or updated, which stops writes (and, under
+`ACCESS EXCLUSIVE`, reads) on a busy table for that long. So each statement in a contract file that changes a column's type, sets
+`NOT NULL`, adds a constraint checked against existing rows (no `NOT VALID` or `USING INDEX`), or runs an `UPDATE`
+or `DELETE` with no `WHERE` needs a `-- lock: <reason>` line among the comments just above it, saying why the lock is
+acceptable (the table is small, or the deploy is planned around it). A table the same file creates is exempt. Applied
+files from before 2026-12-09 are not checked, since they cannot change. Prefer `ADD CONSTRAINT ... NOT VALID` followed
+by `VALIDATE CONSTRAINT`, which takes a weaker lock.
 
 `CREATE INDEX CONCURRENTLY` and `DROP INDEX CONCURRENTLY` are refused in both phases: the runner applies all pending
 files in one transaction, where PostgreSQL rejects them (SQLSTATE 25001). A plain `CREATE INDEX` blocks writes to the
@@ -71,9 +71,7 @@ The runner lints local SQL before connecting, checks `current_user`, takes a ses
 compares applied hashes. It rejects an edited applied migration and a missing folder that sorts before
 an already-applied folder. If the database has migrations absent from this checkout, it reports
 `database_ahead` and applies nothing, supporting rollback to compatible application code. This does not
-make an incompatible contract migration reversible: once a contract file has run, restoring the previous images is
-safe only if that release works with the changed schema, and otherwise needs a database restore. There are no down
-migrations.
+make an incompatible contract migration reversible.
 
 Drizzle's ledger upgrade and all pending SQL run inside one outer transaction. Failure rolls both back;
 closing the connection releases its lock. Logs carry fixed reasons, counts and SQLSTATE values, not
