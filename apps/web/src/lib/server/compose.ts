@@ -11,6 +11,7 @@ import { ceilingsOf, createLimiter, type Limiter } from "./http/limits/shared-li
 import { policiesFor } from "./http/limits/policies.ts";
 import { ROUTES } from "./http/route-table.ts";
 import { createLogger, type Logger } from "./log/index.ts";
+import { sharedReads } from "./shared-reads.ts";
 import { timedCalls } from "./timing.ts";
 import { config, publishAgentLane, requestNote, sharedBuckets, shutdown } from "./runtime.ts";
 import { createSessionCache, type SessionCache } from "./sign-in/session-cache.ts";
@@ -73,7 +74,14 @@ function build(): Services {
   const { BACKEND_TLS_CERT: cert, BACKEND_TLS_KEY: key, BACKEND_TLS_CA: ca } = config;
   const tls = cert && key && ca ? { cert: cert.reveal(), key: key.reveal(), ca: ca.reveal() } : undefined;
   const backend = { url: config.BACKEND_URL, requestId, ...(tls ? { tls } : {}) };
-  const accounts = timedCalls(createBackendAccounts(backend));
+  // Reads a page's layout and helpers both make: the setup roadmap and home each read the profile, the shell and the
+  // roadmap each read the chat setup.
+  const accounts = sharedReads(timedCalls(createBackendAccounts(backend)), [
+    "profile",
+    "chatSetup",
+    "visibility",
+    "confirmMethods",
+  ]);
   publishAgentLane(
     createAgentLane({
       forward: createAgentForwarder(createBackendClient(backend)),
