@@ -1,6 +1,6 @@
 // The commands the palette exposes without opening another view.
 import { describe, expect, test } from "vitest";
-import { commandsFor, filterFor, offerPageAction, pageActions, parseSearch, WEB_VALUE, webWords } from "./commands.ts";
+import { commandsFor, filterFor, PERSON_VALUE, offerPageAction, pageActions, parseSearch, WEB_VALUE, webWords } from "./commands.ts";
 
 describe("commandsFor", () => {
   test("a_visitor_can_only_go_home_explore_or_sign_in", () => {
@@ -116,5 +116,15 @@ describe("web search in the palette", () => {
     expect(filter(`${WEB_VALUE}0`, "?")).toBe(0);
     expect(webWords("  svelte runes ")).toBe("svelte runes");
     expect(webWords("/home")).toBe("/home");
+  });
+
+  test("a_person_who_matches_the_words_outranks_a_settings_page_that_only_contains_them", () => {
+    const commands = commandsFor(true);
+    const filter = filterFor(commands);
+    const person = filter(`${PERSON_VALUE}did:plc:a`, "profile", ["Profile", "profile.example"]);
+    expect(person).toBeGreaterThan(filter("Profile settings", "profile", ["avatar"]));
+    expect(filter(`${PERSON_VALUE}did:plc:b`, "profi", ["Profile"])).toBeGreaterThan(0);
+    expect(filter(`${PERSON_VALUE}did:plc:a`, "zzz", ["Profile"])).toBeLessThan(person);
+    expect(filter(`${PERSON_VALUE}did:plc:a`, "> theme", ["Profile"])).toBe(0);
   });
 });
