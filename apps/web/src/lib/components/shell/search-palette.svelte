@@ -40,6 +40,7 @@
     parseSearch,
     PEOPLE_MIN_CHARS,
     PEOPLE_PAUSE_MS,
+    PERSON_VALUE,
     WEB_VALUE,
     webWords,
   } from "#lib/shell/commands.ts";
@@ -253,7 +254,8 @@
               {#each live.people as person (person.did)}
                 {@const actor = person.handle ?? person.did}
                 <CommandLinkItem
-                  value="{WEB_VALUE}person:{person.did}"
+                  value="{PERSON_VALUE}{person.did}"
+                  keywords={[person.displayName, person.handle].filter((name) => name !== undefined)}
                   href={resolve("/(app)/@[actor=actor]", { actor })}
                   onSelect={close}
                 >
