@@ -6,6 +6,7 @@
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
   import { Input } from "@unset-sh/ui/components/ui/input/index.js";
   import { Textarea } from "@unset-sh/ui/components/ui/textarea/index.js";
+  import JoinPolicyFields from "../join-policy-fields.svelte";
   import type { PageProps } from "./$types";
 
   let { data, form }: PageProps = $props();
@@ -58,6 +59,8 @@
           <Textarea id="community-description" name="description" maxlength={300} value={values?.description ?? ""} />
         </Field.Field>
       </Field.Group>
+      <JoinPolicyFields current={values?.joinPolicy ?? "open"} />
+      <p class="-mt-3 text-sm text-muted-foreground">Admins can change this later in the community's settings.</p>
       <Button type="submit" class="self-start">Start community</Button>
     </form>
   </Card.Content>

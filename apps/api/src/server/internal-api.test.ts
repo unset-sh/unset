@@ -717,6 +717,14 @@ describe("a member and their communities", () => {
       ["GET", "/communities/riders.c.unset.test/tabs/public/documents"],
     ] as const)
       expect((await call(app, method, path)).status).toBe(401);
+    const settings = await app.handle(
+      new Request("http://backend/communities/riders.c.unset.test", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ joinPolicy: "invite" }),
+      }),
+    );
+    expect(settings.status).toBe(401);
   });
 
   test("joining an open community lets the caller in; one already joined is not asked again", async () => {
@@ -851,6 +859,41 @@ describe("a member and their communities", () => {
     expect((await call(app, "PUT", `/communities/riders.c.unset.test/members/${OTHER}`)).status).toBe(403);
     expect((await call(app, "PUT", "/communities/riders.c.unset.test/members/not-a-did")).status).toBe(404);
     expect(answered).toHaveLength(3);
+  });
+
+  test("an admin changes how people join, as the group; one the host lets write nothing there is forbidden", async () => {
+    const changed: [Did, Did, string][] = [];
+    let allowed = true;
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        membership: membership({
+          setJoinPolicy: async (member, group, joinPolicy) => {
+            changed.push([member, group, joinPolicy]);
+            return allowed ? { ok: true, value: null } : { ok: false, failure: "forbidden" };
+          },
+        }),
+      }),
+    );
+    const patch = (body: unknown) =>
+      app.handle(
+        new Request("http://backend/communities/riders.c.unset.test", {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+      );
+    expect((await patch({ joinPolicy: "approval" })).status).toBe(204);
+    expect((await patch({ joinPolicy: "anyone" })).status).toBe(422);
+    expect((await patch({})).status).toBe(422);
+    allowed = false;
+    const refused = await patch({ joinPolicy: "invite" });
+    expect([refused.status, ((await refused.json()) as { code: string }).code]).toEqual([403, "forbidden"]);
+    expect(changed).toEqual([
+      [ME, GROUP, "approval"],
+      [ME, GROUP, "invite"],
+    ]);
   });
 
   test("an unknown community and no group host each say so", async () => {
@@ -1005,7 +1048,25 @@ describe("founding a community", () => {
     const response = await post(app, { name: "riders", displayName: " Riders ", description: "  " });
     expect(response.status).toBe(201);
     expect(await response.json()).toEqual({ did: GROUP, handle: "riders.c.unset.test" });
-    expect(asked).toEqual([[ME, { name: "riders", displayName: "Riders" }]]);
+    expect(asked).toEqual([[ME, { name: "riders", displayName: "Riders", joinPolicy: "open" }]]);
+  });
+
+  test("the founder picks how people join; anything but the three ways never reaches the host", async () => {
+    const asked: unknown[] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: allowed,
+        found: founding(async (_member, community) => {
+          asked.push(community.joinPolicy);
+          return { ok: true, did: GROUP, handle: "riders.c.unset.test" };
+        }),
+      }),
+    );
+    for (const joinPolicy of ["approval", "invite"])
+      expect((await post(app, { name: "riders", displayName: "Riders", joinPolicy })).status).toBe(201);
+    expect((await post(app, { name: "riders", displayName: "Riders", joinPolicy: "closed" })).status).toBe(422);
+    expect(asked).toEqual(["approval", "invite"]);
   });
 
   test("a taken handle, a refused admission and an old grant each say so", async () => {
@@ -2235,6 +2296,7 @@ describe("route access", () => {
     "POST /me/plugins/:name/invoke": { input: null },
     "PATCH /me/page/documents": { documents: [] },
     "PATCH /communities/:actor/tabs/:tab/documents": { documents: [] },
+    "PATCH /communities/:actor": { joinPolicy: "open" },
     "PUT /me/page/cards/:rkey/visibility": { cid: "bafyreicid", visibility: null },
     "POST /me/passkeys": { ceremony: "c", response: {} },
     "PATCH /me/passkeys/:id": { name: "Key" },

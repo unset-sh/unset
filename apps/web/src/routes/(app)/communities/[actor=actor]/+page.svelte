@@ -85,6 +85,14 @@
       {:else if admin}
         <IconButton href={editHref} variant="ghost" icon="edit" label="Edit page" />
       {/if}
+      {#if admin}
+        <IconButton
+          href={resolve("/(app)/communities/[actor=actor]/settings", { actor: data.community.handle })}
+          variant="ghost"
+          icon="settings"
+          label="Community settings"
+        />
+      {/if}
       {#if data.bookmark !== null}
         <BookmarkButton subject={pageSubject(data.community.did)} saved={data.bookmark} {name} />
       {/if}

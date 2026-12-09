@@ -567,9 +567,21 @@ export type Accounts = {
   /** Founds a community with the member as its founder; `name` is its address's first label. */
   foundCommunity(
     token: string,
-    community: { readonly name: string; readonly displayName: string; readonly description?: string },
+    community: {
+      readonly name: string;
+      readonly displayName: string;
+      readonly description?: string;
+      readonly joinPolicy?: JoinPolicy;
+    },
     deadline: AbortSignal,
   ): Promise<{ ok: true; did: string; handle: string } | Refusal>;
+  /** Changes how people join a community, for a member whose roles let them change its settings. */
+  setCommunityJoinPolicy(
+    token: string,
+    actor: string,
+    joinPolicy: JoinPolicy,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true } | Refusal>;
   /** The communities the member is in, as the group host lists them for them. */
   myCommunities(
     token: string,
@@ -835,9 +847,12 @@ export type CommunitySummary = {
   readonly displayName?: string;
 };
 
+/** How people join a community: at once, by asking an admin, or by invitation only. */
+export type JoinPolicy = "open" | "approval" | "invite";
+
 export type CommunityStanding = {
   readonly status: "member" | "pending" | "none";
-  readonly joinPolicy?: "open" | "approval" | "invite";
+  readonly joinPolicy?: JoinPolicy;
   readonly memberCount?: number;
   readonly admits: boolean;
   /** The requests waiting, for one who admits. */

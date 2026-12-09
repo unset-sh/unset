@@ -100,6 +100,7 @@ export const ERROR_CODES = {
   "community.last_admin": { status: 409, public: true },
   "community.members_hidden": { status: 403, public: true },
   "community.not_an_editor": { status: 403, public: true },
+  "community.settings_forbidden": { status: 403, public: true },
   "community.request_gone": { status: 403, public: true },
   "community.card_invalid": { status: 400, public: true },
   "community.changed": { status: 409, public: true },

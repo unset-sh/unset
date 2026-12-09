@@ -33,3 +33,23 @@ test("the form learns what follows the address in the handle, and does without i
   communityHandleDomain.mockResolvedValue({ ok: false, code: "community.unreachable" });
   expect(await load(event)).toEqual({ handleDomain: null });
 });
+
+test("the founder's choice of how people join reaches the API, and anything else is refused here", async () => {
+  foundCommunity.mockReset();
+  foundCommunity.mockResolvedValue({ ok: true, handle: "foo" });
+  const post = (fields: Record<string, string>) =>
+    Promise.resolve(
+      actions.default?.({
+        request: new Request("https://unset.test/communities/new", {
+          method: "POST",
+          body: new URLSearchParams({ name: "foo", displayName: "Foo", ...fields }),
+        }),
+        locals: { member: { token: "t" }, deadline: AbortSignal.timeout(5000) },
+        cookies: {},
+      } as never),
+    ).catch((cause: unknown) => cause);
+  await post({ joinPolicy: "approval" });
+  await post({});
+  expect(await post({ joinPolicy: "closed" })).toMatchObject({ status: 400 });
+  expect(foundCommunity.mock.calls.map((call) => call[1].joinPolicy)).toEqual(["approval", "open"]);
+});

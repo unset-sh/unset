@@ -86,9 +86,16 @@ const ANSWER = {
   ErrorCode
 >;
 
+const SETTINGS = {
+  ...MEMBER,
+  forbidden: "community.settings_forbidden",
+  invalid_request: "community.unreachable",
+} as const satisfies Record<CodesOf<Api["communities"][":actor"]["patch"]>, ErrorCode>;
+
 type CommunityPort = Pick<
   Accounts,
   | "foundCommunity"
+  | "setCommunityJoinPolicy"
   | "community"
   | "myCommunities"
   | "communityStanding"
@@ -115,6 +122,12 @@ export function createCommunities(client: BackendClient): CommunityPort {
         const result = await api.communities.post(community, as(token, deadline));
         if (result.error) return mapped(result.error, COMMUNITY);
         return { ok: true, did: result.data.did, handle: result.data.handle };
+      }),
+    setCommunityJoinPolicy: (token, actor, joinPolicy, deadline) =>
+      call(async () => {
+        const result = await api.communities({ actor }).patch({ joinPolicy }, as(token, deadline));
+        if (result.error) return mapped(result.error, SETTINGS);
+        return { ok: true };
       }),
     myCommunities: (token, deadline) =>
       call(async () => {

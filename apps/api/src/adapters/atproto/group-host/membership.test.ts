@@ -170,6 +170,40 @@ describe("a member's dealings with groups", () => {
     expect(await down.port.answer(ME, GROUP, ASKER, true)).toEqual({ ok: false, failure: "host_unreachable" });
   });
 
+  test("changing how people join puts the group's config in its meta space as the group", async () => {
+    const { port, wrote, asked } = membership(() => Response.json({}));
+    expect(await port.setJoinPolicy(ME, GROUP, "approval")).toEqual({ ok: true, value: null });
+    expect(asked).toEqual([]);
+    expect(wrote).toEqual([
+      {
+        space: `at:space/${GROUP}/org.atgrp.meta/self`,
+        path: "/xrpc/com.atproto.space.putRecord",
+        body: {
+          space: `at:space/${GROUP}/org.atgrp.meta/self`,
+          repo: GROUP,
+          collection: "org.atgrp.config",
+          rkey: "self",
+          record: { $type: "org.atgrp.config", joinPolicy: "approval" },
+        },
+      },
+    ]);
+  });
+
+  test("one whose roles may not change how people join is forbidden; a host that is down says so", async () => {
+    const refused = membership(
+      () => Response.json({}),
+      undefined,
+      () => Response.json({ error: "Forbidden" }, { status: 403 }),
+    );
+    expect(await refused.port.setJoinPolicy(ME, GROUP, "invite")).toEqual({ ok: false, failure: "forbidden" });
+    const down = membership(
+      () => Response.json({}),
+      undefined,
+      () => Response.json({}, { status: 503 }),
+    );
+    expect(await down.port.setJoinPolicy(ME, GROUP, "open")).toEqual({ ok: false, failure: "host_unreachable" });
+  });
+
   test("turning someone down posts denyJoinRequest as the member, naming them", async () => {
     const { port, asked, signed } = membership(() => Response.json({}));
     expect(await port.answer(ME, GROUP, ASKER, false)).toEqual({ ok: true, value: null });

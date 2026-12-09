@@ -4,6 +4,8 @@ import { Problem } from "../../server/problem.ts";
 import { cardSchema } from "../../server/card-schema.ts";
 import { closed, Layout } from "../../server/schema.ts";
 
+const JoinPolicyField = t.UnionEnum(["open", "approval", "invite"]);
+
 export const FoundBody = closed({
   /** A DNS label: the handle is it and the group host's handle domain. */
   name: t.String({ minLength: 1, maxLength: 63, pattern: "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$" }),
@@ -11,6 +13,8 @@ export const FoundBody = closed({
   displayName: t.String({ minLength: 1, maxLength: 640 }),
   /** At most 300 graphemes and 3000 bytes. */
   description: t.Optional(t.String({ maxLength: 3000 })),
+  /** How people join: at once, by asking an admin, or by invitation only. Open when left out. */
+  joinPolicy: t.Optional(JoinPolicyField),
 });
 /** What provisionGroup counts: user-perceived characters. */
 export const graphemes = (text: string): number => [...new Intl.Segmenter().segment(text)].length;
@@ -71,6 +75,9 @@ export const StandingBody = closed({
     t.Array(closed({ did: t.String(), handle: t.Optional(t.String()), createdAt: t.String() }), { maxItems: 100 }),
   ),
 });
+
+/** A change to a community's settings: how people join (org.atgrp.config). */
+export const CommunitySettingsBody = closed({ joinPolicy: JoinPolicyField });
 
 /** A community, and someone in it or asking to be. */
 export const CommunityPersonParams = t.Object({
