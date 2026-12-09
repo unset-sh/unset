@@ -37,7 +37,7 @@ const cells = (w: number, h: number): CardSize => ({ w, h });
 const ANY_SURFACE: readonly Surface[] = SURFACES;
 const FULL_BLEED: readonly Surface[] = ["outlined", "plain"];
 
-/** Every kind of card the board will hold. Only text cards exist in the app so far. */
+/** Every kind of card the board will hold. */
 export const CARD_TYPES = {
   text: { min: cells(2, 1), max: cells(5, 4), initial: cells(2, 2), stretches: false, surfaces: ANY_SURFACE },
   pictures: { min: cells(1, 1), max: cells(5, 3), initial: cells(2, 1), stretches: true, surfaces: FULL_BLEED },

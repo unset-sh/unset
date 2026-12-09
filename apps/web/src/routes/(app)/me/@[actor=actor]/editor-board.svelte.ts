@@ -19,7 +19,12 @@ import {
   openedDrafts,
   shown,
 } from "./drafts.ts";
-import type { Problem } from "./refusals.ts";
+import { type Problem, placeOf } from "./refusals.ts";
+
+const whereOf = (problem: Problem) => {
+  const place = placeOf(problem.field);
+  return place === undefined ? "" : ` (${place})`;
+};
 
 /** The kinds of card the add dialog lists, every one, in the registry's order with its names, icons and descriptions. */
 export type Kind = (typeof KIND_ORDER)[number];
@@ -76,13 +81,13 @@ export class BoardState {
     ),
     ...this.placed.flatMap(({ item, index }) => {
       const problem = this.problemOf(item);
-      return problem === undefined ? [] : [`${nameAt(index)} couldn't be saved: ${problem.reason}`];
+      return problem === undefined ? [] : [`${nameAt(index)} couldn't be saved${whereOf(problem)}: ${problem.reason}`];
     }),
     ...this.documents.flatMap((draft) => {
       const problem = draft.deleted ? this.problemOf(draft) : undefined;
       return problem === undefined
         ? []
-        : [`${cardName(draft.card.kind)}, deleted, couldn't be saved: ${problem.reason}`];
+        : [`${cardName(draft.card.kind)}, deleted, couldn't be saved${whereOf(problem)}: ${problem.reason}`];
     }),
   ]);
 
