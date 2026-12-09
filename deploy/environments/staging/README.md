@@ -30,7 +30,15 @@ account keeps its route and wildcard certificate alias, but identity resolution 
 below before deployment. This change does not rename accounts or reset invites.
 The door authenticates to API with its own client certificate. Synapse, its dedicated Postgres, and RustFS
 have isolated networks; private chat/media HTTP has no published port. RustFS has no console or egress.
-PDS retains public PLC discovery and SSRF protection, with its own egress network. No VM315 data is copied
+PDS retains public PLC discovery and SSRF protection, with its own egress network.
+Community DIDs are the exception: the group host makes each group's `did:plc` in staging's own test PLC directory
+(`plc-directory`, with its own Postgres `plc-db` and volume `plc-data`), not on the public one. The API, graph worker
+and group host reach it as `http://plc:2582`, a small fall-through (`deploy/services/plc/overlay.ts`): reads try the
+test directory first and then `https://plc.directory`, so members' DIDs and groups made before this change still
+resolve; writes go to the test directory only and never to the public one. Members' DIDs stay on the public directory
+(PDS, Ozone and Tap are unchanged). The image is `deploy/services/plc/Dockerfile` (`image-staging-plc.yml`); its digest
+is pinned in `compose.yaml` on the `plc-directory` service, like plugin-runner's, and is not one of the digests in
+`staging.env`. Back up `plc-data` with the group host's data: it holds the groups' DID histories. No VM315 data is copied
 or deleted. Its existing services remain available until the operator verifies and switches the edge routes.
 
 The pinned RustFS deployment is a staging choice, not a final production-provider decision. The required
@@ -142,6 +150,7 @@ Chat and PDS additionally require these files in the same restricted directory:
 | `plugin-packages-publisher-access-key`, `plugin-packages-publisher-secret-key`      | Publishers' put-and-get key to the plugin package store, for the one-shot plugin services              |
 | `plugin-data-api-access-key`, `plugin-data-api-secret-key`                          | API key to plugins' stored values (bucket `plugin-data`); `plugin-store-account` applies its policy    |
 | `pds-jwt-secret`, `pds-admin-password`                                              | Independent random 32-byte hex secrets                                                                 |
+| `plc-db-password`                                                                   | Password of the test PLC directory's own Postgres (`plc-db`, role `plc`); the directory reads it too   |
 | `pds-plc-rotation-key`                                                              | Valid secp256k1 private scalar, 64 hex characters; PDS only                                            |
 | `ozone-signing-key`                                                                 | Ozone's labeler key: a secp256k1 private scalar, 64 hex characters; Ozone only (UID 1000)              |
 | `ozone-admin-password`, `ozone-db-password`                                         | Independent random secrets: Ozone's admin password, and its database's (Ozone and `ozone-db`)          |
