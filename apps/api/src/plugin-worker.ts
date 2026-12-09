@@ -1,9 +1,9 @@
 // Separate process: raises the events plugins run for and runs them (server/plugin-worker.ts). It starts runs like the
-// API does, from the same package store, runner and installations, and shares run tokens with the API through Valkey,
-// so a plugin's calls to Core still go to the API's broker. Needs plugins and Valkey configured; it uses only the queue
-// instance (VALKEY_QUEUE_URL, else VALKEY_URL).
-import { bootOrExit, ConfigError, exitOnConfigError } from "@unset-sh/server-kit";
-import { backendConfig } from "./config.ts";
+// API does, from the same package store, runner and installations, and shares run tokens with the API through the queue
+// Valkey, so a plugin's calls to Core still go to the API's broker. Its configuration (pluginWorkerConfig) holds none
+// of the API's other secrets.
+import { bootOrExit } from "@unset-sh/server-kit";
+import { pluginWorkerConfig } from "./config.ts";
 import { createOpenFgaAuthz } from "./adapters/openfga/index.ts";
 import { createNetGuard, guardedFetch, internalPolicy } from "./adapters/egress/index.ts";
 import { connectionOf } from "./adapters/postgres/config.ts";
@@ -18,19 +18,11 @@ import { createPlugins, PLUGIN_RUN_TIMEOUT_MS } from "./domains/plugins/index.ts
 import { runPluginWorker } from "./server/plugin-worker.ts";
 import { createLogger } from "./shared/log/index.ts";
 
-const config = bootOrExit(backendConfig);
+const config = bootOrExit(pluginWorkerConfig);
 const log = createLogger({ service: config.UNSET_SERVICE, commit: config.UNSET_COMMIT, env: config.UNSET_ENV });
-const { PLUGIN_RUNNER_URL, PLUGIN_STORE_URL, PLUGIN_STORE_ACCESS_KEY, PLUGIN_STORE_SECRET_KEY, VALKEY_URL } = config;
-if (!PLUGIN_RUNNER_URL || !PLUGIN_STORE_URL || !PLUGIN_STORE_ACCESS_KEY || !PLUGIN_STORE_SECRET_KEY || !VALKEY_URL)
-  exitOnConfigError(
-    new ConfigError(
-      [!PLUGIN_RUNNER_URL && "PLUGIN_RUNNER_URL", !PLUGIN_STORE_URL && "PLUGIN_STORE_URL", !VALKEY_URL && "VALKEY_URL"]
-        .filter((key) => key !== false)
-        .map((key) => ({ key, reason: "missing" as const })),
-    ),
-  );
+const { PLUGIN_RUNNER_URL, PLUGIN_STORE_URL, PLUGIN_STORE_ACCESS_KEY, PLUGIN_STORE_SECRET_KEY } = config;
 const valkey = {
-  url: config.VALKEY_QUEUE_URL ?? VALKEY_URL,
+  url: config.VALKEY_URL,
   timeoutMs: config.VALKEY_TIMEOUT_MS,
   ...(config.VALKEY_PASSWORD ? { password: config.VALKEY_PASSWORD.reveal() } : {}),
   ...(config.VALKEY_TLS_CA ? { ca: config.VALKEY_TLS_CA.reveal() } : {}),
@@ -38,7 +30,7 @@ const valkey = {
 const pool = createPool({
   connection: connectionOf(config),
   service: "plugin-worker",
-  max: 4,
+  max: config.PG_POOL_MAX,
   connectTimeoutS: config.PG_CONNECT_TIMEOUT_S,
 });
 const guard = createNetGuard({

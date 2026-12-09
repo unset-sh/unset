@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { declarations, type Declaration, type Fields, type Schema } from "../packages/server-kit/src/index.ts";
-import { backendConfig, pictureProxyConfig } from "../apps/api/src/config.ts";
+import { backendConfig, pictureProxyConfig, pluginWorkerConfig } from "../apps/api/src/config.ts";
 import { configSchema as chatDoorConfig } from "../apps/chat-door/src/config.ts";
 import { configSchema as imageWorkerConfig } from "../apps/image-worker/src/listen.ts";
 import { configSchema as indexerConfig } from "../apps/indexer/src/config.ts";
@@ -14,6 +14,7 @@ export const apps: Readonly<Record<string, readonly Section[]>> = {
   api: [
     { title: "Backend", schema: backendConfig },
     { title: "Picture proxy", schema: pictureProxyConfig },
+    { title: "Plugin worker", schema: pluginWorkerConfig },
   ],
   "chat-door": [{ title: "Chat door", schema: chatDoorConfig }],
   "image-worker": [{ title: "Image worker", schema: imageWorkerConfig }],
