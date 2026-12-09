@@ -1,10 +1,4 @@
-// A member's chat account. Their Matrix user is an opaque random localpart,
-// never derived from the DID or handle, so a Synapse key query cannot confirm who has chat. The API keeps the DID to
-// localpart mapping. Where chat is configured, the row is drawn right after the unset.sh account (createChatAccountMaker
-// `draw`, from Better Auth's account hook) and the API then
-// makes the Matrix user with a server sign-in (apps/chat-server-policy ticket_login.py), so others can send a message
-// request before the member opens chat; a member from before that gets the row from the sweep or their first chat ticket. Lock, unlock and erase follow the unset.sh account: a locked or deleted
-// account gets no ticket, so no new sign-in, and its devices are ended through the homeserver's client API.
+// A member's chat account: an opaque Matrix localpart kept in a DID-to-localpart row (lifecycle in docs/domains.md).
 import type { Did } from "../identity/index.ts";
 
 export { LOCALPART } from "@unset-sh/chat-envelope";
@@ -29,8 +23,8 @@ export function newLocalpart(random: (bytes: Uint8Array) => Uint8Array = (bytes)
 }
 
 /**
- * `pending` until the Matrix user is made or the first ticket, then `ready`; `locked` and `deleted` follow the unset.sh account and refuse
- * tickets. Only unlock leaves `locked`, and nothing leaves `deleted`.
+ * `pending` until the Matrix user exists or the first ticket, then `ready`; `locked` and `deleted` follow the unset.sh
+ * account and refuse tickets. Only unlock leaves `locked`.
  */
 export type ChatAccountState = "pending" | "ready" | "locked" | "deleted";
 export type ChatAccount = { readonly localpart: Localpart; readonly state: ChatAccountState };
@@ -66,9 +60,8 @@ export type PendingChatAccounts = {
 };
 
 /**
- * Where a member's chat setup stands, for unset.sh's reminders (GET /me/chat/setup). The door reports a saved key
- * (after the vault is written) or a setup no browser can finish; a saved key is `ready`, the chat passkey stays optional
- * (docs/discrepancies.md D001). `key_saved` is only the door's word, never an answer.
+ * Where a member's chat setup stands, for unset.sh's reminders (GET /me/chat/setup); `key_saved` is only the door's
+ * word (docs/discrepancies.md D001).
  */
 export type ChatSetupState = "not_started" | "key_saved" | "ready" | "needs_attention";
 export type ChatSetupReport = "key_saved" | "needs_attention";
@@ -90,9 +83,8 @@ export type DoorPasskeyFlags = {
 };
 
 /**
- * What the API does to a member's Matrix user through the homeserver's client API (adapters/chat-server), each safe
- * to repeat and true once the homeserver confirmed it: make the user and leave no device, end one device, end every
- * device (the account and its keys stay), or deactivate the account and erase it.
+ * What the API does to a member's Matrix user through the homeserver's client API (adapters/chat-server), each safe to
+ * repeat and true once the homeserver confirmed it.
  */
 export type ChatServer = {
   create(localpart: Localpart): Promise<boolean>;
@@ -100,23 +92,24 @@ export type ChatServer = {
   endDevices(localpart: Localpart): Promise<boolean>;
   deactivate(localpart: Localpart): Promise<boolean>;
   /**
-   * The lost-everything reset's ticket for the member's chat page, signed with the erase key (`cmd` force_reset): it
-   * passes one cross-signing upload and nothing else (apps/chat-server-policy `org.unset.force_reset`). Null without
-   * the erase key.
+   * The lost-everything reset's ticket (`cmd` force_reset), signed with the erase key; it passes one cross-signing
+   * upload. Null without the key.
    */
   forceResetTicket(localpart: Localpart): Promise<string | null>;
   /**
-   * Deletes the history earlier resets kept: every backup version the archive (ARCHIVE_TYPE) names, never the current
-   * one, then the archive itself. True once done, or when there was none.
+   * Deletes the history earlier resets kept: every backup version the archive (ARCHIVE_TYPE) names except the current
+   * one, then the archive. True once done or when none.
    */
   deleteHistory(localpart: Localpart): Promise<boolean>;
-  /** Lets the member's next invite to `friend`, in the next ten minutes, join them at once (the module's friend grant). */
+  /**
+   * Lets the member's next invite to `friend`, in the next ten minutes, join them at once (the module's friend grant).
+   */
   befriend(localpart: Localpart, friend: Localpart): Promise<boolean>;
   /** Adds `others` to the member's ignored users (`on`) or takes them off; true once the homeserver kept it. */
   ignore(localpart: Localpart, others: readonly Localpart[], on: boolean): Promise<boolean>;
   /**
-   * The member's uploads: `media` named (an id no upload has is left out), or a batch of their oldest for "all", each
-   * with its object's key in the media bucket. "not_yours" when one named is someone else's; null when unanswered.
+   * The member's uploads: `media` named (unknown ids left out), or a batch of their oldest for "all", each with its
+   * media-bucket key. "not_yours" for another member's id; null when unanswered.
    */
   listMedia(
     localpart: Localpart,
@@ -131,12 +124,12 @@ export type MediaId = string & { readonly __brand: "MediaId" };
 export const MEDIA_ID = /^[A-Za-z]{24}$/;
 export type ChatUpload = { readonly mediaId: MediaId; readonly key: string };
 
-/** Matrix's ignored users (spec v1.18 "Ignoring Users"): Synapse hides the invites and events of anyone listed. */
+/** Matrix's ignored users (spec v1.18): Synapse hides the invites and events of anyone listed. */
 export const IGNORED_TYPE = "m.ignored_user_list";
 
 /**
- * Keeps blocks on the chat side: `me` ignores `other` there while the block stands. Nothing to do where chat is not
- * configured or either member has no chat account; false when the homeserver did not keep it.
+ * Keeps blocks on the chat side: `me` ignores `other` there. Does nothing without chat or a chat account; false when
+ * the homeserver did not keep it.
  */
 export function createChatBlocks(
   store: Pick<ChatAccountStore, "find">,
@@ -153,8 +146,7 @@ export function createChatBlocks(
       return mine === null || theirs === null || server.ignore(mine, [theirs], on);
     },
     /**
-     * Adds every member `me` blocked to their ignored users, again: a block whose chat step failed, or made before
-     * either side had chat, reaches chat at the blocker's next ticket.
+     * Re-adds every member `me` blocked to their ignored users, for a block whose chat step failed or predates chat.
      */
     async sync(me: Did, blocked: Iterable<string>): Promise<boolean> {
       const mine = server === undefined ? null : await open(me);
@@ -183,8 +175,8 @@ export async function ensureAccount(store: ChatAccountStore, did: Did): Promise<
 const PER_SWEEP = 50;
 
 /**
- * Makes the Matrix users of pending rows and marks them ready: once right after a sign-in, and again from the hourly
- * session sweep. A homeserver that is down leaves the row pending; it never fails or slows the sign-in.
+ * Makes the Matrix users of pending rows and marks them ready, right after a sign-in and from the hourly sweep. A
+ * homeserver outage leaves rows pending and never slows sign-in.
  */
 export function createChatAccountMaker(
   store: Pick<ChatAccountStore, "find" | "markReady" | "draw"> & PendingChatAccounts,
@@ -197,14 +189,14 @@ export function createChatAccountMaker(
   };
   return {
     /**
-     * A new member's pending row, drawn at sign-up where chat is configured (adapters/auth `drawChatAccount`), so
-     * others can send them a request before they open chat. A failure is left to their first ticket's ensureAccount.
+     * A new member's pending row, drawn at sign-up so others can send a request before chat opens; a failure is left to
+     * the first ticket.
      */
     async draw(did: Did): Promise<void> {
       try {
         await store.draw(did, newLocalpart());
       } catch {
-        // No row yet: the first chat ticket draws it.
+        // The first chat ticket draws it.
       }
     },
     /** One member's try after their sign-in; the row stays pending for the sweep when this fails. */

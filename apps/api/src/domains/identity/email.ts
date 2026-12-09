@@ -1,15 +1,9 @@
-// Whether a member's email is confirmed, as their own PDS says. Unset sends no mail and never keeps the address:
-// the PDS already confirms it (com.atproto.server.getSession `emailConfirmed`), so Unset asks and keeps only the
-// answer, cached on Better Auth's `user.emailVerified` with when it was asked (`user.emailCheckedAt`, migration
-// 20261202204200_email_checked_at). The gate this feeds is an anti-abuse and contact measure, not an access-control
-// boundary: authorization stays with `may()`. A PDS that is down keeps the last known answer. A grant without
-// `account:email` (from before it was asked for, or declined) cannot answer at all, so the cache is cleared to
-// `unknown`, which web lets through rather than trapping a member whose new grant can never confirm an old "no".
-// Pure apart from the ports it is given: the PDS read and the cache write are adapters'.
+// Whether a member's email is confirmed, as their own PDS says (com.atproto.server.getSession `emailConfirmed`). Only
+// the answer is cached, on Better Auth's `user.emailVerified` and `user.emailCheckedAt`; the gate it feeds is
+// anti-abuse, not access control. Pure apart from its ports.
 import type { Did } from "./syntax.ts";
 
-/** How long a cached answer is used before the PDS is asked again: 15 minutes, the old app's EMAIL_RECHECK_S default
- * (Undefined6799/unset interfaces/web/src/lib/server/config.ts, 900 s). */
+/** How long a cached answer is used before the PDS is asked again. */
 export const EMAIL_RECHECK_S = 900;
 /** After a PDS that did not answer, this long before it is asked again for the same member. */
 export const EMAIL_RETRY_S = 60;
@@ -19,15 +13,16 @@ const ASKING_S = 30;
 const HOLDS_MAX = 10_000;
 
 /**
- * What the PDS said. `unknown_scope`: the grant does not allow `account:email`, so the PDS left the field out.
- * `unavailable`: no usable answer in time. `ended`: the grant is dead, and every session on it has already ended
- * (adapters/atproto/pds/pds-call.ts `authDead`).
+ * What the PDS said. `unknown_scope`: the grant lacks `account:email`. `unavailable`: no usable answer in time.
+ * `ended`: the grant is dead (adapters/atproto/pds/pds-call.ts `authDead`).
  */
 export type EmailAnswer = "confirmed" | "unconfirmed" | "unknown_scope" | "unavailable" | "ended";
 /** What web is told. `unknown`: never answered, for this member's grants so far. */
 export type EmailStatus = "confirmed" | "unconfirmed" | "unknown";
 
-/** The cached answer: `checkedAt` null means the PDS has never answered, whatever `confirmed` holds (false at sign-up). */
+/**
+ * The cached answer: `checkedAt` null means the PDS has never answered, whatever `confirmed` holds (false at sign-up).
+ */
 export type EmailCache = { readonly confirmed: boolean; readonly checkedAt: Date | null };
 
 export type EmailMember = { readonly userId: string; readonly did: Did; readonly cache: EmailCache };
@@ -39,8 +34,8 @@ export function cachedStatus(cache: EmailCache): EmailStatus {
 }
 
 /**
- * Whether the cache may answer without asking. The age must sit in `[0, recheckS]`: a checkedAt in the future (a clock
- * that ran ahead) is asked again rather than trusted for the whole skew.
+ * Whether the cache may answer without asking: its age must sit in `[0, recheckS]`, so a future `checkedAt` is asked
+ * again.
  */
 export function isFresh(cache: EmailCache, nowMs: number, recheckS = EMAIL_RECHECK_S): boolean {
   if (cache.checkedAt === null) return false;
@@ -49,8 +44,8 @@ export function isFresh(cache: EmailCache, nowMs: number, recheckS = EMAIL_RECHE
 }
 
 /**
- * The status after asking. A real answer replaces the cache; a grant without the scope empties it (its answer was
- * another grant's); a PDS that did not answer keeps the last known one.
+ * The status after asking: a real answer replaces the cache, a grant without the scope empties it, and a PDS that did
+ * not answer keeps the last answer.
  */
 export function statusAfter(answer: EmailAnswer, cache: EmailCache): EmailStatus | "ended" {
   switch (answer) {
@@ -70,8 +65,7 @@ export function statusAfter(answer: EmailAnswer, cache: EmailCache): EmailStatus
   }
 }
 
-/** Seconds before the PDS is asked again for this member after `answer`, or null when the cache decides. A grant
- * without the scope cannot gain it before the member signs in again, which asks afresh. */
+/** Seconds before the PDS is asked again for this member after `answer`, or null when the cache decides. */
 export function holdAfter(answer: EmailAnswer, recheckS = EMAIL_RECHECK_S): number | null {
   if (answer === "unknown_scope") return recheckS;
   if (answer === "unavailable") return EMAIL_RETRY_S;
@@ -98,8 +92,7 @@ export type EmailCheck = { readonly status: EmailStatus | "ended"; readonly aske
 export function createEmailConfirmation(ports: EmailPorts) {
   const now = ports.now ?? Date.now;
   const recheckS = ports.recheckS ?? EMAIL_RECHECK_S;
-  // userId → the time before which no read starts. Per process: it only spaces reads out, so a second replica asking
-  // again is harmless. It also stops a member's parallel requests each starting a read while one runs.
+  // userId to the time before which no read starts; per process, so it only spaces reads out.
   const holds = new Map<string, number>();
   const hold = (userId: string, untilMs: number) => {
     holds.delete(userId);
@@ -135,10 +128,8 @@ export function createEmailConfirmation(ports: EmailPorts) {
 
   return {
     /**
-     * The member's status: the cache while it is fresh or a hold is on, otherwise the PDS's answer. `fresh` asks
-     * whatever the cache and the holds say: at sign-in, and when the member asks for a check. A stale cache that
-     * once held an answer is served at once while the PDS is asked in the background; the answer lands for the
-     * next request.
+     * The member's status: the cache while fresh or held, otherwise the PDS's answer. `fresh` always asks (sign-in, an
+     * explicit check). A stale cache that once held an answer is served while the PDS is asked in the background.
      */
     async check(member: EmailMember, fresh: boolean): Promise<EmailCheck> {
       const at = now();

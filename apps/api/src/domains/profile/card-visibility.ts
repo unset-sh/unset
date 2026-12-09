@@ -1,12 +1,6 @@
-// Changing who sees one card. A card is stored where its level puts it, against the page's own (visibility.ts
-// `cardVisibility`): a public one in the member's repo, any other in their personal space. A change within one store
-// rewrites only the card's page entry. A change across stores writes the card and its entry in the new store
-// first, then deletes them from the old one, so a failure part way leaves the card in both places, never in neither;
-// the next change of its level keeps the copy where that level puts it and deletes the other.
-// A card's pictures go with it: each library image record it names gets a record of the same file in the new store,
-// written in the same commit as the card, and the card names that one. Leaving the repo, a picture no other public
-// card names leaves it too, so a picture is public on the network exactly while a public card shows it; the space
-// keeps its copy for the member's pictures page.
+// Changing who sees one card: a public card lives in the member's repo, any other in their personal space. A move
+// across stores writes the new copy first, so a failure leaves the card in both places, never neither. Picture
+// handling is described in docs/domains.md.
 import type { Did } from "../identity/index.ts";
 import type { CardRepo } from "./card-repo.ts";
 import { type DocumentWrite, IMAGE_COLLECTION } from "./page-commit.ts";
@@ -38,8 +32,8 @@ function entriesOf(did: Did, page: unknown, rkey: string) {
 }
 
 /**
- * The page record with `entries`, keeping its other fields; null when `changed`, the entries the edit wrote, break the
- * lexicon or the page would list too many. Kept entries and fields are not judged.
+ * The page record with `entries`, keeping its other fields; null when `changed` entries break the lexicon or the page
+ * would list too many.
  */
 function withEntries(
   page: unknown,
@@ -89,8 +83,8 @@ type Carried =
   | { readonly ok: false; readonly reason: StoreFailure };
 
 /**
- * Card `value` as it is written to `to`: every picture it names in `from` named by a record of the same file in `to`,
- * the one already there or a copy made here (its file sent to `to`, its record among `creates`).
+ * Card `value` as written to `to`: each picture it names in `from` is named by a record of the same file in `to`, the
+ * one already there or a copy made here.
  */
 async function carryPictures(
   stores: Stores,
@@ -155,8 +149,8 @@ async function onlyUsedBy(repo: CardRepo, did: Did, rkey: string, value: unknown
 }
 
 /**
- * Sets card `rkey`'s own level (null: the same as the page) when it is still at `cid`, moving it between the repo and
- * the personal space when its place changes. Answers the card's CID where it now is.
+ * Sets card `rkey`'s own level (null: same as the page) when it is still at `cid`, moving it between repo and space
+ * when its place changes. Answers the card's CID.
  */
 export async function setCardVisibility(
   stores: Stores,
@@ -245,7 +239,7 @@ export async function setCardVisibility(
     },
   ]);
   if (!written.ok) return written;
-  // Then out of the old one. The old head is read again: the card was read from it above, and nothing else moved it.
+  // Then out of the old one; its head is read again, as nothing else moved it.
   const left = withEntries(
     fromPage.ok ? fromPage.value : null,
     source.entries.filter((_, index) => index !== source.at),
@@ -266,9 +260,8 @@ export async function setCardVisibility(
 }
 
 /**
- * After the page's own level changed: every card whose place no longer matches its level against the page's moves
- * there, keeping its own level (a card that follows the page goes private with a page that does). Answers how many
- * could not be moved; the next change of level, the page's or the card's, tries them again.
+ * After the page's own level changed, moves every card whose place no longer matches its level. Answers how many could
+ * not be moved; the next level change retries them.
  */
 export async function rehomeCards(
   stores: Stores,

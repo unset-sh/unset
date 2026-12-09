@@ -1,5 +1,4 @@
-// What text a member may write on their page (staging break test 2026-11-21: a NUL in the location was saved, and the
-// index then refused the whole record, so the public page went missing while the owner's page still showed).
+// What text a member may write on their page; a NUL in a field once made the index refuse the whole record.
 import { describe, expect, test } from "bun:test";
 import { isPlainName, isPlainText } from "./member-text.ts";
 

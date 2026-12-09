@@ -1,8 +1,7 @@
 // The picture proxy's one operation: a signed link in, a WebP out. The source is fetched through the egress guard
-// (public addresses only, checked again after DNS and at each redirect, capped in size and time), and the bytes are
-// decoded and re-encoded by the image worker, which reads only JPEG, PNG, WebP and AVIF and writes a WebP with no
-// metadata, so what reaches a browser is always a real picture we made. A kept link's picture is stored in the cache
-// by its source and size; an expiring link's never is.
+// (public addresses only, rechecked after DNS and at each redirect, capped in size and time) and re-encoded by the
+// image worker, so a browser only gets a WebP we made. A kept link's picture is cached by source and size; an expiring
+// link's is not.
 import { createHash } from "node:crypto";
 import type { ImageConverter } from "../image/upload.ts";
 import { PICTURE_SIDES, type PictureSize, readPictureLink } from "./link.ts";
