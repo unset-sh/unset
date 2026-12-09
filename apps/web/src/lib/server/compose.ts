@@ -11,6 +11,7 @@ import { ceilingsOf, createLimiter, type Limiter } from "./http/limits/shared-li
 import { policiesFor } from "./http/limits/policies.ts";
 import { ROUTES } from "./http/route-table.ts";
 import { createLogger, type Logger } from "./log/index.ts";
+import { timedCalls } from "./timing.ts";
 import { config, publishAgentLane, requestNote, sharedBuckets, shutdown } from "./runtime.ts";
 
 /** How often idle rate-limit buckets are swept. */
@@ -68,7 +69,7 @@ function build(): Services {
   const { BACKEND_TLS_CERT: cert, BACKEND_TLS_KEY: key, BACKEND_TLS_CA: ca } = config;
   const tls = cert && key && ca ? { cert: cert.reveal(), key: key.reveal(), ca: ca.reveal() } : undefined;
   const backend = { url: config.BACKEND_URL, requestId, ...(tls ? { tls } : {}) };
-  const accounts = createBackendAccounts(backend);
+  const accounts = timedCalls(createBackendAccounts(backend));
   publishAgentLane(
     createAgentLane({
       forward: createAgentForwarder(createBackendClient(backend)),

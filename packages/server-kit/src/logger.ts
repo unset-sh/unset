@@ -66,7 +66,7 @@ const ROUTE_SEGMENT =
   /^(?:@?:[A-Za-z][A-Za-z0-9_]*|\*|[a-z]{1,32}(?:[-_][a-z]{1,32}){0,3}(?:\.(?:json|txt))?|\.well-known|)$/;
 /** A SQLSTATE is five digits or uppercase letters (postgresql.org/docs/18/errcodes-appendix.html). */
 const SQLSTATE = /^[0-9A-Z]{5}$/;
-const STEPS = /^[a-z][a-z-]{0,23}=\d{1,6}(?:,[a-z][a-z-]{0,23}=\d{1,6}){0,23}$/;
+const STEPS = /^[a-z][a-z-]{0,47}=\d{1,6}(?:,[a-z][a-z-]{0,47}=\d{1,6}){0,31}$/;
 const MAX_FRAMES = 10;
 /**
  * Fields that hold one fixed word. Callers type them as literal unions where they

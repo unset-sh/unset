@@ -585,12 +585,13 @@ describe("request timing", () => {
     const page = await browser.call("/explore");
     expect(page.status).toBe(200);
     const timing = String(page.headers["server-timing"]);
-    for (const step of ["limit-route", "session", "limit-member", "official", "bell", "chat-count", "resolve"]) {
+    const steps = ["limit-route", "member-of", "session", "limit-member", "official-accounts", "notifications"];
+    for (const step of [...steps, "chat-count", "resolve"]) {
       expect(timing).toMatch(new RegExp(`(^|, )${step};dur=\\d+\\.\\d`));
     }
     await new Promise((resolve) => setTimeout(resolve, 50));
     const line = output.split("\n").findLast((entry) => entry.includes('"route":"/(app)/explore"'));
-    expect(line).toMatch(/"steps":"limit-route=\d+,session=\d+,limit-member=\d+,official=\d+,/);
+    expect(line).toMatch(/"steps":"limit-route=\d+,member-of=\d+,session=\d+,limit-member=\d+,official-accounts=\d+,/);
   });
 });
 
