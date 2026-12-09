@@ -1,0 +1,27 @@
+// One open report per reporter and account: a report of an account the reporter already reported within `windowMs`
+// is answered as sent and not forwarded again, so the moderators' queue holds it once. The claim is released when
+// forwarding fails, so a failed report can be sent again.
+import type { ReportPort } from "../../modules/reports/contracts.ts";
+import { clientOf, type ValkeyOptions } from "./client.ts";
+
+export function reportOnce(
+  options: ValkeyOptions,
+  report: NonNullable<ReportPort>,
+  windowMs: number,
+): NonNullable<ReportPort> {
+  const client = clientOf(options);
+  return async (did, subject, reason, details) => {
+    const key = `report:${did}:${subject}`;
+    // A cache outage must not stop a report: without the claim it is forwarded, possibly twice.
+    const claimed = await client.send("SET", [key, "1", "NX", "PX", String(windowMs)]).catch(() => "unclaimed");
+    if (claimed === null) return { ok: true };
+    try {
+      const sent = await report(did, subject, reason, details);
+      if (!sent.ok) await client.send("DEL", [key]);
+      return sent;
+    } catch (error) {
+      await client.send("DEL", [key]).catch(() => undefined);
+      throw error;
+    }
+  };
+}

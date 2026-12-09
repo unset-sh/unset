@@ -6,7 +6,7 @@
   (https://html.spec.whatwg.org/multipage/popover.html). Clicking the search field lets the member type in it, with
   matches listed under it; Ctrl+K / Cmd+K and the phone's search button open the Command palette (search-palette.svelte).
   Both need SvelteKit's client: the shell's pages run it (routes/(app)/+layout.ts). Without script, the field finds
-  people on /explore and the phone's button opens a plain panel that says search is coming.
+  people on /explore and the phone's button opens a panel with the same plain form.
 -->
 <script lang="ts">
   import { focusReturn } from "#lib/components/confirm/focus-return.ts";
@@ -15,6 +15,7 @@
   import { Badge } from "@unset-sh/ui/components/ui/badge/index.js";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
+  import { Input } from "@unset-sh/ui/components/ui/input/index.js";
   import { NativePopover } from "@unset-sh/ui/components/native-popover/index.js";
   import * as AlertDialog from "@unset-sh/ui/components/ui/alert-dialog/index.js";
   import { pendingSave, signOut } from "#lib/shell/unsaved.ts";
@@ -404,7 +405,10 @@
   class="{panel} right-3 left-auto max-sm:right-2 max-sm:left-2"
 >
   {@render panelTitle(SEARCH, T.search, true)}
-  <p class="px-3 pt-1 pb-3 text-sm text-muted-foreground">{T.searchSoon}</p>
+  <form method="GET" action={resolve("/(app)/explore")} role="search" class="flex gap-2 px-3 pt-1 pb-3">
+    <Input type="search" name="q" aria-label={T.findPeopleField} placeholder={T.findPeopleField} class="h-11" />
+    <Button type="submit" class="h-11">{T.find}</Button>
+  </form>
 </NativePopover>
 <SearchPalette bind:open={searching} signedIn={shell.signedIn} />
 <ShortcutsDialog bind:open={showingShortcuts} {modifier} signedIn={shell.signedIn} />
@@ -443,7 +447,7 @@
         {#if bell === null || bell.state === "unavailable"}
           <p class="px-3 pt-1 pb-3 text-sm text-muted-foreground">Notifications could not be loaded right now.</p>
         {:else if bell.entries.length === 0}
-          <p class="px-3 pt-1 pb-3 text-sm text-muted-foreground">No notifications.</p>
+          <p class="px-3 pt-1 pb-3 text-sm text-muted-foreground">{button.empty}</p>
         {:else}
           <ul class="m-0 flex list-none flex-col gap-1 p-0">
             {#each bell.entries as entry (entry.id)}
