@@ -579,6 +579,21 @@ describe("explore", () => {
   });
 });
 
+describe("request timing", () => {
+  test("a_signed_in_page_names_each_step's_time_in_server_timing_and_its_log_line", async () => {
+    const browser = await signedIn();
+    const page = await browser.call("/explore");
+    expect(page.status).toBe(200);
+    const timing = String(page.headers["server-timing"]);
+    for (const step of ["limit-route", "session", "limit-member", "official", "bell", "chat-count", "resolve"]) {
+      expect(timing).toMatch(new RegExp(`(^|, )${step};dur=\\d+\\.\\d`));
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const line = output.split("\n").findLast((entry) => entry.includes('"route":"/(app)/explore"'));
+    expect(line).toMatch(/"steps":"limit-route=\d+,session=\d+,limit-member=\d+,official=\d+,/);
+  });
+});
+
 describe("signing in", () => {
   test("the_form_starts_a_sign_in_bound_to_this_browser_and_the_continue_page_moves_on", async () => {
     const browser = new Browser();

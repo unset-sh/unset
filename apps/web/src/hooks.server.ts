@@ -29,6 +29,7 @@ import { memberOf } from "#lib/server/sign-in/session.ts";
 import { AGREED_VERSIONS } from "#lib/legal/documents.ts";
 import { emailGate, TERMS_PATH, termsGate, VERIFY_EMAIL_PATH } from "#lib/server/sign-in/email-gate.ts";
 import { FRAME_SOURCES } from "#lib/embeds/providers.ts";
+import { serverTiming, timed } from "#lib/server/timing.ts";
 
 /** SvelteKit's Origin check covers exactly these types, so refusing other POST bodies keeps every POST under it. */
 const FORM_TYPES = new Set(["application/x-www-form-urlencoded", "multipart/form-data"]);
@@ -107,10 +108,12 @@ const gate: Handle = async ({ event, resolve }) => {
   if (signInClient && name === "login" && client === null) return plain(403, "login.attempt_missing");
   const byIp = policy.probe
     ? undefined
-    : await limited(name, {
-        ip: clientIpOf(event.request.headers, event.getClientAddress()),
-        ...(client !== undefined && name === "login" ? { client } : {}),
-      });
+    : await timed("limit-route", () =>
+        limited(name, {
+          ip: clientIpOf(event.request.headers, event.getClientAddress()),
+          ...(client !== undefined && name === "login" ? { client } : {}),
+        }),
+      );
   if (byIp) return byIp;
   if (client === null && event.request.method === "GET" && policy.writeLimit === "login") {
     // Each key is a fresh sign-in bucket, so handing them out has a limit of its own.
@@ -122,7 +125,8 @@ const gate: Handle = async ({ event, resolve }) => {
     event,
     policy,
     async (deadline) =>
-      (await sessionProblem(event, policy, deadline)) ?? resolve(event, { transformPageChunk: themed(policy, event) }),
+      (await sessionProblem(event, policy, deadline)) ??
+      timed("resolve", () => resolve(event, { transformPageChunk: themed(policy, event) })),
   );
 };
 
@@ -161,7 +165,7 @@ async function sessionProblem(
   deadline: AbortSignal,
 ): Promise<Response | undefined> {
   if (policy.session === undefined) return undefined;
-  const member = await memberOf(event.request, event.cookies, deadline);
+  const member = await timed("session", () => memberOf(event.request, event.cookies, deadline));
   if (member === undefined) {
     // SvelteKit's redirect keeps cookie changes and answers client-side navigation in the form its client expects.
     if (policy.session !== "optional") {
@@ -177,7 +181,7 @@ async function sessionProblem(
   if (termsGate(policy.session, member.legal, AGREED_VERSIONS) === "terms") redirect(303, TERMS_PATH);
   if (emailGate(policy.session, member.email) === "verify") redirect(303, VERIFY_EMAIL_PATH);
   event.locals.member = member;
-  return limited(limitOf(event, policy), { did: member.did });
+  return timed("limit-member", () => limited(limitOf(event, policy), { did: member.did }));
 }
 
 /** The route runs under its deadline; past it the visitor gets 503 and a late result is logged, never sent. */
@@ -255,6 +259,7 @@ export const handle: Handle = async (input) => {
     response = refusalAction(refused, response.status, response.headers);
   }
   const out = withGroupHeaders(response, group, personal, event.isDataRequest);
+  if (note.steps !== undefined) out.headers.set("server-timing", serverTiming(note.steps));
   if (policy?.framable === true) {
     out.headers.set("content-security-policy", framedBySelf(out.headers.get("content-security-policy") ?? ""));
     out.headers.set("x-frame-options", "SAMEORIGIN");

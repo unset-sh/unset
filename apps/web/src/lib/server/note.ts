@@ -5,6 +5,7 @@ import type { AsyncLocalStorage } from "node:async_hooks";
 import type { AgentLane } from "./agents/paths.ts";
 import type { WebConfig } from "./config/web.ts";
 import type { CloseHook } from "./http/index.ts";
+import type { StepTime } from "./timing.ts";
 import type { SharedBuckets } from "./http/limits/shared-limit.ts";
 
 /** Per request: the route the hook matched and the request id, for server.ts's log line. */
@@ -13,6 +14,8 @@ export type RequestNote = {
   reqId: string;
   /** The page decision, retained when Kit filters its headers on a conditional response. */
   searchVisible?: boolean;
+  /** How long each named step took (timing.ts), for Server-Timing and the log line. */
+  steps?: StepTime[];
 };
 
 /** What the SvelteKit side registers for shutdown: `draining` runs first (health answers 503), `close` after drain. */
