@@ -1,8 +1,5 @@
-// GET and POST /me/@<actor>: the signed-in member's page, every card of every kind. Save sends changed text cards, new
-// cards with an empty rkey, the content of cards whose items changed, restyled and deleted cards and, after a move, a place for every other card, in reading order, with each card's place on the grid
-// and surface when they changed. A save that succeeds reloads the cards, and their rkeys and CIDs are what the editor
-// stores next. A save that fails, or a session that ended, stays on the page with the words unsaved. `?view=public`
-// previews the public read.
+// GET and POST /me/@<actor>: the signed-in member's page, and its save action (docs/site/profile-editor.md). A failed
+// save or an ended session stays on the page with the words unsaved. `?view=public` previews the public read.
 import { error, fail, redirect } from "@sveltejs/kit";
 import { ERROR_CODES, messageOf } from "#lib/errors/index.ts";
 import { layoutField } from "#lib/card-board/layout.ts";

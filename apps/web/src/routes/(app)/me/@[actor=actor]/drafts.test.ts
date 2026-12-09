@@ -126,8 +126,7 @@ describe("draftsAfterSave", () => {
     ]);
   });
 
-  // Why the page holds the public preview back while a save is out: answered against the preview's reload, which
-  // holds no cards, a new card gets no rkey, and a reload cannot tell the card it made from another one.
+  // The preview's reload holds no cards, so a new card would get no rkey while a save is out.
   test("a save answered against an empty reload leaves a new card without its rkey", () => {
     const local: Draft[] = [{ ...newDraft("draft-1"), text: "New" }];
     expect(after([], local, sentAs([["draft-1", "New"]]))).toEqual(local);

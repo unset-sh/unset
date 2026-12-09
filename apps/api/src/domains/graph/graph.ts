@@ -49,7 +49,7 @@ export function createGraph(ports: GraphPorts) {
     side: follows.side,
 
     /**
-     * Follows `other`, or asks them to be friends. Anyone may follow anyone (Alex, 2026-12-03): the follow is made at
+     * Follows `other`, or asks them to be friends. Anyone may follow anyone: the follow is made at
      * once, `other`'s followers list included, with `other`'s own grant, unless `other` blocked the member. A
      * friendship is asked for, and holds once `other` approves: the member's side waits as pending.
      */
