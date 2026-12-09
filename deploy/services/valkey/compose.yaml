@@ -37,7 +37,7 @@ services:
     networks: [data]
 
   valkey-queue:
-    extends: { service: valkey }
+    image: valkey/valkey:9.0.8@sha256:80def298b278d20a574e6b68d34e244c785f4600c7902fccd5f22c55743d5420
     command:
       - valkey-server
       - /run/secrets/valkey_queue_config
@@ -51,7 +51,13 @@ services:
       - noeviction
       - --dir
       - /data
-    secrets: !override [valkey_queue_config]
+    secrets: [valkey_queue_config]
+    healthcheck:
+      test: ["CMD-SHELL", "valkey-cli ping | grep -qE 'PONG|NOAUTH'"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks: [data]
     volumes: [valkey-queue-data:/data]
 
 networks:
