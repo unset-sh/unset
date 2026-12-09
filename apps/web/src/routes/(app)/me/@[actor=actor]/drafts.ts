@@ -212,6 +212,10 @@ function reordered(drafts: readonly Draft[], cards: readonly OwnedCard[]): boole
   return now.some((rkey, at) => rkey !== was[at]);
 }
 
+/** Whether a saved text card's words were all cleared: it goes, as a delete would. */
+export const cleared = (draft: Draft): boolean =>
+  draft.card.kind === "text" && draft.rkey !== "" && !draft.deleted && sentText(draft.text).trim() === "";
+
 /** What a save sends, in reading order, chosen per draft as the "How a save maps to the API" table describes. */
 export function toSend(drafts: readonly Draft[], cards: readonly OwnedCard[]): Sent[] {
   const anyMoved =
@@ -219,7 +223,7 @@ export function toSend(drafts: readonly Draft[], cards: readonly OwnedCard[]): S
   const sent: Sent[] = [];
   for (const draft of drafts) {
     const { id, rkey, cid } = draft;
-    if (draft.deleted) {
+    if (draft.deleted || cleared(draft)) {
       if (rkey !== "") sent.push({ id, rkey, cid, delete: true });
       continue;
     }
@@ -413,7 +417,7 @@ export function draftsAfterSave(
       if (what !== undefined && "delete" in what && deleted.has(draft.rkey)) {
         // Undone while the delete was out: the card is gone, so it stays as a new card the next save creates again.
         // A card of a kind this version does not know has nothing to make it from.
-        if (draft.deleted) return [];
+        if (draft.deleted || cleared(draft)) return [];
         const remade = { layout: draft.layout, surface: draft.surface };
         if (draft.card.kind === "text") return [{ ...newDraft(draft.id), text: draft.text, ...remade }];
         if (draft.card.kind === "unknown" || draft.content === null) return [];

@@ -137,7 +137,11 @@
       },
       "aria-keyshortcuts": keysOf(columns),
       onfocusin: () => (board.selected = draft.id),
-      onfocusout: (event: FocusEvent) => keys.deselectOnLeave(event, draft),
+      onfocusout: (event: FocusEvent & { currentTarget: HTMLElement }) => {
+        keys.deselectOnLeave(event, draft);
+        const to = event.relatedTarget;
+        if (!(to instanceof Node && event.currentTarget.contains(to))) board.dropIfCleared(draft);
+      },
       onclick: () => (board.selected = draft.id),
       // A right-click selects the card before the site's menu opens on it with the card's rows.
       oncontextmenu: () => (board.selected = draft.id),
