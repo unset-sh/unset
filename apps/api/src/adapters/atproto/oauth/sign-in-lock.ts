@@ -1,17 +1,8 @@
-// One sign-in at a time per account, against the last browser's sign-out.
-//
-// @atproto/oauth-client 0.9.8 `callback` revokes the account's stored token set and deletes it before it stores the
-// new one (dist/oauth-client.js:187-200). Here every session rides on its DID's token set and is deleted with it
-// (migration 0006), so without this lock:
-// - a sign-in on a second browser deleted the first browser's session, and every other session of the account;
-// - a last browser signing out at the same moment could count no sessions, then revoke the set the new sign-in had
-//   just stored.
-// So a sign-in (`during`) and a last-browser sign-out (`exclusive`) each hold the account's own OAuth lock, the one the
-// library takes around every token read (`requestLock`, session-getter.js `get`), from its first use until the scope
-// ends. Inside a scope the library's lock calls for that account reuse what the scope holds, so a scope uses one lock
-// and one lock-pool client however often the library asks (a second client from the same
-// bounded pool could wait on itself). A delete inside a sign-in waits for the end and is dropped when a store follows
-// it, so the old set is replaced in place.
+// One sign-in at a time per account, against the last browser's sign-out. The library's `callback` revokes and deletes
+// the account's stored token set before it stores the new one, and every session rides on its DID's token set
+// (migration 0006). So a sign-in (`during`) and a last-browser sign-out (`exclusive`) each hold the account's own OAuth
+// lock for their whole scope (docs/adapters.md, "Sign-in lock"); inside a scope the library's lock calls reuse it. A
+// delete inside a sign-in waits for the end and is dropped when a store follows it.
 import { AsyncLocalStorage } from "node:async_hooks";
 
 /** `requestLock` as the OAuth library calls it: runs `fn` holding the named lock in every replica. */
@@ -23,7 +14,7 @@ export type TokenSetStore<V> = {
   del(did: string): Promise<void>;
 };
 
-/** The lock name the library passes to `requestLock` for an account (@atproto/oauth-client 0.9.8 session-getter.js). */
+/** The lock name the library passes to `requestLock` for an account. */
 const lockName = (did: string): string => `@atproto-oauth-client-${did}`;
 
 type Held = { readonly name: string; readonly release: () => void; ended: Promise<unknown> };

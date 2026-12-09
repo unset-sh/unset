@@ -1,5 +1,5 @@
-// The sealed stores honour GetOptions.signal (@atproto-labs/simple-store 0.5.2 dist/simple-store.d.ts): a read
-// or delete past the caller's deadline is refused before its query runs, so it takes no connection.
+// The sealed stores honour GetOptions.signal: a read or delete past the caller's deadline is refused before its query
+// runs, so it takes no connection.
 import { describe, expect, test } from "bun:test";
 import type { Logger } from "../../shared/log/index.ts";
 import { createSealer, parseKeyring } from "@unset-sh/seal";

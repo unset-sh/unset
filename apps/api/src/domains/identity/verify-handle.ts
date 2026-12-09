@@ -1,11 +1,7 @@
-// DID → display handle. A DID document's handle is
-// self-asserted, so it is shown only when the handle resolves back to the same DID: https://atproto.com/specs/did
-// ("DID Documents") and https://atproto.com/specs/handle, read from github.com/bluesky-social/atproto-website at
-// 7937e9c. The claimed handle is the first syntactically valid `at://` handle in alsoKnownAs; later ones are ignored.
-// An outage is `unavailable` and never cached, so it neither blocks a login nor sticks. When the DID document was read
-// but the handle it claims could not be resolved, `unavailable` names that claim, so a caller holding an older verified
-// handle can tell an outage from a changed claim. Callers asking about the same
-// DID at once share one check (in-flight.ts).
+// DID to display handle. A DID document's handle is self-asserted, so it is shown only when it resolves back to the
+// same DID (atproto.com/specs/did, atproto.com/specs/handle). The claim is the first valid `at://` handle in
+// alsoKnownAs. An outage is `unavailable` and never cached; callers asking about one DID at once share a check (in-
+// flight.ts).
 import type { IdentityNetwork } from "./contract.ts";
 import type { ResolvedDid } from "./did-doc.ts";
 import { awaitFlight, createInFlight, type MayWrite } from "./in-flight.ts";
@@ -43,9 +39,8 @@ export function displayHandle(verdict: HandleVerdict): string {
 }
 
 /**
- * The first `at://` entry that is a handle and nothing else (no path, no `@`, no whitespace) is the claim, and every
- * later one is ignored (atproto.com/specs/did, "DID Documents"); parseHandle then lowercases it, and a claim on a TLD
- * we never resolve is no handle at all.
+ * The first `at://` entry that is a handle and nothing else is the claim and later ones are ignored
+ * (atproto.com/specs/did); a claim on a TLD we never resolve is no handle.
  */
 function claimedHandle(resolved: ResolvedDid): Handle | null {
   for (const uri of resolved.rawAlsoKnownAs) {
@@ -59,7 +54,7 @@ function claimedHandle(resolved: ResolvedDid): Handle | null {
 
 export function createHandleVerifier(options: HandleVerifierOptions) {
   const now = options.now ?? Date.now;
-  // A Map keeps insertion order: re-inserting on use makes the first key the least recently used.
+  // A Map keeps insertion order, so re-inserting on use makes the first key the least recently used.
   const cache = new Map<Did, { verdict: HandleVerdict; expiresAt: number }>();
 
   const remember = (did: Did, verdict: HandleVerdict, ttlS: number): HandleVerdict => {
@@ -114,9 +109,8 @@ export function createHandleVerifier(options: HandleVerifierOptions) {
   };
 
   /**
-   * One check, shared by every caller that joins it. The resolver gets no caller's signal: the check runs to its own
-   * network timeouts. Its verdict is cached unless a check that started later already wrote, or the DID was
-   * invalidated after it started.
+   * One check, shared by every caller that joins it and run to its own network timeouts. Its verdict is cached unless a
+   * later check already wrote or the DID was invalidated meanwhile.
    */
   async function flight(did: Did, consistency: Consistency["consistency"], mayWrite: MayWrite) {
     try {
@@ -131,8 +125,8 @@ export function createHandleVerifier(options: HandleVerifierOptions) {
 
   return {
     /**
-     * Never throws: an unexpected error is reported through onUnexpected and reads as `unavailable`, and so does a
-     * caller's aborted `signal` (the shared check carries on for the others).
+     * Never throws: an unexpected error is reported through onUnexpected and reads as `unavailable`, as does a caller's
+     * aborted `signal`.
      */
     async verifyHandle(did: Did, opts: Partial<Consistency> = {}): Promise<HandleVerdict> {
       const consistency = opts.consistency ?? "cached";
@@ -143,17 +137,14 @@ export function createHandleVerifier(options: HandleVerifierOptions) {
       return awaitFlight(shared, opts.signal, () => UNAVAILABLE.verdict);
     },
     /**
-     * The handle a live cached verdict verified, or null: a read of what an earlier check left, never a check, so a
-     * page that only names the member (the shell's account button) never waits on the network.
+     * The handle a live cached verdict verified, or null; never a check, so a page that only names the member never
+     * waits on the network.
      */
     verifiedHandle(did: Did): Handle | null {
       const hit = cached(did);
       return hit?.status === "verified" ? hit.handle : null;
     },
-    /**
-     * Drops the cached verdict and any check in flight, so the next call resolves again (identity events; after
-     * login).
-     */
+    /** Drops the cached verdict and any check in flight, so the next call resolves again. */
     invalidateHandle(did: Did): void {
       cache.delete(did);
       inFlight.drop(did);

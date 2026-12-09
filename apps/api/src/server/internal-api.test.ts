@@ -2,6 +2,7 @@ import type { CardRepo } from "../domains/profile/card-repo.ts";
 import { describe, expect, test } from "bun:test";
 import type { EmailCheck } from "../domains/identity/email.ts";
 import { type Did, parseDid } from "../domains/identity/index.ts";
+import { DEFAULT_STYLE } from "../domains/profile/style.ts";
 import { type NotificationId, PAGE_LIMIT } from "../domains/notifications/notifications.ts";
 import { createLogger } from "../shared/log/index.ts";
 import { WEBAUTHN_JSON_BYTES } from "../modules/passkey/model.ts";
@@ -193,7 +194,7 @@ describe("every refusal is an RFC 9457 problem document", () => {
   });
 
   test("malformed JSON on a route with no body schema follows the method", async () => {
-    // Elysia 2.0.0-rc.6 parses a body for methods other than GET and HEAD, even when the route declares no body
+    // Elysia parses a body for methods other than GET and HEAD, even when the route declares no body
     // schema, and raises ParseError. GET /health leaves the body unread.
     const app = internalApi(testDeps({ ready: async () => true, sessions: { signOut: async () => "ok" } }));
     const health = await app.handle(
@@ -2049,8 +2050,8 @@ describe("the caller's notification inbox", () => {
   test("the list is the newest page, with a cursor only when older entries exist", async () => {
     const limits: number[] = [];
     const entries = [
-      { id: FIRST, reason: "sign_in", topic: null, text: null, sentAt: SENT, seen: false },
-      { id: SECOND, reason: "sign_in", topic: null, text: null, sentAt: SENT, seen: true },
+      { id: FIRST, reason: "sign_in", topic: null, text: null, plugin: null, place: null, sentAt: SENT, seen: false },
+      { id: SECOND, reason: "sign_in", topic: null, text: null, plugin: null, place: null, sentAt: SENT, seen: true },
     ] as const;
     for (const more of [true, false]) {
       limits.length = 0;
@@ -2223,12 +2224,14 @@ describe("route access", () => {
     "PATCH /me/page": { visibility: "public" },
     "PUT /me/legal": { terms: "2026-12-01", privacy: "2026-12-01" },
     "PATCH /me/preferences": { friendRequests: "anyone" },
+    "PATCH /me/style": { accent: "blue" },
     "POST /me/inbox/answers": { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", kind: "follow", answer: "approved" },
     "POST /reports": { subject: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", reason: "spam" },
     "POST /me/bookmarks": { subject: "at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/sh.unset.actor.page/self" },
     "POST /communities": { name: "riders", displayName: "Riders" },
     "PUT /me/discoverability": { searchEngines: true, aiSearch: false },
     "PUT /me/plugins/:name": { operations: [] },
+    "PUT /me/plugins/:name/settings": { values: {} },
     "POST /me/plugins/:name/invoke": { input: null },
     "PATCH /me/page/documents": { documents: [] },
     "PATCH /communities/:actor/tabs/:tab/documents": { documents: [] },
@@ -2588,6 +2591,7 @@ describe("a library image", () => {
               profile: { did: DID, handle: "owner.test" },
               cards: [],
               visibility: "public",
+              style: DEFAULT_STYLE,
             }),
           },
           privatePages: { read: async () => ({ ok: true, cards: privateCards }) },

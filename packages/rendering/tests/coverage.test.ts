@@ -1,12 +1,9 @@
 // What the renderer does with every character, asked of the same renderer the previews are drawn with.
 //
-// `text-not-covered` rests on Takumi reporting the characters no font draws, and its documentation does not say
-// how far that report goes. At 2.22.1 it does not go all the way: left alone, Takumi builds a letter it lacks from
-// a plain letter and a loose accent, draws a few characters as an empty box, and reports neither. src/render.ts
-// and src/contract/text.ts close those gaps, and these tests hold the renderer and the fonts to what is left:
-// every character that gets as far as the renderer is either reported or drawn as itself.
-//
-// Run them again whenever Takumi or a font changes.
+// `text-not-covered` rests on Takumi reporting the characters no font draws. Left alone, Takumi builds a letter it
+// lacks from a plain letter and a loose accent, draws a few characters as an empty box, and reports neither.
+// src/render.ts and src/contract/text.ts close those gaps; these tests check that every character that reaches the
+// renderer is either reported or drawn as itself, and are worth rerunning when Takumi or a font changes.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";

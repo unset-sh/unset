@@ -1,8 +1,6 @@
-// What the app shell offers this caller (#lib/shell/nav.ts), and the notification bell when they are signed in.
-// It reads no cookie itself: `locals.member` is what the gate found. Visiting /notifications marks the listed
-// entries seen before the bell is drawn, so the count on that page is the count after the visit. An inbox backend
-// cannot answer leaves the bell unavailable and the page itself drawn. With chat on, the chat icon's count is read
-// beside it, with where messages setup stands (the "!" on Messages); chat being down leaves neither and the page drawn.
+// What the app shell offers this caller (#lib/shell/nav.ts), the notification bell and, with chat on, the chat count
+// and setup state. `locals.member` is what the gate found. Visiting /notifications marks the listed entries seen
+// before the bell is drawn. An inbox or chat that cannot answer leaves its part unavailable and the page drawn.
 import { redirect } from "@sveltejs/kit";
 import { AppError, withErrorParam } from "#lib/errors/index.ts";
 import { viewOf } from "#lib/notifications/view.ts";

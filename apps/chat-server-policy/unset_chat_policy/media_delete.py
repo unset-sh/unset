@@ -1,26 +1,5 @@
-"""Deletes a member's uploads, for the API: one sent file when its message is deleted, or all of them at "Delete my
-message history" and at erasure.
-
-`POST /_synapse/client/unset/media/delete {ticket}` (`register_web_resource`, docs/modules/writing_a_module.md). The
-ticket is the API's, signed with its erase key (kid `erase`, aud `chat-server`, exactly `localpart`, `cmd` and
-`media`); it is a different form from the deactivation's erase ticket, so neither passes for the other. `media` is
-`*` or up to BATCH media ids, space-separated.
-
-- `cmd` `list_media` reads: `{media: [{media_id, key}]}`, the member's uploads named (an id no row has is left out),
-  or with `*` the oldest BATCH of them. `key` is the object's key in the bucket: synapse-s3-storage-provider 1.7.0
-  stores a file at its path under media_store_path (s3_storage_provider.py store_file, `prefix` empty), which is
-  `local_content/<id[0:2]>/<id[2:4]>/<id[4:]>` (synapse/media/filepath.py local_media_filepath_rel).
-- `cmd` `delete_media` deletes the rows of the ids named, in `local_media_repository` and
-  `local_media_repository_thumbnails`, in one transaction, then the local files: `{deleted: [ids]}`. Never `*`.
-
-An id that is another member's refuses the whole ticket (403). The API lists, deletes the objects with its own
-delete-only key (Synapse's key cannot delete), then deletes the rows: a failure at any step leaves the rows, so the
-next try lists the same files again. Synapse's own deletion (MediaRepository.delete_local_media_ids) is not on
-ModuleApi, and it never touches the bucket (storage_provider.py has no delete), so the rows are deleted through
-`run_db_interaction` (schema main/full_schemas/72, unchanged to 1.165.0; no cache holds them,
-storage/databases/main/media_repository.py get_local_media). Ids come from `random_string(24)`, ASCII letters only
-(media/media_repository.py create_or_update_content), and each is matched against that form before it names a path,
-so no path leaves the media folder.
+"""Deletes a member's uploads for the API: `POST /_synapse/client/unset/media/delete {ticket}`, with `list_media` and
+`delete_media` commands. The ticket form and deletion order are in docs/modules.md.
 """
 
 import os

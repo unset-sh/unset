@@ -1,27 +1,24 @@
-// The notification inbox. A source sends with `notify`, and that is the only way in. The list, the badge and dismissing know nothing
-// about any source. Its sources are the sign-in alert and follows and friendships; devices and the sign-in history
-// tab are not part of this inbox.
-// The shape follows Bluesky's app.bsky.notification: a list per account, newest first, a reason per item, and no
-// PDS record. The rows are private server state.
+// The notification inbox: sources send with `notify`, and the list, badge and dismissal know nothing about any source.
+// Rows are private server state with no PDS record; the shape follows Bluesky's app.bsky.notification.
 
 /** Every reason a notification may have. Closed: the table's CHECK holds the same list. */
 export const REASONS = [
   "sign_in",
-  // Follows and friendships (domains/graph): a pointer to the inbox, which holds the request or notice itself.
+  // Follows and friendships (domains/graph): a pointer to the inbox, which holds the request itself.
   "follow_request",
   "friend_request",
   "follow_accepted",
   "friend_accepted",
-  // No longer sent: an ending is never announced (Alex, 2026-12-08). Kept while older rows live out KEEP_DAYS.
+  // No longer sent; kept while older rows live out KEEP_DAYS.
   "follow_ended",
   "friend_ended",
   "follower_removed",
-  // Someone followed the member: follows need no answer (Alex, 2026-12-03). Listed last so the table's order stays.
+  // Follows need no answer.
   "new_follower",
-  // Chat (modules/chat): the member's chat key was reset, or the history its resets kept was deleted; the time is the topic.
+  // Chat (modules/chat): the time is the topic.
   "chat_key_reset",
   "chat_history_deleted",
-  // A plugin's notice (domains/plugins, sh.unset.plugin.notify): the topic is the plugin's title, the text its own.
+  // A plugin's notice (sh.unset.plugin.notify): the topic is the plugin's title.
   "plugin",
 ] as const;
 export type Reason = (typeof REASONS)[number];
@@ -37,10 +34,7 @@ export function parseNotificationId(raw: string | null): NotificationId | null {
   return raw !== null && UUID.test(raw) ? (raw as NotificationId) : null;
 }
 
-/**
- * The ids a "Dismiss selected" form sends: those with a UUID's shape, each once, at most PAGE_LIMIT.
- * Anything else is dropped, so a form naming nothing valid dismisses nothing.
- */
+/** The ids a "Dismiss selected" form sends: UUID-shaped, each once, at most PAGE_LIMIT; anything else is dropped. */
 export function parseNotificationIds(raw: readonly string[]): NotificationId[] {
   const ids = new Set<NotificationId>();
   for (const value of raw) {
@@ -51,28 +45,29 @@ export function parseNotificationIds(raw: readonly string[]): NotificationId[] {
   return [...ids];
 }
 
-/**
- * What a source sends. No text a person wrote: the screens draw the words from the reason, except a plugin's notice,
- * whose text is the plugin's (Alex, 2026-12-08).
- */
+/** What a source sends. The screens draw the words from the reason; only a plugin's notice carries its own text. */
 export type Notification = {
   readonly reason: Reason;
-  /** What the reason is about, in the reason's own terms: a sign-in's browser ("Firefox on macOS"). 1 to 64 printable ASCII, spaces inside. */
+  /** What the reason is about in its own terms, such as a sign-in's browser. 1 to 64 printable ASCII. */
   readonly topic?: string;
   /** Sending the same key again for the same member keeps one entry. 1 to 128 printable ASCII. */
   readonly dedupeKey?: string;
   /**
-   * Only a browser signed in before the entry was sent may see or open it. A new sign-in uses this so the browser
-   * that signed in cannot clear the alert from the member's other browsers.
+   * Only a browser signed in before the entry was sent may see or open it, so the new sign-in cannot clear the alert
+   * elsewhere.
    */
   readonly olderSessionsOnly?: boolean;
-  /**
-   * The session whose action this reports. For REQUESTER_HIDDEN_HOURS it neither sees nor dismisses the entry, so a
-   * stolen session cannot hide what it did from the member's other browsers.
-   */
+  /** The session whose action this reports; for REQUESTER_HIDDEN_HOURS it neither sees nor dismisses the entry. */
   readonly requesterSessionId?: string;
   /** A plugin's notice only, and always there: one line of plain text, 1 to 1400 characters. */
   readonly text?: string;
+  /**
+   * A plugin's notice only: the plugin's name, whose page the entry opens. The plugin's notices are counted and
+   * replaced by it, and a `dedupeKey` replaces the earlier entry rather than keep it.
+   */
+  readonly plugin?: string;
+  /** With `plugin` only: a place in the plugin's page, which opens with it as its location hash. */
+  readonly place?: string;
 };
 
 export const REQUESTER_HIDDEN_HOURS = 24;
@@ -84,6 +79,9 @@ export type Entry = {
   readonly topic: string | null;
   /** A plugin's notice's text; null for every other reason. */
   readonly text: string | null;
+  /** The plugin whose page a plugin's notice opens, and the place in it; null for every other entry. */
+  readonly plugin: string | null;
+  readonly place: string | null;
   readonly sentAt: Date;
   /** This browser has shown it. The badge no longer counts it. It stays listed until it is dismissed. */
   readonly seen: boolean;
@@ -98,6 +96,8 @@ export const COUNT_CAP = 10;
 export const KEEP_DAYS = 30;
 
 const KEY = /^[\x21-\x7e]+$/;
+const PLUGIN_NAME = /^[a-z][a-z0-9-]{1,39}$/;
+const PLACE = /^[A-Za-z0-9._~/?=&%-]+$/;
 const TOPIC = /^[\x21-\x7e](?:[\x20-\x7e]*[\x21-\x7e])?$/;
 // eslint-disable-next-line no-control-regex -- the refused characters are the control characters
 const PLAIN = /^[^\u0000-\u001f\u007f]+$/u;
@@ -121,6 +121,12 @@ export async function notify(outbox: Outbox, notification: Notification): Promis
   if (!fits(notification.topic, 64, plugin ? PLAIN : TOPIC) || !fits(notification.dedupeKey, 128)) {
     return { ok: false, error: "notification_invalid" };
   }
+  if (
+    (notification.plugin !== undefined && (!plugin || !PLUGIN_NAME.test(notification.plugin))) ||
+    (notification.place !== undefined && (notification.plugin === undefined || !fits(notification.place, 200, PLACE)))
+  ) {
+    return { ok: false, error: "notification_invalid" };
+  }
   if (notification.requesterSessionId !== undefined && !UUID.test(notification.requesterSessionId)) {
     return { ok: false, error: "notification_invalid" };
   }
@@ -131,10 +137,7 @@ export async function notify(outbox: Outbox, notification: Notification): Promis
 export type NotificationList = {
   /** Newest first. */
   readonly entries: readonly Entry[];
-  /**
-   * How many this browser has not seen yet, counted up to COUNT_CAP. A seen entry stays listed until it is
-   * dismissed, and no longer counts.
-   */
+  /** How many this browser has not seen, counted up to COUNT_CAP. */
   readonly count: number;
   /** More exist than `entries` holds. */
   readonly more: boolean;
@@ -144,8 +147,8 @@ export type NotificationList = {
 export const readSize = (limit: number): number => Math.max(limit, COUNT_CAP) + 1;
 
 /**
- * Up to `limit` entries and the badge's count, from a newest-first read of `readSize(limit)` entries. The unseen
- * entries are the newest, so the read counts them exactly up to the cap.
+ * Up to `limit` entries and the badge count from a newest-first read of `readSize(limit)` entries; unseen entries are
+ * newest, so the count is exact up to the cap.
  */
 export function listOf(read: readonly Entry[], limit: number): NotificationList {
   const unseen = read.filter((entry) => !entry.seen).length;

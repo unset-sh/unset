@@ -98,7 +98,7 @@ bun test apps/api/src/adapters/atproto/space-reader.test.ts apps/api/src/adapter
 bun run --cwd packages/lex check
 ```
 
-A second application should pass these rules using its own OAuth grant and the same NSIDs, then verify live discovery, inbox writes, membership revocation, outage recovery, and consent renewal against a spaces-capable PDS.
+A second application should pass these rules using its own OAuth grant and the same NSIDs, then verify live discovery, outage recovery, and consent renewal against a spaces-capable PDS. Inbox writes and membership revocation are checked against a real PDS by the [spaces check](spaces.md#running-the-check).
 
 ## Scope and references
 

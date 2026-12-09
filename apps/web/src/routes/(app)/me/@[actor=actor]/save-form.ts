@@ -12,10 +12,8 @@ const OPS = ["edit", "content", "restyle", "place", "delete"] as const;
 
 /**
  * One entry of the save form, read from its parallel fields: `op`, `rkey`, `cid`, `text`, `layout` ("" keeps the
- * stored one, else "x,y,w,h"), `surface` ("" keeps it) and `content` (JSON, only in a content entry). A place has no
- * text or surface, and a delete has none of the three. A restyle names a surface and no text. A content entry names a
- * saved card, or no rkey and no CID for a new one, and content the API would take (content.ts parseContent), no text,
- * and a surface when it changes one. Null when the fields do not make one.
+ * stored one, else "x,y,w,h"), `surface` ("" keeps it) and `content` (JSON, content entries only). Null when the
+ * fields do not make an entry of its `op`.
  */
 function draftOf(fields: readonly (FormDataEntryValue | undefined)[]): DocumentDraft | null {
   const [op, rkey, cid, text, layout, surface, content] = fields;

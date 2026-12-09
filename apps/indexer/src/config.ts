@@ -1,5 +1,4 @@
-// The indexer's configuration, read once at boot through server-kit: a missing or invalid key refuses to start, naming
-// the key, never its value. The database password and Tap's admin password come only from `<KEY>_FILE`.
+// The indexer's configuration, read once at boot; the database and Tap passwords come only from `<KEY>_FILE`.
 import { defineEntrypointConfig, optionalSecretFile, poolFields, postgresFields, url } from "@unset-sh/server-kit";
 
 export const configSchema = defineEntrypointConfig("indexer", {

@@ -1,5 +1,6 @@
 // Schema pieces every module's model uses (src/modules/<feature>/model.ts).
 import { t } from "elysia";
+import { ACCENTS, TYPOGRAPHIES } from "../domains/profile/style.ts";
 
 /** An object that refuses any property its schema does not name; `options` adds other object constraints. */
 export const closed = <P extends Parameters<typeof t.Object>[0]>(
@@ -14,3 +15,8 @@ export const Layout = closed({
   w: t.Integer({ minimum: 1, maximum: 999 }),
   h: t.Integer({ minimum: 1, maximum: 999 }),
 });
+
+/** sh.unset.actor.style as the API answers it: the caller's own (modules/style) and a public page's (modules/profile). */
+export const styleFields = { accent: t.UnionEnum(ACCENTS), typography: t.UnionEnum(TYPOGRAPHIES) };
+/** Every field given: a value this version does not know was already read as `default`. */
+export const Style = closed(styleFields);

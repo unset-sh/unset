@@ -1,8 +1,7 @@
 // How large each kind of card may be on the board, whether it stretches into a hole on a tablet or a phone, and the
-// surfaces it offers. An app rule, not the
-// record's: the lexicon sets no limit, so another app may size cards its own way. A reader clamps a stored size outside
-// these limits, never refusing it; the API refuses to save a layout outside them (`fitsBoard`). Sizes are in board
-// cells: `w` columns of the desktop's five, `h` square rows.
+// surfaces it offers. An app rule, not the record's: the lexicon sets no limit, so another app may size cards its own
+// way. A reader clamps a stored size outside these limits; the API refuses to save a layout outside them
+// (`fitsBoard`). Sizes are in board cells: `w` columns of the desktop's five, `h` square rows.
 
 /** The desktop board's columns. */
 export const COLUMNS = 5;
@@ -37,7 +36,7 @@ const cells = (w: number, h: number): CardSize => ({ w, h });
 const ANY_SURFACE: readonly Surface[] = SURFACES;
 const FULL_BLEED: readonly Surface[] = ["outlined", "plain"];
 
-/** Every kind of card the board will hold. Only text cards exist in the app so far. */
+/** Every kind of card the board will hold. */
 export const CARD_TYPES = {
   text: { min: cells(2, 1), max: cells(5, 4), initial: cells(2, 2), stretches: false, surfaces: ANY_SURFACE },
   pictures: { min: cells(1, 1), max: cells(5, 3), initial: cells(2, 1), stretches: true, surfaces: FULL_BLEED },

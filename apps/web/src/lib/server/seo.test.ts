@@ -38,7 +38,7 @@ describe("public page SEO", () => {
   test("default_card_is_used_unless_a_public_specialized_image_is_supplied", () => {
     expect(homeSeo(on).image).toEqual({
       url: "https://unset.test/sharing/unset.png",
-      alt: "unset.sh with the Unset mark",
+      alt: "The Unset mark",
       width: 1200,
       height: 630,
     });

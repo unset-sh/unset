@@ -2,6 +2,7 @@
 // LISTEN_PORT) and those of each dependency it builds. A missing or invalid key refuses boot (exit 78). Secrets come
 // only from `<KEY>_FILE` files, which the operator places.
 import { ed25519KeyFile, requiredEd25519KeyFile } from "./adapters/chat-server/index.ts";
+import { LOCAL_PLC_ORIGIN } from "./adapters/egress/index.ts";
 import { openFgaFields } from "./adapters/openfga/index.ts";
 import { poolFields, postgresFields } from "./adapters/postgres/config.ts";
 import { sealFields } from "@unset-sh/seal";
@@ -19,6 +20,17 @@ import {
   url,
   withRule,
 } from "@unset-sh/server-kit";
+
+/** https anywhere, or plain http to exactly the in-stack PLC directory (adapters/egress `localPlc`). */
+const anyPlcUrl = url({ protocols: ["http:", "https:"], default: "https://plc.directory/" });
+const plcUrl: Field<string> = {
+  ...anyPlcUrl,
+  parse: (raw) => {
+    const href = anyPlcUrl.parse(raw);
+    return href?.startsWith("https:") || href === `${LOCAL_PLC_ORIGIN}/` ? href : undefined;
+  },
+  allowed: `https:, or ${LOCAL_PLC_ORIGIN}`,
+};
 
 const HOSTNAME = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
 const internalHostsHold = (config: Readonly<Record<string, unknown>>): boolean =>
@@ -38,8 +50,7 @@ const mailHolds = (config: Readonly<Record<string, unknown>>): boolean =>
 const LOOPBACK_ORIGIN = /^http:\/\/(?:127\.0\.0\.1|localhost):[0-9]{1,5}$/;
 
 /**
- * Web's OAuth callback. atproto's loopback client may not name localhost in a redirect URI (@atproto/oauth-types 0.8.0
- * oauth-redirect-uri.js, RFC 8252 §8.3), so a localhost web is called back on 127.0.0.1, which web sends on to localhost.
+ * Web's OAuth callback. atproto's loopback client may not name localhost in a redirect URI (RFC 8252 §8.3), so a localhost web is called back on 127.0.0.1, which web sends on to localhost.
  */
 export const oauthRedirectUri = (webOrigin: string): string =>
   `${webOrigin.replace(/^http:\/\/localhost:/, "http://127.0.0.1:")}/auth/callback`;
@@ -70,6 +81,9 @@ const tlsFields = {
   INTERNAL_TLS_KEY: withRule(optionalSecretFile({ minBytes: 64 }), tlsHolds),
   INTERNAL_TLS_CLIENT_CA: withRule(optionalSecretFile({ minBytes: 64 }), tlsHolds),
 };
+
+/** A Valkey ACL user name (https://valkey.io/topics/acl/); `default` is the user `requirepass` sets. */
+const VALKEY_USER = /[a-z][a-z0-9-]{0,63}/;
 
 /**
  * Picture uploads (domains/image/upload.ts): the image worker's origin and the CA that signed its certificate, and
@@ -105,7 +119,8 @@ const uploadFields = {
   VALKEY_TIMEOUT_MS: int({ min: 10, max: 5_000, default: 1_000 }),
   /**
    * The Valkey that keeps what a restart must not lose, the plugin event stream and run tokens, apart from the cache
-   * at VALKEY_URL (deploy/services/valkey). Same password and CA, and the same scheme. Unset: both live at VALKEY_URL.
+   * at VALKEY_URL (deploy/services/valkey). Same CA and scheme; its own ACL user (VALKEY_QUEUE_USER) and password
+   * (VALKEY_QUEUE_PASSWORD), never in the URL. Unset: both live at VALKEY_URL.
    */
   VALKEY_QUEUE_URL: withRule(
     optionalUrl({ protocols: ["redis:", "rediss:"] }),
@@ -113,6 +128,12 @@ const uploadFields = {
       config.VALKEY_QUEUE_URL === undefined ||
       (typeof config.VALKEY_URL === "string" &&
         new URL(config.VALKEY_URL).protocol === new URL(String(config.VALKEY_QUEUE_URL)).protocol),
+  ),
+  VALKEY_QUEUE_USER: str({ pattern: VALKEY_USER, default: "default" }),
+  VALKEY_QUEUE_PASSWORD: withRule(optionalSecretFile({ minBytes: 32 }), (config) =>
+    config.VALKEY_QUEUE_URL === undefined
+      ? config.VALKEY_QUEUE_PASSWORD === undefined
+      : config.UNSET_ENV === "dev" || config.UNSET_ENV === "test" || config.VALKEY_QUEUE_PASSWORD !== undefined,
   ),
 };
 
@@ -227,7 +248,7 @@ export const backendConfig = defineEntrypointConfig("backend", {
     optionalUrl({ protocols: ["https:"] }),
     (config) => config.GROUP_HOST_URL === undefined || config.SERVICE_SIGNING_KEY !== undefined,
   ),
-  PLC_URL: url({ protocols: ["https:"], default: "https://plc.directory/" }),
+  PLC_URL: plcUrl,
   /**
    * Hostnames the egress guard lets resolve to private addresses: a PDS and PLC directory inside a dev stack
    * (deploy/services/pds). Dev and test only; anywhere else it must stay empty.
@@ -366,8 +387,9 @@ export const pluginWorkerConfig = defineEntrypointConfig("plugin-worker", {
   API_CA: workerTlsFile(),
   /** The worker's own Ed25519 private key, PKCS #8 PEM; the API's PLUGIN_WORKER_PUBLIC_KEY is its public half. */
   PLUGIN_WORKER_SIGNING_KEY: requiredEd25519KeyFile(),
-  /** The queue Valkey (VALKEY_QUEUE_URL in the API's configuration), with its password and CA. */
+  /** The queue Valkey (VALKEY_QUEUE_URL in the API's configuration) as the worker's own ACL user, its password and CA. */
   VALKEY_URL: url({ protocols: ["redis:", "rediss:"] }),
+  VALKEY_USER: str({ pattern: VALKEY_USER, default: "default" }),
   VALKEY_PASSWORD: withRule(
     optionalSecretFile({ minBytes: 32 }),
     (config) => config.UNSET_ENV === "dev" || config.UNSET_ENV === "test" || config.VALKEY_PASSWORD !== undefined,

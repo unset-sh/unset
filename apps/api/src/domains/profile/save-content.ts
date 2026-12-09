@@ -1,25 +1,10 @@
-// The next sh.unset.card record for a card whose content the owner's editor sent, in the shape the owner's read gives
-// it (card-kinds.ts `ownerCardBody`, without `surface`, which a restyle changes): links, contact, code, skills,
-// projects, article, embed or pictures. A markdown card keeps its text edit (./save-document.ts). The owner's save is the new
-// value of every field the read shows, so a show, icon or preset value this version does not know is replaced. A
-// field of an item, button or image this version does not know is kept from the stored entry with the same identity
-// (a link's or button's address, a project's title, an image's record), so another app's nested metadata survives an
-// edit; an entry the save removes or re-addresses loses it. A link, and a
-// project item's address, that is not http or https, which the read drops and readers ignore, is dropped too. Kept as
-// stored: the record's other fields (surface, createdAt), the content's other keys, and contact buttons of a kind this
-// version does not know (another app's union member), after the written buttons in their stored order, counted toward
-// the lexicon's limit. No image is added here: an image use must name a library image (uri and CID) already on the
-// card, so pictures are reordered, removed or given another alt text or crop, and a project or article keeps or drops
-// the image it has. A picture is listed once: a pictures card stored with the same picture twice refuses every change
-// that keeps both (`image_repeat`) until the duplicate is removed. Content the editor sends back as it read it writes
-// nothing. The whole record is then validated with the lexicon's generated code, and its first issue names the refused
-// field. Rules the lexicon leaves to readers or to this app are checked first: a link that is not http or https, an
-// email that is not one plain address, and a new image. A crop is checked against the lexicon only; one that does not
-// fit the image's pixels is drawn as the full frame by readers.
+// The next sh.unset.card record for a card whose content the owner's editor sent, in the owner's read shape
+// (card-kinds.ts `ownerCardBody`, without `surface`). Merge and refusal rules are in docs/domains.md.
 import { isDeepStrictEqual } from "node:util";
 import { fromJson, sh } from "@unset-sh/lexicons";
 import type { ImageUse } from "../image/document.ts";
 import { type CardBody, ownerCardBody, type UnknownCard, webAddress } from "./card-kinds.ts";
+import { withoutInvisibleDeep } from "./member-text.ts";
 import { CARD_COLLECTION, parsedCard } from "./public-page.ts";
 
 const card = sh.unset.card;
@@ -35,11 +20,8 @@ export type CardContent =
     : never;
 
 /**
- * `kind_mismatch`: the stored card is not of the content's kind (or breaks the lexicon). `uri_scheme`: a link that is
- * not http or https. `email_invalid`: an address that is not one plain address. `image_new`: an image use whose image
- * (uri and CID) is not already on the card. `image_repeat`: a picture listed twice. `text_too_long` and
- * `list_too_long`: over a lexicon limit (graphemes or bytes, or items). `content_invalid`: anything else the lexicon
- * refuses, such as a `publishedAt` that is not a datetime.
+ * Refusal codes: a kind mismatch, a link scheme, an invalid email, a new or repeated image, an over-limit text or list,
+ * or anything else the lexicon refuses.
  */
 export type SaveContentCode =
   | "kind_mismatch"
@@ -52,8 +34,7 @@ export type SaveContentCode =
   | "content_invalid";
 
 /**
- * The fields a refusal may name: a path inside `content`, with list positions counted from 0. The route's schema takes
- * this pattern, so a path outside it is never answered.
+ * The fields a refusal may name: a path inside `content`, list positions from 0. The route's schema takes this pattern.
  */
 const IMAGE_USE = "(?:/(?:alt|crop(?:/(?:aspect|x|y|width|height))?))?";
 export const CONTENT_FIELD =
@@ -68,9 +49,8 @@ const contentField = new RegExp(CONTENT_FIELD);
 export type ContentRefusal = { readonly ok: false; readonly code: SaveContentCode; readonly field?: string };
 
 /**
- * One plain address, as web's reader requires before it builds a mailto link (apps/web/src/lib/components/profile/
- * cards/bodies.ts `mailtoHref`): one @, a dot in the domain, no white space and none of mailto's separators (RFC 6068
- * §2), so the link cannot add a recipient, a header or a body. Kept the same, so a saved address is always a link.
+ * One plain address, as web's reader requires before it builds a mailto link (apps/web `mailtoHref`): one @, a dot in
+ * the domain, no white space and none of mailto's separators (RFC 6068 section 2).
  */
 const PLAIN_ADDRESS = /^[^\s@?#&%,;:/\\<>"]+@[^\s@?#&%,;:/\\<>"]+\.[^\s@?#&%,;:/\\<>".]+$/;
 
@@ -95,8 +75,8 @@ function imagesOf(read: CardBody): ReadonlySet<string> {
 }
 
 /**
- * The first field the lexicon would let through but readers or this app refuse: a link scheme, an email address, or
- * an image not already on the card.
+ * The first field the lexicon lets through but readers or this app refuse: a link scheme, an email address, or an image
+ * not on the card.
  */
 function readerRefusal(content: CardContent, onCard: ReadonlySet<string>): ContentRefusal | undefined {
   const isNew = (use: ImageUse | undefined) => use !== undefined && !onCard.has(imageKey(use));
@@ -142,17 +122,13 @@ function readerRefusal(content: CardContent, onCard: ReadonlySet<string>): Conte
   }
 }
 
-/**
- * An object without its undefined fields, so a field the body leaves out is absent from the record. Not card-kinds.ts
- * `present`, which drops undefined entries from a list.
- */
+/** An object without its undefined fields, so a field the body leaves out is absent from the record. */
 const defined = (fields: Record<string, unknown>) =>
   Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));
 
 /**
- * The content's lexicon fields, each only when present, and `unknownButtons` after the written ones. The generated
- * `$build` helpers are not used: they only add `$type`, keep undefined fields, and type `uri` as a
- * `${string}:${string}` template a body string needs a cast for. The whole record is validated after this instead.
+ * The content's lexicon fields, each only when present. The generated `$build` helpers are skipped: they keep undefined
+ * fields and need a cast for `uri`.
  */
 function lexiconContent(
   content: CardContent,
@@ -253,7 +229,9 @@ const NESTED = {
 const identity = (entry: Record<string, unknown>): unknown =>
   objectOf(entry.image)?.uri ?? entry.uri ?? entry.address ?? entry.title;
 
-/** `written` over the other fields of `stored`, and a project item's picture over the stored one when it is the same. */
+/**
+ * `written` over the other fields of `stored`, and a project item's picture over the stored one when it is the same.
+ */
 function merged(written: Record<string, unknown>, stored: Record<string, unknown>, owned: readonly string[]) {
   const next: Record<string, unknown> = {
     ...Object.fromEntries(Object.entries(stored).filter(([key]) => !owned.includes(key))),
@@ -342,9 +320,8 @@ function withoutSurface(body: CardBody): Readonly<Record<string, unknown>> {
 }
 
 /**
- * The stored card with `content` written in, or the first refusal. `published` holds the images (uri and CID, as
- * `imageKey` joins them) this save adds to the library from the member's drafts: a use may name them too. `changed` is false when the content is the body
- * the editor read, so the save writes nothing.
+ * The stored card with `content` written in, or the first refusal. `published` holds the images this save adds from
+ * drafts; `changed` is false when the content equals what the editor read.
  */
 export function saveContent(
   stored: unknown,
@@ -361,7 +338,10 @@ export function saveContent(
   }
   if (read.kind !== content.kind) return refusal("kind_mismatch");
   if (isDeepStrictEqual(content, withoutSurface(read))) return { ok: true, record, changed: false };
-  const { $type, fields } = lexiconContent(content, content.kind === "contact" ? unknownButtonsOf(storedContent) : []);
+  const { $type, fields } = lexiconContent(
+    withoutInvisibleDeep(content),
+    content.kind === "contact" ? unknownButtonsOf(storedContent) : [],
+  );
   const early = readerRefusal(content, new Set([...imagesOf(read), ...published]));
   if (early !== undefined) return early;
   const kept = Object.fromEntries(Object.entries(storedContent).filter(([key]) => !OWNED[content.kind].includes(key)));
@@ -371,9 +351,8 @@ export function saveContent(
 }
 
 /**
- * A new card of the content's kind, checked as a content write is. It has no images of its own, so an image use must
- * name one in `published`, which this save adds from the member's drafts. Lists may be empty: the lexicon allows it,
- * the owner's read lists the card, and readers hide it until it has something to show (card-kinds.ts `cardBody`).
+ * A new card of the content's kind. It has no images of its own, so an image use must name one in `published`; empty
+ * lists are allowed.
  */
 export function createContent(
   content: CardContent,
@@ -383,7 +362,7 @@ export function createContent(
 ): { readonly ok: true; readonly record: Readonly<Record<string, unknown>> } | ContentRefusal {
   const early = readerRefusal(content, published);
   if (early !== undefined) return early;
-  const { $type, fields } = lexiconContent(content, []);
+  const { $type, fields } = lexiconContent(withoutInvisibleDeep(content), []);
   const record = {
     $type: CARD_COLLECTION,
     content: { $type, ...fields },

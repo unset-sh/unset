@@ -5,8 +5,7 @@
   let { content }: { content: string } = $props();
 </script>
 
-<!-- A legal document from lib/legal: Markdown written in this repository, not by a member, rendered on the server with
-     raw HTML off. A `#` heading sits under the page's h1. The link snippet replaces Streamdown's own link
+<!-- A legal document from lib/legal, rendered on the server with raw HTML off. The link snippet replaces Streamdown's own
      filter, so legalHref decides: a path on unset.sh, or an https link that opens with no referrer; anything else is text. -->
 <div data-prose>
   <Streamdown

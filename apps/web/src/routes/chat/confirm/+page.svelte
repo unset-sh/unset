@@ -34,7 +34,7 @@
   const away = $derived(data.dock ? { target: "_blank", rel: "noopener noreferrer" } : {});
 </script>
 
-<svelte:head><title>Open chat · Unset</title></svelte:head>
+<svelte:head><title>Open Messages · Unset</title></svelte:head>
 
 <ConfirmDialog bind:this={confirmDialog} methods={data.confirm} chatReset={data.chatReset} />
 
@@ -45,8 +45,8 @@
         <Card.Title><h1>Confirm it's you</h1></Card.Title>
         <Card.Description>
           {#if data.chatReset === null}
-            Chat opens on a new browser only after you confirm it's you. This keeps your messages locked to you, even if
-            someone else gets into your unset.sh account.
+            Messages opens on a new browser only after you confirm it's you. This keeps your messages locked to you,
+            even if someone else gets into your Unset account.
           {:else if data.forceReset}
             Resetting your messages key gives you a new recovery key. Your old messages stay locked until you enter your
             old recovery key. Confirm it's you first.
@@ -58,7 +58,7 @@
       </Card.Header>
       <Card.Footer class="flex flex-col items-start gap-3">
         <Button onclick={confirm} disabled={busy || !ready}><Icon name="private" size={16} />Confirm it's you</Button>
-        {#if !data.dock}<Button href={resolve("/(app)/home")} variant="ghost">Back to unset.sh</Button>{/if}
+        {#if !data.dock}<Button href={resolve("/(app)/home")} variant="ghost">Back to Unset</Button>{/if}
         <!-- Always on the page, so a change of its text is read out. -->
         <p role="status" class="m-0 text-sm">{problem ?? ""}</p>
         <noscript><p class="m-0 text-sm text-muted-foreground">Confirming needs JavaScript.</p></noscript>
@@ -67,23 +67,24 @@
       <Card.Header>
         <Card.Title><h1>Add a way to confirm first</h1></Card.Title>
         <Card.Description>
-          Chat asks you to confirm it's you each time it opens on a new browser. Add a passkey, an authenticator app or
-          an email for codes, then open chat again.
+          Messages asks you to confirm it's you each time it opens on a new browser. Add a passkey, an authenticator app
+          or an email for codes, then open Messages again.
         </Card.Description>
       </Card.Header>
       <Card.Footer class="flex flex-col items-start gap-3">
         <Button href={resolve("/(app)/settings/security")} {...away}
           ><Icon name="add" size={16} />Add a way to confirm</Button
         >
-        {#if !data.dock}<Button href={resolve("/(app)/home")} variant="ghost">Back to unset.sh</Button>{/if}
+        <Button href={data.hop} variant="outline" data-sveltekit-reload>I've added one, open Messages</Button>
+        {#if !data.dock}<Button href={resolve("/(app)/home")} variant="ghost">Back to Unset</Button>{/if}
       </Card.Footer>
     {:else if data.code === "login.session_ended"}
       <Card.Header>
         <Card.Title><h1>Sign in again</h1></Card.Title>
         <Card.Description>
           {data.dock
-            ? "Your unset.sh session has ended. Reload this page to sign in again, then open chat."
-            : "Your unset.sh session has ended. Sign in again, then open chat."}
+            ? "Your Unset session has ended. Reload this page to sign in again, then open Messages."
+            : "Your Unset session has ended. Sign in again, then open Messages."}
         </Card.Description>
       </Card.Header>
       {#if !data.dock}
@@ -91,7 +92,7 @@
       {/if}
     {:else}
       <Card.Header>
-        <Card.Title><h1>Chat can't open right now</h1></Card.Title>
+        <Card.Title><h1>Messages can't open right now</h1></Card.Title>
       </Card.Header>
       <Card.Content>
         <Alert.Root><Alert.Description>{messageOf(data.code)}</Alert.Description></Alert.Root>
@@ -100,7 +101,7 @@
         {#if data.code !== "chat.closed"}
           <Button href={data.hop} variant="outline" data-sveltekit-reload>Try again</Button>
         {/if}
-        {#if !data.dock}<Button href={resolve("/(app)/home")} variant="ghost">Back to unset.sh</Button>{/if}
+        {#if !data.dock}<Button href={resolve("/(app)/home")} variant="ghost">Back to Unset</Button>{/if}
       </Card.Footer>
     {/if}
   </Card.Root>

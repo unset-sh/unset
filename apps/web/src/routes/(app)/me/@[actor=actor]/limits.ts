@@ -4,23 +4,17 @@ import { sentText } from "./drafts.ts";
 /** The largest save body this page accepts, in bytes. The gate (policy.ts) and the save action both hold to it. */
 export const MAX_SAVE_BYTES = 24_576;
 
-/**
- * The most characters a card's words may have: lexicon sh.unset.md.defs#document limits `text` to 20,000 graphemes,
- * which the API checks against the lexicon when it saves (apps/api save-document.ts, `card.$safeParse`).
- */
+/** The most characters a card's words may have: the lexicon limits `text` to 20,000 graphemes, as the API checks. */
 export const MAX_TEXT_GRAPHEMES = 20_000;
 
 /**
- * Room for one card's words in a save that holds only that card: the save body less what one entry's other fields
- * take (op, rkey, cid, layout and surface, about 150 bytes URL-encoded), rounded up to leave a margin. A save sends
- * every changed card in one body, so this is the most a card can hold, not a promise that a save fits: other unsaved
- * cards count toward the same body, and a save that is too large altogether is stopped by the save bar, which says so.
+ * Room for one card's words in a save of only that card: the body less one entry's other fields (about 150 bytes
+ * URL-encoded) and a margin. Other unsaved cards share the body, so this is a ceiling, not a promise a save fits.
  */
 const MAX_TEXT_FIELD_BYTES = MAX_SAVE_BYTES - 512;
 
 /**
- * Why `text` cannot be a card's words, or null when it can. It is measured as the save sends it (`sentText`: line ends
- * become `\n`), URL-encoded as drafts.ts `saveBytes` counts it; that cheap check comes first.
+ * Why `text` cannot be a card's words, or null when it can, measured as the save sends it (`sentText`, `saveBytes`).
  */
 export function cardTextRefusal(text: string): string | null {
   const sent = sentText(text);

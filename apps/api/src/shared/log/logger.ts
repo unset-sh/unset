@@ -96,6 +96,8 @@ const EVENTS = [
   // (queue, run, schedule or store). No member, plugin, event id or token.
   "plugin.worker_run_failed",
   "plugin.worker_check_failed",
+  // The API could not queue an event about a member for their plugins (domains/plugins/events.ts raiseFor). No member.
+  "plugin.event_raise_failed",
   // Deleting an account stopped part-way (domains/account/erasure.ts): the step that did not finish as reason (chat,
   // rows, grant or facts) only. No DID, user id or localpart.
   "account.erase_incomplete",

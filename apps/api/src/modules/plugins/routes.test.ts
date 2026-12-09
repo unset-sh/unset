@@ -20,6 +20,7 @@ const HELLO: Manifest = {
   operations: ["sh.unset.plugin.profile.read"],
   backend: "backend.js",
   ui: "ui.html",
+  settings: [],
 };
 
 const UI = "<p>hello</p>";
@@ -29,12 +30,23 @@ const BACKEND_HASH = "b".repeat(64);
 type Gate = "no_session" | "sign_in_again" | "passkey_required" | null;
 
 function app(
-  setup: { routeDecision?: Decision; projectionFails?: boolean; signedIn?: boolean; gate?: () => Gate } = {},
+  setup: {
+    routeDecision?: Decision;
+    projectionFails?: boolean;
+    signedIn?: boolean;
+    gate?: () => Gate;
+    manifest?: Manifest;
+  } = {},
 ) {
+  const stored = new Map<string, Record<string, object>>();
   const records = new Map<string, InstallationState>();
   let gated = 0;
   const plugins = createPlugins({
-    catalog: { list: async () => [{ package: "0".repeat(64), manifest: HELLO, backend: BACKEND_HASH, ui: UI_HASH }] },
+    catalog: {
+      list: async () => [
+        { package: "0".repeat(64), manifest: setup.manifest ?? HELLO, backend: BACKEND_HASH, ui: UI_HASH },
+      ],
+    },
     packages: {
       file: async (hash) => (hash === UI_HASH ? UI : hash === BACKEND_HASH ? "export default (i) => i;" : null),
     },
@@ -53,6 +65,10 @@ function app(
     runner: { timeoutMs: 1_000, run: async (_plugin, _module, input) => ({ ok: true, value: { echoed: input } }) },
     authorizer: { may: async () => "allow", ready: async () => true },
     core: { readProfile: async () => null, notify: async () => "sent" },
+    data: {
+      read: async (_did, plugin) => stored.get(plugin) ?? {},
+      write: async (_did, plugin, values) => void stored.set(plugin, { ...values }),
+    },
   });
   const api = internalApi(
     testDeps({
@@ -74,7 +90,7 @@ function app(
         ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
       }),
     );
-  return { call, records, gated: () => gated };
+  return { call, records, stored, gated: () => gated };
 }
 
 describe("/me/plugins", () => {
@@ -150,5 +166,32 @@ describe("/me/plugins", () => {
     expect(records.get("hello")).toEqual({ enabled: true, operations: [] });
     expect((await call("PUT", "/me/plugins/hello", { operations: [READ] })).status).toBe(403);
     expect(records.get("hello")).toEqual({ enabled: true, operations: [] });
+  });
+
+  test("an installed plugin's options: read with defaults, set, refused when a value does not fit", async () => {
+    const settings = [
+      { key: "digest", label: "Daily digest", kind: "toggle" },
+      { key: "tone", label: "Tone", kind: "choice", choices: ["Warm", "Plain"] },
+    ] as const;
+    const { call, stored } = app({ manifest: { ...HELLO, settings } });
+    expect((await call("GET", "/me/plugins/hello/settings")).status).toBe(404);
+    expect((await call("PUT", "/me/plugins/hello", { operations: [] })).status).toBe(204);
+    expect(await (await call("GET", "/me/plugins/hello/settings")).json()).toEqual({
+      settings,
+      values: { digest: false, tone: "Warm" },
+    });
+    const refused = await call("PUT", "/me/plugins/hello/settings", { values: { tone: "Loud" } });
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toMatchObject({ code: "setting_invalid" });
+    expect((await call("PUT", "/me/plugins/hello/settings", { values: { digest: true } })).status).toBe(204);
+    expect(stored.get("hello")).toEqual({ $settings: { digest: true, tone: "Warm" } });
+    expect((await call("PUT", "/me/plugins/other/settings", { values: {} })).status).toBe(404);
+  });
+
+  test("a plugin with no options answers an empty form, and setting one is not_found", async () => {
+    const { call } = app();
+    expect((await call("PUT", "/me/plugins/hello", { operations: [] })).status).toBe(204);
+    expect(await (await call("GET", "/me/plugins/hello/settings")).json()).toEqual({ settings: [], values: {} });
+    expect((await call("PUT", "/me/plugins/hello/settings", { values: {} })).status).toBe(404);
   });
 });

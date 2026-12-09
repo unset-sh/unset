@@ -2,7 +2,7 @@
   "schemaVersion": 2,
   "version": "0.1.1",
   "authority": "src/contract.json",
-  "contractSha256": "4d7e4004abe92a063e53e4617c2c6b7d14b2000961a5bc4aa37628675a5e1e88",
+  "contractSha256": "5cb43b2c3c5cb23f8789d7bc1dac72c0e061ef86929b62f15ba3621d29ede605",
   "historical": "provenance/design-sheet-0.1.0.json",
   "files": [
     {
@@ -122,17 +122,17 @@
     },
     {
       "path": "dist/tokens.css",
-      "sha256": "c18fac67110aede7d3ac58b781f6b76c365579e3bb9e9b34711fa091434df0c1",
+      "sha256": "3078c09c09c1c0efdca26c928298b3fc1e96fc2ac41eac13fe8930e8efe4dda1",
       "origin": "repository-build"
     },
     {
       "path": "dist/tailwind.css",
-      "sha256": "c4d458a29759abdba76d9da74d886f0df538a01e0b2af325d08aa542e16ad63b",
+      "sha256": "f4b78a1abeef2274296031c85621fde9206b38365408b184afb362976735f1a4",
       "origin": "repository-build"
     },
     {
       "path": "dist/contract.json",
-      "sha256": "587334b9594740fb07b1b19e8e85fd307bfcc39598e5f008124331f97671fc0c",
+      "sha256": "3c93c1fdee404aee7964c9de0fb145a41634a2b718fd91412c2fa136921f0316",
       "origin": "repository-build"
     },
     {
@@ -142,12 +142,12 @@
     },
     {
       "path": "dist/recipes.css",
-      "sha256": "043b29f05aa875d347fbaf57d2b8c5c45e078e154387193b7f5ed2cb9fbf2ad4",
+      "sha256": "1361106950cafc22158f5500af2cb685d5ee70447a353fcedfa21e4303fb76b9",
       "origin": "repository-build"
     },
     {
       "path": "dist/shadcn.css",
-      "sha256": "8ce62e795f412dfb1e09042241814db0a0b52445902a8747d1c7fa04ac6f5d50",
+      "sha256": "c28e68b920256311f0975b37fe5c891e7e98ef27916789b26baa6f131da6412a",
       "origin": "repository-build"
     },
     {
@@ -162,12 +162,12 @@
     },
     {
       "path": "dist/resolved.json",
-      "sha256": "c72ece4b4fdb332f04ed5589f945b0af867102ec22e8c50308dcfaba7da1cf16",
+      "sha256": "e2d4949516cb09a302ffb37e1d0ef61d2f0365df0713123df0317ba3b0ce07e4",
       "origin": "repository-build"
     },
     {
       "path": "dist/contrast-checks.json",
-      "sha256": "84695f15ec628a7f969f08fdc54fea58617cac9e31a18709547848112b58847b",
+      "sha256": "23590e20761d1529f87c6f261437c42ec65773bc330de480fb5cb65db8f179fb",
       "origin": "repository-build"
     },
     {

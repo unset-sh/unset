@@ -34,13 +34,18 @@
         >
       </li>
       <li class="rounded-lg border px-4 py-3">
-        <span class="font-medium">2. Add a chat passkey (optional)</span>
+        <span class="font-medium">2. Add a Messages passkey (optional)</span>
         <span class="block text-sm text-muted-foreground"
           >Opens your messages on this device with your fingerprint, face or device PIN. It is separate from your Unset
           passkey because messages live on their own site.</span
         >
       </li>
-    </ol>{/if}
+    </ol>
+    <p class="m-0 text-sm text-muted-foreground">
+      Setting up opens {new URL(data.chatUrl).host}, Unset's own site for messages. Keeping messages on a separate site
+      means the keys that unlock them stay in your browser, apart from the rest of Unset. When you're done, it brings
+      you back here.
+    </p>{/if}
   {#snippet actions()}
     {#if ready}
       <Button href={resolve("/setup")} class="h-12">Back to setup</Button>

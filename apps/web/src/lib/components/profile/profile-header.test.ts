@@ -20,13 +20,13 @@ test("an official account's name carries the badge, and no one else's does", () 
 
 test("the owner's controls link settings and the editor, and View as lists every audience", () => {
   const { body } = render(ProfileHeader, {
-    props: { name: "Ada", did: DID, handle: "ada.example.com", ownPage: DID },
+    props: { name: "Ada", did: DID, handle: "ada.example.com", ownPage: true },
   });
   expect(body).toContain('href="/settings/profile"');
-  expect(body).toMatch(new RegExp(`<a[^>]*href="/me/@${DID}"[^>]*>(?:(?!</a>)[\\s\\S])*Edit page</span>`));
+  expect(body).toMatch(new RegExp(`<a[^>]*href="/me/@ada.example.com"[^>]*>(?:(?!</a>)[\\s\\S])*Edit page</span>`));
   expect(body).not.toContain("aria-pressed");
   for (const audience of ["public", "followers", "friends", "chosen", "me"]) {
-    expect(body).toContain(`href="/me/@${DID}?view=public&amp;as=${audience}"`);
+    expect(body).toContain(`href="/me/@ada.example.com?view=public&amp;as=${audience}"`);
   }
 });
 
@@ -36,7 +36,7 @@ test("while editing, the pencil leads back to the page and is not a toggle", () 
       name: "Ada",
       did: DID,
       handle: "ada.example.com",
-      ownPage: DID,
+      ownPage: true,
       editing: true,
     },
   });
@@ -56,7 +56,7 @@ const headerOf = (body: string) =>
 
 test("brand's profile header holds the name with the @handle under it, and the owner controls last", () => {
   const { body } = render(ProfileHeader, {
-    props: { name: "Ada", handle: "ada.example.com", did: DID, ownPage: DID },
+    props: { name: "Ada", handle: "ada.example.com", did: DID, ownPage: true },
   });
   const header = headerOf(body);
   expect(header).toMatch(/^<header[^>]*\bdata-profile-header\b/);
@@ -79,7 +79,7 @@ test("on the member's own page the header links the public address and offers to
       name: "Ada",
       did: DID,
       handle: "ada.example.com",
-      ownPage: "ada.example.com",
+      ownPage: true,
       origin: "https://unset.sh",
     },
   });
@@ -97,7 +97,7 @@ test("a visitor's actions render at the far end of the header", () => {
 });
 
 test("the avatar's arrow turns only when its own About panel is open", () => {
-  const { body } = render(ProfileHeader, { props: { name: "Ada", did: DID, ownPage: DID } });
+  const { body } = render(ProfileHeader, { props: { name: "Ada", did: DID, ownPage: true } });
   expect(body).toContain("group-has-[[data-about]:popover-open]/profile:rotate-180");
   expect(body).toMatch(/<section[^>]*popover="auto"[^>]*data-about/);
 });

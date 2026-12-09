@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createDidResolver, parseDid, parseHandle, resolveHandle } from "../../domains/identity/index.ts";
 import { ConfigError } from "@unset-sh/server-kit";
 import type { NetGuardCode, Policy, TxtResolver } from "../egress/index.ts";
-import { NetGuardError } from "../egress/index.ts";
+import { localPlc, NetGuardError } from "../egress/index.ts";
 import { createIdentityNetwork } from "./identity-network.ts";
 
 type Seen = { policy: string; url: string; headers: unknown; timeoutMs: unknown; maxBytes: unknown };
@@ -174,6 +174,25 @@ describe("identity network on net-guard", () => {
         dnsTimeoutMs: 1,
       }),
     ).toThrow(ConfigError);
+  });
+
+  test("the_in_stack_plc_directory_goes_through_the_local_plc_policy", async () => {
+    const policies: Policy[] = [];
+    const guard = {
+      request: async (policy: Policy) => {
+        policies.push(policy);
+        return { status: 200, headers: {}, body: new Uint8Array() };
+      },
+    };
+    const plcUrl = new URL("http://plc:2582");
+    const net = createIdentityNetwork({ guard, plcUrl, httpTimeoutMs: 1, dnsTimeoutMs: 1 });
+    await net.get(new URL("/did:plc:abc", plcUrl), { target: "plc", maxBytes: 1, accept: "x/y" });
+    expect(policies).toEqual([localPlc]);
+    for (const other of ["http://plc:2583", "http://evil:2582"]) {
+      expect(() => createIdentityNetwork({ guard, plcUrl: new URL(other), httpTimeoutMs: 1, dnsTimeoutMs: 1 })).toThrow(
+        ConfigError,
+      );
+    }
   });
 
   test("other_errors_are_thrown", async () => {

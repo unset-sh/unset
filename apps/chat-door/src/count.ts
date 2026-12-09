@@ -1,15 +1,5 @@
-// The door's count listener (Undefined6799/unset ADRs 0094 and 0101 decision 2), on the internal network only: Synapse's
-// pusher posts the member's number to the push gateway path, and the API reads it back by DID with `count`, signed with
-// its ticket key (kid `api`, audience `chat-door`, exactly `cmd` and `did`), as `end_sessions` is. Synapse may push only
-// to this listener's address (homeserver.yaml ip_range_whitelist), so it listens on that one address. The API also
-// posts `end_sessions` here (POST /sessions/end), signed with its ticket key, when an unset.sh session ends. No route
-// takes a cookie, and the public listener has none of them. When a member's unset.sh account is deleted, the API posts
-// `erase` (POST /accounts/erase, exactly `cmd` and `localpart`), and the door deletes every row it keeps for them; their
-// Matrix account is deactivated by the API, which ends its devices. Log lines carry the route template, method and status only.
-//
-// The notification as Synapse 1.165.0 sends it with format event_id_only and include_content false: `{ notification:
-// { counts: { unread }, devices: [{ app_id, pushkey, ... }], ... } }`. The answer's `rejected` lists the pushkeys the
-// gateway does not know, which Synapse then removes (Matrix spec v1.18 push gateway API, POST /_matrix/push/v1/notify).
+// The door's count listener, on the internal network only: Synapse's pusher posts a member's number, and the API reads
+// it back and posts `end_sessions` and `erase`, each signed with its ticket key. No route takes a cookie. See docs/design.md.
 import type { KeyMap } from "@unset-sh/chat-envelope";
 import { Elysia, NotFound, ParseError, t, ValidationError } from "elysia";
 import {

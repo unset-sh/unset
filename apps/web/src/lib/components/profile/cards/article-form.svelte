@@ -1,9 +1,7 @@
 <!--
-  The form an article card opens in the editor (item-popover.svelte): the article's address, title, description, the
-  day it came out and its cover (picture-field.svelte, which adds a new one as a draft). The fields start as the card
-  holds them, and Done hands back the article they make (content.ts articleOf, which keeps its stored time while the
-  day stays), or says what is wrong next to each field and puts focus on the first; Cancel and Escape leave the card as it was. A field the last save refused
-  shows why under it while it holds the value that was refused, unless the member's own check says something else.
+  The form an article card opens in the editor (item-popover.svelte): address, title, description, day and cover
+  (picture-field.svelte). Done hands back the article (content.ts articleOf) or shows what is wrong next to each field;
+  Cancel and Escape leave the card as it was. A field the last save refused shows why while it holds the refused value.
 -->
 <script lang="ts">
   import IconButton from "#lib/components/icon-button.svelte";
@@ -65,11 +63,7 @@
   );
   /** Done was pressed once: from then on each field says what is wrong with it as the member types. */
   let checked = $state(false);
-  /**
-   * The date field holds a day the browser cannot read yet (a part typed, a part not), which its value gives as ""
-   * (HTML's date input: an invalid value sanitises to the empty string), so it is told from an empty field by its
-   * `validity.badInput` and never saved as no date.
-   */
+  /** The date field holds a day the browser cannot read yet (typed in part), which gives value "", so `validity.badInput` tells it from an empty field and it is never saved as no date. */
   let partDate = $state(false);
   let dateBox = $state<HTMLInputElement | null>(null);
   /** Reads the date field's state; a browser may fire no input event while a part of the day is typed. */

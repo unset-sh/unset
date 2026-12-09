@@ -18,9 +18,8 @@ const SENSITIVE: readonly RegExp[] = [
   /eyJ[A-Za-z0-9_-]*\.eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]*/g, // JWT
   /\b(?:Bearer|Basic)\s+\S+/gi, // HTTP credentials
   EMAIL,
-  // Any DID (before IPv6, whose pattern would eat its colons). Each separator may come as `:`, or percent-encoded once
-  // or twice in either hex case (`%3A`, `%253a`; RFC 3986 2.1), as a client may send it in a path. The method may hold
-  // digits (W3C did-core method-char). No word boundary, so `%22did:…` and `user_did:…` match too.
+  // Any DID (before IPv6, whose pattern would eat its colons). Each separator may be `:` or percent-encoded once
+  // or twice (`%3A`, `%253a`). The method may hold digits. No word boundary, so `%22did:…` and `user_did:…` match.
   /did(?::|%3a|%253a)[a-z0-9]+(?::|%3a|%253a)[a-z0-9._:%-]+/gi,
   /z[1-9A-HJ-NP-Za-km-z]{40,}/g, // multibase key
   /(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?!\d)/g, // IPv4, also next to letters (`client_10.0.0.1`)

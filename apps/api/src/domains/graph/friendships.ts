@@ -1,0 +1,439 @@
+// Friendships: asking, answering and ending one, and the journal that finishes each step after a failure part way.
+import type { Did } from "../identity/index.ts";
+import { PREFERENCES_COLLECTION, PREFERENCES_KEY, readPreferences } from "../profile/preferences.ts";
+import type { Context } from "./context.ts";
+import type { Follows } from "./follows.ts";
+import {
+  ANNOUNCED,
+  ANSWER,
+  BLOCK,
+  DECLINED,
+  DELIVERY,
+  FRIEND,
+  FRIEND_REQUEST,
+  INBOX,
+  NOTICE,
+  OK,
+  fail,
+  field,
+  grantGone,
+  idOf,
+  sameAttempt,
+  spaceOf,
+  version,
+  type Outcome,
+  type State,
+} from "./types.ts";
+
+export function createFriendships({ ports, own, foreign, members, now, reader, tell }: Context, follows: Follows) {
+  const { side } = follows;
+
+  /** Whether `me`'s friendRequests preference (sh.unset.actor.preferences) lets `from` ask, read with `me`'s grant. */
+  async function admits(me: Did, from: Did): Promise<Outcome<boolean>> {
+    const stored = await own.get(me, PREFERENCES_COLLECTION, PREFERENCES_KEY);
+    if (!stored.ok) return fail(stored.failure);
+    const { friendRequests } = readPreferences(stored.value?.value ?? null);
+    if (friendRequests !== "followers") return { ok: true, value: friendRequests === "anyone" };
+    const followers = await members.list(me, "sh.unset.space.followers");
+    return followers.ok ? { ok: true, value: followers.value.includes(from) } : fail(followers.failure);
+  }
+
+  async function sendRequest(me: Did, other: Did, requestId: string, createdAt: string): Promise<Outcome> {
+    const sent = await foreign.put(me, spaceOf(other, INBOX), FRIEND_REQUEST, "self", {
+      $type: FRIEND_REQUEST,
+      subject: other,
+      requestId,
+      createdAt,
+    });
+    return sent.ok ? OK : fail(sent.failure);
+  }
+
+  async function queue(
+    me: Did,
+    other: Did,
+    kind: string,
+    at: string,
+    requestId?: string,
+    responseTo?: string,
+    peerRequestId?: string,
+  ) {
+    const key = ports.newKey();
+    const value = {
+      $type: DELIVERY,
+      subject: other,
+      kind,
+      createdAt: at,
+      ...version(requestId),
+      ...(responseTo === undefined ? {} : { responseTo }),
+      ...(peerRequestId === undefined ? {} : { peerRequestId }),
+    };
+    const kept = await own.put(me, DELIVERY, key, value);
+    return kept.ok ? { ok: true as const, key, value } : fail(kept.failure);
+  }
+
+  /** A pending local write intent stays in the owner's PDS until local effects and delivery both finish. */
+  async function deliver(me: Did, key: string, value: unknown): Promise<{ local: Outcome; delivered: boolean }> {
+    const other = field(value, "subject");
+    const kind = field(value, "kind");
+    const at = field(value, "createdAt");
+    const requestId = idOf(value);
+    const peerRequestId = field(value, "peerRequestId");
+    const peer = typeof peerRequestId === "string" ? { peerRequestId } : {};
+    if (kind !== "friend-accepted" && kind !== "friend-ended" && kind !== DECLINED)
+      return { local: OK, delivered: true };
+    if (
+      typeof other !== "string" ||
+      !other.startsWith("did:") ||
+      other === me ||
+      typeof at !== "string" ||
+      (kind !== "friend-accepted" && kind !== "friend-ended" && kind !== DECLINED)
+    ) {
+      return { local: fail("failed"), delivered: false };
+    }
+    const did = other as Did;
+    const held = await own.get(me, FRIEND, did);
+    if (!held.ok) return { local: fail(held.failure), delivered: false };
+    const current = held.value?.value;
+    if (kind === "friend-ended") {
+      const jobs = await own.list(me, DELIVERY);
+      if (!jobs.ok) return { local: fail(jobs.failure), delivered: false };
+      for (const job of jobs.value) {
+        if (
+          field(job.value, "subject") !== did ||
+          field(job.value, "kind") !== "friend-accepted" ||
+          !sameAttempt(job.value, requestId)
+        )
+          continue;
+        const removed = await own.remove(me, DELIVERY, job.rkey);
+        if (!removed.ok) return { local: fail(removed.failure), delivered: false };
+      }
+    }
+    if (kind === "friend-ended" && (held.value === null || sameAttempt(current, requestId))) {
+      // The tombstone makes every late acceptance inert, even if the membership write must be retried.
+      const ended = await own.put(me, FRIEND, did, {
+        $type: FRIEND,
+        subject: did,
+        state: "ended",
+        createdAt: at,
+        ...version(requestId),
+      });
+      if (!ended.ok) return { local: fail(ended.failure), delivered: false };
+      const dropped = await members.remove(me, "sh.unset.space.friends", [did]);
+      if (!dropped.ok) return { local: fail(dropped.failure), delivered: false };
+    }
+    if (kind === "friend-accepted" || kind === DECLINED) {
+      const responseTo = field(value, "responseTo");
+      const answered = await own.put(me, ANSWER, `friend:${did}`, {
+        $type: ANSWER,
+        subject: did,
+        kind: "friend",
+        answer: kind === DECLINED ? "denied" : "approved",
+        createdAt: at,
+        ...version(typeof responseTo === "string" ? responseTo : requestId),
+      });
+      if (!answered.ok) return { local: fail(answered.failure), delivered: false };
+    }
+    if (kind === "friend-accepted") {
+      const blocked = await own.get(me, BLOCK, did);
+      if (!blocked.ok) return { local: fail(blocked.failure), delivered: false };
+      if (
+        blocked.value !== null ||
+        (field(current, "state") === "ended" && sameAttempt(current, requestId)) ||
+        (held.value !== null && !sameAttempt(current, requestId) && field(current, "state") === "accepted")
+      ) {
+        const removed = await own.remove(me, DELIVERY, key);
+        return { local: removed.ok ? OK : fail(removed.failure), delivered: false };
+      }
+      if (held.value !== null && !sameAttempt(current, requestId)) {
+        const incoming = await reader.read(me, spaceOf(me, INBOX), did, FRIEND_REQUEST, "self");
+        if (!incoming.ok) return { local: fail("pds_unreachable"), delivered: false };
+        const candidate =
+          field(current, "state") === "ended"
+            ? field(incoming.value, "subject") === me
+              ? idOf(incoming.value)
+              : undefined
+            : await canonicalPending(me, did, current);
+        if (candidate !== requestId) {
+          const removed = await own.remove(me, DELIVERY, key);
+          return { local: removed.ok ? OK : fail(removed.failure), delivered: false };
+        }
+      }
+      const accepted = await own.put(me, FRIEND, did, {
+        $type: FRIEND,
+        subject: did,
+        state: "accepted",
+        createdAt: at,
+        ...version(requestId),
+        ...peer,
+      });
+      if (!accepted.ok) return { local: fail(accepted.failure), delivered: false };
+      const admitted = await members.add(me, "sh.unset.space.friends", [did]);
+      if (!admitted.ok) return { local: fail(admitted.failure), delivered: false };
+    }
+    const sent = await foreign.put(me, spaceOf(did, INBOX), NOTICE, key, {
+      $type: NOTICE,
+      subject: did,
+      kind,
+      createdAt: at,
+      ...version(requestId),
+      ...peer,
+    });
+    if (!sent.ok) return { local: OK, delivered: false };
+    if (kind === "friend-ended" && sameAttempt(current, requestId)) {
+      const withdrawn = await foreign.remove(me, spaceOf(did, INBOX), FRIEND_REQUEST, "self");
+      if (!withdrawn.ok && withdrawn.failure !== "failed") return { local: OK, delivered: false };
+    }
+    const removed = await own.remove(me, DELIVERY, key);
+    if (!removed.ok) return { local: fail(removed.failure), delivered: false };
+    if (kind === "friend-accepted") await tell(did, ANNOUNCED[kind], me);
+    return { local: OK, delivered: true };
+  }
+
+  async function endFriend(me: Did, other: Did): Promise<Outcome> {
+    if (me === other) return fail("self");
+    const held = await own.get(me, FRIEND, other);
+    if (!held.ok) return fail(held.failure);
+    const jobs = await own.list(me, DELIVERY);
+    if (!jobs.ok) return fail(jobs.failure);
+    const accepting = jobs.value.find(
+      (record) => field(record.value, "subject") === other && field(record.value, "kind") === "friend-accepted",
+    );
+    if (held.value === null && !accepting) return OK;
+    const current = held.value?.value ?? accepting?.value;
+    const requestId = idOf(current);
+    const existing = jobs.value.find(
+      (record) =>
+        field(record.value, "subject") === other &&
+        field(record.value, "kind") === "friend-ended" &&
+        sameAttempt(record.value, requestId),
+    );
+    if (existing) return (await deliver(me, existing.rkey, existing.value)).local;
+    if (field(current, "state") === "ended") return OK;
+    const job = await queue(
+      me,
+      other,
+      "friend-ended",
+      now(),
+      requestId,
+      undefined,
+      typeof field(current, "peerRequestId") === "string" ? String(field(current, "peerRequestId")) : requestId,
+    );
+    if (!job.ok) return job;
+    return (await deliver(me, job.key, job.value)).local;
+  }
+
+  /** Crossing requests choose the same attempt only after explicit acceptance, regardless of delivery order. */
+  async function canonicalPending(me: Did, other: Did, current: unknown): Promise<string | undefined> {
+    const mine = idOf(current);
+    const incoming = await reader.read(me, spaceOf(me, INBOX), other, FRIEND_REQUEST, "self");
+    if (!incoming.ok || field(incoming.value, "subject") !== me) return mine;
+    const theirs = idOf(incoming.value);
+    const answered = await own.get(me, ANSWER, `friend:${other}`);
+    if (!answered.ok) return mine;
+    if (
+      answered.value !== null &&
+      sameAttempt(answered.value.value, theirs) &&
+      String(field(answered.value.value, "createdAt")) < String(field(current, "createdAt"))
+    )
+      return mine;
+    return mine !== undefined && theirs !== undefined ? [mine, theirs].sort()[0] : mine;
+  }
+
+  /** Asks `other` to be friends; the friendship holds once they approve, and the member's side waits as pending. */
+  async function ask(me: Did, other: Did): Promise<Outcome<State>> {
+    const blocked = await own.get(me, BLOCK, other);
+    if (!blocked.ok) return fail(blocked.failure);
+    if (blocked.value !== null) return fail("blocked");
+    // As for a follow, a request to someone who blocked the member looks sent and waits on the member's side;
+    // `unblock` delivers it. With their grant gone it goes on, and their inbox hides a blocked writer anyway.
+    const blockedBy = await own.get(other, BLOCK, me);
+    if (!blockedBy.ok && !grantGone(blockedBy.failure)) return fail(blockedBy.failure);
+    const held = await own.get(me, FRIEND, other);
+    if (!held.ok) return fail(held.failure);
+    const value = held.value?.value;
+    if (field(value, "state") === "accepted") return { ok: true, value: "accepted" };
+    if (blockedBy.ok && blockedBy.value !== null) {
+      if (field(value, "state") === "pending") return { ok: true, value: "pending" };
+      const kept = await own.put(me, FRIEND, other, {
+        $type: FRIEND,
+        subject: other,
+        state: "pending",
+        requestId: ports.newKey(),
+        createdAt: now(),
+      });
+      return kept.ok ? { ok: true, value: "pending" } : fail(kept.failure);
+    }
+    const discovered = await reader.discoverInbox(other);
+    if (!discovered.ok) return fail(discovered.reason === "unavailable" ? "pds_unreachable" : "inbox_missing");
+    if (discovered.space !== spaceOf(other, INBOX)) return fail("inbox_missing");
+    // Refused up front when `other`'s preference can be read; their inbox hides it anyway when it cannot.
+    const open = await admits(other, me);
+    if (!open.ok && !grantGone(open.failure)) return fail(open.failure);
+    if (open.ok && !open.value) return fail("requests_closed");
+    // The portable pending record precedes delivery. Retrying never creates a different attempt.
+    if (field(value, "state") === "ended") {
+      const revoked = await members.remove(me, "sh.unset.space.friends", [other]);
+      if (!revoked.ok) return fail(revoked.failure);
+    }
+    const pending = field(value, "state") === "pending";
+    const requestId = pending ? (idOf(value) ?? ports.newKey()) : ports.newKey();
+    const createdAt =
+      pending && typeof field(value, "createdAt") === "string" ? String(field(value, "createdAt")) : now();
+    const kept = await own.put(me, FRIEND, other, {
+      $type: FRIEND,
+      subject: other,
+      state: "pending",
+      requestId,
+      createdAt,
+    });
+    if (!kept.ok) return fail(kept.failure);
+    const sent = await sendRequest(me, other, requestId, createdAt);
+    if (!sent.ok) return sent;
+    await tell(other, "friend_request", me);
+    return { ok: true, value: "pending" };
+  }
+
+  /** Withdraws a request or ends a friendship, telling the other account when it had accepted. */
+  async function end(me: Did, other: Did): Promise<Outcome> {
+    const was = await side(me, other, "friend");
+    const ended = await endFriend(me, other);
+    if (ended.ok && was.ok && was.value === "pending")
+      await ports.untell?.(other, "friend_request", me).catch(() => undefined);
+    return ended;
+  }
+
+  /** Answers a friend request the member received. `sync` first brings their records up to date from the inbox. */
+  async function answer(
+    me: Did,
+    other: Did,
+    approved: boolean,
+    sync: (me: Did, other: Did) => Promise<Outcome>,
+  ): Promise<Outcome> {
+    if (me === other) return fail("self");
+    const blocked = await own.get(me, BLOCK, other);
+    if (!blocked.ok) return fail(blocked.failure);
+    if (blocked.value !== null) return fail("blocked");
+    const synced = await sync(me, other);
+    if (!synced.ok) return synced;
+    const incoming = await reader.read(me, spaceOf(me, INBOX), other, FRIEND_REQUEST, "self");
+    if (!incoming.ok) return fail(incoming.reason === "unavailable" ? "pds_unreachable" : "failed");
+    const at = field(incoming.value, "createdAt");
+    if (field(incoming.value, "subject") !== me || typeof at !== "string") return fail("failed");
+    const incomingId = idOf(incoming.value);
+    const held = await own.get(me, FRIEND, other);
+    if (!held.ok) return fail(held.failure);
+    const current = held.value?.value;
+    if (field(current, "state") === "ended" && sameAttempt(current, incomingId)) return fail("failed");
+    const prior = await own.get(me, ANSWER, `friend:${other}`);
+    if (!prior.ok) return fail(prior.failure);
+    const priorValue = prior.value?.value;
+    const already =
+      prior.value !== null &&
+      sameAttempt(priorValue, incomingId) &&
+      (incomingId !== undefined ||
+        (typeof field(priorValue, "createdAt") === "string" && String(field(priorValue, "createdAt")) >= at));
+    if (already && field(priorValue, "answer") !== (approved ? "approved" : "denied")) return fail("failed");
+    const requestId =
+      field(current, "state") === "pending" && incomingId !== undefined && idOf(current) !== undefined
+        ? [incomingId, idOf(current) as string].sort()[0]
+        : field(current, "state") === "accepted"
+          ? idOf(current)
+          : incomingId;
+    const kind = approved ? "friend-accepted" : DECLINED;
+    const jobs = await own.list(me, DELIVERY);
+    if (!jobs.ok) return fail(jobs.failure);
+    const existing = jobs.value.find(
+      (record) =>
+        field(record.value, "subject") === other &&
+        field(record.value, "kind") === kind &&
+        sameAttempt(record.value, approved ? requestId : incomingId),
+    );
+    if (existing) return (await deliver(me, existing.rkey, existing.value)).local;
+    if (already) return OK;
+    // Journal the user's decision before any access or notification writes; the worker can finish it after a crash.
+    const createdAt = now();
+    const job = await queue(me, other, kind, createdAt, approved ? requestId : incomingId, incomingId, incomingId);
+    if (!job.ok) return job;
+    const answered = await own.put(me, ANSWER, `friend:${other}`, {
+      $type: ANSWER,
+      subject: other,
+      kind: "friend",
+      answer: approved ? "approved" : "denied",
+      createdAt,
+      ...version(incomingId),
+    });
+    if (!answered.ok) return fail(answered.failure);
+    return (await deliver(me, job.key, job.value)).local;
+  }
+
+  async function applyFriend(
+    me: Did,
+    from: Did,
+    kind: string,
+    at: string,
+    requestId?: string,
+    peerRequestId?: string,
+  ): Promise<Outcome<boolean>> {
+    const held = await own.get(me, FRIEND, from);
+    if (!held.ok) return fail(held.failure);
+    if (held.value === null && kind !== "friend-ended") return { ok: true, value: false };
+    const current = held.value?.value;
+    const created = field(current, "createdAt");
+    let matches = (held.value === null && kind === "friend-ended") || sameAttempt(current, requestId);
+    if (
+      !matches &&
+      requestId !== undefined &&
+      peerRequestId !== undefined &&
+      field(current, "state") === "pending" &&
+      idOf(current) === peerRequestId &&
+      (kind === "friend-accepted" || kind === "friend-ended")
+    )
+      matches = true;
+    // A peer may withdraw its original request before learning the canonical crossing identity.
+    if (
+      !matches &&
+      kind === "friend-ended" &&
+      requestId !== undefined &&
+      field(current, "state") === "accepted" &&
+      field(current, "peerRequestId") === requestId
+    )
+      matches = true;
+    if (!matches || (requestId === undefined && (typeof created !== "string" || created > at))) {
+      return { ok: true, value: false };
+    }
+    if (kind === "friend-ended" || kind === DECLINED) {
+      if (kind === DECLINED && field(current, "state") !== "pending") return { ok: true, value: false };
+      const ended = await own.put(me, FRIEND, from, {
+        $type: FRIEND,
+        subject: from,
+        state: "ended",
+        createdAt: at,
+        ...version(idOf(current) ?? requestId),
+      });
+      if (!ended.ok) return fail(ended.failure);
+      const dropped = await members.remove(me, "sh.unset.space.friends", [from]);
+      return dropped.ok ? { ok: true, value: true } : fail(dropped.failure);
+    }
+    if (field(current, "state") === "ended") return { ok: true, value: false };
+    const blocked = await own.get(me, BLOCK, from);
+    if (!blocked.ok) return fail(blocked.failure);
+    if (blocked.value !== null) return { ok: true, value: false };
+    const accepted = await own.put(me, FRIEND, from, {
+      $type: FRIEND,
+      subject: from,
+      state: "accepted",
+      createdAt: at,
+      ...version(requestId),
+      ...(typeof field(current, "peerRequestId") === "string"
+        ? { peerRequestId: field(current, "peerRequestId") }
+        : {}),
+    });
+    if (!accepted.ok) return fail(accepted.failure);
+    const added = await members.add(me, "sh.unset.space.friends", [from]);
+    return added.ok ? { ok: true, value: true } : fail(added.failure);
+  }
+
+  return { ask, end, answer, endFriend, applyFriend, deliver, sendRequest };
+}
+
+export type Friendships = ReturnType<typeof createFriendships>;

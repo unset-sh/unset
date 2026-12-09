@@ -1,11 +1,8 @@
 <!--
-  A code card: brand's code block, run to the card's edge (full bleed, no padding), with the file's
-  name and its language in the header (brand's data-code recipe, its border following the card's surface), a copy
-  button, and the lines highlighted as a text card's code fence is
-  (#lib/hooks/use-highlighted-code.svelte.ts). A language the highlighter does not know shows plain; a card with none
-  is highlighted as its file name's extension says (highlighter.ts languageOfFile), as the lexicon asks of readers.
-  The lines' <pre> scrolls sideways and takes focus (code-block-content), so the keyboard scrolls it too (WCAG 2.1.1); it
-  is a named region, since a <pre>'s own role (generic) cannot carry a name (WAI-ARIA 1.2, aria-label).
+  A code card: brand's code block run to the card's edge, with the file's name and language in the header, a copy button,
+  and lines highlighted as a text card's code fence is (#lib/hooks/use-highlighted-code.svelte.ts). A card with no language
+  is highlighted by its file name's extension (highlighter.ts languageOfFile). The scrolling <pre> takes focus
+  (WCAG 2.1.1) and is a named region.
 -->
 <script lang="ts">
   import type { CardOf } from "#lib/card-board/cards.ts";

@@ -26,7 +26,7 @@
       <p>
         {#if signedIn}
           Your page is yours to arrange from cards: text, pictures, links and more.
-          <a class="underline" href={resolve("/(app)/settings/profile")}>Edit your profile</a> to set your name, picture and
+          <a class="underline" href={resolve("/(app)/settings/profile")}>Edit your page</a> to set your name, picture and
           description.
         {:else}
           <a class="underline" href={resolve("/login")}>Sign in</a> with your handle, like you.bsky.social, to set up your

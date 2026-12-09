@@ -1,8 +1,8 @@
 // The plugin worker's loop (entry: src/plugin-worker.ts), a process apart from the API, as the graph worker is. It holds
-// no shared secret (decision 9): the API raises the hourly events and starts each run, and the worker asks it to over
-// HTTP with a short-lived token (adapters/plugin-worker). Each minute it asks the API to raise the hourly event for every
-// installation whose place in the hour has come; the queue keeps one per installation and hour, however many workers
-// ask. Between those it takes events off the queue and asks the API to run each plugin for its member. A run the runner
+// no shared secret (decision 9): the API raises the scheduled events and starts each run, and the worker asks it to over
+// HTTP with a short-lived token (adapters/plugin-worker). Each minute it asks the API to raise the hourly and daily events
+// for installations that are due; the queue keeps one per installation and period, however many workers ask. Between
+// those it takes events off the queue (the API raises member events there too) and asks the API to run each plugin. A run the runner
 // could not start is tried again later, up to MAX_DELIVERIES times; a plugin's own failure is not retried. Logs carry
 // counts and reasons, never members or plugins.
 import type { EventQueue, RunEnd, Taken } from "../domains/plugins/events.ts";
@@ -17,7 +17,7 @@ const BATCH = 4;
 
 /** What the worker asks the API for; each method throws when the API did not answer. */
 export type PluginWorkerApi = {
-  /** Raises the hourly events now due; how many were newly queued. */
+  /** Raises the scheduled events now due; how many were newly queued. */
   schedule(): Promise<number>;
   /**
    * Runs the plugin for the delivery `id` names, which the API reads from the queue itself; null when there is nothing

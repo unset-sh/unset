@@ -12,7 +12,7 @@
 
 <header class="mx-auto flex w-full max-w-2xl items-center justify-between gap-4 px-4 pt-4">
   <Wordmark />
-  <a class="inline-flex min-h-11 items-center text-sm underline" href={resolve("/(app)/home")}>Back to unset.sh</a>
+  <a class="inline-flex min-h-11 items-center text-sm underline" href={resolve("/(app)/home")}>Back to Unset</a>
 </header>
 <main id="main" class="mx-auto w-full max-w-2xl px-4 pt-6 pb-10">
   <article aria-labelledby="legal-title" class="flex flex-col gap-4">

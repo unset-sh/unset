@@ -1,8 +1,8 @@
-// A community as anyone sees it, from unset's group host (bluesky-social/group-host 0.13.0). The host names its own
-// groups (com.atproto.identity.resolveHandle) and shows one through org.atgrp.internal.getGroup by who asks: a caller
-// who may read its meta space gets its about record, which is anyone while meta is publicRead (docs/design/groups.md,
-// "What each person sees"). unset asks as itself, with service auth signed by its #atproto key, so a visitor sees what
-// any signed-in stranger would, and a community whose meta is members-only shows only its handle.
+// A community as anyone sees it, from unset's group host. The host names its own groups
+// (com.atproto.identity.resolveHandle) and shows one through org.atgrp.internal.getGroup by who asks: a caller who may
+// read its meta space gets its about record, which is anyone while meta is publicRead. unset asks as itself, with
+// service auth signed by its #atproto key, so a visitor sees what any signed-in stranger would, and a community whose
+// meta is members-only shows only its handle.
 import type { Did } from "../../../domains/identity/index.ts";
 import type { CommunityRead } from "../../../modules/communities/contracts.ts";
 import type { Fetch } from "../../egress/index.ts";

@@ -106,6 +106,15 @@ export type SearchField = "title" | "description";
  */
 export type SearchPresence = { readonly indexable: boolean; readonly title?: string; readonly description?: string };
 
+/**
+ * How a member's pages look (GET /me/style, and every public page): an accent and a typeface pairing, each a name the
+ * web maps to brand colours and fonts. A stored value the API does not know reads as `default`.
+ */
+export type MemberStyle = {
+  readonly accent: "default" | "blue" | "violet" | "rose" | "orange" | "green";
+  readonly typography: "default" | "editorial" | "classic" | "mono" | "system";
+};
+
 /** Which listing: the sitemap's (search engines) or robots.txt's AI search Allow lines. */
 export type ListingKind = "search-engines" | "ai-search";
 /** A listed member: their DID and, when it verifies both ways, the handle their page is addressed by. */
@@ -172,6 +181,9 @@ export type NotificationEntry = {
   readonly reason: string;
   readonly topic: string | null;
   readonly text: string | null;
+  /** The plugin a plugin's notice opens, and the place in its page; null for every other entry. */
+  readonly plugin: string | null;
+  readonly place: string | null;
   readonly sentAt: string;
   readonly seen: boolean;
 };
@@ -290,6 +302,24 @@ export type EmailStatus = "confirmed" | "unconfirmed" | "unknown";
 export type LegalVersions = { readonly terms: string; readonly privacy: string };
 
 /** A plugin Core offers, and what the member installed and granted (absent: not installed). */
+/** One of a plugin's options (its manifest's `settings`), drawn by Core. */
+export type PluginSetting =
+  | { readonly key: string; readonly label: string; readonly description?: string; readonly kind: "toggle" }
+  | {
+      readonly key: string;
+      readonly label: string;
+      readonly description?: string;
+      readonly kind: "text";
+      readonly maxLength: number;
+    }
+  | {
+      readonly key: string;
+      readonly label: string;
+      readonly description?: string;
+      readonly kind: "choice";
+      readonly choices: readonly string[];
+    };
+
 export type Plugin = {
   readonly name: string;
   readonly version: string;
@@ -395,6 +425,8 @@ export type Accounts = {
         /** Private for now: the member has not published the page yet. */
         unpublished?: true;
         search: SearchPresence;
+        /** The member's look, whatever the viewer may see of the page. */
+        style: MemberStyle;
       }
     | Refusal
   >;
@@ -476,6 +508,14 @@ export type Accounts = {
     edit: Partial<Preferences>,
     deadline: AbortSignal,
   ): Promise<{ ok: true; preferences: Preferences } | Refusal>;
+  /** The look the member chose for their pages; no choice reads as `default`. */
+  style(token: string, deadline: AbortSignal): Promise<{ ok: true; style: MemberStyle } | Refusal>;
+  /** Sets the fields given and keeps the other; answers the look as saved. */
+  setStyle(
+    token: string,
+    edit: Partial<MemberStyle>,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; style: MemberStyle } | Refusal>;
   /** The member's follow and friendship with `did` (none, asked and waiting, or accepted), and whether they blocked or muted it. */
   relationship(
     token: string,
@@ -717,6 +757,20 @@ export type Accounts = {
     input: unknown,
     deadline: AbortSignal,
   ): Promise<{ ok: true; outcome: PluginOutcome } | Refusal>;
+  /** An installed plugin's options as Core draws them, and the member's value for each. */
+  pluginSettings(
+    token: string,
+    name: string,
+    deadline: AbortSignal,
+  ): Promise<
+    { ok: true; settings: readonly PluginSetting[]; values: Readonly<Record<string, boolean | string>> } | Refusal
+  >;
+  savePluginSettings(
+    token: string,
+    name: string,
+    values: Readonly<Record<string, boolean | string>>,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true } | Refusal>;
   /** The member's signed-in browsers, newest first. Refused with `devices.sign_in_again` after a day. */
   devices(token: string, deadline: AbortSignal): Promise<{ ok: true; devices: Device[] } | Refusal>;
   /** Signs out another of the member's browsers; this one signs out with `signOut` instead. */
@@ -764,7 +818,7 @@ export type Accounts = {
     path: string,
   ): Promise<{ ok: true; bytes: ArrayBuffer; contentType: string } | Refusal>;
   /**
-   * Up to 24 members whose handle or name holds `query`; null lists the latest profile edits. A visitor passes no
+   * Up to 24 members whose handle, name or description holds `query`; null lists the latest profile edits. A visitor passes no
    * token. `next` is the page after `page`, while there is one.
    */
   searchPeople(

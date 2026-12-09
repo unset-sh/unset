@@ -10,8 +10,7 @@ import type { RequestHandler } from "./$types";
 export const POST: RequestHandler = async ({ request, cookies, locals, setHeaders }) => {
   const token = cookieValue(request.headers.get("cookie"), "session");
   if (token !== null) {
-    // SvelteKit answers an endpoint's own error itself (kit 3.2.0 src/runtime/server/endpoint.js), so a refusal is
-    // thrown as its HttpError, with the catalog code as its message and the code's status: retryable, never a 500.
+    // Thrown as an HttpError (the catalog code as message, the code's status): retryable, never a 500.
     const ended = await services()
       .accounts.signOut(token, locals.deadline)
       .catch((cause: unknown) => {
@@ -21,8 +20,7 @@ export const POST: RequestHandler = async ({ request, cookies, locals, setHeader
     if (typeof ended === "object") error(ERROR_CODES[ended.code].status, { message: ended.code });
     services().log.info("auth.logout_this_browser", {});
   }
-  // The browser is told to clear this origin's cache and storage too, once the session is gone (Clear-Site-Data "cache" and "storage",
-  // https://w3c.github.io/webappsec-clear-site-data/#grammardef-cache).
+  // Once the session is gone, the browser is told to clear this origin's cache and storage too (Clear-Site-Data).
   setHeaders({ "clear-site-data": '"cache", "storage"' });
   dropCookie(cookies, "session");
   dropCookie(cookies, "nonce");

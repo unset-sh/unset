@@ -1,9 +1,7 @@
-// The recovery key unlocked by an unset.cc chat passkey (private chat passkey unlock, Alex 2026-12-02;
-// .agents/artifacts/private-chat/spike-prf.md). The browser wraps the recovery key for each passkey with a key derived
-// from that passkey's PRF output (WebAuthn L3 §10.1.4, the `prf` extension): HKDF-SHA-256, then AES-256-GCM, bound to
-// the credential id and the chat user id. The door keeps only the wrapped key, and the PRF output never leaves this
-// page, so only the passkey decrypts. Its assertion at sign-in is the door's gate as well (apps/chat-door
-// domain/passkey.ts): one prompt gives both. The typed recovery key stays the fallback.
+// The recovery key unlocked by an unset.cc chat passkey: the browser wraps the key with one derived from the passkey's
+// PRF output (HKDF-SHA-256, then AES-256-GCM, bound to the credential id and the chat user id). The door keeps only the
+// wrapped key and the PRF output never leaves the page. The same assertion is the door's sign-in gate. The typed
+// recovery key stays the fallback (docs/encryption.md).
 
 import type { ChatState } from "./chat.ts";
 
@@ -53,7 +51,7 @@ export const signInChallenge = (jti: string): Promise<Uint8Array> => sha256(`uns
 
 /**
  * What a ticket says the page must do before it redeems: `door` asks for the chat passkey. Read without its signature,
- * which the door checks; a ticket that lies about its gate is refused there.
+ * which the door checks.
  */
 export function ticketGate(ticket: string): { readonly jti: string; readonly gate: "passkey" | "door" } | null {
   const body = fromBase64url(ticket.split(".")[1] ?? "");
@@ -149,10 +147,9 @@ export async function addPasskey(
 }
 
 /**
- * The member's unset.sh passkey as their way to unlock (one passkey, Alex 2026-12-08): asked for on unset.sh's rpId
- * with their salt from the door, which `link` posts the wrapped key to. Null when there is none to use here (no salt,
- * a cancelled prompt, a browser without Related Origin Requests, or no PRF output), and the challenge is still unspent
- * for a chat passkey of the door's own.
+ * The member's unset.sh passkey as their way to unlock: asked for on unset.sh's rpId with their salt from the door, which
+ * `link` posts the wrapped key to. Null when there is none to use here (no salt, a cancelled prompt, no Related Origin
+ * Requests, or no PRF output); the challenge is then still unspent for a chat passkey.
  */
 export async function linkPasskey(
   web: Authenticator,
@@ -169,9 +166,8 @@ export async function linkPasskey(
 }
 
 /**
- * The chat's states with the recovery key a passkey unwrapped fed to the first locked state, once, so a new browser
- * unlocks without a typed key. A key that no longer opens the vault (a reset since) leaves the locked state to ask.
- * `unlocking()` is true while it runs, so no passkey is offered for a browser the passkey just unlocked.
+ * The chat's states with the recovery key a passkey unwrapped fed to the first locked state, once. A key that no longer
+ * opens the vault leaves the locked state to ask. `unlocking()` is true while it runs.
  */
 export function unlockWith(key: string | null, onState: (state: ChatState) => void) {
   let held = key;

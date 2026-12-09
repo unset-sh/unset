@@ -18,6 +18,8 @@ const entry = (n: number, seen = false): Entry => ({
   reason: "sign_in",
   topic: null,
   text: null,
+  plugin: null,
+  place: null,
   sentAt: new Date(n * 1000),
   seen,
 });
@@ -80,6 +82,10 @@ describe("notifications", () => {
       { reason: "plugin", topic: "Notes", text: "two\nlines" },
       { reason: "plugin", topic: "Notes", text: "x".repeat(1401) },
       { reason: "plugin", topic: "No\ttabs", text: "hi" },
+      { reason: "sign_in", plugin: "notes" },
+      { reason: "plugin", topic: "Notes", text: "hi", plugin: "Not a name" },
+      { reason: "plugin", topic: "Notes", text: "hi", place: "list/7" },
+      { reason: "plugin", topic: "Notes", text: "hi", plugin: "notes", place: "<b>" },
     ] as Notification[];
     for (const notification of bad) {
       expect(await notify(outbox, notification)).toEqual({ ok: false, error: "notification_invalid" });
@@ -91,6 +97,14 @@ describe("notifications", () => {
     const sent: Notification[] = [];
     const outbox = { insert: async (n: Notification) => void sent.push(n) };
     const notice = { reason: "plugin", topic: "Lecteur Bluesky ✓", text: "3 nouveaux posts 🎉" } as const;
+    expect(await notify(outbox, notice)).toEqual({ ok: true });
+    expect(sent).toEqual([notice]);
+  });
+
+  test("a plugin's notice may name its plugin and a place in its page", async () => {
+    const sent: Notification[] = [];
+    const outbox = { insert: async (n: Notification) => void sent.push(n) };
+    const notice = { reason: "plugin", topic: "Notes", text: "hi", plugin: "notes", place: "list/7?tab=due" } as const;
     expect(await notify(outbox, notice)).toEqual({ ok: true });
     expect(sent).toEqual([notice]);
   });

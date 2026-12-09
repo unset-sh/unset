@@ -13,6 +13,9 @@ export const NotificationEntry = closed({
   topic: t.Nullable(t.String({ minLength: 1, maxLength: 64 })),
   /** A plugin's notice's own text; null for every other reason. */
   text: t.Nullable(t.String({ minLength: 1, maxLength: 1400 })),
+  /** The plugin a plugin's notice opens, and the place in its page; null for every other entry. */
+  plugin: t.Nullable(t.String({ pattern: "^[a-z][a-z0-9-]{1,39}$" })),
+  place: t.Nullable(t.String({ minLength: 1, maxLength: 200 })),
   sentAt: t.String({ format: "date-time" }),
   seen: t.Boolean(),
 });

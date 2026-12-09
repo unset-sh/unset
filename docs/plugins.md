@@ -30,26 +30,49 @@ Read the limits at the end first: plugins are early, and only the operator of an
 ```
 
 `packages/plugin-contract/manifest.ts` (`parseManifest`) is the rule. `name` is `[a-z][a-z0-9-]{1,39}`; `version` is
-exactly `MAJOR.MINOR.PATCH`; `author` is a DID; `core` is a semver range that must take in `CORE_VERSION` (2.0.0);
+exactly `MAJOR.MINOR.PATCH`; `author` is a DID; `core` is a semver range that must take in `CORE_VERSION` (2.3.0);
 `title` and `description` are plain text with no control characters; `backend` ends in `.js` and `ui` in `.html`, each a
-lowercase path of `[a-z0-9-]` segments (no underscores). Fields it does not know are dropped without a warning. A refusal
-names only the first bad field.
+lowercase path of `[a-z0-9-]` segments (no underscores). A field Core does not know is refused, so a manifest written for a
+newer Core fails loudly instead of losing options. A refusal names only the first bad field.
 
 ## Operations
 
 Each one is a lexicon in `lexicons/sh/unset/plugin/` and has a plain-words line the member agrees to
 (`packages/plugin-contract/operations.ts`):
 
-| Operation                       | The member agrees to                                 |
-| ------------------------------- | ---------------------------------------------------- |
-| `sh.unset.plugin.profile.read`  | Read profiles you can see, your own included         |
-| `sh.unset.plugin.storage.read`  | Read what it stored for you                          |
-| `sh.unset.plugin.storage.write` | Store data for you                                   |
-| `sh.unset.plugin.notify`        | Send you notifications                               |
-| `sh.unset.plugin.event.hourly`  | Run on its own about once an hour, while you're away |
+| Operation                              | The member agrees to                                 |
+| -------------------------------------- | ---------------------------------------------------- |
+| `sh.unset.plugin.profile.read`         | Read profiles you can see, your own included         |
+| `sh.unset.plugin.storage.read`         | Read what it stored for you                          |
+| `sh.unset.plugin.storage.write`        | Store data for you                                   |
+| `sh.unset.plugin.notify`               | Send you notifications                               |
+| `sh.unset.plugin.settings.read`        | Read the options you set for it                      |
+| `sh.unset.plugin.event.hourly`         | Run on its own about once an hour, while you're away |
+| `sh.unset.plugin.event.daily`          | Run on its own about once a day, while you're away   |
+| `sh.unset.plugin.event.profileChanged` | Run when you change your profile                     |
 
-`event.hourly` is not called; Core runs your backend for it, with `{ $type, at }` as input. Core refuses a package that
+The `event.*` entries are not called; Core runs your backend for them, with `{ $type, at }` as input: `at` is the start
+of the hour or UTC day for `hourly` and `daily` (Core 2.2.0 for `daily`), and when the member saved their profile for
+`profileChanged`, which says nothing else (call `profile.read` for the new one). Switch on `input.$type`. An event may
+arrive more than once if a run did not finish. Core refuses a package that
 lists an operation not in this table.
+
+## Options
+
+A manifest may list up to 16 `settings`; Core draws them above the plugin's page and stores what the member picks.
+Each has a `key` (`[a-z][a-zA-Z0-9]{0,39}`), a `label`, an optional `description` and a `kind`:
+
+```json
+"settings": [
+  { "key": "quiet", "label": "Quiet hours", "kind": "toggle" },
+  { "key": "city", "label": "City", "kind": "text", "maxLength": 60 },
+  { "key": "tone", "label": "Tone", "kind": "choice", "choices": ["calm", "bold"] }
+]
+```
+
+The backend reads them with `core.call("sh.unset.plugin.settings.read", {})`, which answers `{ values }` with every key
+filled in: a toggle the member never set is `false`, text is `""`, a choice is its first entry. Options live with the
+plugin's storage and count toward its size limit. `packages/plugin-contract/settings.ts` is the rule.
 
 ## The backend
 
@@ -81,6 +104,21 @@ time in storage, read both on each run and write the time back after notifying. 
 storage, sends a notice on request and stores the time of each hourly run.
 Core runs a plugin at most once an hour, so "every N hours" means keeping your own last-run time.
 
+A notice may say more than its text (Core 2.1.0, so ask for `"core": "^2.1.0"`):
+
+```ts
+await core.call("sh.unset.plugin.notify", {
+  text: "2 reminders are due",
+  topic: "Reminders", // shown after your title: "Daily quote · Reminders"
+  href: "due?list=7", // the member's inbox opens your page, and your page opens with this as its location hash
+  dedupeKey: "due", // replaces your earlier notice with this key, which moves to the top as unseen
+});
+```
+
+`href` is 1 to 200 of `A-Za-z0-9-._~/?=&%`, `dedupeKey` 1 to 64 of `A-Za-z0-9-._:`; anything else answers `invalid`. Every
+notice opens your page; read `location.hash` in `ui.html` to go to the place. Replacing a notice still counts toward
+the hourly limit, which is per plugin whatever the topic.
+
 Bundle it with `bun build backend.ts --format=esm --outfile=backend.js`. One file, default export, no `node:` imports.
 
 ## The page
@@ -100,10 +138,15 @@ Every `invoke` is a full backend run (see limits). The page has no shared stylin
 
 ## Build, test and package
 
-- **Test.** The SDK has no runner. Write a fake `Core` whose `call` checks inputs with `parseInput` from
-  `@unset-sh/plugin-contract` and records what was written; call your backend with it. For the real isolate, use
-  `createWorkerdRunner` in `apps/plugin-runner/src/workerd.ts` (see its `workerd.test.ts`). On macOS a long `$TMPDIR`
-  makes workerd's socket path too long and every run answers `unavailable`; run with `TMPDIR=/tmp/x`.
+- **Check.** `bun packages/plugin-contract/validate.ts <folder>` reads the folder as Core will and says why it would
+  refuse it.
+- **Test.** `fakeCore({ manifest })` from `@unset-sh/plugin-sdk/testing` answers every operation as Core does for one
+  member, from memory: it checks inputs against their lexicons, refuses undeclared and ungranted operations, keeps
+  storage and options, and records `calls` and `notices`. Pass `granted`, `profile`, `stored` or `settings` to set the
+  scene. `apps/plugin-hello/backend.test.ts` is an example.
+- **Run in the real isolate.** `bun apps/plugin-runner/src/dev.ts <folder> '{"action":"get"}'` runs the backend once in
+  workerd against the fake Core and prints each call and its answer, your `console.log` output, the error and stack of
+  a failed run, the outcome, and what was stored or sent. It needs nothing else running.
 - **Package id.** `bun deploy/services/plugin-store/publish.ts <folder> --print` prints the id without uploading.
 - **Install.** The operator adds the id to `PLUGIN_PACKAGES` in the environment's compose file and uploads the files
   with `publish.ts`. There is no submission or review flow. A new version is a new id; the first package listed for a
@@ -115,16 +158,16 @@ Every `invoke` is a full backend run (see limits). The page has no shared stylin
 - **No outside authors yet.** `@unset-sh/plugin-sdk` and `plugin-contract` are private packages, so a plugin has to live
   in this monorepo (`bun install` needs `$GITHUB_PACKAGES_TOKEN` for the `@unset-sh` scope). The contract is MIT; the SDK's
   `package.json` says AGPL-3.0-only while `packages/plugin-contract/AGENTS.md` calls it MIT. That is unsettled.
-- **Errors tell the author nothing.** Any throw, bad module, `node:` import or non-JSON result is
-  `{ ok: false, error: "failed" }`, and `console.log` goes nowhere. A function returning `undefined` gives `{ ok: true }` with no
-  `value`. Return `null` or an object. A manifest or package refusal is a server log line the author never sees.
+- **Errors reach only the dev runner.** On a real instance any throw, bad module, `node:` import or non-JSON result is
+  `{ ok: false, error: "failed" }`, and `console.log` goes nowhere; run it through `dev.ts` to see why. A function
+  returning `undefined` gives `{ ok: true, value: null }`. A package refusal on an instance is a server log line the
+  author never sees.
 - **Run limits** (`LIMITS` in `packages/plugin-contract/operations.ts`, and `apps/plugin-runner/src/workerd.ts` for the answer size): 10 s per run, 50 Core
   calls per run, 2 concurrent runs per member, 256 KiB stored per member per plugin, 10 notices per plugin per member
   per hour, an answer of at most 1 MiB, page input of at most 16 KiB. Notify text is 140 graphemes, meant as one line.
-- **A notice cannot be updated or withdrawn.** It links to Settings > Plugins, not to your page, and the plugin cannot see
-  whether it was read.
-- **No settings in the manifest.** Options are your own form in `ui.html` plus storage; Core does not show or edit them.
-- **Only one event, no network, no member content.** The only event is hourly. The isolate has no outbound network. The
+- **A notice cannot be withdrawn**, only replaced through its `dedupeKey`, and the plugin cannot see whether it was read.
+- **Options are simple.** A toggle, one line of text or a fixed choice; no numbers, lists or per-option validation.
+- **Few events, no network, little member content.** The events are hourly, daily and profile changes. The isolate has no outbound network. The
   only member data a plugin can read is a profile, through `profile.read`.
 - **The backend does not know who it runs for** unless it calls `profile.read` and the member granted it.
 - **No communities, cards or marketplace.** The contract has no operation for them (the roadmap calls a marketplace research).

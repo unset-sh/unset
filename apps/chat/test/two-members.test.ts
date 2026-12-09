@@ -1,12 +1,9 @@
-// Two members chatting end to end, headless: the page's own matrix/ adapter (openChat, the conversations) on
-// matrix-js-sdk's real Rust crypto, against Synapse from the root compose.yaml's `chat` profile. Each browser signs in
-// as the door signs it in, with the API's ticket inside the door's envelope (apps/chat-server-policy/test/ticket.ts);
-// the door is otherwise a stand-in that always lets setup go ahead. Needs SYNAPSE_URL (deploy/services/synapse/
-// README.md, "Run it"); it fails, not skips, without it. Tests 8 and 9 play a compromised homeserver through `docker
-// exec` into its database container (SYNAPSE_DB_CONTAINER, the root compose's by default). Not part of `bun run check`.
-//
-// The one change to the page's code: the Rust crypto store is in memory, since Bun has no IndexedDB
-// (initRustCrypto's own `useIndexedDB: false`). Every other call is the code the page ships.
+// Two members chatting end to end, headless: the page's matrix/ adapter on matrix-js-sdk's real Rust crypto, against
+// Synapse from the root compose.yaml's `chat` profile. Each browser signs in as the door signs it in; the door is
+// otherwise a stand-in that lets setup go ahead. Needs SYNAPSE_URL (deploy/services/synapse/README.md, "Run it"); it
+// fails, not skips, without it. Tests 8 and 9 play a compromised homeserver through `docker exec` into its database
+// container (SYNAPSE_DB_CONTAINER). Not part of `bun run check`. The Rust crypto store is in memory, since Bun has no
+// IndexedDB (initRustCrypto's `useIndexedDB: false`).
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createChatServer, createTicketSigner } from "../../api/src/adapters/chat-server/index.ts";
 import type { Localpart } from "../../api/src/domains/chat/account.ts";

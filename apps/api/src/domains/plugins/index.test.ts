@@ -7,6 +7,7 @@ import {
   createPlugins,
   MAX_RUNS_PER_MEMBER,
   type InstallationState,
+  type PluginNotice,
   type PluginPorts,
   RUN_GRACE_MS,
   type RunOutcome,
@@ -168,9 +169,17 @@ describe("a run token", () => {
 describe("storage", () => {
   const notes = {
     name: "notes",
-    operations: ["sh.unset.plugin.storage.read", "sh.unset.plugin.storage.write"],
+    operations: ["sh.unset.plugin.storage.read", "sh.unset.plugin.storage.write", "sh.unset.plugin.settings.read"],
+    settings: [
+      { key: "digest", label: "Daily digest", kind: "toggle" },
+      { key: "tone", label: "Tone", kind: "choice", choices: ["Warm", "Plain"] },
+    ],
   } as unknown as Manifest;
-  const both = ["sh.unset.plugin.storage.read", "sh.unset.plugin.storage.write"] as InstallationState["operations"];
+  const both = [
+    "sh.unset.plugin.storage.read",
+    "sh.unset.plugin.storage.write",
+    "sh.unset.plugin.settings.read",
+  ] as InstallationState["operations"];
   const setup = (options: {
     granted?: InstallationState["operations"];
     data?: PluginPorts["data"];
@@ -237,6 +246,33 @@ describe("storage", () => {
     const bob = await start(BOB);
     expect(await bob.call(READ, { key: "cursor" })).toEqual({ ok: true, value: { key: "cursor" } });
     await Promise.all([alice.end(), bob.end()]);
+    expect(await plugins.remove(ALICE, "notes")).toBe("removed");
+    expect(objects.size).toBe(0);
+  });
+
+  test("the member's options reach the plugin through settings.read, never through storage", async () => {
+    const { objects, data } = memory();
+    const { plugins, start } = setup({ data });
+    const SETTINGS = "sh.unset.plugin.settings.read";
+    expect(await plugins.settings(ALICE, "notes")).toEqual({
+      settings: notes.settings,
+      values: { digest: false, tone: "Warm" },
+    });
+    expect(await plugins.saveSettings(ALICE, "notes", { tone: "Loud" })).toEqual({ refused: "tone" });
+    expect(await plugins.saveSettings(ALICE, "other", { tone: "Plain" })).toBe("not_found");
+    expect(await plugins.saveSettings(ALICE, "notes", { digest: true, tone: "Plain" })).toBe("saved");
+    const run = await start(ALICE);
+    expect(await run.call(SETTINGS, {})).toEqual({ ok: true, value: { values: { digest: true, tone: "Plain" } } });
+    expect(await run.call(READ, { key: "$settings" })).toEqual({ ok: false, error: "invalid" });
+    expect(await run.call(WRITE, { key: "$settings", value: {} })).toEqual({ ok: false, error: "invalid" });
+    await run.end();
+    const bob = await start(BOB);
+    expect(await bob.call(SETTINGS, {})).toEqual({ ok: true, value: { values: { digest: false, tone: "Warm" } } });
+    await bob.end();
+    const ungranted = await setup({ data, granted: [READ] as InstallationState["operations"] }).start(ALICE);
+    expect(await ungranted.call(SETTINGS, {})).toEqual({ ok: false, error: "denied" });
+    await ungranted.end();
+    expect(await setup({}).plugins.settings(ALICE, "notes")).toBe("unavailable");
     expect(await plugins.remove(ALICE, "notes")).toBe("removed");
     expect(objects.size).toBe(0);
   });
@@ -351,7 +387,7 @@ describe("notify", () => {
   const notes = { name: "notes", title: "Notes", operations: ["sh.unset.plugin.notify"] } as unknown as Manifest;
   const setup = (answer: () => Promise<"sent" | "rate_limited" | "no_inbox">, fga = "allow") => {
     const runs: { token: string; end: () => void }[] = [];
-    const sent: [Did, string, string][] = [];
+    const sent: [Did, string, PluginNotice][] = [];
     const plugins = createPlugins({
       catalog: { list: async () => [{ package: "p", manifest: notes, backend: "b", ui: "u" }] },
       packages: { file: async () => "export default () => null;" },
@@ -371,7 +407,7 @@ describe("notify", () => {
       authorizer: { may: async () => fga as "allow", ready: async () => true },
       core: {
         readProfile: async () => null,
-        notify: async (member, title, text) => (sent.push([member, title, text]), answer()),
+        notify: async (member, plugin, notice) => (sent.push([member, plugin.name, notice]), answer()),
       },
     });
     return { plugins, runs, sent };
@@ -387,10 +423,22 @@ describe("notify", () => {
     return result;
   };
 
-  test("sends the text to the member it runs for, under the plugin's title", async () => {
+  test("sends the notice to the member it runs for, from the plugin", async () => {
     const s = setup(async () => "sent");
     expect(await call(s, { text: "3 new posts" })).toEqual({ ok: true, value: undefined });
-    expect(s.sent).toEqual([[ALICE, "Notes", "3 new posts"]]);
+    const notice = { text: "Due today", topic: "Reminders", href: "list/7?tab=due", dedupeKey: "due:7" };
+    expect(await call(s, notice)).toEqual({ ok: true, value: undefined });
+    expect(s.sent).toEqual([
+      [ALICE, "notes", { text: "3 new posts" }],
+      [ALICE, "notes", notice],
+    ]);
+  });
+
+  test("refuses a place or key outside their shapes", async () => {
+    const s = setup(async () => "sent");
+    for (const bad of [{ href: "<script>" }, { href: "" }, { dedupeKey: "a b" }, { topic: "a\nb" }])
+      expect(await call(s, { text: "x", ...bad })).toEqual({ ok: false, error: "invalid" });
+    expect(s.sent).toEqual([]);
   });
 
   test("answers rate_limited, not_found, invalid, denied and unavailable as Core does", async () => {

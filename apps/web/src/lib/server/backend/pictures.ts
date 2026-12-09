@@ -143,8 +143,7 @@ export function createPictures(client: BackendClient): Pick<Accounts, PictureMet
         return { ok: true, draft: result.data };
       }),
 
-    // Eden Treaty 2.0.0-rc.1 sends any object body as JSON (dist/chunk-THXYEBIY.mjs: `typeof body == "object"` sets
-    // application/json and JSON.stringify), so a picture's bytes would reach the API as "{"0":…}". This one call is
+    // Eden Treaty sends any object body as JSON, so a picture's bytes would reach the API as "{"0":…}". This one call is
     // made with the same fetch, mutual TLS included, and read against the route's own type.
     uploadImage: (token, picture, deadline) =>
       call(async () => {

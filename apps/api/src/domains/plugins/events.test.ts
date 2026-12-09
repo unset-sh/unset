@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
 import { type Did, parseDid } from "../identity/index.ts";
-import { type EventQueue, hourlyDue, type PluginEvent, scheduleHourly } from "./events.ts";
+import { type EventQueue, type PluginEvent, raiseFor, schedule, scheduledDue } from "./events.ts";
+import type { InstallationState } from "./index.ts";
+
+const hourlyDue = (did: Did, plugin: string, now: number) =>
+  scheduledDue("sh.unset.plugin.event.hourly", did, plugin, now);
 
 const ALICE = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
 const HOUR = 3_600_000;
@@ -25,7 +29,7 @@ test("installations spread over the hour", () => {
   expect(places.size).toBeGreaterThan(5);
 });
 
-test("scheduleHourly queues each due installation once an hour, across pages and repeated turns", async () => {
+test("schedule queues each due installation once an hour, across pages and repeated turns", async () => {
   const did = (n: number) => parseDid(`did:plc:${String.fromCharCode(97 + n).repeat(24)}`) as Did;
   const rows = Array.from({ length: 450 }, (_, i) => ({ did: did(i % 26), plugin: `p-${i}` }));
   const keys = new Set<string>();
@@ -40,15 +44,55 @@ test("scheduleHourly queues each due installation once an hour, across pages and
   };
   const now = Date.parse("2026-12-08T01:59:59.000Z");
   const installations = {
-    granting: async (_op: string, after: { did: Did; plugin: string } | undefined, limit: number) => {
+    granting: async (op: string, after: { did: Did; plugin: string } | undefined, limit: number) => {
+      if (op !== "sh.unset.plugin.event.hourly") return [];
       const from =
         after === undefined ? 0 : rows.findIndex((r) => r.did === after.did && r.plugin === after.plugin) + 1;
       return rows.slice(from, from + limit);
     },
   };
   const due = rows.filter((r) => hourlyDue(r.did, r.plugin, now) !== null).length;
-  expect(await scheduleHourly({ installations, queue, now: () => now })).toBe(due);
-  expect(await scheduleHourly({ installations, queue, now: () => now })).toBe(0);
+  expect(await schedule({ installations, queue, now: () => now })).toBe(due);
+  expect(await schedule({ installations, queue, now: () => now })).toBe(0);
   expect(queued).toHaveLength(due);
   expect(queued[0]?.input).toEqual({ $type: "sh.unset.plugin.event.hourly", at: "2026-12-08T01:00:00.000Z" });
+});
+
+test("a daily installation is due once its place in the UTC day has come, keyed by that day", () => {
+  const day = Date.parse("2026-12-08T00:00:00.000Z");
+  const hours = Array.from({ length: 24 }, (_, h) =>
+    scheduledDue("sh.unset.plugin.event.daily", ALICE, "notes", day + h * HOUR + HOUR - 1),
+  );
+  const first = hours.findIndex((due) => due !== null);
+  expect(first).toBeGreaterThanOrEqual(0);
+  expect(hours.slice(first).every((due) => due?.at === "2026-12-08T00:00:00.000Z")).toBe(true);
+  expect(hours[first]?.key).toStartWith("sh.unset.plugin.event.daily:");
+});
+
+test("an event about a member queues once for each enabled installation that holds it", async () => {
+  const PROFILE = "sh.unset.plugin.event.profileChanged";
+  const installed = new Map<string, InstallationState>([
+    ["notes", { enabled: true, operations: [PROFILE] }],
+    ["off", { enabled: false, operations: [PROFILE] }],
+    ["quiet", { enabled: true, operations: ["sh.unset.plugin.notify"] }],
+  ]);
+  const keys = new Set<string>();
+  const published: unknown[] = [];
+  const ports = {
+    installations: { list: async () => installed },
+    queue: {
+      publish: async (event: unknown, key: string) => {
+        if (keys.has(key)) return false;
+        keys.add(key);
+        published.push(event);
+        return true;
+      },
+      take: async () => [],
+      finish: async () => {},
+    },
+  };
+  const at = "2026-12-08T01:02:03.000Z";
+  expect(await raiseFor(ports, ALICE, PROFILE, { at }, at)).toBe(1);
+  expect(await raiseFor(ports, ALICE, PROFILE, { at }, at)).toBe(0);
+  expect(published).toEqual([{ did: ALICE, plugin: "notes", event: PROFILE, input: { $type: PROFILE, at } }]);
 });

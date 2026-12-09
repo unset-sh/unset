@@ -20,16 +20,10 @@ export type Shutdown = { readonly draining: (() => void)[]; readonly close: Clos
 
 export type ProcessNote = {
   readonly config: WebConfig;
-  /**
-   * The build's stylesheet path (`/_app/immutable/assets/….css`), for the gate's refusal page; absent, it is plain.
-   * server.ts sets it once, after the handler has loaded and before it listens.
-   */
+  /** The build's stylesheet path, for the gate's refusal page; absent, it is plain. server.ts sets it once before it listens. */
   stylesheet?: string | undefined;
   readonly requests: AsyncLocalStorage<RequestNote>;
-  /**
-   * The rate-limit store every copy of web shares, when VALKEY_URL names one. server.ts builds it because its client
-   * is Bun's own (`bun`), which Vite's build and dev server cannot load; under `vite dev` there is none.
-   */
+  /** The shared rate-limit store, when VALKEY_URL names one. server.ts builds it because Bun's client cannot load in Vite; under `vite dev` there is none. */
   readonly sharedBuckets?: SharedBuckets;
   readonly shutdown: Shutdown;
   /** Agents' protocol calls, which server.ts sends here past SvelteKit; the init hook sets it (compose.ts). */

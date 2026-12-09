@@ -133,7 +133,7 @@ describe("an insert through Better Auth's adapter", () => {
     try {
       await insert;
     } catch (error) {
-      // Drizzle wraps the driver's error (drizzle-orm 1.0.0-rc.6 DrizzleQueryError, `cause`); pg's carries the names.
+      // Drizzle wraps the driver's error (`DrizzleQueryError`, `cause`); pg's carries the names.
       const driver = (error as { cause?: unknown }).cause ?? error;
       const { code, constraint } = driver as { code?: string; constraint?: string };
       return code === "23514" ? (constraint ?? "?") : `not a check violation: ${code}`;

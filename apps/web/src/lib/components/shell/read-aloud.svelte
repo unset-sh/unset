@@ -1,7 +1,6 @@
 <!--
-  The top bar's Read aloud button, when the member turned it on (Settings › Accessibility). It reads the selected text,
-  or the page's main content, with a voice on the device (#lib/read-aloud/voice.ts); pressing it again stops. It needs
-  script and a device voice, so it shows only once both are there.
+  The top bar's Read aloud button, when turned on in Settings › Accessibility. It reads the selected text or the page's
+  main content with a device voice (#lib/read-aloud/voice.ts), and shows only once script and a voice are there.
 -->
 <script lang="ts">
   import { onMount } from "svelte";

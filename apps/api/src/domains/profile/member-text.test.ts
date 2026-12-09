@@ -1,7 +1,6 @@
-// What text a member may write on their page (staging break test 2026-11-21: a NUL in the location was saved, and the
-// index then refused the whole record, so the public page went missing while the owner's page still showed).
+// What text a member may write on their page; a NUL in a field once made the index refuse the whole record.
 import { describe, expect, test } from "bun:test";
-import { isPlainName, isPlainText } from "./member-text.ts";
+import { isPlainName, isPlainText, withoutInvisible, withoutInvisibleDeep } from "./member-text.ts";
 
 describe("isPlainText", () => {
   test("ordinary text in any script, emoji sequences included, is plain", () => {
@@ -48,5 +47,20 @@ describe("isPlainName", () => {
 
   test("a name with a control character is refused, as any text is", () => {
     expect(isPlainName("a\u0000b")).toBe(false);
+  });
+});
+
+describe("withoutInvisible", () => {
+  test("removes bidirectional controls, zero width space and the byte order mark", () => {
+    expect(withoutInvisible("a\u202Eb\u2066c\u2069d\u200Be\uFEFFf")).toBe("abcdef");
+  });
+
+  test("keeps the joiners emoji sequences and Persian need", () => {
+    const family = "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}";
+    expect(withoutInvisible(`${family} \u0645\u200C\u0631`)).toBe(`${family} \u0645\u200C\u0631`);
+  });
+
+  test("reaches strings nested in objects and lists", () => {
+    expect(withoutInvisibleDeep({ a: ["x\u200B", { b: "\u202Ey" }], n: 3 })).toEqual({ a: ["x", { b: "y" }], n: 3 });
   });
 });

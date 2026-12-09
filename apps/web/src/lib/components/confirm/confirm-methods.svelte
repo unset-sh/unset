@@ -1,8 +1,7 @@
 <!--
-  Settings › Security's other ways to confirm: an authenticator app with its backup codes, and an email for codes.
-  Each form posts to the page's actions from lib/server/confirm-methods.ts. A change needs a fresh confirmation when
-  the member already has a way to confirm: on `stepUp` this runs `ask` (the page's confirm dialog) and sends the same
-  form again, once. The app's secret and the backup codes are shown only here, once, and never kept by the page.
+  Settings › Security's other ways to confirm: an authenticator app with backup codes, and an email for codes. Forms post
+  to the actions in lib/server/confirm-methods.ts; on `stepUp` this runs `ask` and sends the form again once. The app's
+  secret and backup codes are shown only here, once.
 -->
 <script lang="ts">
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
@@ -22,6 +21,8 @@
   let busy = $state(false);
   let started = $state<{ uri: string; secret: string; backupCodes: readonly string[] } | null>(null);
   let codes = $state<readonly string[] | null>(null);
+  // New backup codes replace every old one, so the first press only asks.
+  let replacing = $state(false);
   let pendingEmail = $state<string | null>(null);
   let stepping = false;
   // onMount runs only in the browser, so without script every form below stays disabled, as the note at the foot says.
@@ -61,8 +62,8 @@
   <Card.Header>
     <Card.Title><h2 id="methods-title">Other ways to confirm</h2></Card.Title>
     <Card.Description>
-      Unset asks you to confirm it's you before sensitive actions, like opening chat on a new browser or deleting your
-      account. Besides a passkey, you can use an authenticator app or a code sent to an email address.
+      Unset asks you to confirm it's you before sensitive actions, like opening Messages on a new browser or deleting
+      your account. Besides a passkey, you can use an authenticator app or a code sent to an email address.
     </Card.Description>
   </Card.Header>
   <Card.Content class="grid gap-6">
@@ -90,14 +91,33 @@
                 </ul>
               </div>
             {/if}
+            {#if replacing}
+              <div class="grid gap-2 rounded-md border p-3" role="group" aria-labelledby="replace-codes-title">
+                <p id="replace-codes-title" class="m-0 text-sm font-medium">Replace your backup codes?</p>
+                <p class="m-0 text-sm text-muted-foreground">
+                  Your {methods.backupCodes} remaining {methods.backupCodes === 1 ? "code stops" : "codes stop"} working as
+                  soon as the new ones are made.
+                </p>
+                <div class="flex flex-wrap gap-2">
+                  <form
+                    method="POST"
+                    action="?/backupNew"
+                    use:enhance={act((data) => ((codes = data["backupCodes"] as string[]), (replacing = false)))}
+                  >
+                    <Button type="submit" variant="destructive" disabled={busy}>Make new codes</Button>
+                  </form>
+                  <Button type="button" variant="outline" disabled={busy} onclick={() => (replacing = false)}
+                    >Keep my codes</Button
+                  >
+                </div>
+              </div>
+            {/if}
             <div class="flex flex-wrap gap-2">
-              <form
-                method="POST"
-                action="?/backupNew"
-                use:enhance={act((data) => (codes = data["backupCodes"] as string[]))}
-              >
-                <Button type="submit" variant="outline" disabled={busy}>New backup codes</Button>
-              </form>
+              {#if !replacing}
+                <Button type="button" variant="outline" disabled={busy} onclick={() => (replacing = true)}
+                  >New backup codes</Button
+                >
+              {/if}
               <form
                 method="POST"
                 action="?/authRemove"

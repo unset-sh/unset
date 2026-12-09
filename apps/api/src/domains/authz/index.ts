@@ -1,30 +1,36 @@
-// Who may do what: the port every operation asks before it acts. The application names
-// the principal, the action and the resource; the decision is made outside this process by OpenFGA, on the model in
-// packages/authz and the relationships backend recorded from its own data. Nothing here knows which engine decides.
-// packages/authz/src/index.ts spells the same resources and decisions for the engine's side; a domain imports no
-// package, so src/adapters/openfga/index.ts `PortsAgree` fails the type check whenever the two differ.
+// Who may do what: the port every operation asks before it acts. OpenFGA decides, on the model in packages/authz;
+// src/adapters/openfga/index.ts `PortsAgree` fails the type check when the two sets of types differ.
 import type { Did } from "../identity/index.ts";
 
-/** Who is asking: a signed-in member by DID, or a caller with no session. Never a claim taken from the request. */
+/** Who is asking: a signed-in member by DID, or a caller with no session. */
 export type Principal = { readonly kind: "member"; readonly did: Did } | { readonly kind: "anonymous" };
 
 /** Each kind of resource and its actions. A new kind comes with the model and tests that use it (packages/authz). */
 export type Resources = {
   readonly profile: { readonly actions: "read" | "read_signed_in" | "update" };
   /**
-   * A member's unset.sh account; its id is the owner's DID. `manage_security`: their passkeys and signed-in browsers.
-   * `read_notifications` and `manage_notifications`: their inbox. The inbox is not the devices list. `delete`: erasing
-   * the account (domains/account/erasure.ts).
+   * A member's unset.sh account (id: owner's DID). `manage_security`: passkeys and browsers. `read_notifications`,
+   * `manage_notifications`: the inbox. `delete`: erasing the account.
    */
   readonly account: {
     readonly actions: "manage_security" | "read_notifications" | "manage_notifications" | "delete";
   };
-  /** A member's installation of a plugin, id `<member DID>/<plugin name>`; each action is a Core operation it may call. */
+  /**
+   * A member's installation of a plugin, id `<member DID>/<plugin name>`; each action is a Core operation it may call.
+   */
   readonly installation: { readonly actions: PluginOperation };
 };
 
 /** The Core operations a member can grant a plugin (domains/plugins names their versions). */
-export type PluginOperation = "profile_read" | "storage_read" | "storage_write" | "notify" | "run_hourly";
+export type PluginOperation =
+  | "profile_read"
+  | "storage_read"
+  | "storage_write"
+  | "settings_read"
+  | "notify"
+  | "run_hourly"
+  | "run_daily"
+  | "on_profile_changed";
 export type ResourceKind = keyof Resources;
 export type Resource<K extends ResourceKind = ResourceKind> = {
   readonly kind: K;
@@ -49,9 +55,8 @@ export type Authorizer = {
 export type ProfileVisibility = "public" | "signed-in" | "owner-only";
 
 /**
- * What backend tells the engine as its own data changes; the engine decides only from what was recorded. A member owns
- * their profile and their account from the sign-in that finds or creates them. Recording again is harmless. Throws when it could not
- * record, so the caller refuses rather than leave a member who cannot reach their own profile.
+ * What the backend tells the engine as its data changes; the engine decides only from what was recorded. Recording
+ * again is harmless; it throws when it could not record.
  */
 export type AuthzFacts = {
   recordProfileOwner(did: Did): Promise<void>;
@@ -59,8 +64,8 @@ export type AuthzFacts = {
   /** Who sees the profile from now on; replaces the level recorded before, in one write. */
   recordProfileVisibility(did: Did, visibility: ProfileVisibility): Promise<void>;
   /**
-   * Retracts everything recorded about the member: that they own their profile and account, and who sees the profile.
-   * For an account being erased. Retracting what is already gone is harmless, so a failed erasure can be run again.
+   * Retracts everything recorded about the member (ownership and profile level), for an account being erased; repeating
+   * is harmless.
    */
   forgetMember(did: Did): Promise<void>;
 };

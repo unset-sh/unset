@@ -3,6 +3,7 @@
 import type { Visibility } from "../../domains/profile/visibility.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import type { PublicCard } from "../../domains/profile/public-page.ts";
+import type { MemberStyle } from "../../domains/profile/style.ts";
 
 export type ProfileView = {
   readonly did: string;
@@ -44,10 +45,12 @@ export type PublicProfilesPort = {
         visibility: Visibility;
         /** The member has saved no page yet. */
         noPage?: true;
+        /** The member's look, whoever reads the page. */
+        style: MemberStyle;
       }
     | { ok: false; reason: "not_found" | "unavailable" | "failed" }
     /** The account resolves but holds neither an unset profile nor a page. */
-    | { ok: false; reason: "no_records"; did: Did; handle: string }
+    | { ok: false; reason: "no_records"; did: Did; handle: string; style: MemberStyle }
   >;
 };
 

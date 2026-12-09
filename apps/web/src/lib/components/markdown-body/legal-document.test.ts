@@ -1,4 +1,4 @@
-// What a legal page's Markdown renders to on the server, through svelte/server's render() (Svelte 5.57.3).
+// What a legal page's Markdown renders to on the server, through svelte/server's render().
 import { render } from "svelte/server";
 import { describe, expect, test } from "vitest";
 import { legalDocument } from "#lib/legal/documents.ts";

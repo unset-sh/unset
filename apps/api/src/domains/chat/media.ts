@@ -1,6 +1,5 @@
-// Deleting a member's chat files for real: the homeserver's record and local copy, and the object in the media bucket.
-// The homeserver lists the uploads (each its key), the bucket's objects go, then the homeserver's records: a failure
-// at any step leaves the records, so the next try lists the same files again and finishes.
+// Deleting a member's chat files: the homeserver lists the uploads, the bucket's objects go, then the homeserver's
+// records; a failure at any step leaves the records, so the next try finishes.
 import type { ChatServer, Localpart, MediaId } from "./account.ts";
 
 /** The media bucket, with a key that only deletes: true once every key is gone (one already gone counts). */

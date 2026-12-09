@@ -21,6 +21,7 @@ const api = createWorkerApiClient({
 });
 const queue = createPluginEvents({
   url: config.VALKEY_URL,
+  username: config.VALKEY_USER,
   timeoutMs: config.VALKEY_TIMEOUT_MS,
   ...(config.VALKEY_PASSWORD ? { password: config.VALKEY_PASSWORD.reveal() } : {}),
   ...(config.VALKEY_TLS_CA ? { ca: config.VALKEY_TLS_CA.reveal() } : {}),

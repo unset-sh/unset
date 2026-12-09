@@ -76,7 +76,7 @@ saves racing within that gap can both land.
 Staging runs group-host's image, pinned by digest, as two containers (host and console) behind the proxy. Like the PDS,
 it lives on the `.ac` domain: `groups.staging.unset.ac`, service DID `did:web:groups.staging.unset.ac`, with groups'
 handles under `.c.staging.unset.name` (`.c.unset.name` in production), beside members' handles on `.name`. Its console is where a member approves unset to act as a group. The settings unset
-relies on: `PROVISIONING_CLIENTS` (unset's OAuth client id), `PLC_URL` as the PDS's, and `INVITE_REQUIRED` left on,
+relies on: `PROVISIONING_CLIENTS` (unset's OAuth client id), `PLC_URL` (on staging, its own PLC directory behind a fall-through to `plc.directory`, so groups' DIDs stay out of the public one; the PDS keeps the public directory), and `INVITE_REQUIRED` left on,
 with unset's members becoming founders through `FOUNDER_ISSUERS` (unset's DID).
 
 ## Not yet verified

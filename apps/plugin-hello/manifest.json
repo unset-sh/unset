@@ -1,7 +1,7 @@
 {
   "$type": "sh.unset.plugin.manifest",
   "name": "hello",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "author": "did:web:unset.sh",
   "core": "^2.0.0",
   "title": "Hello",

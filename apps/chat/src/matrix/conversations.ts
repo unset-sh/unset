@@ -1,47 +1,5 @@
-// The conversations the screens use (core/conversations.ts), run on matrix-js-sdk 43.0.0 as it ships. Nothing
-// SDK-shaped leaves the matrix adapter. Where Element v1.12.35 does the same:
-// - Direct rooms: the account's m.direct map (spec v1.18 #mdirect), and for a room not in it the `is_direct` invite
-//   (Room.getDMInviter; Element's DMRoomMap).
-// - find: a joined, available room from m.direct with exactly this person (Element's findDMForUser).
-// - start: createRoom with exactly {preset: trusted_private_chat, is_direct: true, invite: [them]} and no
-//   initial_state, the only shape the Synapse policy takes (it adds Megolm itself), then m.direct (Element's
-//   Rooms.setDMRoom), then the intro, if any, once sync shows the room encrypted. The policy takes that one message and
-//   refuses every other until both people have joined, so a request shows "waiting" to its sender (private chat
-//   design, fix 3). The SDK shares its key with the invitee, since history is not `joined`
-//   (Room.shouldEncryptForInvitedMembers).
-// - intro: an invitee reads no room event before joining, so the request's intro comes from the policy module's
-//   GET /_synapse/client/unset/intro (deploy/services/synapse/README.md), mapped and decrypted as any event, and shown
-//   only when it is encrypted text from the inviter. OnlySignedDevicesIsolationMode decrypts only from a device the
-//   SDK knows to be cross-signed, and the SDK tracks the devices of joined rooms' members only (the sync loop's
-//   onCryptoEvent makes a room's RoomEncryptor, which tracks them), so the invite room's m.room.encryption is handed to
-//   that same callback first, then onSyncCompleted sends the key query it queued, as after a sync. Looked for again,
-//   a few times, while it is missing or not yet decrypted: the inviter sends it a moment after the invite, and the
-//   inviter's keys arrive after the first try.
-// - accept: joinRoom, then m.direct (RoomView.updateDMState); decline: leave.
-// - watch: re-read on the client's room and event changes, and mark the newest message from the other person read
-//   with a public m.read receipt while the page is seen (TimelinePanel's read marker). A view with no message to show
-//   while older ones exist pages back on its own (TimelinePanel's fill), as after a new browser's first sync, whose
-//   newest events can all be verification or other non-message events.
-// - Files (matrix/attachments.ts): encrypted in the browser and uploaded as ciphertext with client.uploadContent, no
-//   file name sent, then an m.image or m.file whose `file` block carries the key (Element's ContentMessages
-//   uploadFile). Until the upload ends it is listed as this member's message with its progress; a failed one is
-//   retried with its bytes, which stay in page memory until then. openFile downloads through authenticated media
-//   (client.http with the client's token, MSC3916) and decrypts.
-// - Messages: decrypted in place by the SDK; a failure is "unreadable"; text and files, only from an encrypted event:
-//   the homeserver is not trusted, so a plaintext message it serves is left out (private chat design, fix 3). This
-//   member's own local echo (event.status set, the SDK's default "chronological" pendingEventOrdering keeps it in the
-//   live timeline) is listed before it is encrypted, with its delivery: NOT_SENT is "failed" and resendEvent retries
-//   it (Element's RoomStatusBar "Retry"); SENT and a remote echo (status null) are "sent".
-// - A changed key: getUserVerificationStatus(other).needsUserApproval, which matrix-sdk-crypto sets when the other
-//   person's master key differs from the one it pinned on first sight (TOFU), unless the new one is verified. The
-//   composer is then key_changed until the member's press pins it (pinCurrentUserIdentity), as Element's
-//   UserIdentityWarning does. matrix-js-sdk 43's OnlySignedDevicesIsolationMode shares keys by identity
-//   (CollectStrategy.identityBasedStrategy, rust-crypto/RoomEncryptor.ts) and refuses only for a verified user who
-//   changed identity; an unverified one's send reaches the new identity's devices without this hold
-//   (apps/chat/test/two-members.test.ts, test 8).
-// - Verified people (matrix/verification.ts): getUserVerificationStatus(other).isCrossSigningVerified() marks the row
-//   and header; wasCrossSigningVerified() without it is a verified person's changed identity, the stronger hold
-//   (verified_changed), which only withdrawVerificationRequirement lifts, as Element's UserIdentityWarning offers.
+// The conversations the screens use (core/conversations.ts), run on matrix-js-sdk. Nothing SDK-shaped leaves the
+// matrix adapter. How rooms, intros, files and key changes map onto Matrix: docs/conversations.md.
 import type { SyncCryptoCallbacks } from "matrix-js-sdk/lib/common-crypto/CryptoBackend.js";
 import { CryptoEvent, type CryptoApi } from "matrix-js-sdk/lib/crypto-api/index.js";
 import {

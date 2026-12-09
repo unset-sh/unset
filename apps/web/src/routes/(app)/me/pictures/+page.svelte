@@ -1,9 +1,6 @@
 <script lang="ts">
-  // Your pictures: every picture you added through Unset, read from your PDS, newest first, with your avatar first.
-  // A picture is private until a card uses it. Add pictures keeps new ones privately (the file goes to POST /me/images
-  // first, so it needs the page's script). A tile opens its picture (?open=<file>, so it works with no script): beside
-  // the grid on wide screens, above it on phones, and its picture opens large in a carousel (picture-viewer.svelte). Each picture says where it is used, and offers Use as avatar,
-  // Download and Delete; Delete always asks first, naming how many cards it will be taken off.
+  // Your pictures, newest first with the avatar first. A picture is private until a card uses it. Adding needs script
+  // (the file goes to POST /me/images first); a tile opens its picture via ?open=<file>. Delete always asks first.
   import { tick } from "svelte";
   import { enhance } from "$app/forms";
   import { PICTURE_TYPES, uploadPicture } from "#lib/image-library/upload.ts";
@@ -281,7 +278,7 @@
             >
           {/if}
           <p class="text-sm text-muted-foreground">
-            Your avatar is part of your public profile. Choose another, or go back to your generated one.
+            Your avatar is part of your public page. Choose another, or go back to your generated one.
           </p>
           <AvatarPicker chosen={data.avatar !== null} />
         {/if}

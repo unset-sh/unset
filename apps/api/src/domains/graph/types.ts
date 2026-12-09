@@ -1,0 +1,156 @@
+// What the graph steps share: the lexicon names, the ports a caller supplies, and the outcome and record shapes.
+import { sh } from "@unset-sh/lexicons";
+import type { Did } from "../identity/index.ts";
+import type { StoreFailure } from "../profile/store.ts";
+
+const lex = sh.unset.graph;
+export const FOLLOW = lex.follow.$nsid;
+export const FRIEND = lex.friend.$nsid;
+export const FOLLOW_REQUEST = lex.followRequest.$nsid;
+export const FRIEND_REQUEST = lex.friendRequest.$nsid;
+export const NOTICE = lex.notice.$nsid;
+export const ANSWER = lex.answer.$nsid;
+export const BLOCK = lex.block.$nsid;
+export const MUTE = lex.mute.$nsid;
+export const DELIVERY = lex.delivery.$nsid;
+/** The most people one member picks for "People I choose": as many as a read of the list returns. */
+export const CHOSEN_LIMIT = 1000;
+
+export const INBOX = sh.unset.space.inbox.$nsid;
+export type ListSpace =
+  | typeof INBOX
+  | typeof sh.unset.space.followers.$nsid
+  | typeof sh.unset.space.friends.$nsid
+  | typeof sh.unset.space.chosen.$nsid;
+/** A member's list space, which anyone can address: every one is made under the key `self`. */
+export const spaceOf = (did: string, type: ListSpace) => `at:space/${did}/${type}/self`;
+
+export type Kind = "follow" | "friend";
+export type State = "none" | "pending" | "accepted";
+/** A notice that changes the recipient's side and is never shown to them. */
+export const DECLINED = "friend-declined";
+export type NoticeKind = "follow-accepted" | "follow-ended" | "friend-accepted" | "friend-ended" | "follower-removed";
+/** The notices the recipient hears about. An unfollow, an unfriend or a removal changes their side quietly. */
+export const ANNOUNCED = { "follow-accepted": "follow_accepted", "friend-accepted": "friend_accepted" } as const;
+export type TellReason =
+  "new_follower" | "follow_request" | "friend_request" | (typeof ANNOUNCED)[keyof typeof ANNOUNCED];
+
+export type Done<T> = Promise<
+  { readonly ok: true; readonly value: T } | { readonly ok: false; readonly failure: StoreFailure }
+>;
+export type Read =
+  | { readonly ok: true; readonly value: unknown }
+  | { readonly ok: false; readonly reason: "forbidden" | "not_found" | "unavailable" };
+
+export type GraphPorts = {
+  /** The member's own records in their private space. */
+  readonly own: {
+    get(did: Did, collection: string, rkey: string): Done<{ readonly value: unknown } | null>;
+    list(did: Did, collection: string): Done<readonly { readonly rkey: string; readonly value: unknown }[]>;
+    put(did: Did, collection: string, rkey: string, record: Readonly<Record<string, unknown>>): Done<unknown>;
+    remove(did: Did, collection: string, rkey: string): Done<unknown>;
+  };
+  /** Records the member writes into another account's space. */
+  readonly foreign: {
+    put(
+      did: Did,
+      space: string,
+      collection: string,
+      rkey: string,
+      record: Readonly<Record<string, unknown>>,
+    ): Done<unknown>;
+    remove(did: Did, space: string, collection: string, rkey: string): Done<unknown>;
+  };
+  /** The member's list spaces, with their own grant. */
+  readonly members: {
+    ensure(did: Did, type: ListSpace): Done<string>;
+    add(did: Did, type: Exclude<ListSpace, typeof INBOX>, dids: readonly string[]): Done<unknown>;
+    remove(did: Did, type: ListSpace, dids: readonly string[]): Done<unknown>;
+    /** Lists `dids` in the member's inbox with neither read nor write, so its host refuses what they write there. */
+    bar(did: Did, dids: readonly string[]): Done<unknown>;
+    list(did: Did, type: Exclude<ListSpace, typeof INBOX>): Done<readonly string[]>;
+  };
+  /** Reading a space as the member, through its host. */
+  readonly serialize?: <T>(did: Did, work: () => Promise<T>) => Promise<T>;
+  readonly reader: {
+    discoverInbox(
+      did: Did,
+    ): Promise<
+      | { readonly ok: true; readonly space: string }
+      | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "unsupported" }
+    >;
+    read(viewer: Did, space: string, repo: Did, collection: string, rkey: string): Promise<Read>;
+    list(
+      viewer: Did,
+      space: string,
+      repo: Did,
+      collection: string,
+    ): Promise<
+      | { readonly ok: true; readonly records: readonly { rkey: string; value: unknown }[] }
+      | { readonly ok: false; readonly reason: "forbidden" | "not_found" | "unavailable" }
+    >;
+    writers(
+      viewer: Did,
+      space: string,
+    ): Promise<
+      | { readonly ok: true; readonly repos: readonly Did[] }
+      | { readonly ok: false; readonly reason: "forbidden" | "not_found" | "unavailable" }
+    >;
+  };
+  /**
+   * The member's public repo, for the copies of their follows and friendships their preferences publish. Absent, none
+   * are published.
+   */
+  readonly published?: {
+    list(did: Did, collection: string): Done<readonly { readonly rkey: string }[]>;
+    put(did: Did, collection: string, rkey: string, record: Readonly<Record<string, unknown>>): Done<unknown>;
+    remove(did: Did, collection: string, rkey: string): Done<unknown>;
+  };
+  /** Whether the account uses unset, so it has an inbox a request can reach. */
+  readonly isMember: (did: Did) => Promise<boolean>;
+  /**
+   * Tells `to` in unset's own notification list that `about` did something they should see (a request, an answer, an
+   * ending). Only a pointer: the inbox stays the record. Never fails the step that sent it.
+   */
+  readonly tell: (to: Did, reason: TellReason, about: Did) => Promise<void>;
+  /** Takes back the pointer `tell` left `to` for `about`'s friend request, once withdrawn or answered. Never fails that step. */
+  readonly untell?: (to: Did, reason: "friend_request", about: Did) => Promise<void>;
+  /** Keeps a block (`on`) or its end on the chat side (domains/chat createChatBlocks); absent, chat has none. */
+  readonly chat?: (me: Did, other: Did, on: boolean) => Promise<boolean>;
+  readonly newKey: () => string;
+  readonly now: () => string;
+};
+
+export type Failure = StoreFailure | "inbox_missing" | "self" | "blocked" | "requests_closed" | "chosen_full";
+export type Outcome<T = undefined> =
+  { readonly ok: true; readonly value: T } | { readonly ok: false; readonly failure: Failure };
+
+export const field = (value: unknown, key: string): unknown =>
+  typeof value === "object" && value !== null ? (value as Record<string, unknown>)[key] : undefined;
+export const stateOf = (value: unknown): State =>
+  field(value, "state") === "accepted" || field(value, "state") === undefined ? "accepted" : "pending";
+export const fail = (failure: Failure) => ({ ok: false as const, failure });
+/** A failure on the other account's grant: their sign-in ended or lacks the scope, which says nothing of the caller's. */
+export const grantGone = (failure: Failure) => failure === "session_ended" || failure === "scope_missing";
+/** The caller's answer for a step taken with the other account's grant. */
+export const theirs = (failure: Failure): Failure => (grantGone(failure) ? "inbox_missing" : failure);
+export const OK = { ok: true as const, value: undefined };
+
+export type Request = { readonly did: Did; readonly kind: Kind; readonly createdAt: string };
+export type Notice = { readonly did: Did; readonly kind: NoticeKind; readonly createdAt: string };
+/** Whom the member blocked and muted, by DID. */
+export type Hidden = { readonly blocked: ReadonlySet<string>; readonly muted: ReadonlySet<string> };
+
+export const REQUEST = { follow: FOLLOW_REQUEST, friend: FRIEND_REQUEST } as const;
+export const SIDE = { follow: FOLLOW, friend: FRIEND } as const;
+
+export const idOf = (value: unknown): string | undefined => {
+  const id = field(value, "requestId");
+  return typeof id === "string" && id.length > 0 && id.length <= 128 ? id : undefined;
+};
+export const endingsFirst = <T extends { readonly value: unknown }>(records: readonly T[]): T[] =>
+  [...records].sort(
+    (a, b) => Number(field(b.value, "kind") === "friend-ended") - Number(field(a.value, "kind") === "friend-ended"),
+  );
+export const sameAttempt = (value: unknown, requestId: string | undefined) => idOf(value) === requestId;
+export const version = (requestId: string | undefined) => (requestId === undefined ? {} : { requestId });

@@ -58,8 +58,7 @@ const ALLOWED: ReadonlySet<string> = new Set([
 /** Fixed labels for requests without a registered route; none contains request data. */
 const SYNTHETIC_ROUTES: ReadonlySet<string> = new Set(["/unlisted", "/unmatched", "/unrouted"]);
 const ROUTE_TEMPLATE = /^\/[A-Za-z0-9_\-/:@.*]*$/;
-/** A route segment a template may hold: a parameter, a wildcard or a word literal (which may name a .json or .txt file,
- * such as `/oauth/jwks.json`). A handle, id or token is none. */
+/** A route segment a template may hold: a parameter, a wildcard or a word literal (such as `jwks.json`). A handle, id or token is none. */
 const ROUTE_SEGMENT =
   /^(?:@?:[A-Za-z][A-Za-z0-9_]*|\*|[a-z]{1,32}(?:[-_][a-z]{1,32}){0,3}(?:\.(?:json|txt))?|\.well-known|)$/;
 /** A SQLSTATE is five digits or uppercase letters (postgresql.org/docs/18/errcodes-appendix.html). */
@@ -120,8 +119,7 @@ export type LoggerOptions = {
   service: string;
   commit: string;
   env: "dev" | "test" | "prod";
-  /** IDs from build-time route definitions, never request paths. When supplied, only these and fixed fallback IDs pass.
-   * The native server fills its set from the build manifest before listening; the logger reads the set on each call. */
+  /** IDs from build-time route definitions, never request paths. When supplied, only these and fixed fallback IDs pass. */
   routeIds?: ReadonlySet<string>;
   /** Where each line goes; one call per line. Defaults to stdout. */
   write?: (line: string) => void;

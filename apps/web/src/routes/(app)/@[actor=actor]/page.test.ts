@@ -39,3 +39,13 @@ test("a follow just made shows as Following though the relationship read has not
   expect(body).toContain("Following Ada. Unfollow");
   expect(render(Page, { props: { data, form: null } as unknown as Props }).body).toContain("Follow Ada");
 });
+
+test("an empty page asks its owner for a first card and tells a visitor there is nothing yet", () => {
+  const own = { data: { ...data, own: true }, form: null } as unknown as Props;
+  expect(render(Page, { props: own }).body).toMatch(
+    /<a[^>]*href="\/me\/@ada\.example\.com"[^>]*>(<!---->)?Add your first card/,
+  );
+  const { body } = render(Page, { props: { data, form: null } as unknown as Props });
+  expect(body).toContain("Ada has nothing to show you here yet.");
+  expect(body).not.toContain("Add your first card");
+});
