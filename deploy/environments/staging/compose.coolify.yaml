@@ -337,7 +337,7 @@ services:
       PICTURE_PROXY_KEY_FILE: /run/secrets/picture_proxy_key
       PLUGIN_DATA_ACCESS_KEY_FILE: /run/secrets/plugin_data_api_access_key
       PLUGIN_DATA_SECRET_KEY_FILE: /run/secrets/plugin_data_api_secret_key
-      PLUGIN_PACKAGES: 4ca1a3aeae07713246f544745d2d5b044c16199122657bc0f78a1b5ce847e147
+      PLUGIN_PACKAGES: 8f68c1e7ee1d6ccacc6852ed14e784cbbbf0c164429ff34e847fa4b89000a0c3
       PLUGIN_RUNNER_URL: http://plugin-runner:8080
       PLUGIN_STORE_ACCESS_KEY_FILE: /run/secrets/plugin_packages_reader_access_key
       PLUGIN_STORE_SECRET_KEY_FILE: /run/secrets/plugin_packages_reader_secret_key
@@ -553,7 +553,7 @@ services:
       PICTURE_PROXY_KEY_FILE: /run/secrets/picture_proxy_key
       PLUGIN_DATA_ACCESS_KEY_FILE: /run/secrets/plugin_data_api_access_key
       PLUGIN_DATA_SECRET_KEY_FILE: /run/secrets/plugin_data_api_secret_key
-      PLUGIN_PACKAGES: 4ca1a3aeae07713246f544745d2d5b044c16199122657bc0f78a1b5ce847e147
+      PLUGIN_PACKAGES: 8f68c1e7ee1d6ccacc6852ed14e784cbbbf0c164429ff34e847fa4b89000a0c3
       PLUGIN_RUNNER_URL: http://plugin-runner:8080
       PLUGIN_STORE_ACCESS_KEY_FILE: /run/secrets/plugin_packages_reader_access_key
       PLUGIN_STORE_SECRET_KEY_FILE: /run/secrets/plugin_packages_reader_secret_key
@@ -1286,7 +1286,7 @@ services:
       PLUGIN_STORE_ACCESS_KEY_FILE: /run/secrets/plugin_packages_publisher_access_key
       PLUGIN_STORE_SECRET_KEY_FILE: /run/secrets/plugin_packages_publisher_secret_key
       PLUGIN_STORE_URL: http://rustfs:9000
-    image: ghcr.io/unset-sh/staging/plugin-hello@sha256:c1276bb8431239b39f3dbaf6ecc734fd84e11a296eaf505aa2904929237f8155
+    image: ghcr.io/unset-sh/staging/plugin-hello@sha256:a1b9ca11861cf5705b0f94d21a692977de41a46c2c28de17898cff456b24aa2b
     logging:
       driver: local
       options:
@@ -1437,7 +1437,7 @@ services:
       PG_PORT: "5432"
       PG_SSLMODE: disable
       PG_USER: backend
-      PLUGIN_PACKAGES: 4ca1a3aeae07713246f544745d2d5b044c16199122657bc0f78a1b5ce847e147
+      PLUGIN_PACKAGES: 8f68c1e7ee1d6ccacc6852ed14e784cbbbf0c164429ff34e847fa4b89000a0c3
       PLUGIN_RUNNER_URL: http://plugin-runner:8080
       PLUGIN_STORE_ACCESS_KEY_FILE: /run/secrets/plugin_packages_reader_access_key
       PLUGIN_STORE_SECRET_KEY_FILE: /run/secrets/plugin_packages_reader_secret_key
