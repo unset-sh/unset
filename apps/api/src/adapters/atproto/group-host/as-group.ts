@@ -1,4 +1,4 @@
-// A member acting as their group in one of its spaces (group-host 0.13.0 group_tokens.rs `get_group_auth`): their PDS
+// A member acting as their group in one of its spaces: their PDS
 // signs service auth for org.atgrp.internal.getGroupAuth, and unset sends it with a DPoP proof from a key made for this
 // one token. The host answers a 15-minute token bound to that key, scoped to what the member's roles may write in the
 // space as the group, or to making the space when it is not there yet. Nothing is kept: each save asks again.

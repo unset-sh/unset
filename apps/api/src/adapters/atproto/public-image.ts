@@ -1,8 +1,7 @@
 // A library image's file for any reader, with no session: the DID's PDS from its document (the installed DID resolver
 // on this app's egress guard, as public-profile.ts), then com.atproto.repo.getRecord at the version the use names and
-// com.atproto.sync.getBlob for its file (https://atproto.com/specs/xrpc). Only a file the record names, in WebP, within
-// the lexicon's size, is answered (domains/image/image.ts isRecordFile), without its Exif or XMP: another app may have
-// written the file with them.
+// com.atproto.sync.getBlob for its file. Only a file the record names, in WebP, within the lexicon's size, is answered
+// (domains/image/image.ts isRecordFile), without its Exif or XMP: another app may have written the file with them.
 import { createDidResolver } from "@atproto-labs/did-resolver";
 import { DidError, extractPdsUrl } from "@atproto/did";
 import { blobCid, bytesMatchCid } from "@unset-sh/lexicons";

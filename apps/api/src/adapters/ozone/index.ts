@@ -1,9 +1,8 @@
-// The picture check through our Ozone (deploy/services/ozone), Alex's choice for now (2026-12-02). Ozone judges no
-// pixels: it holds what our moderators labelled. A picture is refused while its record or its owner's account carries
-// an active blocking label from our moderation service; a new picture shows until one is applied. The labels are read
-// with the public `com.atproto.label.queryLabels`, so the check holds no moderator credential. Checked against Ozone
-// 0.10.9: exact URIs only (a wildcard is refused), and a takedown writes `!takedown` or `!suspend` on its subject
-// (@atproto/ozone dist/mod-service/index.js TAKEDOWN_LABEL, SUSPEND_LABEL).
+// The picture check through our Ozone (deploy/services/ozone). Ozone judges no pixels: it holds what our moderators
+// labelled. A picture is refused while its record or its owner's account carries an active blocking label from our
+// moderation service; a new picture shows until one is applied. The labels are read with the public
+// `com.atproto.label.queryLabels`, so the check holds no moderator credential. Ozone takes exact URIs only (a wildcard
+// is refused), and a takedown writes `!takedown` or `!suspend` on its subject.
 import type { Fetch } from "../egress/index.ts";
 import type { PictureCheck } from "../../domains/image/upload.ts";
 

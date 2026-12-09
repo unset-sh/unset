@@ -1,7 +1,7 @@
 // `compile` in packages/db runs a Drizzle statement through Bun.sql's `unsafe`, so Drizzle's own driver decoding never
 // sees the rows: what comes back is what Bun.sql decodes. These tests pin that for the timestamp columns the schema
-// declares, against real Postgres as `backend` (drizzle-orm 1.0.0-rc.6 bun-sql/postgres/codecs.js: `timestamptz` as a
-// string is an unsupported codec there, which is why the schema declares `date`).
+// declares, against real Postgres as `backend` (`timestamptz` as a string is an unsupported codec there, which is why
+// the schema declares `date`).
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { compile, createDb, oauthSession, oauthState, type Pool } from "@unset-sh/db";
 import { eq } from "drizzle-orm";

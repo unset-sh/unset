@@ -1,6 +1,6 @@
-// unset as an OAuth client of the group host, which is also an authorization server (bluesky-social/group-host
-// 0.13.0): @atproto/oauth-client 0.9.8's OAuthServerAgent, with a fresh DPoP key each time, so founding and acting as a
-// group reuse its DPoP proofs, nonce cache and client assertion.
+// unset as an OAuth client of the group host, which is also an authorization server: the library's OAuthServerAgent,
+// with a fresh DPoP key each time, so founding and acting as a group reuse its DPoP proofs, nonce cache and client
+// assertion.
 import { type OAuthClient, OAuthServerAgent } from "@atproto/oauth-client";
 import type { Fetch } from "../../egress/index.ts";
 
