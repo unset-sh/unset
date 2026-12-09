@@ -416,6 +416,16 @@ describe("blocks and mutes", () => {
     expect(repo.size).toBe(0);
   });
 
+  test("reconcile names what it saw, the same while nothing moves and different once a request arrives", async () => {
+    const { graph } = world();
+    const first = await graph.reconcile(A);
+    expect(first.ok && typeof first.value === "string").toBe(true);
+    expect(await graph.reconcile(A)).toEqual(first);
+    await graph.ask(B, A, "friend");
+    const asked = await graph.reconcile(A);
+    expect(asked.ok && typeof asked.value === "string" && asked.value !== (first.ok ? first.value : "")).toBe(true);
+  });
+
   test("no one blocks or mutes themself", async () => {
     const { graph } = world();
     expect(await graph.block(A, A)).toEqual({ ok: false, failure: "self" });
