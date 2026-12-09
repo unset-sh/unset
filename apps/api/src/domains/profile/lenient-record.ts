@@ -1,5 +1,5 @@
-// Reading a stored record leniently (Alex, 2026-12-07: missing or invalid → default): a field that breaks the lexicon
-// is read as absent, so one bad field another app wrote hides that field rather than the whole record.
+// Reading a stored record leniently: a field that breaks the lexicon is read as absent, so one bad field another app
+// wrote hides that field rather than the whole record.
 import { fromJson } from "@unset-sh/lexicons";
 
 type Issue = { readonly path: readonly PropertyKey[] };
@@ -20,11 +20,9 @@ function firstIssue(reason: unknown): Issue | undefined {
 }
 
 /**
- * `stored` as `lexicon` reads it, with `$type` set, each field that breaks it dropped one at a time: the value an
- * issue names, or the object it names when a required key is missing there (so an array loses that item). `fallback`
- * gives the value to read instead of dropping a field whose absence would mean more than it may (a visibility, whose
- * absence means public). Undefined when the record itself cannot stand: a required top-level field is broken, or its
- * JSON is not the data model's.
+ * `stored` as `lexicon` reads it, with `$type` set and each failing field dropped one at a time (the value an issue
+ * names, or the object when a required key is missing). `fallback` gives a value to read instead of dropping a field
+ * whose absence means more (a visibility). Undefined when the record cannot stand.
  */
 export function readLeniently<T>(
   lexicon: Lexicon<T>,

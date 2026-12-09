@@ -1,10 +1,5 @@
-// The profile: what a member writes about themselves on their page, kept as their own sh.unset.actor.profile record.
-// The member edits its display name and description; the API adds their generated avatar (./generated-avatar.ts) and
-// never replaces a picture they set. The record's
-// shape and limits are the lexicon's, through the code @unset-sh/lexicons generates from it (packages/lex);
-// the generated validator counts graphemes and UTF-8 bytes as https://atproto.com/specs/lexicon "string" defines
-// maxGraphemes and maxLength. The lexicon makes the display name optional ("Absent means readers show the
-// handle"), so an emptied name removes the field rather than being refused.
+// What a member writes about themselves, kept as their own sh.unset.actor.profile record. Shape and limits come from
+// the generated lexicon (packages/lex); an emptied display name removes the field rather than being refused.
 import { sh } from "@unset-sh/lexicons";
 import { isReservedName } from "../identity/index.ts";
 import type { GeneratedAvatar, StoredBlob } from "./generated-avatar.ts";
@@ -24,9 +19,8 @@ export type FieldRefusal = { readonly field: ProfileField; readonly code: FieldC
 export type ProfileEdit = { readonly [F in ProfileField]?: string };
 
 /**
- * What each field may hold. A display name is one line with no bidirectional control or invisible character
- * (member-text.ts `isPlainName`); a description is printable text that may run over several lines, as the lexicon
- * keeps them.
+ * What each field may hold: a one-line display name with no bidirectional or invisible characters (member-text.ts
+ * `isPlainName`), and a printable multi-line description.
  */
 const PLAIN: Readonly<Record<ProfileField, (text: string) => boolean>> = {
   displayName: isPlainName,
@@ -50,8 +44,8 @@ export function parseField(
 }
 
 /**
- * An edit from untrusted input; the first field that fails is named, in the lexicon's order. Only an official
- * account may take a reserved display name.
+ * An edit from untrusted input; the first failing field is named, in the lexicon's order. Only an official account may
+ * take a reserved display name.
  */
 export function parseEdit(
   raw: { readonly [F in ProfileField]?: unknown },
@@ -87,9 +81,8 @@ export type ProfileRecord = { readonly $type: "sh.unset.actor.profile"; readonly
 >;
 
 /**
- * The record to write over `existing` (the stored value, or null for a first profile) with the edit's fields set, or
- * removed when empty. Every other field is kept as it was, createdAt too, and is not judged: only the edit's fields
- * are (Alex, 2026-12-07: on save, validate only edited fields). A first profile gets `now`.
+ * The record to write over `existing` with the edit's fields set, or removed when empty; other fields are kept and not
+ * judged. A first profile gets `now`.
  */
 export function withEdit(
   edit: ProfileEdit,
@@ -113,8 +106,8 @@ export function holdsGeneratedAvatar(stored: unknown): boolean {
 }
 
 /**
- * `record` with the generated avatar, and its dark circle as `avatar` when the record has no picture: one the member
- * set is never replaced. A record that already names a generated avatar (another save got there first) is unchanged.
+ * `record` with the generated avatar, and its dark circle as `avatar` when the record has no picture; a picture the
+ * member set is never replaced.
  */
 export function withGeneratedAvatar(record: ProfileRecord, avatar: GeneratedAvatar): ProfileRecord {
   if (record.generatedAvatar !== undefined) return record;
@@ -132,8 +125,8 @@ const blobLink = (value: unknown): string | undefined => {
 };
 
 /**
- * The CID of the picture the member chose as their avatar, or undefined when `avatar` is absent or is the generated
- * dark circle. Any type the lexicon's `avatar` accepts is named; readers re-encode a PNG or JPEG another app wrote.
+ * The CID of the picture the member chose as their avatar, or undefined when `avatar` is absent or the generated
+ * circle. Readers re-encode a PNG or JPEG another app wrote.
  */
 export function chosenAvatar(stored: unknown): string | undefined {
   const record = storedObject(stored);
@@ -150,8 +143,7 @@ export function chosenAvatar(stored: unknown): string | undefined {
 }
 
 /**
- * `record` with `picture` as its avatar, or, for null, the generated dark circle back (no avatar when there is none).
- * The generated avatar itself is kept, so the member can go back to it.
+ * `record` with `picture` as its avatar, or for null the generated circle back; the generated avatar itself is kept.
  */
 export function withAvatar(record: ProfileRecord, picture: StoredBlob | null): ProfileRecord {
   if (picture !== null) return { ...record, avatar: picture };

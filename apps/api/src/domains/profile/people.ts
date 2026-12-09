@@ -1,6 +1,5 @@
-// Finding people on Unset (GET /search/people): every member with an unset profile. The profile's name, avatar and
-// description are public on the network whatever the page's audience (Alex, 2026-12-02), so a result shows only
-// those, and the profile page still decides who sees the page.
+// Finding people on Unset (GET /search/people). A profile's name, avatar and description are public on the network
+// whatever the page's audience, so a result shows only those; the profile page still decides who sees the page.
 import { chosenAvatar, readField } from "./profile.ts";
 
 /** A row the index proposes: the account, its handle when the index has one, and its profile record. */

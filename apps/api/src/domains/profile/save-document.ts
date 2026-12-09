@@ -1,5 +1,5 @@
-// The next sh.unset.card record for a markdown document whose text or surface changed. Images already listed stay. A
-// picture destination that is not one of those links is refused, including a browser blob: URL and an http(s) address.
+// The next sh.unset.card record for a markdown document whose text or surface changed. A picture destination that is
+// not a listed image link, a browser blob: URL or an http(s) address included, is refused.
 import { fromJson, sh } from "@unset-sh/lexicons";
 import { parseDocument } from "../image/document.ts";
 import { withoutInvisible } from "./member-text.ts";

@@ -50,8 +50,8 @@ describe("resolveHandle", () => {
   });
 
   test("dns_conflict_fails", async () => {
-    // atproto.com/specs/handle, "DNS TXT Method": "If multiple valid records with different DIDs are present,
-    // resolution should fail", and it may be retried later; so the HTTPS method is not asked to decide.
+    // Two valid records with different DIDs make resolution fail (spec, "DNS TXT Method"), so the HTTPS method is not
+    // asked.
     const { net, calls } = network(records(`did=${A}`, `did=${B}`), body(B));
     expect(await resolveHandle(net, HANDLE)).toEqual({ status: "unavailable" });
     expect(calls.https).toEqual([]);

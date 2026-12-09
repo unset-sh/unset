@@ -1,7 +1,6 @@
-// Handle → DID, by the two methods of https://atproto.com/specs/handle ("Handle Resolution"), read from
-// github.com/bluesky-social/atproto-website at 7937e9c: a `_atproto` TXT record, preferred, then the HTTPS
-// well-known path. The result is not trusted on its own: verifyHandle checks that the DID claims the handle.
-// Fail closed: when either method could not tell, the answer is `unavailable`, never "no such handle".
+// Handle to DID by the two methods of atproto.com/specs/handle: a `_atproto` TXT record, preferred, then the HTTPS
+// well-known path. The result is not trusted alone (verifyHandle checks the DID claims it). When either method could
+// not tell the answer is `unavailable`, never "no such handle".
 import type { HttpOutcome, IdentityNetwork, TxtOutcome } from "./contract.ts";
 import { type Did, type Handle, parseDid } from "./syntax.ts";
 
@@ -15,14 +14,16 @@ type MethodResult =
 
 const TXT_PREFIX = "did=";
 const DNS_PREFIX = "_atproto.";
-/** DNS names stop at 253 characters; a longer `_atproto.` name can only use the HTTPS method (spec, "DNS TXT Method"). */
+/**
+ * DNS names stop at 253 characters; a longer `_atproto.` name can only use the HTTPS method (spec, "DNS TXT Method").
+ */
 const MAX_DNS_NAME = 253;
 const MAX_WELL_KNOWN_BYTES = 1024;
 const ASCII_SPACE = /^[\t\n\r ]+|[\t\n\r ]+$/g;
 
 /**
  * One distinct `did=` DID: found. None: none. Two different ones: conflict, and resolution fails without asking HTTPS
- * (spec, "DNS TXT Method": "resolution should fail"; it may be retried later).
+ * (spec, "DNS TXT Method").
  */
 function fromTxt(outcome: TxtOutcome): MethodResult {
   if (outcome.kind === "no_record") return { kind: "none" };
