@@ -15,6 +15,7 @@ import {
   draftsAfterMove,
   draftsAfterResize,
   draftsAfterSize,
+  emptyPictures,
   openedDrafts,
   shown,
 } from "./drafts.ts";
@@ -70,6 +71,9 @@ export class BoardState {
    * grid, so it is named by its kind.
    */
   unwritten = $derived([
+    ...this.placed.flatMap(({ item, index }) =>
+      emptyPictures(item) ? [`${nameAt(index)} has no pictures, so it isn't saved. Add a picture or delete it.`] : [],
+    ),
     ...this.placed.flatMap(({ item, index }) => {
       const problem = this.problemOf(item);
       return problem === undefined ? [] : [`${nameAt(index)} couldn't be saved: ${problem.reason}`];
