@@ -1,24 +1,37 @@
 // GET and POST /notifications: the inbox, dismissing entries, and marking the bell's list seen.
-// A visit marks the page's list seen in the layout load. These posts dismiss, or mark seen when the bell opens.
+// A visit marks the listed entries seen and hands the shell's bell the marked list. These posts dismiss, or mark seen
+// when the bell opens.
 import { fail, redirect } from "@sveltejs/kit";
 import { ERROR_CODES, messageOf } from "#lib/errors/index.ts";
+import { bellOf, notificationsOf } from "#lib/server/bell.ts";
 import { services } from "#lib/server/compose.ts";
 import { single } from "#lib/server/sign-in/sign-in.ts";
 import type { Actions, PageServerLoad } from "./$types";
-import { memberOf, shown } from "#lib/server/route.ts";
+import { memberOf, refusalCode, shown } from "#lib/server/route.ts";
 import { returnTo, sinceOf } from "./query.ts";
 
-export const load: PageServerLoad = async ({ parent, url, locals }) => {
+const PAGE_LIMIT = 50;
+
+export const load: PageServerLoad = async ({ url, locals, cookies }) => {
+  const member = memberOf(locals);
   const chosen = url.searchParams.get("n");
   // Follow and friend requests left in the member's inbox space, read now (flows 5 and 13); null when unreadable.
   // Any failure (a refusal, or no answer at all) shows the page without them and says so, never an error page.
-  // Started before the layout is awaited: it is the slow read, and it needs nothing from the layout.
   const asked = services()
-    .accounts.inbox(memberOf(locals).token, locals.deadline)
+    .accounts.inbox(member.token, locals.deadline)
     .catch(() => null);
-  const [data, requests] = await Promise.all([parent(), asked]);
+  const [list, requests] = await Promise.all([notificationsOf(member, locals.deadline, cookies, PAGE_LIMIT), asked]);
+  // The page keeps what was unseen before this visit marked it, for its Unread filter; the bell shows the marks.
+  let bell = list === null ? undefined : bellOf(list);
+  const newest = list?.entries[0];
+  if (list !== null && newest !== undefined) {
+    const marked = await services().accounts.markNotificationsSeen(member.token, locals.deadline, newest.id);
+    if (!marked.ok) refusalCode(marked, cookies);
+    else bell = bellOf({ ...list, entries: list.entries.map((entry) => ({ ...entry, seen: true })), count: 0 });
+  }
   return {
-    inbox: data.inbox,
+    inbox: list === null ? null : { entries: list.entries, more: list.more, error: null },
+    ...(bell === undefined ? {} : { bell }),
     requests: requests?.ok ? requests.inbox.requests : null,
     chosen: chosen !== null && /^[0-9a-f-]{36}$/.test(chosen) ? chosen : null,
     // Compared against the listed requests' `<kind>:<did>`, never used as anything else.

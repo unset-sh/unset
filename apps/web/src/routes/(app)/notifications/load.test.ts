@@ -1,22 +1,68 @@
-// The inbox read starts before the layout answers: the layout is the shorter read and the inbox must not wait behind it.
-import { expect, test, vi } from "vitest";
+// The page reads its own list beside the requests, marks it seen and hands the shell the marked bell.
+import { beforeEach, expect, test, vi } from "vitest";
 import { load } from "./+page.server.ts";
 
-const { inbox } = vi.hoisted(() => ({ inbox: vi.fn() }));
+const { inbox, notifications, markNotificationsSeen } = vi.hoisted(() => ({
+  inbox: vi.fn(),
+  notifications: vi.fn(),
+  markNotificationsSeen: vi.fn(),
+}));
 vi.mock("#lib/server/runtime.ts", () => ({ config: {} }));
-vi.mock("#lib/server/compose.ts", () => ({ services: () => ({ accounts: { inbox } }) }));
+vi.mock("#lib/server/compose.ts", () => ({
+  services: () => ({ accounts: { inbox, notifications, markNotificationsSeen } }),
+}));
 
-test("the inbox is asked for before the layout data has arrived", async () => {
-  inbox.mockResolvedValue({ ok: true, inbox: { requests: [] } });
-  let layout: (data: unknown) => void = () => undefined;
-  const parent = () => new Promise((resolve) => (layout = resolve));
-  const event = {
-    parent,
+const ENTRY = {
+  id: "0b0b0b0b-0000-4000-8000-000000000001",
+  reason: "follow_accepted",
+  text: null,
+  plugin: null,
+  place: null,
+  topic: "bea.example.com",
+  sentAt: "2026-12-09T10:00:00.000Z",
+  seen: false,
+};
+
+type Loaded = Exclude<Awaited<ReturnType<typeof load>>, void>;
+const loaded = async (): Promise<Loaded> => (await load(event())) as Loaded;
+
+const event = () =>
+  ({
     url: new URL("https://unset.test/notifications"),
-    locals: { member: { token: "t" }, deadline: AbortSignal.timeout(5000) },
-  } as unknown as Parameters<typeof load>[0];
-  const loading = load(event);
-  expect(inbox).toHaveBeenCalledOnce();
-  layout({ inbox: [] });
-  expect(await loading).toMatchObject({ inbox: [], requests: [] });
+    locals: { member: { token: "t", did: "did:plc:alice" }, deadline: AbortSignal.timeout(5000) },
+    cookies: { delete: vi.fn(), set: vi.fn(), get: vi.fn() },
+  }) as unknown as Parameters<typeof load>[0];
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  inbox.mockResolvedValue({ ok: true, inbox: { requests: [] } });
+});
+
+test("a visit lists the entries as they were and hands the shell a bell marked seen", async () => {
+  notifications.mockResolvedValue({ ok: true, list: { entries: [ENTRY], count: 1, more: false } });
+  markNotificationsSeen.mockResolvedValue({ ok: true });
+  const data = await loaded();
+  expect(notifications).toHaveBeenCalledWith("t", expect.anything(), 50);
+  expect(markNotificationsSeen).toHaveBeenCalledWith("t", expect.anything(), ENTRY.id);
+  expect(data).toMatchObject({ inbox: { entries: [{ id: ENTRY.id, seen: false }] }, requests: [] });
+  expect(data.bell).toMatchObject({ state: "ready", count: 0, entries: [{ id: ENTRY.id, seen: true }] });
+});
+
+test("a mark that fails keeps the bell's count", async () => {
+  notifications.mockResolvedValue({ ok: true, list: { entries: [ENTRY], count: 1, more: false } });
+  markNotificationsSeen.mockResolvedValue({ ok: false, code: "service.unavailable", sessionEnded: false });
+  expect((await loaded()).bell).toMatchObject({ state: "ready", count: 1 });
+});
+
+test("an inbox that cannot answer shows the page without a list and leaves the shell's bell alone", async () => {
+  notifications.mockResolvedValue({ ok: false, code: "service.unavailable", sessionEnded: false });
+  const data = await loaded();
+  expect(data.inbox).toBeNull();
+  expect(data).not.toHaveProperty("bell");
+  expect(markNotificationsSeen).not.toHaveBeenCalled();
+});
+
+test("a session that ended sends the member to sign in", async () => {
+  notifications.mockResolvedValue({ ok: false, code: "login.session_ended", sessionEnded: true });
+  await expect(load(event())).rejects.toMatchObject({ status: 303 });
 });
