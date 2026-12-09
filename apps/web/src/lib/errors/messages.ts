@@ -141,6 +141,9 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
     "The plugin's permissions are off, but what it stored for you couldn't be deleted yet, so it is still listed. Remove it again to finish.",
   "plugins.sign_in_again":
     "To add a plugin or give it more permissions, sign out and sign in again, then come back within ten minutes.",
+  "plugins.setting_invalid": "One of the options is not a value this plugin takes. Check them and save again.",
+  "plugins.settings_full": "This plugin has stored as much as it may for you, so your options could not be saved.",
+  "plugins.settings_unavailable": "This plugin's options can't be read or saved right now. Try again.",
   "account.confirm_mismatch": "That does not match. Type it exactly as shown to delete your account.",
   "account.sign_in_again": "To delete your account, sign out and sign in again, then come back within ten minutes.",
   "account.forbidden": "Your account is not allowed to delete itself.",

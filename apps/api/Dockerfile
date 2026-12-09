@@ -81,7 +81,7 @@ COPY packages/lex/src /app/packages/lex/src
 # The metadata check a picture reused from the library passes (@unset-sh/picture-metadata).
 COPY packages/picture-metadata/src /app/packages/picture-metadata/src
 # The plugin operation registry and manifest rules the API checks plugins against (@unset-sh/plugin-contract).
-COPY packages/plugin-contract/index.ts packages/plugin-contract/manifest.ts packages/plugin-contract/operations.ts /app/packages/plugin-contract/
+COPY packages/plugin-contract/index.ts packages/plugin-contract/manifest.ts packages/plugin-contract/operations.ts packages/plugin-contract/settings.ts /app/packages/plugin-contract/
 # The generated avatar the profile's first save draws (src/adapters/avatar): @unset-sh/avatar's sources, and
 # @unset-sh/rendering's build with the brand files it reads at run time (its colours, fonts and marks). The install
 # above holds rendering's own dependencies, the Takumi renderer's native binary for this platform among them.

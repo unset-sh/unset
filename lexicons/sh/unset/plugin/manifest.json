@@ -1,7 +1,7 @@
 {
   "lexicon": 1,
   "id": "sh.unset.plugin.manifest",
-  "description": "A plugin package's manifest.json: what the plugin is, who made it, which Unset Core versions it runs on, the Core operations it may ask its member to grant, and its two files. Not stored in any repository; Core reads it from the package.",
+  "description": "A plugin package's manifest.json: what the plugin is, who made it, which Unset Core versions it runs on, the Core operations it may ask its member to grant, its two files and the options Core shows its member. Not stored in any repository; Core reads it from the package.",
   "defs": {
     "main": {
       "type": "object",
@@ -42,7 +42,10 @@
         "operations": {
           "type": "array",
           "maxLength": 16,
-          "items": { "type": "string", "format": "nsid" },
+          "items": {
+            "type": "string",
+            "format": "nsid"
+          },
           "description": "The Core operations, by lexicon NSID, the plugin may ask its member to grant. Any other is refused unasked."
         },
         "backend": {
@@ -54,6 +57,59 @@
           "type": "string",
           "maxLength": 128,
           "description": "The plugin's page, an HTML file relative to the package root."
+        },
+        "settings": {
+          "type": "array",
+          "maxLength": 16,
+          "items": {
+            "type": "ref",
+            "ref": "#setting"
+          },
+          "description": "Options the member sets for the plugin, in a form Core draws on the plugin's page. The plugin reads them with sh.unset.plugin.settings.read."
+        }
+      }
+    },
+    "setting": {
+      "type": "object",
+      "required": ["key", "label", "kind"],
+      "properties": {
+        "key": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "The option's name in the values the plugin reads: a lowercase letter, then up to 39 of a-z, A-Z and 0-9."
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 600,
+          "maxGraphemes": 60,
+          "description": "What the member sees beside it. Plain text, one line."
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 2000,
+          "maxGraphemes": 200,
+          "description": "A sentence under it, if it needs one. Plain text, one line."
+        },
+        "kind": {
+          "type": "string",
+          "knownValues": ["toggle", "text", "choice"],
+          "description": "toggle: on or off, off until set. text: one line, empty until set. choice: one of `choices`, the first until set."
+        },
+        "choices": {
+          "type": "array",
+          "maxLength": 12,
+          "items": {
+            "type": "string",
+            "maxLength": 400,
+            "maxGraphemes": 40
+          },
+          "description": "For a choice only: 2 to 12 distinct options, each what the member sees and the value the plugin reads."
+        },
+        "maxLength": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500,
+          "description": "For text only: the most characters it takes. 200 when left out."
         }
       }
     }

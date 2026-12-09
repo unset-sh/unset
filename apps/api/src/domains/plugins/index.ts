@@ -8,6 +8,10 @@ import {
   type Manifest,
   type OperationName,
   parseInput,
+  parseSettingValues,
+  type Setting,
+  type SettingValues,
+  settingValues,
 } from "@unset-sh/plugin-contract";
 import type { OperationResult, RunOutcome } from "@unset-sh/plugin-sdk";
 import type { Authorizer, Decision } from "../authz/index.ts";
@@ -218,6 +222,12 @@ export type PluginData = {
   write(member: Did, plugin: string, values: Readonly<Record<string, object>>): Promise<void>;
 };
 
+/**
+ * Where Core keeps the member's options for a plugin, among the plugin's own values. The storage operations' keys
+ * cannot name it, so only Core writes it and the plugin reads it through sh.unset.plugin.settings.read.
+ */
+const SETTINGS_KEY = "$settings";
+
 /** One plugin's values for one member together, as JSON: past it a write answers `too_large`. */
 export const MAX_DATA_BYTES = LIMITS.storedBytes;
 
@@ -332,6 +342,18 @@ export const broker =
           ok: true,
           value: value === undefined ? { key: params.key } : { key: params.key, value },
         };
+      }
+      case "sh.unset.plugin.settings.read": {
+        if (parseInput(operation, input) === null) return { ok: false, error: "invalid" };
+        const decision = await granted;
+        if (decision !== "allow") return refusal(decision);
+        if (data === undefined) return { ok: false, error: "unavailable" };
+        const stored = await data.read(member, manifest.name, SETTINGS_KEY).then(
+          (value) => ({ value }),
+          () => null,
+        );
+        if (stored === null) return { ok: false, error: "unavailable" };
+        return { ok: true, value: { values: settingValues(manifest.settings ?? [], stored.value) } };
       }
       case "sh.unset.plugin.storage.write": {
         const body = parseInput(operation, input);
@@ -494,6 +516,42 @@ export function createPlugins(ports: PluginPorts) {
       const found = await installed(did, name);
       const html = found === undefined ? null : await ports.packages.file(found.ui);
       return found === undefined || html === null ? null : { html, hash: found.ui };
+    },
+
+    /**
+     * The options the member set for an enabled plugin, each with its value; null when it is not installed and enabled,
+     * `unavailable` when the values cannot be read. A plugin with no settings answers an empty list.
+     */
+    async settings(
+      did: Did,
+      name: string,
+    ): Promise<{ readonly settings: readonly Setting[]; readonly values: SettingValues } | null | "unavailable"> {
+      const found = await installed(did, name);
+      if (found === undefined) return null;
+      const { settings } = found.manifest;
+      if (settings.length === 0) return { settings, values: {} };
+      if (data === undefined) return "unavailable";
+      const stored = await data.read(did, name, SETTINGS_KEY).then(
+        (value) => ({ value }),
+        () => null,
+      );
+      return stored === null ? "unavailable" : { settings, values: settingValues(settings, stored.value) };
+    },
+
+    /** Saves the options the member sent for an enabled plugin, each checked against its setting. */
+    async saveSettings(
+      did: Did,
+      name: string,
+      sent: unknown,
+    ): Promise<"saved" | "not_found" | { readonly refused: string } | "too_large" | "unavailable"> {
+      const found = await installed(did, name);
+      if (found === undefined || found.manifest.settings.length === 0) return "not_found";
+      const parsed = parseSettingValues(found.manifest.settings, sent);
+      if (!parsed.ok) return { refused: parsed.refused };
+      if (data === undefined) return "unavailable";
+      const written = await data.write(did, name, SETTINGS_KEY, parsed.values).catch(() => null);
+      if (written === null) return "unavailable";
+      return written === "too_large" ? "too_large" : "saved";
     },
 
     /** One call a running plugin makes to Core, presented with its run's token (server/plugin-calls.ts). */

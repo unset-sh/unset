@@ -40,6 +40,10 @@ type Main = {
      * The plugin's page, an HTML file relative to the package root.
      */
     ui: string;
+    /**
+     * Options the member sets for the plugin, in a form Core draws on the plugin's page. The plugin reads them with sh.unset.plugin.settings.read.
+     */
+    settings?: Setting[];
 };
 export type { Main };
 declare const main: l.TypedObjectSchema<"sh.unset.plugin.manifest", l.Validator<Main, Main>>;
@@ -60,6 +64,7 @@ export declare const $build: {
         operations: l.NsidString[];
         backend: string;
         ui: string;
+        settings?: Setting[] | undefined;
     };
     (input: Omit<Main, "$type">): {
         $type: "sh.unset.plugin.manifest";
@@ -72,6 +77,7 @@ export declare const $build: {
         operations: l.NsidString[];
         backend: string;
         ui: string;
+        settings?: Setting[] | undefined;
     };
 };
 export declare const $assert: (input: unknown, options?: l.ValidateOptions) => asserts input is {
@@ -89,6 +95,7 @@ export declare const $assert: (input: unknown, options?: l.ValidateOptions) => a
     operations: l.NsidString[];
     backend: string;
     ui: string;
+    settings?: Setting[] | undefined;
 };
 export declare const $check: (input: unknown, options?: l.ValidateOptions) => void;
 export declare const $cast: <I>(input: I, options?: l.ValidateOptions) => I & {
@@ -106,6 +113,7 @@ export declare const $cast: <I>(input: I, options?: l.ValidateOptions) => I & {
     operations: l.NsidString[];
     backend: string;
     ui: string;
+    settings?: Setting[] | undefined;
 };
 export declare const $ifMatches: <I>(input: I, options?: l.ValidateOptions) => (I & {
     $type?: "sh.unset.plugin.manifest"
@@ -122,6 +130,7 @@ export declare const $ifMatches: <I>(input: I, options?: l.ValidateOptions) => (
     operations: l.NsidString[];
     backend: string;
     ui: string;
+    settings?: Setting[] | undefined;
 }) | undefined;
 export declare const $matches: <I>(input: I, options?: l.ValidateOptions) => input is I & {
     $type?: "sh.unset.plugin.manifest"
@@ -138,6 +147,7 @@ export declare const $matches: <I>(input: I, options?: l.ValidateOptions) => inp
     operations: l.NsidString[];
     backend: string;
     ui: string;
+    settings?: Setting[] | undefined;
 };
 export declare const $parse: (input: unknown, options?: l.ParseOptions) => {
     $type?: "sh.unset.plugin.manifest"
@@ -154,6 +164,7 @@ export declare const $parse: (input: unknown, options?: l.ParseOptions) => {
     operations: l.NsidString[];
     backend: string;
     ui: string;
+    settings?: Setting[] | undefined;
 };
 export declare const $safeParse: (input: unknown, options?: l.ParseOptions) => l.ValidationResult<{
     $type?: "sh.unset.plugin.manifest"
@@ -170,6 +181,7 @@ export declare const $safeParse: (input: unknown, options?: l.ParseOptions) => l
     operations: l.NsidString[];
     backend: string;
     ui: string;
+    settings?: Setting[] | undefined;
 }>;
 export declare const $validate: <I>(input: I, options?: l.ValidateOptions) => I & {
     $type?: "sh.unset.plugin.manifest"
@@ -186,6 +198,7 @@ export declare const $validate: <I>(input: I, options?: l.ValidateOptions) => I 
     operations: l.NsidString[];
     backend: string;
     ui: string;
+    settings?: Setting[] | undefined;
 };
 export declare const $safeValidate: <I>(input: I, options?: l.ValidateOptions) => l.ValidationResult<I & {
     $type?: "sh.unset.plugin.manifest"
@@ -202,4 +215,35 @@ export declare const $safeValidate: <I>(input: I, options?: l.ValidateOptions) =
     operations: l.NsidString[];
     backend: string;
     ui: string;
+    settings?: Setting[] | undefined;
 }>;
+type Setting = {
+    $type?: 'sh.unset.plugin.manifest#setting';
+    /**
+     * The option's name in the values the plugin reads: a lowercase letter, then up to 39 of a-z, A-Z and 0-9.
+     */
+    key: string;
+    /**
+     * What the member sees beside it. Plain text, one line.
+     */
+    label: string;
+    /**
+     * A sentence under it, if it needs one. Plain text, one line.
+     */
+    description?: string;
+    /**
+     * toggle: on or off, off until set. text: one line, empty until set. choice: one of `choices`, the first until set.
+     */
+    kind: 'toggle' | 'text' | 'choice' | l.UnknownString;
+    /**
+     * For a choice only: 2 to 12 distinct options, each what the member sees and the value the plugin reads.
+     */
+    choices?: string[];
+    /**
+     * For text only: the most characters it takes. 200 when left out.
+     */
+    maxLength?: number;
+};
+export type { Setting };
+declare const setting: l.TypedObjectSchema<"sh.unset.plugin.manifest#setting", l.Validator<Setting, Setting>>;
+export { setting };

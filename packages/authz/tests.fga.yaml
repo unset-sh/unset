@@ -132,6 +132,7 @@ tests:
               can_profile_read: false,
               can_storage_read: true,
               can_storage_write: false,
+              can_settings_read: false,
               can_notify: true,
               can_run_hourly: false,
               can_run_daily: false,

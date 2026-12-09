@@ -19,6 +19,7 @@ export const PLUGIN_OPERATIONS = [
   "profile_read",
   "storage_read",
   "storage_write",
+  "settings_read",
   "notify",
   "run_hourly",
   "run_daily",
