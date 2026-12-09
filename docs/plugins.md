@@ -156,8 +156,8 @@ Every `invoke` is a full backend run (see limits). The page has no shared stylin
 ## Known limits
 
 - **No outside authors yet.** `@unset-sh/plugin-sdk` and `plugin-contract` are private packages, so a plugin has to live
-  in this monorepo (`bun install` needs `$GITHUB_PACKAGES_TOKEN` for the `@unset-sh` scope). The contract is MIT; the SDK's
-  `package.json` says AGPL-3.0-only while `packages/plugin-contract/AGENTS.md` calls it MIT. That is unsettled.
+  in this monorepo (`bun install` needs `$GITHUB_PACKAGES_TOKEN` for the `@unset-sh` scope). The contract and the SDK are
+  both MIT.
 - **Errors reach only the dev runner.** On a real instance any throw, bad module, `node:` import or non-JSON result is
   `{ ok: false, error: "failed" }`, and `console.log` goes nowhere; run it through `dev.ts` to see why. A function
   returning `undefined` gives `{ ok: true, value: null }`. A package refusal on an instance is a server log line the
