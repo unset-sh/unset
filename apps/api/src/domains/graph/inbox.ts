@@ -236,8 +236,12 @@ export function createInbox(
     return fetched.ok ? settleInbox(me, fetched.value) : fetched;
   }
 
-  /** Retry portable deliveries and consume inbox updates; used by the standalone worker too. */
-  async function reconcile(me: Did): Promise<Outcome> {
+  /**
+   * Retry portable deliveries and consume inbox updates; used by the standalone worker too. Its value says what the
+   * visit saw when nothing moved: unanswered requests, notices and requests still waiting on the other side. Null when
+   * a delivery went out, so the next visit should come soon.
+   */
+  async function reconcile(me: Did): Promise<Outcome<string | null>> {
     const deliveries = await own.list(me, DELIVERY);
     if (!deliveries.ok) return fail(deliveries.failure);
     let pending = false;
@@ -251,18 +255,26 @@ export function createInbox(
     }
     const friends = await own.list(me, FRIEND);
     if (!friends.ok) return fail(friends.failure);
+    const waiting: string[] = [];
     for (const record of friends.value) {
       if (field(record.value, "state") !== "pending") continue;
       const id = idOf(record.value);
       const at = field(record.value, "createdAt");
       if (id !== undefined && typeof at === "string") {
+        waiting.push(`${record.rkey}:${id}`);
         const sent = await sendRequest(me, record.rkey as Did, id, at);
         if (!sent.ok && grantGone(sent.failure)) return sent;
         if (!sent.ok) pending = true;
       }
     }
     const settled = await inbox(me);
-    return !settled.ok ? settled : pending ? fail("pds_unreachable") : OK;
+    if (!settled.ok) return settled;
+    if (pending) return fail("pds_unreachable");
+    if (deliveries.value.length > 0) return { ok: true, value: null };
+    const seen = [...settled.value.requests, ...settled.value.notices].map(
+      (item) => `${item.did}:${item.kind}:${item.createdAt}`,
+    );
+    return { ok: true, value: JSON.stringify([waiting, seen]) };
   }
 
   /**

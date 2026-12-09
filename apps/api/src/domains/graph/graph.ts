@@ -114,7 +114,7 @@ export function createGraph(ports: GraphPorts) {
     reconcile: locked(async (me: Did) => {
       const result = await graph.reconcile(me);
       const published = await publish(me, true);
-      return result.ok ? published : result;
+      return result.ok && !published.ok ? published : result;
     }),
     /** After the member changes publicFollows or publicFriends: publishes, or clears, both lists. */
     publish: locked((me: Did) => publish(me, true)),
