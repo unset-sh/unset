@@ -104,7 +104,8 @@ const uploadFields = {
   VALKEY_TIMEOUT_MS: int({ min: 10, max: 5_000, default: 1_000 }),
   /**
    * The Valkey that keeps what a restart must not lose, the plugin event stream and run tokens, apart from the cache
-   * at VALKEY_URL (deploy/services/valkey). Same password and CA, and the same scheme. Unset: both live at VALKEY_URL.
+   * at VALKEY_URL (deploy/services/valkey). Same CA and scheme; its own password (VALKEY_QUEUE_PASSWORD) and, where
+   * it has ACL users, the user in the URL. Unset: both live at VALKEY_URL.
    */
   VALKEY_QUEUE_URL: withRule(
     optionalUrl({ protocols: ["redis:", "rediss:"] }),
@@ -112,6 +113,11 @@ const uploadFields = {
       config.VALKEY_QUEUE_URL === undefined ||
       (typeof config.VALKEY_URL === "string" &&
         new URL(config.VALKEY_URL).protocol === new URL(String(config.VALKEY_QUEUE_URL)).protocol),
+  ),
+  VALKEY_QUEUE_PASSWORD: withRule(optionalSecretFile({ minBytes: 32 }), (config) =>
+    config.VALKEY_QUEUE_URL === undefined
+      ? config.VALKEY_QUEUE_PASSWORD === undefined
+      : config.UNSET_ENV === "dev" || config.UNSET_ENV === "test" || config.VALKEY_QUEUE_PASSWORD !== undefined,
   ),
 };
 
@@ -345,7 +351,7 @@ export const pluginWorkerConfig = defineEntrypointConfig("plugin-worker", {
   ...poolFields,
   ...openFgaFields,
   INTERNAL_HOSTS: withRule(list(str({ pattern: HOSTNAME }), { default: [] }), internalHostsHold),
-  /** The queue Valkey (VALKEY_QUEUE_URL in the API's configuration), with its password and CA. */
+  /** The queue Valkey (VALKEY_QUEUE_URL in the API's configuration) as the worker's own ACL user, its password and CA. */
   VALKEY_URL: url({ protocols: ["redis:", "rediss:"] }),
   VALKEY_PASSWORD: withRule(
     optionalSecretFile({ minBytes: 32 }),
