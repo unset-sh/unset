@@ -13,7 +13,7 @@
   import SafetyMenu from "#lib/components/profile/safety-menu.svelte";
   import ShareButton from "#lib/components/profile/share-button.svelte";
   import BookmarkButton from "#lib/components/bookmarks/bookmark-button.svelte";
-  import { pageSubject } from "#lib/bookmarks/subject.ts";
+  import { cardSubject, pageSubject } from "#lib/bookmarks/subject.ts";
   import IconButton from "#lib/components/icon-button.svelte";
   import { Badge } from "@unset-sh/ui/components/ui/badge/index.js";
   import { messageHref } from "#lib/shell/dock.ts";
@@ -37,7 +37,6 @@
   // The relationship read can trail a follow or friend request by a while, so the answer to the one just made wins.
   const relation = (kind: "follow" | "friend", read: "none" | "pending" | "accepted") =>
     form && "state" in form && form.kind === kind ? form.state : read;
-  const bookmark = $derived(form && "bookmarked" in form ? form.bookmarked : data.bookmark);
   // A member the viewer blocked is hidden from them: their page shows no cards until they unblock.
   const placed = $derived(arrange(blocked ? [] : data.cards, (card) => card.layout ?? null, rulesOf));
   // On any profile but their own, private ones too; the API decides who may be messaged.
@@ -74,8 +73,8 @@
           reportError={form && "error" in form && form.kind === "report" ? form.error : undefined}
         />
       {/if}
-      {#if bookmark !== null && !blocked}
-        <BookmarkButton subject={pageSubject(data.profile.did)} saved={bookmark} name={data.name} />
+      {#if data.bookmark !== null && !blocked}
+        <BookmarkButton subject={pageSubject(data.profile.did)} saved={data.bookmark} name={data.name} />
       {/if}
       <ShareButton url={page.url.href} name={data.name} />
     {/snippet}
@@ -131,6 +130,16 @@
         size={place}
         owner={data.profile.did}
       />
+      {#if item.rkey !== undefined}<span id="card-{item.rkey}" class="absolute -top-20" aria-hidden="true"></span>{/if}
+      {#if item.rkey !== undefined && data.cardBookmarks !== null}
+        {@const subject = cardSubject(data.profile.did, item.rkey)}
+        <BookmarkButton
+          {subject}
+          saved={data.cardBookmarks[item.rkey] ?? ""}
+          name="{cardName(item.kind)} {position + 1} of {count}"
+          class="bg-background/80 absolute end-2 top-2 rounded-md"
+        />
+      {/if}
     {/snippet}
   </CardBoard>
 </div>

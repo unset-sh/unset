@@ -495,10 +495,13 @@ export type Accounts = {
     token: string,
     deadline: AbortSignal,
   ): Promise<{ ok: true; blocked: readonly Person[]; muted: readonly Person[] } | Refusal>;
-  /** The member's bookmarks, newest first, from `cursor` on; with `subject`, only the bookmark of that page or card. */
+  /**
+   * The member's bookmarks, newest first, from `cursor` on; with `subject`, only the bookmark of that page or card; with
+   * `owner`, every card saved from that DID's page.
+   */
   bookmarks(
     token: string,
-    query: { readonly subject?: string; readonly cursor?: string },
+    query: { readonly subject?: string; readonly cursor?: string; readonly owner?: string },
     deadline: AbortSignal,
   ): Promise<{ ok: true; bookmarks: readonly Bookmark[]; cursor?: string } | Refusal>;
   /** Bookmarks a page or card (its at:// address); saving it again keeps the first. */
