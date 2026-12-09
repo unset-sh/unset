@@ -305,6 +305,7 @@ const {
 const auth = createAuth({
   database: authDatabase,
   secret: config.BETTER_AUTH_SECRET,
+  secrets: config.BETTER_AUTH_SECRETS,
   webOrigin: config.WEB_ORIGIN,
   grant,
   facts,

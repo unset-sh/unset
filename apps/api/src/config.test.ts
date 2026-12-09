@@ -190,6 +190,20 @@ describe("the queue Valkey", () => {
   });
 });
 
+describe("Better Auth's secret", () => {
+  const holds = (config: Record<string, unknown>) =>
+    backendConfig.rules.every(
+      (rule) => !["BETTER_AUTH_SECRET", "BETTER_AUTH_SECRETS"].includes(rule.key) || rule.holds(config as never),
+    );
+
+  test("is the single secret, the versioned list, or both, never neither", () => {
+    expect(holds({ BETTER_AUTH_SECRET: "single" })).toBe(true);
+    expect(holds({ BETTER_AUTH_SECRETS: "versioned" })).toBe(true);
+    expect(holds({ BETTER_AUTH_SECRET: "single", BETTER_AUTH_SECRETS: "versioned" })).toBe(true);
+    expect(holds({})).toBe(false);
+  });
+});
+
 describe("the plugin worker", () => {
   test("holds no secret it shares with the API: no database role, OpenFGA, package store or API key", () => {
     const keys = Object.keys(pluginWorkerConfig.fields);

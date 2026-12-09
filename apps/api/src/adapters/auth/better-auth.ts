@@ -25,6 +25,7 @@ import type { Grant } from "../atproto/oauth/grant.ts";
 import { atproto, PROVIDER_ID } from "./atproto-plugin.ts";
 import type { AuthDatabase } from "./database.ts";
 import * as schema from "./schema.ts";
+import type { AuthSecrets } from "./secrets.ts";
 
 /** A session ends after this long without use: seven days. */
 export const SESSION_EXPIRES_IN_S = 7 * 24 * 60 * 60;
@@ -86,8 +87,16 @@ export const telemetryVariablesSet = (env: Record<string, string | undefined>): 
 
 export type AuthOptions = {
   readonly database: AuthDatabase;
-  /** Signs the session token the bearer plugin accepts; the operator places it (BETTER_AUTH_SECRET_FILE). */
-  readonly secret: Secret;
+  /**
+   * The single secret from before versioned secrets (BETTER_AUTH_SECRET_FILE). Alone, it signs the session token the
+   * bearer plugin accepts and encrypts; beside `secrets`, it only opens data encrypted before them.
+   */
+  readonly secret?: Secret | undefined;
+  /**
+   * Better Auth's versioned secrets (BETTER_AUTH_SECRETS_FILE), the current first: the current signs session tokens
+   * and encrypts, every listed version still decrypts. A new current version ends every session signed before it.
+   */
+  readonly secrets?: AuthSecrets | undefined;
   /** Web's origin, the one trusted origin: a request that carries a cookie must come from it. */
   readonly webOrigin: string;
   readonly grant: Grant;
@@ -134,6 +143,7 @@ export const AGENT_CONNECT_PAGE = "/connect";
 
 export function createAuth(options: AuthOptions) {
   const { log } = options;
+  if (options.secret === undefined && options.secrets === undefined) throw new Error("Better Auth has no secret");
   const { db } = options.database;
   /** The member behind a Better Auth user: their DID from the atproto account, and every session id they have. */
   async function memberOf(userId: string): Promise<ErasedMember> {
@@ -153,7 +163,8 @@ export function createAuth(options: AuthOptions) {
   return betterAuth({
     appName: "Unset",
     baseURL: options.webOrigin,
-    secret: options.secret.reveal(),
+    secret: options.secret?.reveal(),
+    secrets: options.secrets?.reveal(),
     database: drizzleAdapter(options.database.db, { provider: "pg", schema, schemaName: "auth", camelCase: true }),
     trustedOrigins: [options.webOrigin],
     emailAndPassword: { enabled: false },
