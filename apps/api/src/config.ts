@@ -1,6 +1,7 @@
 // The backend process's configuration: the keys every entrypoint has (UNSET_ENV, UNSET_SERVICE, UNSET_COMMIT,
 // LISTEN_PORT) and those of each dependency it builds. A missing or invalid key refuses boot (exit 78). Secrets come
 // only from `<KEY>_FILE` files, which the operator places.
+import { authSecretsFile } from "./adapters/auth/secrets.ts";
 import { ed25519KeyFile, requiredEd25519KeyFile } from "./adapters/chat-server/index.ts";
 import { LOCAL_PLC_ORIGIN } from "./adapters/egress/index.ts";
 import { openFgaFields } from "./adapters/openfga/index.ts";
@@ -147,6 +148,8 @@ const chatHolds = (config: Readonly<Record<string, unknown>>): boolean => {
   return set.every((value) => value === undefined) || set.every((value) => value !== undefined);
 };
 /** The chat media bucket's address and the API's delete-only key to it: all three with chat, since Synapse always keeps files there, or none without. */
+const authSecretHolds = (config: Readonly<Record<string, unknown>>): boolean =>
+  config.BETTER_AUTH_SECRET !== undefined || config.BETTER_AUTH_SECRETS !== undefined;
 const chatMediaHolds = (config: Readonly<Record<string, unknown>>): boolean => {
   const set = [config.CHAT_MEDIA_URL, config.CHAT_MEDIA_ACCESS_KEY, config.CHAT_MEDIA_SECRET_KEY];
   return set.every((value) => (value === undefined) === (config.CHAT_SERVER_URL === undefined));
@@ -223,8 +226,13 @@ export const backendConfig = defineEntrypointConfig("backend", {
   LOCK_POOL_MAX: int({ min: 1, max: 20, default: 4 }),
   ...sealFields,
   ...openFgaFields,
-  /** Signs the session token the bearer plugin accepts (Better Auth `secret`). */
-  BETTER_AUTH_SECRET: secretFile({ minBytes: 32 }),
+  /**
+   * Better Auth's versioned secrets, current first (adapters/auth/secrets.ts): the current signs session tokens and
+   * encrypts, the rest still decrypt. A new current version signs every member out.
+   */
+  BETTER_AUTH_SECRETS: withRule(authSecretsFile(), authSecretHolds),
+  /** The single secret from before BETTER_AUTH_SECRETS; beside it, only opens data encrypted before versioning. */
+  BETTER_AUTH_SECRET: withRule(optionalSecretFile({ minBytes: 32 }), authSecretHolds),
   WEB_ORIGIN: withRule(origin({ protocols: ["http:", "https:"] }), oauthHolds),
   /** Private ES256 JWKS, placed by the operator; only API reads it. The adapter validates every key before serving. */
   ATPROTO_OAUTH_KEYSET: withRule(optionalSecretFile({ minBytes: 64 }), oauthHolds),

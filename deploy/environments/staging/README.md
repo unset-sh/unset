@@ -229,6 +229,15 @@ for assertions; a future `nbf` can stage this transition. Verify discovery and a
 anything. There is no assumed fixed safe overlap period, and deleting or expiring an old key can invalidate
 existing upstream sessions. Startup refuses malformed keys, duplicate IDs and a keyset with no active signer.
 
+Better Auth's secret (API only) can be versioned: `BETTER_AUTH_SECRETS_FILE` holds `<version>:<secret>` entries,
+comma-separated, the current first (1 to 4, each at least 32 bytes; `docs/env/api.md`). The current version signs
+session tokens and encrypts authenticator secrets, backup codes and the agent signing keys; every listed version
+still decrypts, and `better-auth-secret` opens what was encrypted before versioning. To move to it without signing
+anyone out, Alex places `better-auth-secrets` as `1:` followed by the value of `better-auth-secret`, mounts it beside
+the old file and sets `BETTER_AUTH_SECRETS_FILE`. To rotate, he puts a new version first and keeps the old ones;
+every member is then signed out, since Better Auth 1.7.25 checks session signatures against the current version only.
+Drop a version only once nothing encrypted under it remains.
+
 Create `openfga-config.yaml` privately, following this structure. Replace the placeholders locally; the
 URI password is URL-encoded and matches `openfga-db-password`, while `keys` contains `openfga-key`:
 
