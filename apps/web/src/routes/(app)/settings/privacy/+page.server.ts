@@ -1,9 +1,6 @@
-// GET and POST /settings/privacy: who sees the member's profile, whether their follows and friends have public copies,
-// and whether search engines and AI search may show it. Backend keeps who sees it on the member's main page
-// (sh.unset.actor.page/self) and with the authorizer, the two opt-ins in their preferences in their private space, and
-// the Search and AI choices in its own database (PUT /me/discoverability). Two forms, two named actions; a session that
-// has ended sends the member to sign in again. The opt-ins are read apart: a sign-in from before the private space was
-// granted, or backend failing to answer for them, still leaves the audience usable.
+// GET and POST /settings/privacy: who sees the member's profile, public copies of follows and friends, and search and
+// AI listing. Backend keeps the audience on the main page record and the authorizer, the opt-ins in the private space,
+// and the Search and AI choices in its database. The opt-ins are read apart, so their failure leaves the audience usable.
 import { type Cookies, fail } from "@sveltejs/kit";
 import { ERROR_CODES, messageOf } from "#lib/errors/index.ts";
 import { parseSearchForm } from "#lib/profile/search-choices.ts";

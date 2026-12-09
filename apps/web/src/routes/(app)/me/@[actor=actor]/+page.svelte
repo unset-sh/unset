@@ -77,7 +77,7 @@
     emptyPictures,
   } from "./drafts.ts";
   import { cardTextRefusal, MAX_SAVE_BYTES, MAX_TEXT_GRAPHEMES } from "./limits.ts";
-  import { type Problem, problemsOf } from "./refusals.ts";
+  import { type Problem, placeOf, problemsOf } from "./refusals.ts";
   import { opOf } from "./save-form.ts";
   import { keepsSelection } from "./selection.ts";
 
@@ -121,6 +121,10 @@
    * What the save bar says of each card the last save left unwritten: its name and why. A deleted card has left the
    * grid, so it is named by its kind.
    */
+  const whereOf = (problem: Problem) => {
+    const place = placeOf(problem.field);
+    return place === undefined ? "" : ` (${place})`;
+  };
   const unwritten = $derived([
     ...placed.flatMap(({ item, index }) =>
       emptyPictures(item)
@@ -129,13 +133,15 @@
     ),
     ...placed.flatMap(({ item, index }) => {
       const problem = problemOf(item);
-      return problem === undefined ? [] : [`${nameAt(item, index)} couldn't be saved: ${problem.reason}`];
+      return problem === undefined
+        ? []
+        : [`${nameAt(item, index)} couldn't be saved${whereOf(problem)}: ${problem.reason}`];
     }),
     ...documents.flatMap((draft) => {
       const problem = draft.deleted ? problemOf(draft) : undefined;
       return problem === undefined
         ? []
-        : [`${cardName(draft.card.kind)}, deleted, couldn't be saved: ${problem.reason}`];
+        : [`${cardName(draft.card.kind)}, deleted, couldn't be saved${whereOf(problem)}: ${problem.reason}`];
     }),
   ]);
   /** What each card's editor offers its right-click menu, by draft id; an entry is null until that editor exists. */
@@ -1207,7 +1213,7 @@
           >
             <Icon name="add" size={16} />
             Add a card
-            <Kbd aria-hidden="true">N</Kbd>
+            <Kbd aria-hidden="true" class="pointer-coarse:hidden">N</Kbd>
           </button>
         {/snippet}
       </CardBoard>

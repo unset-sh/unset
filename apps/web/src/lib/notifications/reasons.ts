@@ -8,6 +8,8 @@ export type ReasonScreen = {
   readonly title: string;
   /** The title when the entry names its topic: `{topic}` stands for it. */
   readonly topicTitle?: string;
+  /** The body when the entry names its topic. */
+  readonly topicBody?: string;
   readonly hint: string;
   readonly body: string;
   readonly action: string;
@@ -31,6 +33,7 @@ export const REASON_SCREENS = {
     topicTitle: "{topic} wants to follow you",
     hint: "Accept or decline it under Requests.",
     body: "Someone asked to follow you. Accept to let them see what you share with your followers, or decline.",
+    topicBody: "{topic} asked to follow you. Accept to let them see what you share with your followers, or decline.",
     action: "Answer requests",
     icon: "tabler:user-plus",
     href: "/(app)/notifications",
@@ -40,6 +43,7 @@ export const REASON_SCREENS = {
     topicTitle: "{topic} wants to be friends",
     hint: "Accept or decline it under Requests.",
     body: "Someone asked to be your friend. Approving lets each of you see what the other shares with friends.",
+    topicBody: "{topic} asked to be your friend. Approving lets each of you see what the other shares with friends.",
     action: "Answer requests",
     icon: "tabler:user-plus",
     href: "/(app)/notifications",
@@ -67,6 +71,7 @@ export const REASON_SCREENS = {
     topicTitle: "{topic} unfollowed you",
     hint: "They stopped following you.",
     body: "Someone stopped following you. They may still see your cards through other audience access.",
+    topicBody: "{topic} stopped following you. They may still see your cards through other audience access.",
     action: "Open Notifications",
     icon: "tabler:user-minus",
     href: "/(app)/notifications",
@@ -113,6 +118,7 @@ export const REASON_SCREENS = {
     topicTitle: "{topic} followed you",
     hint: "They now see what you share with followers.",
     body: "Someone followed you. Anyone may follow you; they now see what you share with followers.",
+    topicBody: "{topic} followed you. Anyone may follow you; they now see what you share with followers.",
     action: "Open Notifications",
     icon: "tabler:user-plus",
     href: "/(app)/notifications",

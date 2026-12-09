@@ -53,6 +53,18 @@ const OTHER = "This card couldn't be saved. Reload the page and try again.";
 /** What to tell the member about a refusal `code`; `words` when the card sent words, which they may want to keep. */
 export const reasonOf = (code: string, words: boolean): string => REASONS[code] ?? (words ? OTHER_WORDS : OTHER);
 
+const PLACES: Readonly<Record<string, string>> = { items: "Item", buttons: "Button", images: "Picture" };
+const PARTS: Readonly<Record<string, string>> = { uri: "address", address: "email address", alt: "description" };
+
+/** Where in a card a refused `field` is ("items/3/uri" is "Item 4, address"), or undefined when it names the card itself. */
+export function placeOf(field: string | undefined): string | undefined {
+  const found = field === undefined ? null : /^(items|buttons|images)\/([0-9]+)(?:\/([a-z]+))?/.exec(field);
+  if (found === null) return field === undefined ? undefined : (PARTS[field] ?? field);
+  const [, group = "", index = "0", part] = found;
+  const place = `${PLACES[group] ?? group} ${Number(index) + 1}`;
+  return part === undefined ? place : `${place}, ${PARTS[part] ?? part}`;
+}
+
 /**
  * The cards a save left unwritten, by draft id. `sent` is what the save sent, in request order, so an answer's index
  * names the card at that place, whatever the entry did: an edit, a restyle, a place or a delete.

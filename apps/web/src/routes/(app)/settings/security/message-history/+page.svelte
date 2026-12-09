@@ -1,7 +1,6 @@
 <script lang="ts">
-  // Settings › Security › Message history: deleting the old messages kept for old recovery keys, which no recovery
-  // key can open afterwards. A plain form; the server asks for an unset.sh passkey first (`stepUp`), which the page runs
-  // (#lib/passkey/confirm.ts) before it sends the same form once more.
+  // Settings › Security › Message history: deleting the old messages kept for old recovery keys. A plain form; on
+  // `stepUp` the page runs the passkey step before sending it once more.
   import { enhance } from "$app/forms";
   import type { SubmitFunction } from "$app/forms";
   import { confirmPasskey } from "#lib/passkey/confirm.ts";

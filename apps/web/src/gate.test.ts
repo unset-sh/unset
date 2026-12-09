@@ -1,6 +1,5 @@
-// The request gate on the built server, started as production starts it (`bun server.ts` over adapter-node's build),
-// never under `vite dev`. Cases cover the host check, the headers, the per-group CSP, the method and body checks, the address limit, the log line
-// and the drain. `bun run check` builds before it tests; with no build this file fails, it never skips.
+// The request gate on the built server (`bun server.ts`): host check, headers, per-group CSP, method and body checks,
+// address limit, log line and drain. With no build this file fails, it never skips.
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
@@ -270,12 +269,14 @@ describe("the app shell", () => {
   });
 
   test("search_still_answers_without_script", async () => {
-    // Without script the bar is a GET form that finds people on /explore, and the phone's button opens a panel.
+    // Without script the bar is a GET form that finds people on /explore, and the phone's button opens a panel with one.
     const answer = await call("/home");
     expect(answer.body).toMatch(/<form[^>]*method="GET"[^>]*action="[^"]*explore"[^>]*role="search"[\s\S]*?name="q"/);
     const buttons = answer.body.match(/<button[^>]*popovertarget="search-menu" popovertargetaction="toggle"/g) ?? [];
     expect(buttons.length).toBe(1);
-    expect(answer.body).toMatch(/<section id="search-menu" popover="auto"[^>]*>[\s\S]*?Search is coming soon/);
+    expect(answer.body).toMatch(
+      /<section id="search-menu" popover="auto"[^>]*>[\s\S]*?<form[^>]*method="GET"[^>]*action="[^"]*explore"[\s\S]*?name="q"/,
+    );
   });
 
   test("a_shell_page_wears_the_theme_cookie_and_is_never_stored", async () => {

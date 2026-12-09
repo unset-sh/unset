@@ -54,6 +54,7 @@
   import { Textarea } from "@unset-sh/ui/components/ui/textarea/index.js";
   import AttachmentView from "./attachment.svelte";
   import PersonName from "./person-name.svelte";
+  import { coarsePointer } from "../../pointer.ts";
 
   let {
     conversations,
@@ -273,7 +274,10 @@
 
   /** How close to the limit the counter shows. */
   const COUNT_FROM = 500;
-  const focusOnMount = (node: HTMLElement) => node.focus();
+  /** A touch screen shows its keyboard for a focused field, so the composer is focused for a keyboard or mouse only. */
+  const focusOnMount = (node: HTMLElement) => {
+    if (!coarsePointer()) node.focus();
+  };
 
   /** Enter sends and Shift+Enter starts a new line, as in most chat apps; an IME's Enter only ends its composition. */
   function sendOnEnter(event: KeyboardEvent & { currentTarget: HTMLTextAreaElement }) {

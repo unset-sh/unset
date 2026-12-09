@@ -1,6 +1,6 @@
 <script lang="ts">
   import { pending } from "#lib/components/pending.ts";
-  // The sign-in form, with no script: a handle, then the member's own server asks for their password.
+  // The sign-in form, which works without script: a handle, then the member's own server asks for their password.
   import { resolve } from "$app/paths";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
@@ -23,6 +23,12 @@
         Enter your handle: the address of your account, like you.bsky.social. We'll send you to your account's own
         sign-in page to type your password, then bring you back here. We never see it.
       </Card.Description>
+      <noscript>
+        <p class="m-0 mt-2 text-sm font-medium">
+          Sign-in needs JavaScript. Your account's own sign-in page, where you type your password, doesn't work without
+          it.
+        </p>
+      </noscript>
     </Card.Header>
     <form {@attach pending} method="POST">
       <Card.Content>

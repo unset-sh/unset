@@ -75,6 +75,7 @@
         <Button href={resolve("/(app)/settings/security")} {...away}
           ><Icon name="add" size={16} />Add a way to confirm</Button
         >
+        <Button href={data.hop} variant="outline" data-sveltekit-reload>I've added one, open chat</Button>
         {#if !data.dock}<Button href={resolve("/(app)/home")} variant="ghost">Back to unset.sh</Button>{/if}
       </Card.Footer>
     {:else if data.code === "login.session_ended"}

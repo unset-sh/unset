@@ -7,10 +7,9 @@ export const policy = definePolicy({
   limit: "default",
   search: true,
   session: "optional",
-  // A signed-in visitor's follow and friend forms, and a report whose 2000 characters of details take up to 9 bytes
-  // each URL-encoded.
+  // Follow and friend forms, and a report whose 2000 characters of details take up to 9 bytes each URL-encoded.
   writeLimit: "profile",
   maxBody: 20_480,
-  // Alex (2026-12-08): a visitor's copy may be a minute behind a visibility or audience change.
+  // A visitor's copy may be a minute behind a visibility or audience change.
   visitorCacheSeconds: 60,
 });
