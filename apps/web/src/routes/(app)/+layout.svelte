@@ -14,17 +14,38 @@
   is brand's tokens through the shadcn-svelte classes.
 -->
 <script lang="ts">
+  import { afterNavigate, invalidate } from "$app/navigation";
+  import { page } from "$app/state";
   import ShellFrame from "#lib/components/shell/shell-frame.svelte";
   import type { LayoutProps } from "./$types";
 
   let { data, children }: LayoutProps = $props();
+  // The notifications page marks its list seen and hands back the bell it marked, which replaces the layout's.
+  const bell = $derived((page.data as Partial<typeof data>).bell ?? data.bell);
+
+  // A plain navigation does not read the bell again; it is read again once it is a minute old, or the tab comes back.
+  const BELL_FRESH_MS = 60_000;
+  let bellReadAt = Date.now();
+  $effect(() => {
+    void data.bell;
+    bellReadAt = Date.now();
+  });
+  const refreshBell = (): void => {
+    if (data.bell !== null && Date.now() - bellReadAt > BELL_FRESH_MS) void invalidate("app:bell");
+  };
+  afterNavigate(refreshBell);
+  $effect(() => {
+    const visible = () => document.visibilityState === "visible" && refreshBell();
+    document.addEventListener("visibilitychange", visible);
+    return () => document.removeEventListener("visibilitychange", visible);
+  });
 </script>
 
 <ShellFrame
   shell={data.shell}
   ownActor={data.ownActor}
   ownAvatar={"ownAvatar" in data ? data.ownAvatar : undefined}
-  bell={data.bell}
+  {bell}
   chatUnread={data.chatUnread}
   chatSetup={data.chatSetup}>{@render children()}</ShellFrame
 >
