@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Pins the source commit and four image digests in the Coolify app, triggers its deploy and waits.
-# Inputs (env): COOLIFY_URL, COOLIFY_TOKEN, APP_UUID, SHA, API, WEB, CHAT_DOOR, SYNAPSE (digests as 64 hex, no prefix),
+# Pins the source commit and five image digests in the Coolify app, triggers its deploy and waits.
+# Inputs (env): COOLIFY_URL, COOLIFY_TOKEN, APP_UUID, SHA, API, WEB, CHAT_DOOR, SYNAPSE, IMAGE_WORKER (digests as 64 hex, no prefix),
 # WEB_VERSION (the web image's _app/version.json version).
 set -euo pipefail
 api_call() { # <method> <path> [json body] -> body in $out, status in $code
@@ -18,9 +18,10 @@ body="$(jq -n --arg c "$SHA" '{git_commit_sha:$c}')"
 api_call PATCH "/applications/$APP_UUID" "$body"
 [ "${code:0:1}" = 2 ] || fail "Coolify refused the source commit update"
 
-body="$(jq -n --arg c "$SHA" --arg a "$API" --arg w "$WEB" --arg d "$CHAT_DOOR" --arg s "$SYNAPSE" \
+body="$(jq -n --arg c "$SHA" --arg a "$API" --arg w "$WEB" --arg d "$CHAT_DOOR" --arg s "$SYNAPSE" --arg i "$IMAGE_WORKER" \
   '{data: [{key:"UNSET_COMMIT",value:$c},{key:"API_IMAGE_DIGEST",value:$a},{key:"WEB_IMAGE_DIGEST",value:$w},
-    {key:"CHAT_DOOR_IMAGE_DIGEST",value:$d},{key:"SYNAPSE_IMAGE_DIGEST",value:$s}]}')"
+    {key:"CHAT_DOOR_IMAGE_DIGEST",value:$d},{key:"SYNAPSE_IMAGE_DIGEST",value:$s},
+    {key:"IMAGE_WORKER_IMAGE_DIGEST",value:$i}]}')"
 api_call PATCH "/applications/$APP_UUID/envs/bulk" "$body"
 [ "${code:0:1}" = 2 ] || fail "Coolify refused the env update"
 
