@@ -6,7 +6,7 @@ import { sh } from "@unset-sh/lexicons";
 const lex = sh.unset.plugin;
 
 /** The Core contract this build offers; a manifest names the range of versions it runs on. */
-export const CORE_VERSION = "2.1.0";
+export const CORE_VERSION = "2.2.0";
 
 /** What Core allows one plugin, the same for every plugin; Core enforces each. */
 export const LIMITS = {
@@ -48,10 +48,20 @@ const OPERATIONS = {
     consent: "Run on its own about once an hour, while you're away",
     input: lex.event.hourly.main,
   },
+  [lex.event.daily.$nsid]: {
+    grant: "run_daily",
+    consent: "Run on its own about once a day, while you're away",
+    input: lex.event.daily.main,
+  },
+  [lex.event.profileChanged.$nsid]: {
+    grant: "on_profile_changed",
+    consent: "Run when you change your profile",
+    input: lex.event.profileChanged.main,
+  },
 } as const;
 
 /** The events Core runs a plugin for; a plugin cannot call them. */
-const EVENTS = [lex.event.hourly.$nsid] as const;
+const EVENTS = [lex.event.hourly.$nsid, lex.event.daily.$nsid, lex.event.profileChanged.$nsid] as const;
 export type EventName = (typeof EVENTS)[number];
 export const isEvent = (name: unknown): name is EventName => EVENTS.some((event) => event === name);
 
@@ -78,10 +88,9 @@ export type OperationTypes = {
     input: sh.unset.plugin.notify.$InputBody;
     output: undefined;
   };
-  [lex.event.hourly.$nsid]: {
-    input: sh.unset.plugin.event.hourly.Main;
-    output: never;
-  };
+  [lex.event.hourly.$nsid]: { input: sh.unset.plugin.event.hourly.Main; output: never };
+  [lex.event.daily.$nsid]: { input: sh.unset.plugin.event.daily.Main; output: never };
+  [lex.event.profileChanged.$nsid]: { input: sh.unset.plugin.event.profileChanged.Main; output: never };
 };
 export type Input<O extends OperationName> = OperationTypes[O]["input"];
 export type Output<O extends OperationName> = OperationTypes[O]["output"];

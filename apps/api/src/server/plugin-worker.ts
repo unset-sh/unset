@@ -1,9 +1,16 @@
 // The plugin worker's loop (entry: src/plugin-worker.ts), a process apart from the API. Each minute it raises the
-// hourly event for installations that are due, then takes events off the queue and runs each plugin for its member.
-// A run the runner could not start is retried up to MAX_DELIVERIES times.
+// hourly and daily events for installations that are due, then takes events off the queue (the API raises member
+// events there too) and runs each plugin for its member. A run the runner could not start is retried up to
+// MAX_DELIVERIES times.
 import type { RunOutcome } from "@unset-sh/plugin-sdk";
 import type { Did } from "../domains/identity/index.ts";
-import { type EventQueue, hourlyDue, type Taken } from "../domains/plugins/events.ts";
+import {
+  type EventQueue,
+  SCHEDULES,
+  type ScheduledEvent,
+  scheduledDue,
+  type Taken,
+} from "../domains/plugins/events.ts";
 import type { InstallationStore, Plugins } from "../domains/plugins/index.ts";
 import type { Logger } from "../shared/log/index.ts";
 
@@ -14,7 +21,6 @@ export const RETRY_MS = 5 * 60_000;
 const SCHEDULE_EVERY_MS = 60_000;
 const PAGE = 200;
 const BATCH = 4;
-const HOURLY = "sh.unset.plugin.event.hourly";
 
 export type PluginWorkerPorts = {
   readonly installations: Pick<InstallationStore, "granting">;
@@ -25,19 +31,25 @@ export type PluginWorkerPorts = {
   readonly now?: () => number;
 };
 
-/** Raises the hourly event for each installation now due; answers how many were newly queued. */
+/** Raises each scheduled event for each installation now due; answers how many were newly queued. */
 export async function schedule(ports: PluginWorkerPorts): Promise<number> {
+  let queued = 0;
+  for (const event of Object.keys(SCHEDULES) as ScheduledEvent[]) queued += await scheduleOne(ports, event);
+  return queued;
+}
+
+async function scheduleOne(ports: PluginWorkerPorts, event: ScheduledEvent): Promise<number> {
   const now = (ports.now ?? Date.now)();
   let after: { readonly did: Did; readonly plugin: string } | undefined;
   let queued = 0;
   // shortcut: every installation granting it is read each minute; past a few thousand, keep due times in Valkey.
   for (;;) {
-    const page = await ports.installations.granting(HOURLY, after, PAGE);
+    const page = await ports.installations.granting(event, after, PAGE);
     for (const { did, plugin } of page) {
-      const due = hourlyDue(did, plugin, now);
+      const due = scheduledDue(event, did, plugin, now);
       if (due === null) continue;
-      const input = { $type: HOURLY, at: due.at };
-      if (await ports.queue.publish({ did, plugin, event: HOURLY, input }, due.key, 2 * 3_600_000)) queued++;
+      const input = { $type: event, at: due.at };
+      if (await ports.queue.publish({ did, plugin, event, input }, due.key, 2 * SCHEDULES[event])) queued++;
     }
     if (page.length < PAGE) return queued;
     after = page.at(-1);

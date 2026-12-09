@@ -302,6 +302,8 @@ export const broker =
     });
     switch (operation) {
       case "sh.unset.plugin.event.hourly":
+      case "sh.unset.plugin.event.daily":
+      case "sh.unset.plugin.event.profileChanged":
         return { ok: false, error: "undeclared" };
       case "sh.unset.plugin.profile.read": {
         const params = parseInput(operation, input);

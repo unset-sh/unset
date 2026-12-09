@@ -98,6 +98,8 @@ import { createPlugins, MAX_DATA_BYTES, NOTICES_PER_HOUR, PLUGIN_RUN_TIMEOUT_MS 
 import { createPluginRuns } from "./adapters/valkey/plugin-runs.ts";
 import { createNoticeLimit } from "./adapters/valkey/plugin-notices.ts";
 import { reportOnce } from "./adapters/valkey/report-once.ts";
+import { createPluginEvents } from "./adapters/valkey/plugin-events.ts";
+import { type MemberEvent, raiseFor } from "./domains/plugins/events.ts";
 import { connectionOf } from "./adapters/postgres/config.ts";
 import { ping } from "@unset-sh/db";
 import { LockNamespace, withAdvisoryLock } from "./adapters/postgres/lock.ts";
@@ -836,13 +838,14 @@ const noticeLimit =
   valkey === undefined
     ? undefined
     : createNoticeLimit({ ...valkey, url: config.VALKEY_QUEUE_URL ?? valkey.url }, NOTICES_PER_HOUR);
+const pluginInstallations = createPluginInstallations(pool);
 const plugins =
   config.PLUGIN_RUNNER_URL === undefined || pluginStore === undefined
     ? undefined
     : createPlugins({
         catalog: createPluginCatalog(pluginStore, config.PLUGIN_PACKAGES, log),
         packages: pluginStore,
-        store: createPluginInstallations(pool),
+        store: pluginInstallations,
         projection: pluginProjection,
         runner: createPluginRunner({ url: config.PLUGIN_RUNNER_URL, timeoutMs: PLUGIN_RUN_TIMEOUT_MS }),
         authorizer,
@@ -910,6 +913,18 @@ const plugins =
           },
         },
       });
+// The events about a member that Core raises for their plugins, on the plugin worker's queue. A raise that fails is
+// logged and dropped: the member's own action has already succeeded.
+const pluginEvents =
+  plugins === undefined || valkey === undefined
+    ? undefined
+    : createPluginEvents({ ...valkey, url: config.VALKEY_QUEUE_URL ?? valkey.url });
+const raisePluginEvent = (did: Did, event: MemberEvent, input: object, key: string): void => {
+  if (pluginEvents === undefined) return;
+  raiseFor({ installations: pluginInstallations, queue: pluginEvents }, did, event, input, key).catch(() =>
+    log.warn("plugin.event_raise_failed"),
+  );
+};
 // The runner's calls to Core, admitted by run token on their own listener.
 const pluginCalls = plugins === undefined ? undefined : servePluginCalls(plugins, config.PLUGIN_CALLS_PORT, log, tls);
 const noteCleanup = startCleanup({
@@ -972,10 +987,15 @@ serve(
     clearRecords: createMemberRecordsCleanup(pdsCall),
     profiles: {
       ...profiles,
-      edit: (...args) =>
-        pageLease.getStore()?.active === false
-          ? Promise.resolve({ ok: false, reason: "pds_unreachable" })
-          : profiles.edit(...args),
+      edit: async (...args) => {
+        if (pageLease.getStore()?.active === false) return { ok: false, reason: "pds_unreachable" };
+        const edited = await profiles.edit(...args);
+        if (edited.ok) {
+          const at = new Date().toISOString();
+          raisePluginEvent(args[0], "sh.unset.plugin.event.profileChanged", { at }, at);
+        }
+        return edited;
+      },
     },
     publicProfiles,
     agents: createAgents({

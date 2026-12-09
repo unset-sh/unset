@@ -30,7 +30,7 @@ Read the limits at the end first: plugins are early, and only the operator of an
 ```
 
 `packages/plugin-contract/manifest.ts` (`parseManifest`) is the rule. `name` is `[a-z][a-z0-9-]{1,39}`; `version` is
-exactly `MAJOR.MINOR.PATCH`; `author` is a DID; `core` is a semver range that must take in `CORE_VERSION` (2.1.0);
+exactly `MAJOR.MINOR.PATCH`; `author` is a DID; `core` is a semver range that must take in `CORE_VERSION` (2.2.0);
 `title` and `description` are plain text with no control characters; `backend` ends in `.js` and `ui` in `.html`, each a
 lowercase path of `[a-z0-9-]` segments (no underscores). Fields it does not know are dropped without a warning. A refusal
 names only the first bad field.
@@ -40,15 +40,20 @@ names only the first bad field.
 Each one is a lexicon in `lexicons/sh/unset/plugin/` and has a plain-words line the member agrees to
 (`packages/plugin-contract/operations.ts`):
 
-| Operation                       | The member agrees to                                 |
-| ------------------------------- | ---------------------------------------------------- |
-| `sh.unset.plugin.profile.read`  | Read profiles you can see, your own included         |
-| `sh.unset.plugin.storage.read`  | Read what it stored for you                          |
-| `sh.unset.plugin.storage.write` | Store data for you                                   |
-| `sh.unset.plugin.notify`        | Send you notifications                               |
-| `sh.unset.plugin.event.hourly`  | Run on its own about once an hour, while you're away |
+| Operation                              | The member agrees to                                 |
+| -------------------------------------- | ---------------------------------------------------- |
+| `sh.unset.plugin.profile.read`         | Read profiles you can see, your own included         |
+| `sh.unset.plugin.storage.read`         | Read what it stored for you                          |
+| `sh.unset.plugin.storage.write`        | Store data for you                                   |
+| `sh.unset.plugin.notify`               | Send you notifications                               |
+| `sh.unset.plugin.event.hourly`         | Run on its own about once an hour, while you're away |
+| `sh.unset.plugin.event.daily`          | Run on its own about once a day, while you're away   |
+| `sh.unset.plugin.event.profileChanged` | Run when you change your profile                     |
 
-`event.hourly` is not called; Core runs your backend for it, with `{ $type, at }` as input. Core refuses a package that
+The `event.*` entries are not called; Core runs your backend for them, with `{ $type, at }` as input: `at` is the start
+of the hour or UTC day for `hourly` and `daily` (Core 2.2.0 for `daily`), and when the member saved their profile for
+`profileChanged`, which says nothing else (call `profile.read` for the new one). Switch on `input.$type`. An event may
+arrive more than once if a run did not finish. Core refuses a package that
 lists an operation not in this table.
 
 ## The backend
@@ -138,7 +143,7 @@ Every `invoke` is a full backend run (see limits). The page has no shared stylin
   per hour, an answer of at most 1 MiB, page input of at most 16 KiB. Notify text is 140 graphemes, meant as one line.
 - **A notice cannot be withdrawn**, only replaced through its `dedupeKey`, and the plugin cannot see whether it was read.
 - **No settings in the manifest.** Options are your own form in `ui.html` plus storage; Core does not show or edit them.
-- **Only one event, no network, no member content.** The only event is hourly. The isolate has no outbound network. The
+- **Few events, no network, little member content.** The events are hourly, daily and profile changes. The isolate has no outbound network. The
   only member data a plugin can read is a profile, through `profile.read`.
 - **The backend does not know who it runs for** unless it calls `profile.read` and the member granted it.
 - **No communities, cards or marketplace.** The contract has no operation for them (the roadmap calls a marketplace research).
