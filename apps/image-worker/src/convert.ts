@@ -1,10 +1,5 @@
-// One uploaded picture to the file a library image holds (sh.unset.embed.image: one image/webp blob of at most
-// 1,500,000 bytes, and its pixel size). sharp 0.35.5 (https://sharp.pixelplumbing.com/api-constructor and
-// /api-output, read in node_modules/sharp/lib/index.d.ts) decodes it under a pixel cap, turns it upright from its
-// orientation tag, fits it inside 2560 px without enlarging it, converts it to sRGB and writes WebP, which carries no
-// metadata unless asked to (`keepMetadata`, never called here). Only JPEG, PNG, WebP and AVIF are read: every other
-// libvips loader is blocked (sharp.block, since 0.32.4), so GIF, TIFF, SVG, PDF, RAW and HEIC never reach a decoder.
-// The output follows our lexicon, not a JPEG main version.
+// One uploaded picture to the file a library image holds: one WebP of at most 1,500,000 bytes, upright, sRGB, no
+// metadata. Only JPEG, PNG, WebP and AVIF are read. See docs/design.md.
 import sharp, { type Metadata, type OutputInfo } from "sharp";
 
 /** The most bytes an upload may have: a 30 MB camera photo. */

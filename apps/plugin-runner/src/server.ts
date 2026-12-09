@@ -1,8 +1,5 @@
-// The plugin runner process's HTTP side (main.ts): the WebSocket `/run` runs one call of a package's bundled module
-// (`plugin`, `module`) in a workerd isolate (workerd.ts) and answers its outcome. Each Core call the plugin makes goes
-// to Core over HTTPS with the run's token (`token`, core.ts), which Core issued and reads who the plugin acts for from;
-// the token stays here and never reaches the isolate. It checks no caller: the API must be its only one, on a network
-// shared with nobody else.
+// The runner's HTTP side: the WebSocket `/run` runs one call of a package's module in a workerd isolate and answers its
+// outcome. The run's token stays here and never reaches the isolate. It checks no caller: the API is its only one.
 import type { RunOutcome } from "@unset-sh/plugin-sdk";
 import { isRequestId } from "@unset-sh/server-kit";
 import type { CoreCall } from "./core.ts";

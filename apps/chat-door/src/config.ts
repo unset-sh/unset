@@ -1,6 +1,4 @@
-// The chat door's configuration, read once at boot through server-kit: a missing or invalid key refuses to start (exit
-// 78) naming the key, never its value. Secrets (the database password, the seal keyring, the signing key and the TLS
-// files) come only from `<KEY>_FILE`.
+// The chat door's configuration, read once at boot; secrets come only from `<KEY>_FILE`.
 import { sealFields } from "@unset-sh/seal";
 import {
   defineEntrypointConfig,

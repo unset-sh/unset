@@ -1,9 +1,6 @@
-// The edge's routes to Synapse, generated from one list: client-allowlist.json, each entry the methods and the path
-// pattern of a client-server call the chat page makes (deploy/services/synapse/README.md, "Addresses"). Everything
-// else under /_matrix/ falls through to the chat door, which answers 404. The patterns are anchored and use only what
-// JavaScript and Go's regexp (Traefik's PathRegexp) read alike. `bun deploy/services/synapse/client-routes.ts` writes
-// each environment's generated Traefik file; apps/chat-server-policy/test/edge.test.ts fails when one is stale, and
-// apps/chat/test/matrix-calls.ts when the page makes a call the list does not hold.
+// The edge's routes to Synapse, generated from client-allowlist.json: the methods and path pattern of each client-server
+// call the chat page makes. Patterns use only what JavaScript and Go's regexp (Traefik's PathRegexp) read alike.
+// `bun deploy/services/synapse/client-routes.ts` writes each environment's Traefik file.
 import list from "./client-allowlist.json";
 
 /**
