@@ -142,3 +142,13 @@ None of these is implemented here yet. Before adopting one:
 
 - Podman adoption needs verification of rootless users/UIDs, volume permissions, networks, secrets and `include`. Quadlet/systemd additionally needs target-host startup/restart/reboot behavior; Compose validation proves none of these.
 - Ansible changes require scoped inventory, pinned collections, idempotent tasks and recovery; check/diff can reveal secrets and cannot prove safe execution. OpenTofu work uses `tofu`, reviewed providers and a plan; state/saved plans may contain secrets and do not authorize apply.
+
+## Plugin store
+
+`deploy/services/plugin-store/publish.ts` publishes one plugin package into the package store (RustFS bucket
+`plugin-packages`). The package is the manifest and the two files it names, `backend` (one bundled ES module) and `ui`;
+nothing else in the folder is published. With `--print` it only prints the id, so the id can be read from a checkout.
+Staging runs it as the plugin image's one-shot service (`compose.yaml`), with that image's `/plugin` as the folder and
+the publisher key (`PLUGIN_STORE_ACCESS_KEY_FILE`, `PLUGIN_STORE_SECRET_KEY_FILE`), whose policy is put and get on this
+bucket only. Nothing here is trusted: the API reads a file only when its bytes hash to the name it asked by, so a wrong
+upload can fail a package but never change one.

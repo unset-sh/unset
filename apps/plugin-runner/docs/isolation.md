@@ -57,6 +57,16 @@ for first-party plugins on a test VM, and is why marketplace plugins wait for pr
 - **No Docker socket anywhere.** The runner needs only the Kubernetes API, with a Role limited to creating and deleting
   pods carrying the plugin label in the plugins namespace.
 
+## Sockets and output
+
+workerd talks to the runner over unix sockets in a private directory: the host worker listens on one, and calls back on
+another, which answers only a run id the runner issued. Socket names are short, since a unix socket's path is limited
+(104 bytes on macOS, whose temporary directory is long).
+
+workerd's output can carry what a plugin logged about a member, so it is dropped, except that a process that never
+started reports why. With `debug`, for a developer's own machine, a failed run's error and everything workerd prints,
+the plugins' console output included, go to the report.
+
 ## What a plugin is given
 
 A plugin never handles a session or a token of the member's. Core decides every call from the installation the run

@@ -1,6 +1,5 @@
-// The door's rows in Postgres (schema `door`, apps/api migration chat_door), as role `door`, on Bun.sql: tagged
-// templates bind every value as a parameter. The lock key is sealed to its row (packages/seal, the column registered in
-// apps/api sealed-columns.json), so a key copied to another row or column does not open.
+// The door's rows in Postgres (schema `door`, apps/api migration chat_door). The lock key is sealed to its row
+// (packages/seal), so a key copied to another row or column does not open.
 import { type Sealer, sealContext } from "@unset-sh/seal";
 import type { SQL } from "bun";
 import type { BrowserRow, Browsers } from "./domain/browser.ts";
