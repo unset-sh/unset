@@ -37,4 +37,11 @@ describe("since", () => {
   test("an inbox that could not be read shows nothing", () => {
     expect(since({ state: "unavailable" }, 3)).toBeNull();
   });
+
+  test("Hide counts names where news is without the numbers", () => {
+    const shown = since({ state: "ready", entries: [entry("follow"), entry("plugin")], count: 2 }, 3, true);
+    expect(shown).toMatchObject({
+      lines: [{ text: "New from people" }, { text: "From your plugins" }, { text: "Unread messages" }],
+    });
+  });
 });

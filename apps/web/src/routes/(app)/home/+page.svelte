@@ -14,7 +14,7 @@
   /** The member's page address: their handle, read back as their DID when the profile could not be read. */
   const actor = $derived(data.profile?.handle ?? data.ownActor);
   const starters = $derived(form?.hidden === "starters" ? null : data.starters);
-  const news = $derived(since(data.bell, data.chatUnread));
+  const news = $derived(since(data.bell, data.chatUnread, data.hideCounts));
   const CARD = {
     setup: {
       title: "Finish setting up",

@@ -11,24 +11,27 @@ export type Since =
   Readonly<{ state: "caught-up" }> | Readonly<{ state: "news"; lines: readonly SinceLine[]; more: boolean }>;
 
 const ORDER: readonly Source[] = ["people", "plugins", "security"];
-const TEXT: Record<Source, (count: number) => string> = {
-  people: (count) => `${count} new from people`,
-  plugins: (count) => `${count} from your plugins`,
-  security: (count) => `${count} about your account`,
+const TEXT: Record<Source, (count: number | null) => string> = {
+  people: (count) => (count === null ? "New from people" : `${count} new from people`),
+  plugins: (count) => (count === null ? "From your plugins" : `${count} from your plugins`),
+  security: (count) => (count === null ? "About your account" : `${count} about your account`),
 };
+const messages = (count: number | null) =>
+  count === null ? "Unread messages" : `${count} unread message${count === 1 ? "" : "s"}`;
 
-export function since(bell: Bell | null, chatUnread: number | null): Since | null {
+/** With `hideCounts` (Settings › Accessibility) the lines name where news is without saying how much. */
+export function since(bell: Bell | null, chatUnread: number | null, hideCounts = false): Since | null {
   if (bell?.state !== "ready") return null;
   const unseen = bell.entries.filter((entry) => !entry.seen);
   const lines: SinceLine[] = ORDER.flatMap((key) => {
     const count = unseen.filter((entry) => sourceOf(entry) === key).length;
-    return count === 0 ? [] : [{ key, count, text: TEXT[key](count) }];
+    return count === 0 ? [] : [{ key, count, text: TEXT[key](hideCounts ? null : count) }];
   });
   if (chatUnread !== null && chatUnread > 0) {
     lines.push({
       key: "messages",
       count: chatUnread,
-      text: `${chatUnread} unread message${chatUnread === 1 ? "" : "s"}`,
+      text: messages(hideCounts ? null : chatUnread),
     });
   }
   const more = bell.count > unseen.length;
