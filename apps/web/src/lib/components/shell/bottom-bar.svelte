@@ -4,7 +4,7 @@
   open the same native popovers as the top bar's buttons.
 -->
 <script lang="ts">
-  import { Icon, type IconName } from "@unset-sh/ui/components/icon/index.js";
+  import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
@@ -28,9 +28,6 @@
     onMessages: (event: MouseEvent, from: HTMLElement) => void;
   } = $props();
 
-  const pageHref = $derived(
-    ownActor === null ? resolve("/(app)/settings/profile") : resolve("/(app)/@[actor=actor]", { actor: ownActor }),
-  );
   const onOwnPage = $derived(
     ownActor !== null && page.data.profile?.did === ownActor && page.route.id?.endsWith("@[actor=actor]") === true,
   );
@@ -47,27 +44,26 @@
   {/if}
 {/snippet}
 
-{#snippet link(href: string, icon: IconName, label: string, current: boolean)}
-  <li class="flex flex-1">
-    <a {href} class={item} aria-current={current ? "page" : undefined}>
-      <Icon name={icon} size={24} /><span>{label}</span>
-    </a>
-  </li>
-{/snippet}
-
 <nav
   aria-label={T.phoneNav}
   class="fixed inset-x-0 bottom-0 z-10 border-t bg-sidebar pb-[env(safe-area-inset-bottom)] sm:hidden"
   data-bottom-bar
 >
   <ul class="m-0 flex list-none items-stretch gap-1 px-2 py-1">
-    {@render link(resolve("/(app)/home"), "home", T.home, page.route.id === "/(app)/home")}
-    {@render link(
-      resolve("/(app)/explore"),
-      "explore",
-      T.explore,
-      page.route.id?.startsWith("/(app)/explore") === true,
-    )}
+    <li class="flex flex-1">
+      <a href={resolve("/(app)/home")} class={item} aria-current={page.route.id === "/(app)/home" ? "page" : undefined}>
+        <Icon name="home" size={24} /><span>{T.home}</span>
+      </a>
+    </li>
+    <li class="flex flex-1">
+      <a
+        href={resolve("/(app)/explore")}
+        class={item}
+        aria-current={page.route.id?.startsWith("/(app)/explore") ? "page" : undefined}
+      >
+        <Icon name="explore" size={24} /><span>{T.explore}</span>
+      </a>
+    </li>
     <li class="flex flex-1">
       <button type="button" class={item} popovertarget={createId} popovertargetaction="toggle">
         <span class="flex h-7 w-10 items-center justify-center rounded-md bg-primary text-primary-foreground"
@@ -93,7 +89,13 @@
       {/if}
     </li>
     <li class="flex flex-1">
-      <a href={pageHref} class={item} aria-current={onOwnPage ? "page" : undefined}>
+      <a
+        href={ownActor === null
+          ? resolve("/(app)/settings/profile")
+          : resolve("/(app)/@[actor=actor]", { actor: ownActor })}
+        class={item}
+        aria-current={onOwnPage ? "page" : undefined}
+      >
         {#if ownActor === null}
           <Icon name="profile" size={24} />
         {:else}
