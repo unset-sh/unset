@@ -11,9 +11,6 @@
     /** Approved same-origin paths only; raw provider URLs must never be passed here. */
     thumbnailPath?: string;
     previewPath?: string;
-    /** The host's own picture URLs, sent only when the member chose to load them (remoteSearchImage). */
-    thumbnailRemote?: string;
-    previewRemote?: string;
     width?: number;
     height?: number;
     format?: string;
@@ -28,7 +25,7 @@
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import * as Dialog from "@unset-sh/ui/components/ui/dialog/index.js";
   import EngineAttribution from "./engine-attribution.svelte";
-  import { localSearchImage, remoteSearchImage } from "./media-path.ts";
+  import { localSearchImage } from "./media-path.ts";
   import { whenBroken } from "./when-broken.ts";
   let { results }: { results: readonly ImageResult[] } = $props();
   const desktop = new MediaQuery("(min-width: 1200px)");
@@ -39,8 +36,8 @@
   let heading = $state<HTMLHeadingElement | null>(null);
   let panel = $state<HTMLElement | null>(null);
   let failed = $state<string[]>([]);
-  const available = (path?: string, remote?: string) => {
-    const normalized = localSearchImage(path) ?? remoteSearchImage(remote);
+  const available = (path?: string) => {
+    const normalized = localSearchImage(path);
     return normalized !== undefined && !failed.includes(normalized) ? normalized : undefined;
   };
   async function select(result: ImageResult, button: HTMLButtonElement) {
@@ -73,8 +70,7 @@
 />
 
 {#snippet preview(result: ImageResult)}
-  {@const image =
-    available(result.previewPath, result.previewRemote) ?? available(result.thumbnailPath, result.thumbnailRemote)}
+  {@const image = available(result.previewPath) ?? available(result.thumbnailPath)}
   {#if image}
     <img
       src={image}
@@ -137,7 +133,7 @@
     aria-label="Image results"
   >
     {#each results as result (result.id)}
-      {@const thumbnail = available(result.thumbnailPath, result.thumbnailRemote)}
+      {@const thumbnail = available(result.thumbnailPath)}
       <li class="min-w-0">
         <button
           type="button"
