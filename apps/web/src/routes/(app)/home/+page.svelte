@@ -6,6 +6,7 @@
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import { resolve } from "$app/paths";
   import { since } from "#lib/home/since.ts";
+  import { BREAKS } from "#lib/focus/break.ts";
   import type { PageProps } from "./$types";
 
   let { data, form }: PageProps = $props();
@@ -14,7 +15,13 @@
   /** The member's page address: their handle, read back as their DID when the profile could not be read. */
   const actor = $derived(data.profile?.handle ?? data.ownActor);
   const starters = $derived(form?.hidden === "starters" ? null : data.starters);
-  const news = $derived(since(data.bell, data.chatUnread));
+  const news = $derived(data.breakUntil === null ? since(data.bell, data.chatUnread) : null);
+  const breakDay = new Intl.DateTimeFormat("en-GB", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    timeZone: "UTC",
+  });
   const CARD = {
     setup: {
       title: "Finish setting up",
@@ -180,6 +187,43 @@
           {/if}
         {/if}
       </section>
+    {/if}
+    {#if data.breakUntil !== null}
+      <Card.Root class="w-full" role="region" aria-labelledby="on-break">
+        <Card.Header>
+          <Card.Title><h2 id="on-break">You’re on a break</h2></Card.Title>
+          <Card.Description
+            >Until {breakDay.format(new Date(data.breakUntil))}, this browser leaves out counts and news. Nothing is
+            lost: everything waits for you.</Card.Description
+          >
+        </Card.Header>
+        <Card.Footer>
+          <form method="POST" action="?/endBreak">
+            <Button type="submit" variant="outline">End the break</Button>
+          </form>
+        </Card.Footer>
+      </Card.Root>
+    {:else}
+      <details class="group self-start">
+        <summary class="min-h-11 cursor-pointer py-2 text-sm text-muted-foreground">Take a break</summary>
+        <form method="POST" action="?/takeBreak" class="flex flex-wrap items-center gap-2 pt-2">
+          <p id="break-hint" class="w-full text-sm text-muted-foreground">
+            Hide counts and news in this browser for a while. You can come back early any time.
+          </p>
+          {#each BREAKS as choice (choice.days)}
+            <Button
+              type="submit"
+              name="days"
+              value={String(choice.days)}
+              variant="outline"
+              aria-describedby="break-hint">{choice.label}</Button
+            >
+          {/each}
+        </form>
+      </details>
+    {/if}
+    {#if form?.break === "ended"}
+      <p role="status" class="text-sm text-muted-foreground">Welcome back.</p>
     {/if}
     <section aria-labelledby="pick-up" class="flex flex-col gap-3">
       <h2 id="pick-up" class="text-lg font-medium">Pick up where you left off</h2>
