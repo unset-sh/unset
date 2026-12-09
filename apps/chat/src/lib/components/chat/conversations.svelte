@@ -37,6 +37,7 @@
   import DockMenu from "./dock-menu.svelte";
   import DockWindow from "./dock-window.svelte";
   import PersonName from "./person-name.svelte";
+  import { coarsePointer } from "../../pointer.ts";
 
   let {
     conversations,
@@ -133,7 +134,7 @@
     minimised = false;
     menu = false;
     // Into the window: its composer when it has one.
-    void tick().then(() => (document.getElementById("composer") ?? windowRef)?.focus());
+    void tick().then(() => (coarsePointer() ? windowRef : (document.getElementById("composer") ?? windowRef))?.focus());
   }
 
   /** Back to the rows: in the box, the menu (the window closes on a phone and stays on a wider screen). */
@@ -351,7 +352,7 @@
 {#snippet openInTab()}
   {#if dock}
     <Button variant="ghost" size="icon-sm" class="pointer-coarse:size-12" href="/" target="_blank" rel="noopener">
-      <Icon name="external" size={20} label="Open messages in a tab" />
+      <Icon name="external" size={20} label="Open messages in a new tab" />
     </Button>
   {/if}
 {/snippet}
