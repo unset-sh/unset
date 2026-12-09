@@ -14,7 +14,7 @@ import type { PdsCall } from "../pds/repo-record.ts";
 import { newRecordKey, recordsOf, spaceWrite } from "../pds/space-repo.ts";
 import { xrpc } from "../pds/space-client.ts";
 import { boundAtprotoFetch } from "../bounded-fetch.ts";
-import type { ActAsGroup } from "./as-group.ts";
+import type { ActAsGroup, GroupSession } from "./as-group.ts";
 import { memberServiceAuth } from "./membership.ts";
 import { LIST_RECORDS, readTab, TAB_SPACE_TYPE, tabSpace } from "./tabs.ts";
 
@@ -69,12 +69,14 @@ export function createTabStore(options: TabStoreOptions): TabStore {
   const hostFetch = boundAtprotoFetch(options.fetch);
   return async (member, group, tab) => {
     const space = tabSpace(group, tab);
-    const auth = await memberServiceAuth(options.pdsCall, options.did, member, LIST_RECORDS);
-    if (!auth.ok) return auth;
-    const read = await readTab(hostFetch, options.url, group, tab, auth.value);
+    // Reading the tab and getting the group's token are independent; together they halve the wait to open the editor.
+    const reading = memberServiceAuth(options.pdsCall, options.did, member, LIST_RECORDS).then((auth) =>
+      auth.ok ? readTab(hostFetch, options.url, group, tab, auth.value) : auth,
+    );
+    const [read, token] = await Promise.all([reading, options.asGroup(member, group, space)]);
     if (!read.ok) return read;
-    let agent = await options.asGroup(member, group, space);
-    if (!agent.ok) return agent;
+    if (!token.ok) return token;
+    let agent: MemberResult<GroupSession> = token;
     let exists = read.exists;
     const records = read.records;
     const listed = (collection: string): ListedRecord[] =>

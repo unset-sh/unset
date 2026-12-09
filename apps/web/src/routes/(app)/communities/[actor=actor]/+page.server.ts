@@ -1,6 +1,6 @@
 // GET /communities/<actor>: a community on unset's group host. Anyone sees what the host shows a stranger and its Public
 // tab's cards; a member also sees where they stand with it, and, once in, who else is and the Members tab
-// (?tab=members). Its forms join it, or leave it or withdraw the ask.
+// (?tab=members). Its forms join it, or leave it or withdraw the ask; an admin's answer the requests waiting.
 import { error, fail, redirect } from "@sveltejs/kit";
 import { resolve } from "$app/paths";
 import { ERROR_CODES, messageOf, withErrorParam } from "#lib/errors/index.ts";
@@ -51,14 +51,18 @@ export const load: PageServerLoad = async ({ params, url, locals, setHeaders, co
     editing: owned?.ok ? owned.cards : null,
     editProblem: owned != null && !owned.ok ? messageOf(refusalCode(owned, cookies)) : null,
     problem: standing !== null && !standing.ok ? messageOf(refusalCode(standing, cookies)) : null,
+    /** What the last save did, which its redirect names (?saved=add|remove). */
+    saved: editing ? savedOf(url.searchParams.get("saved")) : null,
     bookmark,
   };
 };
 
 type Tab = "public" | "members";
 
-/** Joins the community, or leaves it; the page then shows where the member stands. */
-async function change({ params, locals, cookies }: Parameters<Actions[string]>[0], to: "join" | "leave") {
+const savedOf = (raw: string | null) => (raw === "add" || raw === "remove" ? raw : null);
+
+/** Joins the community, leaves it, or withdraws the ask; the page then shows where the member stands. */
+async function change({ params, locals, cookies }: Parameters<Actions[string]>[0], to: "join" | "leave" | "withdraw") {
   const member = locals.member;
   if (member === undefined) redirect(303, withErrorParam("/login", "login.session_ended"));
   const accounts = services().accounts;
@@ -73,11 +77,34 @@ async function change({ params, locals, cookies }: Parameters<Actions[string]>[0
   return { changed: to };
 }
 
+/** Lets in, or turns down, someone who asked to join; the API refuses anyone whose roles do not admit people. */
+async function answer({ params, locals, cookies, request }: Parameters<Actions[string]>[0], admit: boolean) {
+  const member = locals.member;
+  if (member === undefined) redirect(303, withErrorParam("/login", "login.session_ended"));
+  const requester = String((await request.formData()).get("did") ?? "");
+  if (!requester.startsWith("did:")) return fail(400, { error: messageOf("community.request_gone") });
+  const done = await services().accounts.answerJoinRequest(
+    member.token,
+    params.actor,
+    requester,
+    admit,
+    locals.deadline,
+  );
+  if (!done.ok) {
+    const code = refusalCode(done, cookies);
+    return fail(ERROR_CODES[code].status, { error: messageOf(code) });
+  }
+  return { answered: admit ? "admitted" : "declined" } as const;
+}
+
 /** The most characters the add-card form takes; the full page editor takes longer cards. */
 const TEXT_LIMIT = 10_000;
 
 /** Adds a text card to a tab, or removes one, as the group; the API refuses anyone the host lets write nothing there. */
-async function editTab({ params, locals, cookies, request }: Parameters<Actions[string]>[0], to: "add" | "remove") {
+async function editTab(
+  { params, locals, cookies, request, url }: Parameters<Actions[string]>[0],
+  to: "add" | "remove",
+) {
   const member = locals.member;
   if (member === undefined) redirect(303, withErrorParam("/login", "login.session_ended"));
   const form = await request.formData();
@@ -99,7 +126,9 @@ async function editTab({ params, locals, cookies, request }: Parameters<Actions[
     return fail(ERROR_CODES[code].status, { editing: true, error: messageOf(code) });
   }
   const { save } = saved;
-  if (save.saved.length + save.deleted.length === 1) return { edited: to };
+  // Back to the editor without the action in the address, so a reload asks nothing again.
+  if (save.saved.length + save.deleted.length === 1)
+    redirect(303, `${url.pathname}?${tab === "members" ? "tab=members&" : ""}edit&saved=${to}`);
   if (save.conflicts.length > 0) return fail(409, { editing: true, error: messageOf("community.changed") });
   return fail(502, {
     editing: true,
@@ -110,6 +139,9 @@ async function editTab({ params, locals, cookies, request }: Parameters<Actions[
 export const actions: Actions = {
   join: (event) => change(event, "join"),
   leave: (event) => change(event, "leave"),
+  withdraw: (event) => change(event, "withdraw"),
+  admit: (event) => answer(event, true),
+  decline: (event) => answer(event, false),
   bookmark: bookmarkAction,
   addCard: (event) => editTab(event, "add"),
   removeCard: (event) => editTab(event, "remove"),

@@ -44,7 +44,7 @@ export const actions: Actions = {
         stepUp: code === "security.passkey_required",
       });
     }
-    return { done: "Saved." };
+    return { done: form.get("adding") === "yes" ? "Added. Open it with its Open button." : "Permissions saved." };
   },
   remove: async ({ request, locals, cookies }) => {
     const member = memberOf(locals);

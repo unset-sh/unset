@@ -95,6 +95,7 @@ import { createPluginInstallations } from "./adapters/postgres/plugin-installati
 import { createPlugins, MAX_DATA_BYTES, NOTICES_PER_HOUR, PLUGIN_RUN_TIMEOUT_MS } from "./domains/plugins/index.ts";
 import { createPluginRuns } from "./adapters/valkey/plugin-runs.ts";
 import { createNoticeLimit } from "./adapters/valkey/plugin-notices.ts";
+import { reportOnce } from "./adapters/valkey/report-once.ts";
 import { connectionOf } from "./adapters/postgres/config.ts";
 import { ping } from "@unset-sh/db";
 import { LockNamespace, withAdvisoryLock } from "./adapters/postgres/lock.ts";
@@ -229,13 +230,24 @@ const communityDirectory =
         identity: serviceIdentity,
         fetch: libraryFetch(guard),
       });
-const communityMembership =
+const actAsGroup =
   config.GROUP_HOST_URL === undefined || groupHostDid === undefined
+    ? undefined
+    : createActAsGroup({
+        url: new URL(config.GROUP_HOST_URL),
+        did: groupHostDid,
+        client,
+        pdsCall,
+        fetch: libraryFetch(guard),
+      });
+const communityMembership =
+  config.GROUP_HOST_URL === undefined || groupHostDid === undefined || actAsGroup === undefined
     ? undefined
     : createGroupMembership({
         url: new URL(config.GROUP_HOST_URL),
         did: groupHostDid,
         pdsCall,
+        asGroup: actAsGroup,
         fetch: libraryFetch(guard),
       });
 const communityTabs =
@@ -249,20 +261,14 @@ const communityTabs =
         fetch: libraryFetch(guard),
       });
 const communityTabStore =
-  config.GROUP_HOST_URL === undefined || groupHostDid === undefined
+  config.GROUP_HOST_URL === undefined || groupHostDid === undefined || actAsGroup === undefined
     ? undefined
     : createTabStore({
         url: new URL(config.GROUP_HOST_URL),
         did: groupHostDid,
         pdsCall,
         fetch: libraryFetch(guard),
-        asGroup: createActAsGroup({
-          url: new URL(config.GROUP_HOST_URL),
-          did: groupHostDid,
-          client,
-          pdsCall,
-          fetch: libraryFetch(guard),
-        }),
+        asGroup: actAsGroup,
       });
 const grant = createGrant({
   client,
@@ -659,6 +665,8 @@ const chatServer =
       };
 /** How long an ended session waits for a door that is not configured: 30 days. */
 const SESSION_END_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
+/** How long a member's report of an account stands as their one open report of it. */
+const REPORT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const sessionEndStore = createChatSessionEndStore(pool);
 // Without the door's URL and the ticket key there is nothing to end the queued sessions on: rows older than
 // SESSION_END_KEEP_MS go in the hourly sweep, so a stack without chat keeps no unbounded list of ended sessions, and one
@@ -816,6 +824,12 @@ const pluginData =
         }),
       })
     : undefined;
+const reports =
+  config.MODERATION_SERVICE_DID === undefined
+    ? undefined
+    : createAccountReports(pdsCall, config.MODERATION_SERVICE_DID as Did, log);
+const accountReports =
+  reports === undefined || valkey === undefined ? reports : reportOnce(valkey, reports, REPORT_WINDOW_MS);
 const noticeLimit =
   valkey === undefined
     ? undefined
@@ -831,6 +845,8 @@ const plugins =
         runner: createPluginRunner({ url: config.PLUGIN_RUNNER_URL, timeoutMs: PLUGIN_RUN_TIMEOUT_MS }),
         authorizer,
         ...(pluginData === undefined ? {} : { data: pluginData }),
+        // Read, merge and write of one member's values hold this lock, so API replicas never lose each other's writes.
+        serialize: (key, work) => withAdvisoryLock({ pool: lockPool, log }, LockNamespace.pluginData, key, work),
         // With Valkey, run tokens are shared with the plugin worker, whose runs call this API's broker.
         ...(valkey === undefined
           ? {}
@@ -1000,10 +1016,7 @@ serve(
     searchMedia,
     searchPeople,
     ...(searchPictureLink === undefined ? {} : { pictureLink: searchPictureLink }),
-    report:
-      config.MODERATION_SERVICE_DID === undefined
-        ? undefined
-        : createAccountReports(pdsCall, config.MODERATION_SERVICE_DID as Did, log),
+    report: accountReports,
     found: foundCommunity,
     communities: communityDirectory,
     membership: communityMembership,
