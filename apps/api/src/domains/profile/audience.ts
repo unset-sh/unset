@@ -27,7 +27,10 @@ const keysOf = (did: Did, entries: readonly Entry[]) =>
     }),
   );
 
-/** Remove readable copies before a mutation can narrow or delete their canonical source. No source write follows failure. */
+/**
+ * Remove readable copies before a mutation can narrow or delete their canonical source. No source write follows
+ * failure.
+ */
 export async function withdrawAudience(did: Did, stores: AudienceStores): Promise<boolean> {
   let ok = true;
   for (const audience of AUDIENCES) {
@@ -55,9 +58,8 @@ export async function withdrawAudience(did: Did, stores: AudienceStores): Promis
 }
 
 /**
- * Reconcile from the current canonical private page. Removals finish across all spaces before any additions.
- * Callers serialize this with source mutations; a space does not support server-side CAS, so external writers
- * remain outside that guarantee. False means incomplete publication: a retry reads canonical state afresh.
+ * Reconcile from the current canonical private page, finishing removals across all spaces before additions. Callers
+ * serialize this with source mutations; a space has no server-side CAS. False means incomplete: a retry reads afresh.
  */
 export async function publishAudience(
   did: Did,

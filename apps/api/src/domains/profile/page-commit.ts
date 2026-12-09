@@ -1,14 +1,5 @@
-// The com.atproto.repo.applyWrites list for one save of the caller's page. applyWrites is the diff: each entry is a
-// whole record or a delete, and a record that did not change is left out. The page record is the ordered card entries
-// plus the fields already stored, so it is rewritten only when a card is added or deleted, or a named card moves or
-// changes layout. A stored entry is kept as it is unless its layout changes, and then only `layout` is replaced.
-//
-// The order rule. The save names some of the page's cards, in the order the editor shows them, and the new ones.
-// The places the named stored cards hold (each card's first entry) are taken in page order, and the named cards fill
-// them in the save's order; when the save adds cards, the ones left over go after every other entry. An entry the save
-// does not name (another card kind, another account's address, a card added elsewhere, a second entry for a card, a
-// card whose draft conflicted) keeps its place, so a save cannot move what the editor did not show. A deleted card's
-// entries are all removed first.
+// The com.atproto.repo.applyWrites list for one save of the caller's page: each entry a whole record or a delete,
+// unchanged records left out. The order rule for page entries is in docs/domains.md.
 import { sh } from "@unset-sh/lexicons";
 import { CARD_COLLECTION, type CardLayout, cardRef, entriesFit, PAGE_CARDS, parsedPage } from "./public-page.ts";
 import { MAIN_PAGE, PAGE_COLLECTION } from "./visibility.ts";
@@ -29,7 +20,7 @@ export type DocumentWrite = CardWrite & {
 
 /**
  * A card the save names, in its order: its layout, null to remove it, or absent to keep the stored one. A card not on
- * the page yet is added there.
+ * the page yet is added.
  */
 export type CardPlace = { readonly rkey: string; readonly layout?: CardLayout | null };
 
@@ -44,9 +35,8 @@ export type DocumentCommit =
   | { readonly ok: false; readonly code: CommitRefusal };
 
 /**
- * One commit. Card writes are copied in order, then the page when its entries changed: a first page is `createdAt`
- * and the new entries, and a page that already exists keeps visibility and every other field. Each card is written
- * at most once and placed at most once, and a deleted card is not placed; anything else is `card_repeated`.
+ * One commit: card writes in order, then the page when its entries changed. A first page is `createdAt` and the new
+ * entries; an existing one keeps visibility and every other field. Writing or placing a card twice is `card_repeated`.
  */
 export function documentCommit(input: {
   readonly did: string;

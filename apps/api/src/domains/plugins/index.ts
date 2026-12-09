@@ -1,10 +1,5 @@
-// Plugins: a package of one name and exact version, its UI and backend stored by hash, that Core runs for one member's
-// installation of it. Each run gets a run token from Core (`RunGrant`): who the plugin acts for, which package, the
-// operations granted when the run began, its call budget and the run's deadline. The runner presents it as the bearer
-// credential of each call it makes to Core over HTTPS (server/plugin-calls.ts); plugin code never holds it, nor any
-// session. The plugin reaches Core only through `call`, which answers an operation only for a live token that names it,
-// after three more checks: the installation record (the authority) is enabled and holds the
-// operation; OpenFGA's projection of it agrees; and the member may do it on the resource.
+// Plugins: versioned packages (UI and backend stored by hash) that Core runs per member installation. Run tokens, the
+// call checks and the install/remove ordering are described in docs/domains.md.
 import {
   type EventName,
   grantOf,
@@ -46,10 +41,7 @@ export type InstallationProjection = {
 /** A SHA-256, lowercase hex: a package is named by its index's, and each of its files by its own. */
 export const HASH = /^[0-9a-f]{64}$/;
 
-/**
- * A plugin Core offers: its package (PLUGIN_PACKAGES), the manifest read from it, and the hashes of the backend and UI
- * files the manifest names, so the manifest and the code it describes are one artifact.
- */
+/** A plugin Core offers: its package, its manifest, and the hashes of the backend and UI files the manifest names. */
 export type CatalogEntry = {
   readonly package: string;
   readonly manifest: Manifest;
@@ -61,8 +53,8 @@ export type PluginCatalog = { list(): Promise<readonly CatalogEntry[]> };
 const FILE = /^[a-z0-9-]+(\/[a-z0-9-]+)*\.(js|html|json)$/;
 
 /**
- * A package's index, `{"files":{"<path>":"<sha256>"}}`, as the file paths and their hashes; null when it is not one.
- * deploy/services/plugin-store/publish.ts writes it.
+ * A package's index, `{"files":{"<path>":"<sha256>"}}` (written by deploy/services/plugin-store/publish.ts); null when
+ * it is not one.
  */
 export const parsePackageIndex = (text: string): ReadonlyMap<string, string> | null => {
   let raw: unknown;
@@ -93,8 +85,8 @@ export type PluginRunner = {
   /** How long a run may take; the runner stops it then. */
   readonly timeoutMs: number;
   /**
-   * Runs `module`, the plugin's bundled backend, once; `plugin` names the package, whose runs share a process. `token`
-   * goes with the run: the runner's credential for each call it makes to Core.
+   * Runs the plugin's bundled `module` once; `plugin` names the package, whose runs share a process. `token` is the
+   * runner's credential for each call to Core.
    */
   run(plugin: string, module: string, input: unknown, token: string): Promise<RunOutcome>;
 };
@@ -118,8 +110,8 @@ export type RunGrant = {
 };
 
 /**
- * Where run tokens are kept (adapters/valkey/plugin-runs.ts, shared by the API and the plugin worker), each 256 random
- * bits, kept only until its run ends or it expires. Each method throws when the store cannot answer.
+ * Where run tokens (256 random bits) are kept until the run ends or expires (adapters/valkey/plugin-runs.ts). Each
+ * method throws when the store cannot answer.
  */
 export type RunTokens = {
   issue(grant: RunGrant): Promise<string>;
@@ -192,8 +184,8 @@ export type CoreOperations = {
     readonly handle?: string;
   } | null>;
   /**
-   * As sh.unset.plugin.notify sends it: `text` in the member's inbox under the plugin's `title`, unless they were sent
-   * NOTICES_PER_HOUR from that title in the last hour; `no_inbox` when the member has no account here.
+   * As sh.unset.plugin.notify sends it: `text` under the plugin's `title` unless NOTICES_PER_HOUR were sent from it in
+   * the last hour; `no_inbox` when the member has no account here.
    */
   notify(member: Did, title: string, text: string): Promise<"sent" | "rate_limited" | "no_inbox">;
 };
@@ -202,9 +194,8 @@ export type CoreOperations = {
 export const NOTICES_PER_HOUR = LIMITS.noticesPerHour;
 
 /**
- * The values one plugin stored for one member (adapters/plugin-data), as one object of key to value, stored and
- * replaced whole. Each plugin sees only its own, and only the member's it runs for. Both throw when the store cannot
- * answer.
+ * The values one plugin stored for one member (adapters/plugin-data): one object, stored and replaced whole. Both throw
+ * when the store cannot answer.
  */
 export type PluginData = {
   /** `{}` when nothing is stored. */
@@ -263,8 +254,8 @@ const refusal = (d: Exclude<Decision, "allow">): OperationResult => ({
 export type Broker = (token: unknown, operation: unknown, input: unknown) => Promise<OperationResult>;
 
 /**
- * Answers each call by its run token: who the plugin acts for comes from the token alone. The record is read again on
- * every call.
+ * Answers each call by its run token: who the plugin acts for comes from the token alone, and the record is read again
+ * on every call.
  */
 export const broker =
   (
@@ -296,12 +287,10 @@ export const broker =
       id: `${member}/${manifest.name}`,
     });
     switch (operation) {
-      // An event Core runs the plugin for, never a call it makes.
       case "sh.unset.plugin.event.hourly":
         return { ok: false, error: "undeclared" };
       case "sh.unset.plugin.profile.read": {
         const params = parseInput(operation, input);
-        // No DID: the member's own profile.
         const profile = params === null ? null : params.did === undefined ? member : parseDid(params.did);
         if (profile === null) return { ok: false, error: "invalid" };
         const decision = both(
@@ -414,8 +403,8 @@ export function createPlugins(ports: PluginPorts) {
     } catch {
       return { ok: false, error: "unavailable" };
     } finally {
-      // A call already past `spend` may still finish; it was checked in full, and none starts after this. A token or
-      // place the store could not release expires with the run's deadline.
+      // A call already past `spend` may still finish; a token or place the store could not release expires with the
+      // run.
       if (token !== undefined) await tokens.revoke(token).catch(() => {});
       await slots.give(did).catch(() => {});
     }
@@ -430,8 +419,8 @@ export function createPlugins(ports: PluginPorts) {
     },
 
     /**
-     * Installs or changes the plugin with exactly these grants. The record is written first: until the projection
-     * agrees, every call is refused, so a failed projection write never grants more than the member chose.
+     * Installs or changes the plugin with exactly these grants. The record is written first, so a failed projection
+     * write never grants more than chosen.
      */
     async install(
       did: Did,
@@ -453,9 +442,8 @@ export function createPlugins(ports: PluginPorts) {
     },
 
     /**
-     * Revokes the grants, deletes what the plugin stored for the member, then the record. A step that fails stops
-     * there and leaves the plugin installed, so the member sees it and removing again finishes the job; nothing is
-     * left behind with no record pointing at it.
+     * Revokes the grants, deletes the plugin's stored values, then the record. A failing step leaves the plugin
+     * installed, so removing again finishes the job.
      */
     async remove(did: Did, name: string): Promise<"removed" | "authorization_unavailable" | "data_unavailable"> {
       try {
@@ -475,8 +463,8 @@ export function createPlugins(ports: PluginPorts) {
     },
 
     /**
-     * Deletes what every plugin, offered or installed, stored for the member, as their account is erased. Throws when
-     * the store cannot answer; doing it again is harmless.
+     * Deletes what every plugin stored for the member, as their account is erased. Throws when the store cannot answer;
+     * repeating is harmless.
      */
     async forget(did: Did): Promise<void> {
       if (data === undefined) return;
@@ -502,8 +490,8 @@ export function createPlugins(ports: PluginPorts) {
     },
 
     /**
-     * Runs the plugin for an event Core raised (the plugin worker), when the member granted it that event and OpenFGA
-     * agrees; null when they did not, or it is no longer installed and enabled.
+     * Runs the plugin for an event Core raised (the plugin worker); null when the member did not grant it or it is no
+     * longer enabled.
      */
     async runEvent(did: Did, name: string, event: EventName, input: unknown): Promise<RunOutcome | null> {
       const found = await installed(did, name);

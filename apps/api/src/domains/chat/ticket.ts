@@ -1,7 +1,6 @@
-// The chat sign-in ticket: what unset.sh hands the door on unset.cc so it
-// can sign this browser into chat. Single use (its jti, which the door burns), 60 seconds, for audience chat-door,
-// naming the member, their localpart, a one-way reference to the unset.sh session, and the one-time value the door set
-// in this browser, so a link carried to another browser is refused there. The adapter signs it with Ed25519.
+// The chat sign-in ticket unset.sh hands the door on unset.cc: single use (jti), 60 seconds, audience chat-door, naming
+// the member, their localpart, a one-way session reference and the door's one-time value. Signed with Ed25519 by the
+// adapter.
 import type { Did } from "../identity/index.ts";
 import type { Localpart } from "./account.ts";
 
@@ -16,8 +15,8 @@ export const DOOR_STATE = /^[A-Za-z0-9_-]{43}$/;
 export const parseDoorState = (raw: string): DoorState | null => (DOOR_STATE.test(raw) ? (raw as DoorState) : null);
 
 /**
- * sha256 over a fixed label and the Better Auth session id, base64url: the same session always gives the same
- * reference, so unset.sh's Log out can name the chat browsers it signed in, and the reference opens nothing.
+ * sha256 over a fixed label and the Better Auth session id, base64url: stable per session, so Log out can name the chat
+ * browsers it signed in; it opens nothing.
  */
 export async function sessionRef(sessionId: string): Promise<string> {
   const bytes = new TextEncoder().encode(`unset.sh chat sign-in session v1\0${sessionId}`);
@@ -25,9 +24,8 @@ export async function sessionRef(sessionId: string): Promise<string> {
 }
 
 /**
- * What the API checked before it signed (packages/chat-envelope GATES): `passkey`, a fresh unset.sh passkey step-up;
- * `door`, only the session, for a member with an unset.cc chat passkey, which the door then verifies before it redeems;
- * `reset`, a passkey assertion made for this hop's "Start setup again", which alone resets the chat signing identity.
+ * What the API checked before signing (packages/chat-envelope GATES): `passkey` a fresh passkey step-up; `door` only
+ * the session, for a member with an unset.cc chat passkey; `reset` a passkey assertion for "Start setup again".
  */
 export type TicketGate = "passkey" | "door" | "reset";
 

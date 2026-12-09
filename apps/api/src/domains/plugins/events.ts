@@ -1,6 +1,6 @@
-// Events Core runs plugins for, on a shared queue (adapters/valkey/plugin-events.ts) that the plugin worker
-// (server/plugin-worker.ts) reads. Publishing is idempotent by key, so any number of producers may raise the same
-// event; each event is handed to one worker at a time, and one left unfinished is handed out again.
+// Events Core runs plugins for, on a shared queue (adapters/valkey/plugin-events.ts) read by the plugin worker
+// (server/plugin-worker.ts). Publishing is idempotent by key; an event goes to one worker at a time and is redelivered
+// if unfinished.
 import type { EventName } from "@unset-sh/plugin-contract";
 import type { Did } from "../identity/index.ts";
 
@@ -23,7 +23,9 @@ export type Taken = PluginEvent & {
 export type EventQueue = {
   /** Adds the event unless one with the same key was added within `dedupeMs`; true when added. */
   publish(event: PluginEvent, key: string, dedupeMs: number): Promise<boolean>;
-  /** Up to `count` events for `consumer`: those left unfinished for `retryMs` first, then new ones, waiting `blockMs`. */
+  /**
+   * Up to `count` events for `consumer`: those left unfinished for `retryMs` first, then new ones, waiting `blockMs`.
+   */
   take(consumer: string, count: number, blockMs: number, retryMs: number): Promise<readonly Taken[]>;
   /** The event is handled, or given up on: it is not handed out again. */
   finish(id: string): Promise<void>;
@@ -32,9 +34,8 @@ export type EventQueue = {
 const HOUR_MS = 3_600_000;
 
 /**
- * The hour an installation's hourly event is for at `now`, once its place in the hour has come; null before then.
- * Each installation's place is its own (a hash of who and what), so the hour's runs spread out rather than all start on
- * the hour.
+ * The hour an installation's hourly event is for at `now`, once its place in the hour (a hash of who and what) has
+ * come; null before.
  */
 export function hourlyDue(did: Did, plugin: string, now: number): { readonly key: string; readonly at: string } | null {
   const hour = Math.floor(now / HOUR_MS) * HOUR_MS;

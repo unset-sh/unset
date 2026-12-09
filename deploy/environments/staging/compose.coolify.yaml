@@ -846,6 +846,7 @@ services:
     environment:
       OPENFGA_AUTHN_METHOD: preshared
       OPENFGA_DATASTORE_ENGINE: postgres
+      OPENFGA_DATASTORE_MAX_OPEN_CONNS: "30"
       OPENFGA_PLAYGROUND_ENABLED: "false"
     healthcheck:
       interval: 10s
