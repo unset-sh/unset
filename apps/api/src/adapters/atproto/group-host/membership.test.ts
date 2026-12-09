@@ -118,22 +118,19 @@ describe("a member's dealings with groups", () => {
     });
   });
 
-  test("one who admits sees the requests waiting, with each asker's handle and what they wrote", async () => {
+  test("one who admits sees the requests waiting beside the group, with each asker's handle and what they wrote", async () => {
     const { port } = membership(() =>
       Response.json({
-        group: {
-          did: GROUP,
-          viewer: { member: true, actions: ["admit"] },
-          joinRequests: [
-            {
-              member: ASKER,
-              createdAt: "2026-12-09T01:00:00.000Z",
-              actor: { did: ASKER, handle: "b.unset.test" },
-              message: "Why join?\nFun",
-            },
-            { member: "nobody", createdAt: "2026-12-09T01:00:00.000Z" },
-          ],
-        },
+        group: { did: GROUP, viewer: { member: true, actions: ["admit"] } },
+        joinRequests: [
+          {
+            member: ASKER,
+            createdAt: "2026-12-09T01:00:00.000Z",
+            actor: { did: ASKER, handle: "b.unset.test" },
+            message: "Why join?\nFun",
+          },
+          { member: "nobody", createdAt: "2026-12-09T01:00:00.000Z" },
+        ],
       }),
     );
     const read = await port.standing(ME, GROUP);
