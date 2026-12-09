@@ -2,11 +2,9 @@
   import OfficialBadge from "#lib/components/profile/official-badge.svelte";
   import { settingsTitle } from "#lib/shell/settings.ts";
   import { pending } from "#lib/components/pending.ts";
-  // Who sees the member's page, and whether search engines and AI search may show it, with no script: two forms, each
-  // posting to its own action. The level bounds every card's own (a card's menu, "Who sees this"); cards it makes
-  // private move into the member's personal space on their PDS. The name, avatar and description stay public on the
-  // network, and the page says so. Search and AI counts only while the page is public; otherwise its form is shown
-  // disabled, with the stored choices kept. The honest limits are Undefined6799/unset ADR 0062's (Decision 9).
+  // Who sees the member's page, and whether search engines and AI search may show it: two forms, no script needed.
+  // The level bounds every card's own; cards it makes private move to the member's personal space on their PDS.
+  // Search and AI counts only while the page is public; otherwise its form is shown disabled.
   import AudienceFields from "#lib/components/privacy/audience-fields.svelte";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
@@ -64,9 +62,8 @@
   });
   // Search and AI applies to a public page only; the form waits, disabled, while the page is not.
   const searchOpen = $derived(current === "public");
-  // A save reloads the page, which leaves focus on the document. Put it on what the save produced
-  // (Svelte attachments, svelte.dev/docs/svelte/@attach). Without script, each form's action ends in `#result`, so the
-  // browser starts the reader at that message.
+  // A save reloads the page and leaves focus on the document, so focus moves to the result. Without script each
+  // action ends in `#result`.
   const focus: Attachment<HTMLElement> = (node) => node.focus();
   const chosenError = $derived(form && "chosenError" in form && form.chosenError ? form.chosenError : null);
 </script>
@@ -278,7 +275,7 @@
       <Card.Title><h2 id="search-title">Discovery through search and AI</h2></Card.Title>
       <Card.Description>
         Whether search engines and AI search may show your page. Both are off until you turn them on. AI training is
-        refused on all of unset.sh, for everyone.
+        refused on all of Unset, for everyone.
       </Card.Description>
     </Card.Header>
     <Card.Content>
@@ -290,7 +287,7 @@
           </p>
         {:else if !data.siteListed}
           <p id="search-closed" class="mb-4">
-            unset.sh is not listed in search yet, so these do nothing for now. Your choices are kept for when it is.
+            Unset is not listed in search yet, so these do nothing for now. Your choices are kept for when it is.
           </p>
         {/if}
         <form {@attach pending} method="POST" action="?/search#result" id="search-form">
@@ -329,7 +326,7 @@
               <details class="rounded-md border p-4" open={titleError !== null || descriptionError !== null}>
                 <summary class="cursor-pointer text-sm font-medium">Custom search title and description</summary>
                 <p class="mt-2 text-sm text-muted-foreground">
-                  Optional. Leave these empty to use your profile name and description.
+                  Optional. Leave these empty to use your page name and description.
                 </p>
                 <Field.Group class="mt-4">
                   <Field.Field data-invalid={titleError !== null ? true : undefined}>

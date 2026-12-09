@@ -19,6 +19,7 @@ import {
   shown,
   toSend,
   unfinished,
+  emptyPictures,
 } from "./drafts.ts";
 import type { OwnedCard } from "#lib/card-board/cards.ts";
 import { MAX_SAVE_BYTES } from "./limits.ts";
@@ -125,8 +126,7 @@ describe("draftsAfterSave", () => {
     ]);
   });
 
-  // Why the page holds the public preview back while a save is out: answered against the preview's reload, which
-  // holds no cards, a new card gets no rkey, and a reload cannot tell the card it made from another one.
+  // The preview's reload holds no cards, so a new card would get no rkey while a save is out.
   test("a save answered against an empty reload leaves a new card without its rkey", () => {
     const local: Draft[] = [{ ...newDraft("draft-1"), text: "New" }];
     expect(after([], local, sentAs([["draft-1", "New"]]))).toEqual(local);
@@ -663,8 +663,21 @@ describe("a new card of another kind", () => {
       "filled",
     ]);
     expect(toSend(drafts, [])).toEqual(
-      drafts.map(({ id, content, layout, surface }) => ({ id, rkey: "", cid: "", content, layout, surface })),
+      drafts
+        .filter((draft) => !emptyPictures(draft))
+        .map(({ id, content, layout, surface }) => ({ id, rkey: "", cid: "", content, layout, surface })),
     );
+  });
+
+  test("a new pictures card goes only once it holds a picture", () => {
+    const card = addedDraft([], "draft-p", "pictures");
+    expect(emptyPictures(card)).toBe(true);
+    expect(edited(card)).toBe(true);
+    expect(toSend([card], [])).toEqual([]);
+    const image = { image: { uri: "at://did:plc:a/sh.unset.embed.image/3jzfcijpj2z2a", cid: "bafy" }, alt: "" };
+    const filled = { ...card, content: { kind: "pictures" as const, images: [image] } };
+    expect(emptyPictures(filled)).toBe(false);
+    expect(toSend([filled], []).map((entry) => entry.id)).toEqual(["draft-p"]);
   });
 
   test("an article goes only once its form has given it an address and a title", () => {

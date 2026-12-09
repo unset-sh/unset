@@ -1,8 +1,6 @@
 <!--
-  The form an embed card opens in the editor (item-popover.svelte): the share link and an optional title. Done hands
-  back the embed they make (content.ts embedOf), or says what is wrong next to each field and puts focus on the first;
-  Cancel and Escape leave the card as it was. A field the last save refused shows why under it while it holds the value
-  that was refused, unless the member's own check says something else.
+  The form an embed card opens in the editor (item-popover.svelte): the share link and an optional title. Done hands back
+  the embed (content.ts embedOf) or shows what is wrong next to each field; Cancel and Escape leave the card as it was.
 -->
 <script lang="ts">
   import IconButton from "#lib/components/icon-button.svelte";

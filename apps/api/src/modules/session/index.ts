@@ -1,7 +1,5 @@
-// The session routes: sign in with AT Protocol, sign out, who the caller is, and the member's signed-in browsers
-// (their Devices settings). Each wraps Better Auth server
-// call (src/adapters/auth), so web codes against this contract and this error shape, never Better Auth's own routes,
-// which are not mounted (docs/api-conventions.md).
+// The session routes: sign in with AT Protocol, sign out, who the caller is, and the member's signed-in browsers.
+// Each wraps a Better Auth server call (src/adapters/auth); Better Auth's own routes are not mounted.
 import { Elysia, t } from "elysia";
 import { authz } from "../../server/authz.ts";
 import type { Authorizer } from "../../domains/authz/index.ts";

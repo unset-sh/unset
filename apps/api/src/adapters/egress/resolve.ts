@@ -1,7 +1,6 @@
-// Resolve once, vet every answer, pin the connection. A check alone loses to DNS rebinding, so the request
-// dials the addresses vetted here and never resolves the name again (request.ts). Public names resolve on c-ares, off the
-// libuv threadpool, and tell "no such name" apart; private names keep `dns.lookup`, which reads
-// /etc/hosts. Node v26.10.0 doc/api/dns.md: "Implementation considerations", `Resolver([options])`, "Error codes".
+// Resolve once, vet every answer, pin the connection. A check alone loses to DNS rebinding, so the request dials the
+// addresses vetted here and never resolves the name again (request.ts). Public names resolve on c-ares, off the libuv
+// threadpool, which tells "no such name" apart; private names keep `dns.lookup`, which reads /etc/hosts.
 import { lookup as dnsLookup, NODATA, NOTFOUND, Resolver } from "node:dns/promises";
 import { isIP } from "node:net";
 import { classifyAddress, isTranslatedIpv6, normaliseHost } from "./classify.ts";

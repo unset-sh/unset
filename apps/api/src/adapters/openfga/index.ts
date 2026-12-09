@@ -1,8 +1,7 @@
 // The Authorizer port (domains/authz) and the facts it decides from, on OpenFGA through packages/authz.
 // The only folder here that imports @unset-sh/authz/openfga; @openfga/sdk itself stays inside that package.
-// Every failure is `unavailable` there (packages/authz src/openfga/index.ts `openFgaAuthorizer`); this adds the log
-// line, readiness, the owner facts recorded at sign-in, the visibility the member chooses, and their retraction when
-// the member deletes their account.
+// Every failure is `unavailable` there; this adds the log line, readiness, the owner facts recorded at sign-in, the
+// visibility the member chooses, and their retraction when the member deletes their account.
 import type * as Engine from "@unset-sh/authz";
 import {
   openFgaAuthorizer,
@@ -16,12 +15,11 @@ import type { AuthzFacts, Authorizer } from "../../domains/authz/index.ts";
 import type { Secret } from "@unset-sh/server-kit";
 import { int, secretFile, str, url, withRule } from "@unset-sh/server-kit";
 import type { Logger } from "../../shared/log/index.ts";
-import { grantOf, type GrantOf } from "@unset-sh/plugin-contract";
-import type { InstallationProjection, ServedOperation } from "../../domains/plugins/index.ts";
+import { grantOf, type Grant } from "@unset-sh/plugin-contract";
+import type { InstallationProjection } from "../../domains/plugins/index.ts";
 
-// The domain's port (domains/authz) and packages/authz each spell out the resources, actions and decisions: the
-// domain imports no package, so it cannot take them from there. These lines fail the type check the moment the two
-// differ, so a resource or action added on one side has to be added on the other.
+// The domain's port (domains/authz) and packages/authz each spell out the resources, actions and decisions, since the
+// domain imports no package. These lines fail the type check when the two differ.
 type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 type Holds<T extends true> = T;
 export type PortsAgree = [
@@ -31,7 +29,7 @@ export type PortsAgree = [
   Holds<Same<Domain.Principal["kind"], Engine.Principal["kind"]>>,
   Holds<Same<Domain.ProfileVisibility, Engine.Visibility>>,
   Holds<Same<Domain.PluginOperation, Engine.PluginOperation>>,
-  Holds<Same<GrantOf<ServedOperation>, Domain.PluginOperation>>,
+  Holds<Same<Grant, Domain.PluginOperation>>,
 ];
 
 /** An OpenFGA store or model id: a ULID (OpenFGA's `CreateStore` and `WriteAuthorizationModel` answer one). */
@@ -88,7 +86,9 @@ export function createOpenFgaAuthz(options: OpenFgaOptions): {
       await write();
     } catch (error) {
       // The class only. The SDK message can carry the request URL.
-      options.log.warn("openfga.fact_failed", { kind: error instanceof Error ? error.name : "unknown" });
+      options.log.warn("openfga.fact_failed", {
+        kind: error instanceof Error ? error.name : "unknown",
+      });
       throw error;
     }
   };
@@ -108,12 +108,16 @@ export function createOpenFgaAuthz(options: OpenFgaOptions): {
       recordAccountOwner: (did) => record(() => writer.record({ kind: "account-owner", did })),
       recordProfileVisibility: (did, visibility) =>
         record(() => writer.record({ kind: "profile-visibility", did, visibility })),
-      // Retracting the `public` level deletes every viewer tuple a level can write (packages/authz
-      // src/openfga/index.ts `visibilityTuples`: public is the other two levels' tuples and more), whichever level was
-      // recorded. Each retraction ignores a tuple already gone, so an erasure cut short finishes on its next try.
+      // Retracting the `public` level deletes every viewer tuple a level can write (`public` is the other two levels'
+      // tuples and more), whichever level was recorded. Each retraction ignores a tuple already gone, so an erasure
+      // cut short finishes on its next try.
       forgetMember: (did) =>
         record(async () => {
-          await writer.retract({ kind: "profile-visibility", did, visibility: "public" });
+          await writer.retract({
+            kind: "profile-visibility",
+            did,
+            visibility: "public",
+          });
           await writer.retract({ kind: "profile-owner", did });
           await writer.retract({ kind: "account-owner", did });
           await openFgaForgetInstallations(client, did);
@@ -123,7 +127,13 @@ export function createOpenFgaAuthz(options: OpenFgaOptions): {
       project: (did, plugin, state) =>
         record(() =>
           state === null
-            ? writer.retract({ kind: "plugin-installation", did, plugin, enabled: false, operations: [] })
+            ? writer.retract({
+                kind: "plugin-installation",
+                did,
+                plugin,
+                enabled: false,
+                operations: [],
+              })
             : writer.record({
                 kind: "plugin-installation",
                 did,

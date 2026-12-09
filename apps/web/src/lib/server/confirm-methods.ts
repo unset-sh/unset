@@ -1,7 +1,6 @@
-// The form actions that add and remove the ways to confirm besides a passkey: an authenticator app with its backup
-// codes, and an email for codes. Settings › Security and the setup pages share them. Each answers `fail()` with the
-// text to show and `stepUp` when the API asks for a fresh confirmation first (`passkey_required`): the page's
-// script then runs the confirm dialog and sends the same form again. A session that has ended goes to sign in.
+// The form actions that add and remove the ways to confirm besides a passkey: an authenticator app with backup codes, and
+// an email for codes. Each answers `fail()` with the text to show, and `stepUp` when the API asks for a fresh
+// confirmation first, so the page runs the confirm dialog and sends the form again.
 import { type Action, type Cookies, fail, redirect } from "@sveltejs/kit";
 import { ERROR_CODES, messageOf, withErrorParam } from "../errors/index.ts";
 import type { Refusal } from "./accounts/index.ts";
@@ -26,6 +25,8 @@ const tokenOf = (locals: App.Locals): string => {
   return locals.member.token;
 };
 const SIX_DIGITS = /^[0-9]{6}$/;
+// eslint-disable-next-line no-control-regex
+const EMAIL = /^[^\s@\u0000-\u001f\u007f]{1,64}@[^\s@\u0000-\u001f\u007f]+\.[^\s@\u0000-\u001f\u007f]+$/;
 const codeOf = (form: FormData) => (single(form, "code") ?? "").replace(/\s+/g, "");
 const badCode = () => fail(400, { methodError: messageOf("security.code_refused"), stepUp: false, signInAgain: false });
 
@@ -60,8 +61,8 @@ export const backupNew: Action = async ({ locals, cookies }) => {
 
 export const emailStart: Action = async ({ request, locals, cookies }) => {
   const email = (single(await request.formData(), "email") ?? "").trim();
-  // The API checks the form too; this only spares it an empty or oversized one.
-  if (email.length < 3 || email.length > 254 || !email.includes("@")) {
+  // The API's own shape (confirmation/model.ts), so an address it would refuse says so rather than "that code didn't work".
+  if (email.length > 254 || !EMAIL.test(email)) {
     return fail(400, {
       methodError: "Enter an email address, like you@example.com.",
       stepUp: false,

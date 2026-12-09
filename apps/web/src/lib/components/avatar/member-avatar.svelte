@@ -1,9 +1,6 @@
 <!--
-  A member's avatar in any frame: the picture they chose (routes/avatars), else their generated avatar. The frame's
-  shape crops the picture (rounded-[inherit]), so one picture fills a round frame and a square one alike, as both
-  generated drawings do. `avatar` is the chosen picture's CID when the page knows it, null when it knows there is
-  none; left out (the top bar, which knows only the DID), the current picture is laid over the generated avatar, and a
-  member with none gets a transparent pixel, so it needs no script. The element around it carries the name.
+  A member's avatar in any frame: the picture they chose (routes/avatars), else their generated avatar. `avatar` is the
+  chosen picture's CID, or null when none; left out, the picture is laid over the generated avatar, so it needs no script.
 -->
 <script lang="ts">
   import { resolve } from "$app/paths";

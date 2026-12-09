@@ -1,9 +1,5 @@
-// A software passkey for the tests, at the WebAuthn boundary: what `navigator.credentials.create` and `.get` give a
-// page, in the JSON form the page sends the door, with an ES256 key, `none` attestation, user verification and a PRF
-// stand-in (HMAC-SHA-256 of the salt under a secret of the passkey's own; a real authenticator's hmac-secret differs,
-// and only "the same salt gives the same 32 bytes, another passkey other bytes" matters here). The door's tests and the
-// chat page's end-to-end test (apps/chat/test) use it. WebAuthn L3 §6.1 (authenticator data), §6.5.4 (attestation
-// object), RFC 8949 (the few CBOR types used) and RFC 9053 (the COSE EC2 key).
+// A software passkey for the tests, at the WebAuthn boundary: ES256, `none` attestation, user verification and a PRF
+// stand-in (HMAC-SHA-256 of the salt; a real authenticator's hmac-secret differs, only "same salt, same bytes" matters).
 import { createHash, createHmac, generateKeyPairSync, randomBytes, sign } from "node:crypto";
 
 const b64url = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64url");

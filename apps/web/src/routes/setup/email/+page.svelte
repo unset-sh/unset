@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Confirming the email, with no script needed: a check and a sign-out. unset.sh never sees the address and sends no
+  // Confirming the email, with no script needed: a check and a sign-out. Unset never sees the address and sends no
   // mail; the member's sign-in server (whichever holds their AT Protocol account) confirms it.
   // The link opens the account page an AT Protocol sign-in server serves (@atproto/oauth-provider's /account), seen on
   // the local PDS; a server without one still answers at its origin.
@@ -46,7 +46,7 @@
     </Alert.Root>
   {/if}
   <p class="m-0 text-sm">
-    You can also <a class="underline" href={resolve("/(app)/settings/account")}>delete your unset.sh account</a>.
+    You can also <a class="underline" href={resolve("/(app)/settings/account")}>delete your Unset account</a>.
   </p>
   {#snippet actions()}
     {#if data.server !== null}

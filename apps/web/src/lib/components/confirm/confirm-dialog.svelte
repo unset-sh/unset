@@ -1,9 +1,7 @@
 <!--
-  "Confirm it's you": the step a sensitive action asks for (`passkey_required`), with whichever ways the member has: a
-  passkey, a code from their authenticator app, a code by email, or a backup code. A page calls `ask()` and sends its
-  form again once it answers null. With a passkey as the only way, the browser's own prompt runs and no dialog opens.
-  The page's actions must include passkeyOptions, passkeyCheck, confirmCodeSend and codeCheck
-  (lib/server/passkey-check.ts). Bits UI owns the dialog's focus trap, Escape and focus return.
+  "Confirm it's you": the step a sensitive action asks for (`passkey_required`), by passkey, authenticator code, email
+  code or backup code. A page calls `ask()` and sends its form again once it answers null. A passkey alone runs the
+  browser's prompt with no dialog. The page's actions must include those in lib/server/passkey-check.ts.
 -->
 <script lang="ts">
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";

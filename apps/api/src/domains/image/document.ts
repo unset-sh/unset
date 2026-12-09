@@ -1,8 +1,6 @@
 // The library images a gallery (sh.unset.gallery) or a markdown document (sh.unset.md.defs#document) shows, each an
-// sh.unset.embed.defs#imageRef. A picture in the text must be one of the document's listed images, by its at:// URI;
-// the lexicon allows any string there, so an http(s) or blob: image address is refused here. The text is read for
-// pictures by Bun's CommonMark parser (https://bun.com/docs/runtime/markdown, an unstable API that the tests pin), so
-// code, links and reference definitions count as a reader counts them.
+// sh.unset.embed.defs#imageRef. A picture in the text must be one of the listed images by at:// URI; the text is read
+// by Bun's CommonMark parser (an unstable API that the tests pin), so code and links count as a reader counts them.
 import { fromJson, sh } from "@unset-sh/lexicons";
 import { type Crop, parseCrop } from "./image.ts";
 
@@ -24,8 +22,8 @@ export type Gallery = {
 };
 
 /**
- * Every way a reader may parse the text. GFM tables are optional, and a reader that drops raw HTML may or may not
- * recognize it first; each choice can turn text into a picture that another choice leaves as code.
+ * Every way a reader may parse the text: GFM tables and raw HTML handling vary, and each choice can turn text into a
+ * picture that another leaves as code.
  */
 const READINGS: readonly Bun.markdown.Options[] = [
   {},
@@ -35,8 +33,8 @@ const READINGS: readonly Bun.markdown.Options[] = [
 ];
 
 /**
- * The picture destinations in the text, as written, in order: every picture of the first reading, then any picture
- * another reading finds that it did not. Code and links are not pictures.
+ * The picture destinations in the text, in order: those of the first reading, then any another reading finds. Code and
+ * links are not pictures.
  */
 export function markdownImageDestinations(text: string): readonly string[] {
   const found: string[] = [];

@@ -10,6 +10,8 @@ export {
   atprotoBlobUpload,
   DEFAULT_REQUEST_BYTES,
   internalPolicy,
+  LOCAL_PLC_ORIGIN,
+  localPlc,
   pictureSource,
   type Policy,
   plc,

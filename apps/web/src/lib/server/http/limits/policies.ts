@@ -3,18 +3,12 @@
 // needs a new policy adds it here.
 import { definePolicies, type PolicyTable } from "../index.ts";
 
-/**
- * The site-wide page ceiling, sized for thousands of members: 30000 at once, 500 a second. That is 1000 members each clicking every 2 seconds, or 5000 at a page
- * every 10 seconds. It guards the process and the PDS against a flood from many addresses; the edge limits each one.
- */
+/** The site-wide page ceiling: 30000 at once, 500 a second. It guards the process and the PDS against a flood from many addresses. */
 const SITE_CEILING = { capacity: 30_000, refillPerSec: 500, scope: "global" } as const;
 
 /** The page limit for one address. */
 const PAGE_IP = { capacity: 60, refillPerSec: 300 / 60, scope: "ip" } as const;
-/**
- * The page limit for one signed-in member whatever their address, the only one behind the edge (socket mode): 300 at
- * once and 10 a second, so no one member can spend more than a fiftieth of the site ceiling.
- */
+/** The page limit for one signed-in member whatever their address: 300 at once and 10 a second. */
 const PAGE_DID = { capacity: 300, refillPerSec: 10, scope: "did" } as const;
 
 export const policies = definePolicies({
@@ -69,24 +63,16 @@ export type PolicyName = keyof typeof policies & string;
 export const refusalOf = (name: PolicyName): "http.rate_limited" | "security.busy" =>
   name === "security" ? "security.busy" : "http.rate_limited";
 
-/**
- * The site-wide ceiling on sign-in steps when the edge is the per-client layer: 600 at once, 10 a second,
- * so about 300 sign-ins a minute, each POST /login and its callback.
- */
+/** The site-wide ceiling on sign-in steps when the edge is the per-client layer: 600 at once, 10 a second. */
 const SIGN_IN_CEILING = { capacity: 600, refillPerSec: 10, scope: "global" } as const;
 
 /**
- * Per-browser sign-in limit in socket mode. The peer address is the proxy for every visitor, so the per-IP entry
- * cannot be used, and a forwarding header is not a client. The key is the `__Host-login_attempt` cookie web mints
- * on GET /login and checks (hooks.server.ts); a sign-in step without one is refused before the limiter. Same size as the per-IP login entry: 10 at once, 10 a minute. The ceiling stays.
+ * Per-browser sign-in limit in socket mode, keyed by the `__Host-login_attempt` cookie (hooks.server.ts) because the
+ * peer address is the proxy's. Same size as the per-IP login entry: 10 at once, 10 a minute.
  */
 const SIGN_IN_CLIENT = { capacity: 10, refillPerSec: 10 / 60, scope: "client" } as const;
 
-/**
- * The table without its per-address entries, for socket mode: behind the edge every request has the edge's
- * address, so an `ip` entry would be one bucket for everyone. `login` keeps a per-client cookie bucket and the
- * sign-in ceiling; per-DID entries stay.
- */
+/** The table without its per-address entries, for socket mode, where every request has the edge's address. */
 function withoutAddressEntries(table: PolicyTable): PolicyTable {
   const kept = Object.entries(table).map(([name, policy]) => {
     const entries = policy.filter((entry) => entry.scope !== "ip");

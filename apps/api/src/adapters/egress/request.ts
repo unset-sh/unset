@@ -1,9 +1,8 @@
-// Guarded outbound requests. Every caller-influenced HTTP request names a policy, connects only to
-// addresses vetted by resolveVetted, follows a redirect only when a GET asks for it (each hop vetted again as a new
-// request), and is capped in time, bytes and decompressed bytes.
-// On Bun the connection is Bun's fetch to the vetted address itself, with the name kept for Host, SNI and the
-// certificate check (Bun 1.4.5 docs/runtime/networking/fetch.mdx, "Connecting to a specific address"). An undici Agent with a pinned lookup is not used: Bun replaces undici with a shim whose connect hooks did nothing before
-// oven-sh/bun PR 38855, so a guard built on them would silently stop guarding.
+// Guarded outbound requests. Every caller-influenced HTTP request names a policy, connects only to addresses vetted
+// by resolveVetted, follows a redirect only when a GET asks for it (each hop vetted again as a new request), and is
+// capped in time, bytes and decompressed bytes. On Bun the connection is fetch to the vetted address itself, with
+// the name kept for Host, SNI and the certificate check; an undici Agent with a pinned lookup is not used, since
+// Bun's undici shim ignores connect hooks.
 import { isIP } from "node:net";
 import { pipeline, Readable, Transform } from "node:stream";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
@@ -99,9 +98,8 @@ function checkRequest(policy: Policy, req: GuardedRequest): Limits {
 }
 
 /**
- * The caller's headers with keys lowercased, then ours, which win: the user agent names us, and we decode only what
- * we advertise. A caller `host` header is refused, in any case: the guard sets Host itself to the name it vetted, and
- * a caller's would name another origin than the one the certificate is checked for.
+ * The caller's headers with keys lowercased, then ours, which win. A caller `host` header is refused, in any case:
+ * the guard sets Host itself to the name it vetted.
  */
 function requestHeaders(headers: Record<string, string> = {}, commit: string): Record<string, string> {
   const lowered = Object.entries(headers).map(([name, value]) => [name.toLowerCase(), value] as const);
@@ -283,15 +281,14 @@ function egressError(error: unknown, signal: AbortSignal): NetGuardError {
     : new NetGuardError("egress.connect");
 }
 
-/** An address in a URL's host: IPv6 in brackets (RFC 3986 3.2.2). */
+/** An address in a URL's host: IPv6 in brackets. */
 const urlHost = (address: string): string => (isIP(address) === 6 ? `[${address}]` : address);
 
 /**
- * One request to one vetted address: the URL names the address, so Bun dials it and resolves nothing; `Host` and
- * `tls.serverName` name the host, so SNI and the certificate check use the name. An IP literal gets no server name
- * (RFC 6066 3 forbids one), so its certificate must name the address. `proxy: false`, or Bun would judge the
- * environment's proxy against the address. `decompress: false`, so readCapped counts and decodes the bytes itself.
- * `keepalive: false`: no connection outlives the request it was vetted for.
+ * One request to one vetted address: the URL names the address, so Bun resolves nothing, while `Host` and
+ * `tls.serverName` carry the name for SNI and the certificate check (an IP literal gets no server name, so its
+ * certificate must name the address). `proxy: false` keeps the environment's proxy out of it, `decompress: false`
+ * lets readCapped count and decode the bytes itself, and `keepalive: false` ends the connection with the request.
  */
 function dialOnce(
   address: string,
@@ -351,9 +348,8 @@ async function exchange(
     throw new NetGuardError("egress.private_address");
   }
   const url = new URL(req.url);
-  // Bun's pinned-address fetch has no fallback (Bun 1.4.5 docs/runtime/networking/fetch.mdx). A timeout or socket
-  // failure does not prove a request was never applied: only idempotent methods may try another address
-  // (RFC 9110 9.2.2). POST keeps its full deadline on one address, even if no response headers have arrived.
+  // Bun's pinned-address fetch has no fallback. A timeout or socket failure does not prove a request was never
+  // applied, so only idempotent methods try another address; POST keeps its full deadline on one address.
   const method = req.method ?? "GET";
   const idempotent = method === "GET" || method === "PUT" || method === "DELETE";
   let response: Response | undefined;
@@ -421,8 +417,7 @@ function report(settings: NetGuardSettings, event: EgressEvent): void {
   try {
     settings.onRequest?.(event);
   } catch {
-    // DC-4 exception: a failing log callback must not change the egress outcome, and there is nowhere left to
-    // report it from here without risking the target reaching a log.
+    // A failing log callback must not change the egress outcome, and reporting it from here could let the target reach a log.
   }
 }
 

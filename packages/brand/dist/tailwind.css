@@ -62,6 +62,13 @@
   --color-chart-3: var(--chart-3);
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
+  --color-page-accent-blue: var(--page-accent-blue);
+  --color-page-accent-violet: var(--page-accent-violet);
+  --color-page-accent-rose: var(--page-accent-rose);
+  --color-page-accent-orange: var(--page-accent-orange);
+  --color-page-accent-green: var(--page-accent-green);
+  --font-page-serif: var(--font-page-serif);
+  --font-page-system: var(--font-page-system);
   --color-avatar-ground: var(--avatar-ground);
   --color-info: var(--info);
   --color-info-surface: var(--info-surface);

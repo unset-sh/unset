@@ -95,6 +95,10 @@ export function checkContrast(contract, resolve) {
     ...['color.ink', 'color.ink-muted', 'color.link', 'color.link-visited'].flatMap(fg =>
       ['color.ground', 'color.surface-card', 'color.surface-raised'].map(bg => [fg, bg])),
     ['component.button.primary.foreground', 'component.button.primary.background'],
+    ...contract.tokens.filter(t => t.id.startsWith('color.page-accent-')).flatMap(t => [
+      ...['color.ground', 'color.surface-card', 'color.surface-raised'].map(bg => [t.id, bg]),
+      ['component.button.primary.foreground', t.id]
+    ]),
     ...['success', 'warning', 'error', 'info'].map(role =>
       [`component.alert.${role}.foreground`, `component.alert.${role}.background`]),
     ...contract.tokens.filter(t => t.id.startsWith('code.') && t.id !== 'code.background' && t.type === 'color')

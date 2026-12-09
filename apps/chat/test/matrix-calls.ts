@@ -1,8 +1,6 @@
-// Every Matrix client-server request the page's own client makes in these end-to-end tests, read off the client's
-// fetch (matrix-js-sdk 43.0.0 FetchHttpApi opts.fetchFn, which the Rust crypto's requests use too). The test harness's
-// own calls (ticket sign-in, the checks it reads) go around it. Each is held against the edge's allowlist
-// (deploy/services/synapse/client-allowlist.json): a call the page makes that the edge would refuse fails the suite.
-// MATRIX_CALLS_OUT=<file> appends each call, as "METHOD /path", to that file, to rebuild the list from evidence.
+// Every Matrix client-server request the page's client makes in the end-to-end tests, read off the client's fetch, held
+// against the edge's allowlist (deploy/services/synapse/client-allowlist.json): a call the edge would refuse fails the
+// suite. MATRIX_CALLS_OUT=<file> appends each call as "METHOD /path" to rebuild the list from evidence.
 import { appendFileSync } from "node:fs";
 import type { MatrixClient } from "matrix-js-sdk/lib/matrix.js";
 import { allowed } from "../../../deploy/services/synapse/client-routes.ts";

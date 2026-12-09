@@ -3,11 +3,7 @@
 // markdown renders static (MarkdownDocument), so the whole block is tokenized at once instead of line by line.
 import { type HighlightedLine, type Highlighter, loadHighlighter } from "#lib/highlight/highlighter.js";
 
-/**
- * Highlights `code` in `language`. `current` holds one entry per line: a plain
- * string until the highlighter loads, then the line's tokens. Pass each one to
- * the `code` prop of a `CodeBlock.Line`.
- */
+/** Highlights `code` in `language`. `current` holds one entry per line: a plain string until the highlighter loads, then its tokens, for a `CodeBlock.Line`. */
 export function useHighlightedCode(value: () => string, language: () => string) {
   let loaded = $state.raw<{ language: string; highlighter: Highlighter | null } | null>(null);
 

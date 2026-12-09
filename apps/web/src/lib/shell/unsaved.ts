@@ -1,4 +1,4 @@
-// What Sign out asks about (docs/discrepancies.md D006): the open page's unsaved edits and how to save them.
+// What Sign out asks about: the open page's unsaved edits and how to save them.
 
 let current: (() => Promise<boolean>) | null = null;
 

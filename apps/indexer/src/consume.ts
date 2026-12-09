@@ -1,7 +1,6 @@
-// Reads Tap's channel (indigo cmd/tap, WebSocket `/channel`) and writes each event to the index, acknowledging it
-// only once it is stored, so an event the index could not take is sent again (TAP_RETRY_TIMEOUT). A message that can
-// never be stored (a shape the index refuses, or data the database rejects) is acknowledged and logged, or it would come back forever. The channel
-// is reopened after a drop, waiting longer each time up to a minute.
+// Reads Tap's channel and writes each event to the index, acknowledging it only once stored, so Tap resends one the
+// index could not take. A message that can never be stored is acknowledged and logged, or it would come back forever.
+// The channel is reopened after a drop, waiting longer each time up to a minute.
 import { parseEvent } from "./event.ts";
 import type { Store } from "./store.ts";
 

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { agoText, isSecurity, viewOf } from "./view.ts";
+import { agoText, isSecurity, pointsAtRequest, viewOf } from "./view.ts";
 
 const entry = { id: "e1", reason: "sign_in", text: null, sentAt: "2026-12-02T23:00:00.000Z", seen: false };
 
@@ -12,6 +12,12 @@ describe("notification view", () => {
   test("a plugin's notice is titled by the plugin and says what it wrote", () => {
     const view = viewOf({ ...entry, reason: "plugin", topic: "Bluesky reader", text: "3 new posts" });
     expect([view?.title, view?.body]).toEqual(["Bluesky reader", "3 new posts"]);
+  });
+
+  test("a follower's detail names them when the API does", () => {
+    const follow = { ...entry, reason: "new_follower" };
+    expect(viewOf({ ...follow, topic: "ana.bsky.social" })?.body).toContain("ana.bsky.social followed you");
+    expect(viewOf({ ...follow, topic: null })?.body).toContain("Someone followed you");
   });
 
   test("an unknown reason is left out", () => {
@@ -30,7 +36,7 @@ describe("notification view", () => {
     expect(agoText("2026-12-01T09:00:00.000Z", now)).toBe("1 Dec");
   });
 
-  test("sign-ins and chat key changes go under Security, follows do not", () => {
+  test("sign-ins and Messages key changes go under Security, follows do not", () => {
     const security = (reason: string) => {
       const view = viewOf({ ...entry, reason, topic: null });
       return view !== undefined && isSecurity(view);
@@ -38,5 +44,14 @@ describe("notification view", () => {
     expect(security("sign_in")).toBe(true);
     expect(security("chat_key_reset")).toBe(true);
     expect(security("new_follower")).toBe(false);
+  });
+
+  test("a request's pointer is covered by the listed request from the same writer, by handle or DID", () => {
+    const requests = [{ kind: "friend", did: "did:plc:a", handle: "ada.example.com" }];
+    expect(pointsAtRequest({ reason: "friend_request", topic: "ada.example.com" }, requests)).toBe(true);
+    expect(pointsAtRequest({ reason: "friend_request", topic: "did:plc:a" }, requests)).toBe(true);
+    expect(pointsAtRequest({ reason: "follow_request", topic: "ada.example.com" }, requests)).toBe(false);
+    expect(pointsAtRequest({ reason: "friend_request", topic: "bob.example.com" }, requests)).toBe(false);
+    expect(pointsAtRequest({ reason: "sign_in", topic: "ada.example.com" }, requests)).toBe(false);
   });
 });

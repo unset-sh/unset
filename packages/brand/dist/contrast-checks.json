@@ -94,6 +94,146 @@
     },
     {
       "theme": "light",
+      "foreground": "color.page-accent-blue",
+      "background": "color.ground",
+      "ratio": 5.275,
+      "minimum": 4.5
+    },
+    {
+      "theme": "light",
+      "foreground": "color.page-accent-blue",
+      "background": "color.surface-card",
+      "ratio": 5.74,
+      "minimum": 4.5
+    },
+    {
+      "theme": "light",
+      "foreground": "color.page-accent-blue",
+      "background": "color.surface-raised",
+      "ratio": 5.74,
+      "minimum": 4.5
+    },
+    {
+      "theme": "light",
+      "foreground": "component.button.primary.foreground",
+      "background": "color.page-accent-blue",
+      "ratio": 5.74,
+      "minimum": 4.5
+    },
+    {
+      "theme": "light",
+      "foreground": "color.page-accent-violet",
+      "background": "color.ground",
+      "ratio": 5.355,
+      "minimum": 4.5
+    },
+    {
+      "theme": "light",
+      "foreground": "color.page-accent-violet",
+      "background": "color.surface-card",
+      "ratio": 5.826,
+      "minimum": 4.5
+    },
+    {
+      "theme": "light",
+      "foreground": "color.page-accent-violet",
+      "background": "color.surface-raised",
+      "ratio": 5.826,
+      "minimum": 4.5
+    },
+    {
+      "theme": "light",
+      "foreground": "component.button.primary.foreground",
+      "background": "color.page-accent-violet",
+      "ratio": 5.826,
+      "minimum": 4.5
+    },
+    {
+      "theme": "light",
+      "foreground": "color.page-accent-rose",
+      "background": "color.ground",
+      "ratio": 5.307,
+      "minimum": 4.5
+    },
+    {
+      "theme": "light",
+      "foreground": "color.page-accent-rose",
+      "background": "color.surface-card",
+      "ratio": 5.774,
+      "minimum": 4.5
+    },
+    {
+      "theme": "light",
+      "foreground": "color.page-accent-rose",
+      "background": "color.surface-raised",
+      "ratio": 5.774,
+      "minimum": 4.5
+    },
+    {
+      "theme": "light",
+      "foreground": "component.button.primary.foreground",
+      "background": "color.page-accent-rose",
+      "ratio": 5.774,
+      "minimum": 4.5
+    },
+    {
+      "theme": "light",
+      "foreground": "color.page-accent-orange",
+      "background": "color.ground",
+      "ratio": 5.362,
+      "minimum": 4.5
+    },
+    {
+      "theme": "light",
+      "foreground": "color.page-accent-orange",
+      "background": "color.surface-card",
+      "ratio": 5.834,
+      "minimum": 4.5
+    },
+    {
+      "theme": "light",
+      "foreground": "color.page-accent-orange",
+      "background": "color.surface-raised",
+      "ratio": 5.834,
+      "minimum": 4.5
+    },
+    {
+      "theme": "light",
+      "foreground": "component.button.primary.foreground",
+      "background": "color.page-accent-orange",
+      "ratio": 5.834,
+      "minimum": 4.5
+    },
+    {
+      "theme": "light",
+      "foreground": "color.page-accent-green",
+      "background": "color.ground",
+      "ratio": 5.293,
+      "minimum": 4.5
+    },
+    {
+      "theme": "light",
+      "foreground": "color.page-accent-green",
+      "background": "color.surface-card",
+      "ratio": 5.759,
+      "minimum": 4.5
+    },
+    {
+      "theme": "light",
+      "foreground": "color.page-accent-green",
+      "background": "color.surface-raised",
+      "ratio": 5.759,
+      "minimum": 4.5
+    },
+    {
+      "theme": "light",
+      "foreground": "component.button.primary.foreground",
+      "background": "color.page-accent-green",
+      "ratio": 5.759,
+      "minimum": 4.5
+    },
+    {
+      "theme": "light",
       "foreground": "component.alert.success.foreground",
       "background": "component.alert.success.background",
       "ratio": 5.663,
@@ -321,6 +461,146 @@
       "foreground": "component.button.primary.foreground",
       "background": "component.button.primary.background",
       "ratio": 15.42,
+      "minimum": 4.5
+    },
+    {
+      "theme": "dark",
+      "foreground": "color.page-accent-blue",
+      "background": "color.ground",
+      "ratio": 6.985,
+      "minimum": 4.5
+    },
+    {
+      "theme": "dark",
+      "foreground": "color.page-accent-blue",
+      "background": "color.surface-card",
+      "ratio": 5.974,
+      "minimum": 4.5
+    },
+    {
+      "theme": "dark",
+      "foreground": "color.page-accent-blue",
+      "background": "color.surface-raised",
+      "ratio": 5.974,
+      "minimum": 4.5
+    },
+    {
+      "theme": "dark",
+      "foreground": "component.button.primary.foreground",
+      "background": "color.page-accent-blue",
+      "ratio": 7.403,
+      "minimum": 4.5
+    },
+    {
+      "theme": "dark",
+      "foreground": "color.page-accent-violet",
+      "background": "color.ground",
+      "ratio": 6.903,
+      "minimum": 4.5
+    },
+    {
+      "theme": "dark",
+      "foreground": "color.page-accent-violet",
+      "background": "color.surface-card",
+      "ratio": 5.904,
+      "minimum": 4.5
+    },
+    {
+      "theme": "dark",
+      "foreground": "color.page-accent-violet",
+      "background": "color.surface-raised",
+      "ratio": 5.904,
+      "minimum": 4.5
+    },
+    {
+      "theme": "dark",
+      "foreground": "component.button.primary.foreground",
+      "background": "color.page-accent-violet",
+      "ratio": 7.315,
+      "minimum": 4.5
+    },
+    {
+      "theme": "dark",
+      "foreground": "color.page-accent-rose",
+      "background": "color.ground",
+      "ratio": 6.9,
+      "minimum": 4.5
+    },
+    {
+      "theme": "dark",
+      "foreground": "color.page-accent-rose",
+      "background": "color.surface-card",
+      "ratio": 5.901,
+      "minimum": 4.5
+    },
+    {
+      "theme": "dark",
+      "foreground": "color.page-accent-rose",
+      "background": "color.surface-raised",
+      "ratio": 5.901,
+      "minimum": 4.5
+    },
+    {
+      "theme": "dark",
+      "foreground": "component.button.primary.foreground",
+      "background": "color.page-accent-rose",
+      "ratio": 7.313,
+      "minimum": 4.5
+    },
+    {
+      "theme": "dark",
+      "foreground": "color.page-accent-orange",
+      "background": "color.ground",
+      "ratio": 6.868,
+      "minimum": 4.5
+    },
+    {
+      "theme": "dark",
+      "foreground": "color.page-accent-orange",
+      "background": "color.surface-card",
+      "ratio": 5.874,
+      "minimum": 4.5
+    },
+    {
+      "theme": "dark",
+      "foreground": "color.page-accent-orange",
+      "background": "color.surface-raised",
+      "ratio": 5.874,
+      "minimum": 4.5
+    },
+    {
+      "theme": "dark",
+      "foreground": "component.button.primary.foreground",
+      "background": "color.page-accent-orange",
+      "ratio": 7.278,
+      "minimum": 4.5
+    },
+    {
+      "theme": "dark",
+      "foreground": "color.page-accent-green",
+      "background": "color.ground",
+      "ratio": 6.964,
+      "minimum": 4.5
+    },
+    {
+      "theme": "dark",
+      "foreground": "color.page-accent-green",
+      "background": "color.surface-card",
+      "ratio": 5.956,
+      "minimum": 4.5
+    },
+    {
+      "theme": "dark",
+      "foreground": "color.page-accent-green",
+      "background": "color.surface-raised",
+      "ratio": 5.956,
+      "minimum": 4.5
+    },
+    {
+      "theme": "dark",
+      "foreground": "component.button.primary.foreground",
+      "background": "color.page-accent-green",
+      "ratio": 7.38,
       "minimum": 4.5
     },
     {

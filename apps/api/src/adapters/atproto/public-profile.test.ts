@@ -2,6 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Did } from "../../domains/identity/index.ts";
 import type { Fetch } from "../egress/library-fetch.ts";
+import { DEFAULT_STYLE } from "../../domains/profile/style.ts";
 import { createPublicProfiles } from "./public-profile.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
@@ -66,5 +67,82 @@ describe("a member who deleted their unset.sh account", () => {
   test("is unavailable when the database cannot tell", async () => {
     const { profiles } = reader(() => Promise.reject(new Error("down")));
     expect(await profiles.read(DID)).toEqual({ ok: false, reason: "unavailable" });
+  });
+});
+
+describe("the member's look", () => {
+  const didDoc = {
+    "@context": ["https://www.w3.org/ns/did/v1"],
+    id: DID,
+    alsoKnownAs: [],
+    service: [{ id: "#atproto_pds", type: "AtprotoPersonalDataServer", serviceEndpoint: "https://pds.test" }],
+  };
+  /** The index holds `indexed`; the PDS answers each getRecord with `pds(collection)`. */
+  const reader = (indexed: Record<string, unknown>, pds: (collection: string) => Response) => {
+    const fetch: Fetch = async (input) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      if (url.host === "plc.test") return Response.json(didDoc);
+      return pds(url.searchParams.get("collection") ?? "");
+    };
+    const index = {
+      read: async (_did: string, collection: string) =>
+        collection in indexed ? { ok: true as const, value: indexed[collection] } : undefined,
+      erased: async () => false,
+      people: async () => [],
+    };
+    return createPublicProfiles({ fetch, plcUrl: new URL("https://plc.test"), dnsTimeoutMs: 100, index });
+  };
+  const page = { "sh.unset.actor.profile": { displayName: "Ada" }, "sh.unset.actor.page": { cards: [] } };
+  const record = (value: unknown) =>
+    Response.json({
+      uri: `at://${DID}/sh.unset.actor.style/self`,
+      cid: "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi",
+      value,
+    });
+  const missing = () => Response.json({ error: "RecordNotFound", message: "no record" }, { status: 400 });
+
+  test("comes from the index first", async () => {
+    const read = await reader({ ...page, "sh.unset.actor.style": { accent: "rose" } }, () => {
+      throw new TypeError("the PDS is not asked");
+    }).read(DID);
+    expect(read).toMatchObject({ ok: true, style: { accent: "rose", typography: "default" } });
+  });
+
+  test("comes from the member's PDS when the index has not got it", async () => {
+    const read = await reader(page, (collection) =>
+      collection === "sh.unset.actor.style" ? record({ typography: "editorial" }) : missing(),
+    ).read(DID);
+    expect(read).toMatchObject({ ok: true, style: { accent: "default", typography: "editorial" } });
+  });
+
+  test("is the default look when it cannot be read, and the page still answers", async () => {
+    for (const pds of [() => new Response("", { status: 500 }), missing]) {
+      const read = await reader(page, pds).read(DID);
+      expect(read).toMatchObject({ ok: true, profile: { displayName: "Ada" }, style: DEFAULT_STYLE });
+    }
+  });
+
+  test("goes with an account that holds neither a profile nor a page", async () => {
+    const read = await reader({ "sh.unset.actor.style": { accent: "green" } }, missing).read(DID);
+    expect(read).toMatchObject({ ok: false, reason: "no_records", style: { accent: "green", typography: "default" } });
+  });
+});
+
+describe("a handle", () => {
+  test("is resolved once and then answered from memory", async () => {
+    const asked: string[] = [];
+    const fetch: Fetch = async (input) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      asked.push(url.host);
+      return url.pathname === "/.well-known/atproto-did"
+        ? new Response(DID)
+        : url.host === "plc.test"
+          ? new Response("", { status: 404 })
+          : new Response("", { status: 500 });
+    };
+    const profiles = createPublicProfiles({ fetch, plcUrl: new URL("https://plc.test"), dnsTimeoutMs: 100 });
+    await profiles.read("alice.example.com");
+    await profiles.read("alice.example.com");
+    expect(asked.filter((host) => host === "alice.example.com")).toEqual(["alice.example.com"]);
   });
 });

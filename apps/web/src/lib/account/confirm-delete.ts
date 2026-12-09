@@ -8,10 +8,7 @@ export type ShownAccount = { readonly did: string; readonly handle: string | nul
 export const confirmationOf = (account: ShownAccount): string =>
   account.handle === null ? account.did : `@${account.handle}`;
 
-/**
- * Whether `typed` names this account. A handle matches with or without its `@` and in any case, as handles are
- * case-insensitive (https://atproto.com/specs/handle); a DID must match exactly. Surrounding spaces are ignored.
- */
+/** Whether `typed` names this account: a handle matches with or without `@` and in any case; a DID must match exactly. Surrounding spaces are ignored. */
 export function confirmsDeletion(typed: string, account: ShownAccount): boolean {
   const text = typed.trim();
   if (account.handle === null) return text === account.did;

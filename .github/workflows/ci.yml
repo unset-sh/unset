@@ -17,9 +17,11 @@ on:
 
 permissions: {}
 
+# A new push supersedes a pull request's run. A staging or main push runs to the end, since a deploy needs a finished
+# push run; GitHub still drops a waiting run when a newer one queues behind it.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   changes:

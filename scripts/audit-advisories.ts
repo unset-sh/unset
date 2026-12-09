@@ -1,11 +1,8 @@
-// Compares `bun audit --json` with the reviewed exceptions in audit-advisories.baseline.json.
-// Bun reads bun.lock and posts it to each registry's advisory endpoint (https://bun.com/docs/pm/cli/audit).
-// A new advisory id fails the check. An id that stays in the baseline after the registry stops reporting
-// it does not. A date or "when the parent releases a fix" in the baseline is the next human review; it
-// does not change the exit code. This script never runs `bun audit fix`.
+// Compares `bun audit --json` with the reviewed exceptions in audit-advisories.baseline.json. A new advisory id fails
+// the check; an id that stays in the baseline after the registry stops reporting it does not. This script never runs
+// `bun audit fix`.
 //
-// @unset-sh packages are installed from GitHub Packages, which has no advisory endpoint. Bun skips that
-// scope. A skipped scope is not a clean audit when the audit command itself fails to return a report.
+// @unset-sh packages come from GitHub Packages, which has no advisory endpoint, so Bun skips that scope.
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";

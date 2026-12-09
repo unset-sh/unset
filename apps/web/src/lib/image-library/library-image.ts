@@ -13,7 +13,7 @@ export const CID = /^b[a-z2-7]{7,255}$/;
 
 /** The address when each part has its shape, or undefined. */
 export function libraryImageAddress(did: string, rkey: string, cid: string): LibraryImageAddress | undefined {
-  // "." and ".." are no record key (https://atproto.com/specs/record-key), and a URL path would fold them away.
+  // "." and ".." are no record key, and a URL path would fold them away.
   if (did.length > 2048 || !DID.test(did) || !RKEY.test(rkey) || rkey === "." || rkey === ".." || !CID.test(cid)) {
     return undefined;
   }
@@ -21,11 +21,9 @@ export function libraryImageAddress(did: string, rkey: string, cid: string): Lib
 }
 
 /**
- * The URL of an image use's file: `at://<did>/sh.unset.embed.image/<rkey>` and the record's CID, where `did` is
- * `owner`, the DID of the profile the card is on. Undefined for a reference that names anything else, someone else's
- * image included, which a card shows as a missing picture. A card another client wrote to the PDS may name any
- * record, and backend refuses a foreign image only when Unset writes the card. DIDs are compared exactly: they are
- * case-sensitive and invalid in another case (atproto.com/specs/did; apps/api domains/identity/syntax.ts parseDid).
+ * The URL of an image use's file: `at://<did>/sh.unset.embed.image/<rkey>` and the record's CID, where `did` is `owner`,
+ * the profile the card is on. Undefined for a reference naming anything else, which a card shows as a missing picture:
+ * a card another client wrote may name any record. DIDs are compared exactly, as they are case-sensitive.
  */
 export function libraryImageUrl(
   image: { readonly uri: string; readonly cid: string },
@@ -39,10 +37,7 @@ export function libraryImageUrl(
   return `/images/${encodeURIComponent(address.did)}/${address.rkey}/${address.cid}`;
 }
 
-/**
- * Where a card's image use is drawn from: a library image of `owner`'s (the profile the card is on), by its URL. A draft (`{draft}`), which the page cannot draw (its
- * CSP allows no blob: image), and a reference to anything else have none, and show as their placeholder.
- */
+/** Where a card's image use is drawn from: a library image of `owner`'s, by its URL. A draft (the CSP allows no blob: image) and any other reference have none and show a placeholder. */
 export const drawingOf = (
   use: { readonly image: { readonly uri: string; readonly cid: string } } | { readonly draft: string },
   owner: string,

@@ -1,8 +1,8 @@
 // Plugin package files in RustFS (bucket plugin-packages, deploy/services/plugin-store), each under the SHA-256 of its
 // bytes, read with the API's own key, `plugin-packages-reader`, whose policy is s3:GetObject on that bucket and
 // nothing else. The store is trusted for nothing: a file is answered only when its bytes hash to the name it was asked
-// by, so what runs is what PLUGIN_PACKAGES pinned. Bun's S3Client only signs (presign, Bun 1.4.5 bun-types s3.d.ts);
-// each request goes through the egress guard's fetch, held to the store's one origin.
+// by, so what runs is what PLUGIN_PACKAGES pinned. Bun's S3Client only signs (presign); each request goes through the
+// egress guard's fetch, held to the store's one origin.
 import { S3Client } from "bun";
 import { HASH, type PackageStore } from "../../domains/plugins/index.ts";
 import type { Fetch } from "../egress/index.ts";

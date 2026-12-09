@@ -2,14 +2,7 @@
 // be drawn, so the tile drops it and shows its placeholder (brand's data-picture: the sunken surface and photo icon).
 import type { Attachment } from "svelte/attachments";
 
-/**
- * Calls `broken` once the image fails: on its `error` event, or at once if it failed before the page was hydrated.
- * Svelte replays an early error only through the inline `onerror="this.__e=event"` it writes in server markup
- * (svelte 5.57.3 compiler/phases/3-transform/server/visitors/shared/element.js, client/dom/elements/events.js
- * `replay_events`), and the app's script-src refuses inline handlers. So the listener is attached here, writing no
- * attribute, and an image the browser already gave up on (`complete` with no width:
- * https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-complete) counts as failed.
- */
+/** Calls `broken` once the image fails, on its `error` event or at once if it failed before hydration; an inline `onerror` is refused by the script-src. */
 export const onBroken =
   (broken: () => void): Attachment<HTMLImageElement> =>
   (img) => {

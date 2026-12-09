@@ -1,10 +1,7 @@
 <!--
-  The form a contact button opens in the editor (item-popover.svelte): its type (a link or an email), the address of
-  that type, its label and, for a link, a preset, which gives the button its own words and icon when it has no label.
-  Switching type keeps what was typed in the other address. Done hands back the button the fields make (content.ts
-  buttonOf), or says what is wrong next to each field and puts focus on the first; Cancel and Escape leave the button
-  as it was. A field the last save refused shows why under it while it holds the value that was refused, unless the
-  member's own check says something else.
+  The form a contact button opens in the editor (item-popover.svelte): type (a link or an email), the address of that
+  type, label and, for a link, a preset. Switching type keeps what was typed in the other address. Done hands back the
+  button (content.ts buttonOf) or shows what is wrong next to each field; Cancel and Escape leave it as it was.
 -->
 <script lang="ts">
   import IconButton from "#lib/components/icon-button.svelte";

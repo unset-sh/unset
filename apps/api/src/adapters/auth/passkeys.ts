@@ -1,13 +1,11 @@
-// The member's passkeys as the internal API uses them: Better Auth's passkey plugin (@better-auth/passkey 1.7.25,
-// better-auth.ts), called through `auth.api.*` with the caller's own session, so the plugin's checks all hold: a
-// session, and only the member's own passkey to rename or remove (`requireResourceOwnership`). Adding one needs a
-// fresh session because the plugin applies `freshSessionMiddleware`. Renaming and removing need one too: those routes
-// do not (dist/index.mjs `/passkey/update-passkey` and `/passkey/delete-passkey`), so this file compares the session's
-// start with `SESSION_FRESH_AGE_S` before calling them, the same window `freshSessionMiddleware` uses (better-auth
-// 1.7.25 dist/api/routes/session.mjs). A `SESSION_NOT_FRESH` from the plugin is `sign_in_again`, not `not_found`.
-// The step-up: a passkey assertion through the plugin's own authentication routes, kept against the caller's
-// session by the hooks in better-auth.ts, which also stop the plugin from signing in. Adding a passkey when the member
-// has one, and removing one, need such an assertion from the last five minutes; the first needs a ten-minute sign-in.
+// The member's passkeys as the internal API uses them: Better Auth's passkey plugin (better-auth.ts), called through
+// `auth.api.*` with the caller's own session, so the plugin's checks hold: a session, and only the member's own
+// passkey to rename or remove. Adding one needs a fresh session via the plugin's `freshSessionMiddleware`; renaming and
+// removing do not, so this file compares the session's start with `SESSION_FRESH_AGE_S` before calling them. A
+// `SESSION_NOT_FRESH` from the plugin is `sign_in_again`, not `not_found`.
+// The step-up: a passkey assertion through the plugin's own authentication routes, kept against the caller's session
+// by the hooks in better-auth.ts, which also stop the plugin from signing in. Adding a passkey when the member has
+// one, and removing one, need such an assertion from the last five minutes; the first needs a ten-minute sign-in.
 // No WebAuthn is verified here; no Better Auth type leaves this file.
 import { getAuthenticatorName } from "@better-auth/passkey";
 import { APIError } from "better-auth/api";
@@ -49,10 +47,7 @@ const isSession = (code: string | null) => code === "UNAUTHORIZED" || code === "
 /** A passkey id is a UUID Postgres makes (migration 0008); anything else names no passkey, so Postgres is not asked. */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-/**
- * Cookie-octet (RFC 6265). The same set the passkey model's `ceremony` pattern requires, checked again here because
- * this is the line that writes the Cookie header.
- */
+/** Cookie-octet (RFC 6265): the set the passkey model's `ceremony` pattern requires, checked again where the Cookie header is written. */
 const COOKIE_OCTET = /^[\u0021\u0023-\u002B\u002D-\u003A\u003C-\u005B\u005D-\u007E]{1,512}$/;
 
 export function createPasskeys(auth: Auth): PasskeysPort {
@@ -60,10 +55,8 @@ export function createPasskeys(auth: Auth): PasskeysPort {
   const cookieName = auth.$context.then((context) => context.createAuthCookie(CHALLENGE_COOKIE).name);
 
   /**
-   * `stale` when the session started at least `SESSION_FRESH_AGE_S` ago. The same comparison as
-   * `freshSessionMiddleware` (better-auth 1.7.25 dist/api/routes/session.mjs): `Date.now() - createdAt >= freshAge`,
-   * with `freshAge` this configuration's `session.freshAge`. `absent` when there is no session; the plugin is still
-   * asked, and its refusal stays `not_found`.
+   * `stale` when the session started at least `SESSION_FRESH_AGE_S` ago, the comparison `freshSessionMiddleware`
+   * makes. `absent` when there is no session; the plugin is still asked, and its refusal stays `not_found`.
    */
   const freshness = async (headers: Headers): Promise<"fresh" | "stale" | "absent"> => {
     const found = await auth.api.getSession({ headers, query: { disableCookieCache: true } });
@@ -121,10 +114,9 @@ export function createPasskeys(auth: Auth): PasskeysPort {
       return { ok: true, assertion: { options: { ...response }, ceremony: await ceremonyOf(answer) } };
     },
 
-    // The plugin consumes the challenge once (`consumeVerificationValue`, five minutes), checks origin, host, user
-    // verification and counter, then calls better-auth.ts's `afterVerification`, which checks the owner and keeps the
-    // assertion. Its sign-in is stopped there, so UNABLE_TO_CREATE_SESSION is the success; an answer with a session
-    // would mean a sign-in happened, and is thrown on.
+    // The plugin consumes the challenge once, checks origin, host, user verification and counter, then calls
+    // better-auth.ts's `afterVerification`, which checks the owner and keeps the assertion. Its sign-in is stopped
+    // there, so UNABLE_TO_CREATE_SESSION is the success; an answer with a session means a sign-in happened and is thrown on.
     async finishAssertion(headers, { ceremony, response, chatReset }) {
       if (!COOKIE_OCTET.test(ceremony)) return "refused";
       try {
@@ -183,9 +175,8 @@ export function createPasskeys(auth: Auth): PasskeysPort {
         });
         // The plugin sets the challenge's id as a signed cookie; web keeps it and sends it back (finishRegistration).
         const ceremony = await ceremonyOf(answer);
-        // The plugin names the account by the member's email in `displayName` (dist/index.mjs
-        // `resolveRegistrationUser`), which here is the placeholder `.invalid` address. The authenticator shows that
-        // label and the server never checks it, so the member's own name for themselves goes there instead.
+        // The plugin names the account by the member's email in `displayName`, here the placeholder `.invalid` address.
+        // The authenticator shows that label and the server never checks it, so the member's own name goes there.
         const user = userName === undefined ? response.user : { ...response.user, displayName: userName };
         return { ok: true, registration: { options: { ...response, user }, ceremony } };
       } catch (error) {

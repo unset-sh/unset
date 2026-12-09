@@ -1,10 +1,8 @@
-// Starting a sign-in at the account's authorization server. The library's
-// `authorize` (@atproto/oauth-client 0.9.8, dist/oauth-client.js `authorize`) resolves the handle, stores its state with
-// our appState in the sealed state store, pushes the request (PAR) and returns the URL the browser goes to. Its errors
-// become the few outcomes the sign-in page tells apart; the tests pin each one to the error the library really throws.
-// Completing it. The library's `callback` spends its stored state (single use), checks `iss` against that
-// state's issuer, exchanges the code, checks that the token's `sub` is a DID whose PDS this issuer serves
-// (dist/oauth-server-agent.js `verifyIssuer`), and stores the token set; this returns what the callback route checks.
+// Starting and completing a sign-in at the account's authorization server. The library's `authorize` resolves the
+// handle, stores its state with our appState in the sealed state store, pushes the request (PAR) and returns the URL
+// the browser goes to; its errors become the few outcomes the sign-in page tells apart. The library's `callback`
+// spends its stored state (single use), checks `iss` against that state's issuer, exchanges the code, checks that the
+// token's `sub` is a DID whose PDS this issuer serves, and stores the token set; this returns what the callback route checks.
 import { OAuthCallbackError, OAuthResolverError, OAuthResponseError } from "@atproto/oauth-client";
 import { type Did, IdentityError, parseDid } from "../../../domains/identity/index.ts";
 import type { Logger } from "../../../shared/log/index.ts";
@@ -38,12 +36,9 @@ const UNREACHABLE: ReadonlySet<string> = new Set([
   "egress.tls",
   "egress.timeout",
 ]);
-/**
- * The library's message when the DID document does not claim the handle it was given
- * (@atproto-labs/identity-resolver 0.4.13, dist/atproto-identity-resolver.js:68); the error class is not exported.
- */
+/** The library's message when the DID document does not claim the handle it was given; the error class is not exported. */
 const NOT_CLAIMED = "does not include the handle";
-/** The library's prefix for every failure of the identity step (@atproto/oauth-resolver dist/oauth-resolver.js). */
+/** The library's prefix for every failure of the identity step. */
 const IDENTITY_STEP = "Failed to resolve identity";
 
 /** `input` is a handle, or the sign-up server's URL for a new account; the library also takes a DID. */
@@ -76,10 +71,9 @@ class ParMissingError extends Error {
 }
 
 /**
- * Every client must use PAR (atproto.com/specs/oauth). The library uses it when the server offers it, and otherwise
- * falls back to a URL with the request in its query (oauth-client.js:115-133), so only a URL carrying a `request_uri`
- * and no PKCE challenge is sent to the browser: the fallback always adds `code_challenge`, and a `request_uri` the
- * server's endpoint already named does not make it pushed.
+ * Every client must use PAR. The library falls back to a URL with the request in its query when the server offers no
+ * PAR endpoint, so only a URL carrying a `request_uri` and no PKCE challenge is sent to the browser: the fallback
+ * always adds `code_challenge`.
  */
 function pushed(url: URL, log: Logger): AuthorizeResult {
   const isPushed = url.searchParams.has("request_uri") && !url.searchParams.has("code_challenge");
@@ -129,8 +123,8 @@ export type CompletedSignIn = {
 };
 /**
  * The server could not answer a prompt=none request without a page. It names a reason (login_required,
- * consent_required, interaction_required, account_selection_required; @atproto/oauth-provider 0.23.1,
- * oauth-provider.js:291-305) and gives the state back, so the route can ask once more, with a page.
+ * consent_required, interaction_required, account_selection_required) and gives the state back, so the route can ask
+ * once more, with a page.
  */
 export type SilentRefusal = { readonly ok: false; readonly reason: "interaction_required"; readonly appState: string };
 /** A cancellation carries only our stored state, so the starting browser can retain its return path. */
@@ -141,7 +135,7 @@ export type CallbackResult =
   | ConsentDenied
   | { readonly ok: false; readonly reason: Exclude<CallbackFailure, "consent_denied"> };
 
-/** The OIDC prompt=none errors (https://openid.net/specs/openid-connect-core-1_0.html#AuthError). */
+/** The OIDC prompt=none errors. */
 const NEEDS_A_PAGE: ReadonlySet<string> = new Set([
   "login_required",
   "consent_required",
@@ -159,9 +153,8 @@ export async function completeAuthorization(
   try {
     completed = await client.callback(query);
   } catch (error) {
-    // oauth-client 0.9.8's callback (dist/oauth-client.js `callback`) spends stored state, then attaches its appState
-    // to error responses, access_denied included. The callback
-    // query never supplies this value (https://atproto.com/specs/oauth, Authorization Requests).
+    // The library's callback spends stored state, then attaches its appState to error responses, access_denied
+    // included; the callback query never supplies this value.
     if (error instanceof OAuthCallbackError && error.state !== undefined) {
       if (error.params.get("error") === "access_denied") {
         return { ok: false, reason: "consent_denied", appState: error.state };
@@ -198,8 +191,8 @@ export async function completeAuthorization(
 
 function callbackReason(error: unknown): Exclude<CallbackFailure, "consent_denied"> {
   if (error instanceof OAuthCallbackError) {
-    // No stored state for this `state` (unknown, expired or already spent): the library throws before it has an
-    // appState to attach (oauth-client.js:165-175); every later failure carries ours.
+    // No stored state for this `state` (unknown, expired or spent): the library throws before it has an appState to
+    // attach; every later failure carries ours.
     if (error.state === undefined) return "expired";
   }
   return unreachable(causes(error)) ? "pds_unreachable" : "failed";

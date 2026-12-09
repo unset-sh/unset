@@ -6,7 +6,7 @@
   (https://html.spec.whatwg.org/multipage/popover.html). Clicking the search field lets the member type in it, with
   matches listed under it; Ctrl+K / Cmd+K and the phone's search button open the Command palette (search-palette.svelte).
   Both need SvelteKit's client: the shell's pages run it (routes/(app)/+layout.ts). Without script, the field finds
-  people on /explore and the phone's button opens a plain panel that says search is coming.
+  people on /explore and the phone's button opens a panel with the same plain form.
 -->
 <script lang="ts">
   import { focusReturn } from "#lib/components/confirm/focus-return.ts";
@@ -15,17 +15,20 @@
   import { Badge } from "@unset-sh/ui/components/ui/badge/index.js";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
+  import { Input } from "@unset-sh/ui/components/ui/input/index.js";
   import { NativePopover } from "@unset-sh/ui/components/native-popover/index.js";
   import * as AlertDialog from "@unset-sh/ui/components/ui/alert-dialog/index.js";
   import { pendingSave, signOut } from "#lib/shell/unsaved.ts";
+  import BottomBar from "./bottom-bar.svelte";
   import ChatDock from "./chat-dock.svelte";
+  import { menuKeys } from "./menu-keys.ts";
   import SearchPalette from "./search-palette.svelte";
   import ShortcutsDialog from "./shortcuts-dialog.svelte";
   import ReadAloud from "./read-aloud.svelte";
   import { offerPageAction } from "#lib/shell/commands.ts";
   import { bareKey, goKey, type GoTarget, singleKeysOn } from "#lib/shell/shortcuts.ts";
   import { enhance } from "$app/forms";
-  import { badgeText, timeText } from "#lib/notifications/view.ts";
+  import { agoText, badgeText, timeText } from "#lib/notifications/view.ts";
   import type { NotificationView } from "#lib/notifications/view.ts";
   import { type ChatSetup, type Destination, type Shell, SHELL_TEXT as T } from "#lib/shell/nav.ts";
   import { resolve } from "$app/paths";
@@ -76,7 +79,6 @@
         : T.messages,
   );
   const chatBadge = $derived(setupDue ? "!" : chatCount !== null && chatCount > 0 ? badgeText(chatCount) : null);
-  let moreButton = $state<HTMLElement | null>(null);
   // Your profile opens in viewing mode; the page's pencil starts editing.
   const onOwnPage = $derived(
     ownActor !== null && page.data.profile?.did === ownActor && page.route.id?.endsWith("@[actor=actor]") === true,
@@ -89,12 +91,8 @@
   const newest = $derived(bell?.state === "ready" ? bell.entries[0] : undefined);
   const waiting = $derived(hidden?.count === serverCount && hidden.newestId === newest?.id ? 0 : serverCount);
   const bellLabel = $derived(waiting > 0 ? `Notifications, ${badgeText(waiting)} waiting` : "Notifications");
-  // On a phone Messages and Notifications sit under More, which carries both counts like the desktop badges.
-  const moreCount = $derived(waiting + (setupDue ? 0 : (chatCount ?? 0)));
-  const moreBadge = $derived(moreCount > 0 ? badgeText(moreCount) : setupDue ? "!" : null);
-  const moreLabel = $derived(
-    moreCount > 0 ? T.moreActionsWaiting(badgeText(moreCount)) : setupDue ? T.moreActionsSetup : T.moreActions,
-  );
+  // Entry times read as "12 min ago", fresh each time the bell opens.
+  let now = $state(Date.now());
   let seenForm = $state<HTMLFormElement | undefined>();
   function holdForm(node: HTMLFormElement) {
     seenForm = node;
@@ -199,10 +197,7 @@
   const SEARCH = "search-menu";
   const MENU = "core-menu";
   const CREATE = "create-menu";
-  const ACTIONS = "actions-menu";
   const ACCOUNT = "account-menu";
-  // Opened from inside More, a panel counts as More's child and so leaves it open; More closes first.
-  const closeActions = () => document.getElementById(ACTIONS)?.hidePopover();
 
   /** The route a link points to is the page's own. */
   const current = (route: RouteId) => (page.route.id === route ? "page" : undefined);
@@ -211,6 +206,8 @@
   const control = "pointer-coarse:size-11";
   // Every header panel: a native popover under the top bar, the popover surface, a title row, then rows.
   const panel = "fixed top-18 bottom-auto w-80 max-w-[calc(100vw-1rem)] gap-1 p-2 text-base max-sm:w-auto";
+  // On a phone, Create and Messages open from the bottom bar, so their panels sit just above it.
+  const fromBottomBar = "right-3 left-auto max-sm:top-auto max-sm:right-2 max-sm:bottom-20 max-sm:left-2";
   // A menu row. A link row also takes brand's nav-link role, so it reads as a row, not as underlined text.
   const row =
     "flex items-center gap-3 rounded-md px-3 py-2 text-foreground pointer-coarse:min-h-11 hover:bg-muted aria-[current=page]:bg-muted aria-[current=page]:font-medium";
@@ -350,7 +347,7 @@
             variant="outline"
             popovertarget={button.id}
             popovertargetaction="toggle"
-            class="{control} relative max-sm:hidden"
+            class={["relative", control, button.id !== "notifications-menu" && "max-sm:hidden"]}
             icon={button.icon}
             iconSize={20}
             label={button.id === "notifications-menu" ? bellLabel : button.label}
@@ -363,24 +360,6 @@
             {/if}
           </IconButton>
         {/each}
-        <!-- On a phone, Create, Messages and Notifications fold into one menu. -->
-        <IconButton
-          bind:ref={moreButton}
-          variant="outline"
-          popovertarget={ACTIONS}
-          popovertargetaction="toggle"
-          class="{control} relative sm:hidden"
-          icon="more"
-          iconSize={20}
-          label={moreLabel}
-        >
-          {#if moreBadge !== null}
-            <span
-              class="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-xs font-medium text-primary-foreground"
-              aria-hidden="true">{moreBadge}</span
-            >
-          {/if}
-        </IconButton>
         <Button
           variant="outline"
           size="icon-sm"
@@ -416,7 +395,12 @@
   </div>
 </header>
 
-<NativePopover id={MENU} aria-labelledby="{MENU}-title" class="{panel} right-auto left-3 max-sm:right-2 max-sm:left-2">
+<NativePopover
+  onkeydown={menuKeys}
+  id={MENU}
+  aria-labelledby="{MENU}-title"
+  class="{panel} right-auto left-3 max-sm:right-2 max-sm:left-2"
+>
   {@render panelTitle(MENU, T.more, true)}
   <ul class="flex flex-col gap-1">
     {#each shell.menu as item (item.label)}{@render placeRow(item)}{/each}
@@ -429,17 +413,27 @@
   class="{panel} right-3 left-auto max-sm:right-2 max-sm:left-2"
 >
   {@render panelTitle(SEARCH, T.search, true)}
-  <p class="px-3 pt-1 pb-3 text-sm text-muted-foreground">{T.searchSoon}</p>
+  <form method="GET" action={resolve("/(app)/explore")} role="search" class="flex gap-2 px-3 pt-1 pb-3">
+    <Input type="search" name="q" aria-label={T.findPeopleField} placeholder={T.findPeopleField} class="h-11" />
+    <Button type="submit" class="h-11">{T.find}</Button>
+  </form>
 </NativePopover>
 <SearchPalette bind:open={searching} signedIn={shell.signedIn} />
 <ShortcutsDialog bind:open={showingShortcuts} {modifier} signedIn={shell.signedIn} />
+{#if shell.signedIn}
+  <BottomBar
+    {shell}
+    {ownActor}
+    {ownAvatar}
+    createId={CREATE}
+    messagesLabel={chatLabel}
+    messagesBadge={chatBadge}
+    onMessages={(event, from) => dock?.toggle(event, from)}
+  />
+{/if}
 {#if shell.chat !== null}<ChatDock bind:this={dock} origin={shell.chat} serverCount={chatUnread} />{/if}
 {#if shell.signedIn}
-  <NativePopover
-    id={CREATE}
-    aria-labelledby="{CREATE}-title"
-    class="{panel} right-3 left-auto max-sm:right-2 max-sm:left-2"
-  >
+  <NativePopover onkeydown={menuKeys} id={CREATE} aria-labelledby="{CREATE}-title" class="{panel} {fromBottomBar}">
     {@render panelTitle(CREATE, T.create, true)}
     <ul class="flex flex-col gap-1">
       {#each shell.create as item (item.label)}{@render placeRow(item)}{/each}
@@ -448,10 +442,12 @@
   {#each shell.panels as button (button.id)}
     {#if button.id === "notifications-menu"}
       <NativePopover
+        onkeydown={menuKeys}
         id={button.id}
         aria-labelledby="{button.id}-title"
         class="{panel} right-3 left-auto max-sm:right-2 max-sm:left-2"
         ontoggle={(event) => {
+          if (event.newState === "open") now = Date.now();
           if (event.newState !== "open" || newest === undefined) return;
           hidden = { count: serverCount, newestId: newest.id };
           seenForm?.requestSubmit();
@@ -461,7 +457,7 @@
         {#if bell === null || bell.state === "unavailable"}
           <p class="px-3 pt-1 pb-3 text-sm text-muted-foreground">Notifications could not be loaded right now.</p>
         {:else if bell.entries.length === 0}
-          <p class="px-3 pt-1 pb-3 text-sm text-muted-foreground">No notifications.</p>
+          <p class="px-3 pt-1 pb-3 text-sm text-muted-foreground">{button.empty}</p>
         {:else}
           <ul class="m-0 flex list-none flex-col gap-1 p-0">
             {#each bell.entries as entry (entry.id)}
@@ -473,7 +469,9 @@
                       >{entry.title}</span
                     >
                     <span class="block truncate text-xs text-muted-foreground">{entry.hint}</span>
-                    <time class="text-xs text-muted-foreground" datetime={entry.sentAt}>{timeText(entry.sentAt)}</time>
+                    <time class="text-xs text-muted-foreground" datetime={entry.sentAt} title={timeText(entry.sentAt)}
+                      >{agoText(entry.sentAt, now)}</time
+                    >
                   </span>
                 </a>
               </li>
@@ -504,73 +502,14 @@
         {/if}
       </NativePopover>
     {:else}
-      <NativePopover
-        id={button.id}
-        aria-labelledby="{button.id}-title"
-        class="{panel} right-3 left-auto max-sm:right-2 max-sm:left-2"
-      >
+      <NativePopover id={button.id} aria-labelledby="{button.id}-title" class="{panel} {fromBottomBar}">
         {@render panelTitle(button.id, button.label, true)}
         <p class="px-3 pt-1 pb-3 text-sm text-muted-foreground">{button.empty}</p>
       </NativePopover>
     {/if}
   {/each}
-  <!-- Figma mobile_more: Messages first and highlighted, then Create and Notifications, then Close. -->
   <NativePopover
-    id={ACTIONS}
-    aria-labelledby="{ACTIONS}-title"
-    class="fixed top-18 right-2 bottom-auto left-auto w-60 gap-2 text-base"
-  >
-    <h2 id="{ACTIONS}-title" class="pb-1 font-semibold">{T.moreActions}</h2>
-    <ul class="flex flex-col gap-1">
-      {#if shell.chat !== null}
-        <li>
-          <!-- With script it opens the chat box's menu, and focus comes back to More (chat-dock.svelte). -->
-          <Button
-            variant="outline"
-            href="{shell.chat}/"
-            rel="external"
-            autofocus
-            class="h-12 w-full"
-            onclick={(event: MouseEvent) => {
-              dock?.toggle(event, moreButton);
-              if (event.defaultPrevented) document.getElementById(ACTIONS)?.hidePopover();
-            }}>{chatLabel}</Button
-          >
-        </li>
-      {/if}
-      <li>
-        <!-- Autofocus: focus belongs inside the menu it opens. -->
-        <!-- svelte-ignore a11y_autofocus -->
-        <button
-          type="button"
-          popovertarget={CREATE}
-          popovertargetaction="show"
-          onclick={closeActions}
-          class="{row} w-full"
-          autofocus={shell.chat === null}
-        >
-          <Icon name="add" size={20} /><span>{T.create}</span>
-        </button>
-      </li>
-      {#each shell.panels as button (button.id)}
-        <li>
-          <button
-            type="button"
-            popovertarget={button.id}
-            popovertargetaction="show"
-            onclick={closeActions}
-            class="{row} w-full"
-          >
-            <Icon name={button.icon} size={20} /><span
-              >{button.id === "notifications-menu" ? bellLabel : button.label}</span
-            >
-          </button>
-        </li>
-      {/each}
-    </ul>
-    <Button variant="ghost" class="h-12 w-full" popovertarget={ACTIONS} popovertargetaction="hide">{T.close}</Button>
-  </NativePopover>
-  <NativePopover
+    onkeydown={menuKeys}
     id={ACCOUNT}
     aria-labelledby="{ACCOUNT}-title"
     class="{panel} right-3 left-auto max-sm:right-2 max-sm:left-2"

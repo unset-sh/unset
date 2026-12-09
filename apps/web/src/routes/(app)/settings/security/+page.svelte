@@ -1,13 +1,8 @@
 <script lang="ts">
   import { settingsTitle } from "#lib/shell/settings.ts";
-  // Settings › Security: the member's passkeys and security keys, and the browsers they are signed in on. Both passkey kinds are WebAuthn credentials, and
-  // every one must confirm it is the member (a face, a fingerprint or a PIN). Adding one needs script: the page asks
-  // the server to start, hands its options to the browser's own WebAuthn JSON methods
-  // (`PublicKeyCredential.parseCreationOptionsFromJSON`, `PublicKeyCredential.toJSON`, WebAuthn Level 3
-  // https://www.w3.org/TR/webauthn-3/#sctn-parseCreationOptionsFromJSON), so no WebAuthn package is needed, and posts
-  // the answer back. Renaming and removing are plain forms that work with no script. Adding a second passkey and
-  // removing one first need a confirmation: on `stepUp` the page runs it (#lib/components/confirm) and sends the
-  // same form once more.
+  // Settings › Security: passkeys, security keys and signed-in browsers. Adding a passkey needs script (the browser's
+  // WebAuthn JSON methods); renaming and removing are plain forms. On `stepUp` the page runs the confirmation and
+  // sends the same form once more.
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import IconButton from "#lib/components/icon-button.svelte";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
@@ -127,10 +122,8 @@
       await update();
     };
 
-  // Removing a passkey asks first. The Remove button stays a submit button of its rename form, so with no script it
-  // still removes; with script its click opens the dialog instead, and the dialog posts `?/remove` itself. The dialog
-  // acts only on the passkey it was opened for, sent as `id` (also after the passkey step), and closes once the
-  // answer is in, so a second click can never reach another row.
+  // Remove stays a submit button of its rename form, so it works without script; with script its click opens a dialog
+  // that posts `?/remove` for the one passkey it was opened for (`id`).
   let removing = $state<{ id: string; name: string; chat?: true } | null>(null);
   const removeFocus = focusReturn();
   let sending = $state(false);
@@ -192,8 +185,8 @@
     <Card.Title><h2 id="passkeys-title">Account passkeys and security keys</h2></Card.Title>
     <Card.Description>
       A passkey lets you confirm it's you with your fingerprint, face or device PIN. It can live in your phone, your
-      computer or a password manager. A security key is a small device you plug in or tap. Both work only on unset.sh,
-      and we keep no secret from them, only a public key.
+      computer or a password manager. A security key is a small device you plug in or tap. Both work only on Unset, and
+      we keep no secret from them, only a public key.
     </Card.Description>
   </Card.Header>
   <Card.Content>
@@ -299,23 +292,23 @@
 {#if data.shell.chat !== null}
   <Card.Root class="w-full" role="region" aria-labelledby="chat-passkeys-title">
     <Card.Header>
-      <Card.Title><h2 id="chat-passkeys-title">Chat passkeys</h2></Card.Title>
+      <Card.Title><h2 id="chat-passkeys-title">Messages passkeys</h2></Card.Title>
       <Card.Description>
-        A chat passkey opens your messages{chatSite === null ? "" : ` on ${chatSite}`} with your fingerprint, face or device
-        PIN. Messages live on their own site, so they need their own passkeys, apart from the ones above; your password manager
-        lists them under that site. Your recovery key is the backup.
+        A Messages passkey opens your messages{chatSite === null ? "" : ` on ${chatSite}`} with your fingerprint, face or
+        device PIN. Messages live on their own site, so they need their own passkeys, apart from the ones above; your password
+        manager lists them under that site. Your recovery key is the backup.
       </Card.Description>
     </Card.Header>
     <Card.Content>
       {#if data.chatPasskeys !== null}
         {#if data.chatPasskeys.length === 0}
-          <p class="m-0 text-sm text-muted-foreground">You have no chat passkeys.</p>
+          <p class="m-0 text-sm text-muted-foreground">You have no Messages passkeys.</p>
         {:else}
           <ul class="m-0 list-none divide-y p-0">
             {#each data.chatPasskeys as passkey (passkey.id)}
               <li class={deviceRow}>
                 <div class="flex flex-col gap-1">
-                  <span class="font-medium">Chat passkey</span>
+                  <span class="font-medium">Messages passkey</span>
                   <span class="text-sm text-muted-foreground">
                     {#if chatSite !== null}For {chatSite} ·{/if} Added
                     <time datetime={passkey.createdAt}>{moment(passkey.createdAt)}</time>
@@ -338,14 +331,14 @@
                     variant="outline"
                     size="icon"
                     icon="delete"
-                    label="Remove the chat passkey added {moment(passkey.createdAt)}"
+                    label="Remove the Messages passkey added {moment(passkey.createdAt)}"
                     disabled={sending}
                     onclick={(event: MouseEvent) => {
                       event.preventDefault();
                       removeFocus.from(event.currentTarget as HTMLElement);
                       removing = {
                         id: passkey.id,
-                        name: `the chat passkey added ${moment(passkey.createdAt)}`,
+                        name: `the Messages passkey added ${moment(passkey.createdAt)}`,
                         chat: true,
                       };
                     }}
@@ -363,24 +356,24 @@
           {@attach (chatPrompt ?? form?.chatError) ? focus : undefined}
           ><Alert.Description>{chatError}</Alert.Description></Alert.Root
         >{/if}
-      <p role="status" class="mt-4 empty:mt-0">{form?.chatRemoved ? "Chat passkey removed." : ""}</p>
+      <p role="status" class="mt-4 empty:mt-0">{form?.chatRemoved ? "Messages passkey removed." : ""}</p>
       <form method="POST" action="?/removeChat" hidden bind:this={removeChatForm} use:enhance={removedChat}></form>
     </Card.Content>
   </Card.Root>
 
   <Card.Root class="w-full" role="region" aria-labelledby="recovery-title">
     <Card.Header>
-      <Card.Title><h2 id="recovery-title">Chat recovery</h2></Card.Title>
+      <Card.Title><h2 id="recovery-title">Messages recovery</h2></Card.Title>
       <Card.Description
-        >Your recovery key opens your messages if you lose your devices and chat passkeys. Keep it written down or in a
-        password manager.</Card.Description
+        >Your recovery key opens your messages if you lose your devices and Messages passkeys. Keep it written down or
+        in a password manager.</Card.Description
       >
     </Card.Header>
     <Card.Content class="flex flex-col gap-6">
       <div class="flex flex-col items-start gap-3">
         <p class="text-sm text-muted-foreground">
-          After a new key, your old key and every chat passkey stop unlocking chat, so you add chat passkeys again. Your
-          old key still opens the messages it locked.
+          After a new key, your old key and every Messages passkey stop unlocking Messages, so you add Messages passkeys
+          again. Your old key still opens the messages it locked.
         </p>
         <Button variant="outline" href="{data.shell.chat}/setup?step=new-key&return=/settings/security">
           <Icon name="tabler:key" size={16} />Get a new recovery key
@@ -485,10 +478,10 @@
       <AlertDialog.Title>Remove {removing?.name ?? "this passkey"}?</AlertDialog.Title>
       <AlertDialog.Description>
         {removing?.chat
-          ? "It will no longer unlock your messages. Your other chat passkeys and your recovery key still will."
+          ? "It will no longer unlock your messages. Your other Messages passkeys and your recovery key still will."
           : data.passkeys?.length === 1
             ? "It's your only passkey. You'll need to add one again before you can open your messages on a new browser."
-            : "You will no longer be able to use it to confirm it's you on unset.sh. You can add it again later."}
+            : "You will no longer be able to use it to confirm it's you on Unset. You can add it again later."}
       </AlertDialog.Description>
     </AlertDialog.Header>
     <AlertDialog.Footer>

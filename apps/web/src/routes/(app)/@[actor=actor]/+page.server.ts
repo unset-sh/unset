@@ -15,7 +15,7 @@ import type { Actions, PageServerLoad } from "./$types";
 import { profileName, profilePath } from "#lib/profile/path.ts";
 import { isReportReason } from "#lib/profile/report.ts";
 
-const FALLBACK_DESCRIPTION = "A profile on unset.";
+const FALLBACK_DESCRIPTION = "A page on Unset.";
 
 export const load: PageServerLoad = async ({ params, url, setHeaders, locals, depends }) => {
   depends("app:relations");
@@ -64,6 +64,8 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals, de
     profile: read.profile,
     name,
     cards: read.cards,
+    /** The member's look, drawn even when the page keeps its cards from this viewer. */
+    style: read.style,
     restricted: read.restricted === true,
     unpublished: read.unpublished === true,
     own: member?.did === read.profile.did,

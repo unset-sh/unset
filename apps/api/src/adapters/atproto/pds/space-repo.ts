@@ -1,8 +1,6 @@
-// The member's private cards: the same CardRepo the save and the owner's read use for their public repo, over their
-// personal space instead (atproto permissioned spaces, @atproto/pds 0.6.0 com.atproto.space.*, spike 2026-12-02).
-// The space is `sh.unset.space.private` with the personal policy, so only the member's own grant reads or writes it,
-// and it is created on the first write. @atproto/api 0.32.7 has no space methods, so the calls go through the agent's
-// own fetch handler (its OAuth session and DPoP), and a failure is thrown in the shape pds-errors.ts reads.
+// The member's private cards: the same CardRepo used for their public repo, over their personal space
+// (`sh.unset.space.private`, personal policy; created on the first write). The SDK has no space methods, so calls go
+// through the agent's own fetch handler (OAuth session and DPoP) and failures are thrown in the shape pds-errors.ts reads.
 import { TID } from "@atproto/common-web";
 import type { Agent } from "@atproto/api";
 import { blobCid, fromJson, recordCid, sh } from "@unset-sh/lexicons";
@@ -235,10 +233,9 @@ export function createPrivatePages(pdsCall: PdsCall) {
 }
 
 /**
- * A library image in a member's personal space (a private card's picture), read with their own grant: its record at
- * version `cid`, then its file (com.atproto.space.getBlob), answered only when it is the WebP the record names
- * (image.ts `isRecordFile`), without its Exif or XMP, as public-image.ts answers a public one: another app with the
- * member's grant may have written the file with them. The caller decides first whether the viewer may see it.
+ * A library image in a member's personal space (a private card's picture), read with their own grant: the record at
+ * version `cid`, then its file (com.atproto.space.getBlob), answered only when it is the WebP the record names, with
+ * Exif and XMP stripped as public-image.ts does. The caller decides first whether the viewer may see it.
  */
 export function createPrivateImages(pdsCall: PdsCall) {
   return {
@@ -555,6 +552,7 @@ export const UNSET_RECORD_COLLECTIONS: readonly string[] = [
   sh.unset.actor.page.$type,
   sh.unset.actor.preferences.$type,
   sh.unset.actor.profile.$type,
+  sh.unset.actor.style.$type,
   sh.unset.bookmark.$type,
   sh.unset.card.$type,
   sh.unset.chat.keyBackup.$type,
@@ -700,10 +698,9 @@ async function clearInboxWrites(agent: Agent, did: Did, other: string) {
 
 /**
  * Deletes every record Unset wrote on the member's PDS: the requests and notices they left in other members' inboxes
- * (found through their own graph records and list spaces, so these go first), each sh.unset.* collection of their
- * public repo, and their own records in each of their spaces. Records others left in their inbox are the writers' own
- * and stay. Pictures go with the records: a blob no record names is the PDS's to drop. Safe to run again; a run that
- * stopped part-way leaves only what it did not reach.
+ * (found through their graph records and list spaces, so these go first), each sh.unset.* collection of their public
+ * repo, and their own records in each space. Records others left in their inbox stay. Blobs no record names are the
+ * PDS's to drop. Safe to run again.
  * unverified: that the member's PDS lists their own records in another account's space (com.atproto.space.listRecords
  * with `repo` the member) has not been tried against a running PDS; space-repo.test.ts covers the calls made.
  */

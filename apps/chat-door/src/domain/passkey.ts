@@ -1,19 +1,6 @@
-// A member's unset.cc chat passkeys (private chat passkey unlock, Alex 2026-12-02; .agents/artifacts/private-chat
-// spike-prf.md). Each is the door's own WebAuthn credential (rpId = this origin's host, never unset.sh's), kept with
-// the member's recovery key wrapped by the browser under that passkey's PRF output. What gates and what decrypts:
-// - At sign-in, a ticket whose gate is `door` (the API checked only the unset.sh session, because the member has a chat
-//   passkey) is redeemed only after an assertion of one of this member's passkeys verifies here (verifySignIn). Its
-//   challenge is derived from the ticket's jti, which the redeem burns, so an assertion opens one ticket once.
-// - That assertion also releases the passkey's wrapped key. The door never sees the PRF output, which stays in the
-//   page, so neither the door nor its database can open it: only the passkey decrypts.
-// - Adding a passkey needs the challenge the browser's sign-in drew (15 minutes), so it follows a fresh gate; the API
-//   is told the member has one only after it is kept, and told they have none before the last one goes, so a failure
-//   between the two leaves the unset.sh step-up in force.
-// Verification is @simplewebauthn/server 13.3.3's, with user verification required.
-// The member's unset.sh passkey unlocks too (one passkey, Alex 2026-12-08; spike-one-passkey.md): the page asks for it
-// on unset.cc through Related Origin Requests, with a salt of the member's the door keeps from unset.sh. Its key and
-// counter stay with the API, which verifies each of its assertions (`checkWeb`); the door keeps only its wrapped key.
-// The trade-off: the door's database together with a script on unset.sh could open that key, as neither alone can.
+// A member's unset.cc chat passkeys: the door's own WebAuthn credentials, each kept with the recovery key the browser
+// wrapped under its PRF output, which the door never sees. A `door`-gated ticket is redeemed only after one of them
+// verifies here. See docs/design.md.
 import { createHash } from "node:crypto";
 import {
   type AuthenticationResponseJSON,

@@ -1,10 +1,6 @@
-// The page a browser gets when the gate refuses a request before any route runs: a limit, the deadline, a
-// body the route does not take, a route with no policy. SvelteKit renders +error.svelte only for errors a route throws, so the gate
-// answers a request that asks for HTML with this page and every other request with the code as text, as before. The
-// page shows only the catalog's text and code: nothing from the request reaches it. On an app or public route it links
-// the build's stylesheet, whose path server.ts read once from the build manifest, so it looks like the error page;
-// the hook sends it under the public policy, which allows /_app/ styles and fonts and no script. On any other
-// route, or with no stylesheet, it loads nothing, so the static group's `default-src 'none'` holds.
+// The page a browser gets when the gate refuses a request before any route runs. SvelteKit renders +error.svelte
+// only for thrown errors, so HTML requests get this page and others the code as text. It shows only the catalog's
+// text and code, and loads the build's stylesheet on app and public routes only.
 import { ERROR_MESSAGES } from "../../errors/index.ts";
 
 const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
@@ -16,12 +12,7 @@ export function wantsPage(request: Request, dataRequest: boolean): boolean {
   return (request.headers.get("accept") ?? "").includes("text/html");
 }
 
-/**
- * The refusal as SvelteKit's answer to a form action posted by script (`use:enhance`, `deserialize`): a failure whose
- * `error` is the catalog's text, as the pages' own failures carry it, so the form shows it in place. `data` is devalue's
- * flat form (an array whose first item is the object, each value the index of an item), which `deserialize` parses
- * (kit 3.2.0 src/runtime/app/forms/shared.js); a plain-text body would fail to parse there.
- */
+/** The refusal as SvelteKit's answer to a script-posted form action: a failure whose `error` is the catalog's text, in devalue's flat form. */
 export function refusalAction(code: string, status: number, headers: Headers): Response {
   const text = ERROR_MESSAGES[code as keyof typeof ERROR_MESSAGES] ?? code;
   const out = new Headers(headers);

@@ -55,10 +55,7 @@ export type CardActions = {
   /** Its size on the desktop board, which the size grid checks. */
   size: CardSize;
   surface: Surface;
-  /**
-   * Whether the board shows the desktop's five columns, where a card has a column. A tablet or a phone packs the
-   * cards in order (#lib/card-board/packing.ts), where only up and down change anything.
-   */
+  /** Whether the board shows the desktop's five columns, where a card has a column. A tablet or phone packs the cards in order, where only up and down change anything. */
   across: boolean;
   /** Whether `move` changes the grid. */
   canMove: (move: Move) => boolean;
@@ -68,19 +65,13 @@ export type CardActions = {
   onsize: (size: CardSize) => void;
   onsurface: (surface: Surface) => void;
   ondelete: () => void;
-  /**
-   * Opens a text card's words as Markdown, for review before they replace the card's; `file` picks a file to open
-   * first. Absent for a card with no words, whose menus then have no Markdown rows.
-   */
+  /** Opens a text card's words as Markdown for review; `file` picks a file to open first. Absent for a card with no words. */
   onmarkdown?: (from: "words" | "file") => void;
   /** The card's items, for a card that has them. */
   items?: ItemsActions;
   /** Opens the one form for all a card holds (a code card's "Edit code…"), for a card that has one. */
   edit?: { label: string; onedit: () => void };
-  /**
-   * Who sees the card: its own level, or null to follow the page's. Absent for a card not saved yet. `disabled` while
-   * the card has unsaved changes, since a change of level may move the saved card to another store.
-   */
+  /** Who sees the card: its own level, or null to follow the page's. Absent for an unsaved card; `disabled` while it has unsaved changes. */
   privacy?: {
     /** A level the menu does not offer (an earlier one, such as signed-in) checks no choice. */
     level: string | null;
@@ -93,10 +84,7 @@ export type CardActions = {
   onnote: (message: string) => void;
   /** The id of the card's cell, where focus goes back when a menu closes. */
   cell: string;
-  /**
-   * The id of the control a row that moved or removed the card hands focus to once the page has redrawn, or null when
-   * no row has.
-   */
+  /** The id of the control that takes focus after a row moved or removed the card and the page redrew, or null. */
   closeFocus: () => string | null;
 };
 
@@ -132,10 +120,7 @@ export { allowedOn };
 /** What the menu and the page's announcements call each surface. */
 export const SURFACE_NAMES: Record<Surface, string> = { filled: "Filled", outlined: "Outlined", plain: "Plain" };
 
-/**
- * Every size the type allows on the desktop, one row per height and each row in width order, as the size grid lays
- * them out; `columns` is how many widths a row has.
- */
+/** Every size the type allows on the desktop, one row per height in width order, as the size grid lays them out; `columns` is how many widths a row has. */
 export function sizesOf(rules: CardRules): { sizes: CardSize[]; columns: number } {
   const widest = Math.min(rules.max.w, COLUMNS);
   const sizes: CardSize[] = [];
@@ -166,10 +151,7 @@ function addGroups({ items, edit }: CardActions): ContextGroup[] {
     : [{ actions: [{ label: add.label, icon: "add", disabled: !add.canAdd, onSelect: add.onadd }] }];
 }
 
-/**
- * The card's rows for its More button and a right-click outside its words: opening its form or adding an item, a text
- * card's words as Markdown, then its place.
- */
+/** The card's rows for its More button and a right-click outside its words: its form or an added item, the words as Markdown, then its place. */
 export const cardGroups = (card: CardActions): ContextGroup[] => [
   ...addGroups(card),
   ...markdownGroups(card),
@@ -188,10 +170,7 @@ export type ItemActions = {
   onremove: () => void;
 };
 
-/**
- * An item's own rows, which a right-click on it puts ahead of its card's: open its form, move it among the card's
- * items, or remove it alone. A move past either end stays, disabled.
- */
+/** An item's own rows, which a right-click puts ahead of its card's: open its form, move it among the items, or remove it. A move past either end stays, disabled. */
 export const itemGroups = ({ name, index, count, onedit, onmove, onremove }: ItemActions): ContextGroup[] => [
   {
     actions: [
@@ -208,12 +187,7 @@ export const itemGroups = ({ name, index, count, onedit, onmove, onremove }: Ite
   },
 ];
 
-/**
- * The card's own rows, Move, Size and Style each folded into a submenu so the menu stays short:
- * moving it on the page's grid (left and right only on the desktop), its size as brand's grid of
- * the sizes its type allows, its surface among those its type offers (none for a card of a kind this version does not
- * know), how a links card shows its links, and Delete. A move that cannot work from here stays, disabled. A stored surface the type does not offer is drawn as its first offer, and checked as that.
- */
+/** The card's own rows, with Move, Size and Style folded into submenus, how a links card shows its links, and Delete. A move that cannot work stays, disabled. */
 function placeGroups(card: CardActions): ContextGroup[] {
   const { sizes, columns } = sizesOf(card.rules);
   const offered = card.rules.surfaces;
@@ -323,13 +297,7 @@ function wordsGroups(live: WordsActions, card: CardActions): ContextGroup[] {
   ];
 }
 
-/**
- * What a right-click on the card, or Shift+F10 or the menu key on its cell, offers the shell. Inside the words the menu
- * opens with the words' own rows first: cut, copy, paste, select all, the Markdown rows, and a "Turn into" submenu of
- * block types. A page cannot offer spelling suggestions, so the menu's hint says Shift + right-click keeps the browser's
- * own. An item inside a card that registers its own provider (`contextActions`) puts its rows ahead of the card's, as
- * the shell reads the innermost provider first (itemGroups).
- */
+/** What a right-click on the card, or Shift+F10 or the menu key on its cell, offers the shell. An item's own provider (`contextActions`) puts its rows ahead of the card's. */
 export function cardContribution(card: CardActions, target: Element): Contribution {
   const words = target.closest('[contenteditable="true"]') === null ? null : card.words;
   return {

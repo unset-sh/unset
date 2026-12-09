@@ -38,16 +38,9 @@
     ...restProps
   }: MarkdownEditorProps = $props();
 
-  // The selection bar, the block handle and the slash menu draw their icons by assigning HTML (Vue's innerHTML,
-  // since Vue's own "vue" policy is not allowed below), which the page's Trusted Types rule refuses as a plain
-  // string. The default policy applies to every such assignment on the page, so it passes only an SVG drawing,
-  // through DOMPurify's SVG profile, which drops scripts, event handlers and foreign HTML, and text with no "<" in it
-  // (an ordered list's number, "1.", is assigned the same way; with no "<" the string cannot make an element)
-  // (https://github.com/cure53/DOMPurify/blob/3.5.0/README.md, "USE_PROFILES"). Anything else is refused: the policy
-  // throws, so the assignment throws instead of passing markup through
-  // (https://w3c.github.io/trusted-types/dist/spec/#default-policy-hdr; the spec's other refusal, returning null, is
-  // outside @types/trusted-types 2.0.7's `createHTML(): string`). DOMPurify parses through its own
-  // "dompurify" policy (dompurify 3.5.0 dist/purify.es.mjs, _createTrustedTypesPolicy), allowed in vite.config.ts.
+  // Crepe's toolbars assign HTML for their icons, which the page's Trusted Types rule refuses as a plain string. The
+  // default policy passes only an SVG drawing (through DOMPurify's SVG profile) and text with no "<" in it, and throws
+  // on anything else. DOMPurify parses through its own "dompurify" policy, allowed in vite.config.ts.
   const svgIcon = /^\s*<svg[\s>][\s\S]*<\/svg>\s*$/i;
 
   function allowEditorIcons(): void {
@@ -62,7 +55,7 @@
     });
   }
 
-  // The editor once it has been created, and Milkdown's replaceAll (@milkdown/kit 7.23.0 utils), which writes a
+  // The editor once it has been created, and Milkdown's replaceAll, which writes a
   // value the editor did not report into it.
   let live = $state.raw<{ crepe: Crepe; replaceAll: typeof ReplaceAll } | null>(null);
   const sync = new ValueSync(untrack(() => value));
@@ -75,12 +68,9 @@
     sync.wrote(next, editor.crepe.getMarkdown());
   });
 
-  // CodeMirror's keymap makes Tab indent inside a code block, and its own way out (Escape, then Tab; view 6.44.0
-  // `tabFocusMode`) is not announced to anyone, so a keyboard user is stuck there (WCAG 2.1.2). The listener runs
-  // before CodeMirror's, on the way down to the code block, and only stops the event: the browser's own Tab then
-  // moves focus.
-  // Crepe draws a list as `ol > div > li`, which axe reports as not a list (`list`, `listitem`), and its config does not
-  // reach it: the wrapper takes the item's role and the `li` gives it up, which axe accepts.
+  // CodeMirror's Tab indents inside a code block and its own way out (Escape, then Tab) is not announced, so a keyboard
+  // user is stuck (WCAG 2.1.2). This listener runs first and only stops the event, so the browser's Tab moves focus.
+  // Crepe draws a list as `ol > div > li`, which axe reports as not a list: the wrapper takes the item's role and the `li` gives it up.
   function repairAccessibility(root: HTMLElement): MutationObserver {
     const repair = () => {
       for (const item of root.querySelectorAll(".milkdown-list-item-block:not([role])")) {
@@ -94,10 +84,7 @@
     return observer;
   }
 
-  /**
-   * Takes the words now. Milkdown reports them 200ms after the last change (plugin-listener 7.23.0 lib/index.js,
-   * `debounce`), so a save key, Escape or a click away right after typing would otherwise miss the last words.
-   */
+  /** Takes the words now: Milkdown reports them 200ms after the last change, so a save key or click away right after typing would miss the last words. */
   function report(): void {
     if (live === null) return;
     const next = sync.read(live.crepe.getMarkdown());
@@ -153,10 +140,7 @@
           [Crepe.Feature.TopBar]: false,
         },
         featureConfigs: {
-          // No virtual cursor. prosemirror-virtual-cursor 0.4.2 draws its div from the selection alone and has no
-          // option to hide it on blur (dist/index.js: the decoration needs only a text selection), so it stayed
-          // on screen after focus left. Crepe's `virtual: false` (crepe 7.23.0 lib/esm/feature/cursor/index.js)
-          // leaves the browser's own caret, which is only shown while the editor has focus.
+          // No virtual cursor: it has no option to hide on blur and stayed on screen after focus left, so the browser's own caret is used.
           [Crepe.Feature.Cursor]: { virtual: false },
           // A code block's editable area has no accessible name otherwise (axe `aria-input-field-name`).
           [Crepe.Feature.CodeMirror]: { extensions: [EditorView.contentAttributes.of({ "aria-label": "Code" })] },
@@ -164,10 +148,8 @@
             text: placeholder,
             mode: "block",
           },
-          // Crepe's slash menu (its block handle is hidden below). The menu opens above the caret when there
-          // is room; plugin-slash 7.23.0 runs flip() and offset() first and these after
-          // (src/slash-provider.ts, `middleware`), so it then slides back into the viewport and is no taller
-          // than the space left, 8px from each edge (@floating-ui/dom 1.8.0 shift, size).
+          // Crepe's slash menu opens above the caret when there is room; these middleware run after its flip() and offset(),
+          // so it slides back into the viewport and is no taller than the space left, 8px from each edge.
           [Crepe.Feature.BlockEdit]: {
             slashMenu: {
               floatingUIOptions: { placement: "top-start" },
@@ -211,16 +193,14 @@
         });
       });
 
-      // Tab leaves the words, as it leaves any text box (WCAG 2.1.2). Crepe 7.23.0 always adds plugin-indent, whose
-      // Tab inserts spaces wherever the caret is (lib/esm/index.js, `.use(indent)`; plugin-indent 7.23.0 lib/index.js,
-      // `indentPlugin`), so it is taken out before the editor is made. Tab still nests a list item (preset-commonmark,
-      // `SinkListItem`), and Shift-Tab lifts one. A code block's CodeMirror binds Tab to indent (crepe 7.23.0
-      // lib/esm/feature/code-mirror/index.js, `indentWithTab`); `leaveCodeBlockOnTab` below gives it back.
+      // Tab leaves the words, as it leaves any text box (WCAG 2.1.2). Crepe always adds plugin-indent, whose Tab inserts
+      // spaces, so it is taken out before the editor is made. Tab still nests a list item; `leaveCodeBlockOnTab` below
+      // gives a code block's CodeMirror Tab back.
       await crepe.editor.remove(indentPlugin);
       if (destroyed) return;
 
       // A press on a block's box selects it and can drag it; Alt+Up and Alt+Down move it (blocks.ts). Milkdown's
-      // $prose wraps a ProseMirror plugin (@milkdown/kit 7.23.0 utils); Crepe adds its own the same way.
+      // $prose wraps a ProseMirror plugin; Crepe adds its own the same way.
       crepe.editor.use(blockPlugins().map((plugin) => milkdownPlugin(() => plugin)));
 
       if (readonly) crepe.setReadonly(true);

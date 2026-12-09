@@ -1,7 +1,6 @@
-// A library image is one sh.unset.embed.image record holding one processed file; each use of it may put a crop window
-// on it (sh.unset.embed.defs#crop). The shapes and limits are the lexicons', through the code @unset-sh/lexicons
-// generates (packages/lex). The lexicon cannot say that a window fits the image and keeps its aspect in pixels;
-// acceptedCrop (shared with web through @unset-sh/lexicons/crop) does, and readers show the full frame for a window that fails.
+// A library image is one sh.unset.embed.image record holding one processed file; each use may put a crop window on it.
+// The lexicon cannot say that a window fits the image and keeps its aspect; acceptedCrop (shared with web through
+// @unset-sh/lexicons/crop) does, and readers show the full frame for a failing window.
 import { blobCid, bytesMatchCid, fromJson, sh } from "@unset-sh/lexicons";
 
 const defs = sh.unset.embed.defs;
@@ -49,10 +48,7 @@ export type StoredFile = {
   readonly size: number;
 };
 
-/**
- * A new library image for an uploaded file: the record's JSON, or undefined when it breaks the lexicon (a file that is
- * not image/webp or is too large, a size that is not whole pixels, a createdAt that is not a datetime).
- */
+/** A new library image for an uploaded file: the record's JSON, or undefined when it breaks the lexicon. */
 export function newImageRecord(
   file: StoredFile,
   pixels: Pixels,
@@ -76,11 +72,6 @@ const isWebp = (bytes: Uint8Array) =>
   new TextDecoder().decode(bytes.subarray(0, 4)) === "RIFF" &&
   new TextDecoder().decode(bytes.subarray(8, 12)) === "WEBP";
 
-/**
- * Whether `bytes`, read from a PDS, are the file the image record names and may be shown as a WebP: within the
- * lexicon's size, WebP by their own first bytes (the declared type may be wrong), and the very bytes the blob's CID
- * hashes, so they never change for that record version.
- */
 /** Whether `bytes` are a WebP within `maxBytes` and the very file blob CID `cid` names. */
 export async function isWebpFile(cid: string, bytes: Uint8Array, maxBytes: number): Promise<boolean> {
   return bytes.length <= maxBytes && isWebp(bytes) && bytesMatchCid(cid, bytes);

@@ -1,9 +1,6 @@
-// The trusted worker in each plugin's workerd process (workerd.ts writes its config).
-// For each run it loads the plugin's backend into a new, unnamed isolate through the Worker Loader, with no bindings
-// and no network (globalOutbound: null), and calls the plugin entry's run(input, core) over RPC. `core` is an
-// RpcTarget scoped to this run: it is the plugin's only way out, and it carries only the operation and its input to
-// the runner, which owns the run id. Worker Loader: workerd.capnp `workerLoader` (needs `--experimental`, workerd
-// 1.20261202.1); RpcTarget and WorkerEntrypoint: `cloudflare:workers`.
+// The trusted worker in each plugin's workerd process (workerd.ts writes its config). For each run it loads the
+// backend into a new, unnamed isolate through the Worker Loader with no bindings and no network, and calls the plugin
+// entry's run(input, core) over RPC; `core` is scoped to the run and carries only the operation and its input.
 import { RpcTarget } from "cloudflare:workers";
 
 const COMPATIBILITY_DATE = "2026-11-01";

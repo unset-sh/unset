@@ -1,5 +1,4 @@
-// The image worker process. It holds no database role, store key or session, only its own TLS identity, and answers
-// only the API and the picture proxy over mutual TLS on their own internal network (deploy/services/image-worker/compose.yaml).
+// The image worker process: no database role, store key or session, only its own TLS identity.
 import { listenFrom } from "./listen.ts";
 import { createWorker } from "./worker.ts";
 

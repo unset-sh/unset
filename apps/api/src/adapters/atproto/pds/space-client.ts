@@ -46,7 +46,7 @@ export type SpaceType = keyof typeof SPACE_POLICIES;
 
 /**
  * The member's space of `type`, or undefined when they have none yet. An OAuth grant lists only the spaces it names, so
- * the query names the type and the authority (@atproto/pds 0.6.0 listSpaces: an unfiltered listing needs a wildcard).
+ * the query names the type and the authority (an unfiltered listing needs a wildcard).
  */
 export async function findSpace(agent: Agent, did: Did, type: SpaceType = PRIVATE_SPACE): Promise<string | undefined> {
   const listed = await xrpc(agent, "com.atproto.space.listSpaces", {

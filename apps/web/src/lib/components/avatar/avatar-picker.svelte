@@ -1,12 +1,8 @@
 <!--
-  Change the member's avatar: Choose picture opens the editor in a dialog over the page, a round live preview of exactly
-  what the avatar will show, moved by dragging it or the arrow keys and zoomed by its slider (or + and −, or the
-  wheel), then Save or Cancel. Save cuts that square from the picture in the browser (crop.ts cropFile, which draws
-  it upright, smaller and without metadata) and sends it the standard way: a picture draft (POST /me/images, which
-  strips and converts it like any picture) that becomes the avatar (POST /me/avatar). The old avatar stays until a
-  save succeeds; "Preparing…" and every error show in the dialog. "Remove picture" goes back to the generated
-  one. Used in the profile editor's About panel and in Settings › Profile. It needs the page's script. Given `picture`
-  (a library image's URL, /me/pictures), the button opens the editor on that picture instead of a file.
+  Change the member's avatar: Choose picture opens a dialog with a round live preview, moved by dragging or the arrow
+  keys and zoomed by a slider. Save cuts the square in the browser (crop.ts cropFile), sends it as a picture draft
+  (POST /me/images) and sets it as the avatar (POST /me/avatar); the old avatar stays until a save succeeds. Needs script.
+  Given `picture` (a library image's URL), it opens the editor on that picture instead of a file.
 -->
 <script lang="ts">
   import { tick } from "svelte";
@@ -262,6 +258,9 @@
     <Button type="button" variant="ghost" size="sm" disabled={busy} onclick={reset}>Remove picture</Button>
   {/if}
   {#if editing === null}<p class="text-muted-foreground w-full text-sm" role="status">{status}</p>{/if}
+  <noscript
+    ><p class="text-muted-foreground w-full text-sm">Changing your avatar needs JavaScript turned on.</p></noscript
+  >
 </div>
 
 <Dialog.Root open={editing !== null} onOpenChange={(open) => !open && !busy && cancel()}>

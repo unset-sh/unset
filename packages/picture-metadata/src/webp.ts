@@ -1,12 +1,5 @@
-// WebP: the RIFF chunks that draw the picture, copied byte for byte, and nothing else. The WebP container
-// specification (RFC 9649; libwebp doc/webp-container-spec.txt, read 2026-12-01) gives the layout: "RIFF", the file size after these 8 bytes (little-endian), "WEBP", then
-// chunks of a FourCC, a little-endian size and the data, padded to an even length. A simple file (VP8 or VP8L alone)
-// carries no metadata; an extended one starts with VP8X, whose flags say whether ICCP, ALPH, EXIF, XMP or ANIM follow.
-//
-// Kept: the chunks the specification names as "necessary for reconstruction and color correction" for a still picture,
-// in their order: VP8X, ICCP, ALPH, VP8, VP8L, each padded to an even length. An animated WebP (ANIM, ANMF or the VP8X
-// animation flag) is refused as a moving picture. Dropped:
-// EXIF, XMP and unknown chunks, and anything past the RIFF size. Orientation goes back as an EXIF chunk of its own.
+// WebP: copies the RIFF chunks that draw a still picture (VP8X, ICCP, ALPH, VP8, VP8L) and drops the rest; an
+// animated file is refused. See docs/formats.md.
 import { Animated, ascii, concat, fourcc, le32, Malformed, slice, startsWith, u32 } from "./bytes.ts";
 import { orientationOf, orientationTiff } from "./exif.ts";
 

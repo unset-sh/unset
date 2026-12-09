@@ -2,6 +2,7 @@ import type { CardRepo } from "../domains/profile/card-repo.ts";
 import { describe, expect, test } from "bun:test";
 import type { EmailCheck } from "../domains/identity/email.ts";
 import { type Did, parseDid } from "../domains/identity/index.ts";
+import { DEFAULT_STYLE } from "../domains/profile/style.ts";
 import { type NotificationId, PAGE_LIMIT } from "../domains/notifications/notifications.ts";
 import { createLogger } from "../shared/log/index.ts";
 import { WEBAUTHN_JSON_BYTES } from "../modules/passkey/model.ts";
@@ -193,7 +194,7 @@ describe("every refusal is an RFC 9457 problem document", () => {
   });
 
   test("malformed JSON on a route with no body schema follows the method", async () => {
-    // Elysia 2.0.0-rc.6 parses a body for methods other than GET and HEAD, even when the route declares no body
+    // Elysia parses a body for methods other than GET and HEAD, even when the route declares no body
     // schema, and raises ParseError. GET /health leaves the body unread.
     const app = internalApi(testDeps({ ready: async () => true, sessions: { signOut: async () => "ok" } }));
     const health = await app.handle(
@@ -650,6 +651,7 @@ describe("a community as anyone sees it", () => {
 describe("a member and their communities", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
   const GROUP = parseDid("did:plc:cccccccccccccccccccccccc") as Did;
+  const OTHER = parseDid("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb") as Did;
   const signedIn = {
     current: async () => ({ did: ME, expiresAt: new Date() }),
   };
@@ -709,6 +711,8 @@ describe("a member and their communities", () => {
       ["PUT", "/me/communities/riders.c.unset.test"],
       ["DELETE", "/me/communities/riders.c.unset.test"],
       ["GET", "/communities/riders.c.unset.test/members"],
+      ["PUT", `/communities/riders.c.unset.test/members/${ME}`],
+      ["DELETE", `/communities/riders.c.unset.test/requests/${ME}`],
       ["GET", "/communities/riders.c.unset.test/tabs/members"],
       ["GET", "/communities/riders.c.unset.test/tabs/public/documents"],
     ] as const)
@@ -822,6 +826,33 @@ describe("a member and their communities", () => {
     expect((await call(app, "GET", "/communities/riders.c.unset.test/members")).status).toBe(403);
   });
 
+  test("an admin lets someone in or turns them down, as the host allows; others are forbidden", async () => {
+    const answered: [Did, Did, Did, boolean][] = [];
+    let allowed = true;
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        membership: membership({
+          answer: async (member, group, requester, admit) => {
+            answered.push([member, group, requester, admit]);
+            return allowed ? { ok: true, value: null } : { ok: false, failure: "forbidden" };
+          },
+        }),
+      }),
+    );
+    expect((await call(app, "PUT", `/communities/riders.c.unset.test/members/${OTHER}`)).status).toBe(204);
+    expect((await call(app, "DELETE", `/communities/riders.c.unset.test/requests/${OTHER}`)).status).toBe(204);
+    expect(answered).toEqual([
+      [ME, GROUP, OTHER, true],
+      [ME, GROUP, OTHER, false],
+    ]);
+    allowed = false;
+    expect((await call(app, "PUT", `/communities/riders.c.unset.test/members/${OTHER}`)).status).toBe(403);
+    expect((await call(app, "PUT", "/communities/riders.c.unset.test/members/not-a-did")).status).toBe(404);
+    expect(answered).toHaveLength(3);
+  });
+
   test("an unknown community and no group host each say so", async () => {
     const unknown = internalApi(
       testDeps({
@@ -930,6 +961,9 @@ describe("founding a community", () => {
   const GROUP = parseDid("did:plc:cccccccccccccccccccccccc") as Did;
   const signedIn = { current: async () => ({ did: ME, expiresAt: new Date() }) };
   const allowed = { may: async () => "allow" as const };
+  type Found = NonNullable<NonNullable<Parameters<typeof testDeps>[0]>["found"]>;
+  const founding = (found: (member: Did, community: Parameters<Found>[1]) => ReturnType<Found>): Found =>
+    Object.assign(found, { handleDomain: async () => ".c.unset.test" });
   const post = (app: ReturnType<typeof internalApi>, body: unknown) =>
     app.handle(
       new Request("http://backend/communities", {
@@ -939,16 +973,33 @@ describe("founding a community", () => {
       }),
     );
 
+  test("anyone may ask what follows a community's name in its handle", async () => {
+    let domain: string | undefined = ".c.unset.test";
+    const app = internalApi(
+      testDeps({
+        sessions: { current: async () => null },
+        found: Object.assign(async () => ({ ok: false, failure: "failed" }) as const, {
+          handleDomain: async () => domain,
+        }),
+      }),
+    );
+    const response = await app.handle(new Request("http://backend/communities/handle-domain"));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ domain: ".c.unset.test" });
+    domain = undefined;
+    expect((await app.handle(new Request("http://backend/communities/handle-domain"))).status).toBe(503);
+  });
+
   test("founds it for the caller and answers its DID and handle", async () => {
     const asked: unknown[] = [];
     const app = internalApi(
       testDeps({
         sessions: signedIn,
         authorizer: allowed,
-        found: async (member, community) => {
+        found: founding(async (member, community) => {
           asked.push([member, community]);
           return { ok: true, did: GROUP, handle: "riders.c.unset.test" };
-        },
+        }),
       }),
     );
     const response = await post(app, { name: "riders", displayName: " Riders ", description: "  " });
@@ -967,7 +1018,7 @@ describe("founding a community", () => {
       ["incomplete", 502, "incomplete"],
     ] as const) {
       const app = internalApi(
-        testDeps({ sessions: signedIn, authorizer: allowed, found: async () => ({ ok: false, failure }) }),
+        testDeps({ sessions: signedIn, authorizer: allowed, found: founding(async () => ({ ok: false, failure })) }),
       );
       const response = await post(app, { name: "riders", displayName: "Riders" });
       expect(response.status).toBe(status);
@@ -976,7 +1027,7 @@ describe("founding a community", () => {
   });
 
   test("a reserved handle or name never reaches the host, unless an official account founds it", async () => {
-    const founded = async () => ({ ok: true as const, did: GROUP, handle: "unset-help.c.unset.test" });
+    const founded = founding(async () => ({ ok: true as const, did: GROUP, handle: "unset-help.c.unset.test" }));
     const app = internalApi(testDeps({ sessions: signedIn, authorizer: allowed, found: founded }));
     const taken = await post(app, { name: "unset-help", displayName: "Riders" });
     expect([taken.status, ((await problemOf(taken)) as { code: string }).code]).toEqual([409, "handle_taken"]);
@@ -1006,7 +1057,7 @@ describe("founding a community", () => {
       testDeps({
         sessions: signedIn,
         authorizer: allowed,
-        found: async () => ({ ok: true, did: GROUP, handle: "riders.c.unset.test" }),
+        found: founding(async () => ({ ok: true, did: GROUP, handle: "riders.c.unset.test" })),
       }),
     );
     expect((await post(accepted, { name: "riders", displayName: families })).status).toBe(201);
@@ -2173,6 +2224,7 @@ describe("route access", () => {
     "PATCH /me/page": { visibility: "public" },
     "PUT /me/legal": { terms: "2026-12-01", privacy: "2026-12-01" },
     "PATCH /me/preferences": { friendRequests: "anyone" },
+    "PATCH /me/style": { accent: "blue" },
     "POST /me/inbox/answers": { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", kind: "follow", answer: "approved" },
     "POST /reports": { subject: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", reason: "spam" },
     "POST /me/bookmarks": { subject: "at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/sh.unset.actor.page/self" },
@@ -2536,6 +2588,7 @@ describe("a library image", () => {
               profile: { did: DID, handle: "owner.test" },
               cards: [],
               visibility: "public",
+              style: DEFAULT_STYLE,
             }),
           },
           privatePages: { read: async () => ({ ok: true, cards: privateCards }) },

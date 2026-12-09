@@ -1,7 +1,5 @@
-// A disposable database for the door's store tests, on the Postgres PGHOST/PGPORT/PGUSER/PGPASSWORD name (the root
-// compose's, or CI's `postgres-image`); none set fails the tests rather than skipping them. The schema is the API's
-// migrations, applied in order as `migrator` from their SQL files (apps/api owns and applies them; this reads them,
-// so the door is tested against the same tables). Each run gives `door` a password only it knows.
+// A disposable database for the door's store tests, on the PGHOST/PGPORT/PGUSER/PGPASSWORD Postgres; none set fails the
+// tests. The schema is the API's migrations applied in order, so the door is tested against the same tables.
 import { randomBytes } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";

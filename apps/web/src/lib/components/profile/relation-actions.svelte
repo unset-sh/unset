@@ -1,16 +1,13 @@
 <!--
-  A visitor's follow and friendship with the member whose page this is, as icon buttons (Alex, 2026-12-03). Anyone may
-  follow anyone: Follow is made at once, and Following undoes it. A friendship is asked for: Add friend sends the
-  request, the clock withdraws it while it waits, and Friends ends it after a confirmation (ConfirmAction). Plain forms:
-  each posts to the page and the page shows the new state, with or without script; each button's name and tooltip say
-  what it does.
+  A visitor's follow and friendship with the member whose page this is, as icon buttons. Follow is made at once and
+  Following undoes it; Add friend sends a request, the clock withdraws it, and Friends ends it after a confirmation.
+  Plain forms posting to the page, so they work with or without script.
 -->
 <script lang="ts">
   import { enhance } from "$app/forms";
   import { invalidate } from "$app/navigation";
   import { page } from "$app/state";
   import ConfirmAction from "#lib/components/confirm/confirm-action.svelte";
-  import { confirmHref } from "#lib/components/confirm/confirm-href.ts";
   import IconButton from "#lib/components/icon-button.svelte";
   import { holdFocus } from "#lib/components/keep-focus.ts";
   import type { SubmitFunction } from "$app/forms";
@@ -91,16 +88,23 @@
   {/if}
 </form>
 {#if friend === "accepted"}
-  <IconButton
-    href={confirmHref(page.url, "unfriend")}
-    icon="tabler:users-check"
-    label="Friends with {name}. End the friendship"
-    variant="secondary"
-    onclick={(event: MouseEvent) => {
-      event.preventDefault();
-      ending?.openFrom(event.currentTarget as HTMLElement);
-    }}
-  />
+  <!-- A button in a GET form, so it asks the same question with no script as the link to ?confirm=unfriend does. -->
+  <form method="GET" action={page.url.pathname} class="contents">
+    {#each [...page.url.searchParams].filter(([key]) => key !== "confirm") as [key, value], at (at)}
+      <input type="hidden" name={key} {value} />
+    {/each}
+    <input type="hidden" name="confirm" value="unfriend" />
+    <IconButton
+      type="submit"
+      icon="tabler:users-check"
+      label="Friends with {name}. End the friendship"
+      variant="secondary"
+      onclick={(event: MouseEvent) => {
+        event.preventDefault();
+        ending?.openFrom(event.currentTarget as HTMLElement);
+      }}
+    />
+  </form>
   <ConfirmAction
     bind:this={ending}
     key="unfriend"

@@ -17,10 +17,7 @@ type Base = Readonly<{ id: string; label: string; icon: IconName; keywords?: str
 export type GoTo = Base & Readonly<{ group: "goto"; route: StaticRoute }>;
 export type Action = Base &
   Readonly<{ group: "do"; action: "/logout" } | { group: "do"; action: "/settings/appearance"; theme: Theme }>;
-/**
- * An action the page that is open offers (the profile editor's "Add a card"), or a page only the shell can name (your
- * own page, Messages): it runs on that page, never posts.
- */
+/** An action the open page offers (the profile editor's "Add a card"), or a page only the shell can name (your own page, Messages): it runs on that page, never posts. */
 export type PageAction = Base & Readonly<{ group: "goto" | "do"; run: () => void }>;
 export type Command = GoTo | Action | PageAction;
 
@@ -43,7 +40,7 @@ export function commandsFor(signedIn: boolean): readonly Command[] {
   const home: GoTo = {
     id: "home",
     group: "goto",
-    label: "Dashboard",
+    label: "Home",
     icon: "tabler:layout-dashboard",
     route: "/(app)/home",
   };
@@ -105,11 +102,7 @@ export function commandsFor(signedIn: boolean): readonly Command[] {
   ];
 }
 
-/**
- * The palette's prefixes: ">" narrows a search to the actions, and "?" asks for this list. Pages are found by their
- * plain names: "/" navigation was removed (Alex, 2026-12-07). A search with no prefix also offers the web
- * (search-palette.svelte).
- */
+/** The palette's prefixes: ">" narrows a search to the actions, and "?" asks for this list. A search with no prefix also offers the web (search-palette.svelte). */
 export const PREFIXES = [{ key: ">", group: "do", help: "actions" }] as const;
 export const HELP_KEY = "?";
 
@@ -124,10 +117,9 @@ export function parseSearch(search: string): { group: Command["group"] | "help" 
 
 /** The value prefix of the palette's web-search items, which match any search with no prefix (search-palette.svelte). */
 export const WEB_VALUE = "web:";
-/**
- * Live people suggestions wait for this many characters, and for typing to pause (search-palette.svelte). They come
- * from Unset's own index; the web is searched only when the member picks "Search the web for …".
- */
+/** The value prefix of a person the live search found; its name and handle are the keywords, so it ranks as a match. */
+export const PERSON_VALUE = `${WEB_VALUE}person:`;
+/** Live people suggestions wait for this many characters and for typing to pause. They come from Unset's own index; the web is searched only when the member picks "Search the web for …". */
 export const PEOPLE_MIN_CHARS = 3;
 export const PEOPLE_PAUSE_MS = 400;
 
@@ -137,15 +129,20 @@ export function webWords(search: string): string {
   return group === undefined ? words.trim() : "";
 }
 
-/**
- * The filter Bits UI's Command takes (bits-ui 2.20.6, CommandRootProps.filter): its own scoring of the words after any
- * prefix, and no match outside the prefix's group. The help prefix matches nothing, so the palette shows its help text.
- */
+/** The filter Bits UI's Command takes: its own scoring of the words after any prefix, and no match outside the prefix's group. The help prefix matches nothing. */
 export function filterFor(commands: readonly Command[]) {
   const groupOf = new Map(commands.map((command) => [command.label, command.group]));
   return (value: string, search: string, keywords?: string[]): number => {
     const { group, words } = parseSearch(search);
     // The lowest score that still shows: a page or action whose name matches comes first, so Enter opens it.
+    if (value.startsWith(PERSON_VALUE)) {
+      const found = webWords(search);
+      if (found === "") return 0;
+      const names = keywords ?? [];
+      // A name typed in full is the best match there is, above any page whose words merely contain it.
+      if (names.some((name) => name.toLowerCase() === found.toLowerCase())) return 2;
+      return Math.max(Number.MIN_VALUE, ...names.map((name) => computeCommandScore(name, found)));
+    }
     if (value.startsWith(WEB_VALUE)) return webWords(search) === "" ? 0 : Number.MIN_VALUE;
     if (group === "help") return 0;
     if (group !== undefined && groupOf.get(value) !== group) return 0;

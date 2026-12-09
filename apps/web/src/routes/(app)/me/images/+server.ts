@@ -1,10 +1,8 @@
-// POST /me/images: one picture from the owner page's editor, as multipart/form-data (the gate takes form bodies only),
-// sent on to backend's POST /me/images as its bytes (receive.ts). The browser never calls backend.
+// POST /me/images: one picture from the owner page's editor, sent on to backend (receive.ts).
 //
-// An endpoint, not a form action: the pictures card and the item forms sit inside the page's save <form>, where a form
-// of their own cannot nest, and an action on the owner page would share that route's policy, raising its 24 KB body
-// limit to 30 MB for Save too. The gate's own refusals (413, 429) are plain text either way, which `deserialize`
-// cannot read, so the page reads plain-text codes for both.
+// An endpoint, not a form action: the editor's forms sit inside the page's save <form> and cannot nest, and an
+// action would share the owner page's policy, raising Save's body limit to 30 MB. The gate's refusals are plain text,
+// which `deserialize` cannot read, so the page reads plain-text codes.
 import { text } from "@sveltejs/kit";
 import { services } from "#lib/server/compose.ts";
 import type { RequestHandler } from "./$types";

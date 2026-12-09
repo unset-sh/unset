@@ -2,10 +2,7 @@
 
 type Status = 400 | 401 | 403 | 404 | 405 | 409 | 413 | 415 | 421 | 422 | 429 | 500 | 503;
 
-/**
- * Every error code, `area.reason` in lowercase ASCII, with its HTTP status and whether a page may show it. A
- * non-public code never appears in a URL or a response body. Later steps add their codes here.
- */
+/** Every error code, `area.reason` in lowercase ASCII, with its HTTP status and whether a page may show it. A non-public code never appears in a URL or response body. */
 export const ERROR_CODES = {
   "http.bad_request": { status: 400, public: true },
   "http.not_found": { status: 404, public: true },
@@ -71,6 +68,11 @@ export const ERROR_CODES = {
   "privacy.unavailable": { status: 503, public: true },
   /** The member signed in before unset.sh asked for their private space (GET/PATCH /me/preferences `scope_missing`). */
   "privacy.sign_in_again": { status: 403, public: true },
+  // The look of a member's pages (GET and PATCH /me/style).
+  "style.conflict": { status: 409, public: true },
+  "style.unavailable": { status: 503, public: true },
+  /** The member signed in before unset.sh asked to write their look (PATCH /me/style `scope_missing`). */
+  "style.sign_in_again": { status: 403, public: true },
   // Search and AI (Settings › Privacy).
   "discoverability.unavailable": { status: 503, public: true },
   // Follow and friend requests, and the inbox they arrive in.
@@ -98,6 +100,7 @@ export const ERROR_CODES = {
   "community.last_admin": { status: 409, public: true },
   "community.members_hidden": { status: 403, public: true },
   "community.not_an_editor": { status: 403, public: true },
+  "community.request_gone": { status: 403, public: true },
   "community.card_invalid": { status: 400, public: true },
   "community.changed": { status: 409, public: true },
   "community.unreachable": { status: 503, public: true },

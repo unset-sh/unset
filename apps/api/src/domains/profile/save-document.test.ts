@@ -25,6 +25,12 @@ describe("saveDocument", () => {
     });
   });
 
+  test("strips bidirectional controls and zero width characters from the saved text", () => {
+    const existing = card("Shore");
+    const saved = saveDocument(existing, "a\u202Eb\u200Bc");
+    expect(saved.ok && (saved.record.content as { text: string }).text).toBe("abc");
+  });
+
   test("an https picture, blank text, and a card that is not markdown are refused", () => {
     const existing = card("Shore");
     expect(saveDocument(existing, "![x](https://example.com/a.webp)").ok).toBe(false);

@@ -45,7 +45,7 @@ export function startCleanup({ sweep, log, events, timeoutMs = 5_000 }: Options)
   void active
     .then(() => {
       if (shutdown.signal.aborted) return;
-      // Bun 1.4.5 docs/runtime/cron: the returned promise must settle before the next firing is scheduled.
+      // Bun.cron schedules the next firing only after the returned promise settles.
       // Register only after startup settles, so that attempt cannot overlap the scheduled one either.
       job = Bun.cron(
         "@hourly",

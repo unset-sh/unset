@@ -3,6 +3,7 @@
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
+  import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import { resolve } from "$app/paths";
   import type { PageProps } from "./$types";
 
@@ -27,14 +28,35 @@
     messages: {
       title: "Set up messages",
       text: "Save your recovery key to finish setting up.",
-      action: "Finish setup",
+      action: "Save your recovery key",
       route: "/setup/messages",
     },
   } as const;
+  const PLACES = [
+    {
+      label: "Pictures",
+      hint: "Upload and crop the pictures your cards show",
+      icon: "carousel",
+      route: "/(app)/me/pictures",
+    },
+    { label: "Bookmarks", hint: "Pages and cards you saved for later", icon: "saved", route: "/(app)/me/bookmarks" },
+    {
+      label: "Communities",
+      hint: "Groups you belong to, or start one",
+      icon: "community",
+      route: "/(app)/communities",
+    },
+    {
+      label: "Notifications",
+      hint: "Friend requests and account alerts",
+      icon: "notifications",
+      route: "/(app)/notifications",
+    },
+  ] as const;
 </script>
 
 <svelte:head>
-  <title>Unset</title>
+  <title>Home · Unset</title>
 </svelte:head>
 
 {#snippet reminder()}
@@ -82,7 +104,7 @@
             {...data.profile === null ? {} : { avatar: data.profile.avatar ?? null }}
           />
           <div class="grid min-w-0 gap-1">
-            <Card.Title><h3>Your profile</h3></Card.Title>
+            <Card.Title><h3>Your page</h3></Card.Title>
             <Card.Description class="truncate">@{actor}</Card.Description>
           </div>
         </Card.Header>
@@ -90,13 +112,32 @@
           >See your page as others do, or make a few changes.</Card.Content
         >
         <Card.Footer>
-          <a href={resolve("/(app)/@[actor=actor]", { actor })}>Open profile →</a>
+          <a href={resolve("/(app)/@[actor=actor]", { actor })}>Open page →</a>
         </Card.Footer>
       </Card.Root>
     </section>
+    <section aria-labelledby="your-things" class="flex flex-col gap-3">
+      <h2 id="your-things" class="text-lg font-medium">Your things</h2>
+      <ul class="m-0 grid list-none grid-cols-1 gap-2 p-0 sm:grid-cols-2">
+        {#each PLACES as place (place.label)}
+          <li>
+            <a
+              href={resolve(place.route)}
+              class="flex min-h-11 items-center gap-3 rounded-lg border bg-card px-3 py-2 text-foreground no-underline hover:bg-accent focus-visible:bg-accent"
+            >
+              <Icon name={place.icon} size={20} />
+              <span class="grid min-w-0">
+                <span class="font-medium">{place.label}</span>
+                <span class="text-sm text-muted-foreground">{place.hint}</span>
+              </span>
+            </a>
+          </li>
+        {/each}
+      </ul>
+    </section>
     <section aria-labelledby="find-new" class="flex flex-col gap-3">
       <h2 id="find-new" class="text-lg font-medium">Find something new</h2>
-      <a class="self-start" href={resolve("/(app)/explore")}>Explore people →</a>
+      <a class="self-start" href={resolve("/(app)/explore")}>Explore →</a>
     </section>
   </div>
 {:else}

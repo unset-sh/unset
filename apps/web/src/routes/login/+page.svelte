@@ -1,11 +1,12 @@
 <script lang="ts">
   import { pending } from "#lib/components/pending.ts";
-  // The sign-in form, with no script: a handle, then the member's own server asks for their password.
+  // The sign-in form, which works without script: a handle, then the member's own server asks for their password.
   import { resolve } from "$app/paths";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
   import { Input } from "@unset-sh/ui/components/ui/input/index.js";
+  import Wordmark from "#lib/components/wordmark.svelte";
   import type { PageProps } from "./$types";
 
   let { data }: PageProps = $props();
@@ -13,7 +14,8 @@
 
 <svelte:head><title>Sign in · Unset</title></svelte:head>
 
-<main class="mx-auto flex min-h-svh w-full max-w-md items-center px-4">
+<main class="mx-auto flex min-h-svh w-full max-w-md flex-col justify-center gap-4 px-4">
+  <Wordmark class="self-center" />
   <Card.Root class="w-full" role="region" aria-labelledby="sign-in-title">
     <Card.Header>
       <Card.Title><h1 id="sign-in-title">Sign in</h1></Card.Title>
@@ -21,6 +23,12 @@
         Enter your handle: the address of your account, like you.bsky.social. We'll send you to your account's own
         sign-in page to type your password, then bring you back here. We never see it.
       </Card.Description>
+      <noscript>
+        <p class="m-0 mt-2 text-sm font-medium">
+          Sign-in needs JavaScript. Your account's own sign-in page, where you type your password, doesn't work without
+          it.
+        </p>
+      </noscript>
     </Card.Header>
     <form {@attach pending} method="POST">
       <Card.Content>

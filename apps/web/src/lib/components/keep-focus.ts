@@ -1,7 +1,5 @@
-// After an enhanced form posts, the page redraws from the answer, and the button that had focus is often gone: Follow
-// became Following, an answered request lost its buttons, an unblocked row left the list. The browser then puts focus
-// on <body>, so a keyboard or screen reader user starts again from the top (WCAG 2.2 SC 2.4.3). These put it back on
-// the nearest control that is still there, within the form's own section of the page.
+// After an enhanced form posts, the focused button is often gone (Follow became Following), and focus falls to <body>.
+// These put it back on the nearest control still there, within the form's own section (WCAG 2.2 SC 2.4.3).
 import { tick } from "svelte";
 import type { SubmitFunction } from "$app/forms";
 import type { Attachment } from "svelte/attachments";

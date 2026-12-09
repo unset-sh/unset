@@ -1,9 +1,7 @@
 <script lang="ts">
   import { settingsTitle } from "#lib/shell/settings.ts";
-  // Settings › Plugins: what Core offers, each with the permissions it asks for. The member ticks what it may do and
-  // installs it, changes that later, opens it or removes it. Plain forms, so it works with no script. Adding one or
-  // granting more first asks the member to confirm it's them: on `stepUp` the page runs that step and sends the same
-  // form once more; without script the confirm step shows as plain forms, then the member saves again.
+  // Settings › Plugins: what Core offers and the permissions each asks for, as plain forms. Adding one or granting
+  // more first asks the member to confirm: on `stepUp` the page runs that step and sends the form once more.
   import { enhance } from "$app/forms";
   import type { SubmitFunction } from "$app/forms";
   import ConfirmDialog from "#lib/components/confirm/confirm-dialog.svelte";
@@ -61,7 +59,7 @@
 <ConfirmDialog bind:this={confirmDialog} methods={data.confirm} />
 <Card.Root class="w-full" role="region" aria-labelledby="plugins-title">
   <Card.Header>
-    <Card.Title><h2 id="plugins-title">Plugins</h2></Card.Title>
+    <Card.Title><h2 id="plugins-title">Available plugins</h2></Card.Title>
     <Card.Description>
       Plugins only reach what you grant them, and every plugin is reviewed before it's offered. A plugin can only do
       what you could do yourself, and you can change or remove it at any time.
@@ -110,7 +108,9 @@
             {/each}
           </Field.Set>
           <div class="flex flex-wrap gap-2">
-            <Button type="submit">{plugin.installation ? "Save permissions" : `Add ${plugin.title}`}</Button>
+            <Button type="submit" name="adding" value={plugin.installation ? "no" : "yes"}
+              >{plugin.installation ? "Save permissions" : `Add ${plugin.title}`}</Button
+            >
             {#if plugin.installation}
               <Button type="submit" variant="destructive" formaction="?/remove">Remove {plugin.title}</Button>
             {/if}

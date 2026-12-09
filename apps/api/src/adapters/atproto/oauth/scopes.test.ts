@@ -14,6 +14,7 @@ import {
   GROUP_MEMBER_SCOPES,
   SCOPE,
   SPACES_SCOPE,
+  STYLE_SCOPE,
 } from "./scopes.ts";
 
 describe("scopes", () => {
@@ -142,7 +143,8 @@ describe("scopes", () => {
   test("only_the_collections_written_today_png_webp_and_key_copy_uploads_the_spaces_set_and_the_email_are_asked_for", () => {
     expect(SCOPE).toBe(
       "atproto repo:sh.unset.actor.profile repo:sh.unset.actor.page repo:sh.unset.card blob:image/png " +
-        `blob:image/webp repo:sh.unset.embed.image blob:application/json ${GRAPH_DECLARATION_SCOPE} ` +
+        "blob:image/webp repo:sh.unset.embed.image repo:sh.unset.actor.style blob:application/json " +
+        `${GRAPH_DECLARATION_SCOPE} ` +
         `repo:sh.unset.graph.follow repo:sh.unset.graph.friend ${SPACES_SCOPE} ${ACCOUNT_EMAIL_SCOPE} ` +
         `${REPORT_SCOPE} ${GROUP_FOUNDING_SCOPES.join(" ")} ${GROUP_MEMBER_SCOPES.join(" ")}`,
     );
@@ -190,7 +192,7 @@ describe("scopes", () => {
     expect(grantCovers(SCOPE.replace(` ${GROUP_FOUNDING_SCOPES.join(" ")}`, ""))).toEqual({ ok: true });
   });
 
-  test("the_member_scopes_allow_joining_leaving_and_reading_groups_but_not_managing_them", () => {
+  test("the_member_scopes_allow_joining_leaving_reading_and_answering_requests_but_not_running_groups", () => {
     const permissions = new ScopePermissions(SCOPE.split(" "));
     const aud = "did:web:groups.staging.unset.ac";
     for (const lxm of [
@@ -199,9 +201,10 @@ describe("scopes", () => {
       "org.atgrp.internal.listMembers",
       "org.atgrp.internal.listSpaceRecords",
       "org.atgrp.internal.getGroupAuth",
+      "org.atgrp.denyJoinRequest",
     ])
       expect(permissions.allowsRpc({ aud, lxm })).toBe(true);
-    expect(permissions.allowsRpc({ aud, lxm: "org.atgrp.denyJoinRequest" })).toBe(false);
+    expect(permissions.allowsRpc({ aud, lxm: "org.atgrp.internal.deactivateGroup" })).toBe(false);
     expect(grantCovers(SCOPE.replace(` ${GROUP_MEMBER_SCOPES.join(" ")}`, ""))).toEqual({ ok: true });
   });
 
@@ -237,6 +240,16 @@ describe("scopes", () => {
       .join(" ");
     expect(new ScopePermissions(before.split(" ")).allowsBlob({ mime: "image/png" })).toBe(false);
     expect(new ScopePermissions(before.split(" ")).allowsBlob({ mime: "image/webp" })).toBe(false);
+    expect(grantCovers(before)).toEqual({ ok: true });
+  });
+
+  test("the_style_scope_writes_the_style_record_and_a_grant_from_before_it_still_starts", () => {
+    expect(
+      new ScopePermissions(SCOPE.split(" ")).allowsRepo({ collection: "sh.unset.actor.style", action: "update" }),
+    ).toBe(true);
+    const before = SCOPE.split(" ")
+      .filter((token) => token !== STYLE_SCOPE)
+      .join(" ");
     expect(grantCovers(before)).toEqual({ ok: true });
   });
 

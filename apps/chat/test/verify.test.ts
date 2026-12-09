@@ -1,11 +1,7 @@
-// Verifying a partner, as Element does, headless against Synapse from the root compose.yaml's `chat` profile
-// (deploy/services/synapse/README.md, "Run it"), on the page's own matrix/ adapter and matrix-js-sdk's real Rust crypto,
-// its store in memory as in two-members.test.ts. Alice asks bob from their conversation; he accepts; both see the same
-// 7 emoji and numbers and confirm; each then sees the other verified. The verification events go Megolm-encrypted
-// (matrix/verification.ts): the server refuses any other. Then bob loses everything and resets his identity
-// (`org.unset.force_reset`, as lost-everything.test.ts): alice gets the stronger warning, and her sending is held until
-// she withdraws the verification, which accepts the new identity unverified. Needs SYNAPSE_URL; it fails, not skips, without it. Not
-// part of `bun run check`.
+// Verifying a partner, headless against Synapse from the root compose.yaml's `chat` profile. Alice asks bob; he accepts;
+// both confirm the same emoji and see the other verified, with every verification event Megolm-encrypted. Then bob
+// resets his identity (`org.unset.force_reset`): alice's sending is held until she withdraws the verification. Needs
+// SYNAPSE_URL; fails, not skips, without it. Not part of `bun run check`.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import {
   doorArchive,

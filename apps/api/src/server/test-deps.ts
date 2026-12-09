@@ -230,7 +230,7 @@ export function testDeps(
     searchMedia: unused("searchMedia"),
     searchPeople: unused("searchPeople"),
     report: unused("report"),
-    found: unused("found"),
+    found: Object.assign(unused("found"), { handleDomain: unused("found.handleDomain") }),
     communities: unused("communities"),
     membership: {
       communitiesOf: unused("membership.communitiesOf"),
@@ -238,6 +238,7 @@ export function testDeps(
       join: unused("membership.join"),
       leave: unused("membership.leave"),
       members: unused("membership.members"),
+      answer: unused("membership.answer"),
     },
     tabs: unused("tabs"),
     tabStore: unused("tabStore"),
@@ -255,6 +256,7 @@ export function testDeps(
     // Pages are not for an audience unless a test says so: nothing to publish.
     audiences: { publish: async () => true, withdraw: async () => true, run: async (_did, operation) => operation() },
     preferences: { get: unused("preferences.get"), edit: unused("preferences.edit") },
+    styles: { get: unused("styles.get"), edit: unused("styles.edit") },
     graph: {
       // No follow or friendship unless a test says so.
       side: async () => ({ ok: true, value: "none" }),

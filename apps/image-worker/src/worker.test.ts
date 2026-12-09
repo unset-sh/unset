@@ -15,8 +15,7 @@ const chunk = (tag: string, data: readonly number[]) => [
 
 /**
  * Two copies of a still WebP's frame as an animation, built from the container spec
- * (https://developers.google.com/speed/webp/docs/riff_container: VP8X with the animation flag, ANIM, then one ANMF
- * per frame), since sharp 0.35.5 writes no animation from a generated picture.
+ * (VP8X with the animation flag, ANIM, then one ANMF per frame), since sharp writes no animation from a generated picture.
  */
 function animatedWebp(still: Uint8Array, width: number, height: number): Uint8Array {
   const image = [...still.slice(12)]; // The still file's chunks after "RIFF", its size and "WEBP".

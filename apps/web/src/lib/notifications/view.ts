@@ -3,9 +3,11 @@ import type { NotificationEntry } from "#lib/server/accounts/index.ts";
 import { reasonScreen } from "./reasons.ts";
 import type { ReasonScreen } from "./reasons.ts";
 
-export type NotificationView = Omit<ReasonScreen, "topicTitle"> & {
+export type NotificationView = Omit<ReasonScreen, "topicTitle" | "topicBody"> & {
   readonly id: string;
   readonly reason: string;
+  /** What the entry is about, as the API wrote it: a handle or DID for a request, else a label. */
+  readonly topic: string | null;
   readonly sentAt: string;
   readonly seen: boolean;
 };
@@ -41,11 +43,40 @@ export const badgeText = (count: number): string => (count >= 10 ? "9+" : String
 export function viewOf(entry: NotificationEntry): NotificationView | undefined {
   const screen = reasonScreen(entry.reason);
   if (screen === undefined) return undefined;
-  const { topicTitle, ...shown } = screen;
+  const { topicTitle, topicBody, ...shown } = screen;
   // A topic is the API's own words (a sign-in's "Firefox on macOS") or a plugin's title, never text a person typed.
   const title =
     topicTitle !== undefined && entry.topic !== null ? topicTitle.replace("{topic}", entry.topic) : shown.title;
   // A plugin's notice says what the plugin wrote; shown as text, never markup.
-  const body = entry.text ?? shown.body;
-  return { ...shown, title, body, id: entry.id, reason: entry.reason, sentAt: entry.sentAt, seen: entry.seen };
+  const body =
+    entry.text ??
+    (topicBody !== undefined && entry.topic !== null ? topicBody.replace("{topic}", entry.topic) : shown.body);
+  return {
+    ...shown,
+    title,
+    body,
+    id: entry.id,
+    reason: entry.reason,
+    topic: entry.topic,
+    sentAt: entry.sentAt,
+    seen: entry.seen,
+  };
+}
+
+const REQUEST_REASONS = { follow_request: "follow", friend_request: "friend" } as const;
+
+/**
+ * Whether `entry` is the pointer to a request the member can answer in the requests list, which then shows it once.
+ * A request is named by its writer's handle, else their DID, as the pointer's topic is.
+ */
+export function pointsAtRequest(
+  entry: Pick<NotificationView, "reason" | "topic">,
+  requests: readonly { readonly kind: string; readonly did: string; readonly handle?: string }[],
+): boolean {
+  const kind = REQUEST_REASONS[entry.reason as keyof typeof REQUEST_REASONS];
+  return (
+    kind !== undefined &&
+    entry.topic !== null &&
+    requests.some((request) => request.kind === kind && (request.handle === entry.topic || request.did === entry.topic))
+  );
 }
