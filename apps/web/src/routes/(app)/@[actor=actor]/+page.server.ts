@@ -152,6 +152,15 @@ async function report(event: Parameters<Actions[string]>[0]) {
   return { kind: "report", reported: true };
 }
 
+/** Plays an embed card's player for this viewer: the page it answers with frames the card at this address. A POST, so
+ * a link someone else crafts can never load another site's player, and hand it the viewer's address, past the cover. */
+async function play({ request }: Parameters<Actions[string]>[0]) {
+  const uri = (await request.formData()).get("uri");
+  if (typeof uri !== "string" || uri.length > 2048 || !uri.startsWith("https://"))
+    return fail(400, { error: messageOf("http.bad_request"), kind: "play" });
+  return { kind: "play", play: uri };
+}
+
 /** A backend that cannot answer becomes a message on the page, as any refusal does, not an error the form cannot show. */
 async function answering<T>(kind: string, run: () => Promise<T>) {
   try {
@@ -169,4 +178,5 @@ export const actions: Actions = {
   mute: (event) => answering("mute", () => protect(event, "mute")),
   report: (event) => answering("report", () => report(event)),
   bookmark: (event) => answering("bookmark", () => bookmarkAction(event)),
+  play,
 };
