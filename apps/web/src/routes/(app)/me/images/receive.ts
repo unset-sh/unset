@@ -1,8 +1,6 @@
-// What POST /me/images does with one picture, apart from SvelteKit: it claims the member's one upload and a place among
-// the process's few before reading a byte, reads the form within its own budget, and hands the file (a Blob, not a
-// copy) to backend under a deadline that starts once the body is here. The claim lasts as long as the body can be in
-// memory: until backend answers, or, for a body past its budget, until its read settles. Every answer is a catalog
-// code as plain text, as the gate's refusals are, or the draft as JSON (upload.ts reads both).
+// What POST /me/images does with one picture: claims the member's one upload and a place among the process's few
+// before reading a byte, reads the form within its budget, and hands the file to backend under its own deadline. The
+// claim lasts while the body can be in memory. Answers are a catalog code as plain text, or the draft as JSON.
 import { json } from "@sveltejs/kit";
 import { MAX_PICTURE_BYTES } from "#lib/image-library/picture-limit.ts";
 import { AppError } from "#lib/errors/index.ts";
@@ -48,8 +46,7 @@ export async function receivePicture(input: {
   const read = request.formData().catch(() => null);
   const form = await within(read, input.bodyReadMs ?? BODY_READ_MS);
   if (form === "deadline") {
-    // The read goes on buffering until the body ends or the connection does, so the claim stays until it settles;
-    // closing the connection, as the gate's 413 does, is what ends it for a sender that keeps going.
+    // The read keeps buffering until the body or connection ends, so the claim stays until it settles.
     void read.finally(release);
     return refused("http.deadline", { connection: "close" });
   }

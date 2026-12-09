@@ -2,11 +2,9 @@
   import OfficialBadge from "#lib/components/profile/official-badge.svelte";
   import { settingsTitle } from "#lib/shell/settings.ts";
   import { pending } from "#lib/components/pending.ts";
-  // Who sees the member's page, and whether search engines and AI search may show it, with no script: two forms, each
-  // posting to its own action. The level bounds every card's own (a card's menu, "Who sees this"); cards it makes
-  // private move into the member's personal space on their PDS. The name, avatar and description stay public on the
-  // network, and the page says so. Search and AI counts only while the page is public; otherwise its form is shown
-  // disabled, with the stored choices kept. The honest limits are Undefined6799/unset ADR 0062's (Decision 9).
+  // Who sees the member's page, and whether search engines and AI search may show it: two forms, no script needed.
+  // The level bounds every card's own; cards it makes private move to the member's personal space on their PDS.
+  // Search and AI counts only while the page is public; otherwise its form is shown disabled.
   import AudienceFields from "#lib/components/privacy/audience-fields.svelte";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
@@ -64,9 +62,8 @@
   });
   // Search and AI applies to a public page only; the form waits, disabled, while the page is not.
   const searchOpen = $derived(current === "public");
-  // A save reloads the page, which leaves focus on the document. Put it on what the save produced
-  // (Svelte attachments, svelte.dev/docs/svelte/@attach). Without script, each form's action ends in `#result`, so the
-  // browser starts the reader at that message.
+  // A save reloads the page and leaves focus on the document, so focus moves to the result. Without script each
+  // action ends in `#result`.
   const focus: Attachment<HTMLElement> = (node) => node.focus();
   const chosenError = $derived(form && "chosenError" in form && form.chosenError ? form.chosenError : null);
 </script>
