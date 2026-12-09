@@ -67,7 +67,9 @@ project's Mailpit is up (network `unset-local_mail`), it also sends the API's co
 From the repository root, `bun run check` runs the standard product checks and unit/integration tests using
 the disposable services in the root `compose.yaml`. That stack does not include a PDS. The separate
 [`check:pds` scenario](environments/chatbrowser/space-copy.check.ts) verifies key-copy storage, replacement
-and removal in a member's private space against a real PDS; a passing root check does not verify this scenario.
+and removal in a member's private space against a real PDS, and [`spaces.check.ts`](../apps/api/src/adapters/atproto/spaces.check.ts)
+verifies the space behaviour Unset relies on ([docs/protocol/spaces.md](../docs/protocol/spaces.md)); a passing root check
+does not verify either.
 
 Run it after owner-authorized setup of the [chat browser environment](environments/chatbrowser/compose.yaml),
 including its PDS/PLC services, TLS proxy, lexicon bootstrap and an API image built from the current checkout.
@@ -78,6 +80,8 @@ network. The scenario creates a test account there. From `deploy/environments/ch
 UNSET_COMMIT="$(git rev-parse HEAD)" docker compose run --rm -T --entrypoint bun \
   -v "$PWD/space-copy.check.ts:/app/deploy/environments/chatbrowser/space-copy.check.ts:ro" \
   -w /app pds-setup test ./deploy/environments/chatbrowser/space-copy.check.ts
+UNSET_COMMIT="$(git rev-parse HEAD)" docker compose run --rm -T --entrypoint bun \
+  -w /app pds-setup test ./apps/api/src/adapters/atproto/spaces.check.ts
 ```
 
 This invokes the same test command as the root `check:pds` script directly inside the API image.
