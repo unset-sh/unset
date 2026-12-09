@@ -78,6 +78,7 @@ describe("the build context", () => {
       "!packages/plugin-contract/index.ts",
       "!packages/plugin-contract/manifest.ts",
       "!packages/plugin-contract/operations.ts",
+      "!packages/plugin-contract/settings.ts",
       "!packages/rendering/tsconfig.json",
       "!packages/rendering/tsconfig.build.json",
       "!packages/rendering/scripts/clean.ts",
