@@ -85,7 +85,7 @@ export function agentRoutes({ sessions, authorizer, agents }: AgentDeps) {
       async ({ request, query, status }) => {
         const result = await agents.describe(request.headers, query.oauth_query);
         if (!result.ok) return status(422, problem(422, result.reason));
-        return { client: result.request.client, scopes: [...result.request.scopes] };
+        return { ...result.request, scopes: [...result.request.scopes] };
       },
     )
     .post(

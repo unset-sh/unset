@@ -2,7 +2,7 @@
 import { t } from "elysia";
 import { Problem } from "../../server/problem.ts";
 import { closed } from "../../server/schema.ts";
-import { AGENT_SCOPES } from "./contracts.ts";
+import { CONSENT_SCOPES } from "./contracts.ts";
 
 /** The signed query string the authorization server sent the member's browser to the consent page with. */
 const OauthQuery = t.String({ minLength: 1, maxLength: 8192 });
@@ -12,9 +12,9 @@ export const AgentRequestBody = closed({
   client: closed({
     id: t.String({ maxLength: 2048 }),
     name: t.Optional(t.String({ maxLength: 256 })),
-    uri: t.Optional(t.String({ maxLength: 2048 })),
   }),
-  scopes: t.Array(t.UnionEnum(AGENT_SCOPES), { maxItems: AGENT_SCOPES.length }),
+  scopes: t.Array(t.UnionEnum(CONSENT_SCOPES), { minItems: 1, maxItems: CONSENT_SCOPES.length }),
+  returnTo: t.String({ maxLength: 2048 }),
 });
 export const ConsentBody = closed({ oauth_query: OauthQuery, accept: t.Boolean() });
 /** Where the member's browser goes next: back to the agent, with a code or with the refusal. */
