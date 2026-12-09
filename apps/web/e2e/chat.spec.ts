@@ -1,7 +1,6 @@
-// The private chat in a real browser, end to end: two members sign in on unset.sh through their PDS, set chat up in
-// the box framed from unset.cc, message each other, and come back in new browsers. Runs against
-// deploy/environments/chatbrowser (its up.sh), with a virtual WebAuthn authenticator per member that has PRF, so the
-// passkeys the app asks for are real WebAuthn ceremonies. Screenshots go to .agents/artifacts/private-chat/browser/.
+// The private chat in a real browser: two members sign in, set chat up in the box framed from unset.cc, message each
+// other and return in new browsers. Runs against deploy/environments/chatbrowser with a virtual WebAuthn authenticator
+// (with PRF) per member. Screenshots go to .agents/artifacts/private-chat/browser/.
 import { writeFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import {
@@ -137,10 +136,7 @@ const rowsOf = (frame: FrameLocator) =>
     .first()
     .or(frame.getByText(/^No conversations yet/));
 
-/**
- * The box from its menu, unlocked: a new browser's box is locked ("Unlock your messages"), and its window unlocks with
- * the chat passkey (Figma desktop_locked, desktop_unlock). Unlocked, the box stays up on its conversation list.
- */
+/** The box from its menu, unlocked with the chat passkey (a new browser's box starts locked). */
 async function readyBox(page: Page, shots?: string) {
   const frame = box(page);
   const unlock = frame.getByRole("button", { name: "Unlock messages" });
@@ -158,10 +154,8 @@ async function readyBox(page: Page, shots?: string) {
 }
 
 /**
- * Chat's first setup: the box points to setup and Messages carries a "!" (Figma desktop_setup, desktop_setup_closed);
- * its Continue setup has the shell open a unset.cc tab that returns to this page. Setup then runs here (this page, so
- * its virtual authenticator makes the chat passkey): the unset.sh passkey, the recovery key, then a chat passkey.
- * Back on unset.sh the reminder is gone and the box, its own browser, unlocks.
+ * Chat's first setup: Continue setup opens a unset.cc tab that returns to this page, where setup runs (so this page's
+ * authenticator makes the chat passkey): the unset.sh passkey, the recovery key, then a chat passkey.
  */
 async function setUpChat(member: Member, name: string) {
   const { page } = member;
@@ -201,7 +195,7 @@ async function setUpChat(member: Member, name: string) {
   await page.goto(`${WEB}/home`);
   await expect(page.getByRole("link", { name: "Messages", exact: true })).toBeVisible();
   await openBox(page);
-  // Right after setup the unset.sh step-up is still fresh, and the box still asks for the chat passkey (Alex).
+  // Right after setup the unset.sh step-up is still fresh, and the box still asks for the chat passkey.
   await readyBox(page);
 }
 
@@ -233,10 +227,9 @@ test("2. member B does the same in another browser", async ({ browser }) => {
 });
 
 /**
- * The same member in a browser that keeps nothing: cookies and every site's storage cleared (the box's storage is
- * partitioned under unset.sh, so its key is cleared too), the page reloaded, the authenticator kept. Not a new context
- * with the credentials copied in: Chromium's virtual authenticator (1248) answers no PRF for a credential added with
- * WebAuthn.addCredential, so a copy cannot unlock, which is what the app then shows (locked, recovery key asked).
+ * The same member in a browser that keeps nothing: cookies and storage cleared, the page reloaded, the authenticator
+ * kept. A new context with copied credentials would not do: Chromium's virtual authenticator (1248) answers no PRF
+ * for a credential added with WebAuthn.addCredential.
  */
 async function forgetBrowser(member: Member) {
   type Tree = { frame: { id: string; url: string }; childFrames?: Tree[] };
@@ -266,10 +259,7 @@ async function choosePrivacy(member: Member, level: string) {
   await expect(member.page.getByLabel(level)).toBeChecked();
 }
 
-/**
- * Presses Message on the open profile; the box opens that chat's window, signing in first on a fresh page. This
- * browser unlocked before, so the door lets its device back in with no passkey prompt (only a new browser is asked).
- */
+/** Presses Message on the open profile; the box opens that chat's window, signing in first on a fresh page. */
 async function openChatWith(member: Member) {
   const before = await signCount(member);
   await member.page.getByRole("link", { name: "Message", exact: true }).click();
