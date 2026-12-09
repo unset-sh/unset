@@ -216,12 +216,13 @@ export type PluginData = {
 /** One plugin's values for one member together, as JSON: past it a write answers `too_large`. */
 export const MAX_DATA_BYTES = LIMITS.storedBytes;
 
-/** Reads and writes each member's plugin values one at a time, so two runs' writes never lose one another. */
-function serialized(data: PluginData) {
-  // shortcut: one queue per (member, plugin) in this process; with API replicas, use conditional writes instead.
+/** Runs `work` for one member's values of one plugin while no other run, in any API process, touches them. */
+export type Serialize = <T>(key: string, work: () => Promise<T>) => Promise<T>;
+
+/** One queue per key in this process: enough with one API process, and for tests. */
+function localQueue(): Serialize {
   const queues = new Map<string, Promise<unknown>>();
-  const queued = <T>(member: Did, plugin: string, work: () => Promise<T>): Promise<T> => {
-    const id = `${member}/${plugin}`;
+  return <T>(id: string, work: () => Promise<T>): Promise<T> => {
     const next = (queues.get(id) ?? Promise.resolve()).then(work, work);
     const settled = next.catch(() => {});
     queues.set(id, settled);
@@ -230,6 +231,12 @@ function serialized(data: PluginData) {
     });
     return next;
   };
+}
+
+/** Reads and writes each member's plugin values one at a time, so two runs' writes never lose one another. */
+function serialized(data: PluginData, serialize: Serialize) {
+  const queued = <T>(member: Did, plugin: string, work: () => Promise<T>): Promise<T> =>
+    serialize(`${member}/${plugin}`, work);
   return {
     read: (member: Did, plugin: string, key: string) =>
       queued(member, plugin, async () => (await data.read(member, plugin))[key]),
@@ -354,6 +361,8 @@ export type PluginPorts = {
   readonly core: CoreOperations;
   /** Where plugins' values are kept; without it, storage calls answer `unavailable`. */
   readonly data?: PluginData;
+  /** Keeps one member's values of one plugin to one writer at a time; this process's own queue when absent. */
+  readonly serialize?: Serialize;
   /** Shared with the plugin worker when Valkey is configured; this process's own otherwise. */
   readonly runs?: { readonly tokens: RunTokens; readonly slots: RunSlots };
   readonly now?: () => number;
@@ -373,7 +382,7 @@ export const MAX_RUNS_PER_MEMBER = LIMITS.runsAtOnce;
 export function createPlugins(ports: PluginPorts) {
   const now = ports.now ?? Date.now;
   const { tokens, slots } = ports.runs ?? createLocalRuns(now);
-  const data = ports.data === undefined ? undefined : serialized(ports.data);
+  const data = ports.data === undefined ? undefined : serialized(ports.data, ports.serialize ?? localQueue());
   const answer = broker(tokens, ports.authorizer, ports.store, ports.core, data);
   const entry = async (name: string) => (await ports.catalog.list()).find((e) => e.manifest.name === name);
   const installed = async (did: Did, name: string) => {
