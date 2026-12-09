@@ -22,7 +22,7 @@ function header(width: number, height: number): Buffer {
   return chunk("IHDR", data);
 }
 
-/** A PNG of one flat colour. https://www.w3.org/TR/png-3/ */
+/** A PNG of one flat colour. */
 export function flatPng(width: number, height: number, [red, green, blue]: [number, number, number]): Buffer {
   const row = Buffer.concat([
     Buffer.from([0]),

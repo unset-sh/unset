@@ -1,6 +1,5 @@
-// Who is asking: the gate's session read. The
-// session cookie holds backend's token, and backend says whose it is on every read; a token it no longer knows is
-// cleared here.
+// Who is asking: the gate's session read. The session cookie holds backend's token, and backend says whose it is on every
+// read; a token it no longer knows is cleared here.
 import type { Cookies } from "@sveltejs/kit";
 import type { EmailStatus, LegalVersions } from "../accounts/index.ts";
 import { services } from "../compose.ts";

@@ -46,8 +46,7 @@
 .style-vega :is([role="menuitem"],[role="menuitemcheckbox"],[role="menuitemradio"],[role="option"])[data-highlighted],
 .style-vega [data-slot="command-item"][data-selected] {background:var(--interaction-surface)}
 .style-vega :is([role="menuitem"],[role="option"]):focus-visible {outline-offset:-2px}
-/* A menu takes focus itself when it opens without a highlighted row (a tap); its highlighted row, not a ring around
-   the whole menu, shows where focus is. */
+/* A menu focused on open (a tap) shows focus on its highlighted row, not a ring around the menu. */
 .style-vega :is([data-slot="dropdown-menu-content"],[data-slot="dropdown-menu-sub-content"],[data-slot="context-menu-content"],[data-slot="context-menu-sub-content"],[data-slot="menubar-content"]):focus-visible {outline:none}
 .style-vega :is([data-slot="dropdown-menu-content"],[data-slot="dropdown-menu-sub-content"],[data-slot="context-menu-content"],[data-slot="context-menu-sub-content"],[data-slot="menubar-content"],[data-slot="select-content"],[data-slot="popover-content"],[data-slot="hover-card-content"]) {max-width:calc(100vw - 2rem)}
 .style-vega :is([data-slot="dialog-content"],[data-slot="alert-dialog-content"]) {max-height:calc(100dvh - 2rem);overflow-y:auto;scroll-padding:1rem}
@@ -115,17 +114,16 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] [data-role="text-link"][data-preview="visited"] {color:var(--link-visited)}
 [data-recipes="true"] [data-role="text-link"][data-preview="unvisited"] {color:var(--link)}
 [data-recipes="true"] :focus-visible {outline:var(--focus-width) solid var(--component-focus-colour);outline-offset:var(--focus-offset);box-shadow:none}
-/* A crop window (web's crop-field) fills its picture to an edge, where an outward outline is cut off: its focus
-   ring sits inside it, between two bands of the background, so it shows on any photo. */
+/* A crop window fills its picture to an edge, so its focus ring sits inside, between two bands of background. */
 [data-recipes="true"] [data-crop-window]:focus-visible {outline-offset:calc(-2 * var(--focus-width));box-shadow:inset 0 0 0 calc(3 * var(--focus-width)) var(--background)}
-/* An input group is one field: its focus outline goes round the whole group, icons and buttons included, not round the bare input inside it.
-   Matched by position: a wrapper such as Bits UI's Command.Input replaces the input's data-slot. */
+/* An input group is one field: the focus outline goes round the group. Matched by position because a wrapper
+   such as Command.Input replaces the input's data-slot. */
 [data-recipes="true"] [data-slot="input-group"]:has(> :is(input,textarea):focus-visible) {outline:var(--focus-width) solid var(--component-focus-colour);outline-offset:var(--focus-offset)}
 [data-recipes="true"] [data-slot="input-group"] > :is(input,textarea):focus-visible {outline:none}
 /* A command row that is a link (Command.LinkItem) reads as a row like the others, not as text: no link colour or underline. */
 [data-recipes="true"] a[data-slot="command-item"] {color:inherit;text-decoration:none}
-/* A link drawn as navigation (a menu row, a tab, a side list entry, a wordmark) is not body text: no underline, and the
-   colour its own classes give, else its surroundings'. In the base layer, so a consumer's colour utilities still win. */
+/* A navigation link (menu row, tab, wordmark) takes no underline and its own colour. In the base layer so
+   a consumer's colour utilities win. */
 @layer base {[data-recipes="true"] [data-role="nav-link"] {color:inherit;text-decoration:none}}
 /* A command group heading that shows a key (Kbd) puts it at the end of the heading. */
 [data-recipes="true"] [data-command-group-heading]:has(> [data-slot="kbd"]) {display:flex;align-items:center;justify-content:space-between}
@@ -133,32 +131,20 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] [data-slot="alert"][data-tone="warning"] {color:var(--component-alert-warning-foreground);background:var(--component-alert-warning-background);border-color:var(--component-alert-warning-foreground)}
 [data-recipes="true"] [data-slot="alert"][data-tone="danger"] {color:var(--component-alert-error-foreground);background:var(--component-alert-error-background);border-color:var(--component-alert-error-foreground)}
 [data-recipes="true"] [data-slot="alert-description"] {color:var(--ink-muted)}
-/* An alert's actions take their own column beside the title and description, so a row of buttons never covers the
-   words; the stock alert places one small action over the top end corner. An alert with an icon keeps the stock one. */
+/* An alert's actions take their own column so buttons never cover the words; an alert with an icon keeps the stock one. */
 [data-recipes="true"] [data-slot="alert"]:has(> [data-slot="alert-action"]):not(:has(> svg)) {grid-template-columns:minmax(0,1fr) auto;column-gap:.75rem;padding-inline-end:1rem}
 [data-recipes="true"] [data-slot="alert"]:not(:has(> svg)) > :not([data-slot="alert-action"]) {grid-column:1}
 [data-recipes="true"] [data-slot="alert"]:not(:has(> svg)) > [data-slot="alert-action"] {position:static;grid-column:2;grid-row:1 / span 2;align-self:center;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:.5rem}
-/* Card surfaces (sh.unset.card `surface`): filled is the card as drawn; outlined keeps an edge and drops the fill and
-   shadow; plain drops all three, so the words sit on the page. The edge is an outline, which forced-colours mode keeps
-   and redraws in its own colour, where it drops a box shadow. */
+/* Card surfaces: filled is the card as drawn; outlined keeps an edge only; plain drops edge, fill and shadow.
+   The edge is an outline because forced-colours mode drops box shadows. */
 [data-recipes="true"] [data-slot="card"][data-surface="outlined"] {background:transparent;box-shadow:none;outline:1px solid var(--border);outline-offset:-1px}
 [data-recipes="true"] [data-slot="card"][data-surface="plain"] {background:transparent;box-shadow:none}
-/* Words selected in the markdown editor (Milkdown Crepe 7.23.0) and in a source textarea (data-source) are drawn on a
-   slightly stronger shade of the surface they sit on, a neutral mix of the text colour, never the blue selection role or
-   the system highlight; the words keep their own colour. */
+/* Selected words in the markdown editor and in a source textarea take a neutral shade of the text colour. */
 [data-recipes="true"] :is(.milkdown .ProseMirror *, [data-slot="textarea"][data-source])::selection {background:color-mix(in oklab,var(--foreground) 22%,transparent);color:inherit}
-/* A whole block selected in the editor (a press on its box, ready to drag) takes a neutral shade of the text colour that
-   reaches a little past its words (a box shadow, so the text does not move); the line that marks where a dragged block will land is drawn
-   in the text colour, solid. Crepe's own are a faint accent mix. */
+/* A selected editor block takes a neutral shade; its drop line is solid text colour (Crepe's own is a faint accent). */
 [data-recipes="true"] .milkdown .ProseMirror .ProseMirror-selectednode {background:color-mix(in oklab,var(--foreground) 16%,transparent);box-shadow:0 0 0 .3rem color-mix(in oklab,var(--foreground) 16%,transparent);outline:none;border-radius:var(--radius-sm)}
 [data-recipes="true"] .milkdown .crepe-drop-cursor {background-color:var(--foreground);opacity:1}
-/* Prose: the words of a page or card in markdown, one scale for the editor (Milkdown Crepe 7.23.0) and the page that shows them
-   (a container marked data-prose, whose headings carry data-level: the markdown depth, since the page sets its headings one
-   element level below the profile name). Body 1rem/1.65 in a 68ch measure; markdown level 1 is 1.5rem, 2 is 1.25rem, 3 is
-   1.125rem and 4 to 6 are body size, all weight 600 in the heading face. In the editor a heading sits .75rem below what comes
-   before it, the same as the .75rem gap between blocks on the page that shows it, and flush at the top when it opens the card
-   (Crepe's own 16 to 32px gaps do not apply).
-   A quote keeps a visible bar. */
+/* Prose (data-prose): one type scale for the markdown editor and the page that shows it. See docs/recipes.md. */
 [data-recipes="true"] :is(.milkdown .ProseMirror, [data-prose]) {font-size:1rem;line-height:1.65;max-width:68ch}
 [data-recipes="true"] :is(.milkdown .ProseMirror :is(h1,h2,h3,h4,h5,h6), [data-prose] [data-level]) {font-family:var(--font-heading);font-weight:var(--font-weight-semibold);line-height:1.3;font-size:1rem}
 [data-recipes="true"] :is(.milkdown .ProseMirror h1, [data-prose] [data-level="1"]) {font-size:1.5rem}
@@ -167,9 +153,8 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] .milkdown .ProseMirror :is(h1,h2,h3,h4,h5,h6) {margin-block:.75rem .25rem;padding-block:0}
 [data-recipes="true"] .milkdown .ProseMirror > :is(h1,h2,h3,h4,h5,h6):first-child {margin-block-start:0}
 [data-recipes="true"] :is(.milkdown .ProseMirror blockquote, [data-prose] blockquote) {border-inline-start:3px solid var(--muted-foreground);padding-inline-start:1rem;margin-inline:0}
-/* A row that scrolls sideways shows a soft edge on each side that has more to scroll to (a row of tabs wider than a phone),
-   with no script: the edges are scroll shadows, drawn by background-attachment (the page colour covers a shadow once the row
-   is scrolled to that end). Mark the row with data-scroll-cue="x"; it sits on the page background. */
+/* Scroll cue: data-scroll-cue="x" shows soft edges where a row has more to scroll to, drawn with background-attachment
+   scroll shadows and no script. */
 [data-recipes="true"] [data-scroll-cue="x"] {
   background:
     linear-gradient(to right, var(--background) 30%, transparent) left center / 2rem 100% no-repeat local,
@@ -178,9 +163,7 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
     linear-gradient(to left, color-mix(in oklab, var(--foreground) 20%, transparent), transparent) right center / .75rem 100% no-repeat scroll;
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.01ms!important;animation-duration:.01ms!important;animation-iteration-count:1!important}}
-/* A member's own choices in this browser (the app's Settings › Accessibility), named on the html element's data-access.
-   Reduced motion matches the device setting above; larger text scales every rem; more contrast draws muted text in the
-   full ink and every line in the strong line colour, in each theme. */
+/* The member's accessibility choices, named on the html element's data-access: reduced motion, larger text, more contrast. */
 :root[data-access~="reduce-motion"] :is(*,*::before,*::after){transition-duration:.01ms!important;animation-duration:.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important}
 :root[data-access~="text-large"]{font-size:112.5%}
 :root[data-access~="text-larger"]{font-size:125%}
@@ -189,10 +172,8 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 
 [data-recipes="true"] [data-slot="alert"][data-tone="info"] {color:var(--component-alert-info-foreground);background:var(--component-alert-info-background)}
 
-/* Card board: the profile page's grid of cards. Mark the
-   page's container data-card-board and the grid inside it data-board-cells; each card's cell is data-board-cell and the
-   consumer places it with grid-column/grid-row. Five columns at 930px and wider, three from 590px, two below, read back
-   from --board-columns by the consumer's packing. Rows are square: a cell is as tall as it is wide. */
+/* Card board: data-card-board holds the grid (data-board-cells) of cells (data-board-cell) the consumer places.
+   Five columns from 930px, three from 590px, two below; rows are square. See docs/recipes.md. */
 [data-recipes="true"] [data-card-board] {container-type:inline-size}
 [data-recipes="true"] [data-card-board] > [data-board-cells] {--board-columns:5;--board-gap:1rem;display:grid;gap:var(--board-gap);grid-template-columns:repeat(var(--board-columns),minmax(0,1fr));grid-auto-rows:calc((100cqw - (var(--board-columns) - 1) * var(--board-gap)) / var(--board-columns))}
 /* Range syntax, so a fractional width under zoom (929.5px) falls on the same side as Tailwind's @max-[930px] in the web app. */
@@ -206,21 +187,18 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] :is([data-board-cell], [data-board-cell] > [data-board-content]) > [data-slot="card"] {flex:1;min-width:0;overflow:hidden}
 /* A card whose content is its own surface (pictures, code) runs to its edge: no padding, and no fill to choose. */
 [data-recipes="true"] [data-slot="card"][data-bleed] {padding:0;gap:0}
-/* Inside a card, Empty (an empty list card in the editor) keeps a card's inset instead of upstream's page-sized
-   3rem, so a narrow card holds its line. */
+/* Empty inside a card keeps the card's inset instead of upstream's 3rem. */
 [data-recipes="true"] [data-slot="card"] [data-slot="empty"] {padding:1rem;gap:.5rem}
 /* A bled card's own surface (code, pictures) takes the card's corners, so it reads as the card. */
 [data-recipes="true"] [data-slot="card"][data-bleed] > :is([data-code],[data-pictures]) {border-radius:inherit}
 /* A bled card's message (a refused save, under its pictures) keeps the card's inset edge the body gave up. */
 [data-recipes="true"] [data-slot="card"][data-bleed] > [data-slot="field-error"] {flex-shrink:0;padding:.5rem .75rem}
-/* Editing (data-editing on the board). The selected cell carries a quiet edge two steps outside its own; keyboard focus
-   keeps the full ring. A plain card shows a dashed edge so it can be found while there is nothing else to see. */
+/* Editing (data-editing): the selected cell has a quiet edge, keyboard focus the full ring; a plain card shows a dashed edge. */
 [data-recipes="true"] [data-card-board][data-editing] [data-board-cell][data-selected] {outline:1px solid var(--line-strong);outline-offset:4px;border-radius:var(--radius-xl)}
 [data-recipes="true"] [data-card-board][data-editing] [data-board-cell]:focus-visible {outline:var(--focus-width) solid var(--ring);outline-offset:4px;border-radius:var(--radius-xl)}
 [data-recipes="true"] [data-card-board][data-editing] [data-slot="card"][data-surface="plain"] {outline:1px dashed var(--border);outline-offset:-1px}
 [data-recipes="true"] [data-card-board][data-editing] :is([data-board-cell]:not([data-selected]):hover, [data-board-cell]:not([data-selected]):hover > [data-board-content]) > [data-slot="card"][data-surface="plain"] {outline-color:var(--line-strong)}
-/* Resize corners (data-board-handle with data-corner nw, ne, sw or se) and the move edge (data-board-edge) show only on
-   the selected cell. A corner is a 24px target, 44px on a touch screen, drawn as a dot in the focus colour. */
+/* Resize corners (data-board-handle) and the move edge (data-board-edge) show only on the selected cell. */
 [data-recipes="true"] :is([data-board-handle],[data-board-edge]) {display:none;position:absolute;z-index:2;touch-action:none}
 [data-recipes="true"] [data-card-board][data-editing] [data-board-cell][data-selected] :is([data-board-handle],[data-board-edge]) {display:block}
 [data-recipes="true"] [data-board-handle] {width:var(--target-compact);height:var(--target-compact);border-radius:50%}
@@ -231,9 +209,7 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] [data-board-handle][data-corner="sw"] {left:calc(var(--target-compact) / -2);bottom:calc(var(--target-compact) / -2);cursor:nesw-resize}
 [data-recipes="true"] [data-board-handle][data-corner="se"] {right:calc(var(--target-compact) / -2);bottom:calc(var(--target-compact) / -2);cursor:nwse-resize}
 @media(pointer:coarse) {[data-recipes="true"] [data-board-handle] {width:var(--target-large);height:var(--target-large);margin:calc((var(--target-compact) - var(--target-large)) / 2)} [data-recipes="true"] [data-board-handle]::after {inset:calc(50% - 5px)}}
-/* On a touch screen only the bottom-end corner shows (below). Its 44px target grows up and inward, not past the cell's
-   edge by more than a mouse's 32px corner does, so a card at the board's edge never makes the page scroll sideways; the dot
-   stays on the card's corner. */
+/* On touch only the bottom-end corner shows; its 44px target grows inward so a card at the board's edge never scrolls the page sideways. */
 @media(pointer:coarse) {[data-recipes="true"] [data-board-handle][data-corner="se"] {margin:0} [data-recipes="true"] [data-board-handle][data-corner="se"]::after {inset:calc(var(--target-large) - var(--target-compact) / 2 - 5px) calc(var(--target-compact) / 2 - 5px) calc(var(--target-compact) / 2 - 5px) calc(var(--target-large) - var(--target-compact) / 2 - 5px)}}
 [data-recipes="true"] [data-board-edge] {cursor:move}
 [data-recipes="true"] [data-board-edge][data-side="top"] {top:-11px;left:-6px;right:-6px;height:12px}
@@ -243,21 +219,18 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 /* While a card is dragged it lifts; the cards it passes move aside (the consumer's view transition). */
 [data-recipes="true"] [data-board-cell][data-dragging] {z-index:3}
 [data-recipes="true"] :is([data-board-cell][data-dragging], [data-board-cell][data-dragging] > [data-board-content]) > [data-slot="card"] {box-shadow:0 18px 40px color-mix(in oklab,var(--foreground) 22%,transparent);transform:scale(1.015);transition:transform .15s ease-out,box-shadow .15s ease-out}
-/* Inside the selected card, each piece that opens its own editor (a link, a picture, a project, a skill, a button)
-   is data-editable-item and shows a dashed edge in the focus colour on hover. An add row (data-role="add-item")
-   is a quiet dashed button. A picture with no description carries data-role="missing-alt", drawn as a danger tag. */
+/* Items that open their own editor (data-editable-item) show a dashed edge on hover; add rows (data-role="add-item") are quiet dashed buttons;
+   data-role="missing-alt" is a danger tag. */
 [data-recipes="true"] [data-card-board][data-editing] [data-board-cell][data-selected] [data-editable-item] {cursor:text}
 [data-recipes="true"] [data-card-board][data-editing] [data-board-cell][data-selected] [data-editable-item]:hover {outline:1px dashed var(--ring);outline-offset:2px;border-radius:var(--radius-sm)}
 [data-recipes="true"] [data-role="add-item"] {display:flex;align-items:center;justify-content:center;gap:var(--control-gap);min-height:var(--control-height);padding-inline:.75rem;border:1px dashed var(--line-strong);border-radius:var(--radius-sm);background:transparent;color:var(--muted-foreground);font-size:.875rem}
 [data-recipes="true"] [data-role="add-item"]:hover {color:var(--foreground);border-color:var(--foreground)}
-/* While an add row sends a file it is aria-busy as well as disabled: a solid edge, a progress cursor, and a short bar
-   in the focus colour sliding along its bottom edge (standing still with reduced motion). */
+/* An add row sending a file is aria-busy: solid edge, progress cursor and a sliding bar (still with reduced motion). */
 [data-recipes="true"] [data-role="add-item"]:disabled {cursor:not-allowed;color:var(--muted-foreground);border-color:var(--line-strong)}
 [data-recipes="true"] [data-role="add-item"][aria-busy="true"] {position:relative;overflow:hidden;border-style:solid;cursor:progress}
 [data-recipes="true"] [data-role="add-item"][aria-busy="true"]::after {content:"";position:absolute;inset-inline-start:0;inset-block-end:0;width:40%;height:2px;background:var(--ring);animation:unset-busy 1.2s ease-in-out infinite}
 @keyframes unset-busy {from {translate:-100% 0} to {translate:250% 0}}
-/* A file field (Input type="file") draws its chooser as the outline button beside the chosen file's name, not as a
-   text box. */
+/* A file field draws its chooser as the outline button beside the file name. */
 [data-recipes="true"] input[type="file"][data-slot="input"] {height:auto;padding:0;border:0;border-radius:var(--radius-sm);background:transparent;box-shadow:none;font-size:.875rem;color:var(--muted-foreground)}
 [data-recipes="true"] input[type="file"][data-slot="input"]::file-selector-button {height:2rem;margin-inline-end:.75rem;padding-inline:.625rem;border:1px solid var(--input);border-radius:var(--radius-sm);background:color-mix(in oklab,var(--input) 30%,transparent);color:var(--foreground);font:inherit;font-weight:var(--font-weight-medium);cursor:pointer}
 [data-recipes="true"] input[type="file"][data-slot="input"]:enabled:hover::file-selector-button {background:color-mix(in oklab,var(--input) 50%,transparent)}
@@ -273,15 +246,12 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] [data-menu-grid] > [role="menuitemradio"] > :is([data-slot$="indicator"],[class*="-item-indicator"]) {display:none}
 /* The floating save bar: an alert lifted off the page (data-elevated), with the menus' shadow. Its position is the consumer's. */
 [data-recipes="true"] [data-slot="alert"][data-elevated] {box-shadow:0 10px 30px color-mix(in oklab,var(--foreground) 18%,transparent)}
-/* Its tone shows on the border only: the surface is the card's and the text and buttons keep their own colours, so Discard
-   does not read as a warning itself. */
+/* The tone shows on the border only; the surface and button colours stay the card's. */
 [data-recipes="true"] [data-slot="alert"][data-elevated][data-tone] {background:var(--card);color:var(--foreground)}
 @media(prefers-reduced-motion:reduce){[data-recipes="true"] :is([data-board-cell][data-dragging], [data-board-cell][data-dragging] > [data-board-content]) > [data-slot="card"] {transform:none}}
 
-/* The actions button (data-board-actions, the ⋯ that opens the card's menu) shows on the selected cell for touch, under a mouse pointer, and
-   on any cell whose actions button has keyboard focus. It sits inside the top-end corner. On a touch screen only the
-   bottom-end resize corner stays, so the 44px button and 44px corners never overlap (WCAG 2.5.8); the menu's size
-   grid and Shift + arrows cover the other corners. */
+/* The actions button (data-board-actions) shows on the selected cell and on keyboard focus. On touch only the bottom-end
+   resize corner stays, so 44px targets never overlap (WCAG 2.5.8). */
 [data-recipes="true"] [data-board-actions] {position:absolute;z-index:2;inset-block-start:.375rem;inset-inline-end:.375rem;opacity:0;pointer-events:none}
 [data-recipes="true"] [data-board-actions]:focus-visible {opacity:1;pointer-events:auto}
 @media(hover:hover) and (pointer:fine) {
@@ -294,16 +264,14 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 /* The add tile (data-board-add), last in the grid: a dashed outline filling its cell. The consumer sets its span. */
 [data-recipes="true"] [data-board-add] {display:flex;align-items:center;justify-content:center;gap:.5rem;width:100%;height:100%;min-height:var(--target-large);border:2px dashed var(--line-strong);border-radius:var(--radius-xl);background:transparent;color:var(--foreground);font-weight:var(--font-weight-semibold)}
 [data-recipes="true"] [data-board-add]:hover {border-color:var(--foreground);background:var(--interaction-surface)}
-/* The grip (data-board-grip, an arrows-move icon and "Drag to move") appears centred on the top edge while a move
-   edge is hovered or a cell is dragged; it is aria-hidden, the words for sighted mouse users only. */
+/* The grip (data-board-grip) shows centred on the top edge while a move edge is hovered or a cell is dragged; aria-hidden. */
 [data-recipes="true"] [data-board-grip] {position:absolute;z-index:3;inset-block-start:-1.1rem;inset-inline-start:50%;translate:-50% 0;display:none;align-items:center;gap:.35rem;height:1.75rem;padding-inline:.6rem;border:1px solid var(--ring);border-radius:999px;background:var(--surface-raised);color:var(--foreground);font-size:.75rem;font-weight:var(--font-weight-semibold);white-space:nowrap;pointer-events:none}
 [data-recipes="true"] [data-board-grip] > svg {width:var(--icon-inline);height:var(--icon-inline);color:var(--ring)}
 [data-recipes="true"] [data-card-board][data-editing] [data-board-cell]:is(:has([data-board-edge]:hover),[data-dragging]) [data-board-grip] {display:inline-flex}
 /* A new draft card (data-new on its cell) rises in once. */
 @keyframes unset-board-enter {from {opacity:0;transform:translateY(.5rem) scale(.97)}}
 [data-recipes="true"] :is([data-board-cell][data-new], [data-board-cell][data-new] > [data-board-content]) > [data-slot="card"] {animation:unset-board-enter .22s cubic-bezier(.2,.8,.2,1)}
-/* Cells that move, resize or leave animate between layouts when the consumer wraps the change in a view transition.
-   Each cell gets its own name from the element itself, so no inline style is needed (the app's policy refuses them). */
+/* Cells animate between layouts when the consumer wraps a change in a view transition; names come from the element, so no inline style. */
 [data-recipes="true"] [data-board-cell] {view-transition-name:match-element;view-transition-class:board-cell}
 ::view-transition-group(.board-cell) {animation-duration:.2s;animation-timing-function:cubic-bezier(.2,.8,.2,1)}
 ::view-transition-old(.board-cell),::view-transition-new(.board-cell) {animation-duration:.2s}
@@ -315,25 +283,18 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] [data-menu-grid] > [role="menuitemradio"] {min-width:2.75rem}
 /* A key shown inside a filled button (the save bar's "Ctrl S") takes the button's colours with a thin edge. */
 [data-recipes="true"] :is(.cn-button-variant-default,.cn-button-variant-destructive) [data-slot="kbd"] {background:transparent;color:inherit;box-shadow:inset 0 0 0 1px currentColor;opacity:.85}
-/* A scrolling region inside a square cell (data-board-scroll, focusable) fills the card and fades its last 2rem while
-   there is more below; where scroll-driven animation is supported the fade goes away at the end. */
+/* A scrolling region in a square cell (data-board-scroll) fades its last 2rem while there is more below. */
 @property --board-fade {syntax:"<length>";inherits:false;initial-value:2rem}
 @keyframes unset-board-fade {to {--board-fade:0rem}}
 [data-recipes="true"] [data-board-scroll] {flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;-webkit-mask-image:linear-gradient(#000 calc(100% - var(--board-fade)),transparent);mask-image:linear-gradient(#000 calc(100% - var(--board-fade)),transparent)}
 @supports (animation-timeline:scroll()) {[data-recipes="true"] [data-board-scroll] {animation:unset-board-fade linear both;animation-timeline:scroll(self);animation-range:calc(100% - 3rem) 100%}}
 [data-recipes="true"] [data-board-scroll]:focus-visible {-webkit-mask-image:none;mask-image:none}
-/* While the board is edited, an unselected card is one tab stop and its items leave the tab order, so a region
-   that scrolls there could not be reached from the keyboard: it clips instead (the fade still shows there is more),
-   and scrolls once the card is selected. */
+/* While editing, an unselected card is one tab stop, so a scrolling region there clips instead and scrolls once selected. */
 [data-recipes="true"] [data-card-board][data-editing] [data-board-cell]:not([data-selected]) :is([data-board-scroll],[data-projects],[data-pictures][data-layout="edit"]) {overflow:hidden}
 @media(prefers-reduced-motion:reduce){[data-recipes="true"] :is([data-board-cell][data-new], [data-board-cell][data-new] > [data-board-content]) > [data-slot="card"] {animation:none} ::view-transition-group(.board-cell),::view-transition-old(.board-cell),::view-transition-new(.board-cell) {animation:none}}
 
-/* The generated avatar (ascii-framed-v1): an inline SVG marked
-   data-generated-avatar, its glyphs <text> elements. It carries both drawings of one build, data-variant="square" and
-   data-variant="circle", and takes the shape of the element it sits in: the circle inside a round
-   container (.rounded-full), otherwise the square, whose corner follows the drawn size (data-corner small below 24px,
-   medium to 63px, large from 64px). The consumer picks the ink (data-ink 1 to 5, the chart colours); frame glyphs,
-   the ring and dots are data-part="frame", accent glyphs data-part="accent". */
+/* The generated avatar (ascii-framed-v1): an inline SVG (data-generated-avatar) carrying a square and a circle drawing.
+   See docs/recipes.md. */
 [data-generated-avatar] {user-select:none;display:block;flex-shrink:0;background:var(--avatar-ground);fill:var(--chart-1);font-family:var(--font-mono);font-weight:var(--font-weight-semibold);border-radius:var(--radius-md)}
 [data-generated-avatar][data-ink="2"] {fill:var(--chart-2)}
 [data-generated-avatar][data-ink="3"] {fill:var(--chart-3)}
@@ -348,27 +309,18 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 /* Forced colours: the ground and glyphs take system colours, whatever the ink (hence the [data-ink] selector). */
 @media(forced-colors:active){[data-generated-avatar]:is([data-ink],:not([data-ink])) {background:Canvas;fill:CanvasText} [data-generated-avatar] [data-part] {fill:GrayText}}
 
-/* Source text (Markdown and the like) in a textarea: monospace on the sunken surface, filling the space its
-   container gives it. Put data-source on the Textarea. Help and a running count go in Field's description;
-   data-count on the count keeps its digits from shifting as they change. */
+/* A source textarea (data-source): monospace on the sunken surface; data-count keeps the count's digits steady. */
 [data-recipes="true"] [data-slot="textarea"][data-source] {font-family:var(--font-mono);font-size:.875rem;line-height:1.6;background:var(--surface-sunken);border-color:var(--line-strong);padding:.75rem;min-height:12rem;flex:1;resize:vertical;tab-size:2}
 [data-recipes="true"] [data-count] {font-variant-numeric:tabular-nums}
-/* Focused, a source textarea darkens its own fill a shade and its border turns from the strong line to a 2px line in the
-   text colour (at least 3:1 against the resting border in both themes), instead of brand's blue focus outline or ring.
-   An invalid one keeps its danger ring; forced colours keep a system outline. */
+/* Focused, a source textarea darkens its fill and takes a 2px text-colour border (3:1 against the resting border),
+   instead of the blue ring. Invalid keeps the danger ring; forced colours keep a system outline. */
 [data-recipes="true"] [data-slot="textarea"][data-source]:focus-visible:not([aria-invalid="true"]) {outline:none;border-color:var(--foreground);box-shadow:inset 0 0 0 1px var(--foreground);background:color-mix(in oklab,var(--surface-sunken),var(--foreground) 7%)}
 /* The card editor's words likewise draw no focus ring of their own: the selected cell's ring already marks the card. */
 [data-recipes="true"] .milkdown .ProseMirror:focus-visible {outline:none}
 @media(forced-colors:active){[data-recipes="true"] [data-slot="textarea"][data-source]:focus-visible {outline:2px solid Highlight;outline-offset:1px}}
 
-/* Card kinds on the profile board. Each kind's root fills its card's content.
-   Pictures: data-pictures with data-layout="one|mosaic|carousel"; each tile is data-picture (an <img>, or a
-   placeholder <div> holding an icon until images are served); data-more is the last mosaic tile's "+N".
-   A carousel's controls row is data-carousel-controls (its arrows grouped in data-carousel-arrows), its counter
-   data-carousel-count. data-layout="edit" is the editor's layout: every picture as a square tile (a <button
-   data-picture> holding its <img> or icon, each with its own missing-alt tag), scrolling down past the card's
-   height, with the add tile (data-role="add-item") last. In a bled card the grid keeps a .5rem inset so the
-   tiles clear the card's edge and rounded corners. */
+/* Card kinds on the profile board (pictures, links, code, projects, skills, article); each root fills its card.
+   Markup contracts are in docs/recipes.md. */
 [data-recipes="true"] [data-pictures] {position:relative;height:100%;min-height:0;display:grid;gap:4px;border-radius:var(--radius-sm);overflow:hidden}
 [data-recipes="true"] [data-pictures][data-layout="mosaic"] {grid-template-columns:2fr 1fr;grid-template-rows:1fr 1fr}
 [data-recipes="true"] [data-pictures][data-layout="mosaic"] > [data-picture]:first-child {grid-row:span 2}
@@ -377,28 +329,21 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] [data-pictures][data-layout="edit"] {grid-template-columns:repeat(auto-fill,minmax(5.5rem,1fr));grid-auto-rows:max-content;align-content:start;overflow-y:auto;overscroll-behavior-y:contain;padding:.5rem;border-radius:inherit}
 [data-recipes="true"] [data-pictures][data-layout="edit"] > * {aspect-ratio:1;height:auto;border-radius:var(--radius-sm)}
 [data-recipes="true"] button[data-picture] {padding:0;border:0;font-family:inherit;cursor:pointer}
-/* A tile's drawing (an <img> after its placeholder icon) covers the tile; while it loads the sunken tile and icon show
-   through. On an error the consumer drops the <img>, leaving the placeholder. */
+/* A tile's <img> covers the placeholder icon; on error the consumer drops it and the placeholder shows. */
 [data-recipes="true"] [data-picture] > img {position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 [data-recipes="true"] [data-pictures] button[data-picture]:focus-visible {outline-offset:-2px}
-/* Picture upload. A picture with no drawing yet names its file in a caption
-   (data-caption, holding the name and the size as two spans) along the tile's bottom edge, each line cut with an
-   ellipsis; the icon moves up to clear it. In the editing layout the missing-alt tag is the compact one, so tag, icon
-   and caption share a 5.5rem tile. The add tile stacks its icon over its words. */
+/* A picture with no drawing yet names its file in a caption (data-caption) along the tile's bottom edge. */
 [data-recipes="true"] [data-picture] > [data-caption] {position:absolute;inset-inline:.375rem;inset-block-end:.375rem;display:grid;font-size:.6875rem;line-height:1rem;text-align:center;color:var(--muted-foreground)}
 [data-recipes="true"] [data-picture] > [data-caption] > * {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 [data-recipes="true"] [data-picture]:has(> [data-caption]) > svg {margin-block-end:1.5rem}
 [data-recipes="true"] [data-pictures][data-layout="edit"] [data-role="missing-alt"] {inset-inline-start:.25rem;inset-block-start:.25rem;max-width:calc(100% - .5rem);padding:0 .3rem;font-size:.625rem;line-height:1rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 [data-recipes="true"] [data-pictures][data-layout="edit"] > [data-role="add-item"] {flex-direction:column;gap:.25rem;min-height:0;padding:.5rem;font-size:.75rem;line-height:1rem;text-align:center;overflow:hidden;overflow-wrap:anywhere}
-/* A picture field in an item's form (a project's picture, an article's cover). Its current picture is one row,
-   data-picture-now: a 3rem tile (data-picture), what it is (cut to two lines, or given as one-row lines), and Remove
-   at the end. */
+/* A picture field in an item's form: its current picture is one row (data-picture-now) of tile, description and Remove. */
 [data-recipes="true"] [data-picture-now] {display:grid;grid-template-columns:3rem minmax(0,1fr) auto;align-items:center;gap:.75rem}
 [data-recipes="true"] [data-picture-now] > [data-picture] {width:3rem;height:3rem;border-radius:var(--radius-sm)}
 [data-recipes="true"] [data-picture-now] > [data-picture] > svg {width:1.25rem;height:1.25rem}
 [data-recipes="true"] [data-picture-now] > :nth-child(2) {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
-/* Given as lines (spans: the file's name, then its size and state), each line keeps to one row, cut with an ellipsis,
-   so a long name never pushes the size out of sight. */
+/* Lines (file name, then size and state) each stay on one row with an ellipsis. */
 [data-recipes="true"] [data-picture-now] > :nth-child(2):has(> span) {display:grid}
 [data-recipes="true"] [data-picture-now] > :nth-child(2) > span {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 [data-recipes="true"] [data-more] {background:var(--foreground);color:var(--background);font-weight:var(--font-weight-bold);font-size:1.25rem;font-variant-numeric:tabular-nums}
@@ -407,8 +352,7 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] [data-carousel-controls] [data-slot="button"] {background:var(--background)}
 [data-recipes="true"] [data-carousel-arrows] {display:flex;gap:.25rem}
 [data-recipes="true"] [data-carousel-count] {font:var(--font-weight-medium) .75rem var(--font-mono);font-variant-numeric:tabular-nums;background:var(--background);color:var(--foreground);padding:.25rem .5rem;border-radius:var(--radius-sm)}
-/* Links: data-link-list on a <ul> of rows (icon, label in a <span>, data-arrow at the end), or data-link-icons on a
-   <ul> of icon-only tiles, each link with its accessible name. In the editor each item may be a <button> instead of a link. */
+/* Links: data-link-list rows (icon, label, data-arrow) or data-link-icons icon-only tiles; in the editor items may be buttons. */
 [data-recipes="true"] [data-link-list] {list-style:none;margin:0;padding:0;display:flex;flex-direction:column;flex:1;min-height:0;overflow:auto}
 [data-recipes="true"] [data-link-list] :is(a,button) {display:flex;align-items:center;gap:.7rem;min-height:2.75rem;padding:.55rem .25rem;border-bottom:1px solid var(--line);color:var(--foreground);text-decoration:none;font-size:.95rem}
 /* A long label ends in an ellipsis, and the icon and arrow keep their size. */
@@ -427,19 +371,15 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 /* Contact: data-contact stacks its text, data-contact-actions holds the buttons at the bottom. */
 [data-recipes="true"] [data-contact] {display:flex;flex-direction:column;gap:.7rem;height:100%}
 [data-recipes="true"] [data-contact-actions] {display:flex;flex-wrap:wrap;gap:.5rem;margin-top:auto}
-/* Code: data-code wraps a header (data-code-header: file name, then data-code-lang) and a <pre>, on the syntax
-   colours. Its border follows the card's surface. */
+/* Code: data-code wraps a header (data-code-header, data-code-lang) and a <pre> on the syntax colours. */
 [data-recipes="true"] [data-code] {display:flex;flex-direction:column;height:100%;min-height:0;background:var(--syntax-background);color:var(--syntax-foreground);border-radius:var(--radius-sm);overflow:hidden;border:1px solid var(--line)}
 [data-recipes="true"] [data-slot="card"][data-surface="plain"] [data-code] {border-color:transparent}
 [data-recipes="true"] [data-slot="card"][data-surface="outlined"] [data-code] {border-color:var(--line-strong)}
 [data-recipes="true"] [data-code-header] {display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:.35rem .5rem .35rem .8rem;border-bottom:1px solid var(--line);font:var(--font-weight-medium) .8rem var(--font-mono)}
 [data-recipes="true"] [data-code-lang] {color:var(--muted-foreground);font-size:.75rem;border:1px solid var(--line);border-radius:var(--radius-sm);padding:0 .3rem}
 [data-recipes="true"] [data-code] pre {margin:0;padding:.8rem;flex:1;min-height:0;overflow:auto;font:var(--font-weight-normal) .85rem/1.6 var(--font-mono);tab-size:2}
-/* Projects: data-projects (a <ul>) lays its data-project items side by side, at least 10rem each and scrolling
-   sideways past that, each under a rule: an optional picture (data-picture) first, a title (<strong>, or a link), a description <p>,
-   data-project-meta last. As many whole items fit as the cell allows (--projects-in-view), and a swipe snaps to the next one,
-   so no item is ever shown cut off.
-   In a short cell the description gives way first, so the title and meta line stay whole. */
+/* Projects: data-projects lays data-project items side by side, scrolling sideways, snapping to whole items
+   (--projects-in-view). In a short cell the description gives way first. */
 [data-recipes="true"] :has(> [data-projects]) {container-type:inline-size}
 [data-recipes="true"] [data-projects] {--projects-in-view:1;list-style:none;margin:0;padding:0;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(calc((100% - (var(--projects-in-view) - 1) * .8rem) / var(--projects-in-view)),1fr);gap:.8rem;height:100%;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x mandatory}
 /* Narrower than two items, they stack and scroll down, so none hides off to the side with nothing to say it is there. */
@@ -453,15 +393,12 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] [data-project] > :is(strong,a) {font-size:1rem;font-weight:var(--font-weight-bold);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:inherit}
 [data-recipes="true"] a[data-project]:hover > strong, [data-recipes="true"] [data-project] > a:hover {text-decoration:underline;text-underline-offset:3px}
 [data-recipes="true"] [data-project] > :is(strong,a), [data-recipes="true"] [data-project-meta] {flex-shrink:0}
-/* In the editor a project's title is a <button> inside the <strong>, cut short like the title itself, at least
-   24px tall (WCAG 2.5.8 target size). */
+/* In the editor a project's title is a <button>, at least 24px tall (WCAG 2.5.8). */
 [data-recipes="true"] [data-project] > strong > button {display:block;max-width:100%;min-block-size:24px;padding:0;border:0;background:transparent;font:inherit;color:inherit;text-align:start;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
 [data-recipes="true"] [data-project] > strong > button:hover {text-decoration:underline;text-underline-offset:3px}
 [data-recipes="true"] [data-project] > p {margin:0;min-height:0;flex-shrink:1;font-size:.85rem;color:var(--muted-foreground);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}
 [data-recipes="true"] [data-project-meta] {margin-top:auto;font:var(--font-weight-normal) .8rem var(--font-mono);color:var(--muted-foreground)}
-/* A project's picture (a data-picture tile holding its <img>, first in the item) sits beside the text as a square
-   under the rule (3.5rem, or a third of a narrow item), so it keeps its size in a one-row card: the title, one line
-   of description and the tag run beside it, cut with ellipses. */
+/* A project's picture sits beside the text as a square (3.5rem, a third of a narrow item) so it keeps its size in a one-row card. */
 [data-recipes="true"] [data-project]:has(> [data-picture]:first-child) {display:grid;grid-template-columns:min(3.5rem,35%) minmax(0,1fr);grid-template-rows:auto auto 1fr;column-gap:.6rem;row-gap:.25rem;align-content:start}
 [data-recipes="true"] [data-project] > [data-picture]:first-child {grid-row:1 / -1;width:100%;height:auto;aspect-ratio:1;border-radius:var(--radius-sm)}
 [data-recipes="true"] [data-project]:has(> [data-picture]:first-child) > p {-webkit-line-clamp:1;line-clamp:1}
@@ -472,8 +409,7 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 /* In the editor a chip is a <button>: the same pill, in the page's type, its edge darker on hover. */
 [data-recipes="true"] button[data-chip] {font-family:inherit;line-height:inherit;color:var(--foreground);cursor:pointer}
 [data-recipes="true"] button[data-chip]:hover {border-color:var(--line-strong)}
-/* Article: data-article puts its data-article-cover (an image or placeholder) beside a text column (one column
-   without a cover): a title, a description <p> clamped to three lines, and data-article-meta at the bottom. */
+/* Article: data-article puts data-article-cover beside a text column: title, description clamped to three lines, data-article-meta. */
 [data-recipes="true"] [data-article] {display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:1rem;height:100%;min-height:0}
 [data-recipes="true"] [data-article] > :not([data-article-cover]) {display:flex;flex-direction:column;gap:.3rem;min-width:0}
 [data-recipes="true"] [data-article-cover] {border-radius:var(--radius-sm);min-height:0;overflow:hidden}
@@ -494,6 +430,5 @@ html.style-vega[data-recipes="true"] [data-sonner-toast][data-styled="true"] [da
 [data-recipes="true"] [data-profile-header] {display:flex;flex-wrap:wrap;align-items:center;gap:1rem 1.25rem}
 [data-recipes="true"] [data-profile-header] > [data-view-switch] {margin-inline-start:auto}
 [data-recipes="true"] [data-profile-handle] {display:block;margin-top:.15rem;font:var(--font-weight-normal) .85rem var(--font-mono);color:var(--muted-foreground);overflow-wrap:anywhere}
-/* A card scrolled into view while editing stops clear of the save bar with its corner handles showing. The page already
-   pads the bar's height (scroll-padding); this adds only the half handle that sits outside the cell. */
+/* Scrolled into view while editing, a card stops clear of the save bar and its corner handles. */
 [data-recipes="true"] [data-card-board][data-editing] :is([data-board-cell],[data-board-add]) {scroll-margin-block:calc(var(--target-compact) / 2 + .25rem)}

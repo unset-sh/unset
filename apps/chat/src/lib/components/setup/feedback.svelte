@@ -1,5 +1,5 @@
 <!--
-  Figma's Feedback/Inline: a filled block with a status line and an explanation. Built on ui's Alert, as a note, not
+  A filled block with a status line and an explanation, built on ui's Alert as a note, not
   an alert: most of these stay on the screen, and only `live` ones are announced.
 -->
 <script lang="ts">

@@ -1,7 +1,6 @@
-// The Bun dial: the guard connects to the vetted address itself and keeps the name for Host, SNI and the
-// certificate check (Bun 1.4.5 docs/runtime/networking/fetch.mdx, "Connecting to a specific address"). These pin that
-// the name, not the dialled IP, is what the certificate must cover;
-// idempotent requests try vetted addresses in order; the environment's proxy is never used.
+// The Bun dial: the guard connects to the vetted address itself and keeps the name for Host, SNI and the certificate
+// check. These pin that the name, not the dialled IP, is what the certificate must cover; idempotent requests try
+// vetted addresses in order; the environment's proxy is never used.
 
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { createServer, type Socket } from "node:net";

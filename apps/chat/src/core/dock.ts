@@ -1,29 +1,6 @@
-// The chat box's talk with unset.sh (old ADR 0115). The shell frames this page at `/?dock`; the door lets only
-// WEB_ORIGIN frame it, and writes that origin into the page's `unset-web-origin` meta. The box takes a message only
-// from its parent window and only from WEB_ORIGIN, and posts only to WEB_ORIGIN (HTML "Cross-document messaging":
-// check origin and source). Nothing secret is ever posted: the ticket reaches the box by web's redirect, never through
-// the shell's script.
-//
-//   box -> shell  unset.dock.sign_in { state, stepUp } the box's one-time value; the shell sets the frame's src to
-//                                                     WEB_ORIGIN/chat/sign-in?state=<state>&dock, which comes back
-//                                                     to /?dock#ticket=…; stepUp (the recovery key chosen over the
-//                                                     chat passkey) adds &step-up
-//   box -> shell  unset.dock.layout { menu, window }  menu: boolean, window: "none" | "open" | "minimised"; the shell
-//                                                     sizes the frame: the menu takes the viewport below the toolbar
-//                                                     (transparent: the box draws its scrim, menu and window), else
-//                                                     the window's own size at bottom-right, or hidden for "none"
-//   box -> shell  unset.dock.count { unread }         a number for the chat icon, or null when the box stops counting
-//   box -> shell  unset.dock.close                    the box's Close: the shell hides the frame
-//   box -> shell  unset.dock.logged_out { done }      after log_out; done false when the door could not end the device
-//   box -> shell  unset.dock.setup                    "Continue setup": the shell opens CHAT_ORIGIN/setup?return=<its
-//                                                     path> in a tab, inside the member's click; nothing else crosses
-//   box -> shell  unset.dock.blocked                  the member blocked someone here: the shell reloads its page,
-//                                                     so a Message link to them goes
-//   shell -> box  unset.dock.open { did }             a profile's Message link
-//   shell -> box  unset.dock.menu { open }            the chat icon: open or close the recent-chat menu
-//   shell -> box  unset.dock.shown { shown }          whether the frame is visible, for read receipts (starts false)
-//   shell -> box  unset.dock.theme { theme }          "light" | "dark" | "system"
-//   shell -> box  unset.dock.log_out                  unset.sh's Log out, before it ends the web session
+// The chat box's messages with unset.sh, which frames this page at `/?dock`. The box takes a message only from its parent
+// window and only from WEB_ORIGIN, and posts only to WEB_ORIGIN; nothing secret is posted. The message list is in
+// docs/dock.md.
 
 export const DOCK = "unset.dock.";
 export const DID = /^did:[a-z]+:[A-Za-z0-9._:%-]{1,2048}$/;

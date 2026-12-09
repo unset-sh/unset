@@ -94,6 +94,7 @@ import { createPluginData, pluginDataPolicy } from "./adapters/plugin-data/index
 import { createPluginInstallations } from "./adapters/postgres/plugin-installations.ts";
 import { createPlugins, MAX_DATA_BYTES, NOTICES_PER_HOUR, PLUGIN_RUN_TIMEOUT_MS } from "./domains/plugins/index.ts";
 import { createPluginRuns } from "./adapters/valkey/plugin-runs.ts";
+import { createNoticeLimit } from "./adapters/valkey/plugin-notices.ts";
 import { reportOnce } from "./adapters/valkey/report-once.ts";
 import { connectionOf } from "./adapters/postgres/config.ts";
 import { ping } from "@unset-sh/db";
@@ -782,7 +783,7 @@ const chat = createChat({
           : {}),
       }
     : {}),
-  // A chat partner's name is their public one (ADR 0107): the display name, else a handle that verifies.
+  // A chat partner's name is their public one: the display name, else a handle that verifies.
   name: async (did) => {
     const read = await publicProfiles.read(did);
     if (!read.ok) return null;
@@ -829,6 +830,10 @@ const reports =
     : createAccountReports(pdsCall, config.MODERATION_SERVICE_DID as Did, log);
 const accountReports =
   reports === undefined || valkey === undefined ? reports : reportOnce(valkey, reports, REPORT_WINDOW_MS);
+const noticeLimit =
+  valkey === undefined
+    ? undefined
+    : createNoticeLimit({ ...valkey, url: config.VALKEY_QUEUE_URL ?? valkey.url }, NOTICES_PER_HOUR);
 const plugins =
   config.PLUGIN_RUNNER_URL === undefined || pluginStore === undefined
     ? undefined
@@ -845,7 +850,18 @@ const plugins =
         // With Valkey, run tokens are shared with the plugin worker, whose runs call this API's broker.
         ...(valkey === undefined
           ? {}
-          : { runs: createPluginRuns({ ...valkey, url: config.VALKEY_QUEUE_URL ?? valkey.url }) }),
+          : {
+              runs: createPluginRuns(
+                config.VALKEY_QUEUE_URL === undefined
+                  ? valkey
+                  : {
+                      url: config.VALKEY_QUEUE_URL,
+                      timeoutMs: valkey.timeoutMs,
+                      ...(config.VALKEY_QUEUE_PASSWORD ? { password: config.VALKEY_QUEUE_PASSWORD.reveal() } : {}),
+                      ...(valkey.ca === undefined ? {} : { ca: valkey.ca }),
+                    },
+              ),
+            }),
         core: {
           // The public name, the same any member reads; the broker has already checked the member may read it.
           readProfile: async (_member, did) => {
@@ -858,7 +874,8 @@ const plugins =
               ...(handle === "handle.invalid" ? {} : { handle }),
             };
           },
-          // Under the plugin's title, limited to NOTICES_PER_HOUR counted from the inbox itself.
+          // Under the plugin's title, limited to NOTICES_PER_HOUR. With Valkey the notices sent are counted, so clearing
+          // the inbox does not reset the count; without it the inbox's own entries are.
           notify: async (member, title, text) => {
             const userId = await memberUser(member);
             if (userId === null) return "no_inbox";
@@ -868,7 +885,12 @@ const plugins =
             const sent = await notify(
               {
                 insert: async (notification) => {
-                  inserted = await notificationStore.insertUnder(userId, notification, NOTICES_PER_HOUR, 1);
+                  if (noticeLimit === undefined) {
+                    inserted = await notificationStore.insertUnder(userId, notification, NOTICES_PER_HOUR, 1);
+                  } else if (await noticeLimit(member, title)) {
+                    await notificationStore.insert(userId, notification, undefined);
+                    inserted = true;
+                  }
                 },
               },
               { reason: "plugin", topic, text },

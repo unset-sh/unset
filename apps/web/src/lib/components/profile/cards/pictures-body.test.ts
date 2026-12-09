@@ -1,7 +1,6 @@
-// pictures-body.svelte as the server renders it (svelte/server render(), Svelte 5): in the editor a pictures card draws
-// the display readers see (a carousel, a mosaic or one picture), each picture it shows a button that opens its form,
-// and keeps every picture in reach: a carousel, or one picture of several, keeps its count and arrows, and a mosaic's
-// "+N" tile is a button. Its controls join the tab order only while the card is selected.
+// pictures-body.svelte as the server renders it: in the editor a pictures card draws the display readers see, each
+// picture a button that opens its form, with every picture in reach (a carousel keeps its count and arrows, a mosaic's
+// "+N" tile is a button). Its controls join the tab order only while the card is selected.
 import { render } from "svelte/server";
 import { describe, expect, test } from "vitest";
 import type { PicturesContent } from "#lib/card-board/content.ts";

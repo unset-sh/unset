@@ -1,7 +1,5 @@
 // The Search and AI form on Settings › Privacy, read once into the choices the API takes. A checkbox is on only when it
-// sends "on" (an unticked one sends nothing, HTML's "successful controls"); each field may come at most once. The texts
-// are passed on as typed: the API trims them and checks their length and characters (PUT /me/discoverability), so the
-// rules live in one place.
+// sends "on"; each field may come at most once. Texts are passed on as typed: the API trims and checks them.
 
 /** The longest search title and description, in characters (code points), as the API checks them. */
 export const SEARCH_TEXT_LIMITS = { title: 70, description: 200 } as const;

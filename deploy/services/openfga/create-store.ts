@@ -1,6 +1,5 @@
-// Explicit first-boot operator command, run inside the API image on the private data network.
-// OpenFGA v1.23.0 POST /stores: https://openfga.dev/api/service#/Stores/CreateStore
-// This deliberately creates one store per invocation; save its ID and do not rerun on an existing deployment.
+// Explicit first-boot operator command, run inside the API image on the private data network. It creates one store per
+// invocation (OpenFGA POST /stores); save its ID and do not rerun on an existing deployment.
 import { file } from "bun";
 
 try {

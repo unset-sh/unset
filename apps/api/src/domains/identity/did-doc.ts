@@ -1,6 +1,5 @@
-// The atproto fields of a DID document, per https://atproto.com/specs/did ("DID Documents", "Public Keys"),
-// read from github.com/bluesky-social/atproto-website at 7937e9c. `alsoKnownAs` is passed on raw and never
-// interpreted here: only verifyHandle may decide which handle a DID claims.
+// The atproto fields of a DID document (atproto.com/specs/did). `alsoKnownAs` is passed on raw; only verifyHandle
+// decides which handle a DID claims.
 import type { Did } from "./syntax.ts";
 
 export type ResolvedDid = {
@@ -16,7 +15,9 @@ type Entry = Record<string, unknown>;
 const isEntry = (value: unknown): value is Entry =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 const entries = (value: unknown): Entry[] => (Array.isArray(value) ? value.filter(isEntry) : []);
-/** Both the relative (`#atproto_pds`) and the fully qualified (`<did>#atproto_pds`) id forms (spec, "DID Documents"). */
+/**
+ * Both the relative (`#atproto_pds`) and the fully qualified (`<did>#atproto_pds`) id forms (spec, "DID Documents").
+ */
 const hasFragment = (entry: Entry, did: Did, fragment: string): boolean =>
   entry.id === fragment || entry.id === `${did}${fragment}`;
 

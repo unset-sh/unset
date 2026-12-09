@@ -1,10 +1,6 @@
-// The classes that put a card's cell on the board in each of its three packings. Classes rather than a style
-// attribute: the page's Content-Security-Policy refuses inline styles (vite.config.ts, `style-src-attr`), and SvelteKit
-// 3.2.0 hashes only the inline styles it writes itself. The desktop's classes carry no variant; the tablet's and the
-// phone's are Tailwind 4 container-query variants on the board, the unnamed container brand's recipe makes of
-// [data-card-board] (https://tailwindcss.com/docs/responsive-design#container-queries; `@max-[930px]:` is
-// `@container (width < 930px)`). Brand's recipe changes --board-columns at the same widths; placement.test.ts checks
-// that they agree, and that src/app.css lists every class here for Tailwind (`@source inline`).
+// The classes that put a card's cell on the board in each of its three packings. Classes, not style attributes, because
+// the page's CSP refuses inline styles. Tablet and phone use Tailwind container-query variants on the board; brand's
+// recipe changes --board-columns at the same widths, which placement.test.ts checks along with src/app.css's `@source inline`.
 
 import type { CardLayout } from "./layout.ts";
 

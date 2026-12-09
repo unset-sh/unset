@@ -2,10 +2,7 @@
 // owns the routes (policies.ts beside this file), so no policy value lives in the kit.
 
 export type PolicyScope = "ip" | "did" | "client" | "global";
-/**
- * One token bucket: `capacity` requests at once, refilled at `refillPerSec`, keyed by the client's IP, a
- * server-checked client key, a DID, or neither.
- */
+/** One token bucket: `capacity` requests at once, refilled at `refillPerSec`, keyed by IP, client key, DID or neither. */
 export type PolicyEntry = Readonly<{ capacity: number; refillPerSec: number; scope: PolicyScope }>;
 /** Every entry must have a token for a request to pass. */
 export type Policy = readonly PolicyEntry[];

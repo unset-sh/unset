@@ -1,8 +1,7 @@
 <!--
-  Settings › Security's other ways to confirm: an authenticator app with its backup codes, and an email for codes.
-  Each form posts to the page's actions from lib/server/confirm-methods.ts. A change needs a fresh confirmation when
-  the member already has a way to confirm: on `stepUp` this runs `ask` (the page's confirm dialog) and sends the same
-  form again, once. The app's secret and the backup codes are shown only here, once, and never kept by the page.
+  Settings › Security's other ways to confirm: an authenticator app with backup codes, and an email for codes. Forms post
+  to the actions in lib/server/confirm-methods.ts; on `stepUp` this runs `ask` and sends the form again once. The app's
+  secret and backup codes are shown only here, once.
 -->
 <script lang="ts">
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";

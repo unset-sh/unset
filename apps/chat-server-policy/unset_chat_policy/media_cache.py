@@ -1,12 +1,5 @@
-"""Empties Synapse's local media folder of files the bucket already holds.
-
-synapse-s3-storage-provider 1.7.0 uploads each file from media_store_path (s3_storage_provider.py store_file), so
-Synapse keeps a local copy of every upload. With `store_synchronous: true` an upload answers only once the bucket has
-the file, so any local file older than an upload's lifetime is a cache, and a download of a missing one streams from
-the bucket (synapse/media/media_storage.py fetch_media). Every CHECK_MS this deletes files older than MAX_AGE_S, a
-minute, so one member's uploads cannot hold the folder; compose.yaml caps its size. A file it cannot remove is logged
-and skipped, never the end of the sweep. Uses ModuleApi.looping_background_call and defer_to_thread
-(synapse/module_api/__init__.py, Synapse 1.165.0).
+"""Empties Synapse's local media folder of files the bucket already holds, every CHECK_MS, past MAX_AGE_S. Why that is
+safe is in docs/modules.md.
 """
 
 import logging

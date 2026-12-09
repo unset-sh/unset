@@ -40,7 +40,12 @@
           passkey because messages live on their own site.</span
         >
       </li>
-    </ol>{/if}
+    </ol>
+    <p class="m-0 text-sm text-muted-foreground">
+      Setting up opens {new URL(data.chatUrl).host}, Unset's own site for messages. Keeping messages on a separate site
+      means the keys that unlock them stay in your browser, apart from the rest of Unset. When you're done, it brings
+      you back here.
+    </p>{/if}
   {#snippet actions()}
     {#if ready}
       <Button href={resolve("/setup")} class="h-12">Back to setup</Button>

@@ -21,3 +21,16 @@ test("a panel's Close is a plain button, so Escape reaches the popover and not a
   expect(closes.length).toBeGreaterThan(2);
   for (const close of closes) expect(close).not.toContain("data-tooltip");
 });
+
+test("a member's phone gets one bottom bar with the five places in order, Create opening its panel", () => {
+  const bar = /<nav[^>]*aria-label="Sections"[^>]*>([\s\S]*?)<\/nav>/.exec(body)?.[1] ?? "";
+  const names = [...bar.matchAll(/<span[^>]*>([A-Z][a-z]+(?: [a-z]+)?)<\/span>/g)].map((match) => match[1]);
+  expect(names).toEqual(["Home", "Explore", "Create", "Messages", "Your page"]);
+  expect(bar).toMatch(/popovertarget="create-menu"/);
+  expect(bar).toContain('aria-current="page"');
+});
+
+test("a visitor gets no bottom bar", () => {
+  const visitor = render(TopBar, { props: { shell: shellFor(false), bell: null } }).body;
+  expect(visitor).not.toContain('aria-label="Sections"');
+});

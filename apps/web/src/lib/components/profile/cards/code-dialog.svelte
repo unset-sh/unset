@@ -1,15 +1,7 @@
 <!--
-  A code card's editor: its file name, its language and its code, in a dialog as wide as "Edit as Markdown"
-  (markdown-dialog.svelte), since code wants the width of a page and a popover does not have it. The code sits in a
-  plain text box, which brand's source recipe (data-source) draws monospace. The language is Automatic unless the
-  member picks one: none is saved, and the card is highlighted as its file name's extension says (highlighter.ts
-  languageOfFile), which the choice names. A language the card holds that this list does not know stays offered as it
-  is, so opening the dialog never changes it. Nothing reaches the card until Done, which hands back the content the
-  fields make (content.ts codeOf) when they differ from what it held (nothing, when the member changed nothing, so
-  nothing is announced), or says what is wrong next to each field and puts focus on the first; Cancel and
-  Escape leave the card as it was. A field the last save refused shows why under it while it holds the value that was
-  refused. Bits UI owns the dialog's focus trap, Escape and ARIA (bits-ui 2.20.6 Dialog); the page decides where focus
-  goes after.
+  A code card's editor: file name, language and code, in a dialog as wide as "Edit as Markdown". The language is Automatic
+  unless picked, and a language this list does not know stays offered, so opening the dialog never changes it. Nothing
+  reaches the card until Done (content.ts codeOf), which hands back nothing when the member changed nothing.
 -->
 <script lang="ts">
   import { tick } from "svelte";

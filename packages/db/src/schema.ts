@@ -62,10 +62,9 @@ export const groupGrant = app.table(
 );
 
 /**
- * One inbox row. Keyed by Better Auth's user
- * id, which never leaves the API. There is no foreign key to `auth.user`: the `backend` role cannot see the `auth`
- * schema. A later member-erasure path has to delete these rows itself. No text a person typed is stored; a plugin's
- * notice keeps the plugin's own text (Alex, 2026-12-08), and only that reason has any.
+ * One inbox row, keyed by Better Auth's user id, which never leaves the API. No foreign key to `auth.user`: the
+ * `backend` role cannot see the `auth` schema. No text a person typed is stored; a plugin's notice keeps the
+ * plugin's own text.
  */
 export const notification = app.table(
   "notification",
@@ -116,10 +115,9 @@ export const notificationAccountSeen = app.table("notification_account_seen", {
 
 /**
  * A member's chat account: the opaque Matrix localpart drawn for them, never derived from the DID or handle, so a
- * Synapse key query cannot confirm who has chat. Keyed by DID, as `oauth_session` is: the contact lookup arrives by DID
- * and the backend role cannot see `auth.user`. `pending` until the first chat ticket, then `ready` (the first
- * sign-in with it makes the Matrix user); `locked` and `deleted` follow the unset.sh account. `door_passkey` is the
- * door's word on whether the member has an unset.cc chat passkey, which lets their tickets skip the unset.sh step-up.
+ * Synapse key query cannot confirm who has chat. Keyed by DID because the contact lookup arrives by DID and the
+ * backend role cannot see `auth.user`. `pending` until the first chat ticket, then `ready`; `locked` and `deleted`
+ * follow the unset.sh account. `door_passkey` records whether the member has an unset.cc chat passkey.
  */
 export const chatAccount = app.table(
   "chat_account",
@@ -161,9 +159,9 @@ export const chatJti = app.table(
 );
 
 /**
- * unset.sh sessions that ended, whose chat devices the door has not yet confirmed ending (`end_sessions`). A trigger on
- * `auth.session` adds the row in the same transaction as any delete (sign-out, Devices, expiry, a cascade), so none is
- * missed; the API sends each one at once and again from the hourly session sweep, and deletes it when the door answers.
+ * unset.sh sessions that ended, whose chat devices the door has not yet confirmed ending (`end_sessions`). A trigger
+ * on `auth.session` adds the row in the same transaction as any delete; the API retries from the hourly session
+ * sweep and deletes the row when the door answers.
  */
 export const chatSessionEnd = app.table("chat_session_end", {
   sessionId: uuid("session_id").primaryKey(),
@@ -185,11 +183,10 @@ export const erasedMember = app.table("erased_member", {
 });
 
 /**
- * A member's "Search and AI" choices (Settings › Privacy): may search engines list their public page, may the named AI
- * search crawlers show it, and an optional title and description for search results. How unset.sh serves the page to
- * crawlers, not who may read it, and the override must not be public before the member opts in, so it is app data
- * rather than a PDS record. No row is all off; saving all off deletes the row. The lengths are code points, as
- * `char_length` counts them and as the API's domain (domains/profile/discoverability.ts) checks them.
+ * A member's "Search and AI" choices (Settings › Privacy): whether search engines may list their public page, whether
+ * named AI search crawlers may show it, and an optional title and description for results. It governs how the page
+ * is served to crawlers, not who may read it, and is app data rather than a PDS record so the override is not
+ * public before opt-in. No row means all off. Lengths are code points, as `char_length` counts them.
  */
 export const discoverability = app.table(
   "discoverability",
@@ -238,11 +235,10 @@ export const pluginInstallation = app.table(
 const door = pgSchema("door");
 
 /**
- * One member signed in on one browser (Undefined6799/unset ADRs 0093 and 0095): the browser as sha256 of the door
- * cookie's random bytes, so a row is not a cookie; the chat device the door drew for it, never given to another row;
- * the id of the sign-in it holds now (`session_id`, drawn by the door, which a renew compares); the unset.sh session
- * reference that signed it in, so
- * unset.sh's Log out can name it; and the storage lock key of the device's local key store, sealed to this row.
+ * One member signed in on one browser: the browser as sha256 of the door cookie's random bytes, so a row is not a
+ * cookie; the chat device the door drew for it; the id of the sign-in it holds now (`session_id`, which a renew
+ * compares); the unset.sh session reference that signed it in, so Log out can name it; and the storage lock key of
+ * the device's local key store, sealed to this row.
  */
 export const doorBrowser = door.table(
   "browser",
@@ -276,7 +272,7 @@ export const doorBrowser = door.table(
   ],
 );
 
-/** Which browser runs an account's recovery-key setup, until when (ADR 0100): at most one at a time. */
+/** Which browser runs an account's recovery-key setup, and until when: at most one at a time. */
 export const doorChatSetup = door.table(
   "chat_setup",
   {
@@ -293,7 +289,7 @@ export const doorChatSetup = door.table(
 
 /**
  * A browser's pushkey, kept as its sha256, and the last count of conversations with new messages Synapse pushed for
- * it (ADRs 0094 and 0101). No message, sender or room: Synapse sends counts only (`include_content: false`).
+ * it. No message, sender or room: Synapse sends counts only (`include_content: false`).
  */
 export const doorPush = door.table(
   "push",
@@ -324,11 +320,11 @@ export const doorJti = door.table(
 );
 
 /**
- * A passkey that unlocks a member's chat (private chat passkey unlock, Alex 2026-12-02), and the member's recovery key
- * wrapped by the browser with a key only that passkey's PRF output gives (AES-GCM; null when the passkey has no PRF).
- * The door never sees the PRF output, so it cannot open what it keeps. `rp` `door`: the door's own unset.cc chat
- * passkey, with its COSE public key and signature counter, which the door checks at sign-in. `web`: the member's
- * unset.sh passkey (one passkey, Alex 2026-12-08), whose key and counter stay with the API, which checks it.
+ * A passkey that unlocks a member's chat, and the member's recovery key wrapped by the browser with a key only that
+ * passkey's PRF output gives (AES-GCM; null when the passkey has no PRF). The door never sees the PRF output, so it
+ * cannot open what it keeps. `rp` `door`: the door's own unset.cc chat passkey, with its COSE public key and
+ * signature counter, which the door checks at sign-in. `web`: the member's unset.sh passkey, whose key and counter
+ * stay with the API, which checks it.
  */
 export const doorPasskey = door.table(
   "passkey",

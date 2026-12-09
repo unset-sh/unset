@@ -1,7 +1,5 @@
-// The one error shape every route answers (docs/api-conventions.md "Errors"): an RFC 9457 problem document,
-// `application/problem+json` (https://www.rfc-editor.org/rfc/rfc9457, read 2026-11-24). `type` is `about:blank`, so
-// `title` is the status's standard phrase; `code` is the extension member web branches on. There is
-// no `detail`: a problem never carries message text, input, an identifier or anything from inside backend.
+// The one error shape every route answers: an RFC 9457 `application/problem+json` document with `type` about:blank,
+// the status's standard phrase as `title`, and a `code` web branches on. It carries no `detail` or message text.
 import { t } from "elysia";
 
 export const PROBLEM_CONTENT_TYPE = "application/problem+json";

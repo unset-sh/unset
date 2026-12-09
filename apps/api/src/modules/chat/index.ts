@@ -1,11 +1,6 @@
 // Chat on unset.cc, unset.sh's side: the caller's sign-in ticket for the door, another member's chat contact, and the
-// caller's count of conversations with new messages. Any member with chat can be sent a request, whatever their page
-// privacy (Alex, 2026-12-03) and whether they blocked the caller: a blocked person's request stays pending, as
-// Synapse's ignore keeps it, so they are never told. The contact lookup answers one 404 for every way it can fail, so
-// it never tells a stranger from a member without chat. The door on unset.cc asks the same two
-// questions (a contact, and a partner's public name) with an envelope it signs, naming the member its browser signed
-// in as; those get the same read and the same 404 as that member would. The door also has the API end one chat device
-// of that member when its browser logs out: only the API's ticket can sign in on the homeserver to end it.
+// caller's count of conversations with new messages. The door asks the contact and partner-name questions with a
+// signed envelope and gets the same answers as the member its browser signed in as.
 import { Elysia, t } from "elysia";
 import type { Authorizer } from "../../domains/authz/index.ts";
 import { chatReportComment } from "../../domains/chat/report.ts";
@@ -210,7 +205,7 @@ export function chatRoutes({ sessions, chat, authorizer, graph, report }: ChatDe
         if (ask?.cmd !== "contact") return status(401, problem(401, "door_refused"));
         const localpart = await chat.contact(ask.did);
         if (localpart === null) return status(404, problem(404, "not_found"));
-        // Before the page invites them: friends skip the request (Alex, 2026-12-07). A failure leaves a request.
+        // Before the page invites them: friends skip the request A failure leaves a request.
         return { localpart, friend: await chat.befriend(ask.viewer, ask.did).catch(() => false) };
       },
     )

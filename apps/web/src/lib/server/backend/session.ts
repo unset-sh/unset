@@ -20,11 +20,7 @@ type SignUpCodes = CodesOf<Api["auth"]["sign-up"]["atproto"]["post"]>;
 type CompleteCodes = CodesOf<Api["auth"]["sign-in"]["atproto"]["callback"]["post"]>;
 type EmailCodes = CodesOf<Api["me"]["email"]["check"]["post"]>;
 
-/**
- * The server's codes for each operation, as the catalog's. Each table names exactly the codes the server's type
- * declares for it (`satisfies`), so a code added to or dropped from a route fails web's type check until it is mapped
- * here. A code the server sends outside its own contract is still unavailable at run time.
- */
+/** The server's codes for each operation, as the catalog's; `satisfies` makes a code added to or dropped from a route fail the type check until mapped. */
 const START = {
   handle_unverified: "login.handle_unverified",
   handle_not_found: "login.handle_not_found",
@@ -53,7 +49,7 @@ const EMAIL = {
 } as const satisfies Record<EmailCodes, ErrorCode>;
 
 /** Both session responses publish four-digit-year UTC Date.toISOString() values. Reject missing, malformed or
- * elapsed expiry before replacing a session; cookie 2.0.2 also refuses years above 9999 during serialization. */
+ * elapsed expiry before replacing a session; the cookie serializer also refuses years above 9999. */
 function futureExpiry(value: unknown): value is string {
   if (typeof value !== "string" || value.length !== 24) return false;
   const date = new Date(value);

@@ -1,28 +1,10 @@
 <!--
-  A pictures card, by its `show` (bodies.ts picturesShow): the first picture alone, one at a time with arrows and a
-  count, or a mosaic of two and "+N". The card runs to its edge (brand's data-bleed). Each picture is its tile
-  (picture-placeholder.svelte), drawn from web's image route once it is a library image (library-image.ts drawingOf). Brand's pictures recipe (data-pictures, data-layout) lays
-  the tiles out and floats the carousel's count and arrows over its picture.
-
-  In the editor (`editor`) the card draws the display readers see: the same layout, with each
-  picture it shows a button (brand's button[data-picture]) that opens its form (picture-form.svelte) for its
-  description from a click, Enter or Space, or its right-click menu, which also moves or removes it. Pictures the
-  display leaves out stay in reach: a carousel, or one picture of several, keeps its count and arrows (brand's carousel
-  controls) to turn to each, and a mosaic's "+N" tile is a button that turns its second tile to the next picture after
-  the first. A picture that is added, moved or kept after a removal is turned to, so it shows and can take focus. A picture
-  without a description carries brand's data-role="missing-alt" tag. A library image is drawn in its tile, after the
-  icon; a drawing that fails is dropped (picture-drawing.ts), leaving the icon. Its pictures and controls join the tab
-  order only while the card is selected, after the card's cell, so Tab crosses an unselected card in one stop. Why the
-  last save refused the card shows under it while no form is open.
-
-  The add tile is brand's data-role="add-item": in the carousel controls' row over the pictures (an outline button, on
-  the page's ground as brand draws a button there), or after the gallery's Empty when the card has no pictures. It, and
-  the card menu's "Add picture" row (the page opens the "add" form), choose a file, which goes at once to web's POST /me/images (ItemEditor `upload`); the tile says so while it goes (disabled and
-  aria-busy, brand's busy add row). The menu row clicks this card's file field itself (item-editor.ts pictureFileId). An added picture
-  is a draft (content.ts DraftImage) at the end of the card, whose description form opens next, and the next save
-  publishes it. The page cannot draw it (its CSP allows no blob: image), so its tile shows its file's name and size in
-  brand's data-caption. Why a file was not added shows under the card. A card taken away while its file goes drops
-  the picture: nothing is written to a card that is no longer there.
+  A pictures card, by its `show` (bodies.ts picturesShow): the first picture alone, a carousel with arrows and a count, or
+  a mosaic with "+N". The card runs to its edge (brand's data-bleed); each picture is a tile (picture-placeholder.svelte).
+  In the editor (`editor`) it draws the same display, with each picture a button that opens picture-form.svelte, and
+  pictures the display leaves out stay in reach through the carousel controls or the "+N" tile. Adding a picture sends the
+  file at once to POST /me/images (ItemEditor `upload`); it is a draft shown by its file's name and size until the next save.
+  A card taken away while its file goes drops the picture.
 -->
 <script lang="ts">
   import IconButton from "#lib/components/icon-button.svelte";
@@ -111,11 +93,7 @@
     gone = true;
   });
 
-  /**
-   * The file field's value, bound through the gallery's Input (which binds its own `value`): emptied once a file is
-   * taken, so choosing the same file again (a retry) is a change too. Set on the element directly, the Input's binding
-   * would write the old name back, which a file field refuses.
-   */
+  /** The file field's value, emptied once a file is taken so choosing the same file again is a change. Set on the element directly, as the Input's binding would write the old name back. */
   let picked = $state("");
 
   /** Takes the chosen file and empties the field. */

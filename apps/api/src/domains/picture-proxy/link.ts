@@ -1,8 +1,7 @@
-// Links to the picture proxy (Alex, 2026-12-07): Unset rewrites a picture another site serves into a link it signs, so
-// the proxy fetches only what Unset asked for and is no open relay. A link names the source, the size to serve and
-// how long it lives: `kept` for a picture shown again and again (an embed's thumbnail), cached by the proxy and never
-// expiring; otherwise it expires at `expires` (Unix seconds) and is never stored. The signature is HMAC-SHA256 over
-// the encoded payload, with the key the API and the proxy share.
+// Links to the picture proxy: Unset rewrites a picture another site serves into a signed link, so the proxy fetches
+// only what Unset asked for. A link names the source, the size and its lifetime: `kept` links never expire and are
+// cached; others expire at `expires` (Unix seconds). The signature is HMAC-SHA256 over the encoded payload with a
+// shared key.
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 /** Where the proxy answers, on web's own origin: the edge routes this path to it. */
@@ -46,8 +45,8 @@ export function pictureLink(key: Uint8Array, link: PictureLink): string | null {
 }
 
 /**
- * The link a path names, when its signature is ours and it has not expired at `nowS`; null otherwise. The
- * signature is checked before the payload is parsed, so nothing anyone else wrote is ever decoded.
+ * The link a path names, when its signature is ours and it has not expired at `nowS`; null otherwise. The signature is
+ * checked before the payload is parsed.
  */
 export function readPictureLink(key: Uint8Array, path: string, nowS: number): PictureLink | null {
   if (!path.startsWith(PICTURE_PROXY_PATH)) return null;

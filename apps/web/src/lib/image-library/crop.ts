@@ -20,11 +20,7 @@ function largest(aspect: Aspect, pixels: Pixels): { readonly width: number; read
     : { width: pixels.width, height: (pixels.width * down) / across };
 }
 
-/**
- * The window of `aspect` on `pixels` at `zoom` (1 is the largest window, MAX_ZOOM a fifth of it), centred as near
- * (cx, cy) as it fits, in parts of 10000; undefined when `pixels` is not a size. Rounding to parts of 10000 keeps the
- * proportion within half a part per side, well inside acceptedCrop's pixel.
- */
+/** The window of `aspect` on `pixels` at `zoom` (1 is the largest window, MAX_ZOOM a fifth of it), centred as near (cx, cy) as it fits, in parts of 10000; undefined when `pixels` is not a size. */
 export function cropAt(
   aspect: Aspect,
   pixels: Pixels,
@@ -54,12 +50,7 @@ export const centreOf = (crop: Crop) => ({ x: crop.x + crop.width / 2, y: crop.y
 /** The widest side worth sending: the image worker fits every picture inside 2560 px (apps/image-worker). */
 const MAX_SIDE = 2560;
 
-/**
- * A new PNG of just `crop`'s window of `file`, turned upright and fitted inside `maxSide` (2560 px unless given), for a use that stores the
- * cut picture itself (the avatar, a blob with no crop field). The cut is made in the file's own pixels with exactly
- * the window's aspect, so a square is square to the pixel. The canvas writes no metadata. Throws when the browser
- * cannot draw it.
- */
+/** A new PNG of just `crop`'s window of `file`, turned upright and fitted inside `maxSide` (2560 px unless given), for a use that stores the cut picture itself. The canvas writes no metadata. Throws when the browser cannot draw it. */
 export async function cropFile(file: Blob, crop: Crop, maxSide = MAX_SIDE): Promise<File> {
   const whole = await createImageBitmap(file, { imageOrientation: "from-image" });
   try {

@@ -41,9 +41,7 @@
 
 <!-- Room at the page's end, so the last row of cards and their handles scroll clear of the bar. -->
 <div aria-hidden="true" class="h-(--save-bar-space)"></div>
-<!-- A bar that floats at the bottom of the window, so it is in view wherever the member is on the page. It
-     slides in (tw-animate-css 1.4.0 animate-in and slide-in-from-bottom), and appears at once when motion is
-     unwelcome (Tailwind's motion-reduce variant, prefers-reduced-motion: reduce). -->
+<!-- A bar that floats at the bottom of the window. It slides in, and appears at once under `motion-reduce`. -->
 <div
   id="save-bar"
   class="fixed inset-x-0 bottom-5 z-10 mx-auto w-[min(36rem,calc(100vw-1.5rem))] animate-in duration-250 slide-in-from-bottom motion-reduce:animate-none"

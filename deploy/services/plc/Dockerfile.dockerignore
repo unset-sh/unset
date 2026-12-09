@@ -1,0 +1,2 @@
+# The source is fetched by the Dockerfile at a pinned commit; nothing in this repository enters the build.
+*

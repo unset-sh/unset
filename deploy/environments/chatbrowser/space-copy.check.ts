@@ -1,13 +1,6 @@
-// The API's key copy adapter (apps/api space-repo.ts createChatKeyCopies) against this stack's real PDS, @atproto/pds
-// 0.6.0 with spaces: a new account's private space takes the copy as a blob its record names, gives it back byte for
-// byte, takes the next one in its place, up to 5 MiB, and lets it go. The account signs in with its password, a
-// full-access session, through the one agent call the adapter makes; the OAuth grant's own scopes are the browser
-// test's (apps/web/e2e/chat.spec.ts). It runs in the API image on network `pds`, as pds-setup does, once up.sh is done:
-//   UNSET_COMMIT="$(git rev-parse HEAD)" docker compose run --rm -T --entrypoint bun \
-//     -v "$PWD/space-copy.check.ts:/app/deploy/environments/chatbrowser/space-copy.check.ts:ro" \
-//     -w /app pds-setup test ./deploy/environments/chatbrowser/space-copy.check.ts
-// `check:pds` explicitly runs this environment check; ordinary `bun test` discovery does not provision its PDS.
-// It fails, not skips, without the PDS. Rebuild the API image with up.sh after changing this checkout's runner.
+// Checks the API's key copy adapter against this stack's real PDS: a new account's private space takes the copy as a
+// blob, gives it back byte for byte, replaces it, accepts up to 5 MiB, and lets it go. Fails, not skips, without the PDS;
+// the run command is in deploy/README.md.
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { createChatKeyCopies } from "../../../apps/api/src/adapters/atproto/pds/space-repo.ts";

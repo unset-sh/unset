@@ -259,6 +259,37 @@ server markup writes an inline `onerror="this.__e=event"` to replay an early err
 `script-src` refuses. The attachment listens for `error` and treats an image the browser already gave up on as
 failed. Without script the server's `<img>` stays, and a failed one shows its description as the browser's alt text.
 
+### Card content and layout rules
+
+A save sends a card's content whole, in the key order the owner's read gives it and without `surface`, with every image
+use (a project's picture, an article's cover, each picture's library image and crop) as it was read or as a draft added
+since. The API refuses the whole save (422) for a value it does not know or a string over its schema, so
+`src/lib/card-board/content.ts` offers only known values and holds each field to the lexicon's limits, in graphemes
+(which a member counts) and UTF-8 bytes (which the lexicon's `maxLength` counts).
+
+`layout.ts` reads a page's places as `sh.unset.actor.page#gridPlace` describes: five columns, sizes clamped to the
+card's type limits, and a card that overlaps an earlier one takes the next free full-width row in reading order. A
+tablet and a phone pack the cards in the desktop's display order (`packing.ts`) and never store the result;
+`placement.ts` holds the classes that place a cell in all three, which are classes rather than style attributes
+because the page's CSP refuses inline styles.
+
+### Editor components
+
+- `board-handles.svelte`: a press on a resize corner or move edge captures the pointer and becomes a drag after a few
+  pixels. Each time it crosses into another cell (`drag.ts`, from the board's measured width, columns and gaps) the page
+  lays the board out again. Releasing keeps the change; Escape, a cancelled pointer or the window losing focus gives it
+  back. A cell the page moves in the document loses the capture, so a lost capture is taken back while the pointer is
+  still down. The handles are hidden from assistive technology; Alt and Shift with the arrows do the same from the keyboard.
+- `cards/item-popover.svelte`: Bits UI's Popover places the form below its item, and Floating UI's shift then flip slide
+  it along the item or put it above. Bits' shift moves only along the item, so a taller form would run off the window; the
+  form is therefore capped at the room measured on the side it opens (`--bits-popover-content-available-height`) and
+  scrolls inside itself, and the item is brought into view as the form opens. `collisionPadding` keeps it clear of the
+  sticky header and the floating save bar. The content is named a dialog (`ITEM_FORM_ROLE`), which keeps the card selected
+  while focus is in it.
+- `shell/chat-dock.svelte`: the box draws the menu, window and minimised tab; the shell only sizes the frame to what the box
+  reports. The menu takes the viewport below the top bar, transparent, so the box draws its scrim; a window alone is 360×560
+  at the bottom right (the whole screen on a phone) and a minimised one 288×64.
+
 ### Styling
 
 Only `@unset-sh/brand` styles the board: its Card board recipe, `data-*` attributes and tokens, and the

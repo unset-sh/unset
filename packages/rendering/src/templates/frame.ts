@@ -1,5 +1,5 @@
 // What the three previews share: the canvas, the small line at the top, the letter avatar and the footer.
-// Sizes are the design's (unset-content-previews, 2026-11-18) at 1200 x 630, where its 1cqw is 12px.
+// Sizes are the design's at 1200 x 630, where its 1cqw is 12px.
 
 import type { Look } from "../brand.ts";
 import { HEIGHT, WIDTH } from "../contract/limits.ts";

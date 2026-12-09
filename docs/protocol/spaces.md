@@ -1,0 +1,54 @@
+---
+title: What Unset relies on atproto spaces for
+description: Spaces as the only home of members' private data, the behaviour Unset depends on, and how it is checked.
+params:
+  doc_kind: explanation
+---
+
+# What Unset relies on atproto spaces for
+
+Members' private data lives in [atproto spaces](https://atproto.com/guides/spaces) on their own PDS, and nowhere else. This page says what that covers, which space behaviour the API depends on, and how that behaviour is checked.
+
+## The decision
+
+Alex decided on 2026-12-08 (morning report, decision 13) that spaces have no fallback. Private data a member owns is never kept in Unset's Postgres, not even as a copy for when spaces fail. If a member's PDS cannot serve spaces, the features that need them answer "unavailable" or "unsupported" and fail closed. They never fall back to a public record or to a store Unset controls.
+
+Postgres holds only what Unset itself decides or needs to run, such as sessions, grants, notification pointers and the AppView's index of public records. The graph worker and the space reader cache nothing private between requests. The reader's space credential lasts 10 seconds.
+
+## What lives in spaces
+
+| Space                                             | Policy                                                              | Holds                                                                                                      |
+| ------------------------------------------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `sh.unset.space.private`                          | `com.atproto.personalspace.policy`, the owner only                  | Private cards and pages, preferences, relationship records, blocks and mutes, bookmarks, the chat key copy |
+| `sh.unset.space.followers`, `.friends`, `.chosen` | `com.atproto.memberspace.policy` with a member list the owner keeps | Cards for that audience                                                                                    |
+| `sh.unset.space.inbox`                            | `memberspace.policy` with `publicWrite: true`                       | Requests and notices others leave, each in the writer's own repository                                     |
+
+The protocol pages for [friendships](friendship.md), [profiles](profile.md), [bookmarks](bookmark.md) and [communities](community.md) explain how each feature uses these spaces.
+
+## The behaviour Unset depends on
+
+1. Only the owner can read the private space. Another account's read is refused.
+2. A member space admits the accounts on its member list. Once the owner removes someone, their next credential is refused. A credential they already hold keeps working until it expires, which is why the reader keeps one for only 10 seconds.
+3. Anyone signed in can write to an inbox. The owner can list who wrote and read what they wrote, and nobody else can.
+4. A record deleted from a space is gone for every reader.
+5. A write to the owner's own space builds on the commit the owner read. `applyWrites` has no compare-and-swap, so two saves racing can both land (see [communities](community.md)).
+6. A grant without a space scope reaches no space. `listSpaces` needs the type and authority named.
+
+Behaviours 1 to 4 are checked against a real PDS by [`spaces.check.ts`](../../apps/api/src/adapters/atproto/spaces.check.ts). It goes through the API's own adapters (`space-repo.ts`, `space-reader.ts`), so it tests what the code relies on, not the PDS in isolation. Behaviours 5 and 6, and the adapters' error mapping, are covered by unit tests against a fake PDS (`space-repo.test.ts`, `space-reader.test.ts`, `scopes.test.ts`). The fake is modelled on `@atproto/pds` 0.6.0.
+
+## Running the check
+
+The check runs against any PDS with spaces and its PLC directory. In the [chat browser environment](../../deploy/environments/chatbrowser/compose.yaml), `bun run check:pds` runs it together with the key-copy check (see the [deployment guide](../../deploy/README.md#run-the-real-pds-check)). To run it against another PDS:
+
+```sh
+SPACES_PDS=http://localhost:2583 SPACES_PLC=http://localhost:2582 SPACES_HANDLE_DOMAIN=.test \
+  SPACES_ADMIN_PASSWORD=... bun test ./apps/api/src/adapters/atproto/spaces.check.ts
+```
+
+It creates throwaway accounts and fails, rather than skips, when the PDS cannot be reached. On 2026-12-09 it passed against `@atproto/pds` 0.6.4 with `@did-plc/server` from `@atproto/dev-env` 0.8.3. Run it again before taking a new PDS image.
+
+## Risks we accept
+
+- **Spaces are pre-1.0.** `@atproto/pds` 0.6 and `@atproto/space` 0.1 can change names or semantics. The check is the early warning. A change that breaks it blocks the PDS update until the adapters follow.
+- **Another PDS may lack spaces.** A member whose PDS has no spaces cannot use private cards, friendships or the inbox. Their public page still works.
+- **Moving PDS is unverified.** Nothing here yet shows that a member's spaces survive an account migration to another PDS. Until a check covers it, treat moving as losing the private graph. The roadmap's "move your PDS" depends on this being solved.

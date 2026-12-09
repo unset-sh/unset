@@ -1,8 +1,7 @@
-// Reactions, replies and deleting a message, headless against Synapse from the root compose.yaml's `chat` profile
-// (deploy/services/synapse/README.md, "Run it"), on the page's own matrix/ adapter and matrix-js-sdk's real Rust crypto,
-// its store in memory as in two-members.test.ts. The policy takes a reaction only once both people have joined and
-// only with one of the eight quick keys; a reply is Megolm with its pointer in the clear; a redaction only of the
-// sender's own message or reaction. Needs SYNAPSE_URL; it fails, not skips, without it. Not part of `bun run check`.
+// Reactions, replies and deleting a message, headless against Synapse from the root compose.yaml's `chat` profile. The
+// policy takes a reaction only once both people have joined and only with one of the eight quick keys; a reply is Megolm
+// with its pointer in the clear; a redaction only of the sender's own message. Needs SYNAPSE_URL; fails, not skips,
+// without it. Not part of `bun run check`.
 import { afterAll, expect, test } from "bun:test";
 import {
   doorArchive,

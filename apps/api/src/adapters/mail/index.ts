@@ -1,7 +1,5 @@
-// Outbound mail over SMTP, ported from the old app's infrastructure/email/smtp.ts (ADR 0080). Read for nodemailer
-// 10.6.1: dist/esm/smtp-transport (host, port, secure, auth), smtp-connection (connectionTimeout, greetingTimeout,
-// socketTimeout; `secure` opens TLS before the greeting; `requireTLS` forces STARTTLS) and mailer
-// (disableFileAccess, disableUrlAccess, `signal`). The server is a fixed host from config, never from a request.
+// Outbound mail over SMTP (nodemailer): `secure` opens TLS before the greeting and `requireTLS` forces STARTTLS. The
+// server is a fixed host from config, never from a request.
 import { createTransport } from "nodemailer";
 
 /** Where mail goes: an SMTP URL's parts. `tls: "none"` only for a dev catcher such as Mailpit. */

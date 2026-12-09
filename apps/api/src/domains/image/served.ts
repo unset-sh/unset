@@ -1,7 +1,6 @@
-// Pictures read from the network pass the same check as uploads before Unset serves them (Alex, 2026-12-02): a
-// profile may be any AT Protocol account's, so a picture can reach the PDS without ever passing an upload here. The
-// verdict is kept by the record and the file's SHA-256, for as long as the verdict store keeps it (a takedown applies
-// once it lapses). It fails closed: with no check mounted, a check that throws or cannot answer, nothing is served.
+// Pictures read from the network pass the same check as uploads before Unset serves them, since a picture can reach a
+// PDS without passing an upload here. Verdicts are kept by record and SHA-256 for as long as the store keeps them. It
+// fails closed: with no check mounted, or one that throws or cannot answer, nothing is served.
 import { createHash } from "node:crypto";
 import { parseDid } from "../identity/index.ts";
 import type { PictureCheck } from "./upload.ts";
@@ -17,7 +16,7 @@ type Read<R extends string> =
 
 /**
  * `read`, answering only files the check clears: a refused file is `not_found`, an unanswered check `unavailable`.
- * `recordOf` names the record that holds the file, which the check is asked about with its owner.
+ * `recordOf` names the record holding the file.
  */
 export function checkedRead<A extends [did: string, ...rest: unknown[]], R extends string>(
   read: (...args: A) => Promise<Read<R>>,

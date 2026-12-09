@@ -1,11 +1,9 @@
-// The runtime roles' passwords, on Bun.sql. For each runtime role (migration 0002) `migrator`
-// sends `ALTER ROLE <role> PASSWORD '<SCRAM verifier>'`. The verifier is computed here, so the cleartext never reaches
-// the server, its log or pg_stat_activity: PostgreSQL stores a password string already in SCRAM format as it is
-// (https://www.postgresql.org/docs/18/sql-createrole.html, PASSWORD), in the form
-// `SCRAM-SHA-256$<iterations>:<salt>$<StoredKey>:<ServerKey>` with Base64 fields
-// (https://www.postgresql.org/docs/18/catalog-pg-authid.html, rolpassword; RFC 5803). ALTER ROLE takes no bound
-// parameter, so the statement goes through `unsafe`, built only from a checked role name and a checked verifier.
-// Rotation: change the secret file and run migrate again. It logs nothing; no result or error carries a password.
+// The runtime roles' passwords, on Bun.sql. For each runtime role (migration 0002) `migrator` sends `ALTER ROLE <role>
+// PASSWORD '<SCRAM verifier>'`. The verifier is computed here, so the cleartext never reaches the server, its log or
+// pg_stat_activity: PostgreSQL stores a password already in SCRAM format as it is (`SCRAM-SHA-256$<iterations>:<salt>$
+// <StoredKey>:<ServerKey>`, Base64 fields). ALTER ROLE takes no bound parameter, so the statement goes through
+// `unsafe`, built only from a checked role name and a checked verifier. Rotation: change the secret file and run
+// migrate again. It logs nothing; no result or error carries a password.
 import { createHash, createHmac, pbkdf2Sync, randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { SQL } from "bun";

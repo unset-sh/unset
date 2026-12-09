@@ -1,7 +1,6 @@
 <!--
-  One card's cell on a CardBoard (brand's data-board-cell), an article of the board's region. The board gives it the
-  classes that place it in each packing (#lib/card-board/placement.ts), since the page's Content-Security-Policy
-  refuses inline styles, and in the editor its tab stop and name.
+  One card's cell on a CardBoard (brand's data-board-cell). The board gives it the classes that place it in each packing
+  (#lib/card-board/placement.ts), and in the editor its tab stop and name.
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";

@@ -340,8 +340,21 @@
 
   .site-footer nav {
     display: flex;
-    gap: var(--space-6);
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-6);
     margin-left: auto;
+  }
+
+  /* WCAG 2.2 target size: each footer link is at least 24px tall, 44px on touch. */
+  .site-footer a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
+  }
+  @media (pointer: coarse) {
+    .site-footer a {
+      min-height: 44px;
+    }
   }
 
   @media (max-width: 1120px) {
