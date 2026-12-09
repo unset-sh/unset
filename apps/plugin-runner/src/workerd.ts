@@ -207,7 +207,7 @@ export async function createWorkerdRunner(settings: WorkerdSettings = {}) {
       const text = await answer.text();
       if (text.length > MAX_ANSWER) return { ok: false, error: "protocol" };
       const message = JSON.parse(text) as { type?: unknown; value?: unknown; detail?: unknown };
-      if (message.type === "done") return { ok: true, value: message.value };
+      if (message.type === "done") return { ok: true, value: message.value ?? null };
       if (message.type === "failed") {
         if (debug) report(`plugin ${request.plugin} failed: ${String(message.detail)}`);
         return { ok: false, error: "failed" };
