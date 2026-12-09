@@ -10,6 +10,7 @@ import type { WordsActions } from "#lib/components/markdown-body/index.ts";
 import { cardName, type KIND_ORDER } from "#lib/components/profile/cards/registry.ts";
 import {
   addedDraft,
+  cleared,
   type Draft,
   draftsAfterDelete,
   draftsAfterMove,
@@ -210,6 +211,23 @@ export class BoardState {
     void this.announce(`${what}. Not saved yet.`);
     void this.relayout(() => (this.documents = result));
     return next;
+  };
+
+  /**
+   * Once focus leaves a saved text card whose words were all cleared, takes it off the page as a delete would. Undo
+   * brings it back with the words it was saved with.
+   */
+  dropIfCleared = (draft: Draft) => {
+    if (!cleared(draft)) return;
+    const now = $state.snapshot(this.documents);
+    const result = draftsAfterDelete(now, draft.id);
+    if (result === null) return;
+    const before = now.map((each) => (each.id === draft.id ? { ...each, text: each.opened } : each));
+    const what = "Empty text card removed";
+    this.undoable = { what, before, after: JSON.stringify(result), focus: cellId(draft) };
+    if (this.selected === draft.id) this.selected = null;
+    void this.announce(`${what}. Not saved yet. Undo brings its words back.`);
+    void this.relayout(() => (this.documents = result));
   };
 
   /** Puts the drafts back as they stood before the change Undo is for, and focuses what came back. */

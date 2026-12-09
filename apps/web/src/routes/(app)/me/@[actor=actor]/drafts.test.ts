@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
   addedDraft,
+  cleared,
   type Draft,
   draftsAfterDelete,
   draftsAfterDiscard,
@@ -243,14 +244,14 @@ describe("toSend", () => {
     ]);
   });
 
-  test("an emptied saved card is still placed when cards move, and restyled with its stored words kept", () => {
+  test("an emptied saved card is deleted by the save, even when it was also moved or restyled", () => {
     const moved = draftsAfterMove([{ ...openedDraft(first), text: "  " }, openedDraft(second)], second.rkey, "up");
     expect(toSend(moved ?? [], [])).toEqual([
       { id: second.rkey, rkey: second.rkey, cid: second.cid, place: true, layout: full(0) },
-      { id: first.rkey, rkey: first.rkey, cid: first.cid, place: true, layout: full(2) },
+      { id: first.rkey, rkey: first.rkey, cid: first.cid, delete: true },
     ]);
     expect(toSend([{ ...openedDraft(first), text: "", surface: "plain" }], [])).toEqual([
-      { id: first.rkey, rkey: first.rkey, cid: first.cid, restyle: true, surface: "plain" },
+      { id: first.rkey, rkey: first.rkey, cid: first.cid, delete: true },
     ]);
   });
 
@@ -323,6 +324,19 @@ describe("draftsAfterDelete", () => {
     ]);
     expect(shown(result ?? []).map(({ item }) => item.id)).toEqual(["draft-0"]);
     expect(toSend(result ?? [], [first])).toEqual([{ id: first.rkey, rkey: first.rkey, cid: "cid-a1", delete: true }]);
+  });
+
+  test("a cleared card the save deleted leaves the page, and no blank card takes its place", () => {
+    const blank = { ...openedDraft(first), text: "" };
+    const sent = new Map([[first.rkey, { id: first.rkey, rkey: first.rkey, cid: first.cid, delete: true as const }]]);
+    expect(draftsAfterSave([], [blank], sent, new Set([first.rkey]))).toEqual([]);
+  });
+
+  test("a saved text card whose words were all cleared is deleted by the save", () => {
+    const blank = { ...saved, text: "  \n" };
+    expect(cleared(blank)).toBe(true);
+    expect(cleared({ ...addedDraft([saved], "draft-0"), text: "" })).toBe(false);
+    expect(toSend([blank], [first])).toEqual([{ id: first.rkey, rkey: first.rkey, cid: "cid-a1", delete: true }]);
   });
 
   test("a card never saved just goes, and a card already deleted or missing is null", () => {
