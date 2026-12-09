@@ -144,3 +144,36 @@ test("without script, the reloaded page says how the answer went though the requ
   });
   expect(body).toContain("Request accepted.");
 });
+
+test("a source filter lists only that source's entries, and People keeps the pending requests", () => {
+  const entry = (id: string, reason: string, title: string) => ({
+    id,
+    reason,
+    title,
+    hint: "",
+    body: "",
+    action: "",
+    icon: "apps",
+    href: "/(app)/notifications",
+    topic: null,
+    sentAt: "2026-12-01T00:00:00.000Z",
+    seen: true,
+  });
+  const inbox = {
+    entries: [
+      entry("a", "plugin", "Hello says hi"),
+      entry("b", "sign_in", "New sign-in"),
+      entry("c", "new_follower", "Ada follows you"),
+    ],
+    more: false,
+  };
+  const shown = (filter: string) =>
+    render(Page, { props: { data: { ...data, inbox, request: null, filter }, form: null } as unknown as Props }).body;
+  expect(shown("plugins")).toContain("Hello says hi");
+  expect(shown("plugins")).not.toContain("New sign-in");
+  expect(shown("plugins")).not.toContain("wants to be friends");
+  expect(shown("people")).toContain("Ada follows you");
+  expect(shown("people")).toContain("wants to be friends");
+  expect(shown("people")).not.toContain("Hello says hi");
+  expect(shown("security")).toContain("New sign-in");
+});

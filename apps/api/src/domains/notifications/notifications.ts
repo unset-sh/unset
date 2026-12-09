@@ -9,7 +9,7 @@ export const REASONS = [
   "friend_request",
   "follow_accepted",
   "friend_accepted",
-  // No longer sent; kept while older rows live out KEEP_DAYS.
+  // Retired (RETIRED_REASONS): older rows live out KEEP_DAYS unlisted.
   "follow_ended",
   "friend_ended",
   "follower_removed",
@@ -22,6 +22,9 @@ export const REASONS = [
   "plugin",
 ] as const;
 export type Reason = (typeof REASONS)[number];
+
+/** Reasons no longer sent and never listed: an unfollow, an unfriend or a removal changes the other side quietly. */
+export const RETIRED_REASONS: readonly Reason[] = ["follow_ended", "friend_ended", "follower_removed"];
 
 declare const notificationIdBrand: unique symbol;
 /** A notification's id, as the store made it: a UUID. */

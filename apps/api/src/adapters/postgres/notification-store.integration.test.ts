@@ -2,7 +2,7 @@
 // connected as `backend`. Every read, mark and delete is one member's, and a sign-in alert stays out of reach of the
 // browser that signed in.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import type { NotificationId } from "../../domains/notifications/notifications.ts";
+import { type NotificationId, RETIRED_REASONS } from "../../domains/notifications/notifications.ts";
 import type { NotificationViewer } from "../../domains/notifications/store.ts";
 import { createNotificationStore } from "./notification-store.ts";
 import type { Pool } from "./pool.ts";
@@ -51,6 +51,14 @@ describe("notification store", () => {
     expect(listed.map((entry) => entry.id)).toEqual([newer, older]);
     expect(listed.every((entry) => !entry.seen && entry.reason === "sign_in" && entry.topic === null)).toBe(true);
     expect((await store.list(alice, 1)).map((entry) => entry.id)).toEqual([newer]);
+  });
+
+  test("an unfollow, an unfriend or a removal sent before they were retired is never listed", async () => {
+    const store = createNotificationStore(backend);
+    const alice = member(at(0));
+    for (const reason of RETIRED_REASONS) await store.insert(alice.userId, { reason, topic: "bob.test" }, at(1));
+    await store.insert(alice.userId, { reason: "sign_in" }, at(2));
+    expect((await store.list(alice, 10)).map((entry) => entry.reason)).toEqual(["sign_in"]);
   });
 
   test("a cursor pages to older entries, and another member's or a missing entry yields none", async () => {
