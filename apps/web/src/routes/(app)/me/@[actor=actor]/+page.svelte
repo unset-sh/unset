@@ -123,7 +123,9 @@
    */
   const unwritten = $derived([
     ...placed.flatMap(({ item, index }) =>
-      emptyPictures(item) ? [`${nameAt(item, index)} has no pictures, so it isn't saved. Add a picture or delete it.`] : [],
+      emptyPictures(item)
+        ? [`${nameAt(item, index)} has no pictures, so it isn't saved. Add a picture or delete it.`]
+        : [],
     ),
     ...placed.flatMap(({ item, index }) => {
       const problem = problemOf(item);
