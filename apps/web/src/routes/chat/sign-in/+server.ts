@@ -1,17 +1,6 @@
-// GET /chat/sign-in?state=<door value>[&dock][&step-up][&reset|&force-reset]: the unset.sh half of the chat door's sign-in hop.
-// The door on unset.cc set `state` in this browser; for the signed-in member the API signs a 60-second ticket bound to
-// it, and the browser goes back to the door with the ticket in the fragment: `CHAT_ORIGIN/#ticket=…` for a tab,
-// `CHAT_ORIGIN/?dock#ticket=…` for the shell's chat box, whose frame the shell pointed here. Only this redirect's
-// Location carries the ticket: no page, no script of unset.sh's and no log line holds it, and a
-// fragment never reaches a server or a Referer. Every refusal goes to /chat/confirm, which says what to do next
-// (the passkey step included) and can be shown inside the box's frame. `step-up`: the member chose their recovery key
-// over their unset.cc chat passkey, so the API asks for the unset.sh passkey step-up as it does without one. `reset`
-// (with `step-up`): the chat page's "Start setup again", which needs a second ticket for the same value, `reset=…` in
-// the fragment beside the first, to reset the member's chat signing identity (apps/chat-door resetAuth). The API signs
-// it only with a confirmation made for this value on /chat/confirm (a passkey, or any code method the member has).
-// `force-reset` (with `step-up`, never with `reset`): "Lost your passkey and recovery key?", whose second ticket,
-// `force-reset=…` in the fragment, is the API's erase-key ticket that gives the member a new chat key whatever vault
-// they have; the old one is kept for an old recovery key. Gated the same way, by a confirmation made for this value.
+// GET /chat/sign-in: the unset.sh half of the chat door's sign-in hop. The API signs a short-lived ticket for the
+// signed-in member, and only this redirect's Location carries it (in the fragment). The flags and the ticket flow
+// are in docs/site/running.md.
 import { error, redirect } from "@sveltejs/kit";
 import { AppError, type ErrorCode, withErrorParam } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";

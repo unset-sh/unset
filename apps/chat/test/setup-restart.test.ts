@@ -1,8 +1,6 @@
 // A setup that loses its browser's data half-way, then "Start setup again", headless against Synapse from the root
-// compose.yaml's `chat` profile (deploy/services/synapse/README.md, "Run it"), on the page's own matrix/ adapter and
-// matrix-js-sdk's real Rust crypto, its store in memory as in two-members.test.ts. The door is a stand-in that always
-// lets setup go ahead; the reset's envelope is the door's around a `reset` ticket, as resetAuth makes it. Needs
-// SYNAPSE_URL; it fails, not skips, without it. Not part of `bun run check`.
+// compose.yaml's `chat` profile. The door is a stand-in that lets setup go ahead; the reset's envelope is the door's
+// around a `reset` ticket. Needs SYNAPSE_URL; fails, not skips, without it. Not part of `bun run check`.
 import { afterAll, expect, test } from "bun:test";
 import {
   doorArchive,

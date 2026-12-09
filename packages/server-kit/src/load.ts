@@ -55,7 +55,7 @@ type Read = { raw: string | undefined } | { problem: Reason };
 /** An own property of the environment only, so a key can never read an inherited `Object.prototype` member. */
 const lookup = (env: Env, key: string): string | undefined => (Object.hasOwn(env, key) ? env[key] : undefined);
 
-/** Where a key's raw value comes from, and the checks on its source (step 1a–1c of the algorithm). */
+/** Where a key's raw value comes from, and the checks on its source. */
 function readRaw(key: string, kind: Kind, env: Env): Read {
   if (kind === "secretFile") {
     // A secret file's value never travels in plain env (visible in `docker inspect`), in any environment.
@@ -65,7 +65,7 @@ function readRaw(key: string, kind: Kind, env: Env): Read {
     const read = readSecretFile(path);
     return "problem" in read ? read : { raw: read.text };
   }
-  // Fail closed: only an exact test environment may carry a `secret` in plain env. Never dev, because staging runs dev.
+  // Fail closed: only an exact test environment may carry a `secret` in plain env. Never dev, which local and shared setups run.
   const relaxed = lookup(env, "UNSET_ENV") === "test";
   if (kind === "secret" && !relaxed && lookup(env, key) !== undefined) return { problem: "forbidden_in_env" };
   return { raw: lookup(env, key) };

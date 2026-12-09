@@ -1,6 +1,5 @@
-// Identity (13): who an account is. It resolves DIDs and handles and verifies the handle; the
-// network arrives through the IdentityNetwork contract, which src/adapters/atproto implements on the egress
-// guard.
+// Identity: who an account is. It resolves DIDs and handles and verifies the handle, with the network supplied through
+// the IdentityNetwork contract (implemented in src/adapters/atproto on the egress guard).
 export type { FetchRequest, FetchTarget, HttpOutcome, IdentityNetwork, TxtOutcome } from "./contract.ts";
 export type { ResolvedDid } from "./did-doc.ts";
 export {

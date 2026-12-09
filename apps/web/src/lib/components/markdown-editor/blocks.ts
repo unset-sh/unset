@@ -1,33 +1,19 @@
-// The blocks of a text card's words (a paragraph, a heading, a list item, a quote, a code block, a divider) and what
-// the pointer, the keyboard and the right-click menu do to one. A press on a block's box, beside or around its words,
-// selects the whole block, and ProseMirror drags a selected block; a press on the words puts the caret there. Alt+Up and
-// Alt+Down move the block one place. The menu adds an empty line above or below it.
-//
-// Dragging is ProseMirror's own (prosemirror-view 1.44.0 src/input.ts): a press inside a NodeSelection makes `MouseDown`
-// set `mightDrag` and mark the block's element draggable; `dragstart` hands it to `view.dragging` as a move, and `drop`
-// deletes it and inserts it where it lands, behind Crepe's drop indicator (crepe 7.23.0 feature/cursor). What this file
-// adds is the choice of block, which ProseMirror leaves to a modifier key (Ctrl/Cmd+click, `selectClickedNode`), and a
-// move by keyboard, which neither prosemirror-commands 1.7.2 nor Milkdown 7.23.0 has.
+// The blocks of a text card's words (paragraph, heading, list item, quote, code block, divider) and what the pointer,
+// keyboard and right-click menu do to one. A press on a block's box selects the whole block and ProseMirror drags it;
+// a press on the words puts the caret there. Alt+Up and Alt+Down move the block; the menu adds an empty line above or below.
 import { keymap } from "@milkdown/kit/prose/keymap";
 import { Fragment, type Node } from "@milkdown/kit/prose/model";
 import { type Command, NodeSelection, Plugin, TextSelection, type EditorState } from "@milkdown/kit/prose/state";
 import { StepMap } from "@milkdown/kit/prose/transform";
 import type { EditorView } from "@milkdown/kit/prose/view";
 
-/** Milkdown's list item (preset-commonmark 7.23.0 src/node/list-item.ts), which preset-gfm's task item extends. */
+/** Milkdown's list item, which preset-gfm's task item extends. */
 const LIST_ITEM = "list_item";
 
-/**
- * How far outside a line of words, in CSS pixels, a press still counts as on the words: half the gap a line height of
- * 1.5 leaves between two lines of 16px text, so a press between two lines of a paragraph is on its words.
- */
+/** How far outside a line of words, in CSS pixels, a press still counts as on the words: half the gap a 1.5 line height leaves between 16px lines. */
 const ON_WORDS = 4;
 
-/**
- * The position before the block that holds `pos`: the list item it is in, so a list's items move one by one, else the
- * block at the top of the words (a quote and its contents are one block). A position between top-level blocks is the
- * block after it; null at the very end.
- */
+/** The position before the block that holds `pos`: its list item, else the top-level block (a quote and its contents are one). Null at the very end. */
 export function blockAt(doc: Node, pos: number): number | null {
   const $pos = doc.resolve(pos);
   for (let depth = $pos.depth; depth > 0; depth -= 1) {
@@ -43,10 +29,7 @@ function selectedBlock({ doc, selection }: EditorState): number | null {
   return blockAt(doc, inside);
 }
 
-/**
- * Moves the selected block, or the one under the caret, one place up (-1) or down (1) among its neighbours: a list item
- * within its list, any other block within the words. The caret or selection moves with it. False at either end.
- */
+/** Moves the selected block, or the one under the caret, one place up (-1) or down (1): a list item within its list, any other block within the words. False at either end. */
 export const moveBlock =
   (direction: -1 | 1): Command =>
   (state, dispatch) => {
@@ -76,11 +59,7 @@ export const moveBlock =
     return true;
   };
 
-/**
- * Adds an empty line above or below the selected block, or the one under the caret, and puts the caret in it: a
- * paragraph, or in a list a new item of the same list (a task item starts unticked). Crepe's "+" beside a block added a
- * paragraph below it the same way (crepe 7.23.0 src/feature/block-edit/handle/index.ts, `onAdd`).
- */
+/** Adds an empty line above or below the selected block, or the one under the caret, and puts the caret in it: a paragraph, or a new item of the same list. */
 export const addLine =
   (side: "above" | "below"): Command =>
   (state, dispatch) => {
@@ -119,11 +98,7 @@ function onWords(dom: globalThis.Node | null, x: number, y: number): boolean {
   return false;
 }
 
-/**
- * The block whose box the pointer pressed, outside its words, or null for a press ProseMirror keeps: on the words, on
- * an empty line (where a press writes), on something inline (a picture), between blocks, or in a table, whose cells are
- * edited in place.
- */
+/** The block whose box the pointer pressed outside its words, or null for a press ProseMirror keeps: on the words, an empty line, something inline, between blocks or in a table. */
 export function pressedBlock(view: EditorView, event: MouseEvent): number | null {
   const hit = view.posAtCoords({ left: event.clientX, top: event.clientY });
   if (hit === null || hit.inside < 0) return null;
@@ -143,11 +118,7 @@ export function pressedBlock(view: EditorView, event: MouseEvent): number | null
 const plainPress = (event: MouseEvent) =>
   event.button === 0 && event.detail <= 1 && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey;
 
-/**
- * The block plugins for the editor. A plain press on a block's box selects the block before ProseMirror's own
- * `mousedown` runs, so that one press can go on to drag it, and the click that ends the press keeps that selection
- * rather than placing the caret (`handleClick`, which ProseMirror asks before it moves the caret on mouseup).
- */
+/** The block plugins. A plain press on a block's box selects it before ProseMirror's `mousedown`, so the same press can drag it, and the click keeps the selection. */
 export const blockPlugins = (): Plugin[] => [
   new Plugin({
     props: {

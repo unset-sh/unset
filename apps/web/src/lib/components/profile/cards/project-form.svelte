@@ -1,10 +1,7 @@
 <!--
-  The form a project opens in the editor (item-popover.svelte): its title, tag, description, address and picture
-  (picture-field.svelte, which adds a new one as a draft). The fields start as the project holds them, and Done hands
-  back the project they make (content.ts projectOf), or says what is wrong next to each field and puts focus on the
-  first; Cancel and Escape leave the
-  project as it was. A field the last save refused shows why under it while it holds the value that was refused,
-  unless the member's own check says something else.
+  The form a project opens in the editor (item-popover.svelte): title, tag, description, address and picture
+  (picture-field.svelte). Done hands back the project (content.ts projectOf) or shows what is wrong next to each field;
+  Cancel and Escape leave it as it was.
 -->
 <script lang="ts">
   import IconButton from "#lib/components/icon-button.svelte";

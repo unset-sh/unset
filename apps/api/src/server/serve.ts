@@ -20,7 +20,7 @@ const isMethod = (value: string): value is Method => (METHODS as Set<string>).ha
  * Ordinary JSON bodies fit in 32 KiB. Larger schema-limited bodies have route-specific caps below. The OAuth callback query
  * (4096 bytes) plus a nonce. A passkey answer is the other large one: web allows 8 KiB for that form, and the
  * WebAuthn JSON field is capped at 16 KiB, so 32 KiB covers the field, the ceremony and the name together.
- * That replaces Bun's 128 MiB default (`maxRequestBodySize`, Bun 1.4). A declared Content-Length above this is a
+ * That replaces Bun's 128 MiB default (`maxRequestBodySize`). A declared Content-Length above this is a
  * problem document. Bun answers a larger socket body with an empty 413 before the application runs.
  */
 export const MAX_REQUEST_BODY_BYTES = 32 * 1024;
@@ -139,8 +139,8 @@ export type InternalTls = { readonly cert: string; readonly key: string; readonl
 
 /**
  * Bun.serve's TLS for `tls`: a client must show a certificate from `clientCa`, or the handshake fails before any
- * request reaches a route. Bun 1.4.5 bun-types `TLSOptions`: `requestCert` asks for the certificate, and a server's
- * `rejectUnauthorized` (true by default) refuses one that does not verify against `ca`, which replaces the public CAs.
+ * request reaches a route. `ca` replaces the public CAs, and `rejectUnauthorized` refuses a certificate that does not
+ * verify against it.
  */
 export const serverTls = (tls: InternalTls) =>
   ({ cert: tls.cert, key: tls.key, ca: tls.clientCa, requestCert: true, rejectUnauthorized: true }) as const;
@@ -148,9 +148,8 @@ export const serverTls = (tls: InternalTls) =>
 /**
  * The listen options for the internal API. Plain HTTP is dev and test only (config.ts), so it stays on loopback and
  * is not reachable on the machine's other addresses. Mutual TLS names `0.0.0.0` on purpose: inside the image the
- * published port is that interface, and the client certificate is what admits a caller. The hostname is always set
- * here, so Bun's default is not what the process binds. `maxRequestBodySize` is always set, so Bun's 128 MiB
- * default is not what a request may send.
+ * published port is that interface, and the client certificate is what admits a caller. Hostname and
+ * `maxRequestBodySize` are always set, so Bun's defaults (and its 128 MiB body limit) never apply.
  */
 export function apiListen(port: number, tls?: InternalTls) {
   if (tls === undefined) return { hostname: "127.0.0.1", port, maxRequestBodySize: SOCKET_BODY_BYTES } as const;

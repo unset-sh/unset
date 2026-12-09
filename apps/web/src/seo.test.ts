@@ -1,7 +1,5 @@
-// Search behavior on the production entry point, following gate.test.ts: Bun serves adapter-node's build, with no
-// browser script required to read page content or metadata. `bun run check` builds first. A stand-in backend answers
-// the two reads search needs, the public profile and the listing of members who opted in (apps/api
-// modules/discoverability), and refuses everything else.
+// Search behaviour on the built server, as gate.test.ts. A stand-in backend answers the public profile and the
+// listing of members who opted in, and refuses everything else.
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { createServer as createHttpServer, request as httpRequest, type Server } from "node:http";
@@ -359,7 +357,7 @@ describe.each(["off", "on"] as const)("search listing %s", (listing) => {
     const cases: [string, Options, number][] = [
       ["/sharing/unset.png", { host: "evil.example" }, 421],
       ["/sharing/missing.png", {}, 404],
-      // sirv 3.0.2 build.mjs `send` returns 416 for a range starting past the actual file size.
+      // sirv answers 416 for a range starting past the file size.
       ["/sharing/unset.png", { headers: { range: `bytes=${image.body.length + 1}-` } }, 416],
     ];
     for (const [path, options, status] of cases) {
@@ -385,8 +383,8 @@ describe.each(["off", "on"] as const)("search listing %s", (listing) => {
       const unchanged = await get(path, { headers: { "if-none-match": etag } });
       expect(unchanged.status, path).toBe(304);
       expect(unchanged.body.length, path).toBe(0);
-      // Kit 3.2.0 respond.js and sirv 3.0.2 build.mjs filter headers on 304. Send the current search policy so
-      // RFC 9111 section 4.3.4 updates the stored decision, including when the launch setting has changed.
+      // Kit and sirv filter headers on 304; the current search policy is sent so a cache updates its stored decision
+      // (RFC 9111 section 4.3.4), including when the launch setting changed.
       expect(unchanged.headers["x-robots-tag"], path).toBe(original.headers["x-robots-tag"]);
     }
   });

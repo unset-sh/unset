@@ -1,11 +1,8 @@
-// The page's start (old ADRs 0099 and 0115). Nothing is ever stored, so a page without a ticket has no session and
-// starts the hop: a tab through the door's GET /sign-in, the box by asking the shell to send its frame to unset.sh.
-// Back with a ticket, the page redeems it, opens a Message link's conversation, and opens the chat on the session it
-// holds in memory. Renewal is the hop again, a minute before the token ends or when the server stops taking it (not
-// within a minute of signing in, which would only loop). Before any of it, the page takes the one-tab lock. A ticket
-// whose gate is `door` asks for the account's unset.cc chat passkey first: the door verifies its assertion (the gate)
-// and hands back the recovery key it wraps, which only the PRF output from that same prompt opens (the decryption), so
-// a new browser unlocks with one prompt. "Use my recovery key instead" hops again for an unset.sh step-up ticket.
+// The page's start. Nothing is stored, so a page without a ticket has no session and starts the hop: a tab through the
+// door's GET /sign-in, the box by asking the shell to send its frame to unset.sh. Back with a ticket, the page redeems
+// it, opens a Message link's conversation and the chat on the session held in memory. Renewal is the hop again, a minute
+// before the token ends or when the server stops taking it. The one-tab lock comes first. A ticket whose gate is `door`
+// asks for the chat passkey first; "Use my recovery key instead" hops again for an unset.sh step-up ticket.
 import type { ChatSession, ChatState } from "./core/chat.ts";
 import { type BoxMessage, type DockLayout, shellMessage, type Theme, webOriginOf } from "./core/dock.ts";
 import {
@@ -122,8 +119,8 @@ async function run(
 
   const gate = ticketGate(ticket);
   let answer: PasskeyAnswer | null = null;
-  // A browser that unlocked before tries without the passkey first: the door lets its own device back in, and only a
-  // new browser is asked (Alex). A stale mark costs one refused try, which leaves the ticket unspent.
+  // A browser that unlocked before tries without the passkey first; a stale mark costs one refused try, which leaves the
+  // ticket unspent.
   let redeemed = gate?.gate === "door" && unlockedHere() ? await redeem(door, ticket, start.dock) : null;
   if (gate?.gate === "door" && (redeemed === null || isPasskeyRefusal(redeemed))) {
     const usePasskey = await new Promise<boolean>((choose) =>
@@ -322,7 +319,7 @@ export function bootDock(
       onChat: (opened, signedIn) => {
         chat = opened;
         session = signedIn;
-        // Once: a later chat (after a lock or a sign-in again) must not open this conversation again on its own.
+        // Once: a later chat must not open this conversation again on its own.
         const did = asked;
         asked = null;
         if (did !== null) void open(did);

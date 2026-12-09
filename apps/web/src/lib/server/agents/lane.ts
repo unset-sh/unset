@@ -1,7 +1,6 @@
-// Agents' protocol calls (docs/agents.md). Each carries a bearer token, a PKCE code or nothing, never a cookie, and a
-// token request is a form post with no Origin, which SvelteKit's Origin check refuses before any hook (kit 3.2.0
-// src/runtime/server/respond.js). So server.ts hands exactly AGENT_PATHS here, outside SvelteKit: the path's methods,
-// the body cap and the address limit apply, then backend answers. Pages keep SvelteKit's check.
+// Agents' protocol calls (docs/agents.md). They carry a bearer token, a PKCE code or nothing, never a cookie, and a token
+// request is a form post with no Origin that SvelteKit's Origin check would refuse. So server.ts hands exactly AGENT_PATHS
+// here, outside SvelteKit, under the path's methods, body cap and address limit; pages keep the check.
 import type { AgentForwarder } from "../backend/agents.ts";
 import type { ClientIp } from "../http/index.ts";
 import type { Limiter } from "../http/limits/shared-limit.ts";

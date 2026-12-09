@@ -1,8 +1,5 @@
-// The member's "Search and AI" choices, and the listing web builds robots.txt and the sitemap from. The choices are the
-// caller's own settings, so both routes ask the authorizer for `update` on the caller's profile: reading them is no
-// wider than changing them. The listing names only pages that are public and whose members opted in, which robots.txt
-// and the sitemap then publish anyway, so it is public to call. Whether a page is public is read from the member's
-// own repo, the source of truth for who may read it; the authorizer is not asked.
+// The member's "Search and AI" choices, and the listing web builds robots.txt and the sitemap from. Public-page status
+// comes from the member's own repo, so the authorizer is not asked about the listing.
 import { Elysia } from "elysia";
 import { authz } from "../../server/authz.ts";
 import type { Authorizer } from "../../domains/authz/index.ts";

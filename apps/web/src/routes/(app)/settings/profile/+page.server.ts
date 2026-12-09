@@ -1,5 +1,4 @@
-// GET and POST /settings/profile: the member's DID, handle, display name and description, and a form to change them. Backend reads and
-// writes the member's own record on their PDS; a session that has ended sends the member to sign in again.
+// GET and POST /settings/profile: the member's DID, handle, display name and description. Backend reads and writes their PDS record.
 import { fail } from "@sveltejs/kit";
 import { PROFILE_LIMITS, profileFieldProblem, withinProfileLimit } from "#lib/profile-limits.ts";
 import { AppError, ERROR_CODES, messageOf } from "#lib/errors/index.ts";
@@ -16,8 +15,7 @@ export const load: PageServerLoad = async ({ request, locals, cookies }) => {
     if (!read.ok) return { profile: null, error: shown(read, cookies) };
     return { profile: read.profile, error: null };
   } catch (cause) {
-    // A failed post-action read must not replace the action's draft with Kit's error page. A standalone GET and
-    // unexpected failures keep their existing error handling; only expected backend unavailability is recoverable.
+    // A failed read after an action must not replace the draft with Kit's error page; only backend unavailability is recoverable.
     if (request.method !== "POST" || !(cause instanceof AppError) || cause.code !== "service.unavailable") throw cause;
     return { profile: null, error: messageOf(cause.code) };
   }
@@ -31,8 +29,7 @@ export const actions: Actions = {
     const data = await request.formData();
     const fields = ["displayName", "description"] as const;
     const values: { -readonly [F in ProfileField]?: string } = {};
-    // The route's body limit bounds these drafts, including values too long for backend. Read both before refusing
-    // either, so the member can correct one without losing the other. Ambiguous or non-text fields are not echoed.
+    // Both fields are read before refusing either, so the member can correct one without losing the other.
     for (const field of fields) {
       const value = single(data, field);
       if (value !== null) values[field] = value.replace(/\r\n?/g, "\n");
@@ -40,8 +37,7 @@ export const actions: Actions = {
     const edit: { -readonly [F in ProfileField]?: string } = {};
     // Every field refused is named, with its limit, so the member can correct them all in one go.
     const refused: { -readonly [F in ProfileField]?: string } = {};
-    // Only what the member changed is sent: a field left out, or still the `<name>Was` it was rendered with, is left as
-    // the record holds it, so a tab open while another saved cannot put back a value it did not touch.
+    // Only changed fields are sent (not `<name>Was`), so a stale tab cannot put back a value it did not touch.
     for (const field of fields) {
       if (!data.has(field)) continue;
       const value = values[field];
@@ -73,7 +69,7 @@ export const actions: Actions = {
       }
       return { saved: true };
     } catch (cause) {
-      // Transport and malformed-response failures are expected availability errors, not a reason to lose a draft.
+      // Availability errors keep the draft.
       if (!(cause instanceof AppError) || cause.code !== "service.unavailable") throw cause;
       return fail(cause.status, { error: messageOf(cause.code), field: null, values });
     }

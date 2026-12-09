@@ -1,12 +1,8 @@
-// A chat session that reaches Synapse's session_lifetime comes back on the same device: the page's own matrix/ adapter
-// (openChat) on matrix-js-sdk's real Rust crypto, against the 90-second Synapse of
-// apps/chat-server-policy/test/compose.yaml (SYNAPSE_EXPIRY_URL). Both members set up and talk, both sessions end,
-// both sign in again with their device ids, as the door's redeem does for a browser it knows, and each reads the
-// messages from before and after. Not part of `bun run check`.
-//
-// Bun has no IndexedDB, so the crypto store is the client's memory: the test keeps the client's crypto alive when the
-// page stops the client (stopClient frees it otherwise) and hands the second openChat the same client with its new
-// token, where the page reopens the same store from IndexedDB with the same lock key.
+// A chat session that reaches Synapse's session_lifetime comes back on the same device, against the 90-second Synapse
+// of apps/chat-server-policy/test/compose.yaml (SYNAPSE_EXPIRY_URL). Both members set up and talk, both sessions end,
+// both sign in again with their device ids, and each reads the messages from before and after. Not part of
+// `bun run check`. Bun has no IndexedDB, so the test keeps the client's crypto alive when the page stops the client and
+// hands the second openChat the same client with its new token.
 import { afterAll, expect, test } from "bun:test";
 import { newDeviceId, newLocalpart, signIn as ticketSignIn } from "../../chat-server-policy/test/ticket.ts";
 import type { ChatSession, ChatState } from "../src/core/chat.ts";

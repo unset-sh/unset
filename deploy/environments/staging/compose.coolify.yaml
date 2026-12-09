@@ -286,6 +286,15 @@ secrets:
   valkey_password:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/valkey-password
     name: unset-staging_valkey_password
+  valkey_queue_api_password:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/valkey-queue-api-password
+    name: unset-staging_valkey_queue_api_password
+  valkey_queue_config:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/valkey-queue.conf
+    name: unset-staging_valkey_queue_config
+  valkey_queue_worker_password:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/valkey-queue-worker-password
+    name: unset-staging_valkey_queue_worker_password
   web_tls_cert:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/web.crt
     name: unset-staging_web_tls_cert
@@ -356,7 +365,8 @@ services:
       UNSET_ENV: prod
       UNSET_SERVICE: backend
       VALKEY_PASSWORD_FILE: /run/secrets/valkey_password
-      VALKEY_QUEUE_URL: redis://valkey-queue:6379
+      VALKEY_QUEUE_PASSWORD_FILE: /run/secrets/valkey_queue_api_password
+      VALKEY_QUEUE_URL: redis://api@valkey-queue:6379
       VALKEY_URL: redis://valkey:6379
       WEB_ORIGIN: https://staging.unset.sh
     image: ghcr.io/unset-sh/staging/api@sha256:${API_IMAGE_DIGEST:?Set the reviewed
@@ -416,6 +426,8 @@ services:
         target: /run/secrets/image_worker_ca
       - source: valkey_password
         target: /run/secrets/valkey_password
+      - source: valkey_queue_api_password
+        target: /run/secrets/valkey_queue_api_password
       - source: plugin_packages_reader_access_key
         target: /run/secrets/plugin_packages_reader_access_key
       - source: plugin_packages_reader_secret_key
@@ -571,7 +583,8 @@ services:
       UNSET_ENV: prod
       UNSET_SERVICE: backend
       VALKEY_PASSWORD_FILE: /run/secrets/valkey_password
-      VALKEY_QUEUE_URL: redis://valkey-queue:6379
+      VALKEY_QUEUE_PASSWORD_FILE: /run/secrets/valkey_queue_api_password
+      VALKEY_QUEUE_URL: redis://api@valkey-queue:6379
       VALKEY_URL: redis://valkey:6379
       WEB_ORIGIN: https://staging.unset.sh
     healthcheck:
@@ -625,6 +638,8 @@ services:
         target: /run/secrets/image_worker_ca
       - source: valkey_password
         target: /run/secrets/valkey_password
+      - source: valkey_queue_api_password
+        target: /run/secrets/valkey_queue_api_password
       - source: plugin_packages_reader_access_key
         target: /run/secrets/plugin_packages_reader_access_key
       - source: plugin_packages_reader_secret_key
@@ -868,6 +883,7 @@ services:
     environment:
       OPENFGA_AUTHN_METHOD: preshared
       OPENFGA_DATASTORE_ENGINE: postgres
+      OPENFGA_DATASTORE_MAX_OPEN_CONNS: "30"
       OPENFGA_PLAYGROUND_ENABLED: "false"
     healthcheck:
       interval: 10s
@@ -1590,8 +1606,8 @@ services:
       UNSET_COMMIT: ${UNSET_COMMIT:?Set UNSET_COMMIT}
       UNSET_ENV: prod
       UNSET_SERVICE: plugin-worker
-      VALKEY_PASSWORD_FILE: /run/secrets/valkey_password
-      VALKEY_URL: redis://valkey-queue:6379
+      VALKEY_PASSWORD_FILE: /run/secrets/valkey_queue_worker_password
+      VALKEY_URL: redis://plugin-worker@valkey-queue:6379
     healthcheck:
       disable: true
     image: ghcr.io/unset-sh/staging/api@sha256:${API_IMAGE_DIGEST:?Set the reviewed
@@ -1617,8 +1633,8 @@ services:
         target: /run/secrets/openfga_key
       - source: openfga_tls_ca
         target: /run/secrets/openfga_tls_ca
-      - source: valkey_password
-        target: /run/secrets/valkey_password
+      - source: valkey_queue_worker_password
+        target: /run/secrets/valkey_queue_worker_password
       - source: plugin_packages_reader_access_key
         target: /run/secrets/plugin_packages_reader_access_key
       - source: plugin_packages_reader_secret_key
@@ -2180,7 +2196,7 @@ services:
       - ALL
     command:
       - valkey-server
-      - /run/secrets/valkey_config
+      - /run/secrets/valkey_queue_config
       - --save
       - ""
       - --appendonly
@@ -2212,8 +2228,8 @@ services:
     read_only: true
     restart: unless-stopped
     secrets:
-      - source: valkey_config
-        target: /run/secrets/valkey_config
+      - source: valkey_queue_config
+        target: /run/secrets/valkey_queue_config
     security_opt:
       - no-new-privileges:true
     tmpfs:

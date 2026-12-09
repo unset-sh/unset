@@ -1,8 +1,5 @@
-// A member's new picture: `POST /me/images` turns it into a draft the next save can publish to their PDS
-// (domains/image/upload.ts). Adding a picture to one's own page is changing one's profile, so the route asks the
-// authorizer about the profile, as the page routes do. `GET /users/:actor/images/...`
-// answers anyone the file of a library image, read from its owner's PDS, for web to show on a page. Both reads fetch
-// only for an account unset.sh knows (MembersPort.known), so no one can make the API fetch from any DID's PDS.
+// A member's new picture: `POST /me/images` makes a draft the next save can publish to their PDS, and
+// `GET /users/:actor/images/...` serves a library image from its owner's PDS, only for accounts unset.sh knows.
 import { Elysia, t } from "elysia";
 import { authz } from "../../server/authz.ts";
 import type { Authorizer } from "../../domains/authz/index.ts";

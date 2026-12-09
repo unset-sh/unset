@@ -1,5 +1,5 @@
 // sign-in.ts: a sign-in started and completed against a stand-in authorization server, through the real library client
-// (@atproto/oauth-client 0.9.8) over our identity resolvers. Only the network and the server are doubles, so
+// over our identity resolvers. Only the network and the server are doubles, so
 // each outcome is pinned to the error the library really throws, not to a shape written here. The successful runs
 // start from the issuer (the PDS chooser), so no DID document here claims a handle: reading that claim belongs to
 // the identity files; identity-resolvers.test.ts covers the claimed-handle path.
@@ -205,7 +205,7 @@ describe("authorize", () => {
     const url = (result as { url: URL }).url;
     expect(`${url.origin}${url.pathname}`).toBe(`${PDS}/oauth/authorize`);
     expect(url.searchParams.get("request_uri")).toBe(REQUEST_URI);
-    // The loopback client's id carries its scope and redirect (https://atproto.com/specs/oauth).
+    // The loopback client's id carries its scope and redirect.
     const clientId = new URL(url.searchParams.get("client_id") ?? "");
     expect(clientId.origin).toBe("http://localhost");
     expect(clientId.searchParams.get("scope")).toBe(SCOPE);
@@ -225,8 +225,8 @@ describe("authorize", () => {
   });
 
   test("authorize_without_par_is_refused", async () => {
-    // atproto.com/specs/oauth: every client must use PAR. Without it the library would put the whole request in the
-    // browser's URL (oauth-client.js:122-133), so a server that offers no PAR endpoint is refused.
+    // Every client must use PAR. Without it the library would put the whole request in the browser's URL, so a server
+    // that offers no PAR endpoint is refused.
     const { pushed_authorization_request_endpoint: _, ...withoutPar } = metadata(PDS);
     const server = (url: URL) =>
       url.pathname === "/.well-known/oauth-authorization-server"
@@ -241,8 +241,8 @@ describe("authorize", () => {
   });
 
   test("authorize_without_par_is_refused_even_if_the_endpoint_names_a_request_uri", async () => {
-    // Without PAR the library copies the authorization endpoint and adds the request to its query
-    // (oauth-client.js:108-133), so a `request_uri` already in the endpoint must not pass as pushed.
+    // Without PAR the library copies the authorization endpoint and adds the request to its query, so a `request_uri`
+    // already in the endpoint must not pass as pushed.
     const { pushed_authorization_request_endpoint: _, ...withoutPar } = metadata(PDS);
     const server = (url: URL) =>
       url.pathname === "/.well-known/oauth-authorization-server"
@@ -326,7 +326,7 @@ describe("completeAuthorization", () => {
   });
 
   test("callback_pkce_verifier_matches_the_challenge", async () => {
-    // RFC 7636 §4.2, checked in @atproto/oauth-client 0.9.8 dist/oauth-server-agent.js exchangeCode.
+    // RFC 7636 §4.2, checked by the library when it exchanges the code.
     const { started, complete, pars, tokenBodies } = await setup();
     expect((await complete(await started())).ok).toBe(true);
     const challenge = pars[0]?.get("code_challenge");
@@ -346,7 +346,7 @@ describe("completeAuthorization", () => {
     expect((await complete(query)).ok).toBe(true);
     const sent = posts.length;
     expect(await complete(query)).toEqual({ ok: false, reason: "expired" });
-    // The state row is deleted before the code is sent (oauth-client.js:169-174), so a replayed callback exchanges nothing.
+    // The state row is deleted before the code is sent, so a replayed callback exchanges nothing.
     expect(posts).toHaveLength(sent);
   });
 
@@ -358,8 +358,8 @@ describe("completeAuthorization", () => {
   });
 
   test("callback_silent_refusal_hands_back_the_app_state", async () => {
-    // A prompt=none request the server cannot answer without a page comes back as one of these errors
-    // (@atproto/oauth-provider 0.23.1, oauth-provider.js:291-305), with the state, so the route can ask again.
+    // A prompt=none request the server cannot answer without a page comes back as one of these errors, with the
+    // state, so the route can ask again.
     for (const error of ["login_required", "consent_required", "interaction_required", "account_selection_required"]) {
       const { started, complete, posts, logged } = await setup();
       const query = await started({ error, iss: PDS });
@@ -370,7 +370,7 @@ describe("completeAuthorization", () => {
   });
 
   test("callback_mixup_iss", async () => {
-    // A callback naming another issuer is refused before any token request (oauth-client.js:184-194).
+    // A callback naming another issuer is refused before any token request.
     const { started, complete, posts, logged } = await setup();
     expect(await complete(await started({ code: "c", iss: "https://elsewhere.dev" }))).toEqual({
       ok: false,
@@ -395,8 +395,8 @@ describe("completeAuthorization", () => {
   });
 
   test("callback_rejects_subject_of_another_issuer", async () => {
-    // A token whose `sub` is an account another server issues for: verifyIssuer (dist/oauth-server-agent.js, 0.9.3)
-    // resolves the sub's DID document through our resolver, finds another issuer and throws, so no session is made.
+    // A token whose `sub` is an account another server issues for: the library resolves the sub's DID document
+    // through our resolver, finds another issuer and throws, so no session is made.
     const other = `did:plc:${"b".repeat(24)}`;
     const { started, complete, sessions, posts, logged } = await setup({
       others: [{ did: other, pds: "https://evil.example" }],
@@ -422,7 +422,7 @@ describe("completeAuthorization", () => {
   });
 
   test("callback_second_login_replaces_the_set", async () => {
-    // A second browser's callback revokes the stored grant and keeps the new one (oauth-client.js:196-209).
+    // A second browser's callback revokes the stored grant and keeps the new one.
     let issued = 0;
     const { started, complete, sessions, posts } = await setup({
       token: () => {

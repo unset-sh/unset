@@ -1,9 +1,7 @@
 <!--
-  The form a picture opens in the editor (item-popover.svelte): its description, which a screen reader reads in its
-  place, and its crop (crop-field.svelte) when the picture can be drawn. The fields start as the picture holds them,
-  and Done hands back the description and crop, or says what is wrong under the field and puts focus on it;
-  Cancel and Escape leave the picture as it was. Why the last save refused this picture shows while the description
-  is the one that save sent: under the field when the save named it, else above the field (a picture listed twice).
+  The form a picture opens in the editor (item-popover.svelte): its description, which a screen reader reads in its place,
+  and its crop (crop-field.svelte) when the picture can be drawn. Done hands back both or shows what is wrong; Cancel and
+  Escape leave the picture as it was.
 -->
 <script lang="ts">
   import IconButton from "#lib/components/icon-button.svelte";

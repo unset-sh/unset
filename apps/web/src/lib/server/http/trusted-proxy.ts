@@ -29,10 +29,7 @@ function bareAddress(entry: string): string {
   return BRACKETED_V6.exec(entry)?.[1] ?? PORTED_V4.exec(entry)?.[1] ?? entry;
 }
 
-/**
- * Resolves the client address of a request: `(headers, peer) → ClientIp | null`, where `peer` is the socket's remote
- * address. `onUntrustedPeer` runs when a header-mode request did not come from the edge (it carries no address).
- */
+/** Resolves a request's client address from `(headers, peer)`, or null; `onUntrustedPeer` runs when a header-mode request did not come from the edge. */
 export function createClientIpResolver(settings: ProxySettings, onUntrustedPeer: () => void) {
   const trusted = new BlockList();
   for (const cidr of settings.TRUSTED_PROXY_CIDRS) {

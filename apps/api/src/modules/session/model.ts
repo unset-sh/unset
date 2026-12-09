@@ -67,6 +67,10 @@ export const NoServiceIdentity = Problem(404, ["not_found"]);
 export const ClientMetadata = closed({
   client_id: t.String({ format: "uri" }),
   application_type: t.Union([t.Literal("web"), t.Literal("native")]),
+  client_name: t.Optional(t.String({ minLength: 1 })),
+  client_uri: t.Optional(t.String({ format: "uri" })),
+  tos_uri: t.Optional(t.String({ format: "uri" })),
+  policy_uri: t.Optional(t.String({ format: "uri" })),
   redirect_uris: t.Array(t.String({ format: "uri" }), { minItems: 1 }),
   scope: t.String({ minLength: 1 }),
   response_types: t.Tuple([t.Literal("code")]),

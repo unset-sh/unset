@@ -1,13 +1,12 @@
-// Eden Treaty 2.0.0-rc.1 (node_modules/@elysia/eden/dist/treaty2): every call answers `{ data, error }`,
+// Eden Treaty: every call answers `{ data, error }`,
 // with `error.status` and `error.value` typed per status. A fetch that fails (backend down, the deadline) does not
 // reject: it answers status 503 with the thrown error as its value, which carries no code, so it is unavailable here.
 import { AppError, type ErrorCode } from "../../errors/index.ts";
 import type { Refusal } from "../accounts/index.ts";
 
 /**
- * The problem codes a route's refusals can carry, read from the server's type, so a new or dropped code fails here.
- * `untrusted_origin` is left out: web sends the session as a bearer header and no cookie, so the server's Origin rule
- * for cookies never applies, and that answer is out of contract, unavailable like any other.
+ * The problem codes a route's refusals can carry, read from the server's type. `untrusted_origin` is left out: web sends
+ * no cookie, so that answer is out of contract and unavailable.
  */
 export type CodesOf<Route> = Route extends { response: infer Responses }
   ? Exclude<Extract<Responses[keyof Responses], { readonly code: string }>["code"], "untrusted_origin">

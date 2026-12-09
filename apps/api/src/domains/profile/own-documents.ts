@@ -1,17 +1,5 @@
-// The signed-in member's cards, and one commit of what they changed. Visibility does not hide them here. Every kind
-// this version knows (card-kinds.ts) can be placed, deleted and given another surface; markdown cards have their text
-// written, and every other kind its content (./save-content.ts). com.atproto.repo.applyWrites is that
-// commit: each write is a whole record or a delete, and a card whose content and surface did not change is omitted. The page record is rewritten only when its entries change: a
-// card added or deleted, or a named card moved or laid out anew (./page-commit.ts has the order rule). A missing card
-// is a conflict, not a create. The route has already required may(update) on the caller's own profile.
-//
-// The save is a compare-and-swap on the repo commit (@atproto/api 0.32.7 applyWrites `swapCommit`; it has no
-// per-record swap): the head is read first, then the page and cards, and the commit is refused if anything was written
-// to the repo in between. The editor's CIDs are compared against those reads, so a card changed since the editor
-// opened it is a conflict, and the page is rewritten from the copy the swap protects (its visibility included). A delete
-// names the CID too, so a card changed since the editor opened it is a conflict and is not deleted; so do a place-only
-// entry, which orders or lays out a card without its content, a restyle, which changes only its surface, and a content
-// write.
+// The member's own cards and the single commit that saves their edits. Visibility does not hide cards here; the
+// compare-and-swap and conflict rules are in docs/domains.md.
 import { cardVisibility, readVisibility, type Visibility } from "./visibility.ts";
 import { CARD_TYPES, type CardKind, type CardRules, fitsBoard } from "@unset-sh/card-grid";
 import {
@@ -34,10 +22,7 @@ import { acceptedCrop, type Crop, newImageRecord, parseImageRecord } from "../im
 import type { ConvertedImage } from "../image/upload.ts";
 import type { StoreFailure } from "./store.ts";
 
-/**
- * A card to save: its text, its layout on the page (null removes it) and its surface. An absent layout or surface
- * keeps the stored one. An empty rkey and CID create the card.
- */
+/** A card to save: its text, layout (null removes it) and surface. An empty rkey and CID create the card. */
 export type DocumentEdit = {
   readonly rkey: string;
   readonly cid: string;
@@ -47,20 +32,14 @@ export type DocumentEdit = {
 };
 /** A card to delete, with the CID the editor opened. */
 export type DocumentDelete = { readonly rkey: string; readonly cid: string; readonly delete: true };
-/**
- * A stored card to place without touching its record: it takes its place in the save's order, and `layout` replaces
- * its layout on the page (null removes it, absent keeps it). Its CID must still be the one the editor opened.
- */
+/** A stored card to place without touching its record; `layout` null removes it, absent keeps it. */
 export type DocumentPlace = {
   readonly rkey: string;
   readonly cid: string;
   readonly place: true;
   readonly layout?: CardLayout | null;
 };
-/**
- * A stored card of any kind given another surface, its content kept as stored. It is placed as a place-only entry is.
- * Its CID must still be the one the editor opened.
- */
+/** A stored card given another surface, content kept as stored. */
 export type DocumentRestyle = {
   readonly rkey: string;
   readonly cid: string;
@@ -68,12 +47,7 @@ export type DocumentRestyle = {
   readonly surface: Surface;
   readonly layout?: CardLayout | null;
 };
-/**
- * A stored card's content (any kind but markdown), in the owner's read shape, written over the stored content; its other
- * fields are kept, and its surface too unless `surface` names another, checked as a restyle's is. It is placed as a
- * place-only entry is. Its CID must still be the one the editor opened. An empty rkey and CID create a card of the
- * content's kind instead (save-content.ts `createContent`), with the surface given or none.
- */
+/** A stored card's content (any kind but markdown) written over the stored one; an empty rkey and CID create a card. */
 export type DocumentContent = {
   readonly rkey: string;
   readonly cid: string;
@@ -81,10 +55,7 @@ export type DocumentContent = {
   readonly surface?: Surface;
   readonly layout?: CardLayout | null;
 };
-/**
- * A new picture in a content write: a draft the member uploaded (POST /me/images), with the alt text and crop of this
- * use. The save publishes it as a library image (sh.unset.embed.image) in the same commit as the card that uses it.
- */
+/** A draft the member uploaded (POST /me/images), published as a library image in the same commit as its card. */
 export type DraftImageUse = { readonly draft: string; readonly alt: string; readonly crop?: Crop };
 /** A card's content as a content write sends it: any image use may be a draft instead of a library image. */
 export type ContentWrite = CardContent extends infer C
@@ -107,10 +78,7 @@ const NO_DRAFTS: DraftPictures = { draft: () => Promise.resolve(undefined) };
 export type DocumentDraft = DocumentEdit | DocumentDelete | DocumentPlace | DocumentRestyle | DocumentContent;
 export type Stopped = "pds_unreachable" | "session_ended" | "scope_missing";
 
-/**
- * A card as the owner's editor shows it (card-kinds.ts `ownerCardBody`: empty cards kept, an unknown kind or a
- * broken card as `unknown` without a body), with the record key, the CID a save swaps on, and its layout on the page.
- */
+/** A card as the owner's editor shows it (card-kinds.ts `ownerCardBody`), with its rkey, swap CID and page layout. */
 export type OwnerCard = (CardBody | UnknownCard) & {
   readonly rkey: string;
   readonly cid: string;
@@ -125,10 +93,8 @@ export type OwnedRead =
 /** One draft of the save, by its place in the request. A new card's rkey is "" until it is saved. */
 export type DraftRef = { readonly rkey: string; readonly index: number };
 /**
- * `layout_invalid`: a layout the save changes is off the board or outside its kind's sizes (@unset-sh/card-grid; the
- * loosest of them for a kind this version does not know), or on a card that breaks the lexicon. `surface_invalid`: a
- * surface the card's kind does not offer (pictures and code have no filled; an unknown kind offers none), or a card
- * that breaks the lexicon.
+ * `layout_invalid`: a layout off the board or outside its kind's sizes. `surface_invalid`: a surface the kind does not
+ * offer. Either also covers a card that breaks the lexicon.
  */
 export type RefusalCode =
   | SaveDocumentCode
@@ -138,7 +104,9 @@ export type RefusalCode =
   | "layout_invalid"
   | "surface_invalid"
   | "image_draft_missing";
-/** A refused draft; a content write names the refused `field` inside its content when there is one (save-content.ts). */
+/**
+ * A refused draft; a content write names the refused `field` inside its content when there is one (save-content.ts).
+ */
 export type Refusal = DraftRef & { readonly code: RefusalCode; readonly field?: string };
 
 export type OwnedSave = {
@@ -154,10 +122,7 @@ export type OwnedSave = {
 };
 
 const sizes = Object.values(CARD_TYPES);
-/**
- * The loosest limits any kind of card takes, from CARD_TYPES: a card whose kind this version does not know may be laid
- * out at any size some kind allows. It offers no surface, so it is never restyled. fitsBoard reads only min and max.
- */
+/** The loosest limits any kind takes, so a card of an unknown kind may be laid out at any size some kind allows. */
 const smallest = {
   w: Math.min(...sizes.map((rules) => rules.min.w)),
   h: Math.min(...sizes.map((rules) => rules.min.h)),
@@ -395,7 +360,6 @@ export async function saveOwnedDocuments(
         refused.push({ ...ref, code: "surface_invalid" });
         continue;
       }
-      // A stored surface this version does not know is drawn filled, so choosing filled leaves it as it is.
       const same = draft.surface === (surfaceOf(card.value) ?? "filled");
       steps.push({
         index,
@@ -427,7 +391,6 @@ export async function saveOwnedDocuments(
         refused.push({ ...ref, code: next.code, ...(next.field === undefined ? {} : { field: next.field }) });
         continue;
       }
-      // As a restyle: a stored surface this version does not know is drawn filled, so choosing filled keeps it.
       const surface =
         draft.surface !== undefined && draft.surface !== (surfaceOf(card.value) ?? "filled")
           ? draft.surface
@@ -462,7 +425,6 @@ export async function saveOwnedDocuments(
       });
       continue;
     }
-    // A stored surface this version does not know is drawn filled, so choosing filled leaves it as it is.
     const surface =
       draft.surface !== undefined && draft.surface !== (surfaceOf(card.value) ?? "filled") ? draft.surface : undefined;
     if (textOf(card.value) === draft.text && surface === undefined) {
@@ -595,9 +557,8 @@ type Published =
   | { readonly ok: false; readonly failure: StoreFailure | "unavailable" };
 
 /**
- * Each draft the content names, once however often it is used: its file sent to the member's PDS and its library image
- * record built, with the record key and the CID its uses name. Nothing is committed here; a file no record uses is
- * left on the PDS.
+ * Each draft the content names, once: its file uploaded to the member's PDS and its library image record built. Nothing
+ * is committed here.
  */
 async function publishDrafts(
   repo: CardRepo,
@@ -651,9 +612,8 @@ async function publishDrafts(
 }
 
 /**
- * One save across the member's two stores: a card in their personal space is saved there, every other one in their
- * repo, each store in its own commit. A new card starts where the page's own level puts it: in the space on a page
- * that is not public. Each answer keeps the draft's place in `drafts`.
+ * One save across the member's two stores: a personal-space card is saved there, every other in their repo, each in its
+ * own commit.
  */
 export async function saveOwnedPages(
   stores: { readonly public: CardRepo; readonly private: CardRepo },
@@ -705,11 +665,7 @@ export async function saveOwnedPages(
   };
 }
 
-/**
- * The owner's public and private cards as one list in the board's reading order, top row first, then left to right:
- * each store keeps its cards in that order, so the two are merged by place, a card with no layout after those with one.
- * The editor compares this order with the board's, and a page read in another order reads as cards moved.
- */
+/** The owner's public and private cards merged into the board's reading order (top row first, then left to right). */
 export function inReadingOrder(open: readonly OwnerCard[], closed: readonly OwnerCard[]): OwnerCard[] {
   const at = (card: OwnerCard) =>
     card.layout === undefined ? Number.POSITIVE_INFINITY : card.layout.y * 1000 + card.layout.x;

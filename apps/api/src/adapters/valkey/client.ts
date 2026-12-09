@@ -1,5 +1,4 @@
-// One Valkey connection through Bun's built-in client (Bun 1.4.5 `RedisClient`, bun-types redis.d.ts; Valkey speaks
-// the same protocol), shared by this folder's stores.
+// One Valkey connection through Bun's built-in Redis client (Valkey speaks the same protocol), shared by this folder's stores.
 import { RedisClient } from "bun";
 
 export type ValkeyOptions = {

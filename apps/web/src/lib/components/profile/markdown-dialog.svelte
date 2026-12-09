@@ -1,8 +1,6 @@
 <!--
-  "Edit as Markdown": a card's words as the Markdown the card already stores (the editor reads and writes Markdown,
-  markdown-editor.svelte), in a plain text box, with a Markdown file to import in their place. Nothing replaces the
-  card's words until Apply, so an imported file is always seen first. Bits UI owns the dialog's focus trap, Escape and
-  ARIA (bits-ui 2.20.6 Dialog); the browser's file input picks the file. The page decides where focus goes after.
+  "Edit as Markdown": a card's words as the Markdown the card stores, in a plain text box, with a Markdown file to import
+  in their place. Nothing replaces the card's words until Apply, so an imported file is always seen first.
 -->
 <script lang="ts">
   import IconButton from "#lib/components/icon-button.svelte";
@@ -21,7 +19,7 @@
     onclose,
   }: {
     open?: boolean;
-    /** Why the card cannot hold these words, or null when it can; Apply waits until it can. */
+    /** Why the card cannot hold these words, or null when it can; Apply waits until it can, and says why once the words change. */
     refusal: (text: string) => string | null;
     /** The most characters (graphemes) a card holds, which the running count is out of. */
     maxCharacters: number;
@@ -38,13 +36,17 @@
   let input = $state<HTMLInputElement>();
   let box = $state<HTMLTextAreaElement | null>(null);
 
+  /** The words the dialog opened on, which say nothing is wrong until they are changed or a file replaces them. */
+  let opened = "";
   const refused = $derived(open ? refusal(text) : null);
+  const changed = $derived(text !== opened || picked !== null);
+  const shownRefusal = $derived(changed ? refused : null);
   const count = $derived(open ? graphemeCount(text) : 0);
   const fileRefusal = $derived(picked !== null && "refusal" in picked ? picked.refusal : null);
   const id = $props.id();
   /** The help line and the count always describe the words; an error does while it shows. */
   const describedBy = $derived(
-    [`${id}-help`, `${id}-count`, fileRefusal === null ? "" : `${id}-file`, refused === null ? "" : `${id}-limit`]
+    [`${id}-help`, `${id}-count`, fileRefusal === null ? "" : `${id}-file`, shownRefusal === null ? "" : `${id}-limit`]
       .filter((each) => each !== "")
       .join(" "),
   );
@@ -52,6 +54,7 @@
   /** Opens the dialog on `words`; `file` first asks the browser for a file and opens on the one picked. */
   export function show(words: string, from: "words" | "file") {
     text = words;
+    opened = words;
     picked = null;
     applied = false;
     if (from === "words") open = true;
@@ -112,7 +115,7 @@
         onclick={() => input?.click()}
       />
     </Dialog.Header>
-    <Field.Field data-invalid={refused !== null || fileRefusal !== null ? true : undefined}>
+    <Field.Field data-invalid={shownRefusal !== null || fileRefusal !== null ? true : undefined}>
       <Field.Description id="{id}-help">
         The same text as the card, written as Markdown. Headings, lists, quotes, code, tables, links, bold, italic and
         strikethrough come through.
@@ -127,10 +130,10 @@
         spellcheck="true"
         aria-labelledby="{id}-title"
         aria-describedby={describedBy}
-        aria-invalid={refused !== null ? true : undefined}
+        aria-invalid={shownRefusal !== null ? true : undefined}
       />
       {#if fileRefusal !== null}<Field.Error id="{id}-file">{fileRefusal}</Field.Error>{/if}
-      {#if refused !== null}<Field.Error id="{id}-limit">{refused}</Field.Error>{/if}
+      {#if shownRefusal !== null}<Field.Error id="{id}-limit">{shownRefusal}</Field.Error>{/if}
       <Field.Description role="status">{picked !== null && "loaded" in picked ? picked.loaded : ""}</Field.Description>
     </Field.Field>
     <Dialog.Footer class="flex-row flex-wrap items-center">

@@ -38,6 +38,8 @@ export function linkErrors(fields: LinkFields): { uri?: string; label?: string }
   const uri = withScheme(fields.uri.trim());
   const errors: { uri?: string; label?: string } = {};
   if (uri === "") errors.uri = "Enter the address the link opens.";
+  else if (/^mailto:/i.test(uri))
+    errors.uri = "A link opens a web page. Add an email address as a Contact card button.";
   else if (!isWebAddress(uri)) errors.uri = "Use an address that starts with https:// or http://.";
   else if (!withinLimit(uri, LINKS_LIMITS.uri)) errors.uri = "That address is too long.";
   if (!withinLimit(fields.label.trim(), LINKS_LIMITS.label)) {
@@ -46,10 +48,7 @@ export function linkErrors(fields: LinkFields): { uri?: string; label?: string }
   return errors;
 }
 
-/**
- * The link the form makes, keeping what it does not show of the link it edits (its description). An empty label is
- * none, and the link says its address's host.
- */
+/** The link the form makes, keeping what the form does not show (its description). An empty label is none. */
 export function linkOf(fields: LinkFields, was?: LinkItem): LinkItem {
   const label = fields.label.trim();
   return {
@@ -60,10 +59,7 @@ export function linkOf(fields: LinkFields, was?: LinkItem): LinkItem {
   };
 }
 
-/**
- * What a contact button's form holds while the member edits it: its type, the address of each type (so switching
- * type keeps what was typed), its label and, for a link, its preset or none.
- */
+/** What a contact button's form holds while edited: its type, the address of each type (so switching keeps what was typed), its label and, for a link, its preset. */
 export type ButtonFields = {
   type: ContactButton["type"];
   uri: string;
@@ -152,10 +148,7 @@ export function projectErrors(fields: ProjectFields): Partial<Record<keyof Proje
   return errors;
 }
 
-/**
- * The project the form makes, with `image` as its picture (none when undefined), in the read's key order: title, tag,
- * description, uri, image. An empty tag, description or address is none.
- */
+/** The project the form makes, with `image` as its picture, in the read's key order. An empty tag, description or address is none. */
 export function projectOf(fields: ProjectFields, image: ImageWrite | undefined): ProjectWrite {
   const tag = fields.tag.trim();
   const description = fields.description.trim();
@@ -169,10 +162,7 @@ export function projectOf(fields: ProjectFields, image: ImageWrite | undefined):
   };
 }
 
-/**
- * What a code card's form holds while the member edits it. An empty `language` is automatic: none is saved, and
- * readers guess it from the file name.
- */
+/** What a code card's form holds while edited. An empty `language` is automatic: none is saved. */
 export type CodeFields = { fileName: string; language: string; text: string };
 
 /** Code with its line ends as a text box gives them back: `\n` only (HTML's textarea value normalises them). */
@@ -199,9 +189,8 @@ export function codeErrors(fields: CodeFields): Partial<Record<keyof CodeFields,
 }
 
 /**
- * The code card the form makes, in the read's key order. The code is kept as typed, its spaces included; code the
- * member left as it was (`was`) keeps its stored line ends, which the text box gave back as `\n`, so opening the form
- * and pressing Done changes nothing.
+ * The code card the form makes, in the read's key order. The code is kept as typed; code left as it was (`was`) keeps
+ * its stored line ends, so opening the form and pressing Done changes nothing.
  */
 export function codeOf(fields: CodeFields, was: CodeContent): CodeContent {
   const fileName = fields.fileName.trim();
@@ -213,10 +202,7 @@ export function codeOf(fields: CodeFields, was: CodeContent): CodeContent {
   };
 }
 
-/**
- * What an article's form holds while the member edits it. `published` is the day it came out (YYYY-MM-DD, as a date
- * field gives it), or "" for none.
- */
+/** What an article's form holds while edited. `published` is YYYY-MM-DD as a date field gives it, or "" for none. */
 export type ArticleFields = { uri: string; title: string; description: string; published: string };
 
 /** The day, in UTC, that a stored `publishedAt` names, or "" when it names none. */
@@ -254,9 +240,8 @@ export function articleErrors(fields: ArticleFields): Partial<Record<keyof Artic
 }
 
 /**
- * The article the form makes, with `cover` (none when undefined), in the read's key order: kind, uri, title,
- * description, cover, publishedAt. A date the member left on its day keeps the time it was stored with; a new day is
- * that day's start in UTC. An empty description or day is none.
+ * The article the form makes, with `cover`, in the read's key order. A date left on its day keeps its stored time; a
+ * new day is that day's start in UTC. An empty description or day is none.
  */
 export function articleOf(fields: ArticleFields, was: ArticleContent, cover: ImageWrite | undefined): ArticleContent {
   const description = fields.description.trim();

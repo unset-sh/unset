@@ -14,7 +14,7 @@
   } = $props();
 
   // Streamdown's own controls say whether a block has a copy button (MarkdownDocument's `copy`), and its lexer has
-  // already cut the fence's info string down to the language (svelte-streamdown 5.1.1 dist/marked/index.js).
+  // already cut the fence's info string down to the language.
   const streamdown = useStreamdown();
   const showCopy = $derived(streamdown.controls.codeCopy);
   const language = $derived(token.lang ?? "");

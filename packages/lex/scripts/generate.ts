@@ -1,10 +1,9 @@
 // Writes the code for the schemas in the repository's lexicons/ folder (README.md):
-// 1. src/generated/: @atproto/lex-builder, the generator behind `lex build` (@atproto/lex 0.7.0 README, "TypeScript
-//    Schemas"). Its output imports `l` from @atproto/lex-schema, the runtime half, so the generator stays a dev
-//    dependency (same README, "Installation").
+// 1. src/generated/: @atproto/lex-builder, the generator behind `lex build`. Its output imports `l` from
+//    @atproto/lex-schema, the runtime half, so the generator stays a dev dependency.
 // 2. types/: declarations for src/, which package.json gives TypeScript instead of the sources. The generated sources
-//    assume exactOptionalPropertyTypes is off (lex-builder 0.1.23 still fails under it), which every
-//    workspace here turns on; declarations carry the same types without the failing call.
+//    assume exactOptionalPropertyTypes is off, which every workspace here turns on; declarations carry the same
+//    types without the failing call.
 // `--check` writes both into a temporary folder and fails when a file differs from the committed one, so a schema
 // change cannot land without its code.
 import { LexBuilder, LexiconDirectoryIndexer } from "@atproto/lex-builder";
@@ -17,10 +16,9 @@ const OUTPUTS = ["src/generated", "types"];
 type LexiconDocument = LexiconDirectoryIndexer extends AsyncIterable<infer Doc> ? Doc : never;
 
 async function generate(at: string): Promise<void> {
-  // `build()` takes documents in the order `readdir` lists them (lex-builder 0.1.20 dist/lexicon-directory-indexer.js,
-  // `listFiles`), and that order decides the order of the generated exports. It differs between file systems, so CI
-  // and a laptop wrote different files. This is `LexBuilder.load()` from dist/lex-builder.js with the documents sorted
-  // by NSID first; `--check` fails if an upgrade changes what those two steps do.
+  // `build()` takes documents in the order `readdir` lists them, which decides the order of the generated exports and
+  // differs between file systems. This is `LexBuilder.load()` with the documents sorted by NSID first; `--check`
+  // fails if an upgrade changes what those two steps do.
   const options = { pretty: true, importExt: ".ts", fileExt: ".ts" } as const;
   const builder = new LexBuilder(options);
   const indexer = new LexiconDirectoryIndexer({ lexicons: join(root, "..", "..", "lexicons") });

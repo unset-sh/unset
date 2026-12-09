@@ -342,7 +342,7 @@ describe("editing the profile", () => {
   });
 
   test("a stored picture is read as JSON, so the record validates and goes back unchanged", async () => {
-    // The Agent hands back a blob as a BlobRef class (@atproto/lexicon 0.7.22 jsonToLex), which the generated
+    // The Agent hands back a blob as a BlobRef class, which the generated
     // validator refuses; read as JSON, it validates, and the write sends the same blob JSON back.
     const w = world();
     const avatar = {

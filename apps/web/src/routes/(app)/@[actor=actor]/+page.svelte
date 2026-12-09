@@ -1,6 +1,7 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
+  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import { CARD_TYPES } from "@unset-sh/card-grid";
   import type { PublicCard } from "#lib/card-board/cards.ts";
   import { arrange, type Shown } from "#lib/card-board/layout.ts";
@@ -50,7 +51,7 @@
     did={data.profile.did}
     description={data.profile.description}
     avatar={data.profile.avatar}
-    ownPage={data.ownActor === data.profile.did ? data.profile.did : undefined}
+    ownPage={data.ownActor === data.profile.did}
   >
     {#snippet actions()}
       {#if data.relations !== null && !blocked}
@@ -121,6 +122,21 @@
         {/if}
       </p>
     </section>
+  {:else if placed.length === 0}
+    <section class="bg-card max-w-md rounded-lg border p-5" aria-labelledby="no-cards-title">
+      {#if data.own}
+        <h2 id="no-cards-title" class="mb-2 text-lg font-medium">Your page has no cards yet</h2>
+        <p class="mb-4 text-sm text-muted-foreground">
+          Cards hold what you want people to find: a few words about you, links, pictures, ways to reach you.
+        </p>
+        <Button href={resolve("/(app)/me/@[actor=actor]", { actor: data.profile.handle ?? data.profile.did })}
+          >Add your first card</Button
+        >
+      {:else}
+        <h2 id="no-cards-title" class="mb-2 text-lg font-medium">Nothing here yet</h2>
+        <p class="text-sm text-muted-foreground">{data.name} has nothing to show you here yet.</p>
+      {/if}
+    </section>
   {/if}
   <CardBoard {placed} {rulesOf} keyOf={(_: unknown, index: number) => index}>
     {#snippet cell({ item, position, count, place }: Shown<PublicCard>)}
@@ -137,7 +153,7 @@
           {subject}
           saved={data.cardBookmarks[item.rkey] ?? ""}
           name="{cardName(item.kind)} {position + 1} of {count}"
-          class="bg-background/80 absolute end-2 top-2 rounded-md"
+          class="bg-background absolute -end-2 -top-2 overflow-hidden rounded-full border shadow-sm"
         />
       {/if}
     {/snippet}

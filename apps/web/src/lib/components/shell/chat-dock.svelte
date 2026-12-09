@@ -1,17 +1,9 @@
 <!--
-  The chat box (protocol in #lib/shell/dock.ts): the chat page from unset.cc in a frame over the shell. The frame is made at the first open, so a page that never opens chat runs none; it stays,
-  hidden or shown, while the member moves between pages, since the shell's layout stays. The message listener is on
-  the window from the start, before the frame exists. Each message is taken only from the frame's window at
-  CHAT_ORIGIN. A profile's Message link (`CHAT_ORIGIN/dm/<did>`) opens a conversation in it, and the top bar's chat icon
-  (on a phone, More's Messages) opens and closes its recent-chat menu; without script both stay plain links. The box
-  draws the menu, the window and the minimised tab; the shell only sizes the frame to what the box reports (Figma
-  18:6267–18:10579): the menu takes the viewport below the top bar, transparent, so the box draws its scrim, the menu
-  and any window behind it; a window alone is 360×560 at the bottom right (the whole screen on a phone), a minimised
-  one 288×64 (wider than Figma's 228, so it fits "Name · Draft"). Log out with the box running tells the box first (it ends its chat device and wipes its stores),
-  then signs out of unset.sh.
-
-  The sandbox leaves out top navigation. It keeps same-origin and scripts, which the chat page needs for its storage,
-  and popups, for the box's "Open messages in a tab" and the links on web's own pages it may show (/chat/confirm).
+  The chat box (protocol in #lib/shell/dock.ts): the chat page from unset.cc in a frame over the shell. The frame is made
+  at the first open and stays while the member moves between pages; the message listener is on the window from the start and
+  accepts only the frame's window at CHAT_ORIGIN. The box draws the menu, window and minimised tab; the shell sizes the frame
+  to what it reports. Log out tells the box first, then signs out. The sandbox omits top navigation and keeps same-origin,
+  scripts and popups.
 -->
 <script lang="ts">
   import {
@@ -36,10 +28,11 @@
 
   /** How long Log out waits for the box to end its device; past it, unset.sh signs out anyway. */
   const LOG_OUT_WAIT_MS = 10_000;
+  const OPEN_WAIT_MS = 15_000;
   const NONE: DockLayout = { menu: false, window: "none" };
   const place = (layout: DockLayout): string => {
     if (layout.menu) return "inset-x-0 top-(--shell-header-height) bottom-0";
-    if (layout.window === "minimised") return "right-5.5 bottom-4 h-16 w-72";
+    if (layout.window === "minimised") return "right-5.5 bottom-4 h-16 w-72 max-sm:bottom-20";
     return "right-5.5 bottom-4 h-[min(35rem,calc(100dvh-6rem))] w-90 max-sm:inset-0 max-sm:h-auto max-sm:w-auto";
   };
 
@@ -51,6 +44,8 @@
   let live = false;
   /** Asked for, but the box has not answered yet: the frame is blank, so the member is told it is coming. */
   let opening = $state(false);
+  /** The box has not answered within OPEN_WAIT_MS: the member is offered another try instead of a blank frame. */
+  let slow = $state(false);
   /** The frame holds one of web's own pages (the passkey step), which has no close button of its own. */
   let onWeb = $state(false);
   /** The box's own count while it sends one; null hands the icon back to the server's. */
@@ -85,10 +80,7 @@
     else opener?.focus();
   }
 
-  /**
-   * The chat icon, or More's Messages on a phone: opens the recent-chat menu, or closes it. `from` is where focus goes
-   * back to when the box is hidden again (the pressed control, unless it is in a menu that closes).
-   */
+  /** The chat icon, or More's Messages on a phone: opens or closes the recent-chat menu. `from` is where focus returns when the box is hidden. */
   export function toggle(event: MouseEvent, from = event.currentTarget as HTMLElement | null): void {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
@@ -123,7 +115,17 @@
     post({ type: `${DOCK}log_out` });
   }
 
+  /** Loads the chat page again, as a first open does. */
+  function retry(): void {
+    if (frame === undefined) return;
+    slow = false;
+    opening = true;
+    live = false;
+    frame.src = `${origin}/?dock`;
+  }
+
   function close(): void {
+    opening = false;
     layout = NONE;
     opener?.focus();
   }
@@ -175,10 +177,7 @@
     if (ask !== null) post(ask);
   }
 
-  /**
-   * One of web's own pages is in the frame, which is the member's own origin: Escape closes the box from inside it,
-   * and focus, which a reloaded frame drops, goes to the page's first control or its heading.
-   */
+  /** One of web's own pages is in the frame: Escape closes the box from inside it, and focus, which a reload drops, goes to the page's first control or heading. */
   function land(): void {
     const page = frame?.contentDocument;
     if (page == null) return;
@@ -196,6 +195,12 @@
     if (document.visibilityState === "visible" && liveCount === null) void invalidate("app:chat-count");
   }
 
+  $effect(() => {
+    if (!opening) return void (slow = false);
+    const timer = window.setTimeout(() => (slow = true), OPEN_WAIT_MS);
+    return () => window.clearTimeout(timer);
+  });
+
   // Hidden, the box still runs, so it is told, and sends read receipts only while shown.
   $effect(() => {
     post({ type: `${DOCK}shown`, shown });
@@ -207,7 +212,18 @@
 
 {#if made}
   <div class="fixed z-20 {place(layout)}" hidden={!shown}>
-    {#if opening}
+    {#if slow}
+      <div
+        role="alert"
+        class="absolute inset-x-4 top-4 z-10 flex flex-col gap-2 rounded-md border bg-popover p-3 text-sm text-popover-foreground shadow-md"
+      >
+        <p>{T.messagesSlow}</p>
+        <div class="flex gap-2">
+          <Button size="sm" onclick={retry}>{T.messagesRetry}</Button>
+          <Button size="sm" variant="outline" onclick={close}>{T.closeMessages}</Button>
+        </div>
+      </div>
+    {:else if opening}
       <p
         role="status"
         class="absolute inset-x-4 top-4 rounded-md border bg-popover p-3 text-sm text-popover-foreground shadow-md"

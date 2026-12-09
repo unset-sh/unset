@@ -1,9 +1,8 @@
-// The member's unset.sh passkey as the unlock of their chat on unset.cc (one passkey, Alex 2026-12-08; spike
-// .agents/artifacts/private-chat/spike-one-passkey.md). The chat page asks for it through WebAuthn Related Origin
-// Requests (web's /.well-known/webauthn), so the assertion names unset.sh's rpId but the chat origin. It is verified
-// here, against the passkey Better Auth keeps, with @simplewebauthn/server 13.3.3 as the plugin does
-// (@better-auth/passkey 1.7.25 dist/index.mjs, verify-passkey-authentication), but expecting only the chat origin:
-// adding that origin to the plugin's own list would let a chat assertion count as an unset.sh step-up.
+// The member's unset.sh passkey as the unlock of their chat on unset.cc (one passkey). The chat page asks for it
+// through WebAuthn Related Origin Requests (web's /.well-known/webauthn), so the assertion names unset.sh's rpId but
+// the chat origin. It is verified here, against the passkey Better Auth keeps, with @simplewebauthn/server as the
+// plugin does, but expecting only the chat origin: adding that origin to the plugin's own list would let a chat
+// assertion count as an unset.sh step-up.
 import { verifyAuthenticationResponse } from "@simplewebauthn/server";
 import { and, eq } from "drizzle-orm";
 import type { CheckUnsetPasskey } from "../../domains/chat/door-ask.ts";

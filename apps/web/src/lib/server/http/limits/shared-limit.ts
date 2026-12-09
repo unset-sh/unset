@@ -1,8 +1,6 @@
-// Rate limits that hold across every copy of web ("make sure that we can scale easily as it grows").
-// Per-address, per-client and per-member buckets live in a store every copy shares (Valkey, src/lib/server/valkey/);
-// the site-wide ceilings stay in each process, because each protects its own process. When the store cannot answer, the
-// process limits from its own memory and says so, so a
-// request is always limited and an outage of the store never takes the site down.
+// Rate limits that hold across every copy of web. Per-address, per-client and per-member buckets live in a shared
+// store (Valkey, src/lib/server/valkey/); site-wide ceilings stay per process. When the store cannot answer, the
+// process limits from its own memory, so a request is always limited.
 import { createHmac } from "node:crypto";
 import { definePolicies, type PolicyName, type PolicyTable } from "./policy.ts";
 import { bucketKey, pseudonymOf, type RateLimiter, type RateSubject, type RateVerdict } from "./rate-limit.ts";
@@ -10,10 +8,7 @@ import { bucketKey, pseudonymOf, type RateLimiter, type RateSubject, type RateVe
 /** One shared bucket: `capacity` at once, refilled at `refillPerSec`, under a key that names no one. */
 export type SharedBucket = Readonly<{ key: string; capacity: number; refillPerSec: number }>;
 
-/**
- * The store every copy of web shares. `take` is all or nothing: it takes one token from each bucket, or none when any
- * is empty and says how long until that one has a token. It rejects when it cannot answer.
- */
+/** The store every copy of web shares. `take` takes one token from each bucket, or none when any is empty, and rejects when it cannot answer. */
 export type SharedBuckets = { take(buckets: readonly SharedBucket[]): Promise<RateVerdict> };
 
 export type LimiterOptions = {
@@ -39,11 +34,7 @@ export function ceilingsOf(table: PolicyTable): PolicyTable {
   return definePolicies(Object.fromEntries(kept));
 }
 
-/**
- * The limiter the gate uses. Without a store it is the process's own. With one, every copy derives the same salt for
- * the day from the shared key, so the copies agree on a bucket's key; a new day starts every bucket afresh, as the
- * process limiter's own daily salt does.
- */
+/** The limiter the gate uses: the process's own without a store; with one, every copy derives the same daily salt from the shared key. */
 export function createLimiter(table: PolicyTable, options: LimiterOptions) {
   const policies = definePolicies(table);
   const withCeilings = ceilingsOf(policies);

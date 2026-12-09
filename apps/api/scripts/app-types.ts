@@ -1,6 +1,6 @@
 // Writes internal/app.d.ts, the internal API's type for Eden Treaty in web, from scripts/app-type.ts. The file is
-// generated, not committed: the api and web type checks and web's tests run this first. tsc writes the declaration to a temporary folder; only the one file is kept. TypeScript 7.0.2's
-// package exports no compiler API (its "." entry is lib/version.cjs), so the binary runs instead.
+// generated, not committed: the api and web type checks and web's tests run this first. tsc writes the declaration
+// to a temporary folder and only the one file is kept. TypeScript 7 exports no compiler API, so the binary runs.
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";

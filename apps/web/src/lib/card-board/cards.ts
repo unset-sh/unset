@@ -1,7 +1,6 @@
-// What a page's cards hold, by kind, as the API's public read sends them (GET /users/:actor/profile `cards`; apps/api
-// src/modules/profile/model.ts `PublicCard`). Web never reads the lexicon: the API names each card's content by `kind`,
-// keeps only http(s) addresses, and leaves out a card it cannot show. Only the fields web draws are named here; the
-// backend adapter returns the API's own type into this one, so a field renamed or dropped there fails web's type check.
+// What a page's cards hold, by kind, as the API's public read sends them (GET /users/:actor/profile `cards`). Web never
+// reads the lexicon: the API names each card's content by `kind` and leaves out a card it cannot show. Only the fields
+// web draws are named, so a field renamed or dropped in the API fails web's type check.
 
 import { CARD_TYPES, type CardKind, type CardRules, type Surface, UNKNOWN_KIND } from "@unset-sh/card-grid";
 import type { CardLayout } from "./layout.ts";
@@ -13,11 +12,7 @@ export type FramedSurface = Exclude<Surface, "filled">;
 /** Where a crop cuts an image, in parts of 10000 of the stored file's width and height (sh.unset.embed.defs#crop). */
 export type Crop = LexiconCrop;
 
-/**
- * One use of a library image, as the API sends it (apps/api src/modules/profile/model.ts `ImageUse`): the library
- * record it names (`image`, its uri and CID, which a save sends back unchanged), its description and its crop. There
- * is no address to draw it from yet, only its description.
- */
+/** One use of a library image, as the API sends it: the library record it names (uri and CID, sent back unchanged), its description and its crop. */
 export type ImageUse = {
   readonly image: { readonly uri: string; readonly cid: string };
   readonly alt: string;
@@ -103,10 +98,7 @@ export type CardBody =
     }
   | { readonly kind: "embed"; readonly surface: FramedSurface; readonly uri: string; readonly title?: string };
 
-/**
- * One card on a public page, with its place on the page's grid when it has one, and its record key when it is public
- * (to bookmark it).
- */
+/** One card on a public page, with its place on the grid when it has one, and its record key when public (to bookmark it). */
 export type PublicCard = CardBody & { readonly layout?: CardLayout; readonly rkey?: string };
 
 /** The card of one kind. */
@@ -120,18 +112,10 @@ void sameKinds;
 /** The surface a card is drawn with: absent is filled. */
 export const surfaceOf = (card: { readonly surface?: Surface }): Surface => card.surface ?? "filled";
 
-/**
- * A card the owner's read lists without a body (GET /me/page/documents `cards`): a kind this version does not know, or
- * a card that breaks Unset's rules. The owner can move, resize and delete it, and nothing else.
- */
+/** A card the owner's read lists without a body: a kind this version does not know, or one that breaks Unset's rules. The owner can move, resize and delete it. */
 export type UnknownBody = { readonly kind: "unknown"; readonly surface?: Surface };
 
-/**
- * One card as the owner's editor reads it: a public card's body (or an unknown one) with its record key, the CID a save
- * swaps on, and its place. Unlike a public card it may be empty (blank words, no items), so the owner can fill or
- * delete it.
- */
-/** What an owner's card holds, apart from its keys and place. */
+/** One card as the owner's editor reads it: its body (or unknown), record key, the CID a save swaps on, and its place. It may be empty, so the owner can fill or delete it. */
 export type OwnedBody = CardBody | UnknownBody;
 
 export type OwnedCard = OwnedBody & {

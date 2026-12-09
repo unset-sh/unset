@@ -1,5 +1,4 @@
-// Reading a record in someone's space as the person viewing it, the way any app reads a space (atproto proposal 0016,
-// @atproto/pds 0.6.0, @atproto/space 0.1.0; recipe proven in the community spike, 2026-12-02):
+// Reading a record in someone's space as the person viewing it, the way any app reads a space (permissioned spaces):
 //   1. the viewer's own PDS issues a short delegation token for the space, over the viewer's OAuth session;
 //   2. the space host (the authority's PDS) trades it for a space credential bound to a fresh P-256 key, after its
 //      policy admits the viewer (a member list, or the owner alone);

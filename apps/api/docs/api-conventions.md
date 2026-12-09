@@ -222,3 +222,38 @@ working: add the new field or route in backend, move web to it, then remove the 
 import it, and is not committed. CI tests the generated OpenAPI document's route coverage, schemas and response content types.
 
 Logs never carry a DID, handle, email, address or token, so a route's log line names its outcome only.
+
+## What each module asks the authorizer
+
+A module's routes act on the caller's own resources, so most ask the authorizer about the caller's own account or
+profile; the rest need only a session or are public by design.
+
+- **Agents:** the OAuth authorization server's public paths and the MCP endpoint need no session, because an agent
+  has none; the server checks its own tokens and signatures, and the MCP endpoint answers only a verified access
+  token. Allowing an agent changes what it may read of the member's data, so describing and answering a request need
+  `manage_security` on the caller's own account.
+- **Chat:** any member with chat can be sent a request, whatever their page privacy and whether they blocked the
+  caller. A blocked person's request stays pending, as Synapse's ignore keeps it, so they are never told. The contact
+  lookup answers one 404 for every way it can fail, so it never tells a stranger from a member without chat. The door
+  on unset.cc asks the same two questions (a contact, and a partner's public name) with a signed envelope naming the
+  member its browser signed in as, and gets the same read and the same 404 as that member. The door also has the API
+  end one chat device when its browser logs out, because only the API's ticket can sign in on the homeserver to end it.
+- **Confirmation:** an authenticator app or email code counts five minutes for the session, exactly as a passkey
+  assertion does (`POST /me/passkey-assertions`), for every action that asks for one (`passkey_required`): chat
+  tickets, passkey and method changes, deleting the account. Each route asks the authorizer first;
+  `src/adapters/auth/confirmations.ts` does the rest through Better Auth.
+- **Discoverability:** the choices are the caller's own settings, so both routes ask for `update` on the caller's
+  profile; reading them is no wider than changing them. The listing names only pages that are public and whose members
+  opted in, which robots.txt and the sitemap publish anyway, so it is public to call. Whether a page is public is read
+  from the member's own repo, the source of truth for who may read it.
+- **Images:** adding a picture to one's own page is changing one's profile, so the upload asks the authorizer about
+  the profile. Both reads fetch only for an account unset.sh knows (`MembersPort.known`), so no one can make the API
+  fetch from any DID's PDS.
+- **Plugins:** installing and removing change what a plugin may read, so they need `manage_security`; installing or
+  granting more also needs a fresh confirmation (`PasskeysPort.gate`), so a stolen session alone cannot grant a plugin
+  anything. Using an installed plugin needs a session, and the broker decides again every operation the plugin calls.
+- **Search:** a session is all either search needs. Web search reads nothing of anyone's, and people search shows only
+  profile basics, which are public on the network, so there is no resource to ask about. A query is never logged; web
+  search's leaves the stack only through the provider, and people search's never leaves it.
+- **Session:** each route wraps a Better Auth server call, so web codes against this contract and error shape, never
+  Better Auth's own routes, which are not mounted.

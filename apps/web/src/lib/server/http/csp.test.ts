@@ -1,5 +1,4 @@
 // The web's page CSPs, pinned by value: a change to any policy shows here as a changed string.
-// These are byte for byte what web sent before the Hono-era copy in shared/http/csp was deleted.
 import { describe, expect, test } from "vitest";
 import { framedBySelf, narrowed, PLUGIN_FRAME_CSP, STATIC_CSP, withFrameSource, zeroScriptCsp } from "./csp.ts";
 

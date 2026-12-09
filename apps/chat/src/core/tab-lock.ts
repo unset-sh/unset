@@ -1,8 +1,6 @@
-// One chat client per browser storage at a time. matrix-js-sdk 43.0.0 warns that two clients on one IndexedDB crypto
-// store corrupt it (initRustCrypto, src/client.ts). Element takes a session lock before anything starts and offers to
-// take it over (element-web v1.12.35 MatrixChat.tsx); this uses the Web Locks API (https://w3c.github.io/web-locks/):
-// a request with an abort signal waits a bounded time, `steal` takes the lock and rejects the holder's promise, and the
-// browser frees a lock when its page goes. The box is framed cross-site, so its storage and its locks are its own.
+// One chat client per browser storage at a time: two clients on one IndexedDB crypto store corrupt it. This takes a Web
+// Locks API lock: a request with an abort signal waits a bounded time, `steal` takes the lock and rejects the holder's
+// promise, and the browser frees a lock when its page goes. The box is framed cross-site, so its locks are its own.
 // shortcut: two tabs reloaded together can both reach the hop and share its one state cookie, so one of them fails
 // to sign in and offers "Try again"; announce hops on a BroadcastChannel (old core/tab-lock.ts) once a tester run or a
 // member's report shows that "Try again".

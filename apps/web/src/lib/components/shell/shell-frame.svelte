@@ -26,7 +26,7 @@
 <ContextMenu>
   <div class="flex min-h-svh flex-col">
     <TopBar {shell} {ownActor} {ownAvatar} {bell} {chatUnread} {chatSetup} />
-    <main id="main" tabindex="-1" class="flex w-full flex-1 flex-col">
+    <main id="main" tabindex="-1" class={["flex w-full flex-1 flex-col", shell.signedIn && "max-sm:pb-20"]}>
       <TabRow tabs={shell.tabs} />
       <div
         class={[

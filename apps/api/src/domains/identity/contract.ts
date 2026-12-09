@@ -1,5 +1,5 @@
-// What identity resolution needs from the network: one GET and one TXT lookup. The domain never reaches the
-// network itself; infrastructure/pds implements this contract on net-guard, which owns timeouts, pinning and refusals.
+// What identity resolution needs from the network: one GET and one TXT lookup, implemented on net-guard (timeouts,
+// pinning, refusals).
 
 /** `plc`: the PLC directory only. `public`: any public https host (did:web documents, handle domains). */
 export type FetchTarget = "plc" | "public";

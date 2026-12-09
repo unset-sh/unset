@@ -1,8 +1,6 @@
-// GET /avatars/<did>[?v=<cid>]: the WebP picture the member chose as their avatar, read through backend from their PDS
-// (lib/components/avatar/member-avatar.svelte). With `v`, only that version while it is still the avatar; without it,
-// whatever the member has now. Either is kept five minutes, so a deleted or replaced avatar, or one moderation took
-// down, stops showing soon after. A member with no chosen picture answers a
-// transparent pixel, so the generated avatar drawn under it shows, with no script and no broken-image mark.
+// GET /avatars/<did>[?v=<cid>]: the WebP the member chose as their avatar, read through backend. With `v`, only that
+// version while it is still the avatar. Kept five minutes. A member with no chosen picture gets a transparent pixel, so
+// the generated avatar beneath shows.
 import { error } from "@sveltejs/kit";
 import { CID, DID } from "#lib/image-library/library-image.ts";
 import { AppError, ERROR_CODES } from "#lib/errors/index.ts";

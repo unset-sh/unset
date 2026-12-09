@@ -1,10 +1,6 @@
-// The fixed style attributes the shell and the legal pages draw, allowed by exact hash only: SvelteKit's route announcer
-// (kit src/runtime/components/root.svelte), and two that Bits UI 2.20.6's Command, the command palette, draws on
-// the server: `display: contents;` on the wrappers round its groups and items (dist/bits/command/components/
-// command-{group-items,item,link-item}.svelte), and svelte-toolbelt's visually hidden style on its input label
-// (dist/bits/command/command.svelte.js, srOnlyStyles); and `overscroll-behavior-x: none;` that svelte-streamdown's Element draws on
-// the privacy policy's tables. Shared by kit.csp (vite.config.ts) and the script-less public
-// policy (csp.ts), whose 404 draws the same shell. sign-in.test.ts checks every style a page is drawn with.
+// The fixed style attributes the shell and legal pages draw, allowed by exact hash: SvelteKit's route announcer, Bits UI's
+// command palette wrappers and hidden input label, and svelte-streamdown's table style. Shared by kit.csp
+// (vite.config.ts) and the script-less public policy (csp.ts); sign-in.test.ts checks every style a page draws.
 export const STYLE_ATTR_HASHES = [
   "sha256-S8qMpvofolR8Mpjy4kQvEm7m1q8clzU4dfDH0AmvZjo=",
   "sha256-iaOezIDcQIoxCULa6FBKKuLUu09R7kG+Mlu+JVfU3Rw=",

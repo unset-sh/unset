@@ -1,12 +1,9 @@
 <script lang="ts">
   import { settingsTitle } from "#lib/shell/settings.ts";
-  // Settings › Account: who the member is, a link to their sign-in server for their password and email, signing out,
-  // and deleting their unset.sh account; deleting the AT Protocol account itself is the sign-in server's. There is no
-  // "sign out everywhere". Sign out and Delete are plain forms that post with no script. Deleting asks the member to
-  // type their handle (or their DID when no handle verifies), which the server checks again, and can also delete what
-  // Unset saved on their PDS. With script, Delete stays off until the text matches and asks once more in a dialog. A
-  // member with a way to confirm uses it first: on `stepUp` the page runs that step and sends the same form once more.
-  // Without script, `stepUp` shows the confirm step as plain forms (a code by email, app or backup), then Delete again.
+  // Settings › Account: the member's identity, a link to their sign-in server, signing out and deleting the unset.sh
+  // account. Both are plain forms; with script, Delete stays off until the typed handle (or DID) matches and asks once
+  // more in a dialog. On `stepUp` the page runs the confirm step and sends the same form once more; without script
+  // the step shows as plain forms.
   import { onMount } from "svelte";
   import { enhance } from "$app/forms";
   import type { SubmitFunction } from "$app/forms";
@@ -144,6 +141,31 @@
 </Card.Root>
 
 <Card.Root>
+  <Card.Header>
+    <Card.Title><h2>Your data</h2></Card.Title>
+    <Card.Description>
+      Your profile and public cards are records in your own account, at your account provider, so other AT Protocol apps
+      can read them and they move with you if you change provider. Cards for fewer people than everyone stay in a
+      private space there. What unset.sh itself keeps is listed under deleting your account, below.
+    </Card.Description>
+  </Card.Header>
+  {#if data.server !== null && data.account !== null}
+    <Card.Content class={action}>
+      <p class="m-0 text-sm text-muted-foreground">
+        A copy of your public records as one file (a CAR file, the format AT Protocol tools read). Private cards are not
+        in it.
+      </p>
+      <Button
+        variant="outline"
+        class="shrink-0"
+        href="{data.server}/xrpc/com.atproto.sync.getRepo?did={encodeURIComponent(data.account.did)}"
+        download="{data.account.handle ?? 'account'}.car"><Icon name="download" size={16} />Download a copy</Button
+      >
+    </Card.Content>
+  {/if}
+</Card.Root>
+
+<Card.Root>
   <Card.Header><Card.Title><h2>Sign out</h2></Card.Title></Card.Header>
   <Card.Content>
     <form method="POST" action="/logout" class={action}>
@@ -231,8 +253,11 @@
           {/if}
         </Field.Field>
         <div>
-          <Button type="submit" variant="destructive" disabled={scripted && !matches}
-            ><Icon name="delete" size={16} />Delete my unset.sh account</Button
+          <Button
+            type="submit"
+            variant="destructive"
+            class="disabled:border disabled:border-dashed disabled:border-destructive disabled:opacity-100"
+            disabled={scripted && !matches}><Icon name="delete" size={16} />Delete my unset.sh account</Button
           >
         </div>
       </form>

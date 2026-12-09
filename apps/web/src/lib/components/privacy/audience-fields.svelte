@@ -1,9 +1,7 @@
 <!--
-  The privacy form's fields, shared by Settings › Privacy and Setup › Privacy: who sees the member's page, each
-  audience a whole row to tap, and, folded away under a native <details>, whether their follows and friends get a
-  public copy. Both opt-ins start off and stay apart from the audience: choosing an audience never changes them.
-  `lists` is null when they could not be read (`listsError` says why); the form then saves the audience alone.
-  Who is in "Close friends" is picked in Settings › Privacy.
+  The privacy form's fields, shared by Settings › Privacy and Setup › Privacy: who sees the member's page and, under a
+  native <details>, whether their follows and friends get a public copy. Both opt-ins start off and are independent of the
+  audience. `lists` is null when they could not be read (`listsError` says why); the form then saves the audience alone.
 -->
 <script lang="ts">
   import { NativeCheckbox } from "@unset-sh/ui/components/native-checkbox/index.js";
@@ -22,7 +20,7 @@
     {
       value: "chosen",
       label: "Close friends",
-      hint: "Only the people you pick in Settings › Privacy.",
+      hint: "Only the people you add to your close friends list.",
     },
     { value: "only-me", label: "Only me", hint: "Nobody else." },
   ] as const;
