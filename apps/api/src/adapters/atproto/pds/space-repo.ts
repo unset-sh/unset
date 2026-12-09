@@ -556,6 +556,7 @@ export const UNSET_RECORD_COLLECTIONS: readonly string[] = [
   sh.unset.bookmark.$type,
   sh.unset.card.$type,
   sh.unset.chat.keyBackup.$type,
+  sh.unset.community.joinForm.$type,
   sh.unset.embed.image.$type,
   sh.unset.gallery.$type,
   sh.unset.graph.answer.$type,

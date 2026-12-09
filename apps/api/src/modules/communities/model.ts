@@ -143,5 +143,5 @@ export const JoinBody = t.Optional(closed({ answers: t.Array(t.String({ maxLengt
 
 export const JoinRefused = {
   ...StandingRefused,
-  400: Problem(400, ["answers_needed"]),
+  400: Problem(400, ["invalid_request", "answers_needed"]),
 } as const;
