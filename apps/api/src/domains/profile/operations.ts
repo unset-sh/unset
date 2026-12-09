@@ -141,7 +141,12 @@ export type VisibilityOptions = {
   readonly facts: Pick<AuthzFacts, "recordProfileVisibility">;
   /** An ISO 8601 time, for a first page's createdAt. */
   readonly now: () => string;
+  /** Waits between tries of a level the authorizer refused; a timer unless a test stands in. */
+  readonly pause?: (ms: number) => Promise<void>;
 };
+
+/** The waits before the second and third try of a level, so a blip in the authorizer does not leave it stale. */
+const RETRY_MS = [100, 400] as const;
 
 /** The less open of two levels. A failed reread records this. */
 const narrower = (left: Visibility, right: Visibility): Visibility => (narrows(left, right) ? right : left);
@@ -150,17 +155,26 @@ const narrower = (left: Visibility, right: Visibility): Visibility => (narrows(l
  * Who sees the member's profile: read from their main page, changed there and in the authorizer. A narrowing is
  * recorded with the authorizer before the page is written, a widening only after, so a failure halfway never shows the
  * profile to more people than chosen. If the narrowing's write fails the page is reread and its level recorded (the
- * narrower of the two when that fails too). Unset enforces the level from the authorizer's tuples; the page record is
- * public on the network, so another app may still show its cards.
+ * narrower of the two when that fails too). Each level is tried three times. Readers (modules/profile/visible-cards.ts)
+ * hold a page to the stricter of its record and the authorizer's tuples, so a level still landing never opens the
+ * page; `sync` reconciles the tuples with the record. The page record is public on the network, so another app may
+ * still show its cards.
  */
 export function createProfileVisibility(options: VisibilityOptions) {
   const { store, facts } = options;
-  /** Records the level; false when the authorizer could not take it. */
-  const recorded = (did: Did, visibility: Visibility) =>
-    facts.recordProfileVisibility(did, authzLevel(visibility)).then(
-      () => true,
-      () => false,
-    );
+  const pause = options.pause ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  /** Records the level, trying three times; false when the authorizer took none of them. */
+  async function recorded(did: Did, visibility: Visibility): Promise<boolean> {
+    for (const wait of [0, ...RETRY_MS]) {
+      if (wait > 0) await pause(wait);
+      const landed = await facts.recordProfileVisibility(did, authzLevel(visibility)).then(
+        () => true,
+        () => false,
+      );
+      if (landed) return true;
+    }
+    return false;
+  }
 
   return {
     async get(
@@ -195,8 +209,8 @@ export function createProfileVisibility(options: VisibilityOptions) {
     },
 
     /**
-     * Records the level the page holds now; a member who never chose one has no viewer tuples. False when the page or
-     * the authorizer could not answer.
+     * Reconciles the authorizer with the page record: records the level the page holds now, so a failed write or a
+     * change another app made reaches the tuples. False when the page or the authorizer could not answer.
      */
     async sync(did: Did): Promise<boolean> {
       const loaded = await store.load(did);

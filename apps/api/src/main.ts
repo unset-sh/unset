@@ -981,8 +981,13 @@ serve(
             // The member's inbox, so a follow or friend request reaches them from their first sign-in; not awaited,
             // and the next sign-in or their first visit to Notifications makes it if this fails.
             void memberLists.ensure(viewer.did, INBOX).catch(() => undefined);
-            // A page for an audience made before pages were copied to its space gets copied now; not awaited.
-            void runPageMutation(viewer.did, () => publishAudiences(viewer.did)).catch(() => undefined);
+            // The authorizer's tuples reconciled with the page record, so a level that failed to land or one another
+            // app wrote reaches them; then a page for an audience made before pages were copied to its space gets
+            // copied. Not awaited.
+            void runPageMutation(viewer.did, async () => {
+              await pages.sync(viewer.did);
+              return publishAudiences(viewer.did);
+            }).catch(() => undefined);
             await notifications.recordSignIn(viewer, userAgent);
           }
         } catch {
