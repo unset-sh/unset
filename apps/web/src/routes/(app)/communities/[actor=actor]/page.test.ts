@@ -16,6 +16,9 @@ const page = (community: object, more: object = {}) =>
     props: {
       data: {
         community,
+        tab: "public",
+        cards: [],
+        tabProblem: null,
         standing: null,
         members: null,
         problem: null,
@@ -74,4 +77,12 @@ test("a member sees the count, the invite link, the members and can leave", () =
   expect(body).toContain("@ana.unset.test");
   expect(body).toContain("Admin");
   expect(body).toContain("Leave community");
+});
+
+test("the Public tab shows its cards, and the Members tab tells a stranger it is for members", () => {
+  const shown = page(GROUP, { cards: [{ kind: "text", text: "Welcome, riders." }] });
+  expect(shown).toContain("Welcome, riders.");
+  expect(shown).toMatch(/href="\/communities\/riders.c.unset.test" aria-current="page">(<!---->)?Public/);
+  const hidden = page(GROUP, { tab: "members", cards: null });
+  expect(hidden).toContain("Only members of riders.c.unset.test can see this page.");
 });

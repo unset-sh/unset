@@ -224,6 +224,7 @@ export function testDeps(
       leave: unused("membership.leave"),
       members: unused("membership.members"),
     },
+    tabs: unused("tabs"),
     clearRecords: unused("clearRecords"),
     webOrigin: WEB_ORIGIN,
     members: { has: unused("members.has"), known: async () => true },

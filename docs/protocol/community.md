@@ -35,10 +35,11 @@ public), `org.atgrp.about` and `org.atgrp.config` (`meta`), `org.atgrp.role`, `o
 `org.atgrp.rule` and `org.atgrp.labeler` (`members`), `org.atgrp.confirmation` (the member's own repo in `members`),
 and `org.atgrp.invite` (the group's repo in the invitee's `org.atgrp.inbox`).
 
-unset's own, only for pages: a community's pages are `sh.unset.actor.page` records (with `title` and `position`) and
-their `sh.unset.card` and `sh.unset.embed.image` records. Public pages are in the group's public repo, written as the
-group by a role holding `repo:` for them. Members-only pages are in a space of unset's type under the group, made with
-`createSpace` under an `org.atgrp.policy` that gives `member` read and the editing roles their permissions there.
+unset's own, only for pages: a community has two pages, its Public and Members tabs, each the group's own
+`sh.unset.actor.page/self` and `sh.unset.card` records (card URIs `at://<group>/sh.unset.card/<rkey>`) in a space of
+type `sh.unset.community` under the group: skey `public`, whose `org.atgrp.policy` is `publicRead`, and skey
+`members`, which members read. Each is made with `createSpace` on its first save, under a policy that gives the editing
+roles their write permissions there. Only records the group itself wrote there count.
 
 ## Joining, leaving and moderating
 
@@ -89,7 +90,7 @@ Done: this contract, and a local proof against group-host 0.13.0 with our PDS im
 founded by service auth, a request to join was made, listed and admitted through a group token, the roster was read, an
 outsider was refused, and demoting the last admin was refused (`LastConfigurer`). The host needs a plain `SERVICE_DID`:
 a `did:web` with an encoded port is refused by our PDS's `getServiceAuth`. The earlier community records
-(`sh.unset.community.*`, `sh.unset.space.community`) are gone; none were ever published.
+(`sh.unset.community.*`) are gone, none ever published; that name is now only the tabs' space type.
 
 Since then: founding works on staging (unset's OAuth client calls `provisionGroup` with DPoP as a confidential client;
 the host's nonce challenge is a 401 it answers once). Members found communities from `/communities/new` (unset's service DID signs their admission, and its grant
@@ -105,5 +106,10 @@ grant asks for those `rpc:` scopes, so a member signed in earlier signs in again
 to anyone who asks to join, since unset has no screen for admitting people yet. A member sees the member list, as the
 host lets members read the members space, and an invite link, which is the page's own address.
 
-To do: admitting people (approval and invitations), the community's own pages and cards (a Public and a Members tab,
-one space each), and its avatar.
+A community's page shows its Public tab to anyone and its Members tab (`?tab=members`) to members. unset reads both
+from the host's space index (`org.atgrp.internal.listSpaceRecords`): Public as itself, which a `publicRead` policy lets
+any signed-in caller do, and Members as the member, with service auth their PDS signs. A tab whose space was never
+made is empty.
+
+To do: admitting people (approval and invitations), admins editing the tabs (as the group, with the short-lived token
+`org.atgrp.internal.getGroupAuth` mints from their own service auth), pictures on the tabs, and the avatar.
