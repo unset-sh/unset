@@ -25,7 +25,7 @@ import { cookieValue, dropCookie, putCookie, SITE_PATH } from "#lib/server/sign-
 import { loginAttemptSigningKey, mintLoginAttempt, verifiedLoginAttempt } from "#lib/server/sign-in/login-attempt.ts";
 import { themeOr } from "#lib/theme.ts";
 import { accessOf, accessWords } from "#lib/accessibility.ts";
-import { memberOf } from "#lib/server/sign-in/session.ts";
+import { forgetSession, memberOf } from "#lib/server/sign-in/session.ts";
 import { AGREED_VERSIONS } from "#lib/legal/documents.ts";
 import { emailGate, TERMS_PATH, termsGate, VERIFY_EMAIL_PATH } from "#lib/server/sign-in/email-gate.ts";
 import { FRAME_SOURCES } from "#lib/embeds/providers.ts";
@@ -126,7 +126,9 @@ const gate: Handle = async ({ event, resolve }) => {
     policy,
     async (deadline) =>
       (await sessionProblem(event, policy, deadline)) ??
-      timed("resolve", () => resolve(event, { transformPageChunk: themed(policy, event) })),
+      timed("resolve", () => resolve(event, { transformPageChunk: themed(policy, event) })).finally(() =>
+        forgetSession(event.request),
+      ),
   );
 };
 

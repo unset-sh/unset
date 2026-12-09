@@ -595,6 +595,36 @@ describe("request timing", () => {
   });
 });
 
+describe("session reads", () => {
+  const asked = () => state.calls.filter((call) => call.path === "/me/session").length;
+
+  test("page_reads_reuse_the_session_answer_and_a_form_post_asks_again", async () => {
+    const browser = await signedIn();
+    const before = asked();
+    expect((await browser.call("/explore")).status).toBe(200);
+    const again = await browser.call("/explore");
+    expect(again.status).toBe(200);
+    expect(asked()).toBe(before + 1);
+    expect(cookieLine(again, "__Host-sid")).toBeUndefined();
+    await browser.call("/home?/hidePasskey", { form: {} });
+    expect(asked()).toBe(before + 2);
+    await browser.call("/explore");
+    expect(asked()).toBe(before + 3);
+  });
+
+  test("another_browser's_session_is_never_answered_from_this_one's", async () => {
+    const alice = await signedIn();
+    await alice.call("/explore");
+    const before = asked();
+    const other = await signedIn();
+    await other.call("/explore");
+    expect(asked()).toBe(before + 1);
+    expect(state.calls.findLast((call) => call.path === "/me/session")?.authorization).toBe(
+      `Bearer ${other.jar.get("__Host-sid") ?? ""}`,
+    );
+  });
+});
+
 describe("signing in", () => {
   test("the_form_starts_a_sign_in_bound_to_this_browser_and_the_continue_page_moves_on", async () => {
     const browser = new Browser();
@@ -935,7 +965,7 @@ describe("first-run setup", () => {
     const browser = await signedIn();
     expect((await browser.call("/home")).body).toContain("Finish setting up");
     state.email = "unconfirmed";
-    expect((await browser.call("/setup/email")).body).toContain('href="https://pds.example/account"');
+    expect((await (await signedIn()).call("/setup/email")).body).toContain('href="https://pds.example/account"');
     state.email = "confirmed";
   });
 
