@@ -1,4 +1,4 @@
-// GET and POST /settings/accessibility: motion, text size, contrast and the Read aloud button, kept in this browser's
+// GET and POST /settings/accessibility: motion, text size, contrast, the Read aloud button and hidden counts, kept in this browser's
 // `__Host-access` cookie, which the gate puts on every page rendered for the member (hooks.server.ts `themed`). A plain
 // form, so it works with no script, and the page it reloads already follows the new choices.
 import { fail } from "@sveltejs/kit";
@@ -20,6 +20,7 @@ export const actions: Actions = {
       textSize,
       moreContrast: form.get("moreContrast") === "on",
       readAloud: form.get("readAloud") === "on",
+      hideCounts: form.get("hideCounts") === "on",
     };
     const words = accessWords(access);
     if (words.length === 0) dropCookie(cookies, "access");

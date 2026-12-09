@@ -82,6 +82,19 @@
           </Field.Field>
         </Field.Group>
       </Field.Set>
+      <Field.Set>
+        <Field.Legend>Focus</Field.Legend>
+        <Field.Field orientation="horizontal">
+          <NativeCheckbox id="hide-counts" name="hideCounts" checked={current.hideCounts} />
+          <Field.Content>
+            <Field.Label for="hide-counts">Hide counts</Field.Label>
+            <Field.Description
+              >Leave the numbers off Notifications and Messages, so you look when you choose. Nothing is missed: they
+              wait for you there.</Field.Description
+            >
+          </Field.Content>
+        </Field.Field>
+      </Field.Set>
       {#if form?.error}<Alert.Root variant="destructive" tabindex={-1} {@attach focus}
           ><Alert.Description>{form.error}</Alert.Description></Alert.Root
         >{/if}
