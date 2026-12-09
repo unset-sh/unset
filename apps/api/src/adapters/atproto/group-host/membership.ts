@@ -119,7 +119,7 @@ export async function memberServiceAuth(
   return auth.kind === "ok" ? { ok: true, value: auth.value } : failed(pdsFailure(auth));
 }
 
-/** The waiting requests in a getGroup answer; any the host shaped unexpectedly are left out. */
+/** The waiting requests beside the group in a getGroup answer; any the host shaped unexpectedly are left out. */
 function requestsOf(raw: unknown): JoinRequest[] {
   if (!Array.isArray(raw)) return [];
   return raw.flatMap((entry) => {
@@ -213,7 +213,7 @@ export function createGroupMembership(options: GroupMembershipOptions): NonNulla
         ...(policy !== undefined && JOIN_POLICIES.includes(policy) ? { joinPolicy: policy as JoinPolicy } : {}),
         ...(typeof count === "number" && Number.isInteger(count) && count >= 0 ? { memberCount: count } : {}),
         admits: actions.includes("admit"),
-        ...(actions.includes("admit") ? { requests: requestsOf(view.joinRequests) } : {}),
+        ...(actions.includes("admit") ? { requests: requestsOf(answer.value.body.joinRequests) } : {}),
       };
       return { ok: true, value: standing };
     },
