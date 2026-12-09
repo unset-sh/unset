@@ -11,9 +11,12 @@ import type { Member } from "#lib/server/sign-in/session.ts";
 /** The API's longest query, in characters. */
 const MAX_QUERY = 256;
 
-/** `?q=` trimmed, or null when it is missing, empty or longer than the API takes. */
+// eslint-disable-next-line no-control-regex -- the point: control characters (NUL included) are not search words
+const CONTROL = /[\u0000-\u001f\u007f]+/g;
+
+/** `?q=` with control characters made spaces, trimmed; null when it is missing, empty or longer than the API takes. */
 export function queryOf(url: URL): string | null {
-  const query = url.searchParams.get("q")?.trim() ?? "";
+  const query = (url.searchParams.get("q") ?? "").replace(CONTROL, " ").trim();
   return query.length > 0 && query.length <= MAX_QUERY ? query : null;
 }
 

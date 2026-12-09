@@ -1,6 +1,15 @@
 // The commands the palette exposes without opening another view.
 import { describe, expect, test } from "vitest";
-import { commandsFor, filterFor, PERSON_VALUE, offerPageAction, pageActions, parseSearch, WEB_VALUE, webWords } from "./commands.ts";
+import {
+  commandsFor,
+  filterFor,
+  PERSON_VALUE,
+  offerPageAction,
+  pageActions,
+  parseSearch,
+  WEB_VALUE,
+  webWords,
+} from "./commands.ts";
 
 describe("commandsFor", () => {
   test("a_visitor_can_only_go_home_explore_or_sign_in", () => {
