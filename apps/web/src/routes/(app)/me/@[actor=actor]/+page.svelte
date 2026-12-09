@@ -1080,7 +1080,7 @@
       avatar={data.profile.avatar}
       editHref={data.asPublic ? undefined : "/settings/profile"}
       editing={!data.asPublic}
-      ownPage={page.params.actor}
+      ownPage
       origin={page.url.origin}
       shared={data.pageLevel === "public"}
       viewingAs={data.previewAs ?? undefined}

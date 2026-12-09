@@ -31,8 +31,8 @@
     editHref?: string;
     /** The owner's editor is showing: the pencil leads back to viewing. */
     editing?: boolean;
-    /** The member's own page (`/me/@<actor>`), to offer the owner controls. */
-    ownPage?: string;
+    /** The member's own page, to offer the owner controls; the editor is addressed like the public page. */
+    ownPage?: boolean;
     /** This site's origin, on the member's own page: their public address shows, with a copy button. */
     origin?: string;
     /** The CID of the picture the member chose as their avatar; absent shows the generated one. */
@@ -110,8 +110,8 @@
         <p data-profile-handle>@{handle}</p>
       {/if}
     </div>
-    {#if ownPage !== undefined}
-      {@const editorHref = resolve("/(app)/me/@[actor=actor]", { actor: ownPage })}
+    {#if ownPage}
+      {@const editorHref = resolve("/(app)/me/@[actor=actor]", { actor: publicActor })}
       <!-- Owner controls: settings, the pencil that toggles editing, and View as. Visitors never get them. -->
       <div class="ms-auto flex shrink-0 items-center gap-1 [anchor-name:--owner-controls]" data-owner-controls>
         <IconButton
