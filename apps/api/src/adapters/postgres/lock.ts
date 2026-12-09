@@ -13,6 +13,7 @@ export const LockNamespace = {
   chatIgnore: 3,
   pageAudience: 4,
   graph: 5,
+  pluginData: 6,
 } as const;
 export type LockNamespace = (typeof LockNamespace)[keyof typeof LockNamespace];
 

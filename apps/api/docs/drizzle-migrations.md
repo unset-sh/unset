@@ -36,6 +36,14 @@ previous release, so review it); `SET SCHEMA`; truncation; and
 `REVOKE` unless `PUBLIC` is its only grantee. A contract file may do these. The lint reads text, so a keyword inside a
 string also counts: it fails closed. Each created index needs adjacent `-- query:` and `-- why:` comments.
 
+A contract file may lock a table while every row is rewritten, scanned or updated, which stops writes (and, under
+`ACCESS EXCLUSIVE`, reads) on a busy table for that long. So each statement in a contract file that changes a column's type, sets
+`NOT NULL`, adds a constraint checked against existing rows (no `NOT VALID` or `USING INDEX`), or runs an `UPDATE`
+or `DELETE` with no `WHERE` needs a `-- lock: <reason>` line among the comments just above it, saying why the lock is
+acceptable (the table is small, or the deploy is planned around it). A table the same file creates is exempt. Applied
+files from before 2026-12-09 are not checked, since they cannot change. Prefer `ADD CONSTRAINT ... NOT VALID` followed
+by `VALIDATE CONSTRAINT`, which takes a weaker lock.
+
 `CREATE INDEX CONCURRENTLY` and `DROP INDEX CONCURRENTLY` are refused in both phases: the runner applies all pending
 files in one transaction, where PostgreSQL rejects them (SQLSTATE 25001). A plain `CREATE INDEX` blocks writes to the
 table while it builds and gives up at the role's `lock_timeout`, so build one on a populated table only after

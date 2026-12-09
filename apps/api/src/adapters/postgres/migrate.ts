@@ -51,6 +51,8 @@ const LEDGER = "drizzle.__drizzle_migrations";
 const PHASE_LINE = /^-- phase: (expand|contract)\s*$/;
 const SQLSTATE = /^[0-9A-Z]{5}$/;
 const LOCK_POLL_MS = 250;
+/** Contract files from this folder name on need `-- lock:` reasons; earlier ones are applied and cannot change. */
+const LOCK_COMMENTS_FROM = "20261209";
 
 /** The number and file of a migration, for a failure. */
 const at = (m: Migration | undefined): Partial<MigrateFailure> => {
@@ -87,7 +89,9 @@ export function readMigrations(dir: string, queryFiles: QueryFiles): Migration[]
       const sql = readFileSync(join(dir, m.name, "migration.sql"), "utf8");
       const phase = PHASE_LINE.exec(sql.split("\n")[0] ?? "")?.[1] as Phase | undefined;
       if (phase === undefined) return failure(1, "no_phase_header", { ...at(m), line: 1 });
-      const problem: LintProblem | undefined = lintMigration(sql, phase, queryFiles)[0];
+      const problem: LintProblem | undefined = lintMigration(sql, phase, queryFiles, {
+        lockComments: m.name >= LOCK_COMMENTS_FROM,
+      })[0];
       if (problem !== undefined) return failure(1, `lint_${problem.rule}`, { ...at(m), line: problem.line });
     }
     return migrations;
