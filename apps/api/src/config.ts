@@ -218,6 +218,11 @@ export const backendConfig = defineEntrypointConfig("backend", {
    * its host. It needs SERVICE_SIGNING_KEY, which signs the admissions it takes from unset. Unset, no one founds a
    * community through unset.
    */
+  /**
+   * The PDS where "Create an account" sends a new member (prompt=create, which its OAuth metadata must list in
+   * prompt_values_supported). Unset leaves sign-up closed without it.
+   */
+  SIGN_UP_SERVER: optionalUrl({ protocols: ["https:"] }),
   GROUP_HOST_URL: withRule(
     optionalUrl({ protocols: ["https:"] }),
     (config) => config.GROUP_HOST_URL === undefined || config.SERVICE_SIGNING_KEY !== undefined,

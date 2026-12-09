@@ -20,9 +20,10 @@ export const BROWSER_NONCE = /^[A-Za-z0-9_-]{43}$/;
 
 /**
  * What a sign-in seals in the library's appState: the browser's nonce and the DID the typed handle named, so the
- * callback accepts only that browser and only that account.
+ * callback accepts only that browser and only that account. A new account has no DID yet: null takes the account the
+ * server made, still only for that browser.
  */
-type SignInState = { readonly nonce: string; readonly did: Did };
+type SignInState = { readonly nonce: string; readonly did: Did | null };
 
 const sealState = (state: SignInState): string => JSON.stringify({ v: 1, nonce: state.nonce, did: state.did });
 
@@ -36,7 +37,9 @@ function openState(text: string | null): SignInState | null {
   }
   if (typeof value !== "object" || value === null) return null;
   const { v, nonce, did } = value as Record<string, unknown>;
-  if (v !== 1 || typeof nonce !== "string" || !BROWSER_NONCE.test(nonce) || typeof did !== "string") return null;
+  if (v !== 1 || typeof nonce !== "string" || !BROWSER_NONCE.test(nonce)) return null;
+  if (did === null) return { nonce, did: null };
+  if (typeof did !== "string") return null;
   const parsed = parseDid(did);
   return parsed === null ? null : { nonce, did: parsed };
 }
@@ -48,7 +51,8 @@ function sameNonce(a: string, b: string): boolean {
 }
 
 export type StartResult =
-  { readonly ok: true; readonly url: string } | { readonly ok: false; readonly reason: AuthorizeFailure };
+  | { readonly ok: true; readonly url: string }
+  | { readonly ok: false; readonly reason: AuthorizeFailure | "sign_up_closed" };
 export type FinishFailure = CallbackFailure | "scope_missing" | "state_mismatch" | "account_mismatch";
 export type FinishResult =
   | { readonly ok: true; readonly did: Did }
@@ -71,6 +75,8 @@ export type FinishResult =
 export type Grant = {
   /** The authorization server's URL for `handle`, where web sends the browser, bound to `nonce` (BROWSER_NONCE). */
   start(handle: string, nonce: string, deadline: AbortSignal): Promise<StartResult>;
+  /** The sign-up server's account creation page (prompt=create), bound to `nonce`; `sign_up_closed` without one. */
+  create(nonce: string, deadline: AbortSignal): Promise<StartResult>;
   /**
    * The DID the server vouched for, with its token set stored, only when `nonce` is the one the sign-in started with
    * and the DID is the one its handle named. A missing scope or a mismatch names its stray grant.
@@ -114,6 +120,8 @@ export type GrantOptions = {
   readonly scopes: SignInScopes;
   /** The identity domain's `resolveHandle`, so the callback knows which account the typed handle named. */
   readonly resolveHandle: (handle: string) => Promise<HandleResolution>;
+  /** Where a new member creates their account (config SIGN_UP_SERVER); undefined leaves sign-up closed. */
+  readonly signUpServer?: string | undefined;
   readonly log: Logger;
 };
 
@@ -143,6 +151,13 @@ export function createGrant(options: GrantOptions): Grant {
       const result = await authorize(client, handle, { appState, deadline, log });
       return result.ok ? { ok: true, url: result.url.href } : result;
     },
+    async create(nonce, deadline) {
+      if (!BROWSER_NONCE.test(nonce)) throw new RangeError("grant.create: the nonce is not 32 bytes of base64url");
+      if (options.signUpServer === undefined) return { ok: false, reason: "sign_up_closed" };
+      const appState = sealState({ nonce, did: null });
+      const result = await authorize(client, options.signUpServer, { appState, prompt: "create", deadline, log });
+      return result.ok ? { ok: true, url: result.url.href } : result;
+    },
     async finish(query, nonce) {
       const result = await completeAuthorization(client, query, log);
       if (!result.ok) {
@@ -159,7 +174,7 @@ export function createGrant(options: GrantOptions): Grant {
         return { ok: false, reason: "state_mismatch", stray: result.did };
       }
       // The server signed in another account than the handle named (its chooser let the member switch).
-      if (result.did !== state.did) {
+      if (state.did !== null && result.did !== state.did) {
         log.warn("oauth.callback_failed", { kind: "account_mismatch" });
         return { ok: false, reason: "account_mismatch", stray: result.did };
       }

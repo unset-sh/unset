@@ -4,6 +4,7 @@
 // query, and backend refuses a callback another browser started. Nothing here holds a grant: backend does.
 import { type Cookies, error, redirect } from "@sveltejs/kit";
 import { AppError, type ErrorCode, withErrorParam } from "../../errors/index.ts";
+import type { Accounts } from "../accounts/index.ts";
 import { services } from "../compose.ts";
 import { config } from "../runtime.ts";
 import {
@@ -42,7 +43,20 @@ export async function startSignIn(request: Request, cookies: Cookies, deadline: 
   const handle = typedHandle(single(form, "handle") ?? "");
   if (handle === null) back("login.handle_invalid");
   const nonce = newNonce();
-  const started = await services().accounts.startSignIn(handle, nonce, deadline);
+  return go(await services().accounts.startSignIn(handle, nonce, deadline), nonce, cookies);
+}
+
+/** POST /login/create: as startSignIn, at the sign-up server's account creation page. Always throws a 303. */
+export async function startSignUp(cookies: Cookies, deadline: AbortSignal): Promise<never> {
+  const nonce = newNonce();
+  return go(await services().accounts.startSignUp(nonce, deadline), nonce, cookies);
+}
+
+async function go(
+  started: Awaited<ReturnType<Accounts["startSignIn"]>>,
+  nonce: string,
+  cookies: Cookies,
+): Promise<never> {
   if (!started.ok) back(started.code);
   const target = allowed(started.url);
   if (target === null) {

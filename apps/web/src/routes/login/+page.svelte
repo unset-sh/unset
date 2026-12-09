@@ -49,6 +49,10 @@
         <Button type="submit">Sign in</Button>
       </Card.Footer>
     </form>
+    <form {@attach pending} method="POST" action="/login/create" class="px-6 pb-4 text-sm">
+      <span class="text-muted-foreground">New here?</span>
+      <Button type="submit" variant="link" class="h-auto p-0">Create an account</Button>
+    </form>
     <p class="px-6 pb-6 text-sm text-muted-foreground">
       Read the <a class="underline" href={resolve("/legal/[document=legal]", { document: "terms" })}>terms</a> and the
       <a class="underline" href={resolve("/legal/[document=legal]", { document: "privacy" })}>privacy notice</a>.

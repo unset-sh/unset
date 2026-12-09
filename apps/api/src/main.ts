@@ -268,6 +268,7 @@ const grant = createGrant({
     const parsed = parseHandle(handle);
     return parsed === null ? { status: "not_found" } : resolveHandle(network, parsed);
   },
+  signUpServer: config.SIGN_UP_SERVER,
   log,
 });
 // Every decision on who may do what goes to OpenFGA, and sign-in records what it decides from.

@@ -237,6 +237,22 @@ describe("every refusal is an RFC 9457 problem document", () => {
     expect(callback.status).toBe(422);
   });
 
+  test("sign-up answers the server's URL, 400 sign_up_closed when closed, and 422 without a nonce", async () => {
+    const open = internalApi(
+      testDeps({ sessions: { create: async () => ({ ok: true, url: "https://pds.example/oauth/authorize" }) } }),
+    );
+    const started = await post(open, "/auth/sign-up/atproto", JSON.stringify({ nonce: NONCE }));
+    expect(started.status).toBe(200);
+    expect(await started.json()).toEqual({ url: "https://pds.example/oauth/authorize" });
+    expect((await post(open, "/auth/sign-up/atproto", JSON.stringify({ nonce: "web" }))).status).toBe(422);
+    const closed = internalApi(
+      testDeps({ sessions: { create: async () => ({ ok: false, reason: "sign_up_closed" }) } }),
+    );
+    const refused = await post(closed, "/auth/sign-up/atproto", JSON.stringify({ nonce: NONCE }));
+    expect(refused.status).toBe(400);
+    expect(((await problemOf(refused)) as { code: string }).code).toBe("sign_up_closed");
+  });
+
   test("an error no handler caught is 500 failed, without its message", async () => {
     const app = internalApi(
       testDeps({
@@ -2151,6 +2167,7 @@ describe("route access", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
   const bodyFor: Record<string, unknown> = {
     "POST /auth/sign-in/atproto": { handle: "alice.example.com", nonce: NONCE },
+    "POST /auth/sign-up/atproto": { nonce: NONCE },
     "POST /auth/sign-in/atproto/callback": { query: "code=x&state=y", nonce: NONCE },
     "PATCH /me/profile": { displayName: "Alice" },
     "PATCH /me/page": { visibility: "public" },
