@@ -79,8 +79,14 @@ test("saving twice keeps one bookmark, listed newest first, and removing it is r
 
 test("each member's bookmarks are their own", async () => {
   const { bookmarks } = world();
-  await bookmarks.add(A, subject(subjectUri(B, "page", "self")));
+  const page = subject(subjectUri(B, "page", "self"));
+  await bookmarks.add(A, page);
   expect(await bookmarks.list(B)).toEqual({ ok: true, value: [] });
+  expect(await bookmarks.find(B, page)).toEqual({ ok: true, value: null });
+  await bookmarks.remove(B, await bookmarkKey(page.uri));
+  expect((await bookmarks.find(A, page)).ok && (await bookmarks.find(A, page))).toMatchObject({
+    value: { subject: page },
+  });
 });
 
 test("a record whose subject unset does not know is skipped", async () => {

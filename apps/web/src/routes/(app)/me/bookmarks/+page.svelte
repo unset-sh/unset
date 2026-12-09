@@ -88,9 +88,12 @@
               </Item.Description>
             </Item.Content>
             <Item.Actions>
-              <form method="POST" action="?/remove" use:enhance={keepFocus}>
+              <form
+                method="POST"
+                action={data.cursor === null ? "?/remove" : `?/remove&cursor=${data.cursor}`}
+                use:enhance={keepFocus}
+              >
                 <input type="hidden" name="key" value={bookmark.key} />
-                <input type="hidden" name="name" value={name} />
                 <IconButton type="submit" variant="ghost" icon="delete" label="Remove {name} from your bookmarks" />
               </form>
             </Item.Actions>

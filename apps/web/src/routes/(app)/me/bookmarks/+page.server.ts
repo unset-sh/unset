@@ -7,13 +7,14 @@ import { memberOf, refusalCode } from "#lib/server/route.ts";
 import type { Actions, PageServerLoad } from "./$types";
 
 export const load: PageServerLoad = async ({ locals, cookies, url }) => {
-  const cursor = url.searchParams.get("cursor");
+  const given = url.searchParams.get("cursor");
+  const cursor = given !== null && /^[0-9]{1,8}$/.test(given) ? given : null;
   const read = await services().accounts.bookmarks(
     memberOf(locals).token,
-    cursor !== null && /^[0-9]{1,8}$/.test(cursor) ? { cursor } : {},
+    cursor === null ? {} : { cursor },
     locals.deadline,
   );
-  if (read.ok) return { bookmarks: read.bookmarks, next: read.cursor ?? null, paged: cursor !== null };
+  if (read.ok) return { bookmarks: read.bookmarks, cursor, next: read.cursor ?? null, paged: given !== null };
   const code = refusalCode(read, cookies);
   error(ERROR_CODES[code].status, code);
 };
@@ -23,16 +24,13 @@ export const actions: Actions = {
     const member = memberOf(locals);
     const form = await request.formData();
     const key = text(form, "key");
-    const name = text(form, "name");
     if (key === null || !/^[a-z2-7]{32}$/.test(key)) return fail(400, { error: messageOf("http.bad_request") });
     const done = await services().accounts.removeBookmark(member.token, key, locals.deadline);
     if (!done.ok) {
       const code = refusalCode(done, cookies);
       return fail(ERROR_CODES[code].status, { error: messageOf(code) });
     }
-    return {
-      removed: `${name === null || name === "" ? "That bookmark" : name.slice(0, 200)} is out of your bookmarks.`,
-    };
+    return { removed: "Removed from your bookmarks." };
   },
 };
 

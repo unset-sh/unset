@@ -22,7 +22,7 @@ beforeEach(() => {
 
 test("lists the member's bookmarks and passes on a numeric cursor only", async () => {
   accounts.bookmarks.mockResolvedValue({ ok: true, bookmarks: [], cursor: "30" });
-  expect(await load(event())).toEqual({ bookmarks: [], next: "30", paged: false });
+  expect(await load(event())).toEqual({ bookmarks: [], cursor: null, next: "30", paged: false });
   expect(accounts.bookmarks).toHaveBeenCalledWith("t", {}, expect.anything());
   await load(event("https://unset.test/me/bookmarks?cursor=30"));
   expect(accounts.bookmarks).toHaveBeenLastCalledWith("t", { cursor: "30" }, expect.anything());
@@ -38,8 +38,8 @@ test("a list that cannot be read is an error page", async () => {
 
 test("removing one sends its key and says so; a bad key never reaches the API", async () => {
   accounts.removeBookmark.mockResolvedValue({ ok: true });
-  expect(await remove(event(undefined, { key: KEY, name: "Bea" }))).toEqual({
-    removed: "Bea is out of your bookmarks.",
+  expect(await remove(event(undefined, { key: KEY }))).toEqual({
+    removed: "Removed from your bookmarks.",
   });
   expect(accounts.removeBookmark).toHaveBeenCalledWith("t", KEY, expect.anything());
   expect(await remove(event(undefined, { key: "../x" }))).toMatchObject({ status: 400 });
