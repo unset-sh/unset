@@ -102,6 +102,20 @@ describe("bookmark routes", () => {
     expect(await (await api.handle(call("GET", filter))).json()).toEqual({ data: [] });
   });
 
+  test("the owner filter lists only the cards saved from that page", async () => {
+    const api = app();
+    const card = `at://${BEA}/sh.unset.card/3lzy2ji4nxx2k`;
+    for (const subject of [page(BEA), card, `at://${GROUP}/sh.unset.card/3lzy2ji4nxx2k`]) {
+      await api.handle(call("POST", "/me/bookmarks", { subject }));
+    }
+    const found = (await (await api.handle(call("GET", `/me/bookmarks?owner=${BEA}`))).json()) as {
+      data: { subject: string }[];
+      cursor?: string;
+    };
+    expect(found.data.map((entry) => entry.subject)).toEqual([card]);
+    expect(found.cursor).toBeUndefined();
+  });
+
   test("pages through with a cursor", async () => {
     const api = app();
     await api.handle(call("POST", "/me/bookmarks", { subject: page(BEA) }));
