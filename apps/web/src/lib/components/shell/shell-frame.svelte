@@ -9,6 +9,7 @@
   import SkipLink from "#lib/components/shell/skip-link.svelte";
   import TabRow from "#lib/components/shell/tab-row.svelte";
   import TopBar from "#lib/components/shell/top-bar.svelte";
+  import { styleAttributes } from "#lib/page-style/choices.ts";
 
   let {
     shell,
@@ -29,6 +30,7 @@
     <main id="main" tabindex="-1" class={["flex w-full flex-1 flex-col", shell.signedIn && "max-sm:pb-20"]}>
       <TabRow tabs={shell.tabs} />
       <div
+        {...page.data.style ? styleAttributes(page.data.style) : {}}
         class={[
           "mx-auto w-full flex-1 px-4 py-8",
           page.route.id === "/(app)/search" && page.data.category === "images" ? "max-w-7xl" : "max-w-5xl",

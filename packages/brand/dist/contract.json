@@ -1320,6 +1320,182 @@
       "ref": "palette.chart-5"
     },
     {
+      "id": "palette.page-accent-blue",
+      "type": "color",
+      "kind": "primitive",
+      "status": "provisional",
+      "usage": "Raw value backing color.page-accent-blue.",
+      "sourceIds": [
+        "extensions"
+      ],
+      "values": {
+        "light": "#1c63c7",
+        "dark": "#77a8ec"
+      }
+    },
+    {
+      "id": "palette.page-accent-violet",
+      "type": "color",
+      "kind": "primitive",
+      "status": "provisional",
+      "usage": "Raw value backing color.page-accent-violet.",
+      "sourceIds": [
+        "extensions"
+      ],
+      "values": {
+        "light": "#7849ca",
+        "dark": "#b398e1"
+      }
+    },
+    {
+      "id": "palette.page-accent-rose",
+      "type": "color",
+      "kind": "primitive",
+      "status": "provisional",
+      "usage": "Raw value backing color.page-accent-rose.",
+      "sourceIds": [
+        "extensions"
+      ],
+      "values": {
+        "light": "#ba2e5d",
+        "dark": "#e28ba8"
+      }
+    },
+    {
+      "id": "palette.page-accent-orange",
+      "type": "color",
+      "kind": "primitive",
+      "status": "provisional",
+      "usage": "Raw value backing color.page-accent-orange.",
+      "sourceIds": [
+        "extensions"
+      ],
+      "values": {
+        "light": "#a34c12",
+        "dark": "#eb8d4e"
+      }
+    },
+    {
+      "id": "palette.page-accent-green",
+      "type": "color",
+      "kind": "primitive",
+      "status": "provisional",
+      "usage": "Raw value backing color.page-accent-green.",
+      "sourceIds": [
+        "extensions"
+      ],
+      "values": {
+        "light": "#1d7449",
+        "dark": "#2fbc75"
+      }
+    },
+    {
+      "id": "color.page-accent-blue",
+      "type": "color",
+      "kind": "semantic",
+      "status": "provisional",
+      "cssVariable": "--page-accent-blue",
+      "usage": "A member's chosen page accent (blue, sh.unset.actor.style): links, focus and the primary action on their page. Meets 4.5:1 as text on every surface and under the primary foreground.",
+      "sourceIds": [
+        "extensions"
+      ],
+      "ref": "palette.page-accent-blue"
+    },
+    {
+      "id": "color.page-accent-violet",
+      "type": "color",
+      "kind": "semantic",
+      "status": "provisional",
+      "cssVariable": "--page-accent-violet",
+      "usage": "A member's chosen page accent (violet, sh.unset.actor.style): links, focus and the primary action on their page. Meets 4.5:1 as text on every surface and under the primary foreground.",
+      "sourceIds": [
+        "extensions"
+      ],
+      "ref": "palette.page-accent-violet"
+    },
+    {
+      "id": "color.page-accent-rose",
+      "type": "color",
+      "kind": "semantic",
+      "status": "provisional",
+      "cssVariable": "--page-accent-rose",
+      "usage": "A member's chosen page accent (rose, sh.unset.actor.style): links, focus and the primary action on their page. Meets 4.5:1 as text on every surface and under the primary foreground.",
+      "sourceIds": [
+        "extensions"
+      ],
+      "ref": "palette.page-accent-rose"
+    },
+    {
+      "id": "color.page-accent-orange",
+      "type": "color",
+      "kind": "semantic",
+      "status": "provisional",
+      "cssVariable": "--page-accent-orange",
+      "usage": "A member's chosen page accent (orange, sh.unset.actor.style): links, focus and the primary action on their page. Meets 4.5:1 as text on every surface and under the primary foreground.",
+      "sourceIds": [
+        "extensions"
+      ],
+      "ref": "palette.page-accent-orange"
+    },
+    {
+      "id": "color.page-accent-green",
+      "type": "color",
+      "kind": "semantic",
+      "status": "provisional",
+      "cssVariable": "--page-accent-green",
+      "usage": "A member's chosen page accent (green, sh.unset.actor.style): links, focus and the primary action on their page. Meets 4.5:1 as text on every surface and under the primary foreground.",
+      "sourceIds": [
+        "extensions"
+      ],
+      "ref": "palette.page-accent-green"
+    },
+    {
+      "id": "font.stack.serif",
+      "type": "fontFamily",
+      "kind": "primitive",
+      "status": "provisional",
+      "usage": "Raw value backing type.family.page-serif: the device's own serif faces, so no font is downloaded.",
+      "sourceIds": [
+        "extensions"
+      ],
+      "value": "\"Iowan Old Style\",\"Charter\",\"Palatino Linotype\",Palatino,Georgia,serif"
+    },
+    {
+      "id": "type.family.page-serif",
+      "type": "fontFamily",
+      "kind": "semantic",
+      "status": "provisional",
+      "cssVariable": "--font-page-serif",
+      "usage": "Serif face for a member's editorial or classic page typography (sh.unset.actor.style).",
+      "sourceIds": [
+        "extensions"
+      ],
+      "ref": "font.stack.serif"
+    },
+    {
+      "id": "font.stack.system",
+      "type": "fontFamily",
+      "kind": "primitive",
+      "status": "provisional",
+      "usage": "Raw value backing type.family.page-system: the device's interface face.",
+      "sourceIds": [
+        "extensions"
+      ],
+      "value": "system-ui,-apple-system,\"Segoe UI\",Roboto,sans-serif"
+    },
+    {
+      "id": "type.family.page-system",
+      "type": "fontFamily",
+      "kind": "semantic",
+      "status": "provisional",
+      "cssVariable": "--font-page-system",
+      "usage": "Device face for a member's system page typography (sh.unset.actor.style).",
+      "sourceIds": [
+        "extensions"
+      ],
+      "ref": "font.stack.system"
+    },
+    {
       "id": "palette.avatar-ground",
       "type": "color",
       "kind": "primitive",

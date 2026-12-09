@@ -41,10 +41,12 @@ import { createChatUnlock } from "./adapters/auth/chat-unlock.ts";
 import { AUDIENCE_SPACES, publishAudience, withdrawAudience } from "./domains/profile/audience.ts";
 import { createPageStore } from "./adapters/atproto/pds/page-store.ts";
 import { createProfileStore } from "./adapters/atproto/pds/profile-store.ts";
+import { createRecordStore } from "./adapters/atproto/pds/record-store.ts";
 import { createPublicImages } from "./adapters/atproto/public-image.ts";
 import { createOzoneCheck } from "./adapters/ozone/index.ts";
 import { IMAGE_COLLECTION } from "./domains/profile/page-commit.ts";
 import { PROFILE_COLLECTION } from "./domains/profile/profile.ts";
+import { createStyles, STYLE_COLLECTION, STYLE_KEY } from "./domains/profile/style.ts";
 import { MAIN_PAGE } from "./domains/profile/visibility.ts";
 import { createPublicProfiles } from "./adapters/atproto/public-profile.ts";
 import { createAppviewIndex } from "./adapters/postgres/appview-index.ts";
@@ -218,7 +220,7 @@ const foundCommunity =
         pdsCall,
         scope: GROUP_SCOPE,
         saveGrant: (member, group, session) => groupGrants.forMember(member).set(group, savedSession(session)),
-        fetch: libraryFetch(guard),
+        fetch: libraryFetch(guard, plcUrl),
         log,
       });
 const communityDirectory =
@@ -228,7 +230,7 @@ const communityDirectory =
         url: new URL(config.GROUP_HOST_URL),
         did: groupHostDid,
         identity: serviceIdentity,
-        fetch: libraryFetch(guard),
+        fetch: libraryFetch(guard, plcUrl),
       });
 const actAsGroup =
   config.GROUP_HOST_URL === undefined || groupHostDid === undefined
@@ -238,7 +240,7 @@ const actAsGroup =
         did: groupHostDid,
         client,
         pdsCall,
-        fetch: libraryFetch(guard),
+        fetch: libraryFetch(guard, plcUrl),
       });
 const communityMembership =
   config.GROUP_HOST_URL === undefined || groupHostDid === undefined || actAsGroup === undefined
@@ -248,7 +250,7 @@ const communityMembership =
         did: groupHostDid,
         pdsCall,
         asGroup: actAsGroup,
-        fetch: libraryFetch(guard),
+        fetch: libraryFetch(guard, plcUrl),
       });
 const communityTabs =
   config.GROUP_HOST_URL === undefined || groupHostDid === undefined || serviceIdentity === undefined
@@ -258,7 +260,7 @@ const communityTabs =
         did: groupHostDid,
         identity: serviceIdentity,
         pdsCall,
-        fetch: libraryFetch(guard),
+        fetch: libraryFetch(guard, plcUrl),
       });
 const communityTabStore =
   config.GROUP_HOST_URL === undefined || groupHostDid === undefined || actAsGroup === undefined
@@ -267,7 +269,7 @@ const communityTabStore =
         url: new URL(config.GROUP_HOST_URL),
         did: groupHostDid,
         pdsCall,
-        fetch: libraryFetch(guard),
+        fetch: libraryFetch(guard, plcUrl),
         asGroup: actAsGroup,
       });
 const grant = createGrant({
@@ -418,7 +420,7 @@ const images = createImageUploads({
 
 // A picture read from the network passes the upload's check before it is served (domains/image/served.ts).
 const publicImages = createPublicImages({
-  fetch: libraryFetch(guard),
+  fetch: libraryFetch(guard, plcUrl),
   // The file's own cap: the lexicon's largest file, over atproto's 1 MiB for everything else.
   fileFetch: guardedFetch(guard, atproto, { timeoutMs: 10_000, maxBytes: MAX_FILE_BYTES }),
   plcUrl,
@@ -519,7 +521,7 @@ const searchPictureLink =
 const { CHAT_SERVER_URL: chatServerUrl, CHAT_TICKET_SIGNING_KEY: ticketKey, CHAT_DOOR_PUBLIC_KEY: doorKey } = config;
 const appview = createAppviewIndex(pool);
 const publicProfiles = createPublicProfiles({
-  fetch: libraryFetch(guard),
+  fetch: libraryFetch(guard, plcUrl),
   plcUrl,
   dnsTimeoutMs: config.IDENTITY_DNS_TIMEOUT_MS,
   index: appview,
@@ -573,7 +575,7 @@ const publishAudiences = async (did: Did): Promise<boolean> => {
 const memberUser = createMemberUser(authDatabase);
 const memberEmail = createMemberEmail(authDatabase);
 const memberLists = createMemberLists(pdsCall);
-const spaceReader = createSpaceReader({ pdsCall, fetch: libraryFetch(guard), plcUrl });
+const spaceReader = createSpaceReader({ pdsCall, fetch: libraryFetch(guard, plcUrl), plcUrl });
 const memberPreferences = createPreferences(createPrivateRecord(pdsCall, PREFERENCES_COLLECTION, PREFERENCES_KEY), () =>
   new Date().toISOString(),
 );
@@ -991,6 +993,9 @@ serve(
       memberPreferences,
       (did, fn) => withAdvisoryLock({ pool: graphLockPool, log }, LockNamespace.graph, did, fn),
       graph.publish,
+    ),
+    styles: createStyles(createRecordStore(pdsCall, { collection: STYLE_COLLECTION, rkey: STYLE_KEY }), () =>
+      new Date().toISOString(),
     ),
     privatePages: createPrivatePages(pdsCall),
     privateImages: createPrivateImages(pdsCall),

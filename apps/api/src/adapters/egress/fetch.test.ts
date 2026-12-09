@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { TLSSocket } from "node:tls";
 import { gzipSync } from "node:zlib";
 import { guardedFetch, libraryFetch } from "./library-fetch.ts";
-import { atproto, plc } from "./policies.ts";
+import { atproto, localPlc, plc, type Policy } from "./policies.ts";
 import {
   type FakeServer,
   fakeResolver,
@@ -181,8 +181,43 @@ describe("guardedFetch", () => {
   test("library_fetch_defaults", async () => {
     handler = (_req, res) => res.end(Buffer.alloc((1 << 20) + 1));
     const { guard, events } = fetchFor();
-    const fetch = libraryFetch(guard);
+    const fetch = libraryFetch(guard, new URL("https://plc.directory/"));
     expect(await codeOf(fetch("https://bsky.social/"))).toBe("egress.too_large");
     expect(events.at(-1)).toMatchObject({ dep: "atproto" });
+  });
+});
+
+describe("library fetch and the in-stack PLC directory", () => {
+  function recording(plcUrl: string) {
+    const policies: Policy[] = [];
+    const guard = {
+      request: async (policy: Policy) => {
+        policies.push(policy);
+        return { status: 200, headers: {}, body: new Uint8Array() };
+      },
+    };
+    return { fetch: libraryFetch(guard as never, new URL(plcUrl)), policies };
+  }
+
+  test("reads_it_under_local_plc_only_when_plc_url_names_it", async () => {
+    const inStack = recording("http://plc:2582/");
+    await inStack.fetch("http://plc:2582/did:plc:abc");
+    await inStack.fetch("http://plc:2582/did:plc:abc", { method: "POST", body: "{}" });
+    await inStack.fetch("https://plc.directory/did:plc:abc");
+    expect(inStack.policies).toEqual([localPlc, atproto, atproto]);
+
+    const publicDirectory = recording("https://plc.directory/");
+    await publicDirectory.fetch("http://plc:2582/did:plc:abc");
+    expect(publicDirectory.policies).toEqual([atproto]);
+  });
+
+  test("the_atproto_policy_refuses_it_when_plc_url_is_the_public_directory", async () => {
+    const resolver = fakeResolver({ plc: ["10.0.0.5"] });
+    const guard = createNetGuardWith(
+      { internalHosts: [], allowLoopback: false, commit: "c".repeat(40), ca: tls.cert },
+      { lookup: resolver.lookup, ...loopbackDial(server.port).hooks },
+    );
+    const fetch = libraryFetch(guard, new URL("https://plc.directory/"));
+    expect(await codeOf(fetch("http://plc:2582/did:plc:abc"))).toBe("egress.scheme");
   });
 });

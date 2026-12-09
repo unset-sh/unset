@@ -33,6 +33,13 @@ export const allowsKeyCopy = (granted: string): boolean =>
 /** The space type that holds a member's private cards and their private page (adapters/atproto/pds/space-repo.ts). */
 export const PRIVATE_SPACE = "sh.unset.space.private";
 
+/**
+ * The member's chosen look (domains/profile/style.ts): an accent and a typeface pairing, public in their repo. Asked
+ * for, not part of REQUIRED_GRANT: a member signed in before it was asked for keeps their session, and a style save
+ * stops with `scope_missing` until they sign in again.
+ */
+export const STYLE_SCOPE = `repo:${sh.unset.actor.style.$type}`;
+
 /** Public protocol discovery declaration. Existing grants need renewed consent before publishing it. */
 export const GRAPH_DECLARATION_SCOPE = `repo:${sh.unset.graph.declaration.$type}`;
 
@@ -106,6 +113,7 @@ export const SCOPE = [
   ...PAGE_NSIDS.map((nsid) => `repo:${nsid}`),
   AVATAR_BLOB_SCOPE,
   ...PICTURE_SCOPES,
+  STYLE_SCOPE,
   KEY_COPY_BLOB_SCOPE,
   GRAPH_DECLARATION_SCOPE,
   ...GRAPH_PUBLIC_SCOPES,

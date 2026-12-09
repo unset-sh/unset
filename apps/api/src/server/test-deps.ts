@@ -256,6 +256,7 @@ export function testDeps(
     // Pages are not for an audience unless a test says so: nothing to publish.
     audiences: { publish: async () => true, withdraw: async () => true, run: async (_did, operation) => operation() },
     preferences: { get: unused("preferences.get"), edit: unused("preferences.edit") },
+    styles: { get: unused("styles.get"), edit: unused("styles.edit") },
     graph: {
       // No follow or friendship unless a test says so.
       side: async () => ({ ok: true, value: "none" }),
