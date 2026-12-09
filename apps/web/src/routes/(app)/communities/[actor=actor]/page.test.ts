@@ -1,19 +1,115 @@
 import { render } from "svelte/server";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import Page from "./+page.svelte";
 
-type Props = Parameters<typeof Page>[1];
-const GROUP = { did: "did:plc:cccccccccccccccccccccccc", handle: "riders.c.unset.test" };
-const page = (community: object) => render(Page, { props: { data: { community } } as unknown as Props }).body;
+vi.mock("$app/state", () => ({
+  page: { url: new URL("https://unset.test/communities/riders.c.unset.test") },
+}));
 
-test("a public community shows its name and description", () => {
-  const body = page({ ...GROUP, about: { displayName: "Riders", description: "We ride." } });
+type Props = Parameters<typeof Page>[1];
+const GROUP = {
+  did: "did:plc:cccccccccccccccccccccccc",
+  handle: "riders.c.unset.test",
+};
+const page = (community: object, more: object = {}) =>
+  render(Page, {
+    props: {
+      data: {
+        community,
+        tab: "public",
+        cards: [],
+        tabProblem: null,
+        self: null,
+        editing: null,
+        editProblem: null,
+        standing: null,
+        members: null,
+        problem: null,
+        shell: { signedIn: false },
+        ...more,
+      },
+      form: null,
+    } as unknown as Props,
+  }).body;
+const member = (standing: object, members: object[] | null = null) =>
+  page({ ...GROUP, about: { displayName: "Riders" } }, { shell: { signedIn: true }, standing, members });
+
+test("a public community shows its name and description, and a visitor is asked to sign in", () => {
+  const body = page({
+    ...GROUP,
+    about: { displayName: "Riders", description: "We ride." },
+  });
   expect(body).toContain("Riders");
   expect(body).toContain("We ride.");
+  expect(body).toContain("Sign in to join");
 });
 
 test("a members-only community shows only its handle, and says why", () => {
   const body = page(GROUP);
   expect(body).toContain("riders.c.unset.test");
   expect(body).toContain("Only this community's members can see what it is about.");
+});
+
+test("someone not in it can join an open one, ask to join one that approves, and not join an invite-only one", () => {
+  expect(member({ status: "none", joinPolicy: "open", admits: false })).toContain(">Join<");
+  expect(member({ status: "none", joinPolicy: "approval", admits: false })).toContain("Ask to join");
+  const closed = member({
+    status: "none",
+    joinPolicy: "invite",
+    admits: false,
+  });
+  expect(closed).toContain("by invitation only");
+  expect(closed).not.toContain("?/join");
+});
+
+test("someone waiting can withdraw their request", () => {
+  expect(member({ status: "pending", admits: false })).toContain("Withdraw request");
+});
+
+test("a member sees the count, the invite link, the members and can leave", () => {
+  const body = member({ status: "member", joinPolicy: "open", memberCount: 2, admits: true }, [
+    {
+      did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
+      handle: "ana.unset.test",
+      roles: ["admin", "member"],
+    },
+    { did: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", roles: ["member"] },
+  ]);
+  expect(body).toContain("2 members");
+  expect(body).toContain("Anyone with this link can join.");
+  expect(body).toContain("@ana.unset.test");
+  expect(body).toContain("Admin");
+  expect(body).toContain("Leave Riders");
+});
+
+test("the Public tab shows its cards, and the Members tab tells a stranger it is for members", () => {
+  const shown = page(GROUP, { cards: [{ kind: "text", text: "Welcome, riders." }] });
+  expect(shown).toContain("Welcome, riders.");
+  expect(shown).toMatch(/href="\/communities\/riders.c.unset.test" aria-current="page">(<!---->)?Public/);
+  const hidden = page(GROUP, { tab: "members", cards: null });
+  expect(hidden).toContain("Only members of riders.c.unset.test can see this page.");
+});
+
+test("an admin is offered editing, and editing lists the cards with forms that keep the tab", () => {
+  const ME = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+  const offered = member({ status: "member", admits: true }, [{ did: ME, roles: ["admin", "member"] }]);
+  expect(page(GROUP, {})).not.toContain("Edit page");
+  const admin = page(
+    { ...GROUP, about: { displayName: "Riders" } },
+    {
+      shell: { signedIn: true },
+      self: ME,
+      standing: { status: "member", admits: true },
+      members: [{ did: ME, roles: ["admin"] }],
+    },
+  );
+  expect(admin).toContain("Edit page");
+  expect(offered).not.toContain("Edit page");
+  const editing = page(GROUP, {
+    tab: "members",
+    editing: [{ kind: "text", text: "Rules: be kind.", rkey: "r", cid: "c" }],
+  });
+  expect(editing).toContain("Rules: be kind.");
+  expect(editing).toContain('action="/communities/riders.c.unset.test?tab=members&amp;edit&amp;/addCard"');
+  expect(editing).toContain("Stop editing");
 });

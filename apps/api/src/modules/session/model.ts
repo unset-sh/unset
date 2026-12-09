@@ -11,6 +11,7 @@ import type { CompleteFailure, StartFailure } from "./contracts.ts";
 const Nonce = t.String({ pattern: "^[A-Za-z0-9_-]{43}$" });
 /** The longest handle (https://atproto.com/specs/handle). */
 export const SignInBody = closed({ handle: t.String({ minLength: 1, maxLength: 253 }), nonce: Nonce });
+export const SignUpBody = closed({ nonce: Nonce });
 export const SignInStarted = closed({ url: t.String({ format: "uri" }) });
 /** The callback URL's query exactly as the authorization server sent it, without the `?`. */
 export const CallbackBody = closed({ query: t.String({ minLength: 1, maxLength: 4096 }), nonce: Nonce });
@@ -66,6 +67,10 @@ export const NoServiceIdentity = Problem(404, ["not_found"]);
 export const ClientMetadata = closed({
   client_id: t.String({ format: "uri" }),
   application_type: t.Union([t.Literal("web"), t.Literal("native")]),
+  client_name: t.Optional(t.String({ minLength: 1 })),
+  client_uri: t.Optional(t.String({ format: "uri" })),
+  tos_uri: t.Optional(t.String({ format: "uri" })),
+  policy_uri: t.Optional(t.String({ format: "uri" })),
   redirect_uris: t.Array(t.String({ format: "uri" }), { minItems: 1 }),
   scope: t.String({ minLength: 1 }),
   response_types: t.Tuple([t.Literal("code")]),
@@ -101,6 +106,7 @@ export const START_STATUS = {
   identity_unavailable: 503,
   pds_unreachable: 503,
   failed: 502,
+  sign_up_closed: 400,
 } as const satisfies Record<StartFailure, 400 | 502 | 503>;
 /** The same for the callback. A declined scope is the member's choice at consent, so it is 400 here; a session that
  * lacks a scope on a later route is that route's 403. */

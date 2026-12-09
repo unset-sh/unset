@@ -1,11 +1,10 @@
 <script lang="ts">
+  import OfficialBadge from "#lib/components/profile/official-badge.svelte";
   import { settingsTitle } from "#lib/shell/settings.ts";
   import { pending } from "#lib/components/pending.ts";
-  // Who sees the member's page, and whether search engines and AI search may show it, with no script: two forms, each
-  // posting to its own action. The level bounds every card's own (a card's menu, "Who sees this"); cards it makes
-  // private move into the member's personal space on their PDS. The name, avatar and description stay public on the
-  // network, and the page says so. Search and AI counts only while the page is public; otherwise its form is shown
-  // disabled, with the stored choices kept. The honest limits are Undefined6799/unset ADR 0062's (Decision 9).
+  // Who sees the member's page, and whether search engines and AI search may show it: two forms, no script needed.
+  // The level bounds every card's own; cards it makes private move to the member's personal space on their PDS.
+  // Search and AI counts only while the page is public; otherwise its form is shown disabled.
   import AudienceFields from "#lib/components/privacy/audience-fields.svelte";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
@@ -63,9 +62,8 @@
   });
   // Search and AI applies to a public page only; the form waits, disabled, while the page is not.
   const searchOpen = $derived(current === "public");
-  // A save reloads the page, which leaves focus on the document. Put it on what the save produced
-  // (Svelte attachments, svelte.dev/docs/svelte/@attach). Without script, each form's action ends in `#result`, so the
-  // browser starts the reader at that message.
+  // A save reloads the page and leaves focus on the document, so focus moves to the result. Without script each
+  // action ends in `#result`.
   const focus: Attachment<HTMLElement> = (node) => node.focus();
   const chosenError = $derived(form && "chosenError" in form && form.chosenError ? form.chosenError : null);
 </script>
@@ -128,7 +126,7 @@
               <li class="flex items-center gap-3">
                 <MemberAvatar did={person.did} size={32} avatar={null} />
                 <span class="min-w-0 flex-1 truncate"
-                  >{person.name}{#if person.handle && person.name !== person.handle}
+                  >{person.name}<OfficialBadge did={person.did} />{#if person.handle && person.name !== person.handle}
                     <span class="text-muted-foreground"> @{person.handle}</span>{/if}</span
                 >
                 <form {@attach pending} method="POST" action="?/removeChosen#result">
@@ -226,8 +224,8 @@
     <Card.Header>
       <Card.Title><h2 id="external-title">Content from other sites</h2></Card.Title>
       <Card.Description
-        >Unset loads what it serves itself as usual. Content another site serves, such as pictures in search results or
-        a video in a card, tells that site your address and that you saw it.</Card.Description
+        >Unset loads what it serves itself as usual. Content another site serves, such as a video in a card, tells that
+        site your address and that you saw it. Search pictures always come through Unset, so their sites never see you.</Card.Description
       >
     </Card.Header>
     <Card.Content>

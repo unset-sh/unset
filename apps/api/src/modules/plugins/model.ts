@@ -44,6 +44,8 @@ export const Refused = {
   404: Problem(404, ["not_found"]),
   503: Problem(503, ["authorization_unavailable"]),
 } as const;
+/** Installing or widening a plugin's grants without a fresh confirmation (`PasskeysPort.gate`). */
+export const InstallRefused = Problem(403, ["untrusted_origin", "forbidden", "sign_in_again", "passkey_required"]);
 /** Removing a plugin whose stored values could not be deleted yet; removing it again retries. */
 export const RemoveUnavailable = Problem(503, ["authorization_unavailable", "plugin_data_unavailable"]);
 export const NotRequested = Problem(400, ["invalid_request", "not_requested"]);

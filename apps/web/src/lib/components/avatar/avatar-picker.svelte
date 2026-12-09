@@ -262,6 +262,9 @@
     <Button type="button" variant="ghost" size="sm" disabled={busy} onclick={reset}>Remove picture</Button>
   {/if}
   {#if editing === null}<p class="text-muted-foreground w-full text-sm" role="status">{status}</p>{/if}
+  <noscript
+    ><p class="text-muted-foreground w-full text-sm">Changing your avatar needs JavaScript turned on.</p></noscript
+  >
 </div>
 
 <Dialog.Root open={editing !== null} onOpenChange={(open) => !open && !busy && cancel()}>

@@ -35,15 +35,18 @@ public), `org.atgrp.about` and `org.atgrp.config` (`meta`), `org.atgrp.role`, `o
 `org.atgrp.rule` and `org.atgrp.labeler` (`members`), `org.atgrp.confirmation` (the member's own repo in `members`),
 and `org.atgrp.invite` (the group's repo in the invitee's `org.atgrp.inbox`).
 
-unset's own, only for pages: a community's pages are `sh.unset.actor.page` records (with `title` and `position`) and
-their `sh.unset.card` and `sh.unset.embed.image` records. Public pages are in the group's public repo, written as the
-group by a role holding `repo:` for them. Members-only pages are in a space of unset's type under the group, made with
-`createSpace` under an `org.atgrp.policy` that gives `member` read and the editing roles their permissions there.
+unset's own, only for pages: a community has two pages, its Public and Members tabs, each the group's own
+`sh.unset.actor.page/self` and `sh.unset.card` records (card URIs `at://<group>/sh.unset.card/<rkey>`) in a space of
+type `sh.unset.community` under the group: skey `public`, whose `org.atgrp.policy` is `publicRead`, and skey
+`members`, which members read. Each is made with `createSpace` on its first save, under a policy that gives the editing
+roles their write permissions there. Only records the group itself wrote there count.
 
 ## Joining, leaving and moderating
 
 - Founding: unset calls the host's `provisionGroup` for the signed-in person (unset's client is in the host's
   `PROVISIONING_CLIENTS`), which makes the group with them as founder and admin and signs unset in to it at once.
+  Then unset ends the host-level founder status its admission gave (`removeFounder`, as one of the host's
+  `HOST_ADMINS`), so a member starts groups only through unset; the group and their admin role stay.
 - Joining: `org.atgrp.config.joinPolicy` is `open`, `approval` or `invite`. A person asks with
   `org.atgrp.requestJoin`, sent through their own PDS (`atproto-proxy` to the host's `#atgrp` service), then writes
   their `org.atgrp.confirmation`. Admins see and turn down requests with `listJoinRequests` and `denyJoinRequest`, and
@@ -78,8 +81,8 @@ with unset's members becoming founders through `FOUNDER_ISSUERS` (unset's DID).
 
 ## Not yet verified
 
-That our PDS image proxies `org.atgrp.requestJoin` to the host and lets members make an `org.atgrp.inbox`; and how
-unset's members grant `org.atgrp.authParticipate`, which needs a renewed consent.
+That our PDS image lets members make an `org.atgrp.inbox`, and that its `getServiceAuth` honours the `rpc:` scopes
+above for the host's `org.atgrp.*` methods.
 
 ## Status (2026-12-08)
 
@@ -87,7 +90,7 @@ Done: this contract, and a local proof against group-host 0.13.0 with our PDS im
 founded by service auth, a request to join was made, listed and admitted through a group token, the roster was read, an
 outsider was refused, and demoting the last admin was refused (`LastConfigurer`). The host needs a plain `SERVICE_DID`:
 a `did:web` with an encoded port is refused by our PDS's `getServiceAuth`. The earlier community records
-(`sh.unset.community.*`, `sh.unset.space.community`) are gone; none were ever published.
+(`sh.unset.community.*`) are gone, none ever published; that name is now only the tabs' space type.
 
 Since then: founding works on staging (unset's OAuth client calls `provisionGroup` with DPoP as a confidential client;
 the host's nonce challenge is a 401 it answers once). Members found communities from `/communities/new` (unset's service DID signs their admission, and its grant
@@ -96,4 +99,31 @@ leads. That page shows what the host shows anyone who is not a member: unset ask
 itself, so a community whose meta space is public shows its name and description, and one whose meta is members-only
 shows only its handle.
 
-To do: the participation scopes (renewed consent), joining, the community's own pages and cards, and its avatar.
+Members join and leave from the community's page, and `/communities` lists theirs. Each of those calls is the member's
+own: their PDS signs service auth for that one method (`getActorGroups`, `getGroup`, `listMembers`, `requestJoin`,
+`leaveGroup`, `cancelJoinRequest`, `denyJoinRequest`), sent straight to the host, which needs no `atproto-proxy` for
+it; the member's grant asks for those `rpc:` scopes, so a member signed in earlier signs in again once. Communities are
+founded open to anyone who asks to join. In one that approves members, an admin sees the requests waiting (`getGroup`
+gives them to a role that may `admit`), turns one down with `denyJoinRequest`, and lets one in by writing their
+`org.atgrp.membership` (role `member`) in the members space as the group, with a group token; the host has no approve
+method. A member sees the member list, as the host lets members read the members space, and an invite link, which is
+the page's own address. The founding form shows the whole handle as it is typed, with the host's handle domain
+(`GET /communities/handle-domain`, from its `describeServer`).
+
+A community's page shows its Public tab to anyone and its Members tab (`?tab=members`) to members. unset reads both
+from the host's space index (`org.atgrp.internal.listSpaceRecords`): Public as itself, which a `publicRead` policy lets
+any signed-in caller do, and Members as the member, with service auth their PDS signs. A tab whose space was never
+made is empty.
+
+Admins save a tab through `PATCH /communities/<actor>/tabs/<tab>/documents`, which takes what a member's own page
+save takes. unset asks `org.atgrp.internal.getGroupAuth` with the admin's service auth and a DPoP proof from a key made
+for that one token, and writes as the group with the 15-minute token the host answers, scoped to what the admin's roles
+may write there. The first save makes the space, under a policy that gives `admin` the page and card writes there, and
+for Members gives `member` read; a fresh token then holds those writes. A member the host gives no write there is
+`forbidden`. Reads for the editor come from the space index, as the admin.
+
+On the community's page, an admin sees "Edit this page" (`?edit`), which lists the tab's cards with a Remove button each
+and a form for a new text card. Both are plain forms, so they work without JavaScript.
+
+To do: admitting people (approval and invitations), the full card editor on the tabs (every kind of card, layout and
+sizes), pictures on the tabs, and the avatar.

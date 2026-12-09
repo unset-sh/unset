@@ -22,6 +22,7 @@
     type ConversationId,
     type Conversations,
     INTRO_MAX,
+    type Partner,
     type Safety,
   } from "../../../core/conversations.ts";
   import type { DockLayout, DockWindow as WindowState } from "../../../core/dock.ts";
@@ -36,6 +37,7 @@
   import DockMenu from "./dock-menu.svelte";
   import DockWindow from "./dock-window.svelte";
   import PersonName from "./person-name.svelte";
+  import { coarsePointer } from "../../pointer.ts";
 
   let {
     conversations,
@@ -45,10 +47,11 @@
     dock,
     box = null,
     blocks = null,
+    history = null,
     menu = $bindable(false),
   }: {
     conversations: Conversations;
-    names: (chatId: string) => Promise<string | null>;
+    names: (chatId: string) => Promise<Partner | null>;
     /** A Message link's chat id, "not_found", "rate_limited", or null; `openAt` tells one press of the link from the next. */
     openWith: string | null;
     openAt: number;
@@ -57,6 +60,7 @@
     box?: { readonly layout: (layout: DockLayout) => void; readonly blocked: () => void } | null;
     /** unset.sh's Settings › Blocked and muted, where a block is lifted; null without unset.sh's origin. */
     blocks?: string | null;
+    history?: string | null;
     /** The recent-chat menu is open (box only): the shell's chat icon sets it, and choosing or dismissing clears it. */
     menu?: boolean;
   } = $props();
@@ -130,7 +134,7 @@
     minimised = false;
     menu = false;
     // Into the window: its composer when it has one.
-    void tick().then(() => (document.getElementById("composer") ?? windowRef)?.focus());
+    void tick().then(() => (coarsePointer() ? windowRef : (document.getElementById("composer") ?? windowRef))?.focus());
   }
 
   /** Back to the rows: in the box, the menu (the window closes on a phone and stays on a wider screen). */
@@ -274,7 +278,9 @@
             label="Verified"
           />{/if}</span
       >
-      {#if !phone}<span class="text-xs font-normal text-muted-foreground">Messages</span>{/if}
+      <span class="truncate text-xs font-normal text-muted-foreground"
+        >{#await names(other) then partner}{#if partner?.handle !== undefined}@{partner.handle}{:else if !phone}Messages{/if}{/await}</span
+      >
     </span>
   {/if}
 {/snippet}
@@ -346,7 +352,7 @@
 {#snippet openInTab()}
   {#if dock}
     <Button variant="ghost" size="icon-sm" class="pointer-coarse:size-12" href="/" target="_blank" rel="noopener">
-      <Icon name="external" size={20} label="Open messages in a tab" />
+      <Icon name="external" size={20} label="Open messages in a new tab" />
     </Button>
   {/if}
 {/snippet}
@@ -358,6 +364,7 @@
         {conversations}
         {names}
         {blocks}
+        {history}
         id={open}
         {drafts}
         onDeclined={closeWindow}

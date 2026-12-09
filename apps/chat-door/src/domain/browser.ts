@@ -117,7 +117,7 @@ export type RedeemOutcome =
 const sameValue = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
 export async function redeem(
-  ports: DoorPorts & Pick<PasskeyPorts, "passkeys" | "rp">,
+  ports: DoorPorts & Pick<PasskeyPorts, "passkeys" | "rp" | "checkWeb">,
   request: {
     /** The ticket as the browser gave it, and its claims once `readTicket` passed it. */
     readonly token: string;

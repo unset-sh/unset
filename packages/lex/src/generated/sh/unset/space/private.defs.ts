@@ -14,6 +14,7 @@ import * as GraphAnswer from '../graph/answer.defs.ts'
 import * as GraphMute from '../graph/mute.defs.ts'
 import * as ChatKeyBackup from '../chat/keyBackup.defs.ts'
 import * as GraphDelivery from '../graph/delivery.defs.ts'
+import * as UnsetBookmark from '../bookmark.defs.ts'
 
 const $nsid = 'sh.unset.space.private'
 
@@ -21,7 +22,7 @@ type $nsid = typeof $nsid
 
 export { $nsid }
 
-/** The account's private space, under the personal policy: only the account and the apps it allows read or write it. Drafts and "Only me" pages, preferences, and the account's own side of its relationships, and its encrypted copy of its chat keys. */
+/** The account's private space, under the personal policy: only the account and the apps it allows read or write it. Drafts and "Only me" pages, preferences, and the account's own side of its relationships, its encrypted copy of its chat keys, and its bookmarks. */
 const main = /*#__PURE__*/ l.space('literal:self', $nsid, [
   /*#__PURE__*/ l.typedRef(() => UnsetCard.main),
   /*#__PURE__*/ l.typedRef(() => ActorPage.main),
@@ -34,6 +35,7 @@ const main = /*#__PURE__*/ l.space('literal:self', $nsid, [
   /*#__PURE__*/ l.typedRef(() => GraphMute.main),
   /*#__PURE__*/ l.typedRef(() => ChatKeyBackup.main),
   /*#__PURE__*/ l.typedRef(() => GraphDelivery.main),
+  /*#__PURE__*/ l.typedRef(() => UnsetBookmark.main),
 ])
 
 export { main }

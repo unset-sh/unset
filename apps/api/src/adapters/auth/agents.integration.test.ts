@@ -1,0 +1,336 @@
+// An agent's whole path through the real authorization server on a migrated database: authorize with the member's
+// session, consent, the token exchange with PKCE, then the MCP server. It proves the boundaries: no token, a forged or
+// tampered token, a token without the tool's scope, a member who is gone, and another member's data out of reach.
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { createHash, randomBytes } from "node:crypto";
+import { Secret } from "@unset-sh/server-kit";
+import { makeSignature } from "better-auth/crypto";
+import type { Did } from "../../domains/identity/index.ts";
+import type { AgentsPort } from "../../modules/agents/contracts.ts";
+import { agentTools } from "../../modules/agents/tools.ts";
+import type { PublicProfilesPort } from "../../modules/profile/contracts.ts";
+import { createLogger } from "../../shared/log/index.ts";
+import type { Grant } from "../atproto/oauth/grant.ts";
+import { startTestPostgres, type TestPostgres } from "../postgres/test-database.ts";
+import { createAgents, createAuth, createAuthDatabase } from "./index.ts";
+
+const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "test", write: () => undefined });
+const WEB = "http://127.0.0.1:5173";
+const SECRET = "s".repeat(48);
+const REDIRECT = "http://127.0.0.1:9999/callback";
+const A = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
+const B = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
+
+let postgres: TestPostgres;
+let database: string;
+let closeAuth: () => Promise<void>;
+let signJwt: (payload: Record<string, unknown>) => Promise<string>;
+let agents: AgentsPort;
+let clientId: string;
+const read: Did[] = [];
+const admin = (sql: string) => postgres.sql(database, sql);
+
+/** What the fake network answers: A's page is public with one public card, B's has a secret name. */
+let visibility: "public" | "signed-in" = "public";
+const publicProfiles: Pick<PublicProfilesPort, "read"> = {
+  async read(actor) {
+    read.push(actor as Did);
+    const did = actor as Did;
+    return {
+      ok: true,
+      profile: { did, handle: did === A ? "a.test" : "b.test", displayName: did === A ? "Amara" : "Bram secret" },
+      cards: [{ kind: "text", text: "hello", sourceUri: `at://${did}/sh.unset.card.text/3jzfcijpj2z2a` }],
+      visibility,
+    } as Awaited<ReturnType<PublicProfilesPort["read"]>>;
+  },
+};
+
+async function member(did: Did, name: string): Promise<string> {
+  const email = createHash("sha256").update(did).digest("hex");
+  await admin(
+    `INSERT INTO auth."user" (name, email, "emailVerified") VALUES ('${name}', '${email}@did.invalid', false)`,
+  );
+  await admin(`INSERT INTO auth.account ("accountId", "providerId", "userId", "updatedAt")
+    SELECT '${did}', 'atproto', id, now() FROM auth."user" WHERE name = '${name}'`);
+  await admin(
+    `INSERT INTO app.oauth_session (did, sealed, client_kid, updated_at) VALUES ('${did}', 's1.k1.x', 'k1', now())`,
+  );
+  const token = `token-${name}`;
+  await admin(`INSERT INTO auth."session" ("expiresAt", token, "updatedAt", "userId", did)
+    SELECT now() + interval '1 day', '${token}', now(), id, '${did}' FROM auth."user" WHERE name = '${name}'`);
+  return `${token}.${await makeSignature(token, SECRET)}`;
+}
+
+const pkce = () => {
+  const verifier = randomBytes(32).toString("base64url");
+  return { verifier, challenge: createHash("sha256").update(verifier).digest("base64url") };
+};
+
+/** Runs authorize, consent and the token exchange as `session`'s member, asking for `scope`. */
+async function connect(session: string, scope: string): Promise<string> {
+  const { verifier, challenge } = pkce();
+  const authorize = new URL("http://backend/api/auth/oauth2/authorize");
+  for (const [name, value] of Object.entries({
+    response_type: "code",
+    client_id: clientId,
+    redirect_uri: REDIRECT,
+    scope,
+    state: "st",
+    code_challenge: challenge,
+    code_challenge_method: "S256",
+    resource: `${WEB}/mcp`,
+  })) {
+    authorize.searchParams.set(name, value);
+  }
+  const headers = new Headers({ authorization: `Bearer ${session}` });
+  const sent = await agents.oauth(new Request(authorize.href, { headers, redirect: "manual" }));
+  expect(sent.status).toBe(302);
+  let back = new URL(sent.headers.get("location") ?? "", WEB);
+  // A member asked before goes straight back to the agent; otherwise web's consent page asks them.
+  if (back.pathname === "/connect") {
+    const query = back.search.slice(1);
+    // A request for no agent scope is refused at the page, so only the consent endpoint is reached for it here.
+    if (scope !== "offline_access") {
+      expect(await agents.describe(headers, query)).toMatchObject({
+        ok: true,
+        request: { client: { id: clientId, name: "Test agent" }, returnTo: REDIRECT },
+      });
+    }
+    const answered = await agents.consent(headers, query, true);
+    if (!answered.ok) throw new Error("consent refused");
+    back = new URL(answered.url);
+  }
+  expect(back.origin + back.pathname).toBe(REDIRECT);
+  const code = back.searchParams.get("code") ?? "";
+  const token = await agents.oauth(
+    new Request("http://backend/api/auth/oauth2/token", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "authorization_code",
+        code,
+        redirect_uri: REDIRECT,
+        client_id: clientId,
+        code_verifier: verifier,
+        resource: `${WEB}/mcp`,
+      }),
+    }),
+  );
+  expect(token.status).toBe(200);
+  return ((await token.json()) as { access_token: string }).access_token;
+}
+
+let rpcId = 0;
+/** One JSON-RPC call to the MCP server, 2025-era, as most MCP clients still send it. */
+async function rpc(token: string | null, method: string, params: Record<string, unknown> = {}) {
+  const response = await agents.mcp(
+    new Request("http://backend/mcp", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        "mcp-protocol-version": "2025-06-18",
+        ...(token === null ? {} : { authorization: `Bearer ${token}` }),
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: ++rpcId, method, params }),
+    }),
+  );
+  const text = await response.text();
+  const data = text.startsWith("{")
+    ? text
+    : (text.split("\n").find((line) => line.startsWith("data: ")) ?? "").slice(6);
+  return { status: response.status, headers: response.headers, body: data === "" ? null : JSON.parse(data) };
+}
+
+let sessionA: string;
+let sessionB: string;
+
+beforeAll(async () => {
+  postgres = await startTestPostgres();
+  database = await postgres.migratedDatabase();
+  const authDatabase = createAuthDatabase({
+    connection: await postgres.connectionAs(database, "backend_auth"),
+    max: 4,
+    connectTimeoutS: 5,
+    log,
+  });
+  closeAuth = authDatabase.close;
+  const auth = createAuth({
+    database: authDatabase,
+    secret: new Secret(SECRET),
+    webOrigin: WEB,
+    grant: {} as Grant,
+    facts: { recordProfileOwner: async () => undefined, recordAccountOwner: async () => undefined },
+    erase: async () => undefined,
+    clientMetadataFetch: async () => new Response(null, { status: 404 }),
+    log,
+  });
+  signJwt = async (payload) => (await auth.api.signJWT({ body: { payload } })).token;
+  agents = createAgents({ auth, database: authDatabase, webOrigin: WEB, tools: agentTools({ publicProfiles }), log });
+  sessionA = await member(A, "a");
+  sessionB = await member(B, "b");
+  const client = await auth.api.adminCreateOAuthClient({
+    headers: new Headers({ authorization: `Bearer ${sessionA}` }),
+    body: {
+      redirect_uris: [REDIRECT],
+      client_name: "Test agent",
+      application_type: "native",
+      token_endpoint_auth_method: "none",
+      grant_types: ["authorization_code", "refresh_token"],
+      response_types: ["code"],
+    },
+  });
+  clientId = client.client_id;
+});
+
+afterAll(async () => {
+  await closeAuth?.();
+  await postgres?.stop();
+});
+
+describe("an agent the member allowed", () => {
+  test("lists and runs profile_read, which reads the member's own public page and no one else's", async () => {
+    const token = await connect(sessionA, "profile.read");
+    const tools = await rpc(token, "tools/list");
+    expect(tools.status).toBe(200);
+    expect(tools.body.result.tools.map((tool: { name: string }) => tool.name)).toEqual(["profile_read"]);
+    read.length = 0;
+    // A DID in the arguments changes nothing: the tool takes none, and reads for the token's member.
+    const call = await rpc(token, "tools/call", { name: "profile_read", arguments: { did: B } });
+    expect(call.body.result.isError).toBeFalsy();
+    expect(call.body.result.structuredContent).toEqual({
+      did: A,
+      handle: "a.test",
+      displayName: "Amara",
+      cards: [{ kind: "text", text: "hello" }],
+    });
+    expect(read).toEqual([A]);
+  });
+
+  test("a page that is not public answers with no cards", async () => {
+    const token = await connect(sessionA, "profile.read");
+    visibility = "signed-in";
+    try {
+      const call = await rpc(token, "tools/call", { name: "profile_read", arguments: {} });
+      expect(call.body.result.structuredContent).toMatchObject({ did: A, cards: [], restricted: true });
+    } finally {
+      visibility = "public";
+    }
+  });
+
+  test("a token without the tool's scope sees no tool and cannot call it", async () => {
+    const token = await connect(sessionB, "offline_access");
+    const tools = await rpc(token, "tools/list");
+    expect(tools.body.result?.tools ?? []).toEqual([]);
+    read.length = 0;
+    const call = await rpc(token, "tools/call", { name: "profile_read", arguments: {} });
+    expect(call.body.error ?? call.body.result?.isError).toBeTruthy();
+    expect(read).toEqual([]);
+  });
+});
+
+describe("the MCP server refuses", () => {
+  test("a request with no token, pointing at the resource metadata", async () => {
+    const answer = await rpc(null, "tools/list");
+    expect(answer.status).toBe(401);
+    expect(answer.headers.get("www-authenticate")).toContain(
+      `resource_metadata="${WEB}/.well-known/oauth-protected-resource/mcp"`,
+    );
+  });
+
+  test("a tampered token and one signed by someone else", async () => {
+    const token = await connect(sessionA, "profile.read");
+    const [header, payload] = token.split(".") as [string, string, string];
+    const claims = JSON.parse(Buffer.from(payload, "base64url").toString());
+    const swapped = Buffer.from(JSON.stringify({ ...claims, sub: "00000000-0000-4000-8000-000000000000" })).toString(
+      "base64url",
+    );
+    expect((await rpc(`${header}.${swapped}.${token.split(".")[2]}`, "tools/list")).status).toBe(401);
+    const forged = `${header}.${payload}.${Buffer.from("not a signature").toString("base64url")}`;
+    expect((await rpc(forged, "tools/list")).status).toBe(401);
+  });
+
+  test("a token signed by our key but for another resource or issuer", async () => {
+    const token = await connect(sessionA, "profile.read");
+    const claims = JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString());
+    const { exp, iat, ...kept } = claims;
+    expect(exp).toBeNumber();
+    expect(iat).toBeNumber();
+    const fresh = { ...kept, exp: Math.floor(Date.now() / 1000) + 600 };
+    expect((await rpc(await signJwt(fresh), "tools/list")).status).toBe(200);
+    expect((await rpc(await signJwt({ ...fresh, aud: "https://elsewhere.test/mcp" }), "tools/list")).status).toBe(401);
+    expect((await rpc(await signJwt({ ...fresh, iss: "https://elsewhere.test" }), "tools/list")).status).toBe(401);
+  });
+
+  test("a token whose member deleted their account", async () => {
+    const session = await member("did:plc:cccccccccccccccccccccccc" as Did, "c");
+    const token = await connect(session, "profile.read");
+    await admin(`DELETE FROM auth."user" WHERE name = 'c'`);
+    read.length = 0;
+    const answer = await rpc(token, "tools/call", { name: "profile_read", arguments: {} });
+    expect(answer.status).toBe(401);
+    expect(read).toEqual([]);
+  });
+});
+
+describe("the authorization server", () => {
+  test("describes no request that asks for no agent scope", async () => {
+    const headers = new Headers({ authorization: `Bearer ${sessionA}` });
+    const query = new URLSearchParams({ client_id: clientId, redirect_uri: REDIRECT, scope: "offline_access" });
+    expect(await agents.describe(headers, query.toString())).toEqual({ ok: false, reason: "invalid_request" });
+  });
+
+  test("sends a browser with no session to /connect, and gives no code without consent", async () => {
+    const { challenge } = pkce();
+    const authorize = new URL("http://backend/api/auth/oauth2/authorize");
+    authorize.search = new URLSearchParams({
+      response_type: "code",
+      client_id: clientId,
+      redirect_uri: REDIRECT,
+      scope: "profile.read",
+      code_challenge: challenge,
+      code_challenge_method: "S256",
+      resource: `${WEB}/mcp`,
+    }).toString();
+    const sent = await agents.oauth(new Request(authorize.href, { redirect: "manual" }));
+    expect(sent.status).toBe(302);
+    expect(new URL(sent.headers.get("location") ?? "", WEB).pathname).toBe("/connect");
+  });
+
+  test("a refusal returns the browser to the agent with access_denied", async () => {
+    const { challenge } = pkce();
+    const authorize = new URL("http://backend/api/auth/oauth2/authorize");
+    authorize.search = new URLSearchParams({
+      response_type: "code",
+      client_id: clientId,
+      redirect_uri: REDIRECT,
+      scope: "profile.read",
+      prompt: "consent",
+      code_challenge: challenge,
+      code_challenge_method: "S256",
+      resource: `${WEB}/mcp`,
+    }).toString();
+    const headers = new Headers({ authorization: `Bearer ${sessionA}` });
+    const sent = await agents.oauth(new Request(authorize.href, { headers, redirect: "manual" }));
+    const query = new URL(sent.headers.get("location") ?? "", WEB).search.slice(1);
+    const answered = await agents.consent(headers, query, false);
+    if (!answered.ok) throw new Error("refusal failed");
+    expect(new URL(answered.url).searchParams.get("error")).toBe("access_denied");
+  });
+
+  test("refuses a consent whose query was altered", async () => {
+    const headers = new Headers({ authorization: `Bearer ${sessionA}` });
+    const forged = new URLSearchParams({ client_id: clientId, scope: "profile.read", exp: "9999999999", sig: "x" });
+    expect(await agents.consent(headers, forged.toString(), true)).toEqual({ ok: false, reason: "invalid_request" });
+  });
+
+  test("publishes the protected resource metadata for the MCP server", async () => {
+    const answer = await agents.oauth(new Request("http://backend/.well-known/oauth-protected-resource/mcp"));
+    expect(answer.status).toBe(200);
+    expect(await answer.json()).toMatchObject({
+      resource: `${WEB}/mcp`,
+      authorization_servers: [`${WEB}/api/auth`],
+      scopes_supported: ["profile.read"],
+    });
+  });
+});

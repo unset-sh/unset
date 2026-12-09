@@ -70,6 +70,21 @@ function withNonce<K extends string>(key: K, max: number): StandardSchemaV1<Reco
   };
 }
 
+/** A body of the browser's nonce alone, checked as `withNonce` checks it. */
+const nonceOnly: StandardSchemaV1<{ nonce: string }> = {
+  "~standard": {
+    version: 1,
+    vendor: "unset",
+    validate(value) {
+      const nonce = typeof value === "object" && value !== null ? (value as Record<string, unknown>).nonce : undefined;
+      if (typeof nonce !== "string" || !BROWSER_NONCE.test(nonce)) {
+        return { issues: [{ message: "nonce: 32 bytes of base64url" }] };
+      }
+      return { value: { nonce } };
+    },
+  },
+};
+
 export function atproto(grant: Grant, facts: Pick<AuthzFacts, "recordProfileOwner" | "recordAccountOwner">) {
   return {
     id: "atproto",
@@ -79,6 +94,12 @@ export function atproto(grant: Grant, facts: Pick<AuthzFacts, "recordProfileOwne
         { method: "POST", body: withNonce("handle", HANDLE_MAX) },
         async (ctx): Promise<StartResult> =>
           grant.start(ctx.body.handle, ctx.body.nonce, ctx.request?.signal ?? AbortSignal.timeout(15_000)),
+      ),
+      /** Starts creating an account at the sign-up server and answers its URL; the callback signs the new account in. */
+      atprotoSignUp: createAuthEndpoint.serverOnly(
+        { method: "POST", body: nonceOnly },
+        async (ctx): Promise<StartResult> =>
+          grant.create(ctx.body.nonce, ctx.request?.signal ?? AbortSignal.timeout(15_000)),
       ),
       /**
        * Completes a sign-in from the callback's query: the account found by its DID, or a new user and account, then a

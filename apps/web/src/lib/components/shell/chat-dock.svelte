@@ -26,6 +26,7 @@
     setupHref,
   } from "#lib/shell/dock.ts";
   import { SHELL_TEXT as T } from "#lib/shell/nav.ts";
+  import { themeOr } from "#lib/theme.ts";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import { invalidate, invalidateAll } from "$app/navigation";
@@ -35,6 +36,7 @@
 
   /** How long Log out waits for the box to end its device; past it, unset.sh signs out anyway. */
   const LOG_OUT_WAIT_MS = 10_000;
+  const OPEN_WAIT_MS = 15_000;
   const NONE: DockLayout = { menu: false, window: "none" };
   const place = (layout: DockLayout): string => {
     if (layout.menu) return "inset-x-0 top-(--shell-header-height) bottom-0";
@@ -50,6 +52,8 @@
   let live = false;
   /** Asked for, but the box has not answered yet: the frame is blank, so the member is told it is coming. */
   let opening = $state(false);
+  /** The box has not answered within OPEN_WAIT_MS: the member is offered another try instead of a blank frame. */
+  let slow = $state(false);
   /** The frame holds one of web's own pages (the passkey step), which has no close button of its own. */
   let onWeb = $state(false);
   /** The box's own count while it sends one; null hands the icon back to the server's. */
@@ -69,7 +73,7 @@
 
   const themeNow = () => {
     const theme = document.documentElement.dataset["theme"];
-    return theme === "light" || theme === "dark" || theme === "system" ? theme : "dark";
+    return themeOr(theme);
   };
 
   /** Asks the box for the menu or a chat, showing the frame as the box will draw it until the box reports. */
@@ -122,7 +126,17 @@
     post({ type: `${DOCK}log_out` });
   }
 
+  /** Loads the chat page again, as a first open does. */
+  function retry(): void {
+    if (frame === undefined) return;
+    slow = false;
+    opening = true;
+    live = false;
+    frame.src = `${origin}/?dock`;
+  }
+
   function close(): void {
+    opening = false;
     layout = NONE;
     opener?.focus();
   }
@@ -195,6 +209,12 @@
     if (document.visibilityState === "visible" && liveCount === null) void invalidate("app:chat-count");
   }
 
+  $effect(() => {
+    if (!opening) return void (slow = false);
+    const timer = window.setTimeout(() => (slow = true), OPEN_WAIT_MS);
+    return () => window.clearTimeout(timer);
+  });
+
   // Hidden, the box still runs, so it is told, and sends read receipts only while shown.
   $effect(() => {
     post({ type: `${DOCK}shown`, shown });
@@ -206,7 +226,18 @@
 
 {#if made}
   <div class="fixed z-20 {place(layout)}" hidden={!shown}>
-    {#if opening}
+    {#if slow}
+      <div
+        role="alert"
+        class="absolute inset-x-4 top-4 z-10 flex flex-col gap-2 rounded-md border bg-popover p-3 text-sm text-popover-foreground shadow-md"
+      >
+        <p>{T.messagesSlow}</p>
+        <div class="flex gap-2">
+          <Button size="sm" onclick={retry}>{T.messagesRetry}</Button>
+          <Button size="sm" variant="outline" onclick={close}>{T.closeMessages}</Button>
+        </div>
+      </div>
+    {:else if opening}
       <p
         role="status"
         class="absolute inset-x-4 top-4 rounded-md border bg-popover p-3 text-sm text-popover-foreground shadow-md"

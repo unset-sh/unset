@@ -25,13 +25,19 @@ import {
 import { createAccountReports } from "./adapters/atproto/pds/report.ts";
 import { createGroupFounding } from "./adapters/atproto/group-host/provision.ts";
 import { createGroupDirectory } from "./adapters/atproto/group-host/directory.ts";
+import { createGroupMembership } from "./adapters/atproto/group-host/membership.ts";
+import { createCommunityTabs } from "./adapters/atproto/group-host/tabs.ts";
+import { createActAsGroup } from "./adapters/atproto/group-host/as-group.ts";
+import { createTabStore } from "./adapters/atproto/group-host/tab-store.ts";
 import { createGroupGrantRevocation } from "./adapters/atproto/group-host/revoke.ts";
 import { createGroupGrantStores } from "./adapters/postgres/group-grants.ts";
 import { createSpaceReader } from "./adapters/atproto/space-reader.ts";
 import { createAudiencePages } from "./adapters/atproto/audience-pages.ts";
+import { createBookmarks } from "./domains/bookmarks/bookmarks.ts";
 import { createGraph, INBOX } from "./domains/graph/graph.ts";
 import { notify } from "./domains/notifications/notifications.ts";
 import { createMemberEmail, createMemberUser } from "./adapters/auth/member-user.ts";
+import { createChatUnlock } from "./adapters/auth/chat-unlock.ts";
 import { AUDIENCE_SPACES, publishAudience, withdrawAudience } from "./domains/profile/audience.ts";
 import { createPageStore } from "./adapters/atproto/pds/page-store.ts";
 import { createProfileStore } from "./adapters/atproto/pds/profile-store.ts";
@@ -51,6 +57,7 @@ import {
 } from "./domains/profile/preferences.ts";
 import {
   createAccounts,
+  createAgents,
   createAuth,
   createAuthDatabase,
   createCodeAttempts,
@@ -75,7 +82,7 @@ import {
   createEraseAtDoor,
 } from "./adapters/chat-door/index.ts";
 import { drawAvatar } from "./adapters/avatar/draw.ts";
-import { atproto, guardedFetch, internalPolicy, libraryFetch } from "./adapters/egress/index.ts";
+import { agentClientMetadata, atproto, guardedFetch, internalPolicy, libraryFetch } from "./adapters/egress/index.ts";
 import { createMediaBucket } from "./adapters/media-bucket/index.ts";
 import { createImageConverter } from "./adapters/image-worker/index.ts";
 import { ONCE_LINK_S, pictureLink } from "./domains/picture-proxy/link.ts";
@@ -87,6 +94,7 @@ import { createPluginData, pluginDataPolicy } from "./adapters/plugin-data/index
 import { createPluginInstallations } from "./adapters/postgres/plugin-installations.ts";
 import { createPlugins, MAX_DATA_BYTES, NOTICES_PER_HOUR, PLUGIN_RUN_TIMEOUT_MS } from "./domains/plugins/index.ts";
 import { createPluginRuns } from "./adapters/valkey/plugin-runs.ts";
+import { reportOnce } from "./adapters/valkey/report-once.ts";
 import { connectionOf } from "./adapters/postgres/config.ts";
 import { ping } from "@unset-sh/db";
 import { LockNamespace, withAdvisoryLock } from "./adapters/postgres/lock.ts";
@@ -122,6 +130,7 @@ import { MAX_FILE_BYTES } from "./domains/image/image.ts";
 import { createHandleVerifier, type Did, parseHandle, resolveHandle } from "./domains/identity/index.ts";
 import { createDiscoverability } from "./domains/profile/discoverability.ts";
 import { createProfiles, createProfileVisibility } from "./domains/profile/operations.ts";
+import { agentTools } from "./modules/agents/tools.ts";
 import { createChat } from "./modules/chat/service.ts";
 import { chatNoticeMail } from "./modules/chat/notices.ts";
 import { createChatAccountMaker, createChatBlocks, type Localpart } from "./domains/chat/account.ts";
@@ -220,6 +229,46 @@ const communityDirectory =
         identity: serviceIdentity,
         fetch: libraryFetch(guard),
       });
+const actAsGroup =
+  config.GROUP_HOST_URL === undefined || groupHostDid === undefined
+    ? undefined
+    : createActAsGroup({
+        url: new URL(config.GROUP_HOST_URL),
+        did: groupHostDid,
+        client,
+        pdsCall,
+        fetch: libraryFetch(guard),
+      });
+const communityMembership =
+  config.GROUP_HOST_URL === undefined || groupHostDid === undefined || actAsGroup === undefined
+    ? undefined
+    : createGroupMembership({
+        url: new URL(config.GROUP_HOST_URL),
+        did: groupHostDid,
+        pdsCall,
+        asGroup: actAsGroup,
+        fetch: libraryFetch(guard),
+      });
+const communityTabs =
+  config.GROUP_HOST_URL === undefined || groupHostDid === undefined || serviceIdentity === undefined
+    ? undefined
+    : createCommunityTabs({
+        url: new URL(config.GROUP_HOST_URL),
+        did: groupHostDid,
+        identity: serviceIdentity,
+        pdsCall,
+        fetch: libraryFetch(guard),
+      });
+const communityTabStore =
+  config.GROUP_HOST_URL === undefined || groupHostDid === undefined || actAsGroup === undefined
+    ? undefined
+    : createTabStore({
+        url: new URL(config.GROUP_HOST_URL),
+        did: groupHostDid,
+        pdsCall,
+        fetch: libraryFetch(guard),
+        asGroup: actAsGroup,
+      });
 const grant = createGrant({
   client,
   dropTokenSet: (did) => sessionStore.del(did),
@@ -228,6 +277,7 @@ const grant = createGrant({
     const parsed = parseHandle(handle);
     return parsed === null ? { status: "not_found" } : resolveHandle(network, parsed);
   },
+  signUpServer: config.SIGN_UP_SERVER,
   log,
 });
 // Every decision on who may do what goes to OpenFGA, and sign-in records what it decides from.
@@ -269,6 +319,11 @@ const auth = createAuth({
     ),
   // Only where chat is configured (chatAccountMaker below), so a stack without chat keeps no chat rows.
   drawChatAccount: async (did) => chatAccountMaker?.draw(did),
+  clientMetadataFetch: guardedFetch(guard, agentClientMetadata, {
+    timeoutMs: 5_000,
+    maxBytes: 64 * 1024,
+    accept: ["application/json"],
+  }),
   log,
 });
 
@@ -287,6 +342,7 @@ const profiles = createProfiles({
     return verdict.status === "verified" ? verdict.handle : undefined;
   },
   now: () => new Date().toISOString(),
+  official: (did) => config.OFFICIAL_ACCOUNTS.includes(did),
   // The generated avatar a first save adds. A failure saves the edit without it; the line names the reason, no member.
   avatar: {
     draw: drawAvatar,
@@ -560,8 +616,10 @@ const graph = createGraph({
   newKey: newRecordKey,
   now: () => new Date().toISOString(),
 });
-const searchPeople: PeopleSearchPort = async (words, excluded) =>
-  (await appview.people(words, MAX_PEOPLE, excluded)).map(personOf);
+const searchPeople: PeopleSearchPort = async (words, excluded, page) => {
+  const rows = await appview.people(words, MAX_PEOPLE + 1, excluded, (page - 1) * MAX_PEOPLE);
+  return { people: rows.slice(0, MAX_PEOPLE).map(personOf), more: rows.length > MAX_PEOPLE };
+};
 const doorCount = config.CHAT_DOOR_COUNT_URL === undefined ? undefined : new URL(config.CHAT_DOOR_COUNT_URL).origin;
 const doorFetch =
   doorCount === undefined
@@ -611,6 +669,8 @@ const chatServer =
       };
 /** How long an ended session waits for a door that is not configured: 30 days. */
 const SESSION_END_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
+/** How long a member's report of an account stands as their one open report of it. */
+const REPORT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const sessionEndStore = createChatSessionEndStore(pool);
 // Without the door's URL and the ticket key there is nothing to end the queued sessions on: rows older than
 // SESSION_END_KEEP_MS go in the hourly sweep, so a stack without chat keeps no unbounded list of ended sessions, and one
@@ -700,6 +760,14 @@ const chat = createChat({
           liveSessions: createLiveSessions(authDatabase),
         },
         doorPasskeys: createDoorPasskeyFlags(pool),
+        ...(config.CHAT_ORIGIN
+          ? {
+              unsetPasskeys: createChatUnlock(authDatabase, {
+                chatOrigin: new URL(config.CHAT_ORIGIN).origin,
+                rpId: new URL(config.WEB_ORIGIN).hostname,
+              }),
+            }
+          : {}),
         setups: createChatSetups(pool),
         historyMarks: createChatHistoryMarks(pool),
         spaceCopies: chatKeyCopies,
@@ -723,8 +791,11 @@ const chat = createChat({
   name: async (did) => {
     const read = await publicProfiles.read(did);
     if (!read.ok) return null;
-    const { displayName, handle } = read.profile;
-    return displayName ?? (handle === "handle.invalid" ? null : handle);
+    const { displayName } = read.profile;
+    const handle = read.profile.handle === "handle.invalid" ? undefined : read.profile.handle;
+    const name = displayName ?? handle;
+    if (name === undefined) return null;
+    return { name, ...(handle === undefined ? {} : { handle }), official: config.OFFICIAL_ACCOUNTS.includes(did) };
   },
   count:
     doorCount === undefined || doorFetch === undefined || ticketSigner === undefined
@@ -757,6 +828,12 @@ const pluginData =
         }),
       })
     : undefined;
+const reports =
+  config.MODERATION_SERVICE_DID === undefined
+    ? undefined
+    : createAccountReports(pdsCall, config.MODERATION_SERVICE_DID as Did, log);
+const accountReports =
+  reports === undefined || valkey === undefined ? reports : reportOnce(valkey, reports, REPORT_WINDOW_MS);
 const plugins =
   config.PLUGIN_RUNNER_URL === undefined || pluginStore === undefined
     ? undefined
@@ -768,8 +845,12 @@ const plugins =
         runner: createPluginRunner({ url: config.PLUGIN_RUNNER_URL, timeoutMs: PLUGIN_RUN_TIMEOUT_MS }),
         authorizer,
         ...(pluginData === undefined ? {} : { data: pluginData }),
+        // Read, merge and write of one member's values hold this lock, so API replicas never lose each other's writes.
+        serialize: (key, work) => withAdvisoryLock({ pool: lockPool, log }, LockNamespace.pluginData, key, work),
         // With Valkey, run tokens are shared with the plugin worker, whose runs call this API's broker.
-        ...(valkey === undefined ? {} : { runs: createPluginRuns(valkey) }),
+        ...(valkey === undefined
+          ? {}
+          : { runs: createPluginRuns({ ...valkey, url: config.VALKEY_QUEUE_URL ?? valkey.url }) }),
         core: {
           // The public name, the same any member reads; the broker has already checked the member may read it.
           readProfile: async (_member, did) => {
@@ -870,8 +951,16 @@ serve(
           : profiles.edit(...args),
     },
     publicProfiles,
+    agents: createAgents({
+      auth,
+      database: authDatabase,
+      webOrigin: config.WEB_ORIGIN,
+      tools: agentTools({ publicProfiles }),
+      log,
+    }),
     members: createMembers(pool),
     graph,
+    bookmarks: createBookmarks({ own: createPrivateRecords(pdsCall), now: () => new Date().toISOString() }),
     audiencePages: createAudiencePages(spaceReader),
     audiences: {
       publish: publishAudiences,
@@ -921,12 +1010,14 @@ serve(
     searchMedia,
     searchPeople,
     ...(searchPictureLink === undefined ? {} : { pictureLink: searchPictureLink }),
-    report:
-      config.MODERATION_SERVICE_DID === undefined
-        ? undefined
-        : createAccountReports(pdsCall, config.MODERATION_SERVICE_DID as Did, log),
+    report: accountReports,
     found: foundCommunity,
     communities: communityDirectory,
+    membership: communityMembership,
+    tabs: communityTabs,
+    tabStore: communityTabStore,
+    official: (did: Did) => config.OFFICIAL_ACCOUNTS.includes(did),
+    officialAccounts: config.OFFICIAL_ACCOUNTS,
     chat,
     plugins,
     authorizer,

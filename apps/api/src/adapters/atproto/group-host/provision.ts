@@ -3,9 +3,13 @@
 // with its #atproto key (FOUNDER_ISSUERS). So for the signed-in member, unset
 //   1. asks their PDS for service auth to the host, for redeemAdmission and for provisionGroup,
 //   2. redeems its admission for them (org.atgrp.internal.redeemAdmission; a founder already is answered the same),
-//   3. calls org.atgrp.internal.provisionGroup as an OAuth client: the member's service auth names the founder, and
+//   3. calls org.atgrp.internal.provisionGroup, open to anyone who asks to join (the host's default is approval, and
+//      unset has no screen yet for admitting people), as an OAuth client: the member's service auth names the founder, and
 //      the body carries unset's client assertion with a DPoP proof, as at the host's token endpoint. The answer holds a
-//      token response for the new group, kept as the member's grant on it.
+//      token response for the new group, kept as the member's grant on it,
+//   4. ends the founder status the admission gave (org.atgrp.internal.removeFounder, by unset's own service auth, which
+//      the host takes from its operators, HOST_ADMINS), whatever step 3 did, so a member founds only through unset and
+//      its checks, never by calling createGroup on the host directly (Alex, 2026-12-08). Their groups stay.
 // The DPoP proof and client assertion come from @atproto/oauth-client 0.9.8's own OAuthServerAgent (dpopFetch,
 // clientCredentialsFactory), extended only to post to the XRPC route and answer its nonce challenge, and its token set is
 // checked as exchangeCode checks one (verifyIssuer: the group's DID must name this host as its authorization server).
@@ -24,10 +28,12 @@ import { isDpopNonceHandshake } from "../pds/pds-errors.ts";
 import type { Fetch } from "../../egress/index.ts";
 import type { Logger } from "../../../shared/log/index.ts";
 import { boundAtprotoFetch } from "../bounded-fetch.ts";
+import { clientAuth, hostAgent } from "./host-agent.ts";
 import type { ServiceIdentity } from "../service-identity.ts";
 
 const REDEEM = "org.atgrp.internal.redeemAdmission";
 const PROVISION = "org.atgrp.internal.provisionGroup";
+const REMOVE_FOUNDER = "org.atgrp.internal.removeFounder";
 /** The admission's lifetime; group-host takes service auth of up to ten minutes. */
 const ADMISSION_TTL_S = 600;
 const CALL_TIMEOUT_MS = 10_000;
@@ -123,10 +129,7 @@ const LABEL = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 export function createGroupFounding(options: GroupFoundingOptions) {
   const { client, identity, log } = options;
   const hostFetch = boundAtprotoFetch(options.fetch);
-  const keyset = client.keyset;
-  const kid = keyset && [...keyset.list({ usage: "sign", alg: "ES256" })].find((key) => key.kid)?.kid;
-  if (keyset === undefined || kid === undefined) throw new Error("founding needs unset's ES256 client signing key");
-  const authMethod = { method: "private_key_jwt", kid } as const;
+  const { authMethod } = clientAuth(client);
   let handleDomain: Promise<string> | undefined;
 
   /** The host's one handle domain (com.atproto.server.describeServer availableUserDomains, such as `.c.unset.name`). */
@@ -171,45 +174,48 @@ export function createGroupFounding(options: GroupFoundingOptions) {
     return response.status >= 500 ? "host_unreachable" : "not_allowed";
   };
 
-  const provision = async (bearer: string, input: Record<string, unknown>) => {
-    const metadata = await client.oauthResolver.getAuthorizationServerMetadata(options.url.origin);
-    const dpopKey = await client.runtime.generateKey(metadata.dpop_signing_alg_values_supported ?? ["ES256"]);
-    const agent = new GroupProvisioning(
-      authMethod,
-      dpopKey,
-      metadata,
-      client.clientMetadata,
-      client.serverFactory.dpopNonceCache,
-      client.oauthResolver,
-      client.runtime,
-      keyset,
-      Object.assign(hostFetch, { preconnect: () => undefined }),
-    );
-    const answer = await agent.provision(bearer, input);
-    return answer instanceof Response ? answer : { dpopKey, authMethod, tokenSet: answer };
+  /** Two tries; a host that still keeps the member as a founder is logged, and their next founding tries again. */
+  const endFounder = async (member: Did): Promise<void> => {
+    let kept: Record<string, string | number> = {};
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        const token = await identity.signServiceJwt({ aud: options.did, lxm: REMOVE_FOUNDER, ttlS: 60 });
+        const response = await hostFetch(new URL(`/xrpc/${REMOVE_FOUNDER}`, options.url), {
+          method: "POST",
+          headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+          body: JSON.stringify({ did: member }),
+          signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
+        });
+        if (response.ok) return;
+        kept = { status: response.status };
+        if (response.status < 500) break;
+      } catch (error) {
+        kept = { kind: error instanceof Error ? error.name : "unknown" };
+      }
+    }
+    log.warn("community.founder_kept", kept);
   };
 
-  return async function found(member: Did, community: NewCommunity): Promise<FoundOutcome> {
-    if (!LABEL.test(community.name)) return { ok: false, failure: "invalid" };
-    const handle = await domain()
-      .then((suffix) => `${community.name}${suffix}`)
-      .catch(() => undefined);
-    if (handle === undefined) return { ok: false, failure: "host_unreachable" };
+  const provision = async (bearer: string, input: Record<string, unknown>) => {
+    const agent = await hostAgent(GroupProvisioning, client, options.url, hostFetch);
+    const answer = await agent.provision(bearer, input);
+    return answer instanceof Response ? answer : { dpopKey: agent.dpopKey, authMethod, tokenSet: answer };
+  };
 
-    const redeemAuth = await serviceAuth(member, REDEEM);
-    if (redeemAuth.kind !== "ok") return { ok: false, failure: pdsFailure(redeemAuth) };
-    const provisionAuth = await serviceAuth(member, PROVISION);
-    if (provisionAuth.kind !== "ok") return { ok: false, failure: pdsFailure(provisionAuth) };
-    const refused = await redeem(redeemAuth.value, member).catch((): FoundFailure => "host_unreachable");
-    if (refused !== undefined) return { ok: false, failure: refused };
-
+  const provisionFor = async (
+    member: Did,
+    community: NewCommunity,
+    handle: string,
+    bearer: string,
+  ): Promise<FoundOutcome> => {
     let made: Awaited<ReturnType<typeof provision>>;
     try {
-      made = await provision(provisionAuth.value, {
+      made = await provision(bearer, {
         handle,
         displayName: community.displayName,
         ...(community.description === undefined ? {} : { description: community.description }),
         scope: options.scope,
+        joinPolicy: "open",
       });
     } catch (error) {
       log.warn("community.found_failed", { phase: "provision", kind: error instanceof Error ? error.name : "unknown" });
@@ -238,4 +244,25 @@ export function createGroupFounding(options: GroupFoundingOptions) {
     }
     return { ok: true, did: group, handle };
   };
+
+  const found = async (member: Did, community: NewCommunity): Promise<FoundOutcome> => {
+    if (!LABEL.test(community.name)) return { ok: false, failure: "invalid" };
+    const handle = await domain()
+      .then((suffix) => `${community.name}${suffix}`)
+      .catch(() => undefined);
+    if (handle === undefined) return { ok: false, failure: "host_unreachable" };
+
+    const redeemAuth = await serviceAuth(member, REDEEM);
+    if (redeemAuth.kind !== "ok") return { ok: false, failure: pdsFailure(redeemAuth) };
+    const provisionAuth = await serviceAuth(member, PROVISION);
+    if (provisionAuth.kind !== "ok") return { ok: false, failure: pdsFailure(provisionAuth) };
+    const refused = await redeem(redeemAuth.value, member).catch((): FoundFailure => "host_unreachable");
+    if (refused !== undefined) return { ok: false, failure: refused };
+    try {
+      return await provisionFor(member, community, handle, provisionAuth.value);
+    } finally {
+      await endFounder(member);
+    }
+  };
+  return Object.assign(found, { handleDomain: () => domain().catch(() => undefined) });
 }

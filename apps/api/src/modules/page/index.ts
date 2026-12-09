@@ -23,8 +23,6 @@ import {
   CardVisibilityAnswer,
   CardVisibilityBody,
   CardVisibilityParams,
-  DocumentEditBody,
-  OwnedDocumentsBody,
   PageBody,
   PageEditBody,
   PageRefused,
@@ -35,10 +33,10 @@ import {
   PictureParams,
   PicturesBody,
   ReadFailed,
-  SavedDocumentsBody,
   WriteConflict,
   WriteFailed,
 } from "./model.ts";
+import { DocumentEditBody, OwnedDocumentsBody, SavedDocumentsBody } from "../../server/document-schema.ts";
 import type { PagesPort } from "./contracts.ts";
 
 export type PageDeps = {
@@ -110,9 +108,12 @@ export function pageRoutes({
         },
       },
       async ({ session, status }) => {
-        const read = await readOwnedDocuments(cards, session.did);
+        const [read, spaceRead] = await Promise.all([
+          readOwnedDocuments(cards, session.did),
+          readOwnedDocuments(privateCards, session.did),
+        ]);
         // A grant without the space permission has no private cards to show: it could never have made one.
-        const space = read.ok ? await readOwnedDocuments(privateCards, session.did) : read;
+        const space = read.ok ? spaceRead : read;
         const result = !space.ok && space.reason === "scope_missing" ? read : space;
         if (read.ok && result.ok) {
           return { cards: inReadingOrder(read.cards, space.ok ? space.cards : []).map((card) => ({ ...card })) };

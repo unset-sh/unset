@@ -167,6 +167,10 @@ export const unfinished = (draft: Draft): boolean =>
   ((draft.content?.kind === "article" && (draft.content.uri === "" || draft.content.title === "")) ||
     (draft.content?.kind === "embed" && draft.content.uri === ""));
 
+/** A new pictures card with no picture yet: the public page hides it, so a save leaves it out and says so. */
+export const emptyPictures = (draft: Draft): boolean =>
+  draft.rkey === "" && draft.content?.kind === "pictures" && draft.content.images.length === 0;
+
 /** Whether the draft's items, or what else its content holds, differ from its card's. */
 const contentChanged = (draft: Draft): boolean =>
   draft.content !== null && !sameContent(draft.content, contentOf(draft.card));
@@ -269,7 +273,7 @@ export function toSend(drafts: readonly Draft[], cards: readonly OwnedCard[]): S
     const words = sentText(draft.text);
     if (draft.card.kind === "text" && words.trim() !== "" && (rkey === "" || words !== draft.opened)) {
       sent.push({ id, rkey, cid, text: words, ...layout, ...(restyled ? { surface: draft.surface } : {}) });
-    } else if (rkey === "" && draft.content !== null && !unfinished(draft)) {
+    } else if (rkey === "" && draft.content !== null && !unfinished(draft) && !emptyPictures(draft)) {
       sent.push({ id, rkey, cid, content: draft.content, ...layout, surface: draft.surface });
     } else if (rkey !== "" && draft.content !== null && contentChanged(draft)) {
       sent.push({ id, rkey, cid, content: draft.content, ...layout, ...(restyled ? { surface: draft.surface } : {}) });

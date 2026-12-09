@@ -1,5 +1,7 @@
 // What the community routes call: founding one on the group host for the caller. No Elysia here.
 import type { Did } from "../../domains/identity/index.ts";
+import type { PublicCard } from "../../domains/profile/public-page.ts";
+import type { CardRepo } from "../../domains/profile/card-repo.ts";
 
 export type NewCommunity = {
   /** The handle's first label; the host's handle domain follows it. */
@@ -38,5 +40,97 @@ export type CommunityRead =
 /** A community by its handle or DID; undefined when unset has no group host or no service identity. */
 export type CommunityDirectoryPort = ((actor: string) => Promise<CommunityRead>) | undefined;
 
-/** Undefined when unset has no group host or no service identity. */
-export type FoundingPort = ((member: Did, community: NewCommunity) => Promise<FoundOutcome>) | undefined;
+/**
+ * Founds a community; `handleDomain` is what follows its name in the handle (such as `.c.unset.name`), undefined while
+ * the host cannot say. Undefined when unset has no group host or no service identity.
+ */
+export type FoundingPort =
+  | (((member: Did, community: NewCommunity) => Promise<FoundOutcome>) & {
+      readonly handleDomain: () => Promise<string | undefined>;
+    })
+  | undefined;
+
+/** Why the group host could not answer for a member. */
+export type MemberFailure =
+  | "scope_missing"
+  | "session_ended"
+  | "host_unreachable"
+  /** No group of this host, or one switched off. */
+  | "not_found"
+  /** The group takes new members only by invitation. */
+  | "join_closed"
+  /** The member's roles do not let them do this, such as listing the members of a group they are not in. */
+  | "forbidden"
+  /** The member is the group's only admin, so cannot leave. */
+  | "last_admin"
+  | "failed";
+
+export type MemberResult<T> =
+  { readonly ok: true; readonly value: T } | { readonly ok: false; readonly failure: MemberFailure };
+
+/** A group the member is in, as the host lists it. */
+export type MemberCommunity = {
+  readonly did: Did;
+  readonly handle: string;
+  readonly displayName?: string;
+};
+
+export type JoinPolicy = "open" | "approval" | "invite";
+
+/** Where the member stands with a group: in it, waiting on their request, or neither. */
+export type Standing = {
+  readonly status: "member" | "pending" | "none";
+  readonly joinPolicy?: JoinPolicy;
+  /** Only to members. */
+  readonly memberCount?: number;
+  /** Whether their roles let them admit people, so see and answer requests. */
+  readonly admits: boolean;
+  /** The first hundred requests waiting, as the host lists them; only to one who admits. */
+  readonly requests?: readonly JoinRequest[];
+};
+
+/** Someone asking to join. */
+export type JoinRequest = {
+  readonly did: Did;
+  readonly handle?: string;
+  readonly createdAt: string;
+};
+
+export type CommunityMember = {
+  readonly did: Did;
+  readonly handle?: string;
+  readonly roles: readonly string[];
+};
+
+/**
+ * The member's own dealings with groups on unset's group host, each call signed as them by their PDS. The host is the
+ * authority on who is in a group and what they may do; unset keeps no copy. Undefined when no group host is configured.
+ */
+export type MembershipPort =
+  | {
+      readonly communitiesOf: (member: Did) => Promise<MemberResult<readonly MemberCommunity[]>>;
+      readonly standing: (member: Did, group: Did) => Promise<MemberResult<Standing>>;
+      readonly join: (member: Did, group: Did) => Promise<MemberResult<"member" | "pending">>;
+      readonly leave: (member: Did, group: Did) => Promise<MemberResult<null>>;
+      readonly members: (member: Did, group: Did) => Promise<MemberResult<readonly CommunityMember[]>>;
+      /** Lets `requester` in, or turns them away: `forbidden` when the member may not admit, or nobody waits. */
+      readonly answer: (member: Did, group: Did, requester: Did, admit: boolean) => Promise<MemberResult<null>>;
+    }
+  | undefined;
+
+/** Which of a community's two card tabs to read, and as whom: anyone reads Public, only members read Members. */
+export type CommunityTab = { readonly tab: "public" } | { readonly tab: "members"; readonly member: Did };
+
+/**
+ * The cards on a community's tab, in page order. A tab nobody has filled yet has none. Undefined when no group host
+ * is configured.
+ */
+export type CommunityTabsPort =
+  ((group: Did, tab: CommunityTab) => Promise<MemberResult<readonly PublicCard[]>>) | undefined;
+
+/**
+ * A tab's cards for `member` to edit as the group, or `forbidden` when the group host gives them no write there.
+ * Undefined when no group host is configured.
+ */
+export type TabStorePort =
+  ((member: Did, group: Did, tab: CommunityTab["tab"]) => Promise<MemberResult<CardRepo>>) | undefined;

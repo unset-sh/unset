@@ -1,7 +1,10 @@
 <script lang="ts">
+  import OfficialBadge from "#lib/components/profile/official-badge.svelte";
   import type { Snippet } from "svelte";
   import IconButton from "#lib/components/icon-button.svelte";
+  import { page } from "$app/state";
   import { resolve } from "$app/paths";
+  import ShareButton from "#lib/components/profile/share-button.svelte";
   import AvatarPicker from "#lib/components/avatar/avatar-picker.svelte";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
@@ -89,6 +92,7 @@
         class="min-w-0 text-2xl leading-8 font-bold tracking-tight [overflow-wrap:anywhere] md:text-3xl md:leading-9"
       >
         {name}
+        <OfficialBadge {did} size={20} />
       </h1>
       {#if origin !== undefined}
         <p data-profile-handle class="flex items-center gap-1">
@@ -120,10 +124,12 @@
         />
         <IconButton
           href={editing ? resolve("/(app)/@[actor=actor]", { actor: publicActor }) : editorHref}
+          data-sveltekit-preload-data="hover"
           variant={editing ? "secondary" : "ghost"}
           icon="edit"
           label={editing ? "Stop editing" : "Edit page"}
         />
+        {#if shared}<ShareButton url={new URL(`/@${publicActor}`, page.url.origin).href} {name} />{/if}
         <IconButton
           variant={viewingAs === undefined ? "ghost" : "secondary"}
           popovertarget={viewAsId}

@@ -6,7 +6,7 @@ This describes the implementation at [ee241561](https://github.com/unset-sh/unse
 
 ## Start with your task
 
-To run or use the app locally, start with [running web](https://github.com/unset-sh/unset/blob/ee241561287d51af5bc68b94f2848eb3de849909/apps/web/docs/site/running.md) and the [deployment guide](https://github.com/unset-sh/unset/blob/ee241561287d51af5bc68b94f2848eb3de849909/deploy/README.md). To change the product, use the app map below, the [stack and framework references](stack.md), [the settings each app reads](configuration.md), [adding a feature](adding-a-feature.md), [writing a plugin](plugins.md) and the [API conventions](https://github.com/unset-sh/unset/blob/ee241561287d51af5bc68b94f2848eb3de849909/apps/api/docs/api-conventions.md).
+To run or use the app locally, start with [running web](https://github.com/unset-sh/unset/blob/ee241561287d51af5bc68b94f2848eb3de849909/apps/web/docs/site/running.md) and the [deployment guide](https://github.com/unset-sh/unset/blob/ee241561287d51af5bc68b94f2848eb3de849909/deploy/README.md). To change the product, use the app map below, the [stack and framework references](stack.md), [the settings each app reads](configuration.md), [adding a feature](adding-a-feature.md), [running the tests](testing.md), [writing a plugin](plugins.md), [agents and the MCP server](agents.md), [the bets we are making](bets.md) and the [API conventions](https://github.com/unset-sh/unset/blob/ee241561287d51af5bc68b94f2848eb3de849909/apps/api/docs/api-conventions.md).
 
 ## The apps and their boundaries
 

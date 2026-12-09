@@ -67,7 +67,7 @@ describe("backend profile characterization", () => {
   test("publicProfile forwards the signed-in preview and separates restricted metadata", async () => {
     const profile = { did: DID, handle: "fixture.invalid", avatar: "bafysyntheticavatar" };
     const search = { indexable: false };
-    const { accounts, seen } = over(200, { ...profile, cards: [], search, restricted: true });
+    const { accounts, seen } = over(200, { ...profile, cards: [], search, restricted: true, unpublished: true });
     const signal = deadline();
     expect(await accounts.publicProfile(DID, signal, TOKEN, "friends")).toEqual({
       ok: true,
@@ -75,6 +75,7 @@ describe("backend profile characterization", () => {
       cards: [],
       search,
       restricted: true,
+      unpublished: true,
     });
     expect(seen[0]).toMatchObject({
       url: `http://backend.internal:3000/users/${encodeURIComponent(DID)}/profile?as=friends`,

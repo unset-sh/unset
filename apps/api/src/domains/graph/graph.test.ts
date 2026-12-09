@@ -169,19 +169,38 @@ describe("follows", () => {
     expect([...list(B, "sh.unset.space.followers")]).toEqual([A]);
   });
 
-  test("a member who blocked someone cannot be followed by them", async () => {
-    const { graph, list } = world();
+  test("a member who blocked someone is not followed by them, though the follow looks made, until the unblock", async () => {
+    const { graph, list, told } = world();
     await graph.block(B, A);
-    expect(await graph.ask(A, B, "follow")).toEqual({ ok: false, failure: "blocked" });
+    expect(await graph.ask(A, B, "follow")).toEqual({ ok: true, value: "accepted" });
+    expect(await graph.side(A, B, "follow")).toEqual({ ok: true, value: "accepted" });
     expect([...list(B, "sh.unset.space.followers")]).toEqual([]);
+    expect(told).toEqual([]);
+    await graph.unblock(B, A);
+    expect([...list(B, "sh.unset.space.followers")]).toEqual([A]);
+    expect(told).toEqual([`new_follower ${A} -> ${B}`]);
   });
 
-  test("a member who blocked someone gets no friend request from them", async () => {
-    const { graph } = world();
+  test("a friend request to a member who blocked the asker looks sent, and reaches them on the unblock", async () => {
+    const { graph, told } = world();
     await graph.block(B, A);
-    expect(await graph.ask(A, B, "friend")).toEqual({ ok: false, failure: "blocked" });
-    await graph.unblock(B, A);
+    expect(await graph.ask(A, B, "friend")).toEqual({ ok: true, value: "pending" });
+    expect(await graph.ask(A, B, "friend")).toEqual({ ok: true, value: "pending" });
     expect(await graph.inbox(B)).toMatchObject({ ok: true, value: { requests: [] } });
+    expect(told).toEqual([]);
+    await graph.unblock(B, A);
+    const inbox = await graph.inbox(B);
+    expect(inbox.ok && inbox.value.requests.length).toBe(1);
+    expect(told).toEqual([`friend_request ${A} -> ${B}`]);
+    expect(await graph.answer(B, A, "friend", true)).toEqual({ ok: true, value: undefined });
+  });
+
+  test("an unblock with nothing asked while blocked adds no one", async () => {
+    const { graph, list, told } = world();
+    await graph.block(B, A);
+    await graph.unblock(B, A);
+    expect([...list(B, "sh.unset.space.followers")]).toEqual([]);
+    expect(told).toEqual([]);
   });
 });
 
@@ -395,6 +414,16 @@ describe("blocks and mutes", () => {
     published.remove = remove;
     expect((await graph.reconcile(A)).ok).toBe(true);
     expect(repo.size).toBe(0);
+  });
+
+  test("reconcile names what it saw, the same while nothing moves and different once a request arrives", async () => {
+    const { graph } = world();
+    const first = await graph.reconcile(A);
+    expect(first.ok && typeof first.value === "string").toBe(true);
+    expect(await graph.reconcile(A)).toEqual(first);
+    await graph.ask(B, A, "friend");
+    const asked = await graph.reconcile(A);
+    expect(asked.ok && typeof asked.value === "string" && asked.value !== (first.ok ? first.value : "")).toBe(true);
   });
 
   test("no one blocks or mutes themself", async () => {

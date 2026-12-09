@@ -233,21 +233,23 @@ export function createGraph(ports: GraphPorts) {
     return followers.ok ? { ok: true, value: followers.value.includes(from) } : fail(followers.failure);
   }
 
-  /** A follow, made at once on both sides unless `other` blocked the member. */
+  /**
+   * A follow, made at once on both sides. When `other` blocked the member only the member's side is made, so the
+   * block is never revealed; `unblock` adds them to the followers then.
+   */
   async function follow(me: Did, other: Did): Promise<Outcome<State>> {
     if (!(await ports.isMember(other))) return fail("inbox_missing");
     const [blocked, current] = await Promise.all([own.get(other, BLOCK, me), side(me, other, "follow")]);
     if (!blocked.ok) return fail(theirs(blocked.failure));
-    if (blocked.value !== null) return fail("blocked");
     if (!current.ok) return current;
     if (current.value === "accepted") return current;
-    const admitted = await members.add(other, "sh.unset.space.followers", [me]);
-    if (!admitted.ok) return fail(theirs(admitted.failure));
-    // A block made while this follow was on its way removed the member before the add landed: read it again.
-    const since = await own.get(other, BLOCK, me);
-    if (!since.ok || since.value !== null) {
-      await members.remove(other, "sh.unset.space.followers", [me]);
-      return fail(since.ok ? "blocked" : theirs(since.failure));
+    if (blocked.value === null) {
+      const admitted = await members.add(other, "sh.unset.space.followers", [me]);
+      if (!admitted.ok) return fail(theirs(admitted.failure));
+      // A block made while this follow was on its way removed the member before the add landed: read it again.
+      const since = await own.get(other, BLOCK, me);
+      if (!since.ok || since.value !== null) await members.remove(other, "sh.unset.space.followers", [me]);
+      if (!since.ok) return fail(theirs(since.failure));
     }
     const kept = await own.put(me, FOLLOW, other, {
       $type: FOLLOW,
@@ -641,11 +643,25 @@ export function createGraph(ports: GraphPorts) {
       const blocked = await own.get(me, BLOCK, other);
       if (!blocked.ok) return fail(blocked.failure);
       if (blocked.value !== null) return fail("blocked");
-      // As for a follow: a request to someone who blocked the member would wait in their inbox for an unblock. With
-      // their grant gone it goes on, as for their preference below; their inbox hides a blocked writer anyway.
+      // As for a follow, a request to someone who blocked the member looks sent and waits on the member's side;
+      // `unblock` delivers it. With their grant gone it goes on, and their inbox hides a blocked writer anyway.
       const blockedBy = await own.get(other, BLOCK, me);
       if (!blockedBy.ok && !grantGone(blockedBy.failure)) return fail(blockedBy.failure);
-      if (blockedBy.ok && blockedBy.value !== null) return fail("blocked");
+      const held = await own.get(me, FRIEND, other);
+      if (!held.ok) return fail(held.failure);
+      const value = held.value?.value;
+      if (field(value, "state") === "accepted") return { ok: true, value: "accepted" };
+      if (blockedBy.ok && blockedBy.value !== null) {
+        if (field(value, "state") === "pending") return { ok: true, value: "pending" };
+        const kept = await own.put(me, FRIEND, other, {
+          $type: FRIEND,
+          subject: other,
+          state: "pending",
+          requestId: ports.newKey(),
+          createdAt: now(),
+        });
+        return kept.ok ? { ok: true, value: "pending" } : fail(kept.failure);
+      }
       const discovered = await reader.discoverInbox(other);
       if (!discovered.ok) return fail(discovered.reason === "unavailable" ? "pds_unreachable" : "inbox_missing");
       if (discovered.space !== spaceOf(other, INBOX)) return fail("inbox_missing");
@@ -653,10 +669,6 @@ export function createGraph(ports: GraphPorts) {
       const open = await admits(other, me);
       if (!open.ok && !grantGone(open.failure)) return fail(open.failure);
       if (open.ok && !open.value) return fail("requests_closed");
-      const held = await own.get(me, FRIEND, other);
-      if (!held.ok) return fail(held.failure);
-      const value = held.value?.value;
-      if (field(value, "state") === "accepted") return { ok: true, value: "accepted" };
       // The portable pending record precedes delivery. Retrying never creates a different attempt.
       if (field(value, "state") === "ended") {
         const revoked = await members.remove(me, "sh.unset.space.friends", [other]);
@@ -861,8 +873,12 @@ export function createGraph(ports: GraphPorts) {
       return fetched.ok ? graph.settleInbox(me, fetched.value) : fetched;
     },
 
-    /** Retry portable deliveries and consume inbox updates; used by the standalone worker too. */
-    async reconcile(me: Did): Promise<Outcome> {
+    /**
+     * Retry portable deliveries and consume inbox updates; used by the standalone worker too. Its value says what the
+     * visit saw when nothing moved: unanswered requests, notices and requests still waiting on the other side. Null when
+     * a delivery went out, so the next visit should come soon.
+     */
+    async reconcile(me: Did): Promise<Outcome<string | null>> {
       const deliveries = await own.list(me, DELIVERY);
       if (!deliveries.ok) return fail(deliveries.failure);
       let pending = false;
@@ -876,18 +892,26 @@ export function createGraph(ports: GraphPorts) {
       }
       const friends = await own.list(me, FRIEND);
       if (!friends.ok) return fail(friends.failure);
+      const waiting: string[] = [];
       for (const record of friends.value) {
         if (field(record.value, "state") !== "pending") continue;
         const id = idOf(record.value);
         const at = field(record.value, "createdAt");
         if (id !== undefined && typeof at === "string") {
+          waiting.push(`${record.rkey}:${id}`);
           const sent = await sendRequest(me, record.rkey as Did, id, at);
           if (!sent.ok && grantGone(sent.failure)) return sent;
           if (!sent.ok) pending = true;
         }
       }
       const inbox = await graph.inbox(me);
-      return !inbox.ok ? inbox : pending ? fail("pds_unreachable") : OK;
+      if (!inbox.ok) return inbox;
+      if (pending) return fail("pds_unreachable");
+      if (deliveries.value.length > 0) return { ok: true, value: null };
+      const seen = [...inbox.value.requests, ...inbox.value.notices].map(
+        (item) => `${item.did}:${item.kind}:${item.createdAt}`,
+      );
+      return { ok: true, value: JSON.stringify([waiting, seen]) };
     },
 
     hidden,
@@ -968,12 +992,28 @@ export function createGraph(ports: GraphPorts) {
       return OK;
     },
 
-    /** Lifts a block: lets `other` write to the inbox again. Nothing the block ended comes back. */
+    /**
+     * Lifts a block: lets `other` write to the inbox again. Nothing the block ended comes back, but a follow or friend
+     * request `other` made while blocked goes through now, read with their grant; with it gone they stay as they were.
+     */
     async unblock(me: Did, other: Did): Promise<Outcome> {
       const opened = await members.remove(me, INBOX, [other]);
       if (!opened.ok) return fail(opened.failure);
       const removed = await own.remove(me, BLOCK, other);
       if (!removed.ok) return fail(removed.failure);
+      const [follows, asked] = await Promise.all([own.get(other, FOLLOW, me), own.get(other, FRIEND, me)]);
+      if (follows.ok && follows.value !== null && stateOf(follows.value.value) === "accepted") {
+        const added = await members.add(me, "sh.unset.space.followers", [other]);
+        if (!added.ok) return fail(added.failure);
+        await tell(me, "new_follower", other);
+      }
+      const request = asked.ok ? asked.value?.value : undefined;
+      const requestId = idOf(request);
+      const createdAt = field(request, "createdAt");
+      if (field(request, "state") === "pending" && requestId !== undefined && typeof createdAt === "string") {
+        const sent = await sendRequest(other, me, requestId, createdAt);
+        if (sent.ok) await tell(me, "friend_request", other);
+      }
       return (await ports.chat?.(me, other, false)) === false ? fail("failed") : OK;
     },
 
@@ -1106,7 +1146,7 @@ export function createGraph(ports: GraphPorts) {
     reconcile: locked(async (me: Did) => {
       const result = await graph.reconcile(me);
       const published = await publish(me, true);
-      return result.ok ? published : result;
+      return result.ok && !published.ok ? published : result;
     }),
     /** After the member changes publicFollows or publicFriends: publishes, or clears, both lists. */
     publish: locked((me: Did) => publish(me, true)),

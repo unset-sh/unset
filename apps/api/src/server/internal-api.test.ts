@@ -1,3 +1,4 @@
+import type { CardRepo } from "../domains/profile/card-repo.ts";
 import { describe, expect, test } from "bun:test";
 import type { EmailCheck } from "../domains/identity/email.ts";
 import { type Did, parseDid } from "../domains/identity/index.ts";
@@ -143,6 +144,15 @@ describe("GET /health", () => {
   });
 });
 
+describe("GET /official-accounts", () => {
+  test("lists the official DIDs to anyone, and none when unset", async () => {
+    const official = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+    const listed = await get(internalApi(testDeps({ officialAccounts: [official] })), "/official-accounts");
+    expect([listed.status, await listed.json()]).toEqual([200, { data: [official] }]);
+    expect(await (await get(internalApi(testDeps({})), "/official-accounts")).json()).toEqual({ data: [] });
+  });
+});
+
 const problemOf = async (response: Response) => {
   expect(response.headers.get("content-type")).toBe("application/problem+json");
   return response.json();
@@ -225,6 +235,22 @@ describe("every refusal is an RFC 9457 problem document", () => {
     }
     const callback = await post(app, "/auth/sign-in/atproto/callback", JSON.stringify({ query: "code=c" }));
     expect(callback.status).toBe(422);
+  });
+
+  test("sign-up answers the server's URL, 400 sign_up_closed when closed, and 422 without a nonce", async () => {
+    const open = internalApi(
+      testDeps({ sessions: { create: async () => ({ ok: true, url: "https://pds.example/oauth/authorize" }) } }),
+    );
+    const started = await post(open, "/auth/sign-up/atproto", JSON.stringify({ nonce: NONCE }));
+    expect(started.status).toBe(200);
+    expect(await started.json()).toEqual({ url: "https://pds.example/oauth/authorize" });
+    expect((await post(open, "/auth/sign-up/atproto", JSON.stringify({ nonce: "web" }))).status).toBe(422);
+    const closed = internalApi(
+      testDeps({ sessions: { create: async () => ({ ok: false, reason: "sign_up_closed" }) } }),
+    );
+    const refused = await post(closed, "/auth/sign-up/atproto", JSON.stringify({ nonce: NONCE }));
+    expect(refused.status).toBe(400);
+    expect(((await problemOf(refused)) as { code: string }).code).toBe("sign_up_closed");
   });
 
   test("an error no handler caught is 500 failed, without its message", async () => {
@@ -621,11 +647,322 @@ describe("a community as anyone sees it", () => {
   });
 });
 
+describe("a member and their communities", () => {
+  const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
+  const GROUP = parseDid("did:plc:cccccccccccccccccccccccc") as Did;
+  const OTHER = parseDid("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb") as Did;
+  const signedIn = {
+    current: async () => ({ did: ME, expiresAt: new Date() }),
+  };
+  const riders = async () =>
+    ({
+      ok: true,
+      community: { did: GROUP, handle: "riders.c.unset.test" },
+    }) as const;
+  const call = (app: ReturnType<typeof internalApi>, method: string, path: string) =>
+    app.handle(new Request(`http://backend${path}`, { method }));
+  type Membership = NonNullable<Parameters<typeof testDeps>[0]>["membership"];
+  const membership = (port: Partial<NonNullable<Membership>>): NonNullable<Membership> => ({
+    ...(testDeps().membership as NonNullable<Membership>),
+    ...port,
+  });
+
+  test("lists the caller's own communities, asked as them", async () => {
+    const asked: Did[] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        membership: membership({
+          communitiesOf: async (member) => {
+            asked.push(member);
+            return {
+              ok: true,
+              value: [
+                {
+                  did: GROUP,
+                  handle: "riders.c.unset.test",
+                  displayName: "Riders",
+                },
+              ],
+            };
+          },
+        }),
+      }),
+    );
+    const response = await call(app, "GET", "/me/communities");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      data: [{ did: GROUP, handle: "riders.c.unset.test", displayName: "Riders" }],
+    });
+    expect(asked).toEqual([ME]);
+  });
+
+  test("a visitor is refused before the host is asked", async () => {
+    const app = internalApi(
+      testDeps({
+        sessions: { current: async () => null },
+        communities: riders,
+      }),
+    );
+    for (const [method, path] of [
+      ["GET", "/me/communities"],
+      ["GET", "/me/communities/riders.c.unset.test"],
+      ["PUT", "/me/communities/riders.c.unset.test"],
+      ["DELETE", "/me/communities/riders.c.unset.test"],
+      ["GET", "/communities/riders.c.unset.test/members"],
+      ["PUT", `/communities/riders.c.unset.test/members/${ME}`],
+      ["DELETE", `/communities/riders.c.unset.test/requests/${ME}`],
+      ["GET", "/communities/riders.c.unset.test/tabs/members"],
+      ["GET", "/communities/riders.c.unset.test/tabs/public/documents"],
+    ] as const)
+      expect((await call(app, method, path)).status).toBe(401);
+  });
+
+  test("joining an open community lets the caller in; one already joined is not asked again", async () => {
+    const joins: [Did, Did][] = [];
+    let status: "none" | "member" = "none";
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        membership: membership({
+          standing: async () => ({
+            ok: true,
+            value: { status, joinPolicy: "open", admits: false },
+          }),
+          join: async (member, group) => {
+            joins.push([member, group]);
+            status = "member";
+            return { ok: true, value: "member" };
+          },
+        }),
+      }),
+    );
+    const first = await call(app, "PUT", "/me/communities/riders.c.unset.test");
+    expect(first.status).toBe(200);
+    expect(await first.json()).toEqual({
+      did: GROUP,
+      status: "member",
+      joinPolicy: "open",
+      admits: false,
+    });
+    expect((await call(app, "PUT", "/me/communities/riders.c.unset.test")).status).toBe(200);
+    expect(joins).toEqual([[ME, GROUP]]);
+  });
+
+  test("refusals from the host keep their meaning", async () => {
+    for (const [failure, status] of [
+      ["join_closed", 409],
+      ["scope_missing", 403],
+      ["session_ended", 401],
+      ["host_unreachable", 503],
+    ] as const) {
+      const app = internalApi(
+        testDeps({
+          sessions: signedIn,
+          communities: riders,
+          membership: membership({
+            standing: async () => ({
+              ok: true,
+              value: { status: "none", admits: false },
+            }),
+            join: async () => ({ ok: false, failure }),
+          }),
+        }),
+      );
+      const response = await call(app, "PUT", "/me/communities/riders.c.unset.test");
+      expect(response.status).toBe(status);
+      expect(((await problemOf(response)) as { code: string }).code).toBe(failure);
+    }
+  });
+
+  test("leaving answers no content, and the last admin cannot leave", async () => {
+    let lastAdmin = false;
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        membership: membership({
+          leave: async () => (lastAdmin ? { ok: false, failure: "last_admin" } : { ok: true, value: null }),
+        }),
+      }),
+    );
+    expect((await call(app, "DELETE", "/me/communities/riders.c.unset.test")).status).toBe(204);
+    lastAdmin = true;
+    const refused = await call(app, "DELETE", "/me/communities/riders.c.unset.test");
+    expect(refused.status).toBe(409);
+    expect(((await problemOf(refused)) as { code: string }).code).toBe("last_admin");
+  });
+
+  test("the member list is the host's to give: someone it refuses gets forbidden", async () => {
+    let allowed = true;
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        membership: membership({
+          members: async () =>
+            allowed
+              ? {
+                  ok: true,
+                  value: [
+                    {
+                      did: ME,
+                      handle: "me.unset.test",
+                      roles: ["admin", "member"],
+                    },
+                  ],
+                }
+              : { ok: false, failure: "forbidden" },
+        }),
+      }),
+    );
+    const listed = await call(app, "GET", "/communities/riders.c.unset.test/members");
+    expect(await listed.json()).toEqual({
+      data: [{ did: ME, handle: "me.unset.test", roles: ["admin", "member"] }],
+    });
+    allowed = false;
+    expect((await call(app, "GET", "/communities/riders.c.unset.test/members")).status).toBe(403);
+  });
+
+  test("an admin lets someone in or turns them down, as the host allows; others are forbidden", async () => {
+    const answered: [Did, Did, Did, boolean][] = [];
+    let allowed = true;
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        membership: membership({
+          answer: async (member, group, requester, admit) => {
+            answered.push([member, group, requester, admit]);
+            return allowed ? { ok: true, value: null } : { ok: false, failure: "forbidden" };
+          },
+        }),
+      }),
+    );
+    expect((await call(app, "PUT", `/communities/riders.c.unset.test/members/${OTHER}`)).status).toBe(204);
+    expect((await call(app, "DELETE", `/communities/riders.c.unset.test/requests/${OTHER}`)).status).toBe(204);
+    expect(answered).toEqual([
+      [ME, GROUP, OTHER, true],
+      [ME, GROUP, OTHER, false],
+    ]);
+    allowed = false;
+    expect((await call(app, "PUT", `/communities/riders.c.unset.test/members/${OTHER}`)).status).toBe(403);
+    expect((await call(app, "PUT", "/communities/riders.c.unset.test/members/not-a-did")).status).toBe(404);
+    expect(answered).toHaveLength(3);
+  });
+
+  test("an unknown community and no group host each say so", async () => {
+    const unknown = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: async () => ({ ok: false, reason: "not_found" }),
+      }),
+    );
+    expect((await call(unknown, "GET", "/me/communities/nobody.c.unset.test")).status).toBe(404);
+    const none = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: undefined,
+        membership: undefined,
+      }),
+    );
+    const response = await call(none, "GET", "/me/communities/riders.c.unset.test");
+    expect(response.status).toBe(503);
+    expect(((await problemOf(response)) as { code: string }).code).toBe("communities_unavailable");
+  });
+
+  test("the Public tab is open to anyone; the Members tab is read as the caller", async () => {
+    const read: unknown[] = [];
+    const card = { sourceUri: "at://x", kind: "text", text: "Welcome." } as const;
+    const tabs = async (group: Did, tab: unknown) => {
+      read.push([group, tab]);
+      return { ok: true, value: [card] } as const;
+    };
+    const visitor = internalApi(testDeps({ sessions: { current: async () => null }, communities: riders, tabs }));
+    const open = await call(visitor, "GET", "/communities/riders.c.unset.test/tabs/public");
+    expect(open.status).toBe(200);
+    expect(await open.json()).toEqual({ cards: [{ kind: "text", text: "Welcome." }] });
+    const member = internalApi(testDeps({ sessions: signedIn, communities: riders, tabs }));
+    expect((await call(member, "GET", "/communities/riders.c.unset.test/tabs/members")).status).toBe(200);
+    expect(read).toEqual([
+      [GROUP, { tab: "public" }],
+      [GROUP, { tab: "members", member: ME }],
+    ]);
+  });
+
+  test("a stranger reading the Members tab is forbidden", async () => {
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        tabs: async () => ({ ok: false, failure: "forbidden" }),
+      }),
+    );
+    const response = await call(app, "GET", "/communities/riders.c.unset.test/tabs/members");
+    expect(response.status).toBe(403);
+    expect(((await response.json()) as { code: string }).code).toBe("forbidden");
+  });
+
+  test("a tab is edited as the group, and a member the host lets write nothing there is forbidden", async () => {
+    const asked: unknown[] = [];
+    const written: unknown[] = [];
+    const repo: CardRepo = {
+      latestCommit: async () => ({ ok: true, cid: "space" }),
+      loadPage: async () => ({ ok: true, value: null }),
+      loadCard: async () => ({ ok: false, failure: "not_found" }),
+      listRecords: async () => ({ ok: true, records: [] }),
+      allocateRkey: () => "3jzfcijpj2z2a",
+      uploadPicture: async () => ({ ok: false, failure: "failed" }),
+      recordCid: async () => "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi",
+      applyWrites: async (_did, writes) => {
+        written.push(writes);
+        return {
+          ok: true,
+          records: [{ rkey: "3jzfcijpj2z2a", cid: "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi" }],
+        };
+      },
+    };
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        tabStore: async (member, group, tab) => {
+          asked.push([member, group, tab]);
+          return tab === "public" ? { ok: true, value: repo } : { ok: false, failure: "forbidden" };
+        },
+      }),
+    );
+    const save = (tab: string) =>
+      app.handle(
+        new Request(`http://backend/communities/riders.c.unset.test/tabs/${tab}/documents`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ documents: [{ rkey: "", cid: "", text: "Welcome." }] }),
+        }),
+      );
+    const saved = await save("public");
+    expect(saved.status).toBe(200);
+    expect(((await saved.json()) as { saved: unknown[] }).saved).toHaveLength(1);
+    expect(written).toHaveLength(1);
+    expect((await save("members")).status).toBe(403);
+    expect((await call(app, "GET", "/communities/riders.c.unset.test/tabs/members/documents")).status).toBe(403);
+    expect(asked).toEqual([
+      [ME, GROUP, "public"],
+      [ME, GROUP, "members"],
+      [ME, GROUP, "members"],
+    ]);
+  });
+});
+
 describe("founding a community", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
   const GROUP = parseDid("did:plc:cccccccccccccccccccccccc") as Did;
   const signedIn = { current: async () => ({ did: ME, expiresAt: new Date() }) };
   const allowed = { may: async () => "allow" as const };
+  type Found = NonNullable<NonNullable<Parameters<typeof testDeps>[0]>["found"]>;
+  const founding = (found: (member: Did, community: Parameters<Found>[1]) => ReturnType<Found>): Found =>
+    Object.assign(found, { handleDomain: async () => ".c.unset.test" });
   const post = (app: ReturnType<typeof internalApi>, body: unknown) =>
     app.handle(
       new Request("http://backend/communities", {
@@ -635,16 +972,33 @@ describe("founding a community", () => {
       }),
     );
 
+  test("anyone may ask what follows a community's name in its handle", async () => {
+    let domain: string | undefined = ".c.unset.test";
+    const app = internalApi(
+      testDeps({
+        sessions: { current: async () => null },
+        found: Object.assign(async () => ({ ok: false, failure: "failed" }) as const, {
+          handleDomain: async () => domain,
+        }),
+      }),
+    );
+    const response = await app.handle(new Request("http://backend/communities/handle-domain"));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ domain: ".c.unset.test" });
+    domain = undefined;
+    expect((await app.handle(new Request("http://backend/communities/handle-domain"))).status).toBe(503);
+  });
+
   test("founds it for the caller and answers its DID and handle", async () => {
     const asked: unknown[] = [];
     const app = internalApi(
       testDeps({
         sessions: signedIn,
         authorizer: allowed,
-        found: async (member, community) => {
+        found: founding(async (member, community) => {
           asked.push([member, community]);
           return { ok: true, did: GROUP, handle: "riders.c.unset.test" };
-        },
+        }),
       }),
     );
     const response = await post(app, { name: "riders", displayName: " Riders ", description: "  " });
@@ -663,12 +1017,25 @@ describe("founding a community", () => {
       ["incomplete", 502, "incomplete"],
     ] as const) {
       const app = internalApi(
-        testDeps({ sessions: signedIn, authorizer: allowed, found: async () => ({ ok: false, failure }) }),
+        testDeps({ sessions: signedIn, authorizer: allowed, found: founding(async () => ({ ok: false, failure })) }),
       );
       const response = await post(app, { name: "riders", displayName: "Riders" });
       expect(response.status).toBe(status);
       expect(((await problemOf(response)) as { code: string }).code).toBe(code);
     }
+  });
+
+  test("a reserved handle or name never reaches the host, unless an official account founds it", async () => {
+    const founded = founding(async () => ({ ok: true as const, did: GROUP, handle: "unset-help.c.unset.test" }));
+    const app = internalApi(testDeps({ sessions: signedIn, authorizer: allowed, found: founded }));
+    const taken = await post(app, { name: "unset-help", displayName: "Riders" });
+    expect([taken.status, ((await problemOf(taken)) as { code: string }).code]).toEqual([409, "handle_taken"]);
+    const named = await post(app, { name: "riders", displayName: "Unset Support" });
+    expect([named.status, ((await problemOf(named)) as { code: string }).code]).toEqual([400, "name_reserved"]);
+    const official = internalApi(
+      testDeps({ sessions: signedIn, authorizer: allowed, found: founded, official: (did) => did === ME }),
+    );
+    expect((await post(official, { name: "unset-help", displayName: "Unset Support" })).status).toBe(201);
   });
 
   test("without a group host nothing is founded", async () => {
@@ -689,7 +1056,7 @@ describe("founding a community", () => {
       testDeps({
         sessions: signedIn,
         authorizer: allowed,
-        found: async () => ({ ok: true, did: GROUP, handle: "riders.c.unset.test" }),
+        found: founding(async () => ({ ok: true, did: GROUP, handle: "riders.c.unset.test" })),
       }),
     );
     expect((await post(accepted, { name: "riders", displayName: families })).status).toBe(201);
@@ -1850,6 +2217,7 @@ describe("route access", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
   const bodyFor: Record<string, unknown> = {
     "POST /auth/sign-in/atproto": { handle: "alice.example.com", nonce: NONCE },
+    "POST /auth/sign-up/atproto": { nonce: NONCE },
     "POST /auth/sign-in/atproto/callback": { query: "code=x&state=y", nonce: NONCE },
     "PATCH /me/profile": { displayName: "Alice" },
     "PATCH /me/page": { visibility: "public" },
@@ -1857,11 +2225,13 @@ describe("route access", () => {
     "PATCH /me/preferences": { friendRequests: "anyone" },
     "POST /me/inbox/answers": { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", kind: "follow", answer: "approved" },
     "POST /reports": { subject: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", reason: "spam" },
+    "POST /me/bookmarks": { subject: "at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/sh.unset.actor.page/self" },
     "POST /communities": { name: "riders", displayName: "Riders" },
     "PUT /me/discoverability": { searchEngines: true, aiSearch: false },
     "PUT /me/plugins/:name": { operations: [] },
     "POST /me/plugins/:name/invoke": { input: null },
     "PATCH /me/page/documents": { documents: [] },
+    "PATCH /communities/:actor/tabs/:tab/documents": { documents: [] },
     "PUT /me/page/cards/:rkey/visibility": { cid: "bafyreicid", visibility: null },
     "POST /me/passkeys": { ceremony: "c", response: {} },
     "PATCH /me/passkeys/:id": { name: "Key" },
@@ -1881,6 +2251,16 @@ describe("route access", () => {
     "POST /chat-door/names": { envelope: "a.b" },
     "POST /chat-door/devices/end": { envelope: "a.b" },
     "POST /chat-door/passkeys": { envelope: "a.b" },
+    "POST /chat-door/passkeys/verify": {
+      envelope: "a.b",
+      assertion: {
+        id: "AA",
+        rawId: "AA",
+        type: "public-key",
+        response: { clientDataJSON: "AA", authenticatorData: "AA", signature: "AA" },
+        clientExtensionResults: {},
+      },
+    },
     "POST /chat-door/setup": { envelope: "a.b" },
     "POST /chat-door/blocks": { envelope: "a.b" },
     "POST /chat-door/reports": { envelope: "a.b", reason: "spam", earlier: [] },
@@ -1888,6 +2268,7 @@ describe("route access", () => {
     "POST /chat-door/space-copies": { envelope: "a.b", file: "AAAA", keyCount: 1 },
     "POST /chat-door/space-copies/read": { envelope: "a.b" },
     "POST /chat-door/media/delete": { envelope: "a.b" },
+    "POST /me/agent-consents": { oauth_query: "client_id=x", accept: true },
   };
   const call = (app: ReturnType<typeof internalApi>, route: string) => {
     const [method, path] = route.split(" ") as [string, string];
@@ -1900,7 +2281,8 @@ describe("route access", () => {
           .replaceAll(":did", "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa")
           .replaceAll(":kind", "follow")
           .replaceAll(":name", "hello")
-          .replace(":file", "bafyfile")}`,
+          .replaceAll(":key", "a".repeat(32))
+          .replace(":file", "bafyfile")}${route === "GET /me/agent-requests" ? "?oauth_query=client_id%3Dx" : ""}`,
         {
           method,
           ...requestBody(bodyFor[route]),
@@ -1992,6 +2374,8 @@ describe("route access", () => {
         .replace(":rkey", "3jzfcijpj2z2i")
         .replace(":file", "bafyfile")
         .replace(":name", "hello")
+        .replace(":key", "a".repeat(32))
+        .replace(":tab", "public")
         .replace(":cid", "bafyreihldkhcwijkde7gx4rpkkuw7pl6lbyu5gieunyc7ihactn5bkd2nm")
         .concat(route === "GET /search/web" ? "?q=x" : "")
         .concat(
@@ -1999,7 +2383,8 @@ describe("route access", () => {
             ? "?" + new URLSearchParams({ path: "/image?url=https://example.com/a&h=" + "a".repeat(64) })
             : "",
         )
-        .concat(route === "GET /discoverable-profiles" ? "?for=ai-search" : "");
+        .concat(route === "GET /discoverable-profiles" ? "?for=ai-search" : "")
+        .concat(route === "GET /me/agent-requests" ? "?oauth_query=client_id%3Dx" : "");
       const response = await app.handle(
         new Request(`http://backend${sample}`, {
           method,
@@ -2250,11 +2635,48 @@ describe("a library image", () => {
     ]);
     expect((await read(app, `/users/alice.example.com/avatar`)).status).toBe(422);
   });
+
+  test("an_account_unset_does_not_know_is_not_found_and_nothing_is_fetched", async () => {
+    const fetched: string[] = [];
+    const app = (known: () => Promise<boolean>) =>
+      internalApi(
+        testDeps({
+          members: { has: async () => false, known },
+          sessions: { current: async () => null },
+          libraryImages: {
+            read: async (did) => {
+              fetched.push(did);
+              return { ok: true, bytes: FILE };
+            },
+            readAvatar: async (did) => {
+              fetched.push(did);
+              return { ok: true, bytes: FILE };
+            },
+          },
+        }),
+      );
+    for (const path of [`/users/${DID}/images/${RKEY}/${VERSION}`, `/users/${DID}/avatar`]) {
+      const unknown = await read(
+        app(async () => false),
+        path,
+      );
+      expect(unknown.status).toBe(404);
+      expect(await unknown.json()).toMatchObject({ code: "not_found" });
+      const down = await read(
+        app(() => Promise.reject(new Error("down"))),
+        path,
+      );
+      expect(down.status).toBe(503);
+      expect(await down.json()).toMatchObject({ code: "pds_unreachable" });
+    }
+    expect(fetched).toEqual([]);
+  });
 });
 
 describe("people search", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
   const signedIn = { current: async () => ({ did: ME, expiresAt: new Date() }) };
+  const visitor = { current: async () => null };
   const find = (app: ReturnType<typeof internalApi>, query = "") =>
     app.handle(new Request(`http://backend/search/people${query}`));
   const ADA = { did: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", handle: "ada.test", displayName: "Ada" };
@@ -2272,7 +2694,7 @@ describe("people search", () => {
         graph: hiding(),
         searchPeople: async (words) => {
           asked.push(words);
-          return [ADA];
+          return { people: [ADA], more: false };
         },
       }),
     );
@@ -2283,9 +2705,43 @@ describe("people search", () => {
     expect(asked).toEqual(["ada", null]);
   });
 
-  test("without a session it is 401 and the index is never asked", async () => {
-    const app = internalApi(testDeps({ sessions: { current: async () => null } }));
-    expect((await find(app, "?q=ada")).status).toBe(401);
+  test("a visitor without a session browses everyone, and no blocks are read", async () => {
+    let read = 0;
+    const app = internalApi(
+      testDeps({
+        sessions: visitor,
+        graph: {
+          hidden: async () => {
+            read += 1;
+            return { ok: false, failure: "pds_unreachable" };
+          },
+        } as never,
+        searchPeople: async (_, excluded) => ({ people: excluded.length === 0 ? [ADA, BEA] : [], more: false }),
+      }),
+    );
+    const response = await find(app, "?q=a");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ data: [ADA, BEA] });
+    expect(read).toBe(0);
+  });
+
+  test("pages follow the cursor, which names the next page only while there is one", async () => {
+    const pages: number[] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: visitor,
+        searchPeople: async (_, __, page) => {
+          pages.push(page);
+          return { people: [page === 1 ? ADA : BEA], more: page === 1 };
+        },
+      }),
+    );
+    expect(await (await find(app)).json()).toEqual({ data: [ADA], cursor: "2" });
+    expect(await (await find(app, "?cursor=2")).json()).toEqual({ data: [BEA] });
+    expect(pages).toEqual([1, 2]);
+    for (const cursor of ["0", "x", "100", "-1"]) expect((await find(app, `?cursor=${cursor}`)).status).toBe(422);
+    expect(await (await find(app, "?cursor=51")).json()).toEqual({ data: [] });
+    expect(pages).toEqual([1, 2]);
   });
 
   test("an index that cannot answer is 503 search_unavailable", async () => {
@@ -2310,7 +2766,10 @@ describe("people search", () => {
           testDeps({
             sessions: signedIn,
             graph,
-            searchPeople: async (_, excluded) => [ADA, BEA].filter((person) => !excluded.includes(person.did)),
+            searchPeople: async (_, excluded) => ({
+              people: [ADA, BEA].filter((person) => !excluded.includes(person.did)),
+              more: false,
+            }),
           }),
         ),
         "?q=a",

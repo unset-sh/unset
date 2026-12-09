@@ -7,6 +7,8 @@
 import { Elysia, ElysiaStatus, NotFound, ParseError, ValidationError } from "elysia";
 import type { Authorizer } from "../domains/authz/index.ts";
 import { type AccountDeps, accountRoutes } from "../modules/account/index.ts";
+import { type BookmarkDeps, bookmarkRoutes } from "../modules/bookmarks/index.ts";
+import { type AgentDeps, agentRoutes } from "../modules/agents/index.ts";
 import { type ChatDeps, chatRoutes } from "../modules/chat/index.ts";
 import { type ConfirmationDeps, confirmationRoutes } from "../modules/confirmation/index.ts";
 import { type DiscoverabilityDeps, discoverabilityRoutes } from "../modules/discoverability/index.ts";
@@ -22,6 +24,7 @@ import { type ProfileDeps, profileRoutes } from "../modules/profile/index.ts";
 import { createVisibleCards } from "../modules/profile/visible-cards.ts";
 import { type ReportDeps, reportRoutes } from "../modules/reports/index.ts";
 import { type CommunityDeps, communityRoutes } from "../modules/communities/index.ts";
+import { type OfficialDeps, officialRoutes } from "../modules/official/index.ts";
 import { type SearchDeps, searchRoutes } from "../modules/search/index.ts";
 import { type SessionDeps, sessionRoutes } from "../modules/session/index.ts";
 import type { Logger } from "../shared/log/index.ts";
@@ -35,6 +38,7 @@ export type InternalApiDeps = HealthDeps &
   PageDeps &
   PreferencesDeps &
   GraphDeps &
+  BookmarkDeps &
   DiscoverabilityDeps &
   Omit<ImageDeps, "visibleCards"> &
   PasskeyDeps &
@@ -43,7 +47,9 @@ export type InternalApiDeps = HealthDeps &
   SearchDeps &
   ReportDeps &
   CommunityDeps &
+  OfficialDeps &
   PluginDeps &
+  AgentDeps &
   ChatDeps & {
     /** Web's origin: a request that carries a cookie must come from it. */
     readonly webOrigin: string;
@@ -118,12 +124,14 @@ export function internalApi(deps: InternalApiDeps, log?: Logger) {
       }
     })
     .use(healthRoutes(given))
+    .use(officialRoutes(given))
     .use(sessionRoutes(given))
     .use(accountRoutes(given))
     .use(profileRoutes(given))
     .use(pageRoutes(given))
     .use(preferencesRoutes(given))
     .use(graphRoutes(given))
+    .use(bookmarkRoutes(given))
     .use(discoverabilityRoutes(given))
     .use(imageRoutes({ ...given, visibleCards: createVisibleCards(given) }))
     .use(passkeyRoutes(given))
@@ -133,7 +141,8 @@ export function internalApi(deps: InternalApiDeps, log?: Logger) {
     .use(reportRoutes(given))
     .use(communityRoutes(given))
     .use(chatRoutes(given))
-    .use(pluginRoutes(given));
+    .use(pluginRoutes(given))
+    .use(agentRoutes(given));
   for (const route of app.routes) templates.add(route.path);
   return app;
 }

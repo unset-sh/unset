@@ -1,11 +1,10 @@
 <!--
-  The notifications page. A row is a link to its detail, and each filter is a link, so both work with no script.
-  On a wide screen the list sits beside the detail. On a phone the detail replaces the list until Back, which keeps
-  the filter. Pending follow and friend requests are rows too, answered in their detail; reading one answers nothing.
-  Unread is what was new when this visit opened the page: opening the page marks the list seen, so the Unread link
-  carries when the oldest of those was sent (`u`), and a reload or a dismissal keeps listing them.
+  The notifications page. Rows and filters are links, so both work with no script. Pending follow and friend requests
+  are rows too, answered in their detail. Unread is what was new when this visit opened the page; its link carries
+  when the oldest was sent (`u`), so a reload or a dismissal keeps listing them.
 -->
 <script lang="ts">
+  import OfficialBadge from "#lib/components/profile/official-badge.svelte";
   import { untrack } from "svelte";
   import { enhance } from "$app/forms";
   import { resolve } from "$app/paths";
@@ -58,6 +57,8 @@
     requests: requests.length,
   });
   const chosen = $derived(entries.find((entry) => entry.id === data.chosen) ?? null);
+  /** The notification each kind of pending request comes with, so its detail can lead to the answer. */
+  const REQUEST_REASONS = { follow: "follow_request", friend: "friend_request" } as const;
   const chosenRequest = $derived(requests.find((request) => `${request.kind}:${request.did}` === data.request) ?? null);
   const open = $derived(chosen !== null || chosenRequest !== null);
   // A failed answer to the request on screen is shown beside it, not again at the top.
@@ -155,6 +156,14 @@
 {#if form?.error && !("answered" in form) && !answerFailed}
   <Alert.Root variant="destructive" class="mb-4"><Alert.Description>{form.error}</Alert.Description></Alert.Root>
 {/if}
+<!-- Without script the answer reloads the page, where the request is no longer listed: the outcome shows here. -->
+{#if form && "answered" in form && form.answered && chosenRequest === null}
+  <Alert.Root class="mb-4" role="status">
+    <Alert.Description
+      >{form.answered.approved ? "Request accepted." : "Request declined. They aren't told."}</Alert.Description
+    >
+  </Alert.Root>
+{/if}
 
 {#if inbox === null}
   <Alert.Root class="mb-4">
@@ -224,11 +233,12 @@
                 <Icon name="tabler:users-plus" size={20} class="mt-0.5 shrink-0" />
                 <span class="min-w-0">
                   <span class="block truncate font-medium"
-                    ><span dir="auto">{nameOf(request)}</span>
+                    ><span dir="auto">{nameOf(request)}</span><OfficialBadge did={request.did} />
                     {request.kind === "follow" ? "wants to follow you" : "wants to be friends"}</span
                   >
                   <span class="block text-xs text-muted-foreground"
-                    >{request.kind === "follow" ? "Follow request" : "Friend request"} · {agoText(
+                    >{#if request.handle}@{request.handle} ·
+                    {/if}{request.kind === "follow" ? "Follow request" : "Friend request"} · {agoText(
                       request.createdAt,
                       now,
                     )}</span
@@ -335,11 +345,26 @@
   <h2 id="notification-detail-title" class="flex items-center gap-2 text-xl font-medium">
     <Icon name={entry.icon} size={20} />{entry.title}
   </h2>
-  <time class="text-sm text-muted-foreground" datetime={entry.sentAt}>{timeText(entry.sentAt)}</time>
+  <time class="text-sm text-muted-foreground" datetime={entry.sentAt} title={timeText(entry.sentAt)}
+    >{agoText(entry.sentAt, now)}</time
+  >
   <p class="mt-3 text-sm">{entry.body}</p>
   <div class="mt-4 flex flex-wrap items-center gap-2">
     {#if entry.href !== "/(app)/notifications"}
       <Button href={resolve(...staticRoute(entry.href))} size="sm">{entry.action}</Button>
+    {:else}
+      {@const pending = requests.filter((request) => REQUEST_REASONS[request.kind] === entry.reason)}
+      {@const only = pending.length === 1 ? pending[0] : undefined}
+      {#if pending.length > 0}
+        <Button
+          href={resolve(
+            `/(app)/notifications?${queryOf(only ? { r: `${only.kind}:${only.did}` } : { f: "requests" }, false)}`,
+          )}
+          size="sm">{entry.action}</Button
+        >
+      {:else if entry.reason === "follow_request" || entry.reason === "friend_request"}
+        <p class="text-sm text-muted-foreground">This request has been answered or withdrawn.</p>
+      {/if}
     {/if}
     <form method="POST" action="?/dismiss&{returnQuery}">
       <input type="hidden" name="id" value={entry.id} />
@@ -361,7 +386,7 @@
   <div class="mt-3 flex items-center gap-3">
     <MemberAvatar did={request.did} size={40} avatar={request.avatar ?? null} />
     <h2 id="notification-detail-title" class="text-xl font-medium [overflow-wrap:anywhere]">
-      <span dir="auto">{name}</span>
+      <span dir="auto">{name}</span><OfficialBadge did={request.did} size={20} />
       {request.kind === "follow" ? "wants to follow you" : "wants to be friends"}
     </h2>
   </div>

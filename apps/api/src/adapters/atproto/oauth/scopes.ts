@@ -108,6 +108,24 @@ export const GROUP_FOUNDING_SCOPES = [
   "rpc:org.atgrp.internal.provisionGroup?aud=*",
 ] as const;
 
+/**
+ * A member's own dealings with communities (adapters/atproto/group-host/membership.ts): service auth from their PDS to
+ * the group host for listing their groups, their standing in one, joining, leaving, the member list, reading a
+ * community's tabs (group-host/tabs.ts) and editing them as the group (group-host/as-group.ts). Asked for, not part of
+ * REQUIRED_GRANT: a member signed in before they were asked for gets `scope_missing` until they sign in again.
+ */
+export const GROUP_MEMBER_SCOPES = [
+  "rpc:org.atgrp.internal.getActorGroups?aud=*",
+  "rpc:org.atgrp.internal.getGroup?aud=*",
+  "rpc:org.atgrp.internal.listMembers?aud=*",
+  "rpc:org.atgrp.internal.listSpaceRecords?aud=*",
+  "rpc:org.atgrp.internal.getGroupAuth?aud=*",
+  "rpc:org.atgrp.requestJoin?aud=*",
+  "rpc:org.atgrp.leaveGroup?aud=*",
+  "rpc:org.atgrp.cancelJoinRequest?aud=*",
+  "rpc:org.atgrp.denyJoinRequest?aud=*",
+] as const;
+
 /** What unset asks for on a community it founds. The host takes only scopes this client's metadata declares. */
 export const GROUP_SCOPE = "atproto";
 
@@ -124,6 +142,7 @@ export const SCOPE = [
   ACCOUNT_EMAIL_SCOPE,
   REPORT_SCOPE,
   ...GROUP_FOUNDING_SCOPES,
+  ...GROUP_MEMBER_SCOPES,
 ].join(" ");
 
 type Requirement = { readonly scope: string; readonly granted: (permissions: ScopePermissions) => boolean };

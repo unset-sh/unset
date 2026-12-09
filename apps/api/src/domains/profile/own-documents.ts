@@ -24,7 +24,7 @@ import {
 } from "./page-commit.ts";
 import type { Did } from "../identity/index.ts";
 import type { CardRepo } from "./card-repo.ts";
-import { type CardLayout, cardRefs, parsedCard } from "./public-page.ts";
+import { CARD_COLLECTION, type CardLayout, cardRefs, parsedCard } from "./public-page.ts";
 import { type CardBody, ownerCardBody, type Surface, type UnknownCard } from "./card-kinds.ts";
 import { createDocument, saveDocument, type SaveDocumentCode, surfaceOf } from "./save-document.ts";
 import { type CardContent, createContent, imageKey, saveContent, type SaveContentCode } from "./save-content.ts";
@@ -177,16 +177,16 @@ const stoppedOf = (failure: StoreFailure): Stopped | undefined =>
 export async function readOwnedDocuments(repo: CardRepo, did: Did): Promise<OwnedRead> {
   const page = await repo.loadPage(did);
   if (!page.ok) return { ok: false, reason: page.failure };
+  const refs = cardRefs(did, page.value);
+  if (refs.length === 0) return { ok: true, cards: [] };
+  // One listing instead of a read per card: each read restored the session on its own.
+  const listed = await repo.listRecords(did, CARD_COLLECTION);
+  if (!listed.ok) return { ok: false, reason: listed.failure };
+  const stored = new Map(listed.records.map((record) => [record.rkey, record]));
   const cards: OwnerCard[] = [];
-  // shortcut: one card at a time, each restoring the session (adapters/atproto/pds/card-repo.ts context()), so a
-  // 100-card page opens slowly in the editor; read them together once loadCard shares one operation's session.
-  for (const ref of cardRefs(did, page.value)) {
-    const card = await repo.loadCard(did, ref.rkey);
-    if (!card.ok) {
-      if (card.failure === "not_found") continue;
-      return { ok: false, reason: card.failure };
-    }
-    if (card.cid === null) continue;
+  for (const ref of refs) {
+    const card = stored.get(ref.rkey);
+    if (card === undefined) continue;
     // A card that breaks the lexicon is left out; an empty, unknown or broken one is listed.
     const record = parsedCard(card.value);
     const body = record === undefined ? undefined : ownerCardBody(record);

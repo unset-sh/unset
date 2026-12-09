@@ -4,7 +4,7 @@
 // accepted over a PDS read on every visit. Their fetch and DNS options are this app's
 // egress guard. No second handle scanner or TXT policy: the libraries' own results stand.
 import { createDidResolver } from "@atproto-labs/did-resolver";
-import { AtprotoHandleResolver } from "@atproto-labs/handle-resolver";
+import { AtprotoHandleResolver, CachedHandleResolver } from "@atproto-labs/handle-resolver";
 import { AtprotoIdentityResolver, IdentityResolverError } from "@atproto-labs/identity-resolver";
 import { asDid, DidError, extractPdsUrl } from "@atproto/did";
 import { type PublicCard, publicMember, publicPage } from "../../domains/profile/public-page.ts";
@@ -31,6 +31,8 @@ export type PublicProfileResult =
       readonly profile: PublicProfile;
       readonly cards: readonly PublicCard[];
       readonly visibility: Visibility;
+      /** The member has saved no page yet. */
+      readonly noPage?: true;
     }
   | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "failed" }
   /** The account resolves but holds neither an unset profile nor a page. */
@@ -59,11 +61,15 @@ export function createPublicProfiles(options: PublicProfileOptions) {
   // The resolvers and the Agent parse the response, so it is capped first (bounded-fetch.ts).
   // Bun's Fetch type adds preconnect. Nothing here calls it, and a preconnect would open a socket outside the guard.
   const fetch = Object.assign(boundAtprotoFetch(options.fetch), { preconnect: () => undefined });
+  // Both keep answers in memory: DID documents for an hour, handles (and handles that do not resolve) for ten
+  // minutes, 1,000 at most, the libraries' defaults (did-cache-memory.js, cached-handle-resolver.js).
   const dids = createDidResolver({ fetch, plcDirectoryUrl: options.plcUrl });
-  const handles = new AtprotoHandleResolver({
-    fetch,
-    resolveTxt: (hostname) => txtFor(hostname, options.dnsTimeoutMs),
-  });
+  const handles = new CachedHandleResolver(
+    new AtprotoHandleResolver({
+      fetch,
+      resolveTxt: (hostname) => txtFor(hostname, options.dnsTimeoutMs),
+    }),
+  );
   const identity = new AtprotoIdentityResolver(dids, handles);
 
   return {
@@ -72,6 +78,7 @@ export function createPublicProfiles(options: PublicProfileOptions) {
      * index of that repo, else the member's PDS), with none of its cards; undefined when it could not be read.
      */
     async pageVisibility(did: Did): Promise<Visibility | undefined> {
+      if (await options.index?.erased(did).catch(() => true)) return undefined;
       let service: URL | undefined;
       const page = await publicPage(
         did,
@@ -98,6 +105,12 @@ export function createPublicProfiles(options: PublicProfileOptions) {
         // The DID resolver throws a DidError carrying the directory's status: 404 unknown, 410 tombstoned.
         const gone = error instanceof DidError && (error.status === 404 || error.status === 410);
         return { ok: false, reason: gone || error instanceof IdentityResolverError ? "not_found" : "unavailable" };
+      }
+      // A member who deleted their unset.sh account has no page here, although their records may stay on their PDS.
+      try {
+        if (await options.index?.erased(resolved.did)) return { ok: false, reason: "not_found" };
+      } catch {
+        return { ok: false, reason: "unavailable" };
       }
       let service: URL;
       try {
@@ -130,6 +143,7 @@ export function createPublicProfiles(options: PublicProfileOptions) {
         },
         cards: member.cards,
         visibility: member.visibility,
+        ...(member.noPage ? { noPage: true } : {}),
       };
     },
   };

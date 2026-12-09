@@ -8,8 +8,11 @@
   import { Textarea } from "@unset-sh/ui/components/ui/textarea/index.js";
   import type { PageProps } from "./$types";
 
-  let { form }: PageProps = $props();
+  let { data, form }: PageProps = $props();
   const values = $derived(form && "values" in form ? form.values : undefined);
+  // svelte-ignore state_referenced_locally
+  let address = $state(values?.name ?? "");
+  const handle = $derived(`${address.trim().toLowerCase() || "name"}${data.handleDomain ?? ""}`);
 </script>
 
 <svelte:head><title>Start a community · Unset</title></svelte:head>
@@ -43,11 +46,12 @@
             autocomplete="off"
             spellcheck={false}
             aria-describedby="community-address-hint"
-            value={values?.name ?? ""}
+            bind:value={address}
           />
-          <Field.Description id="community-address-hint"
-            >Lowercase letters, numbers and hyphens. It becomes the community's handle.</Field.Description
-          >
+          <Field.Description id="community-address-hint">
+            Lowercase letters, numbers and hyphens. It becomes the community's handle{#if data.handleDomain !== null}:
+              <span class="font-mono text-foreground">@{handle}</span>{:else}.{/if}
+          </Field.Description>
         </Field.Field>
         <Field.Field>
           <Field.Label for="community-description">Description</Field.Label>

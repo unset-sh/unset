@@ -1,5 +1,7 @@
-import type { ErrorCode } from "../../errors/index.ts";
+import { isOwnedKind } from "../../card-board/cards.ts";
+import { AppError, type ErrorCode } from "../../errors/index.ts";
 import type { Accounts } from "../accounts/index.ts";
+import { documentBody } from "./cards.ts";
 import type { Api, BackendClient } from "./client.ts";
 import { call, type CodesOf, mapped } from "./responses.ts";
 
@@ -10,6 +12,7 @@ const COMMUNITY = {
   forbidden: "profile.forbidden",
   not_allowed: "community.not_allowed",
   handle_taken: "community.handle_taken",
+  name_reserved: "community.name_reserved",
   invalid_request: "community.unavailable",
   failed: "community.unavailable",
   incomplete: "community.incomplete",
@@ -26,7 +29,79 @@ const READ = {
   communities_unavailable: "http.not_found",
 } as const satisfies Record<CodesOf<Api["communities"][":actor"]["get"]>, ErrorCode>;
 
-export function createCommunities(client: BackendClient): Pick<Accounts, "foundCommunity" | "community"> {
+const PUBLIC_TAB = {
+  not_found: "http.not_found",
+  invalid_request: "http.not_found",
+  failed: "community.unreachable",
+  host_unreachable: "community.unreachable",
+  communities_unavailable: "community.unreachable",
+} as const satisfies Record<CodesOf<Api["communities"][":actor"]["tabs"]["public"]["get"]>, ErrorCode>;
+
+const TAB_EDIT = {
+  no_session: "login.session_ended",
+  session_ended: "login.session_ended",
+  scope_missing: "community.renew_sign_in",
+  forbidden: "community.not_an_editor",
+  not_found: "http.not_found",
+  join_closed: "community.unreachable",
+  last_admin: "community.unreachable",
+  invalid_request: "community.card_invalid",
+  failed: "community.unreachable",
+  host_unreachable: "community.unreachable",
+  communities_unavailable: "community.unreachable",
+} as const satisfies Record<
+  | CodesOf<Api["communities"][":actor"]["tabs"][":tab"]["documents"]["get"]>
+  | CodesOf<Api["communities"][":actor"]["tabs"][":tab"]["documents"]["patch"]>,
+  ErrorCode
+>;
+
+const MEMBER = {
+  no_session: "login.session_ended",
+  session_ended: "login.session_ended",
+  scope_missing: "community.renew_sign_in",
+  forbidden: "community.members_hidden",
+  not_found: "http.not_found",
+  join_closed: "community.join_closed",
+  last_admin: "community.last_admin",
+  invalid_request: "http.not_found",
+  failed: "community.unreachable",
+  host_unreachable: "community.unreachable",
+  communities_unavailable: "community.unreachable",
+} as const satisfies Record<
+  | CodesOf<Api["me"]["communities"]["get"]>
+  | CodesOf<Api["me"]["communities"][":actor"]["get"]>
+  | CodesOf<Api["me"]["communities"][":actor"]["put"]>
+  | CodesOf<Api["me"]["communities"][":actor"]["delete"]>
+  | CodesOf<Api["communities"][":actor"]["members"]["get"]>
+  | CodesOf<Api["communities"][":actor"]["tabs"]["members"]["get"]>,
+  ErrorCode
+>;
+
+const ANSWER = {
+  ...MEMBER,
+  forbidden: "community.request_gone",
+} as const satisfies Record<
+  | CodesOf<Api["communities"][":actor"]["members"][":did"]["put"]>
+  | CodesOf<Api["communities"][":actor"]["requests"][":did"]["delete"]>,
+  ErrorCode
+>;
+
+type CommunityPort = Pick<
+  Accounts,
+  | "foundCommunity"
+  | "community"
+  | "myCommunities"
+  | "communityStanding"
+  | "leaveCommunity"
+  | "communityHandleDomain"
+  | "answerJoinRequest"
+  | "communityMembers"
+  | "communityTab"
+  | "communityTabCards"
+  | "saveCommunityTab"
+>;
+
+export function createCommunities(client: BackendClient): CommunityPort {
   const { api, as } = client;
   return {
     community: (actor, deadline) =>
@@ -40,6 +115,78 @@ export function createCommunities(client: BackendClient): Pick<Accounts, "foundC
         const result = await api.communities.post(community, as(token, deadline));
         if (result.error) return mapped(result.error, COMMUNITY);
         return { ok: true, did: result.data.did, handle: result.data.handle };
+      }),
+    myCommunities: (token, deadline) =>
+      call(async () => {
+        const result = await api.me.communities.get(as(token, deadline));
+        if (result.error) return mapped(result.error, MEMBER);
+        return { ok: true, communities: result.data.data };
+      }),
+    communityStanding: (token, actor, change, deadline) =>
+      call(async () => {
+        const route = api.me.communities({ actor });
+        const result =
+          change === "join" ? await route.put(undefined, as(token, deadline)) : await route.get(as(token, deadline));
+        if (result.error) return mapped(result.error, MEMBER);
+        const { did: _did, ...standing } = result.data;
+        return { ok: true, standing };
+      }),
+    leaveCommunity: (token, actor, deadline) =>
+      call(async () => {
+        const result = await api.me.communities({ actor }).delete(undefined, as(token, deadline));
+        if (result.error) return mapped(result.error, MEMBER);
+        return { ok: true };
+      }),
+    communityHandleDomain: (deadline) =>
+      call(async () => {
+        const result = await api.communities["handle-domain"].get({ fetch: { signal: deadline } });
+        if (result.error) return mapped(result.error, PUBLIC_TAB);
+        return { ok: true, domain: result.data.domain };
+      }),
+    answerJoinRequest: (token, actor, requester, admit, deadline) =>
+      call(async () => {
+        const community = api.communities({ actor });
+        const result = admit
+          ? await community.members({ did: requester }).put(undefined, as(token, deadline))
+          : await community.requests({ did: requester }).delete(undefined, as(token, deadline));
+        if (result.error) return mapped(result.error, ANSWER);
+        return { ok: true };
+      }),
+    communityMembers: (token, actor, deadline) =>
+      call(async () => {
+        const result = await api.communities({ actor }).members.get(as(token, deadline));
+        if (result.error) return mapped(result.error, MEMBER);
+        return { ok: true, members: result.data.data };
+      }),
+    communityTabCards: (token, actor, tab, deadline) =>
+      call(async () => {
+        const result = await api.communities({ actor }).tabs({ tab }).documents.get(as(token, deadline));
+        if (result.error) return mapped(result.error, TAB_EDIT);
+        const { cards } = result.data;
+        if (!cards.every((card) => isOwnedKind(card.kind) && card.rkey !== "" && card.cid !== ""))
+          throw new AppError("service.unavailable");
+        return { ok: true, cards };
+      }),
+    saveCommunityTab: (token, actor, tab, documents, deadline) =>
+      call(async () => {
+        const result = await api
+          .communities({ actor })
+          .tabs({ tab })
+          .documents.patch({ documents: documents.map(documentBody) }, as(token, deadline));
+        if (result.error) return mapped(result.error, TAB_EDIT);
+        return { ok: true, save: result.data };
+      }),
+    communityTab: (actor, tab, deadline) =>
+      call(async () => {
+        const tabs = api.communities({ actor }).tabs;
+        const result =
+          tab.tab === "public"
+            ? await tabs.public.get({ fetch: { signal: deadline } })
+            : await tabs.members.get(as(tab.token, deadline));
+        if (result.error) return mapped(result.error, tab.tab === "public" ? PUBLIC_TAB : MEMBER);
+        if (!result.data.cards.every((card) => card.kind !== "text" || card.text.trim() !== ""))
+          throw new AppError("service.unavailable");
+        return { ok: true, cards: result.data.cards };
       }),
   };
 }

@@ -95,8 +95,13 @@ export function runtimeImplementation(requestLock: RuntimeLock): RuntimeImplemen
 /** One authoritative metadata document: the SDK adds public inline JWKS from the confidential keyset. */
 export function clientMetadata(redirectUri: string) {
   if (new URL(redirectUri).protocol === "https:") {
+    const { origin } = new URL(redirectUri);
     return {
-      client_id: `${new URL(redirectUri).origin}/oauth-client-metadata.json`,
+      client_id: `${origin}/oauth-client-metadata.json`,
+      client_name: "Unset",
+      client_uri: origin,
+      tos_uri: `${origin}/legal/terms`,
+      policy_uri: `${origin}/legal/privacy`,
       application_type: "web",
       redirect_uris: [redirectUri],
       scope: SCOPE,
@@ -158,6 +163,10 @@ function publicMetadata(client: OAuthClient): OAuthClientMetadata {
   return {
     client_id: metadata.client_id,
     application_type: metadata.application_type,
+    ...(metadata.client_name === undefined ? {} : { client_name: metadata.client_name }),
+    ...(metadata.client_uri === undefined ? {} : { client_uri: metadata.client_uri }),
+    ...(metadata.tos_uri === undefined ? {} : { tos_uri: metadata.tos_uri }),
+    ...(metadata.policy_uri === undefined ? {} : { policy_uri: metadata.policy_uri }),
     redirect_uris: [...metadata.redirect_uris],
     scope: SCOPE,
     response_types: ["code"],

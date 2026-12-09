@@ -11,9 +11,12 @@ import type { Member } from "#lib/server/sign-in/session.ts";
 /** The API's longest query, in characters. */
 const MAX_QUERY = 256;
 
-/** `?q=` trimmed, or null when it is missing, empty or longer than the API takes. */
+// eslint-disable-next-line no-control-regex -- the point: control characters (NUL included) are not search words
+const CONTROL = /[\u0000-\u001f\u007f]+/g;
+
+/** `?q=` with control characters made spaces, trimmed; null when it is missing, empty or longer than the API takes. */
 export function queryOf(url: URL): string | null {
-  const query = url.searchParams.get("q")?.trim() ?? "";
+  const query = (url.searchParams.get("q") ?? "").replace(CONTROL, " ").trim();
   return query.length > 0 && query.length <= MAX_QUERY ? query : null;
 }
 
@@ -45,8 +48,15 @@ export const searchCapabilities = (member: Member, deadline: AbortSignal, cookie
   searched(cookies, "search.unavailable", () => services().accounts.searchCapabilities(member.token, deadline));
 
 /** The people `query` finds, or the latest profile edits for null; a session that is gone signs the member out. */
-export const searchPeople = (member: Member, deadline: AbortSignal, cookies: Cookies, query: string | null) =>
-  searched(cookies, "people.unavailable", () => services().accounts.searchPeople(member.token, deadline, query));
+/** A visitor (no member) browses as anyone may; a member's blocks and mutes are left out. */
+export const searchPeople = (
+  member: Member | undefined,
+  deadline: AbortSignal,
+  cookies: Cookies,
+  query: string | null,
+  page = 1,
+) =>
+  searched(cookies, "people.unavailable", () => services().accounts.searchPeople(member?.token, deadline, query, page));
 
 async function searched<T extends { ok: true }>(
   cookies: Cookies,

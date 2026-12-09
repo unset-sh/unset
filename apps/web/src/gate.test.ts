@@ -1,12 +1,12 @@
-// The request gate on the built server, started as production starts it (`bun server.ts` over adapter-node's build),
-// never under `vite dev`. Cases cover the host check, the headers, the per-group CSP, the method and body checks, the address limit, the log line
-// and the drain. `bun run check` builds before it tests; with no build this file fails, it never skips.
+// The request gate on the built server (`bun server.ts`): host check, headers, per-group CSP, method and body checks,
+// address limit, log line and drain. With no build this file fails, it never skips.
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { FRAME_SOURCES } from "#lib/embeds/providers.ts";
 import { policy as searchSettingsPolicy } from "./routes/(app)/settings/search/policy.ts";
 
 const WEB = join(import.meta.dirname, "..");
@@ -118,10 +118,10 @@ describe("hosts and headers", () => {
     expect((await call("/", { host: `${HOST}:8080` })).status).toBe(200);
   });
 
-  test("health_skips_the_host_check_and_says_only_service_and_commit", async () => {
+  test("health_skips_the_host_check_and_says_only_ok", async () => {
     const answer = await call("/health", { host: "anything.example" });
     expect(answer.status).toBe(200);
-    expect(JSON.parse(answer.body)).toEqual({ status: "ok", service: "web", commit: "c".repeat(40) });
+    expect(JSON.parse(answer.body)).toEqual({ status: "ok" });
     expect(answer.headers["cache-control"]).toBe("no-store");
   });
 
@@ -165,8 +165,10 @@ describe("csp", () => {
     expect(csp).toMatch(/script-src [^;]*'sha256-/);
     expect(csp).not.toContain("unsafe-inline");
     expect(csp).toContain("require-trusted-types-for 'script'");
-    // No CHAT_ORIGIN here: nothing may be framed, and the chat hop does not exist.
-    expect(csp).not.toContain("frame-src");
+    // No CHAT_ORIGIN here, so the chat hop does not exist. Every shell page admits the embed players and plugin
+    // pages, because a client navigation to a profile or plugin keeps the policy of the page it started on.
+    expect(csp).toContain(`frame-src ${[...FRAME_SOURCES, `${ORIGIN}/plugins/`].join(" ")}`);
+    expect(csp.match(/frame-src/g)).toHaveLength(1);
     expect(answer.body).toContain("<script");
     expect((await call(`/chat/sign-in?state=${"a".repeat(43)}`)).status).toBe(404);
   });
@@ -266,12 +268,14 @@ describe("the app shell", () => {
   });
 
   test("search_still_answers_without_script", async () => {
-    // Without script the bar is a GET form that finds people on /explore, and the phone's button opens a panel.
+    // Without script the bar is a GET form that finds people on /explore, and the phone's button opens a panel with one.
     const answer = await call("/home");
     expect(answer.body).toMatch(/<form[^>]*method="GET"[^>]*action="[^"]*explore"[^>]*role="search"[\s\S]*?name="q"/);
     const buttons = answer.body.match(/<button[^>]*popovertarget="search-menu" popovertargetaction="toggle"/g) ?? [];
     expect(buttons.length).toBe(1);
-    expect(answer.body).toMatch(/<section id="search-menu" popover="auto"[^>]*>[\s\S]*?Search is coming soon/);
+    expect(answer.body).toMatch(
+      /<section id="search-menu" popover="auto"[^>]*>[\s\S]*?<form[^>]*method="GET"[^>]*action="[^"]*explore"[\s\S]*?name="q"/,
+    );
   });
 
   test("a_shell_page_wears_the_theme_cookie_and_is_never_stored", async () => {
@@ -280,13 +284,13 @@ describe("the app shell", () => {
       /<html [^>]*data-theme="(\w+)"/.exec(body)?.[1],
       /color-scheme" content="([\w ]+)"/.exec(body)?.[1],
     ];
-    expect(themeOf((await call("/home")).body)).toEqual(["dark", "dark"]);
+    expect(themeOf((await call("/home")).body)).toEqual(["system", "light dark"]);
     expect(themeOf((await call("/home", { headers: light })).body)).toEqual(["light", "light"]);
     const system = { cookie: "__Host-theme=system" };
     expect(themeOf((await call("/home", { headers: system })).body)).toEqual(["system", "light dark"]);
     // Only the two values count, and two cookies mean no choice.
     for (const cookie of ["__Host-theme=blue", '__Host-theme="><script>', "__Host-theme=light; __Host-theme=dark"])
-      expect(themeOf((await call("/home", { headers: { cookie } })).body), cookie).toEqual(["dark", "dark"]);
+      expect(themeOf((await call("/home", { headers: { cookie } })).body), cookie).toEqual(["system", "light dark"]);
     // A page that wears it differs per browser, so no cache keeps it.
     expect((await call("/home", { headers: light })).headers["cache-control"]).toBe("private, no-store");
   });
@@ -405,6 +409,43 @@ describe("picture uploads", () => {
     const answer = await call("/me/images", { method: "POST", headers: form(1000) });
     expect(answer.status).toBe(303);
     expect(answer.headers.location).toBe("/login");
+  });
+});
+
+describe("agents' protocol calls", () => {
+  test("a token request with no origin passes sveltekit's check and reaches backend", async () => {
+    const answer = await call("/api/auth/oauth2/token", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", cookie: "__Host-sid=x" },
+      body: "grant_type=authorization_code",
+    });
+    // Nothing listens at BACKEND_URL, so reaching it is unavailable rather than SvelteKit's 403.
+    expect(answer.status).toBe(503);
+    expect(answer.body).toBe("service.unavailable\n");
+  });
+
+  test("the mcp endpoint answers only post", async () => {
+    const answer = await call("/mcp");
+    expect(answer.status).toBe(405);
+    expect(answer.headers.allow).toBe("POST");
+  });
+
+  test("a body over the cap is refused before backend", async () => {
+    const answer = await call("/mcp", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "x".repeat(70 * 1024),
+    });
+    expect(answer.status).toBe(413);
+  });
+
+  test("a form post elsewhere with no origin is still refused", async () => {
+    const answer = await call("/api/auth/oauth2/consent", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: "accept=true",
+    });
+    expect(answer.status).toBe(403);
   });
 });
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Pins the source commit and four image digests in the Coolify app, triggers its deploy and waits.
-# Inputs (env): COOLIFY_URL, COOLIFY_TOKEN, APP_UUID, SHA, API, WEB, CHAT_DOOR, SYNAPSE (digests as 64 hex, no prefix).
+# Pins the source commit and five image digests in the Coolify app, triggers its deploy and waits.
+# Inputs (env): COOLIFY_URL, COOLIFY_TOKEN, APP_UUID, SHA, API, WEB, CHAT_DOOR, SYNAPSE, IMAGE_WORKER (digests as 64 hex, no prefix),
+# WEB_VERSION (the web image's _app/version.json version).
 set -euo pipefail
 api_call() { # <method> <path> [json body] -> body in $out, status in $code
   local args=(-sS -o "$RUNNER_TEMP/coolify.json" -w '%{http_code}' -X "$1"
@@ -11,13 +12,16 @@ api_call() { # <method> <path> [json body] -> body in $out, status in $code
 }
 fail() { echo "::error::$1 (HTTP $code): $(jq -r '.message // empty' <<<"$out")"; exit 1; }
 
+expected="${WEB_VERSION:?the web build version, read from the image by the attestation step}"
+
 body="$(jq -n --arg c "$SHA" '{git_commit_sha:$c}')"
 api_call PATCH "/applications/$APP_UUID" "$body"
 [ "${code:0:1}" = 2 ] || fail "Coolify refused the source commit update"
 
-body="$(jq -n --arg c "$SHA" --arg a "$API" --arg w "$WEB" --arg d "$CHAT_DOOR" --arg s "$SYNAPSE" \
+body="$(jq -n --arg c "$SHA" --arg a "$API" --arg w "$WEB" --arg d "$CHAT_DOOR" --arg s "$SYNAPSE" --arg i "$IMAGE_WORKER" \
   '{data: [{key:"UNSET_COMMIT",value:$c},{key:"API_IMAGE_DIGEST",value:$a},{key:"WEB_IMAGE_DIGEST",value:$w},
-    {key:"CHAT_DOOR_IMAGE_DIGEST",value:$d},{key:"SYNAPSE_IMAGE_DIGEST",value:$s}]}')"
+    {key:"CHAT_DOOR_IMAGE_DIGEST",value:$d},{key:"SYNAPSE_IMAGE_DIGEST",value:$s},
+    {key:"IMAGE_WORKER_IMAGE_DIGEST",value:$i}]}')"
 api_call PATCH "/applications/$APP_UUID/envs/bulk" "$body"
 [ "${code:0:1}" = 2 ] || fail "Coolify refused the env update"
 
@@ -38,7 +42,18 @@ for _ in $(seq 1 240); do # up to 40 minutes
   sleep 10
 done
 [ "${status:-}" = finished ] || { echo "::error::Timed out waiting for Coolify deployment $id."; exit 1; }
-# Coolify's "finished" does not mean the services are healthy; the site must answer with this commit.
-live="$(curl -fsS --retry 6 --retry-delay 10 --retry-all-errors https://staging.unset.sh/health | jq -r '.commit // empty')" || live=""
-[ "$live" = "$SHA" ] || { echo "::error::Deployment $id finished but staging serves '${live:-no answer}', not $SHA."; exit 1; }
-echo "Deployment finished; staging serves $SHA." >> "$GITHUB_STEP_SUMMARY"
+# Coolify's "finished" does not mean the services are healthy: staging must answer /health and serve the web build
+# just deployed. Public /health names no commit (apps/web src/lib/server/http/health.ts), so the build version stands in.
+live="" healthy=""
+for _ in $(seq 1 18); do # up to 3 minutes
+  healthy="$(curl -fsS -m 10 https://staging.unset.sh/health | jq -r '.status // empty')" || healthy=""
+  live="$(curl -fsS -m 10 https://staging.unset.sh/_app/version.json | jq -r '.version // empty')" || live=""
+  [ "$healthy" = ok ] && [ "$live" = "$expected" ] && break
+  sleep 10
+done
+[ "$healthy" = ok ] || { echo "::error::Deployment $id finished but staging /health answers '${healthy:-nothing}', not ok."; exit 1; }
+[ "$live" = "$expected" ] || {
+  echo "::error::Deployment $id finished but staging serves web build '${live:-none}', not $expected (image $WEB)."
+  exit 1
+}
+echo "Deployment finished; staging serves $SHA (web build $expected)." >> "$GITHUB_STEP_SUMMARY"

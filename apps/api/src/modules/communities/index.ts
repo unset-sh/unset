@@ -1,29 +1,137 @@
 // Communities are Atmosphere Groups on unset's group host (docs/protocol/community.md). The caller founds one for
 // themselves: unset vouches for them to the host and keeps its grant on the new group.
-import { Elysia } from "elysia";
+import { Elysia, t } from "elysia";
+import type { StoreFailure } from "../../domains/profile/store.ts";
+import { readOwnedDocuments, saveOwnedDocuments } from "../../domains/profile/own-documents.ts";
+import { presentCards } from "../../domains/profile/public-page.ts";
+import { DocumentEditBody, OwnedDocumentsBody, SavedDocumentsBody } from "../../server/document-schema.ts";
+import { type Did, isReservedName, parseDid } from "../../domains/identity/index.ts";
 import { authz, type AuthzDeps } from "../../server/authz.ts";
-import { ALWAYS, problem } from "../../server/problem.ts";
-import type { CommunityDirectoryPort, FoundingPort } from "./contracts.ts";
+import { ALWAYS, Problem, problem } from "../../server/problem.ts";
+
+const BadTabBody = Problem(400, ["invalid_request"]);
+import type {
+  CommunityDirectoryPort,
+  CommunityTabsPort,
+  FoundingPort,
+  MemberFailure,
+  MembershipPort,
+  Standing,
+  TabStorePort,
+} from "./contracts.ts";
 import {
   CommunityBody,
   CommunityParams,
+  CommunityPersonParams,
   CommunityRefused,
   DESCRIPTION_GRAPHEMES,
   DISPLAY_NAME_GRAPHEMES,
   FoundBody,
   FoundedBody,
+  HandleDomainBody,
   FoundRefused,
   graphemes,
+  MembersBody,
+  MyCommunitiesBody,
+  MyCommunitiesRefused,
+  PublicTabRefused,
+  StandingBody,
+  StandingRefused,
+  TabBody,
+  TabParams,
 } from "./model.ts";
 
 export type CommunityDeps = AuthzDeps & {
   readonly found: FoundingPort;
   readonly communities: CommunityDirectoryPort;
+  readonly membership: MembershipPort;
+  readonly tabs: CommunityTabsPort;
+  readonly tabStore: TabStorePort;
+  /** Unset's own accounts, which may found a community under a reserved name. Left out, none is. */
+  readonly official?: (did: Did) => boolean;
 };
 
-export function communityRoutes({ sessions, authorizer, found, communities }: CommunityDeps) {
+const MEMBER_FAILURE_STATUS = {
+  session_ended: 401,
+  scope_missing: 403,
+  forbidden: 403,
+  not_found: 404,
+  join_closed: 409,
+  last_admin: 409,
+  failed: 502,
+  host_unreachable: 503,
+} as const satisfies Record<MemberFailure, number>;
+
+/** The answer for a member's call the group host refused, by the one status each failure has (as chat's `refusal`). */
+function refuseMember<S extends (code: never, body: never) => unknown>(status: S, failure: MemberFailure) {
+  const send = status as unknown as (code: number, body: unknown) => never;
+  return send(MEMBER_FAILURE_STATUS[failure], problem(MEMBER_FAILURE_STATUS[failure], failure));
+}
+
+/** A tab store's failure, as the group host's. */
+const memberFailureOf = (failure: StoreFailure): MemberFailure =>
+  failure === "pds_unreachable" ? "host_unreachable" : failure;
+
+const memberRefusals = {
+  ...ALWAYS,
+  401: StandingRefused[401],
+  403: StandingRefused[403],
+  404: StandingRefused[404],
+  409: StandingRefused[409],
+  502: StandingRefused[502],
+  503: StandingRefused[503],
+};
+
+/** A standing as the route answers it. */
+function standingBody(did: Did, { requests, ...standing }: Standing) {
+  return { did, ...standing, ...(requests === undefined ? {} : { requests: requests.map((each) => ({ ...each })) }) };
+}
+
+export function communityRoutes({
+  sessions,
+  authorizer,
+  found,
+  communities,
+  membership,
+  tabs,
+  tabStore,
+  official,
+}: CommunityDeps) {
+  /** The group `actor` names, by unset's own view of the host: its DID, or the problem to answer. */
+  const groupOf = async (actor: string) => {
+    if (communities === undefined || membership === undefined)
+      return { ok: false as const, failure: "unavailable" as const };
+    const read = await communities(actor);
+    if (read.ok) return { ok: true as const, did: read.community.did, membership };
+    const failure: MemberFailure = read.reason === "not_found" ? "not_found" : "host_unreachable";
+    return { ok: false as const, failure };
+  };
+
   return new Elysia({ name: "communities" })
     .use(authz({ sessions, authorizer }))
+    .get(
+      "/communities/handle-domain",
+      {
+        public: true,
+        response: {
+          ...ALWAYS,
+          200: HandleDomainBody,
+          503: Problem(503, ["host_unreachable", "communities_unavailable"]),
+        },
+        detail: {
+          summary: "What follows a new community's name in its handle",
+          description:
+            "The group host's handle domain, such as `.c.unset.name`: a community named `riders` gets the handle " +
+            "`riders.c.unset.name`. `host_unreachable` while the host cannot say.",
+          tags: ["communities"],
+        },
+      },
+      async ({ status }) => {
+        if (found === undefined) return status(503, problem(503, "communities_unavailable"));
+        const domain = await found.handleDomain();
+        return domain === undefined ? status(503, problem(503, "host_unreachable")) : { domain };
+      },
+    )
     .get(
       "/communities/:actor",
       {
@@ -70,6 +178,7 @@ export function communityRoutes({ sessions, authorizer, found, communities }: Co
           summary: "Found a community",
           description:
             "Creates a group on unset's group host with the caller as its founder, and keeps unset's grant on it. " +
+            "A handle or name made only of names kept for Unset's own accounts is refused (`handle_taken`, `name_reserved`). " +
             "`communities_unavailable` when no group host is configured; `scope_missing` until a member signed in " +
             "before communities existed signs in again; `not_allowed` when the host refuses unset's admission.",
           tags: ["communities"],
@@ -85,6 +194,10 @@ export function communityRoutes({ sessions, authorizer, found, communities }: Co
           (description !== undefined && graphemes(description) > DESCRIPTION_GRAPHEMES)
         )
           return status(400, problem(400, "invalid_request"));
+        if (official?.(session.did) !== true) {
+          if (isReservedName(body.name)) return status(409, problem(409, "handle_taken"));
+          if (isReservedName(displayName)) return status(400, problem(400, "name_reserved"));
+        }
         const made = await found(session.did, {
           name: body.name,
           displayName,
@@ -109,6 +222,334 @@ export function communityRoutes({ sessions, authorizer, found, communities }: Co
           default:
             return status(503, problem(503, "host_unreachable"));
         }
+      },
+    )
+    .get(
+      "/me/communities",
+      {
+        caller: true,
+        response: {
+          ...ALWAYS,
+          200: MyCommunitiesBody,
+          401: MyCommunitiesRefused[401],
+          403: MyCommunitiesRefused[403],
+          502: MyCommunitiesRefused[502],
+          503: MyCommunitiesRefused[503],
+        },
+        detail: {
+          summary: "The communities the caller is in",
+          description:
+            "The groups on unset's group host the caller is a member of, as the host lists them for the caller " +
+            "themselves (org.atgrp.internal.getActorGroups, signed by their PDS). The first hundred; unset keeps no copy.",
+          tags: ["communities"],
+        },
+      },
+      async ({ session, status }) => {
+        if (membership === undefined) return status(503, problem(503, "communities_unavailable"));
+        const listed = await membership.communitiesOf(session.did);
+        if (listed.ok) return { data: [...listed.value] };
+        return listed.failure === "not_found" || listed.failure === "join_closed" || listed.failure === "last_admin"
+          ? status(502, problem(502, "failed"))
+          : refuseMember(status, listed.failure);
+      },
+    )
+    .get(
+      "/me/communities/:actor",
+      {
+        caller: true,
+        params: CommunityParams,
+        response: { ...memberRefusals, 200: StandingBody },
+        detail: {
+          summary: "Where the caller stands with a community",
+          description:
+            "Whether the caller is a member of the community `actor` names, is waiting on their request to join, or " +
+            "neither; how it lets people in; how many are in it (members only); and whether the caller may admit people, " +
+            "with the first hundred requests waiting when they may.",
+          tags: ["communities"],
+        },
+      },
+      async ({ session, params, status }) => {
+        const group = await groupOf(params.actor);
+        if (!group.ok)
+          return group.failure === "unavailable"
+            ? status(503, problem(503, "communities_unavailable"))
+            : refuseMember(status, group.failure);
+        const read = await group.membership.standing(session.did, group.did);
+        if (!read.ok) return refuseMember(status, read.failure);
+        return standingBody(group.did, read.value);
+      },
+    )
+    .put(
+      "/me/communities/:actor",
+      {
+        caller: true,
+        params: CommunityParams,
+        response: { ...memberRefusals, 200: StandingBody },
+        detail: {
+          summary: "Join a community",
+          description:
+            "Asks to join the community `actor` names (org.atgrp.requestJoin as the caller). An open community lets " +
+            "them in at once; one that approves members leaves their request waiting. `join_closed` for one that " +
+            "takes members only by invitation. Asking again changes nothing. Answers where they stand afterwards.",
+          tags: ["communities"],
+        },
+      },
+      async ({ session, params, status }) => {
+        const group = await groupOf(params.actor);
+        if (!group.ok)
+          return group.failure === "unavailable"
+            ? status(503, problem(503, "communities_unavailable"))
+            : refuseMember(status, group.failure);
+        const before = await group.membership.standing(session.did, group.did);
+        if (before.ok && before.value.status !== "none") return standingBody(group.did, before.value);
+        const joined = await group.membership.join(session.did, group.did);
+        if (!joined.ok) return refuseMember(status, joined.failure);
+        const after = await group.membership.standing(session.did, group.did);
+        if (after.ok) return standingBody(group.did, after.value);
+        return { did: group.did, status: joined.value, admits: false };
+      },
+    )
+    .delete(
+      "/me/communities/:actor",
+      {
+        caller: true,
+        params: CommunityParams,
+        response: { ...memberRefusals, 204: t.Void() },
+        detail: {
+          summary: "Leave a community",
+          description:
+            "Leaves the community `actor` names, or withdraws the caller's waiting request to join it. " +
+            "`last_admin` when the caller is its only admin. Leaving one the caller is not in changes nothing.",
+          tags: ["communities"],
+        },
+      },
+      async ({ session, params, status }) => {
+        const group = await groupOf(params.actor);
+        if (!group.ok)
+          return group.failure === "unavailable"
+            ? status(503, problem(503, "communities_unavailable"))
+            : refuseMember(status, group.failure);
+        const left = await group.membership.leave(session.did, group.did);
+        if (left.ok) return status(204, undefined);
+        return refuseMember(status, left.failure);
+      },
+    )
+    .put(
+      "/communities/:actor/members/:did",
+      {
+        caller: true,
+        params: CommunityPersonParams,
+        response: { ...memberRefusals, 204: t.Void() },
+        detail: {
+          summary: "Let someone into a community",
+          description:
+            "Admits `did`, who asked to join the community `actor` names, with the member role: the group writes " +
+            "their membership, as the caller, whose roles must let them admit. `forbidden` when they may not, or " +
+            "when `did` has no request waiting.",
+          tags: ["communities"],
+        },
+      },
+      async ({ session, params, status }) => {
+        const requester = parseDid(params.did);
+        if (requester === null) return refuseMember(status, "not_found");
+        const group = await groupOf(params.actor);
+        if (!group.ok)
+          return group.failure === "unavailable"
+            ? status(503, problem(503, "communities_unavailable"))
+            : refuseMember(status, group.failure);
+        const admitted = await group.membership.answer(session.did, group.did, requester, true);
+        if (admitted.ok) return status(204, undefined);
+        return refuseMember(status, admitted.failure);
+      },
+    )
+    .delete(
+      "/communities/:actor/requests/:did",
+      {
+        caller: true,
+        params: CommunityPersonParams,
+        response: { ...memberRefusals, 204: t.Void() },
+        detail: {
+          summary: "Turn down a request to join a community",
+          description:
+            "Turns down the request `did` made to join the community `actor` names (org.atgrp.denyJoinRequest as " +
+            "the caller). `forbidden` when the caller may not admit people, or when `did` has no request waiting.",
+          tags: ["communities"],
+        },
+      },
+      async ({ session, params, status }) => {
+        const requester = parseDid(params.did);
+        if (requester === null) return refuseMember(status, "not_found");
+        const group = await groupOf(params.actor);
+        if (!group.ok)
+          return group.failure === "unavailable"
+            ? status(503, problem(503, "communities_unavailable"))
+            : refuseMember(status, group.failure);
+        const denied = await group.membership.answer(session.did, group.did, requester, false);
+        if (denied.ok) return status(204, undefined);
+        return refuseMember(status, denied.failure);
+      },
+    )
+    .get(
+      "/communities/:actor/members",
+      {
+        caller: true,
+        params: CommunityParams,
+        response: { ...memberRefusals, 200: MembersBody },
+        detail: {
+          summary: "A community's members",
+          description:
+            "The first hundred members of the community `actor` names, each with their roles, for a caller the " +
+            "group host lets read its members (org.atgrp.internal.listMembers as the caller); `forbidden` otherwise.",
+          tags: ["communities"],
+        },
+      },
+      async ({ session, params, status }) => {
+        const group = await groupOf(params.actor);
+        if (!group.ok)
+          return group.failure === "unavailable"
+            ? status(503, problem(503, "communities_unavailable"))
+            : refuseMember(status, group.failure);
+        const listed = await group.membership.members(session.did, group.did);
+        if (listed.ok)
+          return {
+            data: listed.value.map((member) => ({
+              ...member,
+              roles: [...member.roles],
+            })),
+          };
+        return refuseMember(status, listed.failure);
+      },
+    )
+    .get(
+      "/communities/:actor/tabs/public",
+      {
+        public: true,
+        params: CommunityParams,
+        response: {
+          ...ALWAYS,
+          200: TabBody,
+          404: PublicTabRefused[404],
+          502: PublicTabRefused[502],
+          503: PublicTabRefused[503],
+        },
+        detail: {
+          summary: "A community's Public tab",
+          description:
+            "The cards on the Public tab of the community `actor` names, in page order: the group's own page in its " +
+            "public space (sh.unset.community, skey `public`), which anyone may read. None until it is filled.",
+          tags: ["communities"],
+        },
+      },
+      async ({ params, status }) => {
+        const group = await groupOf(params.actor);
+        if (!group.ok || tabs === undefined)
+          return !group.ok && group.failure !== "unavailable"
+            ? group.failure === "not_found"
+              ? status(404, problem(404, "not_found"))
+              : status(503, problem(503, "host_unreachable"))
+            : status(503, problem(503, "communities_unavailable"));
+        const read = await tabs(group.did, { tab: "public" });
+        if (read.ok) return { cards: presentCards(read.value) };
+        return read.failure === "host_unreachable"
+          ? status(503, problem(503, "host_unreachable"))
+          : status(502, problem(502, "failed"));
+      },
+    )
+    .get(
+      "/communities/:actor/tabs/members",
+      {
+        caller: true,
+        params: CommunityParams,
+        response: { ...memberRefusals, 200: TabBody },
+        detail: {
+          summary: "A community's Members tab",
+          description:
+            "The cards on the Members tab of the community `actor` names, in page order, read as the caller " +
+            "(org.atgrp.internal.listSpaceRecords, signed by their PDS): `forbidden` unless the group host lets them " +
+            "read its members space. None until it is filled.",
+          tags: ["communities"],
+        },
+      },
+      async ({ session, params, status }) => {
+        const group = await groupOf(params.actor);
+        if (!group.ok || tabs === undefined)
+          return !group.ok && group.failure !== "unavailable"
+            ? refuseMember(status, group.failure)
+            : status(503, problem(503, "communities_unavailable"));
+        const read = await tabs(group.did, { tab: "members", member: session.did });
+        if (read.ok) return { cards: presentCards(read.value) };
+        return refuseMember(status, read.failure);
+      },
+    )
+    .get(
+      "/communities/:actor/tabs/:tab/documents",
+      {
+        caller: true,
+        params: TabParams,
+        response: { ...memberRefusals, 200: OwnedDocumentsBody },
+        detail: {
+          summary: "A community tab's cards, to edit",
+          description:
+            "The cards of the community tab `tab`, as `GET /me/page/documents` gives the caller's own, for a caller " +
+            "the group host lets write there as the group (org.atgrp.internal.getGroupAuth); `forbidden` otherwise. " +
+            "None for a tab never saved.",
+          tags: ["communities"],
+        },
+      },
+      async ({ session, params, status }) => {
+        const group = await groupOf(params.actor);
+        if (!group.ok || tabStore === undefined)
+          return !group.ok && group.failure !== "unavailable"
+            ? refuseMember(status, group.failure)
+            : status(503, problem(503, "communities_unavailable"));
+        const store = await tabStore(session.did, group.did, params.tab);
+        if (!store.ok) return refuseMember(status, store.failure);
+        const read = await readOwnedDocuments(store.value, group.did);
+        if (!read.ok) return refuseMember(status, memberFailureOf(read.reason));
+        return { cards: read.cards.map((card) => ({ ...card })) };
+      },
+    )
+    .patch(
+      "/communities/:actor/tabs/:tab/documents",
+      {
+        caller: true,
+        parse: "json",
+        params: TabParams,
+        body: DocumentEditBody,
+        response: { ...memberRefusals, 200: SavedDocumentsBody, 400: BadTabBody },
+        detail: {
+          summary: "Save a community tab's cards",
+          description:
+            "Saves the community tab `tab` as `PATCH /me/page/documents` saves the caller's own page, written as the " +
+            "group in its tab space (com.atproto.space.applyWrites with a token the group host gives the caller); the " +
+            "first save makes the space. Pictures cannot be added to a tab yet. `forbidden` for a caller the host " +
+            "lets write nothing there.",
+          tags: ["communities"],
+        },
+      },
+      async ({ session, params, body, status }) => {
+        const seen = new Set<string>();
+        for (const { rkey, cid } of body.documents) {
+          if ((rkey === "") !== (cid === "") || (rkey !== "" && seen.has(rkey)))
+            return status(400, problem(400, "invalid_request"));
+          seen.add(rkey);
+        }
+        const group = await groupOf(params.actor);
+        if (!group.ok || tabStore === undefined)
+          return !group.ok && group.failure !== "unavailable"
+            ? refuseMember(status, group.failure)
+            : status(503, problem(503, "communities_unavailable"));
+        const store = await tabStore(session.did, group.did, params.tab);
+        if (!store.ok) return refuseMember(status, store.failure);
+        const result = await saveOwnedDocuments(store.value, group.did, body.documents, new Date().toISOString());
+        return {
+          saved: result.saved.map((document) => ({ ...document })),
+          deleted: result.deleted.map((document) => ({ ...document })),
+          conflicts: result.conflicts.map((document) => ({ ...document })),
+          refused: result.refused.map((document) => ({ ...document })),
+          unsaved: result.unsaved.map((document) => ({ ...document })),
+          ...(result.stopped === undefined ? {} : { stopped: result.stopped }),
+        };
       },
     );
 }

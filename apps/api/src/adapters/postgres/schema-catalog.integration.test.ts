@@ -43,7 +43,11 @@ function expected(table: PgTable) {
     columns: Object.fromEntries(
       config.columns.map((column) => [
         column.name,
-        { type: column.getSQLType(), notNull: column.notNull, hasDefault: column.default !== undefined },
+        {
+          type: column.getSQLType() + "[]".repeat(column.dimensions ?? 0),
+          notNull: column.notNull,
+          hasDefault: column.default !== undefined,
+        },
       ]),
     ),
     primaryKey: [

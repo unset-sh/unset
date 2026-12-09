@@ -184,6 +184,17 @@ export type NotificationPage = {
 };
 
 /** A member found by people search: only the public basics of their profile. `avatar` is the chosen picture's CID. */
+/** Something the member saved: a member's page, a community's page or a card; `owner` is absent once it is gone. */
+export type Bookmark = {
+  readonly key: string;
+  readonly subject: string;
+  readonly kind: "page" | "card" | "community";
+  readonly did: string;
+  readonly rkey: string;
+  readonly createdAt: string;
+  readonly owner?: { readonly handle: string; readonly displayName?: string; readonly avatar?: string };
+};
+
 export type Person = {
   readonly did: string;
   readonly handle?: string;
@@ -306,13 +317,42 @@ export const notAllowed = (plugin: Plugin): readonly string[] =>
 export type PluginOutcome =
   { readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly error: string };
 
+/** An agent asking the member for access, as the consent page shows it. */
+export type AgentRequest = {
+  readonly client: { readonly id: string; readonly name?: string };
+  readonly scopes: readonly string[];
+  /** Where the signed request sends the browser back to. */
+  readonly returnTo: string;
+};
+
 export type Accounts = {
+  /** The agent and scopes the authorization server's signed `oauthQuery` asks the member to allow. */
+  agentRequest(
+    token: string,
+    deadline: AbortSignal,
+    oauthQuery: string,
+  ): Promise<{ ok: true; request: AgentRequest } | Refusal>;
+  /** Records the member's answer; `url` returns their browser to the agent. */
+  agentConsent(
+    token: string,
+    deadline: AbortSignal,
+    oauthQuery: string,
+    accept: boolean,
+  ): Promise<{ ok: true; url: string } | Refusal>;
+  /** The authorization server's next address for an agent's authorize `search`, as the member if signed in. */
+  agentAuthorize(
+    token: string | undefined,
+    deadline: AbortSignal,
+    search: string,
+  ): Promise<{ ok: true; location: string } | Refusal>;
   /** The authoritative public OAuth registration document, already JSON; no browser credentials are sent. */
   oauthClientMetadata(deadline: AbortSignal): Promise<string>;
   /** unset's did:web document, already JSON, or null where unset has no service identity. */
   serviceDidDocument(deadline: AbortSignal): Promise<string | null>;
   /** The authorization server's URL for `handle`, bound to this browser's `nonce`. */
   startSignIn(handle: string, nonce: string, deadline: AbortSignal): Promise<{ ok: true; url: string } | Refusal>;
+  /** A new account at the deployment's sign-up server; the same callback signs it in. */
+  startSignUp(nonce: string, deadline: AbortSignal): Promise<{ ok: true; url: string } | Refusal>;
   /**
    * The opaque token and expiry for the callback's `query`, when `nonce` is the one the sign-in started with.
    * `userAgent`: the member's browser's, kept with the session so the API can name it in Settings › Security.
@@ -347,7 +387,16 @@ export type Accounts = {
     /** The owner's "Preview as": the page as that audience reads it; the API ignores it for anyone else. */
     previewAs?: PreviewAudience,
   ): Promise<
-    { ok: true; profile: Profile; cards: readonly PublicCard[]; restricted?: true; search: SearchPresence } | Refusal
+    | {
+        ok: true;
+        profile: Profile;
+        cards: readonly PublicCard[];
+        restricted?: true;
+        /** Private for now: the member has not published the page yet. */
+        unpublished?: true;
+        search: SearchPresence;
+      }
+    | Refusal
   >;
   /**
    * The WebP file of a library image, by the address a card's image use names (owner DID, record key, record CID).
@@ -446,6 +495,20 @@ export type Accounts = {
     token: string,
     deadline: AbortSignal,
   ): Promise<{ ok: true; blocked: readonly Person[]; muted: readonly Person[] } | Refusal>;
+  /**
+   * The member's bookmarks, newest first, from `cursor` on; with `subject`, only the bookmark of that page or card; with
+   * `owner`, every card saved from that DID's page.
+   */
+  bookmarks(
+    token: string,
+    query: { readonly subject?: string; readonly cursor?: string; readonly owner?: string },
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; bookmarks: readonly Bookmark[]; cursor?: string } | Refusal>;
+  /** Bookmarks a page or card (its at:// address); saving it again keeps the first. */
+  addBookmark(token: string, subject: string, deadline: AbortSignal): Promise<{ ok: true; key: string } | Refusal>;
+  removeBookmark(token: string, key: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
+  /** The DIDs of Unset's own accounts, which carry the official badge; none when the API does not answer. */
+  officialAccounts(deadline: AbortSignal): Promise<readonly string[]>;
   /** A community by its handle or DID, as anyone sees it; without `about`, only its members may read who it is. */
   community(
     actor: string,
@@ -467,6 +530,56 @@ export type Accounts = {
     community: { readonly name: string; readonly displayName: string; readonly description?: string },
     deadline: AbortSignal,
   ): Promise<{ ok: true; did: string; handle: string } | Refusal>;
+  /** The communities the member is in, as the group host lists them for them. */
+  myCommunities(
+    token: string,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; communities: readonly CommunitySummary[] } | Refusal>;
+  /** Where the member stands with a community; `join` asks to join it first, `leave` leaves it or withdraws the ask. */
+  communityStanding(
+    token: string,
+    actor: string,
+    change: "read" | "join",
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; standing: CommunityStanding } | Refusal>;
+  leaveCommunity(token: string, actor: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
+  /** What follows a new community's name in its handle, such as `.c.unset.name`. */
+  communityHandleDomain(deadline: AbortSignal): Promise<{ ok: true; domain: string } | Refusal>;
+  /** Lets someone who asked to join a community in, or turns them down, for a member whose roles admit people. */
+  answerJoinRequest(
+    token: string,
+    actor: string,
+    requester: string,
+    admit: boolean,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true } | Refusal>;
+  /** A community's members, for a member the group host lets read them. */
+  communityMembers(
+    token: string,
+    actor: string,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; members: readonly CommunityMember[] } | Refusal>;
+  /** A community tab's cards with the keys a save names them by, for a member who may edit the tab as the group. */
+  communityTabCards(
+    token: string,
+    actor: string,
+    tab: "public" | "members",
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; cards: readonly OwnedCard[] } | Refusal>;
+  /** Saves a community tab as `saveDocuments` saves the member's own page, written as the group. */
+  saveCommunityTab(
+    token: string,
+    actor: string,
+    tab: "public" | "members",
+    documents: readonly DocumentDraft[],
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; save: DocumentSave } | Refusal>;
+  /** The cards on a community's Public tab, for anyone; or on its Members tab, read as the member `token` names. */
+  communityTab(
+    actor: string,
+    tab: { readonly tab: "public" } | { readonly tab: "members"; readonly token: string },
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; cards: readonly PublicCard[] } | Refusal>;
   /** Reports `did` to unset's moderators. */
   report(
     token: string,
@@ -654,10 +767,35 @@ export type Accounts = {
     deadline: AbortSignal,
     path: string,
   ): Promise<{ ok: true; bytes: ArrayBuffer; contentType: string } | Refusal>;
-  /** Up to 24 members whose handle or name holds `query`; null lists the latest profile edits. */
+  /**
+   * Up to 24 members whose handle, name or description holds `query`; null lists the latest profile edits. A visitor passes no
+   * token. `next` is the page after `page`, while there is one.
+   */
   searchPeople(
-    token: string,
+    token: string | undefined,
     deadline: AbortSignal,
     query: string | null,
-  ): Promise<{ ok: true; results: Person[] } | Refusal>;
+    page: number,
+  ): Promise<{ ok: true; results: Person[]; next: number | null } | Refusal>;
+};
+
+export type CommunitySummary = {
+  readonly did: string;
+  readonly handle: string;
+  readonly displayName?: string;
+};
+
+export type CommunityStanding = {
+  readonly status: "member" | "pending" | "none";
+  readonly joinPolicy?: "open" | "approval" | "invite";
+  readonly memberCount?: number;
+  readonly admits: boolean;
+  /** The requests waiting, for one who admits. */
+  readonly requests?: readonly { readonly did: string; readonly handle?: string; readonly createdAt: string }[];
+};
+
+export type CommunityMember = {
+  readonly did: string;
+  readonly handle?: string;
+  readonly roles: readonly string[];
 };

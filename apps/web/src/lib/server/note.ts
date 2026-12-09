@@ -2,6 +2,7 @@
 // request. server.ts publishes it on globalThis before it imports the built handler, because importing the handler runs
 // SvelteKit's init, which loads the hooks. This file has no side effects, so both sides can import it.
 import type { AsyncLocalStorage } from "node:async_hooks";
+import type { AgentLane } from "./agents/paths.ts";
 import type { WebConfig } from "./config/web.ts";
 import type { CloseHook } from "./http/index.ts";
 import type { SharedBuckets } from "./http/limits/shared-limit.ts";
@@ -31,6 +32,8 @@ export type ProcessNote = {
    */
   readonly sharedBuckets?: SharedBuckets;
   readonly shutdown: Shutdown;
+  /** Agents' protocol calls, which server.ts sends here past SvelteKit; the init hook sets it (compose.ts). */
+  agentLane?: AgentLane;
 };
 
 export const NOTE_KEY = Symbol.for("unset.web");

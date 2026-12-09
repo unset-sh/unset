@@ -23,7 +23,7 @@ import {
 import { RustBackupManager } from "matrix-js-sdk/lib/rust-crypto/backup.js";
 import { VerificationMethod } from "matrix-js-sdk/lib/types.js";
 import type { ChatSession, ChatState, ErrorCode, UnlockOutcome } from "../core/chat.ts";
-import type { SafetyDoor } from "../core/conversations.ts";
+import type { Partner, SafetyDoor } from "../core/conversations.ts";
 import type { ClaimOutcome, PushTarget, SpaceCopyStatus } from "../core/door.ts";
 import { createConversations } from "./conversations.ts";
 import {
@@ -92,7 +92,7 @@ export type ChatOptions = {
     readonly renew: () => void;
     readonly pushKey: () => Promise<PushTarget | null>;
     readonly logOut: () => Promise<boolean>;
-    readonly names: (chatId: string) => Promise<string | null>;
+    readonly names: (chatId: string) => Promise<Partner | null>;
     /** The encrypted key copy in the member's own space; `status` is null where their PDS keeps none. */
     readonly spaceCopy?: {
       readonly status: () => Promise<SpaceCopyStatus | null>;
@@ -296,7 +296,9 @@ export async function openChat(
     if (phase === "setup") return options.box ? tell({ kind: "setup_prompt" }) : setUp(facts, false);
     if (phase === "interrupted") {
       void options.door.interrupted().catch(() => undefined);
-      if (options.box || !facts.restartable) return tell({ kind: "interrupted" });
+      if (options.box) return tell({ kind: "interrupted" });
+      // Part of a vault or a backup exists, so only the lost-everything reset, which archives it, may replace it.
+      if (!facts.restartable) return tell({ kind: "interrupted", startOver: options.door.lost });
       // Back from the hop with the envelope, the reset still waits for the member's click.
       if (resetEnvelope === null) return tell({ kind: "interrupted", restart: options.door.restart });
       return tell({ kind: "interrupted", restart: () => void restart(), confirmed: true });

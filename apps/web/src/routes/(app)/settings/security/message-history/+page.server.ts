@@ -1,7 +1,5 @@
 // GET /settings/security/message-history: the confirm screen for deleting the old messages chat key resets kept.
-// POST ?/delete: backend deletes them for good (DELETE /me/chat/history), only after an unset.sh passkey assertion of
-// the last five minutes (`passkey_required`): the page's script runs that step and sends the form again. A session
-// that has ended sends the member to sign in again.
+// POST ?/delete: backend deletes them for good, only after a passkey assertion of the last five minutes (`passkey_required`).
 import { fail, redirect } from "@sveltejs/kit";
 import { ERROR_CODES, messageOf, withErrorParam } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";

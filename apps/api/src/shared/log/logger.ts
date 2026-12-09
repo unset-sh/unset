@@ -67,6 +67,9 @@ const EVENTS = [
   // A community the member asked for that was not founded, or founded without unset's grant on it
   // (adapters/atproto/group-host/provision.ts): the phase, the error's class name as kind, or the host's status. No DID.
   "community.found_failed",
+  // A member's founder status on the group host that unset could not end after founding (provision.ts endFounder):
+  // the host's status or the error's class name as kind. No DID.
+  "community.founder_kept",
   // A profile saved without the generated avatar (domains/profile/generated-avatar.ts): the reason word only, such as
   // scope_missing or draw_failed. No DID.
   "profile.avatar_skipped",
@@ -105,6 +108,8 @@ const EVENTS = [
   // message, which can carry request data), and an idle connection of its pg pool that failed (the class as kind).
   "auth.library",
   "auth.database_error",
+  // The MCP server (src/adapters/auth/agents.ts) failed a request out of band: its error class as kind.
+  "agents.mcp_failed",
   // The picture proxy (picture-proxy.ts): one line per request, its status, time and size, never the link or source;
   // and a cache read or write that failed (the operation as phase).
   "picture.request",

@@ -1,25 +1,268 @@
 <script lang="ts">
+  import { resolve } from "$app/paths";
+  import { page } from "$app/state";
+  import { CARD_TYPES } from "@unset-sh/card-grid";
+  import type { OwnedCard, PublicCard } from "#lib/card-board/cards.ts";
+  import { arrange, type Shown } from "#lib/card-board/layout.ts";
+  import CardBoard from "#lib/components/profile/card-board.svelte";
+  import ProfileCard from "#lib/components/profile/cards/profile-card.svelte";
+  import { NEW_TAB_NOTE } from "#lib/components/profile/cards/bodies.ts";
+  import { cardName } from "#lib/components/profile/cards/registry.ts";
+  import { pending } from "#lib/components/pending.ts";
+  import ProfileHeader from "#lib/components/profile/profile-header.svelte";
+  import ShareButton from "#lib/components/profile/share-button.svelte";
+  import IconButton from "#lib/components/icon-button.svelte";
+  import BookmarkButton from "#lib/components/bookmarks/bookmark-button.svelte";
+  import { pageSubject } from "#lib/bookmarks/subject.ts";
+  import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import { Badge } from "@unset-sh/ui/components/ui/badge/index.js";
+  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
+  import { Input } from "@unset-sh/ui/components/ui/input/index.js";
+  import { Label } from "@unset-sh/ui/components/ui/label/index.js";
+  import { Textarea } from "@unset-sh/ui/components/ui/textarea/index.js";
   import type { PageProps } from "./$types";
 
-  let { data }: PageProps = $props();
+  let { data, form }: PageProps = $props();
   const name = $derived(data.community.about?.displayName ?? data.community.handle);
+  const standing = $derived(data.standing);
+  const said = $derived.by(() => {
+    if (!form || !("changed" in form)) return "";
+    if (form.changed === "leave") return standing?.status === "none" ? `You left ${name}.` : "";
+    if (form.changed === "withdraw") return standing?.status === "none" ? "Your request was withdrawn." : "";
+    return standing?.status === "member" ? `You joined ${name}.` : "Your request to join was sent.";
+  });
+  const count = (n: number) => (n === 1 ? "1 member" : `${n} members`);
+  const rulesOf = (card: PublicCard) => CARD_TYPES[card.kind];
+  const placed = $derived(arrange(data.cards ?? [], (card) => card.layout ?? null, rulesOf));
+  const tabs = $derived([
+    { tab: "public", label: "Public", href: page.url.pathname },
+    { tab: "members", label: "Members", href: `${page.url.pathname}?tab=members` },
+  ] as const);
+  const here = $derived(tabs.find((each) => each.tab === data.tab)?.href ?? page.url.pathname);
+  const editHref = $derived(`${here}${here.includes("?") ? "&" : "?"}edit`);
+  /** Admins edit; the group host decides for certain when they save. */
+  const admin = $derived(data.members?.some((each) => each.did === data.self && each.roles.includes("admin")) === true);
+  const edited = $derived(data.saved === "add" ? "Card added." : data.saved === "remove" ? "Card removed." : "");
+  /** The host refuses to let a group's last admin go; say so rather than offer it. */
+  const onlyAdmin = $derived(admin && data.members?.filter((each) => each.roles.includes("admin")).length === 1);
+  const answered = $derived(
+    form && "answered" in form ? (form.answered === "admitted" ? "They're in." : "Request declined.") : "",
+  );
+  const requests = $derived(standing?.admits === true ? (standing.requests ?? []) : []);
+  const preview = (card: OwnedCard) => (card.kind === "text" ? card.text.slice(0, 120) : cardName(card.kind));
 </script>
 
 <svelte:head><title>{name} · Unset</title></svelte:head>
 
-<Card.Root class="mx-auto w-full max-w-2xl" role="region" aria-labelledby="community-title">
-  <Card.Header>
-    <Badge variant="outline" class="w-fit">Community</Badge>
-    <Card.Title><h1 id="community-title">{name}</h1></Card.Title>
-    <Card.Description>@{data.community.handle}</Card.Description>
-  </Card.Header>
-  <Card.Content>
-    {#if data.community.about === undefined}
-      <p class="text-muted-foreground">Only this community's members can see what it is about.</p>
-    {:else if data.community.about.description}
-      <p class="whitespace-pre-line">{data.community.about.description}</p>
+<div class="flex flex-col gap-4">
+  <ProfileHeader
+    {name}
+    handle={data.community.handle}
+    did={data.community.did}
+    description={data.community.about === undefined
+      ? "Only this community's members can see what it is about."
+      : data.community.about.description}
+  >
+    {#snippet actions()}
+      {#if data.shell.signedIn && standing?.status === "member"}
+        <Badge variant="secondary">Member</Badge>
+      {:else if data.shell.signedIn && standing?.status === "pending"}
+        <form {@attach pending} method="POST" action="?/withdraw">
+          <Button type="submit" size="sm" variant="outline">Withdraw request</Button>
+        </form>
+      {:else if data.shell.signedIn && standing !== null && standing.joinPolicy !== "invite"}
+        <form {@attach pending} method="POST" action="?/join">
+          <Button type="submit" size="sm">{standing.joinPolicy === "approval" ? "Ask to join" : "Join"}</Button>
+        </form>
+      {/if}
+      {#if data.editing !== null}
+        <IconButton href={here} variant="secondary" icon="edit" label="Stop editing" />
+      {:else if admin}
+        <IconButton href={editHref} variant="ghost" icon="edit" label="Edit page" />
+      {/if}
+      {#if data.bookmark !== null}
+        <BookmarkButton subject={pageSubject(data.community.did)} saved={data.bookmark} {name} />
+      {/if}
+      <ShareButton url={page.url.href} {name} />
+    {/snippet}
+  </ProfileHeader>
+  {#if standing?.memberCount !== undefined}
+    <p class="text-sm text-muted-foreground">{count(standing.memberCount)}</p>
+  {/if}
+  {#if !data.shell.signedIn}
+    <p class="text-sm text-muted-foreground">
+      <a href="{resolve('/login')}?next={encodeURIComponent(page.url.pathname)}">Sign in to join {name}</a>.
+    </p>
+  {:else if standing?.status === "pending"}
+    <p class="text-sm text-muted-foreground">Your request to join is waiting for an admin.</p>
+  {:else if standing?.joinPolicy === "invite" && standing.status === "none"}
+    <p class="text-sm text-muted-foreground">This community takes new members by invitation only.</p>
+  {/if}
+  <p role="status" class="text-sm">{said}</p>
+  {#if form && "error" in form && !("editing" in form)}
+    <Alert.Root variant="destructive" role="alert"><Alert.Description>{form.error}</Alert.Description></Alert.Root>
+  {:else if data.problem !== null}
+    <Alert.Root role="alert"><Alert.Description>{data.problem}</Alert.Description></Alert.Root>
+  {/if}
+
+  <section aria-labelledby="tabs-title" class="flex flex-col gap-3">
+    <h2 id="tabs-title" class="sr-only">Pages</h2>
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <nav aria-label="Community pages" class="flex gap-2">
+        {#each tabs as each (each.tab)}
+          <Button
+            href={each.href}
+            variant={data.tab === each.tab ? "secondary" : "ghost"}
+            aria-current={data.tab === each.tab ? "page" : undefined}>{each.label}</Button
+          >
+        {/each}
+      </nav>
+    </div>
+    <p role="status" class="text-sm">{edited}</p>
+    {#if data.editProblem !== null}
+      <Alert.Root role="alert"><Alert.Description>{data.editProblem}</Alert.Description></Alert.Root>
     {/if}
-  </Card.Content>
-</Card.Root>
+    {#if data.editing !== null}
+      <Card.Root role="region" aria-labelledby="edit-title">
+        <Card.Header>
+          <Card.Title><h3 id="edit-title">Edit the {data.tab === "public" ? "Public" : "Members"} page</h3></Card.Title>
+          <Card.Description>
+            {data.tab === "public" ? "Anyone can see these cards." : "Only members can see these cards."}
+          </Card.Description>
+        </Card.Header>
+        <Card.Content class="flex flex-col gap-4">
+          {#if form && "error" in form && "editing" in form}
+            <Alert.Root variant="destructive" role="alert"
+              ><Alert.Description>{form.error}</Alert.Description></Alert.Root
+            >
+          {/if}
+          {#if data.editing.length > 0}
+            <ul class="flex flex-col gap-2">
+              {#each data.editing as card, index (card.rkey)}
+                <li class="flex items-center justify-between gap-3">
+                  <span class="truncate">{preview(card)}</span>
+                  <form {@attach pending} method="POST" action="{editHref}&/removeCard">
+                    <input type="hidden" name="tab" value={data.tab} />
+                    <input type="hidden" name="rkey" value={card.rkey} />
+                    <input type="hidden" name="cid" value={card.cid} />
+                    <Button type="submit" variant="outline" size="sm" aria-label="Remove card {index + 1}"
+                      >Remove</Button
+                    >
+                  </form>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+          <form {@attach pending} method="POST" action="{editHref}&/addCard" class="flex flex-col gap-2">
+            <input type="hidden" name="tab" value={data.tab} />
+            <Label for="new-card">New text card</Label>
+            <Textarea id="new-card" name="text" required maxlength={10000} rows={4} />
+            <p class="text-sm text-muted-foreground">Markdown works here. Other kinds of card come later.</p>
+            <Button type="submit" class="w-fit">Add card</Button>
+          </form>
+        </Card.Content>
+      </Card.Root>
+    {/if}
+    {#if data.tabProblem !== null}
+      <Alert.Root role="alert"><Alert.Description>{data.tabProblem}</Alert.Description></Alert.Root>
+    {:else if data.cards === null}
+      <p class="text-muted-foreground">Only members of {name} can see this page.</p>
+    {:else if data.cards.length === 0}
+      <p class="text-muted-foreground">
+        {data.tab === "public" ? "Nothing here yet." : "Nothing for members here yet."}
+      </p>
+    {:else}
+      <CardBoard {placed} {rulesOf} keyOf={(_: unknown, index: number) => index}>
+        {#snippet cell({ item, position, count: total, place }: Shown<PublicCard>)}
+          <ProfileCard
+            card={item}
+            label="{cardName(item.kind)}, {position + 1} of {total}"
+            size={place}
+            owner={data.community.did}
+          />
+        {/snippet}
+      </CardBoard>
+    {/if}
+  </section>
+
+  {#if standing?.admits === true && (requests.length > 0 || answered !== "")}
+    <Card.Root role="region" aria-labelledby="requests-title">
+      <Card.Header>
+        <Card.Title><h2 id="requests-title">Asking to join</h2></Card.Title>
+        <Card.Description>People waiting for an admin to let them in.</Card.Description>
+      </Card.Header>
+      <Card.Content class="flex flex-col gap-2">
+        <p role="status" class="text-sm">{answered}</p>
+        {#if requests.length === 0}
+          <p class="text-muted-foreground">Nobody else is waiting.</p>
+        {:else}
+          <ul class="flex flex-col gap-2">
+            {#each requests as request (request.did)}
+              {@const who = request.handle ?? request.did}
+              <li class="flex flex-wrap items-center justify-between gap-3">
+                <a class="truncate underline" href={resolve("/(app)/@[actor=actor]", { actor: who })}>@{who}</a>
+                <span class="flex gap-2">
+                  <form {@attach pending} method="POST" action="?/admit">
+                    <input type="hidden" name="did" value={request.did} />
+                    <Button type="submit" size="sm" aria-label="Let @{who} in">Let in</Button>
+                  </form>
+                  <form {@attach pending} method="POST" action="?/decline">
+                    <input type="hidden" name="did" value={request.did} />
+                    <Button type="submit" size="sm" variant="outline" aria-label="Decline @{who}">Decline</Button>
+                  </form>
+                </span>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      </Card.Content>
+    </Card.Root>
+  {/if}
+
+  {#if standing?.status === "member"}
+    <Card.Root role="region" aria-labelledby="invite-title">
+      <Card.Header>
+        <Card.Title><h2 id="invite-title">Invite people</h2></Card.Title>
+        <Card.Description>
+          {standing.joinPolicy === "open"
+            ? "Anyone with this link can join."
+            : "Anyone with this link can ask to join."}
+        </Card.Description>
+      </Card.Header>
+      <Card.Content class="flex items-center gap-2">
+        <label for="invite-link" class="sr-only">Invite link</label>
+        <Input id="invite-link" readonly value={page.url.href} class="font-mono text-sm" />
+        <ShareButton url={page.url.href} {name} />
+      </Card.Content>
+    </Card.Root>
+
+    {#if data.members !== null}
+      <Card.Root role="region" aria-labelledby="members-title">
+        <Card.Header><Card.Title><h2 id="members-title">Members</h2></Card.Title></Card.Header>
+        <Card.Content>
+          <ul class="flex flex-col gap-2">
+            {#each data.members as member (member.did)}
+              <li class="flex items-center justify-between gap-3">
+                <a
+                  class="truncate underline"
+                  href={resolve("/(app)/@[actor=actor]", { actor: member.handle ?? member.did })}
+                  >@{member.handle ?? member.did}</a
+                >
+                {#if member.roles.includes("admin")}<Badge variant="outline">Admin</Badge>{/if}
+              </li>
+            {/each}
+          </ul>
+        </Card.Content>
+      </Card.Root>
+    {/if}
+    {#if onlyAdmin}
+      <p class="text-sm text-muted-foreground">You're its only admin, so you can't leave yet.</p>
+    {:else}
+      <form {@attach pending} method="POST" action="?/leave" class="self-start">
+        <Button type="submit" variant="outline" size="sm">Leave {name}</Button>
+      </form>
+    {/if}
+  {/if}
+</div>
+<p id={NEW_TAB_NOTE} class="sr-only">Opens in a new tab.</p>

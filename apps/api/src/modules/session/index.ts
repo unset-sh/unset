@@ -27,6 +27,7 @@ import {
   ServiceDidDocument,
   SessionToken,
   SignInBody,
+  SignUpBody,
   SignInStarted,
   SignOutFailed,
   START_STATUS,
@@ -125,6 +126,38 @@ export function sessionRoutes({
         if (result.ok) return { url: result.url };
         // One branch per status, so each answer is checked against that status's schema; a reason with no status
         // left is `never`, so a new one fails the type check until it has a status.
+        const { reason } = result;
+        if (answers(START_STATUS, reason, 400)) return status(400, problem(400, reason));
+        if (answers(START_STATUS, reason, 502)) return status(502, problem(502, reason));
+        if (answers(START_STATUS, reason, 503)) return status(503, problem(503, reason));
+        return unreachable(reason);
+      },
+    )
+    .post(
+      "/auth/sign-up/atproto",
+      {
+        public: true,
+        parse: "json",
+        body: SignUpBody,
+        response: {
+          200: SignInStarted,
+          403: UNTRUSTED_ORIGIN,
+          502: StartRefused[502],
+          503: StartRefused[503],
+          ...ALWAYS,
+          400: StartRefused[400],
+        },
+        detail: {
+          summary: "Start creating an account: the sign-up server's URL (prompt=create)",
+          description:
+            "The new account signs in through the same callback as `POST /auth/sign-in/atproto`. `sign_up_closed` " +
+            "when this deployment names no sign-up server.",
+          tags: ["auth"],
+        },
+      },
+      async ({ body, status }) => {
+        const result = await sessions.create(body.nonce);
+        if (result.ok) return { url: result.url };
         const { reason } = result;
         if (answers(START_STATUS, reason, 400)) return status(400, problem(400, reason));
         if (answers(START_STATUS, reason, 502)) return status(502, problem(502, reason));

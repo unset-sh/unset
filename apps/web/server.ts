@@ -1,14 +1,11 @@
-// The web process's entry point, run with `bun server.ts`:
-// adapter-node's documented custom server (https://svelte.dev/docs/kit/adapter-node, "Custom server"; adapter-node
-// 6.0.2) around the built `handler`, on Bun's node:http. adapter-node serves the build's files and SvelteKit
-// sends its own CSRF 403 before hooks.server.ts runs (adapter-node files/handler.js serve_static; kit 3.2.0
-// src/runtime/server/respond.js), so what every response needs lives here, whatever produced it: the host check, the
-// security headers and the one log line. Headers are set before the handler; a header the app sets itself (a page's
-// CSP) replaces ours, because Node merges setHeader values into writeHead and the later write wins. We own listen and
-// the drain (src/lib/server/http/shutdown.ts). Settings load first and exit 78 when invalid.
+// The web process's entry point, run with `bun server.ts`: adapter-node's custom server around the built `handler`.
+// What every response needs lives here, including files and SvelteKit's early refusals: the host check, the security
+// headers and the log line; a header the app sets itself replaces ours. Settings load first and exit 78 when invalid.
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { once } from "node:events";
+import { AGENT_MAX_BODY, AGENT_PATHS, type AgentLane } from "./src/lib/server/agents/paths.ts";
 import { BODY_CAP } from "./src/lib/server/http/body-cap.ts";
 import { bootOrExit, exitOnConfigError } from "@unset-sh/server-kit";
 import { schema } from "./src/lib/server/config/web.ts";
@@ -23,8 +20,7 @@ const config = bootOrExit(schema);
 const routeIds = new Set<string>();
 const log = createLogger({ service: "web", commit: config.UNSET_COMMIT, env: config.UNSET_ENV, routeIds });
 // Last resort: without these the runtime prints the raw error past the scrubbing logger, and a library message can
-// carry a DID or handle. A rejection drains as on SIGTERM; an uncaught exception exits 1 at once (not safe to resume:
-// Node doc/api/process.md, 'uncaughtException', which Bun follows).
+// carry a DID or handle. A rejection drains as on SIGTERM; an uncaught exception exits 1 at once.
 process.on("unhandledRejection", (reason: unknown) => {
   log.logError(reason);
   process.kill(process.pid, "SIGTERM");
@@ -37,12 +33,9 @@ process.on("uncaughtException", (error: unknown) => {
 const BUILD_STYLESHEET = /^_app\/immutable\/assets\/[\w.-]+\.css$/;
 
 /**
- * The app's stylesheet, read once from SvelteKit's build manifest (`#kit/manifest`, package.json "imports"), for the
- * gate's refusal page. Under output.bundleStrategy "split" kit 3.2.0 lists no stylesheet in
- * `manifest.client`; the one Tailwind sheet belongs to the root layout, node 0, whose module exports `stylesheets`
- * (build/server/nodes/0.js). Loading that node loads the root layout's code, which reads the process note, so this runs
- * after the handler has loaded. Without it the page is plain, which is all a missing or odd entry costs; gate.test.ts
- * checks the built server has it.
+ * The app's stylesheet for the gate's refusal page. Under bundleStrategy "split" the manifest lists none for the
+ * client, so it is read from the root layout's node 0 (which needs the handler loaded first). Without it the page
+ * is plain; gate.test.ts checks the built server has it.
  */
 async function buildStylesheet(): Promise<string | undefined> {
   try {
@@ -103,6 +96,7 @@ const { handler } = await import("#kit/handler").catch((error: unknown): never =
 // Read only these build-time IDs before listening; raw request paths never enter the trusted set.
 const { manifest } = await import("#kit/manifest");
 for (const route of manifest?.routes ?? []) routeIds.add(route.id);
+for (const path of AGENT_PATHS.keys()) routeIds.add(path);
 note.stylesheet = await buildStylesheet();
 
 /**
@@ -134,10 +128,8 @@ const pathOf = (req: IncomingMessage): string => (req.url ?? "").split("?")[0] ?
 const isProbe = (req: IncomingMessage) => pathOf(req) === "/health";
 
 /**
- * A page's data address: SvelteKit answers `<page>/__data.json` for every page route with the result of its server
- * loads, whatever `csr` says (kit 3.2.0 src/pathname.js `has_data_suffix`, these two suffixes). It is
- * never a search result, so every answer there says noindex whatever its page says: the page's own X-Robots-Tag is
- * set by the page's load, which does not run when the client asks for the layout alone or when the gate redirects.
+ * A page's data address: SvelteKit answers `<page>/__data.json` for every page route, whatever `csr` says. It is never
+ * a search result, so every answer there says noindex: the page's own load may not run for it.
  */
 const DATA_SUFFIXES = ["/__data.json", ".html__data.json"];
 const isDataAddress = (req: IncomingMessage) => DATA_SUFFIXES.some((suffix) => pathOf(req).endsWith(suffix));
@@ -156,11 +148,8 @@ function hideFramework(res: ServerResponse): void {
 }
 
 /**
- * A 304 carries no CSP. SvelteKit builds its 304 after hooks.server.ts, from a fixed list of the 200's headers (kit
- * 3.2.0 src/runtime/server/respond.js: etag, cache-control, content-location, date, expires, vary, set-cookie), so the
- * page's own CSP is dropped and our static one would show through. A browser merges a 304's headers into the stored
- * response (RFC 9111 §4.3.4), so the page would then run under the static CSP and its stylesheet and fonts be blocked.
- * With none on the 304, the stored 200's CSP stays.
+ * A 304 carries no CSP. SvelteKit builds it after the hook from a fixed list of the 200's headers, so a static CSP
+ * would show through and, merged into the stored response (RFC 9111 §4.3.4), block the page's stylesheet and fonts.
  */
 function keepStoredCsp(res: ServerResponse, request: RequestNote): void {
   const writeHead = res.writeHead.bind(res) as (...args: unknown[]) => ServerResponse;
@@ -168,14 +157,50 @@ function keepStoredCsp(res: ServerResponse, request: RequestNote): void {
     if (status >= 300 && status !== 304) res.setHeader("x-robots-tag", "noindex");
     if (status === 304) {
       res.removeHeader("content-security-policy");
-      // Kit filters page headers on 304. Send the current indexing decision so a launch-setting change takes
-      // effect even when the body/ETag is unchanged. The static brand image already has its current policy.
+      // Kit filters page headers on 304; send the current indexing decision so a setting change takes effect.
       if (config.SEARCH_LISTING === "on" && request.searchVisible === true) {
         res.setHeader("x-robots-tag", "index, follow, max-image-preview:large");
       }
     }
     return writeHead(status, ...rest);
   }) as ServerResponse["writeHead"];
+}
+
+/**
+ * An agent's protocol call (src/lib/server/agents/lane.ts), outside SvelteKit: the body is read up to AGENT_MAX_BODY,
+ * and the answer streams back, as an MCP answer may be an event stream.
+ */
+async function agentCall(req: IncomingMessage, res: ServerResponse, lane: AgentLane): Promise<void> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req as AsyncIterable<Buffer>) {
+    size += chunk.length;
+    if (size > AGENT_MAX_BODY) {
+      res
+        .writeHead(413, { "content-type": "text/plain; charset=utf-8", connection: "close" })
+        .end("http.payload_too_large\n");
+      return;
+    }
+    chunks.push(chunk);
+  }
+  const headers = new Headers();
+  for (const [name, value] of Object.entries(req.headers)) {
+    for (const one of Array.isArray(value) ? value : value === undefined ? [] : [value]) headers.append(name, one);
+  }
+  const method = req.method ?? "GET";
+  const body = method === "GET" || method === "HEAD" ? undefined : Buffer.concat(chunks);
+  const answer = await lane(
+    new Request(new URL(req.url ?? "/", config.PUBLIC_ORIGIN), { method, headers, ...(body ? { body } : {}) }),
+    req.socket.remoteAddress,
+  );
+  res.writeHead(answer.status, Object.fromEntries(answer.headers));
+  const reader = answer.body?.getReader();
+  res.once("close", () => void reader?.cancel().catch(() => undefined));
+  for (let part = await reader?.read(); part !== undefined && !part.done; part = await reader?.read()) {
+    if (!res.write(part.value)) await Promise.race([once(res, "drain"), once(res, "close")]);
+    if (res.destroyed) return;
+  }
+  res.end();
 }
 
 let inFlight = 0;
@@ -196,8 +221,7 @@ function serve(req: IncomingMessage, res: ServerResponse): void {
     });
   });
   for (const [name, value] of Object.entries(BASE_HEADERS)) res.setHeader(name, value);
-  // This fixed identity asset contains no member data. Other files remain excluded by default. Errors below
-  // reset this permission in writeHead; a missing file or hostile Host must never become an indexable response.
+  // This fixed identity asset has no member data. Errors below reset this permission in writeHead.
   if (
     config.SEARCH_LISTING === "on" &&
     pathOf(req) === DEFAULT_SHARE_IMAGE_PATH &&
@@ -220,6 +244,18 @@ function serve(req: IncomingMessage, res: ServerResponse): void {
       res.writeHead(307, { location: alias }).end();
       return;
     }
+  }
+  const lane = note.agentLane;
+  if (lane !== undefined && AGENT_PATHS.has(pathOf(req))) {
+    request.route = pathOf(req);
+    note.requests.run(request, () =>
+      agentCall(req, res, lane).catch((error: unknown) => {
+        log.logError(error);
+        if (!res.headersSent) res.writeHead(500, { "content-type": "text/plain; charset=utf-8" });
+        res.end();
+      }),
+    );
+    return;
   }
   note.requests.run(request, () => handler(req, res, () => res.writeHead(404).end("http.not_found\n")));
 }

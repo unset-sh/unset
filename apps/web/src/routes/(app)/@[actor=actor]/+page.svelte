@@ -1,6 +1,7 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
+  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import { CARD_TYPES } from "@unset-sh/card-grid";
   import type { PublicCard } from "#lib/card-board/cards.ts";
   import { arrange, type Shown } from "#lib/card-board/layout.ts";
@@ -12,6 +13,8 @@
   import RelationActions from "#lib/components/profile/relation-actions.svelte";
   import SafetyMenu from "#lib/components/profile/safety-menu.svelte";
   import ShareButton from "#lib/components/profile/share-button.svelte";
+  import BookmarkButton from "#lib/components/bookmarks/bookmark-button.svelte";
+  import { cardSubject, pageSubject } from "#lib/bookmarks/subject.ts";
   import IconButton from "#lib/components/icon-button.svelte";
   import { Badge } from "@unset-sh/ui/components/ui/badge/index.js";
   import { messageHref } from "#lib/shell/dock.ts";
@@ -71,6 +74,9 @@
           reportError={form && "error" in form && form.kind === "report" ? form.error : undefined}
         />
       {/if}
+      {#if data.bookmark !== null && !blocked}
+        <BookmarkButton subject={pageSubject(data.profile.did)} saved={data.bookmark} name={data.name} />
+      {/if}
       <ShareButton url={page.url.href} name={data.name} />
     {/snippet}
   </ProfileHeader>
@@ -90,6 +96,17 @@
   <p role="status" class={["text-sm", failed && "text-destructive"]}>{status}</p>
   {#if blocked}
     <!-- Nothing more of a blocked member is shown. -->
+  {:else if data.unpublished}
+    <section role="status" class="bg-card max-w-md rounded-lg border p-5">
+      <h2 class="mb-2 text-lg font-medium">This page is private for now</h2>
+      <p class="text-sm">
+        {#if data.own}
+          Only you can see it. <a href={resolve("/(app)/settings/privacy")}>Choose who sees your page</a> to publish it.
+        {:else}
+          {data.name} hasn't published their page yet.
+        {/if}
+      </p>
+    </section>
   {:else if data.restricted}
     <section role="status" class="bg-card max-w-md rounded-lg border p-5">
       <h2 class="mb-2 text-lg font-medium">This page is shared privately</h2>
@@ -105,6 +122,21 @@
         {/if}
       </p>
     </section>
+  {:else if placed.length === 0}
+    <section class="bg-card max-w-md rounded-lg border p-5" aria-labelledby="no-cards-title">
+      {#if data.own}
+        <h2 id="no-cards-title" class="mb-2 text-lg font-medium">Your page has no cards yet</h2>
+        <p class="mb-4 text-sm text-muted-foreground">
+          Cards hold what you want people to find: a few words about you, links, pictures, ways to reach you.
+        </p>
+        <Button href={resolve("/(app)/me/@[actor=actor]", { actor: data.profile.handle ?? data.profile.did })}
+          >Add your first card</Button
+        >
+      {:else}
+        <h2 id="no-cards-title" class="mb-2 text-lg font-medium">Nothing here yet</h2>
+        <p class="text-sm text-muted-foreground">{data.name} has nothing to show you here yet.</p>
+      {/if}
+    </section>
   {/if}
   <CardBoard {placed} {rulesOf} keyOf={(_: unknown, index: number) => index}>
     {#snippet cell({ item, position, count, place }: Shown<PublicCard>)}
@@ -114,6 +146,16 @@
         size={place}
         owner={data.profile.did}
       />
+      {#if item.rkey !== undefined}<span id="card-{item.rkey}" class="absolute -top-20" aria-hidden="true"></span>{/if}
+      {#if item.rkey !== undefined && data.cardBookmarks !== null}
+        {@const subject = cardSubject(data.profile.did, item.rkey)}
+        <BookmarkButton
+          {subject}
+          saved={data.cardBookmarks[item.rkey] ?? ""}
+          name="{cardName(item.kind)} {position + 1} of {count}"
+          class="bg-background/80 absolute end-2 top-2 rounded-md"
+        />
+      {/if}
     {/snippet}
   </CardBoard>
 </div>

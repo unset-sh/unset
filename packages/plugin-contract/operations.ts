@@ -8,6 +8,20 @@ const lex = sh.unset.plugin;
 /** The Core contract this build offers; a manifest names the range of versions it runs on. */
 export const CORE_VERSION = "2.0.0";
 
+/** What Core allows one plugin, the same for every plugin; Core enforces each. */
+export const LIMITS = {
+  /** How long one run may take, in milliseconds. */
+  runMs: 10_000,
+  /** Core calls one run may make. */
+  callsPerRun: 50,
+  /** Runs of any plugin one member may have going at once. */
+  runsAtOnce: 2,
+  /** What one plugin stores for one member, together, as JSON bytes. */
+  storedBytes: 256 * 1024,
+  /** Notices one plugin may send one member in an hour. */
+  noticesPerHour: 10,
+} as const;
+
 const OPERATIONS = {
   [lex.profile.read.$nsid]: {
     grant: "profile_read",
@@ -56,12 +70,24 @@ export type OperationTypes = {
     input: sh.unset.plugin.storage.read.$Params;
     output: sh.unset.plugin.storage.read.$OutputBody;
   };
-  [lex.storage.write.$nsid]: { input: sh.unset.plugin.storage.write.$InputBody; output: undefined };
-  [lex.notify.$nsid]: { input: sh.unset.plugin.notify.$InputBody; output: undefined };
-  [lex.event.hourly.$nsid]: { input: sh.unset.plugin.event.hourly.Main; output: never };
+  [lex.storage.write.$nsid]: {
+    input: sh.unset.plugin.storage.write.$InputBody;
+    output: undefined;
+  };
+  [lex.notify.$nsid]: {
+    input: sh.unset.plugin.notify.$InputBody;
+    output: undefined;
+  };
+  [lex.event.hourly.$nsid]: {
+    input: sh.unset.plugin.event.hourly.Main;
+    output: never;
+  };
 };
 export type Input<O extends OperationName> = OperationTypes[O]["input"];
 export type Output<O extends OperationName> = OperationTypes[O]["output"];
+
+/** Every operation and event in the contract. */
+export const OPERATION_NAMES = Object.keys(OPERATIONS) as readonly OperationName[];
 
 export const isOperation = (name: unknown): name is OperationName =>
   typeof name === "string" && Object.hasOwn(OPERATIONS, name);

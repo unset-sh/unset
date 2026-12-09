@@ -120,7 +120,9 @@ Look again when adapter-bun exports a handler or a hook that runs for every resp
 Each route folder has a `policy.ts` beside its page or endpoint. It names the route's group, rate limit and body
 limit (`maxBody`). `server.ts` sets the adapter's body cap to the largest route limit; there is no separate
 environment setting for a default body limit. A route without a policy is refused. A page whose route reads the session is sent `private, no-store`, because
-what it shows can differ for each browser.
+what it shows can differ for each browser. The one exception is a route with `visitorCacheSeconds`, today the public
+profile (60 seconds): its HTML for a GET that sent no cookie at all is `public, max-age=60`, so a visitor may see a
+page up to a minute behind a visibility or audience change.
 
 ## The app shell
 
@@ -140,7 +142,9 @@ navigation; labels and keywords are searchable. Group prefixes (`/` or `>`) and 
 are not supported search syntax, and there are no nested command menus. For a member, any search also offers **Find
 people named …**, which opens Explore (`/explore`): every active member with an unset profile whose handle or display
 name holds the words, drawn from the AppView's index and showing only the profile's public name, avatar and
-description; with no words it lists the latest profile edits. After three letters and a pause the palette also
+description; with no words it lists the latest profile edits, 24 to a page with Previous and Next links. Explore is open to
+signed-out visitors too; for a member, people they blocked or muted are left out. It stays `noindex` and out of the
+sitemap, since it lists members who did not let search engines list their pages. After three letters and a pause the palette also
 lists the first people it finds, from that index. **Search the web for …** opens `/search`; typed words are sent to the
 web search only when the member picks it. A live suggestion that the gate refuses or redirects (a session that ended,
 an email not confirmed) shows a line in the palette and never leaves the page. Searching posts is coming soon; without script, the
@@ -175,9 +179,9 @@ or above it as a row of tabs on a phone, which scrolls sideways when it is wider
 who sees the profile and, below it, **Search and AI**: whether search engines may list the page and whether AI search
 may show it, with an optional search title and description (both switches off until the member turns them on). The two
 forms post to their own actions (`?/visibility`, `?/search`) and need no script. Search and AI is disabled, with the
-stored choices kept, while the page is not shown to everyone. **Appearance** picks dark, light or the device's own preference for this browser: the `__Host-theme` cookie, which the gate
-applies to every private page rendered for it. The app shell keeps its dark default when there is no valid saved
-preference; a page a shared cache may keep also stays dark without reading a cookie. **Security** lists
+stored choices kept, while the page is not shown to everyone. **Appearance** picks the device's own preference, light or dark for this browser: the `__Host-theme` cookie, which the gate
+applies to every private page rendered for it. With no valid saved preference the app follows the device, and a page a
+shared cache may keep follows the device without reading a cookie. **Security** lists
 the member's passkeys and security keys, and adds, renames and removes them. Adding one needs script, and a sign-in
 from within the last day; while it runs, the `__Host-passkey` cookie (Strict, five minutes) holds the registration
 backend started, so the authenticator's answer goes back to the same one. **Devices** lists the browsers the member is
@@ -226,7 +230,7 @@ does not remove existing results.
 
 See [Adding public page metadata](seo.md) for the route and content requirements.
 
-`/health` answers 200 with the service and commit while the server runs, and 503 once it is draining. SIGTERM stops
+`/health` answers 200 with only `{"status":"ok"}` while the server runs, and 503 once it is draining. SIGTERM stops
 new connections, lets requests in flight finish within the grace period, and exits 0.
 
 ## Signing in
@@ -239,7 +243,7 @@ Web holds no grant and no account data. It keeps three cookies, all `__Host-`, `
 - `__Host-login_target`: for two minutes, where `/login/continue` sends the browser next. It is `SameSite=Strict`,
   so only our own sign-in form leads there.
 
-`/login` takes a handle and sends the browser to that account's server, which sends it back to `/auth/callback`.
+`/login` takes a handle and sends the browser to that account's server, which sends it back to `/auth/callback`. Its "Create an account" posts to `/login/create`, which sends the browser to the API's sign-up server (`SIGN_UP_SERVER`, prompt=create) instead, back through the same callback.
 The settings pages need a session; without one they send the visitor to `/login`. `POST /logout` ends this browser's session
 only, and the account's other browsers stay signed in.
 
@@ -261,6 +265,24 @@ that server now and carries on to `/setup/continue` once it says confirmed) and 
 sign-out and health are not gated. A member the server cannot judge (`unknown`: a sign-in from before unset.sh asked
 to read the email, or a server that has not answered yet) is let through: the gate keeps out unconfirmed accounts,
 and backend still authorises every operation.
+
+### Chat door hop
+
+`GET /chat/sign-in?state=<door value>[&dock][&step-up][&reset|&force-reset]` is the unset.sh half of the chat door's
+sign-in. The door on unset.cc set `state` in this browser. For the signed-in member the API signs a 60-second ticket
+bound to it, and the browser goes back to the door with the ticket in the fragment: `CHAT_ORIGIN/#ticket=...` for a
+tab, `CHAT_ORIGIN/?dock#ticket=...` for the shell's chat box. Only this redirect's `Location` carries the ticket: no
+page, script or log line holds it, and a fragment never reaches a server or a `Referer`. Every refusal goes to
+`/chat/confirm`, which says what to do next and can be shown inside the box's frame.
+
+- `step-up`: the member chose their recovery key over their chat passkey, so the API asks for the unset.sh passkey
+  step-up as it does without one.
+- `reset` (with `step-up`): the chat page's "Start setup again". It needs a second ticket for the same value
+  (`reset=...` in the fragment beside the first) to reset the member's chat signing identity. The API signs it only
+  after a confirmation made for this value on `/chat/confirm`.
+- `force-reset` (with `step-up`, never with `reset`): "Lost your passkey and recovery key?". Its second ticket
+  (`force-reset=...`) is the API's erase-key ticket, which gives the member a new chat key whatever vault they have;
+  the old one is kept for an old recovery key. Gated the same way.
 
 ## The image
 

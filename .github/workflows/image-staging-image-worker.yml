@@ -1,7 +1,6 @@
 name: staging image worker image
 
 # Each app has its own workflow run because tooling names the image artifact by run id.
-# Staging does not run this image yet; it still builds on every push so each staging commit has one when it does.
 on:
   push:
     branches: [staging]
@@ -21,3 +20,13 @@ jobs:
       context: .
       dockerfile: apps/image-worker/Dockerfile
       platform: linux/amd64
+
+  # The deploy reads the pushed digest from this job's name (.github/scripts/staging-pick-images.sh).
+  pushed:
+    name: pushed ${{ needs.image.outputs.digest }}
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - run: "true"

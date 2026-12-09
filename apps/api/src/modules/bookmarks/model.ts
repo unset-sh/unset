@@ -1,0 +1,49 @@
+// The bookmark routes' request and response schemas.
+import { t } from "elysia";
+import { BOOKMARK_LIMIT } from "../../domains/bookmarks/bookmarks.ts";
+import { Problem } from "../../server/problem.ts";
+import { closed } from "../../server/schema.ts";
+
+/** at:// address of a page or card, written with the DID (lexicons/sh/unset/bookmark.json). */
+const SubjectUri = t.String({ minLength: 8, maxLength: 2048, pattern: "^at://" });
+
+export const SubjectBody = closed({ subject: SubjectUri });
+export const KeyParams = t.Object({ key: t.String({ minLength: 32, maxLength: 32, pattern: "^[a-z2-7]{32}$" }) });
+export const ListQuery = t.Object({
+  subject: t.Optional(SubjectUri),
+  /** Only the cards saved from this member's or community's page, all of them, with no cursor. */
+  owner: t.Optional(t.String({ minLength: 8, maxLength: 2048, pattern: "^did:" })),
+  limit: t.Optional(t.Numeric({ minimum: 1, maximum: 100 })),
+  cursor: t.Optional(t.String({ maxLength: 8, pattern: "^[0-9]+$" })),
+});
+
+const Owner = closed({
+  handle: t.String(),
+  displayName: t.Optional(t.String()),
+  avatar: t.Optional(t.String()),
+});
+export const BookmarkBody = closed({
+  key: t.String(),
+  subject: t.String(),
+  /** A community's page is `community`; a card names its card by `rkey`. */
+  kind: t.UnionEnum(["page", "card", "community"]),
+  did: t.String(),
+  rkey: t.String(),
+  createdAt: t.String(),
+  /** Who holds what was saved; absent when it can no longer be found. */
+  owner: t.Optional(Owner),
+});
+export const SavedBody = closed({ key: t.String(), subject: t.String(), createdAt: t.String() });
+export const ListBody = closed({
+  data: t.Array(BookmarkBody, { maxItems: BOOKMARK_LIMIT }),
+  cursor: t.Optional(t.String()),
+});
+
+export const BookmarksRefused = {
+  400: Problem(400, ["invalid_request"]),
+  401: Problem(401, ["no_session", "session_ended"]),
+  403: Problem(403, ["untrusted_origin", "forbidden", "scope_missing"]),
+  409: Problem(409, ["bookmarks_full"]),
+  502: Problem(502, ["failed"]),
+  503: Problem(503, ["authorization_unavailable", "pds_unreachable"]),
+} as const;

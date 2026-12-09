@@ -1,11 +1,5 @@
-// The request gate of the web process.
-// SvelteKit keeps its own Origin check on form posts (it runs before this hook; kit 3.2.0 src/runtime/server/respond.js)
-// and the body cap (adapter-node BODY_SIZE_LIMIT, set by server.ts). server.ts does what every response needs, files
-// and SvelteKit's early refusals included: the host check, the base headers, the log line and the drain. This hook
-// adds, in order: the route's policy (none = refused), form-only bodies, the body size, the client address and its
-// limit, then under the route's deadline the session and the member's limit, the route, and last the response's CSP:
-// SvelteKit's own, narrowed, on an app page; the group's fixed one on everything else. Every check fails closed. Kit
-// docs: https://svelte.dev/docs/kit/hooks (3.2.0).
+// The request gate of the web process: route policy, body limits, rate limits, session, deadline and CSP.
+// The order and the reasons are in docs/site/running.md.
 import { randomUUID } from "node:crypto";
 import { isRedirect, type RequestEvent, redirect } from "@sveltejs/kit";
 import type { Handle, HandleServerError, ServerInit } from "@sveltejs/kit/hooks";
@@ -19,7 +13,6 @@ import {
   PLUGIN_FRAME_CSP,
   withChatFrames,
   withFrameSource,
-  withImageSource,
   zeroScriptCsp,
 } from "#lib/server/http/csp.ts";
 import { type ClientIp, createClientIpResolver } from "#lib/server/http/index.ts";
@@ -30,15 +23,14 @@ import { policyOf } from "#lib/server/http/route-table.ts";
 import { config, requestNote, stylesheet } from "#lib/server/runtime.ts";
 import { cookieValue, dropCookie, putCookie, SITE_PATH } from "#lib/server/sign-in/cookies.ts";
 import { loginAttemptSigningKey, mintLoginAttempt, verifiedLoginAttempt } from "#lib/server/sign-in/login-attempt.ts";
-import { isTheme } from "#lib/theme.ts";
+import { themeOr } from "#lib/theme.ts";
 import { accessOf, accessWords } from "#lib/accessibility.ts";
 import { memberOf } from "#lib/server/sign-in/session.ts";
 import { AGREED_VERSIONS } from "#lib/legal/documents.ts";
 import { emailGate, TERMS_PATH, termsGate, VERIFY_EMAIL_PATH } from "#lib/server/sign-in/email-gate.ts";
 import { FRAME_SOURCES } from "#lib/embeds/providers.ts";
 
-/** Only these bodies are accepted. SvelteKit's Origin check covers exactly the form types, so refusing every other
- * type here puts every POST under that check. */
+/** SvelteKit's Origin check covers exactly these types, so refusing other POST bodies keeps every POST under it. */
 const FORM_TYPES = new Set(["application/x-www-form-urlencoded", "multipart/form-data"]);
 const UNTRUSTED_PEER_LOG_MS = 60_000;
 
@@ -80,10 +72,7 @@ function requestProblem(request: Request, policy: RoutePolicy): Response | undef
 const limitOf = (event: RequestEvent, policy: RoutePolicy): PolicyName =>
   limitFor(event.request.method, event.url, policy);
 
-/**
- * The key that signs `__Host-login_attempt`. Scaled web already shares `RATE_LIMIT_KEY`; one process keeps its own.
- * Revealed only here, where the signature is made and checked, and never logged.
- */
+/** The key that signs `__Host-login_attempt`: `RATE_LIMIT_KEY` when set, else one this process keeps. */
 function attemptKey(): Uint8Array {
   const configured = config.RATE_LIMIT_KEY;
   return loginAttemptSigningKey(configured === undefined ? undefined : Buffer.from(configured.reveal(), "utf8"));
@@ -110,10 +99,8 @@ const gate: Handle = async ({ event, resolve }) => {
   }
   const problem = requestProblem(event.request, policy);
   if (problem) return problem;
-  // Socket mode has no per-address key: the peer is the proxy, and a forwarding header is not a client. Sign-in
-  // counts a cookie web mints and checks. The sign-in form (GET /login, a page-limit request) hands one to a visitor
-  // that has none, so a person already holds a key when they post. A sign-in step with no valid cookie is refused here,
-  // before the limiter, so cookieless requests take nothing from the shared sign-in budget. Header mode keys by address.
+  // Socket mode has no per-address key (the peer is the proxy), so sign-in is counted by a cookie web mints; a
+  // sign-in step without a valid one is refused before the limiter. Header mode keys by address.
   const name = limitOf(event, policy);
   const signInClient = config.TRUSTED_PROXY_MODE === "socket" && (name === "login" || policy.writeLimit === "login");
   const client = signInClient ? loginClientFrom(event.request.headers.get("cookie")) : undefined;
@@ -140,17 +127,13 @@ const gate: Handle = async ({ event, resolve }) => {
 };
 
 /**
- * Fills app.html's `%unset.theme%` (the html element's data-theme) and `%unset.scheme%` (the color-scheme meta) with the member's theme
- * (Settings › Appearance), and `%unset.access%` (data-access) with their accessibility choices (Settings › Accessibility), with SvelteKit's `transformPageChunk` (kit 3.2.0,
- * https://svelte.dev/docs/kit/hooks#Server-hooks-handle). Only a page that is private and varies on Cookie reads the
- * cookie (an `app` page, or one that reads the session; withGroupHeaders), so a page a shared cache may keep is always
- * dark. Only "dark", "light" or "system" reaches the HTML: a cookie that is missing, repeated or anything else means dark,
- * brand's default theme.
+ * Fills app.html's `%unset.theme%`, `%unset.scheme%` and `%unset.access%` from the theme and accessibility cookies.
+ * Only a private page that varies on Cookie reads them, so a shared-cache page follows the device; a missing,
+ * repeated or unknown theme means "system".
  */
 function themed(policy: RoutePolicy, { request, cookies }: RequestEvent): (input: { html: string }) => string {
   const personal = policy.group === "app" || policy.session !== undefined;
-  // Kit's cookie reader keeps only the first duplicate. Clear an invalid incoming choice before the action, so
-  // its cookies.set can replace it; shared-cache pages neither read nor change this personal preference.
+  // Kit's cookie reader keeps only the first duplicate; clear an invalid choice so an action's cookies.set can replace it.
   if (
     personal &&
     cookies.get("__Host-theme") !== undefined &&
@@ -159,9 +142,9 @@ function themed(policy: RoutePolicy, { request, cookies }: RequestEvent): (input
     dropCookie(cookies, "theme");
   }
   return ({ html }) => {
-    // Actions run inside resolve. Read their updated cookie now, when Kit renders the document, not before them.
+    // Read at render time so a cookie an action just set is seen.
     const value = personal ? cookies.get("__Host-theme") : undefined;
-    const theme = isTheme(value) ? value : "dark";
+    const theme = themeOr(value);
     const scheme = theme === "system" ? "light dark" : theme;
     const access = accessWords(accessOf(personal ? cookies.get("__Host-access") : undefined)).join(" ");
     return html.replace("%unset.theme%", theme).replace("%unset.scheme%", scheme).replace("%unset.access%", access);
@@ -169,9 +152,8 @@ function themed(policy: RoutePolicy, { request, cookies }: RequestEvent): (input
 }
 
 /**
- * The session part of the gate: who is asking, where a visitor goes, where a member whose email is not confirmed
- * goes (sign-in/email-gate.ts), and the member's own limit, so one member cannot spend a page's budget from many
- * addresses. A route whose policy reads no session never calls backend, and its bytes never depend on the cookie.
+ * The session part of the gate: who is asking, where a visitor or a member with an unconfirmed email goes, and the
+ * member's own limit. A route whose policy reads no session never calls backend.
  */
 async function sessionProblem(
   event: RequestEvent,
@@ -181,8 +163,7 @@ async function sessionProblem(
   if (policy.session === undefined) return undefined;
   const member = await memberOf(event.request, event.cookies, deadline);
   if (member === undefined) {
-    // SvelteKit's redirect keeps the cookie changes (a cleared stale cookie) and answers a client-side navigation in
-    // the form its client expects (kit 3.2.0 src/runtime/server/respond.js).
+    // SvelteKit's redirect keeps cookie changes and answers client-side navigation in the form its client expects.
     if (policy.session !== "optional") {
       // A form post's address may answer no GET, so only a page read is come back to.
       const back = event.url.pathname + event.url.search;
@@ -224,20 +205,12 @@ async function withDeadline(
   return plain(503, "http.deadline");
 }
 
-/**
- * Builds every service before the first request: adapter-node awaits this while its handler is imported, so a failure
- * stops the process before server.ts listens (kit 3.2.0 src/runtime/server/instance.js `init`;
- * https://svelte.dev/docs/kit/hooks#Shared-hooks-init). Not while building.
- */
+/** Builds every service before the first request, so a failure stops the process before server.ts listens. */
 export const init: ServerInit = () => {
   if (!building) startServices();
 };
 
-/**
- * What the gate answers for an error it caught: a catalog failure a page may show (a deadline: 503) keeps its own
- * status and code, so the visitor is told to try again; anything else is 500 internal.error. Only the code is sent,
- * never the error's message or cause.
- */
+/** What the gate answers for a caught error: a public catalog failure keeps its status and code, else 500. Only the code is sent. */
 function caughtResponse(error: unknown): Response {
   if (error instanceof AppError && ERROR_CODES[error.code].public) return plain(error.status, error.code);
   return plain(500, "internal.error");
@@ -259,8 +232,7 @@ export const handle: Handle = async (input) => {
   }
   const policy = policyOf(event.route.id);
   const group = policy?.group ?? "static";
-  // A page that reads the session may differ per browser even in the public group (the shell shows a member's own
-  // controls), so it is cached like an app page.
+  // A page that reads the session may differ per browser even in the public group, so it is cached like an app page.
   const personal = policy?.session !== undefined;
   const refused = REFUSALS.get(response);
   // Both route and loaded content opt in. A failure, data request or unlisted route always stays out of search.
@@ -277,8 +249,7 @@ export const handle: Handle = async (input) => {
   if (refused !== undefined && wantsPage(event.request, event.isDataRequest)) {
     const styled = group === "app" || group === "public";
     response = refusalPage(refused, response.status, response.headers, styled ? stylesheet() : undefined);
-    // A styled refusal page runs no script and loads only the build's styles and our fonts: the public policy. The app
-    // group's fallback (default-src 'none') would block its stylesheet.
+    // The app group's fallback CSP (default-src 'none') would block the stylesheet, so use the public policy.
     if (styled) return withGroupHeaders(response, group, personal, event.isDataRequest, "public");
   } else if (refused !== undefined && event.request.headers.has("x-sveltekit-action")) {
     response = refusalAction(refused, response.status, response.headers);
@@ -295,26 +266,23 @@ export const handle: Handle = async (input) => {
     const kept = response.headers.get("cache-control");
     if (kept === PLUGIN_FRAME_CACHE && !out.headers.has("set-cookie")) out.headers.set("cache-control", kept);
   }
-  if (event.locals.remotePictures === true && group === "app") {
-    const csp = out.headers.get("content-security-policy") ?? "";
-    out.headers.set("content-security-policy", withImageSource(csp, "https:"));
-  }
-  if (policy?.pluginHost === true) {
-    const csp = out.headers.get("content-security-policy") ?? "";
-    out.headers.set("content-security-policy", withFrameSource(csp, `${config.PUBLIC_ORIGIN}/plugins/`));
-  }
-  if (policy?.embedHost === true && group === "app") {
-    const csp = out.headers.get("content-security-policy") ?? "";
-    out.headers.set("content-security-policy", withFrameSource(csp, FRAME_SOURCES.join(" ")));
+  if (
+    policy?.visitorCacheSeconds !== undefined &&
+    event.request.method === "GET" &&
+    !event.request.headers.has("cookie") &&
+    !event.isDataRequest &&
+    out.status === 200 &&
+    out.headers.get("content-type")?.startsWith("text/html") === true &&
+    !out.headers.has("set-cookie")
+  ) {
+    out.headers.set("cache-control", `public, max-age=${policy.visitorCacheSeconds}`);
   }
   return out;
 };
 
 /**
- * An `app` page keeps SvelteKit's CSP, narrowed to our paths; every other response gets its group's fixed one. An
- * `app` page, and the data its client loads (__data.json), may differ per member, so it is private, never stored and
- * varies on Cookie. So is a page of any group whose route reads the session (`personal`), and any response that sets
- * a cookie, whatever the page asked for.
+ * An `app` page keeps SvelteKit's CSP, narrowed; every other response gets its group's fixed one. App pages, pages
+ * that read the session and any response that sets a cookie are private, never stored and vary on Cookie.
  */
 function withGroupHeaders(
   response: Response,
@@ -325,8 +293,7 @@ function withGroupHeaders(
 ): Response {
   const out = new Response(response.body, response); // SvelteKit's own responses may have immutable headers
   const html = out.headers.get("content-type")?.startsWith("text/html") === true;
-  // A redirect is never stored (a 303 is not cacheable without explicit freshness anyway, RFC 9110 §15.4.4; this
-  // keeps it so behind any cache).
+  // A 303 is not cacheable without explicit freshness (RFC 9110 §15.4.4); this keeps it so behind any cache.
   if (out.status >= 300 && out.status < 400 && !out.headers.has("cache-control")) {
     out.headers.set("cache-control", "no-store");
   }
@@ -340,19 +307,20 @@ function withGroupHeaders(
 }
 
 /**
- * SvelteKit's own policy for a page that runs its client, narrowed to our paths. Under `vite dev` Vite serves files
- * from other paths, so 'self' stays.
+ * SvelteKit's policy for a page that runs its client, narrowed to our paths ('self' stays under `vite dev`). The client
+ * keeps its first page's policy across navigations, so every app page admits the frames any app page shows.
  */
 const kitPolicy = (kit: string): string =>
-  dev
-    ? withChatFrames(kit, config.PUBLIC_ORIGIN, config.CHAT_ORIGIN)
-    : narrowed(kit, config.PUBLIC_ORIGIN, config.CHAT_ORIGIN);
+  withFrameSource(
+    dev
+      ? withChatFrames(kit, config.PUBLIC_ORIGIN, config.CHAT_ORIGIN)
+      : narrowed(kit, config.PUBLIC_ORIGIN, config.CHAT_ORIGIN),
+    [...FRAME_SOURCES, `${config.PUBLIC_ORIGIN}/plugins/`].join(" "),
+  );
 
 /**
- * An error a route did not answer itself, as the text a page shows: kit's static error page (a +server route's
- * refusal) prints the message as given, so it is the catalog text, never the code. SvelteKit's own (a 404, a bad
- * request) is shown with nothing logged; anything else is logged by code and class only, and routes/+error.svelte
- * shows the text and the request id (kit 3.2.0 types: CaughtError's `kind`).
+ * An error a route did not answer itself, as the catalog text a page shows (kit's static error page prints the
+ * message as given). SvelteKit's own errors are not logged; anything else is logged by code and class only.
  */
 export const handleError: HandleServerError = (caught) => {
   if (caught.kind === "framework" || caught.kind === "validation")

@@ -1,28 +1,68 @@
 <script lang="ts">
   import { settingsTitle } from "#lib/shell/settings.ts";
-  // Settings › Plugins: what Core offers, each with the permissions it asks for. The member ticks what it may do and
-  // installs it, changes that later, opens it or removes it. Plain forms, so it works with no script.
+  // Settings › Plugins: what Core offers and the permissions each asks for, as plain forms. Adding one or granting
+  // more first asks the member to confirm: on `stepUp` the page runs that step and sends the form once more.
   import { enhance } from "$app/forms";
+  import type { SubmitFunction } from "$app/forms";
+  import ConfirmDialog from "#lib/components/confirm/confirm-dialog.svelte";
+  import ConfirmWithoutScript from "#lib/components/confirm/confirm-without-script.svelte";
   import { resolve } from "$app/paths";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
   import { NativeCheckbox } from "@unset-sh/ui/components/native-checkbox/index.js";
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
-  import { focus, keepFocus } from "#lib/components/keep-focus.ts";
+  import { focus, holdFocus } from "#lib/components/keep-focus.ts";
   import type { PageProps } from "./$types";
 
   let { data, form }: PageProps = $props();
+  let confirmDialog = $state<ConfirmDialog>();
+  /** Set by the confirm step when it did not finish; the server's own refusal otherwise. */
+  let prompt = $state<string | null>(null);
+  const pluginError = $derived(prompt ?? (form !== null && "pluginError" in form ? form.pluginError : null));
+  /** The plain confirm forms' answer: after a refusal that asked for a confirmation, or one of their own posts. */
+  const plainConfirm = $derived(
+    form !== null &&
+      (("stepUp" in form && form.stepUp === true) || "sent" in form || "checked" in form || "error" in form)
+      ? {
+          ...("sent" in form ? { sent: form.sent === true } : {}),
+          ...("checked" in form ? { checked: form.checked === true } : {}),
+          ...("error" in form && typeof form.error === "string" ? { error: form.error } : {}),
+        }
+      : null,
+  );
+  // A second `stepUp` in a row is shown as the refusal it is, never another prompt.
+  let stepping = false;
+  const saving: SubmitFunction = ({ formElement, submitter }) => {
+    prompt = null;
+    const restore = holdFocus(formElement);
+    return async ({ result, update }) => {
+      if (result.type !== "failure" || result.data?.["stepUp"] !== true || stepping) {
+        stepping = false;
+        await update();
+        return restore();
+      }
+      stepping = true;
+      const problem = (await confirmDialog?.ask()) ?? null;
+      if (problem !== null) {
+        prompt = problem;
+        stepping = false;
+        return;
+      }
+      formElement.requestSubmit(submitter instanceof HTMLButtonElement ? submitter : null);
+    };
+  };
 </script>
 
 <svelte:head><title>{settingsTitle("/(app)/settings/plugins")}</title></svelte:head>
 
+<ConfirmDialog bind:this={confirmDialog} methods={data.confirm} />
 <Card.Root class="w-full" role="region" aria-labelledby="plugins-title">
   <Card.Header>
     <Card.Title><h2 id="plugins-title">Plugins</h2></Card.Title>
     <Card.Description>
-      A plugin runs apart from your account, with no internet access. It can only do what you allow here, and only what
-      you could do yourself. You can change or remove it at any time.
+      Plugins only reach what you grant them, and every plugin is reviewed before it's offered. A plugin can only do
+      what you could do yourself, and you can change or remove it at any time.
     </Card.Description>
   </Card.Header>
   <Card.Content class="flex flex-col gap-6">
@@ -48,7 +88,7 @@
             </Alert.Description>
           </Alert.Root>
         {/if}
-        <form method="POST" action="?/install" use:enhance={keepFocus} class="flex flex-col gap-3">
+        <form method="POST" action="?/install" use:enhance={saving} class="flex flex-col gap-3">
           <input type="hidden" name="name" value={plugin.name} />
           <Field.Set>
             <Field.Legend variant="label">It may</Field.Legend>
@@ -68,7 +108,9 @@
             {/each}
           </Field.Set>
           <div class="flex flex-wrap gap-2">
-            <Button type="submit">{plugin.installation ? "Save permissions" : `Add ${plugin.title}`}</Button>
+            <Button type="submit" name="adding" value={plugin.installation ? "no" : "yes"}
+              >{plugin.installation ? "Save permissions" : `Add ${plugin.title}`}</Button
+            >
             {#if plugin.installation}
               <Button type="submit" variant="destructive" formaction="?/remove">Remove {plugin.title}</Button>
             {/if}
@@ -76,8 +118,15 @@
         </form>
       </section>
     {/each}
-    {#if form?.error}<Alert.Root variant="destructive" tabindex={-1} {@attach focus}
-        ><Alert.Description>{form.error}</Alert.Description></Alert.Root
+    {#if plainConfirm !== null}
+      <ConfirmWithoutScript
+        methods={data.confirm}
+        answer={plainConfirm}
+        then="Then save the plugin's permissions again."
+      />
+    {/if}
+    {#if pluginError !== null}<Alert.Root variant="destructive" tabindex={-1} {@attach focus}
+        ><Alert.Description>{pluginError}</Alert.Description></Alert.Root
       >{/if}
     <p role="status">{form && "done" in form ? form.done : ""}</p>
   </Card.Content>

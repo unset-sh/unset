@@ -10,7 +10,7 @@ const SDK_HOMES = [
   // type with the script that declares it. A new file in src/server/ that needs Elysia is a new name here, reviewed with it.
   {
     sdk: "elysia",
-    home: "^(src/server/(internal-api|serve|problem|schema|card-schema|openapi|authz(\\.test)?)\\.ts$|src/modules/[^/]+/(index|model)\\.ts$|scripts/app-type\\.ts$)",
+    home: "^(src/server/(internal-api|serve|problem|schema|card-schema|document-schema|openapi|authz(\\.test)?)\\.ts$|src/modules/[^/]+/(index|model)\\.ts$|scripts/app-type\\.ts$)",
   },
   // Elysia's OpenAPI plugin serves documentation; Eden calls the published type in its test.
   { sdk: "@elysia/[^/]+", home: "^(src/server/openapi\\.ts$|scripts/app-types\\.test\\.ts$)" },
@@ -22,6 +22,8 @@ const SDK_HOMES = [
   // Better Auth: the auth adapter. Its database driver and query builder: the file that opens its pool.
   { sdk: "better-auth", home: "^src/adapters/auth/" },
   { sdk: "@better-auth/[^/]+", home: "^src/adapters/auth/" },
+  // The MCP server SDK: the agents adapter, which serves it behind Better Auth's token check.
+  { sdk: "@modelcontextprotocol/[^/]+", home: "^src/adapters/auth/agents\\.ts$" },
   { sdk: "pg", home: "^src/adapters/auth/database\\.ts$" },
   { sdk: "drizzle-orm", home: "^src/adapters/(auth|postgres)/" },
   // Outbound mail over SMTP: the mail adapter.

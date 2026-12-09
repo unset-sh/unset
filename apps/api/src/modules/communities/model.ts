@@ -1,7 +1,8 @@
 // The community routes' request and response schemas.
 import { t } from "elysia";
 import { Problem } from "../../server/problem.ts";
-import { closed } from "../../server/schema.ts";
+import { cardSchema } from "../../server/card-schema.ts";
+import { closed, Layout } from "../../server/schema.ts";
 
 export const FoundBody = closed({
   /** A DNS label: the handle is it and the group host's handle domain. */
@@ -16,10 +17,12 @@ export const graphemes = (text: string): number => [...new Intl.Segmenter().segm
 export const DISPLAY_NAME_GRAPHEMES = 64;
 export const DESCRIPTION_GRAPHEMES = 300;
 
+export const HandleDomainBody = closed({ domain: t.String() });
+
 export const FoundedBody = closed({ did: t.String(), handle: t.String() });
 
 export const FoundRefused = {
-  400: Problem(400, ["invalid_request"]),
+  400: Problem(400, ["invalid_request", "name_reserved"]),
   401: Problem(401, ["no_session", "session_ended"]),
   403: Problem(403, ["untrusted_origin", "forbidden", "scope_missing", "not_allowed"]),
   409: Problem(409, ["handle_taken"]),
@@ -40,3 +43,73 @@ export const CommunityRefused = {
   404: Problem(404, ["not_found"]),
   503: Problem(503, ["host_unreachable", "communities_unavailable"]),
 } as const;
+
+export const MyCommunitiesBody = closed({
+  data: t.Array(
+    closed({
+      did: t.String(),
+      handle: t.String(),
+      displayName: t.Optional(t.String()),
+    }),
+  ),
+});
+
+export const MyCommunitiesRefused = {
+  401: Problem(401, ["no_session", "session_ended"]),
+  403: Problem(403, ["untrusted_origin", "forbidden", "scope_missing"]),
+  502: Problem(502, ["failed"]),
+  503: Problem(503, ["host_unreachable", "communities_unavailable"]),
+} as const;
+
+export const StandingBody = closed({
+  did: t.String(),
+  status: t.Union([t.Literal("member"), t.Literal("pending"), t.Literal("none")]),
+  joinPolicy: t.Optional(t.Union([t.Literal("open"), t.Literal("approval"), t.Literal("invite")])),
+  memberCount: t.Optional(t.Integer({ minimum: 0 })),
+  admits: t.Boolean(),
+  requests: t.Optional(
+    t.Array(closed({ did: t.String(), handle: t.Optional(t.String()), createdAt: t.String() }), { maxItems: 100 }),
+  ),
+});
+
+/** A community, and someone in it or asking to be. */
+export const CommunityPersonParams = t.Object({
+  actor: t.String({ minLength: 3, maxLength: 2048 }),
+  did: t.String({ minLength: 1, maxLength: 2048 }),
+});
+
+export const StandingRefused = {
+  401: Problem(401, ["no_session", "session_ended"]),
+  403: Problem(403, ["untrusted_origin", "forbidden", "scope_missing"]),
+  404: Problem(404, ["not_found"]),
+  409: Problem(409, ["join_closed", "last_admin"]),
+  502: Problem(502, ["failed"]),
+  503: Problem(503, ["host_unreachable", "communities_unavailable"]),
+} as const;
+
+export const MembersBody = closed({
+  data: t.Array(
+    closed({
+      did: t.String(),
+      handle: t.Optional(t.String()),
+      roles: t.Array(t.String()),
+    }),
+  ),
+});
+
+/** A community tab's cards, in page order, each with its layout there. Text is the document source, not HTML. */
+export const TabBody = closed({
+  cards: t.Array(cardSchema({ layout: t.Optional(Layout) }, { keepEmpty: false }), { maxItems: 100 }),
+});
+
+export const PublicTabRefused = {
+  404: Problem(404, ["not_found"]),
+  502: Problem(502, ["failed"]),
+  503: Problem(503, ["host_unreachable", "communities_unavailable"]),
+} as const;
+
+/** A community, and one of its two tabs. */
+export const TabParams = t.Object({
+  actor: t.String({ minLength: 3, maxLength: 2048 }),
+  tab: t.UnionEnum(["public", "members"]),
+});

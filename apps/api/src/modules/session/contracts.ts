@@ -19,6 +19,10 @@ export type ServiceDidDocument = {
 export type OAuthClientMetadata = {
   readonly client_id: string;
   readonly application_type: "web" | "native";
+  readonly client_name?: string;
+  readonly client_uri?: string;
+  readonly tos_uri?: string;
+  readonly policy_uri?: string;
   readonly redirect_uris: string[];
   readonly scope: string;
   readonly response_types: ["code"];
@@ -47,6 +51,7 @@ export const START_FAILURES = [
   "identity_unavailable",
   "pds_unreachable",
   "failed",
+  "sign_up_closed",
 ] as const;
 export const COMPLETE_FAILURES = [
   "consent_denied",
@@ -74,6 +79,8 @@ export type SessionSummary = {
 
 export type SessionsPort = {
   start(handle: string, nonce: string): Promise<{ ok: true; url: string } | { ok: false; reason: StartFailure }>;
+  /** A new account at the sign-up server: its creation page's URL, signed in at the same callback. */
+  create(nonce: string): Promise<{ ok: true; url: string } | { ok: false; reason: StartFailure }>;
   /** `userAgent`: the member's browser, as web passes it on, kept with the session so Security can name it. */
   complete(
     query: string,

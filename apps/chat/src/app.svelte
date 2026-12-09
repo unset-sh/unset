@@ -65,7 +65,7 @@
     const { conversations, names } = view;
     try {
       const history = await conversations.history();
-      const named = await Promise.all(history.map(async (c) => ({ ...c, name: await names(c.with) })));
+      const named = await Promise.all(history.map(async (c) => ({ ...c, name: (await names(c.with))?.name ?? null })));
       const now = Date.now();
       const url = URL.createObjectURL(new Blob([historyFile(named, now)], { type: "application/json" }));
       const link = document.createElement("a");
@@ -118,6 +118,24 @@
       () => (copied = true),
       () => (copied = false),
     );
+  }
+
+  /** The key as a text file this browser saves; nothing is sent anywhere. */
+  function downloadKey() {
+    if (view.kind !== "save_key") return;
+    const text = [
+      "Your unset.cc messages recovery key",
+      "",
+      view.key,
+      "",
+      "It opens your messages on a new device, or if you can't use your passkey. Keep it private.",
+      `Saved ${new Date().toISOString().slice(0, 10)}.`,
+      "",
+    ].join("\n");
+    const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+    const link = Object.assign(document.createElement("a"), { href: url, download: "unset-recovery-key.txt" });
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url));
   }
 
   function saved(event: SubmitEvent) {
@@ -256,7 +274,10 @@
   const openAt = $derived(asked?.at ?? 0);
 </script>
 
-<main class={dock ? "relative flex h-dvh flex-col" : "flex min-h-dvh flex-col"} data-state={view.kind}>
+<main
+  class={[dock ? "relative flex h-dvh flex-col" : "flex min-h-dvh flex-col", "print:hidden"]}
+  data-state={view.kind}
+>
   {#if view.kind === "ready" && !askingNewKey && !askingOldKey && !(back !== null && empty)}
     <Conversations
       conversations={view.conversations}
@@ -266,6 +287,7 @@
       {dock}
       {box}
       blocks={webOrigin === null ? null : `${webOrigin}/settings/blocked`}
+      history={webOrigin === null ? null : `${webOrigin}/settings/security#recovery-title`}
       bind:menu={menuOpen}
     />
     {#if !dock}
@@ -311,6 +333,15 @@
     </DockWindow>
   {/if}
 </main>
+
+<!-- What "Print" puts on paper: the key and what it is for, nothing else of the page. -->
+{#if view.kind === "save_key"}
+  <section class="hidden flex-col gap-4 p-8 text-black print:flex">
+    <h1 class="text-xl font-semibold">Your unset.cc messages recovery key</h1>
+    <p class="font-mono text-lg break-all">{view.key}</p>
+    <p>It opens your messages on a new device, or if you can't use your passkey. Keep this paper private.</p>
+  </section>
+{/if}
 
 {#snippet messagesTitle()}Messages{/snippet}
 
@@ -487,7 +518,7 @@
     <SetupScreen
       eyebrow="Messages · Save key"
       title="Save your recovery key"
-      text="This key opens your messages if you lose your devices or chat passkeys. Write it down or save it in a password manager. It is shown only once: if you reload this page, a new key is made and this one stops working."
+      text="This key opens your messages if you lose your devices or chat passkeys. Copy it into a password manager, download it, or print it. It is shown only once: if you reload this page, a new key is made and this one stops working."
       setup={back}
       onsetup={leave}
     >
@@ -507,7 +538,11 @@
             value={view.key}
           />
         </Feedback>
-        <Button size="lg" variant="outline" onclick={copyKey}>{copied ? "Copied" : "Copy recovery key"}</Button>
+        <div class="flex flex-wrap gap-2">
+          <Button size="lg" variant="outline" class="flex-1" onclick={copyKey}>{copied ? "Copied" : "Copy"}</Button>
+          <Button size="lg" variant="outline" class="flex-1" onclick={downloadKey}>Download</Button>
+          <Button size="lg" variant="outline" class="flex-1" onclick={() => window.print()}>Print</Button>
+        </div>
         <p class="text-sm text-muted-foreground">
           Keep this key private. You'll need it on a new device, or if you can't use a chat passkey. Without it, old
           messages stay locked.
@@ -526,7 +561,7 @@
     <SetupScreen
       eyebrow="Messages · Chat passkey"
       title="Confirm on your device"
-      text="Follow the prompt to add your chat passkey."
+      text="Follow the prompt to use your passkey."
       setup={back}
       compact={dock}
     >
@@ -539,12 +574,12 @@
     <SetupScreen
       eyebrow="Messages · Safari"
       title="Continue in a full tab"
-      text="Open messages in a full browser tab to add your chat passkey."
+      text="Open messages in a full browser tab to use your passkey."
       compact
     >
       <Feedback title="Your progress stays with you" text="Your saved-key confirmation is kept." />
       {#snippet actions()}
-        <Button size="lg" onclick={() => box?.setup()}>Open messages tab</Button>
+        <Button size="lg" onclick={() => box?.setup()}>Open messages in a new tab</Button>
         <Button size="lg" variant="ghost" onclick={skipPasskey}>Later</Button>
       {/snippet}
     </SetupScreen>
@@ -567,7 +602,7 @@
     <SetupScreen
       eyebrow="Messages · Add passkey"
       title="Unlock your messages"
-      text="Add a chat passkey to unlock your encrypted messages."
+      text="Use your passkey to unlock your encrypted messages."
       setup={back}
       compact={dock}
     >
@@ -578,14 +613,14 @@
       {/if}
       <!-- In place, so reading it never leaves the step that offers the passkey. -->
       <details class="rounded-md border px-4 py-3 text-sm">
-        <summary class="cursor-pointer font-medium">Why a separate passkey?</summary>
+        <summary class="cursor-pointer font-medium">Which passkey?</summary>
         <p class="mt-2 text-muted-foreground">
-          Your Unset confirmation method protects account actions. Your chat passkey unlocks your encrypted messages. An
-          email or authenticator code does not replace your chat recovery key.
+          The passkey you sign in to Unset with unlocks your messages too. Where this browser can't use it, you add a
+          chat passkey instead. An email or authenticator code does not replace your chat recovery key.
         </p>
       </details>
       {#snippet actions()}
-        <Button size="lg" onclick={addPasskey}>Add a chat passkey</Button>
+        <Button size="lg" onclick={addPasskey}>Use your passkey</Button>
         {#if added === "failed" && dock}
           <Button size="lg" variant="outline" onclick={() => box?.setup()}>Continue in a full tab</Button>
         {/if}
@@ -597,13 +632,13 @@
   {:else if view.kind === "offer_passkey"}
     <SetupScreen
       eyebrow="Messages · Full tab"
-      title="Add your chat passkey"
+      title="Use your passkey"
       text="Use your device to finish messages setup."
       setup={back}
     >
       <Feedback title="Recovery key saved" text="You do not need to save it again." />
       {#snippet actions()}
-        <Button size="lg" onclick={addPasskey}>Add a chat passkey</Button>
+        <Button size="lg" onclick={addPasskey}>Use your passkey</Button>
         <Button size="lg" variant="ghost" href={back ?? undefined} onclick={back === null ? skipPasskey : undefined}>
           Return without adding
         </Button>
@@ -617,7 +652,7 @@
       compact
     >
       {#snippet actions()}
-        <Button size="lg" onclick={() => box?.setup()}>Continue setup</Button>
+        <Button size="lg" onclick={() => box?.setup()}>Continue setup in a new tab</Button>
       {/snippet}
     </SetupScreen>
   {:else if view.kind === "interrupted"}
@@ -628,7 +663,14 @@
       setup={back}
       compact={dock}
     >
-      {#if view.restart === undefined}
+      {#if view.startOver !== undefined}
+        <Feedback
+          title="Start over to finish"
+          text="This setup stopped part way and can't be finished. Start over to get a new recovery key. You'll confirm it's you on unset.sh first. Any older messages stay locked until you enter the recovery key you had then."
+        />
+      {:else if dock}
+        <Feedback title="Finish in a full tab" text="Open messages in a tab to start setup over." />
+      {:else if view.restart === undefined}
         <Feedback
           title="Your messages remain locked"
           text="We need to resolve your recovery setup before you can finish."
@@ -642,12 +684,18 @@
         />
       {/if}
       {#snippet actions()}
-        {#if view.kind === "interrupted" && view.restart !== undefined}
+        {#if view.kind === "interrupted" && view.startOver !== undefined}
+          <Button size="lg" onclick={view.startOver}>Start over</Button>
+        {:else if view.kind === "interrupted" && view.restart !== undefined}
           <Button size="lg" onclick={view.restart}>Start setup again</Button>
+        {:else if dock}
+          <Button size="lg" onclick={() => box?.setup()}>Open messages in a new tab</Button>
         {/if}
         {#if !dock && home !== null}
-          <Button size="lg" variant={view.kind === "interrupted" && view.restart ? "ghost" : "default"} href={home}
-            >Return to Unset</Button
+          <Button
+            size="lg"
+            variant={view.kind === "interrupted" && (view.restart ?? view.startOver) ? "ghost" : "default"}
+            href={home}>Return to Unset</Button
           >
         {/if}
       {/snippet}
@@ -656,7 +704,7 @@
     <SetupScreen
       eyebrow="Messages · Locked"
       title="Unlock your messages"
-      text="Use your chat passkey to open encrypted messages."
+      text="Use your passkey to open encrypted messages."
       setup={back}
       compact={dock}
     >

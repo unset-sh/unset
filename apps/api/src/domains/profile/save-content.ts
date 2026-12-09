@@ -20,6 +20,7 @@ import { isDeepStrictEqual } from "node:util";
 import { fromJson, sh } from "@unset-sh/lexicons";
 import type { ImageUse } from "../image/document.ts";
 import { type CardBody, ownerCardBody, type UnknownCard, webAddress } from "./card-kinds.ts";
+import { withoutInvisibleDeep } from "./member-text.ts";
 import { CARD_COLLECTION, parsedCard } from "./public-page.ts";
 
 const card = sh.unset.card;
@@ -361,7 +362,10 @@ export function saveContent(
   }
   if (read.kind !== content.kind) return refusal("kind_mismatch");
   if (isDeepStrictEqual(content, withoutSurface(read))) return { ok: true, record, changed: false };
-  const { $type, fields } = lexiconContent(content, content.kind === "contact" ? unknownButtonsOf(storedContent) : []);
+  const { $type, fields } = lexiconContent(
+    withoutInvisibleDeep(content),
+    content.kind === "contact" ? unknownButtonsOf(storedContent) : [],
+  );
   const early = readerRefusal(content, new Set([...imagesOf(read), ...published]));
   if (early !== undefined) return early;
   const kept = Object.fromEntries(Object.entries(storedContent).filter(([key]) => !OWNED[content.kind].includes(key)));
@@ -383,7 +387,7 @@ export function createContent(
 ): { readonly ok: true; readonly record: Readonly<Record<string, unknown>> } | ContentRefusal {
   const early = readerRefusal(content, published);
   if (early !== undefined) return early;
-  const { $type, fields } = lexiconContent(content, []);
+  const { $type, fields } = lexiconContent(withoutInvisibleDeep(content), []);
   const record = {
     $type: CARD_COLLECTION,
     content: { $type, ...fields },

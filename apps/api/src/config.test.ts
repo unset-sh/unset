@@ -1,7 +1,7 @@
 // config.ts: the internal API's TLS is all three files or none, and none only in dev and test:
 // mutual TLS between web and backend, staging included, and staging runs as prod.
 import { describe, expect, test } from "bun:test";
-import { backendConfig, oauthRedirectUri } from "./config.ts";
+import { backendConfig, oauthRedirectUri, pluginWorkerConfig } from "./config.ts";
 
 const TLS = ["INTERNAL_TLS_CERT", "INTERNAL_TLS_KEY", "INTERNAL_TLS_CLIENT_CA"] as const;
 
@@ -143,5 +143,39 @@ describe("chat settings", () => {
     expect(refusedMedia({ ...chat, ...media })).toEqual([]);
     expect(refusedMedia({ UNSET_ENV: "prod" })).toEqual([]);
     expect(refusedMedia({ UNSET_ENV: "prod", ...media })).toEqual(MEDIA);
+  });
+});
+
+describe("the queue Valkey", () => {
+  const holds = (config: Record<string, unknown>) =>
+    backendConfig.rules.filter((rule) => rule.key === "VALKEY_QUEUE_URL").every((rule) => rule.holds(config as never));
+
+  test("is optional, and beside a cache Valkey of the same scheme only", () => {
+    expect(holds({})).toBe(true);
+    expect(holds({ VALKEY_URL: "redis://valkey:6379", VALKEY_QUEUE_URL: "redis://valkey-queue:6379" })).toBe(true);
+    expect(holds({ VALKEY_QUEUE_URL: "redis://valkey-queue:6379" })).toBe(false);
+    expect(holds({ VALKEY_URL: "rediss://valkey:6379", VALKEY_QUEUE_URL: "redis://valkey-queue:6379" })).toBe(false);
+  });
+});
+
+describe("the plugin worker", () => {
+  test("reads none of the API's session, seal, OAuth, chat, mail, picture or plugin-data secrets", () => {
+    const keys = Object.keys(pluginWorkerConfig.fields);
+    for (const key of [
+      "PG_AUTH_PASSWORD",
+      "BETTER_AUTH_SECRET",
+      "SEAL_KEYRING",
+      "ATPROTO_OAUTH_KEYSET",
+      "SERVICE_SIGNING_KEY",
+      "CHAT_TICKET_SIGNING_KEY",
+      "CHAT_ERASE_SIGNING_KEY",
+      "CHAT_MEDIA_SECRET_KEY",
+      "MAIL_SMTP_URL",
+      "PICTURE_PROXY_KEY",
+      "PLUGIN_DATA_SECRET_KEY",
+      "INTERNAL_TLS_KEY",
+    ])
+      expect(keys).not.toContain(key);
+    expect(keys).toContain("PLUGIN_STORE_SECRET_KEY");
   });
 });

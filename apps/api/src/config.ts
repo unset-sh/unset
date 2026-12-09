@@ -103,6 +103,17 @@ const uploadFields = {
   VALKEY_PASSWORD: withRule(optionalSecretFile({ minBytes: 32 }), uploadsHold),
   VALKEY_TLS_CA: withRule(optionalSecretFile({ minBytes: 64 }), uploadsHold),
   VALKEY_TIMEOUT_MS: int({ min: 10, max: 5_000, default: 1_000 }),
+  /**
+   * The Valkey that keeps what a restart must not lose, the plugin event stream and run tokens, apart from the cache
+   * at VALKEY_URL (deploy/services/valkey). Same password and CA, and the same scheme. Unset: both live at VALKEY_URL.
+   */
+  VALKEY_QUEUE_URL: withRule(
+    optionalUrl({ protocols: ["redis:", "rediss:"] }),
+    (config) =>
+      config.VALKEY_QUEUE_URL === undefined ||
+      (typeof config.VALKEY_URL === "string" &&
+        new URL(config.VALKEY_URL).protocol === new URL(String(config.VALKEY_QUEUE_URL)).protocol),
+  ),
 };
 
 /**
@@ -163,6 +174,11 @@ const chatFields = {
   CHAT_ERASE_SIGNING_KEY: ed25519KeyFile(),
   /** The door's raw Ed25519 public key, base64url (key id `door`): it signs the lookups and Log outs it asks. */
   CHAT_DOOR_PUBLIC_KEY: withRule(doorPublicKey, chatHolds),
+  /**
+   * The chat page's public origin (https://unset.cc), the only origin a chat unlock with an unset.sh passkey may be
+   * made at (adapters/auth/chat-unlock.ts). Unset, chat unlocks only with its own chat passkeys.
+   */
+  CHAT_ORIGIN: optionalUrl({ protocols: ["https:", "http:"] }),
   /** The door's internal count port; unset, the count is null. */
   CHAT_DOOR_COUNT_URL: optionalUrl({ protocols: ["http:", "https:"] }),
   /**
@@ -202,6 +218,11 @@ export const backendConfig = defineEntrypointConfig("backend", {
    * its host. It needs SERVICE_SIGNING_KEY, which signs the admissions it takes from unset. Unset, no one founds a
    * community through unset.
    */
+  /**
+   * The PDS where "Create an account" sends a new member (prompt=create, which its OAuth metadata must list in
+   * prompt_values_supported). Unset leaves sign-up closed without it.
+   */
+  SIGN_UP_SERVER: optionalUrl({ protocols: ["https:"] }),
   GROUP_HOST_URL: withRule(
     optionalUrl({ protocols: ["https:"] }),
     (config) => config.GROUP_HOST_URL === undefined || config.SERVICE_SIGNING_KEY !== undefined,
@@ -256,6 +277,11 @@ export const backendConfig = defineEntrypointConfig("backend", {
   /** Our SearXNG (deploy/services/searxng), inside the stack. Unset, web search answers `search_unavailable`. */
   SEARXNG_URL: optionalUrl({ protocols: ["http:", "https:"] }),
   /**
+   * Unset's own accounts, by DID: they carry the official badge and may use the reserved names
+   * (domains/identity/reserved-names.ts). Empty, no account is official.
+   */
+  OFFICIAL_ACCOUNTS: list(str({ pattern: /^did:(?:plc:[a-z2-7]{24}|web:[a-z0-9.-]+)$/ }), { default: [] }),
+  /**
    * The moderation service members' reports go to (Ozone's DID, the local OZONE_SERVER_DID). Unset, reporting answers
    * `reports_unavailable`.
    */
@@ -308,4 +334,32 @@ export const pictureProxyConfig = defineEntrypointConfig("picture-proxy", {
   /** Source pictures fetched at once; past it a request answers 503 at once. */
   PICTURE_PROXY_MAX_IN_FLIGHT: int({ min: 1, max: 64, default: 8 }),
   PROBE_PORT: int({ min: 1024, max: 65535, default: 8081 }),
+});
+
+/**
+ * The plugin worker (src/plugin-worker.ts), run from this image as its own service. It holds only what it uses: the
+ * backend database role for installations, OpenFGA for grants, the queue Valkey, the runner and the package store's
+ * read-only key. No session, seal, OAuth, chat, mail or picture key: a compromised worker leaks none of them.
+ */
+export const pluginWorkerConfig = defineEntrypointConfig("plugin-worker", {
+  ...postgresFields,
+  ...poolFields,
+  ...openFgaFields,
+  INTERNAL_HOSTS: withRule(list(str({ pattern: HOSTNAME }), { default: [] }), internalHostsHold),
+  /** The queue Valkey (VALKEY_QUEUE_URL in the API's configuration), with its password and CA. */
+  VALKEY_URL: url({ protocols: ["redis:", "rediss:"] }),
+  VALKEY_PASSWORD: withRule(
+    optionalSecretFile({ minBytes: 32 }),
+    (config) => config.UNSET_ENV === "dev" || config.UNSET_ENV === "test" || config.VALKEY_PASSWORD !== undefined,
+  ),
+  VALKEY_TLS_CA: withRule(
+    optionalSecretFile({ minBytes: 64 }),
+    (config) => config.VALKEY_TLS_CA === undefined || String(config.VALKEY_URL).startsWith("rediss:"),
+  ),
+  VALKEY_TIMEOUT_MS: int({ min: 10, max: 5_000, default: 1_000 }),
+  PLUGIN_RUNNER_URL: url({ protocols: ["http:"] }),
+  PLUGIN_STORE_URL: url({ protocols: ["http:", "https:"] }),
+  PLUGIN_STORE_ACCESS_KEY: secretFile({ minBytes: 3 }),
+  PLUGIN_STORE_SECRET_KEY: secretFile({ minBytes: 8 }),
+  PLUGIN_PACKAGES: list(str({ pattern: /^[0-9a-f]{64}$/ }), { default: [] }),
 });

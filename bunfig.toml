@@ -16,7 +16,8 @@ minimumReleaseAge = 259200
 "@unset-sh" = { url = "https://npm.pkg.github.com", token = "$GITHUB_PACKAGES_TOKEN" }
 
 [test]
-# Product tests run from the root with `bun test`; build output and vendored agent knowledge are skipped.
+# Product tests run from the root with `bun test`, or every suite with `bun run test` (docs/testing.md); build output
+# and vendored agent knowledge are skipped.
 pathIgnorePatterns = [
   "**/node_modules/**",
   "**/.svelte-kit/**",
@@ -32,9 +33,6 @@ pathIgnorePatterns = [
   ".cursor/skills/**",
   # Standalone Node/Python tools use their isolated developer runtimes and explicit checks.
   ".agents/tools/**",
-  # Black-box tests against Synapse from the root compose `chat` profile; ci's chat job starts it and runs them.
-  "apps/chat/test/**",
-  "apps/chat-server-policy/test/**",
 ]
 
 # bun fmt: Prettier's output and options (docs/format/index.mdx, bun-v1.4.5). One width for the whole repository.

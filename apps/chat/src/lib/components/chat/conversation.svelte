@@ -1,7 +1,8 @@
 <!--
   One conversation's body, under the window's header (dock-window.svelte). The invitee sees accept or decline, with the
   request's one intro, before any other text; the inviter sees their intro and that the request waits, and no
-  composer, until both have joined, since the server takes no other message before that (private chat design, fix 3). Text only; a message this browser cannot decrypt says so. When the
+  composer, until both have joined, since the server takes no other message before that (private chat design, fix 3). Text only; a message this browser cannot decrypt says so, and while any does, a dismissible notice at the top
+  points to unset.sh's chat recovery settings, where an earlier recovery key unlocks older messages. When the
   other person's security key changed, nothing is sent until the member accepts it here: a server could have reset it
   to read what they send next; when the member had verified them, the warning is stronger and only withdrawing that
   verification lets sending go on. A verification under way (the header's "Verify <name>", or the other person's
@@ -41,6 +42,7 @@
     REPORT_REASONS,
     type ReportReason,
     type Safety,
+    type Partner,
     type SendFileOutcome,
   } from "../../../core/conversations.ts";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
@@ -52,11 +54,13 @@
   import { Textarea } from "@unset-sh/ui/components/ui/textarea/index.js";
   import AttachmentView from "./attachment.svelte";
   import PersonName from "./person-name.svelte";
+  import { coarsePointer } from "../../pointer.ts";
 
   let {
     conversations,
     names,
     blocks,
+    history = null,
     id,
     drafts,
     onDeclined,
@@ -64,8 +68,10 @@
     safety = $bindable(null),
   }: {
     conversations: Conversations;
-    names: (chatId: string) => Promise<string | null>;
+    names: (chatId: string) => Promise<Partner | null>;
     blocks: string | null;
+    /** unset.sh's settings spot where an earlier recovery key unlocks older messages. */
+    history?: string | null;
     id: ConversationId;
     drafts: SvelteMap<ConversationId, string>;
     onDeclined: () => void;
@@ -74,6 +80,25 @@
   } = $props();
 
   let view = $state<ConversationView | null>(null);
+  /** The member dismissed the locked-history notice; one mark per browser, naming no conversation. */
+  const NOTICE = "unset-chat:locked-notice";
+  let noticeDismissed = $state(readDismissed());
+  function readDismissed(): boolean {
+    try {
+      return localStorage.getItem(NOTICE) !== null;
+    } catch {
+      return false;
+    }
+  }
+  function dismissNotice() {
+    noticeDismissed = true;
+    try {
+      localStorage.setItem(NOTICE, "1");
+    } catch {
+      // Without storage it stays dismissed until this page closes.
+    }
+  }
+  const lockedHistory = $derived(view?.messages.some((m) => m.kind === "unreadable") ?? false);
   let problem: string | null = $state(null);
   let scroller: HTMLElement | undefined = $state();
   let atBottom = true;
@@ -249,7 +274,10 @@
 
   /** How close to the limit the counter shows. */
   const COUNT_FROM = 500;
-  const focusOnMount = (node: HTMLElement) => node.focus();
+  /** A touch screen shows its keyboard for a focused field, so the composer is focused for a keyboard or mouse only. */
+  const focusOnMount = (node: HTMLElement) => {
+    if (!coarsePointer()) node.focus();
+  };
 
   /** Enter sends and Shift+Enter starts a new line, as in most chat apps; an IME's Enter only ends its composition. */
   function sendOnEnter(event: KeyboardEvent & { currentTarget: HTMLTextAreaElement }) {
@@ -278,8 +306,15 @@
   <p class="flex-1 p-4 text-sm" aria-live="polite">Loading…</p>
 {:else if view.composer === "request"}
   <div class="p-4">
-    {#await names(view.conversation.with) then name}
-      <RequestCard name={name ?? "Unset member"} detail="Wants to message you.">
+    {#await names(view.conversation.with) then partner}
+      <RequestCard
+        name={partner?.name ?? "Unset member"}
+        detail={[
+          ...(partner?.handle === undefined ? [] : [`@${partner.handle}`]),
+          ...(partner?.official ? ["Official Unset account"] : []),
+          "Wants to message you.",
+        ].join(" · ")}
+      >
         {#snippet actions()}
           <Button size="sm" onclick={() => answer(true)}>Accept</Button>
           <Button size="sm" variant="outline" onclick={() => answer(false)}>Decline</Button>
@@ -304,6 +339,25 @@
     role="presentation"
     class="min-h-0 flex-1 overflow-y-auto p-4"
   >
+    {#if lockedHistory && !noticeDismissed}
+      <Alert.Root class="mb-3" role="region" aria-label="Locked messages">
+        <Icon name="private" size={16} />
+        <Alert.Title>Some messages are locked</Alert.Title>
+        <Alert.Description>
+          <p>
+            They were sent before your recovery key changed. Your previous recovery key unlocks them.
+            {#if history !== null}<a class="underline" href={history} target="_blank" rel="noopener"
+                >Unlock older messages</a
+              >{/if}
+          </p>
+        </Alert.Description>
+        <Alert.Action>
+          <Button variant="ghost" size="icon-sm" onclick={dismissNotice}>
+            <Icon name="close" size={16} label="Dismiss" />
+          </Button>
+        </Alert.Action>
+      </Alert.Root>
+    {/if}
     {#if view.hasOlder}
       <Button variant="ghost" size="sm" class="mb-3 self-center" onclick={() => conversations.older(id)}>
         Load older messages

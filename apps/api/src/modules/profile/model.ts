@@ -20,7 +20,14 @@ export const ProfileBody = closed({
   /** The CID of the picture the member chose; absent shows their generated avatar. */
   avatar: t.Optional(t.String({ minLength: 1 })),
 });
-const PublicCard = cardSchema({ layout: t.Optional(Layout) }, { keepEmpty: false });
+const PublicCard = cardSchema(
+  {
+    layout: t.Optional(Layout),
+    /** A public card's record key (at://<did>/sh.unset.card/<rkey>), to bookmark it; cards shared privately have none. */
+    rkey: t.Optional(t.String({ pattern: "^[A-Za-z0-9._:~-]{1,512}$" })),
+  },
+  { keepEmpty: false },
+);
 
 /**
  * A public profile plus the cards on its main page, in page order, each with its layout there. Text is the document
@@ -36,6 +43,11 @@ export const PublicProfileBody = closed({
   cards: t.Array(PublicCard, { maxItems: 200 }),
   /** The member keeps their page from this caller: the name, avatar and description show, and no cards. */
   restricted: t.Optional(t.Literal(true)),
+  /**
+   * The page is private for now: its member has not published it (no page yet, or one kept for themselves alone).
+   * Others see only the name, avatar and description; the member sees their cards and a way to publish.
+   */
+  unpublished: t.Optional(t.Literal(true)),
   /**
    * How the page meets search (domains/profile/discoverability.ts `searchPresence`): `indexable` only for a public page
    * whose member let search engines list it, and the member's search title and description once they opted into
@@ -73,7 +85,7 @@ export const PublicMissing = Problem(404, ["not_found"]);
 export const PublicUnavailable = Problem(503, ["pds_unreachable", "authorization_unavailable"]);
 /** A field the edit names was refused, and `field` says which; or the body did not parse as JSON. */
 export const EditRefused = t.Union([
-  FieldProblem(400, ["text_invalid", "text_too_long"], ["displayName", "description"]),
+  FieldProblem(400, ["text_invalid", "text_too_long", "name_reserved"], ["displayName", "description"]),
   FieldProblem(400, ["image_draft_missing", "image_too_large"], ["avatar"]),
   Problem(400, ["invalid_request"]),
 ]);
