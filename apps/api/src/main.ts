@@ -96,10 +96,13 @@ import { createPluginData, pluginDataPolicy } from "./adapters/plugin-data/index
 import { createPluginInstallations } from "./adapters/postgres/plugin-installations.ts";
 import { createPlugins, MAX_DATA_BYTES, NOTICES_PER_HOUR, PLUGIN_RUN_TIMEOUT_MS } from "./domains/plugins/index.ts";
 import { createPluginRuns } from "./adapters/valkey/plugin-runs.ts";
+import { createWorkerTokenStore } from "./adapters/valkey/worker-tokens.ts";
+import { createWorkerEnvelopeReader, workerKeys } from "./adapters/plugin-worker/envelope.ts";
+import { createWorkerSessions } from "./domains/plugins/worker-session.ts";
 import { createNoticeLimit } from "./adapters/valkey/plugin-notices.ts";
 import { reportOnce } from "./adapters/valkey/report-once.ts";
 import { createPluginEvents } from "./adapters/valkey/plugin-events.ts";
-import { type MemberEvent, raiseFor } from "./domains/plugins/events.ts";
+import { type MemberEvent, type PluginEvent, raiseFor, schedule } from "./domains/plugins/events.ts";
 import { connectionOf } from "./adapters/postgres/config.ts";
 import { ping } from "@unset-sh/db";
 import { LockNamespace, withAdvisoryLock } from "./adapters/postgres/lock.ts";
@@ -860,7 +863,7 @@ const plugins =
         ...(pluginData === undefined ? {} : { data: pluginData }),
         // Read, merge and write of one member's values hold this lock, so API replicas never lose each other's writes.
         serialize: (key, work) => withAdvisoryLock({ pool: lockPool, log }, LockNamespace.pluginData, key, work),
-        // With Valkey, run tokens are shared with the plugin worker, whose runs call this API's broker.
+        // With Valkey, run tokens are shared by every API process whose broker a run's calls may reach.
         ...(queueValkey === undefined ? {} : { runs: createPluginRuns(queueValkey) }),
         core: {
           // The public name, the same any member reads; the broker has already checked the member may read it.
@@ -917,6 +920,22 @@ const raisePluginEvent = (did: Did, event: MemberEvent, input: object, key: stri
     log.warn("plugin.event_raise_failed"),
   );
 };
+
+// The plugin worker's routes (modules/plugin-worker): its sessions and the events and runs it asks for.
+const workerKeyMap =
+  config.PLUGIN_WORKER_PUBLIC_KEY === undefined ? undefined : await workerKeys(config.PLUGIN_WORKER_PUBLIC_KEY);
+const pluginWorker =
+  plugins === undefined || queueValkey === undefined || pluginEvents === undefined || workerKeyMap === undefined
+    ? undefined
+    : {
+        ...createWorkerSessions({
+          read: createWorkerEnvelopeReader({ keys: workerKeyMap }),
+          store: createWorkerTokenStore(queueValkey),
+        }),
+        schedule: () => schedule({ installations: pluginInstallations, queue: pluginEvents }),
+        held: (id: string) => pluginEvents.held(id),
+        runEvent: ({ did, plugin, event, input }: PluginEvent) => plugins.runEvent(did, plugin, event, input),
+      };
 // The runner's calls to Core, admitted by run token on their own listener.
 const pluginCalls = plugins === undefined ? undefined : servePluginCalls(plugins, config.PLUGIN_CALLS_PORT, log, tls);
 const noteCleanup = startCleanup({
@@ -1062,6 +1081,7 @@ serve(
     officialAccounts: config.OFFICIAL_ACCOUNTS,
     chat,
     plugins,
+    pluginWorker,
     authorizer,
     webOrigin: config.WEB_ORIGIN,
   },

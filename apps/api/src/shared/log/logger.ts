@@ -89,6 +89,13 @@ const EVENTS = [
   "plugin.event_failed",
   "plugin.event_dropped",
   "plugin.worker_failed",
+  // The plugin worker's session envelope refused by the API (adapters/plugin-worker): the status only; check the
+  // worker's clock and that PLUGIN_WORKER_PUBLIC_KEY is its key's public half.
+  "plugin.worker_session_refused",
+  // The API's plugin worker routes (modules/plugin-worker, server/authz.ts workerAuthz): which step failed as reason
+  // (queue, run, schedule or store). No member, plugin, event id or token.
+  "plugin.worker_run_failed",
+  "plugin.worker_check_failed",
   // The API could not queue an event about a member for their plugins (domains/plugins/events.ts raiseFor). No member.
   "plugin.event_raise_failed",
   // Deleting an account stopped part-way (domains/account/erasure.ts): the step that did not finish as reason (chat,

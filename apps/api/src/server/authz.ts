@@ -1,10 +1,12 @@
-// Who may call each route, declared on the route itself. Every route names one of three macros:
-// `public: true` (no session), `caller: true` (a session and nothing more) or `authz: { resource, action }` (a session
-// the authorizer allows to act on the caller's own resource). Each one also names itself in the route's OpenAPI
+// Who may call each route, declared on the route itself. Every route names one of four macros:
+// `public: true` (no session), `caller: true` (a session and nothing more), `authz: { resource, action }` (a session
+// the authorizer allows to act on the caller's own resource) or `worker: true` (the plugin worker's session token, from
+// `workerAuthz`; no member session). Each one also names itself in the route's OpenAPI
 // `detail` as `x-authz`, which internal-api.test.ts reads to check that no route skips the question.
 import { Elysia } from "elysia";
 import type { Did } from "../domains/identity/index.ts";
 import { type Authorizer, principalOf, type ResourceKind, type Resources } from "../domains/authz/index.ts";
+import type { Logger } from "../shared/log/index.ts";
 import { problem } from "./problem.ts";
 
 export type AuthzDeps = {
@@ -17,7 +19,7 @@ export type Need = {
   [K in ResourceKind]: { readonly resource: K; readonly action: Resources[K]["actions"] };
 }[ResourceKind];
 
-export type RouteAuthz = "public" | "caller" | Need;
+export type RouteAuthz = "public" | "caller" | "worker" | Need;
 
 /** The fail-closed order: no session (401), then no decision (503), then a denial (403). */
 export const authz = ({ sessions, authorizer }: AuthzDeps) =>
@@ -45,6 +47,36 @@ export const authz = ({ sessions, authorizer }: AuthzDeps) =>
         return { session };
       },
     }),
+  });
+
+/** Whether a token is a live plugin worker session (domains/plugins/worker-session.ts `WorkerSessions.check`). */
+export type CheckWorker = (token: string) => Promise<"ok" | "refused" | "unavailable">;
+
+const BEARER = /^Bearer (\S+)$/;
+
+/**
+ * `worker: true`: a bearer token the plugin worker's session opened, refused (401) unless live, and 503 when the token
+ * store cannot answer. Undefined `check` is a deployment with no plugin worker: every such route is off (503).
+ */
+export const workerAuthz = (check: CheckWorker | undefined, log?: Logger) =>
+  new Elysia({ name: "worker-authz" }).macro({
+    worker: {
+      detail: { "x-authz": "worker" satisfies RouteAuthz },
+      async derive({ request, status }) {
+        if (check === undefined) return status(503, problem(503, "plugin_worker_off"));
+        const token = BEARER.exec(request.headers.get("authorization") ?? "")?.[1];
+        const verdict =
+          token === undefined
+            ? "refused"
+            : await check(token).catch(() => {
+                log?.warn("plugin.worker_check_failed", { reason: "store" });
+                return "unavailable" as const;
+              });
+        if (verdict === "unavailable") return status(503, problem(503, "plugin_worker_unavailable"));
+        if (verdict === "refused") return status(401, problem(401, "worker_refused"));
+        return {};
+      },
+    },
   });
 
 /** Each route of `app` and what it declared, by "METHOD /path"; a route that declared nothing maps to undefined. */

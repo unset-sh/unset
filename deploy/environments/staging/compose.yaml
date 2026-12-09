@@ -119,6 +119,8 @@ services:
       CHAT_TICKET_SIGNING_KEY_FILE: /run/secrets/chat_ticket_signing_key
       CHAT_ERASE_SIGNING_KEY_FILE: /run/secrets/chat_erase_signing_key
       CHAT_DOOR_PUBLIC_KEY: ${CHAT_DOOR_PUBLIC_KEY:?Set the door Ed25519 public key}
+      # The plugin worker's public key (kid plugin-worker), which opens its sessions (modules/plugin-worker).
+      PLUGIN_WORKER_PUBLIC_KEY: ${PLUGIN_WORKER_PUBLIC_KEY:?Set the plugin worker Ed25519 public key}
       # The chat page's origin: the one an unset.sh passkey may unlock chat at (adapters/auth/chat-unlock.ts).
       CHAT_ORIGIN: https://staging.unset.cc
       CHAT_DOOR_COUNT_URL: http://10.250.38.19:8090
@@ -201,45 +203,35 @@ services:
       migrate:
         condition: service_completed_successfully
 
-  # The API's image (apps/api src/plugin-worker.ts) with its own configuration: raises the events plugins run for and
-  # runs them, with run tokens shared through the queue Valkey so each run's calls go to the API's broker. It holds only
-  # the backend role, OpenFGA, the queue Valkey and the package store's read-only key, none of the API's other secrets.
-  # It reaches Postgres, OpenFGA and Valkey on `data`, the runner on `plugins` and the package store on `plugin-store`.
+  # The API's image (apps/api src/plugin-worker.ts) with its own configuration: takes the events plugins run for off the
+  # queue Valkey and has the API raise and run them. It holds no secret shared with the API (decision 9): its own
+  # Ed25519 signing key, whose public half the API holds, opens a 10-minute session token, and its own client
+  # certificate reaches the API's internal listener. It reaches the queue Valkey on `data` and the API on `app`.
   plugin-worker:
     extends:
       file: ../../services/api/compose.yaml
       service: api
     command: ["src/plugin-worker.ts"]
     environment:
-      <<: *postgres
       UNSET_ENV: prod
       UNSET_SERVICE: plugin-worker
       UNSET_COMMIT: ${UNSET_COMMIT:?Set UNSET_COMMIT}
       LISTEN_PORT: "8080"
-      PG_USER: backend
-      PG_PASSWORD_FILE: /run/secrets/pg_backend_password
-      PG_POOL_MAX: "4"
-      OPENFGA_URL: https://openfga:8080
-      OPENFGA_STORE_ID: ${OPENFGA_STORE_ID:-}
-      OPENFGA_MODEL_ID: ${OPENFGA_MODEL_ID:-}
-      OPENFGA_KEY_FILE: /run/secrets/openfga_key
-      NODE_EXTRA_CA_CERTS: /run/secrets/openfga_tls_ca
+      API_INTERNAL_URL: https://api:8080
+      API_TLS_CERT_FILE: /run/secrets/plugin_worker_tls_cert
+      API_TLS_KEY_FILE: /run/secrets/plugin_worker_tls_key
+      API_CA_FILE: /run/secrets/api_server_ca
+      PLUGIN_WORKER_SIGNING_KEY_FILE: /run/secrets/plugin_worker_signing_key
       VALKEY_URL: redis://valkey-queue:6379
       VALKEY_USER: plugin-worker
       VALKEY_PASSWORD_FILE: /run/secrets/valkey_queue_worker_password
-      PLUGIN_RUNNER_URL: http://plugin-runner:8080
-      PLUGIN_STORE_URL: http://rustfs:9000
-      PLUGIN_STORE_ACCESS_KEY_FILE: /run/secrets/plugin_packages_reader_access_key
-      PLUGIN_STORE_SECRET_KEY_FILE: /run/secrets/plugin_packages_reader_secret_key
-      PLUGIN_PACKAGES: *plugin-packages
     secrets:
-      - pg_backend_password
-      - openfga_key
-      - openfga_tls_ca
+      - plugin_worker_tls_cert
+      - plugin_worker_tls_key
+      - api_server_ca
+      - plugin_worker_signing_key
       - valkey_queue_worker_password
-      - plugin_packages_reader_access_key
-      - plugin_packages_reader_secret_key
-    networks: [data, plugins, plugin-store]
+    networks: [app, data]
     logging: *logging
     mem_limit: 256m
     cpus: 0.5
@@ -248,9 +240,7 @@ services:
     healthcheck:
       disable: true
     depends_on:
-      migrate:
-        condition: service_completed_successfully
-      openfga:
+      api:
         condition: service_healthy
 
   # The picture proxy (apps/api src/picture-proxy.ts, deploy/services/picture-proxy): the API's image with its own
@@ -317,8 +307,8 @@ services:
     logging: *logging
 
   # Runs plugin calls for the API (apps/plugin-runner), each in a new workerd isolate with no network and no bindings,
-  # one workerd process per plugin, from the module the API or the plugin worker sends. It has no Docker socket, holds
-  # no secret, and only those two reach it, on `plugins`.
+  # one workerd process per plugin, from the module the API sends. It has no Docker socket, holds no secret, and only
+  # the API reaches it, on `plugins`.
   # shortcut: on the shared staging VM every plugin's process shares this container's limits; production gives each
   # plugin its own pod and limits (apps/plugin-runner/docs/isolation.md).
   plugin-runner:
@@ -1147,6 +1137,12 @@ secrets:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/chat-erase-signing-key
   chat_door_signing_key:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/chat-door-signing-key
+  plugin_worker_signing_key:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/plugin-worker-signing-key
+  plugin_worker_tls_cert:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/plugin-worker.crt
+  plugin_worker_tls_key:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/plugin-worker.key
   synapse_signing_key:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/synapse-signing-key
   synapse_macaroon_secret_key:
