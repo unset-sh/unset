@@ -2,6 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta name="color-scheme" content="light dark" />
     <title>Hello</title>
     <style>
       body {
@@ -40,6 +41,8 @@
       document.getElementById("notice").addEventListener("click", () => ask({ action: "notice" }));
       const said = (value) => {
         if (value.notice === "sent") return "Sent. Look in your notifications.";
+        if ((value.greeting === null || value.notice === null) && value.refused === "denied")
+          return "Hello isn't allowed to do that yet. Tick its permission in Settings › Plugins, then try again.";
         if (value.greeting === null || value.notice === null) return `Core refused: ${value.refused}.`;
         const parts = [value.greeting];
         if (value.times) parts.push(`Greetings so far: ${value.times}.`);
