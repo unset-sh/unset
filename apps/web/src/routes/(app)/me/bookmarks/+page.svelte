@@ -94,7 +94,12 @@
                 use:enhance={keepFocus}
               >
                 <input type="hidden" name="key" value={bookmark.key} />
-                <IconButton type="submit" variant="ghost" icon="delete" label="Remove {name} from your bookmarks" />
+                <IconButton
+                  type="submit"
+                  variant="ghost"
+                  icon="delete"
+                  label="Remove {bookmark.kind === 'card' ? `the card on ${name}'s page` : name} from your bookmarks"
+                />
               </form>
             </Item.Actions>
           </Item.Root>

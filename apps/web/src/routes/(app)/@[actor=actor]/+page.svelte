@@ -137,7 +137,7 @@
           {subject}
           saved={data.cardBookmarks[item.rkey] ?? ""}
           name="{cardName(item.kind)} {position + 1} of {count}"
-          class="bg-background/80 absolute end-2 top-2 rounded-md"
+          class="bg-background absolute -end-2 -top-2 overflow-hidden rounded-full border shadow-sm"
         />
       {/if}
     {/snippet}
