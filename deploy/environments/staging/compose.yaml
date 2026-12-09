@@ -1006,6 +1006,10 @@ networks:
   # Traefik, the API and the graph worker only: staging.unset.ac answered inside the VM.
   pds-api:
     internal: true
+    # Docker's default address pools are used up on the VM, so this network names its own, beside chat's.
+    ipam:
+      config:
+        - subnet: 10.250.38.32/28
   chat:
     internal: true
     ipam:
