@@ -76,6 +76,14 @@ export function commandsFor(signedIn: boolean): readonly Command[] {
       keywords: ["images", "photos", "uploads", "library"],
       route: "/(app)/me/pictures",
     },
+    {
+      id: "bookmarks",
+      group: "goto",
+      label: "Bookmarks",
+      icon: "saved",
+      keywords: ["saved", "favourites", "favorites", "later"],
+      route: "/(app)/me/bookmarks",
+    },
     ...SETTINGS_PAGES.map((page): GoTo => ({
       id: `settings-${page.label.toLowerCase()}`,
       group: "goto",

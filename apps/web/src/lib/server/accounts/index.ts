@@ -184,6 +184,17 @@ export type NotificationPage = {
 };
 
 /** A member found by people search: only the public basics of their profile. `avatar` is the chosen picture's CID. */
+/** Something the member saved: a member's page, a community's page or a card; `owner` is absent once it is gone. */
+export type Bookmark = {
+  readonly key: string;
+  readonly subject: string;
+  readonly kind: "page" | "card" | "community";
+  readonly did: string;
+  readonly rkey: string;
+  readonly createdAt: string;
+  readonly owner?: { readonly handle: string; readonly displayName?: string; readonly avatar?: string };
+};
+
 export type Person = {
   readonly did: string;
   readonly handle?: string;
@@ -484,6 +495,15 @@ export type Accounts = {
     token: string,
     deadline: AbortSignal,
   ): Promise<{ ok: true; blocked: readonly Person[]; muted: readonly Person[] } | Refusal>;
+  /** The member's bookmarks, newest first, from `cursor` on; with `subject`, only the bookmark of that page or card. */
+  bookmarks(
+    token: string,
+    query: { readonly subject?: string; readonly cursor?: string },
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; bookmarks: readonly Bookmark[]; cursor?: string } | Refusal>;
+  /** Bookmarks a page or card (its at:// address); saving it again keeps the first. */
+  addBookmark(token: string, subject: string, deadline: AbortSignal): Promise<{ ok: true; key: string } | Refusal>;
+  removeBookmark(token: string, key: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
   /** The DIDs of Unset's own accounts, which carry the official badge; none when the API does not answer. */
   officialAccounts(deadline: AbortSignal): Promise<readonly string[]>;
   /** A community by its handle or DID, as anyone sees it; without `about`, only its members may read who it is. */

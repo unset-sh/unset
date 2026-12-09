@@ -28,7 +28,7 @@ describe("shellFor", () => {
     expect(shellFor(false, "https://unset.cc").chat).toBeNull();
   });
 
-  test("home_communities_explore_and_help_are_links_and_a_member_can_start_a_community", () => {
+  test("home_communities_explore_and_help_are_links_and_a_member_has_bookmarks_and_can_start_a_community", () => {
     const links = (signedIn: boolean) => {
       const { tabs, menu, create } = shellFor(signedIn);
       return [...tabs, ...menu, ...create].filter((d) => d.route !== undefined).map((d) => d.route);
@@ -38,6 +38,7 @@ describe("shellFor", () => {
       "/(app)/home",
       "/(app)/communities",
       "/(app)/explore",
+      "/(app)/me/bookmarks",
       "/(app)/communities",
       "/(app)/help",
       "/(app)/communities/new",

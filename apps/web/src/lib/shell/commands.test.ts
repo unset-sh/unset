@@ -20,6 +20,7 @@ describe("commandsFor", () => {
       "/(app)/explore",
       "/(app)/notifications",
       "/(app)/me/pictures",
+      "/(app)/me/bookmarks",
       "/(app)/settings/profile",
       "/(app)/settings/account",
       "/(app)/settings/appearance",

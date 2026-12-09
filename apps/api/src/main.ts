@@ -33,6 +33,7 @@ import { createGroupGrantRevocation } from "./adapters/atproto/group-host/revoke
 import { createGroupGrantStores } from "./adapters/postgres/group-grants.ts";
 import { createSpaceReader } from "./adapters/atproto/space-reader.ts";
 import { createAudiencePages } from "./adapters/atproto/audience-pages.ts";
+import { createBookmarks } from "./domains/bookmarks/bookmarks.ts";
 import { createGraph, INBOX } from "./domains/graph/graph.ts";
 import { notify } from "./domains/notifications/notifications.ts";
 import { createMemberEmail, createMemberUser } from "./adapters/auth/member-user.ts";
@@ -949,6 +950,7 @@ serve(
     }),
     members: createMembers(pool),
     graph,
+    bookmarks: createBookmarks({ own: createPrivateRecords(pdsCall), now: () => new Date().toISOString() }),
     audiencePages: createAudiencePages(spaceReader),
     audiences: {
       publish: publishAudiences,

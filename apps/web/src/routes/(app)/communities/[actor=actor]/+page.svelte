@@ -10,6 +10,8 @@
   import { cardName } from "#lib/components/profile/cards/registry.ts";
   import { pending } from "#lib/components/pending.ts";
   import ShareButton from "#lib/components/profile/share-button.svelte";
+  import BookmarkButton from "#lib/components/bookmarks/bookmark-button.svelte";
+  import { pageSubject } from "#lib/bookmarks/subject.ts";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import { Badge } from "@unset-sh/ui/components/ui/badge/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
@@ -27,6 +29,7 @@
     if (form.changed === "leave") return standing?.status === "none" ? `You left ${name}.` : "";
     return standing?.status === "member" ? `You joined ${name}.` : "Your request to join was sent.";
   });
+  const bookmark = $derived(form && "bookmarked" in form ? form.bookmarked : data.bookmark);
   const count = (n: number) => (n === 1 ? "1 member" : `${n} members`);
   const rulesOf = (card: PublicCard) => CARD_TYPES[card.kind];
   const placed = $derived(arrange(data.cards ?? [], (card) => card.layout ?? null, rulesOf));
@@ -86,6 +89,10 @@
         <form {@attach pending} method="POST" action="?/join">
           <Button type="submit">{standing.joinPolicy === "approval" ? "Ask to join" : "Join community"}</Button>
         </form>
+      {/if}
+      {#if bookmark !== null}
+        <span class="ms-auto"><BookmarkButton subject={pageSubject(data.community.did)} saved={bookmark} {name} /></span
+        >
       {/if}
     </Card.Footer>
   </Card.Root>
