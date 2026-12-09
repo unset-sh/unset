@@ -100,7 +100,8 @@ jobs:
       # All four digests, picked or typed in, must carry the build provenance that tooling's image-staging workflow
       # attested for this repository's staging branch at the chosen commit. Nothing is deployed otherwise.
       # https://cli.github.com/manual/gh_attestation_verify
-      - name: Verify the images' attestations
+      - name: Verify the images' attestations and read the web build version
+        id: verify
         env:
           SHA: ${{ steps.pick.outputs.sha }}
           API: ${{ steps.pick.outputs.api }}
@@ -120,7 +121,14 @@ jobs:
               --source-digest "$SHA" \
               --deny-self-hosted-runners
           done
+          # The web build's SvelteKit version (a build stamp the site serves for its update check): after the deploy,
+          # staging must serve this very build. Read from the verified image without running it.
+          container="$(docker create "ghcr.io/unset-sh/staging/web@sha256:$WEB")"
+          version="$(docker cp "$container:/app/build/client/_app/version.json" - | tar -xO | jq -r '.version // empty')"
+          docker rm "$container" > /dev/null
           docker logout ghcr.io
+          [ -n "$version" ] || { echo "::error::The web image at $WEB has no _app/version.json."; exit 1; }
+          echo "web_version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Update Coolify, deploy and wait
         env:
@@ -129,4 +137,5 @@ jobs:
           WEB: ${{ steps.pick.outputs.web }}
           CHAT_DOOR: ${{ steps.pick.outputs.chat_door }}
           SYNAPSE: ${{ steps.pick.outputs.synapse }}
+          WEB_VERSION: ${{ steps.verify.outputs.web_version }}
         run: bash .github/scripts/staging-coolify-deploy.sh
