@@ -36,7 +36,7 @@
     {
       label: "Pictures",
       hint: "Upload and crop the pictures your cards show",
-      icon: "tabler:photo",
+      icon: "carousel",
       route: "/(app)/me/pictures",
     },
     { label: "Bookmarks", hint: "Pages and cards you saved for later", icon: "saved", route: "/(app)/me/bookmarks" },
