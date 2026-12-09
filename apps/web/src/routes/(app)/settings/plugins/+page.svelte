@@ -61,7 +61,7 @@
 <ConfirmDialog bind:this={confirmDialog} methods={data.confirm} />
 <Card.Root class="w-full" role="region" aria-labelledby="plugins-title">
   <Card.Header>
-    <Card.Title><h2 id="plugins-title">Plugins</h2></Card.Title>
+    <Card.Title><h2 id="plugins-title">Available plugins</h2></Card.Title>
     <Card.Description>
       Plugins only reach what you grant them, and every plugin is reviewed before it's offered. A plugin can only do
       what you could do yourself, and you can change or remove it at any time.

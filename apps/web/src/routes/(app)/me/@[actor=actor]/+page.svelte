@@ -103,8 +103,9 @@
     if (found === undefined || (found.text !== undefined && found.text !== draft.text)) return undefined;
     return found.content === undefined || found.content === JSON.stringify(draft.content) ? found : undefined;
   };
-  /** A card's name, by its place in the page's reading order. */
-  const nameAt = (index: number) => `Card ${index + 1}`;
+  /** A card's name, by its kind and its place in the page's reading order: "Text card 2". */
+  const nameAt = (draft: Draft, index: number) =>
+    draft.card.kind === "unknown" ? `Card ${index + 1}` : `${cardName(draft.card.kind)} ${index + 1}`;
   /** The preview banner's words for each audience: who, and what they see (access is cumulative). */
   const PREVIEWS = {
     public: ["Public", "Public content"],
@@ -122,7 +123,7 @@
   const unwritten = $derived([
     ...placed.flatMap(({ item, index }) => {
       const problem = problemOf(item);
-      return problem === undefined ? [] : [`${nameAt(index)} couldn't be saved: ${problem.reason}`];
+      return problem === undefined ? [] : [`${nameAt(item, index)} couldn't be saved: ${problem.reason}`];
     }),
     ...documents.flatMap((draft) => {
       const problem = draft.deleted ? problemOf(draft) : undefined;
@@ -999,7 +1000,7 @@
 
   /** A card as its menus see it: the cell's right-click menu and its More button show the same rows. */
   function actionsOf({ item: draft, index, place, columns }: Shown<Draft>): CardActions {
-    const name = nameAt(index);
+    const name = nameAt(draft, index);
     return {
       rules: rulesOf(draft),
       size: place,
@@ -1145,14 +1146,14 @@
             oncontextmenu: () => (selected = draft.id),
             [cellMenu]: contextActions((target) => cardContribution(actionsOf(entry), target)),
             onkeydown: (event: KeyboardEvent & { currentTarget: HTMLElement }) =>
-              keyOnCell(event, draft, nameAt(index), columns),
+              keyOnCell(event, draft, nameAt(draft, index), columns),
           };
         }}
       >
         {#snippet cell(entry: Shown<Draft>)}
           {@const { item: draft, index, columns, place } = entry}
           {@const card = draft.card}
-          {@const name = nameAt(index)}
+          {@const name = nameAt(draft, index)}
           {@const actions = actionsOf(entry)}
           {#if selected === draft.id}
             <BoardHandles

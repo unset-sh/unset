@@ -19,6 +19,7 @@
   import * as AlertDialog from "@unset-sh/ui/components/ui/alert-dialog/index.js";
   import { pendingSave, signOut } from "#lib/shell/unsaved.ts";
   import ChatDock from "./chat-dock.svelte";
+  import { menuKeys } from "./menu-keys.ts";
   import SearchPalette from "./search-palette.svelte";
   import ShortcutsDialog from "./shortcuts-dialog.svelte";
   import ReadAloud from "./read-aloud.svelte";
@@ -416,7 +417,12 @@
   </div>
 </header>
 
-<NativePopover id={MENU} aria-labelledby="{MENU}-title" class="{panel} right-auto left-3 max-sm:right-2 max-sm:left-2">
+<NativePopover
+  id={MENU}
+  aria-labelledby="{MENU}-title"
+  onkeydown={menuKeys}
+  class="{panel} right-auto left-3 max-sm:right-2 max-sm:left-2"
+>
   {@render panelTitle(MENU, T.more, true)}
   <ul class="flex flex-col gap-1">
     {#each shell.menu as item (item.label)}{@render placeRow(item)}{/each}
@@ -438,6 +444,7 @@
   <NativePopover
     id={CREATE}
     aria-labelledby="{CREATE}-title"
+    onkeydown={menuKeys}
     class="{panel} right-3 left-auto max-sm:right-2 max-sm:left-2"
   >
     {@render panelTitle(CREATE, T.create, true)}
@@ -451,6 +458,7 @@
         id={button.id}
         aria-labelledby="{button.id}-title"
         class="{panel} right-3 left-auto max-sm:right-2 max-sm:left-2"
+        onkeydown={menuKeys}
         ontoggle={(event) => {
           if (event.newState !== "open" || newest === undefined) return;
           hidden = { count: serverCount, newestId: newest.id };
@@ -518,6 +526,7 @@
   <NativePopover
     id={ACTIONS}
     aria-labelledby="{ACTIONS}-title"
+    onkeydown={menuKeys}
     class="fixed top-18 right-2 bottom-auto left-auto w-60 gap-2 text-base"
   >
     <h2 id="{ACTIONS}-title" class="pb-1 font-semibold">{T.moreActions}</h2>
@@ -573,6 +582,7 @@
   <NativePopover
     id={ACCOUNT}
     aria-labelledby="{ACCOUNT}-title"
+    onkeydown={menuKeys}
     class="{panel} right-3 left-auto max-sm:right-2 max-sm:left-2"
   >
     {@render panelTitle(ACCOUNT, T.account, false)}

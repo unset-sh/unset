@@ -43,6 +43,19 @@ export function goKey(key: string): GoTarget | undefined {
   return step.target;
 }
 
+const SPOKEN: Readonly<Record<string, string>> = {
+  "⌘": "Command",
+  "/": "Slash",
+  "?": "Question mark",
+  Esc: "Escape",
+  Arrows: "arrow keys",
+};
+
+/** A key as a screen reader should say it: symbols by name, letters and words as they are. */
+export function spokenKey(key: string): string {
+  return SPOKEN[key] ?? key;
+}
+
 /** The list the shortcuts dialog shows. `modifier` is ⌘ on Apple devices and Ctrl elsewhere. */
 export function shortcutGroups(modifier: string, signedIn: boolean): readonly ShortcutGroup[] {
   const general: Shortcut[] = [

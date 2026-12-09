@@ -49,10 +49,14 @@
   <NativeRadioGroup.Root name="visibility" value={current} required class="grid gap-3">
     {#each CHOICES as choice (choice.value)}
       <label class={row}>
-        <NativeRadioGroup.Item value={choice.value} />
+        <NativeRadioGroup.Item
+          value={choice.value}
+          aria-labelledby="audience-{choice.value}"
+          aria-describedby="audience-{choice.value}-hint"
+        />
         <span class="grid">
-          <span class="font-medium">{choice.label}</span>
-          <span class="text-sm text-muted-foreground">{choice.hint}</span>
+          <span id="audience-{choice.value}" class="font-medium">{choice.label}</span>
+          <span id="audience-{choice.value}-hint" class="text-sm text-muted-foreground">{choice.hint}</span>
         </span>
       </label>
     {/each}

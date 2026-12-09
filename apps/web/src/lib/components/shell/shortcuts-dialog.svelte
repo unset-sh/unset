@@ -7,7 +7,7 @@
   import { Kbd, KbdGroup } from "@unset-sh/ui/components/ui/kbd/index.js";
   import { Label } from "@unset-sh/ui/components/ui/label/index.js";
   import { Switch } from "@unset-sh/ui/components/ui/switch/index.js";
-  import { setSingleKeys, shortcutGroups, singleKeysOn } from "#lib/shell/shortcuts.ts";
+  import { setSingleKeys, shortcutGroups, singleKeysOn, spokenKey } from "#lib/shell/shortcuts.ts";
 
   let {
     open = $bindable(false),
@@ -35,9 +35,10 @@
               <div class="flex items-center justify-between gap-4 text-sm">
                 <dt class="text-muted-foreground">{shortcut.label}</dt>
                 <dd class="m-0">
-                  <KbdGroup>
+                  <KbdGroup aria-hidden="true">
                     {#each shortcut.keys as key, at (at)}<Kbd>{key}</Kbd>{/each}
                   </KbdGroup>
+                  <span class="sr-only">{shortcut.keys.map(spokenKey).join(" ")}</span>
                 </dd>
               </div>
             {/each}
