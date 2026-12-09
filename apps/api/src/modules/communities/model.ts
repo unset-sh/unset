@@ -17,6 +17,8 @@ export const graphemes = (text: string): number => [...new Intl.Segmenter().segm
 export const DISPLAY_NAME_GRAPHEMES = 64;
 export const DESCRIPTION_GRAPHEMES = 300;
 
+export const HandleDomainBody = closed({ domain: t.String() });
+
 export const FoundedBody = closed({ did: t.String(), handle: t.String() });
 
 export const FoundRefused = {
@@ -65,6 +67,15 @@ export const StandingBody = closed({
   joinPolicy: t.Optional(t.Union([t.Literal("open"), t.Literal("approval"), t.Literal("invite")])),
   memberCount: t.Optional(t.Integer({ minimum: 0 })),
   admits: t.Boolean(),
+  requests: t.Optional(
+    t.Array(closed({ did: t.String(), handle: t.Optional(t.String()), createdAt: t.String() }), { maxItems: 100 }),
+  ),
+});
+
+/** A community, and someone in it or asking to be. */
+export const CommunityPersonParams = t.Object({
+  actor: t.String({ minLength: 3, maxLength: 2048 }),
+  did: t.String({ minLength: 1, maxLength: 2048 }),
 });
 
 export const StandingRefused = {

@@ -1,9 +1,14 @@
 import { isRedirect } from "@sveltejs/kit";
 import { expect, test, vi } from "vitest";
-import { actions } from "./+page.server.ts";
+import { actions, load } from "./+page.server.ts";
 
-const { foundCommunity } = vi.hoisted(() => ({ foundCommunity: vi.fn() }));
-vi.mock("#lib/server/compose.ts", () => ({ services: () => ({ accounts: { foundCommunity } }) }));
+const { foundCommunity, communityHandleDomain } = vi.hoisted(() => ({
+  foundCommunity: vi.fn(),
+  communityHandleDomain: vi.fn(),
+}));
+vi.mock("#lib/server/compose.ts", () => ({
+  services: () => ({ accounts: { foundCommunity, communityHandleDomain } }),
+}));
 vi.mock("$app/paths", () => ({
   resolve: (route: string, params: { actor: string }) =>
     route.replace("/(app)", "").replace("[actor=actor]", params.actor),
@@ -19,4 +24,12 @@ test("a founded community sends the founder to its page, so a reload does not fo
   const thrown = await Promise.resolve(actions.default?.(event as never)).catch((cause: unknown) => cause);
   expect(isRedirect(thrown)).toBe(true);
   expect(thrown).toMatchObject({ status: 303, location: "/communities/foo" });
+});
+
+test("the form learns what follows the address in the handle, and does without it when the host cannot say", async () => {
+  const event = { locals: { deadline: AbortSignal.timeout(5000) } } as never;
+  communityHandleDomain.mockResolvedValue({ ok: true, domain: ".c.unset.test" });
+  expect(await load(event)).toEqual({ handleDomain: ".c.unset.test" });
+  communityHandleDomain.mockResolvedValue({ ok: false, code: "community.unreachable" });
+  expect(await load(event)).toEqual({ handleDomain: null });
 });

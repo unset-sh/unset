@@ -14,6 +14,7 @@ const accounts = vi.hoisted(() => ({
   communityStanding: vi.fn(),
   communityMembers: vi.fn(),
   leaveCommunity: vi.fn(),
+  answerJoinRequest: vi.fn(),
   bookmarks: vi.fn(),
   addBookmark: vi.fn(),
   removeBookmark: vi.fn(),
@@ -68,6 +69,7 @@ test("a visitor sees the community at its handle, its Public tab and nothing of 
     editing: null,
     editProblem: null,
     problem: null,
+    saved: null,
     bookmark: null,
   });
   expect(accounts.communityStanding).not.toHaveBeenCalled();
@@ -248,7 +250,10 @@ test("an admin adds a text card and removes one, as the API's save", async () =>
     ok: true,
     save: { ...SAVED, saved: [{ rkey: "r", cid: "c", index: 0 }] },
   });
-  expect(await addCard(posted({ tab: "members", text: " Hello " }))).toEqual({ edited: "add" });
+  await expect(addCard(posted({ tab: "members", text: " Hello " }))).rejects.toMatchObject({
+    status: 303,
+    location: "/communities/riders.c.unset.test?tab=members&edit&saved=add",
+  });
   expect(accounts.saveCommunityTab).toHaveBeenCalledWith(
     "t",
     "riders.c.unset.test",
@@ -257,7 +262,10 @@ test("an admin adds a text card and removes one, as the API's save", async () =>
     expect.anything(),
   );
   accounts.saveCommunityTab.mockResolvedValue({ ok: true, save: { ...SAVED, deleted: [{ rkey: "r", index: 0 }] } });
-  expect(await removeCard(posted({ tab: "public", rkey: "r", cid: "c" }))).toEqual({ edited: "remove" });
+  await expect(removeCard(posted({ tab: "public", rkey: "r", cid: "c" }))).rejects.toMatchObject({
+    status: 303,
+    location: "/communities/riders.c.unset.test?edit&saved=remove",
+  });
   expect(accounts.saveCommunityTab).toHaveBeenLastCalledWith(
     "t",
     "riders.c.unset.test",
@@ -265,6 +273,22 @@ test("an admin adds a text card and removes one, as the API's save", async () =>
     [{ rkey: "r", cid: "c", delete: true }],
     expect.anything(),
   );
+});
+
+test("an admin lets someone in or turns them down; a refusal from the API is shown", async () => {
+  const admit = actions.admit as Action;
+  const decline = actions.decline as Action;
+  accounts.answerJoinRequest.mockResolvedValue({ ok: true });
+  expect(await admit(posted({ did: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" }))).toEqual({ answered: "admitted" });
+  expect(await decline(posted({ did: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" }))).toEqual({ answered: "declined" });
+  expect(accounts.answerJoinRequest.mock.calls.map((call) => call.slice(0, 4))).toEqual([
+    ["t", "riders.c.unset.test", "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", true],
+    ["t", "riders.c.unset.test", "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", false],
+  ]);
+  accounts.answerJoinRequest.mockResolvedValue({ ok: false, code: "community.request_gone" });
+  expect(await admit(posted({ did: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" }))).toMatchObject({ status: 403 });
+  expect(await admit(posted({ did: "nobody" }))).toMatchObject({ status: 400 });
+  expect(accounts.answerJoinRequest).toHaveBeenCalledTimes(3);
 });
 
 test("an empty card is refused here, and a stranger's save is refused by the API", async () => {
