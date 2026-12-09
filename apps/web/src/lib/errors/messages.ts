@@ -72,6 +72,8 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "graph.requests_closed": "This member isn't taking friend requests from you.",
   "graph.chosen_full": "You've chosen as many people as you can. Take someone off to add another.",
   "graph.unavailable": "That could not be done right now. Try again.",
+  "bookmarks.full": "You've saved as many bookmarks as you can. Remove one to save another.",
+  "bookmarks.unavailable": "Your bookmarks could not be reached right now. Try again.",
   "report.sign_in_again": "Your sign-in is from before reporting existed. Sign in again, then report.",
   "report.unavailable": "Your report could not be sent right now. Try again.",
   "community.handle_taken": "That address is taken. Choose another.",

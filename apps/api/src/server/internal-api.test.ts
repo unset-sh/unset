@@ -2073,6 +2073,7 @@ describe("route access", () => {
     "PATCH /me/preferences": { friendRequests: "anyone" },
     "POST /me/inbox/answers": { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", kind: "follow", answer: "approved" },
     "POST /reports": { subject: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", reason: "spam" },
+    "POST /me/bookmarks": { subject: "at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/sh.unset.actor.page/self" },
     "POST /communities": { name: "riders", displayName: "Riders" },
     "PUT /me/discoverability": { searchEngines: true, aiSearch: false },
     "PUT /me/plugins/:name": { operations: [] },
@@ -2125,6 +2126,7 @@ describe("route access", () => {
           .replaceAll(":did", "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa")
           .replaceAll(":kind", "follow")
           .replaceAll(":name", "hello")
+          .replaceAll(":key", "a".repeat(32))
           .replace(":file", "bafyfile")}`,
         {
           method,
@@ -2217,6 +2219,7 @@ describe("route access", () => {
         .replace(":rkey", "3jzfcijpj2z2i")
         .replace(":file", "bafyfile")
         .replace(":name", "hello")
+        .replace(":key", "a".repeat(32))
         .replace(":cid", "bafyreihldkhcwijkde7gx4rpkkuw7pl6lbyu5gieunyc7ihactn5bkd2nm")
         .concat(route === "GET /search/web" ? "?q=x" : "")
         .concat(

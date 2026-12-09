@@ -5,6 +5,8 @@ import { resolve } from "$app/paths";
 import { ERROR_CODES, messageOf, withErrorParam } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
 import { refusalCode } from "#lib/server/route.ts";
+import { bookmarkAction, bookmarkOf } from "#lib/server/bookmarks.ts";
+import { pageSubject } from "#lib/bookmarks/subject.ts";
 import type { Actions, PageServerLoad } from "./$types";
 
 export const load: PageServerLoad = async ({ params, url, locals, setHeaders, cookies }) => {
@@ -13,9 +15,8 @@ export const load: PageServerLoad = async ({ params, url, locals, setHeaders, co
     setHeaders({ "cache-control": "no-cache" });
     error(read.code === "http.not_found" ? 404 : 503, read.code);
   }
-  const path = resolve("/(app)/communities/[actor=actor]", {
-    actor: read.community.handle,
-  });
+  // During SSR, resolve() answers a path relative to the request ("../communities/x"), so compare the absolute one.
+  const path = new URL(resolve("/(app)/communities/[actor=actor]", { actor: read.community.handle }), url).pathname;
   if (url.pathname !== path) redirect(301, path);
   const member = locals.member;
   if (member === undefined)
@@ -24,15 +25,20 @@ export const load: PageServerLoad = async ({ params, url, locals, setHeaders, co
       standing: null,
       members: null,
       problem: null,
+      bookmark: null,
     };
   const accounts = services().accounts;
-  const standing = await accounts.communityStanding(member.token, read.community.did, "read", locals.deadline);
+  const [standing, bookmark] = await Promise.all([
+    accounts.communityStanding(member.token, read.community.did, "read", locals.deadline),
+    bookmarkOf(member, pageSubject(read.community.did), locals.deadline),
+  ]);
   if (!standing.ok)
     return {
       community: read.community,
       standing: null,
       members: null,
       problem: messageOf(refusalCode(standing, cookies)),
+      bookmark,
     };
   const members =
     standing.standing.status === "member"
@@ -43,6 +49,7 @@ export const load: PageServerLoad = async ({ params, url, locals, setHeaders, co
     standing: standing.standing,
     members: members?.ok ? members.members : null,
     problem: null,
+    bookmark,
   };
 };
 
@@ -65,4 +72,5 @@ async function change({ params, locals, cookies }: Parameters<Actions[string]>[0
 export const actions: Actions = {
   join: (event) => change(event, "join"),
   leave: (event) => change(event, "leave"),
+  bookmark: bookmarkAction,
 };

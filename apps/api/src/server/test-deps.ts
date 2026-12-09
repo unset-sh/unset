@@ -248,6 +248,12 @@ export function testDeps(
       mute: unused("graph.mute"),
       hidden: unused("graph.hidden"),
     },
+    bookmarks: {
+      list: unused("bookmarks.list"),
+      find: unused("bookmarks.find"),
+      add: unused("bookmarks.add"),
+      remove: unused("bookmarks.remove"),
+    },
     ...overrides,
     sessions,
     accounts,

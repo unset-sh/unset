@@ -10,9 +10,9 @@
 // - Search: the palette opens (shadcn's Command on Bits UI) with pages and commands
 //   (#lib/shell/commands.ts), and for a member people (Explore) and the web through SearXNG; searching posts needs a
 //   server route with its policy and honest results, then the palette lists them.
-// - Saved (menu); New post, which waits for unset's other AT Protocol modules, and Ask a question, which waits for an
-//   AI agent that reads the docs (Create): a real flow or page each, with its route and policy; then its row becomes a
-//   link, with tests.
+// - New post, which waits for unset's other AT Protocol modules, and Ask a question, which waits for an AI agent that
+//   reads the docs (Create): a real flow or page each, with its route and policy; then its row becomes a link, with
+//   tests.
 // - Messages: with chat configured (CHAT_ORIGIN), the chat box (components/shell/chat-dock.svelte) from unset.cc,
 //   with its count, or a "!" until messages setup is ready; without script, a link to the chat page. Without chat,
 //   it says it is coming.
@@ -96,7 +96,7 @@ const TABS: readonly Destination[] = [
 const HELP: Destination = { label: "Help", icon: "help", route: "/(app)/help" };
 const VISITOR_MENU: readonly Destination[] = [HELP];
 const MEMBER_MENU: readonly Destination[] = [
-  { label: "Saved", icon: "saved" },
+  { label: "Bookmarks", icon: "saved", route: "/(app)/me/bookmarks" },
   { label: "Your communities", icon: "community", route: "/(app)/communities" },
   HELP,
 ];
