@@ -1,4 +1,4 @@
-// One word per concept: the old names for Home, a member's page and the account's site must not creep back into visible copy.
+// One word per concept: the old names for the Dashboard, a member's page and the account's site must not creep back into visible copy.
 import { describe, expect, test } from "vitest";
 import { ERROR_MESSAGES } from "./errors/messages.ts";
 import { REASON_SCREENS } from "./notifications/reasons.ts";
@@ -8,7 +8,7 @@ import { shellFor, SHELL_TEXT } from "./shell/nav.ts";
 import { SETTINGS_GROUPS } from "./shell/settings.ts";
 import { shortcutGroups } from "./shell/shortcuts.ts";
 
-const OLD_WORDS = /\bDashboard\b|unset\.sh|\bprofile\b|\bPDS\b/i;
+const OLD_WORDS = /\bHome\b|unset\.sh|\bprofile\b|\bPDS\b/i;
 const SKIPPED = new Set(["brandName", "brandSuffix", "id", "href", "route", "icon", "keywords"]);
 
 function texts(value: unknown, key = ""): string[] {
