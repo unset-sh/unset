@@ -227,6 +227,13 @@ const graphLockPool = createPool({
   max: 2,
   connectTimeoutS: config.PG_CONNECT_TIMEOUT_S,
 });
+// Bookmark writes call the PDS, which may take the OAuth lock from lockPool, while holding their member lock.
+const bookmarkLockPool = createPool({
+  connection,
+  service: "bookmark-lock",
+  max: 2,
+  connectTimeoutS: config.PG_CONNECT_TIMEOUT_S,
+});
 const authDatabase = createAuthDatabase({
   connection: {
     ...connection,
@@ -1122,7 +1129,7 @@ const bookmarks = createBookmarks({
   ...(queueValkey === undefined
     ? {}
     : { pluginLimit: createNoticeLimit(queueValkey, PLUGIN_BOOKMARKS_PER_HOUR, "plugin-bookmarks") }),
-  serialize: (did, work) => withAdvisoryLock({ pool: lockPool, log }, LockNamespace.bookmarks, did, work),
+  serialize: (did, work) => withAdvisoryLock({ pool: bookmarkLockPool, log }, LockNamespace.bookmarks, did, work),
 });
 const pluginInstallations = createPluginInstallations(pool);
 const plugins =
