@@ -21,6 +21,7 @@ The operator of unset.sh decides why the personal information in this notice is 
 - **Our copy of your public records**, such as your public page, cards and follows, so we can show them quickly and list you in people search and Explore.
 - **The plugins you install and what each one stores for you.** See Plugins below.
 - **The agents you connect**, such as an AI assistant using our MCP server, and what you allowed each one to read.
+- **Whether your account is still new**: limited, lifted, or held after a report, and when the limits lift. While it is limited, we also count how many follows, friend requests and uploads you made today. See New member limits below.
 - **A new picture you upload**, for up to a day before you save it, while it waits to be added to your page.
 
 Your page, its cards, your pictures, your bookmarks and your preferences are records in your own AT Protocol account on your sign-in server, not on unset.sh. Cards you show to fewer than everyone, your bookmarks and your preferences are kept in a private space on that server, which unset.sh reads with your permission. Nobody learns that you bookmarked their page or card.
@@ -39,6 +40,10 @@ We do not store your IP address. Our sign-in and request limits count requests u
 # Text
 
 **Text safety checks.** When you save a card, on your page, in your private space or on a community page, we check its words and links on our own servers; nothing is sent to an outside service. A card that links to an address on a known child-abuse list from a child-protection organisation is not saved. If a listed term appears, or our own text classifier scores the words as likely harmful, our moderators are asked to review it; nothing is removed automatically. For text in your private space, moderators are told who wrote it and where, but not the words themselves. We keep only the review report, not a copy of your words.
+
+# New member limits
+
+A new unset.sh account is limited for its first 7 days: fewer follows, friend requests and uploads each day, no messages to people who do not follow you or are not your friends, and no new communities. The limits lift early once two of these add up: a passkey or authenticator app, a friendship with an established member, a filled-in page with no reports, or real public history elsewhere on the AT Protocol network. To check that history, we send only your account identifier (DID) to Bluesky's public AppView and read your account's age, posts and followers from its public answer. We store only the result, limited or lifted, and when the limits lift, never the reasons behind it. A report can keep the limits in place until a moderator decides.
 
 # Content from other sites
 
@@ -105,6 +110,7 @@ You can download your messages from the chat page (Download my messages). Your b
 - **Web search**: when you search the web from the search bar, your query goes from our server to the search engines our search service uses. They see our server, not your browser.
 - **Email**: sign-in codes go out through an email delivery service over SMTP (Resend today), which receives your address and the code.
 - **Picture safety**: public pictures may be sent to an outside safety service, as Pictures above says. Reports and moderation go to our own moderation service.
+- **Bluesky's public AppView** receives your account identifier while your account is new, to look up its public history, as New member limits above says.
 - **Sites whose content you load**, as Content from other sites above says.
 - The hosting provider will be named here before launch.
 
@@ -118,6 +124,8 @@ You can download your messages from the chat page (Download my messages). Your b
 | Email codes                                             | 10 minutes                                                                |
 | A new picture not yet saved                             | 1 day                                                                     |
 | Our copy of your public records                         | Until you change or delete them, or delete your unset.sh account          |
+| New member state                                        | Until you delete your unset.sh account                                    |
+| New member daily counts                                 | 2 days                                                                    |
 | Plugin data                                             | Until you remove the plugin or delete your unset.sh account               |
 | Sealed sign-in tokens                                   | Until your last session ends or you delete your account                   |
 | Notifications                                           | 30 days                                                                   |
@@ -151,3 +159,4 @@ Privacy: {{privacyContact}}. Support: {{supportContact}}. See also [our domains]
 - 2026-12-03: Added what chat stores, what it cannot read, reports from chat, and how to delete or download your messages.
 - 2026-12-10: Added cookies, IP addresses, pictures and their safety checks, content from other sites, sign-in codes by email, authenticator apps, bookmarks, plugins, agents, our copy of your public records, what account deletion also removes, and how long logs are kept. Not reviewed by a lawyer.
 - 2026-12-10: Added automatic text safety checks.
+- 2026-12-10: Added new member limits and the public history lookup that can lift them early.
