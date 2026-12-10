@@ -34,13 +34,14 @@
 
   // A page that does not say, and so has no `?/outside` action, loads nothing.
   const choice = $derived((page.data as { externalContent?: OutsideChoice }).externalContent ?? "never");
-  let clicked = $state(false);
-  const loads = $derived(outsideLoads(choice, address, clicked ? address : loadedOf(page.form)));
+  // The address Load approved here; a card reused for another item after navigation does not inherit it.
+  let approved = $state<string>();
+  const loads = $derived(outsideLoads(choice, address, approved ?? loadedOf(page.form)));
   const localPoster = $derived(poster?.startsWith("/") === true && !poster.startsWith("//") ? poster : undefined);
 
   function load(event: SubmitEvent) {
     event.preventDefault();
-    clicked = true;
+    approved = address;
   }
 </script>
 
