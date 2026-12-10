@@ -134,9 +134,10 @@ test("3. A picture added with the plain form is warned about and kept without it
 
   const src = await page.locator("main img[src^='/images/']").first().getAttribute("src");
   expect(src).not.toBeNull();
-  const kept = await page.request.get(`${WEB}${src}`);
-  expect(kept.status()).toBe(200);
-  expect(Buffer.from(await kept.body()).includes(METADATA_MARK)).toBe(false);
+  const kept = await page.goto(`${WEB}${src}`);
+  expect(kept?.status()).toBe(200);
+  const bytes = (await kept?.body()) ?? Buffer.alloc(0);
+  expect(bytes.includes(METADATA_MARK)).toBe(false);
 });
 
 async function eliPage(page: Page) {
