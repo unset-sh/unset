@@ -9,6 +9,8 @@ export const AGENT_PATHS: ReadonlyMap<string, readonly string[]> = new Map([
   ["/.well-known/oauth-authorization-server/api/auth", ["GET"]],
   ["/.well-known/oauth-protected-resource/mcp", ["GET"]],
   ["/.well-known/oauth-protected-resource", ["GET"]],
+  ["/xrpc/com.atproto.space.confirmRegistration", ["POST"]],
+  ["/xrpc/com.atproto.space.notifySpaceUpdate", ["POST"]],
 ]);
 
 /** The largest body an agent's call may carry. */
