@@ -108,6 +108,7 @@ export const ERROR_CODES = {
   "community.join_form_invalid": { status: 400, public: true },
   "community.request_gone": { status: 403, public: true },
   "community.card_invalid": { status: 400, public: true },
+  "community.picture_limit": { status: 429, public: true },
   "community.changed": { status: 409, public: true },
   "community.unreachable": { status: 503, public: true },
   // Passkeys and security keys (Settings › Security).
@@ -171,6 +172,7 @@ export const ERROR_CODES = {
   // The notification inbox.
   "notifications.forbidden": { status: 403, public: true },
   "notifications.unavailable": { status: 503, public: true },
+  "notifications.settings_conflict": { status: 409, public: true },
   // Web search (SearXNG through the API).
   "search.unavailable": { status: 503, public: true },
   "people.unavailable": { status: 503, public: true },

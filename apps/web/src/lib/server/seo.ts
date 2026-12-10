@@ -6,9 +6,9 @@ export const DEFAULT_SHARE_IMAGE_PATH = "/sharing/unset.png";
 /** Fixed public routes that actually exist. Dynamic content must supply its own authorized public records. */
 export const HOME: PublicPage = Object.freeze({
   path: "/",
-  title: "Unset — Your page, projects and links",
+  title: "unset — Your page, projects and links",
   description:
-    "Bring your introduction, projects and links together in a page built on the AT Protocol. Your corner of the internet, with Unset.",
+    "Bring your introduction, projects and links together in a page built on the AT Protocol. Your corner of the internet, with unset.",
   searchVisible: true,
 });
 export const PUBLIC_PAGES: readonly PublicPage[] = [HOME];
@@ -48,7 +48,7 @@ export function publicPageSeo(page: PublicPage, config: SearchConfig): PageSeo {
   if (!page.title.trim() || !page.description.trim()) throw new Error("SEO needs a title and description");
   const image = page.image ?? {
     path: DEFAULT_SHARE_IMAGE_PATH,
-    alt: "The Unset mark",
+    alt: "The unset mark",
     width: 1200,
     height: 630,
   };

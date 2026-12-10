@@ -25,7 +25,7 @@
   const CARD = {
     setup: {
       title: "Finish setting up",
-      text: "A few steps are left before Unset is yours. Your progress is saved.",
+      text: "A few steps are left before unset is yours. Your progress is saved.",
       action: "Finish setup",
       route: "/setup",
     },
@@ -67,7 +67,7 @@
 </script>
 
 <svelte:head>
-  <title>Home · Unset</title>
+  <title>Home · unset</title>
 </svelte:head>
 
 {#snippet reminder()}
@@ -101,7 +101,7 @@
   <div class="mx-auto flex w-full max-w-3xl flex-col gap-6">
     <div>
       <h1 class="text-2xl font-semibold tracking-tight [overflow-wrap:anywhere] md:text-3xl">Hi, {name}</h1>
-      <p class="text-muted-foreground mt-2">Your starting point on Unset.</p>
+      <p class="text-muted-foreground mt-2">Your starting point on unset.</p>
     </div>
     {@render reminder()}
     {#if form?.hidden === "starters"}
@@ -294,7 +294,7 @@
               </h1></Card.Title
             >
             <Card.Description class="truncate">
-              {data.profile?.handle === undefined ? "Your page on Unset." : `@${data.profile.handle}`}
+              {data.profile?.handle === undefined ? "Your page on unset." : `@${data.profile.handle}`}
             </Card.Description>
           {:else}
             <Card.Title><h1>Early app preview</h1></Card.Title>

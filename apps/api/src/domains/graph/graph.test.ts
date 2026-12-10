@@ -15,6 +15,7 @@ function world(chatKeeps = true) {
   const spaces = new Map<string, unknown>(); // space writer collection rkey
   const lists = new Map<string, Set<string>>(); // did type
   const told: string[] = [];
+  const pending: Did[] = [];
   const chat: string[] = [];
   const gone = new Set<string>(); // members whose grant ended
   const localMembers = new Set<Did>([A, B, C]);
@@ -93,6 +94,7 @@ function world(chatKeeps = true) {
       if (at >= 0) told.splice(at, 1);
     },
     chat: async (me, other, on) => (chat.push(`${me} ${on ? "ignores" : "unignores"} ${other}`), chatKeeps),
+    pending: async (did) => void pending.push(did),
     newKey: () => `k${key++}`,
     now: () => `2026-12-02T00:00:${String(clock++).padStart(2, "0")}Z`,
   };
@@ -108,6 +110,7 @@ function world(chatKeeps = true) {
     gone,
     localMembers,
     discoveryFailures,
+    pending,
   };
 }
 
@@ -579,6 +582,17 @@ describe("portable friendship lifecycle", () => {
     expect(await restarted.side(B, A, "friend")).toEqual({ ok: true, value: "none" });
     expect([...list(B, "sh.unset.space.friends")]).toEqual([]);
     expect([...own.keys()].some((key) => key.startsWith(`${A} sh.unset.graph.delivery `))).toBe(false);
+  });
+
+  test("a delivery left in the journal puts the member on the worker's queue, and a delivered one does not", async () => {
+    const { graph, ports, pending } = world();
+    await graph.ask(A, B, "friend");
+    await graph.answer(B, A, "friend", true);
+    expect(pending).toEqual([]);
+    ports.foreign.put = async () => ({ ok: false, failure: "pds_unreachable" });
+    ports.foreign.remove = async () => ({ ok: false, failure: "pds_unreachable" });
+    expect((await graph.end(A, B, "friend")).ok).toBe(true);
+    expect(pending).toEqual([A]);
   });
 
   test("a failed local revocation is reported and can be completed by retry", async () => {

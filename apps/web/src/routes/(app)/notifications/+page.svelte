@@ -21,6 +21,7 @@
   import * as DropdownMenu from "@unset-sh/ui/components/ui/dropdown-menu/index.js";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
   import IconButton from "#lib/components/icon-button.svelte";
+  import LoadProblem from "#lib/components/load-problem/load-problem.svelte";
   import { holdFocus } from "#lib/components/keep-focus.ts";
   import { agoText, pointsAtRequest, sourceOf, timeText } from "#lib/notifications/view.ts";
   import type { NotificationView } from "#lib/notifications/view.ts";
@@ -77,6 +78,8 @@
     return () => clearInterval(tick);
   });
 
+  const REQUESTS_PROBLEM = "Your follow and friend requests couldn't be loaded";
+
   /** The query of a link that keeps the filter (and selection mode) and adds `extra`: "f=unread&n=…". */
   const queryOf = (extra: Record<string, string>, keep = true) => {
     const kept: Record<string, string> = {
@@ -109,7 +112,7 @@
     "flex min-w-0 flex-1 items-start gap-3 rounded-md px-2 py-2.5 text-inherit no-underline hover:bg-muted aria-[current=page]:bg-muted";
 </script>
 
-<svelte:head><title>Notifications · Unset</title></svelte:head>
+<svelte:head><title>Notifications · unset</title></svelte:head>
 
 <div class="mb-4 flex items-center justify-between gap-2">
   <h1 class="text-2xl font-semibold tracking-tight">Notifications</h1>
@@ -170,24 +173,17 @@
 {/if}
 
 {#if inbox === null}
-  <Alert.Root class="mb-4">
-    <Alert.Title>Your notifications could not be loaded</Alert.Title>
-    <Alert.Description>
-      <p>Nothing was dismissed or marked read. Try again in a moment.</p>
-      <Button href={resolve(`/(app)/notifications?${queryOf({})}`)} variant="outline" size="sm" class="mt-2"
-        >Try again</Button
-      >
-    </Alert.Description>
-  </Alert.Root>
+  <LoadProblem
+    class="mb-4"
+    title={data.requests === null
+      ? "Your notifications and requests couldn't be loaded"
+      : "Your notifications couldn't be loaded"}
+  />
 {/if}
 
 {#if inbox === null && listedRequests.length === 0}
-  {#if filter === "requests" || data.requests === null}
-    <p class="text-sm text-muted-foreground">
-      {data.requests === null
-        ? "Follow and friend requests could not be loaded right now either."
-        : "No pending requests."}
-    </p>
+  {#if filter === "requests" && data.requests !== null}
+    <p class="text-sm text-muted-foreground">No pending requests.</p>
   {/if}
 {:else if shown.length === 0 && listedRequests.length === 0}
   {#if filter === "unread"}
@@ -201,7 +197,7 @@
       >
     </section>
   {:else if filter === "requests" && data.requests === null}
-    <p class="text-sm text-muted-foreground">Follow and friend requests could not be loaded right now. Try again.</p>
+    <LoadProblem title={REQUESTS_PROBLEM} />
   {:else if filter === "requests"}
     <section class="max-w-md rounded-lg border p-5">
       <h2 class="text-lg font-medium">No pending requests</h2>
@@ -237,9 +233,7 @@
     <section class={open ? "max-md:hidden" : ""} aria-labelledby="notification-list-title">
       <h2 id="notification-list-title" class="sr-only">List</h2>
       {#if data.requests === null && filter === "all"}
-        <p role="status" class="mb-2 text-sm text-muted-foreground">
-          Follow and friend requests could not be loaded right now. Try again.
-        </p>
+        <LoadProblem class="mb-2" title={REQUESTS_PROBLEM} />
       {/if}
       <form
         method="POST"

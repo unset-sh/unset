@@ -64,7 +64,7 @@ describe("client", () => {
     });
     expect(client.clientMetadata).toMatchObject({
       client_id: "https://unset.example/oauth-client-metadata.json",
-      client_name: "Unset",
+      client_name: "unset",
       client_uri: "https://unset.example",
       tos_uri: "https://unset.example/legal/terms",
       policy_uri: "https://unset.example/legal/privacy",
@@ -75,7 +75,7 @@ describe("client", () => {
       dpop_bound_access_tokens: true,
       grant_types: ["authorization_code", "refresh_token"],
     });
-    expect(metadata).toMatchObject({ client_name: "Unset", tos_uri: "https://unset.example/legal/terms" });
+    expect(metadata).toMatchObject({ client_name: "unset", tos_uri: "https://unset.example/legal/terms" });
     expect(metadata.jwks?.keys).toHaveLength(1);
     expect(metadata.jwks?.keys[0]).toMatchObject({ kid: "staging-test", kty: "EC", crv: "P-256" });
     expect(JSON.stringify(metadata)).not.toContain('"d"');

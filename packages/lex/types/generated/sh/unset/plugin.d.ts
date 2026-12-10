@@ -1,3 +1,4 @@
+export * as bookmark from './plugin/bookmark.ts';
 export * as event from './plugin/event.ts';
 export * as manifest from './plugin/manifest.ts';
 export * as notify from './plugin/notify.ts';

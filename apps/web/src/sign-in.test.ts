@@ -88,7 +88,14 @@ const state = {
   profileWriteDropped: false,
   profileReadDropped: false,
   /** What the public read (`/users/:actor/profile`) answers: a profile and its public cards, or a failure. */
-  publicPage: undefined as { displayName?: string; description?: string; documents: { text: string }[] } | undefined,
+  publicPage: undefined as
+    | {
+        displayName?: string;
+        description?: string;
+        documents: { text: string }[];
+        embeds?: { uri: string; title: string }[];
+      }
+    | undefined,
   publicPageBroken: false,
   /** The member's inbox, newest first, as `/me/notifications` lists it. */
   notifications: [] as {
@@ -155,7 +162,14 @@ function answer(method: string, path: string, token: string | undefined, body: R
     state.started.push({ handle: "", nonce: body.nonce ?? "" });
     return json(200, { url: AUTHORIZE });
   }
+  if (method === "GET" && path === "/communities") {
+    return json(200, {
+      data: [{ did: "did:plc:dddddddddddddddddddddddd", handle: "riders.c.unset.test", displayName: "Riders" }],
+    });
+  }
   if (method === "GET" && path === "/search/people") {
+    if (state.peopleAsked.at(-1)?.includes("order=joined"))
+      return json(200, { data: [{ did: "did:plc:cccccccccccccccccccccccc", handle: "cara.example.com" }] });
     const page = state.peopleAsked.at(-1)?.includes("cursor=2") ? 2 : 1;
     const person = { did: page === 1 ? OTHER : DID, handle: page === 1 ? "bea.example.com" : "alice.example.com" };
     return json(200, page === 1 ? { data: [person], cursor: "2" } : { data: [person] });
@@ -191,7 +205,12 @@ function answer(method: string, path: string, token: string | undefined, body: R
       handle: "alice.example.com",
       ...(shown.displayName ? { displayName: shown.displayName } : {}),
       ...(shown.description ? { description: shown.description } : {}),
-      cards: state.restricted ? [] : [...shown.documents.map(({ text }) => ({ kind: "text", text }))],
+      cards: state.restricted
+        ? []
+        : [
+            ...shown.documents.map(({ text }) => ({ kind: "text", text })),
+            ...(shown.embeds ?? []).map((embed) => ({ kind: "embed", surface: "outlined", ...embed })),
+          ],
       ...(state.restricted ? { restricted: true } : {}),
       ...(state.unpublished ? { unpublished: true } : {}),
       search: { indexable: false },
@@ -573,12 +592,18 @@ describe("explore", () => {
     expect(first.status).toBe(200);
     expect(first.body).toContain("@bea.example.com");
     expect(first.body).toContain("browsing as a visitor");
+    expect(first.body).toContain("New members");
+    expect(first.body).toContain("@cara.example.com");
+    expect(first.body).toContain("@riders.c.unset.test");
     expect(first.body).toMatch(/href="[^"]*explore\?page=2"[^>]*rel="next"|rel="next"[^>]*href="[^"]*explore\?page=2"/);
     const second = await browser.call("/explore?page=2");
     expect(second.status).toBe(200);
     expect(second.body).toContain("@alice.example.com");
     expect(second.body).not.toContain('rel="next"');
-    expect(state.peopleAsked).toEqual(["", "?cursor=2"]);
+    expect(second.body).not.toContain("New members");
+    expect(second.body).not.toContain("@riders.c.unset.test");
+    expect(state.calls.filter((call) => call.path === "/communities")).toHaveLength(1);
+    expect([...state.peopleAsked].sort()).toEqual(["", "?cursor=2", "?order=joined"]);
     const asked = state.calls.filter((call) => call.path === "/search/people");
     expect(asked.every((call) => call.authorization === undefined)).toBe(true);
   });
@@ -589,6 +614,7 @@ describe("explore", () => {
     expect(page.status).toBe(200);
     expect(page.body).not.toContain("browsing as a visitor");
     expect(state.peopleAsked.at(-1)).toBe("?q=bea");
+    expect(page.body).not.toContain("New members");
     expect(state.calls.findLast((call) => call.path === "/search/people")?.authorization).toMatch(/^Bearer /);
   });
 });
@@ -1126,7 +1152,7 @@ describe("the app shell", () => {
     expect(page.body).toContain("@alice.example.com");
     expect(page.body).toContain(DID);
     expect(page.body).toMatch(/<form method="POST" action="\/logout"/);
-    expect(page.body).toContain("Delete your Unset account");
+    expect(page.body).toContain("Delete your unset account");
     expect(page.body).not.toContain("everywhere");
   });
 
@@ -1324,7 +1350,7 @@ describe("the app shell", () => {
     expect(home.body).toContain("Notifications could not be loaded right now.");
     const inbox = await browser.call("/notifications");
     expect(inbox.status).toBe(200);
-    expect(inbox.body).toContain("Your notifications could not be loaded");
+    expect(inbox.body).toMatch(/Your notifications( and requests)? couldn't be loaded/);
     expect(inbox.body).toContain("Try again");
   });
 
@@ -1347,7 +1373,7 @@ describe("signing out", () => {
     expect(here.jar.has("__Host-sid")).toBe(false);
     expect((await here.call("/settings/profile")).headers.location).toBe("/login");
     expect((await there.call("/settings/profile")).status).toBe(200);
-    expect((await here.call("/signed-out")).body).toContain("You are signed out of Unset");
+    expect((await here.call("/signed-out")).body).toContain("You are signed out of unset");
   });
 
   test("a_failed_sign_out_is_a_retryable_503_and_keeps_the_cookie", async () => {
@@ -1920,8 +1946,8 @@ describe("chat", () => {
     expect(page.status).toBe(200);
     expect(page.body).toContain("Confirm it's you");
     // Docked, the shell's box closes it; in a tab of its own the page needs a way out.
-    expect(page.body).not.toContain("Back to Unset");
-    expect((await browser.call(confirm("security.passkey_required"))).body).toContain("Back to Unset");
+    expect(page.body).not.toContain("Back to unset");
+    expect((await browser.call(confirm("security.passkey_required"))).body).toContain("Back to unset");
     expect(String(page.headers["content-security-policy"])).toContain("frame-ancestors 'self'");
     expect(page.headers["x-frame-options"]).toBe("SAMEORIGIN");
     // Every other page still refuses any frame.
@@ -1929,8 +1955,8 @@ describe("chat", () => {
       "frame-ancestors 'none'",
     );
     for (const code of ["security.passkey_missing", "chat.closed", "chat.unavailable"]) {
-      expect((await browser.call(confirm(code))).body, code).toContain("Back to Unset");
-      expect((await browser.call(confirm(code, true))).body, code).not.toContain("Back to Unset");
+      expect((await browser.call(confirm(code))).body, code).toContain("Back to unset");
+      expect((await browser.call(confirm(code, true))).body, code).not.toContain("Back to unset");
     }
     expect((await browser.call(confirm("security.passkey_missing"))).body).toContain("Add a passkey");
     expect((await browser.call(confirm("chat.unavailable"))).body).toContain("Try again");
@@ -2051,6 +2077,28 @@ describe("chat", () => {
     expect(own).toMatch(/href="[^"]*settings\/privacy">Choose who sees your page</);
   });
 
+  test("an_embed_card_loads_its_player_only_after_the_load_form_posts_with_no_script", async () => {
+    const song = "https://youtu.be/dQw4w9WgXcQ";
+    const player = "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ";
+    state.publicPage = { documents: [], embeds: [{ uri: song, title: "A song" }] };
+    const visitor = new Browser();
+    const cover = (await visitor.call(`/@alice.example.com`)).body;
+    expect(cover).not.toContain(player);
+    expect(cover).toContain('action="?/outside"');
+    expect(cover).toContain("Loading this lets YouTube see that you viewed it.");
+    const crafted = await visitor.call(`/@alice.example.com?/outside&address=${encodeURIComponent(song)}`);
+    expect(crafted.body).not.toContain(player);
+    const loaded = await visitor.call(`/@alice.example.com?/outside`, { form: { address: song } });
+    expect(loaded.status).toBe(200);
+    expect(loaded.body).toContain(`src="${player}"`);
+    const member = await signedIn();
+    state.preferences = { ...state.preferences, externalContent: "never" };
+    const never = await member.call(`/@alice.example.com?/outside`, { form: { address: song } });
+    expect(never.body).not.toContain(player);
+    expect(never.body).not.toContain('action="?/outside"');
+    expect(never.body).toContain("Content from other sites is off");
+  });
+
   test("the_safety_menu_mutes_blocks_and_reports_with_no_script", async () => {
     const browser = await signedIn();
     const menu = (await browser.call(`/@${OTHER}`)).body;
@@ -2137,9 +2185,9 @@ describe("chat", () => {
 
   test("an_official_account_carries_the_badge_and_no_one_else_does", async () => {
     const browser = await signedIn();
-    expect((await browser.call(`/@${OTHER}`)).body).toContain("Official Unset account");
+    expect((await browser.call(`/@${OTHER}`)).body).toContain("Official unset account");
     state.publicPage = { documents: [] };
-    expect((await browser.call(`/@${DID}`)).body).not.toContain("Official Unset account");
+    expect((await browser.call(`/@${DID}`)).body).not.toContain("Official unset account");
   });
 
   test("no_ticket_reaches_a_log_line", () => {

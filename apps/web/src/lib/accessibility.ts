@@ -2,7 +2,7 @@
 // a dot-separated list of these words, and reach the page as the html element's data-access, which brand's recipes
 // read (packages/brand/src/recipes.css). Anything else in the cookie is no choice.
 export const TEXT_SIZES = [
-  { value: "default", label: "Default", hint: "The size Unset is designed at" },
+  { value: "default", label: "Default", hint: "The size unset is designed at" },
   { value: "text-large", label: "Large", hint: "Text and spacing one eighth bigger" },
   { value: "text-larger", label: "Larger", hint: "Text and spacing one quarter bigger" },
 ] as const;

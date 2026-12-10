@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { defineConfig } from "@playwright/test";
 
-// The chat browser test runs against deploy/environments/chatbrowser (its up.sh), never a dev server. The browser maps
+// Both suites run against deploy/environments/chatbrowser (its up.sh), never a dev server. The browser maps
 // both sites and the PDS names to the edge's one port and trusts the edge's certificate (from the local CA) by its key,
 // nothing else: Chromium matches the pin against the chain the server sends, which is the edge's certificate alone.
 // Without the stack's certificate (a checkout that never ran up.sh, or a tool reading this file) there is no pin, and
@@ -22,7 +22,6 @@ export default defineConfig({
   workers: 1,
   timeout: 120_000,
   expect: { timeout: 30_000 },
-  outputDir: "../../.agents/artifacts/private-chat/browser/results",
   use: {
     browserName: "chromium",
     screenshot: "only-on-failure",
@@ -39,4 +38,17 @@ export default defineConfig({
       ],
     },
   },
+  projects: [
+    {
+      name: "chat",
+      testIgnore: "no-js/**",
+      outputDir: "../../.agents/artifacts/private-chat/browser/results",
+    },
+    {
+      name: "no-js",
+      testDir: "e2e/no-js",
+      outputDir: "../../.agents/artifacts/no-js/results",
+      use: { javaScriptEnabled: false },
+    },
+  ],
 });

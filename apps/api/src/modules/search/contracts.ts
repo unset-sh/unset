@@ -121,13 +121,17 @@ export const MAX_PEOPLE = 24;
 /** The deepest page of people one may ask for. */
 export const MAX_PEOPLE_PAGE = 50;
 
+/** How people are listed after handle prefixes: by their latest profile edit, or by when their profile was made. */
+export type PeopleOrder = "updated" | "joined";
+
 /**
- * Members with an unset profile (domains/profile/people.ts) whose handle, name or description holds `words`, or the latest
- * profile edits when it is null, leaving out the DIDs in `excluded`: page `page` of MAX_PEOPLE, and whether another
+ * Members with an unset profile (domains/profile/people.ts) whose handle, name or description holds `words`, or every
+ * one when it is null, in `order`, leaving out the DIDs in `excluded`: page `page` of MAX_PEOPLE, and whether another
  * follows. Throws when the index cannot answer.
  */
 export type PeopleSearchPort = (
   words: string | null,
   excluded: readonly string[],
   page: number,
+  order: PeopleOrder,
 ) => Promise<{ readonly people: readonly Person[]; readonly more: boolean }>;

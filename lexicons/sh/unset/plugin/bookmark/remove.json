@@ -1,0 +1,24 @@
+{
+  "lexicon": 1,
+  "id": "sh.unset.plugin.bookmark.remove",
+  "description": "A Core operation for plugins: remove one of the member's bookmarks that this plugin saved. Any other key answers not found.",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": ["key"],
+          "properties": {
+            "key": {
+              "type": "string",
+              "maxLength": 32,
+              "description": "The bookmark's record key, as add or list gave it."
+            }
+          }
+        }
+      }
+    }
+  }
+}

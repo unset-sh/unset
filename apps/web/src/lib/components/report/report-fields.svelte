@@ -1,6 +1,6 @@
 <!--
   What a report asks: the reason, as native radios so it posts with no script, and the reporter's words. The
-  child-safety line points to Cybertip.ca as well, since a report to Unset's moderators is not a report to police.
+  child-safety line points to Cybertip.ca as well, since a report to unset's moderators is not a report to police.
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";

@@ -2,7 +2,8 @@
   Change the member's avatar: Choose picture opens a dialog with a round live preview, moved by dragging or the arrow
   keys and zoomed by a slider. Save cuts the square in the browser (crop.ts cropFile), sends it as a picture draft
   (POST /me/images) and sets it as the avatar (POST /me/avatar); the old avatar stays until a save succeeds. Needs script.
-  Given `picture` (a library image's URL), it opens the editor on that picture instead of a file.
+  Given `picture` (a library image's URL), it opens the editor on that picture instead of a file. Given `community` (its
+  handle and name), it changes that community's avatar (POST /communities/<handle>/avatar) instead of the member's.
 -->
 <script lang="ts">
   import { tick } from "svelte";
@@ -16,8 +17,18 @@
   import { PICTURE_TYPES, uploadPicture } from "#lib/image-library/upload.ts";
   import { isErrorCode, messageOf } from "#lib/errors/index.ts";
 
-  /** `chosen`: whether the member has a picture of their own now, so going back is offered. */
-  let { chosen, picture }: { chosen: boolean; picture?: string } = $props();
+  /** `chosen`: whether a picture of its own is the avatar now, so going back is offered. */
+  let {
+    chosen,
+    picture,
+    community,
+  }: { chosen: boolean; picture?: string; community?: { readonly handle: string; readonly name: string } } = $props();
+  const endpoint = $derived(
+    community === undefined
+      ? resolve("/(app)/me/avatar")
+      : resolve("/(app)/communities/[actor=actor]/avatar", { actor: community.handle }),
+  );
+  const whose = $derived(community === undefined ? "your" : `${community.name}'s`);
 
   /** The preview's side in CSS pixels; the canvas holds twice that for sharp screens. */
   const SIDE = 192;
@@ -42,11 +53,16 @@
   async function choose(draft: string | null): Promise<boolean> {
     const body = new FormData();
     if (draft !== null) body.append("draft", draft);
-    const response = await fetch(resolve("/(app)/me/avatar"), { method: "POST", body, redirect: "manual" }).catch(
-      () => null,
-    );
+    const response = await fetch(endpoint, { method: "POST", body, redirect: "manual" }).catch(() => null);
     if (response?.status === 204) {
-      status = draft === null ? "Your generated avatar is back." : "Your new picture is your avatar.";
+      status =
+        community === undefined
+          ? draft === null
+            ? "Your generated avatar is back."
+            : "Your new picture is your avatar."
+          : draft === null
+            ? `${community.name}'s generated avatar is back.`
+            : `The new picture is ${community.name}'s avatar.`;
       await invalidateAll();
       return true;
     }
@@ -71,7 +87,7 @@
   /** Opens the editor on the library picture `picture` names, fetched as the WebP file it is. */
   async function fetched() {
     if (picture === undefined) return;
-    status = "Opening your picture…";
+    status = "Opening the picture…";
     const response = await fetch(picture).catch(() => null);
     const blob = response?.ok === true ? await response.blob().catch(() => null) : null;
     if (blob === null) {
@@ -86,7 +102,7 @@
       status = messageOf("picture.unsupported");
       return;
     }
-    status = "Opening your picture…";
+    status = "Opening the picture…";
     const opened = await open(file).catch(() => null);
     if (opened === null) {
       status = messageOf("picture.unreadable");
@@ -207,14 +223,14 @@
   async function save() {
     if (editing === null || crop === undefined || busy) return;
     busy = true;
-    status = "Preparing your picture…";
+    status = "Preparing the picture…";
     const square = await cropFile(editing.file, crop, AVATAR_SIDE).catch(() => null);
     if (square === null) {
       status = messageOf("picture.unreadable");
       busy = false;
       return;
     }
-    status = "Saving your avatar…";
+    status = `Saving ${whose} avatar…`;
     const uploaded = await uploadPicture(square, resolve("/(app)/me/images"));
     if (!uploaded.ok) status = uploaded.message;
     else if (await choose(uploaded.draft)) {
@@ -259,7 +275,7 @@
   {/if}
   {#if editing === null}<p class="text-muted-foreground w-full text-sm" role="status">{status}</p>{/if}
   <noscript
-    ><p class="text-muted-foreground w-full text-sm">Changing your avatar needs JavaScript turned on.</p></noscript
+    ><p class="text-muted-foreground w-full text-sm">Changing {whose} avatar needs JavaScript turned on.</p></noscript
   >
 </div>
 
@@ -276,14 +292,14 @@
     }}
   >
     <Dialog.Header>
-      <Dialog.Title>Your avatar</Dialog.Title>
+      <Dialog.Title>{community === undefined ? "Your avatar" : `${community.name}'s avatar`}</Dialog.Title>
       <Dialog.Description>Drag the picture or use the arrow keys to place it, and zoom to fit.</Dialog.Description>
     </Dialog.Header>
     <div class="grid justify-items-center gap-3">
       <button
         bind:this={preview}
         type="button"
-        aria-label="Your new avatar. Drag or use the arrow keys to move the picture; + and − zoom."
+        aria-label="The new avatar. Drag or use the arrow keys to move the picture; + and − zoom."
         class="focus-visible:ring-ring block cursor-move touch-none rounded-full outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
         onkeydown={key}
         onpointerdown={down}

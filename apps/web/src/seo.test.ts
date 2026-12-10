@@ -211,7 +211,7 @@ describe.each(["off", "on"] as const)("search listing %s", (listing) => {
     const titles = [...html.matchAll(/<title>([^<]*)<\/title>/g)];
     expect(titles).toHaveLength(1);
     const title = titles[0]?.[1];
-    expect(title).toBe("Unset — Your page, projects and links");
+    expect(title).toBe("unset — Your page, projects and links");
     const description = meta(html, "description");
     expect(description).toContain("AT Protocol");
     const canonical = tags(html, "link").filter((tag) => tag.rel === "canonical");

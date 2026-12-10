@@ -9,6 +9,7 @@
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
   import * as NativeRadioGroup from "@unset-sh/ui/components/native-radio-group/index.js";
   import { focus } from "#lib/components/keep-focus.ts";
+  import LoadProblem from "#lib/components/load-problem/load-problem.svelte";
   import { THEMES } from "#lib/theme.ts";
   import { ACCENTS, DEFAULT_STYLE, TYPOGRAPHY } from "#lib/page-style/choices.ts";
   import type { PageProps } from "./$types";
@@ -24,7 +25,7 @@
   <Card.Header>
     <Card.Title><h2 id="appearance-title">Colour theme</h2></Card.Title>
     <Card.Description
-      >Choose a theme, or let Unset follow your device. This preference is saved in this browser.</Card.Description
+      >Choose a theme, or let unset follow your device. This preference is saved in this browser.</Card.Description
     >
   </Card.Header>
   <Card.Content>
@@ -132,9 +133,7 @@
     <Card.Footer><Button type="submit" form="look-form">Save your page's look</Button></Card.Footer>
   {:else}
     <Card.Content>
-      <Alert.Root variant="destructive"
-        ><Alert.Description>{form?.styleError ?? data.styleError}</Alert.Description></Alert.Root
-      >
+      <LoadProblem title="Your page's look couldn't be loaded" />
     </Card.Content>
   {/if}
 </Card.Root>

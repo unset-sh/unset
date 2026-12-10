@@ -49,6 +49,8 @@ web and API, follow both guides and verify the generated contract and its consum
   `packages/ui/components.json`. Brand is to be reworked around the official shadcn-svelte workflow; update component
   sources, provenance and checks together as that migration reaches web. The existing copy pipeline is
   current implementation context, not a permanent block on the selected workflow.
+- A load that failed never draws as empty: its loader returns `null`, not `[]`, and the page shows
+  `lib/components/load-problem/load-problem.svelte` (what couldn't load, nothing was changed, Try again).
 - Styles, colours, fonts, icons and the default sharing card come from `@unset-sh/brand`. Preserve the checked
   `/sharing/unset.png` copy. Avoid token forks, runtime asset CDNs and another behaviour library.
 
@@ -81,8 +83,9 @@ bun run start  # Bun runs server.ts over the adapter-node build
 - `server.ts` uses adapter-node under Bun; its name is not reason to replace it.
 - Gate tests need the build. Valkey tests need their disposable service and fail rather than skip without it.
   Isolate fixtures, mocks and time-dependent behaviour; test effects rather than implementation.
-- `bun run e2e` (Playwright, `e2e/`) runs the chat browser test against `deploy/environments/chatbrowser` after its
-  `up.sh`; CI does not run it. Adding another Playwright suite needs Alex's approval.
+- `bun run e2e` (Playwright, `e2e/`) runs two projects against `deploy/environments/chatbrowser` after its `up.sh`:
+  `chat`, the chat browser test, and `no-js` (`e2e/no-js/`), sign-in, pictures and the safety menu with JavaScript off (`--project` picks
+  one). CI does not run them. Adding another Playwright suite needs Alex's approval.
 - Build from the root with `docker build -f apps/web/Dockerfile .` when needed. Verify configuration, health,
   forwarded-header handling and graceful shutdown changes; update human running guides.
 

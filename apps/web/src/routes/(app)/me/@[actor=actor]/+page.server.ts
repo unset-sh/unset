@@ -1,16 +1,18 @@
 // GET and POST /me/@<actor>: the signed-in member's page, and its save action (docs/site/profile-editor.md). A failed
 // save or an ended session stays on the page with the words unsaved. `?view=public` previews the public read.
-import { error, fail, redirect } from "@sveltejs/kit";
-import { ERROR_CODES, messageOf } from "#lib/errors/index.ts";
-import { layoutField } from "#lib/card-board/layout.ts";
-import type { DocumentSave } from "#lib/server/accounts/index.ts";
+import { error, redirect } from "@sveltejs/kit";
 import { services } from "#lib/server/compose.ts";
 import { profileName, profilePath } from "#lib/profile/path.ts";
 import type { Actions, PageServerLoad } from "./$types";
 import { ownsPage } from "./actor.ts";
-import { MAX_SAVE_BYTES } from "#lib/page-editor/limits.ts";
-import { draftsOfForm, opOf } from "#lib/page-editor/save-form.ts";
+import { savePage, type SaveCodes } from "#lib/server/page-save.ts";
 import { memberOf } from "#lib/server/route.ts";
+
+const PROFILE_CODES: SaveCodes = {
+  invalid: "profile.invalid",
+  signInAgain: "profile.sign_in_again",
+  unreachable: "profile.pds_unavailable",
+};
 
 /** Who the owner can preview their page as, in the switch's order. */
 const PREVIEW_AUDIENCES = ["public", "followers", "friends", "chosen", "me"] as const;
@@ -34,12 +36,11 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
       name: "",
       cards: [],
       publicCards: [],
-      asPublic: false,
+      asPublic,
       previewAs: null,
       restricted: false,
       pageLevel: "public" as const,
       style,
-      error: messageOf(read.code),
     };
   if (!ownsPage(actor, read.profile)) error(404, "http.not_found");
   // The address names the handle when it has one; the session's DID is what ownsPage checked it against.
@@ -66,7 +67,6 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
         restricted: false,
         pageLevel,
         style,
-        error: messageOf(shown.code),
       };
     }
     return {
@@ -79,70 +79,26 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
       restricted: shown.restricted === true,
       pageLevel,
       style: shown.style,
-      error: null,
     };
   }
   return {
     profile: read.profile,
     name: profileName(read.profile),
-    cards: own.ok ? own.cards : [],
+    cards: own.ok ? own.cards : null,
     publicCards: [],
     asPublic: false,
     previewAs: null,
     restricted: false,
     pageLevel,
     style,
-    error: own.ok ? null : messageOf(own.code),
   };
 };
 
 export const actions = {
   save: async ({ request, locals }) => {
     const member = memberOf(locals);
-    const documents = draftsOfForm(await request.formData());
-    if (documents === null) return fail(400, { error: messageOf("profile.invalid"), save: null });
-    // The body as the editor would send these entries, line ends already turned to `\n`.
-    const body = new URLSearchParams();
-    for (const document of documents) {
-      body.append("op", opOf(document));
-      body.append("rkey", document.rkey);
-      body.append("cid", document.cid);
-      body.append("text", "text" in document ? document.text : "");
-      body.append("layout", "layout" in document && document.layout !== undefined ? layoutField(document.layout) : "");
-      body.append("surface", "surface" in document && document.surface !== undefined ? document.surface : "");
-      body.append("content", "content" in document ? JSON.stringify(document.content) : "");
-    }
-    if (new TextEncoder().encode(body.toString()).length > MAX_SAVE_BYTES) {
-      return fail(413, { error: messageOf("http.payload_too_large"), save: null });
-    }
-    const saved = await services().accounts.saveDocuments(member.token, documents, locals.deadline);
-    if (!saved.ok) {
-      // A sign-in that ended, or one from before pictures could be added, stops the whole save: nothing was written,
-      // and the page says to sign in again.
-      const stopped = saved.sessionEnded
-        ? "session_ended"
-        : saved.code === "profile.sign_in_again"
-          ? "scope_missing"
-          : undefined;
-      const save: DocumentSave | null =
-        stopped === undefined
-          ? null
-          : {
-              saved: [],
-              deleted: [],
-              conflicts: [],
-              refused: [],
-              unsaved: documents.map((document, index) => ({ rkey: document.rkey, index })),
-              stopped,
-            };
-      return fail(saved.sessionEnded ? 401 : ERROR_CODES[saved.code].status, {
-        error: messageOf(saved.code),
-        save,
-      });
-    }
-    return {
-      error: saved.save.stopped === "pds_unreachable" ? messageOf("profile.pds_unavailable") : null,
-      save: saved.save,
-    };
+    return savePage(request, PROFILE_CODES, (documents) =>
+      services().accounts.saveDocuments(member.token, documents, locals.deadline),
+    );
   },
 } satisfies Actions;

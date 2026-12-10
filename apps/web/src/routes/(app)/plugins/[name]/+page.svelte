@@ -6,6 +6,7 @@
   import { applyAction, deserialize } from "$app/forms";
   import { resolve } from "$app/paths";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
+  import LoadProblem from "#lib/components/load-problem/load-problem.svelte";
   import PluginSettingsForm from "#lib/components/plugins/plugin-settings-form.svelte";
   import type { PageProps } from "./$types";
 
@@ -38,7 +39,7 @@
 </script>
 
 <svelte:window onmessage={onMessage} />
-<svelte:head><title>{data.title} · Unset</title></svelte:head>
+<svelte:head><title>{data.title} · unset</title></svelte:head>
 
 <section class="flex w-full flex-col gap-3" aria-labelledby="plugin-title">
   <div class="flex items-baseline justify-between gap-2">
@@ -59,7 +60,9 @@
       </Alert.Description>
     </Alert.Root>
   {/if}
-  {#if data.settings.length > 0}
+  {#if data.settings === null}
+    <LoadProblem title="This plugin's options couldn't be loaded" />
+  {:else if data.settings.length > 0}
     <PluginSettingsForm
       title={data.title}
       settings={data.settings}
@@ -67,8 +70,6 @@
       saved={form !== null && "settingsSaved" in form}
       error={(form !== null && "settingsError" in form ? form.settingsError : null) ?? null}
     />
-  {:else if data.settingsError !== null}
-    <p class="text-muted-foreground text-sm">{data.settingsError}</p>
   {/if}
   <iframe
     bind:this={frame}

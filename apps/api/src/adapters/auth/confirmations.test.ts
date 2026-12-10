@@ -274,7 +274,7 @@ describe("changing methods", () => {
 
 test("the app's label is the member's handle, never the placeholder address", () => {
   const uri = "otpauth://totp/Unset:abc%40did.invalid?secret=X&issuer=Unset";
-  expect(labelled(uri, "alice.example.com")).toBe("otpauth://totp/Unset:alice.example.com?secret=X&issuer=Unset");
+  expect(labelled(uri, "alice.example.com")).toBe("otpauth://totp/unset:alice.example.com?secret=X&issuer=Unset");
 });
 
 describe("an action only a passkey may confirm (passkeyOnly)", () => {

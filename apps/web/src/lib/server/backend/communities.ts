@@ -3,7 +3,7 @@ import { AppError, type ErrorCode } from "../../errors/index.ts";
 import type { Accounts } from "../accounts/index.ts";
 import { documentBody } from "./cards.ts";
 import type { Api, BackendClient } from "./client.ts";
-import { call, type CodesOf, mapped } from "./responses.ts";
+import { call, codeOf, type CodesOf, mapped } from "./responses.ts";
 
 const COMMUNITY = {
   no_session: "login.session_ended",
@@ -31,6 +31,12 @@ const READ = {
   communities_unavailable: "http.not_found",
 } as const satisfies Record<CodesOf<Api["communities"][":actor"]["get"]>, ErrorCode>;
 
+const LISTED = {
+  invalid_request: "community.unreachable",
+  failed: "community.unreachable",
+  host_unreachable: "community.unreachable",
+} as const satisfies Record<Exclude<CodesOf<Api["communities"]["get"]>, "communities_unavailable">, ErrorCode>;
+
 const PUBLIC_TAB = {
   not_found: "http.not_found",
   invalid_request: "http.not_found",
@@ -53,7 +59,8 @@ const TAB_EDIT = {
   communities_unavailable: "community.unreachable",
 } as const satisfies Record<
   | CodesOf<Api["communities"][":actor"]["tabs"][":tab"]["documents"]["get"]>
-  | CodesOf<Api["communities"][":actor"]["tabs"][":tab"]["documents"]["patch"]>,
+  | CodesOf<Api["communities"][":actor"]["tabs"][":tab"]["documents"]["patch"]>
+  | CodesOf<Api["communities"][":actor"]["tabs"][":tab"]["pictures"]["get"]>,
   ErrorCode
 >;
 
@@ -95,6 +102,16 @@ const SETTINGS = {
   invalid_request: "community.unreachable",
 } as const satisfies Record<CodesOf<Api["communities"][":actor"]["patch"]>, ErrorCode>;
 
+const AVATAR = {
+  ...SETTINGS,
+  image_draft_missing: "picture.unavailable",
+  drafts_unavailable: "picture.unavailable",
+  image_limit: "community.picture_limit",
+} as const satisfies Record<
+  CodesOf<Api["communities"][":actor"]["avatar"]["put"]> | CodesOf<Api["communities"][":actor"]["avatar"]["delete"]>,
+  ErrorCode
+>;
+
 const JOIN_FORM_EDIT = {
   ...TAB_EDIT,
   forbidden: "community.settings_forbidden",
@@ -105,10 +122,12 @@ type CommunityPort = Pick<
   Accounts,
   | "foundCommunity"
   | "setCommunityJoinPolicy"
+  | "setCommunityAvatar"
   | "communityJoinForm"
   | "saveCommunityJoinForm"
   | "askToJoinCommunity"
   | "community"
+  | "listedCommunities"
   | "myCommunities"
   | "communityStanding"
   | "leaveCommunity"
@@ -117,6 +136,7 @@ type CommunityPort = Pick<
   | "communityMembers"
   | "communityTab"
   | "communityTabCards"
+  | "communityTabPictures"
   | "saveCommunityTab"
 >;
 
@@ -129,6 +149,15 @@ export function createCommunities(client: BackendClient): CommunityPort {
         if (result.error) return mapped(result.error, READ);
         return { ok: true, community: result.data };
       }),
+    listedCommunities: (deadline) =>
+      call(async () => {
+        const result = await api.communities.get({ fetch: { signal: deadline } });
+        if (result.error) {
+          if (codeOf(result.error) === "communities_unavailable") return { ok: true, communities: [] };
+          return mapped(result.error, LISTED);
+        }
+        return { ok: true, communities: result.data.data };
+      }),
     foundCommunity: (token, community, deadline) =>
       call(async () => {
         const result = await api.communities.post(community, as(token, deadline));
@@ -139,6 +168,16 @@ export function createCommunities(client: BackendClient): CommunityPort {
       call(async () => {
         const result = await api.communities({ actor }).patch({ joinPolicy }, as(token, deadline));
         if (result.error) return mapped(result.error, SETTINGS);
+        return { ok: true };
+      }),
+    setCommunityAvatar: (token, actor, draft, deadline) =>
+      call(async () => {
+        const avatar = api.communities({ actor }).avatar;
+        const result =
+          draft === null
+            ? await avatar.delete(undefined, as(token, deadline))
+            : await avatar.put({ draft }, as(token, deadline));
+        if (result.error) return mapped(result.error, AVATAR);
         return { ok: true };
       }),
     communityJoinForm: (actor, deadline) =>
@@ -211,6 +250,12 @@ export function createCommunities(client: BackendClient): CommunityPort {
         if (!cards.every((card) => isOwnedKind(card.kind) && card.rkey !== "" && card.cid !== ""))
           throw new AppError("service.unavailable");
         return { ok: true, cards };
+      }),
+    communityTabPictures: (token, actor, tab, deadline) =>
+      call(async () => {
+        const result = await api.communities({ actor }).tabs({ tab }).pictures.get(as(token, deadline));
+        if (result.error) return mapped(result.error, TAB_EDIT);
+        return { ok: true, did: result.data.did, pictures: result.data.data };
       }),
     saveCommunityTab: (token, actor, tab, documents, deadline) =>
       call(async () => {

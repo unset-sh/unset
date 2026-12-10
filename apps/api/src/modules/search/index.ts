@@ -181,8 +181,9 @@ export function searchRoutes({
         detail: {
           summary: "Find people on Unset",
           description:
-            "Up to 24 members whose handle, display name or description holds `q`, handle prefixes first; without `q`, the " +
-            "latest profile edits. Every active member with an unset profile, whatever their page's audience: only " +
+            "Up to 24 members whose handle, display name or description holds `q`, handle prefixes first; without `q`, " +
+            "everyone. Then by `order`: `updated` (the default), the latest profile edits; `joined`, the newest profiles by " +
+            "the `createdAt` they record, a future or malformed one last. Every active member with an unset profile, whatever their page's audience: only " +
             "the public name, description and avatar are shown. Drawn from the AppView's index of public records, " +
             "so a profile not indexed yet is missing. `avatar` is the chosen picture's CID. Public: a signed-out " +
             "visitor may browse it. For a signed-in caller, people they blocked or muted are left out. `cursor` " +
@@ -202,7 +203,7 @@ export function searchRoutes({
         }
         const page = Number(query.cursor ?? "1");
         if (page > MAX_PEOPLE_PAGE) return { data: [] };
-        const found = await searchPeople(query.q ?? null, excluded, page).catch(() => null);
+        const found = await searchPeople(query.q ?? null, excluded, page, query.order ?? "updated").catch(() => null);
         if (found === null) return status(503, problem(503, "search_unavailable"));
         const next = found.more && page < MAX_PEOPLE_PAGE ? { cursor: String(page + 1) } : {};
         return { data: found.people.map((person) => ({ ...person })), ...next };

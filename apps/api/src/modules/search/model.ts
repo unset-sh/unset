@@ -88,6 +88,7 @@ export const SearchRefused = {
 export const PeopleQuery = t.Object({
   q: t.Optional(t.String({ minLength: 1, maxLength: MAX_QUERY })),
   cursor: t.Optional(t.String({ pattern: "^[1-9][0-9]?$" })),
+  order: t.Optional(t.Union([t.Literal("updated"), t.Literal("joined")])),
 });
 
 export const PersonResult = closed({

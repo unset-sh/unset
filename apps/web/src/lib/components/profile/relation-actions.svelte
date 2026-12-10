@@ -66,53 +66,56 @@
     />
   {/if}
 </form>
-<form method="POST" action="?/friend" use:enhance={sending("friend", friendDone)} class="contents">
-  <input type="hidden" name="did" value={did} />
-  {#if friend === "none"}
-    <input type="hidden" name="ask" value="1" />
-    <IconButton
-      type="submit"
-      icon="tabler:users-plus"
-      label="Add {name} as a friend"
-      variant="ghost"
-      aria-busy={busy === "friend"}
-    />
-  {:else if friend === "pending"}
-    <IconButton
-      type="submit"
-      icon="tabler:clock"
-      label="Friend request sent. Cancel it"
-      variant="ghost"
-      aria-busy={busy === "friend"}
-    />
-  {/if}
-</form>
-{#if friend === "accepted"}
-  <!-- A button in a GET form, so it asks the same question with no script as the link to ?confirm=unfriend does. -->
-  <form method="GET" action={page.url.pathname} class="contents">
-    {#each [...page.url.searchParams].filter(([key]) => key !== "confirm") as [key, value], at (at)}
-      <input type="hidden" name={key} {value} />
-    {/each}
-    <input type="hidden" name="confirm" value="unfriend" />
-    <IconButton
-      type="submit"
-      icon="tabler:users-check"
-      label="Friends with {name}. End the friendship"
-      variant="secondary"
-      onclick={(event: MouseEvent) => {
-        event.preventDefault();
-        ending?.openFrom(event.currentTarget as HTMLElement);
-      }}
-    />
+<!-- One box for the friendship, so ending it leaves focus on the Add friend button that takes its place. -->
+<div class="contents">
+  <form method="POST" action="?/friend" use:enhance={sending("friend", friendDone)} class="contents">
+    <input type="hidden" name="did" value={did} />
+    {#if friend === "none"}
+      <input type="hidden" name="ask" value="1" />
+      <IconButton
+        type="submit"
+        icon="tabler:users-plus"
+        label="Add {name} as a friend"
+        variant="ghost"
+        aria-busy={busy === "friend"}
+      />
+    {:else if friend === "pending"}
+      <IconButton
+        type="submit"
+        icon="tabler:clock"
+        label="Friend request sent. Cancel it"
+        variant="ghost"
+        aria-busy={busy === "friend"}
+      />
+    {/if}
   </form>
-  <ConfirmAction
-    bind:this={ending}
-    key="unfriend"
-    action="?/friend"
-    title="End your friendship with {name}?"
-    description="You stop seeing what each of you shares with friends. Following stays as it is. They get a notification, and either of you can ask again later."
-    confirmLabel="End friendship"
-  >
-    {#snippet fields()}<input type="hidden" name="did" value={did} />{/snippet}
-  </ConfirmAction>
-{/if}
+  {#if friend === "accepted"}
+    <!-- A button in a GET form, so it asks the same question with no script as the link to ?confirm=unfriend does. -->
+    <form method="GET" action={page.url.pathname} class="contents">
+      {#each [...page.url.searchParams].filter(([key]) => key !== "confirm") as [key, value], at (at)}
+        <input type="hidden" name={key} {value} />
+      {/each}
+      <input type="hidden" name="confirm" value="unfriend" />
+      <IconButton
+        type="submit"
+        icon="tabler:users-check"
+        label="Friends with {name}. End the friendship"
+        variant="secondary"
+        onclick={(event: MouseEvent) => {
+          event.preventDefault();
+          ending?.openFrom(event.currentTarget as HTMLElement);
+        }}
+      />
+    </form>
+    <ConfirmAction
+      bind:this={ending}
+      key="unfriend"
+      action="?/friend"
+      title="End your friendship with {name}?"
+      description="You stop seeing what each of you shares with friends. Following stays as it is. They get a notification, and either of you can ask again later."
+      confirmLabel="End friendship"
+    >
+      {#snippet fields()}<input type="hidden" name="did" value={did} />{/snippet}
+    </ConfirmAction>
+  {/if}
+</div>

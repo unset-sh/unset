@@ -9,7 +9,7 @@
 </script>
 
 <svelte:head>
-  <title>Continue signing in · Unset</title>
+  <title>Continue signing in · unset</title>
   <meta http-equiv="refresh" content={`0;url=${data.target}`} />
 </svelte:head>
 

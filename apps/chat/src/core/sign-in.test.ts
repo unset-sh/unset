@@ -30,7 +30,7 @@ test("renewal comes a minute before the token ends, never below zero", () => {
   expect(renewDelayMs(10_000, 0)).toBe(0);
 });
 
-test("Back to Unset only for /setup with one return path on unset.sh", () => {
+test("Back to unset only for /setup with one return path on unset.sh", () => {
   const web = "https://unset.sh";
   const at = (pathname: string, search: string) => setupReturn({ pathname, search }, web);
   expect(at("/setup", "?return=%2Fhome%3Fstep%3D2")).toBe("https://unset.sh/home?step=2");

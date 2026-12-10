@@ -134,3 +134,7 @@ describe("a card the text checks refuse", () => {
     expect(reason).not.toMatch(/abuse|list|address|report/i);
   });
 });
+
+test("a community's picture limit is said as such", () => {
+  expect(reasonOf("image_limit", false)).toContain("as many pictures as it can today");
+});

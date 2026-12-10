@@ -26,6 +26,7 @@
     </p>
     <button type="button" id="hello">Say hello</button>
     <button type="button" id="notice">Send me a notice</button>
+    <button type="button" id="bookmark">Bookmark this page</button>
     <p id="answer" role="status" aria-live="polite"></p>
     <script>
       // The page runs in a sandboxed frame with no origin and no network; Core answers through the page around it.
@@ -39,17 +40,22 @@
       };
       document.getElementById("hello").addEventListener("click", () => ask({}));
       document.getElementById("notice").addEventListener("click", () => ask({ action: "notice" }));
+      document.getElementById("bookmark").addEventListener("click", () => ask({ action: "bookmark" }));
       const said = (value) => {
         if (value.notice === "sent") return "Sent. Look in your notifications.";
-        if ((value.greeting === null || value.notice === null) && value.refused === "denied")
+        if (value.bookmark === "saved") return "Saved. It's in your bookmarks.";
+        const refused = value.greeting === null || value.notice === null || value.bookmark === null;
+        if (refused && value.refused === "denied")
           return "Hello isn't allowed to do that yet. Tick its permission in Settings › Plugins, then try again.";
-        if (value.greeting === null || value.notice === null) return `Core refused: ${value.refused}.`;
+        if (refused) return `Core refused: ${value.refused}.`;
         const parts = [value.greeting];
         if (value.times) parts.push(`Greetings so far: ${value.times}.`);
         else if (value.refused) parts.push(`Storage refused: ${value.refused}.`);
         if (value.lastHourly) parts.push(`Last hourly run: ${new Date(value.lastHourly).toLocaleString()}.`);
         return parts.join(" ");
       };
+      // A bookmark of this page opens it at #greeting, on the greeting button.
+      if (location.hash === "#greeting") document.getElementById("hello").focus();
       addEventListener("message", (event) => {
         if (event.source !== parent || event.data?.type !== "result" || event.data.id !== asked) return;
         const outcome = event.data.outcome;

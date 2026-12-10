@@ -14,7 +14,7 @@ export const load: PageServerLoad = async ({ locals }) => {
       : await services()
           .accounts.chatSetup(locals.member.token, locals.deadline)
           .catch(() => null);
-  // Chat's own setup, which offers "Back to Unset" to this same-site path once it checks it.
+  // Chat's own setup, which offers "Back to unset" to this same-site path once it checks it.
   // Not `chat`: the setup layout's `chat` (is chat on) numbers the step, and a page's data would replace it.
   return { chatUrl: `${config.CHAT_ORIGIN}/setup?${new URLSearchParams({ return: "/setup" })}`, state };
 };

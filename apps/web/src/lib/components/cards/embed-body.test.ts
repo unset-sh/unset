@@ -1,5 +1,5 @@
-// An embed card as the server renders it: another site's frame only as the viewer chose, else a cover that sends
-// nothing to that site, or a plain link.
+// An embed card as the server renders it: another site's frame only through Core's outside content gate, as the viewer
+// chose, else a cover that sends nothing to that site, or a plain link.
 import { render } from "svelte/server";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import EmbedBody from "./embed-body.svelte";
@@ -25,27 +25,27 @@ beforeEach(() => {
 });
 
 describe("embed card", () => {
-  test("a visitor sees a cover that names the site and frames nothing until Play", () => {
+  test("a visitor sees a cover that names the site and frames nothing until Load", () => {
     const body = drawn();
     expect(framed(body)).toBe(false);
     expect(body).not.toContain("youtube-nocookie");
     expect(body).toContain("YouTube");
   });
 
-  test("Play is a form that posts the card's address to the page's play action", () => {
+  test("Load is a form that posts the card's address to the page's outside action", () => {
     const body = drawn();
-    expect(body).toMatch(/<form[^>]*method="POST"[^>]*action="\?\/play"/);
-    expect(body).toContain(`name="uri" value="${URI}"`);
-    expect(body).not.toContain("?play=");
+    expect(body).toMatch(/<form[^>]*method="POST"[^>]*action="\?\/outside"/);
+    expect(body).toContain(`name="address" value="${URI}"`);
+    expect(body).toContain("Loading this lets YouTube see that you viewed it.");
   });
 
   test("a crafted link with the card's address frames nothing", () => {
-    state.page.url = new URL(`https://unset.test/@ada.example.com?play=${encodeURIComponent(URI)}`);
+    state.page.url = new URL(`https://unset.test/@ada.example.com?/outside&address=${encodeURIComponent(URI)}`);
     expect(framed(drawn())).toBe(false);
   });
 
-  test("Play without JavaScript posts, and the page it answers with frames that card alone", () => {
-    state.page.form = { kind: "play", play: URI };
+  test("Load without JavaScript posts, and the page it answers with frames that card alone", () => {
+    state.page.form = { kind: "outside", outside: URI };
     const body = drawn();
     expect(body).toContain('src="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"');
     expect(body).toContain('title="A song"');
@@ -54,9 +54,9 @@ describe("embed card", () => {
     expect(framed(drawn("https://youtu.be/aaaaaaaaaaa"))).toBe(false);
   });
 
-  test("never frames nothing even after a posted Play", () => {
+  test("never frames nothing even after a posted Load", () => {
     state.page.data = { externalContent: "never" };
-    state.page.form = { kind: "play", play: URI };
+    state.page.form = { kind: "outside", outside: URI };
     expect(framed(drawn())).toBe(false);
   });
 
@@ -66,7 +66,7 @@ describe("embed card", () => {
     state.page.data = { externalContent: "never" };
     const body = drawn();
     expect(framed(body)).toBe(false);
-    expect(body).not.toContain("?/play");
+    expect(body).not.toContain("?/outside");
     expect(body).toContain(`href="${URI}"`);
   });
 
@@ -74,7 +74,7 @@ describe("embed card", () => {
     state.page.data = {};
     const body = drawn();
     expect(framed(body)).toBe(false);
-    expect(body).not.toContain("?/play");
+    expect(body).not.toContain("?/outside");
   });
 
   test("an address no known site plays is a link, even for always", () => {

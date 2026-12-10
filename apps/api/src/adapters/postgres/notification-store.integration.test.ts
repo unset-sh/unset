@@ -29,9 +29,15 @@ const member = (sessionCreatedAt: Date, userId: string = crypto.randomUUID()): N
   sessionCreatedAt,
 });
 
+/** The store with `list` answering only its entries, as most of these tests read it. */
+function listingEntries() {
+  const store = createNotificationStore(backend);
+  return { ...store, list: async (...args: Parameters<typeof store.list>) => (await store.list(...args)).entries };
+}
+
 /** Inserts one ordinary entry per minute given and returns their ids, oldest first. */
 async function sent(viewer: NotificationViewer, minutes: readonly number[]): Promise<NotificationId[]> {
-  const store = createNotificationStore(backend);
+  const store = listingEntries();
   for (const minute of minutes) await store.insert(viewer.userId, { reason: "sign_in" }, at(minute));
   const rows = await admin(
     `SELECT id FROM app.notification WHERE user_id = '${viewer.userId}' ORDER BY created_at, id`,
@@ -41,7 +47,7 @@ async function sent(viewer: NotificationViewer, minutes: readonly number[]): Pro
 
 describe("notification store", () => {
   test("a member lists only their own entries, newest first", async () => {
-    const store = createNotificationStore(backend);
+    const store = listingEntries();
     const alice = member(at(0));
     const bob = member(at(0));
     const [older, newer] = await sent(alice, [1, 2]);
@@ -53,8 +59,33 @@ describe("notification store", () => {
     expect((await store.list(alice, 1)).map((entry) => entry.id)).toEqual([newer]);
   });
 
-  test("an unfollow, an unfriend or a removal sent before they were retired is never listed", async () => {
+  test("an older unseen entry stays counted behind newer ones kept off the badge", async () => {
     const store = createNotificationStore(backend);
+    const alice = member(at(0));
+    await store.insert(alice.userId, { reason: "sign_in" }, at(1));
+    for (let minute = 2; minute < 13; minute++)
+      await store.insert(
+        alice.userId,
+        { reason: "new_follower", topic: `p${minute}.test`, counted: false },
+        at(minute),
+      );
+    expect(
+      await store.insertUnder(
+        alice.userId,
+        { reason: "plugin", topic: "Hello", text: "hi", plugin: "hello", counted: false },
+        5,
+        1,
+      ),
+    ).toBe(true);
+    const listed = await store.list(alice, 5);
+    expect(listed.entries).toHaveLength(5);
+    expect(listed.entries.map((entry) => entry.reason)).not.toContain("sign_in");
+    expect(listed.unseen).toBe(1);
+    expect((await store.list(alice, 20)).entries.at(-1)?.reason).toBe("sign_in");
+  });
+
+  test("an unfollow, an unfriend or a removal sent before they were retired is never listed", async () => {
+    const store = listingEntries();
     const alice = member(at(0));
     for (const reason of RETIRED_REASONS) await store.insert(alice.userId, { reason, topic: "bob.test" }, at(1));
     await store.insert(alice.userId, { reason: "sign_in" }, at(2));
@@ -62,7 +93,7 @@ describe("notification store", () => {
   });
 
   test("a cursor pages to older entries, and another member's or a missing entry yields none", async () => {
-    const store = createNotificationStore(backend);
+    const store = listingEntries();
     const alice = member(at(0));
     const bob = member(at(0));
     const [a, b, c] = await sent(alice, [1, 2, 3]);
@@ -76,7 +107,7 @@ describe("notification store", () => {
   });
 
   test("a chat key reset is hidden from the session that asked for it for a day, and shown to every other", async () => {
-    const store = createNotificationStore(backend);
+    const store = listingEntries();
     const requester = member(at(0));
     const other = member(at(0), requester.userId);
     const later = member(at(30), requester.userId);
@@ -102,7 +133,7 @@ describe("notification store", () => {
   });
 
   test("a sign-in alert is hidden from the browser that signed in and shown to older ones", async () => {
-    const store = createNotificationStore(backend);
+    const store = listingEntries();
     const old = member(at(0));
     const fresh = member(at(5), old.userId);
     await store.insert(old.userId, { reason: "sign_in", olderSessionsOnly: true }, fresh.sessionCreatedAt);
@@ -118,7 +149,7 @@ describe("notification store", () => {
   });
 
   test("marking seen moves forward only, and another member's id marks nothing", async () => {
-    const store = createNotificationStore(backend);
+    const store = listingEntries();
     const alice = member(at(0));
     const [first, second] = await sent(alice, [1, 2]);
     const [bobs] = await sent(member(at(0)), [3]);
@@ -134,7 +165,7 @@ describe("notification store", () => {
   });
 
   test("dismissing named ids deletes only the member's own, once", async () => {
-    const store = createNotificationStore(backend);
+    const store = listingEntries();
     const alice = member(at(0));
     const bob = member(at(0));
     const [mine, kept] = await sent(alice, [1, 2]);
@@ -147,7 +178,7 @@ describe("notification store", () => {
   });
 
   test("dismissing up to one entry keeps any sent after it, and another member's id deletes nothing", async () => {
-    const store = createNotificationStore(backend);
+    const store = listingEntries();
     const alice = member(at(0));
     const [first, second, third] = await sent(alice, [1, 2, 3]);
     const [bobs] = await sent(member(at(0)), [9]);
@@ -162,7 +193,7 @@ describe("notification store", () => {
   });
 
   test("a plugin's notice keeps its text, and is limited per member and title over the last hours", async () => {
-    const store = createNotificationStore(backend);
+    const store = listingEntries();
     const alice = member(at(0));
     const bob = member(at(0));
     const notice = { reason: "plugin", topic: "Notes ✓", text: "3 new posts 🎉" } as const;
@@ -183,7 +214,7 @@ describe("notification store", () => {
   });
 
   test("a plugin's notices are counted by the plugin whatever their topic, and open a place in its page", async () => {
-    const store = createNotificationStore(backend);
+    const store = listingEntries();
     const alice = member(at(0));
     const from = (topic: string) => ({ reason: "plugin", topic, text: "hi", plugin: "notes" }) as const;
     expect(await store.insertUnder(alice.userId, from("Notes · Due"), 2, 1)).toBe(true);
@@ -198,7 +229,7 @@ describe("notification store", () => {
   });
 
   test("a plugin's notice under a key it sent before replaces the earlier one, as unseen", async () => {
-    const store = createNotificationStore(backend);
+    const store = listingEntries();
     const alice = member(at(0));
     const notice = { reason: "plugin", topic: "Notes", plugin: "notes", dedupeKey: "plugin/notes/due" } as const;
     expect(await store.insertUnder(alice.userId, { ...notice, text: "1 due" }, 10, 1)).toBe(true);
@@ -213,7 +244,7 @@ describe("notification store", () => {
   });
 
   test("insert also replaces a plugin's earlier notice under the same key", async () => {
-    const store = createNotificationStore(backend);
+    const store = listingEntries();
     const dana = member(at(0));
     const notice = { reason: "plugin", topic: "Notes", plugin: "notes", dedupeKey: "plugin/notes/due" } as const;
     await store.insert(dana.userId, { ...notice, text: "1 due" }, undefined);
@@ -222,7 +253,7 @@ describe("notification store", () => {
   });
 
   test("notices sent at once never pass the limit together", async () => {
-    const store = createNotificationStore(backend);
+    const store = listingEntries();
     const carol = member(at(0));
     const notice = { reason: "plugin", topic: "Burst", text: "again" } as const;
     const sent = await Promise.all(Array.from({ length: 20 }, () => store.insertUnder(carol.userId, notice, 10, 1)));
@@ -231,7 +262,7 @@ describe("notification store", () => {
   });
 
   test("retracting takes back only that member's entries with the reason and one of the topics", async () => {
-    const store = createNotificationStore(backend);
+    const store = listingEntries();
     const alice = member(at(0));
     const bob = member(at(0));
     await store.insert(alice.userId, { reason: "friend_request", topic: "carol.test" }, at(1));
@@ -247,7 +278,7 @@ describe("notification store", () => {
   });
 
   test("a repeated dedupe key keeps one entry", async () => {
-    const store = createNotificationStore(backend);
+    const store = listingEntries();
     const alice = member(at(0));
     await store.insert(alice.userId, { reason: "sign_in", dedupeKey: "k1" }, at(1));
     await store.insert(alice.userId, { reason: "sign_in", dedupeKey: "k1" }, at(2));
@@ -255,7 +286,7 @@ describe("notification store", () => {
   });
 
   test("the sweep deletes entries older than the retention, and running it again deletes nothing", async () => {
-    const store = createNotificationStore(backend);
+    const store = listingEntries();
     const alice = member(new Date(0));
     const now = Date.now();
     await store.insert(alice.userId, { reason: "sign_in" }, new Date(now - 31 * 86_400_000));
@@ -266,7 +297,7 @@ describe("notification store", () => {
   });
 
   test("the sweep deletes browsers' seen marks older than the retention and keeps newer ones", async () => {
-    const store = createNotificationStore(backend);
+    const store = listingEntries();
     const now = Date.now();
     const oldBrowser = member(new Date(0));
     const newBrowser = member(new Date(0), oldBrowser.userId);
@@ -290,7 +321,7 @@ describe("notification store", () => {
   });
 
   test("an entry past the retention is not listed before the sweep runs", async () => {
-    const store = createNotificationStore(backend);
+    const store = listingEntries();
     const alice = member(new Date(0));
     const now = Date.now();
     await store.insert(alice.userId, { reason: "sign_in" }, new Date(now - 31 * 86_400_000));

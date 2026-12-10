@@ -214,6 +214,7 @@ describe("registering for an inbox's updates", () => {
   async function authorizing(answer: (notify: unknown) => Response) {
     const key = (await P256Keypair.create()).did().replace("did:key:", "");
     const sent: unknown[] = [];
+    const unconfirmed: Did[] = [];
     const reader = createSpaceReader({
       pdsCall: (async () => ({ kind: "ok", value: "delegation" })) as never,
       fetch: async (input, init) => {
@@ -236,8 +237,9 @@ describe("registering for an inbox's updates", () => {
       },
       plcUrl: new URL("https://plc.test"),
       notify: (space) => ({ endpoint: "https://unset.test", token: `t:${space}` }),
+      unconfirmed: (viewer, space) => void unconfirmed.push(viewer, space as Did),
     });
-    return { sent, reader };
+    return { sent, unconfirmed, reader };
   }
   const inbox = `at:space/${DID}/sh.unset.space.inbox/self`;
 
@@ -248,13 +250,22 @@ describe("registering for an inbox's updates", () => {
     expect(sent).toEqual([{ endpoint: "https://unset.test", token: `t:${inbox}` }, undefined]);
   });
 
-  test("an endpoint the host could not confirm still leaves the inbox readable", async () => {
-    const { sent, reader } = await authorizing((notify) =>
+  test("watching the owner's private space registers it; watching someone else's asks nothing", async () => {
+    const { sent, reader } = await authorizing(() => Response.json({ credential: "c" }));
+    const own = `at:space/${DID}/sh.unset.space.private/self`;
+    expect(await reader.watch(DID as Did, own)).toBe(true);
+    expect(await reader.watch("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did, own)).toBe(false);
+    expect(sent).toEqual([{ endpoint: "https://unset.test", token: `t:${own}` }]);
+  });
+
+  test("an endpoint the host could not confirm still leaves the inbox readable, and says so", async () => {
+    const { sent, unconfirmed, reader } = await authorizing((notify) =>
       notify === undefined
         ? Response.json({ credential: "c" })
         : Response.json({ error: "RegistrationNotConfirmed" }, { status: 400 }),
     );
     expect((await reader.list(DID as Did, inbox, DID as Did, "sh.unset.graph.notice")).ok).toBe(true);
     expect(sent).toHaveLength(2);
+    expect(unconfirmed).toEqual([DID as Did, inbox as Did]);
   });
 });

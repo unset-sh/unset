@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Confirming the email, with no script needed: a check and a sign-out. Unset never sees the address and sends no
+  // Confirming the email, with no script needed: a check and a sign-out. unset never sees the address and sends no
   // mail; the member's sign-in server (whichever holds their AT Protocol account) confirms it.
   // The link opens the account page an AT Protocol sign-in server serves (@atproto/oauth-provider's /account), seen on
   // the local PDS; a server without one still answers at its origin.
@@ -35,7 +35,7 @@
     message it sent you, or open your account there to send a new one.
   </p>
   <p class="m-0 text-sm text-muted-foreground">When it's confirmed, come back here and choose Check again.</p>
-  <p class="m-0 text-sm text-muted-foreground">Unset doesn't send this email and never sees your address.</p>
+  <p class="m-0 text-sm text-muted-foreground">unset doesn't send this email and never sees your address.</p>
   {#if form?.notice === "still_unconfirmed"}
     <Alert.Root role="status" tabindex={-1} {@attach focus}>
       <Alert.Description>Your account provider still says your email isn't confirmed.</Alert.Description>
@@ -46,7 +46,7 @@
     </Alert.Root>
   {/if}
   <p class="m-0 text-sm">
-    You can also <a class="underline" href={resolve("/(app)/settings/account")}>delete your Unset account</a>.
+    You can also <a class="underline" href={resolve("/(app)/settings/account")}>delete your unset account</a>.
   </p>
   {#snippet actions()}
     {#if data.server !== null}

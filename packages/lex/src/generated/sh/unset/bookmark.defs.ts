@@ -10,14 +10,24 @@ type $nsid = typeof $nsid
 
 export { $nsid }
 
-/** Something the writer saved to find again: a page (sh.unset.actor.page, an account's or a community's) or a card (sh.unset.card). Kept in the writer's private space, so only the writer and the apps it allows see it; the owner of what was saved is never told. The record key is the lowercase base32 (RFC 4648, no padding) of the first 20 bytes of the SHA-256 of `subject`, so there is at most one per subject. Readers skip a subject whose kind they do not know, and show one they can no longer reach as gone. */
+/** Something the writer saved to find again. It holds exactly one of `subject`, any record's at:// address, or `place`, a place in a plugin's page. Kept in the writer's private space, so only the writer and the apps it allows see it; the owner of what was saved is never told. The record key is the lowercase base32 (RFC 4648, no padding) of the first 20 bytes of the SHA-256 of `subject`, or of `<plugin>#<href>` for a place, so there is at most one per subject or place. Readers show a page (sh.unset.actor.page) or card (sh.unset.card) as such, any other record as a plain link, and one they can no longer reach as gone. */
 type Main = {
   $type: 'sh.unset.bookmark'
 
   /**
-   * at:// address of what was saved, written with the DID: a page (`at://<did>/sh.unset.actor.page/self` is an account's main page or a community's Overview) or a card (`at://<did>/sh.unset.card/<rkey>`).
+   * at:// address of what was saved, written with the DID: a page (`at://<did>/sh.unset.actor.page/self` is an account's main page or a community's Overview), a card (`at://<did>/sh.unset.card/<rkey>`) or any other record, such as a Bluesky post.
    */
-  subject: l.AtUriString
+  subject?: l.AtUriString
+
+  /**
+   * A place in a plugin's page, which opens with `href` as its location hash.
+   */
+  place?: Place
+
+  /**
+   * The name of the plugin that saved it, as its manifest gives it. Left out when the writer saved it themselves.
+   */
+  via?: string
 
   /**
    * When it was saved.
@@ -27,12 +37,18 @@ type Main = {
 
 export type { Main }
 
-/** Something the writer saved to find again: a page (sh.unset.actor.page, an account's or a community's) or a card (sh.unset.card). Kept in the writer's private space, so only the writer and the apps it allows see it; the owner of what was saved is never told. The record key is the lowercase base32 (RFC 4648, no padding) of the first 20 bytes of the SHA-256 of `subject`, so there is at most one per subject. Readers skip a subject whose kind they do not know, and show one they can no longer reach as gone. */
+/** Something the writer saved to find again. It holds exactly one of `subject`, any record's at:// address, or `place`, a place in a plugin's page. Kept in the writer's private space, so only the writer and the apps it allows see it; the owner of what was saved is never told. The record key is the lowercase base32 (RFC 4648, no padding) of the first 20 bytes of the SHA-256 of `subject`, or of `<plugin>#<href>` for a place, so there is at most one per subject or place. Readers show a page (sh.unset.actor.page) or card (sh.unset.card) as such, any other record as a plain link, and one they can no longer reach as gone. */
 const main = /*#__PURE__*/ l.record<'any', Main>(
   'any',
   $nsid,
   /*#__PURE__*/ l.object({
-    subject: /*#__PURE__*/ l.string({ format: 'at-uri', maxLength: 2048 }),
+    subject: /*#__PURE__*/ l.optional(
+      /*#__PURE__*/ l.string({ format: 'at-uri', maxLength: 2048 }),
+    ),
+    place: /*#__PURE__*/ l.optional(
+      /*#__PURE__*/ l.ref<Place>((() => place) as any),
+    ),
+    via: /*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({ maxLength: 40 })),
     createdAt: /*#__PURE__*/ l.string({ format: 'datetime' }),
   }),
 )
@@ -56,3 +72,30 @@ export const $parse = /*#__PURE__*/ main.parse.bind(main)
 export const $safeParse = /*#__PURE__*/ main.safeParse.bind(main)
 export const $validate = /*#__PURE__*/ main.validate.bind(main)
 export const $safeValidate = /*#__PURE__*/ main.safeValidate.bind(main)
+
+type Place = {
+  $type?: 'sh.unset.bookmark#place'
+
+  /**
+   * The plugin's name, as its manifest gives it.
+   */
+  plugin: string
+
+  /**
+   * 1 to 200 of A-Z, a-z, 0-9 and -._~/?=&%, as sh.unset.plugin.notify's href.
+   */
+  href: string
+}
+
+export type { Place }
+
+const place = /*#__PURE__*/ l.typedObject<Place>(
+  $nsid,
+  'place',
+  /*#__PURE__*/ l.object({
+    plugin: /*#__PURE__*/ l.string({ maxLength: 40 }),
+    href: /*#__PURE__*/ l.string({ maxLength: 200 }),
+  }),
+)
+
+export { place }

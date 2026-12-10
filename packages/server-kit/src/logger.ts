@@ -64,6 +64,8 @@ const ROUTE_TEMPLATE = /^\/[A-Za-z0-9_\-/:@.*]*$/;
 /** A route segment a template may hold: a parameter, a wildcard or a word literal (such as `jwks.json`). A handle, id or token is none. */
 const ROUTE_SEGMENT =
   /^(?:@?:[A-Za-z][A-Za-z0-9_]*|\*|[a-z]{1,32}(?:[-_][a-z]{1,32}){0,3}(?:\.(?:json|txt))?|\.well-known|)$/;
+/** An XRPC method's route: `/xrpc/` and an NSID of at least three segments (atproto.com/specs/nsid). */
+const XRPC_ROUTE = /^\/xrpc\/[a-z][a-z0-9-]{0,62}(?:\.[a-z0-9][a-z0-9-]{0,62})+\.[A-Za-z][A-Za-z0-9]{0,62}$/;
 /** A SQLSTATE is five digits or uppercase letters (postgresql.org/docs/18/errcodes-appendix.html). */
 const SQLSTATE = /^[0-9A-Z]{5}$/;
 const STEPS = /^[a-z][a-z-]{0,47}=\d{1,6}(?:,[a-z][a-z-]{0,47}=\d{1,6}){0,31}$/;
@@ -89,11 +91,12 @@ const WORD_FIELDS: Readonly<Record<string, RegExp>> = {
  */
 const isRouteTemplate = (value: string): boolean =>
   value.length <= 200 &&
-  ROUTE_TEMPLATE.test(value) &&
-  value
-    .slice(1)
-    .split("/")
-    .every((s) => ROUTE_SEGMENT.test(s));
+  (XRPC_ROUTE.test(value) ||
+    (ROUTE_TEMPLATE.test(value) &&
+      value
+        .slice(1)
+        .split("/")
+        .every((s) => ROUTE_SEGMENT.test(s))));
 
 /** A string field's logged value: routes, request ids, SQLSTATEs and word fields are checked whole; others scrubbed. */
 function cleanString(key: string, value: string, routeIds: ReadonlySet<string> | undefined): string {

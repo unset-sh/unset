@@ -303,10 +303,10 @@
   <div class="p-4">
     {#await names(view.conversation.with) then partner}
       <RequestCard
-        name={partner?.name ?? "Unset member"}
+        name={partner?.name ?? "unset member"}
         detail={[
           ...(partner?.handle === undefined ? [] : [`@${partner.handle}`]),
-          ...(partner?.official ? ["Official Unset account"] : []),
+          ...(partner?.official ? ["Official unset account"] : []),
           ...(partner?.newMember ? ["New member"] : []),
           "Wants to message you.",
         ].join(" · ")}

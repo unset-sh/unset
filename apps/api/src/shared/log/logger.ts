@@ -47,6 +47,7 @@ const EVENTS = [
   "trust.hold_failed",
   // A sign-in alert that could not be stored. The sign-in itself already succeeded. No identifier.
   "notification.sign_in_failed",
+  "notification.settings_forget_failed",
   // The confirmed-email cache (domains/identity/email.ts): its write failed, or the check at sign-in threw. The answer
   // is asked for again later; no identifier, and never the address.
   "email.save_failed",
