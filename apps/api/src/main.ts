@@ -824,8 +824,8 @@ const trust = createTrust({
   },
   now: () => new Date(),
 });
-const searchPeople: PeopleSearchPort = async (words, excluded, page) => {
-  const rows = await appview.people(words, MAX_PEOPLE + 1, excluded, (page - 1) * MAX_PEOPLE);
+const searchPeople: PeopleSearchPort = async (words, excluded, page, order) => {
+  const rows = await appview.people(words, MAX_PEOPLE + 1, excluded, (page - 1) * MAX_PEOPLE, order);
   return {
     people: rows.slice(0, MAX_PEOPLE).map(personOf),
     more: rows.length > MAX_PEOPLE,
