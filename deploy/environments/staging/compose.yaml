@@ -419,14 +419,20 @@ services:
       PUBLIC_ORIGIN: https://staging.unset.sh
       CHAT_ORIGIN: https://staging.unset.cc
       HTTP_ALLOWED_HOSTS: staging.unset.sh
-      TRUSTED_PROXY_MODE: socket
+      # Pangolin replaces X-Forwarded-For with the visitor, then the connector appends itself and Traefik passes it on
+      # (seen 2026-12-10: "<visitor>, 172.21.0.3", a visitor's own header dropped). Trusted: Traefik's fixed address on
+      # web-edge, which holds only Traefik and web, and the connector network.
+      TRUSTED_PROXY_MODE: header
+      TRUSTED_PROXY_HEADER: x-forwarded-for
+      TRUSTED_PROXY_CIDRS: 10.250.38.50/32,172.21.0.0/16
+      TRUSTED_PROXY_HOPS: "2"
       SEARCH_LISTING: "off"
       BACKEND_URL: https://api:8080
       BACKEND_TLS_CERT_FILE: /run/secrets/web_tls_cert
       BACKEND_TLS_KEY_FILE: /run/secrets/web_tls_key
       BACKEND_TLS_CA_FILE: /run/secrets/api_server_ca
     secrets: [web_tls_cert, web_tls_key, api_server_ca]
-    networks: [edge, app]
+    networks: [web-edge, app]
     mem_limit: 768m
     cpus: 1.0
     pids_limit: 256
@@ -719,6 +725,8 @@ services:
     networks:
       connector: {}
       edge: {}
+      web-edge:
+        ipv4_address: 10.250.38.50
       chat: {}
       pds: {}
       pictures: {}
@@ -1013,6 +1021,12 @@ networks:
   pds:
     internal: true
   # Traefik, the API and the graph worker only: staging.unset.ac answered inside the VM.
+  # Traefik and web only, so the address web trusts for forwarded headers is Traefik's alone.
+  web-edge:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.250.38.48/28
   pds-api:
     internal: true
     # Docker's default address pools are used up on the VM, so this network names its own, beside chat's.

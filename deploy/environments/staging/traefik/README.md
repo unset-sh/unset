@@ -98,6 +98,6 @@ connector's, so every visitor would share one bucket. The connector network hold
 and Docker assigns their addresses, so the whole subnet is trusted rather than one address. If the network is
 recreated with another subnet (create it with `--subnet 172.21.0.0/16`, as the staging README says), update the flag: until then every visitor shares the sign-in bucket.
 
-Not yet observed: two visitors from different addresses getting separate buckets (the 2026-12-07 check had one
-public address), and that a visitor's own `X-Forwarded-For` cannot move the rightmost entry (Pangolin must append
-or overwrite it). `pdssecure` keeps no forwarded trust and no limit.
+Observed on 2026-12-10: a visitor's own `X-Forwarded-For` (one or two entries) and `X-Real-IP` are dropped, and web
+receives `X-Forwarded-For: <visitor>, 172.21.0.3`, so Pangolin overwrites the header. Not yet observed: two visitors
+from different addresses getting separate buckets. `pdssecure` keeps no forwarded trust and no limit.

@@ -21,13 +21,14 @@ address for this one host. Out through the Pangolin gate and back cost about 50 
 
 Only Traefik joins the connector network. Web, API, Postgres and OpenFGA publish no host ports. The API has
 an egress network for identity/PDS requests; Postgres and OpenFGA stay on the private data network. Web uses
-its documented in-memory rate limiter with `TRUSTED_PROXY_MODE=socket`: member and site limits remain.
-Forwarded address headers are ignored, so there is no per-client IP limit in web. Sign-in (`POST /login` and
+its documented in-memory rate limiter with `TRUSTED_PROXY_MODE=header`: it takes the visitor's address from
+`X-Forwarded-For`, trusting only Traefik's fixed address on `web-edge` (a network holding only Traefik and web) and the
+connector network. Pangolin replaces the header with the visitor's address and the connector appends its own (seen
+2026-12-10: `<visitor>, 172.21.0.3`; a visitor's own header is dropped), so two hops are read. Sign-in (`POST /login` and
 `GET /auth/callback`) is limited per browser by the `__Host-login_attempt` cookie, which web mints when the sign-in
 form is opened and checks itself; a sign-in step without it is refused before any limit is spent. The shared sign-in
 ceiling stays as a backstop. The cookie is not an identity, so Traefik also limits `/login` per visitor address: see
-[the Traefik guide](traefik/README.md#limit-requests-per-client-address). Before using header mode, verify the
-actual forwarding chain and configure exclusive proxy addresses. Add shared TLS Valkey before scaling web.
+[the Traefik guide](traefik/README.md#limit-requests-per-client-address). Add shared TLS Valkey before scaling web.
 Chat uses `https://staging.unset.cc`. The PDS service and OAuth issuer remain `https://staging.unset.ac`;
 new handles use `<name>.staging.unset.name`. `PDS_SERVICE_HANDLE_DOMAINS=.staging.unset.name` overrides the
 pinned PDS's default handle suffix without changing its issuer or data. The existing `.staging.unset.ac`
