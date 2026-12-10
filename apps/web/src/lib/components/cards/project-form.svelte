@@ -29,7 +29,6 @@
     refused,
     onapply,
     owner,
-    pictures,
     upload,
     uploaded,
   }: {
@@ -40,8 +39,6 @@
     onapply: (item: ProjectWrite) => void;
     /** The DID of the profile the card is on, whose library images alone the picture field draws. */
     owner: string;
-    /** The page takes pictures; without them the picture field is not offered. */
-    pictures: boolean;
     upload: (file: File) => Promise<Uploaded>;
     uploaded: (draft: string) => UploadedFile | undefined;
   } = $props();
@@ -136,18 +133,16 @@
       <Field.Description id="{id}-uri-hint">Optional. With one, the project is a link.</Field.Description>
       {#if errorOf("uri") !== undefined}<Field.Error id="{id}-uri-error">{errorOf("uri")}</Field.Error>{/if}
     </Field.Field>
-    {#if pictures}
-      <PictureField
-        id="{id}-image"
-        label="Picture"
-        bind:use={image}
-        {checked}
-        refused={refused?.key === "image" ? refused.reason : undefined}
-        {owner}
-        {upload}
-        {uploaded}
-      />
-    {/if}
+    <PictureField
+      id="{id}-image"
+      label="Picture"
+      bind:use={image}
+      {checked}
+      refused={refused?.key === "image" ? refused.reason : undefined}
+      {owner}
+      {upload}
+      {uploaded}
+    />
   </Field.Group>
   <div class="sticky bottom-0 -mb-4 flex justify-end gap-2 bg-popover pb-4">
     <Popover.Close>
