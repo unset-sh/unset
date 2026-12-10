@@ -47,7 +47,15 @@ test("a bookmark is exactly one of a record or a place in the plugin's page", ()
   expect(grantOf("sh.unset.plugin.bookmark.list")).toBe("bookmark_list");
   expect(parseInput("sh.unset.plugin.bookmark.add", { subject })).toEqual({ subject });
   expect(parseInput("sh.unset.plugin.bookmark.add", { href: "list?id=7" })).toEqual({ href: "list?id=7" });
-  for (const bad of [{}, { subject, href: "x" }, { href: "javascript:x()" }, { href: "" }, { subject: "https://x" }])
+  for (const bad of [
+    {},
+    { subject, href: "x" },
+    { href: "javascript:x()" },
+    { href: "" },
+    { subject: "https://x" },
+    { subject: "at://alice.test/app.bsky.feed.post/3l2b" },
+    { subject: "at://did:plc:aaaaaaaaaaaaaaaaaaaaaaaa/post/3l2b" },
+  ])
     expect(parseInput("sh.unset.plugin.bookmark.add", bad)).toBeNull();
   expect(parseInput("sh.unset.plugin.bookmark.remove", { key: "a".repeat(32) })).toEqual({ key: "a".repeat(32) });
   expect(parseInput("sh.unset.plugin.bookmark.remove", { key: "A".repeat(32) })).toBeNull();

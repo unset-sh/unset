@@ -71,6 +71,9 @@ const STORAGE_KEY = /^[A-Za-z0-9._:-]{1,128}$/;
 const PLACE_HREF = /^[A-Za-z0-9._~/?=&%-]{1,200}$/;
 /** A bookmark's record key, as sh.unset.bookmark describes it, and a listing's cursor. */
 const BOOKMARK_KEY = /^[a-z2-7]{32}$/;
+/** A record's address under a did:plc or did:web authority, as Core's bookmarks accept it. */
+const RECORD_URI =
+  /^at:\/\/did:(?:plc:[a-z2-7]{24}|web:[a-z0-9.-]{1,253})\/[a-zA-Z][a-zA-Z0-9-]{0,62}(?:\.[a-zA-Z0-9-]{1,63}){2,}\/[A-Za-z0-9._:~-]{1,512}$/;
 const PAGE_CURSOR = /^[0-9]{1,8}$/;
 const NOTICE_KEY = /^[A-Za-z0-9._:-]{1,64}$/;
 // eslint-disable-next-line no-control-regex -- the refused characters are the control characters
@@ -91,7 +94,9 @@ export const parseInput = <O extends OperationName>(operation: O, input: unknown
   }
   if (operation === lex.bookmark.add.$nsid) {
     const { subject, href } = result.value as Input<typeof lex.bookmark.add.$nsid>;
-    return (subject === undefined) !== (href === undefined) && shaped(href, PLACE_HREF) ? result.value : null;
+    const fits =
+      (subject === undefined) !== (href === undefined) && shaped(href, PLACE_HREF) && shaped(subject, RECORD_URI);
+    return fits ? result.value : null;
   }
   if (operation === lex.bookmark.remove.$nsid)
     return BOOKMARK_KEY.test((result.value as { key: string }).key) ? result.value : null;
