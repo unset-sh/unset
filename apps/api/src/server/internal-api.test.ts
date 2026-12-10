@@ -1316,7 +1316,7 @@ describe("a member and their communities", () => {
     expect(draftsAsked).toEqual([[ME, "8f9c2b1e-3d4a-4b5c-9e6f-7a8b9c0d1e2f"]]);
     expect(written[0]?.map((write) => write.collection)).toContain("sh.unset.embed.image");
     upload = async () => ({ ok: false, code: "image_limit" });
-    const limited = (await (await save()).json()) as { refused: { code: string; field?: string }[] };
+    const limited = (await (await save()).json()) as { refused: unknown[] };
     expect(limited.refused).toEqual([{ rkey: "", index: 0, code: "image_limit", field: "images/0" }]);
   });
 });
