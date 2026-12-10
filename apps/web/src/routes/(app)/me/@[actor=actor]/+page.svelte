@@ -5,25 +5,25 @@
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import { focusReturn } from "#lib/components/confirm/focus-return.ts";
-  import AddCardDialog from "#lib/components/profile/add-card-dialog.svelte";
-  import CodeDialog from "#lib/components/profile/cards/code-dialog.svelte";
-  import EditorSaveBar from "#lib/components/profile/editor-save-bar.svelte";
-  import MarkdownDialog from "#lib/components/profile/markdown-dialog.svelte";
+  import AddCardDialog from "#lib/components/page-editor/add-card-dialog.svelte";
+  import CodeDialog from "#lib/components/cards/code-dialog.svelte";
+  import EditorSaveBar from "#lib/components/page-editor/editor-save-bar.svelte";
+  import MarkdownDialog from "#lib/components/page-editor/markdown-dialog.svelte";
   import ProfileHeader from "#lib/components/profile/profile-header.svelte";
   import type { PageProps } from "./$types";
-  import { AddFlow } from "./add-flow.svelte.ts";
-  import { BoardDrag } from "./board-drag.svelte.ts";
-  import { BoardKeys } from "./board-keys.ts";
-  import DiscardDialog from "./discard-dialog.svelte";
-  import { draftsAfterDiscard } from "./drafts.ts";
-  import { BoardState, cellId } from "./editor-board.svelte.ts";
-  import EditorBoard from "./editor-board.svelte";
-  import { EditorDialogs } from "./editor-dialogs.svelte.ts";
-  import { ItemForms } from "./item-forms.svelte.ts";
-  import { cardTextRefusal, MAX_TEXT_GRAPHEMES } from "./limits.ts";
+  import { AddFlow } from "#lib/page-editor/add-flow.svelte.ts";
+  import { BoardDrag } from "#lib/page-editor/board-drag.svelte.ts";
+  import { BoardKeys } from "#lib/page-editor/board-keys.ts";
+  import DiscardDialog from "#lib/components/page-editor/discard-dialog.svelte";
+  import { draftsAfterDiscard } from "#lib/page-editor/drafts.ts";
+  import { BoardState, cellId } from "#lib/page-editor/editor-board.svelte.ts";
+  import EditorBoard from "#lib/components/page-editor/editor-board.svelte";
+  import { EditorDialogs } from "#lib/page-editor/editor-dialogs.svelte.ts";
+  import { ItemForms } from "#lib/page-editor/item-forms.svelte.ts";
+  import { cardTextRefusal, MAX_TEXT_GRAPHEMES } from "#lib/page-editor/limits.ts";
   import PublicPreview from "./public-preview.svelte";
-  import SaveFields from "./save-fields.svelte";
-  import { SaveFlow, saveKeys } from "./save-flow.svelte.ts";
+  import SaveFields from "#lib/components/page-editor/save-fields.svelte";
+  import { SaveFlow, saveKeys } from "#lib/page-editor/save-flow.svelte.ts";
 
   let { data, form }: PageProps = $props();
   const view = () => ({ data, form });
@@ -168,7 +168,7 @@
 <DiscardDialog
   bind:open={confirmingDiscard}
   ondiscard={discard}
-  onCloseAutoFocus={(event) => {
+  onCloseAutoFocus={(event: Event) => {
     discardFocus.restore(event);
     void landOnBoard();
   }}
