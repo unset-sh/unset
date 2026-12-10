@@ -3,6 +3,7 @@
   import { pending } from "#lib/components/pending.ts";
   import { resolve } from "$app/paths";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
+  import LoadProblem from "#lib/components/load-problem/load-problem.svelte";
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
   import { NativeCheckbox } from "@unset-sh/ui/components/native-checkbox/index.js";
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
@@ -21,7 +22,7 @@
   import type { PageProps } from "./$types";
 
   let { data, form }: PageProps = $props();
-  const error = $derived(form && "error" in form ? form.error : data.error);
+  const error = $derived(form && "error" in form ? form.error : null);
   const values = $derived(
     form && "values" in form
       ? form.values
@@ -69,6 +70,11 @@
     >
   </Card.Header>
   <Card.Content class="grid gap-4 [overflow-wrap:anywhere]">
+    {#if form === null && data.preferences === null}
+      <LoadProblem title="Your search settings couldn't be loaded" />
+    {:else if form === null && data.capabilities === null}
+      <LoadProblem title="Search options couldn't be loaded" />
+    {/if}
     {#if error}<Alert.Root variant="destructive" tabindex={-1} {@attach form ? focus : undefined}
         ><Alert.Description>{error}</Alert.Description></Alert.Root
       >{/if}

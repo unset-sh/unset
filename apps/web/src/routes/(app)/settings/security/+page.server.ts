@@ -20,7 +20,7 @@ import { services } from "#lib/server/compose.ts";
 import { cookieValue, dropCookie, putCookie } from "#lib/server/sign-in/cookies.ts";
 import { single } from "#lib/server/sign-in/sign-in.ts";
 import type { Actions, PageServerLoad } from "./$types";
-import { memberOf, shown } from "#lib/server/route.ts";
+import { memberOf, refusalCode, shown } from "#lib/server/route.ts";
 
 const refused = (refusal: Refusal, cookies: Cookies) =>
   fail(ERROR_CODES[refusal.code].status, {
@@ -56,22 +56,17 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
     services().accounts.chatPasskeys(member.token, locals.deadline),
     confirmMethods(locals),
   ]);
-  const chatPasskeys = chat.ok
-    ? { chatPasskeys: chat.passkeys, chatError: null }
-    : { chatPasskeys: null, chatError: shown(chat, cookies) };
-  const devices = browsers.ok
-    ? {
-        devices: browsers.devices,
-        devicesError: null,
-        deviceSignInAgain: false,
-      }
-    : {
-        devices: null,
-        devicesError: shown(browsers, cookies),
-        deviceSignInAgain: browsers.code === "devices.sign_in_again",
-      };
-  if (!read.ok) return { passkeys: null, error: shown(read, cookies), ...devices, ...chatPasskeys, confirm };
-  return { passkeys: read.passkeys, error: null, ...devices, ...chatPasskeys, confirm };
+  for (const result of [read, browsers, chat]) if (!result.ok) refusalCode(result, cookies);
+  // Signing in again is the one refusal Try again cannot fix, so it keeps its own words and its Sign out button.
+  const deviceSignInAgain = !browsers.ok && browsers.code === "devices.sign_in_again";
+  return {
+    passkeys: read.ok ? read.passkeys : null,
+    chatPasskeys: chat.ok ? chat.passkeys : null,
+    devices: browsers.ok ? browsers.devices : null,
+    devicesError: deviceSignInAgain ? messageOf("devices.sign_in_again") : null,
+    deviceSignInAgain,
+    confirm,
+  };
 };
 
 export const actions: Actions = {

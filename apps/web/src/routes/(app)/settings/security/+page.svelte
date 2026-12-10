@@ -14,6 +14,7 @@
   import { Input } from "@unset-sh/ui/components/ui/input/index.js";
   import ConfirmDialog from "#lib/components/confirm/confirm-dialog.svelte";
   import ConfirmMethods from "#lib/components/confirm/confirm-methods.svelte";
+  import LoadProblem from "#lib/components/load-problem/load-problem.svelte";
   import { removalTarget } from "#lib/passkey/removal.ts";
   import { enhance } from "$app/forms";
   import { onMount, tick } from "svelte";
@@ -34,7 +35,7 @@
 
   /** Set by the browser's own WebAuthn prompt: a cancel or a refusal there never reaches the server. */
   let prompt = $state<string | null>(null);
-  const error = $derived(prompt ?? form?.error ?? data.error);
+  const error = $derived(prompt ?? form?.error ?? null);
 
   let answer = $state<HTMLInputElement>();
   let addForm = $state<HTMLFormElement>();
@@ -156,7 +157,7 @@
   );
   // A chat passkey asks the same way; its form, its step-up problem and its errors are the chat card's own.
   let chatPrompt = $state<string | null>(null);
-  const chatError = $derived(chatPrompt ?? form?.chatError ?? data.chatError);
+  const chatError = $derived(chatPrompt ?? form?.chatError ?? null);
   const removedChat = removal(
     () => removeChatForm,
     (problem) => (chatPrompt = problem),
@@ -246,6 +247,8 @@
           {/each}
         </ul>
       {/if}
+    {:else}
+      <LoadProblem title="Your passkeys couldn't be loaded" />
     {/if}
     {#if error !== null}<Alert.Root
         variant="destructive"
@@ -348,6 +351,8 @@
             {/each}
           </ul>
         {/if}
+      {:else}
+        <LoadProblem title="Your Messages passkeys couldn't be loaded" />
       {/if}
       {#if chatError !== null}<Alert.Root
           variant="destructive"
@@ -439,6 +444,8 @@
           </li>
         {/each}
       </ul>
+    {:else if !deviceSignInAgain}
+      <LoadProblem title="Your signed-in browsers couldn't be loaded" />
     {/if}
     {#if devicesError !== null}<Alert.Root
         variant="destructive"
