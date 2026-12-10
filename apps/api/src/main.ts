@@ -40,7 +40,7 @@ import { UNNOTIFIED_SWEEP_MS } from "./server/graph-worker.ts";
 import { createGraphDue } from "./adapters/postgres/graph-due.ts";
 import { createSpaceNotify } from "./domains/graph/space-notify.ts";
 import { createAudiencePages } from "./adapters/atproto/audience-pages.ts";
-import { createBookmarks } from "./domains/bookmarks/bookmarks.ts";
+import { createBookmarks, PLUGIN_BOOKMARKS_PER_HOUR } from "./domains/bookmarks/bookmarks.ts";
 import { createGraph, INBOX } from "./domains/graph/graph.ts";
 import { notify } from "./domains/notifications/notifications.ts";
 import { pluginSource } from "./domains/notifications/settings.ts";
@@ -230,6 +230,13 @@ const lockPool = createPool({
 const graphLockPool = createPool({
   connection,
   service: "graph-lock",
+  max: 2,
+  connectTimeoutS: config.PG_CONNECT_TIMEOUT_S,
+});
+// Bookmark writes call the PDS, which may take the OAuth lock from lockPool, while holding their member lock.
+const bookmarkLockPool = createPool({
+  connection,
+  service: "bookmark-lock",
   max: 2,
   connectTimeoutS: config.PG_CONNECT_TIMEOUT_S,
 });
@@ -1144,6 +1151,16 @@ const textScreens = createTextSafety({
   log,
 });
 const noticeLimit = queueValkey === undefined ? undefined : createNoticeLimit(queueValkey, NOTICES_PER_HOUR);
+const bookmarks = createBookmarks({
+  own: createPrivateRecords(pdsCall),
+  now: () => new Date().toISOString(),
+  // With Valkey a plugin's bookmarks are counted as saved, so removing them does not reset the hour's count.
+  ...(queueValkey === undefined
+    ? {}
+    : { pluginLimit: createNoticeLimit(queueValkey, PLUGIN_BOOKMARKS_PER_HOUR, "plugin-bookmarks") }),
+  serialize: (did, work) =>
+    withAdvisoryLock({ pool: bookmarkLockPool, log }, LockNamespace.bookmarks, did, work, { keepAlive: true }),
+});
 const pluginInstallations = createPluginInstallations(pool);
 const plugins =
   config.PLUGIN_RUNNER_URL === undefined || pluginStore === undefined
@@ -1181,6 +1198,32 @@ const plugins =
             ...(noticeLimit === undefined ? {} : { limit: noticeLimit }),
             choose: notificationSettings.choose,
           }),
+          saveBookmark: async (member, plugin, target) => {
+            const saved = await bookmarks.saveFor(member, plugin, target);
+            if (saved.ok) return saved.value;
+            if (saved.failure === "invalid" || saved.failure === "rate_limited") return saved.failure;
+            if (saved.failure === "bookmarks_full") return "full";
+            throw new Error(`bookmark not saved: ${saved.failure}`);
+          },
+          listBookmarks: async (member, plugin) => {
+            const held = await bookmarks.listFor(member, plugin);
+            if (!held.ok) throw new Error(`bookmarks not read: ${held.failure}`);
+            return held.value.map(({ key, createdAt, subject, place }) => ({
+              key,
+              createdAt,
+              ...(subject === undefined ? { href: place.href } : { subject: subject.uri }),
+            }));
+          },
+          removeBookmark: async (member, plugin, key) => {
+            const removed = await bookmarks.removeFor(member, plugin, key);
+            if (removed.ok) return "removed";
+            if (removed.failure === "not_found") return "not_found";
+            throw new Error(`bookmark not removed: ${removed.failure}`);
+          },
+          clearBookmarkPlaces: async (member, plugin) => {
+            const cleared = await bookmarks.clearPlaces(member, plugin);
+            if (!cleared.ok) throw new Error(`bookmark places not removed: ${cleared.failure}`);
+          },
         },
       });
 // The events about a member that Core raises for their plugins, on the plugin worker's queue. A raise that fails is
@@ -1318,10 +1361,7 @@ serve(
     }),
     members: createMembers(pool),
     graph,
-    bookmarks: createBookmarks({
-      own: createPrivateRecords(pdsCall),
-      now: () => new Date().toISOString(),
-    }),
+    bookmarks,
     audiencePages: createAudiencePages(spaceReader),
     audiences: {
       publish: publishAudiences,

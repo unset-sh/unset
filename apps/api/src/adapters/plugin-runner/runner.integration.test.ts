@@ -21,6 +21,14 @@ import { createPluginCatalog } from "../plugin-store/catalog.ts";
 import { servePluginCalls } from "../../server/serve.ts";
 import { createPluginRunner } from "./index.ts";
 
+/** Core's bookmark operations for a test that calls none of them. */
+const noBookmarks = {
+  saveBookmark: async () => "invalid" as const,
+  listBookmarks: async () => [],
+  removeBookmark: async () => "not_found" as const,
+  clearBookmarkPlaces: async () => {},
+};
+
 const url = process.env.FGA_URL ?? "http://127.0.0.1:8080";
 const key = process.env.FGA_KEY ?? "local-only-key";
 const RUNNER = join(import.meta.dirname, "../../../../plugin-runner/src/main.ts");
@@ -58,6 +66,7 @@ const store: InstallationStore = {
 let core: CoreOperations = {
   readProfile: async (_member, profile) => ({ did: profile }),
   notify: async () => "sent",
+  ...noBookmarks,
 };
 
 const sha = (text: string) => new Bun.CryptoHasher("sha256").update(text).digest("hex");
@@ -87,7 +96,7 @@ const plugins = (timeoutMs = 10_000, authorizer = () => access.authorizer) =>
     projection: access.plugins,
     runner: createPluginRunner({ url: `http://127.0.0.1:${port}`, timeoutMs }),
     authorizer: authorizer(),
-    core: { readProfile: (m, p) => core.readProfile(m, p), notify: async () => "sent" },
+    core: { readProfile: (m, p) => core.readProfile(m, p), notify: async () => "sent", ...noBookmarks },
   }));
 
 const readProfile = (did?: string) => ({
