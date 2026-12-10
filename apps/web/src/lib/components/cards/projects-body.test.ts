@@ -35,7 +35,6 @@ const editor: ItemEditor<ProjectsContent> = {
   closeFocus: () => null,
   formFocus: () => null,
   problem: undefined,
-  pictures: true,
   padding: { top: 0, bottom: 0 },
   upload: async () => ({ ok: false, message: "", signIn: false }),
   uploaded: () => undefined,

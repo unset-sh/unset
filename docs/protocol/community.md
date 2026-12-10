@@ -147,8 +147,9 @@ uploads a day per group, and its size limit, come back as `image_limit`. A space
 updated to the image collection on the first save that needs it.
 
 On the community's page, an admin sees "Edit page" (`?edit`), which opens the same card editor as a member's own page
-(`apps/web/src/lib/page-editor/`, target `communityTarget`): every kind of card but pictures, with layout, sizes and
+(`apps/web/src/lib/page-editor/`, target `communityTarget`): every kind of card, pictures included, with layout, sizes and
 styles, saved to the tab's `?/save` action. The tab is the audience, so cards have no audience of their own. The editor
 needs JavaScript and says so without it.
 
-To do: admitting people (approval and invitations), pictures on the tabs, and the avatar.
+To do: admitting people (approval and invitations), a picker of the community's own pictures, the avatar and the
+background.
