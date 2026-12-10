@@ -65,4 +65,6 @@ test("keeps the plugin's bookmarks: one per record or place, newest first, remov
   expect(await call("sh.unset.plugin.bookmark.remove", { key })).toEqual({ ok: true, value: undefined });
   expect(await call("sh.unset.plugin.bookmark.remove", { key })).toEqual({ ok: false, error: "not_found" });
   expect(await call("sh.unset.plugin.bookmark.add", { href: "a b" })).toEqual({ ok: false, error: "invalid" });
+  for (let i = 3; i < LIMITS.bookmarksPerHour; i++) await call("sh.unset.plugin.bookmark.add", { subject: post });
+  expect(await call("sh.unset.plugin.bookmark.add", { subject: post })).toEqual({ ok: false, error: "rate_limited" });
 });

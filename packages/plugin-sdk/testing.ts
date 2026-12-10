@@ -100,10 +100,10 @@ export function fakeCore(options: FakeCoreOptions) {
         const body = parseInput(operation, input);
         if (body === null) return refuse("invalid");
         const what = body.subject === undefined ? `#${body.href}` : body.subject;
-        const found = [...bookmarks.values()].find((b) => (b.subject ?? `#${b.href}`) === what);
-        if (found !== undefined) return { ok: true, value: { key: found.key } };
         if (saved >= LIMITS.bookmarksPerHour) return refuse("rate_limited");
         saved += 1;
+        const found = [...bookmarks.values()].find((b) => (b.subject ?? `#${b.href}`) === what);
+        if (found !== undefined) return { ok: true, value: { key: found.key } };
         const key = saved
           .toString(8)
           .replaceAll(/[0-7]/g, (d) => "abcdefgh"[Number(d)] as string)

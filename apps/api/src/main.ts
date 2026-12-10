@@ -1122,6 +1122,7 @@ const bookmarks = createBookmarks({
   ...(queueValkey === undefined
     ? {}
     : { pluginLimit: createNoticeLimit(queueValkey, PLUGIN_BOOKMARKS_PER_HOUR, "plugin-bookmarks") }),
+  serialize: (did, work) => withAdvisoryLock({ pool: lockPool, log }, LockNamespace.bookmarks, did, work),
 });
 const pluginInstallations = createPluginInstallations(pool);
 const plugins =

@@ -51,4 +51,5 @@ On the web, the bookmark button on profile and community pages, and on each publ
 record or a place in its own page, never another plugin's, and lists and removes only bookmarks whose `via` is its
 name. It may save 30 an hour for each member (counted in Valkey, so removing them does not reset the count; without
 Valkey, its records saved in the last hour are counted). Removing the plugin deletes the places in its page; the
-records it saved stay the member's.
+records it saved stay the member's. Every write to a member's bookmarks holds one lock per member (Postgres advisory
+lock), so a plugin's save never replaces a bookmark the member made at the same moment.

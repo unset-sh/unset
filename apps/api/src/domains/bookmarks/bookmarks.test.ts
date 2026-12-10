@@ -24,6 +24,7 @@ function world(pluginLimit?: () => Promise<boolean>) {
   const records = new Map<string, unknown>();
   let clock = 0;
   let down = false;
+  let slow = 0;
   const ok = <T>(value: T) =>
     Promise.resolve(down ? { ok: false as const, failure: "pds_unreachable" as const } : { ok: true as const, value });
   const bookmarks = createBookmarks({
@@ -35,13 +36,16 @@ function world(pluginLimit?: () => Promise<boolean>) {
             .filter(([k]) => k.startsWith(`${did} ${c} `))
             .map(([k, value]) => ({ rkey: k.split(" ")[2] as string, value })),
         ),
-      put: (did, c, r, v) => ok(records.set(`${did} ${c} ${r}`, v)),
+      put: async (did, c, r, v) => {
+        await Bun.sleep(slow);
+        return ok(records.set(`${did} ${c} ${r}`, v));
+      },
       remove: (did, c, r) => ok(records.delete(`${did} ${c} ${r}`)),
     },
     now: () => new Date(Date.UTC(2026, 0, 1, 0, 0, clock++)).toISOString(),
     ...(pluginLimit === undefined ? {} : { pluginLimit }),
   });
-  return { records, bookmarks, fail: () => (down = true) };
+  return { records, bookmarks, fail: () => (down = true), slowWrites: (ms: number) => (slow = ms) };
 }
 
 describe("parseSubject", () => {
@@ -158,6 +162,18 @@ describe("a plugin's bookmarks", () => {
     expect((await bookmarks.find(A, page)).ok && (await bookmarks.find(A, page))).toMatchObject({
       value: { subject: page },
     });
+  });
+
+  test("a plugin's save waits for the member's, and never takes over the bookmark they made", async () => {
+    const { records, bookmarks, slowWrites } = world();
+    slowWrites(20);
+    const page = subject(subjectUri(B, "page", "self"));
+    const saving = bookmarks.add(A, page);
+    await Bun.sleep(1);
+    const [mine, theirs] = await Promise.all([saving, bookmarks.saveFor(A, "notes", { subject: page.uri })]);
+    expect(mine.ok && theirs.ok).toBe(true);
+    expect(records.get(`${A} sh.unset.bookmark ${await bookmarkKey(page.uri)}`)).not.toHaveProperty("via");
+    expect(await bookmarks.listFor(A, "notes")).toEqual({ ok: true, value: [] });
   });
 
   test("a plugin lists and removes only its own", async () => {

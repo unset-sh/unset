@@ -44,6 +44,11 @@ export type BookmarkPorts = {
    * plugin's own bookmarks saved in the last hour are counted.
    */
   readonly pluginLimit?: (member: Did, plugin: string) => Promise<boolean>;
+  /**
+   * Runs `work` while no other write to the member's bookmarks, in any API process, runs, so a plugin's save never
+   * replaces one the member made meanwhile. One queue per member in this process when absent.
+   */
+  readonly serialize?: <T>(member: Did, work: () => Promise<T>) => Promise<T>;
 };
 
 export type Failure = StoreFailure | "bookmarks_full";
@@ -130,7 +135,21 @@ function bookmarkOf(key: string, value: unknown): Bookmark | null {
 
 const newestFirst = (a: Bookmark, b: Bookmark) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0);
 
-export function createBookmarks({ own, now, pluginLimit }: BookmarkPorts) {
+/** One queue per member in this process: enough with one API process, and for tests. */
+function localQueue(): <T>(member: Did, work: () => Promise<T>) => Promise<T> {
+  const queues = new Map<Did, Promise<unknown>>();
+  return <T>(member: Did, work: () => Promise<T>): Promise<T> => {
+    const next = (queues.get(member) ?? Promise.resolve()).then(work, work);
+    const settled = next.catch(() => {});
+    queues.set(member, settled);
+    void settled.then(() => {
+      if (queues.get(member) === settled) queues.delete(member);
+    });
+    return next;
+  };
+}
+
+export function createBookmarks({ own, now, pluginLimit, serialize = localQueue() }: BookmarkPorts) {
   /** Every bookmark the member keeps, newest first; a record that is neither a record address nor a place is skipped. */
   async function list(me: Did): Promise<Outcome<readonly Bookmark[]>> {
     const held = await own.list(me, BOOKMARK);
@@ -152,7 +171,10 @@ export function createBookmarks({ own, now, pluginLimit }: BookmarkPorts) {
   }
 
   /** Saves `subject`; saving it again keeps the first bookmark. */
-  async function add(me: Did, subject: Subject): Promise<Outcome<Bookmark>> {
+  function add(me: Did, subject: Subject): Promise<Outcome<Bookmark>> {
+    return serialize(me, () => addNow(me, subject));
+  }
+  async function addNow(me: Did, subject: Subject): Promise<Outcome<Bookmark>> {
     const existing = await find(me, subject);
     if (!existing.ok || existing.value !== null) return existing as Outcome<Bookmark>;
     const held = await own.list(me, BOOKMARK);
@@ -177,7 +199,14 @@ export function createBookmarks({ own, now, pluginLimit }: BookmarkPorts) {
    * Saves, for `plugin`, a record (`subject`, with its DID) or a place in the plugin's own page (`href`), marked as the
    * plugin's. What the member already keeps answers its key unchanged; it still counts toward the plugin's hour.
    */
-  async function saveFor(
+  function saveFor(
+    me: Did,
+    plugin: string,
+    target: { readonly subject: string } | { readonly href: string },
+  ): Promise<PluginOutcome<{ readonly key: string }>> {
+    return serialize(me, () => saveForNow(me, plugin, target));
+  }
+  async function saveForNow(
     me: Did,
     plugin: string,
     target: { readonly subject: string } | { readonly href: string },
@@ -225,26 +254,30 @@ export function createBookmarks({ own, now, pluginLimit }: BookmarkPorts) {
   }
 
   /** Removes a bookmark `plugin` saved; any other key, or one already gone, answers `not_found`. */
-  async function removeFor(me: Did, plugin: string, key: string): Promise<PluginOutcome<undefined>> {
-    const held = await own.get(me, BOOKMARK, key);
-    if (!held.ok) return held;
-    if (held.value === null || field(held.value.value, "via") !== plugin) return { ok: false, failure: "not_found" };
-    return await remove(me, key);
+  function removeFor(me: Did, plugin: string, key: string): Promise<PluginOutcome<undefined>> {
+    return serialize(me, async () => {
+      const held = await own.get(me, BOOKMARK, key);
+      if (!held.ok) return held;
+      if (held.value === null || field(held.value.value, "via") !== plugin) return { ok: false, failure: "not_found" };
+      return await remove(me, key);
+    });
   }
 
   /**
    * Removes every place in `plugin`'s page the member keeps, as the plugin is removed; records it saved stay the
    * member's. Repeating after a failure finishes the job.
    */
-  async function clearPlaces(me: Did, plugin: string): Promise<Outcome<undefined>> {
-    const all = await list(me);
-    if (!all.ok) return all;
-    for (const bookmark of all.value) {
-      if (bookmark.place?.plugin !== plugin) continue;
-      const done = await remove(me, bookmark.key);
-      if (!done.ok) return done;
-    }
-    return { ok: true, value: undefined };
+  function clearPlaces(me: Did, plugin: string): Promise<Outcome<undefined>> {
+    return serialize(me, async () => {
+      const all = await list(me);
+      if (!all.ok) return all;
+      for (const bookmark of all.value) {
+        if (bookmark.place?.plugin !== plugin) continue;
+        const done = await remove(me, bookmark.key);
+        if (!done.ok) return done;
+      }
+      return { ok: true, value: undefined };
+    });
   }
 
   return { list, find, add, remove, saveFor, listFor, removeFor, clearPlaces };
