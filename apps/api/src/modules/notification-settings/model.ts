@@ -1,0 +1,39 @@
+// The notification settings routes' request and response schemas (lexicons/sh/unset/notification/settings.json).
+import { t } from "elysia";
+import { Problem } from "../../server/problem.ts";
+import { closed } from "../../server/schema.ts";
+
+const SOURCE = "^(security|people|plugin:[a-z][a-z0-9-]{1,39})$";
+
+export const SourceBody = closed({
+  source: t.String({ pattern: SOURCE }),
+  /** Security: always shown and counted. */
+  locked: t.Boolean(),
+  show: t.Boolean(),
+  badge: t.Boolean(),
+  plugin: t.Optional(
+    closed({ name: t.String({ pattern: "^[a-z][a-z0-9-]{1,39}$" }), title: t.String({ minLength: 1, maxLength: 40 }) }),
+  ),
+});
+
+export const SettingsBody = closed({ data: t.Array(SourceBody) });
+
+export const SettingsEditBody = closed({
+  changes: t.Array(
+    closed({
+      source: t.String({ pattern: SOURCE }),
+      show: t.Optional(t.Boolean()),
+      badge: t.Optional(t.Boolean()),
+    }),
+    { minItems: 1, maxItems: 100 },
+  ),
+});
+
+export const SettingsRefused = {
+  401: Problem(401, ["no_session", "session_ended"]),
+  403: Problem(403, ["untrusted_origin", "forbidden", "scope_missing"]),
+  503: Problem(503, ["authorization_unavailable", "pds_unreachable"]),
+} as const;
+export const SettingsFailed = Problem(502, ["failed"]);
+export const SettingsInvalid = Problem(422, ["invalid_request"]);
+export const SettingsConflict = Problem(409, ["conflict"]);

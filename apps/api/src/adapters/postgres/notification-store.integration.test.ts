@@ -53,6 +53,27 @@ describe("notification store", () => {
     expect((await store.list(alice, 1)).map((entry) => entry.id)).toEqual([newer]);
   });
 
+  test("an entry kept off the badge is stored and listed as not counted", async () => {
+    const store = createNotificationStore(backend);
+    const alice = member(at(0));
+    await store.insert(alice.userId, { reason: "new_follower", topic: "bob.test", counted: false }, at(1));
+    expect(
+      await store.insertUnder(
+        alice.userId,
+        { reason: "plugin", topic: "Hello", text: "hi", plugin: "hello", counted: false },
+        5,
+        1,
+      ),
+    ).toBe(true);
+    await store.insert(alice.userId, { reason: "sign_in" }, at(2));
+    const listed = await store.list(alice, 10);
+    expect(listed.map((entry) => [entry.reason, entry.counted])).toEqual([
+      ["plugin", false],
+      ["sign_in", true],
+      ["new_follower", false],
+    ]);
+  });
+
   test("an unfollow, an unfriend or a removal sent before they were retired is never listed", async () => {
     const store = createNotificationStore(backend);
     const alice = member(at(0));

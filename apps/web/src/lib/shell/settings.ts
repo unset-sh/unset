@@ -50,6 +50,13 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
         icon: "tabler:text-caption",
       },
       {
+        label: "Notifications",
+        description: "Choose whose notifications show, and which count on the bell.",
+        route: "/(app)/settings/notifications",
+        keywords: ["bell", "badge", "mute", "alerts"],
+        icon: "notifications",
+      },
+      {
         label: "Search defaults",
         description: "Your starting preferences for new searches.",
         route: "/(app)/settings/search",

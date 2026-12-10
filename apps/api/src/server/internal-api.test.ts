@@ -2807,6 +2807,7 @@ describe("the caller's notification inbox", () => {
         place: null,
         sentAt: SENT,
         seen: false,
+        counted: true,
       },
       {
         id: SECOND,
@@ -2817,6 +2818,7 @@ describe("the caller's notification inbox", () => {
         place: null,
         sentAt: SENT,
         seen: true,
+        counted: true,
       },
     ] as const;
     for (const more of [true, false]) {
@@ -2836,7 +2838,7 @@ describe("the caller's notification inbox", () => {
       const response = await send(app, "GET", "/me/notifications?limit=2");
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual({
-        data: entries.map((entry) => ({
+        data: entries.map(({ counted: _counted, ...entry }) => ({
           ...entry,
           sentAt: SENT.toISOString(),
         })),
@@ -3012,6 +3014,7 @@ describe("route access", () => {
     "PATCH /me/page": { visibility: "public" },
     "PUT /me/legal": { terms: "2026-12-01", privacy: "2026-12-01" },
     "PATCH /me/preferences": { friendRequests: "anyone" },
+    "PATCH /me/notification-settings": { changes: [{ source: "people", show: false }] },
     "PATCH /me/style": { accent: "blue" },
     "POST /me/inbox/answers": {
       did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",

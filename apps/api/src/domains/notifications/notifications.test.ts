@@ -22,6 +22,7 @@ const entry = (n: number, seen = false): Entry => ({
   place: null,
   sentAt: new Date(n * 1000),
   seen,
+  counted: true,
 });
 
 describe("notifications", () => {
@@ -136,6 +137,12 @@ describe("notifications", () => {
     expect(listOf(read, 5)).toMatchObject({ count: 2, more: false });
     expect(listOf(read, 5).entries).toHaveLength(4);
     expect(listOf([entry(2, true), entry(1, true)], 5).count).toBe(0);
+  });
+
+  test("an entry kept off the badge is listed but not counted", () => {
+    const read = [entry(3), { ...entry(2), counted: false }, entry(1, true)];
+    expect(listOf(read, 5)).toMatchObject({ count: 1, more: false });
+    expect(listOf(read, 5).entries).toHaveLength(3);
   });
 
   test("the page reads past its own limit", () => {

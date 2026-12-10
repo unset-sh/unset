@@ -273,6 +273,10 @@ export function testDeps(
       get: unused("preferences.get"),
       edit: unused("preferences.edit"),
     },
+    notificationSettings: {
+      list: unused("notificationSettings.list"),
+      edit: unused("notificationSettings.edit"),
+    },
     styles: { get: unused("styles.get"), edit: unused("styles.edit") },
     // Every caller is an established member unless a test says otherwise.
     trust: {

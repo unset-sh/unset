@@ -12,6 +12,7 @@ import { type GraphDeps, graphRoutes } from "../modules/graph/index.ts";
 import { type ImageDeps, imageRoutes } from "../modules/images/index.ts";
 import { type HealthDeps, healthRoutes } from "../modules/health/index.ts";
 import { type NotificationDeps, notificationRoutes } from "../modules/notifications/index.ts";
+import { type NotificationSettingsDeps, notificationSettingsRoutes } from "../modules/notification-settings/index.ts";
 import { type PageDeps, pageRoutes } from "../modules/page/index.ts";
 import { type PasskeyDeps, passkeyRoutes } from "../modules/passkey/index.ts";
 import { type PluginDeps, pluginRoutes } from "../modules/plugins/index.ts";
@@ -44,6 +45,7 @@ export type InternalApiDeps = HealthDeps &
   PasskeyDeps &
   ConfirmationDeps &
   NotificationDeps &
+  NotificationSettingsDeps &
   SearchDeps &
   ReportDeps &
   CommunityDeps &
@@ -141,6 +143,7 @@ export function internalApi(deps: InternalApiDeps, log?: Logger) {
     .use(passkeyRoutes(given))
     .use(confirmationRoutes(given))
     .use(notificationRoutes(given))
+    .use(notificationSettingsRoutes(given))
     .use(searchRoutes(given))
     .use(reportRoutes(given))
     .use(communityRoutes(given))

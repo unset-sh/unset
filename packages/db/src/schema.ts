@@ -96,6 +96,8 @@ export const notification = app.table(
     seenAt: timestamp("seen_at", { withTimezone: true, mode: "date" }),
     /** The session whose action sent it, which neither sees nor dismisses it for its first day. */
     requesterSessionId: uuid("requester_session_id"),
+    /** False for a sender the member keeps off the badge: listed, never counted. */
+    counted: boolean("counted").notNull().default(true),
   },
   (table) => [
     uniqueIndex("notification_user_dedupe").on(table.userId, table.dedupeKey),

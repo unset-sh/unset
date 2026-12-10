@@ -71,6 +71,8 @@ export type Notification = {
   readonly plugin?: string;
   /** With `plugin` only: a place in the plugin's page, which opens with it as its location hash. */
   readonly place?: string;
+  /** False when the member keeps the sender off the badge: listed, never counted. Absent means counted. */
+  readonly counted?: boolean;
 };
 
 export const REQUESTER_HIDDEN_HOURS = 24;
@@ -88,6 +90,8 @@ export type Entry = {
   readonly sentAt: Date;
   /** This browser has shown it. The badge no longer counts it. It stays listed until it is dismissed. */
   readonly seen: boolean;
+  /** The badge counts it while unseen; false for a sender the member keeps off the badge. */
+  readonly counted: boolean;
 };
 
 /** The page shows this many. Dismiss all covers older ones too: it names a time, not a list. */
@@ -140,7 +144,7 @@ export async function notify(outbox: Outbox, notification: Notification): Promis
 export type NotificationList = {
   /** Newest first. */
   readonly entries: readonly Entry[];
-  /** How many this browser has not seen, counted up to COUNT_CAP. */
+  /** How many counted entries this browser has not seen, up to COUNT_CAP. */
   readonly count: number;
   /** More exist than `entries` holds. */
   readonly more: boolean;
@@ -154,6 +158,6 @@ export const readSize = (limit: number): number => Math.max(limit, COUNT_CAP) + 
  * newest, so the count is exact up to the cap.
  */
 export function listOf(read: readonly Entry[], limit: number): NotificationList {
-  const unseen = read.filter((entry) => !entry.seen).length;
+  const unseen = read.filter((entry) => !entry.seen && entry.counted).length;
   return { entries: read.slice(0, limit), count: Math.min(unseen, COUNT_CAP), more: read.length > limit };
 }
