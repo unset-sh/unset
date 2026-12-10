@@ -262,6 +262,7 @@ describe("backend accounts", () => {
       label: "Firefox on Linux",
       createdAt: "2026-11-26T01:00:00.000Z",
       lastActiveAt: "2026-11-26T01:00:00.000Z",
+      address: "192.0.2.7",
     };
     const listed = over(200, { data: [device] });
     expect(await listed.accounts.devices(TOKEN, deadline())).toEqual({ ok: true, devices: [device] });

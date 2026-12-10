@@ -210,6 +210,8 @@ export function createSessions(auth: Auth, options: SessionsOptions): Sessions {
             label: storedDevice(row.userAgent),
             createdAt: new Date(row.createdAt),
             lastActiveAt: new Date(row.updatedAt),
+            address:
+              row.ipAddress === null || row.ipAddress === undefined || row.ipAddress === "" ? null : row.ipAddress,
           }))
           .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
         return { ok: true, sessions };

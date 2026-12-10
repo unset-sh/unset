@@ -163,6 +163,8 @@ export const SessionBody = closed({
   createdAt: t.String({ format: "date-time" }),
   /** Within a day: Better Auth renews a session on its first use each day. */
   lastActiveAt: t.String({ format: "date-time" }),
+  /** Where it signed in from (IPv6 as its /64 prefix); null once 30 days have passed or when web could not tell. */
+  address: t.Union([t.String({ minLength: 1, maxLength: 39 }), t.Null()]),
 });
 export const SessionList = closed({ data: t.Array(SessionBody) });
 export const SessionId = closed({ id: t.String({ minLength: 1, maxLength: 64 }) });

@@ -684,7 +684,14 @@ describe("passkey step-up", () => {
   });
 });
 
-type Device = { id: string; current: boolean; label: string; createdAt: string; lastActiveAt: string };
+type Device = {
+  id: string;
+  current: boolean;
+  label: string;
+  createdAt: string;
+  lastActiveAt: string;
+  address: string | null;
+};
 const devicesOf = async (token: string) => {
   const response = await call("GET", "/me/sessions", { headers: bearer(token) });
   expect(response.status).toBe(200);
@@ -704,7 +711,14 @@ describe("devices", () => {
       { current: true, label: "Safari on iPhone" },
       { current: false, label: "Firefox on Linux" },
     ]);
-    expect(Object.keys(devices[0] ?? {}).toSorted()).toEqual(["createdAt", "current", "id", "label", "lastActiveAt"]);
+    expect(Object.keys(devices[0] ?? {}).toSorted()).toEqual([
+      "address",
+      "createdAt",
+      "current",
+      "id",
+      "label",
+      "lastActiveAt",
+    ]);
     const stored = (await admin(`SELECT token FROM auth.session WHERE did = '${DID_A}'`)).split("\n");
     for (const token of stored) expect(JSON.stringify(devices)).not.toContain(token);
     // The other browser sees itself as the current one.
@@ -736,6 +750,13 @@ describe("devices", () => {
       `SELECT coalesce("ipAddress", '') FROM auth.session WHERE did = '${DID_A}' ORDER BY "createdAt" DESC`,
     );
     expect(kept.split("\n")).toEqual(["", "2001:db8:1:2::", "192.0.2.7"]);
+    const latest = await signIn(DID_A, FIREFOX, "198.51.100.4");
+    expect((await devicesOf(latest)).map((d) => d.address)).toEqual([
+      "198.51.100.4",
+      null,
+      "2001:db8:1:2::",
+      "192.0.2.7",
+    ]);
     await signOutEverywhere(DID_A);
   });
 
