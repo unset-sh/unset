@@ -90,12 +90,7 @@
     {/each}
   {:else}
     {#each tabs as item (item.label)}
-      <a
-        href={resolve(...staticRoute(item.route))}
-        aria-current={current(item.route)}
-        class={tab}
-        data-role="nav-link"
-      >
+      <a href={resolve(...staticRoute(item.route))} aria-current={current(item.route)} class={tab} data-role="nav-link">
         <Icon name={item.icon} size={16} class="text-muted-foreground" /><span>{item.label}</span>
       </a>
     {/each}
