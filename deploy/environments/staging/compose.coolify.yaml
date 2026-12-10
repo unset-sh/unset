@@ -112,7 +112,8 @@ networks:
     internal: true
     ipam:
       config:
-        - subnet: 10.250.38.48/28
+        - ip_range: 10.250.38.56/29
+          subnet: 10.250.38.48/28
     name: unset-staging_web-edge
 secrets:
   api_client_ca:
@@ -2315,7 +2316,8 @@ services:
     mem_limit: 768m
     networks:
       app: null
-      web-edge: null
+      web-edge:
+        ipv4_address: 10.250.38.51
     pids_limit: 256
     platform: linux/amd64
     read_only: true

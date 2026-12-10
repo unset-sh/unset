@@ -432,7 +432,11 @@ services:
       BACKEND_TLS_KEY_FILE: /run/secrets/web_tls_key
       BACKEND_TLS_CA_FILE: /run/secrets/api_server_ca
     secrets: [web_tls_cert, web_tls_key, api_server_ca]
-    networks: [web-edge, app]
+    networks:
+      # Fixed too: left to Docker, web can take Traefik's 10.250.38.50 first and Traefik then fails to start.
+      web-edge:
+        ipv4_address: 10.250.38.51
+      app:
     mem_limit: 768m
     cpus: 1.0
     pids_limit: 256
@@ -1026,6 +1030,7 @@ networks:
     ipam:
       config:
         - subnet: 10.250.38.48/28
+          ip_range: 10.250.38.56/29
   # Traefik, the API and the graph worker only: staging.unset.ac answered inside the VM.
   pds-api:
     internal: true
