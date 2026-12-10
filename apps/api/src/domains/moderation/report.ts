@@ -14,6 +14,10 @@ export const subjectRef = (subject: ReportSubject) =>
     ? { $type: "com.atproto.admin.defs#repoRef", did: subject.did }
     : { $type: "com.atproto.repo.strongRef", uri: subject.uri, cid: subject.cid };
 
+/** The account a report is against: the subject itself, or the record's owner. */
+export const reportedAccount = (subject: ReportSubject): Did =>
+  subject.kind === "account" ? subject.did : (subject.uri.slice("at://".length).split("/")[0] as Did);
+
 /** The reason types unset sends, as com.atproto.moderation.defs and tools.ozone.report.defs name them. */
 export const REASON_TYPES = {
   spam: "com.atproto.moderation.defs#reasonSpam",
