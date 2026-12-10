@@ -237,7 +237,7 @@ describe("registering for an inbox's updates", () => {
       },
       plcUrl: new URL("https://plc.test"),
       notify: (space) => ({ endpoint: "https://unset.test", token: `t:${space}` }),
-      unconfirmed: (viewer) => void unconfirmed.push(viewer),
+      unconfirmed: (viewer, space) => void unconfirmed.push(viewer, space as Did),
     });
     return { sent, unconfirmed, reader };
   }
@@ -250,6 +250,14 @@ describe("registering for an inbox's updates", () => {
     expect(sent).toEqual([{ endpoint: "https://unset.test", token: `t:${inbox}` }, undefined]);
   });
 
+  test("watching the owner's private space registers it; watching someone else's asks nothing", async () => {
+    const { sent, reader } = await authorizing(() => Response.json({ credential: "c" }));
+    const own = `at:space/${DID}/sh.unset.space.private/self`;
+    expect(await reader.watch(DID as Did, own)).toBe(true);
+    expect(await reader.watch("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did, own)).toBe(false);
+    expect(sent).toEqual([{ endpoint: "https://unset.test", token: `t:${own}` }]);
+  });
+
   test("an endpoint the host could not confirm still leaves the inbox readable, and says so", async () => {
     const { sent, unconfirmed, reader } = await authorizing((notify) =>
       notify === undefined
@@ -258,6 +266,6 @@ describe("registering for an inbox's updates", () => {
     );
     expect((await reader.list(DID as Did, inbox, DID as Did, "sh.unset.graph.notice")).ok).toBe(true);
     expect(sent).toHaveLength(2);
-    expect(unconfirmed).toEqual([DID as Did]);
+    expect(unconfirmed).toEqual([DID as Did, inbox as Did]);
   });
 });

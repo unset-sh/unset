@@ -255,6 +255,7 @@ export function testDeps(
     exportOf: unused("exportOf"),
     webOrigin: WEB_ORIGIN,
     graphChanged: unused("graphChanged"),
+    settingsChanged: unused("settingsChanged"),
     agents: {
       oauth: unused("agents.oauth"),
       mcp: unused("agents.mcp"),

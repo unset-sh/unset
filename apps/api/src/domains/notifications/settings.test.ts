@@ -65,8 +65,8 @@ function fakeCache() {
   };
 }
 
-const settingsWith = (store: SettingsStore, cache = fakeCache().cache) =>
-  createNotificationSettings({ store, cache, serialize: (_d, work) => work(), now: () => NOW });
+const settingsWith = (store: SettingsStore, cache = fakeCache().cache, watch = async (_did: Did) => {}) =>
+  createNotificationSettings({ store, cache, watch, serialize: (_d, work) => work(), now: () => NOW });
 
 describe("notification settings record", () => {
   test("no record means every sender shown and counted", () => {
@@ -185,6 +185,7 @@ describe("delivery", () => {
       store: fake.store,
       cache: broken,
       serialize: (_d, work) => work(),
+      watch: async () => {},
       now: () => NOW,
     });
     expect(await settings.choose(did, { reason: "new_follower" })).toEqual({ show: true, badge: true });
@@ -222,6 +223,23 @@ describe("delivery", () => {
     await delivering;
     const copy = map.get(did);
     expect(copy?.kind === "read" ? copy.settings.get("people") : null).toEqual({ show: false, badge: true });
+  });
+
+  test("a read from the space asks its host to report changes; a cached answer does not", async () => {
+    const watched: Did[] = [];
+    const settings = settingsWith(fakeStore().store, fakeCache().cache, async (key) => void watched.push(key));
+    await settings.choose(did, { reason: "new_follower" });
+    await settings.choose(did, { reason: "new_follower" });
+    expect(watched).toEqual([did]);
+    await settings.get(did);
+    expect(watched).toEqual([did, did]);
+  });
+
+  test("a host that cannot be asked still delivers", async () => {
+    const settings = settingsWith(fakeStore({ sources: [{ source: "people", show: false }] }).store, undefined, () =>
+      Promise.reject(new Error("down")),
+    );
+    expect(await settings.choose(did, { reason: "new_follower" })).toEqual({ show: false, badge: true });
   });
 
   test("a change made elsewhere reaches delivery once the cached copy is dropped", async () => {
