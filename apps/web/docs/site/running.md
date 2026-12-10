@@ -283,6 +283,7 @@ Web holds no grant and no account data. It keeps three cookies, all `__Host-`, `
   so only our own sign-in form leads there.
 
 `/login` takes a handle and sends the browser to that account's server, which sends it back to `/auth/callback`. Its "Create an account" posts to `/login/create`, which sends the browser to the API's sign-up server (`SIGN_UP_SERVER`, prompt=create) instead, back through the same callback.
+A member whose sign-in predates a permission unset now asks for gets "Sign in again", a form posting to `/login/again`: it starts the authorization for the member's own DID, ends this browser's session only once that has started, and brings them back to the page they were on (`next`).
 The settings pages need a session; without one they send the visitor to `/login`. `POST /logout` ends this browser's session
 only, and the account's other browsers stay signed in.
 

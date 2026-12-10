@@ -172,7 +172,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "notifications.settings_conflict":
     "Your notification settings changed somewhere else since you opened this. Reload, then choose again.",
   "notifications.renew_sign_in":
-    "To save notification settings, unset needs a fresh sign-in. Sign out, sign in again, then save.",
+    "To save notification settings, unset needs a fresh sign-in. Sign in again, then save.",
   "search.unavailable": "Web search is not answering right now. Try again in a moment.",
   "people.unavailable": "People search is not answering right now. Try again in a moment.",
 };

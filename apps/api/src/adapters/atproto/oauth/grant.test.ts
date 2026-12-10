@@ -121,6 +121,28 @@ describe("grant", () => {
     expect(grant.start("alice.example.com", "web", AbortSignal.timeout(1000))).rejects.toThrow(RangeError);
   });
 
+  test("start_for_a_did_asks_for_that_account_without_resolving_a_handle", async () => {
+    const seen: unknown[] = [];
+    const fake = {
+      authorize: async (input: string, options: { state?: string }) => {
+        seen.push(input, options.state);
+        return new URL("https://pds.example/authorize?request_uri=urn%3Aexample");
+      },
+    } as unknown as GrantOptions["client"];
+    let resolved = 0;
+    const grant = createGrant({
+      client: fake,
+      ...deps,
+      resolveHandle: async () => {
+        resolved += 1;
+        return { status: "not_found" };
+      },
+    });
+    expect((await grant.start(DID, NONCE, AbortSignal.timeout(1000))).ok).toBe(true);
+    expect(seen).toEqual([DID, sealed(NONCE, DID)]);
+    expect(resolved).toBe(0);
+  });
+
   test("create_asks_the_sign_up_server_with_prompt_create_and_seals_no_did", async () => {
     const seen: unknown[] = [];
     const fake = {
