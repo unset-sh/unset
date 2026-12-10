@@ -1256,6 +1256,69 @@ describe("a member and their communities", () => {
       [ME, GROUP, "members"],
     ]);
   });
+
+  test("a picture on a tab is the admin's own draft, uploaded as the group, and the host's limit is said", async () => {
+    const CID = "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi";
+    const BLOB_CID = "bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku";
+    const FILE = { $type: "blob", ref: { $link: BLOB_CID }, mimeType: "image/webp", size: 3 } as const;
+    const draftsAsked: unknown[] = [];
+    const written: { collection: string; record: unknown }[][] = [];
+    let upload: CardRepo["uploadPicture"] = async () => ({ ok: true, file: FILE });
+    const repo: CardRepo = {
+      latestCommit: async () => ({ ok: true, cid: "space" }),
+      loadPage: async () => ({ ok: true, value: null }),
+      loadCard: async () => ({ ok: false, failure: "not_found" }),
+      listRecords: async () => ({ ok: true, records: [] }),
+      allocateRkey: () => "3jzfcijpj2z2b",
+      uploadPicture: (...args) => upload(...args),
+      recordCid: async () => CID,
+      applyWrites: async (_did, writes) => {
+        written.push(writes.map((write) => ({ collection: write.collection, record: write.record })));
+        return { ok: true, records: writes.map((write) => ({ rkey: write.rkey, cid: CID })) };
+      },
+    };
+    const base = testDeps();
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        tabStore: async () => ({ ok: true, value: repo }),
+        images: {
+          ...base.images,
+          draft: async (did: Did, id: string) => {
+            draftsAsked.push([did, id]);
+            return id === "8f9c2b1e-3d4a-4b5c-9e6f-7a8b9c0d1e2f"
+              ? { webp: new Uint8Array([82, 73, 70]), width: 640, height: 480 }
+              : undefined;
+          },
+        },
+      }),
+    );
+    const save = () =>
+      app.handle(
+        new Request("http://backend/communities/riders.c.unset.test/tabs/public/documents", {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            documents: [
+              {
+                rkey: "",
+                cid: "",
+                content: { kind: "pictures", images: [{ draft: "8f9c2b1e-3d4a-4b5c-9e6f-7a8b9c0d1e2f", alt: "Ride" }] },
+              },
+            ],
+          }),
+        }),
+      );
+    const saved = await save();
+    expect(saved.status).toBe(200);
+    expect(((await saved.json()) as { saved: unknown[] }).saved).toHaveLength(1);
+    expect(draftsAsked).toEqual([[ME, "8f9c2b1e-3d4a-4b5c-9e6f-7a8b9c0d1e2f"]]);
+    expect(written[0]?.map((write) => write.collection)).toContain("sh.unset.embed.image");
+    upload = async () => ({ ok: false, code: "image_limit" });
+    const limited = (await (await save()).json()) as { refused: unknown[] };
+    expect(limited.refused).toEqual([{ rkey: "", index: 0, code: "image_limit", field: "images/0" }]);
+  });
 });
 
 describe("founding a community", () => {
@@ -3014,6 +3077,7 @@ describe("route access", () => {
     "POST /xrpc/com.atproto.space.notifySpaceUpdate": { space: "at:space/x", token: "t", update: {} },
     "PUT /me/legal": { terms: "2026-12-01", privacy: "2026-12-01" },
     "PATCH /me/preferences": { friendRequests: "anyone" },
+    "PATCH /me/notification-settings": { changes: [{ source: "people", show: false }] },
     "PATCH /me/style": { accent: "blue" },
     "POST /me/inbox/answers": {
       did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
@@ -3605,6 +3669,31 @@ describe("a library image", () => {
     }
     expect(fetched).toEqual([]);
   });
+
+  test("a_did_unset_does_not_know_is_asked_of_the_group_host_as_a_community_with_the_viewer", async () => {
+    const VIEWER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+    const asked: unknown[][] = [];
+    const app = (viewer: string | null) =>
+      internalApi(
+        testDeps({
+          members: { has: async () => false, known: async () => false },
+          sessions: { current: async () => (viewer === null ? null : { did: viewer as Did, expiresAt: new Date() }) },
+          communityImages: async (...args) => {
+            asked.push(args);
+            return args[3] === undefined ? { ok: false, reason: "not_found" } : { ok: true, bytes: FILE };
+          },
+        }),
+      );
+    const visitor = await read(app(null));
+    expect(visitor.status).toBe(404);
+    const member = await read(app(VIEWER));
+    expect(member.status).toBe(200);
+    expect(new Uint8Array(await member.arrayBuffer())).toEqual(FILE);
+    expect(asked).toEqual([
+      [DID, RKEY, VERSION, undefined],
+      [DID, RKEY, VERSION, VIEWER],
+    ]);
+  });
 });
 
 describe("people search", () => {
@@ -3650,6 +3739,24 @@ describe("people search", () => {
     expect(await response.json()).toEqual({ data: [ADA] });
     expect((await find(app)).status).toBe(200);
     expect(asked).toEqual(["ada", null]);
+  });
+
+  test("the order is the latest edits unless joined is asked for, and nothing else is taken", async () => {
+    const orders: string[] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: visitor,
+        searchPeople: async (_, __, ___, order) => {
+          orders.push(order);
+          return { people: [ADA], more: false };
+        },
+      }),
+    );
+    expect((await find(app)).status).toBe(200);
+    expect((await find(app, "?order=joined")).status).toBe(200);
+    expect((await find(app, "?order=updated&q=ada")).status).toBe(200);
+    expect((await find(app, "?order=popular")).status).toBe(422);
+    expect(orders).toEqual(["updated", "joined", "updated"]);
   });
 
   test("a visitor without a session browses everyone, and no blocks are read", async () => {

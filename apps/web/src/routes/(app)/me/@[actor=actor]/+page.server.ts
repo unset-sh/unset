@@ -1,7 +1,6 @@
 // GET and POST /me/@<actor>: the signed-in member's page, and its save action (docs/site/profile-editor.md). A failed
 // save or an ended session stays on the page with the words unsaved. `?view=public` previews the public read.
 import { error, redirect } from "@sveltejs/kit";
-import { messageOf } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
 import { profileName, profilePath } from "#lib/profile/path.ts";
 import type { Actions, PageServerLoad } from "./$types";
@@ -37,12 +36,11 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
       name: "",
       cards: [],
       publicCards: [],
-      asPublic: false,
+      asPublic,
       previewAs: null,
       restricted: false,
       pageLevel: "public" as const,
       style,
-      error: messageOf(read.code),
     };
   if (!ownsPage(actor, read.profile)) error(404, "http.not_found");
   // The address names the handle when it has one; the session's DID is what ownsPage checked it against.
@@ -69,7 +67,6 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
         restricted: false,
         pageLevel,
         style,
-        error: messageOf(shown.code),
       };
     }
     return {
@@ -82,20 +79,18 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
       restricted: shown.restricted === true,
       pageLevel,
       style: shown.style,
-      error: null,
     };
   }
   return {
     profile: read.profile,
     name: profileName(read.profile),
-    cards: own.ok ? own.cards : [],
+    cards: own.ok ? own.cards : null,
     publicCards: [],
     asPublic: false,
     previewAs: null,
     restricted: false,
     pageLevel,
     style,
-    error: own.ok ? null : messageOf(own.code),
   };
 };
 

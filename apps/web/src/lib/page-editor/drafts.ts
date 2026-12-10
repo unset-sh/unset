@@ -387,7 +387,7 @@ function adopted(draft: Draft, card: OwnedCard, sent: Exclude<Sent, { readonly d
 
 /**
  * The drafts once a save has answered and the cards reloaded. `local` is the drafts when the answer came, `sent` what
- * the save sent per draft id in request order, `deleted` the rkeys the answer deleted, `saved` the cards it wrote by
+ * the save sent per draft id in request order, `deleted` the rkeys this or an earlier save deleted, `saved` the cards it wrote by
  * index. Drafts keep their edits; a new card never becomes a second create. The matching rules are under "Drafts
  * and saves" in docs/site/profile-editor.md.
  */
@@ -402,7 +402,8 @@ export function draftsAfterSave(
   const confirmedKeys = new Set(saved.map(({ rkey }) => rkey));
   const byRkey = new Map(cards.map((card) => [card.rkey, card]));
   const known = new Set(local.map((draft) => draft.rkey).filter((rkey) => rkey !== ""));
-  const created = cards.filter((card) => !known.has(card.rkey));
+  // A read from before a delete went through can still hold the card; a deleted rkey never comes back.
+  const created = cards.filter((card) => !known.has(card.rkey) && !deleted.has(card.rkey));
   // A confirmed create keeps its committed identity if the reload failed or changed, so a retry updates it.
   const acknowledged = (draft: Draft): Draft => {
     const result = saved.find(({ index }) => order[index] === draft.id);

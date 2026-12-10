@@ -74,6 +74,13 @@ A member's credential for a group space comes from their own delegation token, a
 (`adapters/atproto/space-reader.ts`); the host answers `SpaceNotFound` to anyone else. A visitor reads only the public
 repo and a public `meta`.
 
+A picture on a tab is served from unset's own origin, through the image route (`/images/<group DID>/<rkey>/<cid>` on
+web, `GET /users/:actor/images/...` on the API), for a DID that is not a member's. The API finds the group's image record
+in the tab's space by its URI and has the host serve its file (`org.atgrp.internal.getSpaceBlob`,
+`adapters/atproto/group-host/tab-images.ts`): Public as unset, for anyone; Members with service auth the viewer's PDS
+signs, so the host decides, and web keeps that answer in the viewer's private cache only. A member who signed in before
+this asked for `getSpaceBlob` sees no Members pictures until they sign in again.
+
 ## Saving at the same time
 
 The group host makes each group's writes one at a time and checks each against the roles as they stand. The public repo
@@ -132,9 +139,17 @@ may write there. The first save makes the space, under a policy that gives `admi
 for Members gives `member` read; a fresh token then holds those writes. A member the host gives no write there is
 `forbidden`. Reads for the editor come from the space index, as the admin.
 
+A picture on a tab starts as the admin's own upload (`POST /me/images`: stripped on the device, re-encoded to WebP by the
+image worker and scanned), then goes to the host as the group with `com.atproto.repo.uploadBlob`, and an
+`sh.unset.embed.image` record in the tab's space holds it. The host keeps a blob only while a record references it and
+sweeps uploads no record took within a day, so unset deletes no community files itself. The host's limit of 1000
+uploads a day per group, and its size limit, come back as `image_limit`. A space made before pictures has its policy
+updated to the image collection on the first save that needs it.
+
 On the community's page, an admin sees "Edit page" (`?edit`), which opens the same card editor as a member's own page
-(`apps/web/src/lib/page-editor/`, target `communityTarget`): every kind of card but pictures, with layout, sizes and
+(`apps/web/src/lib/page-editor/`, target `communityTarget`): every kind of card, pictures included, with layout, sizes and
 styles, saved to the tab's `?/save` action. The tab is the audience, so cards have no audience of their own. The editor
 needs JavaScript and says so without it.
 
-To do: admitting people (approval and invitations), pictures on the tabs, and the avatar.
+To do: admitting people (approval and invitations), a picker of the community's own pictures, the avatar and the
+background.

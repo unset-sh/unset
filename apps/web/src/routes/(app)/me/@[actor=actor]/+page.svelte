@@ -1,47 +1,60 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
+  import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
+  import LoadProblem from "#lib/components/load-problem/load-problem.svelte";
   import PageEditor from "#lib/components/page-editor/page-editor.svelte";
   import ProfileHeader from "#lib/components/profile/profile-header.svelte";
   import { profileTarget } from "#lib/page-editor/target.ts";
   import type { PageProps } from "./$types";
   import PublicPreview from "./public-preview.svelte";
+  import { keepLoaded } from "./kept.ts";
 
   let { data, form }: PageProps = $props();
+
+  // A read that fails after the editor opened keeps the editor and its drafts on the last page that loaded.
+  const keep = keepLoaded<PageProps["data"]>();
+  const shown = $derived(keep(data));
 </script>
 
 <svelte:head>
   <title>{data.name === "" ? "Your page" : data.asPublic ? `${data.name}, public view` : data.name} · unset</title>
 </svelte:head>
 
-{#if data.profile === null}
-  <p>{data.error}</p>
+{#if shown === null && data.profile === null}
+  <LoadProblem title={data.asPublic ? "This view of your page couldn't be loaded" : "Your page couldn't be loaded"} />
   {#if data.asPublic && page.params.actor !== undefined}
     <p><a href={resolve("/(app)/me/@[actor=actor]", { actor: page.params.actor })}>Back to editing</a></p>
   {/if}
+{:else if shown === null}
+  <LoadProblem title="Your page's cards couldn't be loaded" />
 {:else}
   <!-- Whose page this is: a card draws only this member's own library images (library-image.ts). -->
-  {@const owner = data.profile.did}
-  {@const profile = data.profile}
-  <PageEditor {data} {form} target={profileTarget(owner)}>
+  {@const owner = shown.profile.did}
+  {@const profile = shown.profile}
+  <PageEditor data={shown} {form} target={profileTarget(owner)}>
     {#snippet header()}
-      {#if data.error}<p>{data.error}</p>{/if}
+      {#if shown !== data}
+        <Alert.Root role="status">
+          <Alert.Description>Your page couldn't be refreshed just now. Your changes here are kept.</Alert.Description>
+        </Alert.Root>
+      {/if}
       <ProfileHeader
-        name={data.name}
+        name={shown.name}
         handle={profile.handle}
         did={profile.did}
         description={profile.description}
         avatar={profile.avatar}
-        editHref={data.asPublic ? undefined : "/settings/profile"}
-        editing={!data.asPublic}
+        editHref={shown.asPublic ? undefined : "/settings/profile"}
+        editing={!shown.asPublic}
         ownPage
         origin={page.url.origin}
-        shared={data.pageLevel === "public"}
-        viewingAs={data.previewAs ?? undefined}
+        shared={shown.pageLevel === "public"}
+        viewingAs={shown.previewAs ?? undefined}
       />
     {/snippet}
     {#snippet preview()}
-      <PublicPreview {data} {owner} />
+      <PublicPreview data={shown} {owner} />
     {/snippet}
     {#snippet publicLink()}
       <a href={resolve("/(app)/@[actor=actor]", { actor: owner })}>{page.url.host}/@{page.params.actor}</a>

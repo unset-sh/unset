@@ -77,6 +77,29 @@ describe("the AppView index", () => {
     expect(await handles("ada")).toEqual(["adafriends.test", "grace.test"]);
   });
 
+  test("lists the newest profiles first by the createdAt they record, a future or malformed one last", async () => {
+    const rows = [
+      ["did:plc:eeeeeeeeeeeeeeeeeeeeeeee", "older.test", "2026-11-01T10:00:00.000Z"],
+      ["did:plc:ffffffffffffffffffffffff", "newer.test", "2026-12-01T10:00:00Z"],
+      ["did:plc:iiiiiiiiiiiiiiiiiiiiiiii", "offset.test", "2026-11-20T12:00:00.5+02:00"],
+      ["did:plc:gggggggggggggggggggggggg", "future.test", "2999-01-01T00:00:00.000Z"],
+      ["did:plc:hhhhhhhhhhhhhhhhhhhhhhhh", "odd.test", "yesterday"],
+      ["did:plc:jjjjjjjjjjjjjjjjjjjjjjjj", "impossible.test", "2026-02-30T10:00:00Z"],
+      ["did:plc:kkkkkkkkkkkkkkkkkkkkkkkk", "now.test", "now"],
+    ] as const;
+    for (const [did, handle, createdAt] of rows) {
+      await postgres.sql(
+        database,
+        `INSERT INTO appview.account (did, handle, active, status) VALUES ('${did}', '${handle}', true, 'active');
+         INSERT INTO appview.record (did, collection, rkey, cid, rev, value)
+           VALUES ('${did}', 'sh.unset.actor.profile', 'self', 'bafy', '3n3pfgfshrz2d', '{"displayName":"Joiner","createdAt":"${createdAt}"}')`,
+      );
+    }
+    const handles = (await index.people("joiner", 10, [], 0, "joined")).map((row) => row.handle);
+    expect(handles.slice(0, 3)).toEqual(["newer.test", "offset.test", "older.test"]);
+    expect(new Set(handles.slice(3))).toEqual(new Set(["future.test", "odd.test", "impossible.test", "now.test"]));
+  });
+
   test("answers nothing for someone who deleted their unset.sh account", async () => {
     const did = "did:plc:dddddddddddddddddddddddd";
     await postgres.sql(

@@ -3,7 +3,7 @@
 import { isSearchFreshness, type SearchCategory, type SearchFilters, type SearchCapabilities } from "#lib/search.ts";
 import type { Cookies } from "@sveltejs/kit";
 import { AppError, type ErrorCode, messageOf } from "#lib/errors/index.ts";
-import type { Refusal } from "#lib/server/accounts/index.ts";
+import type { PeopleOrder, Refusal } from "#lib/server/accounts/index.ts";
 import { services } from "#lib/server/compose.ts";
 import { refusalCode } from "#lib/server/route.ts";
 import type { Member } from "#lib/server/sign-in/session.ts";
@@ -55,8 +55,11 @@ export const searchPeople = (
   cookies: Cookies,
   query: string | null,
   page = 1,
+  order: PeopleOrder = "updated",
 ) =>
-  searched(cookies, "people.unavailable", () => services().accounts.searchPeople(member?.token, deadline, query, page));
+  searched(cookies, "people.unavailable", () =>
+    services().accounts.searchPeople(member?.token, deadline, query, page, order),
+  );
 
 async function searched<T extends { ok: true }>(
   cookies: Cookies,

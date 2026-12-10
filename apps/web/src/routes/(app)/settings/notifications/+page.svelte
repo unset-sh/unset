@@ -1,0 +1,140 @@
+<script lang="ts">
+  // One plain form: for each sender, whether its notifications show and whether they count on the bell. Works with no
+  // script; with script the save stays on the page. Security is always on and drawn locked.
+  import { enhance } from "$app/forms";
+  import { resolve } from "$app/paths";
+  import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
+  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
+  import * as Card from "@unset-sh/ui/components/ui/card/index.js";
+  import * as Field from "@unset-sh/ui/components/ui/field/index.js";
+  import { NativeCheckbox } from "@unset-sh/ui/components/native-checkbox/index.js";
+  import { focus, keepFocus } from "#lib/components/keep-focus.ts";
+  import { pending } from "#lib/components/pending.ts";
+  import { wasOf } from "#lib/notifications/settings-form.ts";
+  import type { NotificationSource } from "#lib/server/accounts/index.ts";
+  import { settingsTitle } from "#lib/shell/settings.ts";
+  import type { PageProps } from "./$types";
+
+  let { data, form }: PageProps = $props();
+
+  const CORE: Record<string, { label: string; hint: string }> = {
+    security: {
+      label: "Security",
+      hint: "New sign-ins and changes to your Messages key. These stay on so you always hear about them.",
+    },
+    people: { label: "People", hint: "Follows, follow requests and friend requests." },
+  };
+
+  const sources = $derived(form && "sources" in form && form.sources ? form.sources : data.sources);
+  const core = $derived((sources ?? []).filter((source) => source.plugin === undefined));
+  const plugins = $derived((sources ?? []).filter((source) => source.plugin !== undefined));
+  const error = $derived(form && "error" in form ? form.error : null);
+  const saved = $derived(form && "saved" in form && form.saved === true);
+  const idOf = (source: NotificationSource) => source.source.replace(":", "-");
+</script>
+
+<svelte:head><title>{settingsTitle("/(app)/settings/notifications")}</title></svelte:head>
+
+{#snippet row(source: NotificationSource, label: string, hint: string)}
+  {@const id = idOf(source)}
+  <li class="flex flex-col gap-3 border-b py-4 last:border-b-0">
+    <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+      <h3 id="{id}-name" class="font-medium">{label}</h3>
+      {#if source.plugin}
+        <a
+          href="{resolve('/(app)/settings/plugins')}#plugin-{source.plugin.name}"
+          class="inline-flex min-h-11 items-center text-sm underline underline-offset-4"
+          aria-describedby="{id}-name">Permissions</a
+        >
+      {/if}
+    </div>
+    <p id="{id}-hint" class="text-sm text-muted-foreground">{hint}</p>
+    {#if source.locked}
+      <p class="text-sm">Always shown and counted.</p>
+    {:else}
+      <input type="hidden" name="source" value={source.source} />
+      <input type="hidden" name="was:{source.source}" value={wasOf(source)} />
+      <Field.Group class="flex flex-row flex-wrap gap-x-8 gap-y-3">
+        <Field.Field orientation="horizontal" class="w-auto">
+          <NativeCheckbox
+            id="{id}-show"
+            name="show:{source.source}"
+            checked={source.show}
+            aria-describedby="{id}-name"
+          />
+          <Field.Label for="{id}-show">Show</Field.Label>
+        </Field.Field>
+        <Field.Field orientation="horizontal" class="w-auto">
+          <NativeCheckbox
+            id="{id}-badge"
+            name="badge:{source.source}"
+            checked={source.badge}
+            aria-describedby="{id}-name"
+          />
+          <Field.Label for="{id}-badge">Count on the bell</Field.Label>
+        </Field.Field>
+      </Field.Group>
+    {/if}
+  </li>
+{/snippet}
+
+{#if sources === null}
+  <Alert.Root variant="destructive">
+    <Alert.Title>Your notification settings couldn't be loaded</Alert.Title>
+    <Alert.Description>
+      <p>{data.error ?? "Nothing was changed. Try again in a moment."}</p>
+      <a href={resolve("/(app)/settings/notifications")} class="underline underline-offset-4">Try again</a>
+    </Alert.Description>
+  </Alert.Root>
+{:else}
+  <form {@attach pending} method="POST" action="?/save#result" use:enhance={keepFocus} class="flex flex-col gap-6">
+    <Card.Root role="region" aria-labelledby="core-title">
+      <Card.Header>
+        <Card.Title><h2 id="core-title">From unset</h2></Card.Title>
+        <Card.Description>
+          A sender you hide is never told. Its notifications are not kept, so they don't come back if you show it again.
+        </Card.Description>
+      </Card.Header>
+      <Card.Content>
+        <ul class="m-0 list-none p-0">
+          {#each core as source (source.source)}
+            {@const words = CORE[source.source] ?? { label: source.source, hint: "" }}
+            {@render row(source, words.label, words.hint)}
+          {/each}
+        </ul>
+      </Card.Content>
+    </Card.Root>
+
+    <Card.Root role="region" aria-labelledby="plugins-title">
+      <Card.Header>
+        <Card.Title><h2 id="plugins-title">Plugins</h2></Card.Title>
+        <Card.Description>
+          Plugins you allowed to send you notifications. Hiding one here keeps its permission; to take the permission
+          away, open its permissions.
+        </Card.Description>
+      </Card.Header>
+      <Card.Content>
+        {#if plugins.length === 0}
+          <p class="text-sm text-muted-foreground">No plugin may send you notifications.</p>
+        {:else}
+          <ul class="m-0 list-none p-0">
+            {#each plugins as source (source.source)}
+              {@render row(source, source.plugin?.title ?? source.source, "Notices from this plugin.")}
+            {/each}
+          </ul>
+        {/if}
+      </Card.Content>
+    </Card.Root>
+
+    <div class="flex flex-col gap-3">
+      <Button type="submit" class="w-fit">Save notification settings</Button>
+      {#if error}
+        <Alert.Root id="result" variant="destructive" tabindex={-1} {@attach focus}>
+          <Alert.Description>{error}</Alert.Description>
+        </Alert.Root>
+      {:else if saved}
+        <p id="result" role="status" tabindex="-1" {@attach focus}>Saved.</p>
+      {/if}
+    </div>
+  </form>
+{/if}

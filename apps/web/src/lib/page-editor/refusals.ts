@@ -34,6 +34,9 @@ const REASONS: Readonly<Record<string, string>> = {
   image_repeat: "A picture is used more than once in this card. Remove the repeat, then save again.",
   image_new: "A picture here isn't one this card already had. Remove it, then save again.",
   // A draft lasts a day from its upload, and publishing it does not remove it, so only one past its day has gone.
+  // A community's group host takes 1,000 pictures a day for each community, each under its size limit.
+  image_limit:
+    "This picture couldn't be stored: the community has added as many pictures as it can today, or the file is too large. Try again tomorrow, or remove it.",
   image_draft_missing:
     "A picture you added here has expired: pictures not saved within a day are dropped. Remove it, add it again, then save.",
   page_full: "Your page is full. Delete a card to make room, then save again.",

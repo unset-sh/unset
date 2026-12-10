@@ -1,0 +1,101 @@
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import { actions, load } from "./+page.server.ts";
+
+const { notificationSettings, setNotificationSettings } = vi.hoisted(() => ({
+  notificationSettings: vi.fn(),
+  setNotificationSettings: vi.fn(),
+}));
+vi.mock("#lib/server/runtime.ts", () => ({ config: {} }));
+vi.mock("#lib/server/compose.ts", () => ({
+  services: () => ({ accounts: { notificationSettings, setNotificationSettings } }),
+}));
+
+const SOURCES = [
+  { source: "security", locked: true, show: true, badge: true },
+  { source: "people", locked: false, show: true, badge: true },
+  { source: "plugin:hello", locked: false, show: true, badge: true, plugin: { name: "hello", title: "Hello" } },
+];
+const locals = { member: { token: "synthetic-session" }, deadline: AbortSignal.timeout(5000) };
+const post = (entries: [string, string][]) =>
+  ({
+    locals,
+    cookies: { get: () => undefined, delete: () => undefined },
+    request: new Request("https://unset.example/settings/notifications", {
+      method: "POST",
+      body: new URLSearchParams(entries),
+    }),
+  }) as unknown as Parameters<NonNullable<typeof actions.save>>[0];
+
+describe("notification settings page", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    notificationSettings.mockResolvedValue({ ok: true, sources: SOURCES });
+    setNotificationSettings.mockResolvedValue({ ok: true, sources: SOURCES });
+  });
+
+  test("lists the senders the API returns", async () => {
+    const data = await load({ locals, cookies: {} } as unknown as Parameters<typeof load>[0]);
+    expect(data).toEqual({ sources: SOURCES, error: null });
+  });
+
+  test("a failed load shows the problem, never an empty list", async () => {
+    notificationSettings.mockResolvedValue({ ok: false, code: "notifications.unavailable" });
+    const data = await load({ locals, cookies: { get: () => undefined } } as unknown as Parameters<typeof load>[0]);
+    expect(data).toMatchObject({ sources: null });
+    expect((data as { error: string }).error).toMatch(/could not be read/);
+  });
+
+  test("a save sends only the senders changed", async () => {
+    const result = await actions.save?.(
+      post([
+        ["source", "people"],
+        ["was:people", "11"],
+        ["show:people", "on"],
+        ["badge:people", "on"],
+        ["source", "plugin:hello"],
+        ["was:plugin:hello", "11"],
+        ["show:plugin:hello", "on"],
+      ]),
+    );
+    expect(setNotificationSettings).toHaveBeenCalledWith("synthetic-session", locals.deadline, [
+      { source: "plugin:hello", badge: false },
+    ]);
+    expect(result).toEqual({ saved: true, sources: SOURCES });
+  });
+
+  test("nothing changed saves nothing", async () => {
+    expect(
+      await actions.save?.(
+        post([
+          ["source", "people"],
+          ["was:people", "11"],
+          ["show:people", "on"],
+          ["badge:people", "on"],
+        ]),
+      ),
+    ).toEqual({ saved: true });
+    expect(setNotificationSettings).not.toHaveBeenCalled();
+  });
+
+  test("a form naming security is refused before the API", async () => {
+    const result = await actions.save?.(
+      post([
+        ["source", "security"],
+        ["was:security", "11"],
+      ]),
+    );
+    expect(result).toMatchObject({ status: 400 });
+    expect(setNotificationSettings).not.toHaveBeenCalled();
+  });
+
+  test("a refused save keeps the page and says why", async () => {
+    setNotificationSettings.mockResolvedValue({ ok: false, code: "notifications.settings_conflict" });
+    const result = await actions.save?.(
+      post([
+        ["source", "people"],
+        ["was:people", "11"],
+      ]),
+    );
+    expect(result).toMatchObject({ status: 409 });
+  });
+});
