@@ -2,14 +2,14 @@
   Core's gate for content another site serves (a player, a live widget, another site's frame, a picture not on Unset's
   own proxy): every such item loads only through it, as the viewer chose (page data `externalContent`: always, click or
   never, #lib/outside-content/choice.ts). Until it loads, nothing is requested from that site. Load is a form posting
-  the item's address to the page's `?/outside` action (#lib/server/outside-content.ts), so it works without script and
-  a link alone can never load it. With never, only the link to the site and the setting show.
+  the item's address to the page's `?/outside` action (#lib/server/outside-content.ts), with the page's own query kept,
+  so it works without script and a link alone can never load it. With never, only the link to the site and the setting show.
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { page } from "$app/state";
   import { resolve } from "$app/paths";
-  import { loadedOf, outsideLoads, type OutsideChoice } from "#lib/outside-content/choice.ts";
+  import { loadedOf, outsideAction, outsideLoads, type OutsideChoice } from "#lib/outside-content/choice.ts";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
 
   let {
@@ -58,7 +58,7 @@
     {/if}
     <div class="flex flex-wrap items-center gap-2">
       {#if choice !== "never"}
-        <form method="POST" action="?/outside" onsubmit={load}>
+        <form method="POST" action={outsideAction(page.url.search)} onsubmit={load}>
           <input type="hidden" name="address" value={address} />
           <Button type="submit">Load</Button>
         </form>

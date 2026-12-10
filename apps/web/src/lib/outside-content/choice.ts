@@ -16,3 +16,12 @@ export const loadedOf = (form: unknown): string | undefined => {
   const value = (form as { outside?: unknown } | null)?.outside;
   return typeof value === "string" ? value : undefined;
 };
+
+/** The Load form's action on a page at `search`: its own query (a community's tab) kept, any earlier action dropped. */
+export const outsideAction = (search: string): string => {
+  const kept = search
+    .replace(/^\?/, "")
+    .split("&")
+    .filter((part) => part !== "" && !/^(\/|%2f)/i.test(part));
+  return `?${[...kept, "/outside"].join("&")}`;
+};

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { loadedOf, outsideLoads } from "./choice.ts";
+import { loadedOf, outsideAction, outsideLoads } from "./choice.ts";
 
 const A = "https://youtu.be/dQw4w9WgXcQ";
 
@@ -22,5 +22,11 @@ describe("outside content choice", () => {
     expect(loadedOf({ outside: A })).toBe(A);
     expect(loadedOf({ outside: 1 })).toBeUndefined();
     expect(loadedOf(null)).toBeUndefined();
+  });
+
+  test("Load keeps the page's own query, such as a community tab, and drops an earlier action", () => {
+    expect(outsideAction("")).toBe("?/outside");
+    expect(outsideAction("?tab=members")).toBe("?tab=members&/outside");
+    expect(outsideAction("?tab=members&/outside")).toBe("?tab=members&/outside");
   });
 });
