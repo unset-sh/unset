@@ -1,5 +1,6 @@
 // A member's new picture: `POST /me/images` makes a draft the next save can publish to their PDS, and
-// `GET /users/:actor/images/...` serves a library image from its owner's PDS, only for accounts unset.sh knows.
+// `GET /users/:actor/images/...` serves a library image from its owner's PDS, only for accounts unset.sh knows, or from a
+// community's tab on unset's group host.
 import { Elysia, t } from "elysia";
 import { authz } from "../../server/authz.ts";
 import type { Authorizer } from "../../domains/authz/index.ts";
@@ -11,7 +12,7 @@ import { unreachable } from "../../shared/unreachable.ts";
 import { isIP } from "node:net";
 import { deviceLabel } from "../../domains/identity/device-label.ts";
 import type { UploadContext } from "../../domains/image/safety.ts";
-import type { LibraryImagesPort, PrivateImagesPort } from "./contracts.ts";
+import type { CommunityImagesPort, LibraryImagesPort, PrivateImagesPort } from "./contracts.ts";
 import type { MembersPort, PublicProfilesPort, VisibleCardsPort } from "../profile/contracts.ts";
 import type { SessionsPort } from "../session/contracts.ts";
 import type { TrustPort } from "../trust/contracts.ts";
@@ -31,6 +32,8 @@ export type ImageDeps = {
   readonly images: ImageUploads;
   readonly libraryImages: LibraryImagesPort;
   readonly privateImages: PrivateImagesPort;
+  /** Undefined when unset has no group host. */
+  readonly communityImages?: CommunityImagesPort | undefined;
   readonly authorizer: Authorizer;
   readonly publicProfiles: PublicProfilesPort;
   readonly visibleCards: VisibleCardsPort;
@@ -59,6 +62,7 @@ export function imageRoutes({
   images,
   libraryImages,
   privateImages,
+  communityImages,
   authorizer,
   publicProfiles,
   visibleCards,
@@ -108,7 +112,7 @@ export function imageRoutes({
             "The WebP file of `actor`'s `sh.unset.embed.image` record `rkey` at version `cid`, as a card's image use " +
             "names it (`application/octet-stream`). Read from the owner's PDS with no session, and answered only " +
             "when it is WebP by its own bytes, at most 1,500,000 bytes, and the very file the record's blob CID " +
-            "names, so it never changes for that address. `actor` is the owner's DID; a handle is not taken, and an account unset.sh does not know is `not_found` with nothing fetched. A picture that is not in the repo is answered only to its owner, or to a signed-in caller shown one of the owner's cards that names this version. `not_found`: no such DID, record, version or file, no such card for the caller, or the picture check refused it. " +
+            "names, so it never changes for that address. `actor` is the owner's DID; a handle is not taken, and a DID unset.sh does not know is `not_found` with nothing fetched, unless it is a community on unset's group host: then the picture comes from its Public tab for anyone, or its Members tab for a signed-in caller the host lets read it, as the host serves it (org.atgrp.internal.getSpaceBlob). A picture that is not in the repo is answered only to its owner, or to a signed-in caller shown one of the owner's cards that names this version. `not_found`: no such DID, record, version or file, no such card for the caller, or the picture check refused it. " +
             "`failed`: the PDS answered something else. `pds_unreachable`: the PDS or the DID's document could not " +
             "be read, or no picture check is mounted or answered (domains/image/served.ts).",
           tags: ["images"],
@@ -116,13 +120,19 @@ export function imageRoutes({
       },
       async ({ params, request, set, status }) => {
         const owner = await knownOwner(params.actor);
-        if (owner === "not_found") return status(404, problem(404, "not_found"));
         if (owner === "unavailable") return status(503, problem(503, "pds_unreachable"));
-        let result = await libraryImages.read(params.actor, params.rkey, params.cid);
+        let result: Awaited<ReturnType<LibraryImagesPort["read"]>>;
+        if (owner === "not_found") {
+          // Not a member: a community unset's group host keeps, whose host decides who reads each tab.
+          const group = parseDid(params.actor);
+          if (communityImages === undefined || group === null) return status(404, problem(404, "not_found"));
+          const viewer = await sessions.current(request.headers);
+          result = await communityImages(group, params.rkey, params.cid, viewer?.did as Did | undefined);
+        } else result = await libraryImages.read(params.actor, params.rkey, params.cid);
         // Not in the repo: a picture in the owner's personal space, private wherever it is not embedded. It is shown
         // to the owner, and to a signed-in viewer only through a card of the owner's that viewer is shown and that
         // names this very version, so the card's audience decides (profile/visible-cards.ts).
-        if (!result.ok && result.reason === "not_found") {
+        if (owner === "known" && !result.ok && result.reason === "not_found") {
           const viewer = await sessions.current(request.headers);
           const owner = parseDid(params.actor);
           if (viewer !== null && owner !== null && (await embedSeen(viewer.did as Did, owner, params.rkey, params.cid)))

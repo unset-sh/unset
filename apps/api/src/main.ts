@@ -31,6 +31,7 @@ import { createGroupMembership } from "./adapters/atproto/group-host/membership.
 import { createCommunityTabs } from "./adapters/atproto/group-host/tabs.ts";
 import { createActAsGroup } from "./adapters/atproto/group-host/as-group.ts";
 import { createTabStore } from "./adapters/atproto/group-host/tab-store.ts";
+import { createTabImages } from "./adapters/atproto/group-host/tab-images.ts";
 import { createJoinForms } from "./adapters/atproto/group-host/join-form.ts";
 import { createGroupGrantRevocation } from "./adapters/atproto/group-host/revoke.ts";
 import { createGroupGrantStores } from "./adapters/postgres/group-grants.ts";
@@ -571,6 +572,17 @@ const publicImages = createPublicImages({
   convert: imageConverter,
 });
 const verdicts = valkey === undefined ? undefined : createCheckVerdicts(valkey);
+const communityImages =
+  config.GROUP_HOST_URL === undefined || groupHostDid === undefined || serviceIdentity === undefined
+    ? undefined
+    : createTabImages({
+        url: new URL(config.GROUP_HOST_URL),
+        did: groupHostDid,
+        identity: serviceIdentity,
+        pdsCall,
+        fetch: libraryFetch(guard, plcUrl),
+        fileFetch: guardedFetch(guard, atproto, { timeoutMs: 10_000, maxBytes: MAX_FILE_BYTES }),
+      });
 
 /** Ready when both pools and OpenFGA answer; one that is down makes /health 503, never an exception. */
 const ready = async (): Promise<boolean> => {
@@ -1377,6 +1389,16 @@ serve(
         (did) => `at://${did}/${PROFILE_COLLECTION}/${MAIN_PAGE}`,
       ),
     },
+    ...(communityImages === undefined
+      ? {}
+      : {
+          communityImages: checkedRead(
+            communityImages,
+            pictureCheck,
+            verdicts,
+            (group, rkey) => `at://${group}/${IMAGE_COLLECTION}/${rkey}`,
+          ),
+        }),
     notifications,
     searchWeb,
     searchCapabilities,

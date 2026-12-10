@@ -3668,6 +3668,31 @@ describe("a library image", () => {
     }
     expect(fetched).toEqual([]);
   });
+
+  test("a_did_unset_does_not_know_is_asked_of_the_group_host_as_a_community_with_the_viewer", async () => {
+    const VIEWER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+    const asked: unknown[][] = [];
+    const app = (viewer: string | null) =>
+      internalApi(
+        testDeps({
+          members: { has: async () => false, known: async () => false },
+          sessions: { current: async () => (viewer === null ? null : { did: viewer as Did, expiresAt: new Date() }) },
+          communityImages: async (...args) => {
+            asked.push(args);
+            return args[3] === undefined ? { ok: false, reason: "not_found" } : { ok: true, bytes: FILE };
+          },
+        }),
+      );
+    const visitor = await read(app(null));
+    expect(visitor.status).toBe(404);
+    const member = await read(app(VIEWER));
+    expect(member.status).toBe(200);
+    expect(new Uint8Array(await member.arrayBuffer())).toEqual(FILE);
+    expect(asked).toEqual([
+      [DID, RKEY, VERSION, undefined],
+      [DID, RKEY, VERSION, VIEWER],
+    ]);
+  });
 });
 
 describe("people search", () => {
