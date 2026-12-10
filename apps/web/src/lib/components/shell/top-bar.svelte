@@ -278,8 +278,7 @@
       <a
         href={resolve("/(app)/home")}
         class="inline-flex min-h-6 items-center font-heading text-xl font-semibold pointer-coarse:min-h-11 tracking-[-0.04em] whitespace-nowrap text-foreground max-sm:text-lg"
-        data-role="nav-link"
-        aria-label={T.homeLabel}>{T.brandName}<span class="font-normal text-muted-foreground">{T.brandSuffix}</span></a
+        data-role="nav-link">{T.brandName}<span class="font-normal text-muted-foreground">{T.brandSuffix}</span></a
       >
     </div>
     <SearchPalette variant="bar" signedIn={shell.signedIn} shortcut={modifier} />
