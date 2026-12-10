@@ -155,3 +155,16 @@ test("asking to join one that approves opens its request form, and an admin sees
   expect(admin).toContain("Why join?\nTo ride");
   expect(admin).toContain("Community settings");
 });
+
+test("a tab that failed to load says so with Try again, never 'Nothing here yet'", () => {
+  const body = page(GROUP, { cards: null, tabProblem: "Communities can't be reached right now. Try again." });
+  expect(body).toContain("This page's cards couldn't be loaded");
+  expect(body).toMatch(/<a[^>]*href="\/communities\/riders.c.unset.test"[^>]*>[\s\S]*?Try again/);
+  expect(body).not.toContain("Nothing here yet");
+  expect(body).not.toContain("Only members of");
+});
+
+test("a member list that failed to load says so, rather than leaving the section out", () => {
+  const body = member({ status: "member" }, null);
+  expect(body).toContain("Who is in Riders couldn't be loaded");
+});
