@@ -13,7 +13,7 @@
 </script>
 
 <svelte:head>
-  <title>Connect an app · Unset</title>
+  <title>Connect an app · unset</title>
   {#if done}<meta http-equiv="refresh" content={`0;url=${done.target}`} />{/if}
 </svelte:head>
 

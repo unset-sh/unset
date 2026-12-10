@@ -18,9 +18,10 @@
         "sh.unset.graph.mute",
         "sh.unset.chat.keyBackup",
         "sh.unset.graph.delivery",
-        "sh.unset.bookmark"
+        "sh.unset.bookmark",
+        "sh.unset.notification.settings"
       ],
-      "description": "The account's private space, under the personal policy: only the account and the apps it allows read or write it. Drafts and \"Only me\" pages, preferences, and the account's own side of its relationships, its encrypted copy of its chat keys, and its bookmarks."
+      "description": "The account's private space, under the personal policy: only the account and the apps it allows read or write it. Drafts and \"Only me\" pages, preferences, notification settings, and the account's own side of its relationships, its encrypted copy of its chat keys, and its bookmarks."
     }
   }
 }

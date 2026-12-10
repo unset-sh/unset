@@ -207,7 +207,7 @@ export function createFriendships({ ports, own, foreign, members, now, reader, t
         field(record.value, "kind") === "friend-ended" &&
         sameAttempt(record.value, requestId),
     );
-    if (existing) return (await deliver(me, existing.rkey, existing.value)).local;
+    if (existing) return settle(me, existing.rkey, existing.value);
     if (field(current, "state") === "ended") return OK;
     const job = await queue(
       me,
@@ -219,7 +219,13 @@ export function createFriendships({ ports, own, foreign, members, now, reader, t
       typeof field(current, "peerRequestId") === "string" ? String(field(current, "peerRequestId")) : requestId,
     );
     if (!job.ok) return job;
-    return (await deliver(me, job.key, job.value)).local;
+    return settle(me, job.key, job.value);
+  }
+
+  async function settle(me: Did, key: string, value: unknown): Promise<Outcome> {
+    const { local, delivered } = await deliver(me, key, value);
+    if (!local.ok || !delivered) await ports.pending?.(me).catch(() => undefined);
+    return local;
   }
 
   /** Crossing requests choose the same attempt only after explicit acceptance, regardless of delivery order. */
@@ -348,7 +354,7 @@ export function createFriendships({ ports, own, foreign, members, now, reader, t
         field(record.value, "kind") === kind &&
         sameAttempt(record.value, approved ? requestId : incomingId),
     );
-    if (existing) return (await deliver(me, existing.rkey, existing.value)).local;
+    if (existing) return settle(me, existing.rkey, existing.value);
     if (already) return OK;
     // Journal the user's decision before any access or notification writes; the worker can finish it after a crash.
     const createdAt = now();
@@ -363,7 +369,7 @@ export function createFriendships({ ports, own, foreign, members, now, reader, t
       ...version(incomingId),
     });
     if (!answered.ok) return fail(answered.failure);
-    return (await deliver(me, job.key, job.value)).local;
+    return settle(me, job.key, job.value);
   }
 
   async function applyFriend(

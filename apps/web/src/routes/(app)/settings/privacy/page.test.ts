@@ -1,7 +1,9 @@
 // The privacy page as the server renders it after a save: the message is the one place the reader is sent to.
 import { render } from "svelte/server";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import Page from "./+page.svelte";
+
+vi.mock("$app/state", () => ({ page: { url: new URL("https://unset.test/settings/privacy") } }));
 
 const data = {
   error: null,
@@ -37,4 +39,19 @@ test("each Save button has its own name", () => {
   );
   expect(names.length).toBeGreaterThan(2);
   expect(new Set(names).size).toBe(names.length);
+});
+
+test("each part that failed to load says so with Try again, never an empty list", () => {
+  const failed = { ...data, visibility: null, error: "x", people: null, connections: null, externalContent: null };
+  const body = render(Page, { props: { data: failed, form: null } as unknown as Props }).body;
+  for (const title of [
+    "Who can see your page couldn't be loaded",
+    "Your close friends couldn't be loaded",
+    "Your connection choices couldn't be loaded",
+    "Your outside content choice couldn't be loaded",
+    "Your search and AI choices couldn't be loaded",
+  ])
+    expect(body).toContain(title);
+  expect(body.match(/href="\/settings\/privacy"[^>]*>[\s\S]*?Try again/g)?.length).toBeGreaterThanOrEqual(5);
+  expect(body).not.toContain("Nobody yet.");
 });

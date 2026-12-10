@@ -280,12 +280,39 @@ export function createPrivateImages(pdsCall: PdsCall) {
  */
 export function createPrivateRecord(pdsCall: PdsCall, collection: string, rkey: string) {
   return {
-    async load(did: Did): Promise<{ ok: true; value: unknown } | { ok: false; failure: StoreFailure }> {
+    async load(
+      did: Did,
+    ): Promise<{ ok: true; value: unknown; cid: string | null } | { ok: false; failure: StoreFailure }> {
       const result = await pdsCall(context(), did, (agent) => getRecord(agent, did, collection, rkey), {
         idempotent: true,
       });
       if (result.kind !== "ok") return { ok: false, failure: failureOf(result) };
-      return { ok: true, value: result.value === null ? null : result.value.value };
+      return { ok: true, value: result.value?.value ?? null, cid: result.value?.cid ?? null };
+    },
+    /**
+     * Writes the record only if its CID is still `cid` (null: still absent). Space writes take no swapRecord
+     * (com.atproto.space.putRecord, @atproto/pds 0.6.4), so the CID is read again just before the write. shortcut: a
+     * write landing between that read and ours is not seen; callers serialize their own writes.
+     */
+    async saveOver(
+      did: Did,
+      record: Readonly<Record<string, unknown>>,
+      cid: string | null,
+    ): Promise<{ ok: true } | { ok: false; failure: StoreFailure | "conflict" }> {
+      const result = await pdsCall(
+        context(),
+        did,
+        async (agent) => {
+          const current = await getRecord(agent, did, collection, rkey);
+          if ((current?.cid ?? null) !== cid) return "conflict" as const;
+          const space = await ensureSpace(agent, did);
+          await xrpc(agent, "com.atproto.space.putRecord", { body: { space, repo: did, collection, rkey, record } });
+          return "saved" as const;
+        },
+        { idempotent: false },
+      );
+      if (result.kind !== "ok") return { ok: false, failure: failureOf(result) };
+      return result.value === "conflict" ? { ok: false, failure: "conflict" } : { ok: true };
     },
     async save(
       did: Did,
@@ -569,6 +596,7 @@ export const UNSET_RECORD_COLLECTIONS: readonly string[] = [
   sh.unset.graph.friendRequest.$type,
   sh.unset.graph.mute.$type,
   sh.unset.graph.notice.$type,
+  sh.unset.notification.settings.$type,
 ];
 
 /** How long the whole cleanup may take: a member with many cards and pictures needs many calls. */

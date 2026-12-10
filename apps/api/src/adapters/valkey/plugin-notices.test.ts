@@ -16,3 +16,12 @@ test("notices count when sent, per member and title, and stop at the limit", asy
   expect(await spend(alice, "Other")).toBe(true);
   expect(await spend(bob, "Notes")).toBe(true);
 });
+
+test("bookmarks count apart from notices", async () => {
+  const notices = createNoticeLimit({ url, password, timeoutMs: 2_000 }, 1);
+  const bookmarks = createNoticeLimit({ url, password, timeoutMs: 2_000 }, 1, "plugin-bookmarks");
+  const alice = `did:plc:${crypto.randomUUID()}`;
+  expect(await notices(alice, "notes")).toBe(true);
+  expect(await bookmarks(alice, "notes")).toBe(true);
+  expect(await bookmarks(alice, "notes")).toBe(false);
+});

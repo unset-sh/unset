@@ -8,6 +8,7 @@
   import { enhance } from "$app/forms";
   import type { SubmitFunction } from "$app/forms";
   import ConfirmDialog from "#lib/components/confirm/confirm-dialog.svelte";
+  import { focusReturn } from "#lib/components/confirm/focus-return.ts";
   import ConfirmWithoutScript from "#lib/components/confirm/confirm-without-script.svelte";
   import { confirmationOf, confirmsDeletion } from "#lib/account/confirm-delete.ts";
   import * as AlertDialog from "@unset-sh/ui/components/ui/alert-dialog/index.js";
@@ -19,6 +20,7 @@
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
   import { Input } from "@unset-sh/ui/components/ui/input/index.js";
+  import LoadProblem from "#lib/components/load-problem/load-problem.svelte";
   import NewMemberLimits from "#lib/components/settings/new-member-limits.svelte";
   import type { PageProps } from "./$types";
 
@@ -33,6 +35,7 @@
   let typed = $state("");
   let clearRecords = $state(false);
   let asking = $state(false);
+  const askFocus = focusReturn();
   let sure = false;
   const matches = $derived(data.account !== null && confirmsDeletion(typed, data.account));
   /** Delete waits for the typed text only once script runs; without it the server checks the text alone. */
@@ -51,9 +54,10 @@
   const serverHost = $derived(data.server === null ? null : new URL(data.server).host);
   // A second `stepUp` in a row is shown as the refusal it is, never another prompt.
   let stepping = false;
-  const deleting: SubmitFunction = ({ cancel }) => {
+  const deleting: SubmitFunction = ({ cancel, submitter }) => {
     if (!sure && !stepping) {
       cancel();
+      askFocus.from(submitter instanceof HTMLElement ? submitter : null);
       asking = true;
       return;
     }
@@ -115,7 +119,7 @@
         </div>
       </dl>
     {:else}
-      <Alert.Root variant="destructive"><Alert.Description>{data.error}</Alert.Description></Alert.Root>
+      <LoadProblem title="Your account details couldn't be loaded" />
     {/if}
   </Card.Content>
 </Card.Root>
@@ -151,16 +155,16 @@
     <Card.Description>
       Your page and public cards are records in your own account, at your account provider, so other AT Protocol apps
       can read them and they move with you if you change provider. Cards for fewer people than everyone stay in a
-      private space there. What Unset itself keeps is listed under deleting your account, below.
+      private space there. What unset itself keeps is listed under deleting your account, below.
     </Card.Description>
   </Card.Header>
   <Card.Content class={action}>
     <p class="m-0 text-sm text-muted-foreground">
-      Everything Unset itself keeps about you as one file: your sign-ins and the address each came from, passkeys,
+      Everything unset itself keeps about you as one file: your sign-ins and the address each came from, passkeys,
       notifications, settings, plugins and chat. Secrets such as sign-in codes are never in it.
     </p>
     <Button variant="outline" class="shrink-0" href="/settings/account/export" data-sveltekit-reload
-      ><Icon name="download" size={16} />Download your Unset data</Button
+      ><Icon name="download" size={16} />Download your unset data</Button
     >
   </Card.Content>
   {#if data.exportError !== null}
@@ -188,7 +192,7 @@
   <Card.Header><Card.Title><h2>Sign out</h2></Card.Title></Card.Header>
   <Card.Content>
     <form method="POST" action="/logout" class={action}>
-      <p class="m-0 text-sm text-muted-foreground">Signs this browser out of Unset.</p>
+      <p class="m-0 text-sm text-muted-foreground">Signs this browser out of unset.</p>
       <Button type="submit" variant="outline" class="shrink-0"><Icon name="signout" size={16} />Sign out</Button>
     </form>
   </Card.Content>
@@ -196,22 +200,22 @@
 
 <Card.Root role="region" aria-labelledby="delete-title">
   <Card.Header>
-    <Card.Title><h2 id="delete-title">Delete your Unset account</h2></Card.Title>
+    <Card.Title><h2 id="delete-title">Delete your unset account</h2></Card.Title>
     <Card.Description>
-      Removes what Unset keeps about you and stops it using your account. Your main account is not deleted: it stays
+      Removes what unset keeps about you and stops it using your account. Your main account is not deleted: it stays
       with your account provider.
     </Card.Description>
   </Card.Header>
   <Card.Content class="flex flex-col gap-4">
     <div class="grid gap-4 text-sm sm:grid-cols-2">
       <div>
-        <h3 class="font-medium">Deleted from Unset</h3>
+        <h3 class="font-medium">Deleted from unset</h3>
         <ul class="mt-1 list-disc ps-5 text-muted-foreground">
-          <li>Your Unset account, passkeys and signed-in browsers</li>
+          <li>Your unset account, passkeys and signed-in browsers</li>
           <li>Your notifications</li>
           <li>Your Messages account, which is closed for good</li>
-          <li>Unset's permission to use your account</li>
-          <li>Your page on Unset and our copy of your public page</li>
+          <li>unset's permission to use your account</li>
+          <li>Your page on unset and our copy of your public page</li>
         </ul>
       </div>
       <div>
@@ -228,8 +232,8 @@
       </div>
     </div>
     <p class="m-0 text-sm text-muted-foreground">
-      This cannot be undone. Signing in again later starts a new, empty Unset account. Other apps and services on the
-      network that copied your public page drop it on their own schedule; Unset cannot remove those copies.
+      This cannot be undone. Signing in again later starts a new, empty unset account. Other apps and services on the
+      network that copied your public page drop it on their own schedule; unset cannot remove those copies.
     </p>
     {#if confirmation !== null}
       {#if plainConfirm !== null}
@@ -243,7 +247,7 @@
         <div class="flex items-start gap-3 rounded-lg border p-3">
           <Checkbox id="delete-records" name="records" value="delete" bind:checked={clearRecords} class="mt-0.5" />
           <div class="flex flex-col gap-1">
-            <Label for="delete-records">Also delete what Unset saved in your account</Label>
+            <Label for="delete-records">Also delete what unset saved in your account</Label>
             <p class="m-0 text-sm text-muted-foreground">
               Your page, cards, pictures, follows and friends, public and private. Your main account and what other apps
               saved stay.
@@ -276,7 +280,7 @@
             type="submit"
             variant="destructive"
             class="disabled:border disabled:border-dashed disabled:border-destructive disabled:opacity-100"
-            disabled={scripted && !matches}><Icon name="delete" size={16} />Delete my Unset account</Button
+            disabled={scripted && !matches}><Icon name="delete" size={16} />Delete my unset account</Button
           >
         </div>
       </form>
@@ -290,13 +294,13 @@
 </Card.Root>
 
 <AlertDialog.Root bind:open={asking}>
-  <AlertDialog.Content>
+  <AlertDialog.Content onCloseAutoFocus={askFocus.restore}>
     <AlertDialog.Header>
-      <AlertDialog.Title>Delete your Unset account for good?</AlertDialog.Title>
+      <AlertDialog.Title>Delete your unset account for good?</AlertDialog.Title>
       <AlertDialog.Description>
         {clearRecords
-          ? "Your Unset account goes, and so does everything Unset saved in your account: your page, cards and pictures. Nobody can bring them back."
-          : "Your Unset account goes. Your page, cards and pictures stay with your account provider."}
+          ? "Your unset account goes, and so does everything unset saved in your account: your page, cards and pictures. Nobody can bring them back."
+          : "Your unset account goes. Your page, cards and pictures stay with your account provider."}
       </AlertDialog.Description>
     </AlertDialog.Header>
     <AlertDialog.Footer>

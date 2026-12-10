@@ -749,6 +749,65 @@ describe("a community as anyone sees it", () => {
   });
 });
 
+describe("communities anyone can find", () => {
+  const list = (app: ReturnType<typeof internalApi>) => app.handle(new Request("http://backend/communities"));
+  const group = (n: number) => parseDid(`did:plc:${"wxyz"[n - 1]?.repeat(24) ?? ""}`) as Did;
+  const open = (did: Did, name: string) =>
+    ({ ok: true, community: { did, handle: `${name}.c.unset.test`, about: { displayName: name } } }) as const;
+
+  test("anyone may ask, and gets the newest communities whose about is public, nothing else", async () => {
+    const app = internalApi(
+      testDeps({
+        listedCommunities: async () => [group(1), group(2), group(3), group(4)],
+        communities: async (actor) => {
+          if (actor === group(1)) return open(group(1), "riders");
+          if (actor === group(2)) return { ok: true, community: { did: group(2), handle: "quiet.c.unset.test" } };
+          if (actor === group(3)) return { ok: false, reason: "not_found" };
+          return open(group(4), "bakers");
+        },
+      }),
+    );
+    const response = await list(app);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      data: [
+        { did: group(1), handle: "riders.c.unset.test", displayName: "riders" },
+        { did: group(4), handle: "bakers.c.unset.test", displayName: "bakers" },
+      ],
+    });
+  });
+
+  test("a host that answers none, a list that cannot be read and no host at all each say so", async () => {
+    for (const [deps, status, code] of [
+      [
+        { listedCommunities: async () => [group(1)], communities: async () => ({ ok: false, reason: "unavailable" }) },
+        503,
+        "host_unreachable",
+      ],
+      [
+        {
+          listedCommunities: () => Promise.reject(new Error("down")),
+          communities: async () => open(group(1), "riders"),
+        },
+        500,
+        "failed",
+      ],
+      [{ listedCommunities: async () => [group(1)], communities: undefined }, 503, "communities_unavailable"],
+    ] as const) {
+      const response = await list(internalApi(testDeps(deps as never)));
+      expect(response.status).toBe(status);
+      expect(((await problemOf(response)) as { code: string }).code).toBe(code);
+    }
+  });
+
+  test("no community yet is an empty list", async () => {
+    const app = internalApi(
+      testDeps({ listedCommunities: async () => [], communities: async () => open(group(1), "x") }),
+    );
+    expect(await (await list(app)).json()).toEqual({ data: [] });
+  });
+});
+
 const unusedWrite = async (): Promise<never> => {
   throw new Error("the join form was written");
 };
@@ -820,6 +879,8 @@ describe("a member and their communities", () => {
       ["DELETE", `/communities/riders.c.unset.test/requests/${ME}`],
       ["GET", "/communities/riders.c.unset.test/tabs/members"],
       ["GET", "/communities/riders.c.unset.test/tabs/public/documents"],
+      ["DELETE", "/communities/riders.c.unset.test/avatar"],
+      ["GET", "/communities/riders.c.unset.test/tabs/public/pictures"],
     ] as const)
       expect((await call(app, method, path)).status).toBe(401);
     const settings = await app.handle(
@@ -1101,6 +1162,56 @@ describe("a member and their communities", () => {
     expect(answered).toHaveLength(3);
   });
 
+  test("an admin's picture draft becomes the community's avatar; an old draft or a forbidden admin is refused", async () => {
+    const DRAFT_ID = "8f9c2b1e-3d4a-4b5c-9e6f-7a8b9c0d1e2f";
+    const WEBP = new Uint8Array([1, 2, 3]);
+    const set: [Did, Did, Uint8Array | null][] = [];
+    let answer: { ok: true; value: null } | { ok: false; failure: "forbidden" } | { ok: false; code: "image_limit" } = {
+      ok: true,
+      value: null,
+    };
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        images: {
+          draft: async (did, id) => (did === ME && id === DRAFT_ID ? { webp: WEBP, width: 1, height: 1 } : undefined),
+        },
+        membership: membership({
+          setAvatar: async (member, group, webp) => {
+            set.push([member, group, webp]);
+            return answer;
+          },
+        }),
+      }),
+    );
+    const put = (draft: string) =>
+      app.handle(
+        new Request("http://backend/communities/riders.c.unset.test/avatar", {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ draft }),
+        }),
+      );
+    expect((await put(DRAFT_ID)).status).toBe(204);
+    const gone = await put("0f9c2b1e-3d4a-4b5c-9e6f-7a8b9c0d1e2f");
+    expect([gone.status, ((await gone.json()) as { code: string }).code]).toEqual([404, "image_draft_missing"]);
+    answer = { ok: false, code: "image_limit" };
+    expect((await put(DRAFT_ID)).status).toBe(429);
+    answer = { ok: false, failure: "forbidden" };
+    expect((await put(DRAFT_ID)).status).toBe(403);
+    const removed = await app.handle(
+      new Request("http://backend/communities/riders.c.unset.test/avatar", { method: "DELETE" }),
+    );
+    expect(removed.status).toBe(403);
+    expect(set).toEqual([
+      [ME, GROUP, WEBP],
+      [ME, GROUP, WEBP],
+      [ME, GROUP, WEBP],
+      [ME, GROUP, null],
+    ]);
+  });
+
   test("an admin changes how people join, as the group; one the host lets write nothing there is forbidden", async () => {
     const changed: [Did, Did, string][] = [];
     let allowed = true;
@@ -1255,6 +1366,113 @@ describe("a member and their communities", () => {
       [ME, GROUP, "members"],
       [ME, GROUP, "members"],
     ]);
+  });
+
+  test("a picture on a tab is the admin's own draft, uploaded as the group, and the host's limit is said", async () => {
+    const CID = "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi";
+    const BLOB_CID = "bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku";
+    const FILE = { $type: "blob", ref: { $link: BLOB_CID }, mimeType: "image/webp", size: 3 } as const;
+    const draftsAsked: unknown[] = [];
+    const written: { collection: string; record: unknown }[][] = [];
+    let upload: CardRepo["uploadPicture"] = async () => ({ ok: true, file: FILE });
+    const repo: CardRepo = {
+      latestCommit: async () => ({ ok: true, cid: "space" }),
+      loadPage: async () => ({ ok: true, value: null }),
+      loadCard: async () => ({ ok: false, failure: "not_found" }),
+      listRecords: async () => ({ ok: true, records: [] }),
+      allocateRkey: () => "3jzfcijpj2z2b",
+      uploadPicture: (...args) => upload(...args),
+      recordCid: async () => CID,
+      applyWrites: async (_did, writes) => {
+        written.push(writes.map((write) => ({ collection: write.collection, record: write.record })));
+        return { ok: true, records: writes.map((write) => ({ rkey: write.rkey, cid: CID })) };
+      },
+    };
+    const base = testDeps();
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        tabStore: async () => ({ ok: true, value: repo }),
+        images: {
+          ...base.images,
+          draft: async (did: Did, id: string) => {
+            draftsAsked.push([did, id]);
+            return id === "8f9c2b1e-3d4a-4b5c-9e6f-7a8b9c0d1e2f"
+              ? { webp: new Uint8Array([82, 73, 70]), width: 640, height: 480 }
+              : undefined;
+          },
+        },
+      }),
+    );
+    const save = () =>
+      app.handle(
+        new Request("http://backend/communities/riders.c.unset.test/tabs/public/documents", {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            documents: [
+              {
+                rkey: "",
+                cid: "",
+                content: { kind: "pictures", images: [{ draft: "8f9c2b1e-3d4a-4b5c-9e6f-7a8b9c0d1e2f", alt: "Ride" }] },
+              },
+            ],
+          }),
+        }),
+      );
+    const saved = await save();
+    expect(saved.status).toBe(200);
+    expect(((await saved.json()) as { saved: unknown[] }).saved).toHaveLength(1);
+    expect(draftsAsked).toEqual([[ME, "8f9c2b1e-3d4a-4b5c-9e6f-7a8b9c0d1e2f"]]);
+    expect(written[0]?.map((write) => write.collection)).toContain("sh.unset.embed.image");
+    upload = async () => ({ ok: false, code: "image_limit" });
+    const limited = (await (await save()).json()) as { refused: unknown[] };
+    expect(limited.refused).toEqual([{ rkey: "", index: 0, code: "image_limit", field: "images/0" }]);
+  });
+
+  test("a tab's pictures are listed for an admin the host lets write there, and refused to anyone else", async () => {
+    const image = (width: number) => ({
+      $type: "sh.unset.embed.image",
+      image: {
+        $type: "blob",
+        ref: { $link: "bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku" },
+        mimeType: "image/webp",
+        size: 10,
+      },
+      aspectRatio: { width, height: 3 },
+      createdAt: "2026-12-10T12:00:00.000Z",
+    });
+    const CID = "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi";
+    const listedOf: string[] = [];
+    const repo = {
+      listRecords: async (_did: Did, collection: string) => {
+        listedOf.push(collection);
+        return {
+          ok: true,
+          records: [
+            { rkey: "3jzfcijpj2z2b", cid: CID, value: image(4) },
+            { rkey: "3jzfcijpj2z2a", cid: CID, value: { $type: "sh.unset.embed.image" } },
+          ],
+        } as const;
+      },
+    } as unknown as CardRepo;
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        tabStore: async (_member, _group, tab) =>
+          tab === "public" ? { ok: true, value: repo } : { ok: false, failure: "forbidden" },
+      }),
+    );
+    const listed = await call(app, "GET", "/communities/riders.c.unset.test/tabs/public/pictures");
+    expect(listed.status).toBe(200);
+    expect(await listed.json()).toEqual({
+      did: GROUP,
+      data: [{ rkey: "3jzfcijpj2z2b", cid: CID, width: 4, height: 3 }],
+    });
+    expect(listedOf).toEqual(["sh.unset.embed.image"]);
+    expect((await call(app, "GET", "/communities/riders.c.unset.test/tabs/members/pictures")).status).toBe(403);
   });
 });
 
@@ -3014,6 +3232,7 @@ describe("route access", () => {
     "POST /xrpc/com.atproto.space.notifySpaceUpdate": { space: "at:space/x", token: "t", update: {} },
     "PUT /me/legal": { terms: "2026-12-01", privacy: "2026-12-01" },
     "PATCH /me/preferences": { friendRequests: "anyone" },
+    "PATCH /me/notification-settings": { changes: [{ source: "people", show: false }] },
     "PATCH /me/style": { accent: "blue" },
     "POST /me/inbox/answers": {
       did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
@@ -3036,6 +3255,7 @@ describe("route access", () => {
     "PATCH /me/page/documents": { documents: [] },
     "PATCH /communities/:actor/tabs/:tab/documents": { documents: [] },
     "PATCH /communities/:actor": { joinPolicy: "open" },
+    "PUT /communities/:actor/avatar": { draft: "8f9c2b1e-3d4a-4b5c-9e6f-7a8b9c0d1e2f" },
     "PUT /communities/:actor/join-form": { rules: [], questions: [] },
     "PUT /me/page/cards/:rkey/visibility": {
       cid: "bafyreicid",
@@ -3605,6 +3825,49 @@ describe("a library image", () => {
     }
     expect(fetched).toEqual([]);
   });
+
+  test("a_did_unset_does_not_know_has_its_avatar_asked_of_the_group_host_as_a_community", async () => {
+    const asked: unknown[][] = [];
+    const app = internalApi(
+      testDeps({
+        members: { has: async () => false, known: async () => false },
+        sessions: { current: async () => null },
+        communityAvatars: async (...args) => {
+          asked.push(args);
+          return { ok: true, bytes: FILE };
+        },
+      }),
+    );
+    const shown = await read(app, `/users/${DID}/avatar?cid=${VERSION}`);
+    expect(shown.status).toBe(200);
+    expect(new Uint8Array(await shown.arrayBuffer())).toEqual(FILE);
+    expect(asked).toEqual([[DID, VERSION]]);
+  });
+
+  test("a_did_unset_does_not_know_is_asked_of_the_group_host_as_a_community_with_the_viewer", async () => {
+    const VIEWER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+    const asked: unknown[][] = [];
+    const app = (viewer: string | null) =>
+      internalApi(
+        testDeps({
+          members: { has: async () => false, known: async () => false },
+          sessions: { current: async () => (viewer === null ? null : { did: viewer as Did, expiresAt: new Date() }) },
+          communityImages: async (...args) => {
+            asked.push(args);
+            return args[3] === undefined ? { ok: false, reason: "not_found" } : { ok: true, bytes: FILE };
+          },
+        }),
+      );
+    const visitor = await read(app(null));
+    expect(visitor.status).toBe(404);
+    const member = await read(app(VIEWER));
+    expect(member.status).toBe(200);
+    expect(new Uint8Array(await member.arrayBuffer())).toEqual(FILE);
+    expect(asked).toEqual([
+      [DID, RKEY, VERSION, undefined],
+      [DID, RKEY, VERSION, VIEWER],
+    ]);
+  });
 });
 
 describe("people search", () => {
@@ -3650,6 +3913,24 @@ describe("people search", () => {
     expect(await response.json()).toEqual({ data: [ADA] });
     expect((await find(app)).status).toBe(200);
     expect(asked).toEqual(["ada", null]);
+  });
+
+  test("the order is the latest edits unless joined is asked for, and nothing else is taken", async () => {
+    const orders: string[] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: visitor,
+        searchPeople: async (_, __, ___, order) => {
+          orders.push(order);
+          return { people: [ADA], more: false };
+        },
+      }),
+    );
+    expect((await find(app)).status).toBe(200);
+    expect((await find(app, "?order=joined")).status).toBe(200);
+    expect((await find(app, "?order=updated&q=ada")).status).toBe(200);
+    expect((await find(app, "?order=popular")).status).toBe(422);
+    expect(orders).toEqual(["updated", "joined", "updated"]);
   });
 
   test("a visitor without a session browses everyone, and no blocks are read", async () => {

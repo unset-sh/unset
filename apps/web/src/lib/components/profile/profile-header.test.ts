@@ -13,9 +13,9 @@ vi.mock("$app/state", () => ({
 
 test("an official account's name carries the badge, and no one else's does", () => {
   const official = render(ProfileHeader, { props: { name: "Unset", did: OFFICIAL, handle: "unset.example.com" } });
-  expect(official.body).toContain("Official Unset account");
+  expect(official.body).toContain("Official unset account");
   const member = render(ProfileHeader, { props: { name: "Ada", did: DID, handle: "ada.example.com" } });
-  expect(member.body).not.toContain("Official Unset account");
+  expect(member.body).not.toContain("Official unset account");
 });
 
 test("the owner's controls link settings and the editor, and View as lists every audience", () => {

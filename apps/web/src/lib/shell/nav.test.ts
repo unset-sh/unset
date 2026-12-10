@@ -16,7 +16,7 @@ describe("shellFor", () => {
   test("a_member_also_gets_create_messages_and_notifications", () => {
     const shell = shellFor(true);
     expect(shell.signedIn).toBe(true);
-    expect(shell.create.length).toBeGreaterThan(0);
+    expect(shell.create.map((c) => c.label)).toEqual(["Start a community"]);
     expect(shell.panels.map((p) => p.label)).toEqual(["Messages", "Notifications"]);
   });
 
@@ -31,7 +31,7 @@ describe("shellFor", () => {
   test("home_communities_explore_and_help_are_links_and_a_member_has_bookmarks_and_can_start_a_community", () => {
     const links = (signedIn: boolean) => {
       const { tabs, menu, create } = shellFor(signedIn);
-      return [...tabs, ...menu, ...create].filter((d) => d.route !== undefined).map((d) => d.route);
+      return [...tabs, ...menu, ...create].map((d) => d.route);
     };
     expect(links(false)).toEqual(["/(app)/home", "/(app)/communities", "/(app)/explore", "/(app)/help"]);
     expect(links(true)).toEqual([

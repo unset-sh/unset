@@ -17,7 +17,13 @@
     </AlertDialog.Header>
     <AlertDialog.Footer>
       <AlertDialog.Cancel>Keep editing</AlertDialog.Cancel>
-      <AlertDialog.Action variant="destructive" onclick={ondiscard}>Discard</AlertDialog.Action>
+      <AlertDialog.Action
+        variant="destructive"
+        onclick={() => {
+          open = false;
+          ondiscard();
+        }}>Discard</AlertDialog.Action
+      >
     </AlertDialog.Footer>
   </AlertDialog.Content>
 </AlertDialog.Root>

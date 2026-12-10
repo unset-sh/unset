@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { type Did, parseDid } from "../../../domains/identity/index.ts";
+import { IMAGE_COLLECTION } from "../../../domains/profile/page-commit.ts";
 import { CARD_COLLECTION } from "../../../domains/profile/public-page.ts";
 import type { PdsCall } from "../pds/repo-record.ts";
 import type { ActAsGroup } from "./as-group.ts";
@@ -42,7 +43,7 @@ function host(answer: (token: number, nsid: string, body: unknown) => Response =
     const token = ++tokens;
     const fetchHandler = async (path: string, init: RequestInit) => {
       const nsid = path.replace("/xrpc/", "");
-      const body = JSON.parse(String(init.body));
+      const body = init.body instanceof Uint8Array ? init.body : JSON.parse(String(init.body));
       calls.push([token, nsid, body]);
       return answer(token, nsid, body);
     };
@@ -121,5 +122,94 @@ describe("a community tab as its admins edit it", () => {
         },
       ],
     ]);
+  });
+
+  const store = (asGroup: ActAsGroup, cards: Record<string, unknown> | null = {}) =>
+    createTabStore({
+      url: new URL("https://groups.unset.test"),
+      did: "did:web:groups.unset.test",
+      pdsCall,
+      fetch: index(cards),
+      asGroup,
+    })(ME, GROUP, "public");
+  const BLOB = { $type: "blob", ref: { $link: CID }, mimeType: "image/webp", size: 3 } as const;
+  const WEBP = new Uint8Array([1, 2, 3]);
+
+  test("a tab's policy lets admins write its pictures' records", () => {
+    expect(JSON.stringify(tabPolicy(GROUP, "members"))).toContain(`collection=${IMAGE_COLLECTION}`);
+  });
+
+  test("a picture is uploaded as the group, with the token for the tab", async () => {
+    const { asGroup, calls } = host((_token, nsid) =>
+      nsid === "com.atproto.repo.uploadBlob" ? Response.json({ blob: BLOB }) : Response.json({}),
+    );
+    const repo = await store(asGroup);
+    if (!repo.ok) throw new Error("expected a store");
+    expect(await repo.value.uploadPicture(GROUP, WEBP)).toEqual({ ok: true, file: BLOB });
+    expect(calls).toEqual([[1, "com.atproto.repo.uploadBlob", WEBP]]);
+  });
+
+  test("the host's daily picture limit, or a file over its size, is said as the limit", async () => {
+    for (const [error, status] of [
+      ["RateLimitExceeded", 429],
+      ["BlobTooLarge", 400],
+    ] as const) {
+      const { asGroup } = host(() => Response.json({ error }, { status }));
+      const repo = await store(asGroup);
+      if (!repo.ok) throw new Error("expected a store");
+      expect(await repo.value.uploadPicture(GROUP, WEBP)).toEqual({ ok: false, code: "image_limit" });
+    }
+  });
+
+  test("a host that is down, or refuses the token, is a store failure", async () => {
+    const down = host(() => Response.json({}, { status: 502 }));
+    const repo = await store(down.asGroup);
+    if (!repo.ok) throw new Error("expected a store");
+    expect(await repo.value.uploadPicture(GROUP, WEBP)).toEqual({ ok: false, failure: "pds_unreachable" });
+    const refused = host(() => Response.json({ error: "InsufficientScope" }, { status: 403 }));
+    const again = await store(refused.asGroup);
+    if (!again.ok) throw new Error("expected a store");
+    expect(await again.value.uploadPicture(GROUP, WEBP)).toEqual({ ok: false, failure: "failed" });
+  });
+
+  test("a space made before pictures gets the tab's policy, then the writes go again with a new token", async () => {
+    const write = {
+      op: "create",
+      collection: IMAGE_COLLECTION,
+      rkey: "3jzfcijpj2z2b",
+      record: { image: BLOB },
+    } as const;
+    const { asGroup, calls } = host((token, nsid) =>
+      nsid === "com.atproto.space.applyWrites"
+        ? token === 1
+          ? Response.json({ error: "InsufficientScope" }, { status: 403 })
+          : Response.json({ results: [{ uri: `${SPACE}/${GROUP}/${IMAGE_COLLECTION}/3jzfcijpj2z2b`, cid: CID }] })
+        : Response.json({}),
+    );
+    const repo = await store(asGroup);
+    if (!repo.ok) throw new Error("expected a store");
+    expect(await repo.value.applyWrites(GROUP, [write], "space")).toEqual({
+      ok: true,
+      records: [{ rkey: "3jzfcijpj2z2b", cid: CID }],
+    });
+    expect(calls.map(([token, nsid]) => [token, nsid])).toEqual([
+      [1, "com.atproto.space.applyWrites"],
+      [1, "com.atproto.space.updateSpace"],
+      [2, "com.atproto.space.applyWrites"],
+    ]);
+    expect(calls[1]?.[2]).toEqual({ space: SPACE, policy: tabPolicy(GROUP, "public") });
+  });
+
+  test("a second refusal after the policy is put on is the save's failure, not a loop", async () => {
+    const { asGroup, calls } = host((_token, nsid) =>
+      nsid === "com.atproto.space.applyWrites"
+        ? Response.json({ error: "InsufficientScope" }, { status: 403 })
+        : Response.json({}),
+    );
+    const repo = await store(asGroup);
+    if (!repo.ok) throw new Error("expected a store");
+    const write = { op: "create", collection: CARD_COLLECTION, rkey: "3jzfcijpj2z2a", record: { text: "hi" } } as const;
+    expect(await repo.value.applyWrites(GROUP, [write], "space")).toEqual({ ok: false, failure: "failed" });
+    expect(calls.filter(([, nsid]) => nsid === "com.atproto.space.updateSpace")).toHaveLength(1);
   });
 });

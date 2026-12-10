@@ -128,6 +128,9 @@ tests:
           object: installation:did%3Aplc%3Aalice/notes,
         }
       - { user: member:did%3Aplc%3Abob, relation: granted_event_daily, object: installation:did%3Aplc%3Abob/notes }
+      - { user: member:did%3Aplc%3Aalice, relation: granted_bookmark_add, object: installation:did%3Aplc%3Aalice/notes }
+      - { user: member:did%3Aplc%3Abob, relation: granted_bookmark_list, object: installation:did%3Aplc%3Abob/notes }
+      - { user: member:did%3Aplc%3Abob, relation: granted_bookmark_remove, object: installation:did%3Aplc%3Abob/notes }
     check:
       - {
           user: member:did%3Aplc%3Aalice,
@@ -142,11 +145,32 @@ tests:
               can_event_hourly: false,
               can_event_daily: false,
               can_event_profile_changed: true,
+              can_bookmark_add: true,
+              can_bookmark_list: false,
+              can_bookmark_remove: false,
             },
         }
       # A grant without the installation enabled is not enough.
       - {
           user: member:did%3Aplc%3Abob,
           object: installation:did%3Aplc%3Abob/notes,
-          assertions: { can_storage_write: false, can_event_hourly: false, can_event_daily: false },
+          assertions:
+            {
+              can_storage_write: false,
+              can_event_hourly: false,
+              can_event_daily: false,
+              can_bookmark_list: false,
+              can_bookmark_remove: false,
+            },
+        }
+      # Another member, or the same member's other plugin, holds none of alice's bookmark grant.
+      - {
+          user: member:did%3Aplc%3Acarol,
+          object: installation:did%3Aplc%3Aalice/notes,
+          assertions: { can_bookmark_add: false },
+        }
+      - {
+          user: member:did%3Aplc%3Aalice,
+          object: installation:did%3Aplc%3Aalice/other,
+          assertions: { can_bookmark_add: false },
         }

@@ -41,7 +41,7 @@
   };
 </script>
 
-<svelte:head><title>Delete message history · Unset</title></svelte:head>
+<svelte:head><title>Delete message history · unset</title></svelte:head>
 
 <Card.Root class="w-full" role="region" aria-labelledby="history-title">
   <Card.Header>

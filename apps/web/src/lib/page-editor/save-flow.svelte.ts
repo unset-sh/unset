@@ -6,6 +6,7 @@ import { beforeNavigate } from "$app/navigation";
 import { page } from "$app/state";
 import { offerSave, signOut } from "#lib/shell/unsaved.ts";
 import type { SubmitFunction } from "$app/forms";
+import type { Address } from "./target.ts";
 import type { EditorView } from "./view.ts";
 import type { BoardState } from "./editor-board.svelte.ts";
 import { draftsAfterReload, draftsAfterSave, edited, type Sent, saveBytes, toSend } from "./drafts.ts";
@@ -38,8 +39,11 @@ export class SaveFlow {
   /** Called once the save out answers, for Sign out's save. */
   #afterSave: (() => void) | null = null;
 
+  /** The rkeys this editor's saves deleted: a read kept from before a delete still holds them. */
+  #gone = new SvelteSet<string>();
+  #cards = $derived.by(() => this.#view().data.cards.filter((card) => !this.#gone.has(card.rkey)));
   /** What Save sends now, in the order the page shows the cards. */
-  changed = $derived.by(() => toSend(this.#board.documents, this.#view().data.cards));
+  changed = $derived.by(() => toSend(this.#board.documents, this.#cards));
   dirty = $derived.by(() => this.#board.documents.some(edited));
   /** Something the member did is waiting to be saved; a page read out of display order alone is not that. */
   unsaved = $derived.by(() => this.dirty && this.changed.length > 0);
@@ -82,7 +86,12 @@ export class SaveFlow {
   );
   saveDisabled = $derived.by(() => (this.changed.length === 0 && !this.saveIncomplete) || this.saving !== null);
 
-  constructor(view: () => EditorView, board: BoardState, dialogOpen: () => boolean) {
+  constructor(
+    view: () => EditorView,
+    board: BoardState,
+    dialogOpen: () => boolean,
+    keepsEditor: (from: Address, to: Address) => boolean,
+  ) {
     this.#view = view;
     this.#board = board;
     this.#dialogOpen = dialogOpen;
@@ -90,17 +99,17 @@ export class SaveFlow {
 
     // A reload that is not a save's merges in the reloaded cards for unedited drafts; a save's own is reconciled below.
     $effect.pre(() => {
-      const cards = view().data.cards;
+      const cards = this.#cards;
       if (view().data.asPublic) return;
       untrack(() => {
         if (this.saving === null) board.documents = draftsAfterReload(cards, $state.snapshot(board.documents));
       });
     });
 
-    // Leaving asks first. The public preview is the same page and keeps its drafts; the route id matches it, since the
-    // view toggle names the page by DID while the address may hold the handle.
+    // Leaving asks first. A visit that keeps the editor keeps its drafts, as the public preview does; the route id
+    // matches it, since the view toggle names the page by DID while the address may hold the handle.
     beforeNavigate(({ to, cancel, willUnload }) => {
-      const samePage = to?.route.id === page.route.id;
+      const samePage = to !== null && to.route.id === page.route.id && keepsEditor(page.url, to.url);
       // The preview waits for a save: its reload holds no cards, so new cards would not get their rkeys.
       if (samePage && this.saving !== null) {
         cancel();
@@ -201,15 +210,15 @@ export class SaveFlow {
         }
         await update({ reset: false });
         if (result.type === "success") {
-          const { data, form } = this.#view();
+          const { form } = this.#view();
           // One that did not go through keeps its Undo in the "Not saved" bar.
           board.undoable = null;
-          const deleted = new SvelteSet(form?.save?.deleted.map((entry) => entry.rkey));
+          for (const entry of form?.save?.deleted ?? []) this.#gone.add(entry.rkey);
           board.documents = draftsAfterSave(
-            data.cards,
+            this.#cards,
             $state.snapshot(board.documents),
             sent,
-            deleted,
+            this.#gone,
             form?.save?.saved ?? [],
           );
           board.problems = form?.save ? problemsOf(form.save, sent) : new SvelteMap();

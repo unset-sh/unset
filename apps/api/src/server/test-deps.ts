@@ -236,6 +236,7 @@ export function testDeps(
       handleDomain: unused("found.handleDomain"),
     }),
     communities: unused("communities"),
+    listedCommunities: unused("listedCommunities"),
     membership: {
       communitiesOf: unused("membership.communitiesOf"),
       standing: unused("membership.standing"),
@@ -244,6 +245,7 @@ export function testDeps(
       members: unused("membership.members"),
       answer: unused("membership.answer"),
       setJoinPolicy: unused("membership.setJoinPolicy"),
+      setAvatar: unused("membership.setAvatar"),
     },
     tabs: unused("tabs"),
     tabStore: unused("tabStore"),
@@ -255,6 +257,7 @@ export function testDeps(
     exportOf: unused("exportOf"),
     webOrigin: WEB_ORIGIN,
     graphChanged: unused("graphChanged"),
+    settingsChanged: unused("settingsChanged"),
     agents: {
       oauth: unused("agents.oauth"),
       mcp: unused("agents.mcp"),
@@ -273,6 +276,10 @@ export function testDeps(
     preferences: {
       get: unused("preferences.get"),
       edit: unused("preferences.edit"),
+    },
+    notificationSettings: {
+      list: unused("notificationSettings.list"),
+      edit: unused("notificationSettings.edit"),
     },
     styles: { get: unused("styles.get"), edit: unused("styles.edit") },
     // Every caller is an established member unless a test says otherwise.

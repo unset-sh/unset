@@ -139,7 +139,7 @@ const sameHash = (hex: string, code: string) => {
 
 /** The authenticator's URI with the member's own label, never the placeholder address the plugin puts there. */
 export const labelled = (uri: string, label: string): string =>
-  uri.replace(/^otpauth:\/\/totp\/[^?]*/, `otpauth://totp/Unset:${encodeURIComponent(label)}`);
+  uri.replace(/^otpauth:\/\/totp\/[^?]*/, `otpauth://totp/unset:${encodeURIComponent(label)}`);
 
 export function createConfirmations(
   auth: Auth,
@@ -183,9 +183,9 @@ export function createConfirmations(
     const sent = await sendMail(
       {
         to,
-        subject: `Your Unset security code: ${code}`,
+        subject: `Your unset security code: ${code}`,
         text:
-          `Your Unset security code is ${code}.\n\nIt works for ten minutes. If you didn't ask for it, you can ` +
+          `Your unset security code is ${code}.\n\nIt works for ten minutes. If you didn't ask for it, you can ` +
           "ignore this email: nobody can use it without also being signed in to your account.\n",
       },
       AbortSignal.timeout(MAIL_DEADLINE_MS),

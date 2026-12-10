@@ -393,6 +393,12 @@ describe("draftsAfterSave with deletes, layouts and surfaces", () => {
     expect(draftsAfterSave([second], local, deletes(local), new Set([first.rkey]))).toEqual([local[1]]);
   });
 
+  test("a card an earlier save deleted never comes back from a read that predates the delete", () => {
+    const local = [openedDraft(second), { ...newDraft("draft-c"), text: "New" }];
+    const drafts = draftsAfterSave([first, second], local, sentAs([["draft-c", "New"]]), new Set([first.rkey]));
+    expect(drafts.map((draft) => draft.rkey)).not.toContain(first.rkey);
+  });
+
   test("a delete undone while it was out keeps the card's words as a card not saved yet", () => {
     const local = [{ ...openedDraft({ ...first, layout: full(0) }), text: "Kept" }];
     expect(draftsAfterSave([], local, deletes(local), new Set([first.rkey]))).toEqual([

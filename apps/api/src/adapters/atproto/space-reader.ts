@@ -28,6 +28,8 @@ export type SpaceReaderOptions = {
   readonly fetch: Fetch;
   readonly plcUrl: URL;
   readonly notify?: (space: string) => { readonly endpoint: string; readonly token: string } | undefined;
+  /** Told when the host could not confirm the notify endpoint, so the viewer's space is read without updates. */
+  readonly unconfirmed?: (viewer: Did, space: string) => void;
 };
 
 /** A space's authority DID: `at:space/<did>/<type>/<skey>`. */
@@ -97,8 +99,10 @@ export function createSpaceReader(options: SpaceReaderOptions) {
     };
     const notify = spaceAuthority(space) === viewer ? options.notify?.(space) : undefined;
     let { response: authorized, body } = await authorize(notify);
-    if (notify !== undefined && body.error === "RegistrationNotConfirmed")
+    if (notify !== undefined && body.error === "RegistrationNotConfirmed") {
+      options.unconfirmed?.(viewer, space);
       ({ response: authorized, body } = await authorize(undefined));
+    }
     if (!authorized.ok || typeof body.credential !== "string") {
       return {
         ok: false as const,
@@ -159,6 +163,21 @@ export function createSpaceReader(options: SpaceReaderOptions) {
       : { ok: false as const, reason: response.status >= 500 ? ("unavailable" as const) : ("forbidden" as const) };
 
   return {
+    /**
+     * Authorizes a sync of the viewer's own space so its host registers unset's notify endpoint; true once it has.
+     * A registration lasts as long as the credential, and the host's first notice after it lapses says so.
+     */
+    async watch(viewer: Did, space: string): Promise<boolean> {
+      if (spaceAuthority(space) !== viewer || options.notify?.(space) === undefined) return false;
+      let host: URL;
+      try {
+        host = extractPdsUrl(await doc(viewer));
+      } catch {
+        return false;
+      }
+      return (await credential(viewer, space, host)).ok;
+    },
+
     /** Public protocol discovery requires neither an Unset account nor the other person's OAuth grant. */
     async discoverInbox(
       did: Did,

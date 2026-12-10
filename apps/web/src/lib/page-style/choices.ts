@@ -1,6 +1,6 @@
 // The looks a member can give their page (sh.unset.actor.style); brand's recipes draw each one from its data attributes.
 export const ACCENTS = [
-  { value: "default", label: "Unset teal" },
+  { value: "default", label: "unset teal" },
   { value: "blue", label: "Blue" },
   { value: "violet", label: "Violet" },
   { value: "rose", label: "Rose" },
@@ -9,7 +9,7 @@ export const ACCENTS = [
 ] as const;
 
 export const TYPOGRAPHY = [
-  { value: "default", label: "Grotesk", hint: "Unset's own face throughout" },
+  { value: "default", label: "Grotesk", hint: "unset's own face throughout" },
   {
     value: "editorial",
     label: "Editorial",

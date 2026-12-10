@@ -3,6 +3,7 @@ import { t } from "elysia";
 import { Problem } from "../../server/problem.ts";
 import { cardSchema } from "../../server/card-schema.ts";
 import { closed, Layout } from "../../server/schema.ts";
+import { LISTED_ANSWER } from "./contracts.ts";
 
 const JoinPolicyField = t.UnionEnum(["open", "approval", "invite"]);
 
@@ -46,8 +47,24 @@ export const CommunityBody = closed({
   did: t.String(),
   handle: t.String(),
   /** Absent when the community lets only its members read who it is. */
-  about: t.Optional(closed({ displayName: t.String(), description: t.Optional(t.String()) })),
+  about: t.Optional(
+    closed({ displayName: t.String(), description: t.Optional(t.String()), avatar: t.Optional(t.String()) }),
+  ),
 });
+
+export const CommunityListBody = closed({
+  data: t.Array(
+    closed({
+      did: t.String(),
+      handle: t.String(),
+      displayName: t.String(),
+      description: t.Optional(t.String()),
+    }),
+    { maxItems: LISTED_ANSWER },
+  ),
+});
+
+export const CommunityListRefused = { 503: Problem(503, ["host_unreachable", "communities_unavailable"]) } as const;
 
 export const CommunityRefused = {
   404: Problem(404, ["not_found"]),
@@ -129,6 +146,29 @@ export const PublicTabRefused = {
   502: Problem(502, ["failed"]),
   503: Problem(503, ["host_unreachable", "communities_unavailable"]),
 } as const;
+
+/** The community's new avatar: a picture draft of the caller's (POST /me/images). */
+export const CommunityAvatarBody = closed({ draft: t.String({ format: "uuid" }) });
+
+export const CommunityAvatarRefused = {
+  404: Problem(404, ["image_draft_missing"]),
+  429: Problem(429, ["image_limit"]),
+  503: Problem(503, ["drafts_unavailable"]),
+} as const;
+
+/** A community tab's pictures, newest first, each by its image record, with its size in pixels, and the community's DID. */
+export const TabPicturesBody = closed({
+  did: t.String(),
+  data: t.Array(
+    closed({
+      rkey: t.String(),
+      cid: t.String(),
+      width: t.Integer({ minimum: 1 }),
+      height: t.Integer({ minimum: 1 }),
+    }),
+    { maxItems: 300 },
+  ),
+});
 
 /** A community, and one of its two tabs. */
 export const TabParams = t.Object({

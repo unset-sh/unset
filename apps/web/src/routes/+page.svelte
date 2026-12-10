@@ -64,13 +64,13 @@
 <div class="homepage" id="top">
   <header class="site-header">
     <div class="header-inner wrap">
-      <a class="brand" href="#top" aria-label="Unset">
+      <a class="brand" href="#top" aria-label="unset">
         <span class="brand-mark">{@render mark()}</span>
         <span>unset<span class="brand-suffix">.sh</span></span>
       </a>
       <span class="header-note">A space to be yourself</span>
       <nav aria-label="Main navigation">
-        <a class="about-link" href="#about">About Unset</a>
+        <a class="about-link" href="#about">About unset</a>
         <form
           class="theme-controls bg-accent dark:bg-card"
           method="POST"
@@ -139,7 +139,7 @@
                 data-sveltekit-reload
                 size="lg"
                 disabled={savingTheme}
-                aria-describedby="signin-guidance">Sign in to Unset</Button
+                aria-describedby="signin-guidance">Sign in to unset</Button
               >
               <Button
                 class="visitor-button"
@@ -165,7 +165,7 @@
             <span class="status-dot" aria-hidden="true"></span> In development
           </p>
           <div class="status-actions">
-            <a href="#about">Meet Unset <span aria-hidden="true">↓</span></a>
+            <a href="#about">Meet unset <span aria-hidden="true">↓</span></a>
           </div>
         </div>
       </div>
@@ -199,8 +199,8 @@
   <footer class="site-footer wrap">
     <a class="footer-brand" href="#top">unset.sh</a>
     <p>Your corner of the internet.</p>
-    <nav aria-label="More about Unset">
-      <a href="#about">About Unset</a><a href={resolve("/legal/[document=legal]", { document: "terms" })}>Terms</a><a
+    <nav aria-label="More about unset">
+      <a href="#about">About unset</a><a href={resolve("/legal/[document=legal]", { document: "terms" })}>Terms</a><a
         href={resolve("/legal/[document=legal]", { document: "privacy" })}>Privacy</a
       ><a href="https://github.com/unset-sh">GitHub</a>
     </nav>
