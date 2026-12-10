@@ -209,6 +209,14 @@ export const erasedMember = app.table("erased_member", {
  * or lifted. Only the resulting state is kept, never the ways that lifted it. `lifts_at` is seven days after they
  * joined; `checked_at` is when the ways were last looked at.
  */
+export const graphDue = app.table("graph_due", {
+  did: did().primaryKey(),
+  dueAt: timestamp("due_at", { withTimezone: true, mode: "date" })
+    .notNull()
+    .default(sql`now()`),
+  attempts: integer().notNull().default(0),
+});
+
 export const memberTrust = app.table(
   "member_trust",
   {

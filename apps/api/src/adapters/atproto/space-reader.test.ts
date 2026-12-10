@@ -209,3 +209,52 @@ describe("a scan of many pages", () => {
     expect(count.delegations).toBe(1);
   });
 });
+
+describe("registering for an inbox's updates", () => {
+  async function authorizing(answer: (notify: unknown) => Response) {
+    const key = (await P256Keypair.create()).did().replace("did:key:", "");
+    const sent: unknown[] = [];
+    const reader = createSpaceReader({
+      pdsCall: (async () => ({ kind: "ok", value: "delegation" })) as never,
+      fetch: async (input, init) => {
+        const url = new URL(input instanceof Request ? input.url : String(input));
+        if (url.host === "plc.test")
+          return Response.json({
+            "@context": ["https://www.w3.org/ns/did/v1"],
+            id: decodeURIComponent(url.pathname.slice(1)),
+            verificationMethod: [
+              { id: `${DID}#atproto_kem`, type: "Multikey", controller: DID, publicKeyMultibase: key },
+            ],
+            service: [{ id: "#atproto_pds", type: "AtprotoPersonalDataServer", serviceEndpoint: "https://pds.test" }],
+          });
+        if (url.pathname.endsWith("authorizeSpaceSync")) {
+          const { notify } = JSON.parse(String(init?.body)) as { notify?: unknown };
+          sent.push(notify);
+          return answer(notify);
+        }
+        return Response.json({ records: [] });
+      },
+      plcUrl: new URL("https://plc.test"),
+      notify: (space) => ({ endpoint: "https://unset.test", token: `t:${space}` }),
+    });
+    return { sent, reader };
+  }
+  const inbox = `at:space/${DID}/sh.unset.space.inbox/self`;
+
+  test("the owner's read registers; another viewer's does not", async () => {
+    const { sent, reader } = await authorizing(() => Response.json({ credential: "c" }));
+    await reader.list(DID as Did, inbox, DID as Did, "sh.unset.graph.notice");
+    await reader.list("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did, inbox, DID as Did, "sh.unset.graph.notice");
+    expect(sent).toEqual([{ endpoint: "https://unset.test", token: `t:${inbox}` }, undefined]);
+  });
+
+  test("an endpoint the host could not confirm still leaves the inbox readable", async () => {
+    const { sent, reader } = await authorizing((notify) =>
+      notify === undefined
+        ? Response.json({ credential: "c" })
+        : Response.json({ error: "RegistrationNotConfirmed" }, { status: 400 }),
+    );
+    expect((await reader.list(DID as Did, inbox, DID as Did, "sh.unset.graph.notice")).ok).toBe(true);
+    expect(sent).toHaveLength(2);
+  });
+});

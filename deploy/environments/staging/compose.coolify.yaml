@@ -275,6 +275,9 @@ secrets:
   service_signing_key:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/service-signing-key
     name: unset-staging_service_signing_key
+  space_notify_key:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/space-notify-key
+    name: unset-staging_space_notify_key
   synapse_database.yaml:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/synapse-database.yaml
     name: unset-staging_synapse_database.yaml
@@ -394,6 +397,7 @@ services:
       SEARXNG_URL: http://searxng:8080
       SERVICE_SIGNING_KEY_FILE: /run/secrets/service_signing_key
       SIGN_UP_SERVER: https://staging.unset.ac
+      SPACE_NOTIFY_KEY_FILE: /run/secrets/space_notify_key
       TEXT_SAFETY_LISTS: /app/apps/api/src/adapters/text-lists/test-list.json
       UNSET_COMMIT: ${UNSET_COMMIT:?Set UNSET_COMMIT}
       UNSET_ENV: prod
@@ -474,6 +478,8 @@ services:
         target: /run/secrets/plugin_data_api_secret_key
       - source: picture_proxy_key
         target: /run/secrets/picture_proxy_key
+      - source: space_notify_key
+        target: /run/secrets/space_notify_key
       - source: service_signing_key
         target: /run/secrets/service_signing_key
     security_opt:
@@ -623,6 +629,7 @@ services:
       SEARXNG_URL: http://searxng:8080
       SERVICE_SIGNING_KEY_FILE: /run/secrets/service_signing_key
       SIGN_UP_SERVER: https://staging.unset.ac
+      SPACE_NOTIFY_KEY_FILE: /run/secrets/space_notify_key
       TEXT_SAFETY_LISTS: /app/apps/api/src/adapters/text-lists/test-list.json
       UNSET_COMMIT: ${UNSET_COMMIT:?Set UNSET_COMMIT}
       UNSET_ENV: prod
@@ -697,6 +704,8 @@ services:
         target: /run/secrets/plugin_data_api_secret_key
       - source: picture_proxy_key
         target: /run/secrets/picture_proxy_key
+      - source: space_notify_key
+        target: /run/secrets/space_notify_key
       - source: service_signing_key
         target: /run/secrets/service_signing_key
     security_opt:

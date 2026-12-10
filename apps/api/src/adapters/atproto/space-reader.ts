@@ -27,6 +27,7 @@ export type SpaceReaderOptions = {
   /** The guarded fetch for DID documents and space hosts. */
   readonly fetch: Fetch;
   readonly plcUrl: URL;
+  readonly notify?: (space: string) => { readonly endpoint: string; readonly token: string } | undefined;
 };
 
 /** A space's authority DID: `at:space/<did>/<type>/<skey>`. */
@@ -86,12 +87,18 @@ export function createSpaceReader(options: SpaceReaderOptions) {
     if (delegation.kind !== "ok") return { ok: false as const, reason: "unavailable" as const };
     if (delegation.value === null) return { ok: false as const, reason: "forbidden" as const };
     const keypair = await P256Keypair.create();
-    const authorized = await guarded(new URL("/xrpc/com.atproto.space.authorizeSpaceSync", host), {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ space, credentialKey: keypair.did(), delegationToken: delegation.value }),
-    });
-    const body = (await authorized.json().catch(() => ({}))) as Json;
+    const authorize = async (notify: unknown) => {
+      const response = await guarded(new URL("/xrpc/com.atproto.space.authorizeSpaceSync", host), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ space, credentialKey: keypair.did(), delegationToken: delegation.value, notify }),
+      });
+      return { response, body: (await response.json().catch(() => ({}))) as Json };
+    };
+    const notify = spaceAuthority(space) === viewer ? options.notify?.(space) : undefined;
+    let { response: authorized, body } = await authorize(notify);
+    if (notify !== undefined && body.error === "RegistrationNotConfirmed")
+      ({ response: authorized, body } = await authorize(undefined));
     if (!authorized.ok || typeof body.credential !== "string") {
       return {
         ok: false as const,

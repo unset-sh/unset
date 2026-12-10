@@ -35,6 +35,8 @@ import { createJoinForms } from "./adapters/atproto/group-host/join-form.ts";
 import { createGroupGrantRevocation } from "./adapters/atproto/group-host/revoke.ts";
 import { createGroupGrantStores } from "./adapters/postgres/group-grants.ts";
 import { createSpaceReader } from "./adapters/atproto/space-reader.ts";
+import { createGraphDue } from "./adapters/postgres/graph-due.ts";
+import { createSpaceNotify } from "./domains/graph/space-notify.ts";
 import { createAudiencePages } from "./adapters/atproto/audience-pages.ts";
 import { createBookmarks } from "./domains/bookmarks/bookmarks.ts";
 import { createGraph, INBOX } from "./domains/graph/graph.ts";
@@ -727,10 +729,19 @@ const memberUser = createMemberUser(authDatabase);
 const memberEmail = createMemberEmail(authDatabase);
 const memberLists = createMemberLists(pdsCall);
 const spaceFetch = libraryFetch(guard, plcUrl);
+const spaceNotify =
+  config.SPACE_NOTIFY_KEY === undefined
+    ? undefined
+    : createSpaceNotify(
+        new Uint8Array(Buffer.from(config.SPACE_NOTIFY_KEY.reveal())),
+        new URL(config.WEB_ORIGIN).origin,
+      );
+const graphDue = createGraphDue(pool);
 const spaceReader = createSpaceReader({
   pdsCall,
   fetch: (input, init) => timedStep("space-fetch", () => spaceFetch(input, init)),
   plcUrl,
+  ...(spaceNotify === undefined ? {} : { notify: spaceNotify.registration }),
 });
 const memberPreferences = createPreferences(createPrivateRecord(pdsCall, PREFERENCES_COLLECTION, PREFERENCES_KEY), () =>
   new Date().toISOString(),
@@ -1229,6 +1240,8 @@ const sessionCleanup = startCleanup({
 serve(
   {
     ready,
+    ...(spaceNotify === undefined ? {} : { spaceNotify }),
+    graphChanged: graphDue.changed,
     oauthClientMetadata: () => oauthClientMetadata,
     serviceDidDocument: () => serviceIdentity?.document(),
     signInServer: async (did) => (await sessionStore.get(did))?.tokenSet.iss ?? null,
