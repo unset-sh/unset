@@ -46,7 +46,7 @@ describe("notification settings page", () => {
   });
 
   test("a save sends only the senders changed", async () => {
-    const result = await actions.save(
+    const result = await actions.save?.(
       post([
         ["source", "people"],
         ["was:people", "11"],
@@ -65,7 +65,7 @@ describe("notification settings page", () => {
 
   test("nothing changed saves nothing", async () => {
     expect(
-      await actions.save(
+      await actions.save?.(
         post([
           ["source", "people"],
           ["was:people", "11"],
@@ -78,7 +78,7 @@ describe("notification settings page", () => {
   });
 
   test("a form naming security is refused before the API", async () => {
-    const result = await actions.save(
+    const result = await actions.save?.(
       post([
         ["source", "security"],
         ["was:security", "11"],
@@ -90,7 +90,7 @@ describe("notification settings page", () => {
 
   test("a refused save keeps the page and says why", async () => {
     setNotificationSettings.mockResolvedValue({ ok: false, code: "notifications.settings_conflict" });
-    const result = await actions.save(
+    const result = await actions.save?.(
       post([
         ["source", "people"],
         ["was:people", "11"],
