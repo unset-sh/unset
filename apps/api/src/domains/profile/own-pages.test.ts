@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 import type { Did } from "../identity/index.ts";
 import type { CardRepo } from "./card-repo.ts";
 import { inReadingOrder, saveOwnedPages } from "./own-documents.ts";
+import type { TextScreen } from "../text-safety/screen.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const CID = "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi";
@@ -65,5 +66,43 @@ describe("the owner's cards in reading order", () => {
   test("public and private cards are merged by place, top row first, then left to right", () => {
     const merged = inReadingOrder([card("a", 0, 0), card("c", 0, 1)], [card("b", 2, 0), card("d", 1, 1)]);
     expect(merged.map((each) => each.rkey)).toEqual(["a", "b", "c", "d"]);
+  });
+});
+
+describe("text checks across the two stores", () => {
+  test("a private card is checked by the space's screen, a public one by the repo's", async () => {
+    const seen: string[] = [];
+    const screen = (name: string): TextScreen => ({
+      refuses: () => {
+        seen.push(name);
+        return true;
+      },
+      saved: async () => {},
+      settled: async () => {},
+    });
+    const card = { $type: "sh.unset.card", content: { $type: "sh.unset.md.defs#document", text: "Old" } };
+    const open = (page: unknown): CardRepo =>
+      ({
+        latestCommit: async () => ({ ok: true, cid: CID }),
+        loadPage: async () => ({ ok: true, value: page }),
+        loadCard: async () => ({ ok: true, value: card, cid: CID }),
+      }) as unknown as CardRepo;
+    const repoPage = { $type: "sh.unset.actor.page", cards: [{ uri: `at://${DID}/sh.unset.card/3jzfcijpj2z2a` }] };
+    const result = await saveOwnedPages(
+      { public: open(repoPage), private: open(space) },
+      DID,
+      [
+        { rkey: "3jzfcijpj2z2a", cid: CID, text: "Public" },
+        { rkey: PRIVATE, cid: CID, text: "Mine" },
+      ],
+      "2026-12-02T00:00:00.000Z",
+      undefined,
+      { public: screen("repo"), private: screen("space") },
+    );
+    expect(seen).toEqual(["repo", "space"]);
+    expect(result.refused).toEqual([
+      { rkey: "3jzfcijpj2z2a", index: 0, code: "content_refused" },
+      { rkey: PRIVATE, index: 1, code: "content_refused" },
+    ]);
   });
 });
