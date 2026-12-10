@@ -75,8 +75,8 @@ async function signIn(browser: Browser, member: Member, checked: boolean): Promi
     await agree.click();
     await expect(agree).toBeHidden();
   }
-  await page.goto(`${WEB}/home`);
-  await expect(page).toHaveURL(`${WEB}/home`);
+  await page.goto(`${WEB}/me/bookmarks`);
+  await expect(page, "a page only members reach opens: the browser is signed in").toHaveURL(`${WEB}/me/bookmarks`);
   await member.context?.close();
   member.context = context;
   member.page = page;
