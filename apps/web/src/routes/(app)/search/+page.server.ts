@@ -17,7 +17,6 @@ import {
 } from "#lib/server/search.ts";
 import type { PageServerLoad } from "./$types";
 import type { Preferences } from "#lib/server/accounts/index.ts";
-import { localSearchImage } from "#lib/components/search/media-path.ts";
 
 // These are SearXNG-signed /image paths validated by API, not arbitrary fetch URLs.
 const mediaPath = (path: string) => `${resolve("/(app)/search/media")}?${new URLSearchParams({ path })}`;
@@ -109,21 +108,20 @@ export const load: PageServerLoad = async ({ url, locals, cookies }) => {
   }
   const found = await searchWeb(locals.member, locals.deadline, cookies, query, page, category, parsed.filters);
   if (!found.ok) return { ...filtered, results: null, error: messageOf(found.code) };
-  // Pictures load only through a proxy on this origin, so the sites that host them never see the member.
-  const results = found.results.map(
-    ({ thumbnailProxy, previewProxy, thumbnailPicture, previewPicture, ...result }, index) => {
-      const relayed = (path: string | undefined) =>
-        capabilities.media && path !== undefined ? mediaPath(path) : undefined;
-      const thumbnail = localSearchImage(thumbnailPicture) ?? relayed(thumbnailProxy);
-      const preview = localSearchImage(previewPicture) ?? relayed(previewProxy);
-      return {
-        ...result,
-        id: `${index}:${result.url}:${result.imageUrl ?? ""}`,
-        ...(thumbnail === undefined ? {} : { thumbnailPath: thumbnail }),
-        ...(preview === undefined ? {} : { previewPath: preview }),
-      };
-    },
-  );
+  // Pictures load only through SearXNG's image proxy, relayed on this origin, so the sites that host them never see
+  // the member.
+  const results = found.results.map(({ thumbnailProxy, previewProxy, ...result }, index) => {
+    const relayed = (path: string | undefined) =>
+      capabilities.media && path !== undefined ? mediaPath(path) : undefined;
+    const thumbnail = relayed(thumbnailProxy);
+    const preview = relayed(previewProxy);
+    return {
+      ...result,
+      id: `${index}:${result.url}:${result.imageUrl ?? ""}`,
+      ...(thumbnail === undefined ? {} : { thumbnailPath: thumbnail }),
+      ...(preview === undefined ? {} : { previewPath: preview }),
+    };
+  });
   return {
     ...filtered,
     results,

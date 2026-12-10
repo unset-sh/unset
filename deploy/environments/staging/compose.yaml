@@ -144,8 +144,6 @@ services:
       PLUGIN_STORE_SECRET_KEY_FILE: /run/secrets/plugin_packages_reader_secret_key
       PLUGIN_DATA_ACCESS_KEY_FILE: /run/secrets/plugin_data_api_access_key
       PLUGIN_DATA_SECRET_KEY_FILE: /run/secrets/plugin_data_api_secret_key
-      # Signs search pictures' links to the picture proxy below (domains/picture-proxy/link.ts).
-      PICTURE_PROXY_KEY_FILE: /run/secrets/picture_proxy_key
       SPACE_NOTIFY_KEY_FILE: /run/secrets/space_notify_key
       # did:web:staging.unset.sh's #atproto key (adapters/atproto/service-identity.ts): signs founders' admissions.
       SERVICE_SIGNING_KEY_FILE: /run/secrets/service_signing_key
@@ -187,7 +185,6 @@ services:
       - plugin_packages_reader_secret_key
       - plugin_data_api_access_key
       - plugin_data_api_secret_key
-      - picture_proxy_key
       - space_notify_key
       - service_signing_key
     networks:
@@ -256,69 +253,6 @@ services:
     depends_on:
       api:
         condition: service_healthy
-
-  # The picture proxy (apps/api src/picture-proxy.ts, deploy/services/picture-proxy): the API's image with its own
-  # command, configuration and secrets, none of the API's. Traefik sends it /_picture/ without cookies on `pictures`;
-  # it reaches the image worker on `images`, its cache on `picture-cache` and other sites on `egress`, through the
-  # egress guard.
-  picture-proxy:
-    extends:
-      file: ../../services/api/compose.yaml
-      service: api
-    command: ["src/picture-proxy.ts"]
-    environment:
-      UNSET_ENV: prod
-      UNSET_SERVICE: picture-proxy
-      UNSET_COMMIT: ${UNSET_COMMIT:?Set UNSET_COMMIT}
-      LISTEN_PORT: "8080"
-      PICTURE_PROXY_KEY_FILE: /run/secrets/picture_proxy_key
-      IMAGE_WORKER_URL: https://image-worker:8090
-      IMAGE_WORKER_CA_FILE: /run/secrets/image_worker_ca
-      INTERNAL_TLS_CERT_FILE: /run/secrets/picture_proxy_tls_cert
-      INTERNAL_TLS_KEY_FILE: /run/secrets/picture_proxy_tls_key
-      PICTURE_CACHE_URL: http://rustfs:9000
-      PICTURE_CACHE_ACCESS_KEY_FILE: /run/secrets/picture_cache_writer_access_key
-      PICTURE_CACHE_SECRET_KEY_FILE: /run/secrets/picture_cache_writer_secret_key
-    secrets:
-      - picture_proxy_key
-      - image_worker_ca
-      - picture_proxy_tls_cert
-      - picture_proxy_tls_key
-      - picture_cache_writer_access_key
-      - picture_cache_writer_secret_key
-    networks: [pictures, images, picture-cache, egress]
-    mem_limit: 512m
-    cpus: 0.5
-    pids_limit: 128
-    logging: *logging
-    depends_on:
-      image-worker: { condition: service_started }
-      picture-cache-account: { condition: service_completed_successfully }
-
-  # The picture proxy's cache key (deploy/services/picture-proxy/cache-account.sh): gets and puts on picture-cache.
-  picture-cache-account:
-    image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
-    entrypoint: ["/bin/sh", "/etc/picture-proxy/cache-account.sh"]
-    restart: "no"
-    read_only: true
-    tmpfs: [/tmp]
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    secrets:
-      - rustfs_access_key
-      - rustfs_secret_key
-      - picture_cache_writer_access_key
-      - picture_cache_writer_secret_key
-    volumes:
-      - ../../services/picture-proxy/cache-account.sh:/etc/picture-proxy/cache-account.sh:ro
-      - ../../services/picture-proxy/cache-writer-policy.json:/etc/picture-proxy/cache-writer-policy.json:ro
-    depends_on:
-      rustfs: { condition: service_healthy }
-    networks: [picture-cache]
-    mem_limit: 128m
-    cpus: 0.25
-    pids_limit: 64
-    logging: *logging
 
   # Runs plugin calls for the API (apps/plugin-runner), each in a new workerd isolate with no network and no bindings,
   # one workerd process per plugin, from the module the API sends. It has no Docker socket, holds no secret, and only
@@ -531,7 +465,7 @@ services:
       file: ../../services/rustfs/compose.yaml
       service: rustfs
     restart: unless-stopped
-    networks: !override [synapse-media, media-delete, plugin-store, picture-cache]
+    networks: !override [synapse-media, media-delete, plugin-store]
     mem_limit: 1g
     cpus: 0.5
     pids_limit: 512
@@ -748,7 +682,6 @@ services:
         ipv4_address: 10.250.38.50
       chat: {}
       pds: {}
-      pictures: {}
       groups: {}
       pds-api:
         aliases: [staging.unset.ac]
@@ -1095,14 +1028,8 @@ networks:
   # The package store: RustFS, its key maker, the publishers and the API.
   plugin-store:
     internal: true
-  # The API, the picture proxy and the image worker.
+  # The API and the image worker.
   images:
-    internal: true
-  # Traefik and the picture proxy only.
-  pictures:
-    internal: true
-  # The picture proxy's cache: RustFS, its key maker and the proxy.
-  picture-cache:
     internal: true
   # Traefik and the group host's two containers only.
   groups:
@@ -1254,20 +1181,10 @@ secrets:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/plugin-data-api-access-key
   plugin_data_api_secret_key:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/plugin-data-api-secret-key
-  picture_proxy_key:
-    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/picture-proxy-key
   space_notify_key:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/space-notify-key
   service_signing_key:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/service-signing-key
-  picture_proxy_tls_cert:
-    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/picture-proxy.crt
-  picture_proxy_tls_key:
-    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/picture-proxy.key
-  picture_cache_writer_access_key:
-    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/picture-cache-writer-access-key
-  picture_cache_writer_secret_key:
-    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/picture-cache-writer-secret-key
   rustfs_access_key:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/rustfs-access-key
   rustfs_secret_key:

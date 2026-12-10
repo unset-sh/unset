@@ -229,7 +229,6 @@ describe("the plugin worker", () => {
       "CHAT_ERASE_SIGNING_KEY",
       "CHAT_MEDIA_SECRET_KEY",
       "MAIL_SMTP_URL",
-      "PICTURE_PROXY_KEY",
       "PLUGIN_DATA_SECRET_KEY",
       "INTERNAL_TLS_KEY",
     ])

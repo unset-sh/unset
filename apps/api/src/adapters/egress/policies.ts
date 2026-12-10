@@ -51,9 +51,6 @@ export const agentClientMetadata: Policy = {
   kind: "public",
 };
 
-/** Pictures other sites serve, which the picture proxy fetches for a link Unset signed (domains/picture-proxy). */
-export const pictureSource: Policy = { name: "picture-source", kind: "public" };
-
 /** A picture's main version, the largest object a hop carries: up to 5,000,000 bytes, so 5 MiB. */
 export const PICTURE_HOP_BYTES = 5 * 1024 * 1024;
 

@@ -33,14 +33,6 @@ http:
       service: web
       tls:
         certResolver: letsencrypt
-    # The picture proxy (deploy/services/picture-proxy): signed /_picture/ links only, without the visitor's cookies.
-    pictures:
-      entryPoints: [websecure]
-      rule: Host(`staging.unset.sh`) && PathPrefix(`/_picture/`) && (Method(`GET`) || Method(`HEAD`))
-      middlewares: [request-id, picture-no-credentials, pictures-per-address]
-      service: picture-proxy
-      tls:
-        certResolver: letsencrypt
   middlewares:
     # deploy/services/traefik/plugins-local/src/github.com/unset-sh/requestid: a new random UUID in X-Request-Id on
     # every request, whatever the client sent; on web's routers, an error web never sent becomes a page showing only it.
@@ -51,13 +43,6 @@ http:
       plugin:
         requestid:
           errorPage: true
-    # An empty value removes the header, so the proxy never sees a session or any credential.
-    # https://doc.traefik.io/traefik/v3.7/reference/routing-configuration/http/middlewares/headers/
-    picture-no-credentials:
-      headers:
-        customRequestHeaders:
-          Cookie: ""
-          Authorization: ""
     compress:
       compress: {}
     # 10 reports an hour for one address, 5 at once (same address rule as sign-in).
@@ -79,16 +64,6 @@ http:
           ipStrategy:
             depth: 1
             ipv6Subnet: 64
-    # 10 pictures a second for one address, with room for a page of results at once (same address rule as sign-in).
-    pictures-per-address:
-      rateLimit:
-        average: 600
-        period: 1m
-        burst: 60
-        sourceCriterion:
-          ipStrategy:
-            depth: 1
-            ipv6Subnet: 64
     # The sign-in form and its steps, per visitor address: 20 at once and 30 a minute. depth 1 is the rightmost
     # X-Forwarded-For entry, the address Pangolin saw, kept only because websecure trusts the connector network.
     # https://doc.traefik.io/traefik/v3.7/reference/routing-configuration/http/middlewares/ratelimit/
@@ -106,10 +81,6 @@ http:
       loadBalancer:
         servers:
           - url: http://web:3000
-    picture-proxy:
-      loadBalancer:
-        servers:
-          - url: http://picture-proxy:8080
 
 tls:
   options:

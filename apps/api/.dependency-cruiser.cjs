@@ -83,10 +83,9 @@ module.exports = {
       severity: "error",
       comment:
         "The `bun` module (Bun.sql, Bun's Redis client, Bun's S3 signing) is reached only through the Postgres, Valkey, " +
-        "media bucket, plugin store, plugin data and picture cache adapters and packages/db.",
+        "media bucket, plugin store and plugin data adapters and packages/db.",
       from: {
-        pathNot:
-          "^(src/adapters/(postgres|valkey|media-bucket|plugin-store|plugin-data|picture-cache)/|\\.\\./\\.\\./packages/db/)",
+        pathNot: "^(src/adapters/(postgres|valkey|media-bucket|plugin-store|plugin-data)/|\\.\\./\\.\\./packages/db/)",
       },
       // dependency-cruiser resolves `bun` to its type package, @types/bun, or leaves it a bare core name without one.
       to: { path: "^bun$|(^|/)node_modules/@types/bun/" },

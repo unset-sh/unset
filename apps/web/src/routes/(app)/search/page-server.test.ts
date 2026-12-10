@@ -131,7 +131,7 @@ describe("search page load", () => {
       expect(found?.results?.[0]).not.toHaveProperty("thumbnailProxy");
     }
   });
-  test("proxied pictures come first and show even when other sites' pictures never do", async () => {
+  test("relayed pictures show even when other sites' pictures never do", async () => {
     searchPreferences.mockResolvedValue({
       ok: true,
       preferences: {
@@ -144,16 +144,14 @@ describe("search page load", () => {
         externalContent: "never",
       },
     });
-    const thumbnailPicture = "/_picture/abc/" + "s".repeat(43);
     searchWeb.mockResolvedValue({
       ok: true,
-      results: [{ ...result, thumbnailPicture, previewPicture: "//evil.example/x" }],
+      results: [{ ...result, previewProxy: nativePath }],
       partial: false,
     });
     const found = await load(event());
-    expect(found?.results?.[0]?.thumbnailPath).toBe(thumbnailPicture);
+    expect(found?.results?.[0]?.thumbnailPath).toBe("/search/media?" + new URLSearchParams({ path: nativePath }));
     expect(found?.results?.[0]?.previewPath).toBe("/search/media?" + new URLSearchParams({ path: nativePath }));
-    expect(found?.results?.[0]).not.toHaveProperty("thumbnailPicture");
   });
   test("canonicalizes omitted options before search and preserves explicit zero", async () => {
     await expect(load(event("q=garden&safeSearch=0"))).rejects.toMatchObject({

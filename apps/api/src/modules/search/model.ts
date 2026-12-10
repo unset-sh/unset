@@ -70,8 +70,6 @@ export const WebResult = closed({
   thumbnailUrl: t.Optional(t.String({ format: "uri", maxLength: 2048 })),
   thumbnailProxy: t.Optional(t.String({ maxLength: 8192 })),
   previewProxy: t.Optional(t.String({ maxLength: 8192 })),
-  thumbnailPicture: t.Optional(t.String({ pattern: "^/_picture/", maxLength: 4096 })),
-  previewPicture: t.Optional(t.String({ pattern: "^/_picture/", maxLength: 4096 })),
   width: t.Optional(t.Integer({ minimum: 1, maximum: 100000 })),
   height: t.Optional(t.Integer({ minimum: 1, maximum: 100000 })),
   format: t.Optional(t.String({ maxLength: 30 })),
