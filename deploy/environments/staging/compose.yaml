@@ -1030,6 +1030,7 @@ networks:
     ipam:
       config:
         - subnet: 10.250.38.48/28
+          ip_range: 10.250.38.56/29
   # Traefik, the API and the graph worker only: staging.unset.ac answered inside the VM.
   pds-api:
     internal: true
