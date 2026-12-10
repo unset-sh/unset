@@ -7,6 +7,24 @@
 import type { SQL } from "bun";
 import type { TapEvent } from "./event.ts";
 
+const MAIN_PAGE = { collection: "sh.unset.actor.page", rkey: "self" };
+
+async function writeRecord(sql: SQL, event: Extract<TapEvent, { type: "record" }>): Promise<boolean> {
+  const { did, collection, rkey, rev, write } = event;
+  const result: { count: number } =
+    write.action === "delete"
+      ? await sql`
+          DELETE FROM appview.record
+          WHERE did = ${did} AND collection = ${collection} AND rkey = ${rkey} AND rev <= ${rev}`
+      : await sql`
+          INSERT INTO appview.record (did, collection, rkey, cid, rev, value, indexed_at)
+          VALUES (${did}, ${collection}, ${rkey}, ${write.cid}, ${rev}, ${write.value}::jsonb, now())
+          ON CONFLICT (did, collection, rkey) DO UPDATE
+            SET cid = EXCLUDED.cid, rev = EXCLUDED.rev, value = EXCLUDED.value, indexed_at = now()
+            WHERE appview.record.rev <= EXCLUDED.rev`;
+  return result.count > 0;
+}
+
 export function createStore(pool: SQL) {
   return {
     async apply(event: TapEvent): Promise<void> {
@@ -18,19 +36,23 @@ export function createStore(pool: SQL) {
             SET handle = EXCLUDED.handle, active = EXCLUDED.active, status = EXCLUDED.status, updated_at = now()`;
         return;
       }
-      const { did, collection, rkey, rev, write } = event;
-      if (write.action === "delete") {
-        await pool`
-          DELETE FROM appview.record
-          WHERE did = ${did} AND collection = ${collection} AND rkey = ${rkey} AND rev <= ${rev}`;
+      const { did, collection, rkey, write } = event;
+      if (collection !== MAIN_PAGE.collection || rkey !== MAIN_PAGE.rkey) {
+        await writeRecord(pool, event);
         return;
       }
-      await pool`
-        INSERT INTO appview.record (did, collection, rkey, cid, rev, value, indexed_at)
-        VALUES (${did}, ${collection}, ${rkey}, ${write.cid}, ${rev}, ${write.value}::jsonb, now())
-        ON CONFLICT (did, collection, rkey) DO UPDATE
-          SET cid = EXCLUDED.cid, rev = EXCLUDED.rev, value = EXCLUDED.value, indexed_at = now()
-          WHERE appview.record.rev <= EXCLUDED.rev`;
+      await pool.begin(async (tx) => {
+        const [prior] = (await tx`
+          SELECT value->'visibility' AS visibility FROM appview.record
+          WHERE did = ${did} AND collection = ${collection} AND rkey = ${rkey}
+          FOR UPDATE`) as { visibility: unknown }[];
+        const changed = await writeRecord(tx, event);
+        const next = write.action === "delete" ? undefined : (write.value as { visibility?: unknown }).visibility;
+        if (changed && (prior === undefined || !Bun.deepEquals(prior.visibility ?? undefined, next)))
+          await tx`
+            INSERT INTO appview.page_change (did) VALUES (${did})
+            ON CONFLICT (did) DO UPDATE SET due_at = now(), attempts = 0`;
+      });
     },
   };
 }
