@@ -5,6 +5,7 @@
 -->
 <script lang="ts">
   import OfficialBadge from "#lib/components/profile/official-badge.svelte";
+  import NewMemberTag from "#lib/components/profile/new-member-tag.svelte";
   import { untrack } from "svelte";
   import { enhance } from "$app/forms";
   import { resolve } from "$app/paths";
@@ -259,7 +260,9 @@
                 <Icon name="tabler:users-plus" size={20} class="mt-0.5 shrink-0" />
                 <span class="min-w-0">
                   <span class="block truncate font-medium"
-                    ><span dir="auto">{nameOf(request)}</span><OfficialBadge did={request.did} />
+                    ><span dir="auto">{nameOf(request)}</span><OfficialBadge did={request.did} /><NewMemberTag
+                      show={request.newMember === true}
+                    />
                     {request.kind === "follow" ? "wants to follow you" : "wants to be friends"}</span
                   >
                   <span class="block text-xs text-muted-foreground"
@@ -419,7 +422,9 @@
   <div class="mt-3 flex items-center gap-3">
     <MemberAvatar did={request.did} size={40} avatar={request.avatar ?? null} />
     <h2 id="notification-detail-title" class="text-xl font-medium [overflow-wrap:anywhere]">
-      <span dir="auto">{name}</span><OfficialBadge did={request.did} size={20} />
+      <span dir="auto">{name}</span><OfficialBadge did={request.did} size={20} /><NewMemberTag
+        show={request.newMember === true}
+      />
       {request.kind === "follow" ? "wants to follow you" : "wants to be friends"}
     </h2>
   </div>

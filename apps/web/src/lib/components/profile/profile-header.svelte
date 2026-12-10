@@ -1,5 +1,6 @@
 <script lang="ts">
   import OfficialBadge from "#lib/components/profile/official-badge.svelte";
+  import NewMemberTag from "#lib/components/profile/new-member-tag.svelte";
   import type { Snippet } from "svelte";
   import IconButton from "#lib/components/icon-button.svelte";
   import { page } from "$app/state";
@@ -25,6 +26,7 @@
     actions,
     shared = true,
     viewingAs,
+    newMember = false,
   }: {
     name: string;
     handle?: string;
@@ -45,6 +47,8 @@
     shared?: boolean;
     /** The audience the owner is previewing their page as, if any. */
     viewingAs?: string;
+    /** A new member, still under the new-account limits. */
+    newMember?: boolean;
   } = $props();
 
   // The public page's address names the handle, as profilePath (routes/(app)/@[actor=actor]/path.ts) does.
@@ -93,6 +97,7 @@
       >
         {name}
         <OfficialBadge {did} size={20} />
+        <NewMemberTag show={newMember} />
       </h1>
       {#if origin !== undefined}
         <p data-profile-handle class="flex items-center gap-1">

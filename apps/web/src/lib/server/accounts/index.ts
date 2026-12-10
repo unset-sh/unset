@@ -24,6 +24,8 @@ export type Profile = {
   readonly description?: string;
   /** The CID of the picture the member chose as their avatar; absent shows the generated one. */
   readonly avatar?: string;
+  /** A new member, still under the new-account limits: shown as a tag beside the name. */
+  readonly newMember?: true;
 };
 
 /**
@@ -280,7 +282,11 @@ export type PreviewAudience = "public" | "followers" | "friends" | "chosen" | "m
 /** One side of a follow or friendship: none, asked and waiting for an answer, or accepted. */
 export type Relation = "none" | "pending" | "accepted";
 export type Inbox = {
-  readonly requests: readonly (Person & { readonly kind: "follow" | "friend"; readonly createdAt: string })[];
+  readonly requests: readonly (Person & {
+    readonly kind: "follow" | "friend";
+    readonly createdAt: string;
+    readonly newMember?: true;
+  })[];
   readonly notices: readonly (Person & { readonly kind: string; readonly createdAt: string })[];
 };
 
@@ -355,6 +361,27 @@ export type AgentRequest = {
   readonly returnTo: string;
 };
 
+/** One of today's allowances while limited: how many were used and how many a day allows. */
+export type Allowance = { readonly used: number; readonly limit: number };
+
+/** The member's limits as a new member, and the ways to lift them early. */
+export type Trust =
+  | { readonly limited: false }
+  | {
+      readonly limited: true;
+      readonly reason: "new" | "reported" | "moderator";
+      /** When the limits lift by themselves; absent when only the ways or a moderator lift them. */
+      readonly liftsAt?: string;
+      readonly waysNeeded: number;
+      readonly ways: {
+        readonly strongSignIn: boolean;
+        readonly networkHistory: boolean;
+        readonly friend: boolean;
+        readonly filledPage: boolean;
+      };
+      readonly today: { readonly follow: Allowance; readonly friend: Allowance; readonly upload: Allowance };
+    };
+
 export type Accounts = {
   /** The agent and scopes the authorization server's signed `oauthQuery` asks the member to allow. */
   agentRequest(
@@ -408,6 +435,8 @@ export type Accounts = {
   /** Asks the member's sign-in server again, now, whether their email is confirmed. */
   checkEmail(token: string, deadline: AbortSignal): Promise<{ ok: true; email: EmailStatus } | Refusal>;
   profile(token: string, deadline: AbortSignal): Promise<{ ok: true; profile: Profile } | Refusal>;
+  /** The member's limits as a new member, looked at again now. */
+  trust(token: string, deadline: AbortSignal): Promise<{ ok: true; trust: Trust } | Refusal>;
   /** A public profile for a DID or handle, and the cards the viewer may see that web can draw, in page order. */
   publicProfile(
     actor: string,
