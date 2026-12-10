@@ -35,7 +35,7 @@ describe("notification settings page", () => {
 
   test("lists the senders the API returns", async () => {
     const data = await load({ locals, cookies: {} } as unknown as Parameters<typeof load>[0]);
-    expect(data).toEqual({ sources: SOURCES, error: null });
+    expect(data).toEqual({ sources: SOURCES, error: null, signInAgain: false });
   });
 
   test("a failed load shows the problem, never an empty list", async () => {
@@ -97,5 +97,16 @@ describe("notification settings page", () => {
       ]),
     );
     expect(result).toMatchObject({ status: 409 });
+  });
+
+  test("a save from a sign-in older than the settings permission offers a fresh sign-in", async () => {
+    setNotificationSettings.mockResolvedValue({ ok: false, code: "notifications.renew_sign_in" });
+    const result = await actions.save?.(
+      post([
+        ["source", "people"],
+        ["was:people", "11"],
+      ]),
+    );
+    expect(result).toMatchObject({ status: 403, data: { signInAgain: true } });
   });
 });

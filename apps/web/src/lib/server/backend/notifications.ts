@@ -30,7 +30,7 @@ type SettingsCodes =
 const SETTINGS = {
   no_session: "login.session_ended",
   session_ended: "login.session_ended",
-  scope_missing: "login.scope_insufficient",
+  scope_missing: "notifications.renew_sign_in",
   forbidden: "notifications.forbidden",
   authorization_unavailable: "notifications.unavailable",
   pds_unreachable: "profile.pds_unavailable",
