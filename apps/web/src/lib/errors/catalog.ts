@@ -54,6 +54,7 @@ export const ERROR_CODES = {
   /** The picture check (backend domains/image/upload.ts PictureCheck) refused it. */
   "picture.refused": { status: 422, public: true },
   "picture.too_many": { status: 429, public: true },
+  "picture.new_member_limit": { status: 429, public: true },
   "picture.busy": { status: 503, public: true },
   /** Web holds as many pictures as it takes at once (images/limits.ts MAX_IN_FLIGHT), none of them this member's. */
   "picture.crowded": { status: 503, public: true },
@@ -79,6 +80,7 @@ export const ERROR_CODES = {
   "graph.inbox_missing": { status: 409, public: true },
   "graph.blocked": { status: 403, public: true },
   "graph.requests_closed": { status: 403, public: true },
+  "graph.new_member_limit": { status: 429, public: true },
   "graph.chosen_full": { status: 409, public: true },
   "graph.unavailable": { status: 503, public: true },
   // Bookmarks: pages, communities and cards a member saved.
@@ -91,6 +93,7 @@ export const ERROR_CODES = {
   "community.handle_taken": { status: 409, public: true },
   "community.name_reserved": { status: 400, public: true },
   "community.not_allowed": { status: 403, public: true },
+  "community.new_member_limit": { status: 403, public: true },
   "community.sign_in_again": { status: 403, public: true },
   "community.unavailable": { status: 503, public: true },
   "community.incomplete": { status: 503, public: true },

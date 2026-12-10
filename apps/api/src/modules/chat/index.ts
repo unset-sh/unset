@@ -6,7 +6,7 @@ import type { Authorizer } from "../../domains/authz/index.ts";
 import { chatReportComment } from "../../domains/chat/report.ts";
 import { parseDoorState } from "../../domains/chat/ticket.ts";
 import type { Failure } from "../../domains/graph/graph.ts";
-import { parseDid } from "../../domains/identity/index.ts";
+import { type Did, parseDid } from "../../domains/identity/index.ts";
 import { authz } from "../../server/authz.ts";
 import { ALWAYS, problem, UNTRUSTED_ORIGIN } from "../../server/problem.ts";
 import type { SessionsPort } from "../session/contracts.ts";
@@ -28,6 +28,7 @@ import {
   NoContact,
   NoSession,
   PartnerName,
+  NewMemberLimit,
   PasskeysRecorded,
   DoorPasskeyCheck,
   PasskeyVerified,
@@ -49,14 +50,16 @@ import {
 } from "./model.ts";
 import type { GraphPort } from "../graph/contracts.ts";
 import type { ReportPort } from "../reports/contracts.ts";
+import type { TrustPort } from "../trust/contracts.ts";
 import type { ChatPort } from "./contracts.ts";
 
 export type ChatDeps = {
   readonly sessions: Pick<SessionsPort, "current">;
   readonly chat: ChatPort;
   readonly authorizer: Authorizer;
-  readonly graph: Pick<GraphPort, "block">;
+  readonly graph: Pick<GraphPort, "block" | "side">;
   readonly report: ReportPort;
+  readonly trust: Pick<TrustPort, "mayMessage" | "newcomer">;
 };
 
 const FAILURE_STATUS = {
@@ -87,7 +90,14 @@ const safetyRefusals = {
   503: DoorSafetyRefused[503],
 };
 
-export function chatRoutes({ sessions, chat, authorizer, graph, report }: ChatDeps) {
+export function chatRoutes({ sessions, chat, authorizer, graph, report, trust }: ChatDeps) {
+  /** Whether `member` follows `viewer` or is their friend; throws when neither side could be read. */
+  const followsBack = async (member: Did, viewer: Did): Promise<boolean> => {
+    const sides = await Promise.all([graph.side(member, viewer, "follow"), graph.side(member, viewer, "friend")]);
+    if (sides.some((side) => side.ok && side.value === "accepted")) return true;
+    if (sides.some((side) => !side.ok)) throw new Error("graph unreadable");
+    return false;
+  };
   /** The door's `block` or `report` ask, as its viewer and the chat partner it names. */
   const partnerOf = async (cmd: "block" | "report", envelope: string) => {
     const ask = await chat.doorAsk(cmd, envelope);
@@ -184,7 +194,14 @@ export function chatRoutes({ sessions, chat, authorizer, graph, report }: ChatDe
         public: true,
         parse: "json",
         body: DoorEnvelope,
-        response: { 200: DoorContact, 401: DoorRefused, 404: NoContact, 503: DoorUnavailable, ...ALWAYS },
+        response: {
+          200: DoorContact,
+          401: DoorRefused,
+          403: NewMemberLimit,
+          404: NoContact,
+          503: DoorUnavailable,
+          ...ALWAYS,
+        },
         detail: {
           summary: "A member's chat localpart, asked by the chat door for the member its browser signed in as",
           description:
@@ -193,7 +210,8 @@ export function chatRoutes({ sessions, chat, authorizer, graph, report }: ChatDe
             "`sessionRef` must be the ticket reference of one of `viewer`'s live unset.sh sessions. The answer is the one " +
             "`GET /users/:actor/chat-contact` gives `viewer`, the same 404 included. When `viewer` and the member each hold " +
             "the other as an accepted friend, `viewer`'s next request to them in ten minutes is accepted at once, and " +
-            "`friend` says so. " +
+            "`friend` says so. While `viewer` is under the new-account limits, a member who neither follows them nor " +
+            "is their friend is `new_member_limit` (GET /me/trust). " +
             "A refused envelope is " +
             "`door_refused`; chat not configured is `chat_unavailable`.",
           tags: ["chat"],
@@ -205,8 +223,14 @@ export function chatRoutes({ sessions, chat, authorizer, graph, report }: ChatDe
         if (ask?.cmd !== "contact") return status(401, problem(401, "door_refused"));
         const localpart = await chat.contact(ask.did);
         if (localpart === null) return status(404, problem(404, "not_found"));
+        const allowed = await trust.mayMessage(ask.viewer, () => followsBack(ask.did, ask.viewer));
+        if (allowed === "limited") return status(403, problem(403, "new_member_limit"));
+        if (allowed === "unavailable") return status(503, problem(503, "trust_unavailable"));
         // Before the page invites them: friends skip the request A failure leaves a request.
-        return { localpart, friend: await chat.befriend(ask.viewer, ask.did).catch(() => false) };
+        return {
+          localpart,
+          friend: await chat.befriend(ask.viewer, ask.did).catch(() => false),
+        };
       },
     )
     .post(
@@ -215,7 +239,13 @@ export function chatRoutes({ sessions, chat, authorizer, graph, report }: ChatDe
         public: true,
         parse: "json",
         body: DoorEnvelope,
-        response: { 200: PartnerName, 401: DoorRefused, 404: NoContact, 503: DoorUnavailable, ...ALWAYS },
+        response: {
+          200: PartnerName,
+          401: DoorRefused,
+          404: NoContact,
+          503: DoorUnavailable,
+          ...ALWAYS,
+        },
         detail: {
           summary: "A chat partner's public name, asked by the chat door",
           description:
@@ -233,7 +263,8 @@ export function chatRoutes({ sessions, chat, authorizer, graph, report }: ChatDe
         if (ask?.cmd !== "name") return status(401, problem(401, "door_refused"));
         const owner = await chat.owner(ask.localpart);
         const name = owner === null ? null : await chat.name(owner);
-        return name === null ? status(404, problem(404, "not_found")) : name;
+        if (owner === null || name === null) return status(404, problem(404, "not_found"));
+        return (await trust.newcomer(owner)) ? { ...name, newMember: true as const } : name;
       },
     )
     .post(
@@ -242,7 +273,12 @@ export function chatRoutes({ sessions, chat, authorizer, graph, report }: ChatDe
         public: true,
         parse: "json",
         body: DoorEnvelope,
-        response: { 200: DeviceEnded, 401: DoorRefused, 503: ChatServerUnavailable, ...ALWAYS },
+        response: {
+          200: DeviceEnded,
+          401: DoorRefused,
+          503: ChatServerUnavailable,
+          ...ALWAYS,
+        },
         detail: {
           summary: "Ends one chat device of a member, asked by the chat door when that browser logs out",
           description:
@@ -266,7 +302,13 @@ export function chatRoutes({ sessions, chat, authorizer, graph, report }: ChatDe
         public: true,
         parse: "json",
         body: DoorEnvelope,
-        response: { 200: MediaDeleted, 401: DoorRefused, 404: NoContact, 503: ChatServerUnavailable, ...ALWAYS },
+        response: {
+          200: MediaDeleted,
+          401: DoorRefused,
+          404: NoContact,
+          503: ChatServerUnavailable,
+          ...ALWAYS,
+        },
         detail: {
           summary: "Deletes one file a member sent, asked by the chat door after their page deleted its message",
           description:
@@ -291,7 +333,12 @@ export function chatRoutes({ sessions, chat, authorizer, graph, report }: ChatDe
         public: true,
         parse: "json",
         body: DoorEnvelope,
-        response: { 200: PasskeysRecorded, 401: DoorRefused, 503: ChatServerUnavailable, ...ALWAYS },
+        response: {
+          200: PasskeysRecorded,
+          401: DoorRefused,
+          503: ChatServerUnavailable,
+          ...ALWAYS,
+        },
         detail: {
           summary: "Whether a member has an unset.cc chat passkey, told by the chat door",
           description:
@@ -346,7 +393,12 @@ export function chatRoutes({ sessions, chat, authorizer, graph, report }: ChatDe
         public: true,
         parse: "json",
         body: DoorEnvelope,
-        response: { 200: SetupRecorded, 401: DoorRefused, 503: ChatServerUnavailable, ...ALWAYS },
+        response: {
+          200: SetupRecorded,
+          401: DoorRefused,
+          503: ChatServerUnavailable,
+          ...ALWAYS,
+        },
         detail: {
           summary: "Where a member's chat setup stands, told by the chat door",
           description:
@@ -425,7 +477,12 @@ export function chatRoutes({ sessions, chat, authorizer, graph, report }: ChatDe
         public: true,
         parse: "json",
         body: DoorEnvelope,
-        response: { 200: SpaceCopyStatus, 401: DoorRefused, 503: ChatServerUnavailable, ...ALWAYS },
+        response: {
+          200: SpaceCopyStatus,
+          401: DoorRefused,
+          503: ChatServerUnavailable,
+          ...ALWAYS,
+        },
         detail: {
           summary: "Whether a member's own atproto space keeps their encrypted chat key copy, asked by the chat door",
           description:
@@ -451,7 +508,12 @@ export function chatRoutes({ sessions, chat, authorizer, graph, report }: ChatDe
         public: true,
         parse: "json",
         body: DoorSpaceCopy,
-        response: { 200: SpaceCopySaved, 401: DoorRefused, 503: ChatServerUnavailable, ...ALWAYS },
+        response: {
+          200: SpaceCopySaved,
+          401: DoorRefused,
+          503: ChatServerUnavailable,
+          ...ALWAYS,
+        },
         detail: {
           summary: "Writes a member's encrypted chat key copy into their own atproto space, asked by the chat door",
           description:
@@ -477,7 +539,13 @@ export function chatRoutes({ sessions, chat, authorizer, graph, report }: ChatDe
         public: true,
         parse: "json",
         body: DoorEnvelope,
-        response: { 200: SpaceCopyFileBody, 401: DoorRefused, 404: NoContact, 503: ChatServerUnavailable, ...ALWAYS },
+        response: {
+          200: SpaceCopyFileBody,
+          401: DoorRefused,
+          404: NoContact,
+          503: ChatServerUnavailable,
+          ...ALWAYS,
+        },
         detail: {
           summary: "Reads a member's encrypted chat key copy from their own atproto space, asked by the chat door",
           description:
@@ -498,7 +566,12 @@ export function chatRoutes({ sessions, chat, authorizer, graph, report }: ChatDe
       "/me/chat/setup",
       {
         caller: true,
-        response: { 200: SetupState, 401: NoSession, 403: UNTRUSTED_ORIGIN, ...ALWAYS },
+        response: {
+          200: SetupState,
+          401: NoSession,
+          403: UNTRUSTED_ORIGIN,
+          ...ALWAYS,
+        },
         detail: {
           summary: "Where the caller's chat setup stands, for unset.sh's Messages reminder",
           description:
@@ -514,7 +587,13 @@ export function chatRoutes({ sessions, chat, authorizer, graph, report }: ChatDe
       "/me/chat/passkeys",
       {
         caller: true,
-        response: { 200: ChatPasskeys, 401: NoSession, 403: UNTRUSTED_ORIGIN, 503: ChatUnavailable, ...ALWAYS },
+        response: {
+          200: ChatPasskeys,
+          401: NoSession,
+          403: UNTRUSTED_ORIGIN,
+          503: ChatUnavailable,
+          ...ALWAYS,
+        },
         detail: {
           summary: "The caller's unset.cc chat passkeys, for Security settings",
           description:
@@ -598,7 +677,12 @@ export function chatRoutes({ sessions, chat, authorizer, graph, report }: ChatDe
       "/me/chat/count",
       {
         caller: true,
-        response: { 200: Count, 401: NoSession, 403: UNTRUSTED_ORIGIN, ...ALWAYS },
+        response: {
+          200: Count,
+          401: NoSession,
+          403: UNTRUSTED_ORIGIN,
+          ...ALWAYS,
+        },
         detail: {
           summary: "How many of the caller's conversations have new messages",
           description:

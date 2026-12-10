@@ -8,7 +8,11 @@ const JoinPolicyField = t.UnionEnum(["open", "approval", "invite"]);
 
 export const FoundBody = closed({
   /** A DNS label: the handle is it and the group host's handle domain. */
-  name: t.String({ minLength: 1, maxLength: 63, pattern: "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$" }),
+  name: t.String({
+    minLength: 1,
+    maxLength: 63,
+    pattern: "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+  }),
   /** org.atgrp.internal.provisionGroup takes at most 64 graphemes and 640 bytes; the route counts the graphemes. */
   displayName: t.String({ minLength: 1, maxLength: 640 }),
   /** At most 300 graphemes and 3000 bytes. */
@@ -28,13 +32,15 @@ export const FoundedBody = closed({ did: t.String(), handle: t.String() });
 export const FoundRefused = {
   400: Problem(400, ["invalid_request", "name_reserved"]),
   401: Problem(401, ["no_session", "session_ended"]),
-  403: Problem(403, ["untrusted_origin", "forbidden", "scope_missing", "not_allowed"]),
+  403: Problem(403, ["untrusted_origin", "forbidden", "scope_missing", "not_allowed", "new_member_limit"]),
   409: Problem(409, ["handle_taken"]),
   502: Problem(502, ["failed", "incomplete"]),
-  503: Problem(503, ["authorization_unavailable", "host_unreachable", "communities_unavailable"]),
+  503: Problem(503, ["authorization_unavailable", "host_unreachable", "communities_unavailable", "trust_unavailable"]),
 } as const;
 
-export const CommunityParams = t.Object({ actor: t.String({ minLength: 3, maxLength: 2048 }) });
+export const CommunityParams = t.Object({
+  actor: t.String({ minLength: 3, maxLength: 2048 }),
+});
 
 export const CommunityBody = closed({
   did: t.String(),
@@ -132,9 +138,15 @@ export const TabParams = t.Object({
 
 /** A community's join form: its rules and the questions people asking to join answer. The route checks the limits. */
 export const JoinFormBody = closed({
-  rules: t.Array(closed({ title: t.String({ maxLength: 640 }), text: t.Optional(t.String({ maxLength: 5000 })) }), {
-    maxItems: 20,
-  }),
+  rules: t.Array(
+    closed({
+      title: t.String({ maxLength: 640 }),
+      text: t.Optional(t.String({ maxLength: 5000 })),
+    }),
+    {
+      maxItems: 20,
+    },
+  ),
   questions: t.Array(t.String({ maxLength: 1200 }), { maxItems: 20 }),
 });
 

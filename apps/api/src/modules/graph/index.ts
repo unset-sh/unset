@@ -9,6 +9,7 @@ import { ALWAYS, Problem, problem } from "../../server/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
 import type { PublicProfilesPort } from "../profile/contracts.ts";
 import type { SessionsPort } from "../session/contracts.ts";
+import type { TrustPort } from "../trust/contracts.ts";
 import {
   ActorParams,
   ActorText,
@@ -31,6 +32,7 @@ export type GraphDeps = {
   readonly graph: GraphPort;
   readonly publicProfiles: PublicProfilesPort;
   readonly authorizer: Authorizer;
+  readonly trust: Pick<TrustPort, "allow" | "refund" | "newcomer">;
 };
 
 const refusals = { ...GraphRefused, ...ALWAYS, 400: GraphRefused[400] };
@@ -59,7 +61,15 @@ function refusal<S extends (code: never, body: never) => unknown>(status: S, fai
   }
 }
 
-export function graphRoutes({ sessions, graph, publicProfiles, authorizer }: GraphDeps) {
+/** The answer for a new member's ask that their limits refused, or could not be checked. */
+function limitRefusal<S extends (code: never, body: never) => unknown>(status: S, allowed: "limited" | "unavailable") {
+  const send = status as unknown as (code: number, body: unknown) => never;
+  return allowed === "limited"
+    ? send(429, problem(429, "new_member_limit"))
+    : send(503, problem(503, "trust_unavailable"));
+}
+
+export function graphRoutes({ sessions, graph, publicProfiles, authorizer, trust }: GraphDeps) {
   /** The handle and display name of each account, from its public profile; none when it cannot be read. */
   const named = async <T extends { readonly did: Did }>(entries: readonly T[]) =>
     Promise.all(
@@ -186,13 +196,18 @@ export function graphRoutes({ sessions, graph, publicProfiles, authorizer }: Gra
             "A follow is made at once: anyone may follow anyone. A friendship is asked for: the request waits in the " +
             "account's inbox and the caller's side is pending until it answers. When the account blocked the caller " +
             "both look made on the caller's side and take effect if it unblocks them, so the block is not revealed. " +
-            "An account that never used unset has no inbox: `inbox_missing`.",
+            "An account that never used unset has no inbox: `inbox_missing`. A new member who used today's follows " +
+            "or friend requests is refused with `new_member_limit` (GET /me/trust).",
           tags: ["graph"],
         },
       },
       async ({ session, params, status }) => {
+        const allowed = await trust.allow(session.did, params.kind);
+        if (allowed !== "ok") return limitRefusal(status, allowed);
         const asked = await graph.ask(session.did, params.actor as Did, params.kind);
-        return asked.ok ? { state: asked.value } : refusal(status, asked.failure);
+        if (asked.ok) return { state: asked.value };
+        await trust.refund(session.did, params.kind);
+        return refusal(status, asked.failure);
       },
     )
     .delete(
@@ -223,14 +238,20 @@ export function graphRoutes({ sessions, graph, publicProfiles, authorizer }: Gra
             "Reads the caller's inbox space now (made on the first read): follow and friend requests not yet " +
             "answered, newest first, and the notices others left. Reading applies those notices to the caller's own " +
             "records (a follow accepted, a friendship ended). When the caller takes followers at once, their follow " +
-            "requests are approved on the way and not listed.",
+            "requests are approved on the way and not listed. `newMember` marks an asker still under the " +
+            "new-account limits.",
           tags: ["graph"],
         },
       },
       async ({ session, status }) => {
         const read = await graph.inbox(session.did);
         if (!read.ok) return refusal(status, read.failure);
-        return { requests: await named(read.value.requests), notices: await named(read.value.notices) };
+        const requests = await Promise.all(
+          (await named(read.value.requests)).map(async (request) =>
+            (await trust.newcomer(request.did)) ? { ...request, newMember: true as const } : request,
+          ),
+        );
+        return { requests, notices: await named(read.value.notices) };
       },
     )
     .post(
@@ -259,7 +280,10 @@ export function graphRoutes({ sessions, graph, publicProfiles, authorizer }: Gra
         authz: { resource: "profile", action: "update" },
         params: DidParams,
         response: { 200: StateBody, ...refusals },
-        detail: { summary: "Stop an account following the caller", tags: ["graph"] },
+        detail: {
+          summary: "Stop an account following the caller",
+          tags: ["graph"],
+        },
       },
       async ({ session, params, status }) => {
         const removed = await graph.removeFollower(session.did, params.did as Did);
@@ -281,7 +305,10 @@ export function graphRoutes({ sessions, graph, publicProfiles, authorizer }: Gra
         const held = await graph.hidden(session.did);
         if (!held.ok) return refusal(status, held.failure);
         const people = (dids: ReadonlySet<string>) => named([...dids].map((did) => ({ did: did as Did })));
-        return { blocked: await people(held.value.blocked), muted: await people(held.value.muted) };
+        return {
+          blocked: await people(held.value.blocked),
+          muted: await people(held.value.muted),
+        };
       },
     )
     .get(
@@ -289,7 +316,11 @@ export function graphRoutes({ sessions, graph, publicProfiles, authorizer }: Gra
       {
         authz: { resource: "profile", action: "read" },
         params: ActorText,
-        response: { 200: IdentityBody, 404: Problem(404, ["not_found"]), ...refusals },
+        response: {
+          200: IdentityBody,
+          404: Problem(404, ["not_found"]),
+          ...refusals,
+        },
         detail: {
           summary: "Any account's DID and handle, by handle or DID",
           description:
@@ -310,7 +341,10 @@ export function graphRoutes({ sessions, graph, publicProfiles, authorizer }: Gra
       {
         authz: { resource: "profile", action: "read" },
         response: { 200: ChosenBody, ...refusals },
-        detail: { summary: 'Who the caller picked for their "People I choose" pages', tags: ["graph"] },
+        detail: {
+          summary: 'Who the caller picked for their "People I choose" pages',
+          tags: ["graph"],
+        },
       },
       async ({ session, status }) => {
         const held = await graph.chosen(session.did);
@@ -342,7 +376,10 @@ export function graphRoutes({ sessions, graph, publicProfiles, authorizer }: Gra
         authz: { resource: "profile", action: "update" },
         params: DidParams,
         response: { 200: SafetyBody, ...refusals },
-        detail: { summary: 'Take an account off the caller\'s "People I choose"', tags: ["graph"] },
+        detail: {
+          summary: 'Take an account off the caller\'s "People I choose"',
+          tags: ["graph"],
+        },
       },
       async ({ session, params, status }) => {
         const done = await graph.choose(session.did, params.did as Did, false);

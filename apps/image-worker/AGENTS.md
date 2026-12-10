@@ -21,6 +21,8 @@ Use `platform-engineer` for its image and Compose service, `code-security-review
   loader for AVIF; HEIC is refused before decoding. Widening the list is a security change: ask first.
 - Each conversion runs in its own process (`src/job.ts`) with an empty environment, killed after its time limit; at
   most two run at once and the next caller gets `busy`. Keep both limits within the service's 1 GiB.
+- Each answer carries the output's PDQ hash (`src/pdq.ts`, `picture-pdq` and `picture-pdq-quality` headers). The
+  worker never holds a hash list or decides a match: the API does.
 - The output must fit `sh.unset.embed.image`: change the limits with the lexicon, never past it.
 
 ## Completion checks
