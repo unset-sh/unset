@@ -19,6 +19,7 @@
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
   import { Input } from "@unset-sh/ui/components/ui/input/index.js";
+  import LoadProblem from "#lib/components/load-problem/load-problem.svelte";
   import NewMemberLimits from "#lib/components/settings/new-member-limits.svelte";
   import type { PageProps } from "./$types";
 
@@ -115,7 +116,7 @@
         </div>
       </dl>
     {:else}
-      <Alert.Root variant="destructive"><Alert.Description>{data.error}</Alert.Description></Alert.Root>
+      <LoadProblem title="Your account details couldn't be loaded" />
     {/if}
   </Card.Content>
 </Card.Root>

@@ -14,6 +14,7 @@
   import AvatarPicker from "#lib/components/avatar/avatar-picker.svelte";
   import IconButton from "#lib/components/icon-button.svelte";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
+  import LoadProblem from "#lib/components/load-problem/load-problem.svelte";
   import PictureViewer from "#lib/components/image-library/picture-viewer.svelte";
   import type { PageProps } from "./$types";
 
@@ -54,7 +55,7 @@
   const open = $derived(page.url.searchParams.get("open") ?? asking ?? null);
   const selected = $derived(data.pictures?.find((picture) => picture.file === open));
   const confirming = $derived(selected !== undefined && asking === selected.file);
-  const error = $derived(form !== null && "error" in form ? form.error : data.error);
+  const error = $derived(form !== null && "error" in form ? form.error : null);
   /** How many picture tiles are drawn; "Show more" asks for the next page (?shown=), which works with no script. */
   const limit = $derived(
     Math.min(Math.max(Number(page.url.searchParams.get("shown")) || PAGE_SIZE, PAGE_SIZE), MAX_SHOWN),
@@ -167,6 +168,9 @@
 
   {#if error !== null}
     <Alert.Root variant="destructive"><Alert.Description>{error}</Alert.Description></Alert.Root>
+  {/if}
+  {#if data.pictures === null}
+    <LoadProblem title="Your pictures couldn't be loaded" />
   {/if}
   {#if form !== null && "deleted" in form}<p role="status">The picture is deleted, and gone from every card.</p>{/if}
 
