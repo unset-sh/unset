@@ -151,4 +151,10 @@ On the community's page, an admin sees "Edit page" (`?edit`), which opens the sa
 styles, saved to the tab's `?/save` action. The tab is the audience, so cards have no audience of their own. The editor
 needs JavaScript and says so without it.
 
-To do: admitting people (approval and invitations), pictures on the tabs, and the avatar.
+The avatar is changed on the community's settings page, cropped as a member's own is. The admin's picture draft is
+uploaded as the group, and the about record (`org.atgrp.about`) in the meta space holds it, written with the admin's
+as-group token (`PUT` and `DELETE /communities/<actor>/avatar`). It is served from unset's origin like a member's
+(`/avatars/<group DID>`): the CID getGroup gives, read from the meta space with `getSpaceBlob` as unset, so only while
+the meta space is one anyone may read.
+
+To do: admitting people (approval and invitations), pictures on the tabs, and the background.

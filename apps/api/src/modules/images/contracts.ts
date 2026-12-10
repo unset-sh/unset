@@ -38,3 +38,6 @@ export type CommunityImagesPort = (
   cid: string,
   viewer: Did | undefined,
 ) => ReturnType<LibraryImagesPort["read"]>;
+
+/** A community's avatar on unset's group host, and only when its CID is `cid` if given (group-host/group-avatar.ts). */
+export type CommunityAvatarsPort = (group: Did, cid: string | undefined) => ReturnType<LibraryImagesPort["read"]>;

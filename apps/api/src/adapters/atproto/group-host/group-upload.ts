@@ -1,7 +1,7 @@
 // A picture sent to the group host as the group, for a record of the group's to hold: a tab's picture (tab-store.ts) or
 // the community's avatar (membership.ts).
 import type { StoredFile } from "../../../domains/image/image.ts";
-import type { GroupSession } from "./as-group.ts";
+import type { OAuthSession } from "@atproto/oauth-client";
 
 const isStoredFile = (blob: unknown): blob is StoredFile => {
   const file = blob as Partial<StoredFile> | null;
@@ -21,7 +21,7 @@ const isStoredFile = (blob: unknown): blob is StoredFile => {
  * its BLOB_UPLOAD_LIMIT.
  */
 export async function uploadAsGroup(
-  session: GroupSession,
+  session: Pick<OAuthSession, "fetchHandler">,
   webp: Uint8Array,
 ): Promise<
   | { readonly ok: true; readonly file: StoredFile }

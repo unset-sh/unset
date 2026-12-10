@@ -3151,6 +3151,7 @@ describe("route access", () => {
     "PATCH /me/page/documents": { documents: [] },
     "PATCH /communities/:actor/tabs/:tab/documents": { documents: [] },
     "PATCH /communities/:actor": { joinPolicy: "open" },
+    "PUT /communities/:actor/avatar": { draft: "8f9c2b1e-3d4a-4b5c-9e6f-7a8b9c0d1e2f" },
     "PUT /communities/:actor/join-form": { rules: [], questions: [] },
     "PUT /me/page/cards/:rkey/visibility": {
       cid: "bafyreicid",
@@ -3719,6 +3720,24 @@ describe("a library image", () => {
       expect(await down.json()).toMatchObject({ code: "pds_unreachable" });
     }
     expect(fetched).toEqual([]);
+  });
+
+  test("a_did_unset_does_not_know_has_its_avatar_asked_of_the_group_host_as_a_community", async () => {
+    const asked: unknown[][] = [];
+    const app = internalApi(
+      testDeps({
+        members: { has: async () => false, known: async () => false },
+        sessions: { current: async () => null },
+        communityAvatars: async (...args) => {
+          asked.push(args);
+          return { ok: true, bytes: FILE };
+        },
+      }),
+    );
+    const shown = await read(app, `/users/${DID}/avatar?cid=${VERSION}`);
+    expect(shown.status).toBe(200);
+    expect(new Uint8Array(await shown.arrayBuffer())).toEqual(FILE);
+    expect(asked).toEqual([[DID, VERSION]]);
   });
 
   test("a_did_unset_does_not_know_is_asked_of_the_group_host_as_a_community_with_the_viewer", async () => {

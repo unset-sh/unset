@@ -32,6 +32,7 @@ import { createCommunityTabs } from "./adapters/atproto/group-host/tabs.ts";
 import { createActAsGroup } from "./adapters/atproto/group-host/as-group.ts";
 import { createTabStore } from "./adapters/atproto/group-host/tab-store.ts";
 import { createTabImages } from "./adapters/atproto/group-host/tab-images.ts";
+import { createGroupAvatars, MAX_GROUP_AVATAR_BYTES } from "./adapters/atproto/group-host/group-avatar.ts";
 import { createJoinForms } from "./adapters/atproto/group-host/join-form.ts";
 import { createGroupGrantRevocation } from "./adapters/atproto/group-host/revoke.ts";
 import { createGroupGrantStores } from "./adapters/postgres/group-grants.ts";
@@ -586,6 +587,17 @@ const communityImages =
         pdsCall,
         fetch: libraryFetch(guard, plcUrl),
         fileFetch: guardedFetch(guard, atproto, { timeoutMs: 10_000, maxBytes: MAX_FILE_BYTES }),
+      });
+const communityAvatars =
+  config.GROUP_HOST_URL === undefined || groupHostDid === undefined || serviceIdentity === undefined
+    ? undefined
+    : createGroupAvatars({
+        url: new URL(config.GROUP_HOST_URL),
+        did: groupHostDid,
+        identity: serviceIdentity,
+        fetch: libraryFetch(guard, plcUrl),
+        fileFetch: guardedFetch(guard, atproto, { timeoutMs: 10_000, maxBytes: MAX_GROUP_AVATAR_BYTES }),
+        convert: imageConverter,
       });
 
 /** Ready when both pools and OpenFGA answer; one that is down makes /health 503, never an exception. */
@@ -1384,6 +1396,16 @@ serve(
         (did) => `at://${did}/${PROFILE_COLLECTION}/${MAIN_PAGE}`,
       ),
     },
+    ...(communityAvatars === undefined
+      ? {}
+      : {
+          communityAvatars: checkedRead(
+            communityAvatars,
+            pictureCheck,
+            verdicts,
+            (group) => `at://${group}/org.atgrp.about/self`,
+          ),
+        }),
     ...(communityImages === undefined
       ? {}
       : {
