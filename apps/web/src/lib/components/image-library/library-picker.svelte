@@ -17,9 +17,11 @@
 
   const offered = pictureLibraries();
   const libraries = $derived(offered());
-  let library = $state<PictureLibrary>(OWN_PICTURES);
+  let library = $state.raw<PictureLibrary>(OWN_PICTURES);
 
   type Listed = { file: string; width: number; height: number; rkey: string; cid: string; private: boolean };
+
+  type Listing = { did: string; pictures: Listed[] };
 
   let open = $state(false);
   let did = $state("");
@@ -28,25 +30,30 @@
 
   const src = (picture: Listed) => resolve("/images/[did]/[rkey]/[cid]", { did, rkey: picture.rkey, cid: picture.cid });
 
+  /** Loads the chosen library's pictures; an answer for a library no longer chosen is dropped. */
   async function load() {
+    const asked = library;
     status = "Loading pictures…";
     pictures = null;
-    const response = await fetch(library.list, { redirect: "manual" }).catch(() => null);
-    if (response?.ok !== true) {
-      const code = response === null ? "" : (await response.text().catch(() => "")).trim();
+    const response = await fetch(asked.list, { redirect: "manual" }).catch(() => null);
+    const code = response?.ok === false ? (await response.text().catch(() => "")).trim() : "";
+    const body = response?.ok === true ? ((await response.json().catch(() => null)) as Listing | null) : null;
+    if (library !== asked) return;
+    if (body === null) {
       status = messageOf(isErrorCode(code) ? code : "pictures.unavailable");
       return;
     }
-    const body = (await response.json()) as { did: string; pictures: Listed[] };
     did = body.did;
     pictures = body.pictures;
     status = pictures.length === 0 ? library.empty : "";
   }
 
   async function pick(picture: Listed) {
+    const from = library;
     status = "Opening the picture…";
     const response = await fetch(src(picture)).catch(() => null);
     const blob = response?.ok === true ? await response.blob().catch(() => null) : null;
+    if (library !== from) return;
     if (blob === null) {
       status = messageOf("picture.unavailable");
       return;
@@ -54,7 +61,7 @@
     open = false;
     status = "";
     onpick(
-      library.own
+      from.own
         ? new LibraryFile(blob, { rkey: picture.rkey, cid: picture.cid })
         : new File([blob], "Picture from this page", { type: "image/webp" }),
     );
