@@ -43,7 +43,7 @@ We do not store your IP address. Our sign-in and request limits count requests u
 
 # New member limits
 
-A new unset.sh account is limited for its first 7 days: fewer follows, friend requests and uploads each day, no messages to people who do not follow you or are not your friends, and no new communities. The limits lift early once two of these add up: a passkey or authenticator app, a friendship with an established member, a filled-in page with no reports, or real public history elsewhere on the AT Protocol network. To check that history, we send only your account identifier (DID) to Bluesky's public AppView and read your account's age, posts and followers from its public answer. We store only the result, limited or lifted, and when the limits lift, never the reasons behind it. A report can keep the limits in place until a moderator decides.
+A new unset.sh account is limited for its first 7 days: fewer follows, friend requests and uploads each day, no messages to people who neither follow you nor are your friends, and no new communities. The limits lift early once two of these add up: a passkey or authenticator app, a friendship with an established member, a filled-in page with no reports, or real public history elsewhere on the AT Protocol network. To check that history, we send only your account identifier (DID) to Bluesky's public AppView and read your account's age, posts and followers from its public answer. We store only the result, limited or lifted, and when the limits lift, never the reasons behind it. A report can keep the limits in place until a moderator decides.
 
 # Content from other sites
 
