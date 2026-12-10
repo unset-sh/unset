@@ -19,6 +19,7 @@
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
   import { Input } from "@unset-sh/ui/components/ui/input/index.js";
+  import NewMemberLimits from "#lib/components/settings/new-member-limits.svelte";
   import type { PageProps } from "./$types";
 
   let { data, form }: PageProps = $props();
@@ -118,6 +119,10 @@
     {/if}
   </Card.Content>
 </Card.Root>
+
+{#if data.trust?.limited === true}
+  <NewMemberLimits trust={data.trust} />
+{/if}
 
 <Card.Root>
   <Card.Header>
