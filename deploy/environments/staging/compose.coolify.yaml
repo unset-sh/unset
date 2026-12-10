@@ -379,6 +379,7 @@ services:
       SEARXNG_URL: http://searxng:8080
       SERVICE_SIGNING_KEY_FILE: /run/secrets/service_signing_key
       SIGN_UP_SERVER: https://staging.unset.ac
+      TEXT_SAFETY_LISTS: /app/apps/api/src/adapters/text-lists/test-list.json
       UNSET_COMMIT: ${UNSET_COMMIT:?Set UNSET_COMMIT}
       UNSET_ENV: prod
       UNSET_SERVICE: backend
@@ -602,6 +603,7 @@ services:
       SEARXNG_URL: http://searxng:8080
       SERVICE_SIGNING_KEY_FILE: /run/secrets/service_signing_key
       SIGN_UP_SERVER: https://staging.unset.ac
+      TEXT_SAFETY_LISTS: /app/apps/api/src/adapters/text-lists/test-list.json
       UNSET_COMMIT: ${UNSET_COMMIT:?Set UNSET_COMMIT}
       UNSET_ENV: prod
       UNSET_SERVICE: backend
