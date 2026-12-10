@@ -2,20 +2,11 @@
 // the moderation service named in the atproto-proxy header (Ozone, deploy/services/ozone), with service auth.
 import type { StoreFailure } from "../../../domains/profile/store.ts";
 import type { Did } from "../../../domains/identity/index.ts";
-import type { Reason, ReportPort } from "../../../modules/reports/contracts.ts";
+import { REASON_TYPE } from "../../../domains/moderation/report.ts";
+import type { ReportPort } from "../../../modules/reports/contracts.ts";
 import type { PdsResult } from "./pds-call.ts";
 import type { PdsCall } from "./repo-record.ts";
 import type { Logger } from "../../../shared/log/index.ts";
-
-/** Each reason as com.atproto.moderation.defs names it, which every Ozone release accepts. */
-const REASON_TYPES: Record<Reason, string> = {
-  spam: "com.atproto.moderation.defs#reasonSpam",
-  harassment: "com.atproto.moderation.defs#reasonRude",
-  sexual: "com.atproto.moderation.defs#reasonSexual",
-  misleading: "com.atproto.moderation.defs#reasonMisleading",
-  violation: "com.atproto.moderation.defs#reasonViolation",
-  other: "com.atproto.moderation.defs#reasonOther",
-};
 
 const failureOf = (result: Exclude<PdsResult<unknown>, { kind: "ok" }>): StoreFailure =>
   result.kind === "transient"
@@ -34,7 +25,7 @@ export function createAccountReports(pdsCall: PdsCall, moderationDid: Did, log: 
       did,
       (agent) =>
         agent.withProxy("atproto_labeler", moderationDid).com.atproto.moderation.createReport({
-          reasonType: REASON_TYPES[reason],
+          reasonType: REASON_TYPE[reason],
           subject: { $type: "com.atproto.admin.defs#repoRef", did: subject },
           ...(details === undefined ? {} : { reason: details }),
         }),

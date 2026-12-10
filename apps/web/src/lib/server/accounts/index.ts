@@ -685,6 +685,16 @@ export type Accounts = {
     details: string | undefined,
     deadline: AbortSignal,
   ): Promise<{ ok: true } | Refusal>;
+  /** Files a signed-out visitor's report of an account (DID) or one record (at:// URI) in unset's own name. */
+  visitorReport(
+    report: {
+      readonly subject: string;
+      readonly reason: ReportReason;
+      readonly details?: string;
+      readonly contact?: string;
+    },
+    deadline: AbortSignal,
+  ): Promise<{ ok: true } | Refusal>;
   /** Asks `did` to accept a follow or a friendship (`ask: true`), or withdraws or ends it. */
   relate(
     token: string,

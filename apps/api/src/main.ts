@@ -56,6 +56,7 @@ import { createProfileStore } from "./adapters/atproto/pds/profile-store.ts";
 import { createRecordStore } from "./adapters/atproto/pds/record-store.ts";
 import { createPublicImages } from "./adapters/atproto/public-image.ts";
 import { createOzoneCheck } from "./adapters/ozone/index.ts";
+import { createServiceReports } from "./adapters/ozone/service-report.ts";
 import { watchListFile } from "./adapters/text-lists/index.ts";
 import { createTextClassifier } from "./adapters/text-classifier/index.ts";
 import { EMPTY_LISTS } from "./domains/text-safety/lists.ts";
@@ -1072,6 +1073,21 @@ const accountReports: typeof onceReports =
         if (sent.ok) await trust.hold(subject).catch(() => log.warn("trust.hold_failed"));
         return sent;
       };
+// Reports filed in unset's own name (a signed-out visitor's, or an automatic check's): its did:web signs them for our
+// Ozone, so both must be configured.
+const serviceReports =
+  ozone === undefined || config.OZONE_DID === undefined || serviceIdentity === undefined
+    ? undefined
+    : createServiceReports({
+        origin: ozone,
+        moderationDid: config.OZONE_DID,
+        identity: serviceIdentity,
+        fetch: guardedFetch(guard, internalPolicy("ozone-reports", [ozone], 16 * 1024), {
+          timeoutMs: 10_000,
+          maxBytes: 64 * 1024,
+          accept: ["application/json"],
+        }),
+      });
 const noticeLimit = queueValkey === undefined ? undefined : createNoticeLimit(queueValkey, NOTICES_PER_HOUR);
 const pluginInstallations = createPluginInstallations(pool);
 const plugins =
@@ -1320,6 +1336,8 @@ serve(
     searchPeople,
     ...(searchPictureLink === undefined ? {} : { pictureLink: searchPictureLink }),
     report: accountReports,
+    serviceReports,
+    recordVersion: (did, collection, rkey) => publicProfiles.recordVersion(did, collection, rkey),
     found: foundCommunity,
     communities: communityDirectory,
     membership: communityMembership,
