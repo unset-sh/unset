@@ -122,7 +122,7 @@ test("3. A picture added with the plain form is warned about and kept without it
   // Playwright's text queries skip <noscript>, whose content shows only with script off, as here.
   const notes = await page.locator("noscript").evaluateAll((all) => all.map((note) => note.textContent ?? ""));
   expect(notes.join(" "), "the warning that metadata isn't stripped without JavaScript").toMatch(
-    /location and camera details/iu,
+    /location\s+and\s+camera\s+details/iu,
   );
   expect(notes.join(" "), "adding a picture works without JavaScript").not.toMatch(/needs JavaScript/iu);
   const chooser = page.locator("form input[type=file]");
@@ -173,8 +173,7 @@ test("4. Mute, block and report through the native menu and plain forms", async 
   await expect(page).toHaveURL(/[?&]confirm=report/u);
   await checkPage(page, "report form");
   const report = page.getByRole("region", { name: /^Report / });
-  await report.getByRole("button", { name: "Send report" }).click();
-  await expect(report.getByRole("alert")).toHaveText("Choose what is wrong.");
+  await expect(report.getByLabel("Spam"), "the browser asks for a reason before posting").toHaveAttribute("required");
   await report.getByLabel("Spam").check();
   await report.getByRole("button", { name: "Send report" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Your report was sent" })).toBeVisible();

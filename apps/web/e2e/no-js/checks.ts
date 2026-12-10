@@ -52,10 +52,17 @@ async function noViolations(shown: Page, name: string) {
     const { violations } = await new AxeBuilder({ page: shown })
       .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
       .analyze();
-    const found = violations
-      .flatMap((v) => v.nodes.map((n) => `${v.id}: ${n.target.join(" >> ")} ${n.failureSummary}`))
-      // shortcut: the same generated-avatar glyphs exception as the chat test (e2e/chat.spec.ts noViolations).
-      .filter((f) => !f.startsWith("label-content-name-mismatch: .rounded-full "));
+    const nodes = violations.flatMap((v) => v.nodes.map((n) => ({ rule: v.id, target: n.target.join(" >> "), n })));
+    // shortcut: the generated avatar's glyphs (an aria-hidden <svg> of <text>) count as visible text to axe, so every
+    // control that shows one and is named by the member's name reads as a mismatch, as in the chat test's
+    // `.rounded-full` exception (e2e/chat.spec.ts). Drop this once generated-avatar.svelte draws its glyphs as paths.
+    const glyphs = await shown.evaluate(
+      (targets) => targets.map((t) => document.querySelector(t)?.querySelector("[data-generated-avatar]") != null),
+      nodes.map(({ n }) => String(n.target[0])),
+    );
+    const found = nodes
+      .filter(({ rule }, i) => !(rule === "label-content-name-mismatch" && glyphs[i]))
+      .map(({ rule, target, n }) => `${rule}: ${target} ${n.failureSummary}`);
     expect.soft(found, `${name}, ${colorScheme}`).toEqual([]);
   }
 }
