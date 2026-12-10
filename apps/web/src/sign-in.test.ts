@@ -88,7 +88,14 @@ const state = {
   profileWriteDropped: false,
   profileReadDropped: false,
   /** What the public read (`/users/:actor/profile`) answers: a profile and its public cards, or a failure. */
-  publicPage: undefined as { displayName?: string; description?: string; documents: { text: string }[] } | undefined,
+  publicPage: undefined as
+    | {
+        displayName?: string;
+        description?: string;
+        documents: { text: string }[];
+        embeds?: { uri: string; title: string }[];
+      }
+    | undefined,
   publicPageBroken: false,
   /** The member's inbox, newest first, as `/me/notifications` lists it. */
   notifications: [] as {
@@ -191,7 +198,12 @@ function answer(method: string, path: string, token: string | undefined, body: R
       handle: "alice.example.com",
       ...(shown.displayName ? { displayName: shown.displayName } : {}),
       ...(shown.description ? { description: shown.description } : {}),
-      cards: state.restricted ? [] : [...shown.documents.map(({ text }) => ({ kind: "text", text }))],
+      cards: state.restricted
+        ? []
+        : [
+            ...shown.documents.map(({ text }) => ({ kind: "text", text })),
+            ...(shown.embeds ?? []).map((embed) => ({ kind: "embed", surface: "outlined", ...embed })),
+          ],
       ...(state.restricted ? { restricted: true } : {}),
       ...(state.unpublished ? { unpublished: true } : {}),
       search: { indexable: false },
@@ -2049,6 +2061,28 @@ describe("chat", () => {
     const own = (await (await signedIn()).call("/@alice.example.com")).body;
     expect(own).toContain("This page is private for now");
     expect(own).toMatch(/href="[^"]*settings\/privacy">Choose who sees your page</);
+  });
+
+  test("an_embed_card_loads_its_player_only_after_the_load_form_posts_with_no_script", async () => {
+    const song = "https://youtu.be/dQw4w9WgXcQ";
+    const player = "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ";
+    state.publicPage = { documents: [], embeds: [{ uri: song, title: "A song" }] };
+    const visitor = new Browser();
+    const cover = (await visitor.call(`/@alice.example.com`)).body;
+    expect(cover).not.toContain(player);
+    expect(cover).toContain('action="?/outside"');
+    expect(cover).toContain("Loading this lets YouTube see that you viewed it.");
+    const crafted = await visitor.call(`/@alice.example.com?/outside&address=${encodeURIComponent(song)}`);
+    expect(crafted.body).not.toContain(player);
+    const loaded = await visitor.call(`/@alice.example.com?/outside`, { form: { address: song } });
+    expect(loaded.status).toBe(200);
+    expect(loaded.body).toContain(`src="${player}"`);
+    const member = await signedIn();
+    state.preferences = { ...state.preferences, externalContent: "never" };
+    const never = await member.call(`/@alice.example.com?/outside`, { form: { address: song } });
+    expect(never.body).not.toContain(player);
+    expect(never.body).not.toContain('action="?/outside"');
+    expect(never.body).toContain("Content from other sites is off");
   });
 
   test("the_safety_menu_mutes_blocks_and_reports_with_no_script", async () => {
