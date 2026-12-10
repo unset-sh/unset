@@ -883,9 +883,11 @@ describe("backend accounts", () => {
       results: [ada],
       next: null,
     });
+    await found.accounts.searchPeople(TOKEN, deadline(), null, 1, "joined");
     expect(found.seen.map((request) => request.url)).toEqual([
       "http://backend.internal:3000/search/people?q=ada",
       "http://backend.internal:3000/search/people",
+      "http://backend.internal:3000/search/people?order=joined",
     ]);
     expect(
       await over(503, problem(503, "search_unavailable")).accounts.searchPeople(TOKEN, deadline(), "x", 1),

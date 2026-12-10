@@ -3716,6 +3716,24 @@ describe("people search", () => {
     expect(asked).toEqual(["ada", null]);
   });
 
+  test("the order is the latest edits unless joined is asked for, and nothing else is taken", async () => {
+    const orders: string[] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: visitor,
+        searchPeople: async (_, __, ___, order) => {
+          orders.push(order);
+          return { people: [ADA], more: false };
+        },
+      }),
+    );
+    expect((await find(app)).status).toBe(200);
+    expect((await find(app, "?order=joined")).status).toBe(200);
+    expect((await find(app, "?order=updated&q=ada")).status).toBe(200);
+    expect((await find(app, "?order=popular")).status).toBe(422);
+    expect(orders).toEqual(["updated", "joined", "updated"]);
+  });
+
   test("a visitor without a session browses everyone, and no blocks are read", async () => {
     let read = 0;
     const app = internalApi(

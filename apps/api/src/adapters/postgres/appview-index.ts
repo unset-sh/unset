@@ -5,6 +5,9 @@ import type { PersonCandidate } from "../../domains/profile/people.ts";
 import type { PublicRecordRead } from "../../domains/profile/public-page.ts";
 import type { Pool } from "./pool.ts";
 
+/** The shape `new Date().toISOString()` writes, which sorts as text in time order. */
+const UTC_TIME = String.raw`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$`;
+
 export function createAppviewIndex(pool: Pool) {
   return {
     /** The indexed record, or undefined when the index has none, cannot answer, or the account was erased from unset.sh. */
@@ -31,7 +34,8 @@ export function createAppviewIndex(pool: Pool) {
 
     /**
      * Up to `limit` active accounts with a profile and an unset.sh account they have not deleted (app.erased_member), whose handle, display name or description holds `words` (every one, when null),
-     * handle prefixes first, then the latest profile edits, from `offset` on. DIDs in `excluded` are left out first.
+     * handle prefixes first, then the latest profile edits or, for "joined", the newest `createdAt` the profile records
+     * (one in the future or not an ISO 8601 UTC time goes last), from `offset` on. DIDs in `excluded` are left out first.
      * Throws when the database cannot answer.
      * shortcut: ILIKE scans every profile row; add a pg_trgm index on handle, displayName and description once a search is slow.
      */
@@ -40,7 +44,10 @@ export function createAppviewIndex(pool: Pool) {
       limit: number,
       excluded: readonly string[],
       offset = 0,
+      order: "updated" | "joined" = "updated",
     ): Promise<readonly PersonCandidate[]> {
+      const joined = order === "joined";
+      const now = new Date().toISOString();
       const escaped = words?.replace(/[\\%_]/g, "\\$&") ?? null;
       const contains = escaped === null ? null : `%${escaped}%`;
       const prefix = escaped === null ? null : `${escaped}%`;
@@ -52,7 +59,10 @@ export function createAppviewIndex(pool: Pool) {
           AND p.did <> ALL(${excluded}::text[])
           AND (${contains}::text IS NULL OR a.handle ILIKE ${contains} OR p.value->>'displayName' ILIKE ${contains}
             OR p.value->>'description' ILIKE ${contains})
-        ORDER BY coalesce(a.handle ILIKE ${prefix}, false) DESC, p.indexed_at DESC, p.did
+        ORDER BY coalesce(a.handle ILIKE ${prefix}, false) DESC,
+          CASE WHEN ${joined}::boolean AND p.value->>'createdAt' ~ ${UTC_TIME} AND p.value->>'createdAt' <= ${now}
+            THEN p.value->>'createdAt' END DESC NULLS LAST,
+          p.indexed_at DESC, p.did
         LIMIT ${limit} OFFSET ${offset}`) as PersonCandidate[];
     },
   };

@@ -933,8 +933,12 @@ export type Accounts = {
     deadline: AbortSignal,
     query: string | null,
     page: number,
+    order?: PeopleOrder,
   ): Promise<{ ok: true; results: Person[]; next: number | null } | Refusal>;
 };
+
+/** How a people list runs after handle prefixes: by latest profile edit, or newest member first. */
+export type PeopleOrder = "updated" | "joined";
 
 export type CommunitySummary = {
   readonly did: string;
