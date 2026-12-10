@@ -12,7 +12,7 @@ import type { Fetch } from "../../egress/index.ts";
 import { boundAtprotoFetch } from "../bounded-fetch.ts";
 import type { ServiceIdentity } from "../service-identity.ts";
 import { metaSpace } from "./membership.ts";
-import { GET_SPACE_BLOB } from "./tab-images.ts";
+import { GET_SPACE_BLOB } from "./tabs.ts";
 
 const GET_GROUP = "org.atgrp.internal.getGroup";
 /** org.atgrp.about's `avatar.maxSize`. */

@@ -99,6 +99,8 @@ export const ERROR_CODES = {
   "community.incomplete": { status: 503, public: true },
   // Joining, leaving and reading communities.
   "community.renew_sign_in": { status: 403, public: true },
+  /** The member signed in before unset.sh asked to read a tab's pictures (Members tab or editor `scope_missing`). */
+  "community.tab_sign_in_again": { status: 403, public: true },
   "community.join_closed": { status: 409, public: true },
   "community.last_admin": { status: 409, public: true },
   "community.members_hidden": { status: 403, public: true },

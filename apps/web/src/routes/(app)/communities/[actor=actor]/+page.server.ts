@@ -55,6 +55,8 @@ export const load: PageServerLoad = async ({ params, url, locals, setHeaders, co
     editing: owned?.ok ? owned.cards : null,
     editProblem: owned != null && !owned.ok ? messageOf(refusalCode(owned, cookies)) : null,
     problem: standing !== null && !standing.ok ? messageOf(refusalCode(standing, cookies)) : null,
+    /** The member's sign-in predates the pictures scope: the tab or its editor asks them to sign in again. */
+    signInAgain: [cards, owned].some((read) => read?.ok === false && read.code === "community.tab_sign_in_again"),
     bookmark,
     /** When another site's content in the tab's cards loads for this viewer (Core's outside content gate). */
     externalContent,
@@ -101,7 +103,7 @@ async function answer({ params, locals, cookies, request }: Parameters<Actions[s
 
 const TAB_CODES: SaveCodes = {
   invalid: "community.card_invalid",
-  signInAgain: "community.renew_sign_in",
+  signInAgain: "community.tab_sign_in_again",
   unreachable: "community.unreachable",
 };
 
