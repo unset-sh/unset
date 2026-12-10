@@ -38,7 +38,7 @@ import { createGroupGrantStores } from "./adapters/postgres/group-grants.ts";
 import { createSpaceReader } from "./adapters/atproto/space-reader.ts";
 import { UNNOTIFIED_SWEEP_MS } from "./server/graph-worker.ts";
 import { createGraphDue } from "./adapters/postgres/graph-due.ts";
-import { createSpaceNotify } from "./domains/graph/space-notify.ts";
+import { createSpaceNotify, watchedSpace } from "./domains/graph/space-notify.ts";
 import { createAudiencePages } from "./adapters/atproto/audience-pages.ts";
 import { createBookmarks, PLUGIN_BOOKMARKS_PER_HOUR } from "./domains/bookmarks/bookmarks.ts";
 import { createGraph, INBOX } from "./domains/graph/graph.ts";
@@ -769,11 +769,14 @@ const spaceReader = createSpaceReader({
     ? {}
     : {
         notify: spaceNotify.registration,
-        unconfirmed: (did) => void graphDue.later(did, 0, UNNOTIFIED_SWEEP_MS).catch(() => undefined),
+        unconfirmed: (did, space) => {
+          if (watchedSpace(space)?.kind === "inbox")
+            void graphDue.later(did, 0, UNNOTIFIED_SWEEP_MS).catch(() => undefined);
+        },
       }),
 });
 // Which senders' notifications the member wants shown and counted, from their private space; delivery reads the copy.
-const notificationSettings = memberNotificationSettings(pdsCall, valkey, { pool: graphLockPool, log });
+const notificationSettings = memberNotificationSettings(pdsCall, valkey, { pool: graphLockPool, log }, spaceReader);
 const memberPreferences = createPreferences(createPrivateRecord(pdsCall, PREFERENCES_COLLECTION, PREFERENCES_KEY), () =>
   new Date().toISOString(),
 );
@@ -1288,6 +1291,7 @@ serve(
     ready,
     ...(spaceNotify === undefined ? {} : { spaceNotify }),
     graphChanged: graphDue.changed,
+    settingsChanged: (did) => notificationSettings.changedElsewhere(did),
     oauthClientMetadata: () => oauthClientMetadata,
     serviceDidDocument: () => serviceIdentity?.document(),
     signInServer: async (did) => (await sessionStore.get(did))?.tokenSet.iss ?? null,

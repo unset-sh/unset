@@ -46,9 +46,17 @@ Before a notice is stored, the API asks the member's settings:
   it.
 
 Delivery never reads the PDS on each send. It reads a cached copy in the cache Valkey (or the process without one).
-A save replaces the copy, and a missing copy is filled once from the space. A copy lasts an hour, or five minutes when
-the space couldn't be read. Settings that can't be read deliver everything, because a mute is a preference, not a
-security control.
+A save replaces the copy, and a missing copy is filled once from the space; a read made outside the member's lock only
+fills an empty copy (`SET NX`), so it never replaces a save's. A copy lasts an hour, or five minutes when the space
+couldn't be read. Settings that can't be read deliver everything, because a mute is a preference, not a security
+control.
+
+A change made in another app reaches delivery through the space host. Each fill from the space also authorizes a sync
+of the member's private space with unset's notify endpoint (the one the graph worker uses for inboxes, with a token
+made for that space). When the host reports a change, `notifySpaceUpdate` drops the copy, and the next notice reads
+the space again. A registration lasts as long as its sync credential; the host's first notice after it lapses
+(`registrationExpired`) also drops the copy, and the next read registers again. Without `SPACE_NOTIFY_KEY`, an
+outside change reaches delivery when the copy expires.
 
 ## Routes
 

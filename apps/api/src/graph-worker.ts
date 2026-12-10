@@ -8,7 +8,7 @@ import { createLogger } from "./shared/log/index.ts";
 import { connectionOf } from "./adapters/postgres/config.ts";
 import { createPool } from "./adapters/postgres/pool.ts";
 import { createGraphDue } from "./adapters/postgres/graph-due.ts";
-import { createSpaceNotify } from "./domains/graph/space-notify.ts";
+import { createSpaceNotify, watchedSpace } from "./domains/graph/space-notify.ts";
 import { oauthSessionExists } from "./adapters/postgres/oauth-stores.ts";
 import { LockNamespace, withAdvisoryLock } from "./adapters/postgres/lock.ts";
 import { createMembers } from "./adapters/postgres/members.ts";
@@ -71,6 +71,20 @@ const spaceNotify =
       );
 const graphDue = createGraphDue(pool);
 const notificationStore = createNotificationStore(pool);
+const spaceReader = createSpaceReader({
+  pdsCall,
+  fetch: libraryFetch(guard, plcUrl),
+  plcUrl,
+  ...(spaceNotify === undefined
+    ? {}
+    : {
+        notify: spaceNotify.registration,
+        unconfirmed: (did, space) => {
+          if (watchedSpace(space)?.kind === "inbox")
+            void graphDue.later(did, 0, UNNOTIFIED_SWEEP_MS).catch(() => undefined);
+        },
+      }),
+});
 // The cache Valkey the API uses, so a save there reaches this worker's delivery at once.
 const notificationSettings = memberNotificationSettings(
   pdsCall,
@@ -83,22 +97,13 @@ const notificationSettings = memberNotificationSettings(
         ...(config.VALKEY_TLS_CA ? { ca: config.VALKEY_TLS_CA.reveal() } : {}),
       },
   { pool: graphLockPool, log },
+  spaceReader,
 );
 const graph = createGraph({
   own: createPrivateRecords(pdsCall),
   foreign: createForeignSpaceWrites(pdsCall),
   members: createMemberLists(pdsCall),
-  reader: createSpaceReader({
-    pdsCall,
-    fetch: libraryFetch(guard, plcUrl),
-    plcUrl,
-    ...(spaceNotify === undefined
-      ? {}
-      : {
-          notify: spaceNotify.registration,
-          unconfirmed: (did) => void graphDue.later(did, 0, UNNOTIFIED_SWEEP_MS).catch(() => undefined),
-        }),
-  }),
+  reader: spaceReader,
   isMember: (did) => createMembers(pool).has(did),
   serialize: (did, fn) =>
     withAdvisoryLock({ pool: graphLockPool, log }, LockNamespace.graph, did, fn, { keepAlive: true }),

@@ -8,9 +8,11 @@ import { ConfirmAnswer, ConfirmBody, NotOurs, Unavailable, UpdateAnswer, UpdateB
 export type SpaceSyncDeps = AuthzDeps & {
   readonly spaceNotify?: Pick<SpaceNotify, "owner">;
   readonly graphChanged: (did: Did) => Promise<void>;
+  /** The member's private space changed, so their notification settings may have. */
+  readonly settingsChanged: (did: Did) => Promise<void>;
 };
 
-export function spaceSyncRoutes({ spaceNotify, graphChanged, sessions, authorizer }: SpaceSyncDeps) {
+export function spaceSyncRoutes({ spaceNotify, graphChanged, settingsChanged, sessions, authorizer }: SpaceSyncDeps) {
   return new Elysia({ name: "space-sync" })
     .use(authz({ sessions, authorizer }))
     .post(
@@ -20,8 +22,8 @@ export function spaceSyncRoutes({ spaceNotify, graphChanged, sessions, authorize
         body: ConfirmBody,
         response: { 200: ConfirmAnswer, ...NotOurs, ...ALWAYS },
         detail: {
-          summary: "A member's space host confirms the inbox registration unset asked for",
-          description: "Echoes the challenge when the token is one unset issued for that inbox space.",
+          summary: "A member's space host confirms a registration unset asked for",
+          description: "Echoes the challenge when the token is one unset issued for that space.",
           tags: ["graph"],
         },
       },
@@ -37,16 +39,18 @@ export function spaceSyncRoutes({ spaceNotify, graphChanged, sessions, authorize
         body: UpdateBody,
         response: { 200: UpdateAnswer, ...NotOurs, ...Unavailable, ...ALWAYS },
         detail: {
-          summary: "A member's space host says their inbox space changed",
+          summary: "A member's space host says their inbox or private space changed",
           description:
-            "With a token unset issued for that inbox, the member is queued for the graph worker's next visit.",
+            "With a token unset issued for that space: an inbox's owner is queued for the graph worker's next visit; " +
+            "a private space's owner has unset's copy of their notification settings dropped.",
           tags: ["graph"],
         },
       },
       async ({ body, status }) => {
-        const owner = spaceNotify?.owner(body.space, body.token) ?? null;
-        if (owner === null) return status(403, problem(403, "forbidden"));
-        const queued = await graphChanged(owner).then(
+        const watched = spaceNotify?.owner(body.space, body.token) ?? null;
+        if (watched === null) return status(403, problem(403, "forbidden"));
+        const changed = watched.kind === "inbox" ? graphChanged : settingsChanged;
+        const queued = await changed(watched.owner).then(
           () => true,
           () => false,
         );
