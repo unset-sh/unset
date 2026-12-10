@@ -76,6 +76,7 @@ describe("the build context", () => {
       "!packages/avatar/src/",
       "!packages/picture-metadata/src/",
       "!packages/plugin-contract/index.ts",
+      "!packages/plugin-contract/generated.ts",
       "!packages/plugin-contract/manifest.ts",
       "!packages/plugin-contract/operations.ts",
       "!packages/plugin-contract/settings.ts",
@@ -87,6 +88,18 @@ describe("the build context", () => {
       "!packages/brand/fonts/",
       "!packages/brand/logo/",
     ]);
+  });
+
+  test("lets in every file the Dockerfile copies from it", () => {
+    const allowed = ignore.filter((line) => line.startsWith("!")).map((line) => line.slice(1));
+    const copied = instructions
+      .filter((line) => /^COPY\s/i.test(line) && !/--from=/i.test(line))
+      .flatMap((line) => line.split(/\s+/).slice(1, -1));
+    for (const source of copied) {
+      expect(allowed.some((entry) => entry === source || entry === `${source}/` || source.startsWith(entry))).toBe(
+        true,
+      );
+    }
   });
 
   test("copies every workspace's manifest, so the frozen lockfile matches", () => {
