@@ -4,6 +4,8 @@ import { loadServiceIdentity, serviceDid } from "./adapters/atproto/service-iden
 import { type SavedSession, savedSession } from "./adapters/atproto/oauth/oauth-client.ts";
 import { GROUP_SCOPE } from "./adapters/atproto/oauth/scopes.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
+import { boxPublicKey, sealTo } from "@unset-sh/seal";
+import { sealedContext } from "./adapters/postgres/sealed-columns.ts";
 import type { CardRepo } from "./domains/profile/card-repo.ts";
 import { createGrant } from "./adapters/atproto/oauth/grant.ts";
 import { createPictureUpload, createWebpUpload } from "./adapters/atproto/pds/blob-upload.ts";
@@ -156,6 +158,9 @@ import { eraseMember } from "./domains/account/erasure.ts";
 import { createChatAccountLifecycle } from "./domains/chat/lifecycle.ts";
 import { createDeleteChatMedia } from "./domains/chat/media.ts";
 import { createImageUploads, skipCheckForTestAccounts, uploadsAllowed } from "./domains/image/upload.ts";
+import { createPictureScreen, parseHeldList } from "./domains/image/safety.ts";
+import { createEvidenceKeeper } from "./domains/image/evidence.ts";
+import { createEvidenceStore } from "./adapters/postgres/evidence-store.ts";
 import { MAX_FILE_BYTES } from "./domains/image/image.ts";
 import { createHandleVerifier, type Did, parseDid, parseHandle, resolveHandle } from "./domains/identity/index.ts";
 import { createDiscoverability } from "./domains/profile/discoverability.ts";
@@ -513,9 +518,46 @@ const imageConverter =
             }
           : {}),
       });
+// The known-abuse screen, last before a draft is kept: the held PDQ list, read once here, and evidence sealed to the
+// offline key into the write-only evidence schema. Without both, only test origins take uploads, matched against an
+// empty list.
+const evidenceStore = createEvidenceStore(pool);
+const evidenceKey = config.EVIDENCE_PUBLIC_KEY === undefined ? undefined : boxPublicKey(config.EVIDENCE_PUBLIC_KEY);
+const heldList =
+  config.PICTURE_HASH_LIST === undefined
+    ? uploadsAllowed(config.WEB_ORIGIN, config.PICTURE_CHECK === "skip")
+      ? parseHeldList("")
+      : undefined
+    : parseHeldList(await Bun.file(config.PICTURE_HASH_LIST).text());
+const pictureScreen =
+  heldList === undefined
+    ? undefined
+    : createPictureScreen({
+        list: heldList,
+        keep: createEvidenceKeeper({
+          seal: (id, bytes) => {
+            if (evidenceKey === undefined) throw new Error("no evidence key");
+            return sealTo(evidenceKey, bytes, sealedContext("evidence.package.sealed", id));
+          },
+          store: evidenceStore.keep,
+          handleOf: async (did) => {
+            const verdict = await handles.verifyHandle(did);
+            return verdict.status === "verified" ? verdict.handle : undefined;
+          },
+        }),
+        flag: undefined,
+        events: {
+          matched: (kept, flagged) =>
+            log.warn("picture.screen_matched", {
+              phase: kept ? "evidence_kept" : "evidence_lost",
+              kind: flagged ? "flagged" : "not_flagged",
+            }),
+        },
+      });
 const images = createImageUploads({
   check: pictureCheck,
   convert: imageConverter,
+  screen: pictureScreen,
   drafts: valkey === undefined ? undefined : createDraftStore(valkey),
 });
 
@@ -1139,6 +1181,11 @@ const pluginWorker =
       };
 // The runner's calls to Core, admitted by run token on their own listener.
 const pluginCalls = plugins === undefined ? undefined : servePluginCalls(plugins, config.PLUGIN_CALLS_PORT, log, tls);
+const evidenceCleanup = startCleanup({
+  sweep: () => evidenceStore.expire(),
+  log,
+  events: { done: "evidence.sweep_done", failed: "evidence.sweep_failed" },
+});
 const noteCleanup = startCleanup({
   sweep: (options) => notificationStore.sweep(options),
   log,
@@ -1311,6 +1358,12 @@ serve(
   { api: config.LISTEN_PORT, probe: config.PROBE_PORT },
   tls,
   async () => {
-    await Promise.all([stateCleanup.stop(), noteCleanup.stop(), sessionCleanup.stop(), pluginCalls?.stop()]);
+    await Promise.all([
+      stateCleanup.stop(),
+      evidenceCleanup.stop(),
+      noteCleanup.stop(),
+      sessionCleanup.stop(),
+      pluginCalls?.stop(),
+    ]);
   },
 );

@@ -98,6 +98,33 @@ check fails closed: no check mounted means no uploads, and a check that throws o
 configured, the only check is `skipCheckForTestAccounts`, mounted only on the closed list of web origins whose
 accounts are all test accounts; that list does not grow by configuration.
 
+### The known-abuse screen
+
+The last step before a draft is kept is the screen (`domains/image/safety.ts`), so drafts, private pictures and public
+ones are all covered. The worker answers the PDQ hash of the very WebP it wrote, and the API matches it in memory
+against the held list (`PICTURE_HASH_LIST`, one hash per line with its list's name): at most 31 bits apart is a match,
+and a hash of quality under 50 matches nothing. No picture or hash leaves unset for this check. A picture reused from
+the library is screened the same way; the worker only hashes it, and the stored file is kept as it is.
+
+On a match nothing is kept or published, and the member sees `refused`, the same answer as any other refusal. The API
+seals an evidence package (`domains/image/evidence.ts`): the picture, the DID and the handle, the upload time, the
+address and the browser and system name that web passed on with the upload, and the match. It holds nothing else:
+nothing is collected after a match that unset did not already have. The package is sealed to `EVIDENCE_PUBLIC_KEY`
+with a `b1` box (`packages/seal`), whose private key Alex keeps offline, and a plaintext manifest holds the SHA-256 of
+each item and of the sealed text, and the time it was sealed. The match is put in front of unset's moderators, and a
+log line says only whether the package was kept and the flag filed.
+
+Packages live in schema `evidence`, apart from member data and outside account erasure. `backend` may only insert
+one and run the retention sweep; no grant or function lets it read a package. The `evidence_reader` group, granted
+by hand to whoever answers a police request, uses four functions, each of which writes `evidence.access` first:
+`evidence.open`, `evidence.mark_notified` (the day the police were told), `evidence.hold` (a court order's date) and
+`evidence.dismiss` (destroys a package never notified). The hourly sweep destroys a package 21 days after the
+notification unless a hold runs longer.
+
+Without a list and key, only test origins take uploads, screened against an empty list. Staging's list holds only the
+hash of `deploy/environments/staging/screen-test-picture.png`, and its key is a placeholder whose private half no one
+holds.
+
 ## Text safety
 
 Every card a save writes, on a member's page, in their personal space or on a community tab, passes the automatic text
