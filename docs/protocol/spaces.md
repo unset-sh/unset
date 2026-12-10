@@ -15,6 +15,15 @@ Alex decided on 2026-12-08 (morning report, decision 13) that spaces have no fal
 
 Postgres holds only what Unset itself decides or needs to run, such as sessions, grants, notification pointers and the AppView's index of public records. The graph worker and the space reader cache nothing private between requests. The reader's space credential lasts 10 seconds.
 
+## How the graph worker learns of changes
+
+The graph worker reads a member's inbox only when that inbox changed. It doesn't re-read every member's PDS on a timer.
+
+- **Registration.** Each time the owner's inbox is authorized (`authorizeSpaceSync`), the space reader registers `https://<web origin>` for that space's updates. The registration token is an HMAC of the space under `SPACE_NOTIFY_KEY`, so no token is stored anywhere. If the space host can't confirm the endpoint, the read goes ahead without the registration.
+- **Notifications.** The space host checks the endpoint with `com.atproto.space.confirmRegistration`, then sends `com.atproto.space.notifySpaceUpdate` for every write to the inbox. Web passes both calls to the API. When the token matches the space, the API queues the owner in `app.graph_due`.
+- **Expiry.** A registration lasts as long as its credential. After it lapses, the next update arrives as `registrationExpired`. That queues the member too, and the visit it triggers registers again.
+- **Retries and sweeps.** A visit that fails, or whose delivery to someone else's inbox is still out, comes back with backoff. A sweep queues every member with a grant once a day, which registers new members and catches any missed notification. Without `SPACE_NOTIFY_KEY`, the sweep runs every 10 minutes instead.
+
 ## What lives in spaces
 
 | Space                                             | Policy                                                              | Holds                                                                                                      |

@@ -1,86 +1,87 @@
 import type { Did } from "../domains/identity/index.ts";
+import type { GraphDue } from "../adapters/postgres/graph-due.ts";
 
 export type GraphWorkerPorts = {
-  readonly page: (after: string | undefined, limit: number) => Promise<{ dids: readonly Did[]; cursor?: string }>;
+  readonly take: (limit: number) => Promise<readonly GraphDue[]>;
+  readonly later: (did: Did, attempts: number, delayMs: number) => Promise<void>;
+  readonly sweep: () => Promise<void>;
   readonly authorized: (did: Did) => Promise<boolean>;
-  /** `value`, on success, names what the visit saw when nothing moved (null when something did). */
   readonly reconcile: (did: Did) => Promise<{ readonly ok: boolean; readonly value?: string | null }>;
   readonly report: (counts: { count: number; failed: number }) => void;
 };
 
-/** The longest a member whose visits keep finding the same thing waits between visits. */
-export const QUIET_MAX_MS = 10 * 60_000;
-const QUIET_FIRST_MS = 30_000;
+export const NOTIFIED_SWEEP_MS = 24 * 60 * 60_000;
+export const UNNOTIFIED_SWEEP_MS = 10 * 60_000;
+export const RETRY_MAX_MS = 60 * 60_000;
+const RETRY_FIRST_MS = 30_000;
+const DELIVERED_MS = 30_000;
+const IDLE_MS = 2_000;
+const BATCH = 20;
 
-/**
- * One bounded page per turn; failures never prevent other accounts from being visited. A member whose visits find the
- * same thing again is visited less often, doubling up to QUIET_MAX_MS; any change, failure or delivery resets it. Their
- * own inbox reads stay live, so the wait only delays work done for members who are away.
- */
-export function createGraphWorker(ports: GraphWorkerPorts, signal: AbortSignal, concurrency = 2, now = Date.now) {
-  let cursor: string | undefined;
+export function createGraphWorker(
+  ports: GraphWorkerPorts,
+  signal: AbortSignal,
+  { sweepMs, concurrency = 2, now = Date.now }: { sweepMs: number; concurrency?: number; now?: () => number },
+) {
+  let nextSweep = 0;
   let failures = 0;
-  const quiet = new Map<Did, { readonly seen: string; readonly streak: number; readonly due: number }>();
-  let visited = new Set<Did>();
-  const settle = (did: Did, result: { readonly ok: boolean; readonly value?: string | null }) => {
-    const before = quiet.get(did);
-    if (!result.ok || typeof result.value !== "string") {
-      quiet.delete(did);
-      return;
+  const visit = async ({ did, attempts }: GraphDue): Promise<boolean> => {
+    const result = await ports
+      .authorized(did)
+      .then((allowed) => (allowed ? ports.reconcile(did) : { ok: true, value: "" }))
+      .catch(() => ({ ok: false, value: undefined }));
+    if (result.ok) {
+      if (result.value === null) await ports.later(did, 0, DELIVERED_MS).catch(() => undefined);
+      return true;
     }
-    const streak = before?.seen === result.value ? before.streak + 1 : 0;
-    const wait = streak === 0 ? 0 : Math.min(QUIET_MAX_MS, QUIET_FIRST_MS * 2 ** (streak - 1));
-    quiet.set(did, { seen: result.value, streak, due: now() + wait });
+    const wait = Math.min(RETRY_MAX_MS, RETRY_FIRST_MS * 2 ** Math.min(attempts, 20));
+    await ports.later(did, attempts + 1, wait).catch(() => undefined);
+    return false;
   };
   return {
     async step(): Promise<number> {
       if (signal.aborted) return 0;
       let count = 0;
       let failed = 0;
+      let taken = 0;
       try {
-        const page = await ports.page(cursor, 100);
+        if (now() >= nextSweep) {
+          await ports.sweep();
+          nextSweep = now() + sweepMs;
+        }
+        const due = await ports.take(BATCH);
+        taken = due.length;
         let index = 0;
         await Promise.all(
           Array.from({ length: Math.max(1, Math.min(8, concurrency)) }, async () => {
-            while (!signal.aborted) {
-              const did = page.dids[index++];
-              if (did === undefined) return;
-              visited.add(did);
-              if ((quiet.get(did)?.due ?? 0) > now()) continue;
-              try {
-                if (!(await ports.authorized(did))) {
-                  quiet.delete(did);
-                  continue;
-                }
-                const result = await ports.reconcile(did);
-                settle(did, result);
-                count++;
-                if (!result.ok) failed++;
-              } catch {
-                quiet.delete(did);
-                failed++;
+            for (let next = due[index++]; next !== undefined; next = due[index++]) {
+              if (signal.aborted) {
+                await ports.later(next.did, next.attempts, 0).catch(() => undefined);
+                continue;
               }
+              count++;
+              if (!(await visit(next))) failed++;
             }
           }),
         );
-        cursor = page.cursor;
-        if (cursor === undefined) {
-          for (const did of quiet.keys()) if (!visited.has(did)) quiet.delete(did);
-          visited = new Set();
-        }
+        failures = 0;
       } catch {
+        failures = Math.min(failures + 1, 5);
         failed++;
       }
-      ports.report({ count, failed });
-      failures = failed > 0 ? Math.min(failures + 1, 5) : 0;
-      return failures > 0 ? Math.min(300_000, 10_000 * 2 ** failures) : cursor === undefined ? 30_000 : 100;
+      if (count > 0 || failed > 0) ports.report({ count, failed });
+      if (failures > 0) return Math.min(300_000, 10_000 * 2 ** failures);
+      return taken === BATCH ? 0 : IDLE_MS;
     },
   };
 }
 
-/** Abort interrupts idle waiting; in-flight PDS calls settle before pools are closed. */
-export async function runGraphWorker(ports: GraphWorkerPorts, signal: AbortSignal): Promise<void> {
-  const worker = createGraphWorker(ports, signal);
+export async function runGraphWorker(
+  ports: GraphWorkerPorts,
+  signal: AbortSignal,
+  options: { sweepMs: number },
+): Promise<void> {
+  const worker = createGraphWorker(ports, signal, options);
   while (!signal.aborted) {
     const delay = await worker.step();
     if (signal.aborted) break;
