@@ -37,11 +37,16 @@ export class ItemForms {
   #focusAfterForm: string | null = null;
   #board: BoardState;
   #barRoom: () => number;
+  #pictures: () => boolean;
 
-  /** `barRoom` is the height the save bar takes at the window's bottom, 0 while it is not shown. */
-  constructor(board: BoardState, barRoom: () => number) {
+  /**
+   * `barRoom` is the height the save bar takes at the window's bottom, 0 while it is not shown; `pictures`, whether the
+   * page takes pictures.
+   */
+  constructor(board: BoardState, barRoom: () => number, pictures: () => boolean) {
     this.#board = board;
     this.#barRoom = barRoom;
+    this.#pictures = pictures;
   }
 
   /** Opens the form of the card's item `which`, or closes the card's form (null); the card stays selected. */
@@ -113,6 +118,7 @@ export class ItemForms {
           ? undefined
           : { reason: problem.reason, ...(problem.field === undefined ? {} : { field: problem.field }) },
       padding: this.itemPadding,
+      pictures: this.#pictures(),
       upload: (file) => this.addPicture(draft.id, file),
       uploaded: (id) => this.uploads[id],
     };
