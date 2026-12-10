@@ -1254,6 +1254,7 @@ serve(
               await pages.sync(viewer.did);
               return publishAudiences(viewer.did);
             }).catch(() => undefined);
+            void plugins?.sync(viewer.did).catch(() => undefined);
             await notifications.recordSignIn(viewer, userAgent);
           }
         } catch {

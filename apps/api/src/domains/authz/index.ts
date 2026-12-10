@@ -1,5 +1,6 @@
 // Who may do what: the port every operation asks before it acts. OpenFGA decides, on the model in packages/authz;
 // src/adapters/openfga/index.ts `PortsAgree` fails the type check when the two sets of types differ.
+import type { Grant } from "@unset-sh/plugin-contract";
 import type { Did } from "../identity/index.ts";
 
 /** Who is asking: a signed-in member by DID, or a caller with no session. */
@@ -21,16 +22,8 @@ export type Resources = {
   readonly installation: { readonly actions: PluginOperation };
 };
 
-/** The Core operations a member can grant a plugin (domains/plugins names their versions). */
-export type PluginOperation =
-  | "profile_read"
-  | "storage_read"
-  | "storage_write"
-  | "settings_read"
-  | "notify"
-  | "run_hourly"
-  | "run_daily"
-  | "on_profile_changed";
+/** The Core operations a member can grant a plugin (packages/plugin-contract generates them from the lexicons). */
+export type PluginOperation = Grant;
 export type ResourceKind = keyof Resources;
 export type Resource<K extends ResourceKind = ResourceKind> = {
   readonly kind: K;
