@@ -101,7 +101,9 @@
   {#if !data.signedIn}
     <p class="text-sm text-muted-foreground">
       unset is where people keep their own page and message each other privately.
-      <a href="{resolve('/login')}?next={encodeURIComponent(page.url.pathname)}">Sign in to follow {data.name}</a>.
+      <a class="underline underline-offset-4" href="{resolve('/login')}?next={encodeURIComponent(page.url.pathname)}"
+        >Sign in to follow {data.name}</a
+      >.
     </p>
   {/if}
   <p role="status" class={["text-sm", failed && "text-destructive"]}>{status}</p>

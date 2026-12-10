@@ -11,6 +11,8 @@ import { config } from "#lib/server/runtime.ts";
 import { publicPageSeo } from "#lib/server/seo.ts";
 import { bookmarkAction, bookmarkOf, cardBookmarksOf } from "#lib/server/bookmarks.ts";
 import { pageSubject } from "#lib/bookmarks/subject.ts";
+import { OUTSIDE_DEFAULT } from "#lib/outside-content/choice.ts";
+import { outsideAction, outsideChoiceOf } from "#lib/server/outside-content.ts";
 import type { Actions, PageServerLoad } from "./$types";
 import { profileName, profilePath } from "#lib/profile/path.ts";
 import { isReportReason } from "#lib/profile/report.ts";
@@ -41,19 +43,15 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals, de
   // The viewer's follow and friendship with this member, for the header's actions; none signed out or on their own.
   const member = locals.member;
   const others = member?.did !== read.profile.did;
-  const [relations, preferences, bookmark, cardBookmarks] = await Promise.all([
+  const [relations, externalContent, bookmark, cardBookmarks] = await Promise.all([
     member === undefined || member.did === read.profile.did
       ? null
       : // No answer leaves the actions out, never the page.
         services()
           .accounts.relationship(member.token, read.profile.did, locals.deadline)
           .catch(() => null),
-    // When another site's player in an embed card loads for this viewer; a visitor, or no answer, clicks first.
-    member === undefined || !read.cards.some((card) => card.kind === "embed")
-      ? null
-      : services()
-          .accounts.preferences(member.token, locals.deadline)
-          .catch(() => null),
+    // When another site's player in an embed card loads for this viewer (Core's outside content gate).
+    read.cards.some((card) => card.kind === "embed") ? outsideChoiceOf(member, locals.deadline) : OUTSIDE_DEFAULT,
     others ? bookmarkOf(member, pageSubject(read.profile.did), locals.deadline) : null,
     others && read.cards.some((card) => card.rkey !== undefined)
       ? cardBookmarksOf(member, read.profile.did, locals.deadline)
@@ -73,7 +71,7 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals, de
     bookmark,
     /** The viewer's bookmarks of this page's public cards, card key to bookmark key; null shows no card buttons. */
     cardBookmarks,
-    externalContent: preferences?.ok === true ? preferences.preferences.externalContent : "click",
+    externalContent,
     relations: relations?.ok
       ? { follow: relations.follow, friend: relations.friend, blocked: relations.blocked, muted: relations.muted }
       : null,
@@ -152,15 +150,6 @@ async function report(event: Parameters<Actions[string]>[0]) {
   return { kind: "report", reported: true };
 }
 
-/** Plays an embed card's player for this viewer: the page it answers with frames the card at this address. A POST, so
- * a link someone else crafts can never load another site's player, and hand it the viewer's address, past the cover. */
-async function play({ request }: Parameters<Actions[string]>[0]) {
-  const uri = (await request.formData()).get("uri");
-  if (typeof uri !== "string" || uri.length > 2048 || !uri.startsWith("https://"))
-    return fail(400, { error: messageOf("http.bad_request"), kind: "play" });
-  return { kind: "play", play: uri };
-}
-
 /** A backend that cannot answer becomes a message on the page, as any refusal does, not an error the form cannot show. */
 async function answering<T>(kind: string, run: () => Promise<T>) {
   try {
@@ -178,5 +167,5 @@ export const actions: Actions = {
   mute: (event) => answering("mute", () => protect(event, "mute")),
   report: (event) => answering("report", () => report(event)),
   bookmark: (event) => answering("bookmark", () => bookmarkAction(event)),
-  play,
+  outside: outsideAction,
 };
