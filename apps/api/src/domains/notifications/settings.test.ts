@@ -59,6 +59,7 @@ function fakeCache() {
     cache: {
       get: async (key: Did) => map.get(key) ?? null,
       put: async (key: Did, v: Cached) => void map.set(key, v),
+      fill: async (key: Did, v: Cached) => void (map.has(key) || map.set(key, v)),
       drop: async (key: Did) => void map.delete(key),
     },
   };
@@ -177,6 +178,7 @@ describe("delivery", () => {
         throw new Error("down");
       },
       put: async () => undefined,
+      fill: async () => undefined,
       drop: async () => undefined,
     };
     const settings = createNotificationSettings({
@@ -197,6 +199,29 @@ describe("delivery", () => {
     const loads = fake.loads;
     expect(await settings.choose(did, { reason: "new_follower" })).toEqual({ show: false, badge: true });
     expect(fake.loads).toBe(loads);
+  });
+
+  test("a delivery read that finishes after a save leaves the saved settings cached", async () => {
+    const fake = fakeStore();
+    const { cache, map } = fakeCache();
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const slow: SettingsStore = {
+      load: async (key) => {
+        const read = await fake.store.load(key);
+        await held;
+        return read;
+      },
+      saveOver: fake.store.saveOver,
+    };
+    const delivering = settingsWith(slow, cache).choose(did, { reason: "new_follower" });
+    expect((await settingsWith(fake.store, cache).edit(did, [{ source: "people", show: false }])).ok).toBe(true);
+    release();
+    await delivering;
+    const copy = map.get(did);
+    expect(copy?.kind === "read" ? copy.settings.get("people") : null).toEqual({ show: false, badge: true });
   });
 
   test("a change made elsewhere reaches delivery once the cached copy is dropped", async () => {

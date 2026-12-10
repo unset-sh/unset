@@ -24,7 +24,12 @@ function app(
   };
   const settings = createNotificationSettings({
     store,
-    cache: { get: async () => null, put: async () => undefined, drop: async () => undefined },
+    cache: {
+      get: async () => null,
+      put: async () => undefined,
+      fill: async () => undefined,
+      drop: async () => undefined,
+    },
     serialize: (_did, work) => work(),
     now: () => "2026-12-10T00:00:00.000Z",
   });

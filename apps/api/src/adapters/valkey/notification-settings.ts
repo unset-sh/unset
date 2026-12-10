@@ -55,6 +55,9 @@ export function createSettingsCache(options: ValkeyOptions): SettingsCache {
     async put(did, value) {
       await client.send("SET", [keyOf(did), encode(value), "PX", String(ttlOf(value))]);
     },
+    async fill(did, value) {
+      await client.send("SET", [keyOf(did), encode(value), "PX", String(ttlOf(value)), "NX"]);
+    },
     async drop(did) {
       await client.del(keyOf(did));
     },
@@ -64,13 +67,17 @@ export function createSettingsCache(options: ValkeyOptions): SettingsCache {
 /** The same copies in this process alone, for a deployment without Valkey. */
 export function createLocalSettingsCache(now: () => number = Date.now): SettingsCache {
   const copies = new Map<Did, { readonly value: Cached; readonly until: number }>();
-  return {
-    async get(did) {
-      const copy = copies.get(did);
-      if (copy === undefined) return null;
-      if (copy.until > now()) return copy.value;
-      copies.delete(did);
-      return null;
+  const live = (did: Did) => {
+    const copy = copies.get(did);
+    if (copy === undefined) return null;
+    if (copy.until > now()) return copy.value;
+    copies.delete(did);
+    return null;
+  };
+  const cache: SettingsCache = {
+    get: async (did) => live(did),
+    async fill(did, value) {
+      if (live(did) === null) await cache.put(did, value);
     },
     async put(did, value) {
       copies.delete(did);
@@ -84,4 +91,5 @@ export function createLocalSettingsCache(now: () => number = Date.now): Settings
       copies.delete(did);
     },
   };
+  return cache;
 }

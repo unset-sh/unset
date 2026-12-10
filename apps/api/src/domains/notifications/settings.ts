@@ -112,7 +112,10 @@ export type Cached = { readonly kind: "read"; readonly settings: Settings } | { 
 
 export type SettingsCache = {
   get(did: Did): Promise<Cached | null>;
+  /** Replaces the copy: a save's, made under the member's lock. */
   put(did: Did, value: Cached): Promise<void>;
+  /** Stores the copy unless one is there, so a read made outside the lock never replaces a save's. */
+  fill(did: Did, value: Cached): Promise<void>;
   drop(did: Did): Promise<void>;
 };
 
@@ -130,6 +133,7 @@ export type SettingsPorts = {
 
 export function createNotificationSettings({ store, cache, serialize, now }: SettingsPorts) {
   const remember = (did: Did, value: Cached) => cache.put(did, value).catch(() => undefined);
+  const fill = (did: Did, value: Cached) => cache.fill(did, value).catch(() => undefined);
   const rewrite = (did: Did, build: (existing: unknown) => Record<string, unknown> | null | "invalid") =>
     serialize(did, async () => {
       const loaded = await store.load(did);
@@ -156,7 +160,7 @@ export function createNotificationSettings({ store, cache, serialize, now }: Set
       const loaded = await store.load(did);
       if (!loaded.ok) return { ok: false as const, reason: failureOf(loaded.failure) };
       const settings = readSettings(loaded.value);
-      await remember(did, { kind: "read", settings });
+      await fill(did, { kind: "read", settings });
       return { ok: true as const, settings };
     },
 
@@ -186,7 +190,7 @@ export function createNotificationSettings({ store, cache, serialize, now }: Set
       if (cached === null) {
         const loaded = await store.load(did).catch(() => null);
         cached = loaded?.ok === true ? { kind: "read", settings: readSettings(loaded.value) } : { kind: "unreadable" };
-        await remember(did, cached);
+        await fill(did, cached);
       }
       return cached.kind === "read" ? choiceFor(cached.settings, source) : DEFAULT_CHOICE;
     },

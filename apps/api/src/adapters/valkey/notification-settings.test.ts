@@ -40,6 +40,17 @@ for (const [name, make] of [
     await cache.drop(alice);
     expect(await cache.get(alice)).toBeNull();
   });
+
+  test(`${name}: a fill never replaces a saved copy`, async () => {
+    const cache = make();
+    const alice = member();
+    await cache.fill(alice, { kind: "unreadable" });
+    expect(await cache.get(alice)).toEqual({ kind: "unreadable" });
+    await cache.put(alice, { kind: "read", settings: new Map([["people", { show: false, badge: true }]]) });
+    await cache.fill(alice, { kind: "read", settings: new Map() });
+    const read = await cache.get(alice);
+    expect(read?.kind === "read" ? [...read.settings] : null).toEqual([["people", { show: false, badge: true }]]);
+  });
 }
 
 test("one process: a copy expires, sooner when the space could not be read", async () => {
