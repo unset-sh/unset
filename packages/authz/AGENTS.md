@@ -19,9 +19,9 @@ Load the matching guidance before the relevant work.
 - `may()` fails closed. Unavailable or indeterminate answers never grant access; callers handle failure without a bypass.
 - OpenFGA SDK types, errors and configuration stay in `src/openfga/`.
 - Edit `model/*.fga` together with their `model/fga.mod` membership and `tests.fga.yaml` cases. Generated model JSON stays uncommitted.
-- Profile visibility (`profile-visibility` facts, `signed_in_viewer`, `public_viewer`) is advisory for now (Alex,
-  2026-11-30). The public profile route does not enforce it, and its tuples are not reconciled with PDS records until
-  AT Protocol private spaces arrive. Keep the machinery; do not rely on it for access, and do not claim enforcement.
+- Profile visibility (`profile-visibility` facts, `signed_in_viewer`, `public_viewer`) mirrors the page record. The
+  API holds a page to the stricter of the record and these tuples (apps/api `modules/profile/visible-cards.ts`), retries
+  a failed write and reconciles the tuples with the record at each sign-in (`domains/profile/operations.ts` `sync`).
 - The application database remains authoritative. Relationship projections need explicit permitted writers, reconciliation and partial-failure handling; cross-system writes are not atomic.
 - Model and tuple writes target an explicitly authorized environment with scoped store/model identifiers. Use disposable data for experiments.
 - Production authorization changes require reviewed rollout, compatibility and recovery. Preserve the model's security boundaries when tests fail.

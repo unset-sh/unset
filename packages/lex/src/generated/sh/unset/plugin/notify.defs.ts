@@ -16,6 +16,13 @@ export type $Params = l.InferOutput<typeof $params>
 
 export const $input = /*#__PURE__*/ l.jsonPayload({
   text: /*#__PURE__*/ l.string({ maxLength: 1400, maxGraphemes: 140 }),
+  topic: /*#__PURE__*/ l.optional(
+    /*#__PURE__*/ l.string({ maxLength: 200, maxGraphemes: 20 }),
+  ),
+  href: /*#__PURE__*/ l.optional(/*#__PURE__*/ l.string({ maxLength: 200 })),
+  dedupeKey: /*#__PURE__*/ l.optional(
+    /*#__PURE__*/ l.string({ maxLength: 64 }),
+  ),
 })
 
 export type $Input<B = l.BinaryData> = l.InferPayload<typeof $input, B>

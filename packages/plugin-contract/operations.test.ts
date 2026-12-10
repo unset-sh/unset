@@ -28,6 +28,10 @@ test("a call's input is checked against its lexicon", () => {
   expect(parseInput("sh.unset.plugin.storage.read", { key: "" })).toBeNull();
   expect(parseInput("sh.unset.plugin.storage.write", { key: "../x", value: {} })).toBeNull();
   expect(parseInput("sh.unset.plugin.notify", { text: "x".repeat(141) })).toBeNull();
+  const notice = { text: "due", topic: "Reminders", href: "due?list=7&tab=a%20b", dedupeKey: "due:7" };
+  expect(parseInput("sh.unset.plugin.notify", notice)).toEqual(notice);
+  for (const bad of [{ href: "javascript:x()" }, { href: "a b" }, { dedupeKey: "" }, { topic: "a\tb" }])
+    expect(parseInput("sh.unset.plugin.notify", { text: "x", ...bad })).toBeNull();
 });
 
 test("an event is granted like an operation, and is no call", () => {

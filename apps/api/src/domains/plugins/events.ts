@@ -1,8 +1,10 @@
-// Events Core runs plugins for, on a shared queue (adapters/valkey/plugin-events.ts) that the plugin worker
-// (server/plugin-worker.ts) reads. Publishing is idempotent by key, so any number of producers may raise the same
-// event; each event is handed to one worker at a time, and one left unfinished is handed out again.
+// Events Core runs plugins for, on a shared queue (adapters/valkey/plugin-events.ts) read by the plugin worker
+// (server/plugin-worker.ts). Publishing is idempotent by key; an event goes to one worker at a time and is redelivered
+// if unfinished.
 import type { EventName } from "@unset-sh/plugin-contract";
+import type { RunOutcome } from "@unset-sh/plugin-sdk";
 import type { Did } from "../identity/index.ts";
+import type { InstallationStore } from "./index.ts";
 
 export type PluginEvent = {
   readonly did: Did;
@@ -11,6 +13,9 @@ export type PluginEvent = {
   /** What the plugin's backend is given: the event's lexicon object. */
   readonly input: unknown;
 };
+
+/** How an event's run ended, without the plugin's answer, which the worker is never given. */
+export type RunEnd = { readonly ok: true } | Extract<RunOutcome, { readonly ok: false }>;
 
 export type Taken = PluginEvent & {
   /** The queue's id for this delivery, to finish it with. */
@@ -23,24 +28,101 @@ export type Taken = PluginEvent & {
 export type EventQueue = {
   /** Adds the event unless one with the same key was added within `dedupeMs`; true when added. */
   publish(event: PluginEvent, key: string, dedupeMs: number): Promise<boolean>;
-  /** Up to `count` events for `consumer`: those left unfinished for `retryMs` first, then new ones, waiting `blockMs`. */
+  /**
+   * Up to `count` events for `consumer`: those left unfinished for `retryMs` first, then new ones, waiting `blockMs`.
+   */
   take(consumer: string, count: number, blockMs: number, retryMs: number): Promise<readonly Taken[]>;
   /** The event is handled, or given up on: it is not handed out again. */
   finish(id: string): Promise<void>;
+  /**
+   * The event a delivery id names, read from the queue itself, while it is handed out and unfinished: `unknown` when no
+   * such event is queued, `not_pending` when it was never handed out or is already finished.
+   */
+  held(id: string): Promise<PluginEvent | "unknown" | "not_pending">;
 };
 
 const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
+
+/** The scheduled events, by how often each comes. */
+export const SCHEDULES = {
+  "sh.unset.plugin.event.hourly": HOUR_MS,
+  "sh.unset.plugin.event.daily": DAY_MS,
+} as const satisfies Partial<Record<EventName, number>>;
+export type ScheduledEvent = keyof typeof SCHEDULES;
 
 /**
- * The hour an installation's hourly event is for at `now`, once its place in the hour has come; null before then.
- * Each installation's place is its own (a hash of who and what), so the hour's runs spread out rather than all start on
- * the hour.
+ * The period (hour or UTC day) an installation's scheduled event is for at `now`, once its place in the period (a hash
+ * of who and what) has come; null before.
  */
-export function hourlyDue(did: Did, plugin: string, now: number): { readonly key: string; readonly at: string } | null {
-  const hour = Math.floor(now / HOUR_MS) * HOUR_MS;
+export function scheduledDue(
+  event: ScheduledEvent,
+  did: Did,
+  plugin: string,
+  now: number,
+): { readonly key: string; readonly at: string } | null {
+  const period = SCHEDULES[event];
+  const start = Math.floor(now / period) * period;
   const digest = new Bun.CryptoHasher("sha256").update(`${did}/${plugin}`).digest();
-  const offset = digest.readUInt32BE(0) % HOUR_MS;
-  if (now - hour < offset) return null;
-  const at = new Date(hour).toISOString();
-  return { key: `sh.unset.plugin.event.hourly:${did}/${plugin}:${at}`, at };
+  const offset = digest.readUInt32BE(0) % period;
+  if (now - start < offset) return null;
+  const at = new Date(start).toISOString();
+  return { key: `${event}:${did}/${plugin}:${at}`, at };
+}
+
+/** An event about one member: Core raised it, and it runs each of their plugins that was granted it. */
+export type MemberEvent = Exclude<EventName, ScheduledEvent>;
+
+/**
+ * Queues `event` for each of the member's enabled installations that holds it; `key` names this occurrence, so raising
+ * it again queues nothing. Answers how many were newly queued; throws when the store or queue cannot answer. Whether
+ * each run may go ahead is decided again when it starts (Plugins.runEvent).
+ */
+export async function raiseFor(
+  ports: { readonly installations: Pick<InstallationStore, "list">; readonly queue: Pick<EventQueue, "publish"> },
+  did: Did,
+  event: MemberEvent,
+  input: object,
+  key: string,
+): Promise<number> {
+  const installed = await ports.installations.list(did);
+  let queued = 0;
+  for (const [plugin, state] of installed) {
+    if (!state.enabled || !state.operations.includes(event)) continue;
+    const published = await ports.queue.publish(
+      { did, plugin, event, input: { $type: event, ...input } },
+      `${event}:${did}/${plugin}:${key}`,
+      DAY_MS,
+    );
+    if (published) queued++;
+  }
+  return queued;
+}
+
+const PAGE = 200;
+
+/** Raises each scheduled event for each installation now due; answers how many were newly queued. */
+export async function schedule(ports: {
+  readonly installations: Pick<InstallationStore, "granting">;
+  readonly queue: Pick<EventQueue, "publish">;
+  readonly now?: () => number;
+}): Promise<number> {
+  const now = (ports.now ?? Date.now)();
+  let queued = 0;
+  for (const event of Object.keys(SCHEDULES) as ScheduledEvent[]) {
+    let after: { readonly did: Did; readonly plugin: string } | undefined;
+    // shortcut: every installation granting it is read each minute; past a few thousand, keep due times in Valkey.
+    for (;;) {
+      const page = await ports.installations.granting(event, after, PAGE);
+      for (const { did, plugin } of page) {
+        const due = scheduledDue(event, did, plugin, now);
+        if (due === null) continue;
+        const input = { $type: event, at: due.at };
+        if (await ports.queue.publish({ did, plugin, event, input }, due.key, 2 * SCHEDULES[event])) queued++;
+      }
+      if (page.length < PAGE) break;
+      after = page.at(-1);
+    }
+  }
+  return queued;
 }

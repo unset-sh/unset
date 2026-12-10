@@ -1,0 +1,6 @@
+{
+  "source": "unset synthetic test list",
+  "urls": ["blocked.unset.test/known-abuse"],
+  "urlSha256": [],
+  "terms": ["unset synthetic abuse term"]
+}

@@ -5,7 +5,11 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import EmbedBody from "./embed-body.svelte";
 
 const state = vi.hoisted(() => ({
-  page: { url: new URL("https://unset.test/@ada.example.com"), data: {} as Record<string, unknown> },
+  page: {
+    url: new URL("https://unset.test/@ada.example.com"),
+    data: {} as Record<string, unknown>,
+    form: null as Record<string, unknown> | null,
+  },
 }));
 vi.mock("$app/state", () => state);
 
@@ -17,6 +21,7 @@ const framed = (body: string) => body.includes("<iframe");
 beforeEach(() => {
   state.page.url = new URL("https://unset.test/@ada.example.com");
   state.page.data = { externalContent: "click" };
+  state.page.form = null;
 });
 
 describe("embed card", () => {
@@ -25,26 +30,43 @@ describe("embed card", () => {
     expect(framed(body)).toBe(false);
     expect(body).not.toContain("youtube-nocookie");
     expect(body).toContain("YouTube");
-    expect(body).toContain(`href="?play=${encodeURIComponent(URI)}"`);
   });
 
-  test("Play without JavaScript reloads the page with the card's address, which frames it", () => {
+  test("Play is a form that posts the card's address to the page's play action", () => {
+    const body = drawn();
+    expect(body).toMatch(/<form[^>]*method="POST"[^>]*action="\?\/play"/);
+    expect(body).toContain(`name="uri" value="${URI}"`);
+    expect(body).not.toContain("?play=");
+  });
+
+  test("a crafted link with the card's address frames nothing", () => {
     state.page.url = new URL(`https://unset.test/@ada.example.com?play=${encodeURIComponent(URI)}`);
+    expect(framed(drawn())).toBe(false);
+  });
+
+  test("Play without JavaScript posts, and the page it answers with frames that card alone", () => {
+    state.page.form = { kind: "play", play: URI };
     const body = drawn();
     expect(body).toContain('src="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"');
     expect(body).toContain('title="A song"');
     expect(body).toContain('referrerpolicy="strict-origin"');
     expect(body).toContain("sandbox=");
+    expect(framed(drawn("https://youtu.be/aaaaaaaaaaa"))).toBe(false);
+  });
+
+  test("never frames nothing even after a posted Play", () => {
+    state.page.data = { externalContent: "never" };
+    state.page.form = { kind: "play", play: URI };
+    expect(framed(drawn())).toBe(false);
   });
 
   test("always frames at once, and never only links", () => {
     state.page.data = { externalContent: "always" };
     expect(framed(drawn())).toBe(true);
     state.page.data = { externalContent: "never" };
-    state.page.url = new URL(`https://unset.test/@ada.example.com?play=${encodeURIComponent(URI)}`);
     const body = drawn();
     expect(framed(body)).toBe(false);
-    expect(body).not.toContain("?play=");
+    expect(body).not.toContain("?/play");
     expect(body).toContain(`href="${URI}"`);
   });
 
@@ -52,7 +74,7 @@ describe("embed card", () => {
     state.page.data = {};
     const body = drawn();
     expect(framed(body)).toBe(false);
-    expect(body).not.toContain("?play=");
+    expect(body).not.toContain("?/play");
   });
 
   test("an address no known site plays is a link, even for always", () => {

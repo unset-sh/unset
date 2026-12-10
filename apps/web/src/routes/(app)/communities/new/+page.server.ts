@@ -5,6 +5,7 @@ import { resolve } from "$app/paths";
 import { ERROR_CODES, messageOf } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
 import { refusalCode } from "#lib/server/route.ts";
+import { joinPolicyOf } from "../join-policy.ts";
 import type { Actions, PageServerLoad } from "./$types";
 
 const graphemes = (text: string): number => [...new Intl.Segmenter().segment(text)].length;
@@ -26,15 +27,17 @@ export const actions: Actions = {
       .toLowerCase();
     const displayName = String(form.get("displayName") ?? "").trim();
     const description = String(form.get("description") ?? "").trim();
-    const values = { name, displayName, description };
+    const joinPolicy = joinPolicyOf(form.get("joinPolicy") ?? "open");
+    const values = { name, displayName, description, joinPolicy: joinPolicy ?? "open" };
     if (!NAME.test(name))
       return fail(400, { values, error: "Use letters, numbers and hyphens for the address, up to 63." });
     if (displayName === "" || graphemes(displayName) > 64)
       return fail(400, { values, error: "Give it a name of up to 64 characters." });
     if (graphemes(description) > 300) return fail(400, { values, error: "Keep the description under 300 characters." });
+    if (joinPolicy === null) return fail(400, { values, error: "Choose how people join." });
     const made = await services().accounts.foundCommunity(
       member.token,
-      { name, displayName, ...(description === "" ? {} : { description }) },
+      { name, displayName, ...(description === "" ? {} : { description }), joinPolicy },
       locals.deadline,
     );
     if (!made.ok) {

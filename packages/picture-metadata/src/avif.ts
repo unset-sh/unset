@@ -1,20 +1,5 @@
-// AVIF: an ISO base media file. Its Exif and XMP are items of their own, found through the `meta` box, and other boxes
-// can carry text (`uuid` XMP, `xml `, `free`). Removing anything would mean rewriting the item tables and every offset
-// after it, so bytes are overwritten in place instead, and every offset stays valid:
-// - an Exif item becomes an empty Exif block (no tags) padded with zeros; every other `mime` item (XMP among them),
-//   every `uri ` item and every thumbnail (an `iref` `thmb` from it) becomes zeros;
-// - a box outside the allow-lists below, at the top level, in `meta` or among the item properties in `ipco`, becomes
-//   a `free` box of zeros.
-// No coded image data is touched (so AV1 metadata OBUs inside it stay: the image worker re-encodes without them).
-// Orientation is not Exif's in AVIF: the `irot` and `imir` properties carry it, and they are kept. A sequence (`moov`)
-// is refused as a moving picture.
-//
-// Box layout from ISO/IEC 14496-12 as libheif 1.x reads it (github.com/strukturag/libheif, libheif/box.cc,
-// Box_iloc::parse, Box_infe::parse, Box_iinf::parse and Box_iref::parse, read 2026-12-01): a box is a 32-bit size
-// (1: a 64-bit size follows the type; 0: to the end of the file) and a type. `iinf` lists items (`infe`, version 2 or
-// 3: id, protection, type, name, and for `mime` a content type). `iloc` places each item's extents. `iref` holds one
-// box per reference type: from an item to items. The AVIF brands and the Exif item come from AV1 Image File Format
-// v1.2.0 (github.com/AOMediaCodec/av1-avif index.bs).
+// AVIF: Exif, XMP and thumbnails are items found through `meta`, so they are overwritten in place (zeros, or an empty
+// Exif block) and every offset stays valid. Coded image data is untouched. See docs/formats.md.
 import { Animated, ascii, fourcc, Malformed, u16, u32, u64 } from "./bytes.ts";
 
 type Box = { readonly type: string; readonly start: number; readonly body: number; readonly end: number };
@@ -72,7 +57,7 @@ function metadataItems(bytes: Uint8Array, iinf: Box): Map<number, Blanked> {
   const items = new Map<number, Blanked>();
   for (const infe of entries) {
     const infeVersion = bytes[infe.body];
-    // Versions 0 and 1 carry no item type; HEIF requires 2 or 3 (libheif Box_infe::parse), so refuse the others.
+    // Versions 0 and 1 carry no item type; HEIF requires 2 or 3 so refuse the others.
     if (infeVersion !== 2 && infeVersion !== 3) throw new Malformed();
     let at = infe.body + 4;
     const id = infeVersion === 2 ? u16(bytes, at) : u32(bytes, at);

@@ -1,4 +1,4 @@
-// The page's half of the sign-in hop (old ADRs 0099 and 0115). unset.sh sends the tab to `/#ticket=…`, and the box to
+// The page's half of the sign-in hop. unset.sh sends the tab to `/#ticket=…`, and the box to
 // `/?dock#ticket=…`; the page takes the ticket and removes it from the address bar and history before anything else
 // runs (History API replaceState). A Message link is `/dm/<did>` or `/?with=<did>`: the door keeps that path through
 // the hop and hands it back at redeem as `returnTo`.

@@ -82,10 +82,7 @@ export function parseKeyring(raw: string): Keyring | undefined {
   return parsed.has(active) ? new Keyring(active, parsed) : undefined;
 }
 
-/**
- * A keyring as a config field: read from the file named by `<KEY>_FILE`, like any `secretFile`. The seal keyring is
- * one; the draft link keys are another, in the same format and with keys of their own.
- */
+/** A keyring as a config field: read from the file named by `<KEY>_FILE`, like any `secretFile`. */
 export const keyringFile = (): Field<Keyring> => ({ kind: "secretFile", parse: parseKeyring });
 
 /** What a process that seals merges into its config schema. */

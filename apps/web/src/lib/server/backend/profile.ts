@@ -11,6 +11,8 @@ type ProfileMethods =
   | "setVisibility"
   | "preferences"
   | "setPreferences"
+  | "style"
+  | "setStyle"
   | "searchChoices"
   | "setSearchChoices"
   | "listedMembers";
@@ -21,6 +23,7 @@ type SearchChoiceCodes = CodesOf<Api["me"]["discoverability"]["get"]> | CodesOf<
 type ListingCodes = CodesOf<Api["discoverable-profiles"]["get"]>;
 type PageCodes = CodesOf<Api["me"]["page"]["get"]> | CodesOf<Api["me"]["page"]["patch"]>;
 type PreferencesCodes = CodesOf<Api["me"]["preferences"]["get"]> | CodesOf<Api["me"]["preferences"]["patch"]>;
+type StyleCodes = CodesOf<Api["me"]["style"]["get"]> | CodesOf<Api["me"]["style"]["patch"]>;
 
 const PROFILE = {
   session_ended: "login.session_ended",
@@ -69,6 +72,17 @@ const PREFERENCES = {
   failed: "privacy.unavailable",
   authorization_unavailable: "privacy.unavailable",
 } as const satisfies Record<PreferencesCodes, ErrorCode>;
+const STYLE = {
+  session_ended: "login.session_ended",
+  no_session: "login.session_ended",
+  scope_missing: "style.sign_in_again",
+  forbidden: "profile.forbidden",
+  invalid_request: "prefs.invalid",
+  conflict: "style.conflict",
+  pds_unreachable: "style.unavailable",
+  failed: "style.unavailable",
+  authorization_unavailable: "service.unavailable",
+} as const satisfies Record<StyleCodes, ErrorCode>;
 const SEARCH_CHOICES = {
   no_session: "login.session_ended",
   forbidden: "profile.forbidden",
@@ -100,7 +114,7 @@ export function createProfile(client: BackendClient): Pick<Accounts, ProfileMeth
             token === undefined ? { query, fetch: { signal: deadline } } : { query, ...as(token, deadline) },
           );
         if (result.error) return mapped(result.error, PUBLIC_PROFILE);
-        const { cards, restricted, unpublished, search, ...profile } = result.data;
+        const { cards, restricted, unpublished, search, style, ...profile } = result.data;
         if (!cards.every((card) => card.kind !== "text" || card.text.trim() !== "")) {
           throw new AppError("service.unavailable");
         }
@@ -109,6 +123,7 @@ export function createProfile(client: BackendClient): Pick<Accounts, ProfileMeth
           profile,
           cards,
           search,
+          style,
           ...(restricted === true ? { restricted } : {}),
           ...(unpublished === true ? { unpublished } : {}),
         };
@@ -163,6 +178,20 @@ export function createProfile(client: BackendClient): Pick<Accounts, ProfileMeth
         const result = await api.me.preferences.patch(edit, as(token, deadline));
         if (result.error) return mapped(result.error, PREFERENCES);
         return { ok: true, preferences: result.data };
+      }),
+
+    style: (token, deadline) =>
+      call(async () => {
+        const result = await api.me.style.get(as(token, deadline));
+        if (result.error) return mapped(result.error, STYLE);
+        return { ok: true, style: result.data };
+      }),
+
+    setStyle: (token, edit, deadline) =>
+      call(async () => {
+        const result = await api.me.style.patch(edit, as(token, deadline));
+        if (result.error) return mapped(result.error, STYLE);
+        return { ok: true, style: result.data };
       }),
 
     searchChoices: (token, deadline) =>

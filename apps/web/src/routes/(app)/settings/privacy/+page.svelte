@@ -275,7 +275,7 @@
       <Card.Title><h2 id="search-title">Discovery through search and AI</h2></Card.Title>
       <Card.Description>
         Whether search engines and AI search may show your page. Both are off until you turn them on. AI training is
-        refused on all of unset.sh, for everyone.
+        refused on all of Unset, for everyone.
       </Card.Description>
     </Card.Header>
     <Card.Content>
@@ -287,7 +287,7 @@
           </p>
         {:else if !data.siteListed}
           <p id="search-closed" class="mb-4">
-            unset.sh is not listed in search yet, so these do nothing for now. Your choices are kept for when it is.
+            Unset is not listed in search yet, so these do nothing for now. Your choices are kept for when it is.
           </p>
         {/if}
         <form {@attach pending} method="POST" action="?/search#result" id="search-form">
@@ -326,7 +326,7 @@
               <details class="rounded-md border p-4" open={titleError !== null || descriptionError !== null}>
                 <summary class="cursor-pointer text-sm font-medium">Custom search title and description</summary>
                 <p class="mt-2 text-sm text-muted-foreground">
-                  Optional. Leave these empty to use your profile name and description.
+                  Optional. Leave these empty to use your page name and description.
                 </p>
                 <Field.Group class="mt-4">
                   <Field.Field data-invalid={titleError !== null ? true : undefined}>

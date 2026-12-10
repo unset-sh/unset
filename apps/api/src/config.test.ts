@@ -93,14 +93,26 @@ describe("OAuth deployment settings", () => {
   });
 });
 
+describe("PLC directory URL", () => {
+  test("https_or_exactly_the_in_stack_plc_directory", () => {
+    const parse = backendConfig.fields.PLC_URL.parse;
+    expect(parse("https://plc.directory/")).toBe("https://plc.directory/");
+    expect(parse("http://plc:2582")).toBe("http://plc:2582/");
+    for (const raw of ["http://plc:2583", "http://evil:2582", "http://plc.directory", "http://plc:2582/x"]) {
+      expect(parse(raw), raw).toBeUndefined();
+    }
+  });
+});
+
 describe("internal hosts", () => {
-  test("only_dev_and_test_may_name_private_hosts", () => {
+  test("outside_dev_and_test_only_our_own_pds_may_be_private", () => {
     const holds = backendConfig.rules.find((entry) => entry.key === "INTERNAL_HOSTS")?.holds;
     if (holds === undefined) throw new Error("INTERNAL_HOSTS has no rule");
-    const hosts = ["pds.local.unset.sh"];
-    expect(holds({ UNSET_ENV: "dev", INTERNAL_HOSTS: hosts } as never)).toBe(true);
-    expect(holds({ UNSET_ENV: "test", INTERNAL_HOSTS: hosts } as never)).toBe(true);
-    expect(holds({ UNSET_ENV: "prod", INTERNAL_HOSTS: hosts } as never)).toBe(false);
+    const stack = ["pds.local.unset.sh", "plc.local.unset.sh"];
+    expect(holds({ UNSET_ENV: "dev", INTERNAL_HOSTS: stack } as never)).toBe(true);
+    expect(holds({ UNSET_ENV: "test", INTERNAL_HOSTS: stack } as never)).toBe(true);
+    expect(holds({ UNSET_ENV: "prod", INTERNAL_HOSTS: stack } as never)).toBe(false);
+    expect(holds({ UNSET_ENV: "prod", INTERNAL_HOSTS: ["staging.unset.ac"] } as never)).toBe(true);
     expect(holds({ UNSET_ENV: "prod", INTERNAL_HOSTS: [] } as never)).toBe(true);
     const parse = backendConfig.fields.INTERNAL_HOSTS.parse;
     expect(parse("pds.local.unset.sh,plc.local.unset.sh")).toEqual(["pds.local.unset.sh", "plc.local.unset.sh"]);
@@ -156,13 +168,59 @@ describe("the queue Valkey", () => {
     expect(holds({ VALKEY_QUEUE_URL: "redis://valkey-queue:6379" })).toBe(false);
     expect(holds({ VALKEY_URL: "rediss://valkey:6379", VALKEY_QUEUE_URL: "redis://valkey-queue:6379" })).toBe(false);
   });
+
+  test("takes its ACL user apart from a URL that carries no credentials", () => {
+    expect(backendConfig.fields.VALKEY_QUEUE_URL.parse("redis://valkey-queue:6379")).toBe("redis://valkey-queue:6379");
+    expect(backendConfig.fields.VALKEY_QUEUE_URL.parse("redis://api@valkey-queue:6379")).toBeUndefined();
+    expect(backendConfig.fields.VALKEY_QUEUE_USER.parse("api")).toBe("api");
+    expect(backendConfig.fields.VALKEY_QUEUE_USER.default).toBe("default");
+    expect(pluginWorkerConfig.fields.VALKEY_USER.parse("plugin-worker")).toBe("plugin-worker");
+    expect(pluginWorkerConfig.fields.VALKEY_USER.parse("a b")).toBeUndefined();
+  });
+
+  test("has its own password outside dev and test, and none without a queue", () => {
+    const passwordHolds = (config: Record<string, unknown>) =>
+      backendConfig.rules
+        .filter((rule) => rule.key === "VALKEY_QUEUE_PASSWORD")
+        .every((rule) => rule.holds(config as never));
+    const queue = { UNSET_ENV: "prod", VALKEY_QUEUE_URL: "redis://api@valkey-queue:6379" };
+    expect(passwordHolds(queue)).toBe(false);
+    expect(passwordHolds({ ...queue, VALKEY_QUEUE_PASSWORD: "x".repeat(32) })).toBe(true);
+    expect(passwordHolds({ ...queue, UNSET_ENV: "test" })).toBe(true);
+    expect(passwordHolds({ UNSET_ENV: "prod", VALKEY_QUEUE_PASSWORD: "x".repeat(32) })).toBe(false);
+  });
+});
+
+describe("Better Auth's secret", () => {
+  const holds = (config: Record<string, unknown>) =>
+    backendConfig.rules.every(
+      (rule) => !["BETTER_AUTH_SECRET", "BETTER_AUTH_SECRETS"].includes(rule.key) || rule.holds(config as never),
+    );
+
+  test("is the single secret, the versioned list, or both, never neither", () => {
+    expect(holds({ BETTER_AUTH_SECRET: "single" })).toBe(true);
+    expect(holds({ BETTER_AUTH_SECRETS: "versioned" })).toBe(true);
+    expect(holds({ BETTER_AUTH_SECRET: "single", BETTER_AUTH_SECRETS: "versioned" })).toBe(true);
+    expect(holds({})).toBe(false);
+  });
 });
 
 describe("the plugin worker", () => {
-  test("reads none of the API's session, seal, OAuth, chat, mail, picture or plugin-data secrets", () => {
+  test("holds no secret it shares with the API: no database role, OpenFGA, package store or API key", () => {
     const keys = Object.keys(pluginWorkerConfig.fields);
     for (const key of [
+      "PG_PASSWORD",
+      "PG_USER",
       "PG_AUTH_PASSWORD",
+      "PG_POOL_MAX",
+      "OPENFGA_URL",
+      "OPENFGA_KEY",
+      "PLUGIN_RUNNER_URL",
+      "PLUGIN_STORE_URL",
+      "PLUGIN_STORE_ACCESS_KEY",
+      "PLUGIN_STORE_SECRET_KEY",
+      "PLUGIN_PACKAGES",
+      "INTERNAL_HOSTS",
       "BETTER_AUTH_SECRET",
       "SEAL_KEYRING",
       "ATPROTO_OAUTH_KEYSET",
@@ -176,6 +234,43 @@ describe("the plugin worker", () => {
       "INTERNAL_TLS_KEY",
     ])
       expect(keys).not.toContain(key);
-    expect(keys).toContain("PLUGIN_STORE_SECRET_KEY");
+    expect(keys).toContain("PLUGIN_WORKER_SIGNING_KEY");
+    expect(keys).toContain("API_INTERNAL_URL");
+  });
+
+  test("its TLS to the API is all three files over https, or none only in dev and test", () => {
+    const refusedTls = (config: Record<string, unknown>) =>
+      pluginWorkerConfig.rules
+        .filter((rule) => ["API_TLS_CERT", "API_TLS_KEY", "API_CA", "API_INTERNAL_URL"].includes(rule.key))
+        .filter((rule) => !rule.holds(config as never))
+        .map((rule) => rule.key);
+    const files = { API_TLS_CERT: {}, API_TLS_KEY: {}, API_CA: {} };
+    expect(refusedTls({ UNSET_ENV: "prod", API_INTERNAL_URL: "https://api:8080", ...files })).toEqual([]);
+    expect(refusedTls({ UNSET_ENV: "prod", API_INTERNAL_URL: "http://api:8080", ...files })).toHaveLength(4);
+    expect(refusedTls({ UNSET_ENV: "prod", API_INTERNAL_URL: "https://api:8080" })).toHaveLength(4);
+    expect(refusedTls({ UNSET_ENV: "dev", API_INTERNAL_URL: "http://api:8080" })).toEqual([]);
+  });
+});
+
+describe("text classifier", () => {
+  const refusedKeys = (config: Record<string, unknown>) =>
+    backendConfig.rules
+      .filter((rule) => rule.key.startsWith("TEXT_CLASSIFIER_"))
+      .filter((rule) => !rule.holds(config as never))
+      .map((rule) => rule.key);
+
+  test("its address and the labels that flag come together, or neither", () => {
+    expect(refusedKeys({ TEXT_CLASSIFIER_LABELS: [] })).toEqual([]);
+    expect(refusedKeys({ TEXT_CLASSIFIER_URL: "http://text-classifier/", TEXT_CLASSIFIER_LABELS: ["toxic"] })).toEqual(
+      [],
+    );
+    expect(refusedKeys({ TEXT_CLASSIFIER_URL: "http://text-classifier/", TEXT_CLASSIFIER_LABELS: [] })).toEqual([
+      "TEXT_CLASSIFIER_URL",
+      "TEXT_CLASSIFIER_LABELS",
+    ]);
+    expect(refusedKeys({ TEXT_CLASSIFIER_LABELS: ["toxic"] })).toEqual([
+      "TEXT_CLASSIFIER_URL",
+      "TEXT_CLASSIFIER_LABELS",
+    ]);
   });
 });

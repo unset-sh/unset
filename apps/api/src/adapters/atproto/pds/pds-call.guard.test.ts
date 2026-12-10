@@ -19,7 +19,7 @@ export function buildsPdsClient(source: string): boolean {
 function files(dir: string): string[] {
   const found: string[] = [];
   for (const name of readdirSync(dir)) {
-    if (SKIP.has(name) || name.endsWith(".test.ts")) continue;
+    if (SKIP.has(name) || name.endsWith(".test.ts") || name.endsWith(".check.ts")) continue;
     const path = join(dir, name);
     const stat = statSync(path);
     if (stat.isDirectory()) found.push(...files(path));

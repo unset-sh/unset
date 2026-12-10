@@ -55,7 +55,7 @@ describe("signInLock", () => {
   });
 
   test("the_old_set_is_replaced_without_a_gap", async () => {
-    // @atproto/oauth-client 0.9.8 callback: revoke (getSession under requestLock, delStored) then setStored.
+    // The library's callback: revoke (getSession under requestLock, delStored) then setStored.
     const { log, rows, tokenSets, requestLock, during } = world();
     const seen: (string | undefined)[] = [];
     await during(async () => {
@@ -127,7 +127,7 @@ describe("signInLock", () => {
   });
 
   test("a_sign_out_revokes_under_its_own_lock", async () => {
-    // OAuthClient.revoke reads under requestLock and deletes in a finally (dist/oauth-client.js:248-268).
+    // OAuthClient.revoke reads under requestLock and deletes in a finally.
     const { log, rows, tokenSets, requestLock, exclusive } = world();
     await exclusive(DID, async () => {
       await requestLock(NAME, () => tokenSets.get(DID));

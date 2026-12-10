@@ -1,9 +1,6 @@
-// A picture's bytes without what it says about the person who took it: the camera's GPS position, the date, the
-// device, the software, authors and comments, thumbnails and maker notes. Lossless: the image data is copied byte for
-// byte, so stripping changes no pixel. Kept: what is needed to draw it right, the colour profile and the orientation.
-// Pure TypeScript over a Uint8Array, with no DOM, so the web app and a phone app strip the same way before a picture
-// leaves the device. The image worker (apps/image-worker) still re-encodes every upload without metadata, so a client
-// that skips this step leaks nothing further than the upload itself.
+// Strips a picture's metadata (GPS position, date, device, authors, thumbnails) losslessly, keeping the colour profile
+// and orientation. Pure TypeScript over a Uint8Array, so web and phone clients strip the same way before upload.
+// The image worker still re-encodes every upload without metadata. Format notes are in docs/formats.md.
 import { isAvif, stripAvif } from "./avif.ts";
 import { Animated, Malformed } from "./bytes.ts";
 import { isJpeg, stripJpeg } from "./jpeg.ts";

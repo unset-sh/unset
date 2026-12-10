@@ -1,18 +1,7 @@
-// Founding a community on the group host (bluesky-social/group-host 0.13.0, lexicons/org/atgrp/internal). The host
-// starts groups only for its founders (INVITE_REQUIRED), and takes unset's word for one: an admission unset signs
-// with its #atproto key (FOUNDER_ISSUERS). So for the signed-in member, unset
-//   1. asks their PDS for service auth to the host, for redeemAdmission and for provisionGroup,
-//   2. redeems its admission for them (org.atgrp.internal.redeemAdmission; a founder already is answered the same),
-//   3. calls org.atgrp.internal.provisionGroup, open to anyone who asks to join (the host's default is approval, and
-//      unset has no screen yet for admitting people), as an OAuth client: the member's service auth names the founder, and
-//      the body carries unset's client assertion with a DPoP proof, as at the host's token endpoint. The answer holds a
-//      token response for the new group, kept as the member's grant on it,
-//   4. ends the founder status the admission gave (org.atgrp.internal.removeFounder, by unset's own service auth, which
-//      the host takes from its operators, HOST_ADMINS), whatever step 3 did, so a member founds only through unset and
-//      its checks, never by calling createGroup on the host directly (Alex, 2026-12-08). Their groups stay.
-// The DPoP proof and client assertion come from @atproto/oauth-client 0.9.8's own OAuthServerAgent (dpopFetch,
-// clientCredentialsFactory), extended only to post to the XRPC route and answer its nonce challenge, and its token set is
-// checked as exchangeCode checks one (verifyIssuer: the group's DID must name this host as its authorization server).
+// Founding a community on the group host: unset redeems an admission for the signed-in member, provisions the group as
+// an OAuth client, and ends the founder status the admission gave (docs/adapters.md, "Founding a community"). The DPoP
+// proof and client assertion come from the library's own OAuthServerAgent, extended only to post to the XRPC route and
+// answer its nonce challenge.
 import {
   atprotoOAuthTokenResponseSchema,
   type OAuthClient,
@@ -39,9 +28,9 @@ const ADMISSION_TTL_S = 600;
 const CALL_TIMEOUT_MS = 10_000;
 
 /**
- * The agent's dpopFetch is built for an authorization server (dist/oauth-server-agent.js `isAuthServer: true`), so it
- * retries only a 400 naming use_dpop_nonce. provisionGroup is an XRPC route and challenges as a resource server does,
- * a 401 with `WWW-Authenticate: DPoP error="use_dpop_nonce"`; the nonce is cached by then, so one fresh request answers it.
+ * The agent's dpopFetch is built for an authorization server, so it retries only a 400 naming use_dpop_nonce.
+ * provisionGroup is an XRPC route and challenges as a resource server does, a 401 with `WWW-Authenticate: DPoP
+ * error="use_dpop_nonce"`; the nonce is cached by then, so one fresh request answers it.
  */
 export async function retryingNonce(send: () => Promise<Response>): Promise<Response> {
   const response = await send();
@@ -215,7 +204,7 @@ export function createGroupFounding(options: GroupFoundingOptions) {
         displayName: community.displayName,
         ...(community.description === undefined ? {} : { description: community.description }),
         scope: options.scope,
-        joinPolicy: "open",
+        joinPolicy: community.joinPolicy,
       });
     } catch (error) {
       log.warn("community.found_failed", { phase: "provision", kind: error instanceof Error ? error.name : "unknown" });

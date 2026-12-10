@@ -33,6 +33,8 @@ export type LogFields<Code extends string = string> = Partial<{
   version: number;
   /** A Postgres SQLSTATE such as `42P01`: five characters, no message text. */
   sqlstate: string;
+  /** Named step durations in whole milliseconds, such as `session=12,bell=30`: fixed step names, no request data. */
+  steps: string;
 }>;
 
 export type HttpMethod = "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS";
@@ -54,16 +56,17 @@ const ALLOWED: ReadonlySet<string> = new Set([
   "attempt",
   "version",
   "sqlstate",
+  "steps",
 ]);
 /** Fixed labels for requests without a registered route; none contains request data. */
 const SYNTHETIC_ROUTES: ReadonlySet<string> = new Set(["/unlisted", "/unmatched", "/unrouted"]);
 const ROUTE_TEMPLATE = /^\/[A-Za-z0-9_\-/:@.*]*$/;
-/** A route segment a template may hold: a parameter, a wildcard or a word literal (which may name a .json or .txt file,
- * such as `/oauth/jwks.json`). A handle, id or token is none. */
+/** A route segment a template may hold: a parameter, a wildcard or a word literal (such as `jwks.json`). A handle, id or token is none. */
 const ROUTE_SEGMENT =
   /^(?:@?:[A-Za-z][A-Za-z0-9_]*|\*|[a-z]{1,32}(?:[-_][a-z]{1,32}){0,3}(?:\.(?:json|txt))?|\.well-known|)$/;
 /** A SQLSTATE is five digits or uppercase letters (postgresql.org/docs/18/errcodes-appendix.html). */
 const SQLSTATE = /^[0-9A-Z]{5}$/;
+const STEPS = /^[a-z][a-z-]{0,47}=\d{1,6}(?:,[a-z][a-z-]{0,47}=\d{1,6}){0,31}$/;
 const MAX_FRAMES = 10;
 /**
  * Fields that hold one fixed word. Callers type them as literal unions where they
@@ -100,6 +103,7 @@ function cleanString(key: string, value: string, routeIds: ReadonlySet<string> |
   }
   if (key === "reqId") return isRequestId(value) ? value : "[reqId]";
   if (key === "sqlstate") return SQLSTATE.test(value) ? value : "[sqlstate]";
+  if (key === "steps") return STEPS.test(value) ? value : "[steps]";
   const word = WORD_FIELDS[key];
   if (word !== undefined) return word.test(value) ? value : `[${key}]`;
   return scrub(value);
@@ -120,8 +124,7 @@ export type LoggerOptions = {
   service: string;
   commit: string;
   env: "dev" | "test" | "prod";
-  /** IDs from build-time route definitions, never request paths. When supplied, only these and fixed fallback IDs pass.
-   * The native server fills its set from the build manifest before listening; the logger reads the set on each call. */
+  /** IDs from build-time route definitions, never request paths. When supplied, only these and fixed fallback IDs pass. */
   routeIds?: ReadonlySet<string>;
   /** Where each line goes; one call per line. Defaults to stdout. */
   write?: (line: string) => void;

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { ignoredFields, type Manifest, parseManifest } from "./index.ts";
+import { type Manifest, parseManifest } from "./index.ts";
 
 const valid: Manifest = {
   $type: "sh.unset.plugin.manifest",
@@ -12,6 +12,7 @@ const valid: Manifest = {
   operations: ["sh.unset.plugin.profile.read"],
   backend: "backend.js",
   ui: "ui.html",
+  settings: [],
 };
 
 test("a manifest names an exact version, its author, the Core it runs on, known operations and its files", () => {
@@ -53,9 +54,34 @@ test("a refusal says what the field must be", () => {
   expect((untitled as { why: string }).why).not.toBe("");
 });
 
-test("fields Core does not read are ignored, and named for the developer", () => {
-  const typo = { ...valid, operation: ["sh.unset.plugin.notify"], icon: "icon.svg" };
-  expect(parseManifest(typo)).toEqual(valid);
-  expect(ignoredFields(typo)).toEqual(["operation", "icon"]);
-  expect(ignoredFields(valid)).toEqual([]);
+test("a field Core does not read is refused by name", () => {
+  expect(parseManifest({ ...valid, operation: ["sh.unset.plugin.notify"] })).toEqual({
+    refused: "operation",
+    why: 'Core 2.3.0 reads no manifest field "operation".',
+  });
+});
+
+test("settings are toggles, text and choices with unique keys, and the manifest may leave them out", () => {
+  const { settings: _, ...none } = valid;
+  expect(parseManifest(none)).toEqual(valid);
+  const settings = [
+    { key: "digest", label: "Daily digest", kind: "toggle" },
+    { key: "greeting", label: "Greeting", description: "Shown first.", kind: "text", maxLength: 40 },
+    { key: "tone", label: "Tone", kind: "choice", choices: ["Warm", "Plain"] },
+    { key: "motto", label: "Motto", kind: "text" },
+  ];
+  expect(parseManifest({ ...valid, settings })).toEqual({
+    ...valid,
+    settings: [...settings.slice(0, 3), { key: "motto", label: "Motto", kind: "text", maxLength: 200 }],
+  } as Manifest);
+  for (const bad of [
+    [settings[0], settings[0]],
+    [{ key: "Digest", label: "x", kind: "toggle" }],
+    [{ key: "a", label: "x", kind: "slider" }],
+    [{ key: "a", label: "x", kind: "choice", choices: ["one"] }],
+    [{ key: "a", label: "x", kind: "choice", choices: ["one", "one"] }],
+    [{ key: "a", label: "x", kind: "toggle", choices: ["a", "b"] }],
+    [{ key: "a", label: "two\nlines", kind: "toggle" }],
+  ])
+    expect(JSON.stringify(parseManifest({ ...valid, settings: bad }))).toMatch(/"refused":"settings\[/);
 });

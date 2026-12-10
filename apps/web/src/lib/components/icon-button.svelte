@@ -1,9 +1,7 @@
 <!--
-  A button that shows only an icon (Alex, 2026-12-02: an icon wherever one can stand for the words). Its name is the
-  icon's visually hidden label, and a tooltip shows the same words on hover and focus, as shadcn-svelte composes it:
-  Tooltip.Trigger hands its props to the Button (https://shadcn-svelte.com/docs/components/tooltip). Each button
-  brings its own Tooltip.Provider, as shadcn/ui's Tooltip does, so it works in a dialog, a portal or a test alone.
-  Every other Button prop passes through. Chat sets no inline style, so it uses Icon's label alone, not this.
+  A button that shows only an icon. Its name is the icon's visually hidden label, and a tooltip shows the same words on
+  hover and focus. Each button brings its own Tooltip.Provider, so it works in a dialog, a portal or alone. Other Button
+  props pass through.
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";

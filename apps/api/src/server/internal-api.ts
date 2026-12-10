@@ -1,9 +1,5 @@
-// The internal API: the operations only web's server calls, over the private network.
-// Each feature's routes and schemas live in src/modules/<feature>/ (Elysia's feature layout,
-// https://elysiajs.com/essential/best-practice.html); this file adds what every route shares, the problem documents
-// and the origin gate, and mounts them. Its route schemas are the contract; serve.ts adds the official OpenAPI
-// documentation routes. A public API, when there is one, is a separate group with its own contract, never
-// added here.
+// The internal API: the operations only web's server calls, over the private network. Each feature's routes and
+// schemas live in src/modules/<feature>/; this file adds the problem documents and the origin gate, and mounts them.
 import { Elysia, ElysiaStatus, NotFound, ParseError, ValidationError } from "elysia";
 import type { Authorizer } from "../domains/authz/index.ts";
 import { type AccountDeps, accountRoutes } from "../modules/account/index.ts";
@@ -19,6 +15,7 @@ import { type NotificationDeps, notificationRoutes } from "../modules/notificati
 import { type PageDeps, pageRoutes } from "../modules/page/index.ts";
 import { type PasskeyDeps, passkeyRoutes } from "../modules/passkey/index.ts";
 import { type PluginDeps, pluginRoutes } from "../modules/plugins/index.ts";
+import { type PluginWorkerDeps, pluginWorkerRoutes } from "../modules/plugin-worker/index.ts";
 import { type PreferencesDeps, preferencesRoutes } from "../modules/preferences/index.ts";
 import { type ProfileDeps, profileRoutes } from "../modules/profile/index.ts";
 import { createVisibleCards } from "../modules/profile/visible-cards.ts";
@@ -27,6 +24,8 @@ import { type CommunityDeps, communityRoutes } from "../modules/communities/inde
 import { type OfficialDeps, officialRoutes } from "../modules/official/index.ts";
 import { type SearchDeps, searchRoutes } from "../modules/search/index.ts";
 import { type SessionDeps, sessionRoutes } from "../modules/session/index.ts";
+import { type StyleDeps, styleRoutes } from "../modules/style/index.ts";
+import { type TrustDeps, trustRoutes } from "../modules/trust/index.ts";
 import type { Logger } from "../shared/log/index.ts";
 import { PROBLEM_CONTENT_TYPE, problem } from "./problem.ts";
 
@@ -37,6 +36,7 @@ export type InternalApiDeps = HealthDeps &
   ProfileDeps &
   PageDeps &
   PreferencesDeps &
+  StyleDeps &
   GraphDeps &
   BookmarkDeps &
   DiscoverabilityDeps &
@@ -49,8 +49,10 @@ export type InternalApiDeps = HealthDeps &
   CommunityDeps &
   OfficialDeps &
   PluginDeps &
+  PluginWorkerDeps &
   AgentDeps &
-  ChatDeps & {
+  ChatDeps &
+  TrustDeps & {
     /** Web's origin: a request that carries a cookie must come from it. */
     readonly webOrigin: string;
   };
@@ -80,7 +82,7 @@ export function internalApi(deps: InternalApiDeps, log?: Logger) {
   const app = new Elysia({ name: "internal-api" })
     // Every refusal is a problem document (./problem.ts), including the ones Elysia makes: a body that does not
     // parse or match its schema, a path with no route, and an error no handler caught. Elysia's own answers carry
-    // the input and the error's message (Elysia 2.0.0-rc.6 dist/error.mjs `ValidationError`), so none is passed
+    // the input and the error's message, so none is passed
     // on. That class sets `type` to the slot that failed and status 500 when the slot is `response` (the server
     // broke its own schema). Request validation stays 422. The log names the route template and the word
     // `response` only: `message` and `value` hold the invalid body, so they are not read. Global, so a path no
@@ -130,7 +132,9 @@ export function internalApi(deps: InternalApiDeps, log?: Logger) {
     .use(profileRoutes(given))
     .use(pageRoutes(given))
     .use(preferencesRoutes(given))
+    .use(styleRoutes(given))
     .use(graphRoutes(given))
+    .use(trustRoutes(given))
     .use(bookmarkRoutes(given))
     .use(discoverabilityRoutes(given))
     .use(imageRoutes({ ...given, visibleCards: createVisibleCards(given) }))
@@ -142,6 +146,7 @@ export function internalApi(deps: InternalApiDeps, log?: Logger) {
     .use(communityRoutes(given))
     .use(chatRoutes(given))
     .use(pluginRoutes(given))
+    .use(pluginWorkerRoutes({ ...given, log }))
     .use(agentRoutes(given));
   for (const route of app.routes) templates.add(route.path);
   return app;

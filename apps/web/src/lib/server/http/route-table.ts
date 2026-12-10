@@ -15,10 +15,7 @@ export const ROUTES: Readonly<Record<string, RoutePolicy>> = Object.freeze(
   Object.fromEntries(Object.entries(files).map(([file, mod]) => [routeIdOf(file), mod.policy])),
 );
 
-/**
- * A path no route matches (a 404): it still passes the host check and the default limit, and runs no script. It reads
- * the session, so a signed-in member's 404 shows their own bar and theme rather than a visitor's Sign in.
- */
+/** A path no route matches (a 404): it passes the host check and default limit, runs no script, and reads the session for the member's own bar. */
 export const UNMATCHED: RoutePolicy = { group: "public", limit: "default", session: "optional" };
 
 /** The policy of a request's route: the route's row, UNMATCHED for no route, undefined for a route with no row. */

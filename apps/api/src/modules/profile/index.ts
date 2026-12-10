@@ -35,6 +35,7 @@ import type {
   PublicProfilesPort,
 } from "./contracts.ts";
 import type { GraphPort } from "../graph/contracts.ts";
+import type { TrustPort } from "../trust/contracts.ts";
 
 export type ProfileDeps = {
   readonly sessions: Pick<SessionsPort, "current">;
@@ -52,6 +53,7 @@ export type ProfileDeps = {
    * own side of a follow or friendship, which a follower or friend page also asks for.
    */
   readonly graph: Pick<GraphPort, "safety" | "side" | "sync">;
+  readonly trust: Pick<TrustPort, "newcomer">;
 };
 
 export function profileRoutes({
@@ -64,8 +66,14 @@ export function profileRoutes({
   members,
   audiencePages,
   graph,
+  trust,
 }: ProfileDeps) {
-  const visible = createVisibleCards({ privatePages, authorizer, audiencePages, graph });
+  const visible = createVisibleCards({
+    privatePages,
+    authorizer,
+    audiencePages,
+    graph,
+  });
   return new Elysia({ name: "profile" })
     .use(authz({ sessions, authorizer }))
     .get(
@@ -193,7 +201,9 @@ export function profileRoutes({
             "card without one, or one that overlaps another, in the next free full-width row. A member with a page and no profile record " +
             "has no name or description. A member with neither record has their handle and no cards; an unknown actor, or an account with neither record that never signed in or opened chat, is not_found. A lookup that could not finish is pds_unreachable. " +
             "`search` says whether the page may be indexed and carries the member's search title and description " +
-            "(app data, `GET /me/discoverability`); only a public page whose member opted in has either.",
+            "(app data, `GET /me/discoverability`); only a public page whose member opted in has either. " +
+            "`style` is the member's `sh.unset.actor.style/self` (index first, then their PDS), given whatever the " +
+            "page's visibility; one that cannot be read is the default look and never fails the page.",
           tags: ["profile"],
         },
       },
@@ -202,6 +212,7 @@ export function profileRoutes({
         if (result.ok) {
           const { profile, visibility } = result;
           const owner = profile.did as Did;
+          const newcomer = trust.newcomer(owner);
           // A choice that cannot be read is no choice: the page stays out of search, and still shows.
           const choices =
             visibility === "public" && result.noPage !== true
@@ -215,6 +226,8 @@ export function profileRoutes({
             ...(profile.description === undefined ? {} : { description: profile.description }),
             ...(profile.avatar === undefined ? {} : { avatar: profile.avatar }),
             search: { ...search },
+            style: result.style,
+            ...((await newcomer) ? { newMember: true as const } : {}),
           };
           const viewer = await sessions.current(request.headers);
           const isOwner = viewer?.did === owner;
@@ -223,7 +236,11 @@ export function profileRoutes({
           if (isOwner && query.as !== undefined && query.as !== "me") {
             const as = query.as;
             if (!audienceIncludes(as, visibility)) return { ...shown, cards: [], restricted: true as const };
-            if (as === "public") return { ...shown, cards: presentCards(result.cards, result.cards) };
+            if (as === "public")
+              return {
+                ...shown,
+                cards: presentCards(result.cards, result.cards),
+              };
             const extra = await privatePages.read(owner, (ref) =>
               audienceIncludes(as, cardVisibility(visibility, ref.visibility)),
             );
@@ -256,7 +273,9 @@ export function profileRoutes({
               cards: [],
               ...(viewer?.did === result.did ? {} : { restricted: true as const }),
               unpublished: true as const,
+              ...((await trust.newcomer(result.did)) ? { newMember: true as const } : {}),
               search: { ...searchPresence("only-me", DISCOVERABILITY_OFF) },
+              style: result.style,
             };
           }
           return status(404, problem(404, "not_found"));

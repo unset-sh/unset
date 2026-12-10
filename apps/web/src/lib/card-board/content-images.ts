@@ -1,11 +1,7 @@
 import type { Crop, ImageUse } from "./cards.ts";
 import { type DraftImage, type ImageWrite, isDraftImage, type ItemContent } from "./content-model.ts";
 
-/**
- * The picture described as `alt` (trimmed), in the read's key order (image or draft, alt, crop). Its library image or
- * draft and its crop stay exactly as they were: a save may name only an image already on the card (`image_new`) or a
- * draft.
- */
+/** The picture described as `alt` (trimmed), in the read's key order. Its library image or draft and crop stay as they were. */
 export const withAlt = <U extends ImageWrite>(use: U, alt: string): U =>
   ({
     ...(isDraftImage(use) ? { draft: use.draft } : { image: use.image }),
@@ -39,10 +35,8 @@ function usesOf(content: ItemContent): readonly (ImageWrite | undefined)[] {
 }
 
 /**
- * The library image each draft `sent` named became, by draft id, read from the card a save wrote (`read`): the image
- * use at the draft's place, when the card holds as many uses as were sent and the one there is a library image with
- * the draft's description and crop. A save publishes each draft where it was sent (apps/api src/domains/profile/
- * own-documents.ts), and the answer names no images, so the card's own fields are the evidence.
+ * The library image each draft `sent` became, by draft id, read from the card a save wrote (`read`): the image use at
+ * the draft's place, when the card holds as many uses as were sent. The save's answer names no images, so the card is the evidence.
  */
 export function publishedDrafts(sent: ItemContent, read: ItemContent | null): Map<string, ImageUse["image"]> {
   const published = new Map<string, ImageUse["image"]>();
@@ -67,10 +61,7 @@ function publishedUse<U extends ImageWrite | undefined>(use: U, published: Reado
   return { image, alt: use.alt, ...(use.crop === undefined ? {} : { crop: use.crop }) } satisfies ImageUse;
 }
 
-/**
- * `content` with every draft `published` names as the library image it became, keeping its description and crop as
- * they stand in `content`, so a draft the member described again while the save was out keeps the new description.
- */
+/** `content` with every draft `published` names replaced by the library image it became, keeping the description and crop as they stand in `content`. */
 export function withPublished(content: ItemContent, published: ReadonlyMap<string, ImageUse["image"]>): ItemContent {
   if (published.size === 0) return content;
   switch (content.kind) {

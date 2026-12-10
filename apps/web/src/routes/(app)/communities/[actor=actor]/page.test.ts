@@ -1,5 +1,6 @@
 import { render } from "svelte/server";
 import { expect, test, vi } from "vitest";
+import { page as state } from "$app/state";
 import Page from "./+page.svelte";
 
 vi.mock("$app/state", () => ({
@@ -112,4 +113,45 @@ test("an admin is offered editing, and editing lists the cards with forms that k
   expect(editing).toContain("Rules: be kind.");
   expect(editing).toContain('action="/communities/riders.c.unset.test?tab=members&amp;edit&amp;/addCard"');
   expect(editing).toContain("Stop editing");
+});
+
+test("the invite link is the page's own address, whatever the visit carried, and forms keep the tab", () => {
+  state.url = new URL("https://unset.test/communities/riders.c.unset.test?tab=members&/join");
+  const body = page(
+    { ...GROUP, about: { displayName: "Riders" } },
+    { tab: "members", shell: { signedIn: true }, standing: { status: "member", joinPolicy: "open", admits: false } },
+  );
+  state.url = new URL("https://unset.test/communities/riders.c.unset.test");
+  expect(body).toContain('value="https://unset.test/communities/riders.c.unset.test"');
+  expect(body).not.toContain('/join"');
+  expect(body).toContain('action="/communities/riders.c.unset.test?tab=members&amp;/leave"');
+});
+
+test("asking to join one that approves opens its request form, and an admin sees each request's answers", () => {
+  const asking = member({ status: "none", joinPolicy: "approval", admits: false });
+  expect(asking).toContain('href="/communities/riders.c.unset.test/join"');
+  expect(asking).not.toContain("?/join");
+  const ME = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+  const admin = page(
+    { ...GROUP, about: { displayName: "Riders" } },
+    {
+      shell: { signedIn: true },
+      self: ME,
+      standing: {
+        status: "member",
+        admits: true,
+        requests: [
+          {
+            did: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb",
+            handle: "b.unset.test",
+            createdAt: "2026-12-09T01:00:00.000Z",
+            message: "Why join?\nTo ride",
+          },
+        ],
+      },
+      members: [{ did: ME, roles: ["admin"] }],
+    },
+  );
+  expect(admin).toContain("Why join?\nTo ride");
+  expect(admin).toContain("Community settings");
 });

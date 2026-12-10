@@ -1,7 +1,5 @@
-// The cards an unsigned visitor sees on an account's main page, every kind this version knows (card-kinds.ts).
-// Name and description stay on the profile record and are not chosen here, and stay public whatever the page's
-// visibility. Reading the cards ignores that setting: GET /users/:actor/profile (modules/profile) decides per caller
-// whether they see them at all.
+// The cards an unsigned visitor sees on an account's main page. Name and description stay public whatever the page's
+// visibility; GET /users/:actor/profile (modules/profile) decides per caller whether they see the cards at all.
 import { fromJson, sh } from "@unset-sh/lexicons";
 import type { ImageUse } from "../image/document.ts";
 import type { Did } from "../identity/index.ts";
@@ -17,8 +15,8 @@ export const CARD_COLLECTION = card.$nsid;
 export const DOCUMENT_TYPE = "sh.unset.md.defs#document";
 
 /**
- * A card's cell on the page's grid (sh.unset.actor.page#gridPlace), as the lexicon validated it. Clamping to the
- * grid's columns, overlaps and a card with no layout are the reader's to lay out.
+ * A card's cell on the page grid (sh.unset.actor.page#gridPlace); clamping, overlaps and unplaced cards are the
+ * reader's to lay out.
  */
 export type CardLayout = Readonly<Omit<sh.unset.actor.page.GridPlace, "$type">>;
 
@@ -30,8 +28,8 @@ export type PublicCard = CardBody & {
 };
 
 /**
- * The public response shape, without the internal identity used while merging authorized sources. A card in `public`
- * (the member's repo, readable on the network anyway) carries its record key, so a reader can bookmark it.
+ * The public response shape, without the internal merge identity. A card in `public` carries its record key so a reader
+ * can bookmark it.
  */
 export function presentCards(cards: readonly PublicCard[], public_: readonly PublicCard[] = []) {
   const open = new Set(public_.flatMap((card) => (card.sourceUri === undefined ? [] : [card.sourceUri])));
@@ -42,7 +40,7 @@ export function presentCards(cards: readonly PublicCard[], public_: readonly Pub
   );
 }
 
-/** Stable identity deduplication; equal content in two different cards is still two cards. First source wins. */
+/** Identity for deduplication: equal content in two different cards is still two cards; the first source wins. */
 export function uniqueCards(cards: readonly PublicCard[]): PublicCard[] {
   const seen = new Set<string>();
   return cards.filter((card) => {
@@ -73,9 +71,8 @@ export function cardRef(did: string, uri: string): CardRef | undefined {
 }
 
 /**
- * The stored page as the lexicon reads it, each broken field read as absent (lenient-record.ts): a broken entry drops
- * that card, and a broken visibility, the page's or an entry's, reads as owner-only, as the lexicon reads an unknown
- * value, never as absent (public). Undefined only when the page cannot be read at all.
+ * The stored page as the lexicon reads it, each broken field read as absent: a broken entry drops its card, a broken
+ * visibility reads as owner-only. Undefined when the page cannot be read.
  */
 export function parsedPage(stored: unknown) {
   return readLeniently(page, PAGE_COLLECTION, stored, (path) =>
@@ -87,8 +84,8 @@ export function parsedPage(stored: unknown) {
 export const PAGE_CARDS = 100;
 
 /**
- * Whether a page of `count` entries, of which `changed` are the ones an edit wrote, fits the lexicon: the edit's own
- * entries are judged, the stored ones it kept are not (Alex, 2026-12-07: on save, validate only edited fields).
+ * Whether a page of `count` entries, `changed` of them written by this edit, fits the lexicon; only the edited entries
+ * are judged.
  */
 export function entriesFit(count: number, changed: readonly unknown[]): boolean {
   if (count > PAGE_CARDS) return false;
@@ -152,9 +149,8 @@ function imagesOf(body: CardBody): readonly ImageUse[] {
 }
 
 /**
- * Whether every library image the card shows is in `did`'s own repo. Our writes add only the owner's own pictures
- * (save-content.ts `image_new`, drafts publish to the caller's repo), but another client can write a card naming
- * anyone's image; such a card is not shown, so no page passes off another account's picture as its own.
+ * Whether every library image the card shows is in `did`'s own repo; another client can write a card naming anyone's
+ * image, and such a card is not shown.
  */
 function showsOwnImages(did: string, body: CardBody): boolean {
   const own = `at://${did}/`;
@@ -162,8 +158,8 @@ function showsOwnImages(did: string, body: CardBody): boolean {
 }
 
 /**
- * What a reader shows for the named cards, in that order. A kind this version does not know, a card that breaks the
- * lexicon or has nothing to show, and a missing value are skipped.
+ * What a reader shows for the named cards, in that order; unknown kinds, broken or empty cards and missing values are
+ * skipped.
  */
 function publicCards(
   did: string,
@@ -181,9 +177,8 @@ function publicCards(
 }
 
 /**
- * The main page's cards. A missing page is
- * empty. A page or card the PDS could not return fails the read, so an outage is not shown as a page with cards
- * missing. A card that is not there is skipped.
+ * The main page's cards. A page or card the PDS could not return fails the read, so an outage is not shown as missing
+ * cards.
  */
 /** How many card reads one public page sends to the member's PDS at once. */
 const READS_AT_ONCE = 8;
@@ -218,8 +213,7 @@ export async function publicPage(
   }
   const refs = cardRefs(did, stored.value).filter(keep);
   const cards = new Map<string, unknown>();
-  // A signed-out visit to a full page is up to 100 reads: too slow one after another, and too many at once for the
-  // member's PDS, so they go in groups of READS_AT_ONCE.
+  // A full page is up to 100 reads: too slow in sequence, too many at once, so they go in groups of READS_AT_ONCE.
   const records: PublicRecordRead[] = [];
   for (let start = 0; start < refs.length; start += READS_AT_ONCE) {
     const group = refs.slice(start, start + READS_AT_ONCE);
@@ -245,8 +239,8 @@ export async function publicPage(
 }
 
 /**
- * A member's public profile record (`{}` when they never saved a name or bio) and their page's cards. An account with
- * neither record is not a member here: not_found.
+ * A member's public profile record (`{}` without a saved name or bio) and their page's cards; an account with neither
+ * record is not_found.
  */
 export async function publicMember(
   did: string,

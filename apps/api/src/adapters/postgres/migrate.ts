@@ -1,7 +1,7 @@
-// Drizzle 1.0.0-rc.6 owns SQL application and the v0 -> v1 ledger upgrade (up-migrations/pg-program.js).
-// This wrapper keeps Unset's role, session lock, checksum, ordering, rollback-deploy and expand/contract checks.
-// Folder names identify v1 migrations; legacy-journal.json preserves the original millisecond identities so
-// existing v0 ledgers can be checked before Drizzle upgrades them. SQL history is never regenerated.
+// Drizzle owns SQL application and the v0 -> v1 ledger upgrade. This wrapper keeps Unset's role, session lock,
+// checksum, ordering, rollback-deploy and expand/contract checks. Folder names identify v1 migrations;
+// legacy-journal.json preserves the original millisecond identities so existing v0 ledgers can be checked before
+// Drizzle upgrades them. SQL history is never regenerated.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { SQL } from "bun";
@@ -100,7 +100,7 @@ export function readMigrations(dir: string, queryFiles: QueryFiles): Migration[]
   }
 }
 
-/** A finite conversion record, not a second migration generator or ledger. Keep its original timestamps unchanged. */
+/** A finite conversion record, not a second migration generator or ledger. */
 function readLegacyJournal(dir: string): Map<string, number> {
   const file = join(dir, "legacy-journal.json");
   if (!existsSync(file)) return new Map();
@@ -182,7 +182,7 @@ async function migrateLocked(client: SQL, migrations: Migration[], dir: string):
   const done = new Set(rows.map((row) => resolve(row)?.name));
   const pending = migrations.filter((m) => !done.has(m.name));
   const newest = migrations.filter((m) => done.has(m.name)).at(-1)?.name;
-  // v1 can apply older missing folders. Preserve Unset's refusal to introduce one before an applied migration.
+  // v1 can apply older missing folders; Unset refuses to introduce one before an applied migration.
   const late = newest === undefined ? undefined : pending.find((m) => m.name.localeCompare(newest) <= 0);
   if (late !== undefined) return failure(3, "out_of_order", at(late));
   if (pending.length === 0 && rows.every((row) => row.name !== null)) return { ok: true, applied: [], ahead: 0 };
@@ -197,10 +197,7 @@ async function migrateLocked(client: SQL, migrations: Migration[], dir: string):
   return { ok: true, applied: pending.map((m) => m.name), ahead: 0 };
 }
 
-/**
- * The Postgres SQLSTATE of a driver error, never its message (which can quote row values). Bun.sql puts the server's
- * code in `errno` and its own `ERR_POSTGRES_*` name in `code` (docs/runtime/sql.mdx, "Error Handling").
- */
+/** The Postgres SQLSTATE of a driver error, never its message (which can quote row values). Bun.sql puts the server's code in `errno`. */
 function sqlstateOf(error: unknown): string | undefined {
   // Drizzle wraps the driver's error in DrizzleQueryError.cause.
   if (error instanceof Error && !(error instanceof SQL.PostgresError) && error.cause !== undefined) {

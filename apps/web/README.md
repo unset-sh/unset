@@ -57,4 +57,4 @@ workspace.
 ## Licence
 
 Copyright (c) 2026 Alex (Undefined6799). First-party work is [AGPL-3.0-only](../../LICENSE). Outside code
-contributions are not accepted for now. Third-party work keeps its own licence.
+contributions are not accepted for now ([CONTRIBUTING.md](../../CONTRIBUTING.md)). Third-party work keeps its own licence.

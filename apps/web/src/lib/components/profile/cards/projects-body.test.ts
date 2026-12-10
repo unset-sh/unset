@@ -1,7 +1,6 @@
-// projects-body.svelte as the server renders it (svelte/server render(), Svelte 5.57.3): a project whose picture is a
-// library image shows it first, above its title, as a picture tile (picture-placeholder.svelte); a project with no
-// picture, or a draft one, has no tile, which brand's projects recipe (data-project > [data-picture]:first-child) expects.
-// A picture is drawn only from the page owner's account (library-image.ts).
+// projects-body.svelte as the server renders it: a project whose picture is a library image shows it first, above its
+// title, as a picture tile; one with no picture, or a draft one, has no tile, as brand's projects recipe expects. A
+// picture is drawn only from the page owner's account (library-image.ts).
 import { render } from "svelte/server";
 import { describe, expect, test } from "vitest";
 import type { ProjectsContent } from "#lib/card-board/content.ts";

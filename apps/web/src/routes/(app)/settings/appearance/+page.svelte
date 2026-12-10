@@ -10,10 +10,12 @@
   import * as NativeRadioGroup from "@unset-sh/ui/components/native-radio-group/index.js";
   import { focus } from "#lib/components/keep-focus.ts";
   import { THEMES } from "#lib/theme.ts";
+  import { ACCENTS, DEFAULT_STYLE, TYPOGRAPHY } from "#lib/page-style/choices.ts";
   import type { PageProps } from "./$types";
 
   let { data, form }: PageProps = $props();
   const current = $derived(form?.saved ?? data.theme);
+  const look = $derived(form?.styleSaved ?? data.pageStyle ?? DEFAULT_STYLE);
 </script>
 
 <svelte:head><title>{settingsTitle("/(app)/settings/appearance")}</title></svelte:head>
@@ -60,4 +62,79 @@
     </form>
   </Card.Content>
   <Card.Footer><Button type="submit" form="appearance-form">Save appearance</Button></Card.Footer>
+</Card.Root>
+
+<Card.Root class="w-full" role="region" aria-labelledby="look-title">
+  <Card.Header>
+    <Card.Title><h2 id="look-title">Your page's look</h2></Card.Title>
+    <Card.Description
+      >Pick a colour and a typeface for your page. Everyone who visits sees them, and they travel with your account.</Card.Description
+    >
+  </Card.Header>
+  {#if data.pageStyle || form?.styleSaved}
+    <Card.Content>
+      <form {@attach pending} method="POST" id="look-form" class="flex flex-col gap-6">
+        <input type="hidden" name="was-accent" value={look.accent} />
+        <input type="hidden" name="was-typography" value={look.typography} />
+        <Field.Set>
+          <Field.Legend>Colour</Field.Legend>
+          <NativeRadioGroup.Root name="accent" value={look.accent} class="flex flex-wrap gap-3">
+            {#each ACCENTS as choice (choice.value)}
+              <Field.Field
+                orientation="horizontal"
+                class="relative w-auto rounded-md border py-2 pr-4 pl-3 has-checked:border-ring has-checked:bg-accent"
+              >
+                <NativeRadioGroup.Item id={`accent-${choice.value}`} value={choice.value} />
+                <Field.Label
+                  for={`accent-${choice.value}`}
+                  class="flex items-center gap-2 after:absolute after:inset-0 after:content-['']"
+                >
+                  <span data-page-accent={choice.value} class="size-4 rounded-full bg-link" aria-hidden="true"></span>
+                  <span>{choice.label}</span>
+                </Field.Label>
+              </Field.Field>
+            {/each}
+          </NativeRadioGroup.Root>
+        </Field.Set>
+        <Field.Set>
+          <Field.Legend>Typeface</Field.Legend>
+          <NativeRadioGroup.Root
+            name="typography"
+            value={look.typography}
+            class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"
+          >
+            {#each TYPOGRAPHY as choice (choice.value)}
+              <Field.Field
+                orientation="horizontal"
+                class="relative rounded-md border p-4 has-checked:border-ring has-checked:bg-accent"
+              >
+                <NativeRadioGroup.Item id={`type-${choice.value}`} value={choice.value} />
+                <Field.Label
+                  for={`type-${choice.value}`}
+                  class="flex flex-1 flex-col items-start gap-1 after:absolute after:inset-0 after:content-['']"
+                >
+                  <span data-page-type={choice.value} class="flex flex-col gap-0.5">
+                    <span class="font-heading text-lg">{choice.label}</span>
+                    <span class="text-sm">The quick brown fox</span>
+                  </span>
+                  <span class="text-xs text-muted-foreground">{choice.hint}</span>
+                </Field.Label>
+              </Field.Field>
+            {/each}
+          </NativeRadioGroup.Root>
+        </Field.Set>
+        {#if form?.styleError}<Alert.Root variant="destructive" tabindex={-1} {@attach focus}
+            ><Alert.Description>{form.styleError}</Alert.Description></Alert.Root
+          >{/if}
+        {#if form?.styleSaved}<p role="status" tabindex="-1" {@attach focus}>Saved. Your page shows it now.</p>{/if}
+      </form>
+    </Card.Content>
+    <Card.Footer><Button type="submit" form="look-form">Save your page's look</Button></Card.Footer>
+  {:else}
+    <Card.Content>
+      <Alert.Root variant="destructive"
+        ><Alert.Description>{form?.styleError ?? data.styleError}</Alert.Description></Alert.Root
+      >
+    </Card.Content>
+  {/if}
 </Card.Root>

@@ -1,0 +1,66 @@
+// The public copies of a member's follows and friendships, kept in their own repo.
+import type { Did } from "../identity/index.ts";
+import { PREFERENCES_COLLECTION, PREFERENCES_KEY, readPreferences } from "../profile/preferences.ts";
+import type { Context } from "./context.ts";
+import { OK, SIDE, fail, field, stateOf, type Outcome } from "./types.ts";
+
+export function createPublisher({ ports, own, now }: Context) {
+  /**
+   * Brings the public copies in the member's repo in line with their private space and their publicFollows and
+   * publicFriends preferences: each accepted follow or friendship as the same lexicon's record, keyed by the other
+   * account's DID (lexicons/sh/unset/graph/follow.json). The private space stays the record; a copy is redone from it.
+   * A list turned off is cleared only when `cleared` (its preference just changed, or a reconcile retries a clear that
+   * failed), so other steps cost no reads.
+   */
+  async function publish(me: Did, cleared = false): Promise<Outcome> {
+    const repo = ports.published;
+    if (repo === undefined) return OK;
+    const stored = await own.get(me, PREFERENCES_COLLECTION, PREFERENCES_KEY);
+    if (!stored.ok) return fail(stored.failure);
+    const preferences = readPreferences(stored.value?.value ?? null);
+    for (const kind of ["follow", "friend"] as const) {
+      const collection = SIDE[kind];
+      const on = kind === "follow" ? preferences.publicFollows : preferences.publicFriends;
+      if (!on && !cleared) continue;
+      const held = on ? await own.list(me, collection) : { ok: true as const, value: [] };
+      if (!held.ok) return fail(held.failure);
+      const wanted = new Map(
+        held.value
+          .filter((record) =>
+            kind === "follow" ? stateOf(record.value) === "accepted" : field(record.value, "state") === "accepted",
+          )
+          .map((record) => {
+            const at = field(record.value, "createdAt");
+            const createdAt = typeof at === "string" ? at : now();
+            const copy = { $type: collection, subject: record.rkey, createdAt };
+            return [record.rkey, kind === "friend" ? { ...copy, state: "accepted" } : copy] as const;
+          }),
+      );
+      const listed = await repo.list(me, collection);
+      if (!listed.ok) return fail(listed.failure);
+      const present = new Set(listed.value.map((record) => record.rkey));
+      for (const rkey of present) {
+        if (wanted.has(rkey)) continue;
+        const removed = await repo.remove(me, collection, rkey);
+        if (!removed.ok) return fail(removed.failure);
+      }
+      for (const [rkey, record] of wanted) {
+        if (present.has(rkey)) continue;
+        const put = await repo.put(me, collection, rkey, record);
+        if (!put.ok) return fail(put.failure);
+      }
+    }
+    return OK;
+  }
+
+  /** `operation`, then the member's public copies brought up to date; a copy that fails is redone on the next change. */
+  const publishing =
+    <Args extends readonly unknown[], T>(operation: (me: Did, ...args: Args) => Promise<Outcome<T>>) =>
+    async (me: Did, ...args: Args): Promise<Outcome<T>> => {
+      const result = await operation(me, ...args);
+      if (result.ok) await publish(me);
+      return result;
+    };
+
+  return { publish, publishing };
+}

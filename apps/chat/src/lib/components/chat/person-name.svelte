@@ -1,7 +1,6 @@
 <!--
-  A chat partner by their public unset.sh name (old ADR 0107), asked of the door once per chat id, with the official
-  badge for one of unset's own accounts (Alex, 2026-12-08). The chat id itself is never shown (old ADR 0010). The
-  name is the person's own text: Svelte escapes it.
+  A chat partner by their public unset.sh name, asked of the door once per chat id, with the official badge for one of
+  unset's own accounts. The chat id itself is never shown. The name is the person's own text: Svelte escapes it.
 -->
 <script lang="ts">
   import { Icon } from "@unset-sh/ui/components/icon/index.js";

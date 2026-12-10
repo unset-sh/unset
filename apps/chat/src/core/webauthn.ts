@@ -1,8 +1,7 @@
-// The page's passkeys through the browser's own WebAuthn (navigator.credentials, WebAuthn L3), as core/passkey-unlock.ts
-// asks for them: user verification required, rpId this origin's host (the door's, never unset.sh's), and the `prf`
-// extension with the fixed salt. The answer the door gets is built here field by field, so its extension results stay
-// empty: the PRF output is returned apart and never sent. The box needs the shell's `allow` for both calls; Safari
-// refuses `create` in a cross-origin frame, so there the box offers a tab instead (app.svelte).
+// The page's passkeys through the browser's WebAuthn, as core/passkey-unlock.ts asks for them: user verification required,
+// rpId this origin's host, and the `prf` extension with the fixed salt. The answer sent to the door is built field by
+// field so its extension results stay empty and the PRF output is returned apart. The box needs the shell's `allow`;
+// Safari refuses `create` in a cross-origin frame, so there the box offers a tab instead.
 import { type Authenticator, fromBase64url, type PasskeyAnswer, toBase64url } from "./passkey-unlock.ts";
 
 type Prf = { enabled?: boolean; results?: { first?: BufferSource } };

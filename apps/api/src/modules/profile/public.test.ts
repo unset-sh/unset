@@ -5,6 +5,7 @@ import { testDeps } from "../../server/test-deps.ts";
 import type { PublicCard } from "../../domains/profile/public-page.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import { DISCOVERABILITY_OFF, type Discoverability } from "../../domains/profile/discoverability.ts";
+import { DEFAULT_STYLE } from "../../domains/profile/style.ts";
 import type { PublicProfilesPort } from "./contracts.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -28,6 +29,7 @@ describe("GET /users/:actor/profile", () => {
       ok: true,
       profile: { did: DID, handle: "handle.invalid", displayName: "Ada" },
       visibility: "public",
+      style: DEFAULT_STYLE,
       cards: [],
     }));
     expect(response.status).toBe(200);
@@ -37,7 +39,37 @@ describe("GET /users/:actor/profile", () => {
       displayName: "Ada",
       cards: [],
       search: { indexable: false },
+      style: DEFAULT_STYLE,
     });
+  });
+
+  test("a new member's profile says so, whether or not they saved records yet", async () => {
+    const asNew = (read: PublicProfilesPort["read"]) =>
+      internalApi(
+        testDeps({
+          publicProfiles: { read },
+          discoverability: noChoices,
+          sessions: { current: async () => null },
+          members: { has: async () => true, known: async () => true },
+          trust: { ...testDeps().trust, newcomer: async (did) => did === DID },
+        }),
+      ).handle(new Request(`http://backend/users/${DID}/profile`));
+    const page = await asNew(async () => ({
+      ok: true,
+      profile: { did: DID, handle: "ada.example.com" },
+      visibility: "public",
+      style: DEFAULT_STYLE,
+      cards: [],
+    }));
+    expect(((await page.json()) as { newMember?: true }).newMember).toBe(true);
+    const empty = await asNew(async () => ({
+      ok: false,
+      reason: "no_records",
+      did: DID as Did,
+      handle: "ada.example.com",
+      style: DEFAULT_STYLE,
+    }));
+    expect(((await empty.json()) as { newMember?: true }).newMember).toBe(true);
   });
 
   test("a public card carries its record key, never its source address", async () => {
@@ -45,7 +77,14 @@ describe("GET /users/:actor/profile", () => {
       ok: true,
       profile: { did: DID, handle: "ada.example.com" },
       visibility: "public",
-      cards: [{ kind: "text", text: "Public", sourceUri: `at://${DID}/sh.unset.card/internal` }],
+      style: DEFAULT_STYLE,
+      cards: [
+        {
+          kind: "text",
+          text: "Public",
+          sourceUri: `at://${DID}/sh.unset.card/internal`,
+        },
+      ],
     }));
     expect(response.status).toBe(200);
     const body = await response.text();
@@ -57,8 +96,13 @@ describe("GET /users/:actor/profile", () => {
   test("returns the markdown cards in order, as source text", async () => {
     const response = await get(DID, async () => ({
       ok: true,
-      profile: { did: DID, handle: "ada.example.com", description: "Writes about coasts." },
+      profile: {
+        did: DID,
+        handle: "ada.example.com",
+        description: "Writes about coasts.",
+      },
       visibility: "public",
+      style: DEFAULT_STYLE,
       cards: [
         { kind: "text", text: "# First" },
         { kind: "text", text: "Second, with *emphasis*." },
@@ -74,17 +118,34 @@ describe("GET /users/:actor/profile", () => {
         { kind: "text", text: "Second, with *emphasis*." },
       ],
       search: { indexable: false },
+      style: DEFAULT_STYLE,
     });
   });
 
   test("returns every card kind by kind, in order, with its layout and surface", async () => {
-    const image = { image: { uri: `at://${DID}/sh.unset.embed.image/3jzfcijpj2z2a`, cid: "bafy" }, alt: "A shoreline" };
+    const image = {
+      image: {
+        uri: `at://${DID}/sh.unset.embed.image/3jzfcijpj2z2a`,
+        cid: "bafy",
+      },
+      alt: "A shoreline",
+    };
     const cards: PublicCard[] = [
-      { kind: "text", layout: { x: 0, y: 0, w: 2, h: 2 }, text: "# First", images: [image] },
+      {
+        kind: "text",
+        layout: { x: 0, y: 0, w: 2, h: 2 },
+        text: "# First",
+        images: [image],
+      },
       {
         kind: "pictures",
         surface: "outlined",
-        images: [{ ...image, crop: { aspect: "1:1", x: 0, y: 0, width: 5000, height: 5000 } }],
+        images: [
+          {
+            ...image,
+            crop: { aspect: "1:1", x: 0, y: 0, width: 5000, height: 5000 },
+          },
+        ],
         show: "mosaic",
       },
       {
@@ -102,8 +163,18 @@ describe("GET /users/:actor/profile", () => {
           { type: "email", address: "ada@example.com", label: "Write" },
         ],
       },
-      { kind: "code", surface: "outlined", fileName: "a.css", language: "css", text: "a { color: red }" },
-      { kind: "projects", show: "titles", items: [{ title: "A talk", tag: "2026", uri: "https://t.example", image }] },
+      {
+        kind: "code",
+        surface: "outlined",
+        fileName: "a.css",
+        language: "css",
+        text: "a { color: red }",
+      },
+      {
+        kind: "projects",
+        show: "titles",
+        items: [{ title: "A talk", tag: "2026", uri: "https://t.example", image }],
+      },
       { kind: "skills", items: ["Svelte", "Elysia"] },
       {
         kind: "article",
@@ -118,6 +189,7 @@ describe("GET /users/:actor/profile", () => {
       profile: { did: DID, handle: "ada.example.com" },
       cards,
       visibility: "public",
+      style: DEFAULT_STYLE,
     }));
     expect(response.status).toBe(200);
     expect(((await response.json()) as { cards: unknown }).cards).toEqual(cards);
@@ -129,6 +201,7 @@ describe("GET /users/:actor/profile", () => {
       reason: "no_records",
       did: DID as Did,
       handle: "ada.test",
+      style: DEFAULT_STYLE,
     });
     const member = await get(DID, empty, true);
     expect(member.status).toBe(200);
@@ -139,8 +212,50 @@ describe("GET /users/:actor/profile", () => {
       restricted: true,
       unpublished: true,
       search: { indexable: false },
+      style: DEFAULT_STYLE,
     });
     expect((await get(DID, empty, false)).status).toBe(404);
+  });
+
+  test("the member's look is given whatever the page's visibility", async () => {
+    const style = { accent: "rose", typography: "classic" } as const;
+    const shown = await get(DID, async () => ({
+      ok: true,
+      profile: { did: DID, handle: "ada.test" },
+      visibility: "public",
+      style,
+      cards: [],
+    }));
+    expect(await shown.json()).toMatchObject({ style });
+    const kept = await get(DID, async () => ({
+      ok: true,
+      profile: { did: DID, handle: "ada.test" },
+      visibility: "public",
+      style,
+      cards: [],
+      noPage: true,
+    }));
+    expect(await kept.json()).toMatchObject({
+      restricted: true,
+      unpublished: true,
+      style,
+    });
+    const unpublished = await get(
+      DID,
+      async () => ({
+        ok: false,
+        reason: "no_records",
+        did: DID as Did,
+        handle: "ada.test",
+        style,
+      }),
+      true,
+    );
+    expect(await unpublished.json()).toMatchObject({
+      restricted: true,
+      unpublished: true,
+      style,
+    });
   });
 
   test("a member with a profile and no page yet is private for now and unlisted", async () => {
@@ -148,6 +263,7 @@ describe("GET /users/:actor/profile", () => {
       ok: true,
       profile: { did: DID, handle: "ada.test", displayName: "Ada" },
       visibility: "public",
+      style: DEFAULT_STYLE,
       cards: [],
       noPage: true,
     }));
@@ -159,11 +275,15 @@ describe("GET /users/:actor/profile", () => {
       restricted: true,
       unpublished: true,
       search: { indexable: false },
+      style: DEFAULT_STYLE,
     });
   });
 
   test("an unknown actor and a missing record are the same not_found", async () => {
-    const response = await get("nope.example", async () => ({ ok: false, reason: "not_found" }));
+    const response = await get("nope.example", async () => ({
+      ok: false,
+      reason: "not_found",
+    }));
     expect(response.status).toBe(404);
     expect(await response.json()).toEqual({
       type: "about:blank",
@@ -174,7 +294,10 @@ describe("GET /users/:actor/profile", () => {
   });
 
   test("a lookup that cannot finish is 503 and not a missing profile", async () => {
-    const response = await get(DID, async () => ({ ok: false, reason: "unavailable" }));
+    const response = await get(DID, async () => ({
+      ok: false,
+      reason: "unavailable",
+    }));
     expect(response.status).toBe(503);
     expect(((await response.json()) as { code: string }).code).toBe("pds_unreachable");
   });
@@ -190,7 +313,10 @@ describe("GET /users/:actor/profile", () => {
   });
 
   test("a page or card the PDS refused is 502 failed", async () => {
-    const response = await get(DID, async () => ({ ok: false, reason: "failed" }));
+    const response = await get(DID, async () => ({
+      ok: false,
+      reason: "failed",
+    }));
     expect(response.status).toBe(502);
     expect(((await response.json()) as { code: string }).code).toBe("failed");
   });
@@ -203,7 +329,13 @@ describe("who sees the page and its private cards", () => {
   const MINE = { kind: "text", text: "Only me" } as const;
   const read =
     (visibility: "public" | "signed-in" | "owner-only"): PublicProfilesPort["read"] =>
-    async () => ({ ok: true, profile: { did: DID, handle: "ada.example.com" }, cards: [NOTE], visibility });
+    async () => ({
+      ok: true,
+      profile: { did: DID, handle: "ada.example.com" },
+      cards: [NOTE],
+      visibility,
+      style: DEFAULT_STYLE,
+    });
   // The space holds one card for signed-in members and one for the owner; `keep` picks.
   const space = (asked: string[]) => ({
     read: async (did: string, keep: (ref: { visibility?: string }) => boolean) => {
@@ -231,12 +363,17 @@ describe("who sees the page and its private cards", () => {
           safety: async () =>
             blocks === "unreadable"
               ? { ok: false, failure: "pds_unreachable" }
-              : { ok: true, value: { blocked: blocks === "blocked", muted: false } },
+              : {
+                  ok: true,
+                  value: { blocked: blocks === "blocked", muted: false },
+                },
         } as never,
         publicProfiles: { read: read(visibility) },
         discoverability: noChoices,
         privatePages: space(asked),
-        sessions: { current: async () => (viewer === null ? null : { did: viewer, expiresAt: new Date() }) as never },
+        sessions: {
+          current: async () => (viewer === null ? null : { did: viewer, expiresAt: new Date() }) as never,
+        },
         authorizer: {
           // The model's answers (packages/authz tests.fga.yaml): members see what a public or signed-in page allows.
           may: async (principal, action) =>
@@ -247,7 +384,11 @@ describe("who sees the page and its private cards", () => {
       }),
     );
     const response = await app.handle(new Request(`http://backend/users/${DID}/profile`));
-    return (await response.json()) as { cards: unknown[]; restricted?: true; unpublished?: true };
+    return (await response.json()) as {
+      cards: unknown[];
+      restricted?: true;
+      unpublished?: true;
+    };
   };
 
   test("a visitor sees the public cards and the private page is never read", async () => {
@@ -266,14 +407,24 @@ describe("who sees the page and its private cards", () => {
 
   test("someone the owner blocked sees only the public cards, and no signed-in page; unreadable blocks count", async () => {
     expect((await as(BOB, "public", [], "blocked")).cards).toEqual([NOTE]);
-    expect(await as(BOB, "signed-in", [], "blocked")).toMatchObject({ cards: [], restricted: true });
+    expect(await as(BOB, "signed-in", [], "blocked")).toMatchObject({
+      cards: [],
+      restricted: true,
+    });
     expect((await as(BOB, "public", [], "unreadable")).cards).toEqual([NOTE]);
     expect((await as(DID, "owner-only", [], "blocked")).cards).toEqual([NOTE, MEMBERS, MINE]);
   });
 
   test("a page kept from the caller shows its profile and no cards", async () => {
-    expect(await as(null, "signed-in")).toMatchObject({ cards: [], restricted: true });
-    expect(await as(BOB, "owner-only")).toMatchObject({ cards: [], restricted: true });
+    expect(await as(null, "signed-in")).toMatchObject({
+      cards: [],
+      restricted: true,
+    });
+    expect(await as(BOB, "owner-only")).toMatchObject({
+      cards: [],
+      restricted: true,
+      style: DEFAULT_STYLE,
+    });
   });
 
   test("only a page its owner kept to themselves reads as not published yet", async () => {
@@ -299,7 +450,13 @@ describe("how the public page meets search", () => {
     const app = internalApi(
       testDeps({
         publicProfiles: {
-          read: async () => ({ ok: true, profile: { did: DID, handle: "ada.example.com" }, cards: [], visibility }),
+          read: async () => ({
+            ok: true,
+            profile: { did: DID, handle: "ada.example.com" },
+            cards: [],
+            visibility,
+            style: DEFAULT_STYLE,
+          }),
         },
         discoverability: {
           get: async (did) => {
@@ -325,7 +482,13 @@ describe("how the public page meets search", () => {
   });
 
   test("AI search alone publishes the override and keeps the page out of search engines", async () => {
-    expect(await page("public", async () => ({ ...CHOSEN, searchEngines: false, aiSearch: true }))).toEqual({
+    expect(
+      await page("public", async () => ({
+        ...CHOSEN,
+        searchEngines: false,
+        aiSearch: true,
+      })),
+    ).toEqual({
       indexable: false,
       title: CHOSEN.title,
       description: CHOSEN.description,
@@ -339,7 +502,9 @@ describe("how the public page meets search", () => {
   test("a page that is not public is never indexable, and its choices are not read", async () => {
     for (const visibility of ["signed-in", "owner-only"] as const) {
       const asked: string[] = [];
-      expect(await page(visibility, async () => CHOSEN, asked)).toEqual({ indexable: false });
+      expect(await page(visibility, async () => CHOSEN, asked)).toEqual({
+        indexable: false,
+      });
       expect(asked).toEqual([]);
     }
   });
@@ -365,18 +530,28 @@ describe("the owner's Preview as", () => {
             profile: { did: DID, handle: "ada.example.com" },
             cards: visibility === "public" ? [PUBLIC] : [],
             visibility,
+            style: DEFAULT_STYLE,
           }),
         },
         discoverability: noChoices,
         privatePages: {
-          read: async (_did, keep) => ({ ok: true, cards: keep({ visibility: "followers" }) ? [FOLLOWERS] : [] }),
+          read: async (_did, keep) => ({
+            ok: true,
+            cards: keep({ visibility: "followers" }) ? [FOLLOWERS] : [],
+          }),
         },
-        sessions: { current: async () => ({ did: viewer, expiresAt: new Date() }) as never },
+        sessions: {
+          current: async () => ({ did: viewer, expiresAt: new Date() }) as never,
+        },
         authorizer: { may: async () => "deny" },
       }),
     );
     const response = await app.handle(new Request(`http://backend/users/${DID}/profile?as=${as}`));
-    return (await response.json()) as { cards: unknown[]; restricted?: true; unpublished?: true };
+    return (await response.json()) as {
+      cards: unknown[];
+      restricted?: true;
+      unpublished?: true;
+    };
   };
 
   test("followers see the public cards and theirs; the public sees only the public ones", async () => {
@@ -389,7 +564,10 @@ describe("the owner's Preview as", () => {
   test("a page for followers also admits friends and close friends, but not the public", async () => {
     expect((await preview("followers", "friends")).cards).toEqual([FOLLOWERS]);
     expect((await preview("followers", "chosen")).cards).toEqual([FOLLOWERS]);
-    expect(await preview("followers", "public")).toMatchObject({ cards: [], restricted: true });
+    expect(await preview("followers", "public")).toMatchObject({
+      cards: [],
+      restricted: true,
+    });
     expect((await preview("followers", "followers")).cards).toEqual([FOLLOWERS]);
   });
 });

@@ -8,28 +8,8 @@ import { absolutePath, isSearchVisible, PUBLIC_PAGES, type SearchConfig } from "
 const escapeXml = (text: string): string =>
   text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;");
 
-// What we ask crawlers (Undefined6799/unset ADR 0062, rewritten here). robots.txt follows RFC 9309
-// (https://www.rfc-editor.org/rfc/rfc9309.html): a crawler obeys the group naming its product token, matched
-// case-insensitively, else the `*` group (2.2.1); the most specific (longest) matching rule wins and an equal Allow
-// beats a Disallow (2.2.2); `$` ends a pattern (2.2.3); a crawler must read at least 500 KiB (2.5); and a 5xx answer
-// means "disallow everything" until it can read the file again (2.3.1.4). A line only asks: it binds crawlers that
-// honour robots.txt and that we name. Tokens as ADR 0062 lists them, each re-read on its vendor's page on 2026-12-02
-// (the list is unchanged; OpenAI's page also names OAI-AdsBot, which reads only submitted ad pages and is not named):
-// - AI training, blocked on the whole site with no member switch: GPTBot (developers.openai.com/api/docs/bots),
-//   ClaudeBot (support.claude.com/en/articles/8896518), Google-Extended
-//   (developers.google.com/search/docs/crawling-indexing/google-common-crawlers, a control token only: Google crawls
-//   with its usual agents and reads it to decide use), Applebot-Extended
-//   (support.apple.com/en-us/119829), meta-externalagent (developers.facebook.com/docs/sharing/webmasters/web-crawlers),
-//   Amazonbot (developer.amazon.com/amazonbot), CCBot (commoncrawl.org/ccbot) and AI2Bot (allenai.org/crawler, which
-//   does not say it reads robots.txt). Cohere and ByteDance published no page naming a token when ADR 0062 searched
-//   (2026-11-19; not searched again), so none is guessed.
-// - AI search, per member: OAI-SearchBot, PerplexityBot (docs.perplexity.ai/guides/bots), Claude-SearchBot,
-//   meta-webindexer and Amzn-SearchBot, from the same pages. Unnamed, each would follow `*`'s `Allow: /` (Amazon says
-//   so for Amzn-SearchBot); named, each reads only the profiles whose members allowed it.
-// - Search engines are not named: they read each page's noindex (seo.svelte, hooks.server.ts X-Robots-Tag), so they
-//   must be let in to see it. Fetchers a person triggers (ChatGPT-User, Perplexity-User, Claude-User,
-//   meta-externalfetcher, Amzn-User) say robots.txt may not apply to them, so they are not named either.
-// A new token is a change here with its vendor page cited.
+// What we ask crawlers: robots.txt per RFC 9309, which only binds crawlers that honour it. The tokens named for AI
+// training and AI search, and the reasons the others are left out, are in apps/web/docs/site/running.md.
 
 export const TRAINING_CRAWLERS = [
   "GPTBot",
@@ -52,25 +32,19 @@ export const AI_SEARCH_CRAWLERS = [
 export const MAX_AI_SEARCH_LINES = 10_000;
 /** Under RFC 9309's 500 KiB, so a crawler that stops there still read every rule before the member lines. */
 const ROBOTS_BYTE_BUDGET = 450 * 1024;
-/** URLs in one sitemap file (https://www.sitemaps.org/protocol.html: "no more than 50,000 URLs"). */
+/** URLs in one sitemap file. */
 export const MAX_SITEMAP_URLS = 50_000;
 
 /** A profile path that may go into robots.txt or a sitemap: `/@` and DID or handle characters, nothing a rule reads. */
 const SAFE_PROFILE_PATH = /^\/@[A-Za-z0-9._:-]+$/;
 
-/**
- * A listed member's public page path, as the page itself is addressed (profilePath: the verified handle, else the
- * DID), or null when it holds anything but DID or handle characters. The API sends a handle only when it verified it.
- */
+/** A listed member's public page path (the verified handle, else the DID), or null when it holds anything but DID or handle characters. */
 export function listedPath(member: ListedMember): string | null {
   const path = profilePath(member);
   return SAFE_PROFILE_PATH.test(path) ? path : null;
 }
 
-/**
- * The sitemap: the site's fixed public pages and the profiles whose members let search engines list them, while
- * search listing is on for the whole site; empty otherwise.
- */
+/** The sitemap: the fixed public pages and the profiles whose members let search engines list them; empty while listing is off. */
 export function sitemap(config: SearchConfig, members: readonly ListedMember[] = []): string {
   if (config.SEARCH_LISTING !== "on") {
     return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"></urlset>\n`;
@@ -85,11 +59,9 @@ export function sitemap(config: SearchConfig, members: readonly ListedMember[] =
 }
 
 /**
- * robots.txt. With search listing off for the whole site (staging), every crawler is refused every path and no member
- * is read. On: training refused everywhere; everyone else may fetch every page, which says noindex until its member
- * says otherwise; the AI search crawlers refused every profile but those whose members allowed it, each `$`-anchored so
- * `/@ann` never allows `/@anna`. Member lines come last, within the byte budget: a crawler that stops reading early
- * misses some members, never a denial.
+ * robots.txt. With listing off (staging) every crawler is refused every path. On: training is refused everywhere,
+ * everyone else may fetch every page, and the AI search crawlers are refused every profile but those whose members
+ * allowed it, each `$`-anchored. Member lines come last within the byte budget, so an early stop misses members, never a denial.
  */
 export function robots(config: SearchConfig, aiSearch: readonly ListedMember[] = []): string {
   if (config.SEARCH_LISTING !== "on") return "User-agent: *\nDisallow: /\n";

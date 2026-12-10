@@ -1,6 +1,4 @@
-// Typed configuration for every entrypoint, read once at boot with `bootOrExit`; secrets print as `[secret]` and
-// leave only through `Secret.reveal()`, including the Postgres keys every process that connects reads. And the
-// structured logger every process writes through.
+// Typed configuration read once at boot (`bootOrExit`), the shared Postgres keys, and the structured logger.
 export type { Declaration, LoadOptions, Problem, Reason } from "./load.ts";
 export { bootOrExit, ConfigError, declarations, describeConfig, exitOnConfigError, loadConfig } from "./load.ts";
 export type { Config, Field, Fields, Kind, Rule, Schema } from "./schema.ts";

@@ -3,17 +3,21 @@
 import { Elysia, t } from "elysia";
 import type { StoreFailure } from "../../domains/profile/store.ts";
 import { readOwnedDocuments, saveOwnedDocuments } from "../../domains/profile/own-documents.ts";
+import { OPEN_SCREEN, type TextScreen, type Where } from "../../domains/text-safety/screen.ts";
 import { presentCards } from "../../domains/profile/public-page.ts";
 import { DocumentEditBody, OwnedDocumentsBody, SavedDocumentsBody } from "../../server/document-schema.ts";
 import { type Did, isReservedName, parseDid } from "../../domains/identity/index.ts";
 import { authz, type AuthzDeps } from "../../server/authz.ts";
 import { ALWAYS, Problem, problem } from "../../server/problem.ts";
+import { checkAnswers, joinFormRecord, joinMessage } from "../../domains/communities/join-form.ts";
+import type { TrustPort } from "../trust/contracts.ts";
 
 const BadTabBody = Problem(400, ["invalid_request"]);
 import type {
   CommunityDirectoryPort,
   CommunityTabsPort,
   FoundingPort,
+  JoinFormPort,
   MemberFailure,
   MembershipPort,
   Standing,
@@ -24,9 +28,13 @@ import {
   CommunityParams,
   CommunityPersonParams,
   CommunityRefused,
+  CommunitySettingsBody,
   DESCRIPTION_GRAPHEMES,
   DISPLAY_NAME_GRAPHEMES,
   FoundBody,
+  JoinBody,
+  JoinFormBody,
+  JoinRefused,
   FoundedBody,
   HandleDomainBody,
   FoundRefused,
@@ -47,8 +55,12 @@ export type CommunityDeps = AuthzDeps & {
   readonly membership: MembershipPort;
   readonly tabs: CommunityTabsPort;
   readonly tabStore: TabStorePort;
+  readonly joinForms: JoinFormPort;
+  readonly trust: Pick<TrustPort, "allow">;
   /** Unset's own accounts, which may found a community under a reserved name. Left out, none is. */
   readonly official?: (did: Did) => boolean;
+  /** The automatic text checks on what a tab save writes (domains/text-safety). Left out, nothing is checked. */
+  readonly textScreens?: (where: Where) => TextScreen;
 };
 
 const MEMBER_FAILURE_STATUS = {
@@ -84,7 +96,11 @@ const memberRefusals = {
 
 /** A standing as the route answers it. */
 function standingBody(did: Did, { requests, ...standing }: Standing) {
-  return { did, ...standing, ...(requests === undefined ? {} : { requests: requests.map((each) => ({ ...each })) }) };
+  return {
+    did,
+    ...standing,
+    ...(requests === undefined ? {} : { requests: requests.map((each) => ({ ...each })) }),
+  };
 }
 
 export function communityRoutes({
@@ -95,7 +111,10 @@ export function communityRoutes({
   membership,
   tabs,
   tabStore,
+  joinForms,
+  trust,
   official,
+  textScreens = () => OPEN_SCREEN,
 }: CommunityDeps) {
   /** The group `actor` names, by unset's own view of the host: its DID, or the problem to answer. */
   const groupOf = async (actor: string) => {
@@ -138,7 +157,12 @@ export function communityRoutes({
         // What the group host shows anyone who is not a member: its about record only while its meta space is public.
         public: true,
         params: CommunityParams,
-        response: { ...ALWAYS, 200: CommunityBody, 404: CommunityRefused[404], 503: CommunityRefused[503] },
+        response: {
+          ...ALWAYS,
+          200: CommunityBody,
+          404: CommunityRefused[404],
+          503: CommunityRefused[503],
+        },
         detail: {
           summary: "A community as anyone sees it",
           description:
@@ -180,7 +204,8 @@ export function communityRoutes({
             "Creates a group on unset's group host with the caller as its founder, and keeps unset's grant on it. " +
             "A handle or name made only of names kept for Unset's own accounts is refused (`handle_taken`, `name_reserved`). " +
             "`communities_unavailable` when no group host is configured; `scope_missing` until a member signed in " +
-            "before communities existed signs in again; `not_allowed` when the host refuses unset's admission.",
+            "before communities existed signs in again; `not_allowed` when the host refuses unset's admission; " +
+            "`new_member_limit` while the caller is under the new-account limits (GET /me/trust).",
           tags: ["communities"],
         },
       },
@@ -197,11 +222,15 @@ export function communityRoutes({
         if (official?.(session.did) !== true) {
           if (isReservedName(body.name)) return status(409, problem(409, "handle_taken"));
           if (isReservedName(displayName)) return status(400, problem(400, "name_reserved"));
+          const allowed = await trust.allow(session.did, "found");
+          if (allowed === "limited") return status(403, problem(403, "new_member_limit"));
+          if (allowed === "unavailable") return status(503, problem(503, "trust_unavailable"));
         }
         const made = await found(session.did, {
           name: body.name,
           displayName,
           ...(description ? { description } : {}),
+          joinPolicy: body.joinPolicy ?? "open",
         });
         if (made.ok) return status(201, { did: made.did, handle: made.handle });
         switch (made.failure) {
@@ -222,6 +251,107 @@ export function communityRoutes({
           default:
             return status(503, problem(503, "host_unreachable"));
         }
+      },
+    )
+    .patch(
+      "/communities/:actor",
+      {
+        caller: true,
+        params: CommunityParams,
+        parse: "json",
+        body: CommunitySettingsBody,
+        response: { ...memberRefusals, 204: t.Void() },
+        detail: {
+          summary: "Change how people join a community",
+          description:
+            "Sets how people join the community `actor` names: `open` lets anyone in at once, `approval` leaves each " +
+            "request waiting for an admin, `invite` takes members by invitation only. The group writes its config " +
+            "record (org.atgrp.config) as the caller, whose roles must let them change it; `forbidden` when they may not.",
+          tags: ["communities"],
+        },
+      },
+      async ({ session, params, body, status }) => {
+        const group = await groupOf(params.actor);
+        if (!group.ok)
+          return group.failure === "unavailable"
+            ? status(503, problem(503, "communities_unavailable"))
+            : refuseMember(status, group.failure);
+        const set = await group.membership.setJoinPolicy(session.did, group.did, body.joinPolicy);
+        if (set.ok) return status(204, undefined);
+        return refuseMember(status, set.failure);
+      },
+    )
+    .get(
+      "/communities/:actor/join-form",
+      {
+        public: true,
+        params: CommunityParams,
+        response: {
+          ...ALWAYS,
+          200: JoinFormBody,
+          404: CommunityRefused[404],
+          502: StandingRefused[502],
+          503: CommunityRefused[503],
+        },
+        detail: {
+          summary: "A community's join form",
+          description:
+            "The rules people asking to join the community `actor` names see, and the questions they answer " +
+            "(sh.unset.community.joinForm in its Public space, which anyone may read). Empty when it has none.",
+          tags: ["communities"],
+        },
+      },
+      async ({ params, status }) => {
+        if (joinForms === undefined) return status(503, problem(503, "communities_unavailable"));
+        const group = await groupOf(params.actor);
+        if (!group.ok)
+          return group.failure === "not_found"
+            ? status(404, problem(404, "not_found"))
+            : status(
+                503,
+                problem(503, group.failure === "unavailable" ? "communities_unavailable" : "host_unreachable"),
+              );
+        const read = await joinForms.read(group.did);
+        if (read.ok)
+          return {
+            rules: read.value.rules.map((rule) => ({ ...rule })),
+            questions: [...read.value.questions],
+          };
+        return read.failure === "host_unreachable"
+          ? status(503, problem(503, "host_unreachable"))
+          : status(502, problem(502, "failed"));
+      },
+    )
+    .put(
+      "/communities/:actor/join-form",
+      {
+        caller: true,
+        params: CommunityParams,
+        parse: "json",
+        body: JoinFormBody,
+        response: { ...memberRefusals, 204: t.Void(), 400: BadTabBody },
+        detail: {
+          summary: "Save a community's join form",
+          description:
+            "Replaces the rules and questions of the community `actor` names: up to 10 rules (a title of up to 64 " +
+            "characters, text up to 500) and up to 5 questions of up to 120. Empty entries are dropped; anything " +
+            "longer is `invalid_request`. Written as the group, as the caller, whose roles must let them write its " +
+            "Public space; `forbidden` when they may not.",
+          tags: ["communities"],
+        },
+      },
+      async ({ session, params, body, status }) => {
+        const record = joinFormRecord(body);
+        if (!record.ok) return status(400, problem(400, "invalid_request"));
+        if (joinForms === undefined) return status(503, problem(503, "communities_unavailable"));
+        const group = await groupOf(params.actor);
+        if (!group.ok)
+          return group.failure === "unavailable"
+            ? status(503, problem(503, "communities_unavailable"))
+            : refuseMember(status, group.failure);
+        const saved = await joinForms.write(session.did, group.did, record.record);
+        if (saved.ok) return status(204, undefined);
+        return refuseMember(status, saved.failure);
       },
     )
     .get(
@@ -284,17 +414,23 @@ export function communityRoutes({
       {
         caller: true,
         params: CommunityParams,
-        response: { ...memberRefusals, 200: StandingBody },
+        body: JoinBody,
+        response: {
+          ...memberRefusals,
+          200: StandingBody,
+          400: JoinRefused[400],
+        },
         detail: {
           summary: "Join a community",
           description:
             "Asks to join the community `actor` names (org.atgrp.requestJoin as the caller). An open community lets " +
-            "them in at once; one that approves members leaves their request waiting. `join_closed` for one that " +
-            "takes members only by invitation. Asking again changes nothing. Answers where they stand afterwards.",
+            "them in at once; one that approves members leaves their request waiting, with `answers` to its join " +
+            "form's questions in order (`answers_needed` until each has one of up to 250 characters). `join_closed` " +
+            "for one that takes members only by invitation. Asking again changes nothing. Answers where they stand afterwards.",
           tags: ["communities"],
         },
       },
-      async ({ session, params, status }) => {
+      async ({ session, params, body, status }) => {
         const group = await groupOf(params.actor);
         if (!group.ok)
           return group.failure === "unavailable"
@@ -302,7 +438,15 @@ export function communityRoutes({
             : refuseMember(status, group.failure);
         const before = await group.membership.standing(session.did, group.did);
         if (before.ok && before.value.status !== "none") return standingBody(group.did, before.value);
-        const joined = await group.membership.join(session.did, group.did);
+        let message: string | undefined;
+        if (before.ok && before.value.joinPolicy === "approval" && joinForms !== undefined) {
+          const form = await joinForms.read(group.did);
+          if (!form.ok) return refuseMember(status, form.failure);
+          const answers = checkAnswers(form.value.questions, body?.answers);
+          if (!answers.ok) return status(400, problem(400, "answers_needed"));
+          message = joinMessage(form.value.questions, answers.answers);
+        }
+        const joined = await group.membership.join(session.did, group.did, message);
         if (!joined.ok) return refuseMember(status, joined.failure);
         const after = await group.membership.standing(session.did, group.did);
         if (after.ok) return standingBody(group.did, after.value);
@@ -476,7 +620,10 @@ export function communityRoutes({
           return !group.ok && group.failure !== "unavailable"
             ? refuseMember(status, group.failure)
             : status(503, problem(503, "communities_unavailable"));
-        const read = await tabs(group.did, { tab: "members", member: session.did });
+        const read = await tabs(group.did, {
+          tab: "members",
+          member: session.did,
+        });
         if (read.ok) return { cards: presentCards(read.value) };
         return refuseMember(status, read.failure);
       },
@@ -516,7 +663,11 @@ export function communityRoutes({
         parse: "json",
         params: TabParams,
         body: DocumentEditBody,
-        response: { ...memberRefusals, 200: SavedDocumentsBody, 400: BadTabBody },
+        response: {
+          ...memberRefusals,
+          200: SavedDocumentsBody,
+          400: BadTabBody,
+        },
         detail: {
           summary: "Save a community tab's cards",
           description:
@@ -541,7 +692,14 @@ export function communityRoutes({
             : status(503, problem(503, "communities_unavailable"));
         const store = await tabStore(session.did, group.did, params.tab);
         if (!store.ok) return refuseMember(status, store.failure);
-        const result = await saveOwnedDocuments(store.value, group.did, body.documents, new Date().toISOString());
+        const result = await saveOwnedDocuments(
+          store.value,
+          group.did,
+          body.documents,
+          new Date().toISOString(),
+          undefined,
+          textScreens({ author: session.did, space: `community ${group.did}, tab ${params.tab}` }),
+        );
         return {
           saved: result.saved.map((document) => ({ ...document })),
           deleted: result.deleted.map((document) => ({ ...document })),

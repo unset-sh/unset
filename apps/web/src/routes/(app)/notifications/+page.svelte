@@ -11,6 +11,7 @@
   import { page } from "$app/state";
   import ConfirmAction from "#lib/components/confirm/confirm-action.svelte";
   import { confirmHref } from "#lib/components/confirm/confirm-href.ts";
+  import { hasName, profileName } from "#lib/profile/path.ts";
   import { staticRoute } from "#lib/static-route.ts";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
@@ -20,7 +21,7 @@
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
   import IconButton from "#lib/components/icon-button.svelte";
   import { holdFocus } from "#lib/components/keep-focus.ts";
-  import { agoText, isSecurity, timeText } from "#lib/notifications/view.ts";
+  import { agoText, pointsAtRequest, sourceOf, timeText } from "#lib/notifications/view.ts";
   import type { NotificationView } from "#lib/notifications/view.ts";
   import type { PageProps } from "./$types";
   import { oldestUnseen } from "./query.ts";
@@ -31,13 +32,16 @@
     ["all", "All"],
     ["unread", "Unread"],
     ["requests", "Requests"],
+    ["people", "People"],
+    ["plugins", "Plugins"],
     ["security", "Security"],
   ] as const;
   type Filter = (typeof FILTERS)[number][0];
 
   const inbox = $derived(data.inbox);
-  const entries = $derived(inbox?.entries ?? []);
   const requests = $derived(data.requests ?? []);
+  // A request's pointer is left out while the request itself is listed, so it shows once.
+  const entries = $derived((inbox?.entries ?? []).filter((entry) => !pointsAtRequest(entry, requests)));
   const filter = $derived<Filter>(FILTERS.find(([key]) => key === data.filter)?.[0] ?? "all");
   // Read once, when the page opens: this visit marks the entries seen, so any later load of the layout lists them seen.
   const visitStart = untrack(() => oldestUnseen(data.inbox?.entries ?? []));
@@ -48,15 +52,15 @@
     filter === "requests"
       ? []
       : entries.filter((entry) =>
-          filter === "unread" ? isUnread(entry) : filter === "security" ? isSecurity(entry) : true,
+          filter === "all" ? true : filter === "unread" ? isUnread(entry) : sourceOf(entry) === filter,
         ),
   );
-  const listedRequests = $derived(filter === "all" || filter === "requests" ? requests : []);
+  const listedRequests = $derived(filter === "all" || filter === "requests" || filter === "people" ? requests : []);
   const counts = $derived({
     unread: entries.filter(isUnread).length,
     requests: requests.length,
   });
-  const chosen = $derived(entries.find((entry) => entry.id === data.chosen) ?? null);
+  const chosen = $derived(inbox?.entries.find((entry) => entry.id === data.chosen) ?? null);
   /** The notification each kind of pending request comes with, so its detail can lead to the answer. */
   const REQUEST_REASONS = { follow: "follow_request", friend: "friend_request" } as const;
   const chosenRequest = $derived(requests.find((request) => `${request.kind}:${request.did}` === data.request) ?? null);
@@ -89,8 +93,7 @@
   /** Where a dismissal returns: this filter, and for Unread, the visit's start. */
   const returnQuery = $derived(queryOf(filter === "all" ? {} : { f: filter }, false));
 
-  const nameOf = (request: { displayName?: string; handle?: string }) =>
-    request.displayName ?? (request.handle ? `@${request.handle}` : "A member");
+  const nameOf = (request: { did: string; displayName?: string; handle?: string }) => profileName(request);
 
   /** An answer is on its way: the buttons say so to a screen reader. */
   let answering = $state(false);
@@ -196,14 +199,37 @@
         >Show all notifications</Button
       >
     </section>
+  {:else if filter === "requests" && data.requests === null}
+    <p class="text-sm text-muted-foreground">Follow and friend requests could not be loaded right now. Try again.</p>
   {:else if filter === "requests"}
-    <p class="text-sm text-muted-foreground">
-      {data.requests === null
-        ? "Follow and friend requests could not be loaded right now. Try again."
-        : "No pending requests."}
-    </p>
+    <section class="max-w-md rounded-lg border p-5">
+      <h2 class="text-lg font-medium">No pending requests</h2>
+      <p class="mt-2 text-sm text-muted-foreground">
+        When someone asks to follow you or to be friends, you answer them here.
+      </p>
+    </section>
+  {:else if filter !== "all"}
+    <section class="max-w-md rounded-lg border p-5">
+      <h2 class="text-lg font-medium">Nothing here right now</h2>
+      <p class="mt-2 text-sm text-muted-foreground">
+        {filter === "plugins"
+          ? "Notices from plugins you installed show up here."
+          : filter === "security"
+            ? "Sign-ins from new browsers and changes to your Messages keys show up here."
+            : "New followers and answers to your requests show up here."}
+      </p>
+      <Button href={resolve(`/(app)/notifications?${queryOf({}, false)}`)} variant="outline" size="sm" class="mt-4"
+        >Show all notifications</Button
+      >
+    </section>
   {:else}
-    <p class="text-sm text-muted-foreground">No notifications.</p>
+    <section class="max-w-md rounded-lg border p-5">
+      <h2 class="text-lg font-medium">No notifications yet</h2>
+      <p class="mt-2 text-sm text-muted-foreground">
+        Friend requests, answers to yours and account alerts show up here.
+      </p>
+      <Button href={resolve("/(app)/explore")} variant="outline" size="sm" class="mt-4">Find people</Button>
+    </section>
   {/if}
 {:else}
   <div class="grid grid-cols-[minmax(0,1fr)] items-start gap-6 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
@@ -237,7 +263,7 @@
                     {request.kind === "follow" ? "wants to follow you" : "wants to be friends"}</span
                   >
                   <span class="block text-xs text-muted-foreground"
-                    >{#if request.handle}@{request.handle} ·
+                    >{#if request.handle && hasName(request)}@{request.handle} ·
                     {/if}{request.kind === "follow" ? "Follow request" : "Friend request"} · {agoText(
                       request.createdAt,
                       now,
@@ -350,7 +376,14 @@
   >
   <p class="mt-3 text-sm">{entry.body}</p>
   <div class="mt-4 flex flex-wrap items-center gap-2">
-    {#if entry.href !== "/(app)/notifications"}
+    {#if entry.plugin !== undefined}
+      <Button
+        href="{resolve('/(app)/plugins/[name]', { name: entry.plugin.name })}{entry.plugin.at === undefined
+          ? ''
+          : `?${new URLSearchParams({ at: entry.plugin.at })}`}"
+        size="sm">{entry.action}</Button
+      >
+    {:else if entry.href !== "/(app)/notifications"}
       <Button href={resolve(...staticRoute(entry.href))} size="sm">{entry.action}</Button>
     {:else}
       {@const pending = requests.filter((request) => REQUEST_REASONS[request.kind] === entry.reason)}
@@ -391,12 +424,12 @@
     </h2>
   </div>
   <p class="mt-2 text-sm text-muted-foreground">
-    {#if request.handle}@{request.handle} ·{/if}
+    {#if request.handle && hasName(request)}@{request.handle} ·{/if}
     <time datetime={request.createdAt} title={timeText(request.createdAt)}>{agoText(request.createdAt, now)}</time>
   </p>
   {#if request.description}<p dir="auto" class="mt-3">{request.description}</p>{/if}
   <a class="mt-3 inline-block text-sm" href={resolve("/(app)/@[actor=actor]", { actor: request.handle ?? request.did })}
-    >View profile →</a
+    >View page →</a
   >
   <!-- Always on the page, so a change of its text is read out; a region inserted already filled often is not. -->
   <div role="status">

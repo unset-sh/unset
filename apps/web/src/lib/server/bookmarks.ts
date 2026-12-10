@@ -47,10 +47,7 @@ export async function bookmarkAction({
   return { kind: "bookmark" as const, subject, bookmarked: "key" in done ? done.key : "" };
 }
 
-/**
- * The cards the member saved from `owner`'s page, as card record key to bookmark key, or null when signed out or the
- * read fails (the cards then show no button).
- */
+/** The cards the member saved from `owner`'s page, as card record key to bookmark key, or null when signed out or the read fails. */
 export async function cardBookmarksOf(member: Member | undefined, owner: string, deadline: AbortSignal) {
   if (member === undefined) return null;
   try {

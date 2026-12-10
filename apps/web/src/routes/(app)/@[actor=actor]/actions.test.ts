@@ -114,3 +114,19 @@ test("a member sees which of the page's public cards they saved; on their own pa
   expect(await visit(BEA)).toMatchObject({ bookmark: null, cardBookmarks: null });
   expect(bookmarks).not.toHaveBeenCalled();
 });
+
+test("Play answers a visitor with the card's address, so the page it draws frames that card", async () => {
+  const play = (body: Record<string, string>) =>
+    actions.play?.({
+      locals: { deadline: AbortSignal.timeout(5000) },
+      cookies: {},
+      request: new Request("https://unset.test/@a?/play", { method: "POST", body: new URLSearchParams(body) }),
+    } as unknown as Parameters<NonNullable<typeof actions.play>>[0]);
+  expect(await play({ uri: "https://youtu.be/dQw4w9WgXcQ" })).toEqual({
+    kind: "play",
+    play: "https://youtu.be/dQw4w9WgXcQ",
+  });
+  expect(await play({})).toMatchObject({ status: 400 });
+  expect(await play({ uri: "javascript:alert(1)" })).toMatchObject({ status: 400 });
+  expect(await play({ uri: `https://youtu.be/${"a".repeat(3000)}` })).toMatchObject({ status: 400 });
+});

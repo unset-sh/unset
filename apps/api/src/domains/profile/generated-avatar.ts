@@ -1,8 +1,6 @@
-// The member's generated avatar (ascii-framed-v1, drawn from their DID; packages/avatar) kept in their own profile
-// record: four PNG pictures in `generatedAvatar`, and the dark circle in `avatar` when the member has no picture
-// (packages/lex sh.unset.actor.profile#generatedAvatar). Drawing and uploading are ports
-// (src/adapters/avatar, src/adapters/atproto/pds/blob-upload.ts). The pictures are uploaded before the profile's
-// compare-and-swap save, which only names them; any failure leaves the save without them and says why in one word.
+// The member's generated avatar (ascii-framed-v1, drawn from their DID; packages/avatar) kept in their profile record:
+// four PNGs in `generatedAvatar`, and the dark circle in `avatar` when they have no picture. Drawing and uploading are
+// ports; the upload happens before the profile's compare-and-swap save, and a failure saves without it.
 import { fromJson, sh } from "@unset-sh/lexicons";
 import type { Did } from "../identity/index.ts";
 import type { StoreFailure } from "./store.ts";
@@ -43,8 +41,8 @@ export type AvatarPorts = {
 };
 
 /**
- * Whether the lexicon takes `avatar` as `generatedAvatar`: each picture a PNG blob within its size limit, checked by
- * the generated validator, so blobs the PDS described otherwise are never named in the record.
+ * Whether the lexicon takes `avatar` as `generatedAvatar`: each picture a PNG blob within its size limit, so blobs the
+ * PDS described otherwise are never named.
  */
 function valid(avatar: GeneratedAvatar): boolean {
   const record = { $type: sh.unset.actor.profile.$nsid, generatedAvatar: avatar };

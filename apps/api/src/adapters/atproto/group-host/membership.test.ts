@@ -118,22 +118,24 @@ describe("a member's dealings with groups", () => {
     });
   });
 
-  test("one who admits sees the requests waiting, with each asker's handle", async () => {
+  test("one who admits sees the requests waiting beside the group, with each asker's handle and what they wrote", async () => {
     const { port } = membership(() =>
       Response.json({
-        group: {
-          did: GROUP,
-          viewer: { member: true, actions: ["admit"] },
-          joinRequests: [
-            { member: ASKER, createdAt: "2026-12-09T01:00:00.000Z", actor: { did: ASKER, handle: "b.unset.test" } },
-            { member: "nobody", createdAt: "2026-12-09T01:00:00.000Z" },
-          ],
-        },
+        group: { did: GROUP, viewer: { member: true, actions: ["admit"] } },
+        joinRequests: [
+          {
+            member: ASKER,
+            createdAt: "2026-12-09T01:00:00.000Z",
+            actor: { did: ASKER, handle: "b.unset.test" },
+            message: "Why join?\nFun",
+          },
+          { member: "nobody", createdAt: "2026-12-09T01:00:00.000Z" },
+        ],
       }),
     );
     const read = await port.standing(ME, GROUP);
     expect(read.ok && read.value.requests).toEqual([
-      { did: ASKER, handle: "b.unset.test", createdAt: "2026-12-09T01:00:00.000Z" },
+      { did: ASKER, handle: "b.unset.test", createdAt: "2026-12-09T01:00:00.000Z", message: "Why join?\nFun" },
     ]);
   });
 
@@ -170,6 +172,40 @@ describe("a member's dealings with groups", () => {
     expect(await down.port.answer(ME, GROUP, ASKER, true)).toEqual({ ok: false, failure: "host_unreachable" });
   });
 
+  test("changing how people join puts the group's config in its meta space as the group", async () => {
+    const { port, wrote, asked } = membership(() => Response.json({}));
+    expect(await port.setJoinPolicy(ME, GROUP, "approval")).toEqual({ ok: true, value: null });
+    expect(asked).toEqual([]);
+    expect(wrote).toEqual([
+      {
+        space: `at:space/${GROUP}/org.atgrp.meta/self`,
+        path: "/xrpc/com.atproto.space.putRecord",
+        body: {
+          space: `at:space/${GROUP}/org.atgrp.meta/self`,
+          repo: GROUP,
+          collection: "org.atgrp.config",
+          rkey: "self",
+          record: { $type: "org.atgrp.config", joinPolicy: "approval" },
+        },
+      },
+    ]);
+  });
+
+  test("one whose roles may not change how people join is forbidden; a host that is down says so", async () => {
+    const refused = membership(
+      () => Response.json({}),
+      undefined,
+      () => Response.json({ error: "Forbidden" }, { status: 403 }),
+    );
+    expect(await refused.port.setJoinPolicy(ME, GROUP, "invite")).toEqual({ ok: false, failure: "forbidden" });
+    const down = membership(
+      () => Response.json({}),
+      undefined,
+      () => Response.json({}, { status: 503 }),
+    );
+    expect(await down.port.setJoinPolicy(ME, GROUP, "open")).toEqual({ ok: false, failure: "host_unreachable" });
+  });
+
   test("turning someone down posts denyJoinRequest as the member, naming them", async () => {
     const { port, asked, signed } = membership(() => Response.json({}));
     expect(await port.answer(ME, GROUP, ASKER, false)).toEqual({ ok: true, value: null });
@@ -187,6 +223,9 @@ describe("a member's dealings with groups", () => {
       verb: "POST",
       body: { group: GROUP },
     });
+    const answered = membership(() => Response.json({ status: "pending" }));
+    await answered.port.join(ME, GROUP, "Why join?\nFun");
+    expect(answered.asked[0]?.body).toEqual({ group: GROUP, message: "Why join?\nFun" });
     expect(await membership(() => Response.json({ status: "pending" })).port.join(ME, GROUP)).toEqual({
       ok: true,
       value: "pending",

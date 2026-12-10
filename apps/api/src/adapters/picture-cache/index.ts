@@ -1,7 +1,7 @@
 // Kept proxy pictures in RustFS (bucket picture-cache, deploy/services/picture-proxy), each under the SHA-256 of its
 // source and size, with the proxy's own key, `picture-cache-writer`, whose policy is s3:GetObject and s3:PutObject on
-// that bucket and nothing else. Bun's S3Client only signs (presign, Bun 1.4.5 bun-types s3.d.ts); each request goes
-// through the egress guard's fetch, held to the store's one origin. A stored file is served only when it is a WebP.
+// that bucket and nothing else. Bun's S3Client only signs (presign); each request goes through the egress guard's
+// fetch, held to the store's one origin. A stored file is served only when it is a WebP.
 import { S3Client } from "bun";
 import type { PictureCache } from "../../domains/picture-proxy/proxy.ts";
 import type { Fetch } from "../egress/index.ts";

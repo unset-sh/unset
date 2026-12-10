@@ -1,12 +1,10 @@
 <!--
   An embed card: another site's player (#lib/embeds/providers.ts), framed only as the viewer chose (page data
-  `externalContent`: always, click, or never; click for a visitor). Until it plays, the card shows its title and the site and
-  makes no request to that site. Play is a link to this page with `?play=<the card's address>`, so without JavaScript
-  the server draws that card framed; with it, the card plays in place. An address no known site plays, and the never
-  choice, show a link to the address instead. The frame is sandboxed, sends only this origin as its referrer
-  (YouTube refuses a frame with none), and is named by the card's title.
-
-  In the editor (`editor`) nothing is framed: the title is a button that opens the card's form (embed-form.svelte).
+  `externalContent`: always, click, or never; click for a visitor). Until it plays the card shows its title and site and
+  makes no request to that site. Play posts the card's address to the page's `play` action, so without script the page it
+  answers with draws that card framed, and a link alone can never load the player. The
+  frame is sandboxed and sends only this origin as its referrer (YouTube refuses a frame with none). In the editor nothing is
+  framed: the title opens embed-form.svelte.
 -->
 <script lang="ts">
   import { page } from "$app/state";
@@ -39,16 +37,15 @@
     frame !== undefined &&
       editor === undefined &&
       choice !== "never" &&
-      (choice === "always" || played || page.url.searchParams.get("play") === card.uri),
+      (choice === "always" || played || (page.form as { play?: unknown } | null)?.play === card.uri),
   );
-  const playHref = $derived(`?${new URLSearchParams({ play: card.uri })}`);
 
   function apply(edit: ItemEditor<EmbedContent>, content: EmbedContent) {
     edit.onchange(content, { message: "Embed changed" });
     edit.onopen(null);
   }
 
-  function play(event: MouseEvent) {
+  function play(event: SubmitEvent) {
     event.preventDefault();
     played = true;
   }
@@ -109,7 +106,10 @@
         {/if}
         <div class="flex flex-wrap gap-2">
           {#if frame !== undefined && choice !== "never"}
-            <Button href={playHref} data-sveltekit-noscroll onclick={play}>Play</Button>
+            <form method="POST" action="?/play" onsubmit={play}>
+              <input type="hidden" name="uri" value={card.uri} />
+              <Button type="submit">Play</Button>
+            </form>
           {/if}
           <Button
             href={card.uri}

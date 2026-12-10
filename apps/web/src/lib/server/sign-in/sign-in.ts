@@ -1,7 +1,6 @@
-// Signing in. POST /login makes a nonce, keeps it in this browser's cookie and asks backend to start the
-// authorization with it; the authorization URL waits for /login/continue in a Strict cookie, never in the query, so
-// that page only sends a browser where its own POST pointed it. The callback sends the cookie's nonce back with the
-// query, and backend refuses a callback another browser started. Nothing here holds a grant: backend does.
+// Signing in. POST /login keeps a nonce in this browser's cookie and asks backend to start the authorization; the URL
+// waits for /login/continue in a Strict cookie. The callback sends the nonce back and backend refuses another
+// browser's. No grant is held here.
 import { type Cookies, error, redirect } from "@sveltejs/kit";
 import { AppError, type ErrorCode, withErrorParam } from "../../errors/index.ts";
 import type { Accounts } from "../accounts/index.ts";
@@ -75,10 +74,9 @@ export function storedTarget(request: Request): string | null {
 }
 
 /**
- * GET /auth/callback: the query and this browser's nonce go to backend, which answers a session token or a refusal.
- * A browser that holds no nonce started no sign-in here, so backend is not asked and no grant is made. A refusal
- * goes back to the form with its code; only `state_mismatch` keeps the nonce cookie, since it may be another tab's
- * live sign-in. Always throws a 303.
+ * GET /auth/callback: the query and this browser's nonce go to backend for a session token or a refusal. Without a
+ * nonce backend is not asked. A refusal returns to the form with its code, keeping the nonce only for `state_mismatch`.
+ * Always throws a 303.
  */
 export async function completeSignIn(request: Request, cookies: Cookies, deadline: AbortSignal): Promise<never> {
   const { accounts, log } = services();

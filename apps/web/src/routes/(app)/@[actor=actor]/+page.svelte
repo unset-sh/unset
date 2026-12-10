@@ -28,7 +28,7 @@
   const status = $derived.by(() => {
     if (!form) return "";
     if ("error" in form) return failed ? form.error : "";
-    if ("reported" in form) return "Thanks. Your report was sent to unset's moderators.";
+    if ("reported" in form) return "Thanks. Your report was sent to Unset's moderators.";
     if (!("on" in form)) return "";
     if (form.kind === "mute") return form.on ? `${data.name} is muted.` : `${data.name} is unmuted.`;
     if (form.kind === "block") return form.on ? `${data.name} is blocked.` : `${data.name} is unblocked.`;
@@ -51,7 +51,7 @@
     did={data.profile.did}
     description={data.profile.description}
     avatar={data.profile.avatar}
-    ownPage={data.ownActor === data.profile.did ? data.profile.did : undefined}
+    ownPage={data.ownActor === data.profile.did}
   >
     {#snippet actions()}
       {#if data.relations !== null && !blocked}
@@ -153,7 +153,7 @@
           {subject}
           saved={data.cardBookmarks[item.rkey] ?? ""}
           name="{cardName(item.kind)} {position + 1} of {count}"
-          class="bg-background/80 absolute end-2 top-2 rounded-md"
+          class="bg-background absolute -end-2 -top-2 overflow-hidden rounded-full border shadow-sm"
         />
       {/if}
     {/snippet}

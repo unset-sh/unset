@@ -39,7 +39,12 @@ test('contrast uses WCAG sRGB reference values and fails an unreadable pair', ()
   assert.throws(() => contrastRatio('oklch(1 0 0)', '#fff'), /opaque sRGB/);
   const broken = change(c => c.tokens.find(t => t.id === 'palette.ink').values.light = '#f5f5f5');
   assert.throws(() => checkContrast(broken, createResolver(broken)), /requires 4.5/);
-  assert.equal(checkContrast(contract, createResolver(contract)).length, 66);
+  assert.equal(checkContrast(contract, createResolver(contract)).length, 106);
+});
+
+test('a member page accent too dark to read fails the build', () => {
+  const dim = change(c => c.tokens.find(t => t.id === 'palette.page-accent-blue').values.dark = '#1c63c7');
+  assert.throws(() => checkContrast(dim, createResolver(dim)), /page-accent-blue on color.ground/);
 });
 
 test('links, actions and syntax have independent roles in both themes', () => {

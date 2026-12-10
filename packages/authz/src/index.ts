@@ -15,7 +15,16 @@ export type Resources = {
 };
 
 /** The Core operations a member can grant a plugin. */
-export const PLUGIN_OPERATIONS = ["profile_read", "storage_read", "storage_write", "notify", "run_hourly"] as const;
+export const PLUGIN_OPERATIONS = [
+  "profile_read",
+  "storage_read",
+  "storage_write",
+  "settings_read",
+  "notify",
+  "run_hourly",
+  "run_daily",
+  "on_profile_changed",
+] as const;
 export type PluginOperation = (typeof PLUGIN_OPERATIONS)[number];
 export type ResourceKind = keyof Resources;
 export type Resource<K extends ResourceKind = ResourceKind> = { readonly kind: K; readonly id: string };
@@ -40,10 +49,10 @@ export type Visibility = "public" | "signed-in" | "owner-only";
 
 /**
  * The facts the server and the worker write when something happens; the engine's relationships are derived from
- * these. `profile-owner`: the member owns their profile. `account-owner`: the member owns their unset.sh account. `profile-visibility`: the one level of who sees it now;
- * `plugin-installation`: whether the member's installation of a plugin is enabled and the operations it holds, replacing
- * what was recorded before;
- * recording a level replaces any other, and retracting it leaves the profile seen by its owner only.
+ * these. `profile-owner` and `account-owner`: the member owns their profile or unset.sh account. `profile-visibility`:
+ * the one level of who sees it now; recording a level replaces any other, and retracting it leaves the profile seen by
+ * its owner only. `plugin-installation`: whether the member's installation of a plugin is enabled and the operations
+ * it holds, replacing what was recorded before.
  */
 export type Fact =
   | { readonly kind: "profile-owner"; readonly did: string }

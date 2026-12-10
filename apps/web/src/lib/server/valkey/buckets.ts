@@ -1,9 +1,6 @@
-// The shared rate-limit buckets (http/limits/shared-limit.ts) in Valkey, over Bun's built-in Redis client (Bun 1.4.5
-// docs/runtime/redis.mdx; bun-types redis.d.ts). Only server.ts imports this file: `bun` exists under `bun server.ts`
-// but not in Vite's build or dev server, so SvelteKit's side reaches the store through the process note (note.ts).
-// One Lua script takes from every bucket at once or from none, on Valkey's own clock (TIME), so copies of web whose
-// clocks differ still agree. A bucket is a hash {t: tokens, l: last refill in ms} that expires once it would be full
-// again and has stood idle 60 s, like the process limiter's sweep. All of a request's keys go to one node: run one
+// The shared rate-limit buckets (http/limits/shared-limit.ts) in Valkey over Bun's Redis client. Only server.ts imports
+// this, since `bun` does not exist in Vite. One Lua script takes from every bucket or none on Valkey's own clock; a
+// bucket is a hash {t: tokens, l: last refill in ms} that expires once full and idle 60 s. Keys go to one node: run one
 // Valkey, not a cluster, until the keys gain a hash tag.
 import { RedisClient } from "bun";
 import type { SharedBucket, SharedBuckets } from "../http/limits/shared-limit.ts";
@@ -58,7 +55,7 @@ export function createValkeyBuckets(
     ...(url.protocol === "rediss:" ? { tls: options.ca === undefined ? true : { ca: options.ca } } : {}),
   });
   let triedAt = Number.NEGATIVE_INFINITY;
-  // Bun stops reconnecting after maxRetries and does not start again on its own (redis.d.ts `maxRetries`).
+  // Bun stops reconnecting after maxRetries and does not start again on its own.
   const reconnect = () => {
     if (client.connected || performance.now() - triedAt < RECONNECT_EVERY_MS) return;
     triedAt = performance.now();

@@ -41,6 +41,8 @@ const EVENTS = [
   "session.sweep_failed",
   // A follow or friend notification that could not be stored. The action itself already succeeded. Reason only.
   "graph.tell_failed",
+  // A report was sent, but holding the reported new member's limits failed. No identifier.
+  "trust.hold_failed",
   // A sign-in alert that could not be stored. The sign-in itself already succeeded. No identifier.
   "notification.sign_in_failed",
   // The confirmed-email cache (domains/identity/email.ts): its write failed, or the check at sign-in threw. The answer
@@ -89,6 +91,15 @@ const EVENTS = [
   "plugin.event_failed",
   "plugin.event_dropped",
   "plugin.worker_failed",
+  // The plugin worker's session envelope refused by the API (adapters/plugin-worker): the status only; check the
+  // worker's clock and that PLUGIN_WORKER_PUBLIC_KEY is its key's public half.
+  "plugin.worker_session_refused",
+  // The API's plugin worker routes (modules/plugin-worker, server/authz.ts workerAuthz): which step failed as reason
+  // (queue, run, schedule or store). No member, plugin, event id or token.
+  "plugin.worker_run_failed",
+  "plugin.worker_check_failed",
+  // The API could not queue an event about a member for their plugins (domains/plugins/events.ts raiseFor). No member.
+  "plugin.event_raise_failed",
   // Deleting an account stopped part-way (domains/account/erasure.ts): the step that did not finish as reason (chat,
   // rows, grant or facts) only. No DID, user id or localpart.
   "account.erase_incomplete",
@@ -114,6 +125,14 @@ const EVENTS = [
   // and a cache read or write that failed (the operation as phase).
   "picture.request",
   "picture.cache_failed",
+  // The automatic text checks (domains/text-safety): a flag raised (kind address, term or classifier), a classifier
+  // that did not answer, and a flag not filed with the moderators (the answer as reason). No DID, words or address.
+  "text_check.flagged",
+  "text_check.unavailable",
+  "text_check.unfiled",
+  // The known-abuse list file: loaded (entry count), or a reload that failed and kept the last lists (error class).
+  "text_check.lists_loaded",
+  "text_check.lists_kept",
 ] as const;
 
 export const createLogger = defineLogger(EVENTS, (error): ErrorCode =>

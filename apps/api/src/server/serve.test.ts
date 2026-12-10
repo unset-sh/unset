@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { createLogger } from "../shared/log/index.ts";
+import { timedStep } from "../shared/log/steps.ts";
 import type { Did } from "../domains/identity/index.ts";
 import { createPreferences } from "../domains/profile/preferences.ts";
 import { MAX_PREFERENCES_BODY_BYTES } from "../modules/preferences/model.ts";
 import { MAX_UPLOAD_BYTES } from "../modules/images/model.ts";
-import { MAX_REQUEST_BODY_BYTES, apiListen, createServer } from "./serve.ts";
+import { API_IDLE_TIMEOUT_S, MAX_REQUEST_BODY_BYTES, apiListen, createServer } from "./serve.ts";
+import { PLUGIN_RUN_TIMEOUT_MS, RUN_GRACE_MS } from "../domains/plugins/index.ts";
 import { testDeps, WEB_ORIGIN } from "./test-deps.ts";
 
 function capture() {
@@ -26,6 +28,19 @@ describe("request log", () => {
     expect(response.status).toBe(503);
     expect(records()).toEqual([
       expect.objectContaining({ event: "http.request", route: "/health", method: "GET", status: 503 }),
+    ]);
+  });
+
+  test("the line adds up the request's outside calls", async () => {
+    const { log, records } = capture();
+    const ready = () => timedStep("pds", async () => true);
+    const app = createServer(testDeps({ ready }), log);
+    await app.handle(new Request("http://backend/health"));
+    await app.handle(new Request("http://backend/health"));
+    await settle();
+    expect(records().map((line) => line.steps)).toEqual([
+      expect.stringMatching(/^pds=\d+,pds-n=1$/),
+      expect.stringMatching(/^pds=\d+,pds-n=1$/),
     ]);
   });
 
@@ -67,6 +82,7 @@ describe("api listen", () => {
       port: 8080,
       // The socket admits a picture upload; the gate holds every other route to MAX_REQUEST_BODY_BYTES (below).
       maxRequestBodySize: MAX_UPLOAD_BYTES,
+      idleTimeout: API_IDLE_TIMEOUT_S,
     });
   });
 
@@ -76,9 +92,14 @@ describe("api listen", () => {
       hostname: "0.0.0.0",
       port: 8443,
       maxRequestBodySize: MAX_UPLOAD_BYTES,
+      idleTimeout: API_IDLE_TIMEOUT_S,
       tls: { cert: "cert", key: "key", ca: "ca", requestCert: true, rejectUnauthorized: true },
     });
   });
+});
+
+test("a connection outlasts the slowest plugin run, with room to spare", () => {
+  expect(API_IDLE_TIMEOUT_S * 1000).toBeGreaterThanOrEqual(2 * (PLUGIN_RUN_TIMEOUT_MS + RUN_GRACE_MS));
 });
 
 test("larger body routes each have their own cap; other routes retain 32 KiB", async () => {

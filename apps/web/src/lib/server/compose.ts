@@ -11,10 +11,15 @@ import { ceilingsOf, createLimiter, type Limiter } from "./http/limits/shared-li
 import { policiesFor } from "./http/limits/policies.ts";
 import { ROUTES } from "./http/route-table.ts";
 import { createLogger, type Logger } from "./log/index.ts";
+import { sharedReads } from "./shared-reads.ts";
+import { timedCalls } from "./timing.ts";
 import { config, publishAgentLane, requestNote, sharedBuckets, shutdown } from "./runtime.ts";
+import { createSessionCache, type SessionCache } from "./sign-in/session-cache.ts";
 
 /** How often idle rate-limit buckets are swept. */
 const SWEEP_MS = 10_000;
+/** Session answers kept at once; past it the oldest is read again on its next use. */
+const SESSION_CACHE_ENTRIES = 10_000;
 /** A warning that repeats (the store down, an untrusted peer) is logged at most this often. */
 const REPEAT_LOG_MS = 60_000;
 
@@ -23,6 +28,7 @@ export type Services = {
   readonly limiter: Limiter;
   readonly health: ReturnType<typeof createHealth>;
   readonly accounts: Accounts;
+  readonly sessions: SessionCache;
 };
 
 const requestId = () => requestNote()?.reqId;
@@ -68,7 +74,14 @@ function build(): Services {
   const { BACKEND_TLS_CERT: cert, BACKEND_TLS_KEY: key, BACKEND_TLS_CA: ca } = config;
   const tls = cert && key && ca ? { cert: cert.reveal(), key: key.reveal(), ca: ca.reveal() } : undefined;
   const backend = { url: config.BACKEND_URL, requestId, ...(tls ? { tls } : {}) };
-  const accounts = createBackendAccounts(backend);
+  // Reads a page's layout and helpers both make: the setup roadmap and home each read the profile, the shell and the
+  // roadmap each read the chat setup.
+  const accounts = sharedReads(timedCalls(createBackendAccounts(backend)), [
+    "profile",
+    "chatSetup",
+    "visibility",
+    "confirmMethods",
+  ]);
   publishAgentLane(
     createAgentLane({
       forward: createAgentForwarder(createBackendClient(backend)),
@@ -81,7 +94,8 @@ function build(): Services {
       deadlineMs: config.REQUEST_DEADLINE_MS,
     }),
   );
-  return { log, limiter, health, accounts };
+  const sessions = createSessionCache({ freshMs: config.SESSION_FRESH_MS, maxEntries: SESSION_CACHE_ENTRIES });
+  return { log, limiter, health, accounts, sessions };
 }
 
 let built: Services | undefined;

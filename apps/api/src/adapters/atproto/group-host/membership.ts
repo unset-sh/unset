@@ -1,11 +1,9 @@
-// A member's own dealings with groups on unset's group host (bluesky-social/group-host 0.13.0): which groups they are
-// in, where they stand with one, joining, leaving and the member list. Each call carries service auth the member's PDS
-// signs for that one method (com.atproto.server.getServiceAuth, aud the host's DID, lxm the method), so the host
-// answers as it would the member themselves: it alone decides who is in a group and what their roles allow.
-// requestJoin needs no atproto-proxy; the host takes the member's service auth directly (crates/group-host
-// group_join.rs, `signed_in`).
-// Admitting someone is no method of the host's: it is the group writing their membership in its members space
-// (org.atgrp.listJoinRequests), so it goes as the group, with a token as-group.ts gets for the admin.
+// A member's own dealings with groups on unset's group host: which groups they are in, where they stand with one,
+// joining, leaving and the member list. Each call carries service auth the member's PDS signs for that one method
+// (com.atproto.server.getServiceAuth), so the host answers as it would the member themselves: it alone decides who is
+// in a group and what their roles allow. requestJoin needs no atproto-proxy. Admitting someone is no method of the
+// host's: it is the group writing their membership in its members space, so it goes as the group, with a token
+// as-group.ts gets for the admin, and so is changing how people join, its config record in its meta space.
 import type { Did } from "../../../domains/identity/index.ts";
 import type {
   CommunityMember,
@@ -36,8 +34,10 @@ export const MEMBER_METHODS = {
   deny: "org.atgrp.denyJoinRequest",
 } as const;
 
-/** A group's members space, where its memberships are (crates/group-host group.rs `members_space`). */
+/** A group's members space, where its memberships are. */
 export const membersSpace = (group: Did) => `at:space/${group}/org.atgrp.members/self`;
+/** A group's meta space, where its about and config records are. */
+export const metaSpace = (group: Did) => `at:space/${group}/org.atgrp.meta/self`;
 
 export type GroupMembershipOptions = {
   /** The host's public URL. */
@@ -119,14 +119,22 @@ export async function memberServiceAuth(
   return auth.kind === "ok" ? { ok: true, value: auth.value } : failed(pdsFailure(auth));
 }
 
-/** The waiting requests in a getGroup answer; any the host shaped unexpectedly are left out. */
+/** The waiting requests beside the group in a getGroup answer; any the host shaped unexpectedly are left out. */
 function requestsOf(raw: unknown): JoinRequest[] {
   if (!Array.isArray(raw)) return [];
   return raw.flatMap((entry) => {
-    const { member, createdAt, actor } = (entry ?? {}) as Record<string, unknown>;
+    const { member, createdAt, actor, message } = (entry ?? {}) as Record<string, unknown>;
     if (!isDid(member) || typeof createdAt !== "string") return [];
     const handle = text((actor as Record<string, unknown> | undefined)?.handle);
-    return [{ did: member, createdAt, ...(handle === undefined ? {} : { handle }) }];
+    const said = text(message);
+    return [
+      {
+        did: member,
+        createdAt,
+        ...(handle === undefined ? {} : { handle }),
+        ...(said === undefined ? {} : { message: said }),
+      },
+    ];
   });
 }
 
@@ -205,14 +213,14 @@ export function createGroupMembership(options: GroupMembershipOptions): NonNulla
         ...(policy !== undefined && JOIN_POLICIES.includes(policy) ? { joinPolicy: policy as JoinPolicy } : {}),
         ...(typeof count === "number" && Number.isInteger(count) && count >= 0 ? { memberCount: count } : {}),
         admits: actions.includes("admit"),
-        ...(actions.includes("admit") ? { requests: requestsOf(view.joinRequests) } : {}),
+        ...(actions.includes("admit") ? { requests: requestsOf(answer.value.body.joinRequests) } : {}),
       };
       return { ok: true, value: standing };
     },
 
-    async join(member, group) {
+    async join(member, group, message) {
       const answer = await call(member, MEMBER_METHODS.join, {
-        body: { group },
+        body: { group, ...(message === undefined ? {} : { message }) },
       });
       if (!answer.ok) return answer;
       return {
@@ -257,6 +265,27 @@ export function createGroupMembership(options: GroupMembershipOptions): NonNulla
                 value: { $type: "org.atgrp.membership", roles: ["member"], createdAt: new Date().toISOString() },
               },
             ],
+          },
+        });
+        return { ok: true, value: null };
+      } catch (error) {
+        const { status, error: name } = error as { status?: unknown; error?: unknown };
+        return failed(refusal({ status: typeof status === "number" ? status : 502, body: { error: name } }));
+      }
+    },
+
+    async setJoinPolicy(member, group, joinPolicy) {
+      const space = metaSpace(group);
+      const session = await options.asGroup(member, group, space);
+      if (!session.ok) return session;
+      try {
+        await xrpc(session.value, "com.atproto.space.putRecord", {
+          body: {
+            space,
+            repo: group,
+            collection: "org.atgrp.config",
+            rkey: "self",
+            record: { $type: "org.atgrp.config", joinPolicy },
           },
         });
         return { ok: true, value: null };

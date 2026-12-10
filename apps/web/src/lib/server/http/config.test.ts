@@ -79,7 +79,7 @@ describe("httpKitConfig", () => {
 
   test("host_entries_match_one_label", () => {
     // Our own suffixes, since the test is about them: the kept labels a and b, and evil0x40.me, the one named
-    // look-alike, because no reserved parent keeps a host that ends in our suffix's text without the dot (SE-7a).
+    // look-alike, because no reserved parent keeps a host that ends in our suffix's text without the dot.
     expect(hostAllowed("a.0x40.me", [".0x40.me"])).toBe(true);
     // A suffix entry takes one label of any length, shown under a reserved parent since our suffix keeps only a and b.
     expect(hostAllowed("account.example.com", [".example.com"])).toBe(true);

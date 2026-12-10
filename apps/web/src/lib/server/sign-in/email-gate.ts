@@ -1,9 +1,5 @@
-// The confirmed-email gate: only members whose sign-in server says their email is confirmed use unset.sh's member
-// pages. Backend asks that server and caches the answer (apps/api src/domains/identity/email.ts); this decides, from
-// the answer the session read already carries, whether a route may run. An anti-abuse and contact measure, not an
-// access-control boundary: backend authorizes every operation through `may()` whatever this says. So `unknown` (a
-// sign-in from before unset.sh asked to read the email, or a server that has not answered yet) passes rather than
-// locking out members the gate cannot judge; only a server that said "not confirmed" sends a member to confirm.
+// The confirmed-email gate: members whose sign-in server says their email is unconfirmed are sent to confirm it.
+// An anti-abuse measure, not access control (backend authorizes every operation), so `unknown` passes.
 import type { ErrorCode } from "../../errors/index.ts";
 import type { EmailStatus, LegalVersions, Refusal } from "../accounts/index.ts";
 import type { RoutePolicy } from "../http/policy.ts";
@@ -11,10 +7,7 @@ import type { RoutePolicy } from "../http/policy.ts";
 /** Where members who have not agreed to the current terms and privacy notice are sent; its policy is `onboarding`. */
 export const TERMS_PATH = "/setup/terms";
 
-/**
- * `terms` sends the member to TERMS_PATH: they never agreed, or agreed to a version older than the one served now.
- * Checked before the email, as setup asks for them in that order. Only `required` routes are gated.
- */
+/** `terms` sends the member to TERMS_PATH: they never agreed, or agreed to an older version. Checked before the email. */
 export function termsGate(
   session: RoutePolicy["session"],
   agreed: LegalVersions | null,
@@ -35,11 +28,7 @@ export function emailGate(session: RoutePolicy["session"], email: EmailStatus): 
 /** Where a member whose email passes goes from the verify page: where a sign-in lands (sign-in.ts `completeSignIn`). */
 export const SIGNED_IN_PATH = "/setup/continue";
 
-/**
- * What the verify page does after the member asked for a check (`checkEmail`, or null when backend could not
- * answer): carry on when the server now says confirmed (or cannot say, as the gate lets `unknown` through), sign in
- * again when the session is gone, and otherwise stay and say why.
- */
+/** What the verify page does after a check: carry on when confirmed or unknown, sign in again when the session is gone, else stay and say why. */
 export function afterEmailCheck(
   checked: { readonly ok: true; readonly email: EmailStatus } | Refusal | null,
 ): { readonly next: "continue" } | { readonly next: "sign_in"; readonly code: ErrorCode } | VerifyNotice {

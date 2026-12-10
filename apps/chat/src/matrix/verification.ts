@@ -1,12 +1,6 @@
-// Verifying the other person of a conversation, as Element does (element-web v1.12.35 VerificationPanel.tsx,
-// VerificationShowSas.tsx), on matrix-js-sdk 43.0.0's own API (crypto-api/verification.ts): CryptoApi
-// requestVerificationDM, the VerificationRequest it returns or that CryptoEvent.VerificationRequestReceived brings,
-// and its SAS Verifier (m.sas.v1, emoji and decimal). The asker starts SAS once the other person accepts; each side
-// then confirms that the 7 emoji or the numbers match, and the SDK cross-signs the other identity on `done`.
-//
-// QR (m.qr_code.show.v1, scan.v1, m.reciprocate.v1) is not offered (`verificationMethods` in client.ts): showing a code
-// needs a QR encoder and scanning needs a decoder, and the page ships neither; and the box's frame on unset.sh has no
-// camera permission. Comparing emoji over a call, in person or another app does the same job.
+// Verifying the other person of a conversation with the SDK's SAS verifier (emoji and decimal). The asker starts SAS once
+// the other person accepts, each side confirms the codes match, and the SDK cross-signs the other identity on `done`.
+// QR is not offered (docs/encryption.md).
 import type { CryptoApi, VerificationRequest } from "matrix-js-sdk/lib/crypto-api/index.js";
 import {
   CryptoEvent,
@@ -49,11 +43,9 @@ export function verificationSend(
 }
 
 /**
- * The SDK sends in-room verification events in the clear (rust-crypto.ts sendVerificationRequestContent,
- * OutgoingRequestProcessor.ts RoomMessageRequest), which the server refuses: every message here is Megolm (private chat
- * design, fix 3). This sends each one through the client's own sendEvent instead, which encrypts it for the room; the
- * other side's SDK reads a verification event once decrypted (rust-crypto.ts onLiveEventFromSync). The answer keeps
- * the shape the SDK asked for: a JSON string for `json: false`, else the object.
+ * The SDK sends in-room verification events in the clear, which the server refuses; each goes through the client's own
+ * sendEvent instead, which encrypts it for the room. The answer keeps the shape the SDK asked for: a JSON string for
+ * `json: false`, else the object.
  * shortcut: wraps the client's own request function, tied to the pinned SDK; recheck whenever matrix-js-sdk moves,
  * and drop it once the SDK encrypts in-room verification itself.
  */
@@ -69,10 +61,7 @@ export function encryptVerification(client: MatrixClient): void {
   }) as typeof http.authedRequest;
 }
 
-/**
- * The request's phase, or null for a moment the SDK cannot name: its phase getter throws while the Rust side has moved
- * to a method and the JS verifier is still being made (rust-crypto/verification.ts phase, "Transitioned").
- */
+/** The request's phase, or null for a moment the SDK cannot name: its phase getter throws mid-transition to a method. */
 function phaseOf(request: VerificationRequest): VerificationPhase | null {
   try {
     return request.phase;

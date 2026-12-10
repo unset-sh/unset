@@ -47,10 +47,20 @@ roles their write permissions there. Only records the group itself wrote there c
   `PROVISIONING_CLIENTS`), which makes the group with them as founder and admin and signs unset in to it at once.
   Then unset ends the host-level founder status its admission gave (`removeFounder`, as one of the host's
   `HOST_ADMINS`), so a member starts groups only through unset; the group and their admin role stay.
-- Joining: `org.atgrp.config.joinPolicy` is `open`, `approval` or `invite`. A person asks with
+- Joining: `org.atgrp.config.joinPolicy` is `open`, `approval` or `invite`. The founder picks one on the founding
+  form (open unless they choose), and `provisionGroup` writes it. An admin changes it on the community's settings page
+  (`PATCH /communities/:actor`): unset writes the config record in the meta space as the group, with a token from
+  `getGroupAuth` for the meta space, which the host gives only to roles that may write it. A person asks with
   `org.atgrp.requestJoin`, sent through their own PDS (`atproto-proxy` to the host's `#atgrp` service), then writes
   their `org.atgrp.confirmation`. Admins see and turn down requests with `listJoinRequests` and `denyJoinRequest`, and
   let someone in by writing their membership.
+- Asking to join: a community that approves members keeps a join form, `sh.unset.community.joinForm/self` in its
+  Public space (anyone reads it): up to 10 rules and 5 questions. Admins save it on the settings page as the group; a
+  Public space made before join forms first gets the tabs' current policy (`updateSpace`), which lets admins write the
+  collection there. The request form at `/communities/<handle>/join` shows the rules and asks the questions; the
+  answers go in `requestJoin`'s `message`, each question on its line with the answer below, which the host keeps
+  private to the asker and those who admit, and admins see it beside each request. AG's own `org.atgrp.rule` sits in
+  the members space, which people asking to join cannot read, so it is not used for this.
 - Inviting: an `org.atgrp.invite` the group writes in the invitee's inbox, which unset makes for its members at their
   PDS; it admits them whatever the policy when they call `requestJoin` with it.
 - Leaving and removal: `org.atgrp.leaveGroup`, or deleting the membership as the group; the host revokes credentials
@@ -76,7 +86,7 @@ saves racing within that gap can both land.
 Staging runs group-host's image, pinned by digest, as two containers (host and console) behind the proxy. Like the PDS,
 it lives on the `.ac` domain: `groups.staging.unset.ac`, service DID `did:web:groups.staging.unset.ac`, with groups'
 handles under `.c.staging.unset.name` (`.c.unset.name` in production), beside members' handles on `.name`. Its console is where a member approves unset to act as a group. The settings unset
-relies on: `PROVISIONING_CLIENTS` (unset's OAuth client id), `PLC_URL` as the PDS's, and `INVITE_REQUIRED` left on,
+relies on: `PROVISIONING_CLIENTS` (unset's OAuth client id), `PLC_URL` (on staging, its own PLC directory behind a fall-through to `plc.directory`, so groups' DIDs stay out of the public one; the PDS keeps the public directory), and `INVITE_REQUIRED` left on,
 with unset's members becoming founders through `FOUNDER_ISSUERS` (unset's DID).
 
 ## Not yet verified

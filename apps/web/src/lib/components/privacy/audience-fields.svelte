@@ -1,9 +1,7 @@
 <!--
-  The privacy form's fields, shared by Settings › Privacy and Setup › Privacy: who sees the member's page, each
-  audience a whole row to tap, and, folded away under a native <details>, whether their follows and friends get a
-  public copy. Both opt-ins start off and stay apart from the audience: choosing an audience never changes them.
-  `lists` is null when they could not be read (`listsError` says why); the form then saves the audience alone.
-  Who is in "Close friends" is picked in Settings › Privacy.
+  The privacy form's fields, shared by Settings › Privacy and Setup › Privacy: who sees the member's page and, under a
+  native <details>, whether their follows and friends get a public copy. Both opt-ins start off and are independent of the
+  audience. `lists` is null when they could not be read (`listsError` says why); the form then saves the audience alone.
 -->
 <script lang="ts">
   import { NativeCheckbox } from "@unset-sh/ui/components/native-checkbox/index.js";
@@ -49,10 +47,14 @@
   <NativeRadioGroup.Root name="visibility" value={current} required class="grid gap-3">
     {#each CHOICES as choice (choice.value)}
       <label class={row}>
-        <NativeRadioGroup.Item value={choice.value} />
+        <NativeRadioGroup.Item
+          value={choice.value}
+          aria-labelledby="audience-{choice.value}"
+          aria-describedby="audience-{choice.value}-hint"
+        />
         <span class="grid">
-          <span class="font-medium">{choice.label}</span>
-          <span class="text-sm text-muted-foreground">{choice.hint}</span>
+          <span id="audience-{choice.value}" class="font-medium">{choice.label}</span>
+          <span id="audience-{choice.value}-hint" class="text-sm text-muted-foreground">{choice.hint}</span>
         </span>
       </label>
     {/each}

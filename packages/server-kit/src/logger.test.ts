@@ -208,6 +208,18 @@ describe("logger", () => {
     expect(records().map((r) => r.sqlstate)).toEqual(Array(5).fill("[sqlstate]"));
   });
 
+  test("logger_steps_are_named_durations_only", () => {
+    const { log, records } = capture();
+    log.info("migrate.failed", { steps: "limit-route=1,session=42,bell=130" });
+    for (const steps of ["session=did:plc:abc", "Session=1", "session=1;bell=2", "session=1234567", "a=1,"]) {
+      log.info("migrate.failed", { steps });
+    }
+    expect(records().map((r) => r.steps)).toEqual([
+      "limit-route=1,session=42,bell=130",
+      ...Array<string>(5).fill("[steps]"),
+    ]);
+  });
+
   test("logger_version_is_a_non_negative_integer", () => {
     // Anything but a non-negative safe integer is dropped, not coerced.
     const { log, records } = capture();

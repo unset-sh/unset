@@ -1,6 +1,7 @@
 // The graph routes: the caller's own side, a request to an account with no inbox, and the inbox with names.
 import { describe, expect, test } from "bun:test";
 import type { Did } from "../../domains/identity/index.ts";
+import { DEFAULT_STYLE } from "../../domains/profile/style.ts";
 import { internalApi } from "../../server/internal-api.ts";
 import { testDeps, WEB_ORIGIN } from "../../server/test-deps.ts";
 
@@ -9,7 +10,10 @@ const OTHER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
 const signedIn = { current: async () => ({ did: ME, expiresAt: new Date() }) };
 const allowed = { may: async () => "allow" as const };
 const send = (method: string, path: string) =>
-  new Request(`http://backend${path}`, { method, headers: { cookie: "s=1", origin: WEB_ORIGIN } });
+  new Request(`http://backend${path}`, {
+    method,
+    headers: { cookie: "s=1", origin: WEB_ORIGIN },
+  });
 
 describe("graph routes", () => {
   test("asking an account that has no inbox yet is inbox_missing", async () => {
@@ -17,11 +21,76 @@ describe("graph routes", () => {
       testDeps({
         sessions: signedIn,
         authorizer: allowed,
-        graph: { ask: async () => ({ ok: false, failure: "inbox_missing" }) } as never,
+        graph: {
+          ask: async () => ({ ok: false, failure: "inbox_missing" }),
+        } as never,
       }),
     );
     const response = await app.handle(send("PUT", `/users/${OTHER}/follow`));
     expect(response.status).toBe(409);
+  });
+
+  test("a new member past today's allowance is new_member_limit and nothing is asked; a failed ask gives it back", async () => {
+    const asked: string[] = [];
+    const refunded: string[] = [];
+    const app = (answer: "ok" | "limited" | "unavailable", ask: "ok" | "failed") =>
+      internalApi(
+        testDeps({
+          sessions: signedIn,
+          authorizer: allowed,
+          trust: {
+            ...testDeps().trust,
+            allow: async (_did, action) => (asked.push(action), answer),
+            refund: async (_did, action) => void refunded.push(action),
+          },
+          graph: {
+            ask: async () =>
+              ask === "ok" ? { ok: true, value: "pending" } : { ok: false, failure: "pds_unreachable" },
+          } as never,
+        }),
+      );
+    const limited = await app("limited", "ok").handle(send("PUT", `/users/${OTHER}/friend`));
+    expect([limited.status, ((await limited.json()) as { code: string }).code]).toEqual([429, "new_member_limit"]);
+    const unknown = await app("unavailable", "ok").handle(send("PUT", `/users/${OTHER}/follow`));
+    expect([unknown.status, ((await unknown.json()) as { code: string }).code]).toEqual([503, "trust_unavailable"]);
+    expect((await app("ok", "ok").handle(send("PUT", `/users/${OTHER}/follow`))).status).toBe(200);
+    expect(refunded).toEqual([]);
+    expect((await app("ok", "failed").handle(send("PUT", `/users/${OTHER}/friend`))).status).toBe(503);
+    expect(asked).toEqual(["friend", "follow", "follow", "friend"]);
+    expect(refunded).toEqual(["friend"]);
+  });
+
+  test("the inbox marks an asker who is a new member", async () => {
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: allowed,
+        trust: { ...testDeps().trust, newcomer: async (did) => did === OTHER },
+        graph: {
+          inbox: async () => ({
+            ok: true,
+            value: {
+              requests: [
+                {
+                  did: OTHER,
+                  kind: "friend",
+                  createdAt: "2026-12-02T00:00:00Z",
+                },
+                { did: ME, kind: "follow", createdAt: "2026-12-01T00:00:00Z" },
+              ],
+              notices: [],
+            },
+          }),
+        } as never,
+        publicProfiles: {
+          read: async () => ({ ok: false, reason: "not_found" }),
+        },
+      }),
+    );
+    const body = (await (await app.handle(new Request("http://backend/me/inbox"))).json()) as {
+      requests: { did: string; newMember?: true }[];
+    };
+    expect(body.requests.map((request) => request.newMember)).toEqual([true, undefined]);
   });
 
   test("the inbox names each asker from their public profile", async () => {
@@ -32,7 +101,16 @@ describe("graph routes", () => {
         graph: {
           inbox: async () => ({
             ok: true,
-            value: { requests: [{ did: OTHER, kind: "follow", createdAt: "2026-12-02T00:00:00Z" }], notices: [] },
+            value: {
+              requests: [
+                {
+                  did: OTHER,
+                  kind: "follow",
+                  createdAt: "2026-12-02T00:00:00Z",
+                },
+              ],
+              notices: [],
+            },
           }),
         } as never,
         publicProfiles: {
@@ -41,6 +119,7 @@ describe("graph routes", () => {
             profile: { did: OTHER, handle: "b.test", displayName: "Bea" },
             cards: [],
             visibility: "public",
+            style: DEFAULT_STYLE,
           }),
         },
       }),
@@ -48,7 +127,13 @@ describe("graph routes", () => {
     const response = await app.handle(new Request("http://backend/me/inbox"));
     expect(await response.json()).toEqual({
       requests: [
-        { did: OTHER, handle: "b.test", displayName: "Bea", kind: "follow", createdAt: "2026-12-02T00:00:00Z" },
+        {
+          did: OTHER,
+          handle: "b.test",
+          displayName: "Bea",
+          kind: "follow",
+          createdAt: "2026-12-02T00:00:00Z",
+        },
       ],
       notices: [],
     });
@@ -57,11 +142,21 @@ describe("graph routes", () => {
   test("a report goes out as the caller; to themself, or with no moderation service, it does not", async () => {
     const sent: unknown[] = [];
     const app = (report?: (...args: unknown[]) => Promise<unknown>) =>
-      internalApi(testDeps({ sessions: signedIn, authorizer: allowed, report: report as never }));
+      internalApi(
+        testDeps({
+          sessions: signedIn,
+          authorizer: allowed,
+          report: report as never,
+        }),
+      );
     const post = (subject: string) =>
       new Request("http://backend/reports", {
         method: "POST",
-        headers: { cookie: "s=1", origin: WEB_ORIGIN, "content-type": "application/json" },
+        headers: {
+          cookie: "s=1",
+          origin: WEB_ORIGIN,
+          "content-type": "application/json",
+        },
         body: JSON.stringify({ subject, reason: "harassment", details: "  " }),
       });
     const reporting = app(async (...args) => {
@@ -73,7 +168,10 @@ describe("graph routes", () => {
     expect((await reporting.handle(post(ME))).status).toBe(400);
     const off = await app(undefined).handle(post(OTHER));
     expect([off.status, ((await off.json()) as { code: string }).code]).toEqual([503, "reports_unavailable"]);
-    const old = await app(async () => ({ ok: false, failure: "scope_missing" })).handle(post(OTHER));
+    const old = await app(async () => ({
+      ok: false,
+      failure: "scope_missing",
+    })).handle(post(OTHER));
     expect(old.status).toBe(403);
   });
 
@@ -107,7 +205,9 @@ describe("graph routes", () => {
 
   test("People I choose lists, adds and drops for the caller, and refuses a blocked account or a full list", async () => {
     const calls: unknown[] = [];
-    const answer: { current: { ok: true; value: undefined } | { ok: false; failure: string } } = {
+    const answer: {
+      current: { ok: true; value: undefined } | { ok: false; failure: string };
+    } = {
       current: { ok: true, value: undefined },
     };
     const graph = {
@@ -137,15 +237,29 @@ describe("graph routes", () => {
       throw new Error("not reached");
     };
     const graph = { chosen: choose, choose } as never;
-    const signedOut = internalApi(testDeps({ sessions: { current: async () => null }, authorizer: allowed, graph }));
+    const signedOut = internalApi(
+      testDeps({
+        sessions: { current: async () => null },
+        authorizer: allowed,
+        graph,
+      }),
+    );
     expect((await signedOut.handle(send("PUT", `/me/chosen/${OTHER}`))).status).toBe(401);
     expect((await signedOut.handle(new Request("http://backend/me/chosen"))).status).toBe(401);
     const denied = internalApi(
-      testDeps({ sessions: signedIn, authorizer: { may: async () => "deny" as const }, graph }),
+      testDeps({
+        sessions: signedIn,
+        authorizer: { may: async () => "deny" as const },
+        graph,
+      }),
     );
     expect((await denied.handle(send("PUT", `/me/chosen/${OTHER}`))).status).toBe(403);
     const down = internalApi(
-      testDeps({ sessions: signedIn, authorizer: { may: async () => "unavailable" as const }, graph }),
+      testDeps({
+        sessions: signedIn,
+        authorizer: { may: async () => "unavailable" as const },
+        graph,
+      }),
     );
     expect((await down.handle(send("DELETE", `/me/chosen/${OTHER}`))).status).toBe(503);
   });
@@ -156,14 +270,26 @@ describe("graph routes", () => {
         sessions: signedIn,
         authorizer: allowed,
         graph: {
-          hidden: async () => ({ ok: true, value: { blocked: new Set([OTHER]), muted: new Set<string>() } }),
+          hidden: async () => ({
+            ok: true,
+            value: { blocked: new Set([OTHER]), muted: new Set<string>() },
+          }),
         } as never,
         publicProfiles: {
-          read: async () => ({ ok: false, reason: "no_records", did: OTHER, handle: "b.test" }),
+          read: async () => ({
+            ok: false,
+            reason: "no_records",
+            did: OTHER,
+            handle: "b.test",
+            style: DEFAULT_STYLE,
+          }),
         } as never,
       }),
     );
     const response = await app.handle(new Request("http://backend/me/hidden"));
-    expect(await response.json()).toEqual({ blocked: [{ did: OTHER, handle: "b.test" }], muted: [] });
+    expect(await response.json()).toEqual({
+      blocked: [{ did: OTHER, handle: "b.test" }],
+      muted: [],
+    });
   });
 });

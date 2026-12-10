@@ -1,10 +1,6 @@
-// Who sees a member's profile: the `visibility` of their main page, the sh.unset.actor.page record under the key
-// `self`. The lexicon makes the main page's choice the account's ("readers apply it to the profile's details shown
-// with the page and wherever they show the account"), so it belongs to the profile here. Absent, or no page at all,
-// means public; a value this version does not know means owner-only (lexicons/sh/unset/actor/page.json).
-// The choice is mirrored to the authorizer (packages/authz `profile-visibility`), which the profile route asks.
-// shortcut: the tuples are not reconciled with the PDS records, so a page changed outside this app, or a failed tuple
-// write, leaves the old tuple; reconcile them (#92) once another app writes sh.unset.actor.page.
+// Who sees a member's profile: the `visibility` of their main page (sh.unset.actor.page, key `self`). Absent means
+// public, an unknown value owner-only. The choice is mirrored to the authorizer (packages/authz `profile-visibility`);
+// readers hold a page to the stricter of the two, and `sync` (operations.ts) reconciles the tuples with the record.
 import { isVisibility } from "@unset-sh/authz/visibility";
 export { VISIBILITIES, type Visibility, cardVisibility, narrows } from "@unset-sh/authz/visibility";
 import type { Visibility } from "@unset-sh/authz/visibility";
@@ -18,8 +14,8 @@ export const PAGE_COLLECTION = page.$nsid;
 export const MAIN_PAGE = "self";
 
 /**
- * The level the authorizer records. It knows public, signed-in and owner-only; a page for followers, friends or the
- * people chosen is the member's alone there until those audiences are read from their spaces, so it fails closed.
+ * The level the authorizer records: public, signed-in or owner-only; a page for followers, friends or chosen people is
+ * the member's alone there, failing closed.
  */
 export const authzLevel = (visibility: Visibility): ProfileVisibility =>
   visibility === "public" || visibility === "signed-in" ? visibility : "owner-only";
@@ -42,10 +38,8 @@ export function readVisibility(stored: unknown): Visibility {
 }
 
 /**
- * The page to write over `existing` (the stored value, or null for none yet) with `visibility` set. Its cards and
- * every other field are kept, createdAt too, and are not judged (Alex, 2026-12-07: on save, validate only edited
- * fields); a first page gets `now`. Public is written out rather than left absent, so the member's choice reads the
- * same to every app.
+ * The page to write over `existing` with `visibility` set; cards and other fields are kept and not judged. A first page
+ * gets `now`; public is written out so the choice reads the same to every app.
  */
 export function withVisibility(
   visibility: Visibility,

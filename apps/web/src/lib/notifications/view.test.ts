@@ -1,7 +1,15 @@
 import { describe, expect, test } from "vitest";
-import { agoText, isSecurity, viewOf } from "./view.ts";
+import { agoText, pointsAtRequest, sourceOf, viewOf } from "./view.ts";
 
-const entry = { id: "e1", reason: "sign_in", text: null, sentAt: "2026-12-02T23:00:00.000Z", seen: false };
+const entry = {
+  id: "e1",
+  reason: "sign_in",
+  text: null,
+  plugin: null,
+  place: null,
+  sentAt: "2026-12-02T23:00:00.000Z",
+  seen: false,
+};
 
 describe("notification view", () => {
   test("a sign-in names the browser it came from when the API says", () => {
@@ -11,13 +19,20 @@ describe("notification view", () => {
 
   test("a plugin's notice is titled by the plugin and says what it wrote", () => {
     const view = viewOf({ ...entry, reason: "plugin", topic: "Bluesky reader", text: "3 new posts" });
-    expect([view?.title, view?.body]).toEqual(["Bluesky reader", "3 new posts"]);
+    expect([view?.title, view?.body, view?.hint]).toEqual(["Bluesky reader", "3 new posts", "3 new posts"]);
   });
 
   test("a follower's detail names them when the API does", () => {
     const follow = { ...entry, reason: "new_follower" };
     expect(viewOf({ ...follow, topic: "ana.bsky.social" })?.body).toContain("ana.bsky.social followed you");
     expect(viewOf({ ...follow, topic: null })?.body).toContain("Someone followed you");
+  });
+
+  test("a plugin's notice that names its plugin opens the plugin's page, at the place it named", () => {
+    const notice = { ...entry, reason: "plugin", topic: "Notes", text: "1 due" };
+    expect(viewOf({ ...notice, plugin: "notes", place: "list/7" })?.plugin).toEqual({ name: "notes", at: "list/7" });
+    expect(viewOf({ ...notice, plugin: "notes" })?.plugin).toEqual({ name: "notes" });
+    expect(viewOf(notice)?.plugin).toBeUndefined();
   });
 
   test("an unknown reason is left out", () => {
@@ -36,13 +51,20 @@ describe("notification view", () => {
     expect(agoText("2026-12-01T09:00:00.000Z", now)).toBe("1 Dec");
   });
 
-  test("sign-ins and chat key changes go under Security, follows do not", () => {
-    const security = (reason: string) => {
-      const view = viewOf({ ...entry, reason, topic: null });
-      return view !== undefined && isSecurity(view);
-    };
-    expect(security("sign_in")).toBe(true);
-    expect(security("chat_key_reset")).toBe(true);
-    expect(security("new_follower")).toBe(false);
+  test("each entry comes from people, a plugin or the account's security", () => {
+    expect(sourceOf({ reason: "sign_in" })).toBe("security");
+    expect(sourceOf({ reason: "chat_key_reset" })).toBe("security");
+    expect(sourceOf({ reason: "new_follower" })).toBe("people");
+    expect(sourceOf({ reason: "friend_accepted" })).toBe("people");
+    expect(sourceOf({ reason: "plugin" })).toBe("plugins");
+  });
+
+  test("a request's pointer is covered by the listed request from the same writer, by handle or DID", () => {
+    const requests = [{ kind: "friend", did: "did:plc:a", handle: "ada.example.com" }];
+    expect(pointsAtRequest({ reason: "friend_request", topic: "ada.example.com" }, requests)).toBe(true);
+    expect(pointsAtRequest({ reason: "friend_request", topic: "did:plc:a" }, requests)).toBe(true);
+    expect(pointsAtRequest({ reason: "follow_request", topic: "ada.example.com" }, requests)).toBe(false);
+    expect(pointsAtRequest({ reason: "friend_request", topic: "bob.example.com" }, requests)).toBe(false);
+    expect(pointsAtRequest({ reason: "sign_in", topic: "ada.example.com" }, requests)).toBe(false);
   });
 });

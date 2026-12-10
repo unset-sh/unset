@@ -1,12 +1,8 @@
 <!--
-  A library image drawn in its picture tile (brand's data-picture, which must be a size container: `@container-size`).
-  With a crop, that window covers the tile, centred: when the tile is another shape the window's edges are cut, so the
-  tile never shows bars beside the picture. It is drawn
-  as an SVG whose viewBox is the window: attributes, not a style attribute the page's CSP would refuse, so the
-  server's page is already cropped. Without one the picture covers the tile as brand's `object-fit: cover` does.
-  The window's shape is its aspect, which is exact only when the window holds for the file's pixel size (crop.ts
-  acceptedCrop); once the file loads in the browser a window that does not is dropped and the whole picture shows, as
-  the lexicon asks. `onbroken` runs when the file fails, so the tile can show its placeholder.
+  A library image drawn in its picture tile (brand's data-picture, a `@container-size`). With a crop, that window covers
+  the tile; it is an SVG whose viewBox is the window, since the CSP refuses a style attribute. Without one the picture
+  covers the tile. A window that does not hold for the file's pixel size (crop.ts acceptedCrop) is dropped once the file
+  loads. `onbroken` runs when the file fails.
 -->
 <script lang="ts">
   import type { Crop } from "#lib/card-board/cards.ts";

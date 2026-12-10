@@ -1,7 +1,5 @@
-// Focus after a confirmation (Alex, 2026-12-07): however the question closes, focus goes back to the control that
-// opened it. When the answer removed that control (an ended friendship, a removed passkey), it goes to the nearest
-// control still there (holdFocus). A dialog's own return cannot do this: it returns to whatever had focus before it
-// opened, and a menu item that opened it is gone by then.
+// Focus after a confirmation: however the question closes, focus returns to the control that opened it, or the nearest
+// one still there (holdFocus) when the answer removed it. A dialog's own return would land on a control that is gone.
 import { holdFocus } from "#lib/components/keep-focus.ts";
 
 export interface FocusReturn {

@@ -89,7 +89,6 @@ These ideas are still research:
 Track active work in the [open issues](https://github.com/unset-sh/unset/issues?q=is%3Aissue%20state%3Aopen).
 The remaining foundation work includes:
 
-- Make profile visibility changes consistent across the profile store and authorizer ([#92](https://github.com/unset-sh/unset/issues/92)).
 - Coordinate the existing-codebase reviewer through the Grok bot setup ([#66](https://github.com/unset-sh/unset/issues/66)).
 
 Completed upgrades, security defaults, configuration cleanup and the staging image pipeline are recorded in the

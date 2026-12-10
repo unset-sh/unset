@@ -1,10 +1,6 @@
-// The first-run setup roadmap: which steps a member has left, read from what they have saved, never from which pages
-// they visited. Messages is only there when chat is on, and required: a saved recovery key finishes it, the chat passkey
-// stays optional (docs/discrepancies.md D001). Discovery lives on home, not here.
-// The privacy page is part of the profile step: the step is done once the member has a name and has chosen who sees
-// their page (GET /me/page `chosen`), and resumes at the privacy page when only the choice is left.
-// Messages reads chat's own answer (GET /me/chat/setup): done once ready, flagged when a setup stopped half-way, and
-// optional when chat could not answer, so a chat outage never holds a member in setup.
+// The first-run setup roadmap: which steps a member has left, read from what they have saved, not which pages they
+// visited. Messages is only there when chat is on: a saved recovery key finishes it, and it is optional when chat could
+// not answer, so an outage never holds a member in setup. The profile step needs a name and a chosen privacy level.
 
 export type StepId = "account" | "profile" | "confirmations" | "messages";
 export type StepState = "done" | "next" | "to-do" | "optional" | "attention";
@@ -28,9 +24,9 @@ export type Saved = Readonly<{
 const STEPS: readonly Omit<Step, "state">[] = [
   // The email check needs no step of its own: the gate sends a member whose email is unconfirmed to /setup/email.
   { id: "account", title: "Account", hint: "Terms and email", href: "/setup/terms" },
-  { id: "profile", title: "Profile", hint: "Your name, picture and privacy", href: "/setup/profile" },
+  { id: "profile", title: "Your page", hint: "Your name, picture and privacy", href: "/setup/profile" },
   { id: "confirmations", title: "Confirmations", hint: "A way to confirm actions", href: "/setup/passkey" },
-  { id: "messages", title: "Messages", hint: "Set up encrypted chat", href: "/setup/messages" },
+  { id: "messages", title: "Messages", hint: "Set up Messages", href: "/setup/messages" },
 ];
 
 const shown = (chat: boolean) => STEPS.filter((step) => step.id !== "messages" || chat);
@@ -82,14 +78,11 @@ export function position(id: StepId, chat: boolean): { index: number; of: number
 const left = (list: readonly Step[], id: StepId): boolean =>
   list.some((step) => step.id === id && step.state !== "done" && step.state !== "optional");
 
-/** Whether a step a member cannot skip is left: terms, profile and Messages. A passkey can wait (Alex, 2026-12-02). */
+/** Whether a step a member cannot skip is left: terms, profile and Messages. A passkey can wait. */
 export const requiredLeft = (list: readonly Step[]): boolean =>
   left(list, "account") || left(list, "profile") || left(list, "messages");
 
-/**
- * What home asks of the member: terms and profile, then Messages, then a passkey, else nothing. A passkey reminder the
- * member chose not to see again (`hidden.passkey`) is never shown; the required steps cannot be hidden.
- */
+/** What home asks of the member: terms and profile, then Messages, then a passkey, else nothing. A passkey reminder the member hid is never shown. */
 export function reminder(
   list: readonly Step[],
   hidden: Readonly<{ passkey?: boolean }> = {},

@@ -1,8 +1,7 @@
 <!--
-  A generated avatar (ascii-framed-v1, @unset-sh/avatar), drawn inline from a DID: no request, crisp at any
-  size. It holds both drawings of the same build, the circle and the square, and brand's `data-generated-avatar` recipe shows the one that matches the element it sits in: the circle in a
-  round container, otherwise the square. The recipe also colours it, so it follows the theme with no
-  script. Below 24px it draws the small field. It is decorative: the element around it carries the name.
+  A generated avatar (ascii-framed-v1, @unset-sh/avatar) drawn inline from a DID, with no request. It holds the circle and
+  square drawings, and brand's `data-generated-avatar` recipe shows the one matching its container and colours it.
+  Below 24px it draws the small field. Decorative: the element around it carries the name.
 -->
 <script lang="ts">
   import { avatarFor, glyphsOf, type Shape, SMALL_BELOW } from "@unset-sh/avatar";

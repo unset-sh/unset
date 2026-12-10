@@ -1,7 +1,6 @@
 <!--
-  Saves this page to the member's bookmarks, or takes it off: a plain form posting to the page's `?/bookmark` action
-  (#lib/server/bookmarks.ts), so it works with no script. `saved` is the bookmark's key, "" when not saved; with
-  script, the button keeps the answer to its own last press, so several on one page each stay right.
+  Saves this page to the member's bookmarks, or takes it off, as a plain form posting to the page's `?/bookmark` action
+  (#lib/server/bookmarks.ts). `saved` is the bookmark's key, "" when not saved.
 -->
 <script lang="ts">
   import { enhance } from "$app/forms";

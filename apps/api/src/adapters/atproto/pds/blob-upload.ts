@@ -1,8 +1,8 @@
 // The profile domain's upload port (domains/profile/generated-avatar.ts `AvatarPorts.upload`): the generated avatar's
-// four PNGs to the member's own PDS, each with com.atproto.repo.uploadBlob (@atproto/api 0.32.7: the body is the bytes,
-// `encoding` the content type, and the answer's `blob` a BlobRef). The four share one session restore and one
-// deadline, and stop at the first failure: a grant without `blob:image/png` (oauth/scopes.ts) answers scope_missing on
-// the first. The egress guard carries uploadBlob under its upload policy (adapters/egress/library-fetch.ts).
+// four PNGs to the member's own PDS, each with com.atproto.repo.uploadBlob (the body is the bytes, `encoding` the
+// content type, and the answer's `blob` a BlobRef). The four share one session restore and one deadline, and stop at
+// the first failure: a grant without `blob:image/png` (oauth/scopes.ts) answers scope_missing on the first. The egress
+// guard carries uploadBlob under its upload policy (adapters/egress/library-fetch.ts).
 import type { BlobRef } from "@atproto/api";
 import type { AvatarPorts, StoredBlob } from "../../../domains/profile/generated-avatar.ts";
 import type { Did } from "../../../domains/identity/index.ts";
@@ -16,7 +16,7 @@ const AVATAR_UPLOAD_MS = RECORD_OPERATION_MS;
 type Uploaded =
   { readonly ok: true; readonly blob: StoredBlob } | { readonly ok: false; readonly failure: StoreFailure };
 
-/** The blob's JSON form (https://atproto.com/specs/data-model, "blob"); the domain validates it against the lexicon. */
+/** The blob's JSON form; the domain validates it against the lexicon. */
 const stored = (blob: BlobRef): StoredBlob => ({
   $type: "blob",
   ref: { $link: blob.ref.toString() },

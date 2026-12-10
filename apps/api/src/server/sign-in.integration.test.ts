@@ -1,9 +1,5 @@
-// Sign-in and session end to end through the internal API, against real Postgres: Better
-// Auth on its pg pool as `backend_auth`, the sealed OAuth stores as `backend`, migration 0006's links between them;
-// and the passkeys a signed-in member adds, through Better Auth's passkey plugin, answered by a software authenticator.
-// Only the authorization server is a stand-in: `grant` plays the OAuth client's part, replacing the token set in the
-// real sealed store as the library does once it has checked the server's answer (sign-in.test.ts covers that part),
-// through the real sign-in lock on the real advisory lock.
+// Sign-in and session end to end through the internal API, against real Postgres, with a software authenticator for
+// passkeys. Only the authorization server is a stand-in: `grant` plays the OAuth client's part.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createHmac } from "node:crypto";
 import { createGrant, type FinishResult, type Grant } from "../adapters/atproto/oauth/grant.ts";
@@ -107,7 +103,7 @@ let chatConfigured = true;
 
 /**
  * The authorization server's part. `finish` reads the DID from the query (`sub=`), as if the server had vouched for
- * it, then does what @atproto/oauth-client 0.9.8 `callback` does with the store: deletes the account's old token set,
+ * it, then does what the OAuth client's `callback` does with the store: deletes the account's old token set,
  * then stores the new one. Everything else is the real grant; its revoke deletes the set, as the library's does.
  */
 function standInGrant(store: ReturnType<typeof createOAuthSessionStore>, lockPool: Pool): Grant {
@@ -263,7 +259,7 @@ const call = (method: string, path: string, options: { body?: unknown; headers?:
 const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
 /**
  * A token as stored in `auth.session`, signed the way web receives it: HMAC-SHA-256 under the secret, standard base64
- * (better-call 1.4.5 dist/crypto.mjs `makeSignature`), written here with node:crypto so the format is checked
+ * written here with node:crypto so the format is checked
  * independently of the code under test.
  */
 const signed = (stored: string) => `${stored}.${createHmac("sha256", AUTH_SECRET).update(stored).digest("base64")}`;
@@ -310,8 +306,7 @@ function cbor(value: number | string | Uint8Array | Map<number | string, unknown
 const b64url = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64url");
 
 /**
- * A software authenticator's answer to `navigator.credentials.create` (WebAuthn Level 3 §6.1, §6.5.4, "none"
- * attestation), built here from the spec so the plugin's checks meet a real P-256 key. `verified`: whether it
+ * A software authenticator's answer to `navigator.credentials.create` ("none" attestation), built here from the spec so the plugin's checks meet a real P-256 key. `verified`: whether it
  * verified its user (flag UV); `origin`: where the browser says the ceremony ran.
  */
 async function authenticatorAnswer(
@@ -386,7 +381,7 @@ function der(raw: Uint8Array): Uint8Array {
 }
 
 /**
- * The same authenticator's answer to `navigator.credentials.get` (WebAuthn Level 3 §6.3.3, §7.2): user present and
+ * The same authenticator's answer to `navigator.credentials.get`: user present and
  * verified, counter 0, signed over authenticator data and the client data hash with credential `id`'s key, or with
  * `signer`'s key when given.
  */
@@ -1113,7 +1108,7 @@ describe("sign-in and session", () => {
       status: 422,
       code: "invalid_request",
     });
-    // A field the contract does not name is dropped before the handler runs (Elysia 1.4.32 normalises bodies).
+    // A field the contract does not name is dropped before the handler runs.
     const extra = await call("POST", "/auth/sign-in/atproto", {
       body: { handle: "mallory.example.com", nonce: NONCE, did: DID_B },
     });

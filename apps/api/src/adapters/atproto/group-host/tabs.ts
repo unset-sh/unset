@@ -1,6 +1,6 @@
 // A community's Public and Members tabs: the group's own page and cards (sh.unset.actor.page/self, sh.unset.card) in
 // one of its spaces of type sh.unset.community, skey "public" or "members". Read from the host's space index
-// (org.atgrp.internal.listSpaceRecords, group-host 0.13.0 index_api.rs), which asks the space's policy on every call:
+// (org.atgrp.internal.listSpaceRecords), which asks the space's policy on every call:
 // Public is publicRead, so unset reads it as itself; Members is read with service auth the member's PDS signs, so the
 // host alone decides who is in. A space nobody has written to yet is not there, and reads as an empty tab.
 import type { Did } from "../../../domains/identity/index.ts";
@@ -48,13 +48,14 @@ export type TabRecords =
     }
   | { readonly ok: false; readonly failure: MemberFailure };
 
-/** Reads a tab's page and cards from the host's space index, as whoever `bearer` is service auth for. */
+/** Reads a tab's page and cards, or other `collections`, from the host's space index, as whoever `bearer` is service auth for. */
 export async function readTab(
   hostFetch: Fetch,
   url: URL,
   group: Did,
   tab: CommunityTab["tab"],
   bearer: string,
+  collections: readonly string[] = [PAGE_COLLECTION, CARD_COLLECTION],
 ): Promise<TabRecords> {
   const space = tabSpace(group, tab);
   const records = new Map<string, { value: unknown; cid: string }>();
@@ -96,7 +97,7 @@ export async function readTab(
     return "done" as const;
   };
   try {
-    for (const collection of [PAGE_COLLECTION, CARD_COLLECTION]) {
+    for (const collection of collections) {
       const listed = await list(collection);
       if (listed === "empty") return { ok: true, exists: false, records: new Map() };
       if (listed !== "done") return { ok: false, failure: listed };

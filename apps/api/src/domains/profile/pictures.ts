@@ -1,10 +1,6 @@
-// The member's pictures page: every library image in their two stores (the public repo and the personal space), read
-// from the PDS each time, with the cards that use it. A picture is one file (its blob CID): the same file may have a
-// record in each store, because a private picture is copied into the repo when a public card uses it. A new picture
-// starts in the space, so it is private until a card uses it. Deleting one removes it from every card first, then
-// deletes its records; the lexicon already says a reader shows nothing for a reference to a deleted image, so this only
-// keeps the cards tidy. A markdown card loses the picture's `![…](at://…)` from its text too; a text that still names the picture
-// some other way is refused rather than left pointing at nothing.
+// The member's pictures page: every library image in their repo and personal space, read from the PDS each time, with
+// the cards that use it. A picture is one file (blob CID) that may have a record in each store. Details in
+// docs/domains.md.
 import { markdownImageDestinations } from "../image/document.ts";
 import { blobCid } from "@unset-sh/lexicons";
 import { newImageRecord, parseImageRecord } from "../image/image.ts";
@@ -71,8 +67,8 @@ export function withImages(
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
- * `value` without any use of `uri`: an array loses the item, an object the field, and a markdown document the
- * pictures in its text. Undefined when the text still names the picture in a form not removed here.
+ * `value` without any use of `uri`: an array loses the item, an object the field, a markdown document the pictures in
+ * its text. Undefined when the text still names it in a form not removed here.
  */
 export function withoutImage(value: unknown, uri: string): unknown {
   if (Array.isArray(value)) {
@@ -173,8 +169,8 @@ export async function listPictures(
 export type DeleteRefusal = "not_found" | "card_kept" | "conflict" | "unconfirmed";
 
 /**
- * Removes picture `file` (its blob CID) from every card that uses any of its records, then deletes those records. One
- * commit per store, each swapped on the head read before its cards: a change in between is a `conflict` and that store
+ * Removes picture `file` (blob CID) from every card that uses it, then deletes its records. One commit per store,
+ * swapped on the head read first: a change in between is a `conflict` and that store
  * is not written. shortcut: if the second store's commit fails after the first landed, the picture stays listed in
  * the second; deleting again finishes it. Upgrade when a space commit can join a repo commit.
  */
@@ -234,8 +230,8 @@ export async function deletePicture(
 export type AddRefusal = "image_draft_missing" | "record_invalid" | "conflict" | "unconfirmed";
 
 /**
- * Picture draft `id` kept in `repo` (the member's personal space: a new picture is private until a card uses it), as
- * one library image record. The same file already there is answered as it is, not stored twice.
+ * Picture draft `id` kept in `repo` (the personal space, so a new picture is private until a card uses it) as one
+ * library image record; the same file already there is answered as it is.
  */
 export async function addPicture(
   repo: CardRepo,

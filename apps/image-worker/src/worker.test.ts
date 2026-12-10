@@ -15,8 +15,7 @@ const chunk = (tag: string, data: readonly number[]) => [
 
 /**
  * Two copies of a still WebP's frame as an animation, built from the container spec
- * (https://developers.google.com/speed/webp/docs/riff_container: VP8X with the animation flag, ANIM, then one ANMF
- * per frame), since sharp 0.35.5 writes no animation from a generated picture.
+ * (VP8X with the animation flag, ANIM, then one ANMF per frame), since sharp writes no animation from a generated picture.
  */
 function animatedWebp(still: Uint8Array, width: number, height: number): Uint8Array {
   const image = [...still.slice(12)]; // The still file's chunks after "RIFF", its size and "WEBP".
@@ -113,6 +112,8 @@ describe("worker", () => {
     expect(response.headers.get("content-type")).toBe("image/webp");
     expect(response.headers.get("image-width")).toBe("300");
     expect(response.headers.get("image-height")).toBe("200");
+    expect(response.headers.get("picture-pdq")).toMatch(/^[0-9a-f]{64}$/);
+    expect(response.headers.get("picture-pdq-quality")).toMatch(/^[0-9]{1,3}$/);
     expect((await sharp(await response.arrayBuffer()).metadata()).format).toBe("webp");
   });
 

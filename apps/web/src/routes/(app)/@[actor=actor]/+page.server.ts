@@ -15,7 +15,7 @@ import type { Actions, PageServerLoad } from "./$types";
 import { profileName, profilePath } from "#lib/profile/path.ts";
 import { isReportReason } from "#lib/profile/report.ts";
 
-const FALLBACK_DESCRIPTION = "A profile on unset.";
+const FALLBACK_DESCRIPTION = "A page on Unset.";
 
 export const load: PageServerLoad = async ({ params, url, setHeaders, locals, depends }) => {
   depends("app:relations");
@@ -64,6 +64,8 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals, de
     profile: read.profile,
     name,
     cards: read.cards,
+    /** The member's look, drawn even when the page keeps its cards from this viewer. */
+    style: read.style,
     restricted: read.restricted === true,
     unpublished: read.unpublished === true,
     own: member?.did === read.profile.did,
@@ -150,6 +152,15 @@ async function report(event: Parameters<Actions[string]>[0]) {
   return { kind: "report", reported: true };
 }
 
+/** Plays an embed card's player for this viewer: the page it answers with frames the card at this address. A POST, so
+ * a link someone else crafts can never load another site's player, and hand it the viewer's address, past the cover. */
+async function play({ request }: Parameters<Actions[string]>[0]) {
+  const uri = (await request.formData()).get("uri");
+  if (typeof uri !== "string" || uri.length > 2048 || !uri.startsWith("https://"))
+    return fail(400, { error: messageOf("http.bad_request"), kind: "play" });
+  return { kind: "play", play: uri };
+}
+
 /** A backend that cannot answer becomes a message on the page, as any refusal does, not an error the form cannot show. */
 async function answering<T>(kind: string, run: () => Promise<T>) {
   try {
@@ -167,4 +178,5 @@ export const actions: Actions = {
   mute: (event) => answering("mute", () => protect(event, "mute")),
   report: (event) => answering("report", () => report(event)),
   bookmark: (event) => answering("bookmark", () => bookmarkAction(event)),
+  play,
 };

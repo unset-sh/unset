@@ -1,13 +1,8 @@
 <!--
-  A page's card board (brand's "Card board" recipe): five columns on a desktop, three on a tablet and two on a phone,
-  by the board's own width. `placed` is where `arrange` (#lib/card-board/layout.ts) puts each card on the desktop; the
-  read-only desktop, tablet and phone packings come from #lib/card-board/packing.ts. Hidden cards leave no reserved cells. Every cell carries the classes for all three
-  (#lib/card-board/placement.ts), so the server's page is placed right at any width before any script runs.
-
-  The cells are written in the order the board shows them, so Tab and a screen reader follow the screen: the desktop's
-  display order on the server, and once the page runs, the order of the packing brand's --board-columns names. Svelte's
-  `bind:clientWidth` (a ResizeObserver) says when the board's width changes; the columns are read back from brand's
-  custom property then, so the widths stay brand's. A card that holds focus keeps it when the cells reorder.
+  A page's card board (brand's "Card board" recipe): five columns on a desktop, three on a tablet, two on a phone, by the
+  board's own width. `placed` is where `arrange` (#lib/card-board/layout.ts) puts each card; the other packings come from
+  packing.ts. Every cell carries the classes for all three, so the server's page is placed right before any script runs.
+  Cells are written in display order, so Tab and a screen reader follow the screen.
 -->
 <script lang="ts" generics="T">
   import type { Snippet } from "svelte";

@@ -1,6 +1,6 @@
-// The worker's one operation, `POST /convert`: the picture's bytes in, the WebP and its pixel size out. Each job runs
-// in a child process (job.ts) with no environment, killed after JOB_MS; at most MAX_JOBS run at once, and a request
-// past that answers busy at once, so memory stays bounded and the caller decides whether to try again.
+// The worker's one operation, `POST /convert`: the picture's bytes in, the WebP, its pixel size and its PDQ hash out.
+// Each job runs in a child process (job.ts) with no environment, killed after JOB_MS; at most MAX_JOBS run at once, and
+// a request past that answers busy at once, so memory stays bounded and the caller decides whether to try again.
 import type { Converted } from "./convert.ts";
 import { LONGEST_SIDE, MAX_UPLOAD_BYTES } from "./convert.ts";
 import type { Job } from "./job.ts";
@@ -66,6 +66,8 @@ export function createWorker(run: RunJob = runJob) {
                   "content-type": "image/webp",
                   "image-width": String(result.width),
                   "image-height": String(result.height),
+                  "picture-pdq": result.pdq.hash,
+                  "picture-pdq-quality": String(result.pdq.quality),
                 },
               });
             }

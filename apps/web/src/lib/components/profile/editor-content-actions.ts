@@ -44,10 +44,7 @@ export function contentActions(
   return { items: itemsActions(content, operations) };
 }
 
-/**
- * A card's menu rows for its items: add one (a link, a button, a skill, a project), and how a links, projects or
- * pictures card shows them. A card that has as many as it can take keeps the row, disabled.
- */
+/** A card's menu rows for its items: add one, and how a links, projects or pictures card shows them. A card at its limit keeps the row, disabled. */
 function itemsActions(
   content: Exclude<ItemContent, CodeContent | ArticleContent | EmbedContent>,
   { openForm, addPicture, changeContent, addingPicture }: ContentOperations,

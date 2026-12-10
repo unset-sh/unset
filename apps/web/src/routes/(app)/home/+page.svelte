@@ -5,6 +5,8 @@
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import { resolve } from "$app/paths";
+  import { since } from "#lib/home/since.ts";
+  import { BREAKS } from "#lib/focus/break.ts";
   import type { PageProps } from "./$types";
 
   let { data, form }: PageProps = $props();
@@ -12,6 +14,14 @@
   const shown = $derived(form?.hidden === "passkey" && data.reminder === "passkey" ? null : data.reminder);
   /** The member's page address: their handle, read back as their DID when the profile could not be read. */
   const actor = $derived(data.profile?.handle ?? data.ownActor);
+  const starters = $derived(form?.hidden === "starters" ? null : data.starters);
+  const news = $derived(data.breakUntil === null ? since(data.bell, data.chatUnread, data.hideCounts) : null);
+  const breakDay = new Intl.DateTimeFormat("en-GB", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    timeZone: "UTC",
+  });
   const CARD = {
     setup: {
       title: "Finish setting up",
@@ -32,6 +42,7 @@
       route: "/setup/messages",
     },
   } as const;
+  const ICONS = { people: "community", plugins: "apps", security: "private", messages: "comment" } as const;
   const PLACES = [
     {
       label: "Pictures",
@@ -56,7 +67,7 @@
 </script>
 
 <svelte:head>
-  <title>Dashboard · Unset</title>
+  <title>Home · Unset</title>
 </svelte:head>
 
 {#snippet reminder()}
@@ -93,6 +104,127 @@
       <p class="text-muted-foreground mt-2">Your starting point on Unset.</p>
     </div>
     {@render reminder()}
+    {#if form?.hidden === "starters"}
+      <p role="status" class="text-sm text-muted-foreground">
+        Hidden in this browser. Your page is ready whenever you are.
+      </p>
+    {/if}
+    {#if starters !== null}
+      {@const done = starters.filter((step) => step.done).length}
+      <Card.Root class="w-full" role="region" aria-labelledby="get-started">
+        <Card.Header>
+          <Card.Title><h2 id="get-started">Get started</h2></Card.Title>
+          <Card.Description
+            >{done} of {starters.length} done. Take them in any order, whenever you like.</Card.Description
+          >
+        </Card.Header>
+        <Card.Content>
+          <ul class="m-0 grid list-none gap-1 p-0">
+            {#each starters as step (step.id)}
+              {@const href =
+                step.id === "card"
+                  ? resolve("/(app)/me/@[actor=actor]", { actor })
+                  : resolve("/(app)/settings/profile")}
+              <li>
+                <a
+                  {href}
+                  class="flex min-h-11 items-center gap-3 rounded-lg px-2 py-2 text-foreground no-underline hover:bg-accent focus-visible:bg-accent"
+                >
+                  <span
+                    class={[
+                      "flex size-6 shrink-0 items-center justify-center rounded-full border",
+                      step.done && "border-primary bg-primary text-primary-foreground",
+                    ]}
+                  >
+                    {#if step.done}<Icon name="done" size={16} />{/if}
+                  </span>
+                  <span class="grid min-w-0">
+                    <span class={["font-medium", step.done && "text-muted-foreground line-through"]}>{step.title}</span>
+                    <span class="text-sm text-muted-foreground">{step.hint}</span>
+                  </span>
+                  <span class="sr-only">{step.done ? "(done)" : ""}</span>
+                </a>
+              </li>
+            {/each}
+          </ul>
+        </Card.Content>
+        <Card.Footer>
+          <form method="POST" action="?/hideStarters">
+            <Button type="submit" variant="ghost">Hide this</Button>
+          </form>
+        </Card.Footer>
+      </Card.Root>
+    {/if}
+    {#if news !== null}
+      <section aria-labelledby="since" class="flex flex-col gap-3">
+        <h2 id="since" class="text-lg font-medium">
+          {news.state === "caught-up" ? "You’re caught up" : "Since your last visit"}
+        </h2>
+        {#if news.state === "caught-up"}
+          <p class="text-muted-foreground">Nothing new since you last looked. Enjoy the quiet, or make something.</p>
+        {:else}
+          <ul class="m-0 grid list-none grid-cols-1 gap-2 p-0 sm:grid-cols-2">
+            {#each news.lines as line (line.key)}
+              {@const row =
+                "flex min-h-11 items-center gap-3 rounded-lg border bg-card px-3 py-2 font-medium text-foreground no-underline hover:bg-accent focus-visible:bg-accent"}
+              <li>
+                {#if line.key === "messages"}
+                  {#if data.shell.chat !== null}
+                    <a href="{data.shell.chat}/" rel="external" class={row}
+                      ><Icon name={ICONS[line.key]} size={20} />{line.text}</a
+                    >
+                  {/if}
+                {:else}
+                  <a href="{resolve('/(app)/notifications')}?f={line.key}" class={row}
+                    ><Icon name={ICONS[line.key]} size={20} />{line.text}</a
+                  >
+                {/if}
+              </li>
+            {/each}
+          </ul>
+          {#if news.more}
+            <a class="self-start" href={resolve("/(app)/notifications")}>See everything new →</a>
+          {/if}
+        {/if}
+      </section>
+    {/if}
+    {#if data.breakUntil !== null}
+      <Card.Root class="w-full" role="region" aria-labelledby="on-break">
+        <Card.Header>
+          <Card.Title><h2 id="on-break">You’re on a break</h2></Card.Title>
+          <Card.Description
+            >Until {breakDay.format(new Date(data.breakUntil))}, this browser leaves out counts and news. Nothing is
+            lost: everything waits for you.</Card.Description
+          >
+        </Card.Header>
+        <Card.Footer>
+          <form method="POST" action="?/endBreak">
+            <Button type="submit" variant="outline">End the break</Button>
+          </form>
+        </Card.Footer>
+      </Card.Root>
+    {:else}
+      <details class="group self-start">
+        <summary class="min-h-11 cursor-pointer py-2 text-sm text-muted-foreground">Take a break</summary>
+        <form method="POST" action="?/takeBreak" class="flex flex-wrap items-center gap-2 pt-2">
+          <p id="break-hint" class="w-full text-sm text-muted-foreground">
+            Hide counts and news in this browser for a while. You can come back early any time.
+          </p>
+          {#each BREAKS as choice (choice.days)}
+            <Button
+              type="submit"
+              name="days"
+              value={String(choice.days)}
+              variant="outline"
+              aria-describedby="break-hint">{choice.label}</Button
+            >
+          {/each}
+        </form>
+      </details>
+    {/if}
+    {#if form?.break === "ended"}
+      <p role="status" class="text-sm text-muted-foreground">Welcome back.</p>
+    {/if}
     <section aria-labelledby="pick-up" class="flex flex-col gap-3">
       <h2 id="pick-up" class="text-lg font-medium">Pick up where you left off</h2>
       <Card.Root class="w-full md:max-w-sm">
@@ -104,7 +236,7 @@
             {...data.profile === null ? {} : { avatar: data.profile.avatar ?? null }}
           />
           <div class="grid min-w-0 gap-1">
-            <Card.Title><h3>Your profile</h3></Card.Title>
+            <Card.Title><h3>Your page</h3></Card.Title>
             <Card.Description class="truncate">@{actor}</Card.Description>
           </div>
         </Card.Header>
@@ -112,7 +244,7 @@
           >See your page as others do, or make a few changes.</Card.Content
         >
         <Card.Footer>
-          <a href={resolve("/(app)/@[actor=actor]", { actor })}>Open profile →</a>
+          <a href={resolve("/(app)/@[actor=actor]", { actor })}>Open page →</a>
         </Card.Footer>
       </Card.Root>
     </section>
@@ -137,7 +269,7 @@
     </section>
     <section aria-labelledby="find-new" class="flex flex-col gap-3">
       <h2 id="find-new" class="text-lg font-medium">Find something new</h2>
-      <a class="self-start" href={resolve("/(app)/explore")}>Explore people →</a>
+      <a class="self-start" href={resolve("/(app)/explore")}>Explore →</a>
     </section>
   </div>
 {:else}
@@ -158,11 +290,11 @@
             <Card.Title
               ><h1 dir="auto" class="truncate">
                 {data.profile?.displayName ??
-                  (data.profile?.handle === undefined ? "Your profile" : `@${data.profile.handle}`)}
+                  (data.profile?.handle === undefined ? "Your page" : `@${data.profile.handle}`)}
               </h1></Card.Title
             >
             <Card.Description class="truncate">
-              {data.profile?.handle === undefined ? "Your profile on Unset." : `@${data.profile.handle}`}
+              {data.profile?.handle === undefined ? "Your page on Unset." : `@${data.profile.handle}`}
             </Card.Description>
           {:else}
             <Card.Title><h1>Early app preview</h1></Card.Title>
@@ -178,7 +310,7 @@
       {/if}
       <Card.Footer class="gap-2">
         {#if data.shell.signedIn}
-          <Button href={resolve("/(app)/settings/profile")}>Set up your profile</Button>
+          <Button href={resolve("/(app)/settings/profile")}>Set up your page</Button>
         {:else}
           <Button href={resolve("/login")}>Sign in</Button>
           <Button href={resolve("/")} variant="outline" data-sveltekit-reload>Back to welcome</Button>

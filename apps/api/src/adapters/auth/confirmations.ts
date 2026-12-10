@@ -1,10 +1,9 @@
 // Confirming a sensitive action, whatever the method: the step-up every gated action reads (`confirmationState`),
 // and the methods beside a passkey (modules/confirmation/contracts.ts). An authenticator app and backup codes are
-// Better Auth's two-factor plugin (better-auth 1.7.25 dist/plugins/two-factor), called through `auth.api.*` with the
-// caller's own session; in that mode the plugin keeps no failure count and does not check that an app was proven
-// (`verifyTwoFactor` session branch; totp `verifyTOTP`), so both are checked here. Email codes are this file's own:
-// the plugin's would go to the user's placeholder address, and it swallows a failed send (otp `send2FaOTP`).
-// Each success keeps the same verification row a passkey assertion keeps (`stepUpKey`), so a caller cannot tell which
+// Better Auth's two-factor plugin, called through `auth.api.*` with the caller's own session; in that mode the plugin
+// keeps no failure count and does not check that an app was proven, so both are checked here. Email codes are this
+// file's own: the plugin's would go to the user's placeholder address, and it swallows a failed send.
+// Each success keeps the verification row a passkey assertion keeps (`stepUpKey`), so a caller cannot tell which
 // method confirmed.
 import { createHash, randomInt, timingSafeEqual } from "node:crypto";
 import { APIError } from "better-auth/api";
@@ -33,7 +32,7 @@ import {
   type Auth,
 } from "./better-auth.ts";
 
-/** Ten wrong codes in a row, of any method, lock codes for fifteen minutes (NIST SP 800-63B rev 4 §3.2.2). */
+/** Ten wrong codes in a row, of any method, lock codes for fifteen minutes. */
 const LOCK_AFTER = 10;
 const LOCK_S = 15 * 60;
 /** The lockout lifts by itself, so a stolen session would keep guessing: thirty wrong codes a day, then only a passkey. */
@@ -187,10 +186,9 @@ export function createConfirmations(
   const context = auth.$context;
 
   /**
-   * The two-factor plugin swaps the caller's session for a new one when it sees `twoFactorEnabled` false (better-auth
-   * 1.7.25 dist/plugins/two-factor/totp `verifyTOTP`). Web holds that session's token and the step-up is kept under its
-   * id, so the flag is set true before any plugin call. It gates nothing here: the plugin's sign-in hook only watches
-   * sign-in paths this app does not have (two-factor/index.mjs `signInPaths`).
+   * The two-factor plugin swaps the caller's session for a new one when `twoFactorEnabled` is false. Web holds that
+   * session's token and the step-up is kept under its id, so the flag is set true before any plugin call. It gates
+   * nothing here: the plugin's sign-in hook only watches sign-in paths this app does not have.
    */
   async function noSessionSwap(found: Found): Promise<void> {
     if ((found.user as { twoFactorEnabled?: boolean | null }).twoFactorEnabled === true) return;
@@ -270,8 +268,8 @@ export function createConfirmations(
 
   /**
    * Runs `verify` for an authenticator code and answers false when the member already confirmed with that code while it
-   * could still be live. The plugin keeps no used codes in session mode (totp `verifyTOTP`). One tombstone row per code,
-   * written first-writer-wins (`reserveVerificationValue`), so two requests with one code cannot both pass.
+   * could still be live. The plugin keeps no used codes in session mode, so one tombstone row per code is written
+   * first-writer-wins (`reserveVerificationValue`): two requests with one code cannot both pass.
    */
   async function usedOnce(ctx: Context, userId: string, code: string, verify: () => Promise<unknown>) {
     await verify();
@@ -356,7 +354,7 @@ export function createConfirmations(
 
     async removeAuthenticator(headers) {
       return gated(headers, async (found) => {
-        // Not the plugin's `disableTwoFactor`, which swaps the session (two-factor/index.mjs).
+        // Not the plugin's `disableTwoFactor`, which swaps the session.
         const removed = await (
           await context
         ).adapter.deleteMany({

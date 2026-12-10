@@ -1,4 +1,4 @@
-// What a profile's stored markdown renders to on the server, through svelte/server's render() (Svelte 5.57.3), as
+// What a profile's stored markdown renders to on the server, through svelte/server's render(), as
 // the public page and the owner's preview render it.
 import { render } from "svelte/server";
 import { describe, expect, test } from "vitest";

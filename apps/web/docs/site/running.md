@@ -116,6 +116,13 @@ Look again when adapter-bun exports a handler or a hook that runs for every resp
 - A deadline. Past it the visitor gets 503.
 - One log line per response, naming the route template, the method, the status and the time taken. It never holds
   the path, a query, an address or an account.
+- Step times. The route limit, the session read, the member's limit, every call to backend (named after the account
+  method, such as `notifications` or `chat-count`) and the page's own render (`resolve`) are timed. The response
+  carries them as a `Server-Timing` header (`session;dur=42.1`), so a browser's network panel shows them, and the log
+  line as `steps` (`session=42,notifications=30`). Steps can overlap, since loads call backend side by side.
+- Shared reads. Within one GET or HEAD request, the profile, chat setup, page visibility and confirmation methods are
+  read from backend once per member, so a layout and a page, or two helpers of one page, share the answer. A form post
+  reads them again, after its action.
 
 Each route folder has a `policy.ts` beside its page or endpoint. It names the route's group, rate limit and body
 limit (`maxBody`). `server.ts` sets the adapter's body cap to the largest route limit; there is no separate
@@ -196,6 +203,15 @@ way to confirm, a sign-in from the last ten minutes. How long ago the session st
 browser is told to clear this origin's storage, and `/signed-out?deleted=1` says the account was deleted. The AT
 Protocol account and its records stay on the member's sign-in server.
 
+### Chat box messages
+
+The shell frames the chat page from unset.cc (`CHAT_ORIGIN/?dock`) and talks to it with `postMessage`, taking a message
+only from that frame's window and origin. The frame sends `unset.dock.sign_in { state, stepUp? }`, `layout { menu,
+window }`, `count { unread }`, `close`, `logged_out { done }`, `setup` (the box's "Continue setup", posted inside the
+member's click so the popup is allowed) and `blocked` (the shell reloads its data). The shell sends `unset.dock.open
+{ did }`, `menu { open }`, `shown { shown }`, `theme { theme }` and `log_out`. The sign-in ticket never passes through
+the shell: on `sign_in` it only points the frame at web's `GET /chat/sign-in`.
+
 ## Search and sharing
 
 The welcome page's title, description, canonical URL, sharing tags and WebSite structured data are present in its
@@ -209,7 +225,7 @@ contains no entries, and no member's choice is read. With the setting `on`, both
 - robots.txt refuses the AI training crawlers everywhere (no member switch), lets every other crawler fetch every page
   so search engines can read each page's indexing instructions, and refuses the named AI search crawlers every `/@`
   path except an `Allow: /@<handle or DID>$` line for each member who turned AI search on. Those lines come last, at
-  most 10,000 and within 450 KiB. The crawler tokens and their vendor pages are listed in `crawlers.ts`.
+  most 10,000 and within 450 KiB. The crawler tokens are listed [below](#crawler-tokens).
 - the sitemap lists the welcome page and each member who let search engines list their page, at most 50,000 URLs.
 - only a public page whose member opted in is listed; the API decides that and verifies each handle. Web writes only
   `/@` plus DID or handle characters.
@@ -233,6 +249,26 @@ See [Adding public page metadata](seo.md) for the route and content requirements
 `/health` answers 200 with only `{"status":"ok"}` while the server runs, and 503 once it is draining. SIGTERM stops
 new connections, lets requests in flight finish within the grace period, and exits 0.
 
+### Crawler tokens
+
+robots.txt follows RFC 9309: a crawler obeys the group naming its product token (matched case-insensitively), else
+`*`; the longest matching rule wins and an equal `Allow` beats a `Disallow`; `$` ends a pattern; a crawler must read
+at least 500 KiB; and a 5xx answer means "disallow everything" until the file can be read again. A line only asks, and
+binds crawlers that honour robots.txt and that we name. The tokens come from ADR 0062 of the earlier repository, each
+re-read on its vendor's page on 2026-12-02; a new token is a change in `crawlers.ts` with its vendor page cited in the
+pull request.
+
+- AI training, blocked on the whole site with no member switch: GPTBot, ClaudeBot, Google-Extended (a control token
+  only: Google crawls with its usual agents and reads it to decide use), Applebot-Extended, meta-externalagent,
+  Amazonbot, CCBot and AI2Bot (whose page does not say it reads robots.txt). Cohere and ByteDance published no page
+  naming a token when ADR 0062 searched (2026-11-19), so none is guessed. OpenAI's page also names OAI-AdsBot, which
+  reads only submitted ad pages and is not named.
+- AI search, per member: OAI-SearchBot, PerplexityBot, Claude-SearchBot, meta-webindexer and Amzn-SearchBot. Unnamed,
+  each would follow `*`'s `Allow: /`; named, each reads only the profiles whose members allowed it.
+- Search engines are not named: they read each page's noindex (`seo.svelte`, the `X-Robots-Tag` header), so they must
+  be let in to see it. Fetchers a person triggers (ChatGPT-User, Perplexity-User, Claude-User, meta-externalfetcher,
+  Amzn-User) say robots.txt may not apply to them, so they are not named either.
+
 ## Signing in
 
 Web holds no grant and no account data. It keeps three cookies, all `__Host-`, `Secure` and `HttpOnly`:
@@ -246,6 +282,12 @@ Web holds no grant and no account data. It keeps three cookies, all `__Host-`, `
 `/login` takes a handle and sends the browser to that account's server, which sends it back to `/auth/callback`. Its "Create an account" posts to `/login/create`, which sends the browser to the API's sign-up server (`SIGN_UP_SERVER`, prompt=create) instead, back through the same callback.
 The settings pages need a session; without one they send the visitor to `/login`. `POST /logout` ends this browser's session
 only, and the account's other browsers stay signed in.
+
+The gate asks backend whose a session is, then reuses that answer for page reads by the same token for up to
+`SESSION_FRESH_MS` (10 seconds), so a sign-out in another browser reaches an open tab within that time. A form post
+always asks backend, and the next page read asks again, so signing out, agreeing to the terms or confirming an email
+takes effect at once. `__Host-sid` is sent again only when backend moves the session's end, which it does at most once
+a day.
 
 A sign-in lands on `/setup/continue`, which shows the setup roadmap (`/setup`) while a required step is left and
 goes home otherwise. Each step's state comes from what the member saved (`src/lib/setup/steps.ts`): the terms, a

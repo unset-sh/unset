@@ -1,7 +1,5 @@
-// up.sh's PDS step, run in the API image on network `pds` (compose.yaml `pds-setup`), so it reaches the PDS by name
-// through the edge: a lexicon account that publishes this checkout's sh.unset.* schemas (one com.atproto.lexicon.schema
-// record per NSID), so the PDS resolves the OAuth permission set web asks for. Prints PDS_LEXICON_AUTHORITY_DID=<did>.
-// The test makes its own members (apps/web/e2e/members.ts).
+// up.sh's PDS step, run in the API image on network `pds`: a lexicon account publishes this checkout's sh.unset.*
+// schemas so the PDS resolves web's OAuth permission set. Prints PDS_LEXICON_AUTHORITY_DID=<did>.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 

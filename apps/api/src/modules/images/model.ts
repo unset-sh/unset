@@ -18,8 +18,8 @@ export const UploadRefused = {
   403: Problem(403, ["untrusted_origin", "forbidden", "uploads_off"]),
   413: Problem(413, ["payload_too_large", "too_large"]),
   422: Problem(422, ["invalid_request", "refused", "unsupported", "animated", "unreadable", "too_detailed"]),
-  429: Problem(429, ["too_many"]),
-  503: Problem(503, ["authorization_unavailable", "busy", "unavailable"]),
+  429: Problem(429, ["too_many", "new_member_limit"]),
+  503: Problem(503, ["authorization_unavailable", "busy", "unavailable", "trust_unavailable"]),
 } as const;
 
 /**
@@ -27,13 +27,25 @@ export const UploadRefused = {
  * (sh.unset.embed.defs#imageRef). Each is checked again by the DID resolver and the PDS; these bound the request.
  */
 export const LibraryImageParams = closed({
-  actor: t.String({ minLength: 8, maxLength: 2048, pattern: "^did:[a-z]+:[A-Za-z0-9._:%-]+$" }),
-  rkey: t.String({ minLength: 1, maxLength: 512, pattern: "^[A-Za-z0-9._:~-]+$" }),
+  actor: t.String({
+    minLength: 8,
+    maxLength: 2048,
+    pattern: "^did:[a-z]+:[A-Za-z0-9._:%-]+$",
+  }),
+  rkey: t.String({
+    minLength: 1,
+    maxLength: 512,
+    pattern: "^[A-Za-z0-9._:~-]+$",
+  }),
   cid: t.String({ minLength: 8, maxLength: 256, pattern: "^b[a-z2-7]+$" }),
 });
 
-export const AvatarParams = closed({ actor: LibraryImageParams.properties.actor });
-export const AvatarQuery = closed({ cid: t.Optional(LibraryImageParams.properties.cid) });
+export const AvatarParams = closed({
+  actor: LibraryImageParams.properties.actor,
+});
+export const AvatarQuery = closed({
+  cid: t.Optional(LibraryImageParams.properties.cid),
+});
 
 export const LibraryImageRefused = {
   404: Problem(404, ["not_found"]),

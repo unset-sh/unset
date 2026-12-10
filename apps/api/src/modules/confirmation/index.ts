@@ -1,8 +1,6 @@
 // The caller's ways to confirm a sensitive action besides a passkey: an authenticator app (with its backup codes) and
 // an email address for codes, and confirming with one of them. A confirmation counts five minutes for this session,
-// exactly as a passkey assertion does (`POST /me/passkey-assertions`), for every action that asks for one
-// (`passkey_required`): chat tickets, passkey and method changes, deleting the account. Each route asks the authorizer
-// first; src/adapters/auth/confirmations.ts does the rest through Better Auth.
+// as a passkey assertion does.
 import { Elysia, t } from "elysia";
 import type { Authorizer } from "../../domains/authz/index.ts";
 import { authz } from "../../server/authz.ts";

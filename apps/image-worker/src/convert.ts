@@ -1,11 +1,7 @@
-// One uploaded picture to the file a library image holds (sh.unset.embed.image: one image/webp blob of at most
-// 1,500,000 bytes, and its pixel size). sharp 0.35.5 (https://sharp.pixelplumbing.com/api-constructor and
-// /api-output, read in node_modules/sharp/lib/index.d.ts) decodes it under a pixel cap, turns it upright from its
-// orientation tag, fits it inside 2560 px without enlarging it, converts it to sRGB and writes WebP, which carries no
-// metadata unless asked to (`keepMetadata`, never called here). Only JPEG, PNG, WebP and AVIF are read: every other
-// libvips loader is blocked (sharp.block, since 0.32.4), so GIF, TIFF, SVG, PDF, RAW and HEIC never reach a decoder.
-// The output follows our lexicon, not a JPEG main version.
+// One uploaded picture to the file a library image holds: one WebP of at most 1,500,000 bytes, upright, sRGB, no
+// metadata. Only JPEG, PNG, WebP and AVIF are read. See docs/design.md.
 import sharp, { type Metadata, type OutputInfo } from "sharp";
+import { pdq, type PdqHash } from "./pdq.ts";
 
 /** The most bytes an upload may have: a 30 MB camera photo. */
 export const MAX_UPLOAD_BYTES = 30_000_000;
@@ -16,6 +12,8 @@ const MAX_SIDE = 12_000;
 export const LONGEST_SIDE = 2560;
 /** sh.unset.embed.image `image.maxSize`. */
 export const MAX_WEBP_BYTES = 1_500_000;
+/** The side the stored file is shrunk to before hashing, as the PDQ reference does. */
+const HASH_SIDE = 512;
 /** Qualities tried in turn until the file fits; a picture that fits at none is refused. */
 const QUALITIES = [85, 80, 75, 70, 65, 60] as const;
 
@@ -31,7 +29,13 @@ const HEIF_READER = "VipsForeignLoadHeifBuffer";
  */
 export type ConvertCode = "unsupported" | "animated" | "too_large" | "unreadable" | "too_detailed";
 export type Converted =
-  | { readonly ok: true; readonly webp: Uint8Array; readonly width: number; readonly height: number }
+  | {
+      readonly ok: true;
+      readonly webp: Uint8Array;
+      readonly width: number;
+      readonly height: number;
+      readonly pdq: PdqHash;
+    }
   | { readonly ok: false; readonly code: ConvertCode };
 
 let locked = false;
@@ -77,8 +81,19 @@ export async function convert(bytes: Uint8Array, longestSide = LONGEST_SIDE): Pr
       return refused("unreadable");
     }
     if (output.data.byteLength <= MAX_WEBP_BYTES) {
-      return { ok: true, webp: new Uint8Array(output.data), width: output.info.width, height: output.info.height };
+      const { info, data } = output;
+      return { ok: true, webp: new Uint8Array(data), width: info.width, height: info.height, pdq: await hashOf(data) };
     }
   }
   return refused("too_detailed");
+}
+
+/** The PDQ hash of the stored file itself, so a match holds for the very pixels a member's picture shows. */
+async function hashOf(webp: Buffer): Promise<PdqHash> {
+  const { data, info } = await sharp(webp)
+    .resize(HASH_SIDE, HASH_SIDE, { fit: "inside", withoutEnlargement: true })
+    .removeAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  return pdq(new Uint8Array(data), info.width, info.height, info.channels);
 }

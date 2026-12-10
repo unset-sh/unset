@@ -2,10 +2,7 @@
 
 type Status = 400 | 401 | 403 | 404 | 405 | 409 | 413 | 415 | 421 | 422 | 429 | 500 | 503;
 
-/**
- * Every error code, `area.reason` in lowercase ASCII, with its HTTP status and whether a page may show it. A
- * non-public code never appears in a URL or a response body. Later steps add their codes here.
- */
+/** Every error code, `area.reason` in lowercase ASCII, with its HTTP status and whether a page may show it. A non-public code never appears in a URL or response body. */
 export const ERROR_CODES = {
   "http.bad_request": { status: 400, public: true },
   "http.not_found": { status: 404, public: true },
@@ -57,6 +54,7 @@ export const ERROR_CODES = {
   /** The picture check (backend domains/image/upload.ts PictureCheck) refused it. */
   "picture.refused": { status: 422, public: true },
   "picture.too_many": { status: 429, public: true },
+  "picture.new_member_limit": { status: 429, public: true },
   "picture.busy": { status: 503, public: true },
   /** Web holds as many pictures as it takes at once (images/limits.ts MAX_IN_FLIGHT), none of them this member's. */
   "picture.crowded": { status: 503, public: true },
@@ -71,12 +69,18 @@ export const ERROR_CODES = {
   "privacy.unavailable": { status: 503, public: true },
   /** The member signed in before unset.sh asked for their private space (GET/PATCH /me/preferences `scope_missing`). */
   "privacy.sign_in_again": { status: 403, public: true },
+  // The look of a member's pages (GET and PATCH /me/style).
+  "style.conflict": { status: 409, public: true },
+  "style.unavailable": { status: 503, public: true },
+  /** The member signed in before unset.sh asked to write their look (PATCH /me/style `scope_missing`). */
+  "style.sign_in_again": { status: 403, public: true },
   // Search and AI (Settings › Privacy).
   "discoverability.unavailable": { status: 503, public: true },
   // Follow and friend requests, and the inbox they arrive in.
   "graph.inbox_missing": { status: 409, public: true },
   "graph.blocked": { status: 403, public: true },
   "graph.requests_closed": { status: 403, public: true },
+  "graph.new_member_limit": { status: 429, public: true },
   "graph.chosen_full": { status: 409, public: true },
   "graph.unavailable": { status: 503, public: true },
   // Bookmarks: pages, communities and cards a member saved.
@@ -89,6 +93,7 @@ export const ERROR_CODES = {
   "community.handle_taken": { status: 409, public: true },
   "community.name_reserved": { status: 400, public: true },
   "community.not_allowed": { status: 403, public: true },
+  "community.new_member_limit": { status: 403, public: true },
   "community.sign_in_again": { status: 403, public: true },
   "community.unavailable": { status: 503, public: true },
   "community.incomplete": { status: 503, public: true },
@@ -98,6 +103,9 @@ export const ERROR_CODES = {
   "community.last_admin": { status: 409, public: true },
   "community.members_hidden": { status: 403, public: true },
   "community.not_an_editor": { status: 403, public: true },
+  "community.settings_forbidden": { status: 403, public: true },
+  "community.answers_needed": { status: 400, public: true },
+  "community.join_form_invalid": { status: 400, public: true },
   "community.request_gone": { status: 403, public: true },
   "community.card_invalid": { status: 400, public: true },
   "community.changed": { status: 409, public: true },
@@ -150,6 +158,9 @@ export const ERROR_CODES = {
   "agents.unavailable": { status: 503, public: true },
   "plugins.not_removed": { status: 503, public: true },
   "plugins.sign_in_again": { status: 403, public: true },
+  "plugins.setting_invalid": { status: 400, public: true },
+  "plugins.settings_full": { status: 400, public: true },
+  "plugins.settings_unavailable": { status: 503, public: true },
   // Deleting the unset.sh account (Settings › Account).
   "account.confirm_mismatch": { status: 400, public: true },
   "account.sign_in_again": { status: 403, public: true },

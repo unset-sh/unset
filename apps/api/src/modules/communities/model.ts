@@ -4,13 +4,21 @@ import { Problem } from "../../server/problem.ts";
 import { cardSchema } from "../../server/card-schema.ts";
 import { closed, Layout } from "../../server/schema.ts";
 
+const JoinPolicyField = t.UnionEnum(["open", "approval", "invite"]);
+
 export const FoundBody = closed({
   /** A DNS label: the handle is it and the group host's handle domain. */
-  name: t.String({ minLength: 1, maxLength: 63, pattern: "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$" }),
+  name: t.String({
+    minLength: 1,
+    maxLength: 63,
+    pattern: "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+  }),
   /** org.atgrp.internal.provisionGroup takes at most 64 graphemes and 640 bytes; the route counts the graphemes. */
   displayName: t.String({ minLength: 1, maxLength: 640 }),
   /** At most 300 graphemes and 3000 bytes. */
   description: t.Optional(t.String({ maxLength: 3000 })),
+  /** How people join: at once, by asking an admin, or by invitation only. Open when left out. */
+  joinPolicy: t.Optional(JoinPolicyField),
 });
 /** What provisionGroup counts: user-perceived characters. */
 export const graphemes = (text: string): number => [...new Intl.Segmenter().segment(text)].length;
@@ -24,13 +32,15 @@ export const FoundedBody = closed({ did: t.String(), handle: t.String() });
 export const FoundRefused = {
   400: Problem(400, ["invalid_request", "name_reserved"]),
   401: Problem(401, ["no_session", "session_ended"]),
-  403: Problem(403, ["untrusted_origin", "forbidden", "scope_missing", "not_allowed"]),
+  403: Problem(403, ["untrusted_origin", "forbidden", "scope_missing", "not_allowed", "new_member_limit"]),
   409: Problem(409, ["handle_taken"]),
   502: Problem(502, ["failed", "incomplete"]),
-  503: Problem(503, ["authorization_unavailable", "host_unreachable", "communities_unavailable"]),
+  503: Problem(503, ["authorization_unavailable", "host_unreachable", "communities_unavailable", "trust_unavailable"]),
 } as const;
 
-export const CommunityParams = t.Object({ actor: t.String({ minLength: 3, maxLength: 2048 }) });
+export const CommunityParams = t.Object({
+  actor: t.String({ minLength: 3, maxLength: 2048 }),
+});
 
 export const CommunityBody = closed({
   did: t.String(),
@@ -68,9 +78,21 @@ export const StandingBody = closed({
   memberCount: t.Optional(t.Integer({ minimum: 0 })),
   admits: t.Boolean(),
   requests: t.Optional(
-    t.Array(closed({ did: t.String(), handle: t.Optional(t.String()), createdAt: t.String() }), { maxItems: 100 }),
+    t.Array(
+      closed({
+        did: t.String(),
+        handle: t.Optional(t.String()),
+        createdAt: t.String(),
+        /** What they wrote with the request: each join form question with its answer. */
+        message: t.Optional(t.String()),
+      }),
+      { maxItems: 100 },
+    ),
   ),
 });
+
+/** A change to a community's settings: how people join (org.atgrp.config). */
+export const CommunitySettingsBody = closed({ joinPolicy: JoinPolicyField });
 
 /** A community, and someone in it or asking to be. */
 export const CommunityPersonParams = t.Object({
@@ -113,3 +135,25 @@ export const TabParams = t.Object({
   actor: t.String({ minLength: 3, maxLength: 2048 }),
   tab: t.UnionEnum(["public", "members"]),
 });
+
+/** A community's join form: its rules and the questions people asking to join answer. The route checks the limits. */
+export const JoinFormBody = closed({
+  rules: t.Array(
+    closed({
+      title: t.String({ maxLength: 640 }),
+      text: t.Optional(t.String({ maxLength: 5000 })),
+    }),
+    {
+      maxItems: 20,
+    },
+  ),
+  questions: t.Array(t.String({ maxLength: 1200 }), { maxItems: 20 }),
+});
+
+/** Answers to the join form's questions, in order, sent with a request to join. */
+export const JoinBody = t.Optional(closed({ answers: t.Array(t.String({ maxLength: 2500 }), { maxItems: 5 }) }));
+
+export const JoinRefused = {
+  ...StandingRefused,
+  400: Problem(400, ["invalid_request", "answers_needed"]),
+} as const;

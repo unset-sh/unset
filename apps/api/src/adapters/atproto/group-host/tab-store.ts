@@ -5,6 +5,7 @@
 import { recordCid } from "@unset-sh/lexicons";
 import type { CardRepo, ListedRecord } from "../../../domains/profile/card-repo.ts";
 import type { Did } from "../../../domains/identity/index.ts";
+import { JOIN_FORM_COLLECTION } from "../../../domains/communities/join-form.ts";
 import { CARD_COLLECTION } from "../../../domains/profile/public-page.ts";
 import type { StoreFailure } from "../../../domains/profile/store.ts";
 import { MAIN_PAGE, PAGE_COLLECTION } from "../../../domains/profile/visibility.ts";
@@ -21,7 +22,8 @@ import { LIST_RECORDS, readTab, TAB_SPACE_TYPE, tabSpace } from "./tabs.ts";
 type Tab = CommunityTab["tab"];
 
 /**
- * Who reads a tab and who writes it as the group: anyone or members, and admins, for the page and its cards. The
+ * Who reads a tab and who writes it as the group: anyone or members, and admins, for the page and its cards, and on
+ * Public the join form. The
  * permission names the group itself; the host checks the admin holds what it gives (group_spaces.rs `escalates`).
  */
 export const tabPolicy = (group: Did, tab: Tab) => ({
@@ -34,7 +36,8 @@ export const tabPolicy = (group: Did, tab: Tab) => ({
       read: true,
       permissions: [
         `space:${TAB_SPACE_TYPE}?authority=${group}&skey=${tab}&collection=${PAGE_COLLECTION}` +
-          `&collection=${CARD_COLLECTION}&action=create&action=update&action=delete`,
+          `&collection=${CARD_COLLECTION}${tab === "public" ? `&collection=${JOIN_FORM_COLLECTION}` : ""}` +
+          "&action=create&action=update&action=delete",
       ],
     },
   ],

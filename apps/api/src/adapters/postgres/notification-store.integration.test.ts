@@ -2,7 +2,7 @@
 // connected as `backend`. Every read, mark and delete is one member's, and a sign-in alert stays out of reach of the
 // browser that signed in.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import type { NotificationId } from "../../domains/notifications/notifications.ts";
+import { type NotificationId, RETIRED_REASONS } from "../../domains/notifications/notifications.ts";
 import type { NotificationViewer } from "../../domains/notifications/store.ts";
 import { createNotificationStore } from "./notification-store.ts";
 import type { Pool } from "./pool.ts";
@@ -51,6 +51,14 @@ describe("notification store", () => {
     expect(listed.map((entry) => entry.id)).toEqual([newer, older]);
     expect(listed.every((entry) => !entry.seen && entry.reason === "sign_in" && entry.topic === null)).toBe(true);
     expect((await store.list(alice, 1)).map((entry) => entry.id)).toEqual([newer]);
+  });
+
+  test("an unfollow, an unfriend or a removal sent before they were retired is never listed", async () => {
+    const store = createNotificationStore(backend);
+    const alice = member(at(0));
+    for (const reason of RETIRED_REASONS) await store.insert(alice.userId, { reason, topic: "bob.test" }, at(1));
+    await store.insert(alice.userId, { reason: "sign_in" }, at(2));
+    expect((await store.list(alice, 10)).map((entry) => entry.reason)).toEqual(["sign_in"]);
   });
 
   test("a cursor pages to older entries, and another member's or a missing entry yields none", async () => {
@@ -172,6 +180,45 @@ describe("notification store", () => {
     expect(listed.map((e) => [e.topic, e.text])).toContainEqual(["Notes ✓", "3 new posts 🎉"]);
     await expect(store.insert(alice.userId, { reason: "plugin", topic: "Notes" }, at(1))).rejects.toThrow();
     await expect(store.insert(alice.userId, { reason: "sign_in", text: "no" }, at(1))).rejects.toThrow();
+  });
+
+  test("a plugin's notices are counted by the plugin whatever their topic, and open a place in its page", async () => {
+    const store = createNotificationStore(backend);
+    const alice = member(at(0));
+    const from = (topic: string) => ({ reason: "plugin", topic, text: "hi", plugin: "notes" }) as const;
+    expect(await store.insertUnder(alice.userId, from("Notes · Due"), 2, 1)).toBe(true);
+    expect(await store.insertUnder(alice.userId, { ...from("Notes · Lists"), place: "list/7?tab=due" }, 2, 1)).toBe(
+      true,
+    );
+    expect(await store.insertUnder(alice.userId, from("Notes · Other"), 2, 1)).toBe(false);
+    expect(await store.insertUnder(alice.userId, { ...from("Notes"), plugin: "quotes" }, 2, 1)).toBe(true);
+    const listed = await store.list(alice, 10);
+    expect(listed.map((e) => [e.plugin, e.place])).toContainEqual(["notes", "list/7?tab=due"]);
+    await expect(store.insert(alice.userId, { reason: "sign_in", plugin: "notes" }, at(1))).rejects.toThrow();
+  });
+
+  test("a plugin's notice under a key it sent before replaces the earlier one, as unseen", async () => {
+    const store = createNotificationStore(backend);
+    const alice = member(at(0));
+    const notice = { reason: "plugin", topic: "Notes", plugin: "notes", dedupeKey: "plugin/notes/due" } as const;
+    expect(await store.insertUnder(alice.userId, { ...notice, text: "1 due" }, 10, 1)).toBe(true);
+    const [first] = await store.list(alice, 10);
+    if (first === undefined) throw new Error("not listed");
+    await store.markSeen(alice, first.id);
+    expect(await store.insertUnder(alice.userId, { ...notice, text: "2 due" }, 10, 1)).toBe(true);
+    const listed = await store.list(alice, 10);
+    expect(listed.map((e) => [e.text, e.seen])).toEqual([["2 due", false]]);
+    await store.insert(alice.userId, { reason: "sign_in", dedupeKey: "k" }, at(1));
+    expect(await store.insertUnder(alice.userId, { ...notice, text: "3 due", dedupeKey: "k" }, 10, 1)).toBe(false);
+  });
+
+  test("insert also replaces a plugin's earlier notice under the same key", async () => {
+    const store = createNotificationStore(backend);
+    const dana = member(at(0));
+    const notice = { reason: "plugin", topic: "Notes", plugin: "notes", dedupeKey: "plugin/notes/due" } as const;
+    await store.insert(dana.userId, { ...notice, text: "1 due" }, undefined);
+    await store.insert(dana.userId, { ...notice, text: "2 due" }, undefined);
+    expect((await store.list(dana, 10)).map((e) => e.text)).toEqual(["2 due"]);
   });
 
   test("notices sent at once never pass the limit together", async () => {

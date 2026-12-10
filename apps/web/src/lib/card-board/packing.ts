@@ -1,9 +1,6 @@
 // How read-only boards pack their visible cards on five, three or two columns; editors use it only at narrower widths.
-// Never stored: the page record holds the owner's desktop places (sh.unset.actor.page#gridPlace), and these
-// packings are derived from them here. The cards go in the desktop's display order; each hole takes the first card in that order that fits it,
-// so a later card may fill an earlier hole, and a hole no card fits stays. Then the cards whose content reflows stretch
-// into the holes beside and below them, within their type's limits, so the board ends square. A card's saved size
-// never changes here.
+// Never stored: the page record holds the owner's desktop places, and these packings are derived from them. Each hole
+// takes the first card in display order that fits it; cards whose content reflows then stretch into the holes beside and below.
 
 import type { CardRules } from "@unset-sh/card-grid";
 import { type CardLayout, Cells, type Placed } from "./layout.ts";
@@ -16,11 +13,7 @@ function spanned({ w, h }: CardLayout, columns: Columns): { w: number; h: number
   return columns === 2 ? { w: w === 1 ? 1 : 2, h: Math.min(h, 2) } : { w: Math.min(w, columns), h };
 }
 
-/**
- * The cards of `placed`, which is the desktop's display order (layout.ts `inDisplayOrder`), each at its place on a
- * board `columns` wide, in the order this board shows them: top row first, then left to right. `rulesOf` names each
- * item's type limits, which bound a stretch.
- */
+/** The cards of `placed` (the desktop's display order), each at its place on a board `columns` wide, top row first then left to right. `rulesOf` bounds a stretch. */
 export function pack<T>(placed: readonly Placed<T>[], columns: Columns, rulesOf: (item: T) => CardRules): Placed<T>[] {
   const cells = new Cells();
   const left = [...placed];

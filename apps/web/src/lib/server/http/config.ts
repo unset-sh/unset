@@ -12,10 +12,8 @@ const secureOrDev = (value: unknown, config: Readonly<Record<string, unknown>>) 
   String(value).startsWith("https:") || config.UNSET_ENV === "dev";
 
 /**
- * Where a request to 127.0.0.1 goes when this site is served on http://localhost, else undefined. Local development
- * uses localhost because a passkey's relying party must be a domain, never an IP address (WebAuthn §5.1.4.1), while
- * atproto's loopback OAuth still sends the browser back to 127.0.0.1 (@atproto/oauth-types 0.8.0
- * oauth-redirect-uri.js, RFC 8252 §8.3). `path` is the request target; anything but a path becomes the home page.
+ * Where a request to 127.0.0.1 goes when this site is served on http://localhost, else undefined. A passkey's relying
+ * party must be a domain, while atproto's loopback OAuth redirects to 127.0.0.1. A non-path `path` becomes the home page.
  */
 export function loopbackAlias(host: string, publicOrigin: string, path: string): string | undefined {
   const site = new URL(publicOrigin);

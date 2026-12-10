@@ -2,6 +2,7 @@ import type { CardRepo } from "../domains/profile/card-repo.ts";
 import { describe, expect, test } from "bun:test";
 import type { EmailCheck } from "../domains/identity/email.ts";
 import { type Did, parseDid } from "../domains/identity/index.ts";
+import { DEFAULT_STYLE } from "../domains/profile/style.ts";
 import { type NotificationId, PAGE_LIMIT } from "../domains/notifications/notifications.ts";
 import { createLogger } from "../shared/log/index.ts";
 import { WEBAUTHN_JSON_BYTES } from "../modules/passkey/model.ts";
@@ -20,7 +21,10 @@ const requestBody = (body: unknown): { headers?: Record<string, string>; body?: 
     ? {}
     : body instanceof Uint8Array
       ? { headers: { "content-type": "application/octet-stream" }, body }
-      : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) };
+      : {
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        };
 const get = (app: ReturnType<typeof internalApi>, path: string) => app.handle(new Request(`http://backend${path}`));
 
 describe("OAuth client discovery", () => {
@@ -79,7 +83,12 @@ describe("OAuth client discovery", () => {
 
   test("a response that breaks its schema is 500 failed and is logged without the value", async () => {
     const lines: string[] = [];
-    const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "test", write: (l) => lines.push(l) });
+    const log = createLogger({
+      service: "backend",
+      commit: "0".repeat(40),
+      env: "test",
+      write: (l) => lines.push(l),
+    });
     const marker = "not-a-uri";
     const response = await createServer(
       testDeps({
@@ -98,7 +107,14 @@ describe("OAuth client discovery", () => {
       code: "failed",
     });
     const schema = lines
-      .map((line) => JSON.parse(line) as { event?: string; route?: string; reason?: string })
+      .map(
+        (line) =>
+          JSON.parse(line) as {
+            event?: string;
+            route?: string;
+            reason?: string;
+          },
+      )
       .find((line) => line.event === "http.response_schema");
     expect(schema).toMatchObject({
       event: "http.response_schema",
@@ -169,7 +185,12 @@ const post = (app: { handle: (r: Request) => Promise<Response> }, path: string, 
 describe("every refusal is an RFC 9457 problem document", () => {
   test("a path with no route, through the whole server", async () => {
     const lines: string[] = [];
-    const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "test", write: (l) => lines.push(l) });
+    const log = createLogger({
+      service: "backend",
+      commit: "0".repeat(40),
+      env: "test",
+      write: (l) => lines.push(l),
+    });
     const response = await createServer(testDeps(), log).handle(new Request("http://backend/did:plc:abc"));
     expect(response.status).toBe(404);
     expect(await problemOf(response)).toEqual({
@@ -193,9 +214,14 @@ describe("every refusal is an RFC 9457 problem document", () => {
   });
 
   test("malformed JSON on a route with no body schema follows the method", async () => {
-    // Elysia 2.0.0-rc.6 parses a body for methods other than GET and HEAD, even when the route declares no body
+    // Elysia parses a body for methods other than GET and HEAD, even when the route declares no body
     // schema, and raises ParseError. GET /health leaves the body unread.
-    const app = internalApi(testDeps({ ready: async () => true, sessions: { signOut: async () => "ok" } }));
+    const app = internalApi(
+      testDeps({
+        ready: async () => true,
+        sessions: { signOut: async () => "ok" },
+      }),
+    );
     const health = await app.handle(
       new Request("http://backend/health", {
         method: "GET",
@@ -219,7 +245,12 @@ describe("every refusal is an RFC 9457 problem document", () => {
     expect(response.status).toBe(422);
     const text = JSON.stringify(await problemOf(response));
     expect(text).toBe(
-      JSON.stringify({ type: "about:blank", title: "Unprocessable Content", status: 422, code: "invalid_request" }),
+      JSON.stringify({
+        type: "about:blank",
+        title: "Unprocessable Content",
+        status: 422,
+        code: "invalid_request",
+      }),
     );
   });
 
@@ -239,14 +270,27 @@ describe("every refusal is an RFC 9457 problem document", () => {
 
   test("sign-up answers the server's URL, 400 sign_up_closed when closed, and 422 without a nonce", async () => {
     const open = internalApi(
-      testDeps({ sessions: { create: async () => ({ ok: true, url: "https://pds.example/oauth/authorize" }) } }),
+      testDeps({
+        sessions: {
+          create: async () => ({
+            ok: true,
+            url: "https://pds.example/oauth/authorize",
+          }),
+        },
+      }),
     );
     const started = await post(open, "/auth/sign-up/atproto", JSON.stringify({ nonce: NONCE }));
     expect(started.status).toBe(200);
-    expect(await started.json()).toEqual({ url: "https://pds.example/oauth/authorize" });
+    expect(await started.json()).toEqual({
+      url: "https://pds.example/oauth/authorize",
+    });
     expect((await post(open, "/auth/sign-up/atproto", JSON.stringify({ nonce: "web" }))).status).toBe(422);
     const closed = internalApi(
-      testDeps({ sessions: { create: async () => ({ ok: false, reason: "sign_up_closed" }) } }),
+      testDeps({
+        sessions: {
+          create: async () => ({ ok: false, reason: "sign_up_closed" }),
+        },
+      }),
     );
     const refused = await post(closed, "/auth/sign-up/atproto", JSON.stringify({ nonce: NONCE }));
     expect(refused.status).toBe(400);
@@ -288,12 +332,16 @@ describe("every refusal is an RFC 9457 problem document", () => {
       code: "no_session",
     });
     const foreign = await app.handle(
-      new Request("http://backend/me/session", { headers: { cookie: "x=1", origin: "https://evil.example" } }),
+      new Request("http://backend/me/session", {
+        headers: { cookie: "x=1", origin: "https://evil.example" },
+      }),
     );
     expect(foreign.status).toBe(403);
     expect(((await problemOf(foreign)) as { code: string }).code).toBe("untrusted_origin");
     const ok = await app.handle(
-      new Request("http://backend/me/session", { headers: { cookie: "x=1", origin: WEB_ORIGIN } }),
+      new Request("http://backend/me/session", {
+        headers: { cookie: "x=1", origin: WEB_ORIGIN },
+      }),
     );
     expect(ok.status).toBe(401);
   });
@@ -302,7 +350,10 @@ describe("every refusal is an RFC 9457 problem document", () => {
     const app = internalApi(
       testDeps({
         sessions: {
-          current: async () => ({ did: parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did, expiresAt: new Date() }),
+          current: async () => ({
+            did: parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did,
+            expiresAt: new Date(),
+          }),
           email: async () => ({ status: "unknown", asked: null }),
           legal: async () => null,
         },
@@ -402,7 +453,12 @@ describe("the caller's email confirmation", () => {
       const { app, fresh, asked } = withEmail({ status, asked: null });
       const response = await read(app);
       expect(response.status).toBe(200);
-      expect(await response.json()).toEqual({ did: ME, expiresAt: EXPIRES.toISOString(), email: status, legal: null });
+      expect(await response.json()).toEqual({
+        did: ME,
+        expiresAt: EXPIRES.toISOString(),
+        email: status,
+        legal: null,
+      });
       expect(fresh).toEqual([false]);
       expect(asked).toEqual([]);
     }
@@ -417,7 +473,10 @@ describe("the caller's email confirmation", () => {
   });
 
   test("a check asks the PDS now and answers the status; the caller's own, so the authorizer is not asked", async () => {
-    const { app, fresh, asked } = withEmail({ status: "confirmed", asked: "confirmed" });
+    const { app, fresh, asked } = withEmail({
+      status: "confirmed",
+      asked: "confirmed",
+    });
     const response = await recheck(app);
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ email: "confirmed" });
@@ -446,7 +505,9 @@ describe("the caller's email confirmation", () => {
 describe("the caller's profile", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
   const OTHER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
-  const signedIn = { current: async () => ({ did: ME, expiresAt: new Date() }) };
+  const signedIn = {
+    current: async () => ({ did: ME, expiresAt: new Date() }),
+  };
   const allowed = { may: async () => "allow" as const };
   const patch = (app: ReturnType<typeof internalApi>, body: unknown) =>
     app.handle(
@@ -472,18 +533,35 @@ describe("the caller's profile", () => {
         profiles: {
           get: async (did) => {
             asked.push(did);
-            return { ok: true, profile: { did, handle: "alice.example.com", displayName: "Alice" } };
+            return {
+              ok: true,
+              profile: {
+                did,
+                handle: "alice.example.com",
+                displayName: "Alice",
+              },
+            };
           },
           edit: async (did, { displayName }) => {
             asked.push(did);
-            return { ok: true, profile: { did, ...(displayName === undefined ? {} : { displayName }) } };
+            return {
+              ok: true,
+              profile: {
+                did,
+                ...(displayName === undefined ? {} : { displayName }),
+              },
+            };
           },
         },
       }),
     );
     const read = await app.handle(new Request(`http://backend/me/profile?did=${OTHER}`));
     expect(read.status).toBe(200);
-    expect(await read.json()).toEqual({ did: ME, handle: "alice.example.com", displayName: "Alice" });
+    expect(await read.json()).toEqual({
+      did: ME,
+      handle: "alice.example.com",
+      displayName: "Alice",
+    });
     const written = await patch(app, { displayName: "Ada", did: OTHER });
     expect(await written.json()).toEqual({ did: ME, displayName: "Ada" });
     expect(asked).toEqual([ME, ME]);
@@ -498,7 +576,11 @@ describe("the caller's profile", () => {
     ] as const;
     for (const [reason, status] of cases) {
       const app = internalApi(
-        testDeps({ sessions: signedIn, authorizer: allowed, profiles: { get: async () => ({ ok: false, reason }) } }),
+        testDeps({
+          sessions: signedIn,
+          authorizer: allowed,
+          profiles: { get: async () => ({ ok: false, reason }) },
+        }),
       );
       const response = await app.handle(new Request("http://backend/me/profile"));
       expect(response.status).toBe(status);
@@ -515,7 +597,14 @@ describe("the caller's profile", () => {
         testDeps({
           sessions: signedIn,
           authorizer: allowed,
-          profiles: { edit: async () => ({ ok: false, reason: "field_refused", field, code }) },
+          profiles: {
+            edit: async () => ({
+              ok: false,
+              reason: "field_refused",
+              field,
+              code,
+            }),
+          },
         }),
       );
       const response = await patch(app, { [field]: "x" });
@@ -581,12 +670,21 @@ describe("the caller's profile", () => {
     const own = { kind: "profile", id: ME };
     expect(asked).toEqual([
       { principal: { kind: "member", did: ME }, action: "read", resource: own },
-      { principal: { kind: "member", did: ME }, action: "update", resource: own },
+      {
+        principal: { kind: "member", did: ME },
+        action: "update",
+        resource: own,
+      },
     ]);
   });
 
   test("no decision is a 503, never a read or a write", async () => {
-    const app = internalApi(testDeps({ sessions: signedIn, authorizer: { may: async () => "unavailable" } }));
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: { may: async () => "unavailable" },
+      }),
+    );
     for (const response of [
       await app.handle(new Request("http://backend/me/profile")),
       await patch(app, { displayName: "x" }),
@@ -619,7 +717,11 @@ describe("a community as anyone sees it", () => {
           asked.push(actor);
           return {
             ok: true,
-            community: { did: GROUP, handle: "riders.c.unset.test", about: { displayName: "Riders" } },
+            community: {
+              did: GROUP,
+              handle: "riders.c.unset.test",
+              about: { displayName: "Riders" },
+            },
           };
         },
       }),
@@ -646,6 +748,10 @@ describe("a community as anyone sees it", () => {
     }
   });
 });
+
+const unusedWrite = async (): Promise<never> => {
+  throw new Error("the join form was written");
+};
 
 describe("a member and their communities", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
@@ -716,6 +822,14 @@ describe("a member and their communities", () => {
       ["GET", "/communities/riders.c.unset.test/tabs/public/documents"],
     ] as const)
       expect((await call(app, method, path)).status).toBe(401);
+    const settings = await app.handle(
+      new Request("http://backend/communities/riders.c.unset.test", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ joinPolicy: "invite" }),
+      }),
+    );
+    expect(settings.status).toBe(401);
   });
 
   test("joining an open community lets the caller in; one already joined is not asked again", async () => {
@@ -748,6 +862,141 @@ describe("a member and their communities", () => {
     });
     expect((await call(app, "PUT", "/me/communities/riders.c.unset.test")).status).toBe(200);
     expect(joins).toEqual([[ME, GROUP]]);
+  });
+
+  test("asking to join sends the answers to the join form's questions with the request", async () => {
+    const joins: [Did, Did, string | undefined][] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        membership: membership({
+          standing: async () => ({
+            ok: true,
+            value: { status: "none", joinPolicy: "approval", admits: false },
+          }),
+          join: async (member, group, message) => {
+            joins.push([member, group, message]);
+            return { ok: true, value: "pending" };
+          },
+        }),
+        joinForms: {
+          read: async () => ({
+            ok: true,
+            value: {
+              rules: [],
+              questions: ["Why join?", "Where do you ride?"],
+            },
+          }),
+          write: unusedWrite,
+        },
+      }),
+    );
+    const ask = (body?: unknown) =>
+      app.handle(
+        new Request("http://backend/me/communities/riders.c.unset.test", {
+          method: "PUT",
+          ...(body === undefined
+            ? {}
+            : {
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify(body),
+              }),
+        }),
+      );
+    expect((await ask({ answers: ["Fun", " Hills "] })).status).toBe(200);
+    const missing = await ask();
+    expect([missing.status, ((await missing.json()) as { code: string }).code]).toEqual([400, "answers_needed"]);
+    expect((await ask({ answers: ["Fun", ""] })).status).toBe(400);
+    expect((await ask({ answers: ["Fun", "h".repeat(251)] })).status).toBe(400);
+    expect(joins).toEqual([[ME, GROUP, "Why join?\nFun\n\nWhere do you ride?\nHills"]]);
+  });
+
+  test("an open community takes no answers, and its join form is never read", async () => {
+    const joins: (string | undefined)[] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        membership: membership({
+          standing: async () => ({
+            ok: true,
+            value: { status: "none", joinPolicy: "open", admits: false },
+          }),
+          join: async (_member, _group, message) => {
+            joins.push(message);
+            return { ok: true, value: "member" };
+          },
+        }),
+      }),
+    );
+    expect((await call(app, "PUT", "/me/communities/riders.c.unset.test")).status).toBe(200);
+    expect(joins).toEqual([undefined]);
+  });
+
+  test("anyone reads a community's join form; an admin saves it as the group, and others are forbidden", async () => {
+    const written: unknown[] = [];
+    let allowed = true;
+    const joinForms = {
+      read: async (group: Did) => {
+        expect(group).toBe(GROUP);
+        return {
+          ok: true,
+          value: { rules: [{ title: "Be kind" }], questions: ["Why join?"] },
+        } as const;
+      },
+      write: async (member: Did, group: Did, record: Record<string, unknown>) => {
+        written.push([member, group, record]);
+        return allowed ? ({ ok: true, value: null } as const) : ({ ok: false, failure: "forbidden" } as const);
+      },
+    };
+    const visitor = internalApi(
+      testDeps({
+        sessions: { current: async () => null },
+        communities: riders,
+        joinForms,
+      }),
+    );
+    const read = await call(visitor, "GET", "/communities/riders.c.unset.test/join-form");
+    expect(read.status).toBe(200);
+    expect(await read.json()).toEqual({
+      rules: [{ title: "Be kind" }],
+      questions: ["Why join?"],
+    });
+    const app = internalApi(testDeps({ sessions: signedIn, communities: riders, joinForms }));
+    const save = (target: ReturnType<typeof internalApi>, body: unknown) =>
+      target.handle(
+        new Request("http://backend/communities/riders.c.unset.test/join-form", {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+      );
+    expect(
+      (
+        await save(app, {
+          rules: [{ title: " Be kind " }],
+          questions: ["Why join?"],
+        })
+      ).status,
+    ).toBe(204);
+    expect(written).toEqual([
+      [
+        ME,
+        GROUP,
+        {
+          $type: "sh.unset.community.joinForm",
+          rules: [{ title: "Be kind" }],
+          questions: ["Why join?"],
+        },
+      ],
+    ]);
+    const long = await save(app, { rules: [], questions: ["q".repeat(121)] });
+    expect([long.status, ((await long.json()) as { code: string }).code]).toEqual([400, "invalid_request"]);
+    expect((await save(visitor, { rules: [], questions: [] })).status).toBe(401);
+    allowed = false;
+    expect((await save(app, { rules: [], questions: [] })).status).toBe(403);
+    expect(written).toHaveLength(2);
   });
 
   test("refusals from the host keep their meaning", async () => {
@@ -852,6 +1101,41 @@ describe("a member and their communities", () => {
     expect(answered).toHaveLength(3);
   });
 
+  test("an admin changes how people join, as the group; one the host lets write nothing there is forbidden", async () => {
+    const changed: [Did, Did, string][] = [];
+    let allowed = true;
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        membership: membership({
+          setJoinPolicy: async (member, group, joinPolicy) => {
+            changed.push([member, group, joinPolicy]);
+            return allowed ? { ok: true, value: null } : { ok: false, failure: "forbidden" };
+          },
+        }),
+      }),
+    );
+    const patch = (body: unknown) =>
+      app.handle(
+        new Request("http://backend/communities/riders.c.unset.test", {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+      );
+    expect((await patch({ joinPolicy: "approval" })).status).toBe(204);
+    expect((await patch({ joinPolicy: "anyone" })).status).toBe(422);
+    expect((await patch({})).status).toBe(422);
+    allowed = false;
+    const refused = await patch({ joinPolicy: "invite" });
+    expect([refused.status, ((await refused.json()) as { code: string }).code]).toEqual([403, "forbidden"]);
+    expect(changed).toEqual([
+      [ME, GROUP, "approval"],
+      [ME, GROUP, "invite"],
+    ]);
+  });
+
   test("an unknown community and no group host each say so", async () => {
     const unknown = internalApi(
       testDeps({
@@ -874,15 +1158,27 @@ describe("a member and their communities", () => {
 
   test("the Public tab is open to anyone; the Members tab is read as the caller", async () => {
     const read: unknown[] = [];
-    const card = { sourceUri: "at://x", kind: "text", text: "Welcome." } as const;
+    const card = {
+      sourceUri: "at://x",
+      kind: "text",
+      text: "Welcome.",
+    } as const;
     const tabs = async (group: Did, tab: unknown) => {
       read.push([group, tab]);
       return { ok: true, value: [card] } as const;
     };
-    const visitor = internalApi(testDeps({ sessions: { current: async () => null }, communities: riders, tabs }));
+    const visitor = internalApi(
+      testDeps({
+        sessions: { current: async () => null },
+        communities: riders,
+        tabs,
+      }),
+    );
     const open = await call(visitor, "GET", "/communities/riders.c.unset.test/tabs/public");
     expect(open.status).toBe(200);
-    expect(await open.json()).toEqual({ cards: [{ kind: "text", text: "Welcome." }] });
+    expect(await open.json()).toEqual({
+      cards: [{ kind: "text", text: "Welcome." }],
+    });
     const member = internalApi(testDeps({ sessions: signedIn, communities: riders, tabs }));
     expect((await call(member, "GET", "/communities/riders.c.unset.test/tabs/members")).status).toBe(200);
     expect(read).toEqual([
@@ -919,7 +1215,12 @@ describe("a member and their communities", () => {
         written.push(writes);
         return {
           ok: true,
-          records: [{ rkey: "3jzfcijpj2z2a", cid: "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi" }],
+          records: [
+            {
+              rkey: "3jzfcijpj2z2a",
+              cid: "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi",
+            },
+          ],
         };
       },
     };
@@ -938,7 +1239,9 @@ describe("a member and their communities", () => {
         new Request(`http://backend/communities/riders.c.unset.test/tabs/${tab}/documents`, {
           method: "PATCH",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ documents: [{ rkey: "", cid: "", text: "Welcome." }] }),
+          body: JSON.stringify({
+            documents: [{ rkey: "", cid: "", text: "Welcome." }],
+          }),
         }),
       );
     const saved = await save("public");
@@ -958,7 +1261,9 @@ describe("a member and their communities", () => {
 describe("founding a community", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
   const GROUP = parseDid("did:plc:cccccccccccccccccccccccc") as Did;
-  const signedIn = { current: async () => ({ did: ME, expiresAt: new Date() }) };
+  const signedIn = {
+    current: async () => ({ did: ME, expiresAt: new Date() }),
+  };
   const allowed = { may: async () => "allow" as const };
   type Found = NonNullable<NonNullable<Parameters<typeof testDeps>[0]>["found"]>;
   const founding = (found: (member: Did, community: Parameters<Found>[1]) => ReturnType<Found>): Found =>
@@ -1001,10 +1306,70 @@ describe("founding a community", () => {
         }),
       }),
     );
-    const response = await post(app, { name: "riders", displayName: " Riders ", description: "  " });
+    const response = await post(app, {
+      name: "riders",
+      displayName: " Riders ",
+      description: "  ",
+    });
     expect(response.status).toBe(201);
-    expect(await response.json()).toEqual({ did: GROUP, handle: "riders.c.unset.test" });
-    expect(asked).toEqual([[ME, { name: "riders", displayName: "Riders" }]]);
+    expect(await response.json()).toEqual({
+      did: GROUP,
+      handle: "riders.c.unset.test",
+    });
+    expect(asked).toEqual([[ME, { name: "riders", displayName: "Riders", joinPolicy: "open" }]]);
+  });
+
+  test("a new member cannot found one, an unknown standing is trust_unavailable, and neither reaches the host", async () => {
+    const asked: unknown[] = [];
+    const app = (answer: "limited" | "unavailable") =>
+      internalApi(
+        testDeps({
+          sessions: signedIn,
+          authorizer: allowed,
+          trust: {
+            ...testDeps().trust,
+            allow: async (_did, action) => (asked.push(action), answer),
+          },
+          found: founding(async () => expect.unreachable()),
+        }),
+      );
+    const limited = await post(app("limited"), {
+      name: "riders",
+      displayName: "Riders",
+    });
+    expect([limited.status, ((await limited.json()) as { code: string }).code]).toEqual([403, "new_member_limit"]);
+    const unknown = await post(app("unavailable"), {
+      name: "riders",
+      displayName: "Riders",
+    });
+    expect([unknown.status, ((await unknown.json()) as { code: string }).code]).toEqual([503, "trust_unavailable"]);
+    expect(asked).toEqual(["found", "found"]);
+  });
+
+  test("the founder picks how people join; anything but the three ways never reaches the host", async () => {
+    const asked: unknown[] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: allowed,
+        found: founding(async (_member, community) => {
+          asked.push(community.joinPolicy);
+          return { ok: true, did: GROUP, handle: "riders.c.unset.test" };
+        }),
+      }),
+    );
+    for (const joinPolicy of ["approval", "invite"])
+      expect((await post(app, { name: "riders", displayName: "Riders", joinPolicy })).status).toBe(201);
+    expect(
+      (
+        await post(app, {
+          name: "riders",
+          displayName: "Riders",
+          joinPolicy: "closed",
+        })
+      ).status,
+    ).toBe(422);
+    expect(asked).toEqual(["approval", "invite"]);
   });
 
   test("a taken handle, a refused admission and an old grant each say so", async () => {
@@ -1017,25 +1382,54 @@ describe("founding a community", () => {
       ["incomplete", 502, "incomplete"],
     ] as const) {
       const app = internalApi(
-        testDeps({ sessions: signedIn, authorizer: allowed, found: founding(async () => ({ ok: false, failure })) }),
+        testDeps({
+          sessions: signedIn,
+          authorizer: allowed,
+          found: founding(async () => ({ ok: false, failure })),
+        }),
       );
-      const response = await post(app, { name: "riders", displayName: "Riders" });
+      const response = await post(app, {
+        name: "riders",
+        displayName: "Riders",
+      });
       expect(response.status).toBe(status);
       expect(((await problemOf(response)) as { code: string }).code).toBe(code);
     }
   });
 
   test("a reserved handle or name never reaches the host, unless an official account founds it", async () => {
-    const founded = founding(async () => ({ ok: true as const, did: GROUP, handle: "unset-help.c.unset.test" }));
+    const founded = founding(async () => ({
+      ok: true as const,
+      did: GROUP,
+      handle: "unset-help.c.unset.test",
+    }));
     const app = internalApi(testDeps({ sessions: signedIn, authorizer: allowed, found: founded }));
-    const taken = await post(app, { name: "unset-help", displayName: "Riders" });
+    const taken = await post(app, {
+      name: "unset-help",
+      displayName: "Riders",
+    });
     expect([taken.status, ((await problemOf(taken)) as { code: string }).code]).toEqual([409, "handle_taken"]);
-    const named = await post(app, { name: "riders", displayName: "Unset Support" });
+    const named = await post(app, {
+      name: "riders",
+      displayName: "Unset Support",
+    });
     expect([named.status, ((await problemOf(named)) as { code: string }).code]).toEqual([400, "name_reserved"]);
     const official = internalApi(
-      testDeps({ sessions: signedIn, authorizer: allowed, found: founded, official: (did) => did === ME }),
+      testDeps({
+        sessions: signedIn,
+        authorizer: allowed,
+        found: founded,
+        official: (did) => did === ME,
+      }),
     );
-    expect((await post(official, { name: "unset-help", displayName: "Unset Support" })).status).toBe(201);
+    expect(
+      (
+        await post(official, {
+          name: "unset-help",
+          displayName: "Unset Support",
+        })
+      ).status,
+    ).toBe(201);
   });
 
   test("without a group host nothing is founded", async () => {
@@ -1048,7 +1442,15 @@ describe("founding a community", () => {
   test("a name or description longer than the host takes never reaches it, counted in characters a person sees", async () => {
     const app = internalApi(testDeps({ sessions: signedIn, authorizer: allowed }));
     expect((await post(app, { name: "riders", displayName: "r".repeat(65) })).status).toBe(400);
-    expect((await post(app, { name: "riders", displayName: "Riders", description: "d".repeat(301) })).status).toBe(400);
+    expect(
+      (
+        await post(app, {
+          name: "riders",
+          displayName: "Riders",
+          description: "d".repeat(301),
+        })
+      ).status,
+    ).toBe(400);
     expect((await post(app, { name: "riders", displayName: "   " })).status).toBe(400);
     // 58 families of four are 58 characters a person sees, though 638 UTF-16 code units.
     const families = "👨‍👩‍👧‍👦".repeat(58);
@@ -1056,7 +1458,11 @@ describe("founding a community", () => {
       testDeps({
         sessions: signedIn,
         authorizer: allowed,
-        found: founding(async () => ({ ok: true, did: GROUP, handle: "riders.c.unset.test" })),
+        found: founding(async () => ({
+          ok: true,
+          did: GROUP,
+          handle: "riders.c.unset.test",
+        })),
       }),
     );
     expect((await post(accepted, { name: "riders", displayName: families })).status).toBe(201);
@@ -1081,7 +1487,9 @@ describe("founding a community", () => {
 
 describe("who sees the caller's profile", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
-  const signedIn = { current: async () => ({ did: ME, expiresAt: new Date() }) };
+  const signedIn = {
+    current: async () => ({ did: ME, expiresAt: new Date() }),
+  };
   const allowed = { may: async () => "allow" as const };
   const patch = (app: ReturnType<typeof internalApi>, body: unknown) =>
     app.handle(
@@ -1156,7 +1564,12 @@ describe("who sees the caller's profile", () => {
 
   test("no decision from the authorizer is a 503, and neither read nor write runs", async () => {
     // The `authorization_unavailable` case below is pages.set failing. This one is the check itself.
-    const app = internalApi(testDeps({ sessions: signedIn, authorizer: { may: async () => "unavailable" } }));
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: { may: async () => "unavailable" },
+      }),
+    );
     for (const response of [
       await app.handle(new Request("http://backend/me/page")),
       await patch(app, { visibility: "public" }),
@@ -1177,7 +1590,11 @@ describe("who sees the caller's profile", () => {
     ] as const;
     for (const [reason, status] of cases) {
       const app = internalApi(
-        testDeps({ sessions: signedIn, authorizer: allowed, pages: { set: async () => ({ ok: false, reason }) } }),
+        testDeps({
+          sessions: signedIn,
+          authorizer: allowed,
+          pages: { set: async () => ({ ok: false, reason }) },
+        }),
       );
       const response = await patch(app, { visibility: "public" });
       expect(response.status).toBe(status);
@@ -1188,7 +1605,9 @@ describe("who sees the caller's profile", () => {
 
 describe("saving the caller's cards", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
-  const signedIn = { current: async () => ({ did: ME, expiresAt: new Date() }) };
+  const signedIn = {
+    current: async () => ({ did: ME, expiresAt: new Date() }),
+  };
   const allowed = { may: async () => "allow" as const };
   const CID = "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi";
   const save = (app: ReturnType<typeof internalApi>, documents: unknown) =>
@@ -1239,11 +1658,46 @@ describe("saving the caller's cards", () => {
       [{ rkey: "", cid: "", delete: true }],
       [{ rkey: "3jzfcijpj2z2a", cid: "", delete: true }],
       // Layouts below the lexicon's minimums, or not whole numbers.
-      [{ rkey: "3jzfcijpj2z2a", cid: CID, text: "Later", layout: { x: -1, y: 0, w: 1, h: 1 } }],
-      [{ rkey: "3jzfcijpj2z2a", cid: CID, text: "Later", layout: { x: 0, y: 0, w: 0, h: 1 } }],
-      [{ rkey: "3jzfcijpj2z2a", cid: CID, text: "Later", layout: { x: 0, y: 0, w: 1, h: 0 } }],
-      [{ rkey: "3jzfcijpj2z2a", cid: CID, text: "Later", layout: { x: 0.5, y: 0, w: 1, h: 1 } }],
-      [{ rkey: "3jzfcijpj2z2a", cid: CID, text: "Later", layout: { x: 0, y: 0, w: 1 } }],
+      [
+        {
+          rkey: "3jzfcijpj2z2a",
+          cid: CID,
+          text: "Later",
+          layout: { x: -1, y: 0, w: 1, h: 1 },
+        },
+      ],
+      [
+        {
+          rkey: "3jzfcijpj2z2a",
+          cid: CID,
+          text: "Later",
+          layout: { x: 0, y: 0, w: 0, h: 1 },
+        },
+      ],
+      [
+        {
+          rkey: "3jzfcijpj2z2a",
+          cid: CID,
+          text: "Later",
+          layout: { x: 0, y: 0, w: 1, h: 0 },
+        },
+      ],
+      [
+        {
+          rkey: "3jzfcijpj2z2a",
+          cid: CID,
+          text: "Later",
+          layout: { x: 0.5, y: 0, w: 1, h: 1 },
+        },
+      ],
+      [
+        {
+          rkey: "3jzfcijpj2z2a",
+          cid: CID,
+          text: "Later",
+          layout: { x: 0, y: 0, w: 1 },
+        },
+      ],
       [{ rkey: "3jzfcijpj2z2a", cid: CID, text: "Later", surface: "glass" }],
       // An edit the edit shape refuses is never taken as a place-only entry with its text dropped.
       [{ rkey: "3jzfcijpj2z2a", cid: CID, text: "" }],
@@ -1252,7 +1706,14 @@ describe("saving the caller's cards", () => {
       // A place-only entry names a stored card and its CID, and a layout at the lexicon's minimums.
       [{ rkey: "", cid: "", place: true }],
       [{ rkey: "3jzfcijpj2z2a", cid: "", place: true }],
-      [{ rkey: "3jzfcijpj2z2a", cid: CID, place: true, layout: { x: 0, y: 0, w: 0, h: 1 } }],
+      [
+        {
+          rkey: "3jzfcijpj2z2a",
+          cid: CID,
+          place: true,
+          layout: { x: 0, y: 0, w: 0, h: 1 },
+        },
+      ],
       // Without its marker an entry with no text is neither an edit nor a place.
       [{ rkey: "3jzfcijpj2z2a", cid: CID, layout: { x: 0, y: 0, w: 1, h: 1 } }],
       // A restyle names a stored card, its CID and a surface this version knows.
@@ -1276,11 +1737,17 @@ describe("saving the caller's cards", () => {
         authorizer: allowed,
         cards: {
           latestCommit: async () => ({ ok: true, cid: CID }),
-          loadPage: async () => ({ ok: true, value: { $type: "sh.unset.actor.page", cards: [{ uri: NOTE }] } }),
+          loadPage: async () => ({
+            ok: true,
+            value: { $type: "sh.unset.actor.page", cards: [{ uri: NOTE }] },
+          }),
           loadCard: async () => ({
             ok: true,
             cid: CID,
-            value: { $type: "sh.unset.card", content: { $type: "sh.unset.md.defs#document", text: "Shore" } },
+            value: {
+              $type: "sh.unset.card",
+              content: { $type: "sh.unset.md.defs#document", text: "Shore" },
+            },
           }),
           applyWrites: async (_did, writes) => {
             ops.push(...writes.map((write) => `${write.op} ${write.rkey}`));
@@ -1300,16 +1767,35 @@ describe("saving the caller's cards", () => {
       testDeps({
         sessions: signedIn,
         authorizer: allowed,
-        cards: { latestCommit: async () => ({ ok: false, failure: "pds_unreachable" }) },
+        cards: {
+          latestCommit: async () => ({ ok: false, failure: "pds_unreachable" }),
+        },
       }),
     );
     const response = await save(app, [
       { rkey: "3jzfcijpj2z2a", cid: CID, delete: true },
-      { rkey: "3jzfcijpj2z2b", cid: CID, text: "Later", layout: { x: 0, y: 0, w: 5, h: 1 }, surface: "plain" },
+      {
+        rkey: "3jzfcijpj2z2b",
+        cid: CID,
+        text: "Later",
+        layout: { x: 0, y: 0, w: 5, h: 1 },
+        surface: "plain",
+      },
       { rkey: "3jzfcijpj2z2d", cid: CID, text: "After", layout: null },
-      { rkey: "3jzfcijpj2z2e", cid: CID, place: true, layout: { x: 1, y: 2, w: 3, h: 1 } },
+      {
+        rkey: "3jzfcijpj2z2e",
+        cid: CID,
+        place: true,
+        layout: { x: 1, y: 2, w: 3, h: 1 },
+      },
       { rkey: "3jzfcijpj2z2f", cid: CID, place: true },
-      { rkey: "3jzfcijpj2z2g", cid: CID, restyle: true, surface: "outlined", layout: null },
+      {
+        rkey: "3jzfcijpj2z2g",
+        cid: CID,
+        restyle: true,
+        surface: "outlined",
+        layout: null,
+      },
     ]);
     expect(response.status).toBe(200);
     expect(((await response.json()) as { unsaved: unknown }).unsaved).toEqual([
@@ -1326,8 +1812,15 @@ describe("saving the caller's cards", () => {
     const EMPTY = `at://${ME}/sh.unset.card/3jzfcijpj2z2e`;
     const UNKNOWN = `at://${ME}/sh.unset.card/3jzfcijpj2z2u`;
     const values: Record<string, unknown> = {
-      "3jzfcijpj2z2e": { $type: "sh.unset.card", content: { $type: "sh.unset.card.skills", items: [] } },
-      "3jzfcijpj2z2u": { $type: "sh.unset.card", surface: "plain", content: { $type: "com.example.card" } },
+      "3jzfcijpj2z2e": {
+        $type: "sh.unset.card",
+        content: { $type: "sh.unset.card.skills", items: [] },
+      },
+      "3jzfcijpj2z2u": {
+        $type: "sh.unset.card",
+        surface: "plain",
+        content: { $type: "com.example.card" },
+      },
     };
     const app = internalApi(
       testDeps({
@@ -1341,7 +1834,11 @@ describe("saving the caller's cards", () => {
               cards: [{ uri: EMPTY }, { uri: UNKNOWN, layout: { x: 0, y: 0, w: 1, h: 1 } }],
             },
           }),
-          loadCard: async (_did, rkey) => ({ ok: true, cid: CID, value: values[rkey] }),
+          loadCard: async (_did, rkey) => ({
+            ok: true,
+            cid: CID,
+            value: values[rkey],
+          }),
         },
       }),
     );
@@ -1350,7 +1847,13 @@ describe("saving the caller's cards", () => {
     expect(await read.json()).toEqual({
       cards: [
         { kind: "skills", rkey: "3jzfcijpj2z2e", cid: CID, items: [] },
-        { kind: "unknown", rkey: "3jzfcijpj2z2u", cid: CID, surface: "plain", layout: { x: 0, y: 0, w: 1, h: 1 } },
+        {
+          kind: "unknown",
+          rkey: "3jzfcijpj2z2u",
+          cid: CID,
+          surface: "plain",
+          layout: { x: 0, y: 0, w: 1, h: 1 },
+        },
       ],
     });
   });
@@ -1358,10 +1861,16 @@ describe("saving the caller's cards", () => {
   test("the owner reads their private cards after the public ones, each with its level", async () => {
     const PUBLIC = `at://${ME}/sh.unset.card/3jzfcijpj2z2p`;
     const MINE = `at://${ME}/sh.unset.card/3jzfcijpj2z2m`;
-    const card = (text: string) => ({ $type: "sh.unset.card", content: { $type: "sh.unset.md.defs#document", text } });
+    const card = (text: string) => ({
+      $type: "sh.unset.card",
+      content: { $type: "sh.unset.md.defs#document", text },
+    });
     const page = (uri: string, visibility?: string) => ({
       ok: true as const,
-      value: { $type: "sh.unset.actor.page", cards: [{ uri, ...(visibility === undefined ? {} : { visibility }) }] },
+      value: {
+        $type: "sh.unset.actor.page",
+        cards: [{ uri, ...(visibility === undefined ? {} : { visibility }) }],
+      },
     });
     const app = internalApi(
       testDeps({
@@ -1373,14 +1882,24 @@ describe("saving the caller's cards", () => {
         },
         privateCards: {
           loadPage: async () => page(MINE, "owner-only"),
-          loadCard: async () => ({ ok: true, cid: CID, value: card("Only me") }),
+          loadCard: async () => ({
+            ok: true,
+            cid: CID,
+            value: card("Only me"),
+          }),
         },
       }),
     );
     const read = await app.handle(new Request("http://backend/me/page/documents"));
     expect(((await read.json()) as { cards: unknown[] }).cards).toEqual([
       { kind: "text", rkey: "3jzfcijpj2z2p", cid: CID, text: "Hi" },
-      { kind: "text", rkey: "3jzfcijpj2z2m", cid: CID, text: "Only me", visibility: "owner-only" },
+      {
+        kind: "text",
+        rkey: "3jzfcijpj2z2m",
+        cid: CID,
+        text: "Only me",
+        visibility: "owner-only",
+      },
     ]);
   });
 
@@ -1398,13 +1917,21 @@ describe("saving the caller's cards", () => {
             ok: true,
             value: {
               $type: "sh.unset.actor.page",
-              cards: [{ uri: `at://${ME}/sh.unset.card/${RKEY}`, visibility: "owner-only" }],
+              cards: [
+                {
+                  uri: `at://${ME}/sh.unset.card/${RKEY}`,
+                  visibility: "owner-only",
+                },
+              ],
               createdAt: "2026-12-02T00:00:00.000Z",
             },
           }),
           latestCommit: async () => ({ ok: true, cid: "rev1" }),
           loadCard: async () => ({ ok: true, cid: CID, value: {} }),
-          applyWrites: async () => ({ ok: true, records: [{ rkey: "self", cid: CID }] }),
+          applyWrites: async () => ({
+            ok: true,
+            records: [{ rkey: "self", cid: CID }],
+          }),
         },
       }),
     );
@@ -1415,7 +1942,10 @@ describe("saving the caller's cards", () => {
         body: JSON.stringify({ cid: CID, visibility: "signed-in" }),
       }),
     );
-    expect(await response.json()).toEqual({ cid: CID, visibility: "signed-in" });
+    expect(await response.json()).toEqual({
+      cid: CID,
+      visibility: "signed-in",
+    });
     expect(synced).toEqual([ME]);
   });
 
@@ -1423,7 +1953,10 @@ describe("saving the caller's cards", () => {
     const LINKS = `at://${ME}/sh.unset.card/3jzfcijpj2z2l`;
     const links = {
       $type: "sh.unset.card",
-      content: { $type: "sh.unset.card.links", items: [{ uri: "https://example.com" }] },
+      content: {
+        $type: "sh.unset.card.links",
+        items: [{ uri: "https://example.com" }],
+      },
       createdAt: "2026-11-25T15:00:00.000Z",
     };
     const written: unknown[] = [];
@@ -1435,12 +1968,18 @@ describe("saving the caller's cards", () => {
           latestCommit: async () => ({ ok: true, cid: CID }),
           loadPage: async () => ({
             ok: true,
-            value: { $type: "sh.unset.actor.page", cards: [{ uri: LINKS, layout: { x: 0, y: 0, w: 1, h: 2 } }] },
+            value: {
+              $type: "sh.unset.actor.page",
+              cards: [{ uri: LINKS, layout: { x: 0, y: 0, w: 1, h: 2 } }],
+            },
           }),
           loadCard: async () => ({ ok: true, cid: CID, value: links }),
           applyWrites: async (_did, writes) => {
             written.push(...writes.map((write) => write.record));
-            return { ok: true, records: [{ rkey: "3jzfcijpj2z2l", cid: "bafyrei-next" }] };
+            return {
+              ok: true,
+              records: [{ rkey: "3jzfcijpj2z2l", cid: "bafyrei-next" }],
+            };
           },
         },
       }),
@@ -1460,7 +1999,13 @@ describe("saving the caller's cards", () => {
     });
     // An entry that names both markers is a restyle, so its surface is never dropped.
     const response = await save(app, [
-      { rkey: "3jzfcijpj2z2l", cid: CID, restyle: true, place: true, surface: "plain" },
+      {
+        rkey: "3jzfcijpj2z2l",
+        cid: CID,
+        restyle: true,
+        place: true,
+        surface: "plain",
+      },
     ]);
     expect(response.status).toBe(200);
     expect(((await response.json()) as { saved: unknown }).saved).toEqual([
@@ -1475,36 +2020,117 @@ describe("saving the caller's cards", () => {
     const site = { uri: "https://example.com" };
     for (const documents of [
       // A markdown card keeps its text edit, and a kind this version does not know is not written.
-      [{ rkey: "3jzfcijpj2z2l", cid: CID, content: { kind: "text", text: "Shore" } }],
-      [{ rkey: "3jzfcijpj2z2l", cid: CID, content: { kind: "unknown" } }],
-      // Values the lexicon leaves open, which the editor only offers known ones of.
-      [{ rkey: "3jzfcijpj2z2l", cid: CID, content: { kind: "links", show: "grid", items: [site] } }],
-      [{ rkey: "3jzfcijpj2z2l", cid: CID, content: { kind: "links", items: [{ ...site, icon: "myspace" }] } }],
       [
         {
           rkey: "3jzfcijpj2z2l",
           cid: CID,
-          content: { kind: "contact", buttons: [{ type: "link", uri: site.uri, preset: "donate" }] },
+          content: { kind: "text", text: "Shore" },
         },
       ],
-      [{ rkey: "3jzfcijpj2z2l", cid: CID, content: { kind: "contact", buttons: [{ type: "phone", number: "1" }] } }],
-      // The lexicon's list lengths and code-unit bounds, and a link with no address.
-      [{ rkey: "3jzfcijpj2z2l", cid: CID, content: { kind: "links", items: Array.from({ length: 21 }, () => site) } }],
-      [{ rkey: "3jzfcijpj2z2l", cid: CID, content: { kind: "links", title: "x".repeat(1001), items: [] } }],
-      [{ rkey: "3jzfcijpj2z2l", cid: CID, content: { kind: "links", items: [{ uri: "" }] } }],
+      [{ rkey: "3jzfcijpj2z2l", cid: CID, content: { kind: "unknown" } }],
+      // Values the lexicon leaves open, which the editor only offers known ones of.
       [
         {
           rkey: "3jzfcijpj2z2l",
           cid: CID,
-          content: { kind: "contact", buttons: Array.from({ length: 6 }, () => ({ type: "email", address: "a@b.c" })) },
+          content: { kind: "links", show: "grid", items: [site] },
+        },
+      ],
+      [
+        {
+          rkey: "3jzfcijpj2z2l",
+          cid: CID,
+          content: { kind: "links", items: [{ ...site, icon: "myspace" }] },
+        },
+      ],
+      [
+        {
+          rkey: "3jzfcijpj2z2l",
+          cid: CID,
+          content: {
+            kind: "contact",
+            buttons: [{ type: "link", uri: site.uri, preset: "donate" }],
+          },
+        },
+      ],
+      [
+        {
+          rkey: "3jzfcijpj2z2l",
+          cid: CID,
+          content: {
+            kind: "contact",
+            buttons: [{ type: "phone", number: "1" }],
+          },
+        },
+      ],
+      // The lexicon's list lengths and code-unit bounds, and a link with no address.
+      [
+        {
+          rkey: "3jzfcijpj2z2l",
+          cid: CID,
+          content: {
+            kind: "links",
+            items: Array.from({ length: 21 }, () => site),
+          },
+        },
+      ],
+      [
+        {
+          rkey: "3jzfcijpj2z2l",
+          cid: CID,
+          content: { kind: "links", title: "x".repeat(1001), items: [] },
+        },
+      ],
+      [
+        {
+          rkey: "3jzfcijpj2z2l",
+          cid: CID,
+          content: { kind: "links", items: [{ uri: "" }] },
+        },
+      ],
+      [
+        {
+          rkey: "3jzfcijpj2z2l",
+          cid: CID,
+          content: {
+            kind: "contact",
+            buttons: Array.from({ length: 6 }, () => ({
+              type: "email",
+              address: "a@b.c",
+            })),
+          },
         },
       ],
       // The other kinds' shapes: a skill too long, a project without a title, an article without its address, an
       // unknown pictures show, a crop outside the lexicon's ranges, and code text over its bound.
-      [{ rkey: "3jzfcijpj2z2l", cid: CID, content: { kind: "skills", items: ["x".repeat(401)] } }],
-      [{ rkey: "3jzfcijpj2z2l", cid: CID, content: { kind: "projects", items: [{ tag: "New" }] } }],
-      [{ rkey: "3jzfcijpj2z2l", cid: CID, content: { kind: "article", title: "Shore" } }],
-      [{ rkey: "3jzfcijpj2z2l", cid: CID, content: { kind: "pictures", show: "grid", images: [] } }],
+      [
+        {
+          rkey: "3jzfcijpj2z2l",
+          cid: CID,
+          content: { kind: "skills", items: ["x".repeat(401)] },
+        },
+      ],
+      [
+        {
+          rkey: "3jzfcijpj2z2l",
+          cid: CID,
+          content: { kind: "projects", items: [{ tag: "New" }] },
+        },
+      ],
+      [
+        {
+          rkey: "3jzfcijpj2z2l",
+          cid: CID,
+          content: { kind: "article", title: "Shore" },
+        },
+      ],
+      [
+        {
+          rkey: "3jzfcijpj2z2l",
+          cid: CID,
+          content: { kind: "pictures", show: "grid", images: [] },
+        },
+      ],
       [
         {
           rkey: "3jzfcijpj2z2l",
@@ -1513,7 +2139,10 @@ describe("saving the caller's cards", () => {
             kind: "pictures",
             images: [
               {
-                image: { uri: "at://did:plc:aaaaaaaaaaaaaaaaaaaaaaaa/sh.unset.embed.image/3jzfcijpj2z2i", cid: CID },
+                image: {
+                  uri: "at://did:plc:aaaaaaaaaaaaaaaaaaaaaaaa/sh.unset.embed.image/3jzfcijpj2z2i",
+                  cid: CID,
+                },
                 alt: "",
                 crop: { aspect: "1:1", x: 10_000, y: 0, width: 1, height: 1 },
               },
@@ -1521,7 +2150,13 @@ describe("saving the caller's cards", () => {
           },
         },
       ],
-      [{ rkey: "3jzfcijpj2z2l", cid: CID, content: { kind: "code", text: "x".repeat(40_001) } }],
+      [
+        {
+          rkey: "3jzfcijpj2z2l",
+          cid: CID,
+          content: { kind: "code", text: "x".repeat(40_001) },
+        },
+      ],
     ]) {
       const response = await save(app, documents);
       expect(response.status, JSON.stringify(documents).slice(0, 120)).toBe(422);
@@ -1534,7 +2169,10 @@ describe("saving the caller's cards", () => {
     const links = {
       $type: "sh.unset.card",
       surface: "plain",
-      content: { $type: "sh.unset.card.links", items: [{ uri: "https://example.com" }] },
+      content: {
+        $type: "sh.unset.card.links",
+        items: [{ uri: "https://example.com" }],
+      },
       createdAt: "2026-11-25T15:00:00.000Z",
     };
     const written: unknown[] = [];
@@ -1544,18 +2182,35 @@ describe("saving the caller's cards", () => {
         authorizer: allowed,
         cards: {
           latestCommit: async () => ({ ok: true, cid: CID }),
-          loadPage: async () => ({ ok: true, value: { $type: "sh.unset.actor.page", cards: [{ uri: LINKS }] } }),
+          loadPage: async () => ({
+            ok: true,
+            value: { $type: "sh.unset.actor.page", cards: [{ uri: LINKS }] },
+          }),
           loadCard: async () => ({ ok: true, cid: CID, value: links }),
           applyWrites: async (_did, writes) => {
             written.push(...writes.map((write) => write.record));
-            return { ok: true, records: [{ rkey: "3jzfcijpj2z2l", cid: "bafyrei-next" }] };
+            return {
+              ok: true,
+              records: [{ rkey: "3jzfcijpj2z2l", cid: "bafyrei-next" }],
+            };
           },
         },
       }),
     );
-    const content = { kind: "links", title: "Elsewhere", items: [{ uri: "https://example.org", icon: "github" }] };
+    const content = {
+      kind: "links",
+      title: "Elsewhere",
+      items: [{ uri: "https://example.org", icon: "github" }],
+    };
     const response = await save(app, [
-      { rkey: "3jzfcijpj2z2l", cid: CID, content, place: true, restyle: true, surface: "outlined" },
+      {
+        rkey: "3jzfcijpj2z2l",
+        cid: CID,
+        content,
+        place: true,
+        restyle: true,
+        surface: "outlined",
+      },
     ]);
     expect(response.status).toBe(200);
     expect(((await response.json()) as { saved: unknown }).saved).toEqual([
@@ -1573,11 +2228,20 @@ describe("saving the caller's cards", () => {
       },
     ]);
     const refused = await save(app, [
-      { rkey: "3jzfcijpj2z2l", cid: CID, content: { kind: "links", items: [{ uri: "ftp://example.org" }] } },
+      {
+        rkey: "3jzfcijpj2z2l",
+        cid: CID,
+        content: { kind: "links", items: [{ uri: "ftp://example.org" }] },
+      },
     ]);
     expect(refused.status).toBe(200);
     expect(((await refused.json()) as { refused: unknown }).refused).toEqual([
-      { rkey: "3jzfcijpj2z2l", code: "uri_scheme", index: 0, field: "items/0/uri" },
+      {
+        rkey: "3jzfcijpj2z2l",
+        code: "uri_scheme",
+        index: 0,
+        field: "items/0/uri",
+      },
     ]);
   });
 
@@ -1589,17 +2253,28 @@ describe("saving the caller's cards", () => {
         authorizer: allowed,
         cards: {
           latestCommit: async () => ({ ok: true, cid: CID }),
-          loadPage: async () => ({ ok: true, value: { $type: "sh.unset.actor.page", cards: [] } }),
+          loadPage: async () => ({
+            ok: true,
+            value: { $type: "sh.unset.actor.page", cards: [] },
+          }),
           allocateRkey: () => "3jzfcijpj2z2n",
           applyWrites: async (_did, writes) => {
             written.push(...writes.map((write) => write.record));
-            return { ok: true, records: [{ rkey: "3jzfcijpj2z2n", cid: "bafyrei-next" }] };
+            return {
+              ok: true,
+              records: [{ rkey: "3jzfcijpj2z2n", cid: "bafyrei-next" }],
+            };
           },
         },
       }),
     );
     const response = await save(app, [
-      { rkey: "", cid: "", content: { kind: "skills", items: ["Svelte"] }, surface: "outlined" },
+      {
+        rkey: "",
+        cid: "",
+        content: { kind: "skills", items: ["Svelte"] },
+        surface: "outlined",
+      },
     ]);
     expect(response.status).toBe(200);
     expect(((await response.json()) as { saved: unknown }).saved).toEqual([
@@ -1627,7 +2302,10 @@ describe("saving the caller's cards", () => {
     });
     const pictures = {
       $type: "sh.unset.card",
-      content: { $type: "sh.unset.card.pictures", images: [use("3jzfcijpj2z2i"), use("3jzfcijpj2z2j")] },
+      content: {
+        $type: "sh.unset.card.pictures",
+        images: [use("3jzfcijpj2z2i"), use("3jzfcijpj2z2j")],
+      },
       createdAt: "2026-11-25T15:00:00.000Z",
     };
     const written: unknown[] = [];
@@ -1637,28 +2315,48 @@ describe("saving the caller's cards", () => {
         authorizer: allowed,
         cards: {
           latestCommit: async () => ({ ok: true, cid: CID }),
-          loadPage: async () => ({ ok: true, value: { $type: "sh.unset.actor.page", cards: [{ uri: PICTURES }] } }),
+          loadPage: async () => ({
+            ok: true,
+            value: { $type: "sh.unset.actor.page", cards: [{ uri: PICTURES }] },
+          }),
           loadCard: async () => ({ ok: true, cid: CID, value: pictures }),
           applyWrites: async (_did, writes) => {
             written.push(...writes.map((write) => write.record));
-            return { ok: true, records: [{ rkey: "3jzfcijpj2z2p", cid: "bafyrei-next" }] };
+            return {
+              ok: true,
+              records: [{ rkey: "3jzfcijpj2z2p", cid: "bafyrei-next" }],
+            };
           },
         },
       }),
     );
     const reordered = [use("3jzfcijpj2z2j"), { ...use("3jzfcijpj2z2i"), alt: "A shoreline" }];
     const response = await save(app, [
-      { rkey: "3jzfcijpj2z2p", cid: CID, content: { kind: "pictures", show: "mosaic", images: reordered } },
+      {
+        rkey: "3jzfcijpj2z2p",
+        cid: CID,
+        content: { kind: "pictures", show: "mosaic", images: reordered },
+      },
     ]);
     expect(response.status).toBe(200);
     expect(written).toEqual([
-      { ...pictures, content: { $type: "sh.unset.card.pictures", show: "mosaic", images: reordered } },
+      {
+        ...pictures,
+        content: {
+          $type: "sh.unset.card.pictures",
+          show: "mosaic",
+          images: reordered,
+        },
+      },
     ]);
     const refused = await save(app, [
       {
         rkey: "3jzfcijpj2z2p",
         cid: CID,
-        content: { kind: "pictures", images: [use("3jzfcijpj2z2i"), use("3jzfcijpj2z2z")] },
+        content: {
+          kind: "pictures",
+          images: [use("3jzfcijpj2z2i"), use("3jzfcijpj2z2z")],
+        },
       },
     ]);
     expect(((await refused.json()) as { refused: unknown }).refused).toEqual([
@@ -1699,7 +2397,9 @@ describe("saving the caller's cards", () => {
 
 describe("the caller's passkeys", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
-  const signedIn = { current: async () => ({ did: ME, expiresAt: new Date() }) };
+  const signedIn = {
+    current: async () => ({ did: ME, expiresAt: new Date() }),
+  };
   const routes = [
     ["GET", "/me/passkeys", undefined],
     ["POST", "/me/passkey-registrations", undefined],
@@ -1713,7 +2413,12 @@ describe("the caller's passkeys", () => {
     app.handle(
       new Request(`http://backend${path}`, {
         method,
-        ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+        ...(body === undefined
+          ? {}
+          : {
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify(body),
+            }),
       }),
     );
 
@@ -1743,7 +2448,12 @@ describe("the caller's passkeys", () => {
           code: ((await problemOf(response)) as { code: string }).code,
         }).toEqual({ route, status, code });
       }
-      expect(asked).toEqual(routes.map(() => ({ action: "manage_security", resource: { kind: "account", id: ME } })));
+      expect(asked).toEqual(
+        routes.map(() => ({
+          action: "manage_security",
+          resource: { kind: "account", id: ME },
+        })),
+      );
     }
   });
 
@@ -1761,7 +2471,12 @@ describe("the caller's passkeys", () => {
     );
     expect(oversized.status).toBe(422);
     expect(JSON.stringify(await problemOf(oversized))).toBe(
-      JSON.stringify({ type: "about:blank", title: "Unprocessable Content", status: 422, code: "invalid_request" }),
+      JSON.stringify({
+        type: "about:blank",
+        title: "Unprocessable Content",
+        status: 422,
+        code: "invalid_request",
+      }),
     );
     const fitting = "a".repeat(WEBAUTHN_JSON_BYTES - Buffer.byteLength('{"blob":""}'));
     expect(Buffer.byteLength(JSON.stringify({ blob: fitting }))).toBeLessThanOrEqual(WEBAUTHN_JSON_BYTES);
@@ -1777,7 +2492,12 @@ describe("the caller's passkeys", () => {
   });
 
   test("a ceremony that could change the Cookie header is 422 and reaches no passkey", async () => {
-    const app = internalApi(testDeps({ sessions: signedIn, authorizer: { may: async () => "allow" as const } }));
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: { may: async () => "allow" as const },
+      }),
+    );
     for (const ceremony of ["a;b", "a\nb", "a\rb", "a b", "a,b", "a\\b", 'a"b']) {
       const response = await post(app, "/me/passkeys", JSON.stringify({ ceremony, response: {} }));
       expect({
@@ -1811,7 +2531,9 @@ describe("the caller's signed-in browsers", () => {
       // testDeps' sessions.list and sessions.end fail the test if called, so reaching one fails here.
       const app = internalApi(
         testDeps({
-          sessions: { current: async () => ({ did: ME, expiresAt: new Date() }) },
+          sessions: {
+            current: async () => ({ did: ME, expiresAt: new Date() }),
+          },
           authorizer: {
             may: async (_principal, action, resource) => {
               asked.push({ action, resource });
@@ -1828,7 +2550,12 @@ describe("the caller's signed-in browsers", () => {
           code: ((await problemOf(response)) as { code: string }).code,
         }).toEqual({ route, status, code });
       }
-      expect(asked).toEqual(routes.map(() => ({ action: "manage_security", resource: { kind: "account", id: ME } })));
+      expect(asked).toEqual(
+        routes.map(() => ({
+          action: "manage_security",
+          resource: { kind: "account", id: ME },
+        })),
+      );
     }
   });
 
@@ -1840,9 +2567,16 @@ describe("the caller's signed-in browsers", () => {
 
 describe("deleting the caller's account", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
-  const signedIn = { current: async () => ({ did: ME, expiresAt: new Date() }) };
+  const signedIn = {
+    current: async () => ({ did: ME, expiresAt: new Date() }),
+  };
   const remove = (app: ReturnType<typeof internalApi>, headers: Record<string, string> = {}, search = "") =>
-    app.handle(new Request(`http://backend/me/account${search}`, { method: "DELETE", headers }));
+    app.handle(
+      new Request(`http://backend/me/account${search}`, {
+        method: "DELETE",
+        headers,
+      }),
+    );
 
   test("asks to delete the caller's own account, and a refusal deletes nothing", async () => {
     for (const [decision, status, code] of [
@@ -1982,7 +2716,10 @@ describe("deleting the caller's account", () => {
   });
 
   test("a cookie from another origin is refused before anything runs", async () => {
-    const response = await remove(internalApi(testDeps()), { cookie: "x=1", origin: "https://evil.example" });
+    const response = await remove(internalApi(testDeps()), {
+      cookie: "x=1",
+      origin: "https://evil.example",
+    });
     expect([response.status, ((await problemOf(response)) as { code: string }).code]).toEqual([
       403,
       "untrusted_origin",
@@ -1992,7 +2729,9 @@ describe("deleting the caller's account", () => {
 
 describe("the caller's notification inbox", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
-  const signedIn = { current: async () => ({ did: ME, expiresAt: new Date() }) };
+  const signedIn = {
+    current: async () => ({ did: ME, expiresAt: new Date() }),
+  };
   const allowed = { may: async () => "allow" as const };
   const FIRST = "00000000-0000-4000-8000-000000000001" as NotificationId;
   const SECOND = "00000000-0000-4000-8000-000000000002" as NotificationId;
@@ -2007,7 +2746,12 @@ describe("the caller's notification inbox", () => {
     app.handle(
       new Request(`http://backend${path}`, {
         method,
-        ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+        ...(body === undefined
+          ? {}
+          : {
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify(body),
+            }),
       }),
     );
 
@@ -2037,7 +2781,12 @@ describe("the caller's notification inbox", () => {
           code: ((await problemOf(response)) as { code: string }).code,
         }).toEqual({ path, status, code });
       }
-      expect(asked).toEqual(routes.map(([, , , action]) => ({ action, resource: { kind: "account", id: ME } })));
+      expect(asked).toEqual(
+        routes.map(([, , , action]) => ({
+          action,
+          resource: { kind: "account", id: ME },
+        })),
+      );
     }
   });
 
@@ -2049,8 +2798,26 @@ describe("the caller's notification inbox", () => {
   test("the list is the newest page, with a cursor only when older entries exist", async () => {
     const limits: number[] = [];
     const entries = [
-      { id: FIRST, reason: "sign_in", topic: null, text: null, sentAt: SENT, seen: false },
-      { id: SECOND, reason: "sign_in", topic: null, text: null, sentAt: SENT, seen: true },
+      {
+        id: FIRST,
+        reason: "sign_in",
+        topic: null,
+        text: null,
+        plugin: null,
+        place: null,
+        sentAt: SENT,
+        seen: false,
+      },
+      {
+        id: SECOND,
+        reason: "sign_in",
+        topic: null,
+        text: null,
+        plugin: null,
+        place: null,
+        sentAt: SENT,
+        seen: true,
+      },
     ] as const;
     for (const more of [true, false]) {
       limits.length = 0;
@@ -2069,7 +2836,10 @@ describe("the caller's notification inbox", () => {
       const response = await send(app, "GET", "/me/notifications?limit=2");
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual({
-        data: entries.map((entry) => ({ ...entry, sentAt: SENT.toISOString() })),
+        data: entries.map((entry) => ({
+          ...entry,
+          sentAt: SENT.toISOString(),
+        })),
         count: 1,
         ...(more ? { cursor: SECOND } : {}),
       });
@@ -2101,7 +2871,10 @@ describe("the caller's notification inbox", () => {
     const app = internalApi(testDeps({ sessions: signedIn, authorizer: allowed }));
     for (const limit of [0, PAGE_LIMIT + 1, "x"]) {
       const response = await send(app, "GET", `/me/notifications?limit=${limit}`);
-      expect({ limit, status: response.status }).toEqual({ limit, status: 422 });
+      expect({ limit, status: response.status }).toEqual({
+        limit,
+        status: 422,
+      });
     }
   });
 
@@ -2149,7 +2922,11 @@ describe("the caller's notification inbox", () => {
       ["/me/notifications/dismissals", { ids: Array.from({ length: PAGE_LIMIT + 1 }, () => FIRST) }],
     ] as const) {
       const response = await send(app, "POST", path, body);
-      expect({ path, body, status: response.status }).toEqual({ path, body, status: 422 });
+      expect({ path, body, status: response.status }).toEqual({
+        path,
+        body,
+        status: 422,
+      });
       expect(((await problemOf(response)) as { code: string }).code).toBe("invalid_request");
     }
   });
@@ -2169,7 +2946,10 @@ describe("the caller's notification inbox", () => {
         },
       }),
     );
-    const response = await send(app, "POST", "/me/notifications/dismissals", { ids: [FIRST], upTo: SECOND });
+    const response = await send(app, "POST", "/me/notifications/dismissals", {
+      ids: [FIRST],
+      upTo: SECOND,
+    });
     expect(response.status).toBe(204);
     expect(calls).toEqual([["dismiss", [FIRST]]]);
   });
@@ -2209,7 +2989,13 @@ describe("the caller's notification inbox", () => {
       }),
     );
     expect((await send(app, "GET", "/me/notifications")).status).toBe(401);
-    expect((await send(app, "POST", "/me/notifications/dismissals", { ids: [FIRST] })).status).toBe(401);
+    expect(
+      (
+        await send(app, "POST", "/me/notifications/dismissals", {
+          ids: [FIRST],
+        })
+      ).status,
+    ).toBe(401);
   });
 });
 
@@ -2218,21 +3004,40 @@ describe("route access", () => {
   const bodyFor: Record<string, unknown> = {
     "POST /auth/sign-in/atproto": { handle: "alice.example.com", nonce: NONCE },
     "POST /auth/sign-up/atproto": { nonce: NONCE },
-    "POST /auth/sign-in/atproto/callback": { query: "code=x&state=y", nonce: NONCE },
+    "POST /auth/sign-in/atproto/callback": {
+      query: "code=x&state=y",
+      nonce: NONCE,
+    },
     "PATCH /me/profile": { displayName: "Alice" },
     "PATCH /me/page": { visibility: "public" },
     "PUT /me/legal": { terms: "2026-12-01", privacy: "2026-12-01" },
     "PATCH /me/preferences": { friendRequests: "anyone" },
-    "POST /me/inbox/answers": { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", kind: "follow", answer: "approved" },
-    "POST /reports": { subject: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", reason: "spam" },
-    "POST /me/bookmarks": { subject: "at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/sh.unset.actor.page/self" },
+    "PATCH /me/style": { accent: "blue" },
+    "POST /me/inbox/answers": {
+      did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
+      kind: "follow",
+      answer: "approved",
+    },
+    "POST /reports": {
+      subject: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb",
+      reason: "spam",
+    },
+    "POST /me/bookmarks": {
+      subject: "at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/sh.unset.actor.page/self",
+    },
     "POST /communities": { name: "riders", displayName: "Riders" },
     "PUT /me/discoverability": { searchEngines: true, aiSearch: false },
     "PUT /me/plugins/:name": { operations: [] },
+    "PUT /me/plugins/:name/settings": { values: {} },
     "POST /me/plugins/:name/invoke": { input: null },
     "PATCH /me/page/documents": { documents: [] },
     "PATCH /communities/:actor/tabs/:tab/documents": { documents: [] },
-    "PUT /me/page/cards/:rkey/visibility": { cid: "bafyreicid", visibility: null },
+    "PATCH /communities/:actor": { joinPolicy: "open" },
+    "PUT /communities/:actor/join-form": { rules: [], questions: [] },
+    "PUT /me/page/cards/:rkey/visibility": {
+      cid: "bafyreicid",
+      visibility: null,
+    },
     "POST /me/passkeys": { ceremony: "c", response: {} },
     "PATCH /me/passkeys/:id": { name: "Key" },
     "POST /me/passkey-assertions": { ceremony: "c", response: {} },
@@ -2241,10 +3046,17 @@ describe("route access", () => {
     "PUT /me/security-email": { code: "123456" },
     "POST /me/confirmations": { method: "authenticator", code: "123456" },
     "POST /me/deletion-confirmations": { code: "123456" },
-    "POST /me/notifications/seen": { upTo: "00000000-0000-4000-8000-000000000001" },
-    "POST /me/notifications/dismissals": { ids: ["00000000-0000-4000-8000-000000000001"] },
+    "POST /me/notifications/seen": {
+      upTo: "00000000-0000-4000-8000-000000000001",
+    },
+    "POST /me/notifications/dismissals": {
+      ids: ["00000000-0000-4000-8000-000000000001"],
+    },
     "POST /me/images": PICTURE,
-    "POST /me/images/from-library": { rkey: "3jzfcijpj2z2a", cid: "bafyreicidcidcid" },
+    "POST /me/images/from-library": {
+      rkey: "3jzfcijpj2z2a",
+      cid: "bafyreicidcidcid",
+    },
     "POST /me/pictures": { draft: "00000000-0000-4000-8000-000000000001" },
     "POST /me/chat/tickets": { state: "S".repeat(43) },
     "POST /chat-door/contacts": { envelope: "a.b" },
@@ -2257,7 +3069,11 @@ describe("route access", () => {
         id: "AA",
         rawId: "AA",
         type: "public-key",
-        response: { clientDataJSON: "AA", authenticatorData: "AA", signature: "AA" },
+        response: {
+          clientDataJSON: "AA",
+          authenticatorData: "AA",
+          signature: "AA",
+        },
         clientExtensionResults: {},
       },
     },
@@ -2265,10 +3081,16 @@ describe("route access", () => {
     "POST /chat-door/blocks": { envelope: "a.b" },
     "POST /chat-door/reports": { envelope: "a.b", reason: "spam", earlier: [] },
     "POST /chat-door/space-copies/status": { envelope: "a.b" },
-    "POST /chat-door/space-copies": { envelope: "a.b", file: "AAAA", keyCount: 1 },
+    "POST /chat-door/space-copies": {
+      envelope: "a.b",
+      file: "AAAA",
+      keyCount: 1,
+    },
     "POST /chat-door/space-copies/read": { envelope: "a.b" },
     "POST /chat-door/media/delete": { envelope: "a.b" },
     "POST /me/agent-consents": { oauth_query: "client_id=x", accept: true },
+    "POST /internal/plugin-worker/session": { envelope: "a.b" },
+    "POST /internal/plugin-worker/run": { id: "1-0" },
   };
   const call = (app: ReturnType<typeof internalApi>, route: string) => {
     const [method, path] = route.split(" ") as [string, string];
@@ -2314,12 +3136,16 @@ describe("route access", () => {
       }),
     );
     for (const [route, access] of Object.entries(ROUTE_AUTHZ)) {
-      if (access === "public" || access === "caller") continue;
+      if (access === "public" || access === "caller" || access === "worker") continue;
       const response = await call(app, route);
       expect(response.headers.get("content-type")).toBe("application/problem+json");
       const text = await response.text();
       expect(text).not.toContain(leaked);
-      expect({ route, status: response.status, body: JSON.parse(text) }).toEqual({
+      expect({
+        route,
+        status: response.status,
+        body: JSON.parse(text),
+      }).toEqual({
         route,
         status: 503,
         body: {
@@ -2332,14 +3158,17 @@ describe("route access", () => {
     }
   });
 
-  test("each handler asks for what its entry declares, and a public or caller route never asks", async () => {
+  test("each handler asks for what its entry declares, and a public, caller or worker route never asks", async () => {
     const asked: { action: string; resource: { kind: string; id: string } }[] = [];
     const app = internalApi(
       testDeps({
         sessions: { current: async () => ({ did: ME, expiresAt: new Date() }) },
         authorizer: {
           may: async (_principal, action, resource) => {
-            asked.push({ action, resource: { kind: resource.kind, id: resource.id } });
+            asked.push({
+              action,
+              resource: { kind: resource.kind, id: resource.id },
+            });
             return "deny";
           },
         },
@@ -2348,14 +3177,19 @@ describe("route access", () => {
     for (const [route, access] of Object.entries(ROUTE_AUTHZ)) {
       asked.length = 0;
       const response = await call(app, route);
-      if (access === undefined || access === "public" || access === "caller") {
+      if (access === undefined || access === "public" || access === "caller" || access === "worker") {
         expect({ route, asked }).toEqual({ route, asked: [] });
         continue;
       }
       expect(response.status).toBe(403);
       expect({ route, asked }).toEqual({
         route,
-        asked: [{ action: access.action, resource: { kind: access.resource, id: ME } }],
+        asked: [
+          {
+            action: access.action,
+            resource: { kind: access.resource, id: ME },
+          },
+        ],
       });
     }
   });
@@ -2380,7 +3214,10 @@ describe("route access", () => {
         .concat(route === "GET /search/web" ? "?q=x" : "")
         .concat(
           route === "GET /search/media"
-            ? "?" + new URLSearchParams({ path: "/image?url=https://example.com/a&h=" + "a".repeat(64) })
+            ? "?" +
+                new URLSearchParams({
+                  path: "/image?url=https://example.com/a&h=" + "a".repeat(64),
+                })
             : "",
         )
         .concat(route === "GET /discoverable-profiles" ? "?for=ai-search" : "")
@@ -2389,10 +3226,17 @@ describe("route access", () => {
         new Request(`http://backend${sample}`, {
           method,
           ...requestBody(body),
-          headers: { cookie: "x=1", origin: "https://evil.example", ...requestBody(body).headers },
+          headers: {
+            cookie: "x=1",
+            origin: "https://evil.example",
+            ...requestBody(body).headers,
+          },
         }),
       );
-      expect({ route, status: response.status }).toEqual({ route, status: 403 });
+      expect({ route, status: response.status }).toEqual({
+        route,
+        status: 403,
+      });
       expect(((await problemOf(response)) as { code: string }).code).toBe("untrusted_origin");
     }
   });
@@ -2400,11 +3244,22 @@ describe("route access", () => {
 
 describe("a picture upload", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
-  const signedIn = { current: async () => ({ did: ME, expiresAt: new Date() }) };
+  const signedIn = {
+    current: async () => ({ did: ME, expiresAt: new Date() }),
+  };
   const allowed = { may: async () => "allow" as const };
-  const DRAFT = { id: "11111111-1111-4111-8111-111111111111", width: 640, height: 480 };
+  const DRAFT = {
+    id: "11111111-1111-4111-8111-111111111111",
+    width: 640,
+    height: 480,
+  };
   const upload = (app: ReturnType<typeof internalApi>, bytes: Uint8Array = PICTURE) =>
-    app.handle(new Request("http://backend/me/images", { method: "POST", ...requestBody(bytes) }));
+    app.handle(
+      new Request("http://backend/me/images", {
+        method: "POST",
+        ...requestBody(bytes),
+      }),
+    );
   const codeOf = async (response: Response) => ((await problemOf(response)) as { code: string }).code;
 
   test("becomes_a_draft_for_the_session_did_from_the_exact_bytes", async () => {
@@ -2428,15 +3283,55 @@ describe("a picture upload", () => {
     expect(seen).toEqual([{ did: ME, bytes: [...PICTURE] }]);
   });
 
+  test("a_new_member_past_today_s_uploads_is_refused_before_reading_and_a_busy_worker_gives_the_upload_back", async () => {
+    const refunded: string[] = [];
+    const app = (answer: "ok" | "limited" | "unavailable", code?: "busy" | "refused") =>
+      internalApi(
+        testDeps({
+          sessions: signedIn,
+          authorizer: allowed,
+          trust: {
+            ...testDeps().trust,
+            allow: async () => answer,
+            refund: async (_did, action) => void refunded.push(action),
+          },
+          images: {
+            open: true,
+            upload: async () => (code === undefined ? expect.unreachable() : { ok: false, code }),
+          },
+        }),
+      );
+    const limited = await upload(app("limited"));
+    expect([limited.status, await codeOf(limited)]).toEqual([429, "new_member_limit"]);
+    const unknown = await upload(app("unavailable"));
+    expect([unknown.status, await codeOf(unknown)]).toEqual([503, "trust_unavailable"]);
+    expect((await upload(app("ok", "refused"))).status).toBe(422);
+    expect(refunded).toEqual([]);
+    expect((await upload(app("ok", "busy"))).status).toBe(503);
+    expect(refunded).toEqual(["upload"]);
+  });
+
   test("a_deployment_that_takes_no_uploads_refuses_before_reading_the_picture", async () => {
-    const app = internalApi(testDeps({ sessions: signedIn, authorizer: allowed, images: { open: false } }));
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: allowed,
+        images: { open: false },
+      }),
+    );
     const response = await upload(app);
     expect(response.status).toBe(403);
     expect(await codeOf(response)).toBe("uploads_off");
   });
 
   test("an_empty_body_is_no_picture", async () => {
-    const app = internalApi(testDeps({ sessions: signedIn, authorizer: allowed, images: { open: true } }));
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: allowed,
+        images: { open: true },
+      }),
+    );
     expect((await upload(app, new Uint8Array(0))).status).toBe(422);
   });
 
@@ -2462,7 +3357,11 @@ describe("a picture upload", () => {
         }),
       );
       const response = await upload(app);
-      expect({ code, status: response.status, body: await codeOf(response) }).toEqual({ code, status, body: code });
+      expect({
+        code,
+        status: response.status,
+        body: await codeOf(response),
+      }).toEqual({ code, status, body: code });
     }
   });
 
@@ -2472,7 +3371,10 @@ describe("a picture upload", () => {
       testDeps({
         sessions: signedIn,
         authorizer: allowed,
-        images: { open: true, upload: () => new Promise((done) => (finish = done)) },
+        images: {
+          open: true,
+          upload: () => new Promise((done) => (finish = done)),
+        },
       }),
     );
     const first = upload(app);
@@ -2527,7 +3429,11 @@ describe("a library image", () => {
       );
       const response = await read(app);
       const body = ((await problemOf(response)) as { code: string }).code;
-      expect({ reason, status: response.status, body }).toEqual({ reason, status, body: code });
+      expect({ reason, status: response.status, body }).toEqual({
+        reason,
+        status,
+        body: code,
+      });
     }
   });
 
@@ -2538,14 +3444,23 @@ describe("a library image", () => {
       `/users/${DID}/images/a%2Fb/${VERSION}`,
       `/users/${DID}/images/${RKEY}/QmNotBase32`,
     ]) {
-      expect({ path, status: (await read(app, path)).status }).toEqual({ path, status: 422 });
+      expect({ path, status: (await read(app, path)).status }).toEqual({
+        path,
+        status: 422,
+      });
     }
   });
 
   test("a_picture_outside_the_repo_is_shown_only_through_a_card_the_caller_is_shown_that_names_it", async () => {
     const OTHER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
     const card = (cid: string) =>
-      ({ type: "image", image: { image: { uri: `at://${DID}/sh.unset.embed.image/${RKEY}`, cid }, alt: "" } }) as never;
+      ({
+        type: "image",
+        image: {
+          image: { uri: `at://${DID}/sh.unset.embed.image/${RKEY}`, cid },
+          alt: "",
+        },
+      }) as never;
     const asked: string[] = [];
     const base = testDeps();
     const app = ({
@@ -2574,7 +3489,9 @@ describe("a library image", () => {
               value: kind === "follow" && followerCards !== null ? "accepted" : "none",
             }),
           },
-          libraryImages: { read: async () => ({ ok: false, reason: "not_found" }) },
+          libraryImages: {
+            read: async () => ({ ok: false, reason: "not_found" }),
+          },
           privateImages: {
             read: async (did) => {
               asked.push(did);
@@ -2587,16 +3504,21 @@ describe("a library image", () => {
               profile: { did: DID, handle: "owner.test" },
               cards: [],
               visibility: "public",
+              style: DEFAULT_STYLE,
             }),
           },
-          privatePages: { read: async () => ({ ok: true, cards: privateCards }) },
+          privatePages: {
+            read: async () => ({ ok: true, cards: privateCards }),
+          },
           audiencePages: {
             read: async (_viewer, _owner, audience) =>
               audience === "followers" && followerCards !== null
                 ? { ok: true, cards: followerCards }
                 : { ok: false, reason: "forbidden" },
           },
-          sessions: { current: async () => (viewer === null ? null : { did: viewer, expiresAt: new Date() }) as never },
+          sessions: {
+            current: async () => (viewer === null ? null : { did: viewer, expiresAt: new Date() }) as never,
+          },
           authorizer: { may: async () => decision },
         }),
       );
@@ -2608,7 +3530,17 @@ describe("a library image", () => {
     expect(asked).toEqual([]);
     const member = await read(app({ viewer: OTHER }));
     expect(new Uint8Array(await member.arrayBuffer())).toEqual(FILE);
-    expect((await read(app({ viewer: OTHER, decision: "deny", followerCards: [card(VERSION)] }))).status).toBe(200);
+    expect(
+      (
+        await read(
+          app({
+            viewer: OTHER,
+            decision: "deny",
+            followerCards: [card(VERSION)],
+          }),
+        )
+      ).status,
+    ).toBe(200);
     expect((await read(app({ viewer: DID, decision: "deny", privateCards: [] }))).status).toBe(200);
     expect(asked).toEqual([DID, DID, DID]);
   });
@@ -2675,15 +3607,28 @@ describe("a library image", () => {
 
 describe("people search", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
-  const signedIn = { current: async () => ({ did: ME, expiresAt: new Date() }) };
+  const signedIn = {
+    current: async () => ({ did: ME, expiresAt: new Date() }),
+  };
   const visitor = { current: async () => null };
   const find = (app: ReturnType<typeof internalApi>, query = "") =>
     app.handle(new Request(`http://backend/search/people${query}`));
-  const ADA = { did: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", handle: "ada.test", displayName: "Ada" };
-  const BEA = { did: "did:plc:cccccccccccccccccccccccc", handle: "bea.test", displayName: "Bea" };
+  const ADA = {
+    did: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb",
+    handle: "ada.test",
+    displayName: "Ada",
+  };
+  const BEA = {
+    did: "did:plc:cccccccccccccccccccccccc",
+    handle: "bea.test",
+    displayName: "Bea",
+  };
   const hiding = (blocked: string[] = [], muted: string[] = []) =>
     ({
-      hidden: async () => ({ ok: true, value: { blocked: new Set(blocked), muted: new Set(muted) } }),
+      hidden: async () => ({
+        ok: true,
+        value: { blocked: new Set(blocked), muted: new Set(muted) },
+      }),
     }) as never;
 
   test("a member gets the people the query finds, and the latest edits without one", async () => {
@@ -2716,7 +3661,10 @@ describe("people search", () => {
             return { ok: false, failure: "pds_unreachable" };
           },
         } as never,
-        searchPeople: async (_, excluded) => ({ people: excluded.length === 0 ? [ADA, BEA] : [], more: false }),
+        searchPeople: async (_, excluded) => ({
+          people: excluded.length === 0 ? [ADA, BEA] : [],
+          more: false,
+        }),
       }),
     );
     const response = await find(app, "?q=a");
@@ -2736,8 +3684,13 @@ describe("people search", () => {
         },
       }),
     );
-    expect(await (await find(app)).json()).toEqual({ data: [ADA], cursor: "2" });
-    expect(await (await find(app, "?cursor=2")).json()).toEqual({ data: [BEA] });
+    expect(await (await find(app)).json()).toEqual({
+      data: [ADA],
+      cursor: "2",
+    });
+    expect(await (await find(app, "?cursor=2")).json()).toEqual({
+      data: [BEA],
+    });
     expect(pages).toEqual([1, 2]);
     for (const cursor of ["0", "x", "100", "-1"]) expect((await find(app, `?cursor=${cursor}`)).status).toBe(422);
     expect(await (await find(app, "?cursor=51")).json()).toEqual({ data: [] });
@@ -2774,9 +3727,15 @@ describe("people search", () => {
         ),
         "?q=a",
       );
-    expect(await (await found(hiding([ADA.did]))).json()).toEqual({ data: [BEA] });
-    expect(await (await found(hiding([], [BEA.did]))).json()).toEqual({ data: [ADA] });
-    const down = await found({ hidden: async () => ({ ok: false, failure: "pds_unreachable" }) } as never);
+    expect(await (await found(hiding([ADA.did]))).json()).toEqual({
+      data: [BEA],
+    });
+    expect(await (await found(hiding([], [BEA.did]))).json()).toEqual({
+      data: [ADA],
+    });
+    const down = await found({
+      hidden: async () => ({ ok: false, failure: "pds_unreachable" }),
+    } as never);
     expect(down.status).toBe(503);
   });
 });
@@ -2816,10 +3775,17 @@ const SEARCH_CAPS = {
 
 describe("web search", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
-  const signedIn = { current: async () => ({ did: ME, expiresAt: new Date() }) };
+  const signedIn = {
+    current: async () => ({ did: ME, expiresAt: new Date() }),
+  };
   const search = (app: ReturnType<typeof internalApi>, q: string) =>
     app.handle(new Request(`http://backend/search/web?${new URLSearchParams({ q })}`));
-  const RESULT = { title: "Bun", url: "https://bun.sh/", snippet: "A runtime", engines: ["brave"] };
+  const RESULT = {
+    title: "Bun",
+    url: "https://bun.sh/",
+    snippet: "A runtime",
+    engines: ["brave"],
+  };
 
   test("a member gets the provider's results for the query", async () => {
     const asked: string[] = [];
@@ -2840,12 +3806,20 @@ describe("web search", () => {
   });
 
   test("pictures get proxy links when the proxy is set up, and the originals stay destinations", async () => {
-    const pictured = { ...RESULT, thumbnailUrl: "https://i.example/t.jpg", imageUrl: "https://i.example/i.jpg" };
+    const pictured = {
+      ...RESULT,
+      thumbnailUrl: "https://i.example/t.jpg",
+      imageUrl: "https://i.example/i.jpg",
+    };
     const app = internalApi(
       testDeps({
         sessions: signedIn,
         searchCapabilities: async () => SEARCH_CAPS,
-        searchWeb: async () => ({ ok: true, results: [pictured, RESULT], partial: false }),
+        searchWeb: async () => ({
+          ok: true,
+          results: [pictured, RESULT],
+          partial: false,
+        }),
         pictureLink: (source, size) => (source.endsWith("t.jpg") ? `/_picture/${size}` : null),
       }),
     );
@@ -2907,7 +3881,10 @@ describe("web search", () => {
 
 describe("search capabilities and media", () => {
   const signedIn = {
-    current: async () => ({ did: parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did, expiresAt: new Date() }),
+    current: async () => ({
+      did: parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did,
+      expiresAt: new Date(),
+    }),
   };
   test("both endpoints require a session before invoking providers", async () => {
     let calls = 0;
@@ -2935,7 +3912,11 @@ describe("search capabilities and media", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
-        searchCapabilities: async () => ({ ...SEARCH_CAPS, categories: ["web", "images"], media: false }),
+        searchCapabilities: async () => ({
+          ...SEARCH_CAPS,
+          categories: ["web", "images"],
+          media: false,
+        }),
       }),
     );
     expect(await (await app.handle(new Request("http://backend/search/capabilities"))).json()).toEqual({
@@ -2971,21 +3952,31 @@ describe("search capabilities and media", () => {
 
 describe("sending an email code", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
-  const signedIn = { current: async () => ({ did: ME, expiresAt: new Date() }) };
+  const signedIn = {
+    current: async () => ({ did: ME, expiresAt: new Date() }),
+  };
 
   test("a sent code answers 204 with no body, for a new address and for the proven one", async () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
         authorizer: { may: async () => "allow" },
-        confirmations: { startEmail: async () => "sent", sendCode: async () => "sent" },
+        confirmations: {
+          startEmail: async () => "sent",
+          sendCode: async () => "sent",
+        },
       }),
     );
     for (const [path, body] of [
       ["/me/security-email-registrations", { email: "a@example.com" }],
       ["/me/confirmation-codes", undefined],
     ] as const) {
-      const response = await app.handle(new Request(`http://backend${path}`, { method: "POST", ...requestBody(body) }));
+      const response = await app.handle(
+        new Request(`http://backend${path}`, {
+          method: "POST",
+          ...requestBody(body),
+        }),
+      );
       expect([path, response.status, await response.text()]).toEqual([path, 204, ""]);
     }
   });
@@ -3002,10 +3993,15 @@ describe("deleting a picture", () => {
     const app = (avatar: string | undefined, reset: "ok" | "pds_unreachable") =>
       internalApi(
         testDeps({
-          sessions: { current: async () => ({ did: ME, expiresAt: new Date() }) as never },
+          sessions: {
+            current: async () => ({ did: ME, expiresAt: new Date() }) as never,
+          },
           authorizer: { may: async () => "allow" },
           profiles: {
-            get: async () => ({ ok: true, profile: { did: ME, ...(avatar === undefined ? {} : { avatar }) } }),
+            get: async () => ({
+              ok: true,
+              profile: { did: ME, ...(avatar === undefined ? {} : { avatar }) },
+            }),
             edit: async (_did, edit) => {
               steps.push(`edit ${JSON.stringify(edit)}`);
               return reset === "ok" ? { ok: true, profile: { did: ME } } : { ok: false, reason: reset };
@@ -3017,7 +4013,9 @@ describe("deleting a picture", () => {
               return { ok: true, records: [] };
             },
           },
-          privateCards: { listRecords: async () => ({ ok: true, records: [] }) },
+          privateCards: {
+            listRecords: async () => ({ ok: true, records: [] }),
+          },
         }),
       );
     expect((await remove(app(FILE, "ok"))).status).toBe(404);
@@ -3033,7 +4031,10 @@ describe("deleting a picture", () => {
 
 describe("search filter validation", () => {
   const signedIn = {
-    current: async () => ({ did: parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did, expiresAt: new Date() }),
+    current: async () => ({
+      did: parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did,
+      expiresAt: new Date(),
+    }),
   };
   test("explicit zero and all filters reach provider; unsupported values never do", async () => {
     const asked: unknown[] = [];
@@ -3082,7 +4083,9 @@ describe("search filter validation", () => {
     );
     const capabilities = await app.handle(new Request("http://backend/search/capabilities"));
     expect(capabilities.status).toBe(200);
-    expect(await capabilities.json()).toMatchObject({ freshness: ["anytime", "day", "week", "month", "year"] });
+    expect(await capabilities.json()).toMatchObject({
+      freshness: ["anytime", "day", "week", "month", "year"],
+    });
     const found = await app.handle(new Request("http://backend/search/web?q=garden&freshness=week"));
     expect(found.status).toBe(200);
     expect(asked).toEqual([["garden", 1, "web", { freshness: "week" }]]);
@@ -3153,7 +4156,13 @@ describe("search filter validation", () => {
   });
   test("catalog opt-ins are selectable while non-online sources and empty native defaults are refused", async () => {
     const asked: unknown[] = [];
-    const base = { languages: [], language: false, freshness: false, safeSearch: false, paging: false };
+    const base = {
+      languages: [],
+      language: false,
+      freshness: false,
+      safeSearch: false,
+      paging: false,
+    };
     const app = internalApi(
       testDeps({
         sessions: signedIn,
@@ -3161,9 +4170,27 @@ describe("search filter validation", () => {
           ...SEARCH_CAPS,
           categories: ["web", "map"],
           engines: [
-            { ...base, name: "web default", categories: ["web"], defaultEnabled: true, available: true },
-            { ...base, name: "calculator", categories: ["web"], defaultEnabled: true, available: false },
-            { ...base, name: "map opt-in", categories: ["map"], defaultEnabled: false, available: true },
+            {
+              ...base,
+              name: "web default",
+              categories: ["web"],
+              defaultEnabled: true,
+              available: true,
+            },
+            {
+              ...base,
+              name: "calculator",
+              categories: ["web"],
+              defaultEnabled: true,
+              available: false,
+            },
+            {
+              ...base,
+              name: "map opt-in",
+              categories: ["map"],
+              defaultEnabled: false,
+              available: true,
+            },
           ],
         }),
         searchWeb: async (...args) => {

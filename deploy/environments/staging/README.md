@@ -12,7 +12,12 @@ Browser → HTTPS Pangolin → tunnel + HTTPS Traefik :8443 → private HTTP web
                                                         API → Postgres / HTTPS OpenFGA
 PDS apex → HTTPS Pangolin → verified HTTPS Traefik :8444 → private HTTP PDS :2583
 PDS handles → Pangolin TCP/TLS passthrough → Traefik :8444 (browser verifies VM646 certificate)
+API, graph worker → HTTPS Traefik :443 on pds-api (as staging.unset.ac) → private HTTP PDS :2583
 ```
+
+The API and graph worker reach our own PDS inside the VM: on the `pds-api` network Traefik answers as
+`staging.unset.ac` with the same certificate, and `INTERNAL_HOSTS` lets the API's egress guard accept that private
+address for this one host. Out through the Pangolin gate and back cost about 50 ms per PDS call.
 
 Only Traefik joins the connector network. Web, API, Postgres and OpenFGA publish no host ports. The API has
 an egress network for identity/PDS requests; Postgres and OpenFGA stay on the private data network. Web uses
@@ -30,7 +35,15 @@ account keeps its route and wildcard certificate alias, but identity resolution 
 below before deployment. This change does not rename accounts or reset invites.
 The door authenticates to API with its own client certificate. Synapse, its dedicated Postgres, and RustFS
 have isolated networks; private chat/media HTTP has no published port. RustFS has no console or egress.
-PDS retains public PLC discovery and SSRF protection, with its own egress network. No VM315 data is copied
+PDS retains public PLC discovery and SSRF protection, with its own egress network.
+Community DIDs are the exception: the group host makes each group's `did:plc` in staging's own test PLC directory
+(`plc-directory`, with its own Postgres `plc-db` and volume `plc-data`), not on the public one. The API, graph worker
+and group host reach it as `http://plc:2582`, a small fall-through (`deploy/services/plc/overlay.ts`): reads try the
+test directory first and then `https://plc.directory`, so members' DIDs and groups made before this change still
+resolve; writes go to the test directory only and never to the public one. Members' DIDs stay on the public directory
+(PDS, Ozone and Tap are unchanged). The image is `deploy/services/plc/Dockerfile` (`image-staging-plc.yml`); its digest
+is pinned in `compose.yaml` on the `plc-directory` service, like plugin-runner's, and is not one of the digests in
+`staging.env`. Back up `plc-data` with the group host's data: it holds the groups' DID histories. No VM315 data is copied
 or deleted. Its existing services remain available until the operator verifies and switches the edge routes.
 
 The pinned RustFS deployment is a staging choice, not a final production-provider decision. The required
@@ -100,28 +113,29 @@ as 65532; chat-door also uses 65532, Synapse 991, RustFS/media-account 10001, PD
 their files.
 Do not put secrets in `staging.env`, shell arguments, Compose values or captured logs.
 
-| File in the secret directory                                          | Consumer and content                                                                                                                                                                                                                                                             |
-| --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `postgres-password`                                                   | Postgres superuser password                                                                                                                                                                                                                                                      |
-| `openfga-db-password`                                                 | OpenFGA database-role password; matches its datastore URI                                                                                                                                                                                                                        |
-| `pg-migrator-password`                                                | Product database owner's password, at least 16 bytes                                                                                                                                                                                                                             |
-| `pg-backend-password`, `pg-backend-auth-password`, `pg-door-password` | Separate runtime-role passwords (`pg-door-password`: the chat door); printable ASCII, at least 16 bytes                                                                                                                                                                          |
-| `pg-indexer-password`                                                 | Indexer runtime-role password; printable ASCII, at least 16 bytes; required by product migration                                                                                                                                                                                 |
-| `openfga-config.yaml`                                                 | OpenFGA datastore URI and preshared-key configuration, described below                                                                                                                                                                                                           |
-| `openfga-key`                                                         | The same preshared key for API and first-boot administration, at least 16 bytes                                                                                                                                                                                                  |
-| `better-auth-secret`                                                  | Application-session signing secret, at least 32 bytes                                                                                                                                                                                                                            |
-| `seal-keyring.json`                                                   | Sealing keyring accepted by the [seal keyring parser](../../../packages/seal/src/keyring.ts)                                                                                                                                                                                     |
-| `atproto-oauth-keyset.json`                                           | API-only private JWKS for confidential OAuth; unique `kid`, active ES256/P-256 key                                                                                                                                                                                               |
-| `api.crt`, `api.key`                                                  | API server certificate/key, DNS SAN `api`, server-auth usage                                                                                                                                                                                                                     |
-| `server-ca.crt`                                                       | CA trusted by web and the door for the API server certificate                                                                                                                                                                                                                    |
-| `web.crt`, `web.key`                                                  | Web's separate client certificate/key, client-auth usage                                                                                                                                                                                                                         |
-| `client-ca.crt`                                                       | CA trusted by API for web and door client certificates                                                                                                                                                                                                                           |
-| `openfga.crt`, `openfga.key`                                          | OpenFGA HTTPS server certificate/key, DNS SAN `openfga`                                                                                                                                                                                                                          |
-| `openfga-ca.crt`                                                      | Dedicated internal CA trusted by API and OpenFGA bootstrap commands                                                                                                                                                                                                              |
-| `desec-token`                                                         | Restricted DNS-01 credential, read by Traefik through `DESEC_TOKEN_FILE`                                                                                                                                                                                                         |
-| `valkey-password`, `valkey.conf`                                      | Valkey password for the API (at least 32 bytes); `valkey.conf` has `requirepass` with the same value, plus `maxmemory 192mb` (container limit is 256m). Both `valkey` (cache) and `valkey-queue` (plugin events and run tokens, append-only file on `valkey-queue-data`) read it |
-| `image-worker.crt`, `image-worker.key`                                | Image worker server certificate/key, DNS SAN `image-worker`, server-auth usage                                                                                                                                                                                                   |
-| `image-worker-ca.crt`                                                 | Dedicated CA that signs only `image-worker.crt`; API trusts it as `IMAGE_WORKER_CA`                                                                                                                                                                                              |
+| File in the secret directory                                                     | Consumer and content                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `postgres-password`                                                              | Postgres superuser password                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `openfga-db-password`                                                            | OpenFGA database-role password; matches its datastore URI                                                                                                                                                                                                                                                                                                                                                                                     |
+| `pg-migrator-password`                                                           | Product database owner's password, at least 16 bytes                                                                                                                                                                                                                                                                                                                                                                                          |
+| `pg-backend-password`, `pg-backend-auth-password`, `pg-door-password`            | Separate runtime-role passwords (`pg-door-password`: the chat door); printable ASCII, at least 16 bytes                                                                                                                                                                                                                                                                                                                                       |
+| `pg-indexer-password`                                                            | Indexer runtime-role password; printable ASCII, at least 16 bytes; required by product migration                                                                                                                                                                                                                                                                                                                                              |
+| `openfga-config.yaml`                                                            | OpenFGA datastore URI and preshared-key configuration, described below                                                                                                                                                                                                                                                                                                                                                                        |
+| `openfga-key`                                                                    | The same preshared key for API and first-boot administration, at least 16 bytes                                                                                                                                                                                                                                                                                                                                                               |
+| `better-auth-secret`                                                             | Application-session signing secret, at least 32 bytes                                                                                                                                                                                                                                                                                                                                                                                         |
+| `seal-keyring.json`                                                              | Sealing keyring accepted by the [seal keyring parser](../../../packages/seal/src/keyring.ts)                                                                                                                                                                                                                                                                                                                                                  |
+| `atproto-oauth-keyset.json`                                                      | API-only private JWKS for confidential OAuth; unique `kid`, active ES256/P-256 key                                                                                                                                                                                                                                                                                                                                                            |
+| `api.crt`, `api.key`                                                             | API server certificate/key, DNS SAN `api`, server-auth usage                                                                                                                                                                                                                                                                                                                                                                                  |
+| `server-ca.crt`                                                                  | CA trusted by web, the door and the plugin worker for the API server certificate                                                                                                                                                                                                                                                                                                                                                              |
+| `web.crt`, `web.key`                                                             | Web's separate client certificate/key, client-auth usage                                                                                                                                                                                                                                                                                                                                                                                      |
+| `client-ca.crt`                                                                  | CA trusted by API for web, door and plugin worker client certificates                                                                                                                                                                                                                                                                                                                                                                         |
+| `openfga.crt`, `openfga.key`                                                     | OpenFGA HTTPS server certificate/key, DNS SAN `openfga`                                                                                                                                                                                                                                                                                                                                                                                       |
+| `openfga-ca.crt`                                                                 | Dedicated internal CA trusted by API and OpenFGA bootstrap commands                                                                                                                                                                                                                                                                                                                                                                           |
+| `desec-token`                                                                    | Restricted DNS-01 credential, read by Traefik through `DESEC_TOKEN_FILE`                                                                                                                                                                                                                                                                                                                                                                      |
+| `valkey-password`, `valkey.conf`                                                 | Cache Valkey (`valkey`) password for the API (at least 32 bytes); `valkey.conf` has `requirepass` with the same value, plus `maxmemory 192mb` (container limit is 256m)                                                                                                                                                                                                                                                                       |
+| `valkey-queue.conf`, `valkey-queue-api-password`, `valkey-queue-worker-password` | Queue Valkey (`valkey-queue`: plugin events and run tokens, append-only file on `valkey-queue-data`). Two passwords of at least 32 bytes, each different from `valkey-password`. `valkey-queue.conf` holds `maxmemory 192mb`, `user default off`, `user api on #<sha256 of the API password> ~* &* +@all` and `user plugin-worker on #<sha256 of the worker password> ~plugin-* +@all -@dangerous` (hash with `printf %s "$pw" \| sha256sum`) |
+| `image-worker.crt`, `image-worker.key`                                           | Image worker server certificate/key, DNS SAN `image-worker`, server-auth usage                                                                                                                                                                                                                                                                                                                                                                |
+| `image-worker-ca.crt`                                                            | Dedicated CA that signs only `image-worker.crt`; API trusts it as `IMAGE_WORKER_CA`                                                                                                                                                                                                                                                                                                                                                           |
 
 Chat and PDS additionally require these files in the same restricted directory:
 
@@ -131,6 +145,9 @@ Chat and PDS additionally require these files in the same restricted directory:
 | `door-seal-keyring.json`                                                            | Separate door seal keyring using the same schema as `seal-keyring.json`                                |
 | `chat-ticket-signing-key`, `chat-erase-signing-key`                                 | Ed25519 PKCS #8 PEM private keys; API only                                                             |
 | `chat-door-signing-key`                                                             | Ed25519 PKCS #8 PEM private key; door only                                                             |
+| `plugin-worker.crt`, `plugin-worker.key`                                            | Separate client-auth identity for the plugin worker, signed by the existing client CA                  |
+| `plugin-worker-signing-key`                                                         | Ed25519 PKCS #8 PEM private key; plugin worker only. It opens its 10-minute session with the API       |
+| `plugin-worker-public-key`                                                          | Its raw Ed25519 public key as unpadded base64url; populates `PLUGIN_WORKER_PUBLIC_KEY` in Coolify      |
 | `chat-ticket-public-key`, `chat-door-public-key`, `chat-erase-public-key`           | Corresponding raw Ed25519 public keys as unpadded base64url; mounted as Synapse configs                |
 | `synapse-signing-key`                                                               | `ed25519 a_staging BASE64_SEED` line, with a random 32-byte seed encoded as unpadded standard base64   |
 | `synapse-macaroon-secret-key`, `synapse-form-secret`                                | Independent random secrets for Synapse                                                                 |
@@ -142,10 +159,15 @@ Chat and PDS additionally require these files in the same restricted directory:
 | `plugin-packages-publisher-access-key`, `plugin-packages-publisher-secret-key`      | Publishers' put-and-get key to the plugin package store, for the one-shot plugin services              |
 | `plugin-data-api-access-key`, `plugin-data-api-secret-key`                          | API key to plugins' stored values (bucket `plugin-data`); `plugin-store-account` applies its policy    |
 | `pds-jwt-secret`, `pds-admin-password`                                              | Independent random 32-byte hex secrets                                                                 |
+| `plc-db-password`                                                                   | Password of the test PLC directory's own Postgres (`plc-db`, role `plc`); the directory reads it too   |
 | `pds-plc-rotation-key`                                                              | Valid secp256k1 private scalar, 64 hex characters; PDS only                                            |
 | `ozone-signing-key`                                                                 | Ozone's labeler key: a secp256k1 private scalar, 64 hex characters; Ozone only (UID 1000)              |
 | `ozone-admin-password`, `ozone-db-password`                                         | Independent random secrets: Ozone's admin password, and its database's (Ozone and `ozone-db`)          |
 | `service-signing-key`                                                               | unset's own `#atproto` key (`did:web:staging.unset.sh`): secp256k1 scalar, 64 hex characters; API only |
+
+After rotating or removing the plugin worker's key, delete its open sessions in the queue Valkey, or they keep
+working for up to 10 minutes: `valkey-cli --user api --scan --pattern 'plugin-worker-token:*' | xargs -r valkey-cli --user api del`
+inside `valkey-queue`, authenticated with `valkey-queue-api-password`.
 
 The public ticket and door key values also populate `CHAT_TICKET_PUBLIC_KEY` and `CHAT_DOOR_PUBLIC_KEY`
 in Coolify. These are public settings, never private keys. The Synapse database file has this shape, with
@@ -211,6 +233,15 @@ a new unique-`kid` key before retained keys and restarts API. Publish the new pu
 for assertions; a future `nbf` can stage this transition. Verify discovery and a new sign-in before retiring
 anything. There is no assumed fixed safe overlap period, and deleting or expiring an old key can invalidate
 existing upstream sessions. Startup refuses malformed keys, duplicate IDs and a keyset with no active signer.
+
+Better Auth's secret (API only) can be versioned: `BETTER_AUTH_SECRETS_FILE` holds `<version>:<secret>` entries,
+comma-separated, the current first (1 to 4, each at least 32 bytes; `docs/env/api.md`). The current version signs
+session tokens and encrypts authenticator secrets, backup codes and the agent signing keys; every listed version
+still decrypts, and `better-auth-secret` opens what was encrypted before versioning. To move to it without signing
+anyone out, Alex places `better-auth-secrets` as `1:` followed by the value of `better-auth-secret`, mounts it beside
+the old file and sets `BETTER_AUTH_SECRETS_FILE`. To rotate, he puts a new version first and keeps the old ones;
+every member is then signed out, since Better Auth 1.7.25 checks session signatures against the current version only.
+Drop a version only once nothing encrypted under it remains.
 
 Create `openfga-config.yaml` privately, following this structure. Replace the placeholders locally; the
 URI password is URL-encoded and matches `openfga-db-password`, while `keys` contains `openfga-key`:
@@ -284,6 +315,10 @@ before relying on that gate. Do not require public client certificates on the me
 
 ## Deploy through Coolify
 
+Before the first deploy of a commit with separate queue Valkey users: create `valkey-queue.conf`,
+`valkey-queue-api-password` and `valkey-queue-worker-password` as the secrets table describes. The queue keeps its
+append-only file, so no events or run tokens are lost; only the passwords change.
+
 Before the first deploy of a commit that includes the Valkey memory cap: an existing `valkey.conf` secret lacks
 `maxmemory 192mb` and `maxmemory-policy noeviction`. Alex appends both lines to that file on the VM, then
 restarts Valkey (it loses its short-lived data on restart). Until then Valkey has no cap and the 256m container
@@ -346,7 +381,7 @@ API image, reading Tap) connects as that role.
 Complete these prerequisites:
 
 - **Variables in Coolify:** `UNSET_COMMIT`, all five image digests, `CHAT_TICKET_PUBLIC_KEY`,
-  `CHAT_DOOR_PUBLIC_KEY`, `STAGING_SECRETS_DIR`, `ACME_EMAIL`, `ACME_CA_SERVER` (optional),
+  `CHAT_DOOR_PUBLIC_KEY`, `PLUGIN_WORKER_PUBLIC_KEY`, `STAGING_SECRETS_DIR`, `ACME_EMAIL`, `ACME_CA_SERVER` (optional),
   `OPENFGA_STORE_ID` and `OPENFGA_MODEL_ID`. Compose refuses empty required values.
 - **On VM646:** the secret/config files under `STAGING_SECRETS_DIR`, the existing persistent ACME
   directory, the `unset-staging-connector` network and connector, and read-only registry access when needed.
@@ -388,9 +423,12 @@ compatible; the session-expiry API change must precede its web update. Run migra
 then update web and confirm the same checks. Monitor readiness failures, authentication errors, migration
 errors and certificate renewal failures; stop rollout on any critical-flow failure.
 
-Restore previous app digests only after checking schema compatibility. Migration 0007 converts auth IDs
-to UUID and explicitly assumes no earlier deployed data; an older image is not automatically compatible.
-There are no automatic down migrations. A database restore needs an operator decision because it can
+Restore previous app digests only after checking schema compatibility. An image rollback does not undo a
+migration: there are no down migrations, and a file marked `-- phase: contract` has already changed what the
+previous release relies on (`grep -l 'phase: contract' apps/api/src/adapters/postgres/migrations/*/migration.sql`
+lists them). After a contract migration, the older image may fail or misread data until a new migration or a
+database restore puts the schema back. Migration 0007 converts auth IDs to UUID and explicitly assumes no earlier
+deployed data; an older image is not automatically compatible. A database restore needs an operator decision because it can
 discard newer writes. Keep volumes and keys intact; `down -v` is not a rollback procedure.
 
 The long-running services and media-account one-shot have a memory ceiling, a process limit and size-rotated `local` logs

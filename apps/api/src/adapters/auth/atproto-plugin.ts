@@ -1,10 +1,9 @@
-// The Unset-owned Better Auth plugin `atproto`. Better Auth owns the Unset
-// session; AT Protocol OAuth stays in the OAuth client (src/adapters/atproto/oauth/), which this plugin reaches only
-// through the `Grant` port. Every endpoint is server-only (better-auth 1.7.25 `createAuthEndpoint.serverOnly`,
-// @better-auth/core dist/api/index.mjs): it is called through `auth.api.*` by the internal API and has no URL.
+// The Unset-owned Better Auth plugin `atproto`. Better Auth owns the Unset session; AT Protocol OAuth stays in the
+// OAuth client (src/adapters/atproto/oauth/), which this plugin reaches only through the `Grant` port. Every endpoint
+// is server-only: it is called through `auth.api.*` by the internal API and has no URL.
 //
 // TOTP is a step-up method only (confirmations.ts), never a sign-in factor: the two-factor plugin gates only the
-// email, username and phone-number sign-in paths (better-auth 1.7.25 `plugins/two-factor`), not a session made here.
+// email, username and phone-number sign-in paths, not a session made here.
 import { createHash } from "node:crypto";
 import type { BetterAuthPlugin, StandardSchemaV1 } from "better-auth";
 import { createAuthEndpoint, sessionMiddleware } from "better-auth/api";
@@ -20,7 +19,7 @@ import {
 } from "../atproto/oauth/grant.ts";
 
 export const PROVIDER_ID = "atproto";
-/** The longest handle (https://atproto.com/specs/handle) and the longest callback query web relays. */
+/** The longest handle and the longest callback query web relays. */
 const HANDLE_MAX = 253;
 const QUERY_MAX = 4096;
 
@@ -33,9 +32,8 @@ export const placeholderEmail = (did: Did): string => `${createHash("sha256").up
 
 /**
  * The session token web keeps: Better Auth's token and its HMAC under BETTER_AUTH_SECRET, `<token>.<signature>`, the
- * value Better Auth's own session cookie carries (better-call 1.4.5 dist/crypto.mjs `signCookieValue`, before its URI
- * encoding). The bearer plugin is set to accept only this form (better-auth.ts), so the raw token stored in
- * `auth.session` is not a credential by itself: a copy of the table also needs the secret.
+ * value Better Auth's own session cookie carries. The bearer plugin accepts only this form (better-auth.ts), so a copy
+ * of the `auth.session` table is not a credential without the secret.
  */
 const signedToken = async (token: string, secret: string): Promise<string> =>
   `${token}.${await makeSignature(token, secret)}`;
@@ -47,8 +45,7 @@ export type SignOutResult = { readonly ok: true } | { readonly ok: false; readon
 
 /**
  * A body of one non-empty string field of at most `max` characters and the browser's nonce (BROWSER_NONCE), as a
- * Standard Schema (better-call 1.4.5 dist/validator.mjs runs `body["~standard"].validate`), so the plugin needs no
- * schema library. The internal API's TypeBox schemas check the same bounds first; this is the plugin's own check.
+ * Standard Schema so the plugin needs no schema library. The internal API's TypeBox schemas check the same bounds first.
  */
 function withNonce<K extends string>(key: K, max: number): StandardSchemaV1<Record<K | "nonce", string>> {
   return {
@@ -171,12 +168,10 @@ export function atproto(grant: Grant, facts: Pick<AuthzFacts, "recordProfileOwne
       ),
 
       /**
-       * Ends the caller's session only. The grant it rides on ends with the account's last session: deleting the token
-       * set would end every other session of the account too (migration 0006), signing out its other browsers.
-       *
-       * The grant is settled before the session row goes: when ending it fails, the session stays and the caller gets
-       * `failed`, so web's retry still holds a token that reaches this endpoint and finishes the job. Deleting the row
-       * first would leave the retry with `no_session` and the grant alive with no session on it.
+       * Ends the caller's session only. The grant it rides on ends with the account's last session, since deleting the
+       * token set would end every other session of the account (migration 0006). The grant is settled before the
+       * session row goes: if ending it fails the session stays and the caller gets `failed`, so web's retry still
+       * reaches this endpoint.
        */
       atprotoSignOut: createAuthEndpoint.serverOnly(
         { method: "POST", use: [sessionMiddleware] },
@@ -185,9 +180,8 @@ export function atproto(grant: Grant, facts: Pick<AuthzFacts, "recordProfileOwne
           const did = parseDid(String((session as { did?: unknown }).did ?? ""));
           const adapter = ctx.context.internalAdapter;
           if (did !== null) {
-            // The account's other live sessions. Better Auth 1.7.25 internal-adapter.mjs `listSessions` returns expired
-            // rows too unless `onlyActiveSessions` is set, and an expired row is deleted only when its token comes back.
-            // This session still exists, so it is left out of the count.
+            // The account's other live sessions: Better Auth's `listSessions` returns expired rows unless
+            // `onlyActiveSessions` is set. This session is left out of the count.
             const others = async () =>
               (await adapter.listSessions(session.userId, { onlyActiveSessions: true })).filter(
                 (s) => (s as { did?: unknown }).did === did && s.token !== session.token,

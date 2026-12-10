@@ -1,10 +1,7 @@
-// Photos and files, end to end, headless against Synapse and RustFS from the root compose.yaml's `chat` profile
-// (deploy/services/synapse/README.md, "Run it"), on the page's own matrix/ adapter and matrix-js-sdk's real Rust crypto,
-// its store in memory as in two-members.test.ts. A sends a photo and a PDF; B downloads, decrypts and checks both;
-// the bucket holds only ciphertext, read with Synapse's own key. Deleting a message, or the whole history, deletes the
-// objects through the API's own adapters (the door's deleteMedia stands in for apps/chat-door, which asks the API).
-// Each key reaches only what its policy names. Needs SYNAPSE_URL and RUSTFS_URL; it fails, not skips, without them.
-// Not part of `bun run check`.
+// Photos and files, end to end, headless against Synapse and RustFS from the root compose.yaml's `chat` profile, on the
+// page's matrix/ adapter and real Rust crypto. A sends a photo and a PDF; B downloads, decrypts and checks both; the
+// bucket holds only ciphertext. Deleting a message, or the whole history, deletes the objects through the API's adapters.
+// Needs SYNAPSE_URL and RUSTFS_URL; it fails, not skips, without them. Not part of `bun run check`.
 import { afterAll, expect, test } from "bun:test";
 import { S3Client } from "bun";
 import { createChatServer, createTicketSigner, ERASE_KID } from "../../api/src/adapters/chat-server/index.ts";

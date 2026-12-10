@@ -1,7 +1,6 @@
-// The recovery key through matrix-js-sdk 43.0.0 as it ships (old ADRs 0095 and 0100). The SDK makes the key, the
-// signing keys, the vault and the backup; this file decides when to call it and holds the key in memory only while a
-// call needs it, as Element does (element-web v1.12.35 InitialCryptoSetupStore.ts, ChangeRecoveryKeyBody.tsx,
-// SecurityManager.ts). No offline (dehydrated) device: the server has MSC3814 off (private chat design, fix 2).
+// The recovery key through matrix-js-sdk: setup, unlock, reset and the key copies. The SDK makes the key, signing keys,
+// vault and backup; this file decides when to call it and holds the key in memory only while a call needs it.
+// There is no offline (dehydrated) device: the server has MSC3814 off. Design notes: docs/encryption.md.
 import { decodeBase64 } from "matrix-js-sdk/lib/base64.js";
 import type { CryptoBackend } from "matrix-js-sdk/lib/common-crypto/CryptoBackend.js";
 import { type CryptoApi, type CryptoCallbacks, decodeRecoveryKey } from "matrix-js-sdk/lib/crypto-api/index.js";
@@ -27,9 +26,8 @@ export type KeyFacts = {
   /** This device is signed by the account's own cross-signing key. */
   readonly deviceCrossSigned: boolean;
   /**
-   * The server holds no default secret storage key and no key backup, not even part of a vault: nothing was ever
-   * locked under a key, so "Start setup again" may replace the identity. With either, only the passkey or the recovery
-   * key goes on. The door and Synapse check the same two (apps/chat-door resetAuth, `org.unset.reset`).
+   * No default secret storage key and no key backup on the server: nothing was ever locked, so "Start setup again" may
+   * replace the identity. apps/chat-door resetAuth checks the same two.
    */
   readonly restartable: boolean;
   /** The vault's default key id as the server has it ("" when malformed), or null with none; and the backup's version. */
@@ -45,13 +43,10 @@ export const sameVault = (before: KeyFacts, now: KeyFacts): boolean =>
 
 /**
  * - setup: no identity yet, or this browser holds the keys but left before the vault and backup were complete;
- * - interrupted: an identity, no complete vault, and this browser holds none of its keys: a setup stopped between the
- *   identity upload and the vault, in a browser that is gone or lost its data. Nothing here can finish it. When it is
- *   `restartable`, a fresh unset.sh step-up may replace the identity (resetIdentity) and setup starts again with a
- *   fresh key: the unconfirmed one was never written;
+ * - interrupted: an identity, no complete vault, and none of its keys here (a setup stopped in a browser that is
+ *   gone). When `restartable`, a fresh unset.sh step-up may replace the identity (resetIdentity);
  * - ready: cross-signing ready here and this device cross-signed;
- * - locked: anything else. With OnlySignedDevicesIsolationMode nobody shares message keys with this device until the
- *   recovery key signs it, so a locked browser shows no messages.
+ * - locked: anything else; a locked browser gets no message keys and shows no messages.
  */
 export function phaseOf(facts: KeyFacts): "setup" | "interrupted" | "locked" | "ready" {
   if (!facts.hasIdentity || (facts.holdsKeys && !facts.vaultComplete)) return "setup";
@@ -89,9 +84,8 @@ const VAULT_SECRETS = [
 ] as const;
 
 /**
- * Whether the vault is complete, read from the server itself: the SDK's own reads answer from the first sync, which
- * Synapse may serve from a 2-minute cache taken before the vault was written (old ADR 0100, live run 2026-11-21), and
- * a reload in that window would ask to make a new key over the saved one.
+ * Whether the vault is complete, read from the server itself: the SDK's synced answer may come from Synapse's 2-minute
+ * cache taken before the vault was written.
  */
 async function vaultOnServer(
   client: MatrixClient,
@@ -124,9 +118,8 @@ async function accountData(client: MatrixClient, userId: string, type: string) {
 }
 
 /**
- * Every vault a new key replaced, with the backup version its key opens, so an old recovery key found later still
- * reads the history it locked (unlockArchived). Only the door appends to it (the module's archive-vault) and only
- * apps/api deleteHistory empties it; the page reads it. One list: the client API cannot list account data types.
+ * Every vault a new key replaced, with the backup version its key opens, so an old recovery key still reads the
+ * history it locked (unlockArchived). One list, since the client API cannot list account data types.
  */
 export const ARCHIVE_TYPE = "sh.unset.chat.archived_vaults";
 type ArchivedVault = {
@@ -143,7 +136,7 @@ const archivedVaults = async (client: MatrixClient, userId: string): Promise<Arc
 
 /**
  * The recovery key while a setup or an unlock runs, and the SDK's two callbacks over it. Outside `during` nothing is
- * held and the SDK is answered null, so it never gets a key it was not given for this work.
+ * held and the SDK is answered null.
  */
 export function createKeyHolder() {
   let held: { keyId: string | null; key: Uint8Array<ArrayBuffer> } | null = null;
@@ -176,19 +169,13 @@ export type Keys = {
   readonly holder: ReturnType<typeof createKeyHolder>;
 };
 
-/**
- * Setup up to the key the person saves: only the key, made in this page. Nothing reaches the server until the person
- * says it is saved (storeKey), so a setup left here leaves no identity behind and starts again with a fresh key.
- */
+/** Setup up to the key the person saves; nothing reaches the server until they say it is saved (storeKey). */
 export const makeKey = ({ crypto }: Keys): Promise<GeneratedSecretStorageKey> =>
   crypto.createRecoveryKeyFromPassphrase();
 
 /**
- * Setup once the key is saved. For an account with no identity, its signing keys first (`setupNewCrossSigning`
- * replaces a pair made here but never uploaded; the first upload needs no approval, MSC3967, so a 401 because another
- * identity exists fails the step), since the vault stores them. Then a new vault under the key and a new backup; true
- * only when both are confirmed. Old backup versions always stay (keepingBackups): only apps/api deletes them, on the
- * member's passkey, and the edge refuses a DELETE under /room_keys/ (deploy/services/synapse/README.md).
+ * Setup once the key is saved: the signing keys first for an account with no identity (the vault stores them), then a
+ * new vault and backup; true only when both are confirmed. Old backup versions stay (keepingBackups).
  */
 export async function storeKey(
   { client, crypto, holder }: Keys,
@@ -214,10 +201,8 @@ export async function storeKey(
 }
 
 /**
- * Runs `work` while the SDK cannot see the server's current backup. A new backup first deletes every version
- * `GET /room_keys/version` names (matrix-js-sdk 43.0.0 rust-crypto/backup.ts setupKeyBackup, deleteAllKeyBackupVersions);
- * answered "none" during the setup, the SDK attempts no DELETE and the old versions stay for an old recovery key
- * (unlockArchived). No other request of the setup reads that route.
+ * Runs `work` while the SDK sees no current backup, so a new backup does not DELETE the old versions (rust-crypto
+ * backup.ts setupKeyBackup); they stay for an old recovery key (unlockArchived).
  * shortcut: wraps the client's own request function, tied to the pinned SDK; upgrade when the SDK can make a backup
  * without deleting the old one, and recheck this whenever matrix-js-sdk moves.
  */
@@ -239,7 +224,7 @@ async function keepingBackups<T>(client: MatrixClient, work: () => Promise<T>): 
 
 /**
  * Runs `work` while the SDK sees no vault, so a new identity's private keys are not written into a vault whose key is
- * lost (matrix-js-sdk 43.0.0 rust-crypto/CrossSigningIdentity.ts resetCrossSigning exports before it uploads).
+ * lost (rust-crypto resetCrossSigning exports before it uploads).
  * shortcut: replaces the client's own method, tied to the pinned SDK; recheck whenever matrix-js-sdk moves.
  */
 async function withoutVault<T>(client: MatrixClient, work: () => Promise<T>): Promise<T> {
@@ -254,10 +239,7 @@ async function withoutVault<T>(client: MatrixClient, work: () => Promise<T>): Pr
 
 /**
  * "Start setup again": a new identity in place of the half-made one, through user-interactive auth with the door's
- * envelope around a `reset` ticket (`org.unset.reset`, deploy/services/synapse/README.md, the UIA rule). Synapse
- * reads the operation and the vault from the UIA session, so the first request, without auth, opens one. Partners who
- * saw the old identity are warned of the change as for any reset. Its keys stay in this browser, so setup goes on
- * from `setup`.
+ * envelope around a `reset` ticket (`org.unset.reset`). Its keys stay in this browser, so setup goes on from `setup`.
  */
 export const resetIdentity = (keys: Keys, userId: string, envelope: string): Promise<void> =>
   replaceIdentity(keys, userId, (session, user) => ({
@@ -291,10 +273,9 @@ async function replaceIdentity(
 }
 
 /**
- * "Lost your passkey and recovery key?": a new identity through user-interactive auth with the door's envelope around
- * the API's erase-key ticket (`org.unset.force_reset`), then the old vault into the archive (`archive`, the door) and
- * its default key cleared, so setup runs as for a new account. The identity goes first, so a refused ticket (one that
- * ran out while the member read the screen) leaves the vault as it was. The old backup stays (storeKey keeps it).
+ * "Lost your passkey and recovery key?": a new identity through user-interactive auth with the erase-key ticket
+ * (`org.unset.force_reset`), then the old vault into the archive and its default key cleared. The identity goes
+ * first, so a refused ticket leaves the vault as it was.
  */
 export async function resetLost(
   keys: Keys,
@@ -317,11 +298,8 @@ export async function resetLost(
 }
 
 /**
- * "Unlock older messages with an old recovery key": the archived vault this key opens, if any; its backup key read
- * from it (the SDK's own AES secret format), and every room key of that old backup version imported here, as Element's
- * restore does (matrix-js-sdk 43.0.0 rust-crypto/backup.ts importKeyBackup), but with `importRoomKeys` rather than
- * `importBackedUpRoomKeys`: they are not marked as in a backup, so the SDK uploads them to the current one
- * (rust-crypto.ts onRoomKeysUpdated, maybeUploadKey) and a later browser reads them with today's key alone.
+ * "Unlock older messages with an old recovery key": the archived vault this key opens, if any, and every room key of
+ * its backup version, imported with `importRoomKeys` so the SDK uploads them to the current backup.
  */
 export async function unlockArchived(
   { client, crypto }: Keys,
@@ -370,8 +348,7 @@ export async function unlockArchived(
 
 /**
  * Before a new key replaces the vault of an unlocked browser: every room key in the current backup into this
- * browser's store. The new backup is filled from this store, so the new key alone reads the whole history; the old
- * version stays too, archived for the old key. True once the restore ran.
+ * browser's store, so the new backup, filled from it, holds the whole history. True once the restore ran.
  */
 export async function keepHistory({ crypto }: Keys): Promise<boolean> {
   try {
@@ -383,9 +360,8 @@ export async function keepHistory({ crypto }: Keys): Promise<boolean> {
 }
 
 /**
- * A new browser with the saved key. The key is checked against the vault's default key first (as Element's
- * AccessSecretStorageDialog does), so a wrong one writes nothing. Then the signing keys from the vault, which sign this
- * device, the backup key, and the backup turned on here.
+ * A new browser with the saved key, checked against the vault's default key first so a wrong one writes nothing; then
+ * the signing keys, the backup key, and the backup turned on here.
  */
 export async function unlock(keys: Keys, userId: string, typed: string): Promise<UnlockOutcome> {
   const { client, crypto, holder } = keys;
@@ -424,13 +400,9 @@ const SPACE_COPY = "sh.unset.chat.keyBackup";
 export const SPACE_COPY_MAX_BYTES = 5 * 1024 * 1024;
 
 /**
- * The member's copy of their room keys for their own space (lexicons/sh/unset/chat/keyBackup.json), all in the SDK's
- * own secret storage format (m.secret_storage.v1.aes-hmac-sha2): the room keys (`exportRoomKeysAsJson`) under the
- * backup key this browser holds since its unlock, then beside them the vault's own copy of that backup key, which only
- * the recovery key opens, and that key's description to check a typed key against. So the file alone, with the
- * recovery key, reads the history even when the chat server lost the vault and the backup. `keyCount` is how many room
- * keys it holds. Null when this browser holds no backup key, or one the current backup does not take (another browser
- * made a new key), or the file would pass the limit.
+ * The member's copy of their room keys for their own space (lexicons/sh/unset/chat/keyBackup.json), in the SDK's
+ * secret storage format, readable with the recovery key alone. `keyCount` is how many keys it holds. Null when this
+ * browser holds no backup key, the current backup does not take it, or the file would pass the limit.
  * shortcut: a history past 5 MiB of keys is not copied; split it over records once a member's copy reports more than
  * 15,000 keys (`keyCount`, about two thirds of that size).
  */
@@ -462,10 +434,7 @@ export async function spaceCopy(
   return file.byteLength <= SPACE_COPY_MAX_BYTES ? { file, keyCount } : null;
 }
 
-/**
- * "Restore from my space": the copy opened with the typed recovery key (checked against the key it names, so a wrong
- * one reads nothing), and its room keys imported as unlockArchived does, so the SDK also backs them up again.
- */
+/** "Restore from my space": the copy opened with the typed recovery key, its room keys imported as unlockArchived does. */
 export async function restoreSpaceCopy(
   { client, crypto }: Keys,
   file: Uint8Array,

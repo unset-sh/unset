@@ -1,21 +1,8 @@
 <!--
-  The small form an item of a card opens in the editor (a link, a contact button, the add row), anchored to the item
-  that opens it. Bits UI 2.20.6's Popover does the work (node_modules/bits-ui/dist/bits/popover/popover.svelte.js and
-  utilities/floating-layer/types.d.ts, use-floating-layer.svelte.js): the trigger, which is the item itself, opens it on
-  a click, Enter or Space and carries aria-haspopup and aria-expanded; the content traps focus, closes on Escape or a
-  press outside and gives focus back to the item. Bits gives the content no role, so it is named here as a dialog with
-  the form's name (ITEM_FORM_ROLE), which also keeps the card selected while focus is in it (the route's selection.ts).
-  `hideWhenDetached` hides it once its item scrolls out of view, under the header or out of its card's list
-  (floating-layer/types.d.ts `hideWhenDetached`, use-floating-layer.svelte.js `hide`, referenceHidden). It opens below the item (`side`), and Floating UI's
-  shift then flip, on by default (`avoidCollisions`), slide it along the item and put it above when there is no room
-  below; flip's fallback is the opposite side only, so it never opens beside the item. `collisionPadding` keeps it clear
-  of the sticky header and the floating save bar, whose room the page measures. Brand's content keeps its own portal,
-  fixed positioning and z-50, and Floating UI's autoUpdate moves it with the item as the page scrolls.
-  Bits' shift moves the form only along the item (`crossAxis: false`, use-floating-layer.svelte.js), so a form taller
-  than the room on either side ran off the window and its item with it. The form is capped at the room Floating UI's
-  size middleware measures on the side it opens (`--bits-popover-content-available-height`, bits-ui 2.20.6
-  internal/floating-svelte/floating-utils.svelte.js) and scrolls inside itself, as the gallery's dropdown menu does;
-  and the item is brought into view as its form opens, so there is room for it and it is not hidden at once.
+  The small form an item of a card opens in the editor, anchored to the item, using Bits UI's Popover: it opens from the
+  item, traps focus, closes on Escape or an outside press and returns focus. The content is named a dialog (ITEM_FORM_ROLE),
+  which keeps the card selected while focus is in it. It opens below the item, flips above when there is no room, is capped
+  at the available height and scrolls inside itself. See apps/web/docs/site/profile-editor.md.
 -->
 <script lang="ts">
   import { type Snippet, tick } from "svelte";

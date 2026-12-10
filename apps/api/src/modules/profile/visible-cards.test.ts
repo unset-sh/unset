@@ -153,3 +153,23 @@ describe("cumulative audience reads", () => {
     expect(anonymous.ok && showsImage(anonymous.cards, OWNER, "photo", "version-1")).toBe(false);
   });
 });
+
+describe("a page whose authorizer tuples lag its record", () => {
+  test("a visitor sees nothing on a page for signed-in members, even when the authorizer still allows", async () => {
+    expect(await world({ signedIn: true }).seen("signed-in", null)).toMatchObject({ restricted: true, cards: [] });
+  });
+
+  test("another member sees nothing on a page only its owner sees, even when the authorizer still allows", async () => {
+    expect(await world({ signedIn: true }).seen("owner-only")).toMatchObject({ restricted: true, cards: [] });
+    expect(await world({ signedIn: true }).seen("only-me")).toMatchObject({ restricted: true, cards: [] });
+  });
+
+  test("a signed-in member sees a page for signed-in members only when the authorizer agrees", async () => {
+    expect(await world({ signedIn: true }).seen("signed-in")).toMatchObject({ ok: true });
+    expect(await world({ signedIn: false }).seen("signed-in")).toMatchObject({ restricted: true, cards: [] });
+  });
+
+  test("the owner sees their own page whatever the authorizer says", async () => {
+    expect(await world({ signedIn: false }).seen("owner-only", OWNER)).toMatchObject({ ok: true });
+  });
+});

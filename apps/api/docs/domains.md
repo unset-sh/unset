@@ -1,0 +1,216 @@
+---
+title: "How the API domains behave"
+description: "The contracts behind the profile, plugin, chat, image, trust and account domains: commit rules, token and ticket lifecycles, new-member limits and erasure order."
+params:
+  doc_kind: reference
+---
+
+This page records behaviour of the code in `src/domains/` that a single file's name and types do not show. The
+source files carry a one-line header and point here for the longer contract.
+
+## Profile cards and the page commit
+
+`own-documents.ts`, `page-commit.ts`, `save-content.ts` and `card-visibility.ts` implement the owner's editor save.
+
+### One save is one commit
+
+The signed-in member's cards are listed whatever their visibility. Every kind this version knows (`card-kinds.ts`) can
+be placed, deleted and given another surface. Markdown cards have their text written, and every other kind its
+content (`save-content.ts`). The route has already required `may(update)` on the caller's own profile.
+
+`com.atproto.repo.applyWrites` is the commit. Each write is a whole record or a delete, and a card whose content and
+surface did not change is omitted. The page record is rewritten only when its entries change: a card added or deleted,
+or a named card moved or laid out anew. A missing card is a conflict, not a create.
+
+The save is a compare-and-swap on the repo commit (`@atproto/api` 0.32.7 `applyWrites` `swapCommit`; there is no
+per-record swap). The head is read first, then the page and cards, and the commit is refused if anything was written
+to the repo in between. The editor's CIDs are compared against those reads, so a card changed since the editor opened
+it is a conflict, and the page is rewritten from the copy the swap protects, its visibility included. A delete names
+the CID too, as do a place-only entry (orders or lays out a card without its content), a restyle (changes only its
+surface) and a content write.
+
+### Page entry order
+
+The save names some of the page's cards, in the order the editor shows them, and the new ones. The places the named
+stored cards hold (each card's first entry) are taken in page order, and the named cards fill them in the save's
+order. When the save adds cards, the ones left over go after every other entry. An entry the save does not name
+(another card kind, another account's address, a card added elsewhere, a second entry for a card, a card whose draft
+conflicted) keeps its place, so a save cannot move what the editor did not show. A deleted card's entries are all
+removed first. A stored entry is kept as it is unless its layout changes, and then only `layout` is replaced.
+
+### Content writes
+
+A content write is the new value of every field the owner's read shows, so a `show`, icon or preset value this
+version does not know is replaced. A field of an item, button or image this version does not know is kept from the
+stored entry with the same identity (a link's or button's address, a project's title, an image's record), so another
+app's nested metadata survives an edit; an entry the save removes or re-addresses loses it.
+
+- A link, and a project item's address, that is not http or https is dropped, as the read drops it.
+- Kept as stored: the record's other fields (surface, `createdAt`), the content's other keys, and contact buttons of a
+  kind this version does not know, after the written buttons in their stored order and counted toward the lexicon's
+  limit.
+- No image is added by a content write: an image use must name a library image (uri and CID) already on the card, or a
+  draft the same save publishes. Pictures are reordered, removed or given another alt text or crop.
+- A picture is listed once. A pictures card stored with the same picture twice refuses every change that keeps both
+  (`image_repeat`) until the duplicate is removed.
+- Content the editor sends back as it read it writes nothing.
+- The whole record is then validated with the lexicon's generated code, and its first issue names the refused field.
+  Rules the lexicon leaves to readers or this app are checked first: link scheme, a plain email address, and a new
+  image. A crop is checked against the lexicon only; one that does not fit the image's pixels is drawn as the full
+  frame by readers.
+
+### Changing who sees a card
+
+A card is stored where its level puts it, against the page's own level (`visibility.ts` `cardVisibility`): a public
+card in the member's repo, any other in their personal space. A change within one store rewrites only the card's page
+entry. A change across stores writes the card and its entry in the new store first, then deletes them from the old
+one, so a failure part way leaves the card in both places, never in neither. The next change of its level keeps the
+copy where that level puts it and deletes the other.
+
+A card's pictures go with it: each library image record it names gets a record of the same file in the new store,
+written in the same commit as the card, and the card names that one. Leaving the repo, a picture no other public card
+names leaves it too, so a picture is public on the network exactly while a public card shows it; the space keeps its
+copy for the member's pictures page.
+
+### The pictures page
+
+`pictures.ts` lists every library image in the member's repo and personal space, read from the PDS each time, with the
+cards that use it. A picture is one file (its blob CID); the same file may have a record in each store, because a
+private picture is copied into the repo when a public card uses it. A new picture starts in the space, so it is
+private until a card uses it. Deleting one removes it from every card first, then deletes its records. The lexicon
+already says a reader shows nothing for a reference to a deleted image, so this only keeps the cards tidy. A markdown
+card loses the picture's `![...](at://...)` from its text too; a text that still names the picture some other way is
+refused rather than left pointing at nothing.
+
+## Pictures and uploads
+
+A new picture becomes a draft: the image worker (`apps/image-worker`) turns it into the WebP a library image holds,
+and the draft keeps that file for a day, owned by the member, until a save publishes it to their PDS
+(`sh.unset.embed.image`) or it expires. Nothing reaches the PDS at upload time: a blob no record uses is never removed
+by the PDS, so an abandoned upload stays on our side.
+
+The device strips a picture's metadata before sending it (`@unset-sh/picture-metadata`). The same strip runs again in
+memory, so neither the check nor the worker sees a file that still carries it, and only the converted WebP is kept. A
+file that cannot be stripped is refused with the code the device would have given.
+
+Every picture passes a check (`PictureCheck`: our Ozone's labels, `adapters/ozone`) before the worker sees it. The
+check fails closed: no check mounted means no uploads, and a check that throws or cannot answer refuses. Without Ozone
+configured, the only check is `skipCheckForTestAccounts`, mounted only on the closed list of web origins whose
+accounts are all test accounts; that list does not grow by configuration.
+
+## Text safety
+
+Every card a save writes, on a member's page, in their personal space or on a community tab, passes the automatic text
+checks (`domains/text-safety`) on unset's own servers; no words are sent anywhere else. The checks read every string a
+record holds except types, links to records and blobs, CIDs and dates, and the web addresses in it, alone or inside
+words.
+
+- **Known-abuse addresses** (`lists.ts`): an address that matches the list exactly, whatever its scheme, host case or
+  fragment, keeps the card from being written. The save refuses it as `content_refused` with no field, so the member
+  is not told why, and unset reports the author's account to its moderators. A list may give an address as the
+  SHA-256 of its key (host, path and query), so the file need not hold the address itself.
+- **Known-abuse terms and the classifier**: once a card is saved, a listed term or a classifier label scored at or
+  above the threshold sends it to review in Ozone as unset itself. Nothing is removed automatically; moderators
+  decide. A record in a repo is reported by its strong ref. Ozone cannot name a space record, so one in a space is
+  reported by its author's account and where it is, without its words.
+- The checks after a save run in the background, so a classifier that is down never holds a save; it is logged
+  (`text_check.unavailable`), as is a flag that could not be filed (`text_check.unfiled`).
+
+The lists come from the file `TEXT_SAFETY_LISTS` names (`adapters/text-lists`), reread every 10 minutes; a file that
+does not load refuses the start, and a later bad copy keeps the lists already loaded. Its shape is
+`{ "source": "...", "urls": [], "urlSha256": [], "terms": [] }`; `adapters/text-lists/test-list.json` is a synthetic
+test list. The vetted lists come from the Canadian Centre for Child Protection. The classifier is a
+sequence-classification model served by Text Embeddings Inference inside the stack (`adapters/text-classifier`,
+`TEXT_CLASSIFIER_URL`); the labels that flag (`TEXT_CLASSIFIER_LABELS`) and the child-safety ones are configuration, since they depend on the model.
+
+## Plugins
+
+A plugin is a package of one name and exact version, its UI and backend stored by hash, that Core runs for one
+member's installation of it. Each run gets a run token from Core (`RunGrant`): who the plugin acts for, which package,
+the operations granted when the run began, its call budget and the run's deadline. The runner presents it as the
+bearer credential of each call it makes to Core over HTTPS (`server/plugin-calls.ts`); plugin code never holds it, nor
+any session.
+
+The plugin reaches Core only through `call`, which answers an operation only for a live token that names it, after
+three more checks: the installation record (the authority) is enabled and holds the operation; OpenFGA's projection of
+it agrees; and the member may do it on the resource. Installing writes the record first, so until the projection
+agrees every call is refused. Removing revokes the grants, deletes the plugin's stored values, then the record; a step
+that fails leaves the plugin installed so removing again finishes the job.
+
+## Chat accounts and the door
+
+A member's Matrix user is an opaque random localpart, never derived from the DID or handle, so a Synapse key query
+cannot confirm who has chat. The API keeps the DID to localpart mapping. Where chat is configured, the row is drawn
+right after the unset.sh account (`createChatAccountMaker` `draw`, from Better Auth's account hook) and the API then
+makes the Matrix user with a server sign-in (`apps/chat-server-policy` `ticket_login.py`), so others can send a message
+request before the member opens chat. A member from before that gets the row from the sweep or their first chat
+ticket. Lock, unlock and erase follow the unset.sh account: a locked or deleted account gets no ticket, so no new
+sign-in, and its devices are ended through the homeserver's client API.
+
+The chat door on unset.cc has no unset.sh session, so it asks the API with an envelope signed by its own key (kid
+`door`, audience `api`, `adapters/chat-server`). The envelope names the viewer, the member its browser signed in as,
+the reference of the unset.sh session that signed it in (the ticket's `sessionRef`), and what it asks about. Once the
+envelope verifies, its `jti` is accepted once, and that reference is one of the viewer's live unset.sh sessions, the API
+answers as it would answer that viewer: the same profile read and the same 404. A door that is not trusted can ask only
+as members signed in through it, and only while that unset.sh session lasts. Commands:
+
+- `end_device` ends one chat device of the member when their browser logs out; the module answers it without the
+  live-session check (`modules/chat/service.ts`).
+- `passkeys` says whether the member has an unset.cc chat passkey at the door (`has`), which decides the ticket's gate.
+- `setup` reports where the member's chat setup stands (`state`: `key_saved` or `needs_attention`), for unset.sh's
+  reminders.
+- `block` and `report` name a chat partner by `localpart`, as the member would from their profile.
+- `space_copy` reads or writes the member's encrypted key copy in their own space (`op`: status, save or read).
+- `delete_media` deletes one file the member sent (`mediaId`) after their page deleted its message.
+- `verify_passkey` asks whether an assertion made on unset.cc is of one of the member's unset.sh passkeys and answers
+  `challenge` (base64url of 32 bytes), so chat unlocks with the member's one passkey.
+
+## New member limits
+
+A new account earns trust (`src/domains/trust/trust.ts`). For seven days after a member first signed in to unset.sh
+(their Better Auth user's creation) they are limited: 20 follows, 10 friend requests and 20 picture uploads a UTC day,
+no new conversation with someone who neither follows them nor is their friend, and no founding a community. Unset's own
+accounts may still found one. The rules live in the API, so web, chat and a future mobile app refuse the same things:
+
+| Action                         | Route                                      | Refusal                 |
+| ------------------------------ | ------------------------------------------ | ----------------------- |
+| Follow, ask to be friends      | `PUT /users/:actor/:kind`                  | 429 `new_member_limit`  |
+| Upload a picture               | `POST /me/images`                          | 429 `new_member_limit`  |
+| Found a community              | `POST /communities`                        | 403 `new_member_limit`  |
+| Start a conversation           | `POST /chat-door/contacts` (the door asks) | 403 `new_member_limit`  |
+| Any of these, standing unknown | the same routes                            | 503 `trust_unavailable` |
+
+The limits lift early once two of four ways are met: a passkey or a proven authenticator app; real public history
+elsewhere on the network (an account at least 90 days old with 10 posts and 10 followers, read from Bluesky's public
+AppView by DID, never from the member's PDS); an accepted friend who is established; and a published page with a name, a
+description and a card. A review looks at the ways again: `GET /me/trust` always, a gated action when the last review is
+over ten minutes old.
+
+Only the resulting standing is stored (`app.member_trust`): `limited`, `held`, `restricted` or `lifted`, when the
+seven days end and when the ways were last looked at. The ways themselves are never stored. Today's use of each
+allowance is a counter in Valkey that expires after two days (`adapters/valkey/daily-counts.ts`); without Valkey one
+API process counts alone. A spend that then fails for the server's reasons (a PDS or the image worker down) is given
+back; a picture the check refused is not.
+
+A report sent through unset (`POST /reports`, a chat report) holds a limited member: the seven days no longer lift the
+limits and the page way stops counting, but the other three ways still do, so one report alone cannot keep someone
+limited for good. A report about an established member changes nothing here. A moderator's `restrict` puts any member
+back under the limits until a moderator's `release` (moderation, handoff item 9). A member who is limited because they
+are new or reported carries `newMember` on their profile (`GET /users/:actor/profile`), on their requests in the inbox
+(`GET /me/inbox`) and on their chat name (`POST /chat-door/names`); a moderator's restriction does not show.
+
+Erasure deletes the row. A member who signs in again after erasing is a new Better Auth user, so new again.
+
+## Account erasure
+
+Deleting a member's unset.sh account removes everything unset.sh keeps about them, but for their DID in a list people
+search leaves out until they sign in again, and its access to their AT Protocol account ends. Their AT Protocol account
+and its records, the private space on their PDS included, stay on their sign-in server; unset.sh never deletes them.
+
+No step spans the systems, so each step is safe to repeat and an erasure that fails part-way is run again from the
+start. The order keeps that retry open as long as possible: chat, what plugins stored and the application rows first,
+which leave the session and its permission in place; then the AT Protocol grant, whose token set takes every session of
+the member with it (migration 0006); the authorization facts last. Better Auth deletes the user, accounts and passkeys
+after this returns (`adapters/auth/better-auth.ts` `beforeDelete`). When the grant or the facts step fails, the member
+is signed out or refused; signing in again records them anew (`atproto-plugin.ts` `atprotoCallback`) and the next try
+finishes the job.

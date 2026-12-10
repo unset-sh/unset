@@ -33,8 +33,8 @@
     editHref?: string;
     /** The owner's editor is showing: the pencil leads back to viewing. */
     editing?: boolean;
-    /** The member's own page (`/me/@<actor>`), to offer the owner controls. */
-    ownPage?: string;
+    /** The member's own page, to offer the owner controls; the editor is addressed like the public page. */
+    ownPage?: boolean;
     /** This site's origin, on the member's own page: their public address shows, with a copy button. */
     origin?: string;
     /** The CID of the picture the member chose as their avatar; absent shows the generated one. */
@@ -112,15 +112,15 @@
         <p data-profile-handle>@{handle}</p>
       {/if}
     </div>
-    {#if ownPage !== undefined}
-      {@const editorHref = resolve("/(app)/me/@[actor=actor]", { actor: ownPage })}
+    {#if ownPage}
+      {@const editorHref = resolve("/(app)/me/@[actor=actor]", { actor: publicActor })}
       <!-- Owner controls: settings, the pencil that toggles editing, and View as. Visitors never get them. -->
       <div class="ms-auto flex shrink-0 items-center gap-1 [anchor-name:--owner-controls]" data-owner-controls>
         <IconButton
           href={resolve("/(app)/settings/profile")}
           variant="ghost"
           icon="settings"
-          label="Profile settings"
+          label="Name and picture"
         />
         <IconButton
           href={editing ? resolve("/(app)/@[actor=actor]", { actor: publicActor }) : editorHref}
@@ -177,7 +177,7 @@
       <h2 id={titleId} class="text-muted-foreground font-mono text-xs tracking-wider uppercase">About</h2>
       <div class="-me-2 flex items-center gap-1">
         {#if editHref !== undefined}
-          <IconButton href={editHref} variant="ghost" class="text-muted-foreground" icon="edit" label="Edit profile" />
+          <IconButton href={editHref} variant="ghost" class="text-muted-foreground" icon="edit" label="Edit page" />
         {/if}
         <!-- Not an IconButton: its tooltip opens on focus and Bits UI's escape layer then swallows Escape. -->
         <Button

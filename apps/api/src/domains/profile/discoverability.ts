@@ -1,10 +1,6 @@
-// A member's "Search and AI" choices (Undefined6799/unset ADR 0062, rewritten for this API): may search engines list
-// their public page, may the named AI search crawlers show it, and an optional title and description for search
-// results. Both switches start off; no stored row is the same as all off. The choices count only while the member's
-// page is public (visibility.ts): a page for signed-in members or for its owner is never listed, and the stored
-// choices are kept for when it is public again. They are app data (packages/db `discoverability`), not a PDS record:
-// they say how unset.sh serves the page to crawlers, not who may read it, and an override title written to the public
-// record would be public before the member opted in.
+// A member's "Search and AI" choices: whether search engines may list their public page, whether the named AI search
+// crawlers may show it, and an optional title and description. Both switches start off. They count only while the page
+// is public (visibility.ts), and are app data (packages/db `discoverability`), not a PDS record.
 import type { Did, HandleVerdict } from "../identity/index.ts";
 import { isPlainName, isPlainText } from "./member-text.ts";
 import type { Visibility } from "./visibility.ts";
@@ -27,7 +23,7 @@ export const DISCOVERABILITY_OFF: Discoverability = {
 
 /**
  * The overrides' lengths in code points, as Postgres's `char_length` counts them, so this check and the table's CHECK
- * constraints agree. 70 keeps a title within what search results show; 200, a description.
+ * agree.
  */
 export const DISCOVERABILITY_LIMITS = { title: 70, description: 200 } as const;
 
@@ -42,9 +38,8 @@ export const isAllOff = (value: Discoverability): boolean =>
   !value.searchEngines && !value.aiSearch && value.title === "" && value.description === "";
 
 /**
- * The choices as the member sent them: each text trimmed, absent or blank for none, one line of printable text. The
- * title is shown as a name in search results, so it also refuses the invisible and bidirectional characters a name
- * does (member-text.ts `isPlainName`).
+ * The choices as the member sent them: each text trimmed, blank for none, one line of printable text; the title also
+ * refuses the invisible and bidirectional characters a name does (member-text.ts `isPlainName`).
  */
 export function parseDiscoverability(raw: {
   readonly searchEngines: boolean;
@@ -71,8 +66,8 @@ export type SearchPresence = {
 };
 
 /**
- * The public page's search presence for one viewer's read. Only a public page counts. Search engines on drops the
- * page's noindex. The override is published once the member opted into either kind of listing, never before.
+ * The public page's search presence for one viewer's read: only a public page counts, and the override is published
+ * once the member opted into either listing.
  */
 export function searchPresence(visibility: Visibility, choices: Discoverability): SearchPresence {
   if (visibility !== "public") return { indexable: false };
@@ -88,9 +83,8 @@ export function searchPresence(visibility: Visibility, choices: Discoverability)
 export type ListingKind = "search-engines" | "ai-search";
 
 /**
- * At most this many members per listing. The sitemap protocol allows 50,000 URLs in one file
- * (https://www.sitemaps.org/protocol.html). robots.txt keeps 10,000 Allow lines, and web keeps them within 450 KiB,
- * under the 500 KiB RFC 9309 section 2.5 says a crawler must read (https://www.rfc-editor.org/rfc/rfc9309.html).
+ * At most this many members per listing: the sitemap protocol allows 50,000 URLs per file, and robots.txt keeps 10,000
+ * Allow lines, within 450 KiB (RFC 9309 section 2.5 asks crawlers to read 500 KiB).
  */
 export const LISTING_CAPS: Readonly<Record<ListingKind, number>> = { "search-engines": 50_000, "ai-search": 10_000 };
 
@@ -109,16 +103,15 @@ export type DiscoverabilityStore = {
 export type DiscoverabilityOptions = {
   readonly store: DiscoverabilityStore;
   /**
-   * The level the member's main page holds in their public repo, read there with no session as a signed-out visitor
-   * reads it (public-page.ts `publicPage`), or undefined when the repo could not be read now. The repo is the source
-   * of truth for who may read the page; the authorizer's projection of it is not asked.
+   * The level the member's main page holds in their public repo, read as a signed-out visitor reads it (public-page.ts
+   * `publicPage`), or undefined when the repo could not be read. The authorizer's projection is not asked.
    */
   readonly pageVisibility: (did: Did) => Promise<Visibility | undefined>;
   /** The member's handle verdict (identity/verify-handle.ts), cached there. Never throws. */
   readonly handleOf: (did: Did) => Promise<HandleVerdict>;
 };
 
-/** How many members' checks the listing runs at once, so a long list neither waits in line nor floods their servers. */
+/** How many members' checks the listing runs at once. */
 const CHECKS_AT_ONCE = 16;
 
 export function createDiscoverability(options: DiscoverabilityOptions) {
@@ -141,10 +134,9 @@ export function createDiscoverability(options: DiscoverabilityOptions) {
     },
 
     /**
-     * The members whose page is public in their own repo and who turned `kind` on, capped (LISTING_CAPS), each with the
-     * handle their page is addressed by when it verifies. A member whose repo or handle cannot be checked right now is
-     * left out until it can: one member's server being down neither lists a page that may be private nor takes the
-     * others' pages out of the files.
+     * The members whose page is public in their own repo and who turned `kind` on, capped (LISTING_CAPS), with the
+     * handle their page is addressed by when it verifies. A member whose repo or handle cannot be checked now is left
+     * out.
      */
     async listed(kind: ListingKind): Promise<readonly ListedMember[]> {
       const dids = await store.optedIn(kind, LISTING_CAPS[kind]);

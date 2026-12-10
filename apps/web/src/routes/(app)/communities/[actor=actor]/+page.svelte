@@ -40,7 +40,11 @@
     { tab: "members", label: "Members", href: `${page.url.pathname}?tab=members` },
   ] as const);
   const here = $derived(tabs.find((each) => each.tab === data.tab)?.href ?? page.url.pathname);
-  const editHref = $derived(`${here}${here.includes("?") ? "&" : "?"}edit`);
+  /** Keeps the tab across a form post or edit, so a no-JS answer lands where it was asked. */
+  const withQuery = (key: string) => `${here}${here.includes("?") ? "&" : "?"}${key}`;
+  const editHref = $derived(withQuery("edit"));
+  /** The page's own address, without the tab, an edit or a form action a visit happened to carry. */
+  const link = $derived(`${page.url.origin}${page.url.pathname}`);
   /** Admins edit; the group host decides for certain when they save. */
   const admin = $derived(data.members?.some((each) => each.did === data.self && each.roles.includes("admin")) === true);
   const edited = $derived(data.saved === "add" ? "Card added." : data.saved === "remove" ? "Card removed." : "");
@@ -68,12 +72,16 @@
       {#if data.shell.signedIn && standing?.status === "member"}
         <Badge variant="secondary">Member</Badge>
       {:else if data.shell.signedIn && standing?.status === "pending"}
-        <form {@attach pending} method="POST" action="?/withdraw">
+        <form {@attach pending} method="POST" action={withQuery("/withdraw")}>
           <Button type="submit" size="sm" variant="outline">Withdraw request</Button>
         </form>
+      {:else if data.shell.signedIn && standing?.joinPolicy === "approval"}
+        <Button href={resolve("/(app)/communities/[actor=actor]/join", { actor: data.community.handle })} size="sm"
+          >Ask to join</Button
+        >
       {:else if data.shell.signedIn && standing !== null && standing.joinPolicy !== "invite"}
-        <form {@attach pending} method="POST" action="?/join">
-          <Button type="submit" size="sm">{standing.joinPolicy === "approval" ? "Ask to join" : "Join"}</Button>
+        <form {@attach pending} method="POST" action={withQuery("/join")}>
+          <Button type="submit" size="sm">Join</Button>
         </form>
       {/if}
       {#if data.editing !== null}
@@ -81,10 +89,18 @@
       {:else if admin}
         <IconButton href={editHref} variant="ghost" icon="edit" label="Edit page" />
       {/if}
+      {#if admin}
+        <IconButton
+          href={resolve("/(app)/communities/[actor=actor]/settings", { actor: data.community.handle })}
+          variant="ghost"
+          icon="settings"
+          label="Community settings"
+        />
+      {/if}
       {#if data.bookmark !== null}
         <BookmarkButton subject={pageSubject(data.community.did)} saved={data.bookmark} {name} />
       {/if}
-      <ShareButton url={page.url.href} {name} />
+      <ShareButton url={link} {name} />
     {/snippet}
   </ProfileHeader>
   {#if standing?.memberCount !== undefined}
@@ -92,7 +108,7 @@
   {/if}
   {#if !data.shell.signedIn}
     <p class="text-sm text-muted-foreground">
-      <a href="{resolve('/login')}?next={encodeURIComponent(page.url.pathname)}">Sign in to join {name}</a>.
+      <a href="{resolve('/login')}?next={encodeURIComponent(here)}">Sign in to join {name}</a>.
     </p>
   {:else if standing?.status === "pending"}
     <p class="text-sm text-muted-foreground">Your request to join is waiting for an admin.</p>
@@ -201,13 +217,18 @@
             {#each requests as request (request.did)}
               {@const who = request.handle ?? request.did}
               <li class="flex flex-wrap items-center justify-between gap-3">
-                <a class="truncate underline" href={resolve("/(app)/@[actor=actor]", { actor: who })}>@{who}</a>
+                <span class="flex min-w-0 flex-col gap-1">
+                  <a class="truncate underline" href={resolve("/(app)/@[actor=actor]", { actor: who })}>@{who}</a>
+                  {#if request.message !== undefined}
+                    <span class="text-sm whitespace-pre-line text-muted-foreground">{request.message}</span>
+                  {/if}
+                </span>
                 <span class="flex gap-2">
-                  <form {@attach pending} method="POST" action="?/admit">
+                  <form {@attach pending} method="POST" action={withQuery("/admit")}>
                     <input type="hidden" name="did" value={request.did} />
                     <Button type="submit" size="sm" aria-label="Let @{who} in">Let in</Button>
                   </form>
-                  <form {@attach pending} method="POST" action="?/decline">
+                  <form {@attach pending} method="POST" action={withQuery("/decline")}>
                     <input type="hidden" name="did" value={request.did} />
                     <Button type="submit" size="sm" variant="outline" aria-label="Decline @{who}">Decline</Button>
                   </form>
@@ -232,8 +253,8 @@
       </Card.Header>
       <Card.Content class="flex items-center gap-2">
         <label for="invite-link" class="sr-only">Invite link</label>
-        <Input id="invite-link" readonly value={page.url.href} class="font-mono text-sm" />
-        <ShareButton url={page.url.href} {name} />
+        <Input id="invite-link" readonly value={link} class="font-mono text-sm" />
+        <ShareButton url={link} {name} />
       </Card.Content>
     </Card.Root>
 
@@ -259,7 +280,7 @@
     {#if onlyAdmin}
       <p class="text-sm text-muted-foreground">You're its only admin, so you can't leave yet.</p>
     {:else}
-      <form {@attach pending} method="POST" action="?/leave" class="self-start">
+      <form {@attach pending} method="POST" action={withQuery("/leave")} class="self-start">
         <Button type="submit" variant="outline" size="sm">Leave {name}</Button>
       </form>
     {/if}
