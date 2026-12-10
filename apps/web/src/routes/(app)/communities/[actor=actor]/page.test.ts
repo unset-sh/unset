@@ -91,7 +91,7 @@ test("the Public tab shows its cards, and the Members tab tells a stranger it is
   expect(hidden).toContain("Only members of riders.c.unset.test can see this page.");
 });
 
-test("an admin is offered editing, and editing lists the cards with forms that keep the tab", () => {
+test("an admin is offered editing, and editing opens the shared editor, saving to the tab it shows", () => {
   const ME = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
   const offered = member({ status: "member", admits: true }, [{ did: ME, roles: ["admin", "member"] }]);
   expect(page(GROUP, {})).not.toContain("Edit page");
@@ -110,8 +110,11 @@ test("an admin is offered editing, and editing lists the cards with forms that k
     tab: "members",
     editing: [{ kind: "text", text: "Rules: be kind.", rkey: "r", cid: "c" }],
   });
-  expect(editing).toContain("Rules: be kind.");
-  expect(editing).toContain('action="/communities/riders.c.unset.test?tab=members&amp;edit&amp;/addCard"');
+  expect(editing).toContain("Text card, 1 of 1");
+  expect(editing).toContain('action="/communities/riders.c.unset.test?tab=members&amp;edit&amp;/save"');
+  expect(editing).toContain("data-card-board");
+  expect(editing).toContain("Editing this page needs JavaScript");
+  expect(editing).not.toContain("New text card");
   expect(editing).toContain("Stop editing");
 });
 
