@@ -13,7 +13,7 @@ export type Resources = {
    * `manage_notifications`: the inbox. `delete`: erasing the account.
    */
   readonly account: {
-    readonly actions: "manage_security" | "read_notifications" | "manage_notifications" | "delete";
+    readonly actions: "manage_security" | "read_notifications" | "manage_notifications" | "delete" | "export";
   };
   /**
    * A member's installation of a plugin, id `<member DID>/<plugin name>`; each action is a Core operation it may call.

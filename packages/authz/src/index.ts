@@ -8,7 +8,7 @@ export type Principal = { readonly kind: "member"; readonly did: string } | { re
 export type Resources = {
   readonly profile: { readonly actions: "read" | "read_signed_in" | "update" };
   readonly account: {
-    readonly actions: "manage_security" | "read_notifications" | "manage_notifications" | "delete";
+    readonly actions: "manage_security" | "read_notifications" | "manage_notifications" | "delete" | "export";
   };
   /** A member's installation of a plugin, id `<member DID>/<plugin name>`; each action is a Core operation it may call. */
   readonly installation: { readonly actions: PluginOperation };

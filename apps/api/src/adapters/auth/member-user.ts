@@ -1,6 +1,7 @@
 // A member's unset.sh user id from their DID, as backend_auth: the notification list is keyed by user id, and a
 // follow request names its recipient by DID only.
 import { and, count, eq } from "drizzle-orm";
+import type { AuthHeld } from "../../domains/account/export.ts";
 import type { AuthDatabase } from "./database.ts";
 import { PROVIDER_ID } from "./atproto-plugin.ts";
 import { account, passkey, twoFactor, user } from "./schema.ts";
@@ -57,5 +58,36 @@ export function createStrongSignIn(database: AuthDatabase) {
       .from(twoFactor)
       .where(and(eq(twoFactor.userId, userId), eq(twoFactor.verified, true)));
     return (app?.n ?? 0) > 0;
+  };
+}
+
+/** What the auth tables keep about a member, for their data export: never a secret, a key or a token. */
+export function createAuthExport(database: AuthDatabase) {
+  return async (userId: string): Promise<AuthHeld | null> => {
+    const [found] = await database.db.select().from(user).where(eq(user.id, userId)).limit(1);
+    if (found === undefined) return null;
+    const [keys, apps] = await Promise.all([
+      database.db
+        .select({ name: passkey.name, createdAt: passkey.createdAt, backedUp: passkey.backedUp })
+        .from(passkey)
+        .where(eq(passkey.userId, userId))
+        .orderBy(passkey.createdAt),
+      database.db
+        .select({ n: count() })
+        .from(twoFactor)
+        .where(and(eq(twoFactor.userId, userId), eq(twoFactor.verified, true))),
+    ]);
+    const { legalTerms: terms, legalPrivacy: privacy, legalAcceptedAt: at } = found;
+    return {
+      joinedAt: found.createdAt,
+      agreed: terms === null || privacy === null || at === null ? null : { terms, privacy, at },
+      emailCheckedAt: found.emailCheckedAt,
+      securityEmail:
+        found.securityEmail === null
+          ? null
+          : { address: found.securityEmail, verifiedAt: found.securityEmailVerifiedAt },
+      authenticatorApp: (apps[0]?.n ?? 0) > 0,
+      passkeys: keys,
+    };
   };
 }

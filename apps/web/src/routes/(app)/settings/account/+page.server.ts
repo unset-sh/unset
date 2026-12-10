@@ -23,7 +23,12 @@ async function accountOf(member: Member, locals: App.Locals, cookies: Cookies): 
   return { did: read.profile.did, handle: read.profile.handle ?? null };
 }
 
-export const load: PageServerLoad = async ({ locals, cookies }) => {
+/** Codes the export download comes back with (./export/+server.ts); any other value is ignored. */
+const EXPORT_ERRORS = new Set<ErrorCode>(["export.sign_in_again", "export.forbidden", "export.unavailable"]);
+
+export const load: PageServerLoad = async ({ locals, cookies, url }) => {
+  const asked = url.searchParams.get("export_error");
+  const exportError = EXPORT_ERRORS.has(asked as ErrorCode) ? messageOf(asked as ErrorCode) : null;
   const member = memberOf(locals);
   const [account, confirm, server, trust] = await Promise.all([
     accountOf(member, locals, cookies),
@@ -36,8 +41,9 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
       .then((read) => (read.ok ? read.trust : null))
       .catch(() => null),
   ]);
-  if (typeof account === "string") return { account: null, error: messageOf(account), confirm, server, trust };
-  return { account, error: null, confirm, server, trust };
+  if (typeof account === "string")
+    return { account: null, error: messageOf(account), confirm, server, trust, exportError };
+  return { account, error: null, confirm, server, trust, exportError };
 };
 
 export const actions: Actions = {

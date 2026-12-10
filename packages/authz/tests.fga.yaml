@@ -43,6 +43,11 @@ tests:
       # Another member may not delete it, nor may a visitor.
       - { user: member:did%3Aplc%3Acarol, object: account:did%3Aplc%3Aalice, assertions: { can_delete: false } }
       - { user: visitor:anonymous, object: account:did%3Aplc%3Aalice, assertions: { can_delete: false } }
+  - name: exporting an account's data is its owner's alone
+    check:
+      - { user: member:did%3Aplc%3Aalice, object: account:did%3Aplc%3Aalice, assertions: { can_export: true } }
+      - { user: member:did%3Aplc%3Acarol, object: account:did%3Aplc%3Aalice, assertions: { can_export: false } }
+      - { user: visitor:anonymous, object: account:did%3Aplc%3Aalice, assertions: { can_export: false } }
   - name: profiles
     check:
       - { user: member:did%3Aplc%3Aalice, object: profile:did%3Aplc%3Aalice, assertions: { can_update: true } }

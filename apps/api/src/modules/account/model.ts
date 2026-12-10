@@ -1,5 +1,7 @@
-// The account route's refusals.
+// The account routes' answers: the data export's body and each route's refusals.
+import { t } from "elysia";
 import { Problem } from "../../server/problem.ts";
+import { closed } from "../../server/schema.ts";
 
 /**
  * No session (401); the origin gate, a denial, a session older than a day, or no passkey confirmed in the last five
@@ -10,4 +12,65 @@ export const DeleteRefused = {
   401: Problem(401, ["no_session"]),
   403: Problem(403, ["untrusted_origin", "forbidden", "sign_in_again", "passkey_required"]),
   503: Problem(503, ["authorization_unavailable", "failed", "records_failed"]),
+} as const;
+
+const date = t.String({ format: "date-time" });
+const maybe = t.Nullable;
+
+/** Everything unset.sh keeps about the caller (domains/account/export.ts); never a token, secret or key. */
+export const ExportBody = closed({
+  account: closed({
+    did: t.String(),
+    joinedAt: date,
+    agreed: maybe(closed({ terms: t.String(), privacy: t.String(), at: date })),
+    emailCheckedAt: maybe(date),
+    securityEmail: maybe(closed({ address: t.String(), verifiedAt: maybe(date) })),
+    authenticatorApp: t.Boolean(),
+  }),
+  signIns: t.Array(
+    closed({
+      browser: t.String(),
+      thisBrowser: t.Boolean(),
+      signedInAt: date,
+      lastActiveAt: date,
+      address: maybe(t.String({ minLength: 1, maxLength: 39 })),
+    }),
+  ),
+  passkeys: t.Array(closed({ name: maybe(t.String()), createdAt: maybe(date), backedUp: t.Boolean() })),
+  notifications: t.Array(
+    closed({
+      reason: t.String(),
+      topic: maybe(t.String()),
+      text: maybe(t.String()),
+      plugin: maybe(t.String()),
+      createdAt: date,
+      seenAt: maybe(date),
+    }),
+  ),
+  searchAndAi: maybe(
+    closed({
+      searchEngines: t.Boolean(),
+      aiSearch: t.Boolean(),
+      searchTitle: maybe(t.String()),
+      searchDescription: maybe(t.String()),
+      updatedAt: date,
+    }),
+  ),
+  newMemberLimits: maybe(closed({ state: t.String(), liftsAt: date })),
+  chat: maybe(closed({ state: t.String(), setup: t.String(), historyDeletedAt: maybe(date) })),
+  communities: t.Array(closed({ group: t.String(), since: date })),
+  plugins: t.Array(
+    closed({
+      name: t.String(),
+      installed: maybe(closed({ enabled: t.Boolean(), operations: t.Array(t.String()) })),
+      values: t.Record(t.String(), t.Unknown()),
+    }),
+  ),
+});
+
+/** No session (401); the origin gate, a denial or a session older than a day (403); no decision (503). */
+export const ExportRefused = {
+  401: Problem(401, ["no_session"]),
+  403: Problem(403, ["untrusted_origin", "forbidden", "sign_in_again"]),
+  503: Problem(503, ["authorization_unavailable"]),
 } as const;

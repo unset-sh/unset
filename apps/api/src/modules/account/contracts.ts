@@ -1,7 +1,11 @@
 // What the account route calls: deleting the caller's unset.sh account over Better Auth, implemented by
 // src/adapters/auth/accounts.ts `createAccounts`. No Elysia here: the controller (./index.ts) answers each outcome.
 
+import type { MemberExport } from "../../domains/account/export.ts";
 import type { Did } from "../../domains/identity/index.ts";
+
+/** The caller's data export (domains/account/export.ts `exportMember`); throws when a store cannot answer. */
+export type ExportPort = (did: Did, headers: Headers) => Promise<MemberExport | "no_session" | "sign_in_again">;
 
 /**
  * `no_session`: no live session. `failed`: a step of the erasure did not finish (domains/account/erasure.ts); nothing

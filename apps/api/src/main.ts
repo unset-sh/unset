@@ -41,6 +41,7 @@ import { createGraph, INBOX } from "./domains/graph/graph.ts";
 import { notify } from "./domains/notifications/notifications.ts";
 import {
   createMemberEmail,
+  createAuthExport,
   createMemberJoined,
   createMemberUser,
   createStrongSignIn,
@@ -142,6 +143,7 @@ import { createChatJtiStore } from "./adapters/postgres/chat-jti-store.ts";
 import { createChatSessionEndStore } from "./adapters/postgres/chat-session-end-store.ts";
 import { createDiscoverabilityStore } from "./adapters/postgres/discoverability-store.ts";
 import { createMemberRows } from "./adapters/postgres/member-rows.ts";
+import { createMemberExport } from "./adapters/postgres/member-export.ts";
 import { createNotificationStore } from "./adapters/postgres/notification-store.ts";
 import { createPool } from "./adapters/postgres/pool.ts";
 import {
@@ -156,6 +158,7 @@ import { createCheckVerdicts, createDraftStore } from "./adapters/valkey/image-d
 import { backendConfig } from "./config.ts";
 import { checkedRead } from "./domains/image/served.ts";
 import { eraseMember } from "./domains/account/erasure.ts";
+import { exportMember } from "./domains/account/export.ts";
 import { createChatAccountLifecycle } from "./domains/chat/lifecycle.ts";
 import { createDeleteChatMedia } from "./domains/chat/media.ts";
 import { createImageUploads, skipCheckForTestAccounts, uploadsAllowed } from "./domains/image/upload.ts";
@@ -1264,6 +1267,18 @@ serve(
     confirmations,
     accounts,
     clearRecords: createMemberRecordsCleanup(pdsCall),
+    exportOf: (did, headers) =>
+      exportMember(
+        {
+          sessions: (asked) => sessions.list(asked),
+          userOf: memberUser,
+          auth: createAuthExport(authDatabase),
+          app: createMemberExport(pool),
+          plugins: async (member) => (plugins === undefined ? [] : plugins.held(member)),
+        },
+        did,
+        headers,
+      ),
     profiles: {
       ...profiles,
       edit: async (...args) => {

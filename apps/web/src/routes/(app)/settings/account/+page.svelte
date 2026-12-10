@@ -145,15 +145,29 @@
   </Card.Content>
 </Card.Root>
 
-<Card.Root>
+<Card.Root id="your-data" role="region" aria-labelledby="your-data-title">
   <Card.Header>
-    <Card.Title><h2>Your data</h2></Card.Title>
+    <Card.Title><h2 id="your-data-title">Your data</h2></Card.Title>
     <Card.Description>
       Your page and public cards are records in your own account, at your account provider, so other AT Protocol apps
       can read them and they move with you if you change provider. Cards for fewer people than everyone stay in a
       private space there. What Unset itself keeps is listed under deleting your account, below.
     </Card.Description>
   </Card.Header>
+  <Card.Content class={action}>
+    <p class="m-0 text-sm text-muted-foreground">
+      Everything Unset itself keeps about you as one file: your sign-ins and the address each came from, passkeys,
+      notifications, settings, plugins and chat. Secrets such as sign-in codes are never in it.
+    </p>
+    <Button variant="outline" class="shrink-0" href="/settings/account/export" data-sveltekit-reload
+      ><Icon name="download" size={16} />Download your Unset data</Button
+    >
+  </Card.Content>
+  {#if data.exportError !== null}
+    <Card.Content>
+      <Alert.Root variant="destructive"><Alert.Description>{data.exportError}</Alert.Description></Alert.Root>
+    </Card.Content>
+  {/if}
   {#if data.server !== null && data.account !== null}
     <Card.Content class={action}>
       <p class="m-0 text-sm text-muted-foreground">
