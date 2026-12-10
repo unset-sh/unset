@@ -10,6 +10,7 @@ import { type Did, isReservedName, parseDid } from "../../domains/identity/index
 import { authz, type AuthzDeps } from "../../server/authz.ts";
 import { ALWAYS, Problem, problem } from "../../server/problem.ts";
 import { checkAnswers, joinFormRecord, joinMessage } from "../../domains/communities/join-form.ts";
+import type { TrustPort } from "../trust/contracts.ts";
 
 const BadTabBody = Problem(400, ["invalid_request"]);
 import type {
@@ -55,6 +56,7 @@ export type CommunityDeps = AuthzDeps & {
   readonly tabs: CommunityTabsPort;
   readonly tabStore: TabStorePort;
   readonly joinForms: JoinFormPort;
+  readonly trust: Pick<TrustPort, "allow">;
   /** Unset's own accounts, which may found a community under a reserved name. Left out, none is. */
   readonly official?: (did: Did) => boolean;
   /** The automatic text checks on what a tab save writes (domains/text-safety). Left out, nothing is checked. */
@@ -94,7 +96,11 @@ const memberRefusals = {
 
 /** A standing as the route answers it. */
 function standingBody(did: Did, { requests, ...standing }: Standing) {
-  return { did, ...standing, ...(requests === undefined ? {} : { requests: requests.map((each) => ({ ...each })) }) };
+  return {
+    did,
+    ...standing,
+    ...(requests === undefined ? {} : { requests: requests.map((each) => ({ ...each })) }),
+  };
 }
 
 export function communityRoutes({
@@ -106,6 +112,7 @@ export function communityRoutes({
   tabs,
   tabStore,
   joinForms,
+  trust,
   official,
   textScreens = () => OPEN_SCREEN,
 }: CommunityDeps) {
@@ -150,7 +157,12 @@ export function communityRoutes({
         // What the group host shows anyone who is not a member: its about record only while its meta space is public.
         public: true,
         params: CommunityParams,
-        response: { ...ALWAYS, 200: CommunityBody, 404: CommunityRefused[404], 503: CommunityRefused[503] },
+        response: {
+          ...ALWAYS,
+          200: CommunityBody,
+          404: CommunityRefused[404],
+          503: CommunityRefused[503],
+        },
         detail: {
           summary: "A community as anyone sees it",
           description:
@@ -192,7 +204,8 @@ export function communityRoutes({
             "Creates a group on unset's group host with the caller as its founder, and keeps unset's grant on it. " +
             "A handle or name made only of names kept for Unset's own accounts is refused (`handle_taken`, `name_reserved`). " +
             "`communities_unavailable` when no group host is configured; `scope_missing` until a member signed in " +
-            "before communities existed signs in again; `not_allowed` when the host refuses unset's admission.",
+            "before communities existed signs in again; `not_allowed` when the host refuses unset's admission; " +
+            "`new_member_limit` while the caller is under the new-account limits (GET /me/trust).",
           tags: ["communities"],
         },
       },
@@ -209,6 +222,9 @@ export function communityRoutes({
         if (official?.(session.did) !== true) {
           if (isReservedName(body.name)) return status(409, problem(409, "handle_taken"));
           if (isReservedName(displayName)) return status(400, problem(400, "name_reserved"));
+          const allowed = await trust.allow(session.did, "found");
+          if (allowed === "limited") return status(403, problem(403, "new_member_limit"));
+          if (allowed === "unavailable") return status(503, problem(503, "trust_unavailable"));
         }
         const made = await found(session.did, {
           name: body.name,
@@ -297,7 +313,10 @@ export function communityRoutes({
               );
         const read = await joinForms.read(group.did);
         if (read.ok)
-          return { rules: read.value.rules.map((rule) => ({ ...rule })), questions: [...read.value.questions] };
+          return {
+            rules: read.value.rules.map((rule) => ({ ...rule })),
+            questions: [...read.value.questions],
+          };
         return read.failure === "host_unreachable"
           ? status(503, problem(503, "host_unreachable"))
           : status(502, problem(502, "failed"));
@@ -396,7 +415,11 @@ export function communityRoutes({
         caller: true,
         params: CommunityParams,
         body: JoinBody,
-        response: { ...memberRefusals, 200: StandingBody, 400: JoinRefused[400] },
+        response: {
+          ...memberRefusals,
+          200: StandingBody,
+          400: JoinRefused[400],
+        },
         detail: {
           summary: "Join a community",
           description:
@@ -597,7 +620,10 @@ export function communityRoutes({
           return !group.ok && group.failure !== "unavailable"
             ? refuseMember(status, group.failure)
             : status(503, problem(503, "communities_unavailable"));
-        const read = await tabs(group.did, { tab: "members", member: session.did });
+        const read = await tabs(group.did, {
+          tab: "members",
+          member: session.did,
+        });
         if (read.ok) return { cards: presentCards(read.value) };
         return refuseMember(status, read.failure);
       },
@@ -637,7 +663,11 @@ export function communityRoutes({
         parse: "json",
         params: TabParams,
         body: DocumentEditBody,
-        response: { ...memberRefusals, 200: SavedDocumentsBody, 400: BadTabBody },
+        response: {
+          ...memberRefusals,
+          200: SavedDocumentsBody,
+          400: BadTabBody,
+        },
         detail: {
           summary: "Save a community tab's cards",
           description:

@@ -11,6 +11,7 @@ import { unreachable } from "../../shared/unreachable.ts";
 import type { LibraryImagesPort, PrivateImagesPort } from "./contracts.ts";
 import type { MembersPort, PublicProfilesPort, VisibleCardsPort } from "../profile/contracts.ts";
 import type { SessionsPort } from "../session/contracts.ts";
+import type { TrustPort } from "../trust/contracts.ts";
 import {
   AvatarParams,
   AvatarQuery,
@@ -31,6 +32,7 @@ export type ImageDeps = {
   readonly publicProfiles: PublicProfilesPort;
   readonly visibleCards: VisibleCardsPort;
   readonly members: Pick<MembersPort, "known">;
+  readonly trust: Pick<TrustPort, "allow" | "refund">;
 };
 
 export function imageRoutes({
@@ -42,6 +44,7 @@ export function imageRoutes({
   publicProfiles,
   visibleCards,
   members,
+  trust,
 }: ImageDeps) {
   /** not_found for a DID unset.sh does not know, unavailable when the database cannot tell. */
   const knownOwner = async (actor: string): Promise<"known" | "not_found" | "unavailable"> => {
@@ -178,7 +181,10 @@ export function imageRoutes({
       {
         authz: { resource: "profile", action: "update" },
         parse: "arrayBuffer",
-        body: t.ArrayBuffer({ minByteLength: 1, maxByteLength: MAX_UPLOAD_BYTES }),
+        body: t.ArrayBuffer({
+          minByteLength: 1,
+          maxByteLength: MAX_UPLOAD_BYTES,
+        }),
         response: {
           201: DraftBody,
           401: UploadRefused[401],
@@ -199,18 +205,23 @@ export function imageRoutes({
             "it publishes it to the caller's PDS. Nothing reaches the PDS here. `uploads_off`: this deployment takes " +
             "no uploads (no picture check is mounted). `refused`: the picture check refused it. `unsupported`, `animated`, " +
             "`too_large`, `unreadable`, `too_detailed`: the picture's refusal. `too_many`: the day's 50 drafts are " +
-            "used. `busy`: an upload is already running for the caller, or the worker is full; try again.",
+            "used; `new_member_limit`: a new member used today's uploads (GET /me/trust). `busy`: an upload is already " +
+            "running for the caller, or the worker is full; try again.",
           tags: ["images"],
         },
       },
       async ({ session, body, status }) => {
         if (!images.open) return status(403, problem(403, "uploads_off"));
         if (uploading.has(session.did)) return status(503, problem(503, "busy"));
+        const allowed = await trust.allow(session.did, "upload");
+        if (allowed === "limited") return status(429, problem(429, "new_member_limit"));
+        if (allowed === "unavailable") return status(503, problem(503, "trust_unavailable"));
         uploading.add(session.did);
         try {
           const result = await images.upload(session.did, new Uint8Array(body));
           if (result.ok) return status(201, { ...result.draft });
           const { code } = result;
+          if (code === "busy" || code === "unavailable") await trust.refund(session.did, "upload");
           switch (code) {
             case "uploads_off":
               return status(403, problem(403, code));
@@ -276,7 +287,10 @@ export function imageRoutes({
             : status(503, problem(503, "unavailable"));
         }
         if (read.pixels === undefined) return status(503, problem(503, "unavailable"));
-        const result = await images.reuse(session.did, { webp: read.bytes, ...read.pixels });
+        const result = await images.reuse(session.did, {
+          webp: read.bytes,
+          ...read.pixels,
+        });
         if (result.ok) return status(201, { ...result.draft });
         const { code } = result;
         switch (code) {

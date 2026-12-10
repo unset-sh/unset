@@ -46,6 +46,8 @@ const GRAPH = {
   requests_closed: "graph.requests_closed",
   blocked: "graph.blocked",
   chosen_full: "graph.chosen_full",
+  new_member_limit: "graph.new_member_limit",
+  trust_unavailable: "graph.unavailable",
   not_found: "http.not_found",
   failed: "graph.unavailable",
   pds_unreachable: "graph.unavailable",

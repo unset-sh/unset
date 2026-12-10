@@ -112,6 +112,8 @@ describe("worker", () => {
     expect(response.headers.get("content-type")).toBe("image/webp");
     expect(response.headers.get("image-width")).toBe("300");
     expect(response.headers.get("image-height")).toBe("200");
+    expect(response.headers.get("picture-pdq")).toMatch(/^[0-9a-f]{64}$/);
+    expect(response.headers.get("picture-pdq-quality")).toMatch(/^[0-9]{1,3}$/);
     expect((await sharp(await response.arrayBuffer()).metadata()).format).toBe("webp");
   });
 
