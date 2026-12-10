@@ -185,10 +185,9 @@ const ozoneFields = {
   ),
 };
 
-/** The classifier and its labels: the address with the labels that read as harmless, or neither. */
+/** The classifier and the labels that flag: both or neither. */
 const classifierHolds = (config: Readonly<Record<string, unknown>>): boolean =>
-  (config.TEXT_CLASSIFIER_URL === undefined) ===
-  ((config.TEXT_CLASSIFIER_SAFE_LABELS as readonly string[]).length === 0);
+  (config.TEXT_CLASSIFIER_URL === undefined) === ((config.TEXT_CLASSIFIER_LABELS as readonly string[]).length === 0);
 const LABEL = str({ pattern: /[A-Za-z0-9_/ -]{1,64}/ });
 const textSafetyFields = {
   /**
@@ -200,9 +199,9 @@ const textSafetyFields = {
   TEXT_CLASSIFIER_URL: withRule(optionalUrl({ protocols: ["http:", "https:"] }), classifierHolds),
   /** The score, in percent, at which a label sends the text to review. */
   TEXT_CLASSIFIER_THRESHOLD: int({ min: 50, max: 100, default: 80 }),
-  /** The model's labels that mean harmless, which never flag. Required with the classifier. */
-  TEXT_CLASSIFIER_SAFE_LABELS: withRule(list(LABEL, { default: [] }), classifierHolds),
-  /** The model's labels for sexual content involving minors, reported as child safety. */
+  /** The model's labels that send text to review, such as `toxic`. Required with the classifier. */
+  TEXT_CLASSIFIER_LABELS: withRule(list(LABEL, { default: [] }), classifierHolds),
+  /** The model's labels for sexual content involving minors, which flag and report as child safety. */
   TEXT_CLASSIFIER_CHILD_LABELS: list(LABEL, { default: [] }),
 };
 

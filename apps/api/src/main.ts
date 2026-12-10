@@ -439,7 +439,7 @@ const textScreens = createTextSafety({
           }),
           policy: {
             threshold: config.TEXT_CLASSIFIER_THRESHOLD / 100,
-            safe: new Set(config.TEXT_CLASSIFIER_SAFE_LABELS),
+            flag: new Set(config.TEXT_CLASSIFIER_LABELS),
             childSafety: new Set(config.TEXT_CLASSIFIER_CHILD_LABELS),
           },
         },

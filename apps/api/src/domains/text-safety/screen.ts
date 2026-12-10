@@ -10,10 +10,10 @@ import { recordText } from "./record-text.ts";
 export type Score = { readonly label: string; readonly score: number };
 /** Each label's highest score across `words`, or `unavailable` when the classifier did not answer. */
 export type TextClassifier = (words: readonly string[]) => Promise<readonly Score[] | "unavailable">;
-/** A score at `threshold` or above flags its label, unless the label is `safe`; `childSafety` labels report as such. */
+/** A score at `threshold` or above on a `flag` or `childSafety` label flags the text; `childSafety` reports as such. */
 export type ClassifierPolicy = {
   readonly threshold: number;
-  readonly safe: ReadonlySet<string>;
+  readonly flag: ReadonlySet<string>;
   readonly childSafety: ReadonlySet<string>;
 };
 
@@ -116,7 +116,13 @@ export function createTextSafety(deps: TextSafetyDeps): (where: Where) => TextSc
           const scores = await classify(words).catch(() => "unavailable" as const);
           if (scores === "unavailable") deps.log.warn("text_check.unavailable", { kind: "classifier" });
           else
-            flagged.push(...scores.filter((score) => score.score >= policy.threshold && !policy.safe.has(score.label)));
+            flagged.push(
+              ...scores.filter(
+                (score) =>
+                  score.score >= policy.threshold &&
+                  (policy.flag.has(score.label) || policy.childSafety.has(score.label)),
+              ),
+            );
         }
         if (terms === 0 && flagged.length === 0) return;
         const child = flagged.some((score) => deps.classifier?.policy.childSafety.has(score.label));
