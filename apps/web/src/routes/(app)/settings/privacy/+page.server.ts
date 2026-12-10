@@ -4,7 +4,13 @@
 import { type Cookies, fail } from "@sveltejs/kit";
 import { ERROR_CODES, messageOf } from "#lib/errors/index.ts";
 import { parseSearchForm } from "#lib/profile/search-choices.ts";
-import type { Preferences, SearchChoices, Visibility } from "#lib/server/accounts/index.ts";
+import type {
+  PictureChoice,
+  Preferences,
+  SearchChoices,
+  SensitivePictures,
+  Visibility,
+} from "#lib/server/accounts/index.ts";
 import { services } from "#lib/server/compose.ts";
 import { config } from "#lib/server/runtime.ts";
 import { single } from "#lib/server/sign-in/sign-in.ts";
@@ -17,6 +23,14 @@ const AUDIENCES: ReadonlySet<string> = new Set<Visibility>(["public", "followers
 const FRIEND_REQUESTS: ReadonlySet<string> = new Set(["anyone", "followers", "nobody"]);
 
 const EXTERNAL_CONTENT: ReadonlySet<string> = new Set(["never", "click", "always"]);
+
+const PICTURE_CHOICES: ReadonlySet<string> = new Set<PictureChoice>(["show", "blur", "hide"]);
+const PICTURE_LABELS = [
+  "nudity",
+  "sexual",
+  "porn",
+  "graphicMedia",
+] as const satisfies readonly (keyof SensitivePictures)[];
 
 const NAMED_PEOPLE = 50;
 
@@ -73,6 +87,7 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
     listsError,
     connections,
     externalContent: preferences?.ok === true ? preferences.preferences.externalContent : null,
+    sensitivePictures: preferences?.ok === true ? preferences.preferences.sensitivePictures : null,
     people,
     error: read.ok ? null : shown(read, cookies),
     search: search.ok ? search.choices : null,
@@ -145,6 +160,22 @@ export const actions: Actions = {
     const saved = await services().accounts.setPreferences(memberOf(locals).token, edit, locals.deadline);
     if (!saved.ok) return fail(ERROR_CODES[saved.code].status, { externalError: shown(saved, cookies) });
     return { externalSaved: true };
+  },
+  /** Whether a picture carrying each label shows, is blurred behind a button, or is left out. */
+  pictures: async ({ request, locals, cookies }) => {
+    const form = await request.formData();
+    const chosen = PICTURE_LABELS.map((label) => [label, single(form, label) ?? ""] as const);
+    if (chosen.some(([, choice]) => !PICTURE_CHOICES.has(choice)))
+      return fail(400, { picturesError: messageOf("profile.invalid") });
+    const changed = edited(form, Object.fromEntries(chosen)) as Partial<SensitivePictures>;
+    if (Object.keys(changed).length === 0) return { picturesSaved: true };
+    const saved = await services().accounts.setPreferences(
+      memberOf(locals).token,
+      { sensitivePictures: changed },
+      locals.deadline,
+    );
+    if (!saved.ok) return fail(ERROR_CODES[saved.code].status, { picturesError: shown(saved, cookies) });
+    return { picturesSaved: true };
   },
   visibility: async ({ request, locals, cookies }) => {
     const member = memberOf(locals);

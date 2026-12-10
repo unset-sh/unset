@@ -50,6 +50,49 @@ describe("/me/preferences", () => {
     expect(stored()).toMatchObject({ theme: "light", followerCount: "chosen" });
   });
 
+  test("the choice for each picture label is saved whole", async () => {
+    const { api, stored } = app(null);
+    const choices = { nudity: "show", sexual: "blur", porn: "hide", graphicMedia: "hide" };
+    const response = await api.handle(
+      new Request("http://backend/me/preferences", {
+        method: "PATCH",
+        headers: { "content-type": "application/json", origin: WEB, cookie: "s=1" },
+        body: JSON.stringify({ sensitivePictures: choices }),
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ sensitivePictures: choices });
+    expect(stored()).toMatchObject({ sensitivePictures: choices });
+  });
+
+  test("a picture label edit changes only the labels it names", async () => {
+    const { api, stored } = app({ sensitivePictures: { nudity: "show", porn: "hide" } });
+    const response = await api.handle(
+      new Request("http://backend/me/preferences", {
+        method: "PATCH",
+        headers: { "content-type": "application/json", origin: WEB, cookie: "s=1" },
+        body: JSON.stringify({ sensitivePictures: { sexual: "hide" } }),
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(stored()).toMatchObject({
+      sensitivePictures: { nudity: "show", sexual: "hide", porn: "hide", graphicMedia: "blur" },
+    });
+  });
+
+  test("a picture label choice outside show, blur and hide is refused", async () => {
+    const response = await app(null).api.handle(
+      new Request("http://backend/me/preferences", {
+        method: "PATCH",
+        headers: { "content-type": "application/json", origin: WEB, cookie: "s=1" },
+        body: JSON.stringify({
+          sensitivePictures: { nudity: "peek", sexual: "blur", porn: "blur", graphicMedia: "blur" },
+        }),
+      }),
+    );
+    expect(response.status).toBe(422);
+  });
+
   test("a value outside the lexicon is refused as invalid_request", async () => {
     const response = await app(null).api.handle(
       new Request("http://backend/me/preferences", {

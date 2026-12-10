@@ -70,9 +70,9 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
     pages: [
       {
         label: "Privacy & visibility",
-        description: "Choose who sees your page and how it is discovered.",
+        description: "Choose who sees your page, how it is discovered, and which pictures you see.",
         route: "/(app)/settings/privacy",
-        keywords: ["visibility", "audience", "public", "friend requests"],
+        keywords: ["visibility", "audience", "public", "friend requests", "sensitive", "nudity", "blur"],
         icon: "private",
       },
       {
