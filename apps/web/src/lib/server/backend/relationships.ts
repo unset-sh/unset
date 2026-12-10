@@ -9,6 +9,7 @@ type RelationshipMethods =
   | "setSafety"
   | "hidden"
   | "report"
+  | "visitorReport"
   | "inbox"
   | "identity"
   | "chosen"
@@ -31,6 +32,7 @@ type GraphCodes =
   | CodesOf<Api["me"]["chosen"][":did"]["put"]>
   | CodesOf<Api["me"]["chosen"][":did"]["delete"]>;
 type ReportCodes = CodesOf<Api["reports"]["post"]>;
+type VisitorReportCodes = CodesOf<Api["visitor-reports"]["post"]>;
 
 const GRAPH = {
   no_session: "login.session_ended",
@@ -44,6 +46,8 @@ const GRAPH = {
   requests_closed: "graph.requests_closed",
   blocked: "graph.blocked",
   chosen_full: "graph.chosen_full",
+  new_member_limit: "graph.new_member_limit",
+  trust_unavailable: "graph.unavailable",
   not_found: "http.not_found",
   failed: "graph.unavailable",
   pds_unreachable: "graph.unavailable",
@@ -62,6 +66,12 @@ const REPORT = {
   authorization_unavailable: "report.unavailable",
   reports_unavailable: "report.unavailable",
 } as const satisfies Record<ReportCodes, ErrorCode>;
+
+const VISITOR_REPORT = {
+  invalid_request: "report.unavailable",
+  failed: "report.unavailable",
+  reports_unavailable: "report.unavailable",
+} as const satisfies Record<VisitorReportCodes, ErrorCode>;
 
 export function createRelationships(client: BackendClient): Pick<Accounts, RelationshipMethods> {
   const { api, as } = client;
@@ -102,13 +112,20 @@ export function createRelationships(client: BackendClient): Pick<Accounts, Relat
         return { ok: true, blocked: result.data.blocked, muted: result.data.muted };
       }),
 
-    report: (token, did, reason, details, deadline) =>
+    report: (token, subject, reason, details, deadline) =>
       call(async () => {
         const result = await api.reports.post(
-          { subject: did, reason, ...(details === undefined ? {} : { details }) },
+          { subject, reason, ...(details === undefined ? {} : { details }) },
           as(token, deadline),
         );
         if (result.error) return mapped(result.error, REPORT);
+        return { ok: true };
+      }),
+
+    visitorReport: (report, deadline) =>
+      call(async () => {
+        const result = await api["visitor-reports"].post(report, { fetch: { signal: deadline } });
+        if (result.error) return mapped(result.error, VISITOR_REPORT);
         return { ok: true };
       }),
 

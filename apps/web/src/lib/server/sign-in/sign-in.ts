@@ -78,8 +78,13 @@ export function storedTarget(request: Request): string | null {
  * nonce backend is not asked. A refusal returns to the form with its code, keeping the nonce only for `state_mismatch`.
  * Always throws a 303.
  */
-export async function completeSignIn(request: Request, cookies: Cookies, deadline: AbortSignal): Promise<never> {
-  const { accounts, log } = services();
+export async function completeSignIn(
+  request: Request,
+  cookies: Cookies,
+  peer: string | undefined,
+  deadline: AbortSignal,
+): Promise<never> {
+  const { accounts, log, signInAddress } = services();
   const query = new URL(request.url).search.slice(1);
   const nonce = cookieValue(request.headers.get("cookie"), "nonce");
   if (nonce === null || !NONCE.test(nonce)) back("login.state_mismatch");
@@ -88,7 +93,12 @@ export async function completeSignIn(request: Request, cookies: Cookies, deadlin
     back("login.expired");
   }
   const completed = await accounts
-    .completeSignIn(query, nonce, request.headers.get("user-agent"), deadline)
+    .completeSignIn(
+      query,
+      nonce,
+      { userAgent: request.headers.get("user-agent"), address: signInAddress(request.headers, peer) },
+      deadline,
+    )
     .catch((cause: unknown) => {
       // Kit handles endpoint errors inside resolve; use its HttpError, as logout does, to retain the known status.
       if (cause instanceof AppError) error(cause.status, { message: cause.code });

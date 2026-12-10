@@ -1,6 +1,6 @@
 // The client's address as a value that cannot leak (invariant 3). It prints, serialises and
-// inspects as `[ip]`; the ways out are `rateKey()`, the bucket key rate limits use, and `evidenceAddress()`,
-// which only an upload's sealed evidence package receives.
+// inspects as `[ip]`; the ways out are `rateKey()`, the bucket key rate limits use, `signInAddress()`, the address
+// a new session keeps, and `evidenceAddress()`, which only an upload's sealed evidence package receives.
 import { isIPv4, isIPv6 } from "node:net";
 
 const HIDDEN = "[ip]";
@@ -29,6 +29,11 @@ export class ClientIp {
   /** The rate-limit key: the IPv4 address, or the IPv6 /64, so rotating inside a /64 earns no fresh bucket. */
   rateKey(): string {
     return this.#key;
+  }
+
+  /** The address a sign-in keeps: the IPv4 address, or the IPv6 /64 written as its prefix address. */
+  signInAddress(): string {
+    return this.kind === "v6" ? this.#key.slice(0, -"/64".length) : this.#key;
   }
 
   /** The whole address, for the API to seal into evidence if an upload matches known abuse; never for a log. */

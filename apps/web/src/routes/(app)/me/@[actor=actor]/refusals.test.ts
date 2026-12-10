@@ -126,3 +126,11 @@ describe("placeOf", () => {
     expect(placeOf(undefined)).toBeUndefined();
   });
 });
+
+describe("a card the text checks refuse", () => {
+  test("says only that the card can't be saved as it is, never why", () => {
+    const reason = reasonOf("content_refused", true);
+    expect(reason).toMatch(/can't be saved as it is/);
+    expect(reason).not.toMatch(/abuse|list|address|report/i);
+  });
+});

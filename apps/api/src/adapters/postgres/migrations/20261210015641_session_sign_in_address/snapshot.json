@@ -1,0 +1,38 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "f80bd51b-243d-4e23-afe3-f0747595756e",
+  "prevIds": [
+    "29e45979-f953-4b03-9dfe-397440dfe5d4"
+  ],
+  "footprints": [
+    {
+      "statementType": "alter_check",
+      "statementTarget": [
+        "table",
+        "auth",
+        "session"
+      ],
+      "writes": [
+        "s|ck|auth.session.session_ipAddress_check"
+      ],
+      "reads": [
+        "n|tbl|auth.session",
+        "n|sch|auth",
+        "n|col|auth.session.ipAddress",
+        "e|col|auth.session.ipAddress"
+      ],
+      "sqlHash": "212c4d9a53c06e0e"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"auth\",\"session\",\"session_ipAddress_check\"]",
+      "set": {
+        "value": "\"ipAddress\" IS NULL OR \"ipAddress\" = '' OR char_length(\"ipAddress\") <= 39"
+      }
+    }
+  ]
+}

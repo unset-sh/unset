@@ -5,7 +5,9 @@ import { cardSchema } from "../../server/card-schema.ts";
 import { closed, Layout, Style } from "../../server/schema.ts";
 
 /** The path's actor: a DID (at most 2048 characters) or a handle (at most 253). */
-export const ActorParam = closed({ actor: t.String({ minLength: 1, maxLength: 2048 }) });
+export const ActorParam = closed({
+  actor: t.String({ minLength: 1, maxLength: 2048 }),
+});
 /** The owner's "Preview as": the page as that audience reads it. Ignored for anyone but the owner. */
 export const PreviewQuery = t.Object({
   as: t.Optional(t.UnionEnum(["public", "followers", "friends", "chosen", "me"])),
@@ -48,6 +50,8 @@ export const PublicProfileBody = closed({
    * Others see only the name, avatar and description; the member sees their cards and a way to publish.
    */
   unpublished: t.Optional(t.Literal(true)),
+  /** The member is new, still under the new-account limits (GET /me/trust); shown beside their name. */
+  newMember: t.Optional(t.Literal(true)),
   /**
    * How the page meets search (domains/profile/discoverability.ts `searchPresence`): `indexable` only for a public page
    * whose member let search engines list it, and the member's search title and description once they opted into

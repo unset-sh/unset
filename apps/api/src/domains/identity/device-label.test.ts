@@ -1,6 +1,6 @@
 // Each User-Agent below is a current one from its browser, as MDN's examples give them.
 import { describe, expect, test } from "bun:test";
-import { deviceLabel } from "./device-label.ts";
+import { deviceLabel, storedDevice } from "./device-label.ts";
 
 describe("deviceLabel", () => {
   test("names_the_browser_and_system", () => {
@@ -35,5 +35,16 @@ describe("deviceLabel", () => {
     expect(deviceLabel(undefined)).toBe("Unknown browser");
     expect(deviceLabel("Bun/1.4.5")).toBe("Unknown browser");
     expect(deviceLabel("curl/8.5.0 (Windows)")).toBe("A browser on Windows");
+  });
+});
+
+describe("storedDevice", () => {
+  test("reads_a_kept_name_as_it_is_and_names_an_older_whole_user_agent", () => {
+    expect(storedDevice("Firefox on Linux")).toBe("Firefox on Linux");
+    expect(storedDevice("Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0")).toBe(
+      "Firefox on Linux",
+    );
+    expect(storedDevice("")).toBe("Unknown browser");
+    expect(storedDevice(null)).toBe("Unknown browser");
   });
 });

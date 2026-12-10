@@ -183,12 +183,18 @@ export function sessionRoutes({
           description:
             "Wraps Better Auth's `auth.api.atprotoCallback`: it finds or creates the member for the DID the " +
             "authorization server vouched for and starts a Better Auth session tied to that DID's token set. Web " +
-            "sends the member's browser's `User-Agent` as this request's own, kept with the session for Devices.",
+            "sends the member's browser's `User-Agent` as this request's own; the session keeps only its browser and " +
+            "system name, and `address`, the IP address web saw the sign-in come from, for about a month.",
           tags: ["auth"],
         },
       },
       async ({ request, body, status }) => {
-        const result = await sessions.complete(body.query, body.nonce, request.headers.get("user-agent") ?? undefined);
+        const result = await sessions.complete(
+          body.query,
+          body.nonce,
+          request.headers.get("user-agent") ?? undefined,
+          body.address,
+        );
         if (result.ok) return { sessionToken: result.sessionToken, expiresAt: result.expiresAt.toISOString() };
         // One branch per status, so each answer is checked against that status's schema; a reason with no status
         // left is `never`, so a new one fails the type check until it has a status.

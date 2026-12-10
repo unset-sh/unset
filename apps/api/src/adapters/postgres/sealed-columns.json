@@ -13,5 +13,9 @@
   },
   "door.prf_salt.salt": {
     "rowKey": "localpart"
+  },
+  "evidence.package.sealed": {
+    "rowKey": "id",
+    "form": "sealTo"
   }
 }

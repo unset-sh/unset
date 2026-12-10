@@ -1,4 +1,4 @@
-// GET /settings/account: the member's handle, DID and sign-in server. POST ?/delete: deletes the unset.sh account once
+// GET /settings/account: the member's handle, DID, sign-in server and new-member limits. POST ?/delete: deletes the unset.sh account once
 // the member typed their handle (or DID); backend erases what unset.sh keeps and ends its grant. With `records=delete`
 // it first deletes what Unset saved on their PDS, which only works while the grant lasts. A member with a way to
 // confirm uses it first (`passkey_required`); without script the page shows the code forms.
@@ -25,15 +25,19 @@ async function accountOf(member: Member, locals: App.Locals, cookies: Cookies): 
 
 export const load: PageServerLoad = async ({ locals, cookies }) => {
   const member = memberOf(locals);
-  const [account, confirm, server] = await Promise.all([
+  const [account, confirm, server, trust] = await Promise.all([
     accountOf(member, locals, cookies),
     confirmMethods(locals),
     services()
       .accounts.signInServer(member.token, locals.deadline)
       .catch(() => null),
+    services()
+      .accounts.trust(member.token, locals.deadline)
+      .then((read) => (read.ok ? read.trust : null))
+      .catch(() => null),
   ]);
-  if (typeof account === "string") return { account: null, error: messageOf(account), confirm, server };
-  return { account, error: null, confirm, server };
+  if (typeof account === "string") return { account: null, error: messageOf(account), confirm, server, trust };
+  return { account, error: null, confirm, server, trust };
 };
 
 export const actions: Actions = {

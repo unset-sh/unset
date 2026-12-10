@@ -107,7 +107,7 @@ const gate: Handle = async ({ event, resolve }) => {
   const client = signInClient ? loginClientFrom(event.request.headers.get("cookie")) : undefined;
   if (signInClient && name === "login" && client === null) return plain(403, "login.attempt_missing");
   const ip = policy.probe ? null : clientIpOf(event.request.headers, event.getClientAddress());
-  event.locals.clientIp = ip;
+  event.locals.clientIp = config.TRUSTED_PROXY_MODE === "header" ? ip : null;
   const byIp = policy.probe
     ? undefined
     : await timed("limit-route", () =>

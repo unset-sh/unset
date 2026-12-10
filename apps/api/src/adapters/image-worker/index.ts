@@ -1,5 +1,6 @@
-// The image worker's client (apps/image-worker, `POST /convert`): the picture's bytes go out, the WebP and its pixel
-// size come back in the `image-width` and `image-height` headers, and a refusal is a problem document with the
+// The image worker's client (apps/image-worker, `POST /convert`): the picture's bytes go out, the WebP comes back with
+// its pixel size in the `image-width` and `image-height` headers and its PDQ hash in `picture-pdq` and
+// `picture-pdq-quality`, and a refusal is a problem document with the
 // worker's code. Over mutual TLS outside dev and test, as every service hop is: the API shows its internal
 // certificate and trusts only the CA that signed the worker's (Bun's `fetch` `tls` option, as web's mutualTlsFetch).
 // The worker is one fixed, configured origin on a private network, so the public egress guard (adapters/egress) does
@@ -66,16 +67,20 @@ export function createImageConverter(options: {
     }
     const width = size(response.headers.get("image-width"));
     const height = size(response.headers.get("image-height"));
+    const hash = response.headers.get("picture-pdq");
+    const quality = response.headers.get("picture-pdq-quality");
     // The worker is trusted to convert, not to be right: an answer that is not a WebP within the lexicon's limit, with
     // its size, is no answer.
     const isWebp =
       body.byteLength >= 12 &&
       new TextDecoder().decode(body.subarray(0, 4)) === "RIFF" &&
       new TextDecoder().decode(body.subarray(8, 12)) === "WEBP";
-    if (response.status !== 200 || width === undefined || height === undefined || !isWebp) {
+    const hashed =
+      hash !== null && /^[0-9a-f]{64}$/.test(hash) && quality !== null && /^(100|[1-9]?[0-9])$/.test(quality);
+    if (response.status !== 200 || width === undefined || height === undefined || !isWebp || !hashed) {
       return { ok: false, code: "unavailable" };
     }
     if (body.byteLength > MAX_WEBP_BYTES) return { ok: false, code: "unavailable" };
-    return { ok: true, image: { webp: body, width, height } };
+    return { ok: true, image: { webp: body, width, height }, pdq: { hash, quality: Number(quality) } };
   };
 }

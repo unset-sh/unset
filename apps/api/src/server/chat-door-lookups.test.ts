@@ -44,7 +44,12 @@ const assertion = (id: string) => ({
 const DELETED = "did:plc:dddddddddddddddddddddddd" as Did;
 
 describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", () => {
-  const setup = async (blocked = false, serverAnswers = true, friends?: boolean) => {
+  const setup = async (
+    blocked = false,
+    serverAnswers = true,
+    friends?: boolean,
+    newMember?: { readonly followedBack: boolean | "unreadable" },
+  ) => {
     const door = (await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"])) as CryptoKeyPair;
     const stranger = (await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"])) as CryptoKeyPair;
     const burnt = new Set<string>();
@@ -82,8 +87,17 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
         liveSessions: async (did) => (did === VIEWER ? [{ id: VIEWER_SESSION, createdAt: SIGNED_IN }] : []),
       },
       name: async (did) =>
-        did === OTHER ? { name: "Other Member", handle: "other.example.com", official: false } : null,
-      doorPasskeys: { has: async (did) => flags.get(did) === true, set: async (did, has) => void flags.set(did, has) },
+        did === OTHER
+          ? {
+              name: "Other Member",
+              handle: "other.example.com",
+              official: false,
+            }
+          : null,
+      doorPasskeys: {
+        has: async (did) => flags.get(did) === true,
+        set: async (did, has) => void flags.set(did, has),
+      },
       unsetPasskeys: async (did, challenge, assertion) => {
         checked.push(`${did} ${challenge}`);
         return assertion.id === PASSKEY ? PASSKEY : null;
@@ -100,7 +114,30 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
         graph: {
           ...testDeps().graph,
           safety: async (me, other) => (asked.push(`${me} ${other}`), { ok: true, value: { blocked, muted: false } }),
+          side: async (me, other, kind) =>
+            newMember?.followedBack === "unreadable"
+              ? { ok: false, failure: "pds_unreachable" }
+              : {
+                  ok: true,
+                  value:
+                    me === OTHER && other === VIEWER && kind === "follow" && newMember?.followedBack
+                      ? "accepted"
+                      : "none",
+                },
         },
+        ...(newMember === undefined
+          ? {}
+          : {
+              trust: {
+                ...testDeps().trust,
+                mayMessage: async (_did, followedBy) =>
+                  followedBy().then(
+                    (followed) => (followed ? "ok" : "limited"),
+                    () => "unavailable",
+                  ),
+                newcomer: async (did) => did === OTHER,
+              },
+            }),
         chat,
       }),
     );
@@ -121,12 +158,27 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
       );
       return { status: response.status, body: await response.text() };
     };
-    return { asked, ended, envelope, post, stranger, flags, reported, vouched, checked };
+    return {
+      asked,
+      ended,
+      envelope,
+      post,
+      stranger,
+      flags,
+      reported,
+      vouched,
+      checked,
+    };
   };
 
   test("a contact is answered for the viewer the envelope names, once", async () => {
     const { envelope, post } = await setup();
-    const token = await envelope({ cmd: "contact", viewer: VIEWER, sessionRef: REF, did: OTHER });
+    const token = await envelope({
+      cmd: "contact",
+      viewer: VIEWER,
+      sessionRef: REF,
+      did: OTHER,
+    });
     expect(await post("contacts", token)).toEqual({
       status: 200,
       body: JSON.stringify({ localpart: LOCAL, friend: false }),
@@ -137,23 +189,117 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
   test("a contact who is a friend both ways is vouched for to the homeserver, anyone else is not", async () => {
     for (const friends of [true, false]) {
       const { envelope, post, vouched } = await setup(false, true, friends);
-      const token = await envelope({ cmd: "contact", viewer: VIEWER, sessionRef: REF, did: OTHER });
+      const token = await envelope({
+        cmd: "contact",
+        viewer: VIEWER,
+        sessionRef: REF,
+        did: OTHER,
+      });
       expect(JSON.parse((await post("contacts", token)).body).friend).toBe(friends);
       expect(vouched).toEqual(friends ? [`${"v".repeat(24)} ${LOCAL}`] : []);
     }
+  });
+
+  test("a new member reaches only someone who follows them; anyone else is new_member_limit and is not vouched", async () => {
+    const followed = await setup(false, true, true, { followedBack: true });
+    const reached = await followed.post(
+      "contacts",
+      await followed.envelope({
+        cmd: "contact",
+        viewer: VIEWER,
+        sessionRef: REF,
+        did: OTHER,
+      }),
+    );
+    expect(reached.status).toBe(200);
+    const stranger = await setup(false, true, true, { followedBack: false });
+    const refused = await stranger.post(
+      "contacts",
+      await stranger.envelope({
+        cmd: "contact",
+        viewer: VIEWER,
+        sessionRef: REF,
+        did: OTHER,
+      }),
+    );
+    expect([refused.status, JSON.parse(refused.body).code]).toEqual([403, "new_member_limit"]);
+    expect(stranger.vouched).toEqual([]);
+    const unknown = await setup(false, true, true, {
+      followedBack: "unreadable",
+    });
+    const unavailable = await unknown.post(
+      "contacts",
+      await unknown.envelope({
+        cmd: "contact",
+        viewer: VIEWER,
+        sessionRef: REF,
+        did: OTHER,
+      }),
+    );
+    expect([unavailable.status, JSON.parse(unavailable.body).code]).toEqual([503, "trust_unavailable"]);
+  });
+
+  test("a partner who is a new member is named as one", async () => {
+    const { envelope, post } = await setup(false, true, undefined, {
+      followedBack: true,
+    });
+    const name = await post(
+      "names",
+      await envelope({
+        cmd: "name",
+        viewer: VIEWER,
+        sessionRef: REF,
+        localpart: LOCAL,
+      }),
+    );
+    expect(JSON.parse(name.body)).toEqual({
+      name: "Other Member",
+      handle: "other.example.com",
+      official: false,
+      newMember: true,
+    });
   });
 
   test("a viewer the door names without one of their live sessions is door_refused, and nothing is read", async () => {
     const { asked, envelope, post } = await setup();
     for (const [path, token] of [
       // Another member who never signed in through the door, with the reference the door holds for VIEWER.
-      ["contacts", await envelope({ cmd: "contact", viewer: OTHER, sessionRef: REF, did: OTHER })],
-      ["names", await envelope({ cmd: "name", viewer: OTHER, sessionRef: REF, localpart: LOCAL })],
-      // VIEWER with a forged reference, or the reference of a session that has ended.
-      ["contacts", await envelope({ cmd: "contact", viewer: VIEWER, sessionRef: "f".repeat(43), did: OTHER })],
       [
         "contacts",
-        await envelope({ cmd: "contact", viewer: VIEWER, sessionRef: await sessionRef("ended"), did: OTHER }),
+        await envelope({
+          cmd: "contact",
+          viewer: OTHER,
+          sessionRef: REF,
+          did: OTHER,
+        }),
+      ],
+      [
+        "names",
+        await envelope({
+          cmd: "name",
+          viewer: OTHER,
+          sessionRef: REF,
+          localpart: LOCAL,
+        }),
+      ],
+      // VIEWER with a forged reference, or the reference of a session that has ended.
+      [
+        "contacts",
+        await envelope({
+          cmd: "contact",
+          viewer: VIEWER,
+          sessionRef: "f".repeat(43),
+          did: OTHER,
+        }),
+      ],
+      [
+        "contacts",
+        await envelope({
+          cmd: "contact",
+          viewer: VIEWER,
+          sessionRef: await sessionRef("ended"),
+          did: OTHER,
+        }),
       ],
       // No reference at all, as the door sent before.
       ["contacts", await envelope({ cmd: "contact", viewer: VIEWER, did: OTHER })],
@@ -169,16 +315,33 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
     const { asked, envelope, post } = await setup(true);
     const contact = await post(
       "contacts",
-      await envelope({ cmd: "contact", viewer: VIEWER, sessionRef: REF, did: OTHER }),
+      await envelope({
+        cmd: "contact",
+        viewer: VIEWER,
+        sessionRef: REF,
+        did: OTHER,
+      }),
     );
-    expect(contact).toEqual({ status: 200, body: JSON.stringify({ localpart: LOCAL, friend: false }) });
+    expect(contact).toEqual({
+      status: 200,
+      body: JSON.stringify({ localpart: LOCAL, friend: false }),
+    });
     const name = await post(
       "names",
-      await envelope({ cmd: "name", viewer: VIEWER, sessionRef: REF, localpart: LOCAL }),
+      await envelope({
+        cmd: "name",
+        viewer: VIEWER,
+        sessionRef: REF,
+        localpart: LOCAL,
+      }),
     );
     expect(name).toEqual({
       status: 200,
-      body: JSON.stringify({ name: "Other Member", handle: "other.example.com", official: false }),
+      body: JSON.stringify({
+        name: "Other Member",
+        handle: "other.example.com",
+        official: false,
+      }),
     });
     expect(asked).toEqual([]);
   });
@@ -187,9 +350,26 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
     const { envelope, post, stranger } = await setup();
     for (const token of [
       await envelope({ cmd: "contact", viewer: VIEWER, sessionRef: REF, did: OTHER }, stranger.privateKey),
-      await envelope({ cmd: "name", viewer: VIEWER, sessionRef: REF, did: OTHER }),
-      await envelope({ cmd: "contact", viewer: VIEWER, sessionRef: REF, did: OTHER, localpart: LOCAL }),
-      await envelope({ cmd: "contact", viewer: VIEWER, sessionRef: REF, did: OTHER, aud: "chat-server" }),
+      await envelope({
+        cmd: "name",
+        viewer: VIEWER,
+        sessionRef: REF,
+        did: OTHER,
+      }),
+      await envelope({
+        cmd: "contact",
+        viewer: VIEWER,
+        sessionRef: REF,
+        did: OTHER,
+        localpart: LOCAL,
+      }),
+      await envelope({
+        cmd: "contact",
+        viewer: VIEWER,
+        sessionRef: REF,
+        did: OTHER,
+        aud: "chat-server",
+      }),
     ]) {
       const answer = await post("contacts", token);
       expect(answer.status).toBe(401);
@@ -201,15 +381,29 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
     const { envelope, post } = await setup();
     const found = await post(
       "names",
-      await envelope({ cmd: "name", viewer: VIEWER, sessionRef: REF, localpart: LOCAL }),
+      await envelope({
+        cmd: "name",
+        viewer: VIEWER,
+        sessionRef: REF,
+        localpart: LOCAL,
+      }),
     );
     expect(found).toEqual({
       status: 200,
-      body: JSON.stringify({ name: "Other Member", handle: "other.example.com", official: false }),
+      body: JSON.stringify({
+        name: "Other Member",
+        handle: "other.example.com",
+        official: false,
+      }),
     });
     const unknown = await post(
       "names",
-      await envelope({ cmd: "name", viewer: VIEWER, sessionRef: REF, localpart: "f".repeat(24) }),
+      await envelope({
+        cmd: "name",
+        viewer: VIEWER,
+        sessionRef: REF,
+        localpart: "f".repeat(24),
+      }),
     );
     expect(unknown.status).toBe(404);
   });
@@ -217,14 +411,32 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
   test("a Log out ends that device of the member the door names, once, even after their unset.sh session ended", async () => {
     const { ended, envelope, post } = await setup();
     const DEVICE = "ABCDEFGHIJ012345";
-    const token = await envelope({ cmd: "end_device", viewer: OTHER, sessionRef: REF, deviceId: DEVICE });
-    expect(await post("devices/end", token)).toEqual({ status: 200, body: JSON.stringify({ ended: true }) });
+    const token = await envelope({
+      cmd: "end_device",
+      viewer: OTHER,
+      sessionRef: REF,
+      deviceId: DEVICE,
+    });
+    expect(await post("devices/end", token)).toEqual({
+      status: 200,
+      body: JSON.stringify({ ended: true }),
+    });
     expect(ended).toEqual([`${LOCAL} ${DEVICE}`]);
     expect((await post("devices/end", token)).status).toBe(401);
     // A lookup's envelope does not end a device, nor a device id of another form.
     for (const refused of [
-      await envelope({ cmd: "contact", viewer: OTHER, sessionRef: REF, did: OTHER }),
-      await envelope({ cmd: "end_device", viewer: OTHER, sessionRef: REF, deviceId: "abc" }),
+      await envelope({
+        cmd: "contact",
+        viewer: OTHER,
+        sessionRef: REF,
+        did: OTHER,
+      }),
+      await envelope({
+        cmd: "end_device",
+        viewer: OTHER,
+        sessionRef: REF,
+        deviceId: "abc",
+      }),
     ]) {
       expect((await post("devices/end", refused)).status).toBe(401);
     }
@@ -234,7 +446,12 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
   test("a member without a chat account or with a deleted one has nothing to end; the homeserver down is 503", async () => {
     const { ended, envelope, post } = await setup();
     for (const viewer of [VIEWER, DELETED]) {
-      const token = await envelope({ cmd: "end_device", viewer, sessionRef: REF, deviceId: "ABCDEFGHIJ012345" });
+      const token = await envelope({
+        cmd: "end_device",
+        viewer,
+        sessionRef: REF,
+        deviceId: "ABCDEFGHIJ012345",
+      });
       expect((await post("devices/end", token)).status).toBe(200);
     }
     expect(ended).toEqual([]);
@@ -272,50 +489,117 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
 
   test("the door's word on chat passkeys: yes only from a live session, no from any", async () => {
     const { envelope, post, flags } = await setup();
-    const yes = await envelope({ cmd: "passkeys", viewer: VIEWER, sessionRef: REF, has: "yes" });
-    expect(await post("passkeys", yes)).toEqual({ status: 200, body: JSON.stringify({ recorded: true }) });
+    const yes = await envelope({
+      cmd: "passkeys",
+      viewer: VIEWER,
+      sessionRef: REF,
+      has: "yes",
+    });
+    expect(await post("passkeys", yes)).toEqual({
+      status: 200,
+      body: JSON.stringify({ recorded: true }),
+    });
     expect(flags.get(VIEWER)).toBe(true);
     const ended = await sessionRef("ended");
-    const late = await envelope({ cmd: "passkeys", viewer: VIEWER, sessionRef: ended, has: "yes" });
+    const late = await envelope({
+      cmd: "passkeys",
+      viewer: VIEWER,
+      sessionRef: ended,
+      has: "yes",
+    });
     expect((await post("passkeys", late)).status).toBe(401);
-    const no = await envelope({ cmd: "passkeys", viewer: VIEWER, sessionRef: ended, has: "no" });
+    const no = await envelope({
+      cmd: "passkeys",
+      viewer: VIEWER,
+      sessionRef: ended,
+      has: "no",
+    });
     expect((await post("passkeys", no)).status).toBe(200);
     expect(flags.get(VIEWER)).toBe(false);
-    const other = await envelope({ cmd: "passkeys", viewer: VIEWER, sessionRef: REF, has: "maybe" });
+    const other = await envelope({
+      cmd: "passkeys",
+      viewer: VIEWER,
+      sessionRef: REF,
+      has: "maybe",
+    });
     expect((await post("passkeys", other)).status).toBe(401);
   });
 
   test("an unset.sh passkey checked for the door: only from a live session, for the viewer and challenge it names", async () => {
     const { envelope, post, checked } = await setup();
     const challenge = "c".repeat(43);
-    const ask = (sessionRef: string) => envelope({ cmd: "verify_passkey", viewer: VIEWER, sessionRef, challenge });
-    expect(await post("passkeys/verify", await ask(REF), { assertion: assertion(PASSKEY) })).toEqual({
+    const ask = (sessionRef: string) =>
+      envelope({
+        cmd: "verify_passkey",
+        viewer: VIEWER,
+        sessionRef,
+        challenge,
+      });
+    expect(
+      await post("passkeys/verify", await ask(REF), {
+        assertion: assertion(PASSKEY),
+      }),
+    ).toEqual({
       status: 200,
       body: JSON.stringify({ credentialId: PASSKEY }),
     });
     expect(checked).toEqual([`${VIEWER} ${challenge}`]);
-    expect((await post("passkeys/verify", await ask(REF), { assertion: assertion("q".repeat(22)) })).status).toBe(401);
+    expect(
+      (
+        await post("passkeys/verify", await ask(REF), {
+          assertion: assertion("q".repeat(22)),
+        })
+      ).status,
+    ).toBe(401);
     const late = await ask(await sessionRef("ended"));
     expect((await post("passkeys/verify", late, { assertion: assertion(PASSKEY) })).status).toBe(401);
-    const short = await envelope({ cmd: "verify_passkey", viewer: VIEWER, sessionRef: REF, challenge: "c" });
+    const short = await envelope({
+      cmd: "verify_passkey",
+      viewer: VIEWER,
+      sessionRef: REF,
+      challenge: "c",
+    });
     expect((await post("passkeys/verify", short, { assertion: assertion(PASSKEY) })).status).toBe(401);
     expect(checked).toHaveLength(2);
   });
 
   test("the door's report on a member's setup: only from a live session, only the two words it may say", async () => {
     const { envelope, post, reported } = await setup();
-    const saved = await envelope({ cmd: "setup", viewer: VIEWER, sessionRef: REF, state: "key_saved" });
-    expect(await post("setup", saved)).toEqual({ status: 200, body: JSON.stringify({ recorded: true }) });
+    const saved = await envelope({
+      cmd: "setup",
+      viewer: VIEWER,
+      sessionRef: REF,
+      state: "key_saved",
+    });
+    expect(await post("setup", saved)).toEqual({
+      status: 200,
+      body: JSON.stringify({ recorded: true }),
+    });
     expect(reported.get(VIEWER)).toBe("key_saved");
     expect((await post("setup", saved)).status).toBe(401);
     const ended = await sessionRef("ended");
-    const late = await envelope({ cmd: "setup", viewer: VIEWER, sessionRef: ended, state: "needs_attention" });
+    const late = await envelope({
+      cmd: "setup",
+      viewer: VIEWER,
+      sessionRef: ended,
+      state: "needs_attention",
+    });
     expect((await post("setup", late)).status).toBe(401);
     for (const state of ["ready", "not_started", "x"]) {
-      const bad = await envelope({ cmd: "setup", viewer: VIEWER, sessionRef: REF, state });
+      const bad = await envelope({
+        cmd: "setup",
+        viewer: VIEWER,
+        sessionRef: REF,
+        state,
+      });
       expect((await post("setup", bad)).status).toBe(401);
     }
-    const passkeyWord = await envelope({ cmd: "passkeys", viewer: VIEWER, sessionRef: REF, has: "yes" });
+    const passkeyWord = await envelope({
+      cmd: "passkeys",
+      viewer: VIEWER,
+      sessionRef: REF,
+      has: "yes",
+    });
     expect((await post("setup", passkeyWord)).status).toBe(401);
     expect(reported.get(VIEWER)).toBe("key_saved");
   });
@@ -333,7 +617,10 @@ describe("a file the member's page deleted the message of, POST /chat-door/media
       count: async () => null,
       deleteMedia: async (localpart, media) => (deleted.push(`${localpart} ${media}`), answer),
       doorAsk: {
-        read: createDoorAskReader({ keys: new Map([["door", door.publicKey]]), burn: async () => true }),
+        read: createDoorAskReader({
+          keys: new Map([["door", door.publicKey]]),
+          burn: async () => true,
+        }),
         liveSessions: async (did) => (did === VIEWER ? [{ id: VIEWER_SESSION, createdAt: SIGNED_IN }] : []),
       },
     });
@@ -356,7 +643,10 @@ describe("a file the member's page deleted the message of, POST /chat-door/media
           body: JSON.stringify({ envelope }),
         }),
       );
-      return { status: response.status, code: ((await response.json()) as { code?: string }).code ?? null };
+      return {
+        status: response.status,
+        code: ((await response.json()) as { code?: string }).code ?? null,
+      };
     };
     return { deleted, post };
   };
@@ -376,8 +666,14 @@ describe("a file the member's page deleted the message of, POST /chat-door/media
   });
 
   test("another member's file is not_found, and the homeserver or bucket down is chat_unavailable", async () => {
-    expect(await (await setup("not_yours")).post({})).toEqual({ status: 404, code: "not_found" });
-    expect(await (await setup("unavailable")).post({})).toEqual({ status: 503, code: "chat_unavailable" });
+    expect(await (await setup("not_yours")).post({})).toEqual({
+      status: 404,
+      code: "not_found",
+    });
+    expect(await (await setup("unavailable")).post({})).toEqual({
+      status: 503,
+      code: "chat_unavailable",
+    });
   });
 });
 
@@ -385,14 +681,17 @@ describe("block and report from chat, POST /chat-door/blocks and /chat-door/repo
   const setup = async () => {
     const door = (await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"])) as CryptoKeyPair;
     const blocked: string[] = [];
-    const reports: { reporter: string; subject: string; reason: string; comment: string | undefined }[] = [];
+    const reports: { reporter: string; subject: unknown; reason: string; comment: string | undefined }[] = [];
     const chat = createChat({
       viewerOf: async () => null,
       stepUp: async () => "no_session",
       accounts: memoryStore(new Map([[OTHER, { localpart: LOCAL, state: "ready" }]])),
       count: async () => null,
       doorAsk: {
-        read: createDoorAskReader({ keys: new Map([["door", door.publicKey]]), burn: async () => true }),
+        read: createDoorAskReader({
+          keys: new Map([["door", door.publicKey]]),
+          burn: async () => true,
+        }),
         liveSessions: async (did) => (did === VIEWER ? [{ id: VIEWER_SESSION, createdAt: SIGNED_IN }] : []),
       },
     });
@@ -424,26 +723,52 @@ describe("block and report from chat, POST /chat-door/blocks and /chat-door/repo
           body: JSON.stringify(body),
         }),
       );
-      return { status: response.status, body: (await response.json()) as Record<string, unknown> };
+      return {
+        status: response.status,
+        body: (await response.json()) as Record<string, unknown>,
+      };
     };
     return { blocked, reports, envelope, post };
   };
 
   test("a block names the partner by localpart and blocks them as the viewer", async () => {
     const { blocked, envelope, post } = await setup();
-    const token = await envelope({ cmd: "block", viewer: VIEWER, sessionRef: REF, localpart: LOCAL });
-    expect(await post("blocks", { envelope: token })).toEqual({ status: 200, body: { on: true } });
+    const token = await envelope({
+      cmd: "block",
+      viewer: VIEWER,
+      sessionRef: REF,
+      localpart: LOCAL,
+    });
+    expect(await post("blocks", { envelope: token })).toEqual({
+      status: 200,
+      body: { on: true },
+    });
     expect(blocked).toEqual([`${VIEWER} ${OTHER}`]);
-    const unknown = await envelope({ cmd: "block", viewer: VIEWER, sessionRef: REF, localpart: "z".repeat(24) });
+    const unknown = await envelope({
+      cmd: "block",
+      viewer: VIEWER,
+      sessionRef: REF,
+      localpart: "z".repeat(24),
+    });
     expect((await post("blocks", { envelope: unknown })).status).toBe(404);
-    const report = await envelope({ cmd: "report", viewer: VIEWER, sessionRef: REF, localpart: LOCAL });
+    const report = await envelope({
+      cmd: "report",
+      viewer: VIEWER,
+      sessionRef: REF,
+      localpart: LOCAL,
+    });
     expect((await post("blocks", { envelope: report })).status).toBe(401);
     expect(blocked).toHaveLength(1);
   });
 
   test("a report files the reported DID with the decrypted text in the comment, labelled as the reporter's", async () => {
     const { reports, envelope, post } = await setup();
-    const token = await envelope({ cmd: "report", viewer: VIEWER, sessionRef: REF, localpart: LOCAL });
+    const token = await envelope({
+      cmd: "report",
+      viewer: VIEWER,
+      sessionRef: REF,
+      localpart: LOCAL,
+    });
     const answer = await post("reports", {
       envelope: token,
       reason: "harassment",
@@ -453,7 +778,7 @@ describe("block and report from chat, POST /chat-door/blocks and /chat-door/repo
     expect(answer).toEqual({ status: 201, body: { reported: true } });
     expect(reports).toHaveLength(1);
     const [sent] = reports;
-    expect(sent).toMatchObject({ reporter: VIEWER, subject: OTHER, reason: "harassment" });
+    expect(sent).toMatchObject({ reporter: VIEWER, subject: { kind: "account", did: OTHER }, reason: "harassment" });
     expect(sent?.comment).toBe(
       "Reported from chat: harassment.\n" +
         "Supplied by the reporter: their browser decrypted these messages; the server cannot confirm them.\n" +
@@ -465,20 +790,50 @@ describe("block and report from chat, POST /chat-door/blocks and /chat-door/repo
   test("a report cut to createReport's 2000 graphemes ends with the marker, and more than 5 earlier is refused", async () => {
     const { reports, envelope, post } = await setup();
     const line = { mine: false, at: 0, text: "👋🏽".repeat(1000) };
-    const sign = () => envelope({ cmd: "report", viewer: VIEWER, sessionRef: REF, localpart: LOCAL });
+    const sign = () =>
+      envelope({
+        cmd: "report",
+        viewer: VIEWER,
+        sessionRef: REF,
+        localpart: LOCAL,
+      });
     expect(
-      (await post("reports", { envelope: await sign(), reason: "spam", message: line, earlier: [line] })).status,
+      (
+        await post("reports", {
+          envelope: await sign(),
+          reason: "spam",
+          message: line,
+          earlier: [line],
+        })
+      ).status,
     ).toBe(201);
     const comment = reports[0]?.comment ?? "";
     expect([...new Intl.Segmenter().segment(comment)]).toHaveLength(2000);
     expect(comment.endsWith("… [cut to fit]")).toBe(true);
-    const six = Array.from({ length: 6 }, () => ({ mine: true, at: 0, text: "x" }));
-    expect((await post("reports", { envelope: await sign(), reason: "spam", earlier: six })).status).toBe(422);
+    const six = Array.from({ length: 6 }, () => ({
+      mine: true,
+      at: 0,
+      text: "x",
+    }));
+    expect(
+      (
+        await post("reports", {
+          envelope: await sign(),
+          reason: "spam",
+          earlier: six,
+        })
+      ).status,
+    ).toBe(422);
   });
 
   test("earlier messages without the reported one are refused, so none goes out unframed", async () => {
     const { reports, envelope, post } = await setup();
-    const token = await envelope({ cmd: "report", viewer: VIEWER, sessionRef: REF, localpart: LOCAL });
+    const token = await envelope({
+      cmd: "report",
+      viewer: VIEWER,
+      sessionRef: REF,
+      localpart: LOCAL,
+    });
     const earlier = [{ mine: false, at: 0, text: "anything" }];
     expect(await post("reports", { envelope: token, reason: "spam", earlier })).toMatchObject({ status: 400 });
     expect(reports).toEqual([]);
@@ -496,7 +851,10 @@ describe("the member's key copy in their own space, POST /chat-door/space-copies
       accounts: memoryStore(new Map([[VIEWER, { localpart: "a".repeat(24) as Localpart, state }]])),
       count: async () => null,
       doorAsk: {
-        read: createDoorAskReader({ keys: new Map([["door", door.publicKey]]), burn: async () => true }),
+        read: createDoorAskReader({
+          keys: new Map([["door", door.publicKey]]),
+          burn: async () => true,
+        }),
         liveSessions: async (did) => (did === VIEWER ? [{ id: VIEWER_SESSION, createdAt: SIGNED_IN }] : []),
       },
       spaceCopies: {
@@ -510,7 +868,10 @@ describe("the member's key copy in their own space, POST /chat-door/space-copies
         read: async (did) => kept.get(did) ?? null,
         remove: async (did) => kept.delete(did) || true,
       },
-      historyMarks: { mark: async () => expect.unreachable(), deletedAt: async () => historyDeletedAt },
+      historyMarks: {
+        mark: async () => expect.unreachable(),
+        deletedAt: async () => historyDeletedAt,
+      },
     });
     const app = internalApi(testDeps({ sessions: { current: async () => null }, chat }));
     const envelope = (fields: Record<string, string>) =>
@@ -531,29 +892,58 @@ describe("the member's key copy in their own space, POST /chat-door/space-copies
           body: JSON.stringify(body),
         }),
       );
-      return { status: response.status, body: (await response.json()) as Record<string, unknown> };
+      return {
+        status: response.status,
+        body: (await response.json()) as Record<string, unknown>,
+      };
     };
     return { kept, envelope, post };
   };
 
   test("the viewer's copy is saved, said to be there, and read back as it was sent", async () => {
     const { kept, envelope, post } = await setup();
-    expect(await post("space-copies/status", { envelope: await envelope({ op: "status" }) })).toEqual({
+    expect(
+      await post("space-copies/status", {
+        envelope: await envelope({ op: "status" }),
+      }),
+    ).toEqual({
       status: 200,
       body: { available: true, writable: true, savedAt: null, keyCount: null },
     });
-    expect((await post("space-copies/read", { envelope: await envelope({ op: "read" }) })).status).toBe(404);
+    expect(
+      (
+        await post("space-copies/read", {
+          envelope: await envelope({ op: "read" }),
+        })
+      ).status,
+    ).toBe(404);
     const file = Buffer.from('{"v":1}').toString("base64url");
-    expect(await post("space-copies", { envelope: await envelope({ op: "save" }), file, keyCount: 7 })).toEqual({
+    expect(
+      await post("space-copies", {
+        envelope: await envelope({ op: "save" }),
+        file,
+        keyCount: 7,
+      }),
+    ).toEqual({
       status: 200,
       body: { saved: true },
     });
     expect(new TextDecoder().decode(kept.get(VIEWER))).toBe('{"v":1}');
-    expect(await post("space-copies/read", { envelope: await envelope({ op: "read" }) })).toEqual({
+    expect(
+      await post("space-copies/read", {
+        envelope: await envelope({ op: "read" }),
+      }),
+    ).toEqual({
       status: 200,
       body: { file },
     });
-    expect((await post("space-copies/status", { envelope: await envelope({ op: "status" }) })).body).toMatchObject({
+    expect(
+      (
+        await post("space-copies/status", {
+          envelope: await envelope({ op: "status" }),
+        })
+      ).body,
+    ).toMatchObject({
       savedAt: "2026-12-03T12:00:00.000Z",
       keyCount: 7,
     });
@@ -566,18 +956,33 @@ describe("the member's key copy in their own space, POST /chat-door/space-copies
       ["ready", new Date(SIGNED_IN.getTime() + 1000)],
     ] as const) {
       const { kept, envelope, post } = await setup(state, deletedAt);
-      expect((await post("space-copies/status", { envelope: await envelope({ op: "status" }) })).body.writable).toBe(
-        false,
-      );
-      expect((await post("space-copies", { envelope: await envelope({ op: "save" }), file, keyCount: 1 })).status).toBe(
-        401,
-      );
+      expect(
+        (
+          await post("space-copies/status", {
+            envelope: await envelope({ op: "status" }),
+          })
+        ).body.writable,
+      ).toBe(false);
+      expect(
+        (
+          await post("space-copies", {
+            envelope: await envelope({ op: "save" }),
+            file,
+            keyCount: 1,
+          })
+        ).status,
+      ).toBe(401);
       expect(kept.size).toBe(0);
     }
     const before = await setup("ready", new Date(SIGNED_IN.getTime() - 1000));
     expect(
-      (await before.post("space-copies", { envelope: await before.envelope({ op: "save" }), file, keyCount: 1 }))
-        .status,
+      (
+        await before.post("space-copies", {
+          envelope: await before.envelope({ op: "save" }),
+          file,
+          keyCount: 1,
+        })
+      ).status,
     ).toBe(200);
   });
 
@@ -585,8 +990,22 @@ describe("the member's key copy in their own space, POST /chat-door/space-copies
     const { kept, envelope, post } = await setup();
     const file = "AAAA";
     const keyCount = 1;
-    expect((await post("space-copies", { envelope: await envelope({ op: "read" }), file, keyCount })).status).toBe(401);
-    expect((await post("space-copies/read", { envelope: await envelope({ op: "save" }) })).status).toBe(401);
+    expect(
+      (
+        await post("space-copies", {
+          envelope: await envelope({ op: "read" }),
+          file,
+          keyCount,
+        })
+      ).status,
+    ).toBe(401);
+    expect(
+      (
+        await post("space-copies/read", {
+          envelope: await envelope({ op: "save" }),
+        })
+      ).status,
+    ).toBe(401);
     const other = await envelope({ op: "save", viewer: OTHER });
     expect((await post("space-copies", { envelope: other, file, keyCount })).status).toBe(401);
     const stale = await envelope({ op: "save", sessionRef: "f".repeat(43) });

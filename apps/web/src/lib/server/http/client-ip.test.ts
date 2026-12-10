@@ -29,6 +29,11 @@ describe("ClientIp", () => {
     expect(ClientIp.parse("::ffff:192.0.2.1")?.evidenceAddress()).toBe("192.0.2.1");
   });
 
+  test("a_sign_in_record_keeps_the_ipv4_address_or_the_ipv6_64_as_an_address", () => {
+    expect(ClientIp.parse("192.0.2.1")?.signInAddress()).toBe("192.0.2.1");
+    expect(ClientIp.parse("2001:db8:1:2:3:4:5:6")?.signInAddress()).toBe("2001:0db8:0001:0002::");
+  });
+
   test("ipv4_rate_key_is_the_address", () => {
     expect(ClientIp.parse("192.0.2.1")?.rateKey()).toBe("192.0.2.1");
     expect(ClientIp.parse("::ffff:192.0.2.1")?.kind).toBe("v4");

@@ -82,7 +82,10 @@ export const session = authSchema.table(
     ),
     index("session_user_id_idx").on(table.userId),
     index("session_did_idx").on(table.did),
-    check("session_ipAddress_check", sql`${table.ipAddress} IS NULL OR ${table.ipAddress} = ''`),
+    check(
+      "session_ipAddress_check",
+      sql`${table.ipAddress} IS NULL OR ${table.ipAddress} = '' OR char_length(${table.ipAddress}) <= 39`,
+    ),
   ],
 );
 

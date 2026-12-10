@@ -13,6 +13,8 @@
   import RelationActions from "#lib/components/profile/relation-actions.svelte";
   import SafetyMenu from "#lib/components/profile/safety-menu.svelte";
   import ShareButton from "#lib/components/profile/share-button.svelte";
+  import CardReportMenu from "#lib/components/report/card-report-menu.svelte";
+  import { reportHref, reportItems } from "#lib/report/subjects.ts";
   import BookmarkButton from "#lib/components/bookmarks/bookmark-button.svelte";
   import { cardSubject, pageSubject } from "#lib/bookmarks/subject.ts";
   import IconButton from "#lib/components/icon-button.svelte";
@@ -52,6 +54,7 @@
     description={data.profile.description}
     avatar={data.profile.avatar}
     ownPage={data.ownActor === data.profile.did}
+    newMember={data.profile.newMember === true}
   >
     {#snippet actions()}
       {#if data.relations !== null && !blocked}
@@ -72,6 +75,14 @@
           {blocked}
           muted={data.relations.muted}
           reportError={form && "error" in form && form.kind === "report" ? form.error : undefined}
+        />
+      {/if}
+      {#if !data.signedIn}
+        <IconButton
+          href={reportHref(data.profile.did, page.url.pathname)}
+          variant="ghost"
+          icon="warning"
+          label="Report {data.name}"
         />
       {/if}
       {#if data.bookmark !== null && !blocked}
@@ -147,6 +158,13 @@
         owner={data.profile.did}
       />
       {#if item.rkey !== undefined}<span id="card-{item.rkey}" class="absolute -top-20" aria-hidden="true"></span>{/if}
+      {#if !data.own}
+        <CardReportMenu
+          items={reportItems(item, data.profile.did)}
+          name="{cardName(item.kind)} {position + 1} of {count}"
+          class="bg-background absolute -end-2 -bottom-2 overflow-hidden rounded-full border shadow-sm"
+        />
+      {/if}
       {#if item.rkey !== undefined && data.cardBookmarks !== null}
         {@const subject = cardSubject(data.profile.did, item.rkey)}
         <BookmarkButton

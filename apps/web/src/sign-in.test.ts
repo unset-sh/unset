@@ -103,6 +103,8 @@ const state = {
   }[],
   /** Set to answer the inbox routes as a backend without them would: 404, outside their contract. */
   notificationsMissing: false,
+  /** The cards OTHER's public page answers with. */
+  otherCards: [] as unknown[],
   /** Whether `/users/:actor/profile` says the caller may not read the cards. */
   restricted: false,
   /** Whether `/users/:actor/profile` says the page is private for now. */
@@ -143,6 +145,11 @@ function answer(method: string, path: string, token: string | undefined, body: R
     state.started.push({ handle: body.handle ?? "", nonce: body.nonce ?? "" });
     return json(200, { url: AUTHORIZE });
   }
+  if (method === "POST" && path === "/reports") return json(201, { reported: true });
+  if (method === "POST" && path === "/visitor-reports") {
+    if (body.subject === OTHER && body.reason === "other") return problem(503, "reports_unavailable");
+    return json(201, { reported: true });
+  }
   if (method === "POST" && path === "/auth/sign-up/atproto") {
     if (state.signUpClosed) return problem(400, "sign_up_closed");
     state.started.push({ handle: "", nonce: body.nonce ?? "" });
@@ -166,7 +173,7 @@ function answer(method: string, path: string, token: string | undefined, body: R
     return json(200, {
       did: OTHER,
       handle: "handle.invalid",
-      cards: [],
+      cards: state.otherCards,
       ...(state.restricted ? { restricted: true } : {}),
       ...(state.unpublished ? { unpublished: true } : {}),
       search: { indexable: false },
@@ -496,6 +503,7 @@ beforeEach(() => {
   state.emailCheck = undefined;
   state.publicPage = undefined;
   state.publicPageBroken = false;
+  state.otherCards = [];
   state.restricted = false;
   state.unpublished = false;
   state.ticketRefusal = null;
@@ -2055,9 +2063,76 @@ describe("chat", () => {
     const reportForm = (await browser.call(`/@${OTHER}?confirm=report`)).body;
     expect(reportForm).toContain('action="?/report"');
     expect(reportForm).toContain("Send report");
+    expect(reportForm).toMatch(/<input[^>]*type="radio"[^>]*name="reason"[^>]*value="child_safety"/);
+    expect(reportForm).toContain("https://www.cybertip.ca/en/report/");
     const refused = await browser.call(`/@${OTHER}?/report`, { form: new URLSearchParams([["did", OTHER]]) });
     expect(refused.body).toContain("Choose what is wrong.");
     expect(refused.body).toContain("Send report");
+  });
+
+  test("a_signed_out_visitor_reports_a_page_with_no_script", async () => {
+    const visitor = new Browser();
+    const at = `/report?subject=${encodeURIComponent(OTHER)}&from=${encodeURIComponent(`/@${OTHER}`)}`;
+    const page = (await visitor.call(`/@${OTHER}`)).body;
+    expect(page).toContain(at.replace("&", "&amp;"));
+    const form = await visitor.call(at);
+    expect(form.status).toBe(200);
+    expect(form.body).not.toContain("<script");
+    expect(form.body).toMatch(/<input[^>]*type="radio"[^>]*name="reason"/);
+    expect(form.body).toContain('name="contact"');
+    expect(form.body).toContain(`action="${at.slice("/report".length).replace("&", "&amp;")}"`);
+    expect((await visitor.call("/report?subject=https%3A%2F%2Fexample.com")).status).toBe(404);
+
+    const unchosen = await visitor.call(at, { form: { subject: OTHER, details: "" } });
+    expect(unchosen.body).toContain("Choose what is wrong.");
+    const badAddress = await visitor.call(at, {
+      form: { subject: OTHER, reason: "spam", details: "", contact: "nope" },
+    });
+    expect(badAddress.body).toContain("Enter an email address");
+    expect(state.calls.filter((call) => call.path === "/visitor-reports")).toEqual([]);
+
+    const sent = await visitor.call(at, {
+      form: { subject: OTHER, reason: "child_safety", details: " hurt ", contact: "me@example.org" },
+    });
+    expect(sent.body).toContain("Your report was sent");
+    expect(sent.body).toContain("https://www.cybertip.ca/en/report/");
+    const filed = state.calls.filter((call) => call.path === "/visitor-reports");
+    expect(filed.map((call) => [call.body, call.authorization])).toEqual([
+      [{ subject: OTHER, reason: "child_safety", details: "hurt", contact: "me@example.org" }, undefined],
+    ]);
+
+    const down = await visitor.call(at, { form: { subject: OTHER, reason: "other", details: "" } });
+    expect(down.body).toContain("Send report");
+    expect(down.body).toMatch(/role="alert"/);
+  });
+
+  test("a_member_reports_a_card_and_its_picture_from_its_menu_with_no_script", async () => {
+    const picture = `at://${OTHER}/sh.unset.embed.image/3jzfcijpj2z2b`;
+    const card = `at://${OTHER}/sh.unset.card/3jzfcijpj2z2a`;
+    state.otherCards = [
+      {
+        kind: "pictures",
+        surface: "outlined",
+        images: [{ image: { uri: picture, cid: "bafyreicid" }, alt: "A dog" }],
+        rkey: "3jzfcijpj2z2a",
+      },
+    ];
+    const browser = await signedIn();
+    const page = (await browser.call(`/@${OTHER}`)).body;
+    const from = encodeURIComponent(`/@${OTHER}`);
+    for (const uri of [card, picture])
+      expect(page).toContain(`/report?subject=${encodeURIComponent(uri)}&amp;from=${from}`);
+    const at = `/report?subject=${encodeURIComponent(picture)}&from=${from}`;
+    const form = (await browser.call(at)).body;
+    expect(form).toContain("Report this picture");
+    expect(form).not.toContain('name="contact"');
+    const sent = await browser.call(at, { form: { subject: picture, reason: "sexual", details: "" } });
+    expect(sent.body).toContain("Your report was sent");
+    expect(sent.body).toContain(`href="/@${OTHER}"`);
+    const filed = state.calls.filter((call) => call.path === "/reports" || call.path === "/visitor-reports");
+    expect(filed.map((call) => [call.path, call.body, call.authorization?.startsWith("Bearer ")])).toEqual([
+      ["/reports", { subject: picture, reason: "sexual" }, true],
+    ]);
   });
 
   test("an_official_account_carries_the_badge_and_no_one_else_does", async () => {

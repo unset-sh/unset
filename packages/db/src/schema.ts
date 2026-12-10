@@ -30,14 +30,20 @@ const sealed = customType<{ data: string }>({ dataType: () => "types.sealed" });
 export const oauthState = app.table("oauth_state", {
   key: text().primaryKey(),
   sealed: sealed().notNull(),
-  expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
+  expiresAt: timestamp("expires_at", {
+    withTimezone: true,
+    mode: "date",
+  }).notNull(),
 });
 
 export const oauthSession = app.table("oauth_session", {
   did: did().primaryKey(),
   sealed: sealed().notNull(),
   clientKid: text("client_kid").notNull(),
-  updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull(),
+  updatedAt: timestamp("updated_at", {
+    withTimezone: true,
+    mode: "date",
+  }).notNull(),
 });
 
 /**
@@ -53,7 +59,10 @@ export const groupGrant = app.table(
     memberDid: did("member_did").notNull(),
     sealed: sealed().notNull(),
     clientKid: text("client_kid").notNull(),
-    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull(),
+    updatedAt: timestamp("updated_at", {
+      withTimezone: true,
+      mode: "date",
+    }).notNull(),
   },
   (table) => [
     check("group_grant_key", sql`${table.key} = ${table.groupDid} || ' ' || ${table.memberDid}`),
@@ -136,7 +145,10 @@ export const chatAccount = app.table(
     /** What the door last reported of the member's chat setup; ready is this plus a chat passkey (doorPasskey). */
     chatSetup: text("chat_setup").notNull().default("not_started"),
     /** The last "Delete chat history": a key copy from a session that started before it would bring old keys back. */
-    historyDeletedAt: timestamp("history_deleted_at", { withTimezone: true, mode: "date" }),
+    historyDeletedAt: timestamp("history_deleted_at", {
+      withTimezone: true,
+      mode: "date",
+    }),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
       .notNull()
       .default(sql`now()`),
@@ -157,7 +169,10 @@ export const chatJti = app.table(
   "chat_jti",
   {
     jti: text().primaryKey(),
-    expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
+    expiresAt: timestamp("expires_at", {
+      withTimezone: true,
+      mode: "date",
+    }).notNull(),
   },
   (table) => [
     index("chat_jti_expires").on(table.expiresAt),
@@ -190,6 +205,28 @@ export const erasedMember = app.table("erased_member", {
 });
 
 /**
+ * A member's standing as a new account (apps/api domains/trust): limited, held by a report, restricted by a moderator,
+ * or lifted. Only the resulting state is kept, never the ways that lifted it. `lifts_at` is seven days after they
+ * joined; `checked_at` is when the ways were last looked at.
+ */
+export const memberTrust = app.table(
+  "member_trust",
+  {
+    did: did().primaryKey(),
+    state: text().notNull(),
+    liftsAt: timestamp("lifts_at", {
+      withTimezone: true,
+      mode: "date",
+    }).notNull(),
+    checkedAt: timestamp("checked_at", { withTimezone: true, mode: "date" }),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .default(sql`now()`),
+  },
+  (table) => [check("member_trust_state", sql`${table.state} IN ('limited', 'held', 'restricted', 'lifted')`)],
+);
+
+/**
  * A member's "Search and AI" choices (Settings › Privacy): whether search engines may list their public page, whether
  * named AI search crawlers may show it, and an optional title and description for results. It governs how the page
  * is served to crawlers, not who may read it, and is app data rather than a PDS record so the override is not
@@ -203,7 +240,10 @@ export const discoverability = app.table(
     aiSearch: boolean("ai_search").notNull(),
     searchTitle: text("search_title"),
     searchDescription: text("search_description"),
-    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull(),
+    updatedAt: timestamp("updated_at", {
+      withTimezone: true,
+      mode: "date",
+    }).notNull(),
   },
   (table) => [
     check(
@@ -229,7 +269,10 @@ export const pluginInstallation = app.table(
     plugin: text().notNull(),
     enabled: boolean().notNull(),
     operations: jsonb().notNull(),
-    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull(),
+    updatedAt: timestamp("updated_at", {
+      withTimezone: true,
+      mode: "date",
+    }).notNull(),
   },
   (table) => [
     primaryKey({ columns: [table.did, table.plugin] }),
@@ -285,12 +328,17 @@ export const doorChatSetup = door.table(
   {
     localpart: text().primaryKey(),
     browserId: uuid("browser_id").notNull(),
-    claimedUntil: timestamp("claimed_until", { withTimezone: true, mode: "date" }).notNull(),
+    claimedUntil: timestamp("claimed_until", {
+      withTimezone: true,
+      mode: "date",
+    }).notNull(),
   },
   (table) => [
-    foreignKey({ name: "chat_setup_browser", columns: [table.browserId], foreignColumns: [doorBrowser.id] }).onDelete(
-      "cascade",
-    ),
+    foreignKey({
+      name: "chat_setup_browser",
+      columns: [table.browserId],
+      foreignColumns: [doorBrowser.id],
+    }).onDelete("cascade"),
   ],
 );
 
@@ -307,9 +355,11 @@ export const doorPush = door.table(
     at: timestamp({ withTimezone: true, mode: "date" }),
   },
   (table) => [
-    foreignKey({ name: "push_browser", columns: [table.browserId], foreignColumns: [doorBrowser.id] }).onDelete(
-      "cascade",
-    ),
+    foreignKey({
+      name: "push_browser",
+      columns: [table.browserId],
+      foreignColumns: [doorBrowser.id],
+    }).onDelete("cascade"),
     unique("push_key").on(table.keySha256),
     check("push_key_length", sql`octet_length(${table.keySha256}) = 32`),
     check("push_unread", sql`${table.unread} IS NULL OR ${table.unread} >= 0`),
@@ -321,7 +371,10 @@ export const doorJti = door.table(
   "jti",
   {
     jti: text().primaryKey(),
-    expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
+    expiresAt: timestamp("expires_at", {
+      withTimezone: true,
+      mode: "date",
+    }).notNull(),
   },
   (table) => [check("jti_form", sql`${table.jti} ~ '^[A-Za-z0-9_-]{16,64}$'`)],
 );
@@ -385,7 +438,10 @@ export const doorPasskeyChallenge = door.table(
   {
     browserId: uuid("browser_id").primaryKey(),
     challenge: bytea().notNull(),
-    expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
+    expiresAt: timestamp("expires_at", {
+      withTimezone: true,
+      mode: "date",
+    }).notNull(),
   },
   (table) => [
     foreignKey({
@@ -418,7 +474,12 @@ export const appviewRecord = appview.table(
       .notNull()
       .default(sql`now()`),
   },
-  (table) => [primaryKey({ name: "record_key", columns: [table.did, table.collection, table.rkey] })],
+  (table) => [
+    primaryKey({
+      name: "record_key",
+      columns: [table.did, table.collection, table.rkey],
+    }),
+  ],
 );
 
 /** An account Tap reported: its handle and whether its host still serves it (deactivated, taken down, deleted). */
@@ -431,3 +492,49 @@ export const appviewAccount = appview.table("account", {
     .notNull()
     .default(sql`now()`),
 });
+
+/**
+ * Evidence packages for a known-abuse picture match (apps/api domains/image/evidence.ts), apart from member data and
+ * outside account deletion. `backend` may only insert a package; nothing it runs can read one back. The
+ * `evidence_reader` group opens one through `evidence.open`, which logs the access first, and packages are destroyed
+ * 21 days after the police were notified unless a court order holds them longer.
+ */
+const evidence = pgSchema("evidence");
+
+export const evidencePackage = evidence.table(
+  "package",
+  {
+    id: uuid().primaryKey(),
+    sealed: text().notNull(),
+    manifest: jsonb().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .default(sql`now()`),
+    notifiedAt: timestamp("notified_at", { withTimezone: true, mode: "date" }),
+    heldUntil: timestamp("held_until", { withTimezone: true, mode: "date" }),
+  },
+  (table) => [
+    check("package_sealed", sql`${table.sealed} ~ '^b1\\.[A-Za-z0-9_-]{43}\\.[A-Za-z0-9_-]{16}\\.[A-Za-z0-9_-]+$'`),
+    check("package_manifest", sql`jsonb_typeof(${table.manifest}) = 'object'`),
+  ],
+);
+
+/** Every opening of a package, written before it is opened. */
+export const evidenceAccess = evidence.table(
+  "access",
+  {
+    id: bigint({ mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    packageId: uuid("package_id").notNull(),
+    at: timestamp({ withTimezone: true, mode: "date" })
+      .notNull()
+      .default(sql`now()`),
+    who: text().notNull(),
+    reason: text().notNull(),
+    action: text().notNull(),
+  },
+  (table) => [
+    check("access_action", sql`${table.action} IN ('open', 'notified', 'held', 'dismissed', 'destroyed')`),
+    check("access_who", sql`length(${table.who}) BETWEEN 1 AND 200`),
+    check("access_reason", sql`length(${table.reason}) BETWEEN 1 AND 2000`),
+  ],
+);

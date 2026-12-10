@@ -24,6 +24,8 @@ export type Profile = {
   readonly description?: string;
   /** The CID of the picture the member chose as their avatar; absent shows the generated one. */
   readonly avatar?: string;
+  /** A new member, still under the new-account limits: shown as a tag beside the name. */
+  readonly newMember?: true;
 };
 
 /**
@@ -283,7 +285,11 @@ export type PreviewAudience = "public" | "followers" | "friends" | "chosen" | "m
 /** One side of a follow or friendship: none, asked and waiting for an answer, or accepted. */
 export type Relation = "none" | "pending" | "accepted";
 export type Inbox = {
-  readonly requests: readonly (Person & { readonly kind: "follow" | "friend"; readonly createdAt: string })[];
+  readonly requests: readonly (Person & {
+    readonly kind: "follow" | "friend";
+    readonly createdAt: string;
+    readonly newMember?: true;
+  })[];
   readonly notices: readonly (Person & { readonly kind: string; readonly createdAt: string })[];
 };
 
@@ -358,6 +364,27 @@ export type AgentRequest = {
   readonly returnTo: string;
 };
 
+/** One of today's allowances while limited: how many were used and how many a day allows. */
+export type Allowance = { readonly used: number; readonly limit: number };
+
+/** The member's limits as a new member, and the ways to lift them early. */
+export type Trust =
+  | { readonly limited: false }
+  | {
+      readonly limited: true;
+      readonly reason: "new" | "reported" | "moderator";
+      /** When the limits lift by themselves; absent when only the ways or a moderator lift them. */
+      readonly liftsAt?: string;
+      readonly waysNeeded: number;
+      readonly ways: {
+        readonly strongSignIn: boolean;
+        readonly networkHistory: boolean;
+        readonly friend: boolean;
+        readonly filledPage: boolean;
+      };
+      readonly today: { readonly follow: Allowance; readonly friend: Allowance; readonly upload: Allowance };
+    };
+
 export type Accounts = {
   /** The agent and scopes the authorization server's signed `oauthQuery` asks the member to allow. */
   agentRequest(
@@ -388,12 +415,13 @@ export type Accounts = {
   startSignUp(nonce: string, deadline: AbortSignal): Promise<{ ok: true; url: string } | Refusal>;
   /**
    * The opaque token and expiry for the callback's `query`, when `nonce` is the one the sign-in started with.
-   * `userAgent`: the member's browser's, kept with the session so the API can name it in Settings › Security.
+   * `browser.userAgent`: the member's browser's, named with the session so Settings › Security can tell it apart.
+   * `browser.address`: the address the sign-in came from, where web knows the visitor's own.
    */
   completeSignIn(
     query: string,
     nonce: string,
-    userAgent: string | null,
+    browser: { readonly userAgent: string | null; readonly address: string | null },
     deadline: AbortSignal,
   ): Promise<{ ok: true; token: string; expiresAt: string } | Refusal>;
   /** Ends this session only; `ended` when there was none to end. */
@@ -411,6 +439,8 @@ export type Accounts = {
   /** Asks the member's sign-in server again, now, whether their email is confirmed. */
   checkEmail(token: string, deadline: AbortSignal): Promise<{ ok: true; email: EmailStatus } | Refusal>;
   profile(token: string, deadline: AbortSignal): Promise<{ ok: true; profile: Profile } | Refusal>;
+  /** The member's limits as a new member, looked at again now. */
+  trust(token: string, deadline: AbortSignal): Promise<{ ok: true; trust: Trust } | Refusal>;
   /** A public profile for a DID or handle, and the cards the viewer may see that web can draw, in page order. */
   publicProfile(
     actor: string,
@@ -657,12 +687,22 @@ export type Accounts = {
     tab: { readonly tab: "public" } | { readonly tab: "members"; readonly token: string },
     deadline: AbortSignal,
   ): Promise<{ ok: true; cards: readonly PublicCard[] } | Refusal>;
-  /** Reports `did` to unset's moderators. */
+  /** Reports an account (DID) or one record (at:// URI) to unset's moderators, as the member. */
   report(
     token: string,
-    did: string,
+    subject: string,
     reason: ReportReason,
     details: string | undefined,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true } | Refusal>;
+  /** Files a signed-out visitor's report of an account (DID) or one record (at:// URI) in unset's own name. */
+  visitorReport(
+    report: {
+      readonly subject: string;
+      readonly reason: ReportReason;
+      readonly details?: string;
+      readonly contact?: string;
+    },
     deadline: AbortSignal,
   ): Promise<{ ok: true } | Refusal>;
   /** Asks `did` to accept a follow or a friendship (`ask: true`), or withdraws or ends it. */

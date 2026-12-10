@@ -36,11 +36,17 @@ export type Logger = ReturnType<typeof createLogger>;
 
 /** One answer of the API: a value, none (its one 404), or no answer at all. */
 /**
- * `friend` (contacts only): the request will be accepted at once. `handle` and `official` (names only): the handle that
- * verifies, and whether the account is one of unset's own.
+ * `friend` (contacts only): the request will be accepted at once. `handle`, `official` and `newMember` (names only): the
+ * handle that verifies, whether the account is one of unset's own, and whether it is still under the new-member limits.
  */
 export type Lookup =
-  | { readonly value: string; readonly friend?: boolean; readonly handle?: string; readonly official?: boolean }
+  | {
+      readonly value: string;
+      readonly friend?: boolean;
+      readonly handle?: string;
+      readonly official?: boolean;
+      readonly newMember?: boolean;
+    }
   | null
   | "unavailable";
 /** Whom the door asks as: the member a browser signed in as, and the reference of the unset.sh session that did. */
@@ -48,7 +54,8 @@ export type Viewer = { readonly did: string; readonly sessionRef: string };
 /** The API's answers for one viewer (apps/api POST /chat-door/contacts and /chat-door/names), and its end of one of
  * their devices (POST /chat-door/devices/end): true once the API said it ended. */
 export type Lookups = {
-  contact(viewer: Viewer, did: string): Promise<Lookup>;
+  /** "limited": the viewer is a new member and may start a conversation only with someone who follows them. */
+  contact(viewer: Viewer, did: string): Promise<Lookup | "limited">;
   name(viewer: Viewer, localpart: string): Promise<Lookup>;
   endDevice(viewer: Viewer, deviceId: string): Promise<boolean>;
   /** Tells the API whether the viewer has an unset.cc chat passkey (POST /chat-door/passkeys); true once it kept it. */
@@ -624,6 +631,7 @@ export function createDoor(deps: DoorDeps) {
           if (row === null) return status(401, { code: "no_session" });
           const localpart = await deps.lookups.contact(row, body.did);
           if (localpart === "unavailable") return status(503, { code: "unavailable" });
+          if (localpart === "limited") return status(403, { code: "new_member_limit" });
           return localpart === null
             ? status(404, { code: "not_found" })
             : { chatId: userId(localpart.value), friend: localpart.friend === true };
@@ -652,6 +660,7 @@ export function createDoor(deps: DoorDeps) {
             name: name.value,
             ...(name.handle === undefined ? {} : { handle: name.handle }),
             official: name.official === true,
+            newMember: name.newMember === true,
           };
         },
       )

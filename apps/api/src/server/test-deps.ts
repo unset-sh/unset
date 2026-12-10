@@ -230,7 +230,11 @@ export function testDeps(
     searchMedia: unused("searchMedia"),
     searchPeople: unused("searchPeople"),
     report: unused("report"),
-    found: Object.assign(unused("found"), { handleDomain: unused("found.handleDomain") }),
+    serviceReports: unused("serviceReports"),
+    recordVersion: unused("recordVersion"),
+    found: Object.assign(unused("found"), {
+      handleDomain: unused("found.handleDomain"),
+    }),
     communities: unused("communities"),
     membership: {
       communitiesOf: unused("membership.communitiesOf"),
@@ -243,7 +247,10 @@ export function testDeps(
     },
     tabs: unused("tabs"),
     tabStore: unused("tabStore"),
-    joinForms: { read: unused("joinForms.read"), write: unused("joinForms.write") },
+    joinForms: {
+      read: unused("joinForms.read"),
+      write: unused("joinForms.write"),
+    },
     clearRecords: unused("clearRecords"),
     webOrigin: WEB_ORIGIN,
     agents: {
@@ -256,9 +263,27 @@ export function testDeps(
     // No audience space admits a viewer unless a test says so.
     audiencePages: { read: async () => ({ ok: false, reason: "forbidden" }) },
     // Pages are not for an audience unless a test says so: nothing to publish.
-    audiences: { publish: async () => true, withdraw: async () => true, run: async (_did, operation) => operation() },
-    preferences: { get: unused("preferences.get"), edit: unused("preferences.edit") },
+    audiences: {
+      publish: async () => true,
+      withdraw: async () => true,
+      run: async (_did, operation) => operation(),
+    },
+    preferences: {
+      get: unused("preferences.get"),
+      edit: unused("preferences.edit"),
+    },
     styles: { get: unused("styles.get"), edit: unused("styles.edit") },
+    // Every caller is an established member unless a test says otherwise.
+    trust: {
+      allow: async () => "ok",
+      refund: async () => undefined,
+      mayMessage: async () => "ok",
+      newcomer: async () => false,
+    },
+    trustStatus: {
+      review: unused("trustStatus.review"),
+      used: unused("trustStatus.used"),
+    },
     graph: {
       // No follow or friendship unless a test says so.
       side: async () => ({ ok: true, value: "none" }),

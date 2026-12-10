@@ -1,6 +1,6 @@
 ---
 title: "How the API domains behave"
-description: "The contracts behind the profile, plugin, chat, image and account domains: commit rules, token and ticket lifecycles, and erasure order."
+description: "The contracts behind the profile, plugin, chat, image, trust and account domains: commit rules, token and ticket lifecycles, new-member limits and erasure order."
 params:
   doc_kind: reference
 ---
@@ -98,6 +98,60 @@ check fails closed: no check mounted means no uploads, and a check that throws o
 configured, the only check is `skipCheckForTestAccounts`, mounted only on the closed list of web origins whose
 accounts are all test accounts; that list does not grow by configuration.
 
+### The known-abuse screen
+
+The last step before a draft is kept is the screen (`domains/image/safety.ts`), so drafts, private pictures and public
+ones are all covered. The worker answers the PDQ hash of the very WebP it wrote, and the API matches it in memory
+against the held list (`PICTURE_HASH_LIST`, one hash per line with its list's name): at most 31 bits apart is a match,
+and a hash of quality under 50 matches nothing. No picture or hash leaves unset for this check. A picture reused from
+the library is screened the same way; the worker only hashes it, and the stored file is kept as it is.
+
+On a match nothing is kept or published, and the member sees `refused`, the same answer as any other refusal. The API
+seals an evidence package (`domains/image/evidence.ts`): the picture, the DID and the handle, the upload time, the
+address and the browser and system name that web passed on with the upload, and the match. It holds nothing else:
+nothing is collected after a match that unset did not already have. The package is sealed to `EVIDENCE_PUBLIC_KEY`
+with a `b1` box (`packages/seal`), whose private key Alex keeps offline, and a plaintext manifest holds the SHA-256 of
+each item and of the sealed text, and the time it was sealed. Unset reports the account to its Ozone in its own name
+as child safety (CSAM), marked automated, with no picture or hash in the report; without Ozone and unset's service
+identity nothing is filed. A log line says only whether the package was kept and the report filed.
+
+Packages live in schema `evidence`, apart from member data and outside account erasure. `backend` may only insert
+one and run the retention sweep; no grant or function lets it read a package. The `evidence_reader` group, granted
+by hand to whoever answers a police request, uses four functions, each of which writes `evidence.access` first:
+`evidence.open`, `evidence.mark_notified` (the day the police were told), `evidence.hold` (a court order's date) and
+`evidence.dismiss` (destroys a package never notified). The hourly sweep destroys a package 21 days after the
+notification unless a hold runs longer.
+
+Without a list and key, only test origins take uploads, screened against an empty list. Staging's list holds only the
+hash of `deploy/environments/staging/screen-test-picture.png`, and its key is a placeholder whose private half no one
+holds.
+
+## Text safety
+
+Every card a save writes, on a member's page, in their personal space or on a community tab, passes the automatic text
+checks (`domains/text-safety`) on unset's own servers; no words are sent anywhere else. The checks read every string a
+record holds except types, links to records and blobs, CIDs and dates, and the web addresses in it, alone or inside
+words.
+
+- **Known-abuse addresses** (`lists.ts`): an address that matches the list exactly, whatever its scheme, host case or
+  fragment, keeps the card from being written. The save refuses it as `content_refused` with no field, so the member
+  is not told why, and unset reports the author's account to its moderators. A list may give an address as the
+  SHA-256 of its key (host, path and query), so the file need not hold the address itself.
+- **Known-abuse terms and the classifier**: once a card is saved, a listed term or a classifier label scored at or
+  above the threshold sends it to review in Ozone as unset itself, through the automatic reports of
+  `domains/moderation` (marked automated). A list hit reports as child sexual abuse material, a child-safety label as
+  child safety, anything else as other. Nothing is removed automatically; moderators decide. A record in a repo is reported by its strong ref. Ozone cannot name a space record, so one in a space is
+  reported by its author's account and where it is, without its words.
+- The checks after a save run in the background, so a classifier that is down never holds a save; it is logged
+  (`text_check.unavailable`), as is a flag that could not be filed (`text_check.unfiled`).
+
+The lists come from the file `TEXT_SAFETY_LISTS` names (`adapters/text-lists`), reread every 10 minutes; a file that
+does not load refuses the start, and a later bad copy keeps the lists already loaded. Its shape is
+`{ "source": "...", "urls": [], "urlSha256": [], "terms": [] }`; `adapters/text-lists/test-list.json` is a synthetic
+test list. The vetted lists come from the Canadian Centre for Child Protection. The classifier is a
+sequence-classification model served by Text Embeddings Inference inside the stack (`adapters/text-classifier`,
+`TEXT_CLASSIFIER_URL`); the labels that flag (`TEXT_CLASSIFIER_LABELS`) and the child-safety ones are configuration, since they depend on the model.
+
 ## Plugins
 
 A plugin is a package of one name and exact version, its UI and backend stored by hash, that Core runs for one
@@ -139,6 +193,42 @@ as members signed in through it, and only while that unset.sh session lasts. Com
 - `delete_media` deletes one file the member sent (`mediaId`) after their page deleted its message.
 - `verify_passkey` asks whether an assertion made on unset.cc is of one of the member's unset.sh passkeys and answers
   `challenge` (base64url of 32 bytes), so chat unlocks with the member's one passkey.
+
+## New member limits
+
+A new account earns trust (`src/domains/trust/trust.ts`). For seven days after a member first signed in to unset.sh
+(their Better Auth user's creation) they are limited: 20 follows, 10 friend requests and 20 picture uploads a UTC day,
+no new conversation with someone who neither follows them nor is their friend, and no founding a community. Unset's own
+accounts may still found one. The rules live in the API, so web, chat and a future mobile app refuse the same things:
+
+| Action                         | Route                                      | Refusal                 |
+| ------------------------------ | ------------------------------------------ | ----------------------- |
+| Follow, ask to be friends      | `PUT /users/:actor/:kind`                  | 429 `new_member_limit`  |
+| Upload a picture               | `POST /me/images`                          | 429 `new_member_limit`  |
+| Found a community              | `POST /communities`                        | 403 `new_member_limit`  |
+| Start a conversation           | `POST /chat-door/contacts` (the door asks) | 403 `new_member_limit`  |
+| Any of these, standing unknown | the same routes                            | 503 `trust_unavailable` |
+
+The limits lift early once two of four ways are met: a passkey or a proven authenticator app; real public history
+elsewhere on the network (an account at least 90 days old with 10 posts and 10 followers, read from Bluesky's public
+AppView by DID, never from the member's PDS); an accepted friend who is established; and a published page with a name, a
+description and a card. A review looks at the ways again: `GET /me/trust` always, a gated action when the last review is
+over ten minutes old.
+
+Only the resulting standing is stored (`app.member_trust`): `limited`, `held`, `restricted` or `lifted`, when the
+seven days end and when the ways were last looked at. The ways themselves are never stored. Today's use of each
+allowance is a counter in Valkey that expires after two days (`adapters/valkey/daily-counts.ts`); without Valkey one
+API process counts alone. A spend that then fails for the server's reasons (a PDS or the image worker down) is given
+back; a picture the check refused is not.
+
+A report sent through unset (`POST /reports`, a chat report) holds a limited member: the seven days no longer lift the
+limits and the page way stops counting, but the other three ways still do, so one report alone cannot keep someone
+limited for good. A report about an established member changes nothing here. A moderator's `restrict` puts any member
+back under the limits until a moderator's `release` (moderation, handoff item 9). A member who is limited because they
+are new or reported carries `newMember` on their profile (`GET /users/:actor/profile`), on their requests in the inbox
+(`GET /me/inbox`) and on their chat name (`POST /chat-door/names`); a moderator's restriction does not show.
+
+Erasure deletes the row. A member who signs in again after erasing is a new Better Auth user, so new again.
 
 ## Account erasure
 

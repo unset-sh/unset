@@ -29,6 +29,7 @@ const REASONS: Readonly<Record<string, string>> = {
   text_too_long: "Something in this card is too long. Shorten it, then save again.",
   list_too_long: "This card has too many items. Remove one, then save again.",
   content_invalid: "Something in this card can't be saved. Change what you last edited in it, then save again.",
+  content_refused: "This card can't be saved as it is. Remove what you last added to it, then save again.",
   image_address: "A picture in this card isn't one from your library. Remove it, or pick one from your library.",
   image_repeat: "A picture is used more than once in this card. Remove the repeat, then save again.",
   image_new: "A picture here isn't one this card already had. Remove it, then save again.",
