@@ -82,13 +82,19 @@ async function signIn(browser: Browser, member: Member, checked: boolean): Promi
   member.page = page;
   return page;
 
-  /** Types the password and allows unset, then answers the address the PDS sent back to, without following it. */
+  /**
+   * Types the password and allows unset, then answers the address the PDS sent back to, without following it. The
+   * PDS reaches unset's callback through a redirect, which Playwright's routes don't see, so Chromium's Fetch domain
+   * holds that request instead and fails it: the code stays unspent for the browser without JavaScript.
+   */
   async function passPds(on: Page, who: Member = member): Promise<string> {
     let back: string | undefined;
-    await on.route(`${WEB}/**`, async (route) => {
-      back = route.request().url();
-      await route.abort();
+    const cdp = await on.context().newCDPSession(on);
+    cdp.on("Fetch.requestPaused", ({ requestId, request }) => {
+      back ??= request.url;
+      void cdp.send("Fetch.failRequest", { requestId, errorReason: "Aborted" });
     });
+    await cdp.send("Fetch.enable", { patterns: [{ urlPattern: `${WEB}/auth/callback*`, requestStage: "Request" }] });
     await on.locator("input[type=password]").fill(who.password);
     await on.getByRole("button", { name: /sign in/iu }).click();
     const consent = on.getByRole("button", { name: /authorize|accept|allow/iu });
