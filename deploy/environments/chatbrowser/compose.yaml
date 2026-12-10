@@ -6,7 +6,8 @@
 # The edge publishes one port, 127.0.0.1:8446; the names resolve only inside the stack and in the test's browser
 # (Chromium --host-resolver-rules). Its certificate comes from ../local's CA, which only the test's browser trusts.
 # Bring it up with ./up.sh (secrets, the four images from this checkout, the OpenFGA store and model, the PDS's lexicon
-# account), then run the test from apps/web: `bun run e2e`. The test makes its own members on the PDS each run.
+# account), then run the tests from apps/web: `bun run e2e` (the chat test and the no-JavaScript test). They make their
+# own members on the PDS each run.
 name: chatbrowser
 
 x-dev: &dev

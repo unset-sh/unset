@@ -22,3 +22,9 @@ test("new members that failed to load say so with Try again, and the people list
   expect(body).toContain("New members couldn't be loaded");
   expect(body).toContain("@ada.example.com");
 });
+
+test("communities that failed to load say so with Try again, never an empty section", () => {
+  const data = { query: "", page: 1, next: null, people: [], signedIn: false, newMembers: [], communities: null };
+  const { body } = render(Page, { props: { data, form: null } as unknown as Props });
+  expect(body).toContain("Communities couldn't be loaded");
+});

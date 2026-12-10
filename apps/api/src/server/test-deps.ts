@@ -236,6 +236,7 @@ export function testDeps(
       handleDomain: unused("found.handleDomain"),
     }),
     communities: unused("communities"),
+    listedCommunities: unused("listedCommunities"),
     membership: {
       communitiesOf: unused("membership.communitiesOf"),
       standing: unused("membership.standing"),

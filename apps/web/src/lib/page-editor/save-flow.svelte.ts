@@ -38,8 +38,11 @@ export class SaveFlow {
   /** Called once the save out answers, for Sign out's save. */
   #afterSave: (() => void) | null = null;
 
+  /** The rkeys this editor's saves deleted: a read kept from before a delete still holds them. */
+  #gone = new SvelteSet<string>();
+  #cards = $derived.by(() => this.#view().data.cards.filter((card) => !this.#gone.has(card.rkey)));
   /** What Save sends now, in the order the page shows the cards. */
-  changed = $derived.by(() => toSend(this.#board.documents, this.#view().data.cards));
+  changed = $derived.by(() => toSend(this.#board.documents, this.#cards));
   dirty = $derived.by(() => this.#board.documents.some(edited));
   /** Something the member did is waiting to be saved; a page read out of display order alone is not that. */
   unsaved = $derived.by(() => this.dirty && this.changed.length > 0);
@@ -201,15 +204,15 @@ export class SaveFlow {
         }
         await update({ reset: false });
         if (result.type === "success") {
-          const { data, form } = this.#view();
+          const { form } = this.#view();
           // One that did not go through keeps its Undo in the "Not saved" bar.
           board.undoable = null;
-          const deleted = new SvelteSet(form?.save?.deleted.map((entry) => entry.rkey));
+          for (const entry of form?.save?.deleted ?? []) this.#gone.add(entry.rkey);
           board.documents = draftsAfterSave(
-            data.cards,
+            this.#cards,
             $state.snapshot(board.documents),
             sent,
-            deleted,
+            this.#gone,
             form?.save?.saved ?? [],
           );
           board.problems = form?.save ? problemsOf(form.save, sent) : new SvelteMap();

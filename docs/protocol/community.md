@@ -147,7 +147,7 @@ uploads a day per group, and its size limit, come back as `image_limit`. A space
 updated to the image collection on the first save that needs it.
 
 On the community's page, an admin sees "Edit page" (`?edit`), which opens the same card editor as a member's own page
-(`apps/web/src/lib/page-editor/`, target `communityTarget`): every kind of card but pictures, with layout, sizes and
+(`apps/web/src/lib/page-editor/`, target `communityTarget`): every kind of card, pictures included, with layout, sizes and
 styles, saved to the tab's `?/save` action. The tab is the audience, so cards have no audience of their own. The editor
 needs JavaScript and says so without it.
 
@@ -157,4 +157,4 @@ as-group token (`PUT` and `DELETE /communities/<actor>/avatar`). It is served fr
 (`/avatars/<group DID>`): the CID getGroup gives, read from the meta space with `getSpaceBlob` as unset, so only while
 the meta space is one anyone may read.
 
-To do: admitting people (approval and invitations), pictures on the tabs, and the background.
+To do: admitting people (approval and invitations), a picker of the community's own pictures and the background.

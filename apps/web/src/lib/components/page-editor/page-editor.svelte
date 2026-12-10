@@ -56,11 +56,7 @@
     board,
     () => confirmingDiscard || add.adding || dialogs.editingMarkdown || dialogs.editingCode,
   );
-  const forms = new ItemForms(
-    board,
-    () => (flow.showNotice ? flow.barHeight + 20 : 0),
-    () => target.pictures,
-  );
+  const forms = new ItemForms(board, () => (flow.showNotice ? flow.barHeight + 20 : 0));
   const add = new AddFlow(view, board, drag, forms, dialogs);
   const keys = new BoardKeys(view, board, drag, dialogs);
 

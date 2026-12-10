@@ -44,6 +44,13 @@ export type CommunityRead =
 /** A community by its handle or DID; undefined when unset has no group host or no service identity. */
 export type CommunityDirectoryPort = ((actor: string) => Promise<CommunityRead>) | undefined;
 
+/** The DIDs of up to `limit` communities unset holds a grant on, newest first. Throws when it cannot be read. */
+export type CommunityListPort = (limit: number) => Promise<readonly string[]>;
+
+/** How many communities GET /communities reads from the host, and how many public ones it answers. */
+export const LISTED_READ = 24;
+export const LISTED_ANSWER = 12;
+
 /**
  * Founds a community; `handleDomain` is what follows its name in the handle (such as `.c.unset.name`), undefined while
  * the host cannot say. Undefined when unset has no group host or no service identity.

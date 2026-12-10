@@ -617,6 +617,8 @@ export type Accounts = {
       }
     | Refusal
   >;
+  /** The newest communities anyone can find, those whose about is public; none while communities are not set up. */
+  listedCommunities(deadline: AbortSignal): Promise<{ ok: true; communities: readonly ListedCommunity[] } | Refusal>;
   /** Founds a community with the member as its founder; `name` is its address's first label. */
   foundCommunity(
     token: string,
@@ -954,6 +956,13 @@ export type CommunitySummary = {
   readonly did: string;
   readonly handle: string;
   readonly displayName?: string;
+};
+
+export type ListedCommunity = {
+  readonly did: string;
+  readonly handle: string;
+  readonly displayName: string;
+  readonly description?: string;
 };
 
 /** How people join a community: at once, by asking an admin, or by invitation only. */

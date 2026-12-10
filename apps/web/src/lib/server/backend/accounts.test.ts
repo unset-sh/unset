@@ -870,6 +870,23 @@ describe("backend accounts", () => {
     expect(await accounts.saveDocuments(TOKEN, [], deadline())).toEqual({ ok: false, code: "profile.sign_in_again" });
   });
 
+  test("listed_communities_reads_the_public_list_and_none_while_communities_are_off", async () => {
+    const riders = { did: "did:plc:cccccccccccccccccccccccc", handle: "riders.c.unset.test", displayName: "Riders" };
+    const found = over(200, { data: [riders] });
+    expect(await found.accounts.listedCommunities(deadline())).toEqual({ ok: true, communities: [riders] });
+    expect(found.seen.map((request) => [request.url, request.headers.get("authorization")])).toEqual([
+      ["http://backend.internal:3000/communities", null],
+    ]);
+    expect(await over(503, problem(503, "communities_unavailable")).accounts.listedCommunities(deadline())).toEqual({
+      ok: true,
+      communities: [],
+    });
+    expect(await over(503, problem(503, "host_unreachable")).accounts.listedCommunities(deadline())).toEqual({
+      ok: false,
+      code: "community.unreachable",
+    });
+  });
+
   test("search_people_sends_the_query_or_none_and_maps_its_refusals", async () => {
     const ada = { did: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", handle: "ada.test", displayName: "Ada" };
     const found = over(200, { data: [ada] });
