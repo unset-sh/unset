@@ -77,6 +77,7 @@
           open = false;
           working = false;
           await update();
+          await focus.settle();
         };
       }}
     >
