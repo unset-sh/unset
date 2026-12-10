@@ -29,6 +29,19 @@ describe("recordText", () => {
     expect(recordText(record)).toEqual({ words: ["A dog"], urls: [] });
   });
 
+  test("finds addresses written without a scheme, but not mail addresses or the host inside a full address", () => {
+    const record = {
+      text: "Go to Blocked.Unset.test/known-abuse, www.example.com or a@mail.example (https://example.org/x.y)",
+      link: "example.net/page?q=1",
+    };
+    expect(recordText(record).urls).toEqual([
+      "Blocked.Unset.test/known-abuse",
+      "www.example.com",
+      "https://example.org/x.y",
+      "example.net/page?q=1",
+    ]);
+  });
+
   test("an address without a web scheme is words", () => {
     expect(recordText({ uri: "mailto:a@example.com" })).toEqual({ words: ["mailto:a@example.com"], urls: [] });
   });
