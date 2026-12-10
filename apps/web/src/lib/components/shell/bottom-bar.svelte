@@ -1,5 +1,5 @@
 <!--
-  A member's phone navigation, fixed to the bottom of the screen where a thumb reaches: Home, Explore, Create,
+  A member's phone navigation, fixed to the bottom of the screen where a thumb reaches: Dashboard, Explore, Create,
   Messages and Your page. Wider screens keep these in the top bar. Links work without script; Create and Messages
   open the same native popovers as the top bar's buttons.
 -->

@@ -67,7 +67,7 @@
 </script>
 
 <svelte:head>
-  <title>Home · unset</title>
+  <title>Dashboard · unset</title>
 </svelte:head>
 
 {#snippet reminder()}
