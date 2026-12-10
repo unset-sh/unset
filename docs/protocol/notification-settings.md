@@ -65,3 +65,7 @@ outside change reaches delivery when the copy expires.
 | --------------------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------- |
 | `GET /me/notification-settings`   | `account` `read_notifications`   | Lists the senders with `show`, `badge` and `locked`; a plugin also carries its name and title.    |
 | `PATCH /me/notification-settings` | `account` `manage_notifications` | `{ changes: [{ source, show?, badge? }] }`. Security or a sender not listed is `invalid_request`. |
+
+A sign-in from before the private space permission can read the senders but can't save: `PATCH` answers
+`scope_missing`. Settings > Notifications then says a fresh sign-in is needed and offers "Sign out to sign in
+again", as Settings > Account does.

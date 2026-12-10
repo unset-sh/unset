@@ -173,6 +173,7 @@ export const ERROR_CODES = {
   "notifications.forbidden": { status: 403, public: true },
   "notifications.unavailable": { status: 503, public: true },
   "notifications.settings_conflict": { status: 409, public: true },
+  "notifications.renew_sign_in": { status: 403, public: true },
   // Web search (SearXNG through the API).
   "search.unavailable": { status: 503, public: true },
   "people.unavailable": { status: 503, public: true },

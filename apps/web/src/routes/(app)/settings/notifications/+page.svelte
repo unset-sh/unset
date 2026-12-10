@@ -4,6 +4,7 @@
   import { enhance } from "$app/forms";
   import { resolve } from "$app/paths";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
+  import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
@@ -30,6 +31,7 @@
   const plugins = $derived((sources ?? []).filter((source) => source.plugin !== undefined));
   const error = $derived(form && "error" in form ? form.error : null);
   const saved = $derived(form && "saved" in form && form.saved === true);
+  const signInAgain = $derived(data.signInAgain || (form !== null && "signInAgain" in form && form.signInAgain));
   const idOf = (source: NotificationSource) => source.source.replace(":", "-");
 </script>
 
@@ -83,7 +85,9 @@
     <Alert.Title>Your notification settings couldn't be loaded</Alert.Title>
     <Alert.Description>
       <p>{data.error ?? "Nothing was changed. Try again in a moment."}</p>
-      <a href={resolve("/(app)/settings/notifications")} class="underline underline-offset-4">Try again</a>
+      {#if !signInAgain}
+        <a href={resolve("/(app)/settings/notifications")} class="underline underline-offset-4">Try again</a>
+      {/if}
     </Alert.Description>
   </Alert.Root>
 {:else}
@@ -136,5 +140,10 @@
         <p id="result" role="status" tabindex="-1" {@attach focus}>Saved.</p>
       {/if}
     </div>
+  </form>
+{/if}
+{#if signInAgain}
+  <form method="POST" action="/logout">
+    <Button type="submit" variant="outline"><Icon name="signout" size={16} />Sign out to sign in again</Button>
   </form>
 {/if}

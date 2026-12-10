@@ -9,7 +9,8 @@ import type { Actions, PageServerLoad } from "./$types";
 
 export const load: PageServerLoad = async ({ locals, cookies }) => {
   const read = await services().accounts.notificationSettings(memberOf(locals).token, locals.deadline);
-  return read.ok ? { sources: read.sources, error: null } : { sources: null, error: shown(read, cookies) };
+  if (read.ok) return { sources: read.sources, error: null, signInAgain: false };
+  return { sources: null, error: shown(read, cookies), signInAgain: read.code === "notifications.renew_sign_in" };
 };
 
 export const actions: Actions = {
@@ -18,7 +19,10 @@ export const actions: Actions = {
     if (changes === null) return fail(400, { error: messageOf("http.bad_request") });
     if (changes.length === 0) return { saved: true };
     const saved = await services().accounts.setNotificationSettings(memberOf(locals).token, locals.deadline, changes);
-    if (!saved.ok) return fail(ERROR_CODES[saved.code].status, { error: shown(saved, cookies) });
+    if (!saved.ok) {
+      const signInAgain = saved.code === "notifications.renew_sign_in";
+      return fail(ERROR_CODES[saved.code].status, { error: shown(saved, cookies), signInAgain });
+    }
     return { saved: true, sources: saved.sources };
   },
 };
