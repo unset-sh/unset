@@ -5,7 +5,7 @@ import { ERROR_CODES, messageOf } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
 import { single } from "#lib/server/sign-in/sign-in.ts";
 import type { Actions, PageServerLoad } from "./$types";
-import { memberOf, shown } from "#lib/server/route.ts";
+import { memberOf, refusalCode, shown } from "#lib/server/route.ts";
 
 export const load: PageServerLoad = async ({ locals, cookies }) => {
   const member = memberOf(locals);
@@ -16,12 +16,12 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
       .accounts.profile(member.token, locals.deadline)
       .catch(() => null),
   ]);
+  if (!pictures.ok) refusalCode(pictures, cookies);
   return {
     did: member.did,
     pictures: pictures.ok ? pictures.pictures : null,
     // The avatar is the profile record's own file, not a library picture; its tile opens the avatar editor.
     avatar: profile?.ok === true ? (profile.profile.avatar ?? null) : null,
-    error: pictures.ok ? null : shown(pictures, cookies),
   };
 };
 

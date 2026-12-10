@@ -21,14 +21,14 @@ export const load: PageServerLoad = async ({ params, url, locals, cookies }) => 
   if (plugin === undefined) error(404, "plugins.not_found");
   const at = url.searchParams.get("at");
   const options = await services().accounts.pluginSettings(memberOf(locals).token, plugin.name, locals.deadline);
+  if (!options.ok) refusalCode(options, cookies);
   return {
     name: plugin.name,
     title: plugin.title,
     ui: plugin.ui,
     at: at !== null && PLACE.test(at) ? at : null,
-    settings: options.ok ? options.settings : [],
+    settings: options.ok ? options.settings : null,
     values: options.ok ? options.values : {},
-    settingsError: options.ok ? null : messageOf(refusalCode(options, cookies)),
     notAllowed: notAllowed(plugin),
   };
 };

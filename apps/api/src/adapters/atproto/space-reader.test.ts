@@ -214,6 +214,7 @@ describe("registering for an inbox's updates", () => {
   async function authorizing(answer: (notify: unknown) => Response) {
     const key = (await P256Keypair.create()).did().replace("did:key:", "");
     const sent: unknown[] = [];
+    const unconfirmed: Did[] = [];
     const reader = createSpaceReader({
       pdsCall: (async () => ({ kind: "ok", value: "delegation" })) as never,
       fetch: async (input, init) => {
@@ -236,8 +237,9 @@ describe("registering for an inbox's updates", () => {
       },
       plcUrl: new URL("https://plc.test"),
       notify: (space) => ({ endpoint: "https://unset.test", token: `t:${space}` }),
+      unconfirmed: (viewer) => void unconfirmed.push(viewer),
     });
-    return { sent, reader };
+    return { sent, unconfirmed, reader };
   }
   const inbox = `at:space/${DID}/sh.unset.space.inbox/self`;
 
@@ -248,13 +250,14 @@ describe("registering for an inbox's updates", () => {
     expect(sent).toEqual([{ endpoint: "https://unset.test", token: `t:${inbox}` }, undefined]);
   });
 
-  test("an endpoint the host could not confirm still leaves the inbox readable", async () => {
-    const { sent, reader } = await authorizing((notify) =>
+  test("an endpoint the host could not confirm still leaves the inbox readable, and says so", async () => {
+    const { sent, unconfirmed, reader } = await authorizing((notify) =>
       notify === undefined
         ? Response.json({ credential: "c" })
         : Response.json({ error: "RegistrationNotConfirmed" }, { status: 400 }),
     );
     expect((await reader.list(DID as Did, inbox, DID as Did, "sh.unset.graph.notice")).ok).toBe(true);
     expect(sent).toHaveLength(2);
+    expect(unconfirmed).toEqual([DID as Did]);
   });
 });

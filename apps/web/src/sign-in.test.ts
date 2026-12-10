@@ -1324,7 +1324,7 @@ describe("the app shell", () => {
     expect(home.body).toContain("Notifications could not be loaded right now.");
     const inbox = await browser.call("/notifications");
     expect(inbox.status).toBe(200);
-    expect(inbox.body).toContain("Your notifications could not be loaded");
+    expect(inbox.body).toMatch(/Your notifications( and requests)? couldn't be loaded/);
     expect(inbox.body).toContain("Try again");
   });
 

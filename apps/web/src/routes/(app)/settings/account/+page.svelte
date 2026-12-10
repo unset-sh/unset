@@ -8,6 +8,7 @@
   import { enhance } from "$app/forms";
   import type { SubmitFunction } from "$app/forms";
   import ConfirmDialog from "#lib/components/confirm/confirm-dialog.svelte";
+  import { focusReturn } from "#lib/components/confirm/focus-return.ts";
   import ConfirmWithoutScript from "#lib/components/confirm/confirm-without-script.svelte";
   import { confirmationOf, confirmsDeletion } from "#lib/account/confirm-delete.ts";
   import * as AlertDialog from "@unset-sh/ui/components/ui/alert-dialog/index.js";
@@ -19,6 +20,7 @@
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
   import { Input } from "@unset-sh/ui/components/ui/input/index.js";
+  import LoadProblem from "#lib/components/load-problem/load-problem.svelte";
   import NewMemberLimits from "#lib/components/settings/new-member-limits.svelte";
   import type { PageProps } from "./$types";
 
@@ -33,6 +35,7 @@
   let typed = $state("");
   let clearRecords = $state(false);
   let asking = $state(false);
+  const askFocus = focusReturn();
   let sure = false;
   const matches = $derived(data.account !== null && confirmsDeletion(typed, data.account));
   /** Delete waits for the typed text only once script runs; without it the server checks the text alone. */
@@ -51,9 +54,10 @@
   const serverHost = $derived(data.server === null ? null : new URL(data.server).host);
   // A second `stepUp` in a row is shown as the refusal it is, never another prompt.
   let stepping = false;
-  const deleting: SubmitFunction = ({ cancel }) => {
+  const deleting: SubmitFunction = ({ cancel, submitter }) => {
     if (!sure && !stepping) {
       cancel();
+      askFocus.from(submitter instanceof HTMLElement ? submitter : null);
       asking = true;
       return;
     }
@@ -115,7 +119,7 @@
         </div>
       </dl>
     {:else}
-      <Alert.Root variant="destructive"><Alert.Description>{data.error}</Alert.Description></Alert.Root>
+      <LoadProblem title="Your account details couldn't be loaded" />
     {/if}
   </Card.Content>
 </Card.Root>
@@ -290,7 +294,7 @@
 </Card.Root>
 
 <AlertDialog.Root bind:open={asking}>
-  <AlertDialog.Content>
+  <AlertDialog.Content onCloseAutoFocus={askFocus.restore}>
     <AlertDialog.Header>
       <AlertDialog.Title>Delete your unset account for good?</AlertDialog.Title>
       <AlertDialog.Description>

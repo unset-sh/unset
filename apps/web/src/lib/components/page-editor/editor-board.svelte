@@ -24,6 +24,7 @@
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import { Badge } from "@unset-sh/ui/components/ui/badge/index.js";
   import { Kbd } from "@unset-sh/ui/components/ui/kbd/index.js";
+  import type { EditorTarget } from "#lib/page-editor/target.ts";
   import type { EditorView } from "#lib/page-editor/view.ts";
   import type { AddFlow } from "#lib/page-editor/add-flow.svelte.ts";
   import type { BoardDrag } from "#lib/page-editor/board-drag.svelte.ts";
@@ -37,7 +38,7 @@
 
   let {
     data,
-    owner,
+    target,
     board,
     drag,
     forms,
@@ -47,7 +48,7 @@
     keys,
   }: {
     data: EditorView["data"];
-    owner: string;
+    target: EditorTarget;
     board: BoardState;
     drag: BoardDrag;
     forms: ItemForms;
@@ -82,7 +83,7 @@
         void board.announce(`${name} style ${SURFACE_NAMES[surface]}. Not saved yet.`);
       },
       ondelete: () => board.setFocusAfterMenu(board.remove(draft)),
-      ...(draft.rkey === ""
+      ...(draft.rkey === "" || !target.cardPrivacy
         ? {}
         : {
             privacy: {
@@ -176,7 +177,7 @@
         surface={draft.surface}
         label={name}
         size={place}
-        {owner}
+        owner={target.owner}
         bind:value={
           () => draft.text,
           (text) => {

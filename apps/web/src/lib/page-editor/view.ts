@@ -13,5 +13,5 @@ export type EditorView = {
     /** Who the page as a whole is for, which a card's own audience is compared with. */
     readonly pageLevel: string;
   };
-  readonly form?: { readonly error?: string | null; readonly save?: DocumentSave | null } | null;
+  readonly form?: { readonly error?: string | null; readonly save?: DocumentSave | null } | null | undefined;
 };
