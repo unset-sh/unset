@@ -105,6 +105,17 @@ export function createPublicProfiles(options: PublicProfileOptions) {
       return page.ok ? page.visibility : undefined;
     },
 
+    /** The CID of a record's current version in the DID's public repo, from its PDS; undefined when there is none or it could not be read. */
+    async recordVersion(did: Did, collection: string, rkey: string): Promise<string | undefined> {
+      try {
+        const service = extractPdsUrl(await dids.resolve(asDid(did)));
+        const read = await readPublicRecord(fetch, service, did, collection, rkey);
+        return read.ok ? read.cid : undefined;
+      } catch {
+        return undefined;
+      }
+    },
+
     async read(actor: string): Promise<PublicProfileResult> {
       let resolved: Awaited<ReturnType<AtprotoIdentityResolver["resolve"]>>;
       try {
