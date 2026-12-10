@@ -44,11 +44,12 @@
   /** Keeps the tab across a form post or edit, so a no-JS answer lands where it was asked. */
   const withQuery = (key: string) => `${here}${here.includes("?") ? "&" : "?"}${key}`;
   const editHref = $derived(withQuery("edit"));
-  /** The tab's cards as the editor last read them: a reload that fails while the tab is still edited keeps the drafts. */
+  /** The tab's cards as this editing visit last read them: a reload that fails while it goes on keeps the drafts. */
   let lastRead = $state<{ where: string; cards: NonNullable<typeof data.editing> } | null>(null);
   const where = $derived(`${data.community.did} ${data.tab}`);
   $effect.pre(() => {
     if (data.editing !== null) lastRead = { where, cards: data.editing };
+    else if (!page.url.searchParams.has("edit")) lastRead = null;
   });
   const editing = $derived(
     data.editing ?? (page.url.searchParams.has("edit") && lastRead?.where === where ? lastRead.cards : null),

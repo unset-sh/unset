@@ -99,7 +99,7 @@ export class SaveFlow {
 
     // A reload that is not a save's merges in the reloaded cards for unedited drafts; a save's own is reconciled below.
     $effect.pre(() => {
-      const cards = view().data.cards;
+      const cards = this.#cards;
       if (view().data.asPublic) return;
       untrack(() => {
         if (this.saving === null) board.documents = draftsAfterReload(cards, $state.snapshot(board.documents));
