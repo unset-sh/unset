@@ -108,6 +108,12 @@ networks:
     name: unset-staging_synapse-media
   tap-egress:
     name: unset-staging_tap-egress
+  web-edge:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.250.38.48/28
+    name: unset-staging_web-edge
 secrets:
   api_client_ca:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/client-ca.crt
@@ -2159,6 +2165,8 @@ services:
         aliases:
           - staging.unset.ac
       pictures: {}
+      web-edge:
+        ipv4_address: 10.250.38.50
     pids_limit: 512
     read_only: true
     restart: unless-stopped
@@ -2290,7 +2298,10 @@ services:
       LISTEN_PORT: "3000"
       PUBLIC_ORIGIN: https://staging.unset.sh
       SEARCH_LISTING: "off"
-      TRUSTED_PROXY_MODE: socket
+      TRUSTED_PROXY_CIDRS: 10.250.38.50/32,172.21.0.0/16
+      TRUSTED_PROXY_HEADER: x-forwarded-for
+      TRUSTED_PROXY_HOPS: "2"
+      TRUSTED_PROXY_MODE: header
       UNSET_COMMIT: ${UNSET_COMMIT:?Set UNSET_COMMIT}
       UNSET_ENV: prod
       UNSET_SERVICE: web
@@ -2304,7 +2315,7 @@ services:
     mem_limit: 768m
     networks:
       app: null
-      edge: null
+      web-edge: null
     pids_limit: 256
     platform: linux/amd64
     read_only: true
