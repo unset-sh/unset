@@ -1,0 +1,74 @@
+import { describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
+import { addressKey, blockedAddress, EMPTY_LISTS, listsFrom, termHits } from "./lists.ts";
+
+const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
+
+describe("addressKey", () => {
+  test("drops the scheme, the fragment and a bare root path, and lowercases the host", () => {
+    expect(addressKey("https://Blocked.Example/Path?q=1#top")).toBe("blocked.example/Path?q=1");
+    expect(addressKey("http://blocked.example/")).toBe("blocked.example");
+    expect(addressKey("blocked.example/path")).toBe("blocked.example/path");
+  });
+
+  test("is undefined for anything but a web address", () => {
+    expect(addressKey("mailto:a@example.com")).toBeUndefined();
+    expect(addressKey("not an address")).toBeUndefined();
+  });
+});
+
+describe("listsFrom", () => {
+  test("reads addresses, address hashes and terms", () => {
+    const lists = listsFrom({
+      source: "test",
+      urls: ["https://blocked.example/a"],
+      urlSha256: [sha256("hashed.example/b")],
+      terms: ["Unset Test Term"],
+    });
+    expect(lists).toBeDefined();
+    expect(lists?.source).toBe("test");
+    expect(lists?.size).toBe(3);
+  });
+
+  test("refuses a list out of shape, so a broken list is never taken as empty", () => {
+    expect(listsFrom({ source: "test", urls: "https://blocked.example" })).toBeUndefined();
+    expect(listsFrom({ source: "test", urlSha256: ["not-a-hash"] })).toBeUndefined();
+    expect(listsFrom({ source: "test", urls: ["mailto:a@example.com"] })).toBeUndefined();
+    expect(listsFrom({ source: "test", terms: [""] })).toBeUndefined();
+    expect(listsFrom(null)).toBeUndefined();
+  });
+});
+
+describe("blockedAddress", () => {
+  const lists = listsFrom({
+    source: "test",
+    urls: ["blocked.example/a"],
+    urlSha256: [sha256("hashed.example/b?x=1")],
+  });
+  if (lists === undefined) throw new Error("test list refused");
+
+  test("matches an address exactly, in any scheme, case of host or fragment", () => {
+    expect(blockedAddress(lists, ["https://BLOCKED.example/a#x"])).toBe(true);
+    expect(blockedAddress(lists, ["http://hashed.example/b?x=1"])).toBe(true);
+  });
+
+  test("does not match a longer or shorter address", () => {
+    expect(blockedAddress(lists, ["https://blocked.example/a/more", "https://blocked.example/"])).toBe(false);
+    expect(blockedAddress(lists, ["https://hashed.example/b"])).toBe(false);
+    expect(blockedAddress(EMPTY_LISTS, ["https://blocked.example/a"])).toBe(false);
+  });
+});
+
+describe("termHits", () => {
+  const lists = listsFrom({ source: "test", terms: ["unset test term", "ｓｈｏｕｔ"] });
+  if (lists === undefined) throw new Error("test list refused");
+
+  test("finds whole terms in any case or width", () => {
+    expect(termHits(lists, ["An UNSET Test Term here", "shout!"])).toBe(2);
+  });
+
+  test("does not find a term inside a longer word", () => {
+    expect(termHits(lists, ["unset test terms", "shouted"])).toBe(0);
+    expect(termHits(EMPTY_LISTS, ["unset test term"])).toBe(0);
+  });
+});

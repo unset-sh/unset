@@ -98,6 +98,31 @@ check fails closed: no check mounted means no uploads, and a check that throws o
 configured, the only check is `skipCheckForTestAccounts`, mounted only on the closed list of web origins whose
 accounts are all test accounts; that list does not grow by configuration.
 
+## Text safety
+
+Every card a save writes, on a member's page, in their personal space or on a community tab, passes the automatic text
+checks (`domains/text-safety`) on unset's own servers; no words are sent anywhere else. The checks read every string a
+record holds except types, links to records and blobs, CIDs and dates, and the web addresses in it, alone or inside
+words.
+
+- **Known-abuse addresses** (`lists.ts`): an address that matches the list exactly, whatever its scheme, host case or
+  fragment, keeps the card from being written. The save refuses it as `content_refused` with no field, so the member
+  is not told why, and unset reports the author's account to its moderators. A list may give an address as the
+  SHA-256 of its key (host, path and query), so the file need not hold the address itself.
+- **Known-abuse terms and the classifier**: once a card is saved, a listed term or a classifier label scored at or
+  above the threshold sends it to review in Ozone as unset itself. Nothing is removed automatically; moderators
+  decide. A record in a repo is reported by its strong ref. Ozone cannot name a space record, so one in a space is
+  reported by its author's account and where it is, without its words.
+- The checks after a save run in the background, so a classifier that is down never holds a save; it is logged
+  (`text_check.unavailable`), as is a flag that could not be filed (`text_check.unfiled`).
+
+The lists come from the file `TEXT_SAFETY_LISTS` names (`adapters/text-lists`), reread every 10 minutes; a file that
+does not load refuses the start, and a later bad copy keeps the lists already loaded. Its shape is
+`{ "source": "...", "urls": [], "urlSha256": [], "terms": [] }`; `adapters/text-lists/test-list.json` is a synthetic
+test list. The vetted lists come from the Canadian Centre for Child Protection. The classifier is a
+sequence-classification model served by Text Embeddings Inference inside the stack (`adapters/text-classifier`,
+`TEXT_CLASSIFIER_URL`); its harmless and child-safety labels are configuration, since they depend on the model.
+
 ## Plugins
 
 A plugin is a package of one name and exact version, its UI and backend stored by hash, that Core runs for one

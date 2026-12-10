@@ -45,6 +45,10 @@ import { createProfileStore } from "./adapters/atproto/pds/profile-store.ts";
 import { createRecordStore } from "./adapters/atproto/pds/record-store.ts";
 import { createPublicImages } from "./adapters/atproto/public-image.ts";
 import { createOzoneCheck } from "./adapters/ozone/index.ts";
+import { watchListFile } from "./adapters/text-lists/index.ts";
+import { createTextClassifier } from "./adapters/text-classifier/index.ts";
+import { EMPTY_LISTS } from "./domains/text-safety/lists.ts";
+import { createTextSafety } from "./domains/text-safety/screen.ts";
 import { IMAGE_COLLECTION } from "./domains/profile/page-commit.ts";
 import { PROFILE_COLLECTION } from "./domains/profile/profile.ts";
 import { createStyles, STYLE_COLLECTION, STYLE_KEY } from "./domains/profile/style.ts";
@@ -408,6 +412,40 @@ const pictureCheck =
     : uploadsAllowed(config.WEB_ORIGIN, config.PICTURE_CHECK === "skip")
       ? skipCheckForTestAccounts
       : undefined;
+// The automatic text checks (domains/text-safety): the known-abuse lists from the file the operator places, reread
+// every 10 minutes, and the self-hosted classifier, capped at 5 s and 1 MiB an answer. Flags are logged until unset's
+// own reports to Ozone are wired.
+const textLists =
+  config.TEXT_SAFETY_LISTS === undefined
+    ? undefined
+    : await watchListFile(config.TEXT_SAFETY_LISTS, log, 600_000).catch(() =>
+        exitOnConfigError(new ConfigError([{ key: "TEXT_SAFETY_LISTS", reason: "invalid" }])),
+      );
+const textClassifierOrigin =
+  config.TEXT_CLASSIFIER_URL === undefined ? undefined : new URL(config.TEXT_CLASSIFIER_URL).origin;
+const textScreens = createTextSafety({
+  lists: textLists?.current ?? (() => EMPTY_LISTS),
+  ...(textClassifierOrigin === undefined
+    ? {}
+    : {
+        classifier: {
+          classify: createTextClassifier({
+            origin: textClassifierOrigin,
+            fetch: guardedFetch(guard, internalPolicy("text-classifier", [textClassifierOrigin]), {
+              timeoutMs: 5_000,
+              maxBytes: 1024 * 1024,
+              accept: ["application/json"],
+            }),
+          }),
+          policy: {
+            threshold: config.TEXT_CLASSIFIER_THRESHOLD / 100,
+            safe: new Set(config.TEXT_CLASSIFIER_SAFE_LABELS),
+            childSafety: new Set(config.TEXT_CLASSIFIER_CHILD_LABELS),
+          },
+        },
+      }),
+  log,
+});
 const valkey =
   config.VALKEY_URL === undefined
     ? undefined
@@ -1075,6 +1113,7 @@ serve(
     discoverability,
     cards: guardedPageRepo(createCardRepo(pdsCall)),
     privateCards: guardedPageRepo(createSpaceCardRepo(pdsCall)),
+    textScreens,
     images,
     libraryImages: {
       // Ozone labels the record that holds a picture: the library image, or the profile that holds the avatar.

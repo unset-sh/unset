@@ -123,6 +123,14 @@ const EVENTS = [
   // and a cache read or write that failed (the operation as phase).
   "picture.request",
   "picture.cache_failed",
+  // The automatic text checks (domains/text-safety): a flag raised (kind address, term or classifier), a classifier
+  // that did not answer, and a flag not filed with the moderators (the answer as reason). No DID, words or address.
+  "text_check.flagged",
+  "text_check.unavailable",
+  "text_check.unfiled",
+  // The known-abuse list file: loaded (entry count), or a reload that failed and kept the last lists (error class).
+  "text_check.lists_loaded",
+  "text_check.lists_kept",
 ] as const;
 
 export const createLogger = defineLogger(EVENTS, (error): ErrorCode =>

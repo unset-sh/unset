@@ -21,6 +21,7 @@ import { blobCid } from "@unset-sh/lexicons";
 import { acceptedCrop, type Crop, newImageRecord, parseImageRecord } from "../image/image.ts";
 import type { ConvertedImage } from "../image/upload.ts";
 import type { StoreFailure } from "./store.ts";
+import { OPEN_SCREEN, type TextScreen } from "../text-safety/screen.ts";
 
 /** A card to save: its text, layout (null removes it) and surface. An empty rkey and CID create the card. */
 export type DocumentEdit = {
@@ -103,7 +104,8 @@ export type RefusalCode =
   | "not_listed"
   | "layout_invalid"
   | "surface_invalid"
-  | "image_draft_missing";
+  | "image_draft_missing"
+  | "content_refused";
 /**
  * A refused draft; a content write names the refused `field` inside its content when there is one (save-content.ts).
  */
@@ -203,6 +205,7 @@ export async function saveOwnedDocuments(
   drafts: readonly DocumentDraft[],
   now: string,
   pictures: DraftPictures = NO_DRAFTS,
+  screen: TextScreen = OPEN_SCREEN,
 ): Promise<OwnedSave> {
   const saved: { rkey: string; cid: string; index: number }[] = [];
   const deleted: DraftRef[] = [];
@@ -445,6 +448,18 @@ export async function saveOwnedDocuments(
       ...placed,
     });
   }
+  // The text checks see each record as it would be written; a refusal gives no field, so it says nothing of why.
+  steps = steps.filter((step) => {
+    const records = [
+      ...(step.write === undefined || step.write.op === "delete"
+        ? []
+        : [{ ...step.write, collection: CARD_COLLECTION }]),
+      ...(step.images ?? []).map((image) => image.write).filter((write) => write.op !== "delete"),
+    ];
+    if (!records.some((write) => screen.refuses(write))) return true;
+    refused.push({ ...refOf(step), code: "content_refused" });
+    return false;
+  });
   const commitOf = (list: readonly Step[]) =>
     documentCommit({
       did,
@@ -474,7 +489,8 @@ export async function saveOwnedDocuments(
   }
   // New library images go after the cards and the page, so the cards' answers keep their places in `records`.
   const images = steps.flatMap((step) => step.images ?? []);
-  const written = await repo.applyWrites(did, [...commit.writes, ...images.map((image) => image.write)], head.cid);
+  const writes = [...commit.writes, ...images.map((image) => image.write)];
+  const written = await repo.applyWrites(did, writes, head.cid);
   if (!written.ok) {
     const { failure } = written;
     // A refused swap wrote nothing, and an unconfirmed commit may have landed: either way the editor reloads rather
@@ -486,6 +502,13 @@ export async function saveOwnedDocuments(
     unsaved.push(...steps.map(refOf));
     return answer(stoppedOf(failure));
   }
+  const kept = writes.filter((write) => write.op !== "delete");
+  // shortcut: checked in the background after the answer, so a classifier outage never holds a save; a flag lost to a
+  // restart is not retried.
+  kept.forEach((write, at) => {
+    const record = written.records[at];
+    if (record !== undefined) void screen.saved(write, record.cid);
+  });
   // Each new image's answer must be the CID its card names; a card that names another is reloaded, not reported saved.
   const imageCids = new Map(written.records.slice(written.records.length - images.length).map((r) => [r.rkey, r.cid]));
   const imagesHold = (step: Step) =>
@@ -621,6 +644,10 @@ export async function saveOwnedPages(
   drafts: readonly DocumentDraft[],
   now: string,
   pictures: DraftPictures = NO_DRAFTS,
+  screens: { readonly public: TextScreen; readonly private: TextScreen } = {
+    public: OPEN_SCREEN,
+    private: OPEN_SCREEN,
+  },
 ): Promise<OwnedSave> {
   const space = await stores.private.loadPage(did);
   // A grant without the space permission has no space, so nothing of it to save.
@@ -641,7 +668,7 @@ export async function saveOwnedPages(
   const page = drafts.some((draft) => draft.rkey === "") ? await stores.public.loadPage(did) : undefined;
   const startsPrivate = page?.ok === true && readVisibility(page.value) !== "public";
   const isPrivate = (draft: DocumentDraft) => (draft.rkey === "" ? startsPrivate : inSpace.has(draft.rkey));
-  if (!drafts.some(isPrivate)) return saveOwnedDocuments(stores.public, did, drafts, now, pictures);
+  if (!drafts.some(isPrivate)) return saveOwnedDocuments(stores.public, did, drafts, now, pictures, screens.public);
   const parts = [false, true].map((own) => {
     const at = drafts.flatMap((draft, index) => (isPrivate(draft) === own ? [index] : []));
     return { at, drafts: at.map((index) => drafts[index] as DocumentDraft) };
@@ -649,8 +676,10 @@ export async function saveOwnedPages(
   const [open, closed] = parts as [(typeof parts)[number], (typeof parts)[number]];
   const none: OwnedSave = { saved: [], deleted: [], conflicts: [], refused: [], unsaved: [] };
   const answers = [
-    open.drafts.length === 0 ? none : await saveOwnedDocuments(stores.public, did, open.drafts, now, pictures),
-    await saveOwnedDocuments(stores.private, did, closed.drafts, now, pictures),
+    open.drafts.length === 0
+      ? none
+      : await saveOwnedDocuments(stores.public, did, open.drafts, now, pictures, screens.public),
+    await saveOwnedDocuments(stores.private, did, closed.drafts, now, pictures, screens.private),
   ];
   const back = <T extends { readonly index: number }>(part: 0 | 1, items: readonly T[]) =>
     items.map((item) => ({ ...item, index: (part === 0 ? open : closed).at[item.index] as number }));
