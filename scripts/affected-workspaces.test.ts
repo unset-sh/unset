@@ -125,7 +125,7 @@ describe("this repository", () => {
           "@unset-sh/server-kit",
         ],
       ],
-      ["authz", []],
+      ["authz", ["@unset-sh/plugin-contract"]],
       ["avatar", []],
       ["brand", []],
       ["card-grid", []],
@@ -203,6 +203,7 @@ describe("this repository", () => {
     ]);
     expect(sorted(affectedIds(["packages/lex/src/index.ts"], workspaces))).toEqual([
       "api",
+      "authz",
       "lex",
       "plugin-contract",
       "plugin-hello",
@@ -212,6 +213,7 @@ describe("this repository", () => {
     ]);
     expect(sorted(affectedIds(["lexicons/sh/unset/card.json"], workspaces))).toEqual([
       "api",
+      "authz",
       "lex",
       "plugin-contract",
       "plugin-hello",
@@ -232,6 +234,7 @@ describe("this repository", () => {
     expect(sorted(affectedIds(["README.md", "scripts/affected-workspaces.ts"], workspaces))).toEqual([]);
     expect(sorted(affectedIds(["packages/rendering/src/render.ts", "packages/lex/src/index.ts"], workspaces))).toEqual([
       "api",
+      "authz",
       "lex",
       "plugin-contract",
       "plugin-hello",
