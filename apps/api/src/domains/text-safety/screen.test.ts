@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import type { Did } from "../identity/index.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import { listsFrom, type SafetyLists } from "./lists.ts";
-import { createTextSafety, REASONS, type ReviewReport, type TextClassifier, type Written } from "./screen.ts";
+import { REASON_TYPES, type ServiceReport } from "../moderation/report.ts";
+import { createTextSafety, type TextClassifier, type Written } from "./screen.ts";
 
 const AUTHOR = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const lists = listsFrom({
@@ -18,7 +19,7 @@ const card = (text: string): Written => ({
 const policy = { threshold: 0.8, flag: new Set(["HR", "H", "V", "S"]), childSafety: new Set(["S3"]) };
 
 function setup(classify?: TextClassifier, answer: "filed" | "unavailable" = "filed") {
-  const reports: ReviewReport[] = [];
+  const reports: ServiceReport[] = [];
   const lines: string[] = [];
   const log = createLogger({ service: "backend", commit: "a".repeat(40), env: "test", write: (l) => lines.push(l) });
   const screens = createTextSafety({
@@ -42,8 +43,9 @@ describe("refuses", () => {
     expect(reports).toEqual([
       {
         subject: { kind: "account", did: AUTHOR },
-        reasonType: REASONS.knownAbuse,
+        reasonType: REASON_TYPES.childSafetyCsam,
         comment: expect.stringContaining("known-abuse list"),
+        automated: true,
       },
     ]);
     expect(reports[0]?.comment).not.toContain("blocked.example");
@@ -71,8 +73,9 @@ describe("saved", () => {
     expect(reports).toEqual([
       {
         subject: { kind: "record", uri: `at://${AUTHOR}/sh.unset.card/3jzfcijpj2z2a`, cid: "bafyreicid" },
-        reasonType: REASONS.other,
+        reasonType: REASON_TYPES.other,
         comment: expect.stringContaining("HR 0.91"),
+        automated: true,
       },
     ]);
   });
@@ -80,7 +83,7 @@ describe("saved", () => {
   test("a child-safety label is a child-safety report", async () => {
     const { screens, reports } = setup(() => Promise.resolve([{ label: "S3", score: 0.85 }]));
     await screens({ author: AUTHOR, repo: AUTHOR }).saved(card("words"), "bafyreicid");
-    expect(reports[0]?.reasonType).toBe(REASONS.childSafety);
+    expect(reports[0]?.reasonType).toBe(REASON_TYPES.childSafety);
   });
 
   test("a listed term is sent to review", async () => {
@@ -89,8 +92,9 @@ describe("saved", () => {
     expect(reports).toEqual([
       {
         subject: { kind: "record", uri: `at://${AUTHOR}/sh.unset.card/3jzfcijpj2z2a`, cid: "bafyreicid" },
-        reasonType: REASONS.knownAbuse,
+        reasonType: REASON_TYPES.childSafetyCsam,
         comment: expect.stringContaining("1 known-abuse term"),
+        automated: true,
       },
     ]);
   });
