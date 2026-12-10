@@ -152,7 +152,7 @@
       <PageEditor
         data={{ cards: editing, asPublic: false, profile: data.community, pageLevel: data.tab }}
         form={form !== null && "save" in form ? form : null}
-        target={communityTarget(data.community.did, `${editHref}&/save`)}
+        target={communityTarget(data.community.did, `${editHref}&/save`, data.community.handle, data.tab)}
       >
         {#snippet header()}
           <p class="text-sm text-muted-foreground">

@@ -7,6 +7,12 @@ module plugins
 type installation
   relations
     define enabled: [member]
+    define granted_bookmark_add: [member]
+    define can_bookmark_add: granted_bookmark_add and enabled
+    define granted_bookmark_list: [member]
+    define can_bookmark_list: granted_bookmark_list and enabled
+    define granted_bookmark_remove: [member]
+    define can_bookmark_remove: granted_bookmark_remove and enabled
     define granted_event_daily: [member]
     define can_event_daily: granted_event_daily and enabled
     define granted_event_hourly: [member]

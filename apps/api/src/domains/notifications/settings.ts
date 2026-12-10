@@ -128,12 +128,17 @@ export type SettingsPorts = {
   readonly cache: SettingsCache;
   /** Runs one member's read, change and write alone, across API processes. */
   readonly serialize: <T>(did: Did, work: () => Promise<T>) => Promise<T>;
+  /** Asks the member's space host to report changes to their private space, so a copy is dropped when it changes. */
+  readonly watch: (did: Did) => Promise<void>;
   readonly now: () => string;
 };
 
-export function createNotificationSettings({ store, cache, serialize, now }: SettingsPorts) {
+export function createNotificationSettings({ store, cache, serialize, watch, now }: SettingsPorts) {
   const remember = (did: Did, value: Cached) => cache.put(did, value).catch(() => undefined);
-  const fill = (did: Did, value: Cached) => cache.fill(did, value).catch(() => undefined);
+  const fill = (did: Did, value: Cached) => {
+    if (value.kind === "read") void watch(did).catch(() => undefined);
+    return cache.fill(did, value).catch(() => undefined);
+  };
   const rewrite = (did: Did, build: (existing: unknown) => Record<string, unknown> | null | "invalid") =>
     serialize(did, async () => {
       const loaded = await store.load(did);

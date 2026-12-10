@@ -57,7 +57,7 @@ test("a refusal says what the field must be", () => {
 test("a field Core does not read is refused by name", () => {
   expect(parseManifest({ ...valid, operation: ["sh.unset.plugin.notify"] })).toEqual({
     refused: "operation",
-    why: 'Core 2.3.0 reads no manifest field "operation".',
+    why: 'Core 2.4.0 reads no manifest field "operation".',
   });
 });
 

@@ -14,6 +14,7 @@
   import { draftsAfterDiscard } from "#lib/page-editor/drafts.ts";
   import { BoardState, cellId } from "#lib/page-editor/editor-board.svelte.ts";
   import { EditorDialogs } from "#lib/page-editor/editor-dialogs.svelte.ts";
+  import { setLibraries } from "#lib/image-library/libraries.ts";
   import { ItemForms } from "#lib/page-editor/item-forms.svelte.ts";
   import { cardTextRefusal, MAX_TEXT_GRAPHEMES } from "#lib/page-editor/limits.ts";
   import { SaveFlow, saveKeys } from "#lib/page-editor/save-flow.svelte.ts";
@@ -44,6 +45,7 @@
     publicLink: Snippet;
   } = $props();
   const view = () => ({ data, form });
+  setLibraries(() => target.libraries);
 
   const board = new BoardState(() => data.cards);
   const dialogs = new EditorDialogs(board);

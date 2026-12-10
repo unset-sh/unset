@@ -30,7 +30,7 @@ Read the limits at the end first: plugins are early, and only the operator of an
 ```
 
 `packages/plugin-contract/manifest.ts` (`parseManifest`) is the rule. `name` is `[a-z][a-z0-9-]{1,39}`; `version` is
-exactly `MAJOR.MINOR.PATCH`; `author` is a DID; `core` is a semver range that must take in `CORE_VERSION` (2.3.0);
+exactly `MAJOR.MINOR.PATCH`; `author` is a DID; `core` is a semver range that must take in `CORE_VERSION` (2.4.0);
 `title` and `description` are plain text with no control characters; `backend` ends in `.js` and `ui` in `.html`, each a
 lowercase path of `[a-z0-9-]` segments (no underscores). A field Core does not know is refused, so a manifest written for a
 newer Core fails loudly instead of losing options. A refusal names only the first bad field.
@@ -47,6 +47,9 @@ Each one is a lexicon in `lexicons/sh/unset/plugin/` and has a plain-words line 
 | `sh.unset.plugin.storage.write`        | Store data for you                                   |
 | `sh.unset.plugin.notify`               | Send you notifications                               |
 | `sh.unset.plugin.settings.read`        | Read the options you set for it                      |
+| `sh.unset.plugin.bookmark.add`         | Save things to your bookmarks                        |
+| `sh.unset.plugin.bookmark.list`        | See the bookmarks it saved                           |
+| `sh.unset.plugin.bookmark.remove`      | Remove the bookmarks it saved                        |
 | `sh.unset.plugin.event.hourly`         | Run on its own about once an hour, while you're away |
 | `sh.unset.plugin.event.daily`          | Run on its own about once a day, while you're away   |
 | `sh.unset.plugin.event.profileChanged` | Run when you change your profile                     |
@@ -101,7 +104,7 @@ Storage values are objects, not strings or numbers; a key matches `[A-Za-z0-9._:
 time with `invalid`, not at compile time). To send at most once every N hours, keep a `settings` object and a last-sent
 time in storage, read both on each run and write the time back after notifying. The sample that ships in the repo is
 `apps/plugin-hello`: only its bundled `backend.js` is in the folder. It greets the member by name, counts greetings in
-storage, sends a notice on request and stores the time of each hourly run.
+storage, sends a notice or bookmarks its page on request, and stores the time of each hourly run.
 Core runs a plugin at most once an hour, so "every N hours" means keeping your own last-run time.
 
 A notice may say more than its text (Core 2.1.0, so ask for `"core": "^2.1.0"`):
@@ -118,6 +121,21 @@ await core.call("sh.unset.plugin.notify", {
 `href` is 1 to 200 of `A-Za-z0-9-._~/?=&%`, `dedupeKey` 1 to 64 of `A-Za-z0-9-._:`; anything else answers `invalid`. Every
 notice opens your page; read `location.hash` in `ui.html` to go to the place. Replacing a notice still counts toward
 the hourly limit, which is per plugin whatever the topic.
+
+A plugin may save to the member's bookmarks (Core 2.4.0, so ask for `"core": "^2.4.0"`): any record by its at://
+address with a DID, or a place in its own page by `href` (the same shape as a notice's):
+
+```ts
+await core.call("sh.unset.plugin.bookmark.add", { subject: "at://did:plc:…/app.bsky.feed.post/3l…" });
+const saved = await core.call("sh.unset.plugin.bookmark.add", { href: "list?id=7" });
+// saved.value.key names it for bookmark.remove; bookmark.list pages through the ones this plugin saved
+```
+
+Give exactly one of `subject` or `href`. The member sees each under your title on their bookmarks page, and a place
+opens your page with `href` as its location hash. A plugin lists and removes only the bookmarks it saved; saving what
+the member already keeps answers its key and leaves it theirs. The member's 1,000 bookmarks are shared by them and every
+plugin (past it `too_large`), and a plugin may save 30 an hour for each member (`rate_limited`). When the member removes
+your plugin, the places in your page go with it; records you saved stay theirs.
 
 Bundle it with `bun build backend.ts --format=esm --outfile=backend.js`. One file, default export, no `node:` imports.
 
