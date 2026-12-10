@@ -157,7 +157,7 @@ services:
       INTERNAL_HOSTS: staging.unset.ac
       # The packages offered, each by its index's SHA-256, which its publisher below prints
       # (`bun deploy/services/plugin-store/publish.ts apps/plugin-hello --print` gives the same from a checkout).
-      PLUGIN_PACKAGES: &plugin-packages 8f68c1e7ee1d6ccacc6852ed14e784cbbbf0c164429ff34e847fa4b89000a0c3
+      PLUGIN_PACKAGES: &plugin-packages 538b1f88c522fd24395459e6e18e89bc8591a20c1f42d7b24f19e0a34ccb56cf
       # The known-abuse screen (domains/image/safety.ts): staging's list holds only its test picture's hash. Evidence is
       # sealed to a placeholder key no one holds the private half of, so staging packages can never be opened.
       PICTURE_HASH_LIST: /config/picture-hash-list.txt
@@ -380,13 +380,13 @@ services:
     pids_limit: 64
     logging: *logging
 
-  # The Hello plugin's package (apps/plugin-hello, image-staging-plugin-hello.yml at 5e59f64), published from its image
+  # The Hello plugin's package (apps/plugin-hello, image-staging-plugin-hello.yml at 6f97a86), published from its image
   # into the package store by deploy/services/plugin-store/publish.ts, run with the image's Bun: the publisher key is
   # only as safe as a first-party image, which is why marketplace packages will arrive another way. The API still
   # checks every file against PLUGIN_PACKAGES. A new version is a new digest here and a new id there, with no Core
   # release.
   plugin-hello:
-    image: ghcr.io/unset-sh/staging/plugin-hello@sha256:a1b9ca11861cf5705b0f94d21a692977de41a46c2c28de17898cff456b24aa2b
+    image: ghcr.io/unset-sh/staging/plugin-hello@sha256:f4e04c6ab316df1602821356159da2026bd0ecdf86049fc5038f7c4aaaab0f48
     platform: linux/amd64
     entrypoint: ["/usr/local/bin/bun", "/etc/plugin-store/publish.ts", "/plugin"]
     read_only: true
