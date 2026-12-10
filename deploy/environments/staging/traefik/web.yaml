@@ -16,6 +16,14 @@ http:
       service: web
       tls:
         certResolver: letsencrypt
+    # A report sent from the form anyone can use (apps/web routes/report), which unset files with Ozone in its own name.
+    report:
+      entryPoints: [websecure]
+      rule: Host(`staging.unset.sh`) && Path(`/report`) && Method(`POST`)
+      middlewares: [report-per-address, compress]
+      service: web
+      tls:
+        certResolver: letsencrypt
     # Public avatars and library images, without a per-address limit in the app in socket mode (web's `images` bucket
     # is global), so one client could drain it for every member.
     images:
@@ -43,6 +51,16 @@ http:
           Authorization: ""
     compress:
       compress: {}
+    # 10 reports an hour for one address, 5 at once (same address rule as sign-in).
+    report-per-address:
+      rateLimit:
+        average: 10
+        period: 1h
+        burst: 5
+        sourceCriterion:
+          ipStrategy:
+            depth: 1
+            ipv6Subnet: 64
     images-per-address:
       rateLimit:
         average: 600

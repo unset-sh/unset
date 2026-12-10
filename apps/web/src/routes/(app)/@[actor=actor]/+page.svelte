@@ -75,6 +75,14 @@
           reportError={form && "error" in form && form.kind === "report" ? form.error : undefined}
         />
       {/if}
+      {#if !data.signedIn}
+        <IconButton
+          href="{resolve('/report')}?subject={encodeURIComponent(data.profile.did)}"
+          variant="ghost"
+          icon="warning"
+          label="Report {data.name}"
+        />
+      {/if}
       {#if data.bookmark !== null && !blocked}
         <BookmarkButton subject={pageSubject(data.profile.did)} saved={data.bookmark} name={data.name} />
       {/if}
