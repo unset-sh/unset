@@ -58,6 +58,10 @@ async function noViolations(page: Page, name: string) {
     await shown.goto(page.url());
     for (const colorScheme of ["light", "dark"] as const) {
       await shown.emulateMedia({ colorScheme });
+      // Colours ease between themes; axe reads contrast only once every transition has ended (as e2e/chat.spec.ts).
+      await shown.evaluate(async () => {
+        await Promise.allSettled(document.getAnimations().map((a) => a.finished));
+      });
       const { violations } = await new AxeBuilder({ page: shown })
         .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
         .analyze();

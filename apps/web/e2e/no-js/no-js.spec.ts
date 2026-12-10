@@ -13,14 +13,6 @@ type Member = { readonly handle: string; readonly password: string; context?: Br
 const dana: Member = { handle: env("MEMBER_4_HANDLE"), password: env("MEMBER_4_PASSWORD") };
 const eli: Member = { handle: env("MEMBER_5_HANDLE"), password: env("MEMBER_5_PASSWORD") };
 
-test.describe.configure({ mode: "serial" });
-
-/** The member's signed-in page from test 2. */
-function pageOf(member: Member): Page {
-  if (member.page === undefined) throw new Error(`${member.handle} is not signed in; test 2 failed`);
-  return member.page;
-}
-
 test.afterAll(async () => {
   await dana.context?.close();
   await eli.context?.close();
@@ -41,11 +33,14 @@ test("1. An unknown page and an unknown profile answer 404 with a way home", asy
  * sign-in page is the member's server's, not unset's, so when it needs JavaScript the test records that and types the
  * password in a browser with it on, then brings the PDS's answer back to the browser without it.
  */
-async function signIn(browser: Browser, member: Member, testInfo: ReturnType<typeof test.info>) {
+async function signIn(browser: Browser, member: Member, checked: boolean): Promise<Page> {
+  const check = async (page: Page, name: string) => {
+    if (checked) await checkPage(page, name);
+  };
   const context = await browser.newContext();
   const page = await context.newPage();
   await page.goto(`${WEB}/login`);
-  await checkPage(page, "sign-in");
+  await check(page, "sign-in");
   await page.getByRole("textbox").first().fill(member.handle);
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.waitForURL(/pds\.local\.unset\.sh/u);
@@ -60,7 +55,7 @@ async function signIn(browser: Browser, member: Member, testInfo: ReturnType<typ
   if (usable) {
     returnTo = await passPds(page);
   } else {
-    testInfo.annotations.push({
+    test.info().annotations.push({
       type: "pds-needs-javascript",
       description: "The PDS's sign-in page shows no password field with JavaScript off; typed with it on instead.",
     });
@@ -76,14 +71,16 @@ async function signIn(browser: Browser, member: Member, testInfo: ReturnType<typ
   await expect(page).toHaveURL((url) => url.origin === WEB && !url.pathname.startsWith("/login"));
   const agree = page.getByRole("button", { name: "Agree and continue" });
   if (await agree.isVisible()) {
-    await checkPage(page, "setup terms");
+    await check(page, "setup terms");
     await agree.click();
     await expect(agree).toBeHidden();
   }
   await page.goto(`${WEB}/home`);
   await expect(page).toHaveURL(`${WEB}/home`);
+  await member.context?.close();
   member.context = context;
   member.page = page;
+  return page;
 
   /** Types the password and allows unset, then answers the address the PDS sent back to, without following it. */
   async function passPds(on: Page, who: Member = member): Promise<string> {
@@ -102,14 +99,18 @@ async function signIn(browser: Browser, member: Member, testInfo: ReturnType<typ
   }
 }
 
-test("2. Sign-in reaches the member's PDS and returns signed in", async ({ browser }, testInfo) => {
-  await signIn(browser, dana, testInfo);
-  await signIn(browser, eli, testInfo);
-  await checkPage(pageOf(dana), "home");
+/** The member's page signed in by an earlier test in this worker, or signed in now: a failed test restarts the worker. */
+async function signedIn(browser: Browser, member: Member): Promise<Page> {
+  return member.page ?? (await signIn(browser, member, false));
+}
+
+test("2. Sign-in reaches the member's PDS and returns signed in", async ({ browser }) => {
+  await signIn(browser, eli, true);
+  await checkPage(await signIn(browser, dana, true), "home");
 });
 
-test("3. A picture added with the plain form is warned about and kept without its metadata", async () => {
-  const page = pageOf(dana);
+test("3. A picture added with the plain form is warned about and kept without its metadata", async ({ browser }) => {
+  const page = await signedIn(browser, dana);
   await page.goto(`${WEB}/me/pictures`);
   await checkPage(page, "pictures");
   // Playwright's text queries skip <noscript>, whose content shows only with script off, as here.
@@ -136,8 +137,9 @@ async function eliPage(page: Page) {
   return page.getByRole("button", { name: /^More for / });
 }
 
-test("4. Mute, block and report through the native menu and plain forms", async () => {
-  const page = pageOf(dana);
+test("4. Mute, block and report through the native menu and plain forms", async ({ browser }) => {
+  await signedIn(browser, eli);
+  const page = await signedIn(browser, dana);
   const more = await eliPage(page);
   await checkPage(page, "profile with safety menu");
 
