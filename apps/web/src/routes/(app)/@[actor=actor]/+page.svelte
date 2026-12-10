@@ -5,10 +5,10 @@
   import { CARD_TYPES } from "@unset-sh/card-grid";
   import type { PublicCard } from "#lib/card-board/cards.ts";
   import { arrange, type Shown } from "#lib/card-board/layout.ts";
-  import CardBoard from "#lib/components/profile/card-board.svelte";
-  import ProfileCard from "#lib/components/profile/cards/profile-card.svelte";
-  import { NEW_TAB_NOTE } from "#lib/components/profile/cards/bodies.ts";
-  import { cardName } from "#lib/components/profile/cards/registry.ts";
+  import CardBoard from "#lib/components/cards/card-board.svelte";
+  import ProfileCard from "#lib/components/cards/profile-card.svelte";
+  import { NEW_TAB_NOTE } from "#lib/components/cards/bodies.ts";
+  import { cardName } from "#lib/components/cards/registry.ts";
   import ProfileHeader from "#lib/components/profile/profile-header.svelte";
   import RelationActions from "#lib/components/profile/relation-actions.svelte";
   import SafetyMenu from "#lib/components/profile/safety-menu.svelte";

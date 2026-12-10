@@ -6,6 +6,7 @@
   // The level bounds every card's own; cards it makes private move to the member's personal space on their PDS.
   // Search and AI counts only while the page is public; otherwise its form is shown disabled.
   import AudienceFields from "#lib/components/privacy/audience-fields.svelte";
+  import LoadProblem from "#lib/components/load-problem/load-problem.svelte";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
@@ -97,8 +98,8 @@
               {/if}
             </p>{/if}
         </form>
-      {:else if error !== null}
-        <Alert.Root variant="destructive"><Alert.Description>{error}</Alert.Description></Alert.Root>
+      {:else}
+        <LoadProblem title="Who can see your page couldn't be loaded" />
       {/if}
     </Card.Content>
     <Card.Footer>
@@ -116,7 +117,7 @@
     </Card.Header>
     <Card.Content class="grid gap-4">
       {#if data.people === null}
-        <p role="status" class="text-muted-foreground text-sm">Your list could not be loaded right now. Try again.</p>
+        <LoadProblem title="Your close friends couldn't be loaded" />
       {:else}
         {#if data.people.length === 0}
           <p class="text-muted-foreground text-sm">Nobody yet.</p>
@@ -170,7 +171,7 @@
     </Card.Header>
     <Card.Content>
       {#if data.connections === null}
-        <p role="status" class="text-muted-foreground text-sm">{data.listsError}</p>
+        <LoadProblem title="Your connection choices couldn't be loaded" />
       {:else}
         <form {@attach pending} method="POST" action="?/connections#result" id="connections-form" class="grid gap-6">
           <input type="hidden" name="friendRequestsWas" value={data.connections.friendRequests} />
@@ -230,7 +231,7 @@
     </Card.Header>
     <Card.Content>
       {#if data.externalContent === null}
-        <p role="status" class="text-muted-foreground text-sm">{data.listsError}</p>
+        <LoadProblem title="Your outside content choice couldn't be loaded" />
       {:else}
         <form {@attach pending} method="POST" action="?/external#result" id="external-form" class="grid gap-6">
           <input type="hidden" name="externalContentWas" value={data.externalContent} />
@@ -401,8 +402,8 @@
               Saved.
             </p>{/if}
         </form>
-      {:else if searchError !== null}
-        <Alert.Root variant="destructive"><Alert.Description>{searchError}</Alert.Description></Alert.Root>
+      {:else}
+        <LoadProblem title="Your search and AI choices couldn't be loaded" />
       {/if}
     </Card.Content>
     <Card.Footer>

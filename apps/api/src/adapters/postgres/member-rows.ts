@@ -23,6 +23,7 @@ export function createMemberRows(pool: Pool): MemberRows {
         await tx`DELETE FROM appview.record WHERE did = ${member.did}`;
         await tx`DELETE FROM appview.account WHERE did = ${member.did}`;
         await tx`DELETE FROM appview.page_change WHERE did = ${member.did}`;
+        await tx`DELETE FROM app.graph_due WHERE did = ${member.did}`;
         await tx`INSERT INTO app.erased_member (did) VALUES (${member.did}) ON CONFLICT (did) DO NOTHING`;
       });
     },

@@ -101,9 +101,20 @@ test("a failed load says so with a way to try again, never 'No notifications yet
   const { body } = render(Page, {
     props: { data: { ...listed, filter: null, inbox: null }, form: null } as unknown as Props,
   });
-  expect(body).toContain("Your notifications could not be loaded");
+  expect(body).toContain("Your notifications couldn't be loaded");
   expect(body).toContain("Try again");
   expect(body).not.toContain("No notifications yet");
+});
+
+test("failed requests get the same problem with a Try again link, never 'No pending requests'", () => {
+  at.url = new URL("https://unset.test/notifications?f=requests");
+  const { body } = render(Page, {
+    props: { data: { ...listed, filter: "requests", requests: null }, form: null } as unknown as Props,
+  });
+  expect(body).toContain("Your follow and friend requests couldn't be loaded");
+  expect(body).toMatch(/<a[^>]*href="\/notifications\?f=requests"[^>]*>[\s\S]*?Try again/);
+  expect(body).not.toContain("No pending requests");
+  at.url = new URL("https://unset.test/notifications");
 });
 
 test("with no script, Dismiss all is a link to a plain confirmation form on the page", () => {

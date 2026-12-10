@@ -1,5 +1,5 @@
 // What the editor offers the card's right-click menu: the actions of the words under the pointer. The menu is the card
-// menu's (profile/card-menu.svelte); this file is only what the editor can do, so the menu never reaches into Milkdown.
+// menu's (page-editor/card-menu.svelte); this file is only what the editor can do, so the menu never reaches into Milkdown.
 import type { Crepe } from "@milkdown/crepe";
 import type { editorViewCtx as EditorViewCtx } from "@milkdown/kit/core";
 import type { selectAll as SelectAll } from "@milkdown/kit/prose/commands";

@@ -49,6 +49,8 @@ web and API, follow both guides and verify the generated contract and its consum
   `packages/ui/components.json`. Brand is to be reworked around the official shadcn-svelte workflow; update component
   sources, provenance and checks together as that migration reaches web. The existing copy pipeline is
   current implementation context, not a permanent block on the selected workflow.
+- A load that failed never draws as empty: its loader returns `null`, not `[]`, and the page shows
+  `lib/components/load-problem/load-problem.svelte` (what couldn't load, nothing was changed, Try again).
 - Styles, colours, fonts, icons and the default sharing card come from `@unset-sh/brand`. Preserve the checked
   `/sharing/unset.png` copy. Avoid token forks, runtime asset CDNs and another behaviour library.
 

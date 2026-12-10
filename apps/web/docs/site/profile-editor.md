@@ -11,7 +11,10 @@ Your profile page is a board of cards. This guide is for the person who owns the
 change the editor. It describes what the code does today; "What isn't possible yet" lists what is missing.
 
 The editor is the page at `/me/@<actor>`, in
-`apps/web/src/routes/(app)/me/@[actor=actor]/+page.svelte`.
+`apps/web/src/routes/(app)/me/@[actor=actor]/+page.svelte`. A community's tabs use the same editor
+(`src/lib/components/page-editor/page-editor.svelte`); its target (`src/lib/page-editor/target.ts`) says where it saves,
+whose pictures it draws, which kinds it adds, and whether cards have their own audience, take pictures or offer a
+preview. The member's page has everything on.
 
 ## Edit mode and previews
 
@@ -87,7 +90,7 @@ or its handles to resize it; Escape cancels the drag.
 ## The right-click menu
 
 Right-click a card to open its menu
-(`src/lib/components/profile/card-actions.ts`, `card-menu.svelte`). Inside a text card's words the menu starts with
+(`src/lib/components/page-editor/card-actions.ts`, `card-menu.svelte`). Inside a text card's words the menu starts with
 Cut, Copy, Paste, Select all, the Markdown rows and **Turn into**; hold Shift to get the browser's own menu, with
 spelling suggestions.
 
@@ -193,7 +196,7 @@ A save can fail or finish only partly. Your unsaved changes stay on the page.
   smaller steps.
 - **Refused.** A card the API wouldn't write is named in the bar with the reason, for example an address that
   doesn't start with `https://`, a text that is too long, or a full page (100 cards at most). Fix what it says and
-  save again. The wording is in `src/routes/(app)/me/@[actor=actor]/refusals.ts`.
+  save again. The wording is in `src/lib/page-editor/refusals.ts`.
 - **Conflict.** The card changed somewhere else since you opened it. Copy your words, reload the page, then make the
   change again on the new version.
 - **Signed out.** The bar links to sign-in. Your words are still on the page.
@@ -211,17 +214,17 @@ A save can fail or finish only partly. Your unsaved changes stay on the page.
 
 ### Where the code is
 
-| Path                                                             | What it holds                                                                                                                 |
-| ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `src/routes/(app)/me/@[actor=actor]/+page.svelte`                | Shared editor state, selection, keyboard, drag, forms, navigation, uploads and focus.                                         |
-| `…/+page.server.ts`, `save-form.ts`                              | The load, and the `save` action that reads the form.                                                                          |
-| `…/drafts.ts`                                                    | The drafts, and `toSend`, which turns them into the entries of a save.                                                        |
-| `…/refusals.ts`, `limits.ts`, `selection.ts`, `policy.ts`        | Refusal wording, size limits, what keeps a selection, the route's body limit.                                                 |
-| `src/lib/card-board/`                                            | Pure board logic: `layout.ts`, `packing.ts`, `placement.ts`, `drag.ts`, and the `content.ts` entry point described below.     |
-| `src/lib/image-library/upload.ts`, `src/routes/(app)/me/images/` | Adding a picture: the page's call and its messages, and web's `POST /me/images`, which sends the file on to the API.          |
-| `src/lib/image-library/library-image.ts`, `src/routes/images/`   | Drawing a saved picture: `drawingOf` gives a library image's `/images/<did>/<rkey>/<cid>` address, served by web.             |
-| `src/lib/components/profile/`                                    | The board, its menu and handles (`card-actions.ts` is the one list of menu rows), and `cards/` for each kind's body and form. |
-| `src/lib/components/markdown-editor/`                            | The text card's editor (Milkdown Crepe). `blocks.ts`: selecting a block by its box, Alt + Up/Down and adding a line.          |
+| Path                                                             | What it holds                                                                                                             |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `src/routes/(app)/me/@[actor=actor]/+page.svelte`                | The member's page: wires the shared editor to the profile's data, save action and preview.                                |
+| `…/+page.server.ts`, `policy.ts`                                 | The load, the `save` action, and the route's body limit.                                                                  |
+| `src/lib/page-editor/`                                           | The shared editor's state: board, drag, keys, save flow, `drafts.ts`, `save-form.ts`, refusals, limits and selection.     |
+| `src/lib/card-board/`                                            | Pure board logic: `layout.ts`, `packing.ts`, `placement.ts`, `drag.ts`, and the `content.ts` entry point described below. |
+| `src/lib/image-library/upload.ts`, `src/routes/(app)/me/images/` | Adding a picture: the page's call and its messages, and web's `POST /me/images`, which sends the file on to the API.      |
+| `src/lib/image-library/library-image.ts`, `src/routes/images/`   | Drawing a saved picture: `drawingOf` gives a library image's `/images/<did>/<rkey>/<cid>` address, served by web.         |
+| `src/lib/components/page-editor/`                                | The editor's board, menu and handles (`card-actions.ts` is the one list of menu rows), dialogs and save bar.              |
+| `src/lib/components/cards/`                                      | The read-only board (`card-board.svelte`) and each kind's body and form, shared by every page that shows cards.           |
+| `src/lib/components/markdown-editor/`                            | The text card's editor (Milkdown Crepe). `blocks.ts`: selecting a block by its box, Alt + Up/Down and adding a line.      |
 
 ### Audience copies and recovery
 
@@ -233,9 +236,9 @@ App saves and sign-in republication use the same per-owner PostgreSQL transactio
 
 Existing audience copies need republication after changing the audience policy. A save or sign-in retries from current canonical state; sign-in does not wait for this work. There is no persistent retry queue or automatic backfill for inactive owners. Verify their audience copies before declaring the new policy available for every account; this guide does not establish that a deployment or backfill has run.
 
-Within `src/lib/components/profile/`, `add-card-dialog.svelte` draws the card picker,
+Within `src/lib/components/page-editor/`, `add-card-dialog.svelte` draws the card picker,
 `editor-card-body.svelte` chooses the editable body for each kind, and `editor-save-bar.svelte` draws save notices
-and controls. `editor-content-actions.ts` builds the content-specific menu actions. The route supplies their state
+and controls. `editor-content-actions.ts` builds the content-specific menu actions. `src/lib/page-editor/` supplies their state
 and callbacks, including form submission, uploads and focus restoration.
 
 Card-content callers import from `content.ts`, which re-exports the types and helpers. `content-model.ts` owns
@@ -400,7 +403,7 @@ the route's `maxBody`.
 From `apps/web`:
 
 ```sh
-bunx --bun vitest run src/lib/card-board src/lib/components/profile "src/routes/(app)/me"
+bunx --bun vitest run src/lib/card-board src/lib/page-editor src/lib/components/page-editor src/lib/components/cards "src/routes/(app)/me"
 bun run check
 ```
 

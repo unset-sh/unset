@@ -165,6 +165,7 @@ Chat and PDS additionally require these files in the same restricted directory:
 | `ozone-signing-key`                                                                 | Ozone's labeler key: a secp256k1 private scalar, 64 hex characters; Ozone only (UID 1000)              |
 | `ozone-admin-password`, `ozone-db-password`                                         | Independent random secrets: Ozone's admin password, and its database's (Ozone and `ozone-db`)          |
 | `service-signing-key`                                                               | unset's own `#atproto` key (`did:web:staging.unset.sh`): secp256k1 scalar, 64 hex characters; API only |
+| `space-notify-key`                                                                  | At least 32 random bytes as text: the API and graph worker derive members' inbox notification tokens   |
 
 After rotating or removing the plugin worker's key, delete its open sessions in the queue Valkey, or they keep
 working for up to 10 minutes: `valkey-cli --user api --scan --pattern 'plugin-worker-token:*' | xargs -r valkey-cli --user api del`

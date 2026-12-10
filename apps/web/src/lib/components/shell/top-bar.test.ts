@@ -46,3 +46,9 @@ test("Hide counts leaves the number off the bell and its name", () => {
   expect(quiet).not.toContain("3 waiting");
   expect(quiet).toContain("Notifications");
 });
+
+test("the home link is named by the wordmark it shows, so voice control can say it (WCAG 2.5.3)", () => {
+  const link = /<a[^>]*data-role="nav-link"[^>]*>([\s\S]*?)<\/a>/.exec(body)?.[0] ?? "";
+  expect(link.replace(/<[^>]*>/g, "")).toBe("unset.sh");
+  expect(link).not.toMatch(/<a[^>]*aria-label=/);
+});
