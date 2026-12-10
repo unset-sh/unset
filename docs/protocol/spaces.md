@@ -19,10 +19,10 @@ Postgres holds only what Unset itself decides or needs to run, such as sessions,
 
 The graph worker reads a member's inbox only when that inbox changed. It doesn't re-read every member's PDS on a timer.
 
-- **Registration.** Each time the owner's inbox is authorized (`authorizeSpaceSync`), the space reader registers `https://<web origin>` for that space's updates. The registration token is an HMAC of the space under `SPACE_NOTIFY_KEY`, so no token is stored anywhere. If the space host can't confirm the endpoint, the read goes ahead without the registration.
+- **Registration.** Each time the owner's inbox is authorized (`authorizeSpaceSync`), the space reader registers `https://<web origin>` for that space's updates. The registration token is an HMAC of the space under `SPACE_NOTIFY_KEY`, so no token is stored anywhere. If the space host can't confirm the endpoint, the read goes ahead without the registration, and the member is queued again in 10 minutes to retry it.
 - **Notifications.** The space host checks the endpoint with `com.atproto.space.confirmRegistration`, then sends `com.atproto.space.notifySpaceUpdate` for every write to the inbox. Web passes both calls to the API. When the token matches the space, the API queues the owner in `app.graph_due`.
 - **Expiry.** A registration lasts as long as its credential. After it lapses, the next update arrives as `registrationExpired`. That queues the member too, and the visit it triggers registers again.
-- **Retries and sweeps.** A visit that fails, or whose delivery to someone else's inbox is still out, comes back with backoff. A sweep queues every member with a grant once a day, which registers new members and catches any missed notification. Without `SPACE_NOTIFY_KEY`, the sweep runs every 10 minutes instead.
+- **Retries and sweeps.** A visit that fails, or whose delivery to someone else's inbox is still out, comes back with backoff. A notification that arrives during a failing visit doesn't reset that backoff. A friendship step whose delivery fails at once queues the member as well, because nothing on the inbox side would. A sweep queues every member with a grant once a day, which registers new members and catches any missed notification. Without `SPACE_NOTIFY_KEY`, the sweep runs every 10 minutes instead.
 
 ## What lives in spaces
 

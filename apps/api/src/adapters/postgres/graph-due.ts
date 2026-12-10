@@ -21,7 +21,8 @@ export function createGraphDue(pool: Pool) {
       await pool`
         INSERT INTO app.graph_due (did, due_at, attempts)
         VALUES (${did}, now() + ${delayMs} * interval '1 millisecond', ${attempts})
-        ON CONFLICT (did) DO NOTHING`;
+        ON CONFLICT (did) DO UPDATE SET due_at = EXCLUDED.due_at, attempts = EXCLUDED.attempts
+        WHERE EXCLUDED.attempts > app.graph_due.attempts`;
     },
     async changed(did: Did): Promise<void> {
       await pool`
