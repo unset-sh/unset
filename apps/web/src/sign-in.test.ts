@@ -1126,7 +1126,7 @@ describe("the app shell", () => {
     expect(page.body).toContain("@alice.example.com");
     expect(page.body).toContain(DID);
     expect(page.body).toMatch(/<form method="POST" action="\/logout"/);
-    expect(page.body).toContain("Delete your Unset account");
+    expect(page.body).toContain("Delete your unset account");
     expect(page.body).not.toContain("everywhere");
   });
 
@@ -1347,7 +1347,7 @@ describe("signing out", () => {
     expect(here.jar.has("__Host-sid")).toBe(false);
     expect((await here.call("/settings/profile")).headers.location).toBe("/login");
     expect((await there.call("/settings/profile")).status).toBe(200);
-    expect((await here.call("/signed-out")).body).toContain("You are signed out of Unset");
+    expect((await here.call("/signed-out")).body).toContain("You are signed out of unset");
   });
 
   test("a_failed_sign_out_is_a_retryable_503_and_keeps_the_cookie", async () => {
@@ -1920,8 +1920,8 @@ describe("chat", () => {
     expect(page.status).toBe(200);
     expect(page.body).toContain("Confirm it's you");
     // Docked, the shell's box closes it; in a tab of its own the page needs a way out.
-    expect(page.body).not.toContain("Back to Unset");
-    expect((await browser.call(confirm("security.passkey_required"))).body).toContain("Back to Unset");
+    expect(page.body).not.toContain("Back to unset");
+    expect((await browser.call(confirm("security.passkey_required"))).body).toContain("Back to unset");
     expect(String(page.headers["content-security-policy"])).toContain("frame-ancestors 'self'");
     expect(page.headers["x-frame-options"]).toBe("SAMEORIGIN");
     // Every other page still refuses any frame.
@@ -1929,8 +1929,8 @@ describe("chat", () => {
       "frame-ancestors 'none'",
     );
     for (const code of ["security.passkey_missing", "chat.closed", "chat.unavailable"]) {
-      expect((await browser.call(confirm(code))).body, code).toContain("Back to Unset");
-      expect((await browser.call(confirm(code, true))).body, code).not.toContain("Back to Unset");
+      expect((await browser.call(confirm(code))).body, code).toContain("Back to unset");
+      expect((await browser.call(confirm(code, true))).body, code).not.toContain("Back to unset");
     }
     expect((await browser.call(confirm("security.passkey_missing"))).body).toContain("Add a passkey");
     expect((await browser.call(confirm("chat.unavailable"))).body).toContain("Try again");
@@ -2137,9 +2137,9 @@ describe("chat", () => {
 
   test("an_official_account_carries_the_badge_and_no_one_else_does", async () => {
     const browser = await signedIn();
-    expect((await browser.call(`/@${OTHER}`)).body).toContain("Official Unset account");
+    expect((await browser.call(`/@${OTHER}`)).body).toContain("Official unset account");
     state.publicPage = { documents: [] };
-    expect((await browser.call(`/@${DID}`)).body).not.toContain("Official Unset account");
+    expect((await browser.call(`/@${DID}`)).body).not.toContain("Official unset account");
   });
 
   test("no_ticket_reaches_a_log_line", () => {

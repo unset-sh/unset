@@ -66,7 +66,7 @@
 </script>
 
 <svelte:head>
-  <title>{data.name === "" ? "Your page" : data.asPublic ? `${data.name}, public view` : data.name} · Unset</title>
+  <title>{data.name === "" ? "Your page" : data.asPublic ? `${data.name}, public view` : data.name} · unset</title>
 </svelte:head>
 
 {#if data.profile === null}

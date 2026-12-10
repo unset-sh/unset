@@ -13,5 +13,5 @@
   aria-hidden="true"
   class="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted text-base font-medium text-muted-foreground"
 >
-  {#await names(chatId) then partner}{initials(partner?.name ?? "Unset member")}{/await}
+  {#await names(chatId) then partner}{initials(partner?.name ?? "unset member")}{/await}
 </span>

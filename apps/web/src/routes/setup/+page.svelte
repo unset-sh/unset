@@ -1,6 +1,6 @@
 <script lang="ts">
   // The setup roadmap: each step and where the member is with it. Continue goes to the first required step left; with
-  // those done the member goes back to Unset.
+  // those done the member goes back to unset.
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
@@ -31,7 +31,7 @@
     ? "The required steps are done."
     : started
       ? "Your progress is saved. Continue with your next step."
-      : "A few steps to make Unset yours. You can return whenever you need."}
+      : "A few steps to make unset yours. You can return whenever you need."}
 >
   {#if data.steps !== null}
     <ol class="m-0 grid list-none gap-1 p-0">
@@ -60,7 +60,7 @@
     {#if data.next !== null}
       <Button href={resolve(data.next.href)} class="h-12">Continue setup</Button>
     {:else}
-      <Button href={resolve("/(app)/home")} class="h-12">Back to Unset</Button>
+      <Button href={resolve("/(app)/home")} class="h-12">Back to unset</Button>
     {/if}
   {/snippet}
 </SetupPage>

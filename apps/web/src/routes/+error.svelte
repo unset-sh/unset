@@ -10,7 +10,7 @@
 </script>
 
 <svelte:head>
-  <title>{text} · Unset</title>
+  <title>{text} · unset</title>
 </svelte:head>
 
 <ShellFrame shell={page.data.shell ?? shellFor(ownActor !== null)} {ownActor} bell={page.data.bell ?? null}>

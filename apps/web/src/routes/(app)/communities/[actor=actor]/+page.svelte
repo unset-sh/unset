@@ -57,7 +57,7 @@
   const preview = (card: OwnedCard) => (card.kind === "text" ? card.text.slice(0, 120) : cardName(card.kind));
 </script>
 
-<svelte:head><title>{name} · Unset</title></svelte:head>
+<svelte:head><title>{name} · unset</title></svelte:head>
 
 <div class="flex flex-col gap-4">
   <ProfileHeader

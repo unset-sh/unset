@@ -24,7 +24,7 @@
   const questions = $derived(shown.questions.length < MOST_QUESTIONS ? [...shown.questions, ""] : shown.questions);
 </script>
 
-<svelte:head><title>Settings · {name} · Unset</title></svelte:head>
+<svelte:head><title>Settings · {name} · unset</title></svelte:head>
 
 <div class="mx-auto flex w-full max-w-xl flex-col gap-4">
   <Card.Root role="region" aria-labelledby="settings-title">

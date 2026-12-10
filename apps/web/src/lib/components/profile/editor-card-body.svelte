@@ -44,13 +44,13 @@
 {#if card.kind === "text"}
   <TextCard bind:value bind:actions {surface} {label} placeholder="Write…" />
 {:else if card.kind === "unknown"}
-  <!-- Another app's card, or one that breaks Unset's rules: the editor can only move, size or delete it. -->
+  <!-- Another app's card, or one that breaks unset's rules: the editor can only move, size or delete it. -->
   <Card.Root data-surface={surface}>
     <Empty.Root>
       <Empty.Header>
         <Empty.Media variant="icon"><Icon name="apps" /></Empty.Media>
         <Empty.Title>{cardName(card.kind)}</Empty.Title>
-        <Empty.Description>Unset can't show it. You can move, resize or delete it here.</Empty.Description>
+        <Empty.Description>unset can't show it. You can move, resize or delete it here.</Empty.Description>
       </Empty.Header>
     </Empty.Root>
   </Card.Root>

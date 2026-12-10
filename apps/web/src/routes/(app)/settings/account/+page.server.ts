@@ -1,6 +1,6 @@
 // GET /settings/account: the member's handle, DID, sign-in server and new-member limits. POST ?/delete: deletes the unset.sh account once
 // the member typed their handle (or DID); backend erases what unset.sh keeps and ends its grant. With `records=delete`
-// it first deletes what Unset saved on their PDS, which only works while the grant lasts. A member with a way to
+// it first deletes what unset saved on their PDS, which only works while the grant lasts. A member with a way to
 // confirm uses it first (`passkey_required`); without script the page shows the code forms.
 import { type Cookies, fail, redirect } from "@sveltejs/kit";
 import { confirmsDeletion, type ShownAccount } from "#lib/account/confirm-delete.ts";

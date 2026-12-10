@@ -1,4 +1,4 @@
-// GET /explore[?q=][&page=]: people on Unset, drawn on the server, so the page works with no script. With no query it
+// GET /explore[?q=][&page=]: people on unset, drawn on the server, so the page works with no script. With no query it
 // lists the latest profile edits, a page at a time. Anyone may browse it, signed in or not.
 import { messageOf } from "#lib/errors/index.ts";
 import { pageOf, queryOf, searchPeople } from "#lib/server/search.ts";

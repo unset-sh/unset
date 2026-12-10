@@ -37,7 +37,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
     pages: [
       {
         label: "Appearance",
-        description: "Choose how Unset looks in this browser.",
+        description: "Choose how unset looks in this browser.",
         route: "/(app)/settings/appearance",
         keywords: ["theme", "dark mode"],
         icon: "bulb-on",
@@ -99,5 +99,5 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = SETTINGS_GROUPS.flatMap((
 export function settingsTitle(route: SettingsPage["route"]): string {
   const page = SETTINGS_PAGES.find((candidate) => candidate.route === route);
   if (page === undefined) throw new Error(`Not a settings page: ${route}`);
-  return `${page.label} · Unset`;
+  return `${page.label} · unset`;
 }

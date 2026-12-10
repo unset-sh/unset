@@ -38,7 +38,7 @@
 </script>
 
 <svelte:window onmessage={onMessage} />
-<svelte:head><title>{data.title} · Unset</title></svelte:head>
+<svelte:head><title>{data.title} · unset</title></svelte:head>
 
 <section class="flex w-full flex-col gap-3" aria-labelledby="plugin-title">
   <div class="flex items-baseline justify-between gap-2">

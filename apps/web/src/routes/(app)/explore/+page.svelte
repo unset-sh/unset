@@ -1,5 +1,5 @@
 <!--
-  Explore: find people on Unset, open to visitors too. A plain GET form and plain page links, so it works with no
+  Explore: find people on unset, open to visitors too. A plain GET form and plain page links, so it works with no
   script; the palette opens this page with the query. Each result shows only a profile's public basics and links to
   the member's page, which decides who sees it.
 -->
@@ -27,13 +27,13 @@
   };
 </script>
 
-<svelte:head><title>{data.query === "" ? "Explore" : `${data.query} · Explore`} · Unset</title></svelte:head>
+<svelte:head><title>{data.query === "" ? "Explore" : `${data.query} · Explore`} · unset</title></svelte:head>
 
 <div class="mx-auto flex w-full max-w-5xl flex-col gap-6">
   <header class="flex flex-col gap-1">
     <h1 class="text-2xl font-semibold tracking-tight">Explore</h1>
     <p class="text-sm text-muted-foreground">
-      Search people on Unset by name, handle or what they say about themselves.
+      Search people on unset by name, handle or what they say about themselves.
     </p>
   </header>
 

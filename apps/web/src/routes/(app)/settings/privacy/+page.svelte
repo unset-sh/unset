@@ -224,8 +224,8 @@
     <Card.Header>
       <Card.Title><h2 id="external-title">Content from other sites</h2></Card.Title>
       <Card.Description
-        >Unset loads what it serves itself as usual. Content another site serves, such as a video in a card, tells that
-        site your address and that you saw it. Search pictures always come through Unset, so their sites never see you.</Card.Description
+        >unset loads what it serves itself as usual. Content another site serves, such as a video in a card, tells that
+        site your address and that you saw it. Search pictures always come through unset, so their sites never see you.</Card.Description
       >
     </Card.Header>
     <Card.Content>
@@ -275,7 +275,7 @@
       <Card.Title><h2 id="search-title">Discovery through search and AI</h2></Card.Title>
       <Card.Description>
         Whether search engines and AI search may show your page. Both are off until you turn them on. AI training is
-        refused on all of Unset, for everyone.
+        refused on all of unset, for everyone.
       </Card.Description>
     </Card.Header>
     <Card.Content>
@@ -287,7 +287,7 @@
           </p>
         {:else if !data.siteListed}
           <p id="search-closed" class="mb-4">
-            Unset is not listed in search yet, so these do nothing for now. Your choices are kept for when it is.
+            unset is not listed in search yet, so these do nothing for now. Your choices are kept for when it is.
           </p>
         {/if}
         <form {@attach pending} method="POST" action="?/search#result" id="search-form">
