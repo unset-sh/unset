@@ -8,6 +8,12 @@ export type ReportSubject =
   | { readonly kind: "account"; readonly did: Did }
   | { readonly kind: "record"; readonly uri: string; readonly cid: string };
 
+/** The subject as com.atproto.moderation.createReport takes it. */
+export const subjectRef = (subject: ReportSubject) =>
+  subject.kind === "account"
+    ? { $type: "com.atproto.admin.defs#repoRef", did: subject.did }
+    : { $type: "com.atproto.repo.strongRef", uri: subject.uri, cid: subject.cid };
+
 /** The reason types unset sends, as com.atproto.moderation.defs and tools.ozone.report.defs name them. */
 export const REASON_TYPES = {
   spam: "com.atproto.moderation.defs#reasonSpam",

@@ -415,7 +415,7 @@ export function chatRoutes({ sessions, chat, authorizer, graph, report }: ChatDe
         if (report === undefined) return status(503, problem(503, "reports_unavailable"));
         if (body.message === undefined && body.earlier.length > 0) return status(400, problem(400, "invalid_request"));
         const comment = chatReportComment(body.reason, body.message, body.earlier);
-        const sent = await report(found.viewer, found.partner, body.reason, comment);
+        const sent = await report(found.viewer, { kind: "account", did: found.partner }, body.reason, comment);
         return sent.ok ? status(201, { reported: true as const }) : refusal(status, sent.failure);
       },
     )
