@@ -157,6 +157,8 @@ test("a chat id is taken only in its own shape", async () => {
   expect(isFriend(`@${LOCAL}:unset.cc`)).toBe(true);
   expect(await chatIdFor(answer(404, { code: "not_found" }), "D", "did:plc:a")).toBeNull();
   expect(await chatIdFor(answer(429, { code: "rate_limited" }), "D", "did:plc:a")).toBe("rate_limited");
+  expect(await chatIdFor(answer(403, { code: "new_member_limit" }), "D", "did:plc:a")).toBe("new_member_limit");
+  expect(await chatIdFor(answer(403, { code: "forbidden" }), "D", "did:plc:a")).toBeNull();
 });
 
 test("a public name is asked once, but a 429 is asked again", async () => {
@@ -181,6 +183,11 @@ test("a partner's handle is kept only in a handle's shape, and the badge only wh
     name: "Ada",
     handle: "ada.example.com",
     official: true,
+  });
+  expect(await named({ name: "Ada", official: false, newMember: true })).toEqual({
+    name: "Ada",
+    official: false,
+    newMember: true,
   });
   expect(await named({ name: "Ada", handle: "ada\u202eexample.com", official: "yes" })).toEqual({
     name: "Ada",

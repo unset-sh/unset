@@ -130,6 +130,21 @@ test("the API's lookups name the viewer and its session reference; 404 is no ans
   expect(await lookups.contact(viewer, did)).toBeNull();
   status = 503;
   expect(await lookups.contact(viewer, did)).toBe("unavailable");
+  const refusing = (code: string) =>
+    createLookups({
+      origin: "http://backend:8080",
+      key: door.privateKey,
+      fetcher: recorder(() => Response.json({ code }, { status: 403 })).fetcher,
+    });
+  expect(await refusing("new_member_limit").contact(viewer, did)).toBe("limited");
+  expect(await refusing("untrusted_origin").contact(viewer, did)).toBe("unavailable");
+  expect(await refusing("new_member_limit").name(viewer, "abc")).toBe("unavailable");
+  const newcomer = createLookups({
+    origin: "http://backend:8080",
+    key: door.privateKey,
+    fetcher: recorder(() => Response.json({ name: "New", newMember: true })).fetcher,
+  });
+  expect(await newcomer.name(viewer, "abc")).toEqual({ value: "New", newMember: true });
 
   status = 200;
   expect(await lookups.endDevice(viewer, "ABCDEFGHIJ012345")).toBe(true);
