@@ -151,5 +151,8 @@ On the community's page, an admin sees "Edit page" (`?edit`), which opens the sa
 styles, saved to the tab's `?/save` action. The tab is the audience, so cards have no audience of their own. The editor
 needs JavaScript and says so without it.
 
-To do: admitting people (approval and invitations), a picker of the community's own pictures, the avatar and the
-background.
+The editor's picture chooser offers the admin's own pictures and the tab's (`GET
+/communities/<actor>/tabs/<tab>/pictures`, the image records in its space, for an admin the host lets write there). One
+of the tab's is uploaded again as a new draft, so a picture moves between tabs only as a copy the admin chose.
+
+To do: admitting people (approval and invitations), the avatar and the background.

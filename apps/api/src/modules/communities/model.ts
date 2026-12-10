@@ -130,6 +130,20 @@ export const PublicTabRefused = {
   503: Problem(503, ["host_unreachable", "communities_unavailable"]),
 } as const;
 
+/** A community tab's pictures, newest first, each by its image record, with its size in pixels, and the community's DID. */
+export const TabPicturesBody = closed({
+  did: t.String(),
+  data: t.Array(
+    closed({
+      rkey: t.String(),
+      cid: t.String(),
+      width: t.Integer({ minimum: 1 }),
+      height: t.Integer({ minimum: 1 }),
+    }),
+    { maxItems: 300 },
+  ),
+});
+
 /** A community, and one of its two tabs. */
 export const TabParams = t.Object({
   actor: t.String({ minLength: 3, maxLength: 2048 }),

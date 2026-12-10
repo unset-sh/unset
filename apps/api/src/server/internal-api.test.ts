@@ -820,6 +820,7 @@ describe("a member and their communities", () => {
       ["DELETE", `/communities/riders.c.unset.test/requests/${ME}`],
       ["GET", "/communities/riders.c.unset.test/tabs/members"],
       ["GET", "/communities/riders.c.unset.test/tabs/public/documents"],
+      ["GET", "/communities/riders.c.unset.test/tabs/public/pictures"],
     ] as const)
       expect((await call(app, method, path)).status).toBe(401);
     const settings = await app.handle(
@@ -1318,6 +1319,50 @@ describe("a member and their communities", () => {
     upload = async () => ({ ok: false, code: "image_limit" });
     const limited = (await (await save()).json()) as { refused: unknown[] };
     expect(limited.refused).toEqual([{ rkey: "", index: 0, code: "image_limit", field: "images/0" }]);
+  });
+
+  test("a tab's pictures are listed for an admin the host lets write there, and refused to anyone else", async () => {
+    const image = (width: number) => ({
+      $type: "sh.unset.embed.image",
+      image: {
+        $type: "blob",
+        ref: { $link: "bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku" },
+        mimeType: "image/webp",
+        size: 10,
+      },
+      aspectRatio: { width, height: 3 },
+      createdAt: "2026-12-10T12:00:00.000Z",
+    });
+    const CID = "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi";
+    const listedOf: string[] = [];
+    const repo = {
+      listRecords: async (_did: Did, collection: string) => {
+        listedOf.push(collection);
+        return {
+          ok: true,
+          records: [
+            { rkey: "3jzfcijpj2z2b", cid: CID, value: image(4) },
+            { rkey: "3jzfcijpj2z2a", cid: CID, value: { $type: "sh.unset.embed.image" } },
+          ],
+        } as const;
+      },
+    } as unknown as CardRepo;
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        tabStore: async (_member, _group, tab) =>
+          tab === "public" ? { ok: true, value: repo } : { ok: false, failure: "forbidden" },
+      }),
+    );
+    const listed = await call(app, "GET", "/communities/riders.c.unset.test/tabs/public/pictures");
+    expect(listed.status).toBe(200);
+    expect(await listed.json()).toEqual({
+      did: GROUP,
+      data: [{ rkey: "3jzfcijpj2z2b", cid: CID, width: 4, height: 3 }],
+    });
+    expect(listedOf).toEqual(["sh.unset.embed.image"]);
+    expect((await call(app, "GET", "/communities/riders.c.unset.test/tabs/members/pictures")).status).toBe(403);
   });
 });
 

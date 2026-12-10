@@ -1,7 +1,8 @@
 <!--
-  "From your pictures": a dialog of the member's pictures (GET /me/pictures/library), newest first. Choosing one fetches
-  its stored WebP and hands it on as a LibraryFile (lib/image-library/upload.ts); the draft is made from the picture's own
-  record rather than a new upload. Needs script.
+  One button per picture library the editor offers (lib/image-library/libraries.ts): "From your pictures" (GET
+  /me/pictures/library), and on a community tab that tab's own pictures. Each opens a dialog of its pictures, newest
+  first. Choosing one fetches its stored WebP and hands it on: as a LibraryFile (lib/image-library/upload.ts) for one of
+  the member's own, whose draft is made from the picture's own record, or as a file uploaded anew. Needs script.
 -->
 <script lang="ts">
   import { resolve } from "$app/paths";
@@ -9,9 +10,14 @@
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Dialog from "@unset-sh/ui/components/ui/dialog/index.js";
   import { isErrorCode, messageOf } from "#lib/errors/index.ts";
+  import { OWN_PICTURES, type PictureLibrary, pictureLibraries } from "#lib/image-library/libraries.ts";
   import { LibraryFile } from "#lib/image-library/upload.ts";
 
-  let { onpick, disabled = false }: { onpick: (file: LibraryFile) => void; disabled?: boolean } = $props();
+  let { onpick, disabled = false }: { onpick: (file: File) => void; disabled?: boolean } = $props();
+
+  const offered = pictureLibraries();
+  const libraries = $derived(offered());
+  let library = $state<PictureLibrary>(OWN_PICTURES);
 
   type Listed = { file: string; width: number; height: number; rkey: string; cid: string; private: boolean };
 
@@ -23,8 +29,9 @@
   const src = (picture: Listed) => resolve("/images/[did]/[rkey]/[cid]", { did, rkey: picture.rkey, cid: picture.cid });
 
   async function load() {
-    status = "Loading your pictures…";
-    const response = await fetch(resolve("/(app)/me/pictures/library"), { redirect: "manual" }).catch(() => null);
+    status = "Loading pictures…";
+    pictures = null;
+    const response = await fetch(library.list, { redirect: "manual" }).catch(() => null);
     if (response?.ok !== true) {
       const code = response === null ? "" : (await response.text().catch(() => "")).trim();
       status = messageOf(isErrorCode(code) ? code : "pictures.unavailable");
@@ -33,7 +40,7 @@
     const body = (await response.json()) as { did: string; pictures: Listed[] };
     did = body.did;
     pictures = body.pictures;
-    status = pictures.length === 0 ? "No pictures yet. Add one from your device instead." : "";
+    status = pictures.length === 0 ? library.empty : "";
   }
 
   async function pick(picture: Listed) {
@@ -46,28 +53,33 @@
     }
     open = false;
     status = "";
-    onpick(new LibraryFile(blob, { rkey: picture.rkey, cid: picture.cid }));
+    onpick(
+      library.own
+        ? new LibraryFile(blob, { rkey: picture.rkey, cid: picture.cid })
+        : new File([blob], "Picture from this page", { type: "image/webp" }),
+    );
   }
 </script>
 
-<Button
-  type="button"
-  variant="outline"
-  size="sm"
-  {disabled}
-  onclick={() => {
-    open = true;
-    void load();
-  }}><Icon name="carousel" size={16} />From your pictures</Button
->
+{#each libraries as each (each.list)}
+  <Button
+    type="button"
+    variant="outline"
+    size="sm"
+    {disabled}
+    onclick={() => {
+      library = each;
+      open = true;
+      void load();
+    }}><Icon name="carousel" size={16} />{each.button}</Button
+  >
+{/each}
 
 <Dialog.Root bind:open>
   <Dialog.Content class="max-h-[85dvh] overflow-y-auto sm:max-w-2xl">
     <Dialog.Header>
-      <Dialog.Title>Your pictures</Dialog.Title>
-      <Dialog.Description
-        >Choose one to use here. A private picture becomes visible to whoever can see this card.</Dialog.Description
-      >
+      <Dialog.Title>{library.title}</Dialog.Title>
+      <Dialog.Description>{library.description}</Dialog.Description>
     </Dialog.Header>
     {#if pictures !== null && pictures.length > 0}
       <ul class="m-0 grid list-none grid-cols-3 gap-2 p-0 sm:grid-cols-4">
