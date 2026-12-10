@@ -771,7 +771,7 @@ describe("backend accounts", () => {
     });
     const bytes = new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])], { type: "image/jpeg" });
     const uploadSignal = deadline();
-    expect(await accounts.uploadImage(TOKEN, bytes, uploadSignal)).toEqual({ ok: true, draft });
+    expect(await accounts.uploadImage(TOKEN, bytes, {}, uploadSignal)).toEqual({ ok: true, draft });
     expect(seen).toHaveLength(2);
     expect(seen[0]).toMatchObject({
       url: "https://backend.invalid/me/notifications?limit=5",
@@ -795,7 +795,11 @@ describe("backend accounts", () => {
     const { accounts, seen } = over(201, draft);
     const bytes = new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])], { type: "image/jpeg" });
     const signal = deadline();
-    expect(await accounts.uploadImage(TOKEN, bytes, signal)).toEqual({ ok: true, draft });
+    expect(
+      await accounts.uploadImage(TOKEN, bytes, { address: "192.0.2.7", userAgent: "Firefox/150.0" }, signal),
+    ).toEqual({ ok: true, draft });
+    expect(seen[0]?.headers.get("client-address")).toBe("192.0.2.7");
+    expect(seen[0]?.headers.get("user-agent")).toBe("Firefox/150.0");
     expect(seen[0]?.url).toBe("http://backend.internal:3000/me/images");
     expect(seen[0]?.method).toBe("POST");
     expect(seen[0]?.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
@@ -829,6 +833,7 @@ describe("backend accounts", () => {
         await over(status, problem(status, code)).accounts.uploadImage(
           TOKEN,
           new Blob([new Uint8Array(1)]),
+          {},
           deadline(),
         ),
       ).toEqual(mapped);
@@ -840,7 +845,7 @@ describe("backend accounts", () => {
       [500, "not json"],
     ] as const) {
       await expect(
-        over(status, body).accounts.uploadImage(TOKEN, new Blob([new Uint8Array(1)]), deadline()),
+        over(status, body).accounts.uploadImage(TOKEN, new Blob([new Uint8Array(1)]), {}, deadline()),
       ).rejects.toThrow("service.unavailable");
     }
   });

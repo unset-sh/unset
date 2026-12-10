@@ -1,5 +1,6 @@
 // The client's address as a value that cannot leak (invariant 3). It prints, serialises and
-// inspects as `[ip]`; the only way out is `rateKey()`, the bucket key rate limits use.
+// inspects as `[ip]`; the ways out are `rateKey()`, the bucket key rate limits use, and `evidenceAddress()`,
+// which only an upload's sealed evidence package receives.
 import { isIPv4, isIPv6 } from "node:net";
 
 const HIDDEN = "[ip]";
@@ -9,23 +10,30 @@ const MAPPED_V4_HEX = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i;
 export class ClientIp {
   readonly kind: "v4" | "v6";
   readonly #key: string;
+  readonly #address: string;
 
-  private constructor(kind: "v4" | "v6", key: string) {
+  private constructor(kind: "v4" | "v6", key: string, address: string) {
     this.kind = kind;
     this.#key = key;
+    this.#address = address;
   }
 
   /** A literal address, or null. An IPv4-mapped IPv6 address becomes IPv4; zone ids and hostnames are null. */
   static parse(text: string): ClientIp | null {
     const address = unmapV4(text);
-    if (isIPv4(address)) return new ClientIp("v4", address);
-    if (isIPv6(address) && !address.includes("%")) return new ClientIp("v6", prefix64(address));
+    if (isIPv4(address)) return new ClientIp("v4", address, address);
+    if (isIPv6(address) && !address.includes("%")) return new ClientIp("v6", prefix64(address), address);
     return null;
   }
 
   /** The rate-limit key: the IPv4 address, or the IPv6 /64, so rotating inside a /64 earns no fresh bucket. */
   rateKey(): string {
     return this.#key;
+  }
+
+  /** The whole address, for the API to seal into evidence if an upload matches known abuse; never for a log. */
+  evidenceAddress(): string {
+    return this.#address;
   }
 
   toString(): string {

@@ -24,6 +24,11 @@ describe("ClientIp", () => {
     expect(ClientIp.parse("::1")?.rateKey()).toBe("0000:0000:0000:0000::/64");
   });
 
+  test("evidence_address_is_the_whole_address", () => {
+    expect(ClientIp.parse("2001:db8:1:2::1")?.evidenceAddress()).toBe("2001:db8:1:2::1");
+    expect(ClientIp.parse("::ffff:192.0.2.1")?.evidenceAddress()).toBe("192.0.2.1");
+  });
+
   test("ipv4_rate_key_is_the_address", () => {
     expect(ClientIp.parse("192.0.2.1")?.rateKey()).toBe("192.0.2.1");
     expect(ClientIp.parse("::ffff:192.0.2.1")?.kind).toBe("v4");

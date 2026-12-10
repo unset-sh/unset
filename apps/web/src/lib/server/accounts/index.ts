@@ -81,6 +81,9 @@ export type DocumentSave = {
  */
 export type ImageDraft = { readonly id: string; readonly width: number; readonly height: number };
 
+/** Who sent a picture, for the API's sealed evidence if it matches known abuse: their address and browser's user agent. */
+export type UploadOrigin = { readonly address?: string; readonly userAgent?: string };
+
 /**
  * Who sees a member's profile: everyone, their followers, their friends, the people they picked by hand ("People I
  * choose"), or only them; `signed-in` and `owner-only` are the earlier levels, `owner-only` the same as `only-me`.
@@ -477,7 +480,12 @@ export type Accounts = {
    * Sends a picture's bytes (the received file itself, not a copy), which the API checks, converts and keeps as a
    * draft for a day; a save then publishes it by its id. Nothing reaches the member's PDS here.
    */
-  uploadImage(token: string, picture: Blob, deadline: AbortSignal): Promise<{ ok: true; draft: ImageDraft } | Refusal>;
+  uploadImage(
+    token: string,
+    picture: Blob,
+    origin: UploadOrigin,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; draft: ImageDraft } | Refusal>;
   /** The member's pictures, newest first, read from their PDS. */
   pictures(token: string, deadline: AbortSignal): Promise<{ ok: true; pictures: readonly Picture[] } | Refusal>;
   /** Keeps picture draft `draft` in the member's pictures, privately (their personal space). */
@@ -488,6 +496,7 @@ export type Accounts = {
   libraryDraft(
     token: string,
     record: { readonly rkey: string; readonly cid: string },
+    origin: UploadOrigin,
     deadline: AbortSignal,
   ): Promise<{ ok: true; draft: ImageDraft } | Refusal>;
   /** Who sees the member's profile, as their main page chooses it. */

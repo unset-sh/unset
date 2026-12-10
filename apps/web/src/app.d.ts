@@ -12,6 +12,8 @@ declare global {
       reqId: string;
       /** The route's deadline: loads and actions pass it to every call they make. */
       deadline: AbortSignal;
+      /** The client's address as the gate resolved it, or null when unknown; a probe route reads none. */
+      clientIp: import("./lib/server/http/client-ip.ts").ClientIp | null;
       /** The signed-in member, on a route whose policy reads the session; absent for a visitor. */
       member?: import("./lib/server/sign-in/session.ts").Member;
     }

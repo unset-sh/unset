@@ -5,6 +5,7 @@
 // which `deserialize` cannot read, so the page reads plain-text codes.
 import { text } from "@sveltejs/kit";
 import { services } from "#lib/server/compose.ts";
+import { uploadOrigin } from "#lib/server/upload-origin.ts";
 import type { RequestHandler } from "./$types";
 import { createInFlight, receivePicture } from "./receive.ts";
 
@@ -15,11 +16,12 @@ export const POST: RequestHandler = async ({ request, locals }) => {
   const member = locals.member;
   if (member === undefined)
     return text("login.session_ended\n", { status: 401, headers: { "content-type": "text/plain; charset=utf-8" } });
+  const origin = uploadOrigin(request, locals.clientIp);
   return receivePicture({
     request,
     did: member.did,
     deadline: locals.deadline,
     inFlight,
-    upload: (picture, deadline) => services().accounts.uploadImage(member.token, picture, deadline),
+    upload: (picture, deadline) => services().accounts.uploadImage(member.token, picture, origin, deadline),
   });
 };

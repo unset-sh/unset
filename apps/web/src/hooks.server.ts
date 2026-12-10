@@ -106,18 +106,20 @@ const gate: Handle = async ({ event, resolve }) => {
   const signInClient = config.TRUSTED_PROXY_MODE === "socket" && (name === "login" || policy.writeLimit === "login");
   const client = signInClient ? loginClientFrom(event.request.headers.get("cookie")) : undefined;
   if (signInClient && name === "login" && client === null) return plain(403, "login.attempt_missing");
+  const ip = policy.probe ? null : clientIpOf(event.request.headers, event.getClientAddress());
+  event.locals.clientIp = ip;
   const byIp = policy.probe
     ? undefined
     : await timed("limit-route", () =>
         limited(name, {
-          ip: clientIpOf(event.request.headers, event.getClientAddress()),
+          ip,
           ...(client !== undefined && name === "login" ? { client } : {}),
         }),
       );
   if (byIp) return byIp;
   if (client === null && event.request.method === "GET" && policy.writeLimit === "login") {
     // Each key is a fresh sign-in bucket, so handing them out has a limit of its own.
-    const minting = await limited("loginKey", { ip: clientIpOf(event.request.headers, event.getClientAddress()) });
+    const minting = await limited("loginKey", { ip });
     if (minting) return minting;
     putCookie(event.cookies, "attempt", mintLoginAttempt(attemptKey()));
   }
