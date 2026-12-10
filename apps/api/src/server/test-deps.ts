@@ -245,6 +245,7 @@ export function testDeps(
       members: unused("membership.members"),
       answer: unused("membership.answer"),
       setJoinPolicy: unused("membership.setJoinPolicy"),
+      setAvatar: unused("membership.setAvatar"),
     },
     tabs: unused("tabs"),
     tabStore: unused("tabStore"),

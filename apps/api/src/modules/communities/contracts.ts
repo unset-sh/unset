@@ -34,7 +34,7 @@ export type FoundOutcome =
 export type CommunityView = {
   readonly did: Did;
   readonly handle: string;
-  readonly about?: { readonly displayName: string; readonly description?: string };
+  readonly about?: { readonly displayName: string; readonly description?: string; readonly avatar?: string };
 };
 
 export type CommunityRead =
@@ -131,6 +131,15 @@ export type MembershipPort =
       readonly answer: (member: Did, group: Did, requester: Did, admit: boolean) => Promise<MemberResult<null>>;
       /** Changes how people join, as the group: `forbidden` unless the member's roles write its config. */
       readonly setJoinPolicy: (member: Did, group: Did, joinPolicy: JoinPolicy) => Promise<MemberResult<null>>;
+      /**
+       * Makes `webp` the community's avatar, uploaded as the group into its about record, or takes the avatar away
+       * (null): `forbidden` unless the member's roles write its about. `image_limit`: the host's upload limits.
+       */
+      readonly setAvatar: (
+        member: Did,
+        group: Did,
+        webp: Uint8Array | null,
+      ) => Promise<MemberResult<null> | { readonly ok: false; readonly code: "image_limit" }>;
     }
   | undefined;
 

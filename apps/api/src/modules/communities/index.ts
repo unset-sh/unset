@@ -30,6 +30,8 @@ import {
 } from "./contracts.ts";
 import {
   CommunityBody,
+  CommunityAvatarBody,
+  CommunityAvatarRefused,
   CommunityListBody,
   CommunityListRefused,
   CommunityParams,
@@ -321,6 +323,72 @@ export function communityRoutes({
         const set = await group.membership.setJoinPolicy(session.did, group.did, body.joinPolicy);
         if (set.ok) return status(204, undefined);
         return refuseMember(status, set.failure);
+      },
+    )
+    .put(
+      "/communities/:actor/avatar",
+      {
+        caller: true,
+        params: CommunityParams,
+        parse: "json",
+        body: CommunityAvatarBody,
+        response: {
+          ...memberRefusals,
+          204: t.Void(),
+          404: t.Union([StandingRefused[404], CommunityAvatarRefused[404]]),
+          429: CommunityAvatarRefused[429],
+          503: t.Union([StandingRefused[503], CommunityAvatarRefused[503]]),
+        },
+        detail: {
+          summary: "Change a community's avatar",
+          description:
+            "Makes the caller's picture draft `draft` (`POST /me/images`, a scanned WebP) the avatar of the community " +
+            "`actor` names: uploaded as the group (com.atproto.repo.uploadBlob) and held by its about record " +
+            "(org.atgrp.about) in its meta space, written as the caller, whose roles must let them change it; " +
+            "`forbidden` when they may not. `image_draft_missing`: the draft expired or is not the caller's. " +
+            "`image_limit`: the group host's upload limits.",
+          tags: ["communities"],
+        },
+      },
+      async ({ session, params, body, status }) => {
+        if (images === undefined) return status(503, problem(503, "drafts_unavailable"));
+        const draft = await images.draft(session.did as Did, body.draft);
+        if (draft === "unavailable") return status(503, problem(503, "drafts_unavailable"));
+        if (draft === undefined) return status(404, problem(404, "image_draft_missing"));
+        const group = await groupOf(params.actor);
+        if (!group.ok)
+          return group.failure === "unavailable"
+            ? status(503, problem(503, "communities_unavailable"))
+            : refuseMember(status, group.failure);
+        const set = await group.membership.setAvatar(session.did, group.did, draft.webp);
+        if (set.ok) return status(204, undefined);
+        if ("code" in set) return status(429, problem(429, set.code));
+        return refuseMember(status, set.failure);
+      },
+    )
+    .delete(
+      "/communities/:actor/avatar",
+      {
+        caller: true,
+        params: CommunityParams,
+        response: { ...memberRefusals, 204: t.Void() },
+        detail: {
+          summary: "Take a community's avatar away",
+          description:
+            "Writes the community's about record without its avatar, as the caller, whose roles must let them change " +
+            "it; `forbidden` when they may not. The host then drops the file.",
+          tags: ["communities"],
+        },
+      },
+      async ({ session, params, status }) => {
+        const group = await groupOf(params.actor);
+        if (!group.ok)
+          return group.failure === "unavailable"
+            ? status(503, problem(503, "communities_unavailable"))
+            : refuseMember(status, group.failure);
+        const set = await group.membership.setAvatar(session.did, group.did, null);
+        if (set.ok) return status(204, undefined);
+        return refuseMember(status, "failure" in set ? set.failure : "failed");
       },
     )
     .get(

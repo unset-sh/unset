@@ -102,6 +102,16 @@ const SETTINGS = {
   invalid_request: "community.unreachable",
 } as const satisfies Record<CodesOf<Api["communities"][":actor"]["patch"]>, ErrorCode>;
 
+const AVATAR = {
+  ...SETTINGS,
+  image_draft_missing: "picture.unavailable",
+  drafts_unavailable: "picture.unavailable",
+  image_limit: "community.picture_limit",
+} as const satisfies Record<
+  CodesOf<Api["communities"][":actor"]["avatar"]["put"]> | CodesOf<Api["communities"][":actor"]["avatar"]["delete"]>,
+  ErrorCode
+>;
+
 const JOIN_FORM_EDIT = {
   ...TAB_EDIT,
   forbidden: "community.settings_forbidden",
@@ -112,6 +122,7 @@ type CommunityPort = Pick<
   Accounts,
   | "foundCommunity"
   | "setCommunityJoinPolicy"
+  | "setCommunityAvatar"
   | "communityJoinForm"
   | "saveCommunityJoinForm"
   | "askToJoinCommunity"
@@ -157,6 +168,16 @@ export function createCommunities(client: BackendClient): CommunityPort {
       call(async () => {
         const result = await api.communities({ actor }).patch({ joinPolicy }, as(token, deadline));
         if (result.error) return mapped(result.error, SETTINGS);
+        return { ok: true };
+      }),
+    setCommunityAvatar: (token, actor, draft, deadline) =>
+      call(async () => {
+        const avatar = api.communities({ actor }).avatar;
+        const result =
+          draft === null
+            ? await avatar.delete(undefined, as(token, deadline))
+            : await avatar.put({ draft }, as(token, deadline));
+        if (result.error) return mapped(result.error, AVATAR);
         return { ok: true };
       }),
     communityJoinForm: (actor, deadline) =>

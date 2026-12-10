@@ -155,4 +155,10 @@ The editor's picture chooser offers the admin's own pictures and the tab's (`GET
 /communities/<actor>/tabs/<tab>/pictures`, the image records in its space, for an admin the host lets write there). One
 of the tab's is uploaded again as a new draft, so a picture moves between tabs only as a copy the admin chose.
 
-To do: admitting people (approval and invitations), the avatar and the background.
+The avatar is changed on the community's settings page, cropped as a member's own is. The admin's picture draft is
+uploaded as the group, and the about record (`org.atgrp.about`) in the meta space holds it, written with the admin's
+as-group token (`PUT` and `DELETE /communities/<actor>/avatar`). It is served from unset's origin like a member's
+(`/avatars/<group DID>`): the CID getGroup gives, read from the meta space with `getSpaceBlob` as unset, so only while
+the meta space is one anyone may read.
+
+To do: admitting people (approval and invitations) and the background.

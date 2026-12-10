@@ -3,7 +3,8 @@
 // (com.atproto.server.getServiceAuth), so the host answers as it would the member themselves: it alone decides who is
 // in a group and what their roles allow. requestJoin needs no atproto-proxy. Admitting someone is no method of the
 // host's: it is the group writing their membership in its members space, so it goes as the group, with a token
-// as-group.ts gets for the admin, and so is changing how people join, its config record in its meta space.
+// as-group.ts gets for the admin, and so is changing how people join, its config record in its meta space, and its
+// avatar, a picture uploaded as the group that its about record holds.
 import type { Did } from "../../../domains/identity/index.ts";
 import type {
   CommunityMember,
@@ -20,6 +21,7 @@ import type { PdsResult } from "../pds/pds-call.ts";
 import type { PdsCall } from "../pds/repo-record.ts";
 import { boundAtprotoFetch } from "../bounded-fetch.ts";
 import { xrpc } from "../pds/space-client.ts";
+import { uploadAsGroup } from "./group-upload.ts";
 
 const CALL_TIMEOUT_MS = 10_000;
 const PAGE = 100;
@@ -286,6 +288,49 @@ export function createGroupMembership(options: GroupMembershipOptions): NonNulla
             collection: "org.atgrp.config",
             rkey: "self",
             record: { $type: "org.atgrp.config", joinPolicy },
+          },
+        });
+        return { ok: true, value: null };
+      } catch (error) {
+        const { status, error: name } = error as { status?: unknown; error?: unknown };
+        return failed(refusal({ status: typeof status === "number" ? status : 502, body: { error: name } }));
+      }
+    },
+
+    async setAvatar(member, group, webp) {
+      const about = await call(member, MEMBER_METHODS.group, { query: { group } });
+      if (!about.ok) return about;
+      const view = (about.value.body.group ?? {}) as Record<string, unknown>;
+      const displayName = text(view.displayName);
+      if (displayName === undefined) return failed("failed");
+      const space = metaSpace(group);
+      const session = await options.asGroup(member, group, space);
+      if (!session.ok) return session;
+      let avatar: Record<string, unknown> | undefined;
+      if (webp !== null) {
+        const uploaded = await uploadAsGroup(session.value, webp);
+        if (!uploaded.ok)
+          return "code" in uploaded
+            ? uploaded
+            : failed(uploaded.failure === "pds_unreachable" ? "host_unreachable" : "failed");
+        avatar = { ...uploaded.file };
+      }
+      const description = text(view.description);
+      const website = text(view.website);
+      try {
+        await xrpc(session.value, "com.atproto.space.putRecord", {
+          body: {
+            space,
+            repo: group,
+            collection: "org.atgrp.about",
+            rkey: "self",
+            record: {
+              $type: "org.atgrp.about",
+              displayName,
+              ...(description === undefined ? {} : { description }),
+              ...(website === undefined ? {} : { website }),
+              ...(avatar === undefined ? {} : { avatar }),
+            },
           },
         });
         return { ok: true, value: null };

@@ -1,0 +1,78 @@
+import { describe, expect, test } from "bun:test";
+import { type Did, parseDid } from "../../../domains/identity/index.ts";
+import type { ServiceIdentity } from "../service-identity.ts";
+import { createGroupAvatars } from "./group-avatar.ts";
+
+const HOST = "did:web:groups.unset.test";
+const GROUP = parseDid("did:plc:cccccccccccccccccccccccc") as Did;
+const WEBP = new TextEncoder().encode(
+  "RIFF8\x00\x00\x00WEBPVP8X\n\x00\x00\x00\x04\x00\x00\x00\x00\x00\x00\x00\x00\x00VP8L\x06\x00\x00\x00pixelsXMP \x0b\x00\x00\x00<x>Jane</x>\x00",
+);
+const WEBP_CID = "bafkreih4j5i765zcp45qgcgt4eprrhjytufkk6xtshmulofcf7tju7dlum";
+
+type Host = { group?: () => Response; file?: () => Response };
+
+function avatars(host: Host = {}) {
+  const asked: { lxm: string; auth: string | null; query: URLSearchParams }[] = [];
+  const identity = {
+    signServiceJwt: async ({ aud, lxm }: { aud: string; lxm: string }) => `unset-${aud}-${lxm}`,
+  } as unknown as ServiceIdentity;
+  const fetch = async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    const lxm = url.pathname.slice("/xrpc/".length);
+    asked.push({ lxm, auth: new Headers(init?.headers).get("authorization"), query: url.searchParams });
+    if (lxm === "org.atgrp.internal.getGroup")
+      return host.group?.() ?? Response.json({ group: { did: GROUP, displayName: "Riders", avatar: WEBP_CID } });
+    return host.file?.() ?? new Response(WEBP);
+  };
+  const read = createGroupAvatars({
+    url: new URL("https://groups.unset.test"),
+    did: HOST,
+    identity,
+    fetch,
+    fileFetch: fetch,
+  });
+  return { read, asked };
+}
+
+describe("a community's avatar", () => {
+  test("the file its about record names comes from its meta space, as unset, without metadata", async () => {
+    const { read, asked } = avatars();
+    const shown = await read(GROUP, WEBP_CID);
+    expect(shown.ok).toBe(true);
+    if (shown.ok) expect(new TextDecoder().decode(shown.bytes)).not.toContain("Jane");
+    expect(asked.map(({ lxm, auth }) => [lxm, auth])).toEqual([
+      ["org.atgrp.internal.getGroup", `Bearer unset-${HOST}-org.atgrp.internal.getGroup`],
+      ["org.atgrp.internal.getSpaceBlob", `Bearer unset-${HOST}-org.atgrp.internal.getSpaceBlob`],
+    ]);
+    expect(Object.fromEntries(asked[1]?.query ?? [])).toEqual({
+      group: GROUP,
+      space: `at:space/${GROUP}/org.atgrp.meta/self`,
+      repo: GROUP,
+      cid: WEBP_CID,
+    });
+  });
+
+  test("no avatar, another one than asked for, or a file that is not the one named is refused", async () => {
+    const none = avatars({ group: () => Response.json({ group: { did: GROUP, displayName: "Riders" } }) });
+    expect(await none.read(GROUP, undefined)).toEqual({ ok: false, reason: "not_found" });
+    const other = avatars();
+    expect(await other.read(GROUP, "bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku")).toEqual({
+      ok: false,
+      reason: "not_found",
+    });
+    expect(other.asked).toHaveLength(1);
+    const swapped = avatars({ file: () => new Response(new Uint8Array([1, 2, 3])) });
+    expect(await swapped.read(GROUP, undefined)).toEqual({ ok: false, reason: "failed" });
+  });
+
+  test("a host that is down is unavailable; one that does not know the group is not_found", async () => {
+    expect(await avatars({ group: () => new Response("", { status: 502 }) }).read(GROUP, undefined)).toEqual({
+      ok: false,
+      reason: "unavailable",
+    });
+    expect(
+      await avatars({ group: () => Response.json({ error: "NotFound" }, { status: 400 }) }).read(GROUP, undefined),
+    ).toEqual({ ok: false, reason: "not_found" });
+  });
+});

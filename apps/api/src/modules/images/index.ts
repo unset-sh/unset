@@ -12,7 +12,7 @@ import { unreachable } from "../../shared/unreachable.ts";
 import { isIP } from "node:net";
 import { deviceLabel } from "../../domains/identity/device-label.ts";
 import type { UploadContext } from "../../domains/image/safety.ts";
-import type { CommunityImagesPort, LibraryImagesPort, PrivateImagesPort } from "./contracts.ts";
+import type { CommunityAvatarsPort, CommunityImagesPort, LibraryImagesPort, PrivateImagesPort } from "./contracts.ts";
 import type { MembersPort, PublicProfilesPort, VisibleCardsPort } from "../profile/contracts.ts";
 import type { SessionsPort } from "../session/contracts.ts";
 import type { TrustPort } from "../trust/contracts.ts";
@@ -34,6 +34,8 @@ export type ImageDeps = {
   readonly privateImages: PrivateImagesPort;
   /** Undefined when unset has no group host. */
   readonly communityImages?: CommunityImagesPort | undefined;
+  /** Undefined when unset has no group host. */
+  readonly communityAvatars?: CommunityAvatarsPort | undefined;
   readonly authorizer: Authorizer;
   readonly publicProfiles: PublicProfilesPort;
   readonly visibleCards: VisibleCardsPort;
@@ -63,6 +65,7 @@ export function imageRoutes({
   libraryImages,
   privateImages,
   communityImages,
+  communityAvatars,
   authorizer,
   publicProfiles,
   visibleCards,
@@ -176,7 +179,7 @@ export function imageRoutes({
             "as WebP (`application/octet-stream`), and only when its blob CID is `cid` if the query names one. Read " +
             "from the owner's PDS with no session, and answered only when it is at most 1,500,000 bytes and the very " +
             "file its CID names; a PNG or JPEG is re-encoded to WebP by the image worker." +
-            " `actor` is the owner's DID. `not_found`: no such DID or profile, an account unset.sh does not know (nothing is fetched), no " +
+            " `actor` is the owner's DID. A DID unset.sh does not know as a member is asked of its group host as a community, whose about record (org.atgrp.about) names the avatar, served from its meta space (org.atgrp.internal.getSpaceBlob) up to 2,000,000 bytes. `not_found`: no such DID or profile, an account unset.sh does not know and no community either, no " +
             "chosen picture, or another one than `cid`, or the picture check refused it. `failed`: the " +
             "PDS answered something else. `pds_unreachable`: the PDS or the DID's document could not be read, or no " +
             "picture check is mounted or answered (domains/image/served.ts).",
@@ -185,9 +188,14 @@ export function imageRoutes({
       },
       async ({ params, query, set, status }) => {
         const owner = await knownOwner(params.actor);
-        if (owner === "not_found") return status(404, problem(404, "not_found"));
         if (owner === "unavailable") return status(503, problem(503, "pds_unreachable"));
-        const result = await libraryImages.readAvatar(params.actor, query.cid);
+        let result: Awaited<ReturnType<LibraryImagesPort["readAvatar"]>>;
+        if (owner === "not_found") {
+          // Not a member: a community unset's group host keeps, whose about record names its avatar.
+          const group = parseDid(params.actor);
+          if (communityAvatars === undefined || group === null) return status(404, problem(404, "not_found"));
+          result = await communityAvatars(group, query.cid);
+        } else result = await libraryImages.readAvatar(params.actor, query.cid);
         if (result.ok) {
           set.headers["content-type"] = "application/octet-stream";
           return result.bytes.slice().buffer;
