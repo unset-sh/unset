@@ -453,40 +453,6 @@ const pictureCheck =
     : uploadsAllowed(config.WEB_ORIGIN, config.PICTURE_CHECK === "skip")
       ? skipCheckForTestAccounts
       : undefined;
-// The automatic text checks (domains/text-safety): the known-abuse lists from the file the operator places, reread
-// every 10 minutes, and the self-hosted classifier, capped at 5 s and 1 MiB an answer. Flags are logged until unset's
-// own reports to Ozone are wired.
-const textLists =
-  config.TEXT_SAFETY_LISTS === undefined
-    ? undefined
-    : await watchListFile(config.TEXT_SAFETY_LISTS, log, 600_000).catch(() =>
-        exitOnConfigError(new ConfigError([{ key: "TEXT_SAFETY_LISTS", reason: "invalid" }])),
-      );
-const textClassifierOrigin =
-  config.TEXT_CLASSIFIER_URL === undefined ? undefined : new URL(config.TEXT_CLASSIFIER_URL).origin;
-const textScreens = createTextSafety({
-  lists: textLists?.current ?? (() => EMPTY_LISTS),
-  ...(textClassifierOrigin === undefined
-    ? {}
-    : {
-        classifier: {
-          classify: createTextClassifier({
-            origin: textClassifierOrigin,
-            fetch: guardedFetch(guard, internalPolicy("text-classifier", [textClassifierOrigin]), {
-              timeoutMs: 5_000,
-              maxBytes: 1024 * 1024,
-              accept: ["application/json"],
-            }),
-          }),
-          policy: {
-            threshold: config.TEXT_CLASSIFIER_THRESHOLD / 100,
-            flag: new Set(config.TEXT_CLASSIFIER_LABELS),
-            childSafety: new Set(config.TEXT_CLASSIFIER_CHILD_LABELS),
-          },
-        },
-      }),
-  log,
-});
 const valkey =
   config.VALKEY_URL === undefined
     ? undefined
@@ -1102,6 +1068,41 @@ const accountReports: typeof onceReports =
         if (sent.ok) await trust.hold(reportedAccount(subject)).catch(() => log.warn("trust.hold_failed"));
         return sent;
       };
+// The automatic text checks (domains/text-safety): the known-abuse lists from the file the operator places, reread
+// every 10 minutes, and the self-hosted classifier, capped at 5 s and 1 MiB an answer. Flags go to Ozone as unset's
+// own automatic reports.
+const textLists =
+  config.TEXT_SAFETY_LISTS === undefined
+    ? undefined
+    : await watchListFile(config.TEXT_SAFETY_LISTS, log, 600_000).catch(() =>
+        exitOnConfigError(new ConfigError([{ key: "TEXT_SAFETY_LISTS", reason: "invalid" }])),
+      );
+const textClassifierOrigin =
+  config.TEXT_CLASSIFIER_URL === undefined ? undefined : new URL(config.TEXT_CLASSIFIER_URL).origin;
+const textScreens = createTextSafety({
+  lists: textLists?.current ?? (() => EMPTY_LISTS),
+  ...(textClassifierOrigin === undefined
+    ? {}
+    : {
+        classifier: {
+          classify: createTextClassifier({
+            origin: textClassifierOrigin,
+            fetch: guardedFetch(guard, internalPolicy("text-classifier", [textClassifierOrigin]), {
+              timeoutMs: 5_000,
+              maxBytes: 1024 * 1024,
+              accept: ["application/json"],
+            }),
+          }),
+          policy: {
+            threshold: config.TEXT_CLASSIFIER_THRESHOLD / 100,
+            flag: new Set(config.TEXT_CLASSIFIER_LABELS),
+            childSafety: new Set(config.TEXT_CLASSIFIER_CHILD_LABELS),
+          },
+        },
+      }),
+  review: serviceReports,
+  log,
+});
 const noticeLimit = queueValkey === undefined ? undefined : createNoticeLimit(queueValkey, NOTICES_PER_HOUR);
 const pluginInstallations = createPluginInstallations(pool);
 const plugins =

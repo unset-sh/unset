@@ -4,6 +4,13 @@
 // and its report names the author and the place, never the words.
 import type { Did } from "../identity/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
+import {
+  fitComment,
+  REASON_TYPES,
+  type ReportSubject,
+  type ServiceReport,
+  type ServiceReportPort,
+} from "../moderation/report.ts";
 import { blockedAddress, type SafetyLists, termHits } from "./lists.ts";
 import { recordText } from "./record-text.ts";
 
@@ -16,19 +23,6 @@ export type ClassifierPolicy = {
   readonly flag: ReadonlySet<string>;
   readonly childSafety: ReadonlySet<string>;
 };
-
-export type ReviewSubject =
-  | { readonly kind: "account"; readonly did: Did }
-  | { readonly kind: "record"; readonly uri: string; readonly cid: string };
-export type ReviewReport = { readonly subject: ReviewSubject; readonly reasonType: string; readonly comment: string };
-/** Files a report with unset's moderators as unset itself. */
-export type TextReview = (report: ReviewReport) => Promise<"filed" | "unavailable" | "refused">;
-
-export const REASONS = {
-  knownAbuse: "tools.ozone.report.defs#reasonChildSafetyCSAM",
-  childSafety: "tools.ozone.report.defs#reasonChildSafetyGroom",
-  other: "com.atproto.moderation.defs#reasonOther",
-} as const;
 
 /**
  * Who wrote, and where: a repo, whose records Ozone can name, or a space, described in words, whose records it
@@ -60,21 +54,21 @@ export const OPEN_SCREEN: TextScreen = {
 export type TextSafetyDeps = {
   readonly lists: () => SafetyLists;
   readonly classifier?: { readonly classify: TextClassifier; readonly policy: ClassifierPolicy };
-  readonly review?: TextReview;
+  readonly review: ServiceReportPort;
   readonly log: Logger;
 };
 
 const PREFIX = "Automatic text check by unset";
 
 export function createTextSafety(deps: TextSafetyDeps): (where: Where) => TextScreen {
-  const file = async (report: ReviewReport, kind: string) => {
+  const file = async (report: Pick<ServiceReport, "subject" | "reasonType">, comment: string, kind: string) => {
     deps.log.info("text_check.flagged", { kind });
     if (deps.review === undefined) {
       deps.log.warn("text_check.unfiled", { kind, reason: "unconfigured" });
       return;
     }
     try {
-      const answer = await deps.review(report);
+      const answer = await deps.review({ ...report, comment: fitComment(comment), automated: true });
       if (answer !== "filed") deps.log.warn("text_check.unfiled", { kind, reason: answer });
     } catch (error) {
       deps.log.warn("text_check.unfiled", { kind, reason: error instanceof Error ? error.name : "thrown" });
@@ -85,7 +79,7 @@ export function createTextSafety(deps: TextSafetyDeps): (where: Where) => TextSc
     const pending = new Set<Promise<void>>();
     const place = (write: Written) =>
       "space" in where ? ` In ${where.space}, ${write.collection} ${write.rkey}.` : "";
-    const subjectOf = (write: Written, cid: string): ReviewSubject =>
+    const subjectOf = (write: Written, cid: string): ReportSubject =>
       "repo" in where
         ? { kind: "record", uri: `at://${where.repo}/${write.collection}/${write.rkey}`, cid }
         : { kind: "account", did: where.author };
@@ -96,9 +90,9 @@ export function createTextSafety(deps: TextSafetyDeps): (where: Where) => TextSc
         const filing = file(
           {
             subject: { kind: "account", did: where.author },
-            reasonType: REASONS.knownAbuse,
-            comment: `${PREFIX}: an address on the known-abuse list; the record was not saved.${place(write)}`,
+            reasonType: REASON_TYPES.childSafetyCsam,
           },
+          `${PREFIX}: an address on the known-abuse list; the record was not saved.${place(write)}`,
           "address",
         );
         pending.add(filing);
@@ -135,9 +129,10 @@ export function createTextSafety(deps: TextSafetyDeps): (where: Where) => TextSc
         await file(
           {
             subject: subjectOf(write, cid),
-            reasonType: terms > 0 ? REASONS.knownAbuse : child ? REASONS.childSafety : REASONS.other,
-            comment: `${PREFIX}: ${found.join("; ")}.${place(write)}`,
+            reasonType:
+              terms > 0 ? REASON_TYPES.childSafetyCsam : child ? REASON_TYPES.childSafety : REASON_TYPES.other,
           },
+          `${PREFIX}: ${found.join("; ")}.${place(write)}`,
           terms > 0 ? "term" : "classifier",
         );
       },
