@@ -28,6 +28,8 @@ export type SpaceReaderOptions = {
   readonly fetch: Fetch;
   readonly plcUrl: URL;
   readonly notify?: (space: string) => { readonly endpoint: string; readonly token: string } | undefined;
+  /** Told when the host could not confirm the notify endpoint, so the viewer's space is read without updates. */
+  readonly unconfirmed?: (viewer: Did) => void;
 };
 
 /** A space's authority DID: `at:space/<did>/<type>/<skey>`. */
@@ -97,8 +99,10 @@ export function createSpaceReader(options: SpaceReaderOptions) {
     };
     const notify = spaceAuthority(space) === viewer ? options.notify?.(space) : undefined;
     let { response: authorized, body } = await authorize(notify);
-    if (notify !== undefined && body.error === "RegistrationNotConfirmed")
+    if (notify !== undefined && body.error === "RegistrationNotConfirmed") {
+      options.unconfirmed?.(viewer);
       ({ response: authorized, body } = await authorize(undefined));
+    }
     if (!authorized.ok || typeof body.credential !== "string") {
       return {
         ok: false as const,

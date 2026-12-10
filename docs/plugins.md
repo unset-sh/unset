@@ -154,6 +154,11 @@ addEventListener("message", (event) => {
 
 Every `invoke` is a full backend run (see limits). The page has no shared styling and needs JavaScript.
 
+Content another site serves (a player, a live widget, a map layer, a picture Unset does not proxy) never loads in a
+plugin's page. Core shows it only through its own gate (`apps/web/src/lib/components/outside-content/`), which follows
+the member's "Content from other sites" choice: always, click to load (the default), or never. Until the member loads
+it, nothing is requested from that site.
+
 ## Build, test and package
 
 - **Check.** `bun packages/plugin-contract/validate.ts <folder>` reads the folder as Core will and says why it would

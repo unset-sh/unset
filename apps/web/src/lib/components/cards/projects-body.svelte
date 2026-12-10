@@ -199,6 +199,7 @@
                   : undefined}
                 onapply={(next) => apply(edit, index, next)}
                 {owner}
+                pictures={edit.pictures}
                 upload={edit.upload}
                 uploaded={edit.uploaded}
               />
@@ -228,6 +229,7 @@
             <ProjectForm
               onapply={(next) => apply(edit, edit.content.items.length, next)}
               {owner}
+              pictures={edit.pictures}
               upload={edit.upload}
               uploaded={edit.uploaded}
             />

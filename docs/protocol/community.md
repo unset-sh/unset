@@ -132,8 +132,16 @@ may write there. The first save makes the space, under a policy that gives `admi
 for Members gives `member` read; a fresh token then holds those writes. A member the host gives no write there is
 `forbidden`. Reads for the editor come from the space index, as the admin.
 
-On the community's page, an admin sees "Edit this page" (`?edit`), which lists the tab's cards with a Remove button each
-and a form for a new text card. Both are plain forms, so they work without JavaScript.
+A picture on a tab starts as the admin's own upload (`POST /me/images`: stripped on the device, re-encoded to WebP by the
+image worker and scanned), then goes to the host as the group with `com.atproto.repo.uploadBlob`, and an
+`sh.unset.embed.image` record in the tab's space holds it. The host keeps a blob only while a record references it and
+sweeps uploads no record took within a day, so unset deletes no community files itself. The host's limit of 1000
+uploads a day per group, and its size limit, come back as `image_limit`. A space made before pictures has its policy
+updated to the image collection on the first save that needs it.
 
-To do: admitting people (approval and invitations), the full card editor on the tabs (every kind of card, layout and
-sizes), pictures on the tabs, and the avatar.
+On the community's page, an admin sees "Edit page" (`?edit`), which opens the same card editor as a member's own page
+(`apps/web/src/lib/page-editor/`, target `communityTarget`): every kind of card but pictures, with layout, sizes and
+styles, saved to the tab's `?/save` action. The tab is the audience, so cards have no audience of their own. The editor
+needs JavaScript and says so without it.
+
+To do: admitting people (approval and invitations), pictures on the tabs, and the avatar.

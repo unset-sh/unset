@@ -35,12 +35,17 @@ import { createJoinForms } from "./adapters/atproto/group-host/join-form.ts";
 import { createGroupGrantRevocation } from "./adapters/atproto/group-host/revoke.ts";
 import { createGroupGrantStores } from "./adapters/postgres/group-grants.ts";
 import { createSpaceReader } from "./adapters/atproto/space-reader.ts";
+import { UNNOTIFIED_SWEEP_MS } from "./server/graph-worker.ts";
 import { createGraphDue } from "./adapters/postgres/graph-due.ts";
 import { createSpaceNotify } from "./domains/graph/space-notify.ts";
 import { createAudiencePages } from "./adapters/atproto/audience-pages.ts";
 import { createBookmarks, PLUGIN_BOOKMARKS_PER_HOUR } from "./domains/bookmarks/bookmarks.ts";
 import { createGraph, INBOX } from "./domains/graph/graph.ts";
 import { notify } from "./domains/notifications/notifications.ts";
+import { pluginSource } from "./domains/notifications/settings.ts";
+import { createNotificationSettingsService } from "./modules/notification-settings/service.ts";
+import { memberNotificationSettings } from "./server/notification-settings.ts";
+import { pluginNotices } from "./server/plugin-notices.ts";
 import {
   createMemberEmail,
   createAuthExport,
@@ -220,7 +225,7 @@ const lockPool = createPool({
   max: config.LOCK_POOL_MAX,
   connectTimeoutS: config.PG_CONNECT_TIMEOUT_S,
 });
-// Graph operations may restore OAuth while holding their relationship lock; use a separate bounded pool.
+// Graph and notification-settings writes may restore OAuth while holding their lock; use a separate bounded pool.
 const graphLockPool = createPool({
   connection,
   service: "graph-lock",
@@ -748,8 +753,15 @@ const spaceReader = createSpaceReader({
   pdsCall,
   fetch: (input, init) => timedStep("space-fetch", () => spaceFetch(input, init)),
   plcUrl,
-  ...(spaceNotify === undefined ? {} : { notify: spaceNotify.registration }),
+  ...(spaceNotify === undefined
+    ? {}
+    : {
+        notify: spaceNotify.registration,
+        unconfirmed: (did) => void graphDue.later(did, 0, UNNOTIFIED_SWEEP_MS).catch(() => undefined),
+      }),
 });
+// Which senders' notifications the member wants shown and counted, from their private space; delivery reads the copy.
+const notificationSettings = memberNotificationSettings(pdsCall, valkey, { pool: graphLockPool, log });
 const memberPreferences = createPreferences(createPrivateRecord(pdsCall, PREFERENCES_COLLECTION, PREFERENCES_KEY), () =>
   new Date().toISOString(),
 );
@@ -772,7 +784,11 @@ const graph = createGraph({
       await notify(
         // One entry per reason and account a day, however often they follow, unfollow and follow again.
         {
-          insert: (notification) => notificationStore.insertUnder(userId, notification, 1, 24).then(() => undefined),
+          insert: async (notification) => {
+            const choice = await notificationSettings.choose(to, notification);
+            if (!choice.show) return;
+            await notificationStore.insertUnder(userId, { ...notification, counted: choice.badge }, 1, 24);
+          },
         },
         { reason, topic },
       );
@@ -787,6 +803,7 @@ const graph = createGraph({
     await notificationStore.retract(userId, reason, verdict.status === "verified" ? [verdict.handle, about] : [about]);
   },
   chat: (me, other, on) => chatBlocks.keep(me, other, on),
+  pending: graphDue.changed,
   newKey: newRecordKey,
   now: () => new Date().toISOString(),
 });
@@ -824,8 +841,8 @@ const trust = createTrust({
   },
   now: () => new Date(),
 });
-const searchPeople: PeopleSearchPort = async (words, excluded, page) => {
-  const rows = await appview.people(words, MAX_PEOPLE + 1, excluded, (page - 1) * MAX_PEOPLE);
+const searchPeople: PeopleSearchPort = async (words, excluded, page, order) => {
+  const rows = await appview.people(words, MAX_PEOPLE + 1, excluded, (page - 1) * MAX_PEOPLE, order);
   return {
     people: rows.slice(0, MAX_PEOPLE).map(personOf),
     more: rows.length > MAX_PEOPLE,
@@ -1163,38 +1180,12 @@ const plugins =
               ...(handle === "handle.invalid" ? {} : { handle }),
             };
           },
-          // Under the plugin's title, limited to NOTICES_PER_HOUR from the plugin. With Valkey the notices sent are
-          // counted, so clearing the inbox does not reset the count; without it the inbox's own entries are.
-          notify: async (member, plugin, notice) => {
-            const userId = await memberUser(member);
-            if (userId === null) return "no_inbox";
-            let topic = notice.topic === undefined ? plugin.title : `${plugin.title} · ${notice.topic}`;
-            while (topic.length > 64) topic = `${[...topic].slice(0, -2).join("")}…`;
-            let inserted = false;
-            const sent = await notify(
-              {
-                insert: async (notification) => {
-                  if (noticeLimit === undefined) {
-                    inserted = await notificationStore.insertUnder(userId, notification, NOTICES_PER_HOUR, 1);
-                  } else if (await noticeLimit(member, plugin.name)) {
-                    await notificationStore.insert(userId, notification, undefined);
-                    inserted = true;
-                  }
-                },
-              },
-              {
-                reason: "plugin",
-                topic,
-                text: notice.text,
-                plugin: plugin.name,
-                ...(notice.href === undefined ? {} : { place: notice.href }),
-                // Keys are the plugin's own: another plugin's same key names another entry.
-                ...(notice.dedupeKey === undefined ? {} : { dedupeKey: `plugin/${plugin.name}/${notice.dedupeKey}` }),
-              },
-            );
-            if (!sent.ok) throw new Error("plugin notice refused");
-            return inserted ? "sent" : "rate_limited";
-          },
+          notify: pluginNotices({
+            memberUser,
+            store: notificationStore,
+            ...(noticeLimit === undefined ? {} : { limit: noticeLimit }),
+            choose: notificationSettings.choose,
+          }),
           saveBookmark: async (member, plugin, target) => {
             const saved = await bookmarks.saveFor(member, plugin, target);
             if (saved.ok) return saved.value;
@@ -1368,6 +1359,17 @@ serve(
       },
       run: runPageMutation,
     },
+    notificationSettings: createNotificationSettingsService(notificationSettings, async (did) =>
+      plugins === undefined
+        ? []
+        : (await plugins.list(did))
+            .filter(
+              (plugin) =>
+                plugin.installation?.enabled === true &&
+                plugin.installation.operations.includes("sh.unset.plugin.notify"),
+            )
+            .map((plugin) => ({ name: plugin.manifest.name, title: plugin.manifest.title })),
+    ),
     preferences: lockedPreferences(
       memberPreferences,
       (did, fn) => withAdvisoryLock({ pool: graphLockPool, log }, LockNamespace.graph, did, fn),
@@ -1428,7 +1430,21 @@ serve(
     official: (did: Did) => config.OFFICIAL_ACCOUNTS.includes(did),
     officialAccounts: config.OFFICIAL_ACCOUNTS,
     chat,
-    plugins,
+    // Removing a plugin also drops its notification settings entry; a failure leaves an entry nothing reads.
+    plugins:
+      plugins === undefined
+        ? undefined
+        : {
+            ...plugins,
+            async remove(did: Did, name: string) {
+              const removed = await plugins.remove(did, name);
+              if (removed === "removed") {
+                const forgot = await notificationSettings.forget(did, pluginSource(name)).catch(() => null);
+                if (forgot?.ok !== true) log.warn("notification.settings_forget_failed");
+              }
+              return removed;
+            },
+          },
     pluginWorker,
     trust,
     trustStatus: trust,

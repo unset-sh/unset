@@ -14,7 +14,8 @@ export const LockNamespace = {
   pageAudience: 4,
   graph: 5,
   pluginData: 6,
-  bookmarks: 7,
+  notificationSettings: 7,
+  bookmarks: 8,
 } as const;
 export type LockNamespace = (typeof LockNamespace)[keyof typeof LockNamespace];
 

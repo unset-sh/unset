@@ -88,7 +88,14 @@ const state = {
   profileWriteDropped: false,
   profileReadDropped: false,
   /** What the public read (`/users/:actor/profile`) answers: a profile and its public cards, or a failure. */
-  publicPage: undefined as { displayName?: string; description?: string; documents: { text: string }[] } | undefined,
+  publicPage: undefined as
+    | {
+        displayName?: string;
+        description?: string;
+        documents: { text: string }[];
+        embeds?: { uri: string; title: string }[];
+      }
+    | undefined,
   publicPageBroken: false,
   /** The member's inbox, newest first, as `/me/notifications` lists it. */
   notifications: [] as {
@@ -156,6 +163,8 @@ function answer(method: string, path: string, token: string | undefined, body: R
     return json(200, { url: AUTHORIZE });
   }
   if (method === "GET" && path === "/search/people") {
+    if (state.peopleAsked.at(-1)?.includes("order=joined"))
+      return json(200, { data: [{ did: "did:plc:cccccccccccccccccccccccc", handle: "cara.example.com" }] });
     const page = state.peopleAsked.at(-1)?.includes("cursor=2") ? 2 : 1;
     const person = { did: page === 1 ? OTHER : DID, handle: page === 1 ? "bea.example.com" : "alice.example.com" };
     return json(200, page === 1 ? { data: [person], cursor: "2" } : { data: [person] });
@@ -191,7 +200,12 @@ function answer(method: string, path: string, token: string | undefined, body: R
       handle: "alice.example.com",
       ...(shown.displayName ? { displayName: shown.displayName } : {}),
       ...(shown.description ? { description: shown.description } : {}),
-      cards: state.restricted ? [] : [...shown.documents.map(({ text }) => ({ kind: "text", text }))],
+      cards: state.restricted
+        ? []
+        : [
+            ...shown.documents.map(({ text }) => ({ kind: "text", text })),
+            ...(shown.embeds ?? []).map((embed) => ({ kind: "embed", surface: "outlined", ...embed })),
+          ],
       ...(state.restricted ? { restricted: true } : {}),
       ...(state.unpublished ? { unpublished: true } : {}),
       search: { indexable: false },
@@ -573,12 +587,15 @@ describe("explore", () => {
     expect(first.status).toBe(200);
     expect(first.body).toContain("@bea.example.com");
     expect(first.body).toContain("browsing as a visitor");
+    expect(first.body).toContain("New members");
+    expect(first.body).toContain("@cara.example.com");
     expect(first.body).toMatch(/href="[^"]*explore\?page=2"[^>]*rel="next"|rel="next"[^>]*href="[^"]*explore\?page=2"/);
     const second = await browser.call("/explore?page=2");
     expect(second.status).toBe(200);
     expect(second.body).toContain("@alice.example.com");
     expect(second.body).not.toContain('rel="next"');
-    expect(state.peopleAsked).toEqual(["", "?cursor=2"]);
+    expect(second.body).not.toContain("New members");
+    expect([...state.peopleAsked].sort()).toEqual(["", "?cursor=2", "?order=joined"]);
     const asked = state.calls.filter((call) => call.path === "/search/people");
     expect(asked.every((call) => call.authorization === undefined)).toBe(true);
   });
@@ -589,6 +606,7 @@ describe("explore", () => {
     expect(page.status).toBe(200);
     expect(page.body).not.toContain("browsing as a visitor");
     expect(state.peopleAsked.at(-1)).toBe("?q=bea");
+    expect(page.body).not.toContain("New members");
     expect(state.calls.findLast((call) => call.path === "/search/people")?.authorization).toMatch(/^Bearer /);
   });
 });
@@ -1324,7 +1342,7 @@ describe("the app shell", () => {
     expect(home.body).toContain("Notifications could not be loaded right now.");
     const inbox = await browser.call("/notifications");
     expect(inbox.status).toBe(200);
-    expect(inbox.body).toContain("Your notifications could not be loaded");
+    expect(inbox.body).toMatch(/Your notifications( and requests)? couldn't be loaded/);
     expect(inbox.body).toContain("Try again");
   });
 
@@ -2049,6 +2067,28 @@ describe("chat", () => {
     const own = (await (await signedIn()).call("/@alice.example.com")).body;
     expect(own).toContain("This page is private for now");
     expect(own).toMatch(/href="[^"]*settings\/privacy">Choose who sees your page</);
+  });
+
+  test("an_embed_card_loads_its_player_only_after_the_load_form_posts_with_no_script", async () => {
+    const song = "https://youtu.be/dQw4w9WgXcQ";
+    const player = "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ";
+    state.publicPage = { documents: [], embeds: [{ uri: song, title: "A song" }] };
+    const visitor = new Browser();
+    const cover = (await visitor.call(`/@alice.example.com`)).body;
+    expect(cover).not.toContain(player);
+    expect(cover).toContain('action="?/outside"');
+    expect(cover).toContain("Loading this lets YouTube see that you viewed it.");
+    const crafted = await visitor.call(`/@alice.example.com?/outside&address=${encodeURIComponent(song)}`);
+    expect(crafted.body).not.toContain(player);
+    const loaded = await visitor.call(`/@alice.example.com?/outside`, { form: { address: song } });
+    expect(loaded.status).toBe(200);
+    expect(loaded.body).toContain(`src="${player}"`);
+    const member = await signedIn();
+    state.preferences = { ...state.preferences, externalContent: "never" };
+    const never = await member.call(`/@alice.example.com?/outside`, { form: { address: song } });
+    expect(never.body).not.toContain(player);
+    expect(never.body).not.toContain('action="?/outside"');
+    expect(never.body).toContain("Content from other sites is off");
   });
 
   test("the_safety_menu_mutes_blocks_and_reports_with_no_script", async () => {

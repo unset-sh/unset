@@ -2,9 +2,11 @@
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import { CARD_TYPES } from "@unset-sh/card-grid";
-  import type { OwnedCard, PublicCard } from "#lib/card-board/cards.ts";
+  import type { PublicCard } from "#lib/card-board/cards.ts";
   import { arrange, type Shown } from "#lib/card-board/layout.ts";
   import CardBoard from "#lib/components/cards/card-board.svelte";
+  import PageEditor from "#lib/components/page-editor/page-editor.svelte";
+  import { communityTarget } from "#lib/page-editor/target.ts";
   import ProfileCard from "#lib/components/cards/profile-card.svelte";
   import { NEW_TAB_NOTE } from "#lib/components/cards/bodies.ts";
   import { cardName } from "#lib/components/cards/registry.ts";
@@ -12,6 +14,7 @@
   import ProfileHeader from "#lib/components/profile/profile-header.svelte";
   import ShareButton from "#lib/components/profile/share-button.svelte";
   import IconButton from "#lib/components/icon-button.svelte";
+  import LoadProblem from "#lib/components/load-problem/load-problem.svelte";
   import BookmarkButton from "#lib/components/bookmarks/bookmark-button.svelte";
   import { pageSubject } from "#lib/bookmarks/subject.ts";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
@@ -19,8 +22,6 @@
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
   import { Input } from "@unset-sh/ui/components/ui/input/index.js";
-  import { Label } from "@unset-sh/ui/components/ui/label/index.js";
-  import { Textarea } from "@unset-sh/ui/components/ui/textarea/index.js";
   import type { PageProps } from "./$types";
 
   let { data, form }: PageProps = $props();
@@ -47,14 +48,12 @@
   const link = $derived(`${page.url.origin}${page.url.pathname}`);
   /** Admins edit; the group host decides for certain when they save. */
   const admin = $derived(data.members?.some((each) => each.did === data.self && each.roles.includes("admin")) === true);
-  const edited = $derived(data.saved === "add" ? "Card added." : data.saved === "remove" ? "Card removed." : "");
   /** The host refuses to let a group's last admin go; say so rather than offer it. */
   const onlyAdmin = $derived(admin && data.members?.filter((each) => each.roles.includes("admin")).length === 1);
   const answered = $derived(
     form && "answered" in form ? (form.answered === "admitted" ? "They're in." : "Request declined.") : "",
   );
   const requests = $derived(standing?.admits === true ? (standing.requests ?? []) : []);
-  const preview = (card: OwnedCard) => (card.kind === "text" ? card.text.slice(0, 120) : cardName(card.kind));
 </script>
 
 <svelte:head><title>{name} · Unset</title></svelte:head>
@@ -116,7 +115,7 @@
     <p class="text-sm text-muted-foreground">This community takes new members by invitation only.</p>
   {/if}
   <p role="status" class="text-sm">{said}</p>
-  {#if form && "error" in form && !("editing" in form)}
+  {#if form && "error" in form && !("save" in form)}
     <Alert.Root variant="destructive" role="alert"><Alert.Description>{form.error}</Alert.Description></Alert.Root>
   {:else if data.problem !== null}
     <Alert.Root role="alert"><Alert.Description>{data.problem}</Alert.Description></Alert.Root>
@@ -135,53 +134,31 @@
         {/each}
       </nav>
     </div>
-    <p role="status" class="text-sm">{edited}</p>
     {#if data.editProblem !== null}
-      <Alert.Root role="alert"><Alert.Description>{data.editProblem}</Alert.Description></Alert.Root>
+      <LoadProblem title="This page's cards couldn't be loaded for editing" />
     {/if}
     {#if data.editing !== null}
-      <Card.Root role="region" aria-labelledby="edit-title">
-        <Card.Header>
-          <Card.Title><h3 id="edit-title">Edit the {data.tab === "public" ? "Public" : "Members"} page</h3></Card.Title>
-          <Card.Description>
+      <noscript><p class="text-sm">Editing this page needs JavaScript. Turn it on to change these cards.</p></noscript>
+      <PageEditor
+        data={{ cards: data.editing, asPublic: false, profile: data.community, pageLevel: data.tab }}
+        form={form !== null && "save" in form ? form : null}
+        target={communityTarget(data.community.did, `${editHref}&/save`)}
+      >
+        {#snippet header()}
+          <p class="text-sm text-muted-foreground">
             {data.tab === "public" ? "Anyone can see these cards." : "Only members can see these cards."}
-          </Card.Description>
-        </Card.Header>
-        <Card.Content class="flex flex-col gap-4">
-          {#if form && "error" in form && "editing" in form}
-            <Alert.Root variant="destructive" role="alert"
-              ><Alert.Description>{form.error}</Alert.Description></Alert.Root
-            >
-          {/if}
-          {#if data.editing.length > 0}
-            <ul class="flex flex-col gap-2">
-              {#each data.editing as card, index (card.rkey)}
-                <li class="flex items-center justify-between gap-3">
-                  <span class="truncate">{preview(card)}</span>
-                  <form {@attach pending} method="POST" action="{editHref}&/removeCard">
-                    <input type="hidden" name="tab" value={data.tab} />
-                    <input type="hidden" name="rkey" value={card.rkey} />
-                    <input type="hidden" name="cid" value={card.cid} />
-                    <Button type="submit" variant="outline" size="sm" aria-label="Remove card {index + 1}"
-                      >Remove</Button
-                    >
-                  </form>
-                </li>
-              {/each}
-            </ul>
-          {/if}
-          <form {@attach pending} method="POST" action="{editHref}&/addCard" class="flex flex-col gap-2">
-            <input type="hidden" name="tab" value={data.tab} />
-            <Label for="new-card">New text card</Label>
-            <Textarea id="new-card" name="text" required maxlength={10000} rows={4} />
-            <p class="text-sm text-muted-foreground">Markdown works here. Other kinds of card come later.</p>
-            <Button type="submit" class="w-fit">Add card</Button>
-          </form>
-        </Card.Content>
-      </Card.Root>
-    {/if}
-    {#if data.tabProblem !== null}
-      <Alert.Root role="alert"><Alert.Description>{data.tabProblem}</Alert.Description></Alert.Root>
+          </p>
+        {/snippet}
+        {#snippet publicLink()}
+          <a
+            href="{resolve('/(app)/communities/[actor=actor]', {
+              actor: data.community.handle,
+            })}{data.tab === 'members' ? '?tab=members' : ''}">{page.url.host}{here}</a
+          >
+        {/snippet}
+      </PageEditor>
+    {:else if data.tabProblem !== null}
+      <LoadProblem title="This page's cards couldn't be loaded" />
     {:else if data.cards === null}
       <p class="text-muted-foreground">Only members of {name} can see this page.</p>
     {:else if data.cards.length === 0}
@@ -276,6 +253,8 @@
           </ul>
         </Card.Content>
       </Card.Root>
+    {:else}
+      <LoadProblem title="Who is in {name} couldn't be loaded" />
     {/if}
     {#if onlyAdmin}
       <p class="text-sm text-muted-foreground">You're its only admin, so you can't leave yet.</p>

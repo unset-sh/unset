@@ -193,6 +193,18 @@ export type NotificationEntry = {
   readonly seen: boolean;
 };
 
+/** One sender on Settings > Notifications. Security is locked on; a plugin carries its name and title. */
+export type NotificationSource = {
+  readonly source: string;
+  readonly locked: boolean;
+  readonly show: boolean;
+  readonly badge: boolean;
+  readonly plugin?: { readonly name: string; readonly title: string };
+};
+
+/** A change to one sender: the fields given are set. */
+export type NotificationSourceChange = { readonly source: string; readonly show?: boolean; readonly badge?: boolean };
+
 /** The newest page of the inbox. `count` is how many are unseen, capped at 10. `more` means older entries exist. */
 export type NotificationPage = {
   readonly entries: readonly NotificationEntry[];
@@ -892,6 +904,17 @@ export type Accounts = {
   dismissNotifications(token: string, deadline: AbortSignal, ids: readonly string[]): Promise<{ ok: true } | Refusal>;
   /** Deletes every visible entry sent no later than `upTo`. */
   dismissNotificationsUpTo(token: string, deadline: AbortSignal, upTo: string): Promise<{ ok: true } | Refusal>;
+  /** The senders that may notify the caller, and whether each is shown and counted on the badge. */
+  notificationSettings(
+    token: string,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; sources: readonly NotificationSource[] } | Refusal>;
+  /** Sets the given senders' choices and keeps the rest. */
+  setNotificationSettings(
+    token: string,
+    deadline: AbortSignal,
+    changes: readonly NotificationSourceChange[],
+  ): Promise<{ ok: true; sources: readonly NotificationSource[] } | Refusal>;
   /** Up to 10 results from the wider web for `query` (1 to 256 characters). */
   searchWeb(
     token: string,
@@ -916,8 +939,12 @@ export type Accounts = {
     deadline: AbortSignal,
     query: string | null,
     page: number,
+    order?: PeopleOrder,
   ): Promise<{ ok: true; results: Person[]; next: number | null } | Refusal>;
 };
+
+/** How a people list runs after handle prefixes: by latest profile edit, or newest member first. */
+export type PeopleOrder = "updated" | "joined";
 
 export type CommunitySummary = {
   readonly did: string;

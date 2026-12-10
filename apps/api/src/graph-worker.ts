@@ -25,6 +25,7 @@ import { createSpaceReader } from "./adapters/atproto/space-reader.ts";
 import { libraryFetch } from "./adapters/egress/index.ts";
 import { createGraph } from "./domains/graph/graph.ts";
 import { notify } from "./domains/notifications/notifications.ts";
+import { memberNotificationSettings } from "./server/notification-settings.ts";
 import { createOpenFgaAuthz } from "./adapters/openfga/index.ts";
 import { createPageStore } from "./adapters/atproto/pds/page-store.ts";
 import { createPageChanges } from "./adapters/postgres/page-changes.ts";
@@ -46,7 +47,7 @@ const lockPool = createPool({
   max: config.LOCK_POOL_MAX,
   connectTimeoutS: config.PG_CONNECT_TIMEOUT_S,
 });
-// Graph operations may restore OAuth while holding their relationship lock; use a separate bounded pool.
+// Graph and notification-settings writes may restore OAuth while holding their lock; use a separate bounded pool.
 const graphLockPool = createPool({
   connection,
   service: "graph-lock",
@@ -70,6 +71,19 @@ const spaceNotify =
       );
 const graphDue = createGraphDue(pool);
 const notificationStore = createNotificationStore(pool);
+// The cache Valkey the API uses, so a save there reaches this worker's delivery at once.
+const notificationSettings = memberNotificationSettings(
+  pdsCall,
+  config.VALKEY_URL === undefined
+    ? undefined
+    : {
+        url: config.VALKEY_URL,
+        timeoutMs: config.VALKEY_TIMEOUT_MS,
+        ...(config.VALKEY_PASSWORD ? { password: config.VALKEY_PASSWORD.reveal() } : {}),
+        ...(config.VALKEY_TLS_CA ? { ca: config.VALKEY_TLS_CA.reveal() } : {}),
+      },
+  { pool: graphLockPool, log },
+);
 const graph = createGraph({
   own: createPrivateRecords(pdsCall),
   foreign: createForeignSpaceWrites(pdsCall),
@@ -78,7 +92,12 @@ const graph = createGraph({
     pdsCall,
     fetch: libraryFetch(guard, plcUrl),
     plcUrl,
-    ...(spaceNotify === undefined ? {} : { notify: spaceNotify.registration }),
+    ...(spaceNotify === undefined
+      ? {}
+      : {
+          notify: spaceNotify.registration,
+          unconfirmed: (did) => void graphDue.later(did, 0, UNNOTIFIED_SWEEP_MS).catch(() => undefined),
+        }),
   }),
   isMember: (did) => createMembers(pool).has(did),
   serialize: (did, fn) =>
@@ -88,10 +107,17 @@ const graph = createGraph({
     if (userId === null) return;
     await notify(
       // One entry per reason and account a day, however often they follow, unfollow and follow again.
-      { insert: (notification) => notificationStore.insertUnder(userId, notification, 1, 24).then(() => undefined) },
+      {
+        insert: async (notification) => {
+          const choice = await notificationSettings.choose(to, notification);
+          if (!choice.show) return;
+          await notificationStore.insertUnder(userId, { ...notification, counted: choice.badge }, 1, 24);
+        },
+      },
       { reason, topic: about },
     );
   },
+  pending: graphDue.changed,
   newKey: newRecordKey,
   now: () => new Date().toISOString(),
 });

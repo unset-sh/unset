@@ -117,7 +117,7 @@ async function carryPictures(
     const bytes = await files.read(from, did, record.rkey, record.cid);
     if (bytes === undefined) return { ok: false, reason: "failed" };
     const sent = await to.uploadPicture(did, bytes);
-    if (!sent.ok) return { ok: false, reason: sent.failure };
+    if (!sent.ok) return { ok: false, reason: "failure" in sent ? sent.failure : "failed" };
     if (sent.file.ref.$link !== file.file) return { ok: false, reason: "failed" };
     const copy = { ...(record.value as Readonly<Record<string, unknown>>), image: sent.file };
     const rkey = to.allocateRkey();

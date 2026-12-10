@@ -56,7 +56,7 @@
         {:else if status.sessionEnded}
           That sign-in ended. {@render loginLink()} again. Your words are still here.
         {:else if status.signInAgain}
-          To save pictures, Unset needs a fresh sign-in. {@render loginLink()} again, then save.
+          To save this, Unset needs a fresh sign-in. {@render loginLink()} again, then save.
         {:else if status.saveIncomplete}
           Some changes may already be saved. Retry to finish saving and update who can see your cards. Your unsaved
           changes are still here.
@@ -144,7 +144,7 @@
   {:else if status.saved}
     <Alert.Root id="save-notice" tabindex={-1} role="group" data-tone="success" data-elevated>
       <Alert.Title>Saved</Alert.Title>
-      <Alert.Description>Your page is live at {@render publicLink()}.</Alert.Description>
+      <Alert.Description>This page is live at {@render publicLink()}.</Alert.Description>
     </Alert.Root>
   {/if}
 </div>
