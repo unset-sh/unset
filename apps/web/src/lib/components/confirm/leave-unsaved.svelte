@@ -33,6 +33,7 @@
   function leave() {
     const resume = held;
     held = null;
+    open = false;
     if (resume === null) return;
     letting = true;
     if (resume.kind === "history") history.go(resume.delta);
