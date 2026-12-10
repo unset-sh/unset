@@ -44,6 +44,15 @@
   /** Keeps the tab across a form post or edit, so a no-JS answer lands where it was asked. */
   const withQuery = (key: string) => `${here}${here.includes("?") ? "&" : "?"}${key}`;
   const editHref = $derived(withQuery("edit"));
+  /** The tab's cards as the editor last read them: a reload that fails while the tab is still edited keeps the drafts. */
+  let lastRead = $state<{ where: string; cards: NonNullable<typeof data.editing> } | null>(null);
+  const where = $derived(`${data.community.did} ${data.tab}`);
+  $effect.pre(() => {
+    if (data.editing !== null) lastRead = { where, cards: data.editing };
+  });
+  const editing = $derived(
+    data.editing ?? (page.url.searchParams.has("edit") && lastRead?.where === where ? lastRead.cards : null),
+  );
   /** The page's own address, without the tab, an edit or a form action a visit happened to carry. */
   const link = $derived(`${page.url.origin}${page.url.pathname}`);
   /** Admins edit; the group host decides for certain when they save. */
@@ -83,7 +92,7 @@
           <Button type="submit" size="sm">Join</Button>
         </form>
       {/if}
-      {#if data.editing !== null}
+      {#if editing !== null}
         <IconButton href={here} variant="secondary" icon="edit" label="Stop editing" />
       {:else if admin}
         <IconButton href={editHref} variant="ghost" icon="edit" label="Edit page" />
@@ -134,13 +143,13 @@
         {/each}
       </nav>
     </div>
-    {#if data.editProblem !== null}
+    {#if data.editProblem !== null && editing === null}
       <LoadProblem title="This page's cards couldn't be loaded for editing" />
     {/if}
-    {#if data.editing !== null}
+    {#if editing !== null}
       <noscript><p class="text-sm">Editing this page needs JavaScript. Turn it on to change these cards.</p></noscript>
       <PageEditor
-        data={{ cards: data.editing, asPublic: false, profile: data.community, pageLevel: data.tab }}
+        data={{ cards: editing, asPublic: false, profile: data.community, pageLevel: data.tab }}
         form={form !== null && "save" in form ? form : null}
         target={communityTarget(data.community.did, `${editHref}&/save`)}
       >

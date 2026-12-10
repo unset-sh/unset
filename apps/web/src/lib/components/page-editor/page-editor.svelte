@@ -55,6 +55,7 @@
     view,
     board,
     () => confirmingDiscard || add.adding || dialogs.editingMarkdown || dialogs.editingCode,
+    (from, to) => target.keepsEditor(from, to),
   );
   const forms = new ItemForms(board, () => (flow.showNotice ? flow.barHeight + 20 : 0));
   const add = new AddFlow(view, board, drag, forms, dialogs);
