@@ -26,3 +26,17 @@ test("search options that failed to load say so with Try again", () => {
   });
   expect(body).toContain("Search options couldn't be loaded");
 });
+
+test("a catalog that fails to reload after Restore defaults still says so", () => {
+  const preferences = {
+    searchCategory: "general",
+    searchLanguage: "default",
+    searchFreshness: "any",
+    searchSafeSearch: 1,
+    searchDisabledEngines: [],
+  };
+  const { body } = render(Page, {
+    props: { data: { preferences, capabilities: null }, form: { restored: true } } as unknown as Props,
+  });
+  expect(body).toContain("Search options couldn't be loaded");
+});
