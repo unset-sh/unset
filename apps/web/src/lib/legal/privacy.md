@@ -36,6 +36,10 @@ We do not store your IP address. Our sign-in and request limits count requests u
 - **Safety checks.** Before a picture is added or shown, we check it against what our moderators have labelled. Public pictures may also be sent to an outside safety service that looks for child sexual abuse material. Private pictures are never sent out: they are checked only by a hash or a match made on our own servers.
 - **Pictures from web search** load through our picture proxy, so the site that holds a picture sees our server, not you.
 
+# Text
+
+**Text safety checks.** When you save a card, on your page, in your private space or on a community page, we check its words and links on our own servers; nothing is sent to an outside service. A card that links to an address on a known child-abuse list from a child-protection organisation is not saved. If a listed term appears, or our own text classifier scores the words as likely harmful, our moderators are asked to review it; nothing is removed automatically. For text in your private space, moderators are told who wrote it and where, but not the words themselves. We keep only the review report, not a copy of your words.
+
 # Content from other sites
 
 A card can hold a video, song or other content from another site, such as YouTube, Vimeo, Spotify, SoundCloud or CodePen. Nothing loads from that site until you press Play, unless you chose otherwise under Settings › Privacy › Content from other sites (Click to load, Always or Never). Once it loads, that site gets your IP address and browser details, and it may set its own cookies under its own privacy policy.
@@ -146,3 +150,4 @@ Privacy: {{privacyContact}}. Support: {{supportContact}}. See also [our domains]
 - 2026-12-02: Rewritten for the new unset.sh: sign-in from any AT Protocol server, no account email sent by us, private cards kept in your own private space, passkeys, chat accounts, web search, and immediate deletion from Settings.
 - 2026-12-03: Added what chat stores, what it cannot read, reports from chat, and how to delete or download your messages.
 - 2026-12-10: Added cookies, IP addresses, pictures and their safety checks, content from other sites, sign-in codes by email, authenticator apps, bookmarks, plugins, agents, our copy of your public records, what account deletion also removes, and how long logs are kept. Not reviewed by a lawyer.
+- 2026-12-10: Added automatic text safety checks.
