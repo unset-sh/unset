@@ -75,6 +75,8 @@ export type SessionSummary = {
   readonly createdAt: Date;
   /** When it was last renewed: Better Auth renews a session on its first use each day, so this is within a day. */
   readonly lastActiveAt: Date;
+  /** The address it signed in from (an IPv6 address as its /64 prefix), or null once 30 days have passed. */
+  readonly address: string | null;
 };
 
 export type SessionsPort = {

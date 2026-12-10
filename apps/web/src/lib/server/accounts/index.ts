@@ -260,6 +260,8 @@ export type Device = {
   readonly createdAt: string;
   /** Within a day: backend renews a session on its first use each day. */
   readonly lastActiveAt: string;
+  /** Where it signed in from (IPv6 as its /64 prefix), or null after 30 days. */
+  readonly address: string | null;
 };
 
 /** The profile fields a member edits. */

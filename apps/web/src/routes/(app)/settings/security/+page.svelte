@@ -414,6 +414,10 @@
                   Signed in <time datetime={device.createdAt}>{moment(device.createdAt)}</time> · Last active
                   <time datetime={device.lastActiveAt}>{moment(device.lastActiveAt)}</time>
                 </span>
+                {#if device.address !== null}
+                  <span class="text-sm text-muted-foreground">From <span class="font-mono">{device.address}</span></span
+                  >
+                {/if}
               </div>
             </div>
             {#if device.current}
