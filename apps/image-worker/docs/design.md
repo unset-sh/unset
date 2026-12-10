@@ -9,6 +9,15 @@ asked to (`keepMetadata`, never called here). Only JPEG, PNG, WebP and AVIF are 
 blocked (`sharp.block`), so GIF, TIFF, SVG, PDF, RAW and HEIC never reach a decoder. The output follows our lexicon,
 not a JPEG main version.
 
+## Perceptual hash (`src/pdq.ts`)
+
+Each converted file also gets its PDQ hash (Meta's perceptual hash, the format known-abuse hash lists use), answered in
+the `picture-pdq` header as 64 hex characters with its quality score (0 to 100) in `picture-pdq-quality`. It is taken
+from the stored WebP itself, shrunk to 512 px as the reference hasher does, so the API matches the very pixels a picture
+shows (domains/image in the API). The port follows the reference Python hasher in `facebook/ThreatExchange`
+(`pdq/python/pdqhashing`) and agrees with it bit for bit; `src/pdq.test.ts` keeps a known answer. The worker only
+hashes: it holds no hash list and judges nothing.
+
 ## One process per job (`src/job.ts`)
 
 Each conversion runs in its own process, so a decoder that crashes, hangs or is exploited takes only that process and
