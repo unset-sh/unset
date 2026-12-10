@@ -5,8 +5,8 @@ import type { PersonCandidate } from "../../domains/profile/people.ts";
 import type { PublicRecordRead } from "../../domains/profile/public-page.ts";
 import type { Pool } from "./pool.ts";
 
-/** The shape `new Date().toISOString()` writes, which sorts as text in time order. */
-const UTC_TIME = String.raw`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$`;
+/** A Lexicon `datetime` (RFC 3339 with a zone); Postgres still checks the date exists before it is read as one. */
+const DATETIME = String.raw`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$`;
 
 export function createAppviewIndex(pool: Pool) {
   return {
@@ -60,8 +60,10 @@ export function createAppviewIndex(pool: Pool) {
           AND (${contains}::text IS NULL OR a.handle ILIKE ${contains} OR p.value->>'displayName' ILIKE ${contains}
             OR p.value->>'description' ILIKE ${contains})
         ORDER BY coalesce(a.handle ILIKE ${prefix}, false) DESC,
-          CASE WHEN ${joined}::boolean AND p.value->>'createdAt' ~ ${UTC_TIME} AND p.value->>'createdAt' <= ${now}
-            THEN p.value->>'createdAt' END DESC NULLS LAST,
+          CASE WHEN ${joined}::boolean AND p.value->>'createdAt' ~ ${DATETIME}
+              AND pg_input_is_valid(p.value->>'createdAt', 'timestamptz')
+            THEN CASE WHEN (p.value->>'createdAt')::timestamptz <= ${now}::timestamptz
+              THEN (p.value->>'createdAt')::timestamptz END END DESC NULLS LAST,
           p.indexed_at DESC, p.did
         LIMIT ${limit} OFFSET ${offset}`) as PersonCandidate[];
     },
