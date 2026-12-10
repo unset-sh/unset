@@ -7,13 +7,18 @@ import type { RoutePolicy } from "../http/policy.ts";
 /** Where members who have not agreed to the current terms and privacy notice are sent; its policy is `onboarding`. */
 export const TERMS_PATH = "/setup/terms";
 
-/** `terms` sends the member to TERMS_PATH: they never agreed, or agreed to an older version. Checked before the email. */
+/**
+ * `terms` sends the member to TERMS_PATH: they never agreed, or agreed to an older version. Checked before the email.
+ * It asks on every route that needs a session, and on pages anyone may see that show a signed-in member their own
+ * shell (group `app`); never on sign-in, chat hops shown in unset.sh's chat box, or files.
+ */
 export function termsGate(
-  session: RoutePolicy["session"],
+  policy: Pick<RoutePolicy, "group" | "session" | "framable">,
   agreed: LegalVersions | null,
   current: LegalVersions,
 ): "pass" | "terms" {
-  if (session !== "required") return "pass";
+  const shell = policy.session === "optional" && policy.group === "app" && policy.framable !== true;
+  if (policy.session !== "required" && !shell) return "pass";
   return agreed?.terms === current.terms && agreed.privacy === current.privacy ? "pass" : "terms";
 }
 

@@ -35,12 +35,20 @@ describe("afterEmailCheck", () => {
 
 describe("termsGate", () => {
   const now = { terms: "2026-12-01", privacy: "2026-12-01" };
-  test("a_member_is_asked_until_they_agree_to_the_versions_served_now_on_required_routes_only", () => {
-    expect(termsGate("required", null, now)).toBe("terms");
-    expect(termsGate("required", { terms: "2026-11-01", privacy: "2026-12-01" }, now)).toBe("terms");
-    expect(termsGate("required", { terms: "2026-12-01", privacy: "2026-11-01" }, now)).toBe("terms");
-    expect(termsGate("required", now, now)).toBe("pass");
-    expect(termsGate("onboarding", null, now)).toBe("pass");
-    expect(termsGate("optional", null, now)).toBe("pass");
+  const required = { group: "app", session: "required" } as const;
+  test("a_member_is_asked_until_they_agree_to_the_versions_served_now", () => {
+    expect(termsGate(required, null, now)).toBe("terms");
+    expect(termsGate(required, { terms: "2026-11-01", privacy: "2026-12-01" }, now)).toBe("terms");
+    expect(termsGate(required, { terms: "2026-12-01", privacy: "2026-11-01" }, now)).toBe("terms");
+    expect(termsGate(required, now, now)).toBe("pass");
+    expect(termsGate({ group: "app", session: "onboarding" }, null, now)).toBe("pass");
+  });
+
+  test("a_signed_in_member_is_asked_on_shell_pages_anyone_may_see_but_not_on_sign_in_chat_hops_or_files", () => {
+    expect(termsGate({ group: "app", session: "optional" }, null, now)).toBe("terms");
+    expect(termsGate({ group: "app", session: "optional" }, now, now)).toBe("pass");
+    expect(termsGate({ group: "app", session: "optional", framable: true }, null, now)).toBe("pass");
+    expect(termsGate({ group: "public", session: "optional" }, null, now)).toBe("pass");
+    expect(termsGate({ group: "static", session: "optional" }, null, now)).toBe("pass");
   });
 });

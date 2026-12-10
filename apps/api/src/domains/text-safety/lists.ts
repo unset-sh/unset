@@ -1,5 +1,5 @@
 // Known-abuse address and term lists, as vetted sources (the Canadian Centre for Child Protection) hand them to
-// platforms, held in memory. An address matches exactly, whatever its scheme, host case or fragment; a list may give an
+// platforms, held in memory. An address matches exactly, whatever its scheme, host case, leading www or fragment; a list may give an
 // address as the SHA-256 of its key so the list file does not hold the address itself. A term matches as a whole word,
 // in any case or character width.
 import { createHash } from "node:crypto";
@@ -78,12 +78,19 @@ export function listsFrom(value: unknown): SafetyLists | undefined {
   };
 }
 
+/** `key` with and without a leading `www.`, since lists and members write either. */
+const withAndWithoutWww = (key: string): readonly string[] =>
+  key.startsWith("www.") ? [key, key.slice(4)] : [key, `www.${key}`];
+
 /** Whether any of `urls` is on the address list. */
 export function blockedAddress(lists: SafetyLists, urls: readonly string[]): boolean {
   if (lists.addresses.size === 0 && lists.addressHashes.size === 0) return false;
   return urls.some((url) => {
     const key = addressKey(url);
-    return key !== undefined && (lists.addresses.has(key) || lists.addressHashes.has(hashOf(key)));
+    return (
+      key !== undefined &&
+      withAndWithoutWww(key).some((each) => lists.addresses.has(each) || lists.addressHashes.has(hashOf(each)))
+    );
   });
 }
 

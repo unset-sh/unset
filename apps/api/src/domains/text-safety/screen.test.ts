@@ -51,6 +51,14 @@ describe("refuses", () => {
     expect(reports[0]?.comment).not.toContain("blocked.example");
   });
 
+  test("refuses a listed address written without a scheme", async () => {
+    const { screens } = setup();
+    const screen = screens({ author: AUTHOR, repo: AUTHOR });
+    expect(screen.refuses(card("blocked.example/known-abuse"))).toBe(true);
+    expect(screen.refuses(card("see www.Blocked.example/known-abuse."))).toBe(true);
+    await screen.settled();
+  });
+
   test("lets other records through without a report", async () => {
     const { screens, reports } = setup();
     const screen = screens({ author: AUTHOR, repo: AUTHOR });

@@ -52,6 +52,15 @@ describe("blockedAddress", () => {
     expect(blockedAddress(lists, ["http://hashed.example/b?x=1"])).toBe(true);
   });
 
+  test("matches an address written without a scheme, and with or without www", () => {
+    expect(blockedAddress(lists, ["Blocked.Example/a"])).toBe(true);
+    expect(blockedAddress(lists, ["www.blocked.example/a"])).toBe(true);
+    expect(blockedAddress(lists, ["https://WWW.hashed.example/b?x=1"])).toBe(true);
+    const listedWithWww = listsFrom({ source: "test", urls: ["https://www.listed.example/c"] });
+    if (listedWithWww === undefined) throw new Error("test list refused");
+    expect(blockedAddress(listedWithWww, ["listed.example/c"])).toBe(true);
+  });
+
   test("does not match a longer or shorter address", () => {
     expect(blockedAddress(lists, ["https://blocked.example/a/more", "https://blocked.example/"])).toBe(false);
     expect(blockedAddress(lists, ["https://hashed.example/b"])).toBe(false);
