@@ -8,8 +8,8 @@ import { services } from "#lib/server/compose.ts";
 import { profileName, profilePath } from "#lib/profile/path.ts";
 import type { Actions, PageServerLoad } from "./$types";
 import { ownsPage } from "./actor.ts";
-import { MAX_SAVE_BYTES } from "./limits.ts";
-import { draftsOfForm, opOf } from "./save-form.ts";
+import { MAX_SAVE_BYTES } from "#lib/page-editor/limits.ts";
+import { draftsOfForm, opOf } from "#lib/page-editor/save-form.ts";
 import { memberOf } from "#lib/server/route.ts";
 
 /** Who the owner can preview their page as, in the switch's order. */

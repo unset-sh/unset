@@ -348,6 +348,7 @@ export const backendConfig = defineEntrypointConfig("backend", {
    * proxied pictures and show only what SearXNG relays or the member lets other sites send.
    */
   PICTURE_PROXY_KEY: optionalSecretFile({ minBytes: 32 }),
+  SPACE_NOTIFY_KEY: optionalSecretFile({ minBytes: 32 }),
   /** Our SearXNG (deploy/services/searxng), inside the stack. Unset, web search answers `search_unavailable`. */
   SEARXNG_URL: optionalUrl({ protocols: ["http:", "https:"] }),
   /**

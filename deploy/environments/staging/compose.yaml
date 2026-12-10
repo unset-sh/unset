@@ -146,6 +146,7 @@ services:
       PLUGIN_DATA_SECRET_KEY_FILE: /run/secrets/plugin_data_api_secret_key
       # Signs search pictures' links to the picture proxy below (domains/picture-proxy/link.ts).
       PICTURE_PROXY_KEY_FILE: /run/secrets/picture_proxy_key
+      SPACE_NOTIFY_KEY_FILE: /run/secrets/space_notify_key
       # did:web:staging.unset.sh's #atproto key (adapters/atproto/service-identity.ts): signs founders' admissions.
       SERVICE_SIGNING_KEY_FILE: /run/secrets/service_signing_key
       GROUP_HOST_URL: https://groups.staging.unset.ac
@@ -187,6 +188,7 @@ services:
       - plugin_data_api_access_key
       - plugin_data_api_secret_key
       - picture_proxy_key
+      - space_notify_key
       - service_signing_key
     networks:
       [app, data, search, egress, chat, media-delete, plugins, plugin-store, moderation, images, plc-clients, pds-api]
@@ -1235,6 +1237,8 @@ secrets:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/plugin-data-api-secret-key
   picture_proxy_key:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/picture-proxy-key
+  space_notify_key:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/space-notify-key
   service_signing_key:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/service-signing-key
   picture_proxy_tls_cert:
