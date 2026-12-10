@@ -230,6 +230,8 @@ export function testDeps(
     searchMedia: unused("searchMedia"),
     searchPeople: unused("searchPeople"),
     report: unused("report"),
+    serviceReports: unused("serviceReports"),
+    recordVersion: unused("recordVersion"),
     found: Object.assign(unused("found"), {
       handleDomain: unused("found.handleDomain"),
     }),
