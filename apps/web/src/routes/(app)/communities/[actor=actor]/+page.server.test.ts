@@ -21,6 +21,7 @@ const accounts = vi.hoisted(() => ({
   communityTab: vi.fn(),
   communityTabCards: vi.fn(),
   saveCommunityTab: vi.fn(),
+  preferences: vi.fn(),
 }));
 vi.mock("#lib/server/compose.ts", () => ({ services: () => ({ accounts }) }));
 const paths = vi.hoisted(() => ({
@@ -71,8 +72,10 @@ test("a visitor sees the community at its handle, its Public tab and nothing of 
     problem: null,
     saved: null,
     bookmark: null,
+    externalContent: "click",
   });
   expect(accounts.communityStanding).not.toHaveBeenCalled();
+  expect(accounts.preferences).not.toHaveBeenCalled();
   expect(accounts.communityTab).toHaveBeenCalledWith(GROUP.did, { tab: "public" }, expect.anything());
   expect(accounts.bookmarks).not.toHaveBeenCalled();
 });
@@ -188,6 +191,29 @@ test("a member sees whether they bookmarked it, and its bookmark form saves or r
     data: { kind: "bookmark", error: expect.stringContaining("as many bookmarks") },
   });
   expect(await bookmark(post({ subject: "nope" }))).toMatchObject({ status: 400 });
+});
+
+test("a member's own choice of content from other sites reaches the page, and no answer means click", async () => {
+  accounts.communityStanding.mockResolvedValue({ ok: false, code: "service.unavailable" });
+  accounts.preferences.mockResolvedValue({ ok: true, preferences: { externalContent: "never" } });
+  expect(await visit("riders.c.unset.test", MEMBER)).toMatchObject({ externalContent: "never" });
+  accounts.preferences.mockRejectedValue(new Error("down"));
+  expect(await visit("riders.c.unset.test", MEMBER)).toMatchObject({ externalContent: "click" });
+});
+
+test("Load answers with the item's address, and only an https address", async () => {
+  const load = (body: Record<string, string>) =>
+    actions.outside?.({
+      request: new Request("https://unset.test/communities/riders?/outside", {
+        method: "POST",
+        body: new URLSearchParams(body),
+      }),
+    } as unknown as Parameters<NonNullable<typeof actions.outside>>[0]);
+  expect(await load({ address: "https://youtu.be/dQw4w9WgXcQ" })).toEqual({
+    kind: "outside",
+    outside: "https://youtu.be/dQw4w9WgXcQ",
+  });
+  expect(await load({ address: "http://youtu.be/dQw4w9WgXcQ" })).toMatchObject({ status: 400 });
 });
 
 test("a relative path from resolve, as SSR answers it, still matches the page's own address", async () => {

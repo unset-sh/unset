@@ -8,6 +8,7 @@ import { services } from "#lib/server/compose.ts";
 import { refusalCode } from "#lib/server/route.ts";
 import { bookmarkAction, bookmarkOf } from "#lib/server/bookmarks.ts";
 import { pageSubject } from "#lib/bookmarks/subject.ts";
+import { outsideAction, outsideChoiceOf } from "#lib/server/outside-content.ts";
 import type { Actions, PageServerLoad } from "./$types";
 
 export const load: PageServerLoad = async ({ params, url, locals, setHeaders, cookies }) => {
@@ -23,9 +24,10 @@ export const load: PageServerLoad = async ({ params, url, locals, setHeaders, co
   const accounts = services().accounts;
   const did = read.community.did;
   const member = locals.member;
-  const [standing, bookmark] = await Promise.all([
+  const [standing, bookmark, externalContent] = await Promise.all([
     member === undefined ? null : accounts.communityStanding(member.token, did, "read", locals.deadline),
     bookmarkOf(member, pageSubject(did), locals.deadline),
+    outsideChoiceOf(member, locals.deadline),
   ]);
   const isMember = standing?.ok === true && standing.standing.status === "member";
   const editing = url.searchParams.has("edit") && member !== undefined && isMember;
@@ -54,6 +56,8 @@ export const load: PageServerLoad = async ({ params, url, locals, setHeaders, co
     /** What the last save did, which its redirect names (?saved=add|remove). */
     saved: editing ? savedOf(url.searchParams.get("saved")) : null,
     bookmark,
+    /** When another site's content in the tab's cards loads for this viewer (Core's outside content gate). */
+    externalContent,
   };
 };
 
@@ -143,6 +147,7 @@ export const actions: Actions = {
   admit: (event) => answer(event, true),
   decline: (event) => answer(event, false),
   bookmark: bookmarkAction,
+  outside: outsideAction,
   addCard: (event) => editTab(event, "add"),
   removeCard: (event) => editTab(event, "remove"),
 };
