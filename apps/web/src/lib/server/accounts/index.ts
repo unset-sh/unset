@@ -201,15 +201,21 @@ export type NotificationPage = {
 };
 
 /** A member found by people search: only the public basics of their profile. `avatar` is the chosen picture's CID. */
-/** Something the member saved: a member's page, a community's page or a card; `owner` is absent once it is gone. */
+/**
+ * Something the member saved: a member's page, a community's page or a card (`owner` is absent once it is gone), any
+ * other record (`record`, a plain link), or a place in a plugin's page (`place`, with no subject). `via` is the plugin
+ * that saved it.
+ */
 export type Bookmark = {
   readonly key: string;
-  readonly subject: string;
-  readonly kind: "page" | "card" | "community";
-  readonly did: string;
-  readonly rkey: string;
+  readonly kind: "page" | "card" | "community" | "record" | "place";
+  readonly subject?: string;
+  readonly did?: string;
+  readonly rkey?: string;
   readonly createdAt: string;
   readonly owner?: { readonly handle: string; readonly displayName?: string; readonly avatar?: string };
+  readonly place?: { readonly plugin: { readonly name: string; readonly title: string }; readonly href: string };
+  readonly via?: { readonly name: string; readonly title: string };
 };
 
 export type Person = {

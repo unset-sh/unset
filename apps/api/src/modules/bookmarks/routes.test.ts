@@ -34,7 +34,7 @@ function app(overrides: Record<string, unknown> = {}) {
       return () => new Date(Date.UTC(2026, 11, 9, 0, 0, second++)).toISOString();
     })(),
   });
-  return internalApi(
+  const api = internalApi(
     testDeps({
       sessions: signedIn,
       authorizer: allowed,
@@ -57,6 +57,7 @@ function app(overrides: Record<string, unknown> = {}) {
       ...overrides,
     } as never),
   );
+  return Object.assign(api, { saveFor: bookmarks.saveFor });
 }
 
 const call = (method: string, path: string, body?: unknown) =>
@@ -163,5 +164,31 @@ describe("bookmark routes", () => {
     expect((await failing("bookmarks_full").handle(call("POST", "/me/bookmarks", { subject: page(BEA) }))).status).toBe(
       409,
     );
+  });
+
+  test("lists what a plugin saved: a record as a plain record, a place with the plugin's title", async () => {
+    const api = app({ plugins: { titles: async () => new Map([["notes", "Notes"]]) } });
+    const post = `at://${BEA}/app.bsky.feed.post/3l`;
+    await api.saveFor(ME, "notes", { subject: post });
+    await api.saveFor(ME, "gone", { href: "list?id=7" });
+    const listed = (await (await api.handle(call("GET", "/me/bookmarks"))).json()) as { data: unknown[] };
+    expect(listed.data).toEqual([
+      {
+        key: expect.any(String),
+        kind: "place",
+        createdAt: expect.any(String),
+        place: { plugin: { name: "gone", title: "gone" }, href: "list?id=7" },
+        via: { name: "gone", title: "gone" },
+      },
+      {
+        key: expect.any(String),
+        kind: "record",
+        createdAt: expect.any(String),
+        subject: post,
+        did: BEA,
+        rkey: "3l",
+        via: { name: "notes", title: "Notes" },
+      },
+    ]);
   });
 });
