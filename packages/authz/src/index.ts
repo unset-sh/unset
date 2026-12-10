@@ -1,5 +1,6 @@
 // Who may do what: the port every operation asks before it acts. Nothing here knows which engine decides;
 // src/openfga/ is the one implementation.
+import { type Grant, GRANTS } from "@unset-sh/plugin-contract";
 
 /** Who is asking: a signed-in member by DID, or a caller with no session. Never a claim taken from the request. */
 export type Principal = { readonly kind: "member"; readonly did: string } | { readonly kind: "anonymous" };
@@ -14,18 +15,9 @@ export type Resources = {
   readonly installation: { readonly actions: PluginOperation };
 };
 
-/** The Core operations a member can grant a plugin. */
-export const PLUGIN_OPERATIONS = [
-  "profile_read",
-  "storage_read",
-  "storage_write",
-  "settings_read",
-  "notify",
-  "run_hourly",
-  "run_daily",
-  "on_profile_changed",
-] as const;
-export type PluginOperation = (typeof PLUGIN_OPERATIONS)[number];
+/** The Core operations a member can grant a plugin, one for each lexicon in lexicons/sh/unset/plugin. */
+export const PLUGIN_OPERATIONS = GRANTS;
+export type PluginOperation = Grant;
 export type ResourceKind = keyof Resources;
 export type Resource<K extends ResourceKind = ResourceKind> = { readonly kind: K; readonly id: string };
 

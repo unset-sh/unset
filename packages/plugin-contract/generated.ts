@@ -1,0 +1,49 @@
+// Generated from lexicons/sh/unset/plugin by packages/plugin-contract/generate.ts. Do not edit.
+import { sh } from "@unset-sh/lexicons";
+
+const lex = sh.unset.plugin;
+
+export const CALLS = {
+  "sh.unset.plugin.notify": { grant: "notify", input: lex.notify.$input.schema },
+  "sh.unset.plugin.profile.read": { grant: "profile_read", input: lex.profile.read.$params },
+  "sh.unset.plugin.settings.read": { grant: "settings_read", input: lex.settings.read.$params },
+  "sh.unset.plugin.storage.read": { grant: "storage_read", input: lex.storage.read.$params },
+  "sh.unset.plugin.storage.write": { grant: "storage_write", input: lex.storage.write.$input.schema },
+} as const;
+
+export const EVENTS = {
+  "sh.unset.plugin.event.daily": { grant: "event_daily", input: lex.event.daily.main },
+  "sh.unset.plugin.event.hourly": { grant: "event_hourly", input: lex.event.hourly.main },
+  "sh.unset.plugin.event.profileChanged": { grant: "event_profile_changed", input: lex.event.profileChanged.main },
+} as const;
+
+export const GRANTS = [
+  "event_daily",
+  "event_hourly",
+  "event_profile_changed",
+  "notify",
+  "profile_read",
+  "settings_read",
+  "storage_read",
+  "storage_write",
+] as const;
+
+export type OperationTypes = {
+  "sh.unset.plugin.event.daily": { input: sh.unset.plugin.event.daily.Main; output: never };
+  "sh.unset.plugin.event.hourly": { input: sh.unset.plugin.event.hourly.Main; output: never };
+  "sh.unset.plugin.event.profileChanged": { input: sh.unset.plugin.event.profileChanged.Main; output: never };
+  "sh.unset.plugin.notify": { input: sh.unset.plugin.notify.$InputBody; output: undefined };
+  "sh.unset.plugin.profile.read": {
+    input: sh.unset.plugin.profile.read.$Params;
+    output: sh.unset.plugin.profile.read.$OutputBody;
+  };
+  "sh.unset.plugin.settings.read": {
+    input: sh.unset.plugin.settings.read.$Params;
+    output: sh.unset.plugin.settings.read.$OutputBody;
+  };
+  "sh.unset.plugin.storage.read": {
+    input: sh.unset.plugin.storage.read.$Params;
+    output: sh.unset.plugin.storage.read.$OutputBody;
+  };
+  "sh.unset.plugin.storage.write": { input: sh.unset.plugin.storage.write.$InputBody; output: undefined };
+};

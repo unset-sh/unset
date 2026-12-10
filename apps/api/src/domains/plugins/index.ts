@@ -525,6 +525,12 @@ export function createPlugins(ports: PluginPorts) {
       return held.filter((plugin) => plugin !== null);
     },
 
+    /** Writes each of the member's installations to the authorizer again, so its tuples match what they chose. */
+    async sync(did: Did): Promise<void> {
+      const mine = await ports.store.list(did);
+      await Promise.all([...mine].map(([name, state]) => ports.projection.project(did, name, state)));
+    },
+
     /**
      * Deletes what every plugin stored for the member, as their account is erased. Throws when the store cannot answer;
      * repeating is harmless.

@@ -517,3 +517,25 @@ describe("an event run", () => {
     expect(await yes.plugins.call("forged", HOURLY, {})).toEqual({ ok: false, error: "denied" });
   });
 });
+
+test("syncing a member writes each installation they hold to the authorizer again, as stored", async () => {
+  const projected: unknown[] = [];
+  const held: InstallationState = { enabled: true, operations: ["sh.unset.plugin.event.hourly"] };
+  const plugins = createPlugins({
+    catalog: { list: async () => [] },
+    packages: { file: async () => null },
+    store: {
+      list: async () => new Map([["notes", held]]),
+      get: async () => held,
+      save: async () => {},
+      remove: async () => {},
+      granting: async () => [],
+    },
+    projection: { project: async (did, name, state) => void projected.push([did, name, state]) },
+    runner: { timeoutMs: 1_000, run: async () => ({ ok: true, value: null }) },
+    authorizer: { may: async () => "allow", ready: async () => true },
+    core: { readProfile: async () => null, notify: async () => "sent" },
+  });
+  await plugins.sync(ALICE);
+  expect(projected).toEqual([[ALICE, "notes", held]]);
+});
