@@ -5,6 +5,8 @@ import type { StoreFailure } from "../../domains/profile/store.ts";
 import { type DraftPictures, readOwnedDocuments, saveOwnedDocuments } from "../../domains/profile/own-documents.ts";
 import { OPEN_SCREEN, type TextScreen, type Where } from "../../domains/text-safety/screen.ts";
 import { presentCards } from "../../domains/profile/public-page.ts";
+import { IMAGE_COLLECTION } from "../../domains/profile/page-commit.ts";
+import { parseImageRecord } from "../../domains/image/image.ts";
 import { DocumentEditBody, OwnedDocumentsBody, SavedDocumentsBody } from "../../server/document-schema.ts";
 import { type Did, isReservedName, parseDid } from "../../domains/identity/index.ts";
 import { authz, type AuthzDeps } from "../../server/authz.ts";
@@ -54,6 +56,7 @@ import {
   StandingRefused,
   TabBody,
   TabParams,
+  TabPicturesBody,
 } from "./model.ts";
 
 export type CommunityDeps = AuthzDeps & {
@@ -761,6 +764,42 @@ export function communityRoutes({
         const read = await readOwnedDocuments(store.value, group.did);
         if (!read.ok) return refuseMember(status, memberFailureOf(read.reason));
         return { cards: read.cards.map((card) => ({ ...card })) };
+      },
+    )
+    .get(
+      "/communities/:actor/tabs/:tab/pictures",
+      {
+        caller: true,
+        params: TabParams,
+        response: { ...memberRefusals, 200: TabPicturesBody },
+        detail: {
+          summary: "A community tab's pictures, to choose from",
+          description:
+            "The `sh.unset.embed.image` records in the community tab `tab`'s space, newest first, for a caller the " +
+            "group host lets write there as the group (org.atgrp.internal.getGroupAuth); `forbidden` otherwise. Each " +
+            "is drawn through `GET /users/:actor/images/:rkey/:cid` with the community's DID. None for a tab never saved.",
+          tags: ["communities"],
+        },
+      },
+      async ({ session, params, status }) => {
+        const group = await groupOf(params.actor);
+        if (!group.ok || tabStore === undefined)
+          return !group.ok && group.failure !== "unavailable"
+            ? refuseMember(status, group.failure)
+            : status(503, problem(503, "communities_unavailable"));
+        const store = await tabStore(session.did, group.did, params.tab);
+        if (!store.ok) return refuseMember(status, store.failure);
+        const listed = await store.value.listRecords(group.did, IMAGE_COLLECTION);
+        if (!listed.ok) return refuseMember(status, memberFailureOf(listed.failure));
+        return {
+          did: group.did,
+          data: listed.records.flatMap(({ rkey, cid, value }) => {
+            const parsed = parseImageRecord(value);
+            if (!parsed.ok || parsed.record.aspectRatio === undefined) return [];
+            const { width, height } = parsed.record.aspectRatio;
+            return [{ rkey, cid, width, height }];
+          }),
+        };
       },
     )
     .patch(

@@ -4,7 +4,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page } from "@playwright/test";
 
 /** POST forms whose action takes effect with no fields at all, so probing them would act. */
-const UNPROBED = new Set(["/logout"]);
+const UNPROBED = new Set(["/logout", "/setup/terms"]);
 
 /** The page's POST forms, as the no-JS page parsed them: each one's absolute action. */
 async function postActions(page: Page): Promise<string[]> {

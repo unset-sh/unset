@@ -213,15 +213,21 @@ export type NotificationPage = {
 };
 
 /** A member found by people search: only the public basics of their profile. `avatar` is the chosen picture's CID. */
-/** Something the member saved: a member's page, a community's page or a card; `owner` is absent once it is gone. */
+/**
+ * Something the member saved: a member's page, a community's page or a card (`owner` is absent once it is gone), any
+ * other record (`record`, a plain link), or a place in a plugin's page (`place`, with no subject). `via` is the plugin
+ * that saved it.
+ */
 export type Bookmark = {
   readonly key: string;
-  readonly subject: string;
-  readonly kind: "page" | "card" | "community";
-  readonly did: string;
-  readonly rkey: string;
+  readonly kind: "page" | "card" | "community" | "record" | "place";
+  readonly subject?: string;
+  readonly did?: string;
+  readonly rkey?: string;
   readonly createdAt: string;
   readonly owner?: { readonly handle: string; readonly displayName?: string; readonly avatar?: string };
+  readonly place?: { readonly plugin: { readonly name: string; readonly title: string }; readonly href: string };
+  readonly via?: { readonly name: string; readonly title: string };
 };
 
 export type Person = {
@@ -699,6 +705,13 @@ export type Accounts = {
     tab: "public" | "members",
     deadline: AbortSignal,
   ): Promise<{ ok: true; cards: readonly OwnedCard[] } | Refusal>;
+  /** A community tab's pictures, newest first, and the community's DID, for a member who may edit the tab as the group. */
+  communityTabPictures(
+    token: string,
+    actor: string,
+    tab: "public" | "members",
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; did: string; pictures: readonly TabPicture[] } | Refusal>;
   /** Saves a community tab as `saveDocuments` saves the member's own page, written as the group. */
   saveCommunityTab(
     token: string,
@@ -987,6 +1000,14 @@ export type CommunityStanding = {
 export type JoinForm = {
   readonly rules: readonly { readonly title: string; readonly text?: string }[];
   readonly questions: readonly string[];
+};
+
+/** A picture in a community tab, by its image record, drawn through /images with the community's DID. */
+export type TabPicture = {
+  readonly rkey: string;
+  readonly cid: string;
+  readonly width: number;
+  readonly height: number;
 };
 
 export type CommunityMember = {

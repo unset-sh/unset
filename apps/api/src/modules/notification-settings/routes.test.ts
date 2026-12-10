@@ -31,6 +31,7 @@ function app(
       drop: async () => undefined,
     },
     serialize: (_did, work) => work(),
+    watch: async () => {},
     now: () => "2026-12-10T00:00:00.000Z",
   });
   const api = internalApi(

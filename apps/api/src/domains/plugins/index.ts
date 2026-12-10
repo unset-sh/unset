@@ -203,6 +203,29 @@ export type CoreOperations = {
     plugin: { readonly name: string; readonly title: string },
     notice: PluginNotice,
   ): Promise<"sent" | "rate_limited" | "no_inbox">;
+  /**
+   * As sh.unset.plugin.bookmark.add saves it: a record, or a place in the plugin's page, marked as the plugin's.
+   * Throws when the member's space cannot be reached.
+   */
+  saveBookmark(
+    member: Did,
+    plugin: string,
+    target: { readonly subject: string } | { readonly href: string },
+  ): Promise<{ readonly key: string } | "invalid" | "full" | "rate_limited">;
+  /** The bookmarks the plugin saved, newest first. Throws when the member's space cannot be reached. */
+  listBookmarks(member: Did, plugin: string): Promise<readonly PluginBookmark[]>;
+  /** Removes one the plugin saved; any other key is `not_found`. Throws when the member's space cannot be reached. */
+  removeBookmark(member: Did, plugin: string, key: string): Promise<"removed" | "not_found">;
+  /** Removes every place in the plugin's page the member keeps. Throws when the member's space cannot be reached. */
+  clearBookmarkPlaces(member: Did, plugin: string): Promise<void>;
+};
+
+/** A bookmark a plugin saved, as sh.unset.plugin.bookmark.list shows it: exactly one of `subject` or `href`. */
+export type PluginBookmark = {
+  readonly key: string;
+  readonly createdAt: string;
+  readonly subject?: string;
+  readonly href?: string;
 };
 
 /** A plugin's notice, as sh.unset.plugin.notify takes it. */
@@ -383,6 +406,42 @@ export const broker =
         if (sent === "no_inbox") return { ok: false, error: "not_found" };
         return sent === "rate_limited" ? { ok: false, error: "rate_limited" } : { ok: true, value: undefined };
       }
+      case "sh.unset.plugin.bookmark.add": {
+        const body = parseInput(operation, input);
+        if (body === null) return { ok: false, error: "invalid" };
+        const decision = await granted;
+        if (decision !== "allow") return refusal(decision);
+        const target = body.subject === undefined ? { href: body.href as string } : { subject: body.subject };
+        const saved = await core.saveBookmark(member, manifest.name, target).catch(() => null);
+        if (saved === null) return { ok: false, error: "unavailable" };
+        if (saved === "invalid") return { ok: false, error: "invalid" };
+        if (saved === "full") return { ok: false, error: "too_large" };
+        if (saved === "rate_limited") return { ok: false, error: "rate_limited" };
+        return { ok: true, value: { key: saved.key } };
+      }
+      case "sh.unset.plugin.bookmark.list": {
+        const params = parseInput(operation, input);
+        if (params === null) return { ok: false, error: "invalid" };
+        const decision = await granted;
+        if (decision !== "allow") return refusal(decision);
+        const all = await core.listBookmarks(member, manifest.name).catch(() => null);
+        if (all === null) return { ok: false, error: "unavailable" };
+        const from = Number(params.cursor ?? "0");
+        const to = from + (params.limit ?? 50);
+        return {
+          ok: true,
+          value: { bookmarks: all.slice(from, to), ...(to < all.length ? { cursor: String(to) } : {}) },
+        };
+      }
+      case "sh.unset.plugin.bookmark.remove": {
+        const body = parseInput(operation, input);
+        if (body === null) return { ok: false, error: "invalid" };
+        const decision = await granted;
+        if (decision !== "allow") return refusal(decision);
+        const removed = await core.removeBookmark(member, manifest.name, body.key).catch(() => null);
+        if (removed === null) return { ok: false, error: "unavailable" };
+        return removed === "not_found" ? { ok: false, error: "not_found" } : { ok: true, value: undefined };
+      }
     }
   };
 
@@ -488,8 +547,9 @@ export function createPlugins(ports: PluginPorts) {
     },
 
     /**
-     * Revokes the grants, deletes the plugin's stored values, then the record. A failing step leaves the plugin
-     * installed, so removing again finishes the job.
+     * Revokes the grants, deletes the plugin's stored values and the places in its page among the member's bookmarks,
+     * then the record. Records it bookmarked stay the member's. A failing step leaves the plugin installed, so removing
+     * again finishes the job.
      */
     async remove(did: Did, name: string): Promise<"removed" | "authorization_unavailable" | "data_unavailable"> {
       try {
@@ -503,6 +563,11 @@ export function createPlugins(ports: PluginPorts) {
         } catch {
           return "data_unavailable";
         }
+      }
+      try {
+        await ports.core.clearBookmarkPlaces(did, name);
+      } catch {
+        return "data_unavailable";
       }
       await ports.store.remove(did, name);
       return "removed";
@@ -523,6 +588,11 @@ export function createPlugins(ports: PluginPorts) {
         }),
       );
       return held.filter((plugin) => plugin !== null);
+    },
+
+    /** Each plugin Core offers, by name, with its title. */
+    async titles(): Promise<ReadonlyMap<string, string>> {
+      return new Map((await ports.catalog.list()).map((e) => [e.manifest.name, e.manifest.title]));
     },
 
     /** Writes each of the member's installations to the authorizer again, so its tuples match what they chose. */

@@ -1,9 +1,11 @@
-// The caller's bookmarks: pages, communities and cards they saved, kept in their own private space
-// (src/domains/bookmarks). Listing names who holds each one, from public profiles and unset's group host.
+// The caller's bookmarks: pages, communities and cards they saved, and what their plugins saved for them, kept in their
+// own private space (src/domains/bookmarks). Listing names who holds each one, from public profiles and unset's group
+// host, and the plugin that saved it.
 import { Elysia, t } from "elysia";
 import type { Authorizer } from "../../domains/authz/index.ts";
 import { type Bookmark, type Failure, parseSubject } from "../../domains/bookmarks/bookmarks.ts";
 import type { Did } from "../../domains/identity/index.ts";
+import type { Plugins } from "../../domains/plugins/index.ts";
 import { authz } from "../../server/authz.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
@@ -19,6 +21,8 @@ export type BookmarkDeps = {
   readonly publicProfiles: PublicProfilesPort;
   readonly communities: CommunityDirectoryPort;
   readonly authorizer: Authorizer;
+  /** Names the plugin that saved a bookmark; undefined where no plugin runner is configured. */
+  readonly plugins?: Pick<Plugins, "titles"> | undefined;
 };
 
 const PAGE_SIZE = 30;
@@ -44,7 +48,14 @@ function refusal<S extends (code: never, body: never) => unknown>(status: S, fai
 
 type Owner = { kind: "member" | "community"; handle: string; displayName?: string; avatar?: string };
 
-export function bookmarkRoutes({ sessions, bookmarks, publicProfiles, communities, authorizer }: BookmarkDeps) {
+export function bookmarkRoutes({
+  sessions,
+  bookmarks,
+  publicProfiles,
+  communities,
+  authorizer,
+  plugins,
+}: BookmarkDeps) {
   /** Who `did` is: a member's public profile, else a community on unset's group host; null when neither reads. */
   async function ownerOf(did: Did): Promise<Owner | null> {
     const read = await publicProfiles.read(did);
@@ -69,28 +80,43 @@ export function bookmarkRoutes({ sessions, bookmarks, publicProfiles, communitie
     return read.reason === "no_records" ? { kind: "member", handle: read.handle } : null;
   }
 
+  type Plugin = { name: string; title: string };
   type Presented = {
     key: string;
-    subject: string;
-    kind: "page" | "card" | "community";
-    did: string;
-    rkey: string;
+    kind: "page" | "card" | "community" | "record" | "place";
     createdAt: string;
+    subject?: string;
+    did?: string;
+    rkey?: string;
     owner?: { handle: string; displayName?: string; avatar?: string };
+    place?: { plugin: Plugin; href: string };
+    via?: Plugin;
   };
   async function present(entries: readonly Bookmark[]): Promise<Presented[]> {
-    const dids = [...new Set(entries.map((entry) => entry.subject.did))];
-    const owners = new Map(await Promise.all(dids.map(async (did) => [did, await ownerOf(did)] as const)));
-    return entries.map(({ key, subject, createdAt }) => {
-      const owner = owners.get(subject.did) ?? null;
+    const dids = [...new Set(entries.flatMap((entry) => (entry.subject === undefined ? [] : [entry.subject.did])))];
+    const usesPlugins = entries.some((entry) => entry.via !== undefined || entry.place !== undefined);
+    const [owners, titles] = await Promise.all([
+      Promise.all(dids.map(async (did) => [did, await ownerOf(did)] as const)).then((pairs) => new Map(pairs)),
+      usesPlugins && plugins !== undefined ? plugins.titles().catch(() => new Map<string, string>()) : new Map(),
+    ]);
+    const plugin = (name: string): Plugin => ({ name, title: titles.get(name) ?? name });
+    return entries.map((entry): Presented => {
+      const common = {
+        key: entry.key,
+        createdAt: entry.createdAt,
+        ...(entry.via === undefined ? {} : { via: plugin(entry.via) }),
+      };
+      if (entry.subject === undefined)
+        return { ...common, kind: "place", place: { plugin: plugin(entry.place.plugin), href: entry.place.href } };
+      const { subject } = entry;
+      const owner = subject.kind === "record" ? null : (owners.get(subject.did) ?? null);
       const kind = subject.kind === "page" && owner?.kind === "community" ? "community" : subject.kind;
       return {
-        key,
-        subject: subject.uri,
+        ...common,
         kind,
+        subject: subject.uri,
         did: subject.did,
         rkey: subject.rkey,
-        createdAt,
         ...(owner === null
           ? {}
           : {
@@ -134,7 +160,7 @@ export function bookmarkRoutes({ sessions, bookmarks, publicProfiles, communitie
         if (query.owner !== undefined) {
           const owner = query.owner;
           return {
-            data: await present(held.value.filter(({ subject }) => subject.did === owner && subject.kind === "card")),
+            data: await present(held.value.filter(({ subject }) => subject?.did === owner && subject.kind === "card")),
           };
         }
         const from = Number(query.cursor ?? "0");
