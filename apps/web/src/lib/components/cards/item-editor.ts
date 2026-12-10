@@ -28,6 +28,8 @@ export type ItemEditor<C extends ItemContent = ItemContent> = {
   problem: { reason: string; field?: string } | undefined;
   /** The room the window's sticky header and floating save bar take, in pixels, which an item's form keeps clear of. */
   padding: { top: number; bottom: number };
+  /** The page takes pictures: a project's picture field shows. */
+  pictures: boolean;
   /** Adds a picture (#lib/image-library/upload.ts): its draft, or why it was not added. */
   upload: (file: File) => Promise<Uploaded>;
   /** The file a draft picture was added from, by draft id, while this page holds it; the CSP allows no blob: image, so it stands in as its name and size. */
