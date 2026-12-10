@@ -110,8 +110,9 @@ words.
   is not told why, and unset reports the author's account to its moderators. A list may give an address as the
   SHA-256 of its key (host, path and query), so the file need not hold the address itself.
 - **Known-abuse terms and the classifier**: once a card is saved, a listed term or a classifier label scored at or
-  above the threshold sends it to review in Ozone as unset itself. Nothing is removed automatically; moderators
-  decide. A record in a repo is reported by its strong ref. Ozone cannot name a space record, so one in a space is
+  above the threshold sends it to review in Ozone as unset itself, through the automatic reports of
+  `domains/moderation` (marked automated). A list hit reports as child sexual abuse material, a child-safety label as
+  child safety, anything else as other. Nothing is removed automatically; moderators decide. A record in a repo is reported by its strong ref. Ozone cannot name a space record, so one in a space is
   reported by its author's account and where it is, without its words.
 - The checks after a save run in the background, so a classifier that is down never holds a save; it is logged
   (`text_check.unavailable`), as is a flag that could not be filed (`text_check.unfiled`).
