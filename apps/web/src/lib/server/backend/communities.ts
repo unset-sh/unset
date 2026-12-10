@@ -19,6 +19,8 @@ const COMMUNITY = {
   host_unreachable: "community.unavailable",
   authorization_unavailable: "community.unavailable",
   communities_unavailable: "community.unavailable",
+  new_member_limit: "community.new_member_limit",
+  trust_unavailable: "community.unavailable",
 } as const satisfies Record<CodesOf<Api["communities"]["post"]>, ErrorCode>;
 
 const READ = {
