@@ -26,6 +26,13 @@ function held() {
   return { send, answer };
 }
 
+/** The first picture a list showed; the tests only open lists they filled. */
+function first(shown: Shown): Listed {
+  const [picture] = shown.pictures;
+  if (picture === undefined) throw new Error("the list showed no pictures");
+  return picture;
+}
+
 const listing = (did: string, ...rkeys: string[]) => Response.json({ did, pictures: rkeys.map(picture) });
 
 test("a list that answers after another library was chosen is dropped, and the later one stands", async () => {
@@ -45,7 +52,7 @@ test("a pick is drawn by the library it was made in: the tab's as a new file, th
   const listed = chooser.list(TAB);
   answer(TAB.list, listing("did:plc:group", "theirs"));
   const shown = (await listed) as Shown;
-  const opened = chooser.open(shown, shown.pictures[0]!);
+  const opened = chooser.open(shown, first(shown));
   answer("/images/did:plc:group/theirs/cid-theirs", new Response(new Blob(["webp"])));
   const file = await opened;
   expect(file).toBeInstanceOf(File);
@@ -54,7 +61,7 @@ test("a pick is drawn by the library it was made in: the tab's as a new file, th
   const own = chooser.list(OWN_PICTURES);
   answer(OWN_PICTURES.list, listing("did:plc:member", "mine"));
   const mine = (await own) as Shown;
-  const reopened = chooser.open(mine, mine.pictures[0]!);
+  const reopened = chooser.open(mine, first(mine));
   answer("/images/did:plc:member/mine/cid-mine", new Response(new Blob(["webp"])));
   expect(await reopened).toBeInstanceOf(LibraryFile);
 });
@@ -65,7 +72,7 @@ test("a pick that answers after another library was chosen is dropped", async ()
   const listed = chooser.list(TAB);
   answer(TAB.list, listing("did:plc:group", "theirs"));
   const shown = (await listed) as Shown;
-  const opened = chooser.open(shown, shown.pictures[0]!);
+  const opened = chooser.open(shown, first(shown));
   void chooser.list(OWN_PICTURES);
   answer("/images/did:plc:group/theirs/cid-theirs", new Response(new Blob(["webp"])));
   expect(await opened).toBeNull();
