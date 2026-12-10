@@ -59,7 +59,8 @@ const TAB_EDIT = {
   communities_unavailable: "community.unreachable",
 } as const satisfies Record<
   | CodesOf<Api["communities"][":actor"]["tabs"][":tab"]["documents"]["get"]>
-  | CodesOf<Api["communities"][":actor"]["tabs"][":tab"]["documents"]["patch"]>,
+  | CodesOf<Api["communities"][":actor"]["tabs"][":tab"]["documents"]["patch"]>
+  | CodesOf<Api["communities"][":actor"]["tabs"][":tab"]["pictures"]["get"]>,
   ErrorCode
 >;
 
@@ -124,6 +125,7 @@ type CommunityPort = Pick<
   | "communityMembers"
   | "communityTab"
   | "communityTabCards"
+  | "communityTabPictures"
   | "saveCommunityTab"
 >;
 
@@ -227,6 +229,12 @@ export function createCommunities(client: BackendClient): CommunityPort {
         if (!cards.every((card) => isOwnedKind(card.kind) && card.rkey !== "" && card.cid !== ""))
           throw new AppError("service.unavailable");
         return { ok: true, cards };
+      }),
+    communityTabPictures: (token, actor, tab, deadline) =>
+      call(async () => {
+        const result = await api.communities({ actor }).tabs({ tab }).pictures.get(as(token, deadline));
+        if (result.error) return mapped(result.error, TAB_EDIT);
+        return { ok: true, did: result.data.did, pictures: result.data.data };
       }),
     saveCommunityTab: (token, actor, tab, documents, deadline) =>
       call(async () => {

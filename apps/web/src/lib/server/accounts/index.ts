@@ -695,6 +695,13 @@ export type Accounts = {
     tab: "public" | "members",
     deadline: AbortSignal,
   ): Promise<{ ok: true; cards: readonly OwnedCard[] } | Refusal>;
+  /** A community tab's pictures, newest first, and the community's DID, for a member who may edit the tab as the group. */
+  communityTabPictures(
+    token: string,
+    actor: string,
+    tab: "public" | "members",
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; did: string; pictures: readonly TabPicture[] } | Refusal>;
   /** Saves a community tab as `saveDocuments` saves the member's own page, written as the group. */
   saveCommunityTab(
     token: string,
@@ -983,6 +990,14 @@ export type CommunityStanding = {
 export type JoinForm = {
   readonly rules: readonly { readonly title: string; readonly text?: string }[];
   readonly questions: readonly string[];
+};
+
+/** A picture in a community tab, by its image record, drawn through /images with the community's DID. */
+export type TabPicture = {
+  readonly rkey: string;
+  readonly cid: string;
+  readonly width: number;
+  readonly height: number;
 };
 
 export type CommunityMember = {
