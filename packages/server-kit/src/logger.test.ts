@@ -105,6 +105,24 @@ describe("logger", () => {
     ]);
   });
 
+  test("logger_route_template_names_an_xrpc_method", () => {
+    const { log, records } = capture();
+    for (const route of [
+      "/xrpc/com.atproto.space.confirmRegistration",
+      "/xrpc/alice.example",
+      "/xrpc/com.atproto.space.confirmRegistration/extra",
+      "/alice.bsky.social",
+    ]) {
+      log.info("config.unknown_keys", { route });
+    }
+    expect(records().map((r) => r.route)).toEqual([
+      "/xrpc/com.atproto.space.confirmRegistration",
+      "[route]",
+      "[route]",
+      "[route]",
+    ]);
+  });
+
   test("logger_accepts_trusted_group_and_parameter_ids_but_not_resolved_paths", () => {
     const routes = ["/(app)/settings/profile", "/(public)/@[handle]", "/[[lang]]/articles/[slug]", "/files/[...path]"];
     const { log, records } = capture("test", new Set(routes));
