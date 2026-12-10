@@ -860,6 +860,11 @@ export type Accounts = {
    */
   /** With `records`, every record Unset wrote on the member's PDS goes first; if that fails, nothing is deleted. */
   deleteAccount(token: string, deadline: AbortSignal, records: boolean): Promise<{ ok: true } | Refusal>;
+  /**
+   * Everything unset.sh keeps about the member, as one JSON object to download as it is. Refused with
+   * `export.sign_in_again` when the sign-in is more than a day old.
+   */
+  exportData(token: string, deadline: AbortSignal): Promise<{ ok: true; data: object } | Refusal>;
   /** The caller's notifications, newest first, at most `limit`. */
   notifications(
     token: string,

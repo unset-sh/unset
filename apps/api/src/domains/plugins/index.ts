@@ -23,6 +23,13 @@ export type InstallationState = {
   readonly operations: readonly OperationName[];
 };
 
+/** A plugin as the member's data export shows it: its installation, if any, and the values it stored for them. */
+export type HeldPlugin = {
+  readonly name: string;
+  readonly installed: InstallationState | null;
+  readonly values: Readonly<Record<string, object>>;
+};
+
 /** The authority on installations (adapters/postgres). */
 export type InstallationStore = {
   list(did: Did): Promise<ReadonlyMap<string, InstallationState>>;
@@ -263,6 +270,7 @@ function serialized(data: PluginData, serialize: Serialize) {
         return "ok";
       }),
     clear: (member: Did, plugin: string) => queued(member, plugin, () => data.write(member, plugin, {})),
+    all: (member: Did, plugin: string) => queued(member, plugin, () => data.read(member, plugin)),
   };
 }
 
@@ -498,6 +506,23 @@ export function createPlugins(ports: PluginPorts) {
       }
       await ports.store.remove(did, name);
       return "removed";
+    },
+
+    /**
+     * Every plugin the member installed, with what it may do, and what any plugin stored for them, for their data
+     * export. Throws when the store cannot answer.
+     */
+    async held(did: Did): Promise<readonly HeldPlugin[]> {
+      const [catalog, mine] = await Promise.all([ports.catalog.list(), ports.store.list(did)]);
+      const names = [...new Set([...mine.keys(), ...catalog.map((e) => e.manifest.name)])].toSorted();
+      const held = await Promise.all(
+        names.map(async (name): Promise<HeldPlugin | null> => {
+          const values = data === undefined ? {} : await data.all(did, name);
+          const installed = mine.get(name) ?? null;
+          return installed === null && Object.keys(values).length === 0 ? null : { name, installed, values };
+        }),
+      );
+      return held.filter((plugin) => plugin !== null);
     },
 
     /**

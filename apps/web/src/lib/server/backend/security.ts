@@ -23,7 +23,8 @@ type SecurityMethods =
   | "checkCode"
   | "devices"
   | "endDevice"
-  | "deleteAccount";
+  | "deleteAccount"
+  | "exportData";
 
 type PasskeyCodes =
   | CodesOf<Api["me"]["passkeys"]["get"]>
@@ -46,6 +47,7 @@ type ConfirmCodes =
   | CodesOf<Api["me"]["confirmations"]["post"]>;
 type DeviceCodes = CodesOf<Api["me"]["sessions"]["get"]> | CodesOf<Api["me"]["sessions"][":id"]["delete"]>;
 type AccountDeleteCodes = CodesOf<Api["me"]["account"]["delete"]>;
+type ExportCodes = CodesOf<Api["me"]["export"]["get"]>;
 
 const PASSKEY = {
   no_session: "login.session_ended",
@@ -101,6 +103,15 @@ const ACCOUNT_DELETE = {
   // Web sends only the one `records` value the route takes, so it never gets this.
   invalid_request: "account.unavailable",
 } as const satisfies Record<AccountDeleteCodes, ErrorCode>;
+
+const EXPORT = {
+  no_session: "login.session_ended",
+  forbidden: "export.forbidden",
+  sign_in_again: "export.sign_in_again",
+  authorization_unavailable: "export.unavailable",
+  invalid_request: "export.unavailable",
+  failed: "export.unavailable",
+} as const satisfies Record<ExportCodes, ErrorCode>;
 
 export function createSecurity(client: BackendClient): Pick<Accounts, SecurityMethods> {
   const { api, as } = client;
@@ -243,6 +254,13 @@ export function createSecurity(client: BackendClient): Pick<Accounts, SecurityMe
         const result = await api.me.sessions({ id }).delete(undefined, as(token, deadline));
         if (result.error) return mapped(result.error, DEVICE);
         return { ok: true };
+      }),
+
+    exportData: (token, deadline) =>
+      call(async () => {
+        const result = await api.me.export.get(as(token, deadline));
+        if (result.error) return mapped(result.error, EXPORT);
+        return { ok: true, data: result.data };
       }),
 
     deleteAccount: (token, deadline, records) =>

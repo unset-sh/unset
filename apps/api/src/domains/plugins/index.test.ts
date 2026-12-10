@@ -294,6 +294,18 @@ describe("storage", () => {
     await setup({}).plugins.forget(ALICE);
   });
 
+  test("a member's export holds each plugin they installed and what it stored for them, never another's", async () => {
+    const { data } = memory();
+    const { plugins, start } = setup({ data });
+    expect(await plugins.held(ALICE)).toEqual([]);
+    const run = await start(ALICE);
+    await run.call(WRITE, { key: "k", value: { n: 1 } });
+    await run.end();
+    const held = await plugins.held(ALICE);
+    expect(held.map(({ name, values }) => ({ name, values }))).toEqual([{ name: "notes", values: { k: { n: 1 } } }]);
+    expect(await plugins.held(BOB)).toEqual([]);
+  });
+
   test("two writes at once both land", async () => {
     const { objects, data } = memory();
     const slow = { ...data, read: async (m: Did, p: string) => (await Bun.sleep(5), data.read(m, p)) };

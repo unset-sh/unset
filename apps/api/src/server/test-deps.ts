@@ -252,6 +252,7 @@ export function testDeps(
       write: unused("joinForms.write"),
     },
     clearRecords: unused("clearRecords"),
+    exportOf: unused("exportOf"),
     webOrigin: WEB_ORIGIN,
     agents: {
       oauth: unused("agents.oauth"),

@@ -162,6 +162,9 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
     "Not everything Unset saved in your account could be deleted. Your Unset account is still here. Try again.",
   "account.delete_failed":
     "Your account could not be fully deleted just now. Try again. If you are signed out, sign in and try again.",
+  "export.sign_in_again": "To download your data, sign out and sign in again, then download it within a day.",
+  "export.forbidden": "Your account is not allowed to download its data.",
+  "export.unavailable": "Your data could not be gathered right now. Nothing is missing from your account. Try again.",
   "notifications.forbidden": "Your account is not allowed to see its notifications.",
   "notifications.unavailable": "Your notifications could not be read or changed right now. Try again.",
   "search.unavailable": "Web search is not answering right now. Try again in a moment.",

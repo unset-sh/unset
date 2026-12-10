@@ -33,3 +33,5 @@ type account
     define can_read_notifications: can_manage_notifications
     # Deleting the unset.sh account: the member's alone, like its security.
     define can_delete: owner
+    # A copy of everything unset.sh keeps about the member, sign-in addresses included: theirs alone.
+    define can_export: owner

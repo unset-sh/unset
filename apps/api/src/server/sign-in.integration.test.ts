@@ -7,6 +7,7 @@ import { grantCovers } from "../adapters/atproto/oauth/scopes.ts";
 import { createSignInLock } from "../adapters/atproto/oauth/sign-in-lock.ts";
 import { placeholderEmail } from "../adapters/auth/atproto-plugin.ts";
 import { SESSION_EXPIRES_IN_S, SESSION_UPDATE_AGE_S } from "../adapters/auth/better-auth.ts";
+import { createAuthExport, createMemberUser } from "../adapters/auth/member-user.ts";
 import {
   createAccounts,
   createAuth,
@@ -16,6 +17,7 @@ import {
 } from "../adapters/auth/index.ts";
 import { createChatAccountStore } from "../adapters/postgres/chat-account-store.ts";
 import { createChatSessionEndStore } from "../adapters/postgres/chat-session-end-store.ts";
+import { createMemberExport } from "../adapters/postgres/member-export.ts";
 import { createMemberRows } from "../adapters/postgres/member-rows.ts";
 import { createRequestLock } from "../adapters/postgres/lock.ts";
 import { createOAuthSessionStore, oauthSessionExists } from "../adapters/postgres/oauth-stores.ts";
@@ -23,6 +25,7 @@ import type { Pool } from "../adapters/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../adapters/postgres/test-database.ts";
 import { createSealer, parseKeyring } from "@unset-sh/seal";
 import { eraseMember } from "../domains/account/erasure.ts";
+import { exportMember } from "../domains/account/export.ts";
 import type { Localpart } from "../domains/chat/account.ts";
 import type { EmailAnswer } from "../domains/identity/email.ts";
 import { type Did, parseDid } from "../domains/identity/index.ts";
@@ -231,6 +234,18 @@ beforeAll(async () => {
         recordsCleared.push(did);
         return "ok";
       },
+      exportOf: (did, headers) =>
+        exportMember(
+          {
+            sessions: (asked) => sessions.list(asked),
+            userOf: createMemberUser(authDatabase),
+            auth: createAuthExport(authDatabase),
+            app: createMemberExport(backend),
+            plugins: async () => [],
+          },
+          did,
+          headers,
+        ),
       // The real step-up in front of a stand-in signer: only the passkey gate is under test here.
       chat: createChat({
         viewerOf: (headers) => sessions.viewer(headers),
@@ -804,6 +819,56 @@ describe("devices", () => {
     expect((await call("GET", "/me/sessions")).status).toBe(401);
     await signOutEverywhere(DID_A);
     await signOutEverywhere(DID_B);
+  });
+
+  test("a member downloads what unset.sh keeps about them: their own rows, never a token or another member's", async () => {
+    const older = await signIn(DID_A, FIREFOX, "192.0.2.7");
+    const token = await signIn(DID_A, SAFARI, "2001:db8:1:2::");
+    await signIn(DID_B, FIREFOX, "198.51.100.9");
+    await admin(`
+      INSERT INTO app.discoverability (did, search_engines, ai_search, updated_at) VALUES ('${DID_A}', true, false, now())
+      ON CONFLICT (did) DO NOTHING;
+      INSERT INTO app.member_trust (did, state, lifts_at) VALUES ('${DID_A}', 'limited', now() + interval '7 days')
+      ON CONFLICT (did) DO NOTHING;
+      INSERT INTO app.member_trust (did, state, lifts_at) VALUES ('${DID_B}', 'held', now()) ON CONFLICT (did) DO NOTHING;
+    `);
+    const response = await call("GET", "/me/export", { headers: bearer(token) });
+    expect(response.status).toBe(200);
+    const text = await response.text();
+    const held = JSON.parse(text) as {
+      account: { did: string; authenticatorApp: boolean; securityEmail: unknown };
+      signIns: { browser: string; thisBrowser: boolean; address: string | null }[];
+      searchAndAi: { searchEngines: boolean } | null;
+      newMemberLimits: { state: string } | null;
+      passkeys: unknown[];
+      plugins: unknown[];
+    };
+    expect(held.account).toMatchObject({ did: DID_A, authenticatorApp: false, securityEmail: null });
+    expect(held.signIns.map(({ browser, thisBrowser, address }) => ({ browser, thisBrowser, address }))).toEqual([
+      { browser: "Safari on iPhone", thisBrowser: true, address: "2001:db8:1:2::" },
+      { browser: "Firefox on Linux", thisBrowser: false, address: "192.0.2.7" },
+    ]);
+    expect([held.searchAndAi?.searchEngines, held.newMemberLimits?.state]).toEqual([true, "limited"]);
+    expect([held.passkeys, held.plugins]).toEqual([[], []]);
+    expect(text).not.toContain(DID_B);
+    expect(text).not.toContain("198.51.100.9");
+    const stored = (await admin(`SELECT token FROM auth.session`)).split("\n");
+    for (const kept of stored) expect(text).not.toContain(kept);
+    for (const t of [older, token]) expect(text).not.toContain(t);
+    await admin(`DELETE FROM app.discoverability WHERE did = '${DID_A}'; DELETE FROM app.member_trust;`);
+    await signOutEverywhere(DID_A);
+    await signOutEverywhere(DID_B);
+  });
+
+  test("an export needs a sign-in within the day, and none without a session", async () => {
+    const token = await signIn(DID_A);
+    await admin(
+      `UPDATE auth.session SET "createdAt" = now() - interval '25 hours' WHERE token = '${String(token.split(".")[0])}'`,
+    );
+    const late = await call("GET", "/me/export", { headers: bearer(token) });
+    expect([late.status, ((await late.json()) as { code: string }).code]).toEqual([403, "sign_in_again"]);
+    expect((await call("GET", "/me/export")).status).toBe(401);
+    await signOutEverywhere(DID_A);
   });
 
   test("seeing or ending them needs a sign-in within the day (Better Auth's session list)", async () => {
