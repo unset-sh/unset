@@ -54,6 +54,7 @@
     description={data.profile.description}
     avatar={data.profile.avatar}
     ownPage={data.ownActor === data.profile.did}
+    newMember={data.profile.newMember === true}
   >
     {#snippet actions()}
       {#if data.relations !== null && !blocked}

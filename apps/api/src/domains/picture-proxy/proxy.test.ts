@@ -67,7 +67,11 @@ describe("picture proxy", () => {
         options.convert ??
         ((_bytes, side) => {
           sides.push(side);
-          return Promise.resolve({ ok: true, image: { webp, width: 1, height: 1 } });
+          return Promise.resolve({
+            ok: true,
+            image: { webp, width: 1, height: 1 },
+            pdq: { hash: "0".repeat(64), quality: 0 },
+          });
         }),
       ...(options.cache ? { cache: options.cache } : {}),
       nowS: () => NOW,

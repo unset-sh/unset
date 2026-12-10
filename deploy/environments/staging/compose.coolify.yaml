@@ -12,6 +12,9 @@ configs:
   chat_ticket_public_key:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/chat-ticket-public-key
     name: unset-staging_chat_ticket_public_key
+  picture_hash_list:
+    file: ./deploy/environments/staging/picture-hash-list.txt
+    name: unset-staging_picture_hash_list
   synapse_environment:
     file: ./deploy/environments/staging/synapse.yaml
     name: unset-staging_synapse_environment
@@ -320,6 +323,9 @@ services:
   api:
     cap_drop:
       - ALL
+    configs:
+      - source: picture_hash_list
+        target: /config/picture-hash-list.txt
     cpus: 1
     depends_on:
       migrate:
@@ -340,6 +346,7 @@ services:
       CHAT_ORIGIN: https://staging.unset.cc
       CHAT_SERVER_URL: http://synapse:8008
       CHAT_TICKET_SIGNING_KEY_FILE: /run/secrets/chat_ticket_signing_key
+      EVIDENCE_PUBLIC_KEY: U4Auy5h-Mk0io7us2jTmrbpmqV-WjKDFjDTRTG34fnw
       GROUP_HOST_URL: https://groups.staging.unset.ac
       IMAGE_WORKER_CA_FILE: /run/secrets/image_worker_ca
       IMAGE_WORKER_URL: https://image-worker:8090
@@ -364,6 +371,7 @@ services:
       PG_PORT: "5432"
       PG_SSLMODE: disable
       PG_USER: backend
+      PICTURE_HASH_LIST: /config/picture-hash-list.txt
       PICTURE_PROXY_KEY_FILE: /run/secrets/picture_proxy_key
       PLC_URL: http://plc:2582
       PLUGIN_DATA_ACCESS_KEY_FILE: /run/secrets/plugin_data_api_access_key
@@ -379,6 +387,7 @@ services:
       SEARXNG_URL: http://searxng:8080
       SERVICE_SIGNING_KEY_FILE: /run/secrets/service_signing_key
       SIGN_UP_SERVER: https://staging.unset.ac
+      TEXT_SAFETY_LISTS: /app/apps/api/src/adapters/text-lists/test-list.json
       UNSET_COMMIT: ${UNSET_COMMIT:?Set UNSET_COMMIT}
       UNSET_ENV: prod
       UNSET_SERVICE: backend
@@ -543,6 +552,9 @@ services:
       - ALL
     command:
       - src/graph-worker.ts
+    configs:
+      - source: picture_hash_list
+        target: /config/picture-hash-list.txt
     cpus: 0.5
     depends_on:
       migrate:
@@ -563,6 +575,7 @@ services:
       CHAT_ORIGIN: https://staging.unset.cc
       CHAT_SERVER_URL: http://synapse:8008
       CHAT_TICKET_SIGNING_KEY_FILE: /run/secrets/chat_ticket_signing_key
+      EVIDENCE_PUBLIC_KEY: U4Auy5h-Mk0io7us2jTmrbpmqV-WjKDFjDTRTG34fnw
       GROUP_HOST_URL: https://groups.staging.unset.ac
       IMAGE_WORKER_CA_FILE: /run/secrets/image_worker_ca
       IMAGE_WORKER_URL: https://image-worker:8090
@@ -587,6 +600,7 @@ services:
       PG_PORT: "5432"
       PG_SSLMODE: disable
       PG_USER: backend
+      PICTURE_HASH_LIST: /config/picture-hash-list.txt
       PICTURE_PROXY_KEY_FILE: /run/secrets/picture_proxy_key
       PLC_URL: http://plc:2582
       PLUGIN_DATA_ACCESS_KEY_FILE: /run/secrets/plugin_data_api_access_key
@@ -602,6 +616,7 @@ services:
       SEARXNG_URL: http://searxng:8080
       SERVICE_SIGNING_KEY_FILE: /run/secrets/service_signing_key
       SIGN_UP_SERVER: https://staging.unset.ac
+      TEXT_SAFETY_LISTS: /app/apps/api/src/adapters/text-lists/test-list.json
       UNSET_COMMIT: ${UNSET_COMMIT:?Set UNSET_COMMIT}
       UNSET_ENV: prod
       UNSET_SERVICE: backend

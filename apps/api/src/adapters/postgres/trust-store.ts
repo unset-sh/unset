@@ -20,16 +20,12 @@ export function createTrustStore(pool: Pool): TrustPorts["store"] {
       return row === undefined ? null : rowOf(row);
     },
     async start(did, row) {
-      // One statement, so two first sights at once keep one row and both answer it.
+      // A conflict waits for the other first sight, locks its row and returns it, so both answer the one kept.
       const [kept] = (await pool`
-        WITH made AS (
-          INSERT INTO app.member_trust (did, state, lifts_at, checked_at)
-          VALUES (${did}, ${row.state}, ${row.liftsAt}, ${row.checkedAt})
-          ON CONFLICT (did) DO NOTHING
-          RETURNING state, lifts_at, checked_at)
-        SELECT state, lifts_at, checked_at FROM made
-        UNION ALL
-        SELECT state, lifts_at, checked_at FROM app.member_trust WHERE did = ${did} AND NOT EXISTS (SELECT 1 FROM made)`) as Row[];
+        INSERT INTO app.member_trust (did, state, lifts_at, checked_at)
+        VALUES (${did}, ${row.state}, ${row.liftsAt}, ${row.checkedAt})
+        ON CONFLICT (did) DO UPDATE SET state = app.member_trust.state
+        RETURNING state, lifts_at, checked_at`) as Row[];
       return kept === undefined ? row : rowOf(kept);
     },
     async put(did, row) {

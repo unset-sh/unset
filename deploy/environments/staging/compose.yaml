@@ -115,6 +115,8 @@ services:
       INTERNAL_TLS_KEY_FILE: /run/secrets/api_tls_key
       INTERNAL_TLS_CLIENT_CA_FILE: /run/secrets/api_client_ca
       SEARXNG_URL: http://searxng:8080
+      # The synthetic known-abuse test list in the API image (domains/text-safety), until the vetted lists arrive.
+      TEXT_SAFETY_LISTS: /app/apps/api/src/adapters/text-lists/test-list.json
       CHAT_SERVER_URL: http://synapse:8008
       CHAT_TICKET_SIGNING_KEY_FILE: /run/secrets/chat_ticket_signing_key
       CHAT_ERASE_SIGNING_KEY_FILE: /run/secrets/chat_erase_signing_key
@@ -155,6 +157,13 @@ services:
       # The packages offered, each by its index's SHA-256, which its publisher below prints
       # (`bun deploy/services/plugin-store/publish.ts apps/plugin-hello --print` gives the same from a checkout).
       PLUGIN_PACKAGES: &plugin-packages 8f68c1e7ee1d6ccacc6852ed14e784cbbbf0c164429ff34e847fa4b89000a0c3
+      # The known-abuse screen (domains/image/safety.ts): staging's list holds only its test picture's hash. Evidence is
+      # sealed to a placeholder key no one holds the private half of, so staging packages can never be opened.
+      PICTURE_HASH_LIST: /config/picture-hash-list.txt
+      EVIDENCE_PUBLIC_KEY: U4Auy5h-Mk0io7us2jTmrbpmqV-WjKDFjDTRTG34fnw
+    configs:
+      - source: picture_hash_list
+        target: /config/picture-hash-list.txt
     secrets:
       - pg_backend_password
       - pg_backend_auth_password
@@ -1079,6 +1088,8 @@ volumes:
 configs:
   synapse_environment:
     file: ./synapse.yaml
+  picture_hash_list:
+    file: ./picture-hash-list.txt
   chat_ticket_public_key:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/chat-ticket-public-key
   chat_door_public_key:

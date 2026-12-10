@@ -24,13 +24,16 @@ describe("trust store", () => {
   test("no row is null; first sights at once keep one row, and each answers the one kept", async () => {
     const store = createTrustStore(backend);
     expect(await store.get(DID)).toBeNull();
-    const [a, b] = await Promise.all([
-      store.start(DID, { state: "limited", liftsAt: LIFTS, checkedAt: null }),
-      store.start(DID, { state: "lifted", liftsAt: LIFTS, checkedAt: null }),
-    ]);
-    expect(a).toEqual(b);
-    expect(await store.get(DID)).toEqual(a);
-    expect(await postgres.sql(database, `SELECT count(*) FROM app.member_trust`)).toBe("1");
+    for (let round = 0; round < 20; round++) {
+      await postgres.sql(database, `DELETE FROM app.member_trust`);
+      const [a, b] = await Promise.all([
+        store.start(DID, { state: "limited", liftsAt: LIFTS, checkedAt: null }),
+        store.start(DID, { state: "lifted", liftsAt: LIFTS, checkedAt: null }),
+      ]);
+      expect(a).toEqual(b);
+      expect(await store.get(DID)).toEqual(a);
+      expect(await postgres.sql(database, `SELECT count(*) FROM app.member_trust`)).toBe("1");
+    }
   });
 
   test("a put replaces the state and when it was checked", async () => {

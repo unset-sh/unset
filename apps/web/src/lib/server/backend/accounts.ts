@@ -17,6 +17,7 @@ import { createRelationships } from "./relationships.ts";
 import { createSearch } from "./search.ts";
 import { createSecurity } from "./security.ts";
 import { createSession } from "./session.ts";
+import { createTrust } from "./trust.ts";
 
 export {
   type BackendTls,
@@ -34,6 +35,7 @@ export function createBackendAccounts(options: {
 
   return {
     ...createSession(client),
+    ...createTrust(client),
     ...createNotifications(client),
     ...createSearch(client),
     ...createPictures(client),
