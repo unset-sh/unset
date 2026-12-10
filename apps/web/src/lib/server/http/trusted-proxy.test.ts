@@ -1,7 +1,7 @@
 // The trusted proxy: the client address from the one configured header, only from the edge, rightmost first.
 import { BlockList } from "node:net";
 import { describe, expect, test } from "vitest";
-import { createClientIpResolver, type ProxySettings } from "./trusted-proxy.ts";
+import { createClientIpResolver, createEdgeRequestId, type ProxySettings } from "./trusted-proxy.ts";
 
 const HEADER: ProxySettings = {
   TRUSTED_PROXY_MODE: "header",
@@ -158,5 +158,22 @@ describe("socket mode", () => {
   test("socket_mode_ignores_headers", () => {
     const { key } = resolver({ TRUSTED_PROXY_MODE: "socket" });
     expect(key({ "x-forwarded-for": "9.9.9.9" }, "100.64.0.7")).toBe("100.64.0.7");
+  });
+});
+
+describe("the edge's request id", () => {
+  const ID = "0f8e2b9c-4d1a-4e6f-9a3b-7c5d1e2f3a4b";
+
+  test("is taken only from the edge, and only as a random UUID", () => {
+    const edgeId = createEdgeRequestId(HEADER);
+    expect(edgeId(ID, EDGE)).toBe(ID);
+    expect(edgeId(ID, "203.0.113.7")).toBeUndefined();
+    expect(edgeId(ID, undefined)).toBeUndefined();
+    expect(edgeId("web-1-2026-12-10", EDGE)).toBeUndefined();
+    expect(edgeId(undefined, EDGE)).toBeUndefined();
+  });
+
+  test("is never taken in socket mode, where there is no edge", () => {
+    expect(createEdgeRequestId({ ...HEADER, TRUSTED_PROXY_MODE: "socket" })(ID, EDGE)).toBeUndefined();
   });
 });

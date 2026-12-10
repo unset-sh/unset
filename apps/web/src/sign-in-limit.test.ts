@@ -142,7 +142,7 @@ describe("sign-in limits in socket mode", () => {
       form: { handle: "alice.example.com" },
     });
     expect(posted.status).toBe(403);
-    expect(posted.body).toContain("login.attempt_missing");
+    expect(posted.body).toContain("Open the sign-in page again");
     expect(attemptCookie(posted)).toBeUndefined();
     expect((await call("/auth/callback?code=c&state=s")).status).toBe(403);
   });

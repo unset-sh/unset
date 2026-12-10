@@ -10,7 +10,14 @@ import { BODY_CAP } from "./src/lib/server/http/body-cap.ts";
 import { bootOrExit, exitOnConfigError } from "@unset-sh/server-kit";
 import { schema } from "./src/lib/server/config/web.ts";
 import { STATIC_CSP } from "./src/lib/server/http/csp.ts";
-import { drain, exitOnSignals, hostAllowed, loopbackAlias, SECURITY_HEADERS } from "./src/lib/server/http/index.ts";
+import {
+  createEdgeRequestId,
+  drain,
+  exitOnSignals,
+  hostAllowed,
+  loopbackAlias,
+  SECURITY_HEADERS,
+} from "./src/lib/server/http/index.ts";
 import { createLogger, type LogFields } from "./src/lib/server/log/index.ts";
 import { NOTE_KEY, type ProcessNote, type RequestNote } from "./src/lib/server/note.ts";
 import { createValkeyBuckets } from "./src/lib/server/valkey/buckets.ts";
@@ -205,10 +212,14 @@ async function agentCall(req: IncomingMessage, res: ServerResponse, lane: AgentL
 }
 
 let inFlight = 0;
+const edgeRequestId = createEdgeRequestId(config);
 
 function serve(req: IncomingMessage, res: ServerResponse): void {
   const started = performance.now();
-  const request: RequestNote = { reqId: randomUUID() };
+  const given = req.headers["x-request-id"];
+  const request: RequestNote = {
+    reqId: edgeRequestId(typeof given === "string" ? given : undefined, req.socket.remoteAddress) ?? randomUUID(),
+  };
   inFlight += 1;
   res.on("close", () => {
     inFlight -= 1;

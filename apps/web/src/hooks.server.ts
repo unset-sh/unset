@@ -257,7 +257,7 @@ export const handle: Handle = async (input) => {
   note.searchVisible = searchable;
   if (refused !== undefined && wantsPage(event.request, event.isDataRequest)) {
     const styled = group === "app" || group === "public";
-    response = refusalPage(refused, response.status, response.headers, styled ? stylesheet() : undefined);
+    response = refusalPage(refused, response.status, response.headers, note.reqId, styled ? stylesheet() : undefined);
     // The app group's fallback CSP (default-src 'none') would block the stylesheet, so use the public policy.
     if (styled) return withGroupHeaders(response, group, personal, event.isDataRequest, "public");
   } else if (refused !== undefined && event.request.headers.has("x-sveltekit-action")) {
@@ -333,9 +333,10 @@ const kitPolicy = (kit: string): string =>
  * message as given). SvelteKit's own errors are not logged; anything else is logged by code and class only.
  */
 export const handleError: HandleServerError = (caught) => {
+  const reqId = caught.event.locals.reqId;
   if (caught.kind === "framework" || caught.kind === "validation")
-    return { message: messageOf(caught.error.status === 404 ? "http.not_found" : "http.bad_request") };
-  if (caught.kind === "app") return { ...caught.error, message: messageForString(caught.error.message) };
+    return { message: messageOf(caught.error.status === 404 ? "http.not_found" : "http.bad_request"), reqId };
+  if (caught.kind === "app") return { ...caught.error, message: messageForString(caught.error.message), reqId };
   services().log.logError(caught.error);
-  return { message: messageOf("internal.error"), reqId: caught.event.locals.reqId };
+  return { message: messageOf("internal.error"), reqId };
 };

@@ -15,7 +15,10 @@ export const MAX_RUNS = 8;
 
 type Socket = Bun.ServerWebSocket<{ abort: AbortController }>;
 
-export function runnerServer(isolates: WorkerdRunner, core: CoreCall) {
+/** One line per run: how it ended, how long it took and the request id the API gave it. */
+export type Report = (fields: { readonly reason: string; readonly ms: number; readonly reqId?: string }) => void;
+
+export function runnerServer(isolates: WorkerdRunner, core: CoreCall, report: Report = () => undefined) {
   let running = 0;
   return {
     fetch(request: Request, server: Bun.Server<Socket["data"]>) {
@@ -54,8 +57,12 @@ export function runnerServer(isolates: WorkerdRunner, core: CoreCall) {
         )
           return ws.close(1003);
         const timeoutMs = typeof message.timeoutMs === "number" ? Math.min(message.timeoutMs, MAX_TIMEOUT_MS) : 10_000;
+        const started = performance.now();
+        const ended = (reason: string) =>
+          report({ reason, ms: Math.round(performance.now() - started), ...(reqId === undefined ? {} : { reqId }) });
         if (running >= MAX_RUNS) {
           ws.send(JSON.stringify({ type: "outcome", outcome: { ok: false, error: "unavailable" } }));
+          ended("unavailable");
           return ws.close();
         }
         running += 1;
@@ -69,6 +76,7 @@ export function runnerServer(isolates: WorkerdRunner, core: CoreCall) {
         });
         void ran
           .then((outcome) => {
+            ended(outcome.ok ? "ok" : outcome.error);
             ws.send(JSON.stringify({ type: "outcome", outcome }));
             ws.close();
           })

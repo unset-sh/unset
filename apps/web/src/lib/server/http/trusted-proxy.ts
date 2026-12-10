@@ -2,6 +2,7 @@
 // only when the request came from the edge, or from the socket where there is no edge (admin, behind Tailscale).
 // Every doubt is null, never a guess: the rate limiter puts an unknown client in the strictest shared bucket.
 import { BlockList, isIPv4, isIPv6 } from "node:net";
+import { isRequestId } from "@unset-sh/server-kit";
 import { ClientIp, unmapV4 } from "./client-ip.ts";
 
 export type ProxySettings = Readonly<{
@@ -29,13 +30,29 @@ function bareAddress(entry: string): string {
   return BRACKETED_V6.exec(entry)?.[1] ?? PORTED_V4.exec(entry)?.[1] ?? entry;
 }
 
-/** Resolves a request's client address from `(headers, peer)`, or null; `onUntrustedPeer` runs when a header-mode request did not come from the edge. */
-export function createClientIpResolver(settings: ProxySettings, onUntrustedPeer: () => void) {
+function edgeList(settings: ProxySettings): BlockList {
   const trusted = new BlockList();
   for (const cidr of settings.TRUSTED_PROXY_CIDRS) {
     const parsed = parseCidr(cidr);
     if (parsed) trusted.addSubnet(parsed.address, parsed.prefix, parsed.type);
   }
+  return trusted;
+}
+
+/** The request id the edge gave a request, or undefined: only in header mode, only from the edge, only a UUID. */
+export function createEdgeRequestId(settings: ProxySettings) {
+  const trusted = edgeList(settings);
+  return (given: string | undefined, peer: string | undefined): string | undefined => {
+    if (settings.TRUSTED_PROXY_MODE !== "header" || peer === undefined) return undefined;
+    const ip = ClientIp.parse(peer);
+    if (ip === null || !trusted.check(unmapV4(peer), ip.kind === "v4" ? "ipv4" : "ipv6")) return undefined;
+    return isRequestId(given) ? given : undefined;
+  };
+}
+
+/** Resolves a request's client address from `(headers, peer)`, or null; `onUntrustedPeer` runs when a header-mode request did not come from the edge. */
+export function createClientIpResolver(settings: ProxySettings, onUntrustedPeer: () => void) {
+  const trusted = edgeList(settings);
   /** Whether a parsed address (`ip` from `address`) is one of the edge's own. */
   const isTrusted = (ip: ClientIp, address: string) =>
     trusted.check(unmapV4(address), ip.kind === "v4" ? "ipv4" : "ipv6");
