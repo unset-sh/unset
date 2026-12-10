@@ -29,13 +29,27 @@ export type Policy =
   | (Caps & { readonly kind: "public" });
 
 /** The PLC directory, for did:plc documents. */
-export const plc: Policy = { name: "plc", kind: "fixed", hosts: ["plc.directory"] };
+export const plc: Policy = {
+  name: "plc",
+  kind: "fixed",
+  hosts: ["plc.directory"],
+};
+
+/** Bluesky's public AppView, for an account's public history elsewhere on the network (domains/trust). */
+export const networkHistory: Policy = {
+  name: "network-history",
+  kind: "fixed",
+  hosts: ["public.api.bsky.app"],
+};
 
 /** User PDSes and authorization servers, did:web documents and `.well-known/atproto-did`; our own PDS included. */
 export const atproto: Policy = { name: "atproto", kind: "public" };
 
 /** An agent's Client ID Metadata Document, at the https URL that is its client id (adapters/auth/better-auth.ts). */
-export const agentClientMetadata: Policy = { name: "agent-client-metadata", kind: "public" };
+export const agentClientMetadata: Policy = {
+  name: "agent-client-metadata",
+  kind: "public",
+};
 
 /** Pictures other sites serve, which the picture proxy fetches for a link Unset signed (domains/picture-proxy). */
 export const pictureSource: Policy = { name: "picture-source", kind: "public" };
@@ -47,7 +61,11 @@ export const PICTURE_HOP_BYTES = 5 * 1024 * 1024;
  * A member's picture to their PDS (`com.atproto.repo.uploadBlob`): the atproto policy with a body of up to 5 MiB.
  * libraryFetch picks it for that one call only.
  */
-export const atprotoBlobUpload: Policy = { name: "atproto-upload", kind: "public", requestBytes: PICTURE_HOP_BYTES };
+export const atprotoBlobUpload: Policy = {
+  name: "atproto-upload",
+  kind: "public",
+  requestBytes: PICTURE_HOP_BYTES,
+};
 
 /** True when `origin` is exactly the serialised origin of an http or https URL (no path, case or default port). */
 const isHttpOrigin = (origin: string): boolean =>
