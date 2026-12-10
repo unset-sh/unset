@@ -100,6 +100,17 @@ networks:
   search:
     internal: true
     name: unset-staging_search
+  searxng-proxy:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.250.38.64/28
+    name: unset-staging_searxng-proxy
+  smokescreen-egress:
+    ipam:
+      config:
+        - subnet: 10.250.38.80/28
+    name: unset-staging_smokescreen-egress
   synapse-db:
     internal: true
     name: unset-staging_synapse-db
@@ -1831,12 +1842,16 @@ services:
     cap_drop:
       - ALL
     cpus: 0.5
+    depends_on:
+      smokescreen:
+        condition: service_started
+        required: true
     entrypoint:
       - /bin/sh
       - -c
       - SEARXNG_SECRET="$$(od -An -tx1 -N32 /dev/urandom | tr -d ' \n')" exec /usr/local/searxng/entrypoint.sh
     environment:
-      SEARXNG_IMAGE_PROXY: ${SEARXNG_IMAGE_PROXY:-false}
+      SEARXNG_IMAGE_PROXY: ${SEARXNG_IMAGE_PROXY:-true}
     healthcheck:
       interval: 10s
       retries: 6
@@ -1855,8 +1870,8 @@ services:
         max-size: 50m
     mem_limit: 512m
     networks:
-      egress: null
       search: null
+      searxng-proxy: null
     pids_limit: 256
     restart: unless-stopped
     security_opt:
@@ -1877,6 +1892,36 @@ services:
         source: ./deploy/services/searxng/unset_json_images.py
         target: /usr/local/searxng/searx/plugins/unset_json_images.py
         type: bind
+  smokescreen:
+    cap_drop:
+      - ALL
+    command:
+      - --listen-ip=0.0.0.0
+      - --listen-port=4750
+      - --deny-range=0.0.0.0/8
+      - --deny-range=192.0.0.0/24
+      - --deny-range=198.18.0.0/15
+      - --deny-range=240.0.0.0/4
+      - --max-concurrent-requests=64
+      - --max-request-rate=50
+      - --max-concurrent-connect-tunnels=64
+    cpus: 0.25
+    image: ghcr.io/stripe/smokescreen:v1.0.1@sha256:e62052a184ce5ef97c32b00a32583fc5376d4ca5d9ec941cf9a4566eef0556e8
+    logging:
+      driver: local
+      options:
+        max-file: "5"
+        max-size: 50m
+    mem_limit: 128m
+    networks:
+      searxng-proxy: null
+      smokescreen-egress: null
+    pids_limit: 128
+    read_only: true
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    user: 65532:65532
   synapse:
     cap_drop:
       - ALL

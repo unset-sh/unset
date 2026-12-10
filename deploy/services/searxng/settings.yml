@@ -35,15 +35,21 @@ server:
   # secret_key comes from SEARXNG_SECRET, made at each start (compose.yaml).
   limiter: false
   public_instance: false
-  # Native SEARXNG_IMAGE_PROXY may enable this only after public-only outbound
-  # enforcement is installed; Docker's egress network alone does not provide it.
-  image_proxy: false
+  # Result pictures go through SearXNG's own /image proxy. Safe only because every
+  # outgoing request, the proxy's included, goes through Smokescreen below.
+  image_proxy: true
   method: GET
 
 outgoing:
   # Under the API's 5 s deadline, so one slow engine is dropped rather than failing the whole search.
   request_timeout: 3.0
   max_request_timeout: 4.0
+  # SearXNG has no route out of its own (compose.yaml): Smokescreen refuses private
+  # and reserved addresses for engines, pictures and each redirect hop
+  # (deploy/services/smokescreen).
+  proxies:
+    all://:
+      - http://smokescreen:4750
 
 # Preserve Unset's existing overrides; other engines keep the pinned upstream defaults.
 engines:

@@ -679,6 +679,14 @@ services:
     pids_limit: 256
     logging: *logging
 
+  # SearXNG's only way out (deploy/services/smokescreen).
+  smokescreen:
+    extends:
+      file: ../../services/smokescreen/compose.yaml
+      service: smokescreen
+    restart: unless-stopped
+    logging: *logging
+
   traefik:
     extends:
       file: ../../services/traefik/compose.yaml
@@ -1025,6 +1033,17 @@ networks:
   # The API and SearXNG only (deploy/services/searxng).
   search:
     internal: true
+  # SearXNG and Smokescreen only, with no route out. Docker's default address pools are used up on the VM, so this
+  # network and Smokescreen's way out name their own, beside chat's.
+  searxng-proxy:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.250.38.64/28
+  smokescreen-egress:
+    ipam:
+      config:
+        - subnet: 10.250.38.80/28
   egress: {}
   # Tap alone, for plc.directory: its admin API has no password, so nothing else may share its network.
   tap-egress: {}
