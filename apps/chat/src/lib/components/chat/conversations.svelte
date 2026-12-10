@@ -47,7 +47,10 @@
   }: {
     conversations: Conversations;
     names: (chatId: string) => Promise<Partner | null>;
-    /** A Message link's chat id, "not_found", "rate_limited", or null; `openAt` tells one press of the link from the next. */
+    /**
+     * A Message link's chat id, "not_found", "rate_limited", "new_member_limit", or null; `openAt` tells one press of
+     * the link from the next.
+     */
     openWith: string | null;
     openAt: number;
     dock: boolean;
@@ -100,12 +103,19 @@
     if (dock) box?.layout({ menu, window: windowState });
   });
 
+  const REFUSALS = {
+    not_found: "This member cannot be messaged.",
+    rate_limited: "Too many tries, wait a minute.",
+    new_member_limit:
+      "As a new member you can start a conversation only with people who follow you. Settings › Account on unset.sh shows how to lift this.",
+  } as const;
+
   $effect(() => {
     void openAt;
     const chatId = openWith;
     if (chatId === null) return;
-    if (chatId === "not_found" || chatId === "rate_limited") {
-      problem = chatId === "not_found" ? "This member cannot be messaged." : "Too many tries, wait a minute.";
+    if (chatId === "not_found" || chatId === "rate_limited" || chatId === "new_member_limit") {
+      problem = REFUSALS[chatId];
       open = null;
       asking = null;
       menu = dock;

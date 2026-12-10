@@ -307,6 +307,7 @@
         detail={[
           ...(partner?.handle === undefined ? [] : [`@${partner.handle}`]),
           ...(partner?.official ? ["Official Unset account"] : []),
+          ...(partner?.newMember ? ["New member"] : []),
           "Wants to message you.",
         ].join(" · ")}
       >

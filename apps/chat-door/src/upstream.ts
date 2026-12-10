@@ -164,9 +164,10 @@ export function createLookups(options: Caller): Lookups {
   const sendCopy = poster(options, SPACE_COPY_TIMEOUT_MS);
   const copyAsk = async (viewer: { did: string; sessionRef: string }, op: string) =>
     seal({ cmd: "space_copy", viewer: viewer.did, sessionRef: viewer.sessionRef, op });
-  const ask = async (path: string, fields: Record<string, string>, field: string): Promise<Lookup> => {
+  const ask = async (path: string, fields: Record<string, string>, field: string): Promise<Lookup | "limited"> => {
     const response = await post(path, fields);
     if (response?.status === 404) return null;
+    if (response?.status === 403 && (await json(response))?.code === "new_member_limit") return "limited";
     const body = response?.status === 200 ? await json(response) : undefined;
     const value = body?.[field];
     if (typeof value !== "string") return "unavailable";
@@ -175,6 +176,7 @@ export function createLookups(options: Caller): Lookups {
       ...(body?.friend === true ? { friend: true } : {}),
       ...(typeof body?.handle === "string" ? { handle: body.handle } : {}),
       ...(body?.official === true ? { official: true } : {}),
+      ...(body?.newMember === true ? { newMember: true } : {}),
     };
   };
   return {
@@ -184,8 +186,14 @@ export function createLookups(options: Caller): Lookups {
         { cmd: "contact", viewer: viewer.did, sessionRef: viewer.sessionRef, did },
         "localpart",
       ),
-    name: (viewer, localpart) =>
-      ask("/chat-door/names", { cmd: "name", viewer: viewer.did, sessionRef: viewer.sessionRef, localpart }, "name"),
+    name: async (viewer, localpart) => {
+      const answer = await ask(
+        "/chat-door/names",
+        { cmd: "name", viewer: viewer.did, sessionRef: viewer.sessionRef, localpart },
+        "name",
+      );
+      return answer === "limited" ? "unavailable" : answer;
+    },
     async endDevice(viewer, deviceId) {
       const fields = { cmd: "end_device", viewer: viewer.did, sessionRef: viewer.sessionRef, deviceId };
       const response = await post("/chat-door/devices/end", fields);

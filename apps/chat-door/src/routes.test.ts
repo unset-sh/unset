@@ -17,6 +17,7 @@ const ORIGIN = "https://unset.cc";
 const WEB = "https://unset.sh";
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 const OTHER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+const FOLLOWS_NOT = "did:plc:cccccccccccccccccccccccc";
 const LOCAL = "a".repeat(24);
 const STATE = "S".repeat(43);
 const SESSION_REF = "R".repeat(43);
@@ -122,11 +123,12 @@ function memory() {
   const lookups: Lookups = {
     contact: (viewer, did) => {
       asked.push(`contact ${viewer.did} ${viewer.sessionRef} ${did}`);
+      if (did === FOLLOWS_NOT) return done("limited" as const);
       return done(did === OTHER ? { value: LOCAL } : null);
     },
     name: (viewer, localpart) => {
       asked.push(`name ${viewer.did} ${viewer.sessionRef} ${localpart}`);
-      return done({ value: "Other", handle: "other.example.com", official: true });
+      return done({ value: "Other", handle: "other.example.com", official: true, newMember: true });
     },
     endDevice: () => expect.unreachable(),
     passkeys: (viewer, has) => {
@@ -759,11 +761,23 @@ describe("the routes behind the browser cookie", () => {
     });
     expect((await post("/chat-id", { deviceId, did: DID }, browser)).status).toBe(404);
     const named = await post("/chat-name", { deviceId, chatId: `@${LOCAL}:unset.cc` }, browser);
-    expect(await named.json()).toEqual({ name: "Other", handle: "other.example.com", official: true });
+    expect(await named.json()).toEqual({
+      name: "Other",
+      handle: "other.example.com",
+      official: true,
+      newMember: true,
+    });
     // The viewer is the row's member and the reference of the unset.sh session that signed the row in.
     const as = `${DID} ${SESSION_REF}`;
     expect(world.asked).toEqual([`contact ${as} ${OTHER}`, `contact ${as} ${DID}`, `name ${as} ${LOCAL}`]);
     expect((await post("/chat-name", { deviceId, chatId: `@${LOCAL}:elsewhere.example` }, browser)).status).toBe(404);
+  });
+
+  test("a new member asking for someone who does not follow them is told so, not that chat is down", async () => {
+    const { browser, deviceId } = await signedIn();
+    const refused = await post("/chat-id", { deviceId, did: FOLLOWS_NOT }, browser);
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toEqual({ code: "new_member_limit" });
   });
 
   test("a sent file's deletion goes to the API as this browser's member; an id of another form is never asked", async () => {
