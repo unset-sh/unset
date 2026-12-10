@@ -159,6 +159,7 @@ import { createChatAccountLifecycle } from "./domains/chat/lifecycle.ts";
 import { createDeleteChatMedia } from "./domains/chat/media.ts";
 import { createImageUploads, skipCheckForTestAccounts, uploadsAllowed } from "./domains/image/upload.ts";
 import { createPictureScreen, parseHeldList } from "./domains/image/safety.ts";
+import { REASON_TYPES } from "./domains/moderation/report.ts";
 import { createEvidenceKeeper } from "./domains/image/evidence.ts";
 import { createEvidenceStore } from "./adapters/postgres/evidence-store.ts";
 import { MAX_FILE_BYTES } from "./domains/image/image.ts";
@@ -523,6 +524,21 @@ const imageConverter =
 // empty list.
 const evidenceStore = createEvidenceStore(pool);
 const evidenceKey = config.EVIDENCE_PUBLIC_KEY === undefined ? undefined : boxPublicKey(config.EVIDENCE_PUBLIC_KEY);
+// Reports filed in unset's own name (a signed-out visitor's, or an automatic check's): its did:web signs them for our
+// Ozone, so both must be configured.
+const serviceReports =
+  ozone === undefined || config.OZONE_DID === undefined || serviceIdentity === undefined
+    ? undefined
+    : createServiceReports({
+        origin: ozone,
+        moderationDid: config.OZONE_DID,
+        identity: serviceIdentity,
+        fetch: guardedFetch(guard, internalPolicy("ozone-reports", [ozone], 16 * 1024), {
+          timeoutMs: 10_000,
+          maxBytes: 64 * 1024,
+          accept: ["application/json"],
+        }),
+      });
 const heldList =
   config.PICTURE_HASH_LIST === undefined
     ? uploadsAllowed(config.WEB_ORIGIN, config.PICTURE_CHECK === "skip")
@@ -545,7 +561,16 @@ const pictureScreen =
             return verdict.status === "verified" ? verdict.handle : undefined;
           },
         }),
-        flag: undefined,
+        flag:
+          serviceReports === undefined
+            ? undefined
+            : (did) =>
+                serviceReports({
+                  subject: { kind: "account", did },
+                  reasonType: REASON_TYPES.childSafetyCsam,
+                  comment: "A new picture matched the known-abuse hash list. Its evidence is sealed; it was not kept.",
+                  automated: true,
+                }),
         events: {
           matched: (kept, flagged) =>
             log.warn("picture.screen_matched", {
@@ -1073,21 +1098,6 @@ const accountReports: typeof onceReports =
         if (sent.ok) await trust.hold(subject).catch(() => log.warn("trust.hold_failed"));
         return sent;
       };
-// Reports filed in unset's own name (a signed-out visitor's, or an automatic check's): its did:web signs them for our
-// Ozone, so both must be configured.
-const serviceReports =
-  ozone === undefined || config.OZONE_DID === undefined || serviceIdentity === undefined
-    ? undefined
-    : createServiceReports({
-        origin: ozone,
-        moderationDid: config.OZONE_DID,
-        identity: serviceIdentity,
-        fetch: guardedFetch(guard, internalPolicy("ozone-reports", [ozone], 16 * 1024), {
-          timeoutMs: 10_000,
-          maxBytes: 64 * 1024,
-          accept: ["application/json"],
-        }),
-      });
 const noticeLimit = queueValkey === undefined ? undefined : createNoticeLimit(queueValkey, NOTICES_PER_HOUR);
 const pluginInstallations = createPluginInstallations(pool);
 const plugins =

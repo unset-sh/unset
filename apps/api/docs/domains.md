@@ -111,8 +111,9 @@ seals an evidence package (`domains/image/evidence.ts`): the picture, the DID an
 address and the browser and system name that web passed on with the upload, and the match. It holds nothing else:
 nothing is collected after a match that unset did not already have. The package is sealed to `EVIDENCE_PUBLIC_KEY`
 with a `b1` box (`packages/seal`), whose private key Alex keeps offline, and a plaintext manifest holds the SHA-256 of
-each item and of the sealed text, and the time it was sealed. The match is put in front of unset's moderators, and a
-log line says only whether the package was kept and the flag filed.
+each item and of the sealed text, and the time it was sealed. Unset reports the account to its Ozone in its own name
+as child safety (CSAM), marked automated, with no picture or hash in the report; without Ozone and unset's service
+identity nothing is filed. A log line says only whether the package was kept and the report filed.
 
 Packages live in schema `evidence`, apart from member data and outside account erasure. `backend` may only insert
 one and run the retention sweep; no grant or function lets it read a package. The `evidence_reader` group, granted
