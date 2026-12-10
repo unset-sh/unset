@@ -820,6 +820,7 @@ describe("a member and their communities", () => {
       ["DELETE", `/communities/riders.c.unset.test/requests/${ME}`],
       ["GET", "/communities/riders.c.unset.test/tabs/members"],
       ["GET", "/communities/riders.c.unset.test/tabs/public/documents"],
+      ["DELETE", "/communities/riders.c.unset.test/avatar"],
     ] as const)
       expect((await call(app, method, path)).status).toBe(401);
     const settings = await app.handle(
@@ -1099,6 +1100,56 @@ describe("a member and their communities", () => {
     expect((await call(app, "PUT", `/communities/riders.c.unset.test/members/${OTHER}`)).status).toBe(403);
     expect((await call(app, "PUT", "/communities/riders.c.unset.test/members/not-a-did")).status).toBe(404);
     expect(answered).toHaveLength(3);
+  });
+
+  test("an admin's picture draft becomes the community's avatar; an old draft or a forbidden admin is refused", async () => {
+    const DRAFT_ID = "8f9c2b1e-3d4a-4b5c-9e6f-7a8b9c0d1e2f";
+    const WEBP = new Uint8Array([1, 2, 3]);
+    const set: [Did, Did, Uint8Array | null][] = [];
+    let answer: { ok: true; value: null } | { ok: false; failure: "forbidden" } | { ok: false; code: "image_limit" } = {
+      ok: true,
+      value: null,
+    };
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        images: {
+          draft: async (did, id) => (did === ME && id === DRAFT_ID ? { webp: WEBP, width: 1, height: 1 } : undefined),
+        },
+        membership: membership({
+          setAvatar: async (member, group, webp) => {
+            set.push([member, group, webp]);
+            return answer;
+          },
+        }),
+      }),
+    );
+    const put = (draft: string) =>
+      app.handle(
+        new Request("http://backend/communities/riders.c.unset.test/avatar", {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ draft }),
+        }),
+      );
+    expect((await put(DRAFT_ID)).status).toBe(204);
+    const gone = await put("0f9c2b1e-3d4a-4b5c-9e6f-7a8b9c0d1e2f");
+    expect([gone.status, ((await gone.json()) as { code: string }).code]).toEqual([404, "image_draft_missing"]);
+    answer = { ok: false, code: "image_limit" };
+    expect((await put(DRAFT_ID)).status).toBe(429);
+    answer = { ok: false, failure: "forbidden" };
+    expect((await put(DRAFT_ID)).status).toBe(403);
+    const removed = await app.handle(
+      new Request("http://backend/communities/riders.c.unset.test/avatar", { method: "DELETE" }),
+    );
+    expect(removed.status).toBe(403);
+    expect(set).toEqual([
+      [ME, GROUP, WEBP],
+      [ME, GROUP, WEBP],
+      [ME, GROUP, WEBP],
+      [ME, GROUP, null],
+    ]);
   });
 
   test("an admin changes how people join, as the group; one the host lets write nothing there is forbidden", async () => {

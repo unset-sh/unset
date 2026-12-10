@@ -612,7 +612,7 @@ export type Accounts = {
         community: {
           did: string;
           handle: string;
-          about?: { displayName: string; description?: string };
+          about?: { displayName: string; description?: string; avatar?: string };
         };
       }
     | Refusal
@@ -633,6 +633,16 @@ export type Accounts = {
     token: string,
     actor: string,
     joinPolicy: JoinPolicy,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true } | Refusal>;
+  /**
+   * Makes the member's picture draft (POST /me/images) a community's avatar, or takes its avatar away (null), for a
+   * member whose roles let them change its settings.
+   */
+  setCommunityAvatar(
+    token: string,
+    actor: string,
+    draft: string | null,
     deadline: AbortSignal,
   ): Promise<{ ok: true } | Refusal>;
   /** A community's rules and the questions people asking to join it answer; anyone may read them. */

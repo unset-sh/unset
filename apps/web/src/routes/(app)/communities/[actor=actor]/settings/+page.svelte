@@ -7,6 +7,8 @@
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
   import { Input } from "@unset-sh/ui/components/ui/input/index.js";
   import { Textarea } from "@unset-sh/ui/components/ui/textarea/index.js";
+  import AvatarPicker from "#lib/components/avatar/avatar-picker.svelte";
+  import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
   import JoinPolicyFields from "../../join-policy-fields.svelte";
   import type { PageProps } from "./$types";
 
@@ -49,6 +51,22 @@
           <Button href={back} variant="ghost">Back to {name}</Button>
         </div>
       </form>
+    </Card.Content>
+  </Card.Root>
+
+  <Card.Root role="region" aria-labelledby="avatar-title">
+    <Card.Header>
+      <Card.Title><h2 id="avatar-title">Avatar</h2></Card.Title>
+      <Card.Description>Anyone who can see who {name} is sees its avatar.</Card.Description>
+    </Card.Header>
+    <Card.Content class="flex items-center gap-4">
+      <span class="relative flex size-16 shrink-0 overflow-hidden rounded-full">
+        <MemberAvatar did={data.community.did} size={64} avatar={data.community.about?.avatar ?? null} />
+      </span>
+      <AvatarPicker
+        chosen={data.community.about?.avatar !== undefined}
+        community={{ handle: data.community.handle, name }}
+      />
     </Card.Content>
   </Card.Root>
 

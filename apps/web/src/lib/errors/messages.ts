@@ -102,6 +102,8 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
     "Keep to 10 rules and 5 questions: a rule's title up to 64 characters and its text up to 500, a question up to 120.",
   "community.request_gone": "That request is no longer waiting, or only this community's admins can answer it.",
   "community.card_invalid": "That card can't be saved. Check its text and try again.",
+  "community.picture_limit":
+    "This picture couldn't be stored: the community has added as many pictures as it can today, or the file is too large. Try again tomorrow.",
   "community.changed": "This page changed since you opened it. Reload it, then try again.",
   "community.unreachable": "Communities can't be reached right now. Try again.",
   "community.incomplete":

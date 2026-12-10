@@ -8,7 +8,6 @@ import { recordCid } from "@unset-sh/lexicons";
 import type { CardRepo, ListedRecord } from "../../../domains/profile/card-repo.ts";
 import type { Did } from "../../../domains/identity/index.ts";
 import { JOIN_FORM_COLLECTION } from "../../../domains/communities/join-form.ts";
-import type { StoredFile } from "../../../domains/image/image.ts";
 import { IMAGE_COLLECTION } from "../../../domains/profile/page-commit.ts";
 import { CARD_COLLECTION } from "../../../domains/profile/public-page.ts";
 import type { StoreFailure } from "../../../domains/profile/store.ts";
@@ -20,6 +19,7 @@ import { newRecordKey, recordsOf, spaceWrite } from "../pds/space-repo.ts";
 import { xrpc } from "../pds/space-client.ts";
 import { boundAtprotoFetch } from "../bounded-fetch.ts";
 import type { ActAsGroup, GroupSession } from "./as-group.ts";
+import { uploadAsGroup } from "./group-upload.ts";
 import { memberServiceAuth } from "./membership.ts";
 import { LIST_RECORDS, readTab, TAB_SPACE_TYPE, tabSpace } from "./tabs.ts";
 
@@ -63,18 +63,6 @@ export type TabStore = (member: Did, group: Did, tab: Tab) => Promise<MemberResu
 const statusOf = (error: unknown) => {
   const status = (error as { status?: unknown }).status;
   return typeof status === "number" ? status : 0;
-};
-
-const isStoredFile = (blob: unknown): blob is StoredFile => {
-  const file = blob as Partial<StoredFile> | null;
-  return (
-    typeof file === "object" &&
-    file !== null &&
-    file.$type === "blob" &&
-    typeof file.ref?.$link === "string" &&
-    typeof file.mimeType === "string" &&
-    typeof file.size === "number"
-  );
 };
 
 const storeFailure = (failure: MemberFailure): StoreFailure => {
@@ -124,20 +112,7 @@ export function createTabStore(options: TabStoreOptions): TabStore {
       allocateRkey: newRecordKey,
       async uploadPicture(_did, webp) {
         if (!agent.ok) return { ok: false, failure: storeFailure(agent.failure) };
-        try {
-          const response = await agent.value.fetchHandler("/xrpc/com.atproto.repo.uploadBlob", {
-            method: "POST",
-            headers: { "content-type": "image/webp" },
-            body: webp,
-          });
-          const answer = (await response.json().catch(() => ({}))) as { blob?: unknown; error?: unknown };
-          if (response.ok && isStoredFile(answer.blob)) return { ok: true, file: answer.blob };
-          // The host's own limits: 1,000 uploads a day for a group (limits.rs BLOBS), and its BLOB_UPLOAD_LIMIT.
-          if (response.status === 429 || answer.error === "BlobTooLarge") return { ok: false, code: "image_limit" };
-          return { ok: false, failure: response.status >= 500 ? "pds_unreachable" : "failed" };
-        } catch {
-          return { ok: false, failure: "pds_unreachable" };
-        }
+        return uploadAsGroup(agent.value, webp);
       },
       recordCid,
       async applyWrites(_did, writes) {

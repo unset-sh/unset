@@ -63,6 +63,7 @@
     {name}
     handle={data.community.handle}
     did={data.community.did}
+    {...data.community.about?.avatar === undefined ? {} : { avatar: data.community.about.avatar }}
     description={data.community.about === undefined
       ? "Only this community's members can see what it is about."
       : data.community.about.description}
