@@ -54,7 +54,8 @@ control.
 A change made in another app reaches delivery through the space host. Each fill from the space also authorizes a sync
 of the member's private space with unset's notify endpoint (the one the graph worker uses for inboxes, with a token
 made for that space). When the host reports a change, `notifySpaceUpdate` drops the copy, and the next notice reads
-the space again. A registration lasts as long as its sync credential; the host's first notice after it lapses
+the space again. A dropped copy leaves a one-minute fence, so a read that started before the drop can't fill it with
+the old settings. A save also registers. A registration lasts as long as its sync credential; the host's first notice after it lapses
 (`registrationExpired`) also drops the copy, and the next read registers again. Without `SPACE_NOTIFY_KEY`, an
 outside change reaches delivery when the copy expires.
 

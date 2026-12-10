@@ -1,6 +1,7 @@
 // Delivery's copy of each member's notification settings (domains/notifications/settings.ts), in the cache Valkey or,
 // without one, this process. A copy lives an hour, or five minutes when the space could not be read, and is replaced
-// by a save; the record in the member's space stays the truth.
+// by a save; the record in the member's space stays the truth. A dropped copy leaves a fence for a minute, longer than
+// any read of the space may take, so a read that started before the drop cannot fill it with what it read.
 import type { Did } from "../../domains/identity/index.ts";
 import {
   type Cached,
@@ -13,6 +14,8 @@ import { clientOf, type ValkeyOptions } from "./client.ts";
 
 export const READ_TTL_MS = 60 * 60_000;
 export const UNREADABLE_TTL_MS = 5 * 60_000;
+export const DROP_FENCE_MS = 60_000;
+const FENCE = JSON.stringify({ kind: "dropped" });
 const LOCAL_MAX = 10_000;
 
 const keyOf = (did: Did) => `notification-settings:${did}`;
@@ -59,36 +62,39 @@ export function createSettingsCache(options: ValkeyOptions): SettingsCache {
       await client.send("SET", [keyOf(did), encode(value), "PX", String(ttlOf(value)), "NX"]);
     },
     async drop(did) {
-      await client.del(keyOf(did));
+      await client.send("SET", [keyOf(did), FENCE, "PX", String(DROP_FENCE_MS)]);
     },
   };
 }
 
 /** The same copies in this process alone, for a deployment without Valkey. */
 export function createLocalSettingsCache(now: () => number = Date.now): SettingsCache {
-  const copies = new Map<Did, { readonly value: Cached; readonly until: number }>();
-  const live = (did: Did) => {
+  const copies = new Map<Did, { readonly value: Cached | null; readonly until: number }>();
+  const held = (did: Did) => {
     const copy = copies.get(did);
-    if (copy === undefined) return null;
-    if (copy.until > now()) return copy.value;
+    if (copy === undefined) return undefined;
+    if (copy.until > now()) return copy;
     copies.delete(did);
-    return null;
+    return undefined;
+  };
+  const keep = (did: Did, value: Cached | null, ttl: number) => {
+    copies.delete(did);
+    if (copies.size >= LOCAL_MAX) {
+      const oldest = copies.keys().next();
+      if (!oldest.done) copies.delete(oldest.value);
+    }
+    copies.set(did, { value, until: now() + ttl });
   };
   const cache: SettingsCache = {
-    get: async (did) => live(did),
+    get: async (did) => held(did)?.value ?? null,
     async fill(did, value) {
-      if (live(did) === null) await cache.put(did, value);
+      if (held(did) === undefined) keep(did, value, ttlOf(value));
     },
     async put(did, value) {
-      copies.delete(did);
-      if (copies.size >= LOCAL_MAX) {
-        const oldest = copies.keys().next();
-        if (!oldest.done) copies.delete(oldest.value);
-      }
-      copies.set(did, { value, until: now() + ttlOf(value) });
+      keep(did, value, ttlOf(value));
     },
     async drop(did) {
-      copies.delete(did);
+      keep(did, null, DROP_FENCE_MS);
     },
   };
   return cache;

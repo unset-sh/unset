@@ -41,6 +41,18 @@ for (const [name, make] of [
     expect(await cache.get(alice)).toBeNull();
   });
 
+  test(`${name}: a read in flight when the copy is dropped cannot fill it again; a save can`, async () => {
+    const cache = make();
+    const alice = member();
+    await cache.put(alice, { kind: "read", settings: new Map() });
+    await cache.drop(alice);
+    expect(await cache.get(alice)).toBeNull();
+    await cache.fill(alice, { kind: "read", settings: new Map() });
+    expect(await cache.get(alice)).toBeNull();
+    await cache.put(alice, { kind: "unreadable" });
+    expect(await cache.get(alice)).toEqual({ kind: "unreadable" });
+  });
+
   test(`${name}: a fill never replaces a saved copy`, async () => {
     const cache = make();
     const alice = member();

@@ -235,6 +235,13 @@ describe("delivery", () => {
     expect(watched).toEqual([did, did]);
   });
 
+  test("a save asks the host to report changes too", async () => {
+    const watched: Did[] = [];
+    const settings = settingsWith(fakeStore().store, fakeCache().cache, async (key) => void watched.push(key));
+    expect((await settings.edit(did, [{ source: "people", show: false }])).ok).toBe(true);
+    expect(watched).toContain(did);
+  });
+
   test("a host that cannot be asked still delivers", async () => {
     const settings = settingsWith(fakeStore({ sources: [{ source: "people", show: false }] }).store, undefined, () =>
       Promise.reject(new Error("down")),

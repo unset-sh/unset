@@ -116,6 +116,7 @@ export type SettingsCache = {
   put(did: Did, value: Cached): Promise<void>;
   /** Stores the copy unless one is there, so a read made outside the lock never replaces a save's. */
   fill(did: Did, value: Cached): Promise<void>;
+  /** Drops the copy, and keeps a read already in flight from filling it again with what it read. */
   drop(did: Did): Promise<void>;
 };
 
@@ -155,6 +156,7 @@ export function createNotificationSettings({ store, cache, serialize, watch, now
         };
       }
       const settings = readSettings(record);
+      void watch(did).catch(() => undefined);
       await remember(did, { kind: "read", settings });
       return { ok: true as const, settings };
     });
