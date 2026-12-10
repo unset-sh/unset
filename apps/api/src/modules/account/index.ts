@@ -40,7 +40,8 @@ export function accountRoutes({ sessions, accounts, clearRecords, passkeys, auth
           "and retracts what it told the authorizer. Their AT Protocol account and records stay on their sign-in " +
           "server. A member with a way to confirm must have used one in the last five minutes " +
           "(`POST /me/passkey-assertions` or " +
-          "`POST /me/confirmations`), else `passkey_required`; a member with none must have signed in within ten " +
+          "`POST /me/confirmations`, or `POST /me/deletion-confirmations` when a passkey is their only way), else " +
+          "`passkey_required`; a member with none must have signed in within ten " +
           "minutes, else `sign_in_again`. A stolen session alone cannot delete the account. " +
           "With `records=delete`, every record Unset wrote on the member's PDS is deleted first, while the grant still " +
           "allows it; when that does not finish, nothing on unset.sh is deleted (`records_failed`). `failed`: a " +

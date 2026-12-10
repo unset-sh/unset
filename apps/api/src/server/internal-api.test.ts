@@ -3045,6 +3045,7 @@ describe("route access", () => {
     "POST /me/security-email-registrations": { email: "a@example.com" },
     "PUT /me/security-email": { code: "123456" },
     "POST /me/confirmations": { method: "authenticator", code: "123456" },
+    "POST /me/deletion-confirmations": { code: "123456" },
     "POST /me/notifications/seen": {
       upTo: "00000000-0000-4000-8000-000000000001",
     },

@@ -182,6 +182,8 @@ export function testDeps(
     verifyEmail: unused("confirmations.verifyEmail"),
     removeEmail: unused("confirmations.removeEmail"),
     sendCode: unused("confirmations.sendCode"),
+    sendDeletionCode: unused("confirmations.sendDeletionCode"),
+    confirmDeletion: unused("confirmations.confirmDeletion"),
     confirm: unused("confirmations.confirm"),
     ...overrides.confirmations,
   };

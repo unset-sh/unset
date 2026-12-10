@@ -742,6 +742,10 @@ export type Accounts = {
   removeSecurityEmail(token: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
   /** Mails a confirmation code to the member's proven address. */
   sendConfirmCode(token: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
+  /** For a member whose only way to confirm is a passkey: mails a code to the address their PDS confirms. */
+  sendDeletionCode(token: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
+  /** Confirms with that code: this session may delete the account, and do nothing else with it, for 5 min. */
+  checkDeletionCode(token: string, code: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
   /** Confirms with a code: this session may change passkeys, open chat or delete the account for 5 min. */
   checkCode(
     token: string,

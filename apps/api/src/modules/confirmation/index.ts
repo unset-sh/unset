@@ -16,6 +16,8 @@ import {
   CodeAnswer,
   CodeRefused,
   ConfirmAnswer,
+  DeletionCodeMissing,
+  DeletionMailRefused,
   EmailBody,
   Locked,
   TooSoon,
@@ -369,6 +371,90 @@ export function confirmationRoutes({ sessions, confirmations, profiles, authoriz
           case "mail_unavailable":
           case "mail_failed":
             return status(503, problem(503, result));
+          default:
+            return unreachable(result);
+        }
+      },
+    )
+    .post(
+      "/me/deletion-codes",
+      {
+        authz: MANAGE,
+        response: {
+          204: t.Undefined(),
+          401: ReadRefused[401],
+          403: DeletionCodeMissing,
+          ...ALWAYS,
+          429: TooSoon,
+          503: DeletionMailRefused,
+        },
+        detail: {
+          summary: "Email a code that confirms deleting the account, for a member whose only way is a passkey",
+          description:
+            "A passkey needs script; this is the way without it. The code goes to the address the member's PDS " +
+            "confirms (com.atproto.server.getSession, which needs `account:email` in their grant), read now and " +
+            "kept only with the code. `not_needed`: the member has another code method, or no passkey. " +
+            "`email_missing`: no confirmed address reached Unset. `email_unavailable`: the PDS did not answer. " +
+            "`too_soon`, `daily_limit`, `mail_unavailable`, `mail_failed` as on `POST /me/confirmation-codes`, " +
+            "counted apart from it.",
+          tags: ["confirmation"],
+        },
+      },
+      async ({ request, status }) => {
+        const result = await confirmations.sendDeletionCode(request.headers);
+        if (result === "sent") return status(204, undefined);
+        switch (result) {
+          case "no_session":
+            return status(401, problem(401, result));
+          case "not_needed":
+          case "email_missing":
+            return status(403, problem(403, result));
+          case "too_soon":
+          case "daily_limit":
+            return status(429, problem(429, result));
+          case "mail_unavailable":
+          case "mail_failed":
+          case "email_unavailable":
+            return status(503, problem(503, result));
+          default:
+            return unreachable(result);
+        }
+      },
+    )
+    .post(
+      "/me/deletion-confirmations",
+      {
+        authz: MANAGE,
+        parse: "json",
+        body: CodeAnswer,
+        response: {
+          204: t.Undefined(),
+          401: ReadRefused[401],
+          403: ReadRefused[403],
+          503: ReadRefused[503],
+          429: Locked,
+          ...ALWAYS,
+          400: CodeRefused,
+        },
+        detail: {
+          summary: "Confirm deleting the account with the deletion code",
+          description:
+            "The code from `POST /me/deletion-codes`. For five minutes this session may delete the account " +
+            `(\`DELETE /me/account\`), and nothing else: every other gated action still asks for the passkey. ${CODES}`,
+          tags: ["confirmation"],
+        },
+      },
+      async ({ request, body, status }) => {
+        const result = await confirmations.confirmDeletion(request.headers, body.code);
+        if (result === "ok") return status(204, undefined);
+        switch (result) {
+          case "no_session":
+            return status(401, problem(401, result));
+          case "code_refused":
+          case "code_expired":
+            return status(400, problem(400, result));
+          case "locked":
+            return status(429, problem(429, result));
           default:
             return unreachable(result);
         }

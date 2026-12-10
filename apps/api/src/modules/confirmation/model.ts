@@ -49,3 +49,12 @@ export const MailRefused = Problem(503, ["authorization_unavailable", "mail_unav
 export const NotFound = Problem(404, ["not_found"]);
 export const AlreadySet = Problem(409, ["already_set"]);
 export const MethodMissing = Problem(403, ["untrusted_origin", "forbidden", "method_missing"]);
+/** No deletion code: `not_needed`, the member has another code method or no passkey; `email_missing`, their PDS has
+ * no confirmed address for Unset. */
+export const DeletionCodeMissing = Problem(403, ["untrusted_origin", "forbidden", "not_needed", "email_missing"]);
+export const DeletionMailRefused = Problem(503, [
+  "authorization_unavailable",
+  "mail_unavailable",
+  "mail_failed",
+  "email_unavailable",
+]);

@@ -24,6 +24,20 @@ test("only a passkey: the member is told it needs script, and no code form shows
   expect(body).not.toContain("?/confirmCodeSend");
 });
 
+test("only a passkey, on the deletion page: a code to the sign-in server's address instead", () => {
+  const only = { passkeys: 1, authenticator: false, backupCodes: 0, email: null };
+  const { body } = render(ConfirmWithoutScript, { props: { methods: only, answer: {}, then, deletionCode: true } });
+  expect(body).toContain('action="?/deletionCodeSend"');
+  expect(body).toContain('action="?/deletionCodeCheck"');
+  expect(body).not.toContain("?/codeCheck");
+  const sent = render(ConfirmWithoutScript, {
+    props: { methods: only, answer: { sent: true }, then, deletionCode: true },
+  }).body;
+  expect(sent).toContain("on its way to the email your sign-in server has confirmed");
+  const withApp = render(ConfirmWithoutScript, { props: { methods: all, answer: {}, then, deletionCode: true } }).body;
+  expect(withApp).not.toContain("?/deletionCode");
+});
+
 test("the last answer is shown: sent, refused, then confirmed", () => {
   expect(render(ConfirmWithoutScript, { props: { methods: all, answer: { sent: true }, then } }).body).toContain(
     "on its way to me@example.invalid",

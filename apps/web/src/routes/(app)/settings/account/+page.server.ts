@@ -1,12 +1,21 @@
 // GET /settings/account: the member's handle, DID and sign-in server. POST ?/delete: deletes the unset.sh account once
 // the member typed their handle (or DID); backend erases what unset.sh keeps and ends its grant. With `records=delete`
 // it first deletes what Unset saved on their PDS, which only works while the grant lasts. A member with a way to
-// confirm uses it first (`passkey_required`); without script the page shows the code forms.
+// confirm uses it first (`passkey_required`); without script the page shows the code forms, and a member whose only
+// way is a passkey gets a code at their sign-in server's confirmed address.
 import { type Cookies, fail, redirect } from "@sveltejs/kit";
 import { confirmsDeletion, type ShownAccount } from "#lib/account/confirm-delete.ts";
 import { ERROR_CODES, type ErrorCode, messageOf } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
-import { codeCheck, confirmCodeSend, confirmMethods, passkeyCheck, passkeyOptions } from "#lib/server/passkey-check.ts";
+import {
+  codeCheck,
+  confirmCodeSend,
+  confirmMethods,
+  deletionCodeCheck,
+  deletionCodeSend,
+  passkeyCheck,
+  passkeyOptions,
+} from "#lib/server/passkey-check.ts";
 import { dropCookie } from "#lib/server/sign-in/cookies.ts";
 import type { Member } from "#lib/server/sign-in/session.ts";
 import { single } from "#lib/server/sign-in/sign-in.ts";
@@ -42,6 +51,9 @@ export const actions: Actions = {
   passkeyCheck,
   confirmCodeSend,
   codeCheck,
+  // A member whose only way is a passkey, without script: a code to their sign-in server's confirmed address.
+  deletionCodeSend,
+  deletionCodeCheck,
 
   /** Deletes the member's unset.sh account, once the typed confirmation names it. */
   delete: async ({ request, locals, cookies, setHeaders }) => {

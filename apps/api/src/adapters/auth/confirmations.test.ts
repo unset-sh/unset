@@ -3,6 +3,7 @@
 // lock after ten, and a code sent to prove an address cannot confirm.
 import { describe, expect, test } from "bun:test";
 import { APIError } from "better-auth/api";
+import type { AccountEmail } from "../atproto/pds/email-check.ts";
 import type { Mail } from "../mail/index.ts";
 import { type Auth, confirmedBy, FIRST_PASSKEY_SIGN_IN_S, STEP_UP_S, stepUpKey } from "./better-auth.ts";
 import { changeGate, confirmationState, createConfirmations, labelled } from "./confirmations.ts";
@@ -10,7 +11,14 @@ import { changeGate, confirmationState, createConfirmations, labelled } from "./
 const TOTP = "123456";
 
 function world(
-  options: { mail?: "failed"; email?: string; app?: "proven" | "started"; signedInS?: number; passkeys?: number } = {},
+  options: {
+    mail?: "failed";
+    email?: string;
+    app?: "proven" | "started";
+    signedInS?: number;
+    passkeys?: number;
+    accountEmail?: AccountEmail;
+  } = {},
 ) {
   const kept = new Map<string, { value: string; expiresAt: Date }>();
   const user: Record<string, unknown> = { id: "u1" };
@@ -19,7 +27,11 @@ function world(
   const auth = {
     api: {
       getSession: () => ({
-        session: { id: "s1", createdAt: new Date(Date.now() - (options.signedInS ?? 0) * 1000) },
+        session: {
+          id: "s1",
+          did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
+          createdAt: new Date(Date.now() - (options.signedInS ?? 0) * 1000),
+        },
         user: { ...user },
       }),
       verifyTOTP: ({ body }: { body: { code: string } }) => {
@@ -83,6 +95,7 @@ function world(
       return "sent";
     },
     attempts,
+    async () => options.accountEmail ?? "unknown_scope",
   );
   const lastCode = () => /\b([0-9]{6})\b/.exec(sent.at(-1)?.subject ?? "")?.[1] ?? "";
   const state = async () => (await confirmationState(auth, new Headers())).state;
@@ -297,5 +310,53 @@ describe("an action only a passkey may confirm (passkeyOnly)", () => {
     const { auth } = world({ app: "proven", email: "me@example.com" });
     expect((await confirmationState(auth, h, true)).state).toBe("passkey_missing");
     expect((await confirmationState(auth, h)).state).toBe("passkey_required");
+  });
+});
+
+describe("the deletion code, for a member whose only way to confirm is a passkey", () => {
+  test("goes to the PDS's confirmed address and opens deleting the account, nothing else", async () => {
+    const { auth, confirmations, sent, lastCode, state } = world({
+      passkeys: 1,
+      accountEmail: { email: "me@pds.example" },
+    });
+    expect(await confirmations.sendDeletionCode(h)).toBe("sent");
+    expect(sent.map((mail) => mail.to)).toEqual(["me@pds.example"]);
+    expect(await confirmations.confirm(h, { method: "email", code: lastCode() })).toBe("method_missing");
+    expect(await confirmations.confirmDeletion(h, lastCode())).toBe("ok");
+    expect(await changeGate(auth, h, true)).toBeNull();
+    expect(await changeGate(auth, h)).toBe("passkey_required");
+    expect(await state()).toBe("passkey_required");
+  });
+
+  test("a wrong code, or a code sent for another purpose, does not open it", async () => {
+    const { auth, confirmations } = world({ passkeys: 1, accountEmail: { email: "me@pds.example" } });
+    expect(await confirmations.confirmDeletion(h, "000000")).toBe("code_expired");
+    expect(await confirmations.sendDeletionCode(h)).toBe("sent");
+    expect(await confirmations.confirmDeletion(h, "000000")).toBe("code_refused");
+    expect(await changeGate(auth, h, true)).toBe("passkey_required");
+    const setup = world({ signedInS: 1, passkeys: 1, accountEmail: { email: "me@pds.example" } });
+    expect(await setup.confirmations.startEmail(h, "me@example.com")).toBe("passkey_required");
+  });
+
+  test("is not sent to a member with another code method, or with no passkey", async () => {
+    for (const options of [{ passkeys: 1, email: "me@example.com" }, { passkeys: 1, app: "proven" as const }, {}]) {
+      const { confirmations, sent } = world({ ...options, accountEmail: { email: "me@pds.example" } });
+      expect(await confirmations.sendDeletionCode(h)).toBe("not_needed");
+      expect(sent).toEqual([]);
+    }
+  });
+
+  test("without a confirmed address from the PDS, nothing is sent", async () => {
+    const answers = [
+      ["unknown_scope", "email_missing"],
+      ["unconfirmed", "email_missing"],
+      ["unavailable", "email_unavailable"],
+      ["ended", "no_session"],
+    ] as const;
+    for (const [answer, result] of answers) {
+      const { confirmations, sent } = world({ passkeys: 1, accountEmail: answer });
+      expect(await confirmations.sendDeletionCode(h)).toBe(result);
+      expect(sent).toEqual([]);
+    }
   });
 });

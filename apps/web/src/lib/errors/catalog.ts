@@ -130,6 +130,9 @@ export const ERROR_CODES = {
   "security.busy": { status: 429, public: true },
   "security.already_set": { status: 409, public: true },
   "security.method_missing": { status: 403, public: true },
+  "account.deletion_code_not_needed": { status: 403, public: true },
+  "account.deletion_email_missing": { status: 403, public: true },
+  "account.deletion_email_unavailable": { status: 503, public: true },
   "security.mail_unavailable": { status: 503, public: true },
   "security.mail_failed": { status: 503, public: true },
   // Chat on unset.cc, opened from unset.sh (POST /me/chat/tickets).

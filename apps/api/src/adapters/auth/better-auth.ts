@@ -45,10 +45,11 @@ export const FIRST_PASSKEY_SIGN_IN_S = 10 * 60;
 export const stepUpKey = (sessionId: string) => `passkey-step-up:${sessionId}`;
 /**
  * The value a confirmation is kept with: the user's id, marked when it was an unset.sh passkey assertion, which alone
- * opens what no other method may (`passkeyOnly`, deleting chat history).
+ * opens what no other method may (`passkeyOnly`, deleting chat history), or a code sent to the member's PDS address,
+ * which opens only deleting the account (`forDeletion`).
  */
-export const confirmedBy = (userId: string, method: "passkey" | "code"): string =>
-  method === "passkey" ? `${userId} passkey` : userId;
+export const confirmedBy = (userId: string, method: "passkey" | "code" | "deletion"): string =>
+  method === "passkey" ? `${userId} passkey` : method === "deletion" ? `${userId} deletion` : userId;
 /** The email code sent to this session, hashed, with its failed tries (confirmations.ts). */
 export const emailCodeKey = (sessionId: string) => `email-code:${sessionId}`;
 /**

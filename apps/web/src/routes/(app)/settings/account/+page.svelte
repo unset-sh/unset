@@ -218,6 +218,7 @@
           methods={data.confirm}
           answer={plainConfirm}
           then="Type your handle below and delete your account."
+          deletionCode
         />
       {/if}
       <form method="POST" action="?/delete" class="flex flex-col gap-4" bind:this={deleteForm} use:enhance={deleting}>

@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Did } from "../../../domains/identity/index.ts";
 import type { Logger } from "../../../shared/log/index.ts";
-import { answerOf, createEmailCheck } from "./email-check.ts";
+import { answerOf, createAccountEmail, createEmailCheck } from "./email-check.ts";
 import { createPdsCall } from "./pds-call.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
@@ -24,7 +24,7 @@ function check(respond: () => Promise<Response>, timeoutMs?: number) {
     tokenSetRemains: async () => false,
     log: quiet,
   });
-  return { ask: createEmailCheck(pdsCall, timeoutMs), ended };
+  return { ask: createEmailCheck(pdsCall, timeoutMs), address: createAccountEmail(pdsCall, timeoutMs), ended };
 }
 
 const session = (fields: Record<string, unknown>) => async () =>
@@ -55,6 +55,18 @@ describe("createEmailCheck", () => {
   test("a PDS that does not answer in time is unavailable", async () => {
     const slow = check(() => new Promise(() => undefined), 50);
     expect(await slow.ask(DID)).toBe("unavailable");
+  });
+});
+
+describe("createAccountEmail", () => {
+  test("gives the address only once the PDS says it is confirmed", async () => {
+    expect(await check(session({ email: "a@example.com", emailConfirmed: true })).address(DID)).toEqual({
+      email: "a@example.com",
+    });
+    expect(await check(session({ email: "a@example.com", emailConfirmed: false })).address(DID)).toBe("unconfirmed");
+    expect(await check(session({})).address(DID)).toBe("unknown_scope");
+    expect(await check(session({ email: "not an address", emailConfirmed: true })).address(DID)).toBe("unavailable");
+    expect(await check(() => new Promise(() => undefined), 50).address(DID)).toBe("unavailable");
   });
 });
 
