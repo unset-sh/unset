@@ -38,6 +38,7 @@ import {
 } from "./model.ts";
 import { DocumentEditBody, OwnedDocumentsBody, SavedDocumentsBody } from "../../server/document-schema.ts";
 import type { PagesPort } from "./contracts.ts";
+import { OPEN_SCREEN, type TextScreen, type Where } from "../../domains/text-safety/screen.ts";
 
 export type PageDeps = {
   readonly sessions: Pick<SessionsPort, "current">;
@@ -63,6 +64,8 @@ export type PageDeps = {
   readonly privateImages: PrivateImagesPort;
   /** A picture deleted while it is the avatar takes the avatar back to the generated one first. */
   readonly profiles: Pick<ProfilesPort, "get" | "edit">;
+  /** The automatic text checks on what a save writes (domains/text-safety). Left out, nothing is checked. */
+  readonly textScreens?: (where: Where) => TextScreen;
 };
 
 export function pageRoutes({
@@ -76,6 +79,7 @@ export function pageRoutes({
   libraryImages,
   privateImages,
   profiles,
+  textScreens = () => OPEN_SCREEN,
 }: PageDeps) {
   const pictureFiles: PictureFiles = {
     async read(store, did, rkey, cid) {
@@ -247,7 +251,8 @@ export function pageRoutes({
             "`field` inside the content (`title`, `items/2/uri`, `buttons/0/address`, `images/1/alt`, `cover`): a " +
             "link that is not http or https (`uri_scheme`), an email that is not one plain address " +
             "(`email_invalid`), a lexicon length (`text_too_long`, `list_too_long`) or another lexicon rule, such " +
-            "as a `publishedAt` that is not a datetime (`content_invalid`). Content sent back as it was read " +
+            "as a `publishedAt` that is not a datetime (`content_invalid`). A card holding a web address on the " +
+            "known-abuse list is `content_refused`, with no field (domains/text-safety). Content sent back as it was read " +
             "writes nothing. A layout the save " +
             "changes must fit the board at that card's kind's sizes " +
             "(`layout_invalid`). An empty rkey, with an empty CID, creates a card and adds it to the page in that same " +
@@ -284,6 +289,10 @@ export function pageRoutes({
             body.documents,
             new Date().toISOString(),
             images,
+            {
+              public: textScreens({ author: session.did, repo: session.did }),
+              private: textScreens({ author: session.did, space: "the author's personal space" }),
+            },
           );
           const published = await audiences.publish(session.did);
           return {

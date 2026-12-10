@@ -1,0 +1,35 @@
+import { describe, expect, test } from "bun:test";
+import { recordText } from "./record-text.ts";
+
+describe("recordText", () => {
+  test("collects every string as words, and web addresses on their own or inside the words", () => {
+    const record = {
+      $type: "sh.unset.card",
+      createdAt: "2026-12-10T00:00:00.000Z",
+      content: {
+        $type: "sh.unset.card.links",
+        title: "My links",
+        items: [{ uri: "https://example.com/a", label: "A" }],
+      },
+      text: "See [this](https://example.org/b?c=1), or http://example.net/d.",
+    };
+    expect(recordText(record)).toEqual({
+      words: ["My links", "A", "See [this](https://example.org/b?c=1), or http://example.net/d."],
+      urls: ["https://example.com/a", "https://example.org/b?c=1", "http://example.net/d"],
+    });
+  });
+
+  test("skips types, record links, blob links, CIDs and dates", () => {
+    const record = {
+      $type: "sh.unset.card",
+      cover: { image: { uri: "at://did:plc:abc/sh.unset.embed.image/1", cid: "bafyrei" }, alt: "A dog" },
+      file: { $type: "blob", ref: { $link: "bafkrei" }, mimeType: "image/webp" },
+      publishedAt: "2026-12-10T00:00:00.000Z",
+    };
+    expect(recordText(record)).toEqual({ words: ["A dog"], urls: [] });
+  });
+
+  test("an address without a web scheme is words", () => {
+    expect(recordText({ uri: "mailto:a@example.com" })).toEqual({ words: ["mailto:a@example.com"], urls: [] });
+  });
+});
