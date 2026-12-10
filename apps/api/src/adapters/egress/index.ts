@@ -12,6 +12,7 @@ export {
   internalPolicy,
   LOCAL_PLC_ORIGIN,
   localPlc,
+  networkHistory,
   pictureSource,
   type Policy,
   plc,

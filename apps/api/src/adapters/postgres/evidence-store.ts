@@ -1,4 +1,4 @@
-// Evidence packages (migration 20261210005726_evidence_package), as `backend`: it inserts a package and runs the
+// Evidence packages (migration 20261210012545_evidence_package), as `backend`: it inserts a package and runs the
 // retention sweep, and holds no grant that reads one back.
 import type { EvidenceStore } from "../../domains/image/evidence.ts";
 import type { Pool } from "./pool.ts";

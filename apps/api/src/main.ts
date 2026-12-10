@@ -39,7 +39,16 @@ import { createAudiencePages } from "./adapters/atproto/audience-pages.ts";
 import { createBookmarks } from "./domains/bookmarks/bookmarks.ts";
 import { createGraph, INBOX } from "./domains/graph/graph.ts";
 import { notify } from "./domains/notifications/notifications.ts";
-import { createMemberEmail, createMemberUser } from "./adapters/auth/member-user.ts";
+import {
+  createMemberEmail,
+  createMemberJoined,
+  createMemberUser,
+  createStrongSignIn,
+} from "./adapters/auth/member-user.ts";
+import { createNetworkHistory } from "./adapters/atproto/network-history.ts";
+import { createDailyCounts, createLocalDailyCounts } from "./adapters/valkey/daily-counts.ts";
+import { createTrustStore } from "./adapters/postgres/trust-store.ts";
+import { createTrust } from "./domains/trust/trust.ts";
 import { createChatUnlock } from "./adapters/auth/chat-unlock.ts";
 import { AUDIENCE_SPACES, publishAudience, withdrawAudience } from "./domains/profile/audience.ts";
 import { createPageStore } from "./adapters/atproto/pds/page-store.ts";
@@ -91,7 +100,14 @@ import {
   createEraseAtDoor,
 } from "./adapters/chat-door/index.ts";
 import { drawAvatar } from "./adapters/avatar/draw.ts";
-import { agentClientMetadata, atproto, guardedFetch, internalPolicy, libraryFetch } from "./adapters/egress/index.ts";
+import {
+  agentClientMetadata,
+  atproto,
+  guardedFetch,
+  internalPolicy,
+  libraryFetch,
+  networkHistory,
+} from "./adapters/egress/index.ts";
 import { createMediaBucket } from "./adapters/media-bucket/index.ts";
 import { createImageConverter } from "./adapters/image-worker/index.ts";
 import { ONCE_LINK_S, pictureLink } from "./domains/picture-proxy/link.ts";
@@ -145,7 +161,7 @@ import { createPictureScreen, parseHeldList } from "./domains/image/safety.ts";
 import { createEvidenceKeeper } from "./domains/image/evidence.ts";
 import { createEvidenceStore } from "./adapters/postgres/evidence-store.ts";
 import { MAX_FILE_BYTES } from "./domains/image/image.ts";
-import { createHandleVerifier, type Did, parseHandle, resolveHandle } from "./domains/identity/index.ts";
+import { createHandleVerifier, type Did, parseDid, parseHandle, resolveHandle } from "./domains/identity/index.ts";
 import { createDiscoverability } from "./domains/profile/discoverability.ts";
 import { createProfiles, createProfileVisibility } from "./domains/profile/operations.ts";
 import { agentTools } from "./modules/agents/tools.ts";
@@ -177,7 +193,11 @@ const telemetry = telemetryVariablesSet(process.env);
 if (telemetry.length > 0) exitOnConfigError(new ConfigError(telemetry.map((key) => ({ key, reason: "invalid" }))));
 
 const config = bootOrExit(backendConfig);
-const log = createLogger({ service: config.UNSET_SERVICE, commit: config.UNSET_COMMIT, env: config.UNSET_ENV });
+const log = createLogger({
+  service: config.UNSET_SERVICE,
+  commit: config.UNSET_COMMIT,
+  env: config.UNSET_ENV,
+});
 
 const connection = connectionOf(config);
 const pool = createPool({
@@ -200,7 +220,11 @@ const graphLockPool = createPool({
   connectTimeoutS: config.PG_CONNECT_TIMEOUT_S,
 });
 const authDatabase = createAuthDatabase({
-  connection: { ...connection, username: config.PG_AUTH_USER, password: config.PG_AUTH_PASSWORD.reveal() },
+  connection: {
+    ...connection,
+    username: config.PG_AUTH_USER,
+    password: config.PG_AUTH_PASSWORD.reveal(),
+  },
   max: config.PG_AUTH_POOL_MAX,
   connectTimeoutS: config.PG_CONNECT_TIMEOUT_S,
   log,
@@ -344,7 +368,10 @@ const auth = createAuth({
         ...(plugins === undefined ? {} : { forgetPlugins: (did: Did) => plugins.forget(did) }),
         rows: createMemberRows(pool),
         endGrant: (did, signal) => grant.end(did, signal),
-        endGroupGrants: createGroupGrantRevocation({ grants: groupGrants, clientFor }),
+        endGroupGrants: createGroupGrantRevocation({
+          grants: groupGrants,
+          clientFor,
+        }),
         facts,
       },
       member,
@@ -383,7 +410,10 @@ const profiles = createProfiles({
     skipped: (reason) => log.warn("profile.avatar_skipped", { reason }),
   },
   // A chosen avatar is a picture draft (`images`, below), sent to the member's PDS as a card's picture is.
-  pictures: { draft: (did, id) => images.draft(did, id), upload: createWebpUpload(pdsCall) },
+  pictures: {
+    draft: (did, id) => images.draft(did, id),
+    upload: createWebpUpload(pdsCall),
+  },
 });
 const pages = createProfileVisibility({
   store: createPageStore(pdsCall),
@@ -534,7 +564,10 @@ const images = createImageUploads({
 const publicImages = createPublicImages({
   fetch: libraryFetch(guard, plcUrl),
   // The file's own cap: the lexicon's largest file, over atproto's 1 MiB for everything else.
-  fileFetch: guardedFetch(guard, atproto, { timeoutMs: 10_000, maxBytes: MAX_FILE_BYTES }),
+  fileFetch: guardedFetch(guard, atproto, {
+    timeoutMs: 10_000,
+    maxBytes: MAX_FILE_BYTES,
+  }),
   plcUrl,
   convert: imageConverter,
 });
@@ -557,12 +590,18 @@ const tls =
 const stateCleanup = startCleanup({
   sweep: stateStore.sweep,
   log,
-  events: { done: "oauth.state_sweep_done", failed: "oauth.state_sweep_failed" },
+  events: {
+    done: "oauth.state_sweep_done",
+    failed: "oauth.state_sweep_failed",
+  },
 });
 const notificationStore = createNotificationStore(pool);
 // The session read also answers whether the member's email is confirmed, asking their PDS when the cached answer is
 // stale (domains/identity/email.ts).
-const sessions = createSessions(auth, { askEmail: createEmailCheck(pdsCall), log });
+const sessions = createSessions(auth, {
+  askEmail: createEmailCheck(pdsCall),
+  log,
+});
 const passkeys = createPasskeys(auth);
 // Confirmation codes by email, when a mail server is configured; the URL is checked here, so a bad one refuses boot.
 const mailServer =
@@ -573,7 +612,11 @@ if (config.MAIL_SMTP_URL !== undefined && mailServer === null) throw new Error("
 const sendMail =
   mailServer == null || config.MAIL_FROM === undefined
     ? undefined
-    : createSmtpMailer({ server: mailServer, from: config.MAIL_FROM, timeoutMs: 5_000 });
+    : createSmtpMailer({
+        server: mailServer,
+        from: config.MAIL_FROM,
+        timeoutMs: 5_000,
+      });
 const confirmations = createConfirmations(auth, sendMail, createCodeAttempts(authDatabase));
 const accounts = createAccounts(auth, log);
 const notifications = createNotifications(notificationStore, (headers) => sessions.viewer(headers));
@@ -714,7 +757,9 @@ const graph = createGraph({
       const topic = verdict.status === "verified" && verdict.handle.length <= 64 ? verdict.handle : about;
       await notify(
         // One entry per reason and account a day, however often they follow, unfollow and follow again.
-        { insert: (notification) => notificationStore.insertUnder(userId, notification, 1, 24).then(() => undefined) },
+        {
+          insert: (notification) => notificationStore.insertUnder(userId, notification, 1, 24).then(() => undefined),
+        },
         { reason, topic },
       );
     } catch {
@@ -731,9 +776,46 @@ const graph = createGraph({
   newKey: newRecordKey,
   now: () => new Date().toISOString(),
 });
+// New accounts earn trust (domains/trust): the standing in Postgres, today's allowances in Valkey (or this process
+// without it), and the ways to lift the limits early, looked at again on each review and never stored.
+const trust = createTrust({
+  store: createTrustStore(pool),
+  joinedAt: createMemberJoined(authDatabase),
+  counter: valkey === undefined ? createLocalDailyCounts() : createDailyCounts(valkey),
+  signals: {
+    strongSignIn: createStrongSignIn(authDatabase),
+    networkHistory: createNetworkHistory(
+      guardedFetch(guard, networkHistory, {
+        timeoutMs: 3_000,
+        maxBytes: 64 * 1024,
+        accept: ["application/json"],
+      }),
+    ),
+    async filledPage(did) {
+      const read = await publicProfiles.read(did);
+      return (
+        read.ok &&
+        read.noPage !== true &&
+        read.visibility === "public" &&
+        Boolean(read.profile.displayName?.trim()) &&
+        Boolean(read.profile.description?.trim()) &&
+        read.cards.length > 0
+      );
+    },
+    async friends(did) {
+      const listed = await memberLists.list(did, "sh.unset.space.friends");
+      if (!listed.ok) throw new Error("friends unreadable");
+      return listed.value.flatMap((each) => parseDid(each) ?? []);
+    },
+  },
+  now: () => new Date(),
+});
 const searchPeople: PeopleSearchPort = async (words, excluded, page) => {
   const rows = await appview.people(words, MAX_PEOPLE + 1, excluded, (page - 1) * MAX_PEOPLE);
-  return { people: rows.slice(0, MAX_PEOPLE).map(personOf), more: rows.length > MAX_PEOPLE };
+  return {
+    people: rows.slice(0, MAX_PEOPLE).map(personOf),
+    more: rows.length > MAX_PEOPLE,
+  };
 };
 const doorCount = config.CHAT_DOOR_COUNT_URL === undefined ? undefined : new URL(config.CHAT_DOOR_COUNT_URL).origin;
 const doorFetch =
@@ -758,7 +840,10 @@ const chatServerClient =
         origin: chatServerOrigin,
         fetch: guardedFetch(
           guard,
-          { ...internalPolicy("chat-server", [chatServerOrigin]), deletes: true },
+          {
+            ...internalPolicy("chat-server", [chatServerOrigin]),
+            deletes: true,
+          },
           {
             timeoutMs: 5_000,
             maxBytes: 64 * 1024,
@@ -794,7 +879,11 @@ const sessionEnds =
   doorCount && doorFetch && ticketSigner
     ? createSessionEnds(
         sessionEndStore,
-        createEndDoorSessions({ origin: doorCount, fetch: doorFetch, sign: ticketSigner }),
+        createEndDoorSessions({
+          origin: doorCount,
+          fetch: doorFetch,
+          sign: ticketSigner,
+        }),
       )
     : undefined;
 // The chat media bucket with the API's delete-only key; a member's files go from it and from the homeserver together.
@@ -808,7 +897,10 @@ const deleteChatMedia =
           secretAccessKey: config.CHAT_MEDIA_SECRET_KEY,
           fetch: guardedFetch(
             guard,
-            { ...internalPolicy("chat-media", [new URL(config.CHAT_MEDIA_URL).origin]), deletes: true },
+            {
+              ...internalPolicy("chat-media", [new URL(config.CHAT_MEDIA_URL).origin]),
+              deletes: true,
+            },
             {
               timeoutMs: 5_000,
               maxBytes: 64 * 1024,
@@ -830,8 +922,15 @@ const chatLifecycle =
   chatServer && doorCount && doorFetch && ticketSigner
     ? createChatAccountLifecycle(
         chatAccounts,
-        { ...chatServer, deleteMedia: deleteChatMedia ?? (async () => "unavailable" as const) },
-        createEraseAtDoor({ origin: doorCount, fetch: doorFetch, sign: ticketSigner }),
+        {
+          ...chatServer,
+          deleteMedia: deleteChatMedia ?? (async () => "unavailable" as const),
+        },
+        createEraseAtDoor({
+          origin: doorCount,
+          fetch: doorFetch,
+          sign: ticketSigner,
+        }),
         Bun.sleep,
         {
           forget: (did) => chatKeyCopies.remove(did),
@@ -849,7 +948,11 @@ const chat = createChat({
   tell: async (did, reason, topic, requesterSessionId) => {
     const userId = await memberUser(did);
     if (userId === null) return;
-    const notice = { reason, topic, ...(requesterSessionId === undefined ? {} : { requesterSessionId }) };
+    const notice = {
+      reason,
+      topic,
+      ...(requesterSessionId === undefined ? {} : { requesterSessionId }),
+    };
     const told = await notify({ insert: (n) => notificationStore.insert(userId, n, undefined) }, notice);
     if (!told.ok) throw new Error(`notification.${reason}_refused`);
     const dayAgo = new Date(Date.now() - 86_400_000);
@@ -871,7 +974,10 @@ const chat = createChat({
   ...(doorKey
     ? {
         doorAsk: {
-          read: createDoorAskReader({ keys: await doorKeys(doorKey), burn: createChatJtiStore(pool) }),
+          read: createDoorAskReader({
+            keys: await doorKeys(doorKey),
+            burn: createChatJtiStore(pool),
+          }),
           liveSessions: createLiveSessions(authDatabase),
         },
         doorPasskeys: createDoorPasskeyFlags(pool),
@@ -910,12 +1016,20 @@ const chat = createChat({
     const handle = read.profile.handle === "handle.invalid" ? undefined : read.profile.handle;
     const name = displayName ?? handle;
     if (name === undefined) return null;
-    return { name, ...(handle === undefined ? {} : { handle }), official: config.OFFICIAL_ACCOUNTS.includes(did) };
+    return {
+      name,
+      ...(handle === undefined ? {} : { handle }),
+      official: config.OFFICIAL_ACCOUNTS.includes(did),
+    };
   },
   count:
     doorCount === undefined || doorFetch === undefined || ticketSigner === undefined
       ? async () => null
-      : createChatCount({ origin: doorCount, fetch: doorFetch, sign: ticketSigner }),
+      : createChatCount({
+          origin: doorCount,
+          fetch: doorFetch,
+          sign: ticketSigner,
+        }),
 });
 // Plugins run in the plugin runner, from packages in RustFS read with the API's read-only key; all of it or none.
 const pluginStore =
@@ -947,8 +1061,17 @@ const reports =
   config.MODERATION_SERVICE_DID === undefined
     ? undefined
     : createAccountReports(pdsCall, config.MODERATION_SERVICE_DID as Did, log);
-const accountReports =
+const onceReports =
   reports === undefined || valkey === undefined ? reports : reportOnce(valkey, reports, REPORT_WINDOW_MS);
+// A report sent holds a new member's limits until a moderator decides (domains/trust); it never fails the report.
+const accountReports: typeof onceReports =
+  onceReports === undefined
+    ? undefined
+    : async (did, subject, reason, details) => {
+        const sent = await onceReports(did, subject, reason, details);
+        if (sent.ok) await trust.hold(subject).catch(() => log.warn("trust.hold_failed"));
+        return sent;
+      };
 const noticeLimit = queueValkey === undefined ? undefined : createNoticeLimit(queueValkey, NOTICES_PER_HOUR);
 const pluginInstallations = createPluginInstallations(pool);
 const plugins =
@@ -959,7 +1082,10 @@ const plugins =
         packages: pluginStore,
         store: pluginInstallations,
         projection: pluginProjection,
-        runner: createPluginRunner({ url: config.PLUGIN_RUNNER_URL, timeoutMs: PLUGIN_RUN_TIMEOUT_MS }),
+        runner: createPluginRunner({
+          url: config.PLUGIN_RUNNER_URL,
+          timeoutMs: PLUGIN_RUN_TIMEOUT_MS,
+        }),
         authorizer,
         ...(pluginData === undefined ? {} : { data: pluginData }),
         // Read, merge and write of one member's values hold this lock, so API replicas never lose each other's writes.
@@ -1047,7 +1173,10 @@ const evidenceCleanup = startCleanup({
 const noteCleanup = startCleanup({
   sweep: (options) => notificationStore.sweep(options),
   log,
-  events: { done: "notification.sweep_done", failed: "notification.sweep_failed" },
+  events: {
+    done: "notification.sweep_done",
+    failed: "notification.sweep_failed",
+  },
 });
 // Each grant it ends is a revoke call to the member's PDS, so a run may take longer than a single statement.
 const sessionSweep = createSessionSweep(authDatabase, grant);
@@ -1129,7 +1258,10 @@ serve(
     }),
     members: createMembers(pool),
     graph,
-    bookmarks: createBookmarks({ own: createPrivateRecords(pdsCall), now: () => new Date().toISOString() }),
+    bookmarks: createBookmarks({
+      own: createPrivateRecords(pdsCall),
+      now: () => new Date().toISOString(),
+    }),
     audiencePages: createAudiencePages(spaceReader),
     audiences: {
       publish: publishAudiences,
@@ -1144,8 +1276,12 @@ serve(
       (did, fn) => withAdvisoryLock({ pool: graphLockPool, log }, LockNamespace.graph, did, fn),
       graph.publish,
     ),
-    styles: createStyles(createRecordStore(pdsCall, { collection: STYLE_COLLECTION, rkey: STYLE_KEY }), () =>
-      new Date().toISOString(),
+    styles: createStyles(
+      createRecordStore(pdsCall, {
+        collection: STYLE_COLLECTION,
+        rkey: STYLE_KEY,
+      }),
+      () => new Date().toISOString(),
     ),
     privatePages: createPrivatePages(pdsCall),
     privateImages: createPrivateImages(pdsCall),
@@ -1195,6 +1331,8 @@ serve(
     chat,
     plugins,
     pluginWorker,
+    trust,
+    trustStatus: trust,
     authorizer,
     webOrigin: config.WEB_ORIGIN,
   },

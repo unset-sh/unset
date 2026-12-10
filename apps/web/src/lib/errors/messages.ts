@@ -53,6 +53,8 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "picture.too_detailed": "That picture has too much detail to store. Try a smaller or simpler one.",
   "picture.refused": "That picture can't be added to Unset.",
   "picture.too_many": "You have added 50 pictures today, the most for one day. Try again tomorrow.",
+  "picture.new_member_limit":
+    "New members can add 20 pictures a day. Try again tomorrow, or see how to lift this in Settings › Account.",
   "picture.busy": "Another picture is still being added. Wait for it to finish, then try again.",
   "picture.crowded": "Pictures are busy right now. Try again in a minute.",
   "picture.unavailable": "The picture could not be added right now. Try again.",
@@ -74,6 +76,8 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "graph.inbox_missing": "This member can't take requests yet. They will once they next open Unset.",
   "graph.blocked": "You can't follow this member or ask to be friends.",
   "graph.requests_closed": "This member isn't taking friend requests from you.",
+  "graph.new_member_limit":
+    "New members can follow 20 people and ask 10 to be friends each day. Try again tomorrow, or see how to lift this in Settings › Account.",
   "graph.chosen_full": "You've chosen as many people as you can. Take someone off to add another.",
   "graph.unavailable": "That could not be done right now. Try again.",
   "bookmarks.full": "You've saved as many bookmarks as you can. Remove one to save another.",
@@ -83,6 +87,8 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "community.handle_taken": "That address is taken. Choose another.",
   "community.name_reserved": "That name is kept for Unset's own accounts. Choose another.",
   "community.not_allowed": "Communities can't be started from your account yet.",
+  "community.new_member_limit":
+    "New members can start a community once their first week is up, or sooner. See how in Settings › Account.",
   "community.sign_in_again": "To start a community, Unset needs a fresh sign-in. Sign in again, then start one.",
   "community.unavailable": "Your community could not be started right now. Try again.",
   "community.renew_sign_in": "To join communities, Unset needs a fresh sign-in. Sign in again to continue.",

@@ -1,6 +1,6 @@
 ---
 title: "How the API domains behave"
-description: "The contracts behind the profile, plugin, chat, image and account domains: commit rules, token and ticket lifecycles, and erasure order."
+description: "The contracts behind the profile, plugin, chat, image, trust and account domains: commit rules, token and ticket lifecycles, new-member limits and erasure order."
 params:
   doc_kind: reference
 ---
@@ -191,6 +191,42 @@ as members signed in through it, and only while that unset.sh session lasts. Com
 - `delete_media` deletes one file the member sent (`mediaId`) after their page deleted its message.
 - `verify_passkey` asks whether an assertion made on unset.cc is of one of the member's unset.sh passkeys and answers
   `challenge` (base64url of 32 bytes), so chat unlocks with the member's one passkey.
+
+## New member limits
+
+A new account earns trust (`src/domains/trust/trust.ts`). For seven days after a member first signed in to unset.sh
+(their Better Auth user's creation) they are limited: 20 follows, 10 friend requests and 20 picture uploads a UTC day,
+no new conversation with someone who neither follows them nor is their friend, and no founding a community. Unset's own
+accounts may still found one. The rules live in the API, so web, chat and a future mobile app refuse the same things:
+
+| Action                         | Route                                      | Refusal                 |
+| ------------------------------ | ------------------------------------------ | ----------------------- |
+| Follow, ask to be friends      | `PUT /users/:actor/:kind`                  | 429 `new_member_limit`  |
+| Upload a picture               | `POST /me/images`                          | 429 `new_member_limit`  |
+| Found a community              | `POST /communities`                        | 403 `new_member_limit`  |
+| Start a conversation           | `POST /chat-door/contacts` (the door asks) | 403 `new_member_limit`  |
+| Any of these, standing unknown | the same routes                            | 503 `trust_unavailable` |
+
+The limits lift early once two of four ways are met: a passkey or a proven authenticator app; real public history
+elsewhere on the network (an account at least 90 days old with 10 posts and 10 followers, read from Bluesky's public
+AppView by DID, never from the member's PDS); an accepted friend who is established; and a published page with a name, a
+description and a card. A review looks at the ways again: `GET /me/trust` always, a gated action when the last review is
+over ten minutes old.
+
+Only the resulting standing is stored (`app.member_trust`): `limited`, `held`, `restricted` or `lifted`, when the
+seven days end and when the ways were last looked at. The ways themselves are never stored. Today's use of each
+allowance is a counter in Valkey that expires after two days (`adapters/valkey/daily-counts.ts`); without Valkey one
+API process counts alone. A spend that then fails for the server's reasons (a PDS or the image worker down) is given
+back; a picture the check refused is not.
+
+A report sent through unset (`POST /reports`, a chat report) holds a limited member: the seven days no longer lift the
+limits and the page way stops counting, but the other three ways still do, so one report alone cannot keep someone
+limited for good. A report about an established member changes nothing here. A moderator's `restrict` puts any member
+back under the limits until a moderator's `release` (moderation, handoff item 9). A member who is limited because they
+are new or reported carries `newMember` on their profile (`GET /users/:actor/profile`), on their requests in the inbox
+(`GET /me/inbox`) and on their chat name (`POST /chat-door/names`); a moderator's restriction does not show.
+
+Erasure deletes the row. A member who signs in again after erasing is a new Better Auth user, so new again.
 
 ## Account erasure
 
