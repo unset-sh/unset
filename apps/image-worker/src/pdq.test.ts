@@ -23,17 +23,26 @@ function pattern(width: number, height: number): Uint8Array {
   return pixels;
 }
 
-const hex = (value: number) => (value >>> 0).toString(16).padStart(8, "0").slice(-6);
-const circle = (seed: number, i: number) =>
-  `<circle cx="${(seed * (i + 3) * 37) % 800}" cy="${(seed * (i + 5) * 53) % 600}" r="${40 + ((seed * i) % 90)}" ` +
-  `fill="#${hex(Math.imul(seed, i + 1) * 2654435761)}"/>`;
-const photo = (seed: number) =>
-  sharp(
-    Buffer.from(
-      `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><rect width="800" height="600" ` +
-        `fill="#${hex(seed)}"/>${Array.from({ length: 12 }, (_, i) => circle(seed, i)).join("")}</svg>`,
-    ),
-  ).png();
+/** An 800x600 picture of a few soft discs, from raw pixels, so no loader beyond the four the worker opens is needed. */
+function photo(seed: number) {
+  const width = 800;
+  const height = 600;
+  const pixels = new Uint8Array(width * height * 3);
+  const discs = Array.from({ length: 8 }, (_, i) => ({
+    x: (seed * (i + 3) * 37) % width,
+    y: (seed * (i + 5) * 53) % height,
+    r: 40 + ((seed * (i + 1)) % 120),
+    shade: (seed * (i + 7)) % 256,
+  }));
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      let value = (x + y) % 256;
+      for (const disc of discs) if ((x - disc.x) ** 2 + (y - disc.y) ** 2 < disc.r ** 2) value = disc.shade;
+      pixels.fill(value, (y * width + x) * 3, (y * width + x) * 3 + 3);
+    }
+  }
+  return sharp(pixels, { raw: { width, height, channels: 3 } }).png();
+}
 
 describe("pdq", () => {
   test("matches_the_reference_hasher_bit_for_bit", () => {
