@@ -483,7 +483,7 @@ describe("passkeys", () => {
     expect(await passkeysOf(token)).toEqual([]);
     const { status, body: started } = await startRegistration(token);
     expect(status).toBe(201);
-    expect(started.options.rp).toEqual({ id: "127.0.0.1", name: "Unset" });
+    expect(started.options.rp).toEqual({ id: "127.0.0.1", name: "unset" });
     // Labelled with the DID (no handle here), never the placeholder email or the member's internal id.
     expect([started.options.user.name, started.options.user.displayName]).toContain(DID_A);
     expect(JSON.stringify(started.options)).not.toContain("@did.invalid");
