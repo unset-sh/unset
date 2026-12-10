@@ -1,6 +1,6 @@
 // The page a browser gets when the gate refuses a request before any route runs. SvelteKit renders +error.svelte
 // only for thrown errors, so HTML requests get this page and others the code as text. It shows only the catalog's
-// text and code, and loads the build's stylesheet on app and public routes only.
+// text and the request's reference, and loads the build's stylesheet on app and public routes only.
 import { ERROR_MESSAGES } from "../../errors/index.ts";
 
 const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
@@ -22,7 +22,13 @@ export function refusalAction(code: string, status: number, headers: Headers): R
 }
 
 /** The refusal page for `code`, with the refusal's status and headers, styled when given the build's stylesheet. */
-export function refusalPage(code: string, status: number, headers: Headers, stylesheet?: string): Response {
+export function refusalPage(
+  code: string,
+  status: number,
+  headers: Headers,
+  reference: string,
+  stylesheet?: string,
+): Response {
   const text = ERROR_MESSAGES[code as keyof typeof ERROR_MESSAGES] ?? code;
   const style = stylesheet === undefined ? "" : `\n    <link rel="stylesheet" href="${escapeHtml(stylesheet)}" />`;
   const html = `<!doctype html>
@@ -37,7 +43,7 @@ export function refusalPage(code: string, status: number, headers: Headers, styl
   <body>
     <main id="main" class="mx-auto w-full max-w-3xl px-4 py-8">
       <h1>${escapeHtml(text)}</h1>
-      <p>Error code <code>${escapeHtml(code)}</code></p>
+      <p>Reference <code>${escapeHtml(reference)}</code></p>
       <p><a href="/">Go to the home page</a></p>
     </main>
   </body>

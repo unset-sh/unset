@@ -101,3 +101,21 @@ recreated with another subnet (create it with `--subnet 172.21.0.0/16`, as the s
 Observed on 2026-12-10: a visitor's own `X-Forwarded-For` (one or two entries) and `X-Real-IP` are dropped, and web
 receives `X-Forwarded-For: <visitor>, 172.21.0.3`, so Pangolin overwrites the header. Not yet observed: two visitors
 from different addresses getting separate buckets. `pdssecure` keeps no forwarded trust and no limit.
+
+## Give every request a reference
+
+Traefik makes the request id. The local plugin in
+[`deploy/services/traefik/plugins-local/src/github.com/unset-sh/requestid`](../../../services/traefik/plugins-local/src/github.com/unset-sh/requestid)
+(loaded with `--experimental.localplugins`, [local plugins](https://doc.traefik.io/traefik/v3.7/extend/extend-traefik/))
+sets `X-Request-Id` to a new random UUID (version 4) on every request to `staging.unset.sh`, replacing any value the
+client or Pangolin sent. The id says nothing about a service, a host or a time.
+
+Web takes the id only from a peer in `TRUSTED_PROXY_CIDRS` and only when it is a version 4 UUID; otherwise it makes its
+own. It logs it on its `http.request` line, sends it to the API, and the API passes it to the image worker and the
+plugin runner. Each logs it (`http.request`, `convert.done`, `run.done`). Error pages show it as "Reference" and
+nothing else: no stack trace, service name or error code.
+
+On web's routers (`request-id-page`), a 5xx that web did not send itself, such as a 502 while web is down, becomes a
+small page with the reference, and the plugin logs `http.unanswered` with the status and the id on Traefik's
+standard output. Web's own responses always carry a `Content-Security-Policy` header, which is how the plugin tells
+them apart. Run the plugin's tests with `go test ./...` in its folder.

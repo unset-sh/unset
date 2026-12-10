@@ -24,6 +24,8 @@ describe("listenFrom", () => {
       hostname: "0.0.0.0",
       port: 8090,
       probePort: 8091,
+      commit: "0".repeat(40),
+      env: "prod",
       tls: { cert: "CERT", key: "KEY", ca: "CA", requestCert: true, rejectUnauthorized: true },
     });
   });
@@ -34,6 +36,8 @@ describe("listenFrom", () => {
       hostname: "127.0.0.1",
       port: 8090,
       probePort: 8091,
+      commit: "0".repeat(40),
+      env: "dev",
     });
     expect(listenFrom({ UNSET_ENV: "test", PORT: "9000" })).toMatchObject({ ok: true, port: 9000 });
     for (const env of [{}, { UNSET_ENV: "prod" }, { UNSET_ENV: "staging" }]) {

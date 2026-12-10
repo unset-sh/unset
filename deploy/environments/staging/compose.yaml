@@ -333,6 +333,8 @@ services:
     security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
     environment:
+      UNSET_ENV: prod
+      UNSET_COMMIT: ${UNSET_COMMIT:?Set UNSET_COMMIT}
       LISTEN_PORT: "8080"
       # Core's plugin-call listener (apps/api PLUGIN_CALLS_PORT), over TLS with the API's server certificate.
       CORE_URL: https://api:8082
@@ -610,6 +612,7 @@ services:
       service: image-worker
     environment:
       UNSET_ENV: prod
+      UNSET_COMMIT: ${UNSET_COMMIT:?Set UNSET_COMMIT}
       INTERNAL_TLS_CERT_FILE: /run/secrets/image_worker_tls_cert
       INTERNAL_TLS_KEY_FILE: /run/secrets/image_worker_tls_key
       INTERNAL_TLS_CLIENT_CA_FILE: /run/secrets/api_server_ca
@@ -703,6 +706,7 @@ services:
       - --entrypoints.pdsinternal.http.aliasheadersstrategy=delete
       - --providers.file.directory=/etc/traefik/dynamic
       - --providers.file.watch=true
+      - --experimental.localplugins.requestid.modulename=github.com/unset-sh/requestid
       - --certificatesresolvers.letsencrypt.acme.email=${ACME_EMAIL:?Set your certificate contact email}
       - --certificatesresolvers.letsencrypt.acme.storage=/var/lib/traefik/acme.json
       - --certificatesresolvers.letsencrypt.acme.caserver=${ACME_CA_SERVER:-https://acme-v02.api.letsencrypt.org/directory}
@@ -720,6 +724,7 @@ services:
     secrets: [desec_token]
     volumes: !override
       - ./traefik:/etc/traefik/dynamic:ro
+      - ../../services/traefik/plugins-local:/plugins-local:ro
       - type: bind
         # Retain the existing live state; Coolify rejects variable interpolation in bind sources.
         source: /var/lib/unset-staging/acme-production-20261203

@@ -376,7 +376,10 @@ describe("requests", () => {
     const page = await call("/", { method: "PUT", headers: { origin: ORIGIN, accept: "text/html" } });
     expect(page.status).toBe(405);
     expect(page.headers["content-type"]).toBe("text/html; charset=utf-8");
-    expect(page.body).toContain("<code>http.method_not_allowed</code>");
+    expect(page.body).toMatch(
+      /Reference <code>[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}<\/code>/,
+    );
+    expect(page.body).not.toContain("http.method_not_allowed");
     expect(page.body).not.toContain("<script");
     const plain = await call("/", { method: "PUT", headers: { origin: ORIGIN } });
     expect(plain.body).toBe("http.method_not_allowed\n");
