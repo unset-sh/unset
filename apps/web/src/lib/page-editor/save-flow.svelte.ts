@@ -6,6 +6,7 @@ import { beforeNavigate } from "$app/navigation";
 import { page } from "$app/state";
 import { offerSave, signOut } from "#lib/shell/unsaved.ts";
 import type { SubmitFunction } from "$app/forms";
+import type { Address } from "./target.ts";
 import type { EditorView } from "./view.ts";
 import type { BoardState } from "./editor-board.svelte.ts";
 import { draftsAfterReload, draftsAfterSave, edited, type Sent, saveBytes, toSend } from "./drafts.ts";
@@ -85,7 +86,12 @@ export class SaveFlow {
   );
   saveDisabled = $derived.by(() => (this.changed.length === 0 && !this.saveIncomplete) || this.saving !== null);
 
-  constructor(view: () => EditorView, board: BoardState, dialogOpen: () => boolean) {
+  constructor(
+    view: () => EditorView,
+    board: BoardState,
+    dialogOpen: () => boolean,
+    keepsEditor: (from: Address, to: Address) => boolean,
+  ) {
     this.#view = view;
     this.#board = board;
     this.#dialogOpen = dialogOpen;
@@ -93,17 +99,17 @@ export class SaveFlow {
 
     // A reload that is not a save's merges in the reloaded cards for unedited drafts; a save's own is reconciled below.
     $effect.pre(() => {
-      const cards = view().data.cards;
+      const cards = this.#cards;
       if (view().data.asPublic) return;
       untrack(() => {
         if (this.saving === null) board.documents = draftsAfterReload(cards, $state.snapshot(board.documents));
       });
     });
 
-    // Leaving asks first. The public preview is the same page and keeps its drafts; the route id matches it, since the
-    // view toggle names the page by DID while the address may hold the handle.
+    // Leaving asks first. A visit that keeps the editor keeps its drafts, as the public preview does; the route id
+    // matches it, since the view toggle names the page by DID while the address may hold the handle.
     beforeNavigate(({ to, cancel, willUnload }) => {
-      const samePage = to?.route.id === page.route.id;
+      const samePage = to !== null && to.route.id === page.route.id && keepsEditor(page.url, to.url);
       // The preview waits for a save: its reload holds no cards, so new cards would not get their rkeys.
       if (samePage && this.saving !== null) {
         cancel();

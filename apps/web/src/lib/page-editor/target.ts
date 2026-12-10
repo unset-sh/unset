@@ -4,6 +4,9 @@ import { KIND_ORDER } from "#lib/components/cards/registry.ts";
 import { OWN_PICTURES, type PictureLibrary, tabPictures } from "#lib/image-library/libraries.ts";
 import type { Kind } from "./editor-board.svelte.ts";
 
+/** The part of a page's address an editor reads. */
+export type Address = { readonly pathname: string; readonly searchParams: Pick<URLSearchParams, "get" | "has"> };
+
 export type EditorTarget = {
   /** The save action the editor's form posts to: the page's own `?/save`, with any query the page keeps. */
   readonly action: string;
@@ -17,6 +20,8 @@ export type EditorTarget = {
   readonly viewAs: boolean;
   /** The pictures a card's chooser offers. */
   readonly libraries: readonly PictureLibrary[];
+  /** Whether a visit from one address of the page to another keeps this editor and its drafts on screen. */
+  readonly keepsEditor: (from: Address, to: Address) => boolean;
 };
 
 /** The member's own page: every kind, per-card audiences and the preview. */
@@ -27,6 +32,7 @@ export const profileTarget = (owner: string): EditorTarget => ({
   cardPrivacy: true,
   viewAs: true,
   libraries: [OWN_PICTURES],
+  keepsEditor: () => true,
 });
 
 /**
@@ -45,4 +51,8 @@ export const communityTarget = (
   cardPrivacy: false,
   viewAs: false,
   libraries: [OWN_PICTURES, tabPictures(actor, tab)],
+  keepsEditor: (from, to) =>
+    to.pathname === from.pathname &&
+    to.searchParams.has("edit") &&
+    to.searchParams.get("tab") === from.searchParams.get("tab"),
 });
