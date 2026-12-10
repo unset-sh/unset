@@ -121,7 +121,7 @@ does not load refuses the start, and a later bad copy keeps the lists already lo
 `{ "source": "...", "urls": [], "urlSha256": [], "terms": [] }`; `adapters/text-lists/test-list.json` is a synthetic
 test list. The vetted lists come from the Canadian Centre for Child Protection. The classifier is a
 sequence-classification model served by Text Embeddings Inference inside the stack (`adapters/text-classifier`,
-`TEXT_CLASSIFIER_URL`); its harmless and child-safety labels are configuration, since they depend on the model.
+`TEXT_CLASSIFIER_URL`); the labels that flag (`TEXT_CLASSIFIER_LABELS`) and the child-safety ones are configuration, since they depend on the model.
 
 ## Plugins
 

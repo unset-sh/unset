@@ -259,18 +259,18 @@ describe("text classifier", () => {
       .filter((rule) => !rule.holds(config as never))
       .map((rule) => rule.key);
 
-  test("its address and its harmless labels come together, or neither", () => {
-    expect(refusedKeys({ TEXT_CLASSIFIER_SAFE_LABELS: [] })).toEqual([]);
-    expect(
-      refusedKeys({ TEXT_CLASSIFIER_URL: "http://text-classifier/", TEXT_CLASSIFIER_SAFE_LABELS: ["OK"] }),
-    ).toEqual([]);
-    expect(refusedKeys({ TEXT_CLASSIFIER_URL: "http://text-classifier/", TEXT_CLASSIFIER_SAFE_LABELS: [] })).toEqual([
+  test("its address and the labels that flag come together, or neither", () => {
+    expect(refusedKeys({ TEXT_CLASSIFIER_LABELS: [] })).toEqual([]);
+    expect(refusedKeys({ TEXT_CLASSIFIER_URL: "http://text-classifier/", TEXT_CLASSIFIER_LABELS: ["toxic"] })).toEqual(
+      [],
+    );
+    expect(refusedKeys({ TEXT_CLASSIFIER_URL: "http://text-classifier/", TEXT_CLASSIFIER_LABELS: [] })).toEqual([
       "TEXT_CLASSIFIER_URL",
-      "TEXT_CLASSIFIER_SAFE_LABELS",
+      "TEXT_CLASSIFIER_LABELS",
     ]);
-    expect(refusedKeys({ TEXT_CLASSIFIER_SAFE_LABELS: ["OK"] })).toEqual([
+    expect(refusedKeys({ TEXT_CLASSIFIER_LABELS: ["toxic"] })).toEqual([
       "TEXT_CLASSIFIER_URL",
-      "TEXT_CLASSIFIER_SAFE_LABELS",
+      "TEXT_CLASSIFIER_LABELS",
     ]);
   });
 });

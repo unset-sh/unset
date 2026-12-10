@@ -15,7 +15,7 @@ const card = (text: string): Written => ({
   rkey: "3jzfcijpj2z2a",
   record: { $type: "sh.unset.card", content: { $type: "sh.unset.card.text", text } },
 });
-const policy = { threshold: 0.8, safe: new Set(["OK"]), childSafety: new Set(["S3"]) };
+const policy = { threshold: 0.8, flag: new Set(["HR", "H", "V", "S"]), childSafety: new Set(["S3"]) };
 
 function setup(classify?: TextClassifier, answer: "filed" | "unavailable" = "filed") {
   const reports: ReviewReport[] = [];
@@ -104,7 +104,7 @@ describe("saved", () => {
     expect(reports[0]?.comment).not.toContain("secret words");
   });
 
-  test("scores under the threshold or on safe labels file nothing", async () => {
+  test("scores under the threshold or on labels that do not flag file nothing", async () => {
     const { screens, reports } = setup(() =>
       Promise.resolve([
         { label: "OK", score: 0.99 },
