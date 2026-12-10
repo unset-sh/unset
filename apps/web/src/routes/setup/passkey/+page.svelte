@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Setup › Confirmations: add an Unset passkey, used to confirm sensitive actions. The browser's own prompt runs it
+  // Setup › Confirmations: add an unset passkey, used to confirm sensitive actions. The browser's own prompt runs it
   // (the same steps as Settings › Security); cancelling there keeps the member on this page with a note and focus on
   // it. "Use another method" offers an authenticator app or an email code instead (/setup/confirm).
   import SetupPage from "#lib/components/setup/setup-page.svelte";
@@ -66,7 +66,7 @@
   eyebrow="Confirmations"
   step="confirmations"
   title="Make confirmations easier"
-  description="Use a passkey to confirm sensitive actions on Unset. Your device checks it's you with your face, fingerprint or screen lock."
+  description="Use a passkey to confirm sensitive actions on unset. Your device checks it's you with your face, fingerprint or screen lock."
 >
   {#if data.added}
     <p role="status" class="m-0">
@@ -93,7 +93,7 @@
       <Button href={data.next} class="h-12">Continue</Button>
     {:else}
       <form method="POST" action="?/start" use:enhance={starting} class="grid">
-        <Button type="submit" class="h-12" disabled={!supported || busy}>Add an Unset passkey</Button>
+        <Button type="submit" class="h-12" disabled={!supported || busy}>Add an unset passkey</Button>
       </form>
     {/if}
     {#if !data.added}

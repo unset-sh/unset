@@ -62,7 +62,7 @@
   <Card.Header>
     <Card.Title><h2 id="methods-title">Other ways to confirm</h2></Card.Title>
     <Card.Description>
-      Unset asks you to confirm it's you before sensitive actions, like opening Messages on a new browser or deleting
+      unset asks you to confirm it's you before sensitive actions, like opening Messages on a new browser or deleting
       your account. Besides a passkey, you can use an authenticator app or a code sent to an email address.
     </Card.Description>
   </Card.Header>
@@ -128,7 +128,7 @@
             </div>
           {:else if started !== null}
             <p class="m-0 text-sm">
-              Add Unset to your authenticator app, then enter its code. On this device,
+              Add unset to your authenticator app, then enter its code. On this device,
               <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- an otpauth: link, which the member's app opens -->
               <a href={started.uri} class="underline">open it in your app</a>; elsewhere, type this setup key:
             </p>
@@ -176,7 +176,7 @@
         <section class="grid gap-3" aria-labelledby="email-title">
           <h3 id="email-title" class="m-0 font-medium">Email for codes</h3>
           {#if pendingEmail !== null}
-            <p class="m-0 text-sm">Enter the security code Unset sent to {pendingEmail}.</p>
+            <p class="m-0 text-sm">Enter the security code unset sent to {pendingEmail}.</p>
             <form
               method="POST"
               action="?/emailVerify"

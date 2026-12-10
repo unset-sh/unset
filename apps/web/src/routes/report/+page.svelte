@@ -26,7 +26,7 @@
   const action = $derived(`?${new URLSearchParams({ subject: data.subject, from: data.back }).toString()}`);
 </script>
 
-<svelte:head><title>Report · Unset</title><meta name="robots" content="noindex" /></svelte:head>
+<svelte:head><title>Report · unset</title><meta name="robots" content="noindex" /></svelte:head>
 
 <main class="mx-auto flex min-h-svh w-full max-w-md flex-col justify-center gap-4 px-4 py-8">
   <Wordmark class="self-center" />
@@ -34,12 +34,12 @@
     <Card.Header>
       <Card.Title><h1 id="report-title">Report {what}</h1></Card.Title>
       <Card.Description>
-        Unset's moderators review every report. The person you report isn't told who reported them.
+        unset's moderators review every report. The person you report isn't told who reported them.
       </Card.Description>
     </Card.Header>
     {#if form && "reported" in form}
       <Card.Content class="flex flex-col gap-3">
-        <p role="status">Thanks. Your report was sent to Unset's moderators.</p>
+        <p role="status">Thanks. Your report was sent to unset's moderators.</p>
         <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the checked path the reporter came from -->
         <p><a href={data.back}>Go back</a></p>
         {#if form.childSafety}

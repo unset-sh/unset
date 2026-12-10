@@ -87,9 +87,9 @@
       <Dialog.Title>Confirm it's you</Dialog.Title>
       <Dialog.Description>
         {#if mode === "email" && methods?.email}
-          Enter the security code Unset sent to {methods.email}.
+          Enter the security code unset sent to {methods.email}.
         {:else if mode === "authenticator"}
-          Open your authenticator app and enter the code it shows for Unset.
+          Open your authenticator app and enter the code it shows for unset.
         {:else if mode === "backup"}
           Enter one of the backup codes you saved. Each one works once.
         {:else}

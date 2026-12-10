@@ -11,7 +11,7 @@ import type { ItemContent } from "../../card-board/content.ts";
 import type { CardLayout } from "../../card-board/layout.ts";
 import type { ChatSetup } from "../../shell/nav.ts";
 
-/** Unset's session transport contract, also published by the API: RFC 6750 §2.1 characters, 1–1024 bytes.
+/** unset's session transport contract, also published by the API: RFC 6750 §2.1 characters, 1–1024 bytes.
  * This checks transport only; the API decides authenticity. */
 export const isSessionToken = (value: unknown): value is string =>
   typeof value === "string" && value.length <= 1024 && /^[A-Za-z0-9._~+/-]+=*$/.test(value);
@@ -250,7 +250,7 @@ export type WebResult = {
   readonly thumbnailUrl?: string;
   readonly thumbnailProxy?: string;
   readonly previewProxy?: string;
-  /** Paths on this origin that Unset's picture proxy serves (apps/api domains/picture-proxy). */
+  /** Paths on this origin that unset's picture proxy serves (apps/api domains/picture-proxy). */
   readonly thumbnailPicture?: string;
   readonly previewPicture?: string;
   readonly width?: number;
@@ -606,7 +606,7 @@ export type Accounts = {
   /** Bookmarks a page or card (its at:// address); saving it again keeps the first. */
   addBookmark(token: string, subject: string, deadline: AbortSignal): Promise<{ ok: true; key: string } | Refusal>;
   removeBookmark(token: string, key: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
-  /** The DIDs of Unset's own accounts, which carry the official badge; none when the API does not answer. */
+  /** The DIDs of unset's own accounts, which carry the official badge; none when the API does not answer. */
   officialAccounts(deadline: AbortSignal): Promise<readonly string[]>;
   /** A community by its handle or DID, as anyone sees it; without `about`, only its members may read who it is. */
   community(
@@ -894,7 +894,7 @@ export type Accounts = {
    * Deletes the member's unset.sh account and everything unset.sh keeps about them; their AT Protocol account stays on
    * their sign-in server. Refused with `account.sign_in_again` when the sign-in is more than a day old.
    */
-  /** With `records`, every record Unset wrote on the member's PDS goes first; if that fails, nothing is deleted. */
+  /** With `records`, every record unset wrote on the member's PDS goes first; if that fails, nothing is deleted. */
   deleteAccount(token: string, deadline: AbortSignal, records: boolean): Promise<{ ok: true } | Refusal>;
   /**
    * Everything unset.sh keeps about the member, as one JSON object to download as it is. Refused with

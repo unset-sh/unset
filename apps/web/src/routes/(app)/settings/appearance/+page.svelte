@@ -25,7 +25,7 @@
   <Card.Header>
     <Card.Title><h2 id="appearance-title">Colour theme</h2></Card.Title>
     <Card.Description
-      >Choose a theme, or let Unset follow your device. This preference is saved in this browser.</Card.Description
+      >Choose a theme, or let unset follow your device. This preference is saved in this browser.</Card.Description
     >
   </Card.Header>
   <Card.Content>

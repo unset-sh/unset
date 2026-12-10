@@ -41,7 +41,7 @@
     iso === "" ? "" : ` · Saved ${new Date(iso).toLocaleDateString("en", { dateStyle: "medium", timeZone: "UTC" })}`;
 </script>
 
-<svelte:head><title>Bookmarks · Unset</title></svelte:head>
+<svelte:head><title>Bookmarks · unset</title></svelte:head>
 
 <div class="mx-auto flex w-full max-w-2xl flex-col gap-6 px-4 py-6 sm:px-6">
   <header class="flex flex-col gap-1">

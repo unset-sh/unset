@@ -115,13 +115,13 @@
     "focus-visible:ring-ring relative block aspect-square overflow-hidden rounded-lg bg-muted outline-none focus-visible:ring-2 focus-visible:ring-offset-2";
 </script>
 
-<svelte:head><title>Your pictures · Unset</title></svelte:head>
+<svelte:head><title>Your pictures · unset</title></svelte:head>
 
 <div class="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-6 sm:px-6">
   <header class="flex flex-col gap-1">
     <h1 class="text-2xl font-semibold">Your pictures</h1>
     <p class="text-muted-foreground">
-      Every picture you added to Unset, saved in your own account. A picture stays private until you put it on a card;
+      Every picture you added to unset, saved in your own account. A picture stays private until you put it on a card;
       then it is seen by whoever can see that card.
     </p>
     <div class="mt-2 flex flex-wrap items-center gap-3">

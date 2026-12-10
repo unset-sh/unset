@@ -56,7 +56,7 @@
   const requests = $derived(standing?.admits === true ? (standing.requests ?? []) : []);
 </script>
 
-<svelte:head><title>{name} · Unset</title></svelte:head>
+<svelte:head><title>{name} · unset</title></svelte:head>
 
 <div class="flex flex-col gap-4">
   <ProfileHeader

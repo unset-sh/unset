@@ -112,7 +112,7 @@
     "flex min-w-0 flex-1 items-start gap-3 rounded-md px-2 py-2.5 text-inherit no-underline hover:bg-muted aria-[current=page]:bg-muted";
 </script>
 
-<svelte:head><title>Notifications · Unset</title></svelte:head>
+<svelte:head><title>Notifications · unset</title></svelte:head>
 
 <div class="mb-4 flex items-center justify-between gap-2">
   <h1 class="text-2xl font-semibold tracking-tight">Notifications</h1>

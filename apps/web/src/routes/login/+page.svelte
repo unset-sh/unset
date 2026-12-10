@@ -12,7 +12,7 @@
   let { data }: PageProps = $props();
 </script>
 
-<svelte:head><title>Sign in · Unset</title></svelte:head>
+<svelte:head><title>Sign in · unset</title></svelte:head>
 
 <main class="mx-auto flex min-h-svh w-full max-w-md flex-col justify-center gap-4 px-4">
   <Wordmark class="self-center" />

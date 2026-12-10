@@ -11,7 +11,7 @@
   let { data }: PageProps = $props();
 </script>
 
-<svelte:head><title>Communities · Unset</title></svelte:head>
+<svelte:head><title>Communities · unset</title></svelte:head>
 
 <div class="mx-auto flex w-full max-w-2xl flex-col gap-6">
   <header class="flex flex-wrap items-end justify-between gap-3">

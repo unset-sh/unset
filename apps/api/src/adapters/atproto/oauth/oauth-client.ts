@@ -95,7 +95,7 @@ export function clientMetadata(redirectUri: string) {
     const { origin } = new URL(redirectUri);
     return {
       client_id: `${origin}/oauth-client-metadata.json`,
-      client_name: "Unset",
+      client_name: "unset",
       client_uri: origin,
       tos_uri: `${origin}/legal/terms`,
       policy_uri: `${origin}/legal/privacy`,

@@ -12,7 +12,7 @@ import type { LayoutServerLoad } from "./$types";
 export const load: LayoutServerLoad = async ({ locals, cookies, request, depends }) => {
   depends("app:bell", "app:chat-count");
   const shell = shellFor(locals.member !== undefined, config.CHAT_ORIGIN);
-  // Unset's own accounts, for the official badge (#lib/components/profile/official-badge.svelte), with no answer read as none.
+  // unset's own accounts, for the official badge (#lib/components/profile/official-badge.svelte), with no answer read as none.
   const listingOfficial = services().accounts.officialAccounts(locals.deadline);
   if (locals.member === undefined)
     return {

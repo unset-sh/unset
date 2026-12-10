@@ -187,7 +187,7 @@
                                 ? engine.defaultEnabled
                                   ? "On by default"
                                   : "Optional · off by default"
-                                : "Result type not supported in Unset yet"}{engine.shortcut
+                                : "Result type not supported in unset yet"}{engine.shortcut
                                 ? ` · !${engine.shortcut}`
                                 : ""}</Field.Description
                             >

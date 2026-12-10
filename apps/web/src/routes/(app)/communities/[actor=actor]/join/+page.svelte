@@ -13,7 +13,7 @@
   const back = $derived(resolve("/(app)/communities/[actor=actor]", { actor: data.community.handle }));
 </script>
 
-<svelte:head><title>Ask to join {name} · Unset</title></svelte:head>
+<svelte:head><title>Ask to join {name} · unset</title></svelte:head>
 
 <Card.Root class="mx-auto w-full max-w-xl" role="region" aria-labelledby="join-title">
   <Card.Header>

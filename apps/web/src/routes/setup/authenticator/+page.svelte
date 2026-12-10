@@ -41,7 +41,7 @@
 <SetupPage
   eyebrow="Confirmations · Authenticator"
   title="Connect an authenticator"
-  description="Add Unset to your authenticator app, then enter its code."
+  description="Add unset to your authenticator app, then enter its code."
 >
   {#if shown !== null}
     <div class="grid gap-2 rounded-md bg-muted p-4">

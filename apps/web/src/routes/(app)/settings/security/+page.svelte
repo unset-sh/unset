@@ -185,7 +185,7 @@
     <Card.Title><h2 id="passkeys-title">Account passkeys and security keys</h2></Card.Title>
     <Card.Description>
       A passkey lets you confirm it's you with your fingerprint, face or device PIN. It can live in your phone, your
-      computer or a password manager. A security key is a small device you plug in or tap. Both work only on Unset, and
+      computer or a password manager. A security key is a small device you plug in or tap. Both work only on unset, and
       we keep no secret from them, only a public key.
     </Card.Description>
   </Card.Header>
@@ -485,7 +485,7 @@
           ? "It will no longer unlock your messages. Your other Messages passkeys and your recovery key still will."
           : data.passkeys?.length === 1
             ? "It's your only passkey. You'll need to add one again before you can open your messages on a new browser."
-            : "You will no longer be able to use it to confirm it's you on Unset. You can add it again later."}
+            : "You will no longer be able to use it to confirm it's you on unset. You can add it again later."}
       </AlertDialog.Description>
     </AlertDialog.Header>
     <AlertDialog.Footer>
