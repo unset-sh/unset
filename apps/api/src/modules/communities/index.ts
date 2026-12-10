@@ -3,6 +3,7 @@
 import { Elysia, t } from "elysia";
 import type { StoreFailure } from "../../domains/profile/store.ts";
 import { readOwnedDocuments, saveOwnedDocuments } from "../../domains/profile/own-documents.ts";
+import { OPEN_SCREEN, type TextScreen, type Where } from "../../domains/text-safety/screen.ts";
 import { presentCards } from "../../domains/profile/public-page.ts";
 import { DocumentEditBody, OwnedDocumentsBody, SavedDocumentsBody } from "../../server/document-schema.ts";
 import { type Did, isReservedName, parseDid } from "../../domains/identity/index.ts";
@@ -56,6 +57,8 @@ export type CommunityDeps = AuthzDeps & {
   readonly joinForms: JoinFormPort;
   /** Unset's own accounts, which may found a community under a reserved name. Left out, none is. */
   readonly official?: (did: Did) => boolean;
+  /** The automatic text checks on what a tab save writes (domains/text-safety). Left out, nothing is checked. */
+  readonly textScreens?: (where: Where) => TextScreen;
 };
 
 const MEMBER_FAILURE_STATUS = {
@@ -104,6 +107,7 @@ export function communityRoutes({
   tabStore,
   joinForms,
   official,
+  textScreens = () => OPEN_SCREEN,
 }: CommunityDeps) {
   /** The group `actor` names, by unset's own view of the host: its DID, or the problem to answer. */
   const groupOf = async (actor: string) => {
@@ -658,7 +662,14 @@ export function communityRoutes({
             : status(503, problem(503, "communities_unavailable"));
         const store = await tabStore(session.did, group.did, params.tab);
         if (!store.ok) return refuseMember(status, store.failure);
-        const result = await saveOwnedDocuments(store.value, group.did, body.documents, new Date().toISOString());
+        const result = await saveOwnedDocuments(
+          store.value,
+          group.did,
+          body.documents,
+          new Date().toISOString(),
+          undefined,
+          textScreens({ author: session.did, space: `community ${group.did}, tab ${params.tab}` }),
+        );
         return {
           saved: result.saved.map((document) => ({ ...document })),
           deleted: result.deleted.map((document) => ({ ...document })),

@@ -45,6 +45,7 @@ const RefusalCode = t.Union([
   t.Literal("text_too_long"),
   t.Literal("list_too_long"),
   t.Literal("content_invalid"),
+  t.Literal("content_refused"),
 ]);
 /**
  * A path inside a content write's `content` (`title`, `items/2/uri`, `buttons/0/address`, `images/1/alt`, `cover`),

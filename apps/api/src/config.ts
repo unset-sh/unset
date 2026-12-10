@@ -185,6 +185,26 @@ const ozoneFields = {
   ),
 };
 
+/** The classifier and the labels that flag: both or neither. */
+const classifierHolds = (config: Readonly<Record<string, unknown>>): boolean =>
+  (config.TEXT_CLASSIFIER_URL === undefined) === ((config.TEXT_CLASSIFIER_LABELS as readonly string[]).length === 0);
+const LABEL = str({ pattern: /[A-Za-z0-9_/ -]{1,64}/ });
+const textSafetyFields = {
+  /**
+   * The known-abuse address and term list file the operator places (domains/text-safety/lists.ts). Unset, no address
+   * is refused and no term flagged; a file that does not load refuses the start.
+   */
+  TEXT_SAFETY_LISTS: { ...str({ pattern: /\/[^\0]{1,4095}/ }), optional: true } as Field<string | undefined>,
+  /** The self-hosted text classifier (Text Embeddings Inference) inside the stack. Unset, text is not classified. */
+  TEXT_CLASSIFIER_URL: withRule(optionalUrl({ protocols: ["http:", "https:"] }), classifierHolds),
+  /** The score, in percent, at which a label sends the text to review. */
+  TEXT_CLASSIFIER_THRESHOLD: int({ min: 50, max: 100, default: 80 }),
+  /** The model's labels that send text to review, such as `toxic`. Required with the classifier. */
+  TEXT_CLASSIFIER_LABELS: withRule(list(LABEL, { default: [] }), classifierHolds),
+  /** The model's labels for sexual content involving minors, which flag and report as child safety. */
+  TEXT_CLASSIFIER_CHILD_LABELS: list(LABEL, { default: [] }),
+};
+
 const chatFields = {
   /** Synapse's client listener, http://synapse:8008 on network `chat`. */
   CHAT_SERVER_URL: withRule(optionalUrl({ protocols: ["http:", "https:"] }), chatHolds),
@@ -273,6 +293,7 @@ export const backendConfig = defineEntrypointConfig("backend", {
   ...uploadFields,
   ...chatFields,
   ...ozoneFields,
+  ...textSafetyFields,
   /**
    * Where confirmation codes are mailed from: an SMTP URL in a file (it holds the provider's key; adapters/mail
    * `parseSmtpUrl`) and the From address. Both or neither; unset, email codes answer `mail_unavailable`. In dev and

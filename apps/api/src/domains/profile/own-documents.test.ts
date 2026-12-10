@@ -3,6 +3,7 @@ import type { DocumentWrite } from "./page-commit.ts";
 import type { Did } from "../identity/index.ts";
 import type { CardRepo } from "./card-repo.ts";
 import { type DocumentDraft, type DraftPictures, readOwnedDocuments, saveOwnedDocuments } from "./own-documents.ts";
+import type { TextScreen } from "../text-safety/screen.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const CID = "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi";
@@ -1712,5 +1713,70 @@ describe("saveOwnedDocuments with draft pictures", () => {
     expect(writes).toHaveLength(1);
     expect(result.saved).toEqual([]);
     expect(result.conflicts).toEqual([{ rkey: RKEY, index: 0 }]);
+  });
+});
+
+describe("text checks", () => {
+  const screening = (blocked: string) => {
+    const checked: { rkey: string; cid: string }[] = [];
+    const screen: TextScreen = {
+      refuses: (write) => JSON.stringify(write.record).includes(blocked),
+      saved: async (write, cid) => {
+        checked.push({ rkey: write.rkey, cid });
+      },
+      settled: async () => {},
+    };
+    return { screen, checked };
+  };
+
+  test("a card the screen refuses is not written and is refused without a field; the others save", async () => {
+    const { screen, checked } = screening("blocked.unset.test");
+    let writes: readonly DocumentWrite[] = [];
+    const result = await saveOwnedDocuments(
+      repo({
+        applyWrites: async (_did, given) => {
+          writes = given;
+          return { ok: true, records: [{ rkey: "3jzfcijpj2z2a", cid: NEXT }] };
+        },
+      }),
+      DID,
+      [
+        { rkey: "", cid: "", text: "see https://blocked.unset.test/x" },
+        { rkey: "3jzfcijpj2z2a", cid: CID, text: "Fine words" },
+      ],
+      NOW,
+      undefined,
+      screen,
+    );
+    expect(result.refused).toEqual([{ rkey: "", index: 0, code: "content_refused" }]);
+    expect(result.saved).toEqual([{ rkey: "3jzfcijpj2z2a", cid: NEXT, index: 1 }]);
+    expect(writes.map((write) => write.rkey)).toEqual(["3jzfcijpj2z2a"]);
+    expect(checked).toEqual([{ rkey: "3jzfcijpj2z2a", cid: NEXT }]);
+  });
+
+  test("only records the commit wrote are checked, each with the CID it was stored under", async () => {
+    const { screen, checked } = screening("never");
+    await saveOwnedDocuments(
+      repo({ applyWrites: async () => ({ ok: true, records: [{ rkey: "self", cid: NEXT }] }) }),
+      DID,
+      [{ rkey: "3jzfcijpj2z2a", cid: CID, place: true, layout: { x: 0, y: 0, w: 2, h: 2 } }],
+      NOW,
+      undefined,
+      screen,
+    );
+    expect(checked).toEqual([{ rkey: "self", cid: NEXT }]);
+  });
+
+  test("a commit that did not land checks nothing", async () => {
+    const { screen, checked } = screening("never");
+    await saveOwnedDocuments(
+      repo({ applyWrites: async () => ({ ok: false, failure: "conflict" }) }),
+      DID,
+      [{ rkey: "3jzfcijpj2z2a", cid: CID, text: "Other words" }],
+      NOW,
+      undefined,
+      screen,
+    );
+    expect(checked).toEqual([]);
   });
 });
