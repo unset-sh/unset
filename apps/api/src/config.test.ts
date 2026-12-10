@@ -251,3 +251,26 @@ describe("the plugin worker", () => {
     expect(refusedTls({ UNSET_ENV: "dev", API_INTERNAL_URL: "http://api:8080" })).toEqual([]);
   });
 });
+
+describe("text classifier", () => {
+  const refusedKeys = (config: Record<string, unknown>) =>
+    backendConfig.rules
+      .filter((rule) => rule.key.startsWith("TEXT_CLASSIFIER_"))
+      .filter((rule) => !rule.holds(config as never))
+      .map((rule) => rule.key);
+
+  test("its address and the labels that flag come together, or neither", () => {
+    expect(refusedKeys({ TEXT_CLASSIFIER_LABELS: [] })).toEqual([]);
+    expect(refusedKeys({ TEXT_CLASSIFIER_URL: "http://text-classifier/", TEXT_CLASSIFIER_LABELS: ["toxic"] })).toEqual(
+      [],
+    );
+    expect(refusedKeys({ TEXT_CLASSIFIER_URL: "http://text-classifier/", TEXT_CLASSIFIER_LABELS: [] })).toEqual([
+      "TEXT_CLASSIFIER_URL",
+      "TEXT_CLASSIFIER_LABELS",
+    ]);
+    expect(refusedKeys({ TEXT_CLASSIFIER_LABELS: ["toxic"] })).toEqual([
+      "TEXT_CLASSIFIER_URL",
+      "TEXT_CLASSIFIER_LABELS",
+    ]);
+  });
+});
