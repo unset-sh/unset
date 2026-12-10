@@ -8,9 +8,9 @@
   import OfficialBadge from "#lib/components/profile/official-badge.svelte";
   import { pending } from "#lib/components/pending.ts";
   import IconButton from "#lib/components/icon-button.svelte";
+  import LoadProblem from "#lib/components/load-problem/load-problem.svelte";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
-  import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import * as Empty from "@unset-sh/ui/components/ui/empty/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import { Input } from "@unset-sh/ui/components/ui/input/index.js";
@@ -74,8 +74,8 @@
         ? `, page ${data.page}`
         : ""}
     </h2>
-    {#if data.error !== null}
-      <Alert.Root variant="destructive"><Alert.Description>{data.error}</Alert.Description></Alert.Root>
+    {#if data.people === null}
+      <LoadProblem title={data.query === "" ? "People couldn't be loaded" : "Your search couldn't be loaded"} />
     {:else if data.people.length === 0}
       <Empty.Root class="border">
         <Empty.Header>
@@ -126,7 +126,7 @@
         {/each}
       </ul>
     {/if}
-    {#if data.error === null && (data.page > 1 || data.next !== null)}
+    {#if data.people !== null && (data.page > 1 || data.next !== null)}
       <nav aria-label="Pages of people" class="mt-4 flex flex-wrap items-center gap-3">
         {#if data.page > 1}<Button href={pageHref(data.page - 1)} variant="outline" rel="prev">Previous page</Button
           >{/if}

@@ -41,9 +41,7 @@ export const load: PageServerLoad = async ({ locals, cookies, url }) => {
       .then((read) => (read.ok ? read.trust : null))
       .catch(() => null),
   ]);
-  if (typeof account === "string")
-    return { account: null, error: messageOf(account), confirm, server, trust, exportError };
-  return { account, error: null, confirm, server, trust, exportError };
+  return { account: typeof account === "string" ? null : account, confirm, server, trust, exportError };
 };
 
 export const actions: Actions = {

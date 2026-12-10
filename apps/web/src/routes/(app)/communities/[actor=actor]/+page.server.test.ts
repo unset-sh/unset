@@ -97,7 +97,7 @@ test("the Members tab is read as a member, and not read at all for anyone else",
 
 test("a tab the host can't read shows a problem, not an error page", async () => {
   accounts.communityTab.mockResolvedValue({ ok: false, code: "community.unreachable" });
-  expect(await visit("riders.c.unset.test")).toMatchObject({ cards: [], tabProblem: expect.any(String) });
+  expect(await visit("riders.c.unset.test")).toMatchObject({ cards: null, tabProblem: expect.any(String) });
 });
 
 test("a member in it sees where they stand and who else is in it", async () => {

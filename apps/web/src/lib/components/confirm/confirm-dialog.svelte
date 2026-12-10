@@ -1,7 +1,7 @@
 <!--
   "Confirm it's you": the step a sensitive action asks for (`passkey_required`), by passkey, authenticator code, email
   code or backup code. A page calls `ask()` and sends its form again once it answers null. A passkey alone runs the
-  browser's prompt with no dialog. The page's actions must include those in lib/server/passkey-check.ts.
+  browser's prompt with no dialog. Focus returns as focus-return.ts describes, to what had it when `ask()` was called. The page's actions must include those in lib/server/passkey-check.ts.
 -->
 <script lang="ts">
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
@@ -15,6 +15,7 @@
     confirmPasskey,
     sendConfirmCode,
   } from "#lib/passkey/confirm.ts";
+  import { focusReturn } from "./focus-return.ts";
 
   let { methods, chatReset = null }: { methods: ConfirmMethods | null; chatReset?: string | null } = $props();
 
@@ -32,6 +33,7 @@
   let note = $state<string | null>(null);
   let busy = $state(false);
   let settle: ((answer: string | null) => void) | null = null;
+  const focus = focusReturn();
 
   const only = $derived(methods === null || (methods.passkeys > 0 && !methods.authenticator && methods.email === null));
 
@@ -42,6 +44,7 @@
     code = "";
     problem = null;
     note = null;
+    focus.from();
     open = true;
     return new Promise((resolve) => (settle = resolve));
   }
@@ -79,7 +82,7 @@
 </script>
 
 <Dialog.Root bind:open onOpenChange={(now) => !now && finish(CANCELLED)}>
-  <Dialog.Content class="sm:max-w-md">
+  <Dialog.Content class="sm:max-w-md" onCloseAutoFocus={focus.restore}>
     <Dialog.Header>
       <Dialog.Title>Confirm it's you</Dialog.Title>
       <Dialog.Description>

@@ -44,8 +44,8 @@ export const load: PageServerLoad = async ({ params, url, locals, setHeaders, co
     community: read.community,
     self: member?.did ?? null,
     tab,
-    /** Null on the Members tab for anyone not in the community, who is told so instead. */
-    cards: cards === null ? null : cards.ok ? cards.cards : [],
+    /** Null on the Members tab for anyone not in the community, who is told so, or when the tab failed to load. */
+    cards: cards?.ok === true ? cards.cards : null,
     tabProblem: cards !== null && !cards.ok ? messageOf(refusalCode(cards, cookies)) : null,
     standing: standing?.ok ? standing.standing : null,
     members: members?.ok ? members.members : null,

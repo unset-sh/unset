@@ -95,6 +95,7 @@ describe("member rows", () => {
       "chat_session_end.session_id",
       "discoverability.did",
       "erased_member.did",
+      "graph_due.did",
       "group_grant.group_did",
       "group_grant.member_did",
       "member_trust.did",

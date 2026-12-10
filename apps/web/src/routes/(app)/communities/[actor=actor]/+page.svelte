@@ -4,14 +4,15 @@
   import { CARD_TYPES } from "@unset-sh/card-grid";
   import type { OwnedCard, PublicCard } from "#lib/card-board/cards.ts";
   import { arrange, type Shown } from "#lib/card-board/layout.ts";
-  import CardBoard from "#lib/components/profile/card-board.svelte";
-  import ProfileCard from "#lib/components/profile/cards/profile-card.svelte";
-  import { NEW_TAB_NOTE } from "#lib/components/profile/cards/bodies.ts";
-  import { cardName } from "#lib/components/profile/cards/registry.ts";
+  import CardBoard from "#lib/components/cards/card-board.svelte";
+  import ProfileCard from "#lib/components/cards/profile-card.svelte";
+  import { NEW_TAB_NOTE } from "#lib/components/cards/bodies.ts";
+  import { cardName } from "#lib/components/cards/registry.ts";
   import { pending } from "#lib/components/pending.ts";
   import ProfileHeader from "#lib/components/profile/profile-header.svelte";
   import ShareButton from "#lib/components/profile/share-button.svelte";
   import IconButton from "#lib/components/icon-button.svelte";
+  import LoadProblem from "#lib/components/load-problem/load-problem.svelte";
   import BookmarkButton from "#lib/components/bookmarks/bookmark-button.svelte";
   import { pageSubject } from "#lib/bookmarks/subject.ts";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
@@ -137,7 +138,7 @@
     </div>
     <p role="status" class="text-sm">{edited}</p>
     {#if data.editProblem !== null}
-      <Alert.Root role="alert"><Alert.Description>{data.editProblem}</Alert.Description></Alert.Root>
+      <LoadProblem title="This page's cards couldn't be loaded for editing" />
     {/if}
     {#if data.editing !== null}
       <Card.Root role="region" aria-labelledby="edit-title">
@@ -181,7 +182,7 @@
       </Card.Root>
     {/if}
     {#if data.tabProblem !== null}
-      <Alert.Root role="alert"><Alert.Description>{data.tabProblem}</Alert.Description></Alert.Root>
+      <LoadProblem title="This page's cards couldn't be loaded" />
     {:else if data.cards === null}
       <p class="text-muted-foreground">Only members of {name} can see this page.</p>
     {:else if data.cards.length === 0}
@@ -276,6 +277,8 @@
           </ul>
         </Card.Content>
       </Card.Root>
+    {:else}
+      <LoadProblem title="Who is in {name} couldn't be loaded" />
     {/if}
     {#if onlyAdmin}
       <p class="text-sm text-muted-foreground">You're its only admin, so you can't leave yet.</p>

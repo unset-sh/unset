@@ -3,11 +3,12 @@
 import { bootOrExit, exitOnConfigError } from "@unset-sh/server-kit";
 import { backendConfig } from "./config.ts";
 import { createAtprotoRuntime } from "./server/atproto-runtime.ts";
-import { runGraphWorker } from "./server/graph-worker.ts";
+import { NOTIFIED_SWEEP_MS, runGraphWorker, UNNOTIFIED_SWEEP_MS } from "./server/graph-worker.ts";
 import { createLogger } from "./shared/log/index.ts";
 import { connectionOf } from "./adapters/postgres/config.ts";
 import { createPool } from "./adapters/postgres/pool.ts";
-import { createGraphMembers } from "./adapters/postgres/graph-members.ts";
+import { createGraphDue } from "./adapters/postgres/graph-due.ts";
+import { createSpaceNotify } from "./domains/graph/space-notify.ts";
 import { oauthSessionExists } from "./adapters/postgres/oauth-stores.ts";
 import { LockNamespace, withAdvisoryLock } from "./adapters/postgres/lock.ts";
 import { createMembers } from "./adapters/postgres/members.ts";
@@ -60,12 +61,30 @@ const authDatabase = createAuthDatabase({
 });
 const { pdsCall, guard, plcUrl } = await createAtprotoRuntime(config, pool, lockPool, log).catch(exitOnConfigError);
 const memberUser = createMemberUser(authDatabase);
+const spaceNotify =
+  config.SPACE_NOTIFY_KEY === undefined
+    ? undefined
+    : createSpaceNotify(
+        new Uint8Array(Buffer.from(config.SPACE_NOTIFY_KEY.reveal())),
+        new URL(config.WEB_ORIGIN).origin,
+      );
+const graphDue = createGraphDue(pool);
 const notificationStore = createNotificationStore(pool);
 const graph = createGraph({
   own: createPrivateRecords(pdsCall),
   foreign: createForeignSpaceWrites(pdsCall),
   members: createMemberLists(pdsCall),
-  reader: createSpaceReader({ pdsCall, fetch: libraryFetch(guard, plcUrl), plcUrl }),
+  reader: createSpaceReader({
+    pdsCall,
+    fetch: libraryFetch(guard, plcUrl),
+    plcUrl,
+    ...(spaceNotify === undefined
+      ? {}
+      : {
+          notify: spaceNotify.registration,
+          unconfirmed: (did) => void graphDue.later(did, 0, UNNOTIFIED_SWEEP_MS).catch(() => undefined),
+        }),
+  }),
   isMember: (did) => createMembers(pool).has(did),
   serialize: (did, fn) =>
     withAdvisoryLock({ pool: graphLockPool, log }, LockNamespace.graph, did, fn, { keepAlive: true }),
@@ -78,6 +97,7 @@ const graph = createGraph({
       { reason, topic: about },
     );
   },
+  pending: graphDue.changed,
   newKey: newRecordKey,
   now: () => new Date().toISOString(),
 });
@@ -103,7 +123,9 @@ try {
   await Promise.all([
     runGraphWorker(
       {
-        page: createGraphMembers(pool),
+        take: graphDue.take,
+        later: graphDue.later,
+        sweep: graphDue.sweep,
         authorized: (did) => oauthSessionExists(pool, did),
         reconcile: (did) => graph.reconcile(did),
         report: ({ count, failed }) => {
@@ -112,6 +134,7 @@ try {
         },
       },
       shutdown.signal,
+      { sweepMs: spaceNotify === undefined ? UNNOTIFIED_SWEEP_MS : NOTIFIED_SWEEP_MS },
     ),
     runPageSync(
       {
