@@ -1,4 +1,7 @@
-<!-- The report form anyone can use, with no script: one plain form, and a thank-you in its place once sent. -->
+<!--
+  The report form for an account, a card or a picture, with no script: one plain form, and a thank-you in its place
+  once sent. A signed-in member reports as themselves, so it asks no address.
+-->
 <script lang="ts">
   import { pending } from "#lib/components/pending.ts";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
@@ -11,7 +14,16 @@
   import type { PageProps } from "./$types";
 
   let { data, form }: PageProps = $props();
-  const what = $derived(data.subject.startsWith("at://") ? "this item" : "this account");
+  const what = $derived(
+    data.subject.includes("/sh.unset.embed.image/")
+      ? "this picture"
+      : data.subject.includes("/sh.unset.card/")
+        ? "this card"
+        : data.subject.startsWith("at://")
+          ? "this item"
+          : "this account",
+  );
+  const action = $derived(`?${new URLSearchParams({ subject: data.subject, from: data.back }).toString()}`);
 </script>
 
 <svelte:head><title>Report · Unset</title><meta name="robots" content="noindex" /></svelte:head>
@@ -28,6 +40,8 @@
     {#if form && "reported" in form}
       <Card.Content class="flex flex-col gap-3">
         <p role="status">Thanks. Your report was sent to Unset's moderators.</p>
+        <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the checked path the reporter came from -->
+        <p><a href={data.back}>Go back</a></p>
         {#if form.childSafety}
           <p class="text-sm">
             If a child is in danger right now, call 911. You can also report to
@@ -37,20 +51,24 @@
         {/if}
       </Card.Content>
     {:else}
-      <form {@attach pending} method="POST" action="?subject={encodeURIComponent(data.subject)}">
+      <form {@attach pending} method="POST" {action}>
         <input type="hidden" name="subject" value={data.subject} />
         <Card.Content class="flex flex-col gap-4">
           <p class="text-muted-foreground m-0 text-xs break-all">{data.subject}</p>
           <ReportFields prefix="report" maxDetails={1500} error={form && "error" in form ? form.error : undefined}>
-            <Field.Field>
-              <Field.Label for="report-contact">Your email (optional)</Field.Label>
-              <Input id="report-contact" name="contact" type="email" maxlength={254} autocomplete="email" />
-              <Field.Description>Only if you want moderators to be able to reach you about it.</Field.Description>
-            </Field.Field>
+            {#if !data.signedIn}
+              <Field.Field>
+                <Field.Label for="report-contact">Your email (optional)</Field.Label>
+                <Input id="report-contact" name="contact" type="email" maxlength={254} autocomplete="email" />
+                <Field.Description>Only if you want moderators to be able to reach you about it.</Field.Description>
+              </Field.Field>
+            {/if}
           </ReportFields>
         </Card.Content>
-        <Card.Footer class="mt-4">
+        <Card.Footer class="mt-4 flex flex-wrap gap-2">
           <Button type="submit">Send report</Button>
+          <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the checked path the reporter came from -->
+          <Button href={data.back} variant="outline">Cancel</Button>
         </Card.Footer>
       </form>
     {/if}

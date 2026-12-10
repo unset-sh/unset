@@ -57,6 +57,7 @@ import { createRecordStore } from "./adapters/atproto/pds/record-store.ts";
 import { createPublicImages } from "./adapters/atproto/public-image.ts";
 import { createOzoneCheck } from "./adapters/ozone/index.ts";
 import { createServiceReports } from "./adapters/ozone/service-report.ts";
+import { reportedAccount } from "./domains/moderation/report.ts";
 import { watchListFile } from "./adapters/text-lists/index.ts";
 import { createTextClassifier } from "./adapters/text-classifier/index.ts";
 import { EMPTY_LISTS } from "./domains/text-safety/lists.ts";
@@ -1095,7 +1096,7 @@ const accountReports: typeof onceReports =
     ? undefined
     : async (did, subject, reason, details) => {
         const sent = await onceReports(did, subject, reason, details);
-        if (sent.ok) await trust.hold(subject).catch(() => log.warn("trust.hold_failed"));
+        if (sent.ok) await trust.hold(reportedAccount(subject)).catch(() => log.warn("trust.hold_failed"));
         return sent;
       };
 const noticeLimit = queueValkey === undefined ? undefined : createNoticeLimit(queueValkey, NOTICES_PER_HOUR);

@@ -112,10 +112,10 @@ export function createRelationships(client: BackendClient): Pick<Accounts, Relat
         return { ok: true, blocked: result.data.blocked, muted: result.data.muted };
       }),
 
-    report: (token, did, reason, details, deadline) =>
+    report: (token, subject, reason, details, deadline) =>
       call(async () => {
         const result = await api.reports.post(
-          { subject: did, reason, ...(details === undefined ? {} : { details }) },
+          { subject, reason, ...(details === undefined ? {} : { details }) },
           as(token, deadline),
         );
         if (result.error) return mapped(result.error, REPORT);

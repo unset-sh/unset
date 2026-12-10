@@ -1,15 +1,16 @@
-// What the report routes call: a member's report of an account, and a visitor's report filed in unset's name. No Elysia here.
+// What the report routes call: a member's report of an account or a record, and a visitor's report filed in unset's
+// name. No Elysia here.
 import type { Did } from "../../domains/identity/index.ts";
-import type { Reason } from "../../domains/moderation/report.ts";
+import type { Reason, ReportSubject } from "../../domains/moderation/report.ts";
 import type { StoreFailure } from "../../domains/profile/store.ts";
 
 /** Undefined when no moderation service is configured. */
 export type ReportPort =
   | ((
       did: Did,
-      subject: Did,
+      subject: ReportSubject,
       reason: Reason,
-      details: string | undefined,
+      comment: string | undefined,
     ) => Promise<{ ok: true } | { ok: false; failure: StoreFailure }>)
   | undefined;
 

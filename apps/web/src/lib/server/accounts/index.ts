@@ -677,10 +677,10 @@ export type Accounts = {
     tab: { readonly tab: "public" } | { readonly tab: "members"; readonly token: string },
     deadline: AbortSignal,
   ): Promise<{ ok: true; cards: readonly PublicCard[] } | Refusal>;
-  /** Reports `did` to unset's moderators. */
+  /** Reports an account (DID) or one record (at:// URI) to unset's moderators, as the member. */
   report(
     token: string,
-    did: string,
+    subject: string,
     reason: ReportReason,
     details: string | undefined,
     deadline: AbortSignal,

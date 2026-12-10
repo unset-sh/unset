@@ -164,7 +164,7 @@ describe("graph routes", () => {
       return { ok: true };
     });
     expect((await reporting.handle(post(OTHER))).status).toBe(201);
-    expect(sent).toEqual([[ME, OTHER, "harassment", undefined]]);
+    expect(sent).toEqual([[ME, { kind: "account", did: OTHER }, "harassment", undefined]]);
     expect((await reporting.handle(post(ME))).status).toBe(400);
     const off = await app(undefined).handle(post(OTHER));
     expect([off.status, ((await off.json()) as { code: string }).code]).toEqual([503, "reports_unavailable"]);

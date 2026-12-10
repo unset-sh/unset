@@ -13,6 +13,8 @@
   import RelationActions from "#lib/components/profile/relation-actions.svelte";
   import SafetyMenu from "#lib/components/profile/safety-menu.svelte";
   import ShareButton from "#lib/components/profile/share-button.svelte";
+  import CardReportMenu from "#lib/components/report/card-report-menu.svelte";
+  import { reportHref, reportItems } from "#lib/report/subjects.ts";
   import BookmarkButton from "#lib/components/bookmarks/bookmark-button.svelte";
   import { cardSubject, pageSubject } from "#lib/bookmarks/subject.ts";
   import IconButton from "#lib/components/icon-button.svelte";
@@ -77,7 +79,7 @@
       {/if}
       {#if !data.signedIn}
         <IconButton
-          href="{resolve('/report')}?subject={encodeURIComponent(data.profile.did)}"
+          href={reportHref(data.profile.did, page.url.pathname)}
           variant="ghost"
           icon="warning"
           label="Report {data.name}"
@@ -156,6 +158,13 @@
         owner={data.profile.did}
       />
       {#if item.rkey !== undefined}<span id="card-{item.rkey}" class="absolute -top-20" aria-hidden="true"></span>{/if}
+      {#if !data.own}
+        <CardReportMenu
+          items={reportItems(item, data.profile.did)}
+          name="{cardName(item.kind)} {position + 1} of {count}"
+          class="bg-background absolute -end-2 -bottom-2 overflow-hidden rounded-full border shadow-sm"
+        />
+      {/if}
       {#if item.rkey !== undefined && data.cardBookmarks !== null}
         {@const subject = cardSubject(data.profile.did, item.rkey)}
         <BookmarkButton

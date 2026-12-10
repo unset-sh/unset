@@ -9,6 +9,9 @@ export type RecordVersion = (did: Did, collection: string, rkey: string) => Prom
 const NSID = /^[a-zA-Z][a-zA-Z0-9-]*(\.[a-zA-Z0-9-]+)+$/;
 const RKEY = /^[A-Za-z0-9._:~-]{1,512}$/;
 
+/** The account an at:// URI's record belongs to. */
+export const ownerOf = (uri: string): string => uri.slice("at://".length).split("/")[0] ?? "";
+
 /**
  * The subject for `raw`, or undefined when it names neither an account nor a record. A record is pinned to the version
  * its PDS serves now; one with no public version goes as its account, with the URI in `note` for the moderators.
