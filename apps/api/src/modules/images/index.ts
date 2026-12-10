@@ -8,6 +8,9 @@ import { showsImage } from "../../domains/profile/public-page.ts";
 import type { ImageUploads } from "../../domains/image/upload.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
+import { isIP } from "node:net";
+import { deviceLabel } from "../../domains/identity/device-label.ts";
+import type { UploadContext } from "../../domains/image/safety.ts";
 import type { LibraryImagesPort, PrivateImagesPort } from "./contracts.ts";
 import type { MembersPort, PublicProfilesPort, VisibleCardsPort } from "../profile/contracts.ts";
 import type { SessionsPort } from "../session/contracts.ts";
@@ -32,6 +35,22 @@ export type ImageDeps = {
   readonly visibleCards: VisibleCardsPort;
   readonly members: Pick<MembersPort, "known">;
 };
+
+const USER_AGENT_MAX = 512;
+
+/**
+ * What web passed on about the member's request: their address (`client-address`) and the browser and system name
+ * from their user agent, never the agent itself. Only web reaches this listener, over mutual TLS.
+ */
+function uploadContext(headers: Headers): UploadContext {
+  const address = headers.get("client-address") ?? "";
+  const agent = headers.get("user-agent") ?? undefined;
+  return {
+    at: new Date(),
+    ...(isIP(address) === 0 ? {} : { address }),
+    ...(agent === undefined || agent.length > USER_AGENT_MAX ? {} : { device: deviceLabel(agent) }),
+  };
+}
 
 export function imageRoutes({
   sessions,
@@ -197,18 +216,18 @@ export function imageRoutes({
             "it inside 2560 px, converts it to sRGB and writes a WebP of at most 1,500,000 bytes with no metadata. " +
             "The answer is a draft `{id, width, height}` that only the caller can use, for a day; a save that names " +
             "it publishes it to the caller's PDS. Nothing reaches the PDS here. `uploads_off`: this deployment takes " +
-            "no uploads (no picture check is mounted). `refused`: the picture check refused it. `unsupported`, `animated`, " +
+            "no uploads (no picture check or known-abuse screen is mounted). `refused`: a check refused it. `unsupported`, `animated`, " +
             "`too_large`, `unreadable`, `too_detailed`: the picture's refusal. `too_many`: the day's 50 drafts are " +
             "used. `busy`: an upload is already running for the caller, or the worker is full; try again.",
           tags: ["images"],
         },
       },
-      async ({ session, body, status }) => {
+      async ({ session, body, request, status }) => {
         if (!images.open) return status(403, problem(403, "uploads_off"));
         if (uploading.has(session.did)) return status(503, problem(503, "busy"));
         uploading.add(session.did);
         try {
-          const result = await images.upload(session.did, new Uint8Array(body));
+          const result = await images.upload(session.did, new Uint8Array(body), uploadContext(request.headers));
           if (result.ok) return status(201, { ...result.draft });
           const { code } = result;
           switch (code) {
@@ -263,7 +282,7 @@ export function imageRoutes({
           tags: ["images"],
         },
       },
-      async ({ session, body, status }) => {
+      async ({ session, body, request, status }) => {
         let read: Awaited<ReturnType<LibraryImagesPort["read"]>> = await libraryImages.read(
           session.did,
           body.rkey,
@@ -276,7 +295,11 @@ export function imageRoutes({
             : status(503, problem(503, "unavailable"));
         }
         if (read.pixels === undefined) return status(503, problem(503, "unavailable"));
-        const result = await images.reuse(session.did, { webp: read.bytes, ...read.pixels });
+        const result = await images.reuse(
+          session.did,
+          { webp: read.bytes, ...read.pixels },
+          uploadContext(request.headers),
+        );
         if (result.ok) return status(201, { ...result.draft });
         const { code } = result;
         switch (code) {

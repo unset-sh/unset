@@ -131,6 +131,12 @@ const EVENTS = [
   // The known-abuse list file: loaded (entry count), or a reload that failed and kept the last lists (error class).
   "text_check.lists_loaded",
   "text_check.lists_kept",
+  // A new picture matched the known-abuse list (domains/image/safety.ts): whether its evidence was kept (phase) and
+  // its flag filed (kind), never the member, the picture or the match.
+  "picture.screen_matched",
+  // Evidence retention (adapters/postgres/evidence-store.ts): packages destroyed, aggregate count only.
+  "evidence.sweep_done",
+  "evidence.sweep_failed",
 ] as const;
 
 export const createLogger = defineLogger(EVENTS, (error): ErrorCode =>

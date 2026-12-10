@@ -82,8 +82,8 @@ operation's design even when its model lives in another package.
 - The API stores no files. It deletes chat's from Synapse's bucket with a delete-only key (adapters/media-bucket,
   domains/chat/media.ts); a feature that stores files adds its own object-store port and S3 adapter, with tests
   against RustFS (deploy/services/rustfs) or the provider chosen by then.
-- Expired OAuth cleanup, the notification sweep and the expired-session sweep (server/cleanup.ts) at API
-  startup/hourly are the accepted narrow housekeeping exceptions; reads enforce each expiry without them. Other independent
+- Expired OAuth cleanup, the notification sweep, the expired-session sweep and evidence retention (server/cleanup.ts)
+  at API startup/hourly are the accepted narrow housekeeping exceptions; reads enforce each expiry without them. Other independent
   background work retains the worker boundary, idempotency and partial-failure recovery.
 
 ## PostgreSQL and Drizzle
