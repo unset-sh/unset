@@ -681,12 +681,7 @@ describe("block and report from chat, POST /chat-door/blocks and /chat-door/repo
   const setup = async () => {
     const door = (await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"])) as CryptoKeyPair;
     const blocked: string[] = [];
-    const reports: {
-      reporter: string;
-      subject: string;
-      reason: string;
-      comment: string | undefined;
-    }[] = [];
+    const reports: { reporter: string; subject: unknown; reason: string; comment: string | undefined }[] = [];
     const chat = createChat({
       viewerOf: async () => null,
       stepUp: async () => "no_session",
@@ -783,11 +778,7 @@ describe("block and report from chat, POST /chat-door/blocks and /chat-door/repo
     expect(answer).toEqual({ status: 201, body: { reported: true } });
     expect(reports).toHaveLength(1);
     const [sent] = reports;
-    expect(sent).toMatchObject({
-      reporter: VIEWER,
-      subject: OTHER,
-      reason: "harassment",
-    });
+    expect(sent).toMatchObject({ reporter: VIEWER, subject: { kind: "account", did: OTHER }, reason: "harassment" });
     expect(sent?.comment).toBe(
       "Reported from chat: harassment.\n" +
         "Supplied by the reporter: their browser decrypted these messages; the server cannot confirm them.\n" +

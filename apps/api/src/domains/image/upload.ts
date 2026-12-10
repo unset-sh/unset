@@ -1,8 +1,9 @@
-// A member's new picture becomes a draft: the image worker converts it to WebP (apps/image-worker) and the draft is
-// kept for a day until a save publishes it to their PDS. Metadata stripping and the fail-closed picture check are in
-// docs/domains.md.
+// A member's new picture becomes a draft: the image worker converts it to WebP (apps/image-worker), the known-abuse
+// screen matches the converted file last (safety.ts), and the draft is kept for a day until a save publishes it to
+// their PDS. Metadata stripping and the fail-closed picture checks are in docs/domains.md.
 import { stripMetadata } from "@unset-sh/picture-metadata";
 import type { Did } from "../identity/index.ts";
+import type { Pdq, PictureScreen, UploadContext } from "./safety.ts";
 
 /** sh.unset.embed.image `image.maxSize`: no draft is ever larger. */
 export const MAX_WEBP_BYTES = 1_500_000;
@@ -16,8 +17,8 @@ export type ConvertedImage = { readonly webp: Uint8Array; readonly width: number
 /** Why the worker refused a picture: the worker's own codes (apps/image-worker/src/convert.ts `ConvertCode`). */
 export type PictureCode = "unsupported" | "animated" | "too_large" | "unreadable" | "too_detailed";
 /**
- * Why an upload did not become a draft: the picture's refusal, `refused` (the check matched it), `uploads_off` (no
- * check mounted), `too_many` (daily drafts used up), `busy` (worker full) or `unavailable`.
+ * Why an upload did not become a draft: the picture's refusal, `refused` (a check or the screen matched it, told apart
+ * nowhere the member sees), `uploads_off` (no check or screen mounted), `too_many` (daily drafts used up), `busy` (worker full) or `unavailable`.
  */
 export type UploadCode = PictureCode | "refused" | "uploads_off" | "too_many" | "busy" | "unavailable";
 
@@ -26,7 +27,7 @@ export type ImageConverter = (
   /** Shrinks the picture to fit this many pixels on its longest side; absent keeps the library's 2560. */
   longestSide?: number,
 ) => Promise<
-  | { readonly ok: true; readonly image: ConvertedImage }
+  | { readonly ok: true; readonly image: ConvertedImage; readonly pdq: Pdq }
   | { readonly ok: false; readonly code: PictureCode | "busy" | "unavailable" }
 >;
 
@@ -60,7 +61,7 @@ export function uploadsAllowed(webOrigin: string, testStack = false): boolean {
   return hostname.endsWith(".test") && (protocol === "http:" || protocol === "https:");
 }
 
-// shortcut: inspects nothing, so it is mounted only on test origins; replace with the chosen provider before real members upload.
+/** Reads no moderation labels, so it is mounted only on test origins; the known-abuse screen still runs there. */
 export const skipCheckForTestAccounts: PictureCheck = () => Promise.resolve("clear");
 
 function bare(file: Uint8Array): boolean {
@@ -68,34 +69,40 @@ function bare(file: Uint8Array): boolean {
   return stripped.ok && stripped.type === "image/webp" && Buffer.from(stripped.bytes).equals(file);
 }
 
+type Uploaded = { readonly ok: true; readonly draft: Draft } | { readonly ok: false; readonly code: UploadCode };
+
 export function createImageUploads(deps: {
   readonly check: PictureCheck | undefined;
   readonly convert: ImageConverter | undefined;
+  readonly screen: PictureScreen | undefined;
   readonly drafts: DraftStore | undefined;
 }) {
-  const { check, convert, drafts } = deps;
-  const open = check !== undefined && convert !== undefined && drafts !== undefined;
-  async function upload(
-    did: Did,
-    bytes: Uint8Array,
-  ): Promise<{ readonly ok: true; readonly draft: Draft } | { readonly ok: false; readonly code: UploadCode }> {
-    if (!open || check === undefined || convert === undefined || drafts === undefined) {
-      return { ok: false, code: "uploads_off" };
+  const { check, convert, screen, drafts } = deps;
+  const open = check !== undefined && convert !== undefined && screen !== undefined && drafts !== undefined;
+
+  /** The screen's verdict on `image`, then the draft: nothing is kept before the screen clears it. */
+  async function keep(did: Did, image: ConvertedImage, pdq: Pdq, context: UploadContext): Promise<Uploaded> {
+    if (screen === undefined || drafts === undefined) return { ok: false, code: "uploads_off" };
+    const screened = await screen({ did, image, pdq, context }).catch(() => "unavailable" as const);
+    if (screened !== "clear") return { ok: false, code: screened };
+    try {
+      const kept = await drafts.put(did, image);
+      if (!kept.ok) return { ok: false, code: "too_many" };
+      return { ok: true, draft: { id: kept.id, width: image.width, height: image.height } };
+    } catch {
+      return { ok: false, code: "unavailable" };
     }
+  }
+
+  async function upload(did: Did, bytes: Uint8Array, context: UploadContext): Promise<Uploaded> {
+    if (!open || check === undefined || convert === undefined) return { ok: false, code: "uploads_off" };
     const stripped = stripMetadata(bytes);
     if (!stripped.ok) return { ok: false, code: stripped.reason };
     const checked = await check(did, stripped.bytes).catch(() => "unavailable" as const);
     if (checked !== "clear") return { ok: false, code: checked };
     const converted = await convert(stripped.bytes).catch(() => ({ ok: false, code: "unavailable" }) as const);
     if (!converted.ok) return converted;
-    try {
-      const kept = await drafts.put(did, converted.image);
-      if (!kept.ok) return { ok: false, code: "too_many" };
-      const { width, height } = converted.image;
-      return { ok: true, draft: { id: kept.id, width, height } };
-    } catch {
-      return { ok: false, code: "unavailable" };
-    }
+    return keep(did, converted.image, converted.pdq, context);
   }
 
   return {
@@ -114,24 +121,18 @@ export function createImageUploads(deps: {
       }
     },
     /**
-     * A draft of a picture already in the member's library: the stored WebP, rechecked and kept as is when it has no
-     * metadata, so the PDS gets the same blob. Other files are converted as an upload is.
+     * A draft of a picture already in the member's library: the stored WebP, rechecked and screened, and kept as is
+     * when it has no metadata, so the PDS gets the same blob; the worker's conversion only gives its hash. Other files
+     * are converted as an upload is.
      */
-    async reuse(
-      did: Did,
-      image: ConvertedImage,
-    ): Promise<{ readonly ok: true; readonly draft: Draft } | { readonly ok: false; readonly code: UploadCode }> {
-      if (!open || check === undefined || drafts === undefined) return { ok: false, code: "uploads_off" };
-      if (!bare(image.webp)) return upload(did, image.webp);
+    async reuse(did: Did, image: ConvertedImage, context: UploadContext): Promise<Uploaded> {
+      if (!open || check === undefined || convert === undefined) return { ok: false, code: "uploads_off" };
+      if (!bare(image.webp)) return upload(did, image.webp, context);
       const checked = await check(did, image.webp).catch(() => "unavailable" as const);
       if (checked !== "clear") return { ok: false, code: checked };
-      try {
-        const kept = await drafts.put(did, image);
-        if (!kept.ok) return { ok: false, code: "too_many" };
-        return { ok: true, draft: { id: kept.id, width: image.width, height: image.height } };
-      } catch {
-        return { ok: false, code: "unavailable" };
-      }
+      const converted = await convert(image.webp).catch(() => ({ ok: false, code: "unavailable" }) as const);
+      if (!converted.ok) return converted;
+      return keep(did, image, converted.pdq, context);
     },
     upload,
   };

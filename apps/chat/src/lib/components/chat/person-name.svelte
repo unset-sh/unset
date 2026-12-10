@@ -1,9 +1,10 @@
 <!--
   A chat partner by their public unset.sh name, asked of the door once per chat id, with the official badge for one of
-  unset's own accounts. The chat id itself is never shown. The name is the person's own text: Svelte escapes it.
+  unset's own accounts and a "New member" tag for one still under the new-member limits. The chat id itself is never shown. The name is the person's own text: Svelte escapes it.
 -->
 <script lang="ts">
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
+  import { Badge } from "@unset-sh/ui/components/ui/badge/index.js";
   import type { Partner } from "../../../core/conversations.ts";
 
   let { names, chatId }: { names: (chatId: string) => Promise<Partner | null>; chatId: string } = $props();
@@ -17,5 +18,5 @@
       size={16}
       class="inline shrink-0 text-primary"
       label="Official Unset account"
-    />{/if}
+    />{/if}{#if partner?.newMember}<Badge variant="outline" class="ms-1.5 shrink-0 font-normal">New member</Badge>{/if}
 {/await}

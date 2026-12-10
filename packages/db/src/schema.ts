@@ -492,3 +492,49 @@ export const appviewAccount = appview.table("account", {
     .notNull()
     .default(sql`now()`),
 });
+
+/**
+ * Evidence packages for a known-abuse picture match (apps/api domains/image/evidence.ts), apart from member data and
+ * outside account deletion. `backend` may only insert a package; nothing it runs can read one back. The
+ * `evidence_reader` group opens one through `evidence.open`, which logs the access first, and packages are destroyed
+ * 21 days after the police were notified unless a court order holds them longer.
+ */
+const evidence = pgSchema("evidence");
+
+export const evidencePackage = evidence.table(
+  "package",
+  {
+    id: uuid().primaryKey(),
+    sealed: text().notNull(),
+    manifest: jsonb().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .default(sql`now()`),
+    notifiedAt: timestamp("notified_at", { withTimezone: true, mode: "date" }),
+    heldUntil: timestamp("held_until", { withTimezone: true, mode: "date" }),
+  },
+  (table) => [
+    check("package_sealed", sql`${table.sealed} ~ '^b1\\.[A-Za-z0-9_-]{43}\\.[A-Za-z0-9_-]{16}\\.[A-Za-z0-9_-]+$'`),
+    check("package_manifest", sql`jsonb_typeof(${table.manifest}) = 'object'`),
+  ],
+);
+
+/** Every opening of a package, written before it is opened. */
+export const evidenceAccess = evidence.table(
+  "access",
+  {
+    id: bigint({ mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    packageId: uuid("package_id").notNull(),
+    at: timestamp({ withTimezone: true, mode: "date" })
+      .notNull()
+      .default(sql`now()`),
+    who: text().notNull(),
+    reason: text().notNull(),
+    action: text().notNull(),
+  },
+  (table) => [
+    check("access_action", sql`${table.action} IN ('open', 'notified', 'held', 'dismissed', 'destroyed')`),
+    check("access_who", sql`length(${table.who}) BETWEEN 1 AND 200`),
+    check("access_reason", sql`length(${table.reason}) BETWEEN 1 AND 2000`),
+  ],
+);

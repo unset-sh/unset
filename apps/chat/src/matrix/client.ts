@@ -92,7 +92,7 @@ export type ChatOptions = {
       readonly read: () => Promise<Uint8Array | null>;
     };
   } & SafetyDoor;
-  /** A Message link's chat id, "not_found", "rate_limited", or null; handed to the ready state. */
+  /** A Message link's chat id, "not_found", "rate_limited", "new_member_limit", or null; handed to the ready state. */
   readonly openWith: string | null;
   /** The door's envelope around the reset hop's second ticket: the one cross-signing reset it allows, used once. */
   readonly resetEnvelope?: string | null;

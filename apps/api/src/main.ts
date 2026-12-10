@@ -4,6 +4,8 @@ import { loadServiceIdentity, serviceDid } from "./adapters/atproto/service-iden
 import { type SavedSession, savedSession } from "./adapters/atproto/oauth/oauth-client.ts";
 import { GROUP_SCOPE } from "./adapters/atproto/oauth/scopes.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
+import { boxPublicKey, sealTo } from "@unset-sh/seal";
+import { sealedContext } from "./adapters/postgres/sealed-columns.ts";
 import type { CardRepo } from "./domains/profile/card-repo.ts";
 import { createGrant } from "./adapters/atproto/oauth/grant.ts";
 import { createPictureUpload, createWebpUpload } from "./adapters/atproto/pds/blob-upload.ts";
@@ -55,6 +57,7 @@ import { createRecordStore } from "./adapters/atproto/pds/record-store.ts";
 import { createPublicImages } from "./adapters/atproto/public-image.ts";
 import { createOzoneCheck } from "./adapters/ozone/index.ts";
 import { createServiceReports } from "./adapters/ozone/service-report.ts";
+import { reportedAccount } from "./domains/moderation/report.ts";
 import { watchListFile } from "./adapters/text-lists/index.ts";
 import { createTextClassifier } from "./adapters/text-classifier/index.ts";
 import { EMPTY_LISTS } from "./domains/text-safety/lists.ts";
@@ -156,6 +159,10 @@ import { eraseMember } from "./domains/account/erasure.ts";
 import { createChatAccountLifecycle } from "./domains/chat/lifecycle.ts";
 import { createDeleteChatMedia } from "./domains/chat/media.ts";
 import { createImageUploads, skipCheckForTestAccounts, uploadsAllowed } from "./domains/image/upload.ts";
+import { createPictureScreen, parseHeldList } from "./domains/image/safety.ts";
+import { REASON_TYPES } from "./domains/moderation/report.ts";
+import { createEvidenceKeeper } from "./domains/image/evidence.ts";
+import { createEvidenceStore } from "./adapters/postgres/evidence-store.ts";
 import { MAX_FILE_BYTES } from "./domains/image/image.ts";
 import { createHandleVerifier, type Did, parseDid, parseHandle, resolveHandle } from "./domains/identity/index.ts";
 import { createDiscoverability } from "./domains/profile/discoverability.ts";
@@ -479,9 +486,70 @@ const imageConverter =
             }
           : {}),
       });
+// The known-abuse screen, last before a draft is kept: the held PDQ list, read once here, and evidence sealed to the
+// offline key into the write-only evidence schema. Without both, only test origins take uploads, matched against an
+// empty list.
+const evidenceStore = createEvidenceStore(pool);
+const evidenceKey = config.EVIDENCE_PUBLIC_KEY === undefined ? undefined : boxPublicKey(config.EVIDENCE_PUBLIC_KEY);
+// Reports filed in unset's own name (a signed-out visitor's, or an automatic check's): its did:web signs them for our
+// Ozone, so both must be configured.
+const serviceReports =
+  ozone === undefined || config.OZONE_DID === undefined || serviceIdentity === undefined
+    ? undefined
+    : createServiceReports({
+        origin: ozone,
+        moderationDid: config.OZONE_DID,
+        identity: serviceIdentity,
+        fetch: guardedFetch(guard, internalPolicy("ozone-reports", [ozone], 16 * 1024), {
+          timeoutMs: 10_000,
+          maxBytes: 64 * 1024,
+          accept: ["application/json"],
+        }),
+      });
+const heldList =
+  config.PICTURE_HASH_LIST === undefined
+    ? uploadsAllowed(config.WEB_ORIGIN, config.PICTURE_CHECK === "skip")
+      ? parseHeldList("")
+      : undefined
+    : parseHeldList(await Bun.file(config.PICTURE_HASH_LIST).text());
+const pictureScreen =
+  heldList === undefined
+    ? undefined
+    : createPictureScreen({
+        list: heldList,
+        keep: createEvidenceKeeper({
+          seal: (id, bytes) => {
+            if (evidenceKey === undefined) throw new Error("no evidence key");
+            return sealTo(evidenceKey, bytes, sealedContext("evidence.package.sealed", id));
+          },
+          store: evidenceStore.keep,
+          handleOf: async (did) => {
+            const verdict = await handles.verifyHandle(did);
+            return verdict.status === "verified" ? verdict.handle : undefined;
+          },
+        }),
+        flag:
+          serviceReports === undefined
+            ? undefined
+            : (did) =>
+                serviceReports({
+                  subject: { kind: "account", did },
+                  reasonType: REASON_TYPES.childSafetyCsam,
+                  comment: "A new picture matched the known-abuse hash list. Its evidence is sealed; it was not kept.",
+                  automated: true,
+                }),
+        events: {
+          matched: (kept, flagged) =>
+            log.warn("picture.screen_matched", {
+              phase: kept ? "evidence_kept" : "evidence_lost",
+              kind: flagged ? "flagged" : "not_flagged",
+            }),
+        },
+      });
 const images = createImageUploads({
   check: pictureCheck,
   convert: imageConverter,
+  screen: pictureScreen,
   drafts: valkey === undefined ? undefined : createDraftStore(valkey),
 });
 
@@ -994,24 +1062,9 @@ const accountReports: typeof onceReports =
     ? undefined
     : async (did, subject, reason, details) => {
         const sent = await onceReports(did, subject, reason, details);
-        if (sent.ok) await trust.hold(subject).catch(() => log.warn("trust.hold_failed"));
+        if (sent.ok) await trust.hold(reportedAccount(subject)).catch(() => log.warn("trust.hold_failed"));
         return sent;
       };
-// Reports filed in unset's own name (a signed-out visitor's, or an automatic check's): its did:web signs them for our
-// Ozone, so both must be configured.
-const serviceReports =
-  ozone === undefined || config.OZONE_DID === undefined || serviceIdentity === undefined
-    ? undefined
-    : createServiceReports({
-        origin: ozone,
-        moderationDid: config.OZONE_DID,
-        identity: serviceIdentity,
-        fetch: guardedFetch(guard, internalPolicy("ozone-reports", [ozone], 16 * 1024), {
-          timeoutMs: 10_000,
-          maxBytes: 64 * 1024,
-          accept: ["application/json"],
-        }),
-      });
 // The automatic text checks (domains/text-safety): the known-abuse lists from the file the operator places, reread
 // every 10 minutes, and the self-hosted classifier, capped at 5 s and 1 MiB an answer. Flags go to Ozone as unset's
 // own automatic reports.
@@ -1140,6 +1193,11 @@ const pluginWorker =
       };
 // The runner's calls to Core, admitted by run token on their own listener.
 const pluginCalls = plugins === undefined ? undefined : servePluginCalls(plugins, config.PLUGIN_CALLS_PORT, log, tls);
+const evidenceCleanup = startCleanup({
+  sweep: () => evidenceStore.expire(),
+  log,
+  events: { done: "evidence.sweep_done", failed: "evidence.sweep_failed" },
+});
 const noteCleanup = startCleanup({
   sweep: (options) => notificationStore.sweep(options),
   log,
@@ -1312,6 +1370,12 @@ serve(
   { api: config.LISTEN_PORT, probe: config.PROBE_PORT },
   tls,
   async () => {
-    await Promise.all([stateCleanup.stop(), noteCleanup.stop(), sessionCleanup.stop(), pluginCalls?.stop()]);
+    await Promise.all([
+      stateCleanup.stop(),
+      evidenceCleanup.stop(),
+      noteCleanup.stop(),
+      sessionCleanup.stop(),
+      pluginCalls?.stop(),
+    ]);
   },
 );

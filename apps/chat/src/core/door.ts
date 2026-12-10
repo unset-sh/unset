@@ -253,12 +253,14 @@ export async function pushKey(fetchFn: Fetch, deviceId: string): Promise<PushTar
 }
 
 /**
- * POST /chat-id: the chat id behind a profile's Message link; "rate_limited" when this browser asked too often; null
- * for a member the door does not answer for.
+ * POST /chat-id: the chat id behind a profile's Message link; "rate_limited" when this browser asked too often;
+ * "new_member_limit" while the member is new and the other person does not follow them; null for a member the door
+ * does not answer for.
  */
 export async function chatIdFor(fetchFn: Fetch, deviceId: string, did: string): Promise<string | null> {
   const answer = await post(fetchFn, "/chat-id", { deviceId, did });
   if (answer?.status === 429) return "rate_limited";
+  if (answer?.status === 403 && answer.body.code === "new_member_limit") return "new_member_limit";
   const chatId = answer?.body.chatId;
   if (typeof chatId !== "string" || !USER_ID.test(chatId)) return null;
   if (answer?.body.friend === true) friends.add(chatId);
@@ -291,7 +293,12 @@ export function publicNames(fetchFn: Fetch, deviceId: string): (chatId: string) 
         const name = shownName(a?.body.name);
         if (name === null) return null;
         const handle = shownHandle(a?.body.handle);
-        return { name, ...(handle === undefined ? {} : { handle }), official: a?.body.official === true };
+        return {
+          name,
+          ...(handle === undefined ? {} : { handle }),
+          official: a?.body.official === true,
+          ...(a?.body.newMember === true ? { newMember: true } : {}),
+        };
       });
       asked.set(chatId, answer);
     }

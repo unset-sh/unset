@@ -3,7 +3,7 @@
 // records unset as the reporter; a member's own report goes through their PDS instead (adapters/atproto/pds/report.ts).
 import type { ServiceIdentity } from "../atproto/service-identity.ts";
 import type { Fetch } from "../egress/index.ts";
-import { fitComment, type ServiceReportPort } from "../../domains/moderation/report.ts";
+import { fitComment, type ServiceReportPort, subjectRef } from "../../domains/moderation/report.ts";
 
 const CREATE_REPORT = "com.atproto.moderation.createReport";
 const AUTH_TTL_S = 60;
@@ -18,14 +18,7 @@ export function createServiceReports(options: {
   return async ({ subject, reasonType, comment, automated }) => {
     const body = {
       reasonType,
-      subject:
-        subject.kind === "account"
-          ? { $type: "com.atproto.admin.defs#repoRef", did: subject.did }
-          : {
-              $type: "com.atproto.repo.strongRef",
-              uri: subject.uri,
-              cid: subject.cid,
-            },
+      subject: subjectRef(subject),
       ...(comment === undefined || comment === "" ? {} : { reason: fitComment(comment) }),
       modTool: {
         name: "unset",

@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import type { Did } from "../../domains/identity/index.ts";
 import type { ServiceReport } from "../../domains/moderation/report.ts";
 import { internalApi } from "../../server/internal-api.ts";
-import { testDeps } from "../../server/test-deps.ts";
+import { testDeps, WEB_ORIGIN } from "../../server/test-deps.ts";
 
 const OWNER = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const CARD = `at://${OWNER}/sh.unset.card/3jzfcijpj2z2a`;
@@ -74,5 +74,54 @@ describe("POST /visitor-reports", () => {
     ).toBe(503);
     expect((await app("unavailable").api.handle(post({ subject: OWNER, reason: "spam" }))).status).toBe(503);
     expect((await app("refused").api.handle(post({ subject: OWNER, reason: "spam" }))).status).toBe(502);
+  });
+});
+
+describe("POST /reports", () => {
+  const ME = "did:plc:mmmmmmmmmmmmmmmmmmmmmmmm" as Did;
+  type Sent = [Did, unknown, string, string | undefined];
+
+  function member(options: { session?: boolean; allow?: boolean; version?: string | undefined } = {}) {
+    const sent: Sent[] = [];
+    const api = internalApi(
+      testDeps({
+        sessions: { current: async () => (options.session === false ? null : { did: ME, expiresAt: new Date() }) },
+        authorizer: { may: async () => (options.allow === false ? "deny" : "allow") },
+        report: async (...args: Sent) => (sent.push(args), { ok: true }),
+        recordVersion: async () => ("version" in options ? options.version : "bafyreicid"),
+      } as never),
+    );
+    return { sent, api };
+  }
+  const report = (body: unknown) =>
+    new Request("http://backend/reports", {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: "s=1", origin: WEB_ORIGIN },
+      body: JSON.stringify(body),
+    });
+
+  test("reports a public record as itself, at its current version", async () => {
+    const { api, sent } = member();
+    expect((await api.handle(report({ subject: CARD, reason: "harassment", details: " mean " }))).status).toBe(201);
+    expect(sent).toEqual([[ME, { kind: "record", uri: CARD, cid: "bafyreicid" }, "harassment", "mean"]]);
+  });
+
+  test("reports a record with no public version as its account, naming it", async () => {
+    const { api, sent } = member({ version: undefined });
+    expect((await api.handle(report({ subject: CARD, reason: "spam" }))).status).toBe(201);
+    expect(sent).toEqual([
+      [ME, { kind: "account", did: OWNER }, "spam", `Reported item: ${CARD} (not public, or its PDS did not answer)`],
+    ]);
+  });
+
+  test("refuses the caller's own account and records, no session, and a denied caller", async () => {
+    const { api, sent } = member();
+    expect((await api.handle(report({ subject: ME, reason: "spam" }))).status).toBe(400);
+    expect(
+      (await api.handle(report({ subject: `at://${ME}/sh.unset.card/3jzfcijpj2z2a`, reason: "spam" }))).status,
+    ).toBe(400);
+    expect((await member({ session: false }).api.handle(report({ subject: CARD, reason: "spam" }))).status).toBe(401);
+    expect((await member({ allow: false }).api.handle(report({ subject: CARD, reason: "spam" }))).status).toBe(403);
+    expect(sent).toEqual([]);
   });
 });

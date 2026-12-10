@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Did } from "../identity/index.ts";
+import { reportedAccount } from "./report.ts";
 import { reportTarget } from "./subject.ts";
 
 const OWNER = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
@@ -42,5 +43,12 @@ describe("reportTarget", () => {
     ]) {
       expect(await reportTarget(raw, async () => "cid")).toBeUndefined();
     }
+  });
+});
+
+describe("reportedAccount", () => {
+  test("a record report is against its owner", () => {
+    expect(reportedAccount({ kind: "record", uri: CARD, cid: "bafyreicid" })).toBe(OWNER);
+    expect(reportedAccount({ kind: "account", did: OWNER })).toBe(OWNER);
   });
 });

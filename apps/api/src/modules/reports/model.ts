@@ -4,8 +4,9 @@ import { Problem } from "../../server/problem.ts";
 import { closed } from "../../server/schema.ts";
 import { REASONS } from "../../domains/moderation/report.ts";
 
+/** A member's report: an account's DID or one record's at:// URI. */
 export const ReportBody = closed({
-  subject: t.String({ minLength: 8, maxLength: 2048, pattern: "^did:[a-z]+:[A-Za-z0-9._:%-]+$" }),
+  subject: t.String({ minLength: 8, maxLength: 2048, pattern: "^(did:[a-z]+:[A-Za-z0-9._:%-]+|at://\\S+)$" }),
   reason: t.UnionEnum(REASONS),
   /** What happened, in the member's words; com.atproto.moderation.createReport takes at most 2000 graphemes. */
   details: t.Optional(t.String({ maxLength: 2000 })),

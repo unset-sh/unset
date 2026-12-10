@@ -205,6 +205,25 @@ const textSafetyFields = {
   TEXT_CLASSIFIER_CHILD_LABELS: list(LABEL, { default: [] }),
 };
 
+/** The known-abuse screen's hash list and the key its evidence packages are sealed to: both or neither. */
+const screenHolds = (config: Readonly<Record<string, unknown>>): boolean =>
+  (config.PICTURE_HASH_LIST === undefined) === (config.EVIDENCE_PUBLIC_KEY === undefined);
+const screenFields = {
+  /**
+   * The PDQ hash list every new picture is matched against (domains/image/safety.ts): one hash per line, optionally
+   * followed by the list's name. Read at start; a damaged file stops the API. Unset, only test origins take uploads.
+   */
+  PICTURE_HASH_LIST: withRule(
+    { ...str({ pattern: /\/[A-Za-z0-9._/-]+/ }), optional: true } as Field<string | undefined>,
+    screenHolds,
+  ),
+  /**
+   * The raw X25519 public key, base64url, that evidence packages are sealed to (domains/image/evidence.ts). Its private
+   * half is kept offline by Alex and never by any service.
+   */
+  EVIDENCE_PUBLIC_KEY: withRule(rawPublicKey, screenHolds),
+};
+
 const chatFields = {
   /** Synapse's client listener, http://synapse:8008 on network `chat`. */
   CHAT_SERVER_URL: withRule(optionalUrl({ protocols: ["http:", "https:"] }), chatHolds),
@@ -294,6 +313,7 @@ export const backendConfig = defineEntrypointConfig("backend", {
   ...chatFields,
   ...ozoneFields,
   ...textSafetyFields,
+  ...screenFields,
   /**
    * Where confirmation codes are mailed from: an SMTP URL in a file (it holds the provider's key; adapters/mail
    * `parseSmtpUrl`) and the From address. Both or neither; unset, email codes answer `mail_unavailable`. In dev and

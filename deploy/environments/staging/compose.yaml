@@ -157,6 +157,13 @@ services:
       # The packages offered, each by its index's SHA-256, which its publisher below prints
       # (`bun deploy/services/plugin-store/publish.ts apps/plugin-hello --print` gives the same from a checkout).
       PLUGIN_PACKAGES: &plugin-packages 8f68c1e7ee1d6ccacc6852ed14e784cbbbf0c164429ff34e847fa4b89000a0c3
+      # The known-abuse screen (domains/image/safety.ts): staging's list holds only its test picture's hash. Evidence is
+      # sealed to a placeholder key no one holds the private half of, so staging packages can never be opened.
+      PICTURE_HASH_LIST: /config/picture-hash-list.txt
+      EVIDENCE_PUBLIC_KEY: U4Auy5h-Mk0io7us2jTmrbpmqV-WjKDFjDTRTG34fnw
+    configs:
+      - source: picture_hash_list
+        target: /config/picture-hash-list.txt
     secrets:
       - pg_backend_password
       - pg_backend_auth_password
@@ -1081,6 +1088,8 @@ volumes:
 configs:
   synapse_environment:
     file: ./synapse.yaml
+  picture_hash_list:
+    file: ./picture-hash-list.txt
   chat_ticket_public_key:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/chat-ticket-public-key
   chat_door_public_key:

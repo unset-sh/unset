@@ -6,7 +6,13 @@
  * A chat partner as the page shows them: their public name, the handle under it (unique, so it tells two people with
  * one name apart, and whether the account is one of unset's own.
  */
-export type Partner = { readonly name: string; readonly handle?: string; readonly official: boolean };
+export type Partner = {
+  readonly name: string;
+  readonly handle?: string;
+  readonly official: boolean;
+  /** Still under unset.sh's new-member limits: shown as a "New member" tag. */
+  readonly newMember?: boolean;
+};
 
 /** One conversation, by the id the adapter gave it. */
 export type ConversationId = string & { readonly __brand: "ConversationId" };
