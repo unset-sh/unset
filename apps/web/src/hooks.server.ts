@@ -180,7 +180,7 @@ async function sessionProblem(
     }
     return undefined;
   }
-  if (termsGate(policy.session, member.legal, AGREED_VERSIONS) === "terms") redirect(303, TERMS_PATH);
+  if (termsGate(policy, member.legal, AGREED_VERSIONS) === "terms") redirect(303, TERMS_PATH);
   if (emailGate(policy.session, member.email) === "verify") redirect(303, VERIFY_EMAIL_PATH);
   event.locals.member = member;
   return timed("limit-member", () => limited(limitOf(event, policy), { did: member.did }));
