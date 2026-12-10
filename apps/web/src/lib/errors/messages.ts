@@ -167,6 +167,8 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "export.unavailable": "Your data could not be gathered right now. Nothing is missing from your account. Try again.",
   "notifications.forbidden": "Your account is not allowed to see its notifications.",
   "notifications.unavailable": "Your notifications could not be read or changed right now. Try again.",
+  "notifications.settings_conflict":
+    "Your notification settings changed somewhere else since you opened this. Reload, then choose again.",
   "search.unavailable": "Web search is not answering right now. Try again in a moment.",
   "people.unavailable": "People search is not answering right now. Try again in a moment.",
 };
