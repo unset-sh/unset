@@ -2807,7 +2807,6 @@ describe("the caller's notification inbox", () => {
         place: null,
         sentAt: SENT,
         seen: false,
-        counted: true,
       },
       {
         id: SECOND,
@@ -2818,7 +2817,6 @@ describe("the caller's notification inbox", () => {
         place: null,
         sentAt: SENT,
         seen: true,
-        counted: true,
       },
     ] as const;
     for (const more of [true, false]) {
@@ -2838,7 +2836,7 @@ describe("the caller's notification inbox", () => {
       const response = await send(app, "GET", "/me/notifications?limit=2");
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual({
-        data: entries.map(({ counted: _counted, ...entry }) => ({
+        data: entries.map((entry) => ({
           ...entry,
           sentAt: SENT.toISOString(),
         })),

@@ -25,7 +25,6 @@ type Row = {
   plugin_place: string | null;
   created_at: Date;
   seen: boolean;
-  counted: boolean;
 };
 
 const entryOf = (row: Row): Entry | null => {
@@ -39,7 +38,6 @@ const entryOf = (row: Row): Entry | null => {
     place: row.plugin_place,
     sentAt: row.created_at,
     seen: row.seen,
-    counted: row.counted,
   };
 };
 
@@ -104,31 +102,39 @@ export function createNotificationStore(pool: Pool) {
       });
     },
 
-    async list(viewer: NotificationViewer, limit: number, after?: NotificationId): Promise<Entry[]> {
-      const rows = await pool<Row[]>`
-        SELECT n.id, n.reason, n.topic, n.text, n.plugin, n.plugin_place, n.created_at, n.counted,
-               coalesce(n.created_at <= ss.seen_at, false)
-                 OR (NOT n.older_sessions_only AND coalesce(n.created_at <= ac.seen_at, false))
-                 OR (n.older_sessions_only AND n.seen_at IS NOT NULL) AS seen
-          FROM app.notification n
-          LEFT JOIN app.notification_session_seen ss ON ss.session_id = ${viewer.sessionId}::uuid
-          LEFT JOIN app.notification_account_seen ac ON ac.user_id = n.user_id
-         WHERE n.user_id = ${viewer.userId}::uuid
-           AND n.reason <> ALL(${RETIRED_REASONS}::text[])
-           AND (NOT n.older_sessions_only OR n.created_at > ${viewer.sessionCreatedAt.toISOString()}::timestamptz)
-           AND (n.requester_session_id IS DISTINCT FROM ${viewer.sessionId}::uuid
-                OR n.created_at <= now() - make_interval(hours => ${REQUESTER_HIDDEN_HOURS}::int))
-           -- The keep window holds even while the sweep is paused (server/cleanup.ts).
-           AND n.created_at > now() - make_interval(days => ${KEEP_DAYS}::int)
-           -- Keyset paging on the sort order below; a cursor that names none of this member's entries matches nothing.
-           AND (${after ?? null}::uuid IS NULL OR EXISTS (
-             SELECT 1 FROM app.notification c
-              WHERE c.id = ${after ?? null}::uuid AND c.user_id = n.user_id
-                AND (n.created_at < c.created_at OR (n.created_at = c.created_at AND n.id > c.id))))
+    async list(viewer: NotificationViewer, limit: number, after?: NotificationId) {
+      const rows = await pool<(Row & { unseen: number })[]>`
+        WITH visible AS (
+          SELECT n.id, n.user_id, n.reason, n.topic, n.text, n.plugin, n.plugin_place, n.created_at, n.counted,
+                 coalesce(n.created_at <= ss.seen_at, false)
+                   OR (NOT n.older_sessions_only AND coalesce(n.created_at <= ac.seen_at, false))
+                   OR (n.older_sessions_only AND n.seen_at IS NOT NULL) AS seen
+            FROM app.notification n
+            LEFT JOIN app.notification_session_seen ss ON ss.session_id = ${viewer.sessionId}::uuid
+            LEFT JOIN app.notification_account_seen ac ON ac.user_id = n.user_id
+           WHERE n.user_id = ${viewer.userId}::uuid
+             AND n.reason <> ALL(${RETIRED_REASONS}::text[])
+             AND (NOT n.older_sessions_only OR n.created_at > ${viewer.sessionCreatedAt.toISOString()}::timestamptz)
+             AND (n.requester_session_id IS DISTINCT FROM ${viewer.sessionId}::uuid
+                  OR n.created_at <= now() - make_interval(hours => ${REQUESTER_HIDDEN_HOURS}::int))
+             -- The keep window holds even while the sweep is paused (server/cleanup.ts).
+             AND n.created_at > now() - make_interval(days => ${KEEP_DAYS}::int)
+        ),
+        -- Counted over everything the browser may see, before paging: an entry kept off the badge can be newer.
+        tallied AS (
+          SELECT v.*, (count(*) FILTER (WHERE NOT v.seen AND v.counted) OVER ())::int AS unseen FROM visible v
+        )
+        SELECT n.id, n.reason, n.topic, n.text, n.plugin, n.plugin_place, n.created_at, n.seen, n.unseen
+          FROM tallied n
+         -- Keyset paging on the sort order below; a cursor that names none of this member's entries matches nothing.
+         WHERE (${after ?? null}::uuid IS NULL OR EXISTS (
+                 SELECT 1 FROM app.notification c
+                  WHERE c.id = ${after ?? null}::uuid AND c.user_id = n.user_id
+                    AND (n.created_at < c.created_at OR (n.created_at = c.created_at AND n.id > c.id))))
          ORDER BY n.created_at DESC, n.id
          LIMIT ${limit}::int
       `;
-      return rowsOf(rows);
+      return { entries: rowsOf(rows), unseen: rows[0]?.unseen ?? 0 };
     },
 
     async dismiss(viewer, ids): Promise<Entry[]> {
@@ -140,7 +146,7 @@ export function createNotificationStore(pool: Pool) {
            AND (NOT n.older_sessions_only OR n.created_at > ${viewer.sessionCreatedAt.toISOString()}::timestamptz)
            AND (n.requester_session_id IS DISTINCT FROM ${viewer.sessionId}::uuid
                 OR n.created_at <= now() - make_interval(hours => ${REQUESTER_HIDDEN_HOURS}::int))
-        RETURNING n.id, n.reason, n.topic, n.text, n.plugin, n.plugin_place, n.created_at, false AS seen, n.counted
+        RETURNING n.id, n.reason, n.topic, n.text, n.plugin, n.plugin_place, n.created_at, false AS seen
       `;
       return rowsOf(rows);
     },
@@ -160,7 +166,7 @@ export function createNotificationStore(pool: Pool) {
                 AND (u.requester_session_id IS DISTINCT FROM ${viewer.sessionId}::uuid
                      OR u.created_at <= now() - make_interval(hours => ${REQUESTER_HIDDEN_HOURS}::int))
            )
-        RETURNING n.id, n.reason, n.topic, n.text, n.plugin, n.plugin_place, n.created_at, false AS seen, n.counted
+        RETURNING n.id, n.reason, n.topic, n.text, n.plugin, n.plugin_place, n.created_at, false AS seen
       `;
       return rowsOf(rows);
     },

@@ -224,7 +224,7 @@ const lockPool = createPool({
   max: config.LOCK_POOL_MAX,
   connectTimeoutS: config.PG_CONNECT_TIMEOUT_S,
 });
-// Graph operations may restore OAuth while holding their relationship lock; use a separate bounded pool.
+// Graph and notification-settings writes may restore OAuth while holding their lock; use a separate bounded pool.
 const graphLockPool = createPool({
   connection,
   service: "graph-lock",
@@ -748,7 +748,7 @@ const spaceReader = createSpaceReader({
   ...(spaceNotify === undefined ? {} : { notify: spaceNotify.registration }),
 });
 // Which senders' notifications the member wants shown and counted, from their private space; delivery reads the copy.
-const notificationSettings = memberNotificationSettings(pdsCall, valkey, { pool: lockPool, log });
+const notificationSettings = memberNotificationSettings(pdsCall, valkey, { pool: graphLockPool, log });
 const memberPreferences = createPreferences(createPrivateRecord(pdsCall, PREFERENCES_COLLECTION, PREFERENCES_KEY), () =>
   new Date().toISOString(),
 );

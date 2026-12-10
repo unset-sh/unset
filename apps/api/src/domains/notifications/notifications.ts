@@ -90,8 +90,6 @@ export type Entry = {
   readonly sentAt: Date;
   /** This browser has shown it. The badge no longer counts it. It stays listed until it is dismissed. */
   readonly seen: boolean;
-  /** The badge counts it while unseen; false for a sender the member keeps off the badge. */
-  readonly counted: boolean;
 };
 
 /** The page shows this many. Dismiss all covers older ones too: it names a time, not a list. */
@@ -150,14 +148,14 @@ export type NotificationList = {
   readonly more: boolean;
 };
 
-/** How many entries a read for a list of `limit` takes: enough to show it, count the badge and know of more. */
-export const readSize = (limit: number): number => Math.max(limit, COUNT_CAP) + 1;
+/** How many entries a read for a list of `limit` takes: one more, to know of more. */
+export const readSize = (limit: number): number => limit + 1;
 
-/**
- * Up to `limit` entries and the badge count from a newest-first read of `readSize(limit)` entries; unseen entries are
- * newest, so the count is exact up to the cap.
- */
-export function listOf(read: readonly Entry[], limit: number): NotificationList {
-  const unseen = read.filter((entry) => !entry.seen && entry.counted).length;
-  return { entries: read.slice(0, limit), count: Math.min(unseen, COUNT_CAP), more: read.length > limit };
+/** Up to `limit` entries from a newest-first read of `readSize(limit)`, and the store's unseen count, capped. */
+export function listOf(
+  read: { readonly entries: readonly Entry[]; readonly unseen: number },
+  limit: number,
+): NotificationList {
+  const { entries, unseen } = read;
+  return { entries: entries.slice(0, limit), count: Math.min(unseen, COUNT_CAP), more: entries.length > limit };
 }

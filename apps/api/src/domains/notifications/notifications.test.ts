@@ -22,7 +22,6 @@ const entry = (n: number, seen = false): Entry => ({
   place: null,
   sentAt: new Date(n * 1000),
   seen,
-  counted: true,
 });
 
 describe("notifications", () => {
@@ -117,37 +116,18 @@ describe("notifications", () => {
     expect(sent.map((n) => n.topic)).toEqual(["Firefox on macOS"]);
   });
 
-  test("a list reads one past the badge cap and caps the count", () => {
-    const read = Array.from({ length: readSize(5) }, (_, i) => entry(30 - i));
+  test("a list reads one past its limit and caps the store's count", () => {
+    const read = { entries: Array.from({ length: readSize(5) }, (_, i) => entry(30 - i)), unseen: 14 };
     const list = listOf(read, 5);
-    expect(readSize(5)).toBe(COUNT_CAP + 1);
+    expect(readSize(5)).toBe(6);
     expect(list.entries.map((e) => e.id)).toEqual([id(30), id(29), id(28), id(27), id(26)]);
     expect(list.count).toBe(COUNT_CAP);
     expect(list.more).toBe(true);
   });
 
-  test("a short list counts exactly and reports no more", () => {
-    const list = listOf([entry(3), entry(2), entry(1)], 5);
-    expect(list).toMatchObject({ count: 3, more: false });
+  test("a short list takes the store's count and reports no more", () => {
+    const list = listOf({ entries: [entry(3), entry(2), entry(1)], unseen: 2 }, 5);
+    expect(list).toMatchObject({ count: 2, more: false });
     expect(list.entries).toHaveLength(3);
-  });
-
-  test("the badge counts only what this browser has not seen", () => {
-    const read = [entry(9), entry(8), entry(7, true), entry(6, true)];
-    expect(listOf(read, 5)).toMatchObject({ count: 2, more: false });
-    expect(listOf(read, 5).entries).toHaveLength(4);
-    expect(listOf([entry(2, true), entry(1, true)], 5).count).toBe(0);
-  });
-
-  test("an entry kept off the badge is listed but not counted", () => {
-    const read = [entry(3), { ...entry(2), counted: false }, entry(1, true)];
-    expect(listOf(read, 5)).toMatchObject({ count: 1, more: false });
-    expect(listOf(read, 5).entries).toHaveLength(3);
-  });
-
-  test("the page reads past its own limit", () => {
-    const read = Array.from({ length: readSize(PAGE_LIMIT) }, (_, i) => entry(60 - i));
-    expect(readSize(PAGE_LIMIT)).toBe(PAGE_LIMIT + 1);
-    expect(listOf(read, PAGE_LIMIT)).toMatchObject({ count: COUNT_CAP, more: true });
   });
 });

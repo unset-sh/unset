@@ -47,7 +47,7 @@ const lockPool = createPool({
   max: config.LOCK_POOL_MAX,
   connectTimeoutS: config.PG_CONNECT_TIMEOUT_S,
 });
-// Graph operations may restore OAuth while holding their relationship lock; use a separate bounded pool.
+// Graph and notification-settings writes may restore OAuth while holding their lock; use a separate bounded pool.
 const graphLockPool = createPool({
   connection,
   service: "graph-lock",
@@ -82,7 +82,7 @@ const notificationSettings = memberNotificationSettings(
         ...(config.VALKEY_PASSWORD ? { password: config.VALKEY_PASSWORD.reveal() } : {}),
         ...(config.VALKEY_TLS_CA ? { ca: config.VALKEY_TLS_CA.reveal() } : {}),
       },
-  { pool: lockPool, log },
+  { pool: graphLockPool, log },
 );
 const graph = createGraph({
   own: createPrivateRecords(pdsCall),
