@@ -143,6 +143,10 @@ function answer(method: string, path: string, token: string | undefined, body: R
     state.started.push({ handle: body.handle ?? "", nonce: body.nonce ?? "" });
     return json(200, { url: AUTHORIZE });
   }
+  if (method === "POST" && path === "/visitor-reports") {
+    if (body.subject === OTHER && body.reason === "other") return problem(503, "reports_unavailable");
+    return json(201, { reported: true });
+  }
   if (method === "POST" && path === "/auth/sign-up/atproto") {
     if (state.signUpClosed) return problem(400, "sign_up_closed");
     state.started.push({ handle: "", nonce: body.nonce ?? "" });
@@ -2055,9 +2059,47 @@ describe("chat", () => {
     const reportForm = (await browser.call(`/@${OTHER}?confirm=report`)).body;
     expect(reportForm).toContain('action="?/report"');
     expect(reportForm).toContain("Send report");
+    expect(reportForm).toMatch(/<input[^>]*type="radio"[^>]*name="reason"[^>]*value="child_safety"/);
+    expect(reportForm).toContain("https://www.cybertip.ca/en/report/");
     const refused = await browser.call(`/@${OTHER}?/report`, { form: new URLSearchParams([["did", OTHER]]) });
     expect(refused.body).toContain("Choose what is wrong.");
     expect(refused.body).toContain("Send report");
+  });
+
+  test("a_signed_out_visitor_reports_a_page_with_no_script", async () => {
+    const visitor = new Browser();
+    const at = `/report?subject=${encodeURIComponent(OTHER)}`;
+    const page = (await visitor.call(`/@${OTHER}`)).body;
+    expect(page).toContain(`/report?subject=${encodeURIComponent(OTHER)}`);
+    const form = await visitor.call(at);
+    expect(form.status).toBe(200);
+    expect(form.body).not.toContain("<script");
+    expect(form.body).toMatch(/<input[^>]*type="radio"[^>]*name="reason"/);
+    expect(form.body).toContain('name="contact"');
+    expect(form.body).toContain(`action="?subject=${encodeURIComponent(OTHER)}"`);
+    expect((await visitor.call("/report?subject=https%3A%2F%2Fexample.com")).status).toBe(404);
+
+    const unchosen = await visitor.call(at, { form: { subject: OTHER, details: "" } });
+    expect(unchosen.body).toContain("Choose what is wrong.");
+    const badAddress = await visitor.call(at, {
+      form: { subject: OTHER, reason: "spam", details: "", contact: "nope" },
+    });
+    expect(badAddress.body).toContain("Enter an email address");
+    expect(state.calls.filter((call) => call.path === "/visitor-reports")).toEqual([]);
+
+    const sent = await visitor.call(at, {
+      form: { subject: OTHER, reason: "child_safety", details: " hurt ", contact: "me@example.org" },
+    });
+    expect(sent.body).toContain("Your report was sent");
+    expect(sent.body).toContain("https://www.cybertip.ca/en/report/");
+    const filed = state.calls.filter((call) => call.path === "/visitor-reports");
+    expect(filed.map((call) => [call.body, call.authorization])).toEqual([
+      [{ subject: OTHER, reason: "child_safety", details: "hurt", contact: "me@example.org" }, undefined],
+    ]);
+
+    const down = await visitor.call(at, { form: { subject: OTHER, reason: "other", details: "" } });
+    expect(down.body).toContain("Send report");
+    expect(down.body).toMatch(/role="alert"/);
   });
 
   test("an_official_account_carries_the_badge_and_no_one_else_does", async () => {

@@ -9,6 +9,7 @@ type RelationshipMethods =
   | "setSafety"
   | "hidden"
   | "report"
+  | "visitorReport"
   | "inbox"
   | "identity"
   | "chosen"
@@ -31,6 +32,7 @@ type GraphCodes =
   | CodesOf<Api["me"]["chosen"][":did"]["put"]>
   | CodesOf<Api["me"]["chosen"][":did"]["delete"]>;
 type ReportCodes = CodesOf<Api["reports"]["post"]>;
+type VisitorReportCodes = CodesOf<Api["visitor-reports"]["post"]>;
 
 const GRAPH = {
   no_session: "login.session_ended",
@@ -62,6 +64,12 @@ const REPORT = {
   authorization_unavailable: "report.unavailable",
   reports_unavailable: "report.unavailable",
 } as const satisfies Record<ReportCodes, ErrorCode>;
+
+const VISITOR_REPORT = {
+  invalid_request: "report.unavailable",
+  failed: "report.unavailable",
+  reports_unavailable: "report.unavailable",
+} as const satisfies Record<VisitorReportCodes, ErrorCode>;
 
 export function createRelationships(client: BackendClient): Pick<Accounts, RelationshipMethods> {
   const { api, as } = client;
@@ -109,6 +117,13 @@ export function createRelationships(client: BackendClient): Pick<Accounts, Relat
           as(token, deadline),
         );
         if (result.error) return mapped(result.error, REPORT);
+        return { ok: true };
+      }),
+
+    visitorReport: (report, deadline) =>
+      call(async () => {
+        const result = await api["visitor-reports"].post(report, { fetch: { signal: deadline } });
+        if (result.error) return mapped(result.error, VISITOR_REPORT);
         return { ok: true };
       }),
 
