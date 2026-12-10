@@ -36,7 +36,7 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
       name: "",
       cards: [],
       publicCards: [],
-      asPublic: false,
+      asPublic,
       previewAs: null,
       restricted: false,
       pageLevel: "public" as const,
