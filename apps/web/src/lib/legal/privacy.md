@@ -1,5 +1,5 @@
 ---
-version: 2026-12-10
+version: 2026-12-11
 ---
 
 # Who we are
@@ -10,7 +10,7 @@ The operator of unset.sh decides why the personal information in this notice is 
 
 - **Your account identifier (DID) and handle**, so we know who you are when you sign in.
 - **Your sign-in tokens** for your AT Protocol account, sealed so that only the unset.sh server can open them, and your unset.sh sessions. We never hold your password: you type it only on your own sign-in server.
-- **The browser description each session started with** (its user agent), so Settings › Security can name your signed-in browsers by browser and system.
+- **The browser and system each session started with**, such as "Firefox on Linux", and **the IP address it signed in from**, so Settings › Security can show your signed-in browsers and where each one signed in. See IP addresses below.
 - **Your passkeys' public keys**, if you add passkeys. The private key never leaves your device.
 - **Your authenticator app's secret and your backup codes**, if you set them up, both encrypted, so we can check the codes you type.
 - **The email address you add for sign-in codes**, if you add one under Settings › Security, and when you proved it is yours. Each code is kept only as a hash, for 10 minutes. We count how many codes an address got today, up to 5, so nobody can flood an inbox through us.
@@ -28,7 +28,9 @@ Your page, its cards, your pictures, your bookmarks and your preferences are rec
 
 ## IP addresses
 
-We do not store your IP address. Our sign-in and request limits count requests under a keyed hash of the address that changes every day and names no one, and those counters last a day at most. Our server logs remove IP addresses and account identifiers before anything is written.
+We keep the IP address each sign-in came from, with that sign-in, for 30 days. For an IPv6 address we keep only its first half, the part that names your network rather than your device. We use it to keep your account safe: Settings › Security shows it beside each signed-in browser so you can spot one that is not yours, and it is in your data download. After 30 days we clear it, even if you are still signed in, and it goes at once when that session ends.
+
+We keep no other IP address. Our sign-in and request limits count requests under a keyed hash of the address that changes every day and names no one, and those counters last a day at most. Our server logs remove IP addresses and account identifiers before anything is written; we trace an error by its request number instead.
 
 # Pictures
 
@@ -119,7 +121,8 @@ You can download your messages from the chat page (Download my messages). Your b
 | What                                                    | How long                                                                  |
 | ------------------------------------------------------- | ------------------------------------------------------------------------- |
 | Account, handle, passkeys and email confirmation answer | Until you delete your unset.sh account                                    |
-| Sessions and the browser description                    | Until you sign out, or 7 days without use                                 |
+| Sessions and their browser and system name              | Until you sign out, or 7 days without use                                 |
+| The IP address a sign-in came from                      | 30 days, or until that session ends if sooner                             |
 | Authenticator secret, backup codes and sign-in email    | Until you remove them or delete your unset.sh account                     |
 | Email codes                                             | 10 minutes                                                                |
 | A new picture not yet saved                             | 1 day                                                                     |
@@ -139,7 +142,7 @@ Server logs and request logs hold no IP address or account identifier, and are k
 
 # Your rights
 
-You can download a copy of your public records under Settings › Account. You can ask for a copy of the information we hold, for a correction, or for erasure. Raise it with us first, at {{privacyContact}}. You can complain to the [Office of the Privacy Commissioner of Canada](https://www.priv.gc.ca/en/report-a-concern/) and to [Quebec's Commission d'accès à l'information](https://www.cai.gouv.qc.ca/english/).
+Under Settings › Account you can download a copy of your public records, and a copy of everything unset.sh itself keeps about you, including your sign-ins and the IP address each came from. Secrets such as sign-in tokens and your authenticator secret are left out of it. You can ask for a copy of the information we hold, for a correction, or for erasure. Raise it with us first, at {{privacyContact}}. You can complain to the [Office of the Privacy Commissioner of Canada](https://www.priv.gc.ca/en/report-a-concern/) and to [Quebec's Commission d'accès à l'information](https://www.cai.gouv.qc.ca/english/).
 
 You can delete your unset.sh account yourself under Settings › Account. It takes effect at once: we delete what is listed above, including our copy of your public records, so people search and Explore stop listing you and we stop showing your page, and every plugin's data for you; we end our access to your AT Protocol account and to communities through it, and close your chat account. We keep no saved copy of your pictures; a picture you uploaded but never saved expires within a day. Your AT Protocol account and its records stay on your sign-in server until you delete them there.
 
@@ -158,5 +161,6 @@ Privacy: {{privacyContact}}. Support: {{supportContact}}. See also [our domains]
 - 2026-12-02: Rewritten for the new unset.sh: sign-in from any AT Protocol server, no account email sent by us, private cards kept in your own private space, passkeys, chat accounts, web search, and immediate deletion from Settings.
 - 2026-12-03: Added what chat stores, what it cannot read, reports from chat, and how to delete or download your messages.
 - 2026-12-10: Added cookies, IP addresses, pictures and their safety checks, content from other sites, sign-in codes by email, authenticator apps, bookmarks, plugins, agents, our copy of your public records, what account deletion also removes, and how long logs are kept. Not reviewed by a lawyer.
+- 2026-12-11: We now keep the IP address each sign-in came from for 30 days, shown in Settings › Security; sessions keep only the browser and system name; you can download everything unset.sh keeps about you. Not reviewed by a lawyer.
 - 2026-12-10: Added automatic text safety checks.
 - 2026-12-10: Added new member limits and the public history lookup that can lift them early.
