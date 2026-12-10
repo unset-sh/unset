@@ -493,6 +493,14 @@ export const appviewAccount = appview.table("account", {
     .default(sql`now()`),
 });
 
+export const appviewPageChange = appview.table("page_change", {
+  did: did().primaryKey(),
+  dueAt: timestamp("due_at", { withTimezone: true, mode: "date" })
+    .notNull()
+    .default(sql`now()`),
+  attempts: integer().notNull().default(0),
+});
+
 /**
  * Evidence packages for a known-abuse picture match (apps/api domains/image/evidence.ts), apart from member data and
  * outside account deletion. `backend` may only insert a package; nothing it runs can read one back. The

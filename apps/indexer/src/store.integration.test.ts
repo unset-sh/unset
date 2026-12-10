@@ -58,6 +58,30 @@ describe("the index", () => {
     ]);
   });
 
+  test("a main page joins the change queue only when its visibility changes", async () => {
+    const store = createStore(db.indexer);
+    const page = (rev: string, value: object, action: "update" | "delete" = "update"): TapEvent => ({
+      id: 3,
+      type: "record",
+      did: DID,
+      collection: "sh.unset.actor.page",
+      rkey: "self",
+      rev,
+      write: action === "delete" ? { action } : { action, cid: CID, value: { $type: "sh.unset.actor.page", ...value } },
+    });
+    const queued = async () => ((await db.backend`DELETE FROM appview.page_change RETURNING did`) as unknown[]).length;
+    await store.apply(page("3n3ntgxp46p2d", { cards: [] }));
+    expect(await queued()).toBe(1);
+    await store.apply(page("3n3ntgxp46p2e", { cards: [1] }));
+    expect(await queued()).toBe(0);
+    await store.apply(page("3n3ntgxp46p2f", { visibility: "owner-only" }));
+    expect(await queued()).toBe(1);
+    await store.apply(page("3n3ntgxp46p2e", { visibility: "public" }));
+    expect(await queued()).toBe(0);
+    await store.apply(page("3n3ntgxp46p2g", {}, "delete"));
+    expect(await queued()).toBe(1);
+  });
+
   test("backend reads the index and cannot add to or change it, only delete an erased member's rows", async () => {
     const denied = await db.backend`UPDATE appview.record SET did = did`.then(
       () => null,

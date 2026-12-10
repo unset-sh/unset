@@ -14,6 +14,8 @@ The API reads the index; this app never answers a request.
 - An event is acknowledged only after it is stored; one the index can never hold is acknowledged and logged by reason,
   never by content. Writes stay idempotent, and an older revision never replaces a newer one, because Tap delivers at
   least once and several indexers may share the channel.
+- A main page (`sh.unset.actor.page`, `self`) whose `visibility` changed is queued in `appview.page_change`, in the
+  same transaction as its write, for the API's graph worker to bring the authorizer in line.
 - Only `sh.unset.*` collections are indexed. Private (space) records never come through Tap and never land here.
 
 ## Completion checks

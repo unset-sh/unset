@@ -7,6 +7,8 @@ const EVENTS = [
   // Background graph reconciliation: aggregate counts only, never account IDs or private record contents.
   "graph.sync_done",
   "graph.sync_failed",
+  "page.sync_done",
+  "page.sync_failed",
   // The HTTP server kit: one line per response, a fired deadline, a failed listen, and the shutdown drain.
   "http.request",
   "http.deadline",

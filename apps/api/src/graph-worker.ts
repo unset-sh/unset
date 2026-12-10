@@ -1,4 +1,5 @@
-// Separate process: synchronizes private relationship state without a browser or inbox visit.
+// Separate process: synchronizes private relationship state without a browser or inbox visit, and brings the
+// authorizer in line with each main page whose visibility the index saw change.
 import { bootOrExit, exitOnConfigError } from "@unset-sh/server-kit";
 import { backendConfig } from "./config.ts";
 import { createAtprotoRuntime } from "./server/atproto-runtime.ts";
@@ -23,6 +24,11 @@ import { createSpaceReader } from "./adapters/atproto/space-reader.ts";
 import { libraryFetch } from "./adapters/egress/index.ts";
 import { createGraph } from "./domains/graph/graph.ts";
 import { notify } from "./domains/notifications/notifications.ts";
+import { createOpenFgaAuthz } from "./adapters/openfga/index.ts";
+import { createPageStore } from "./adapters/atproto/pds/page-store.ts";
+import { createPageChanges } from "./adapters/postgres/page-changes.ts";
+import { createProfileVisibility } from "./domains/profile/operations.ts";
+import { runPageSync } from "./server/page-sync.ts";
 
 const config = bootOrExit(backendConfig);
 const log = createLogger({ service: config.UNSET_SERVICE, commit: config.UNSET_COMMIT, env: config.UNSET_ENV });
@@ -75,23 +81,51 @@ const graph = createGraph({
   newKey: newRecordKey,
   now: () => new Date().toISOString(),
 });
+const { facts } = createOpenFgaAuthz({
+  url: config.OPENFGA_URL,
+  storeId: config.OPENFGA_STORE_ID,
+  modelId: config.OPENFGA_MODEL_ID,
+  key: config.OPENFGA_KEY,
+  timeoutMs: config.OPENFGA_TIMEOUT_MS,
+  log,
+});
+const pages = createProfileVisibility({
+  store: createPageStore(pdsCall),
+  facts,
+  now: () => new Date().toISOString(),
+});
+const pageChanges = createPageChanges(pool);
 const shutdown = new AbortController();
 const stop = () => shutdown.abort();
 process.on("SIGINT", stop);
 process.on("SIGTERM", stop);
 try {
-  await runGraphWorker(
-    {
-      page: createGraphMembers(pool),
-      authorized: (did) => oauthSessionExists(pool, did),
-      reconcile: (did) => graph.reconcile(did),
-      report: ({ count, failed }) => {
-        log.info("graph.sync_done", { count });
-        if (failed > 0) log.warn("graph.sync_failed", { count: failed });
+  await Promise.all([
+    runGraphWorker(
+      {
+        page: createGraphMembers(pool),
+        authorized: (did) => oauthSessionExists(pool, did),
+        reconcile: (did) => graph.reconcile(did),
+        report: ({ count, failed }) => {
+          log.info("graph.sync_done", { count });
+          if (failed > 0) log.warn("graph.sync_failed", { count: failed });
+        },
       },
-    },
-    shutdown.signal,
-  );
+      shutdown.signal,
+    ),
+    runPageSync(
+      {
+        take: pageChanges.take,
+        later: pageChanges.later,
+        sync: (did) => pages.sync(did),
+        report: ({ count, failed }) => {
+          log.info("page.sync_done", { count });
+          if (failed > 0) log.warn("page.sync_failed", { count: failed });
+        },
+      },
+      shutdown.signal,
+    ),
+  ]);
 } finally {
   process.off("SIGINT", stop);
   process.off("SIGTERM", stop);
