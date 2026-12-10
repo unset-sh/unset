@@ -3,7 +3,7 @@ import { AppError, type ErrorCode } from "../../errors/index.ts";
 import type { Accounts } from "../accounts/index.ts";
 import { documentBody } from "./cards.ts";
 import type { Api, BackendClient } from "./client.ts";
-import { call, type CodesOf, mapped } from "./responses.ts";
+import { call, codeOf, type CodesOf, mapped } from "./responses.ts";
 
 const COMMUNITY = {
   no_session: "login.session_ended",
@@ -30,6 +30,12 @@ const READ = {
   host_unreachable: "service.unavailable",
   communities_unavailable: "http.not_found",
 } as const satisfies Record<CodesOf<Api["communities"][":actor"]["get"]>, ErrorCode>;
+
+const LISTED = {
+  invalid_request: "community.unreachable",
+  failed: "community.unreachable",
+  host_unreachable: "community.unreachable",
+} as const satisfies Record<Exclude<CodesOf<Api["communities"]["get"]>, "communities_unavailable">, ErrorCode>;
 
 const PUBLIC_TAB = {
   not_found: "http.not_found",
@@ -109,6 +115,7 @@ type CommunityPort = Pick<
   | "saveCommunityJoinForm"
   | "askToJoinCommunity"
   | "community"
+  | "listedCommunities"
   | "myCommunities"
   | "communityStanding"
   | "leaveCommunity"
@@ -128,6 +135,15 @@ export function createCommunities(client: BackendClient): CommunityPort {
         const result = await api.communities({ actor }).get({ fetch: { signal: deadline } });
         if (result.error) return mapped(result.error, READ);
         return { ok: true, community: result.data };
+      }),
+    listedCommunities: (deadline) =>
+      call(async () => {
+        const result = await api.communities.get({ fetch: { signal: deadline } });
+        if (result.error) {
+          if (codeOf(result.error) === "communities_unavailable") return { ok: true, communities: [] };
+          return mapped(result.error, LISTED);
+        }
+        return { ok: true, communities: result.data.data };
       }),
     foundCommunity: (token, community, deadline) =>
       call(async () => {

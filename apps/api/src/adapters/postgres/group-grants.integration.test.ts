@@ -59,4 +59,19 @@ describe("group grants", () => {
     );
     expect(await grants.forMember(BOB).get(GROUP)).toBeUndefined();
   });
+  test("lists each group once, newest first grant first, up to the limit", async () => {
+    const grants = createGroupGrantStores<Saved>({ pool: backend, sealer, log });
+    const OLD = "did:plc:oooooooooooooooooooooooo";
+    const NEW = "did:plc:nnnnnnnnnnnnnnnnnnnnnnnn";
+    await postgres.sql(
+      database,
+      `DELETE FROM app.group_grant;
+       INSERT INTO app.group_grant (key, group_did, member_did, sealed, client_kid, updated_at) VALUES
+         ('${OLD} ${ALICE}', '${OLD}', '${ALICE}', 's1.k1.x', 'A', now() - interval '3 days'),
+         ('${OLD} ${BOB}', '${OLD}', '${BOB}', 's1.k1.x', 'A', now()),
+         ('${NEW} ${ALICE}', '${NEW}', '${ALICE}', 's1.k1.x', 'A', now() - interval '1 day')`,
+    );
+    expect(await grants.newest(10)).toEqual([NEW, OLD]);
+    expect(await grants.newest(1)).toEqual([NEW]);
+  });
 });

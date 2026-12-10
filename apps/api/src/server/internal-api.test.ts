@@ -749,6 +749,65 @@ describe("a community as anyone sees it", () => {
   });
 });
 
+describe("communities anyone can find", () => {
+  const list = (app: ReturnType<typeof internalApi>) => app.handle(new Request("http://backend/communities"));
+  const group = (n: number) => parseDid(`did:plc:${"wxyz"[n - 1]?.repeat(24) ?? ""}`) as Did;
+  const open = (did: Did, name: string) =>
+    ({ ok: true, community: { did, handle: `${name}.c.unset.test`, about: { displayName: name } } }) as const;
+
+  test("anyone may ask, and gets the newest communities whose about is public, nothing else", async () => {
+    const app = internalApi(
+      testDeps({
+        listedCommunities: async () => [group(1), group(2), group(3), group(4)],
+        communities: async (actor) => {
+          if (actor === group(1)) return open(group(1), "riders");
+          if (actor === group(2)) return { ok: true, community: { did: group(2), handle: "quiet.c.unset.test" } };
+          if (actor === group(3)) return { ok: false, reason: "not_found" };
+          return open(group(4), "bakers");
+        },
+      }),
+    );
+    const response = await list(app);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      data: [
+        { did: group(1), handle: "riders.c.unset.test", displayName: "riders" },
+        { did: group(4), handle: "bakers.c.unset.test", displayName: "bakers" },
+      ],
+    });
+  });
+
+  test("a host that answers none, a list that cannot be read and no host at all each say so", async () => {
+    for (const [deps, status, code] of [
+      [
+        { listedCommunities: async () => [group(1)], communities: async () => ({ ok: false, reason: "unavailable" }) },
+        503,
+        "host_unreachable",
+      ],
+      [
+        {
+          listedCommunities: () => Promise.reject(new Error("down")),
+          communities: async () => open(group(1), "riders"),
+        },
+        500,
+        "failed",
+      ],
+      [{ listedCommunities: async () => [group(1)], communities: undefined }, 503, "communities_unavailable"],
+    ] as const) {
+      const response = await list(internalApi(testDeps(deps as never)));
+      expect(response.status).toBe(status);
+      expect(((await problemOf(response)) as { code: string }).code).toBe(code);
+    }
+  });
+
+  test("no community yet is an empty list", async () => {
+    const app = internalApi(
+      testDeps({ listedCommunities: async () => [], communities: async () => open(group(1), "x") }),
+    );
+    expect(await (await list(app)).json()).toEqual({ data: [] });
+  });
+});
+
 const unusedWrite = async (): Promise<never> => {
   throw new Error("the join form was written");
 };

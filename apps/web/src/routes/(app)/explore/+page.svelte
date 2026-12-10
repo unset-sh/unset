@@ -113,6 +113,36 @@
     </section>
   {/if}
 
+  {#if data.communities === null}
+    <section aria-labelledby="communities-heading" class="flex flex-col gap-3">
+      <h2 id="communities-heading" class="text-sm font-medium text-muted-foreground">Communities</h2>
+      <LoadProblem title="Communities couldn't be loaded" />
+    </section>
+  {:else if data.communities !== undefined && data.communities.length > 0}
+    <section aria-labelledby="communities-heading" class="flex flex-col gap-3">
+      <h2 id="communities-heading" class="text-sm font-medium text-muted-foreground">Communities</h2>
+      <ul class="m-0 grid list-none grid-cols-1 gap-3 p-0 sm:grid-cols-2 lg:grid-cols-3">
+        {#each data.communities as community (community.did)}
+          <li>
+            <a
+              href={resolve("/(app)/communities/[actor=actor]", { actor: community.handle })}
+              class="flex h-full items-start gap-3 rounded-xl border bg-card p-4 no-underline transition-colors outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            >
+              <Icon name="community" size={20} class="mt-0.5 shrink-0 text-muted-foreground" />
+              <span class="flex min-w-0 flex-col">
+                <span dir="auto" class="truncate font-medium">{community.displayName}</span>
+                <span class="truncate text-sm text-muted-foreground">@{community.handle}</span>
+                {#if community.description !== undefined}
+                  <span dir="auto" class="mt-1 line-clamp-2 text-sm">{community.description}</span>
+                {/if}
+              </span>
+            </a>
+          </li>
+        {/each}
+      </ul>
+    </section>
+  {/if}
+
   <section aria-labelledby="people-heading" class="flex flex-col gap-3">
     <h2 id="people-heading" class="text-sm font-medium text-muted-foreground">
       {data.query === "" ? "Recently updated" : `People matching “${data.query}”`}{data.page > 1
