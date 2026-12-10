@@ -2,7 +2,7 @@
 // themselves: unset vouches for them to the host and keeps its grant on the new group.
 import { Elysia, t } from "elysia";
 import type { StoreFailure } from "../../domains/profile/store.ts";
-import { readOwnedDocuments, saveOwnedDocuments } from "../../domains/profile/own-documents.ts";
+import { type DraftPictures, readOwnedDocuments, saveOwnedDocuments } from "../../domains/profile/own-documents.ts";
 import { OPEN_SCREEN, type TextScreen, type Where } from "../../domains/text-safety/screen.ts";
 import { presentCards } from "../../domains/profile/public-page.ts";
 import { DocumentEditBody, OwnedDocumentsBody, SavedDocumentsBody } from "../../server/document-schema.ts";
@@ -55,6 +55,8 @@ export type CommunityDeps = AuthzDeps & {
   readonly membership: MembershipPort;
   readonly tabs: CommunityTabsPort;
   readonly tabStore: TabStorePort;
+  /** The caller's uploaded picture drafts (domains/image/upload.ts), which a tab save publishes as the group. */
+  readonly images?: DraftPictures;
   readonly joinForms: JoinFormPort;
   readonly trust: Pick<TrustPort, "allow">;
   /** Unset's own accounts, which may found a community under a reserved name. Left out, none is. */
@@ -111,6 +113,7 @@ export function communityRoutes({
   membership,
   tabs,
   tabStore,
+  images,
   joinForms,
   trust,
   official,
@@ -673,7 +676,9 @@ export function communityRoutes({
           description:
             "Saves the community tab `tab` as `PATCH /me/page/documents` saves the caller's own page, written as the " +
             "group in its tab space (com.atproto.space.applyWrites with a token the group host gives the caller); the " +
-            "first save makes the space. Pictures cannot be added to a tab yet. `forbidden` for a caller the host " +
+            "first save makes the space. A picture is the caller's own draft (`POST /me/images`), uploaded as the " +
+            "group with its library image record in the tab's space; `image_limit` refuses a card whose picture the " +
+            "host will not take now (its daily upload limit, or its file size). `forbidden` for a caller the host " +
             "lets write nothing there.",
           tags: ["communities"],
         },
@@ -697,7 +702,8 @@ export function communityRoutes({
           group.did,
           body.documents,
           new Date().toISOString(),
-          undefined,
+          // A draft is the admin's own upload, kept under their DID; it is published as the group's.
+          images === undefined ? undefined : { draft: (_group, id) => images.draft(session.did as Did, id) },
           textScreens({ author: session.did, space: `community ${group.did}, tab ${params.tab}` }),
         );
         return {

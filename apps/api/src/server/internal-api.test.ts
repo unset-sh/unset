@@ -1256,6 +1256,69 @@ describe("a member and their communities", () => {
       [ME, GROUP, "members"],
     ]);
   });
+
+  test("a picture on a tab is the admin's own draft, uploaded as the group, and the host's limit is said", async () => {
+    const CID = "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi";
+    const BLOB_CID = "bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku";
+    const FILE = { $type: "blob", ref: { $link: BLOB_CID }, mimeType: "image/webp", size: 3 } as const;
+    const draftsAsked: unknown[] = [];
+    const written: { collection: string; record: unknown }[][] = [];
+    let upload: CardRepo["uploadPicture"] = async () => ({ ok: true, file: FILE });
+    const repo: CardRepo = {
+      latestCommit: async () => ({ ok: true, cid: "space" }),
+      loadPage: async () => ({ ok: true, value: null }),
+      loadCard: async () => ({ ok: false, failure: "not_found" }),
+      listRecords: async () => ({ ok: true, records: [] }),
+      allocateRkey: () => "3jzfcijpj2z2b",
+      uploadPicture: (...args) => upload(...args),
+      recordCid: async () => CID,
+      applyWrites: async (_did, writes) => {
+        written.push(writes.map((write) => ({ collection: write.collection, record: write.record })));
+        return { ok: true, records: writes.map((write) => ({ rkey: write.rkey, cid: CID })) };
+      },
+    };
+    const base = testDeps();
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        tabStore: async () => ({ ok: true, value: repo }),
+        images: {
+          ...base.images,
+          draft: async (did: Did, id: string) => {
+            draftsAsked.push([did, id]);
+            return id === "8f9c2b1e-3d4a-4b5c-9e6f-7a8b9c0d1e2f"
+              ? { webp: new Uint8Array([82, 73, 70]), width: 640, height: 480 }
+              : undefined;
+          },
+        },
+      }),
+    );
+    const save = () =>
+      app.handle(
+        new Request("http://backend/communities/riders.c.unset.test/tabs/public/documents", {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            documents: [
+              {
+                rkey: "",
+                cid: "",
+                content: { kind: "pictures", images: [{ draft: "8f9c2b1e-3d4a-4b5c-9e6f-7a8b9c0d1e2f", alt: "Ride" }] },
+              },
+            ],
+          }),
+        }),
+      );
+    const saved = await save();
+    expect(saved.status).toBe(200);
+    expect(((await saved.json()) as { saved: unknown[] }).saved).toHaveLength(1);
+    expect(draftsAsked).toEqual([[ME, "8f9c2b1e-3d4a-4b5c-9e6f-7a8b9c0d1e2f"]]);
+    expect(written[0]?.map((write) => write.collection)).toContain("sh.unset.embed.image");
+    upload = async () => ({ ok: false, code: "image_limit" });
+    const limited = (await (await save()).json()) as { refused: unknown[] };
+    expect(limited.refused).toEqual([{ rkey: "", index: 0, code: "image_limit", field: "images/0" }]);
+  });
 });
 
 describe("founding a community", () => {

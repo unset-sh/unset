@@ -36,11 +36,18 @@ export type CardRepo = {
   >;
   /** The next sh.unset.card or sh.unset.embed.image record key, a TID. */
   allocateRkey(): string;
-  /** A picture's WebP file sent to the member's PDS; a record must still use it. */
+  /**
+   * A picture's WebP file sent to the store; a record must still use it. `image_limit`: the store takes no more pictures
+   * for now, or none this large (a community's group host).
+   */
   uploadPicture(
     did: Did,
     webp: Uint8Array,
-  ): Promise<{ readonly ok: true; readonly file: StoredFile } | { readonly ok: false; readonly failure: StoreFailure }>;
+  ): Promise<
+    | { readonly ok: true; readonly file: StoredFile }
+    | { readonly ok: false; readonly failure: StoreFailure }
+    | { readonly ok: false; readonly code: "image_limit" }
+  >;
   /** The CID the PDS gives `record` (its JSON form) when it stores it: a strong ref can name it in the same commit. */
   recordCid(record: Readonly<Record<string, unknown>>): Promise<string>;
   /**
