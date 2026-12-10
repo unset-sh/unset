@@ -4,6 +4,7 @@
   import AvatarPicker from "#lib/components/avatar/avatar-picker.svelte";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
   import LeaveUnsaved from "#lib/components/confirm/leave-unsaved.svelte";
+  import LoadProblem from "#lib/components/load-problem/load-problem.svelte";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
@@ -126,8 +127,8 @@
           {#if form?.saved}<p role="status" tabindex="-1" {@attach focus}>Saved.</p>{/if}
         </Field.Group>
       </form>
-    {:else if error !== null}
-      <Alert.Root variant="destructive"><Alert.Description>{error}</Alert.Description></Alert.Root>
+    {:else}
+      <LoadProblem title="Your profile couldn't be loaded" />
     {/if}
   </Card.Content>
   <Card.Footer>
