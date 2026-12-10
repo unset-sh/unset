@@ -25,6 +25,7 @@ import { type OfficialDeps, officialRoutes } from "../modules/official/index.ts"
 import { type SearchDeps, searchRoutes } from "../modules/search/index.ts";
 import { type SessionDeps, sessionRoutes } from "../modules/session/index.ts";
 import { type StyleDeps, styleRoutes } from "../modules/style/index.ts";
+import { type TrustDeps, trustRoutes } from "../modules/trust/index.ts";
 import type { Logger } from "../shared/log/index.ts";
 import { PROBLEM_CONTENT_TYPE, problem } from "./problem.ts";
 
@@ -50,7 +51,8 @@ export type InternalApiDeps = HealthDeps &
   PluginDeps &
   PluginWorkerDeps &
   AgentDeps &
-  ChatDeps & {
+  ChatDeps &
+  TrustDeps & {
     /** Web's origin: a request that carries a cookie must come from it. */
     readonly webOrigin: string;
   };
@@ -132,6 +134,7 @@ export function internalApi(deps: InternalApiDeps, log?: Logger) {
     .use(preferencesRoutes(given))
     .use(styleRoutes(given))
     .use(graphRoutes(given))
+    .use(trustRoutes(given))
     .use(bookmarkRoutes(given))
     .use(discoverabilityRoutes(given))
     .use(imageRoutes({ ...given, visibleCards: createVisibleCards(given) }))

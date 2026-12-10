@@ -1,0 +1,322 @@
+import { describe, expect, test } from "bun:test";
+import type { Did } from "../identity/index.ts";
+import { createTrust, DAILY_LIMITS, type NetworkHistory, type TrustPorts, type TrustRow } from "./trust.ts";
+
+const NEW = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
+const FRIEND = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
+const OTHER = "did:plc:cccccccccccccccccccccccc" as Did;
+const DAY = 86_400_000;
+const NOW = new Date("2026-12-10T12:00:00Z");
+const SEASONED = {
+  since: new Date("2024-01-01T00:00:00Z"),
+  posts: 300,
+  followers: 40,
+};
+
+type Signals = {
+  strong?: boolean;
+  history?: boolean | NetworkHistory;
+  page?: boolean;
+  friends?: readonly Did[];
+};
+
+function setup(options: { joined?: Record<string, Date | null>; rows?: Record<string, TrustRow>; signals?: Signals }) {
+  const rows = new Map(Object.entries(options.rows ?? {}));
+  const used = new Map<string, number>();
+  let clock = NOW;
+  const signals = options.signals ?? {};
+  const ports: TrustPorts = {
+    store: {
+      get: async (did) => rows.get(did) ?? null,
+      start: async (did, row) => {
+        if (!rows.has(did)) rows.set(did, row);
+        return rows.get(did) as TrustRow;
+      },
+      put: async (did, row) => {
+        rows.set(did, row);
+      },
+    },
+    joinedAt: async (did) => (options.joined ?? {})[did] ?? null,
+    counter: {
+      spend: async (did, action, limit) => {
+        const key = `${did}:${action}`;
+        const next = (used.get(key) ?? 0) + 1;
+        if (next > limit) return false;
+        used.set(key, next);
+        return true;
+      },
+      refund: async (did, action) => {
+        const key = `${did}:${action}`;
+        used.set(key, Math.max(0, (used.get(key) ?? 0) - 1));
+      },
+      used: async (did, action) => used.get(`${did}:${action}`) ?? 0,
+    },
+    signals: {
+      strongSignIn: async () => signals.strong ?? false,
+      networkHistory: async () =>
+        signals.history === true
+          ? SEASONED
+          : signals.history === false || signals.history === undefined
+            ? null
+            : signals.history,
+      filledPage: async () => signals.page ?? false,
+      friends: async () => signals.friends ?? [],
+    },
+    now: () => clock,
+  };
+  return {
+    trust: createTrust(ports),
+    rows,
+    advance: (ms: number) => (clock = new Date(clock.getTime() + ms)),
+  };
+}
+
+const JOINED = new Date(NOW.getTime() - 60_000);
+const joinedToday: Record<string, Date> = { [NEW]: JOINED };
+
+describe("new accounts earn trust", () => {
+  test("an account that joined today starts limited, and lifts seven days after it joined", async () => {
+    const { trust, rows, advance } = setup({ joined: joinedToday });
+    const first = await trust.standing(NEW);
+    expect(first).toEqual({
+      limited: true,
+      reason: "new",
+      liftsAt: new Date(JOINED.getTime() + 7 * DAY),
+    });
+    expect(rows.get(NEW)?.state).toBe("limited");
+    advance(7 * DAY);
+    expect(await trust.standing(NEW)).toEqual({ limited: false });
+    expect(rows.get(NEW)?.state).toBe("lifted");
+  });
+
+  test("a member who joined over seven days ago is not limited, and an account that never joined is not either", async () => {
+    const { trust, rows } = setup({
+      joined: { [NEW]: new Date(NOW.getTime() - 30 * DAY) },
+    });
+    expect(await trust.standing(NEW)).toEqual({ limited: false });
+    expect(rows.get(NEW)?.state).toBe("lifted");
+    expect(await trust.standing(OTHER)).toEqual({ limited: false });
+    expect(rows.has(OTHER)).toBe(false);
+  });
+
+  test("one signal is not enough; two lift the limits early", async () => {
+    const one = setup({ joined: joinedToday, signals: { strong: true } });
+    expect((await one.trust.review(NEW)).standing.limited).toBe(true);
+    const two = setup({
+      joined: joinedToday,
+      signals: { strong: true, history: true },
+    });
+    expect((await two.trust.review(NEW)).standing).toEqual({ limited: false });
+    expect(two.rows.get(NEW)?.state).toBe("lifted");
+  });
+
+  test("a friend counts only when they are established themselves", async () => {
+    const joined = {
+      ...joinedToday,
+      [FRIEND]: new Date(NOW.getTime() - 60 * DAY),
+      [OTHER]: JOINED,
+    };
+    const fresh = setup({ joined, signals: { page: true, friends: [OTHER] } });
+    expect((await fresh.trust.review(NEW)).standing.limited).toBe(true);
+    const settled = setup({
+      joined,
+      signals: { page: true, friends: [OTHER, FRIEND] },
+    });
+    expect((await settled.trust.review(NEW)).standing.limited).toBe(false);
+  });
+
+  test("history elsewhere counts only when the account is old enough and has posts and followers", async () => {
+    const cases = [
+      [SEASONED, true],
+      [{ ...SEASONED, since: new Date(NOW.getTime() - 30 * DAY) }, false],
+      [{ ...SEASONED, posts: 3 }, false],
+      [{ ...SEASONED, followers: 2 }, false],
+    ] as const;
+    for (const [history, counts] of cases) {
+      const { trust } = setup({ joined: joinedToday, signals: { history } });
+      expect((await trust.review(NEW)).ways.networkHistory).toBe(counts);
+    }
+  });
+
+  test("a review says which ways are met, so the app can say how to lift the rest", async () => {
+    const { trust } = setup({
+      joined: joinedToday,
+      signals: { history: true },
+    });
+    expect((await trust.review(NEW)).ways).toEqual({
+      strongSignIn: false,
+      networkHistory: true,
+      friend: false,
+      filledPage: false,
+    });
+  });
+
+  test("a report holds an account: no lift after seven days, and its page no longer counts", async () => {
+    const { trust, advance } = setup({
+      joined: joinedToday,
+      signals: { page: true, strong: true },
+    });
+    await trust.standing(NEW);
+    await trust.hold(NEW);
+    expect(await trust.standing(NEW)).toEqual({
+      limited: true,
+      reason: "reported",
+      liftsAt: null,
+    });
+    expect((await trust.review(NEW)).standing.limited).toBe(true);
+    advance(30 * DAY);
+    expect((await trust.standing(NEW)).limited).toBe(true);
+  });
+
+  test("a held account still lifts on two signals other than its page", async () => {
+    const { trust } = setup({
+      joined: joinedToday,
+      signals: { strong: true, history: true },
+    });
+    await trust.hold(NEW);
+    expect((await trust.review(NEW)).standing).toEqual({ limited: false });
+  });
+
+  test("a report about an established member changes nothing; a moderator can put them back under the limits", async () => {
+    const old = { [NEW]: new Date(NOW.getTime() - 60 * DAY) };
+    const { trust } = setup({ joined: old });
+    await trust.hold(NEW);
+    expect(await trust.standing(NEW)).toEqual({ limited: false });
+    await trust.restrict(NEW);
+    expect(await trust.standing(NEW)).toEqual({
+      limited: true,
+      reason: "moderator",
+      liftsAt: null,
+    });
+  });
+
+  test("a new member shows as one, reported or not; a moderator's restriction does not show", async () => {
+    const { trust } = setup({
+      joined: { ...joinedToday, [FRIEND]: new Date(NOW.getTime() - 60 * DAY) },
+    });
+    expect(await trust.newcomer(NEW)).toBe(true);
+    await trust.hold(NEW);
+    expect(await trust.newcomer(NEW)).toBe(true);
+    await trust.restrict(FRIEND);
+    expect(await trust.newcomer(FRIEND)).toBe(false);
+    expect(await trust.newcomer(OTHER)).toBe(false);
+  });
+
+  test("a moderator's restriction does not lift on the ways, only by a moderator", async () => {
+    const { trust } = setup({
+      joined: joinedToday,
+      signals: { strong: true, history: true },
+    });
+    await trust.restrict(NEW);
+    expect((await trust.review(NEW)).standing.limited).toBe(true);
+    expect(await trust.allow(NEW, "found")).toBe("limited");
+    await trust.release(NEW);
+    expect(await trust.standing(NEW)).toEqual({ limited: false });
+  });
+
+  test("a limited member spends a daily allowance; an established one is never counted", async () => {
+    const { trust } = setup({
+      joined: { ...joinedToday, [FRIEND]: new Date(NOW.getTime() - 60 * DAY) },
+    });
+    for (let i = 0; i < DAILY_LIMITS.friend; i += 1) expect(await trust.allow(NEW, "friend")).toBe("ok");
+    expect(await trust.allow(NEW, "friend")).toBe("limited");
+    await trust.refund(NEW, "friend");
+    expect(await trust.allow(NEW, "friend")).toBe("ok");
+    for (let i = 0; i < DAILY_LIMITS.friend + 5; i += 1) expect(await trust.allow(FRIEND, "friend")).toBe("ok");
+  });
+
+  test("a limited member cannot found a community, nor message someone who does not follow them", async () => {
+    const { trust } = setup({ joined: joinedToday });
+    expect(await trust.allow(NEW, "found")).toBe("limited");
+    expect(await trust.mayMessage(NEW, async () => false)).toBe("limited");
+    expect(await trust.mayMessage(NEW, async () => true)).toBe("ok");
+  });
+
+  test("when the trust state cannot be read, a limited action is refused as unavailable", async () => {
+    const { trust } = setup({ joined: joinedToday });
+    const broken = createTrust({
+      ...({} as TrustPorts),
+      store: {
+        get: async () => {
+          throw new Error("down");
+        },
+        start: async () => {
+          throw new Error("down");
+        },
+        put: async () => undefined,
+      },
+      joinedAt: async () => NOW,
+      counter: {
+        spend: async () => true,
+        refund: async () => undefined,
+        used: async () => 0,
+      },
+      signals: {
+        strongSignIn: async () => false,
+        networkHistory: async () => null,
+        filledPage: async () => false,
+        friends: async () => [],
+      },
+      now: () => NOW,
+    });
+    expect(await broken.allow(NEW, "follow")).toBe("unavailable");
+    expect(await broken.mayMessage(NEW, async () => false)).toBe("unavailable");
+    expect(await trust.allow(NEW, "follow")).toBe("ok");
+  });
+
+  test("a counter that cannot count refuses a limited member as unavailable", async () => {
+    const { trust } = setup({ joined: joinedToday });
+    const counting = createTrust({
+      store: {
+        get: async () => null,
+        start: async (_did, row) => row,
+        put: async () => undefined,
+      },
+      joinedAt: async () => JOINED,
+      counter: {
+        spend: async () => {
+          throw new Error("down");
+        },
+        refund: async () => undefined,
+        used: async () => 0,
+      },
+      signals: {
+        strongSignIn: async () => false,
+        networkHistory: async () => null,
+        filledPage: async () => false,
+        friends: async () => [],
+      },
+      now: () => NOW,
+    });
+    expect(await counting.allow(NEW, "upload")).toBe("unavailable");
+    expect(await trust.allow(NEW, "upload")).toBe("ok");
+  });
+
+  test("a signal that fails to answer counts as not met", async () => {
+    const { trust } = setup({ joined: joinedToday, signals: { strong: true } });
+    const flaky = createTrust({
+      store: {
+        get: async () => null,
+        start: async (_did, row) => row,
+        put: async () => undefined,
+      },
+      joinedAt: async () => JOINED,
+      counter: {
+        spend: async () => true,
+        refund: async () => undefined,
+        used: async () => 0,
+      },
+      signals: {
+        strongSignIn: async () => true,
+        networkHistory: async () => {
+          throw new Error("down");
+        },
+        filledPage: async () => false,
+        friends: async () => [],
+      },
+      now: () => NOW,
+    });
+    expect((await flaky.review(NEW)).standing.limited).toBe(true);
+    expect((await trust.review(NEW)).standing.limited).toBe(true);
+  });
+});

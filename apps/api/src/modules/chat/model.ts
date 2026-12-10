@@ -20,10 +20,19 @@ export const TicketRequest = closed({
 export const HistoryForbidden = Problem(403, ["untrusted_origin", "passkey_missing", "passkey_required"]);
 /** chat-envelope refuses a token longer than 4096 characters, so none is answered. */
 export const ReportedBody = closed({ reported: t.Literal(true) });
-export const Ticket = closed({ ticket: t.String({ minLength: 1, maxLength: 4096 }) });
-export const Contact = closed({ localpart: t.String({ pattern: LOCALPART.source }) });
+export const Ticket = closed({
+  ticket: t.String({ minLength: 1, maxLength: 4096 }),
+});
+export const Contact = closed({
+  localpart: t.String({ pattern: LOCALPART.source }),
+});
 /** `friend`: the request will be accepted at once, so the page offers a message rather than a request. */
-export const DoorContact = closed({ localpart: t.String({ pattern: LOCALPART.source }), friend: t.Boolean() });
+/** A new member may start a conversation only with someone who follows them (GET /me/trust). */
+export const NewMemberLimit = Problem(403, ["untrusted_origin", "new_member_limit"]);
+export const DoorContact = closed({
+  localpart: t.String({ pattern: LOCALPART.source }),
+  friend: t.Boolean(),
+});
 export const Count = closed({ unread: t.Nullable(t.Integer({ minimum: 0 })) });
 export const SetupState = closed({
   state: t.Union([t.Literal("not_started"), t.Literal("key_saved"), t.Literal("ready"), t.Literal("needs_attention")]),
@@ -38,16 +47,20 @@ export const ChatUnavailable = Problem(503, ["chat_unavailable"]);
 export const NoContact = Problem(404, ["not_found"]);
 
 /** The door's signed lookup (domains/chat/door-ask.ts); chat-envelope refuses anything longer. */
-export const DoorEnvelope = closed({ envelope: t.String({ minLength: 1, maxLength: 4096 }) });
+export const DoorEnvelope = closed({
+  envelope: t.String({ minLength: 1, maxLength: 4096 }),
+});
 /** Lexicon displayName is at most 640 bytes; a handle is at most 253 characters. */
 export const PartnerName = closed({
   name: t.String({ minLength: 1, maxLength: 640 }),
   handle: t.Optional(t.String({ minLength: 1, maxLength: 253 })),
   official: t.Boolean(),
+  /** The partner is a new member, still under the new-account limits. */
+  newMember: t.Optional(t.Literal(true)),
 });
 /** A door envelope that does not verify, names other fields, or was used before. */
 export const DoorRefused = Problem(401, ["door_refused"]);
-export const DoorUnavailable = Problem(503, ["chat_unavailable", "authorization_unavailable"]);
+export const DoorUnavailable = Problem(503, ["chat_unavailable", "authorization_unavailable", "trust_unavailable"]);
 export const DeviceEnded = closed({ ended: t.Literal(true) });
 export const MediaDeleted = closed({ deleted: t.Literal(true) });
 export const PasskeysRecorded = closed({ recorded: t.Literal(true) });
@@ -76,7 +89,9 @@ export const PasskeyVerified = closed({ credentialId: B64(1366) });
 export const PasskeyCheckRefused = Problem(401, ["passkey_refused"]);
 export const SetupRecorded = closed({ recorded: t.Literal(true) });
 /** A chat passkey's credential id, as the door keeps it. */
-export const ChatPasskeyIdParam = t.Object({ id: t.String({ maxLength: 1366 }) });
+export const ChatPasskeyIdParam = t.Object({
+  id: t.String({ maxLength: 1366 }),
+});
 export const ChatPasskeys = closed({
   data: t.Array(
     closed({
@@ -116,7 +131,11 @@ export const DoorSafetyRefused = {
 
 /** A key copy's file is at most 5 MiB (lexicons/sh/unset/chat/keyBackup.json), carried as base64url. */
 export const SPACE_COPY_FILE_LENGTH = Math.ceil((5 * 1024 * 1024 * 4) / 3);
-const SpaceCopyFile = t.String({ pattern: "^[A-Za-z0-9_-]+$", minLength: 1, maxLength: SPACE_COPY_FILE_LENGTH });
+const SpaceCopyFile = t.String({
+  pattern: "^[A-Za-z0-9_-]+$",
+  minLength: 1,
+  maxLength: SPACE_COPY_FILE_LENGTH,
+});
 const KeyCount = t.Integer({ minimum: 0, maximum: 10_000_000 });
 /** The door's `space_copy` ask to save, and beside it the file the member's browser encrypted with its key count. */
 export const DoorSpaceCopy = closed({
