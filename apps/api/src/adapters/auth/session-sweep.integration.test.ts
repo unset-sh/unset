@@ -106,3 +106,19 @@ test("a grant that fails to end does not stop the others, and the run reports it
   await expect(flaky()).rejects.toThrow("1 grants not ended");
   expect(reached.sort()).toEqual([C, D]);
 });
+
+test("a live session's sign-in address is cleared once it is 30 days old, and a younger one keeps its", async () => {
+  const E = "did:plc:eeeeeeeeeeeeeeeeeeeeeeee";
+  await admin(
+    `INSERT INTO app.oauth_session (did, sealed, client_kid, updated_at) VALUES ('${E}', 's1.k1.x', 'k1', now())`,
+  );
+  const row = (token: string, created: string) =>
+    admin(`INSERT INTO auth."session" ("expiresAt", token, "createdAt", "updatedAt", "userId", did, "ipAddress")
+      SELECT now() + interval '1 day', '${token}', ${created}, now(), id, '${E}', '192.0.2.7' FROM auth."user"`);
+  await row("e-old", "now() - interval '31 days'");
+  await row("e-young", "now() - interval '29 days'");
+  await sweep();
+  expect(await admin(`SELECT token, "ipAddress" FROM auth."session" WHERE did = '${E}' ORDER BY token`)).toBe(
+    "e-old|\ne-young|192.0.2.7",
+  );
+});

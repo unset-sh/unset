@@ -1231,8 +1231,8 @@ serve(
     sessions: {
       ...sessions,
       ...(sessionEnds ? endingChatDevices(sessions, sessionEnds) : {}),
-      async complete(query, nonce, userAgent) {
-        const result = await sessions.complete(query, nonce, userAgent);
+      async complete(query, nonce, userAgent, address) {
+        const result = await sessions.complete(query, nonce, userAgent, address);
         if (!result.ok) return result;
         try {
           const viewer = await sessions.viewer(new Headers({ authorization: `Bearer ${result.sessionToken}` }));

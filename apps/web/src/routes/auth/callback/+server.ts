@@ -2,4 +2,13 @@
 import { completeSignIn } from "#lib/server/sign-in/sign-in.ts";
 import type { RequestHandler } from "./$types";
 
-export const GET: RequestHandler = ({ request, cookies, locals }) => completeSignIn(request, cookies, locals.deadline);
+export const GET: RequestHandler = ({ request, cookies, locals, getClientAddress }) =>
+  completeSignIn(request, cookies, peerOf(getClientAddress), locals.deadline);
+
+function peerOf(getClientAddress: () => string): string | undefined {
+  try {
+    return getClientAddress();
+  } catch {
+    return undefined;
+  }
+}

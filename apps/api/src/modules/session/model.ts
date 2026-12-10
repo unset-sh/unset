@@ -14,7 +14,12 @@ export const SignInBody = closed({ handle: t.String({ minLength: 1, maxLength: 2
 export const SignUpBody = closed({ nonce: Nonce });
 export const SignInStarted = closed({ url: t.String({ format: "uri" }) });
 /** The callback URL's query exactly as the authorization server sent it, without the `?`. */
-export const CallbackBody = closed({ query: t.String({ minLength: 1, maxLength: 4096 }), nonce: Nonce });
+export const CallbackBody = closed({
+  query: t.String({ minLength: 1, maxLength: 4096 }),
+  nonce: Nonce,
+  /** The address web saw the sign-in come from: an IPv4 address, or an IPv6 /64 written as its prefix. */
+  address: t.Optional(t.Union([t.String({ format: "ipv4" }), t.String({ format: "ipv6" })])),
+});
 /** Unset's opaque bearer transport (RFC 6750 §2.1), bounded for web's cookie; authentication stays in the adapter. */
 export const SessionToken = closed({
   sessionToken: t.String({ minLength: 1, maxLength: 1024, pattern: "^[A-Za-z0-9._~+/-]+=*$" }),
