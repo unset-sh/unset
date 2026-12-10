@@ -73,7 +73,7 @@ describe("Better Auth's tables", () => {
     expect(checks.split("\n")).toEqual([
       `auth."user"|CHECK (((char_length("securityEmail") >= 3) AND (char_length("securityEmail") <= 254)))`,
       `auth."user"|CHECK ((email ~ '^[0-9a-f]{64}@did\\.invalid$'::text))`,
-      `auth.session|CHECK ((("ipAddress" IS NULL) OR ("ipAddress" = ''::text)))`,
+      `auth.session|CHECK ((("ipAddress" IS NULL) OR ("ipAddress" = ''::text) OR (char_length("ipAddress") <= 39)))`,
       `auth.account|CHECK (("accessToken" IS NULL))`,
       `auth.account|CHECK (("idToken" IS NULL))`,
       `auth.account|CHECK (("providerId" = 'atproto'::text))`,
@@ -188,11 +188,11 @@ describe("an insert through Better Auth's adapter", () => {
     expect(await admin(`SELECT count(*) FROM auth.account`)).toBe("0");
   });
 
-  test("is refused for an IP address on a session", async () => {
+  test("is refused for a session address longer than an IP address", async () => {
     const { id } = await create("user", user(placeholderEmail("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as never)));
     const session = { userId: id, token: "x", expiresAt: new Date(Date.now() + 60_000), updatedAt: new Date() };
     // Postgres checks a row's constraints before its foreign keys, so the missing token set is not what refuses it.
-    expect(await refusedBy(create("session", { ...session, ipAddress: "192.0.2.1", did: DID }))).toBe(
+    expect(await refusedBy(create("session", { ...session, ipAddress: "1".repeat(40), did: DID }))).toBe(
       "session_ipAddress_check",
     );
   });

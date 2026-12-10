@@ -28,3 +28,11 @@ export function deviceLabel(userAgent: string | undefined): string {
   if (browser !== undefined && system !== undefined) return `${browser} on ${system}`;
   return browser ?? (system === undefined ? "Unknown browser" : `A browser on ${system}`);
 }
+
+/** A session's kept browser name, or the name of the whole User-Agent a session made before names were kept held. */
+export const storedDevice = (kept: string | null | undefined): string =>
+  kept === null || kept === undefined || kept === ""
+    ? deviceLabel(undefined)
+    : kept.includes("/")
+      ? deviceLabel(kept)
+      : kept;

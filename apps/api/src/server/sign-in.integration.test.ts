@@ -265,9 +265,9 @@ const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
 const signed = (stored: string) => `${stored}.${createHmac("sha256", AUTH_SECRET).update(stored).digest("base64")}`;
 
 /** A complete sign-in for `did`: the session token web would keep. `userAgent`: the browser's, as web passes it on. */
-async function signIn(did: Did, userAgent?: string): Promise<string> {
+async function signIn(did: Did, userAgent?: string, address?: string): Promise<string> {
   const response = await call("POST", "/auth/sign-in/atproto/callback", {
-    body: { query: `code=c&state=s&sub=${did}`, nonce: NONCE },
+    body: { query: `code=c&state=s&sub=${did}`, nonce: NONCE, ...(address === undefined ? {} : { address }) },
     ...(userAgent === undefined ? {} : { headers: { "user-agent": userAgent } }),
   });
   expect(response.status).toBe(200);
@@ -712,15 +712,40 @@ describe("devices", () => {
     await signOutEverywhere(DID_A);
   });
 
-  test("a sign-in with no user agent, or a very long one, keeps no more than 512 characters", async () => {
+  test("a session keeps only its browser and system name, never the whole user agent", async () => {
     const plain = await signIn(DID_A);
     await signIn(DID_A, "x".repeat(2000));
+    await signIn(DID_A, FIREFOX);
     const kept = await admin(
-      `SELECT coalesce(length("userAgent"), 0) FROM auth.session WHERE did = '${DID_A}' ORDER BY "createdAt" DESC`,
+      `SELECT coalesce("userAgent", '') FROM auth.session WHERE did = '${DID_A}' ORDER BY "createdAt" DESC`,
     );
-    expect(kept.split("\n").filter(Boolean)).toEqual(["512", "0"]);
-    expect((await devicesOf(plain)).map((d) => d.label)).toEqual(["Unknown browser", "Unknown browser"]);
+    expect(kept.split("\n")).toEqual(["Firefox on Linux", "Unknown browser", "Unknown browser"]);
+    expect((await devicesOf(plain)).map((d) => d.label)).toEqual([
+      "Firefox on Linux",
+      "Unknown browser",
+      "Unknown browser",
+    ]);
     await signOutEverywhere(DID_A);
+  });
+
+  test("a session keeps the sign-in address web passes, and none when web passes none", async () => {
+    await signIn(DID_A, FIREFOX, "192.0.2.7");
+    await signIn(DID_A, FIREFOX, "2001:db8:1:2::");
+    await signIn(DID_A, FIREFOX);
+    const kept = await admin(
+      `SELECT coalesce("ipAddress", '') FROM auth.session WHERE did = '${DID_A}' ORDER BY "createdAt" DESC`,
+    );
+    expect(kept.split("\n")).toEqual(["", "2001:db8:1:2::", "192.0.2.7"]);
+    await signOutEverywhere(DID_A);
+  });
+
+  test("a sign-in address that is not an IP address is refused", async () => {
+    for (const address of ["example.org", "192.0.2.7, 198.51.100.1", "", "x".repeat(60)]) {
+      const response = await call("POST", "/auth/sign-in/atproto/callback", {
+        body: { query: `code=c&state=s&sub=${DID_A}`, nonce: NONCE, address },
+      });
+      expect(response.status).toBe(422);
+    }
   });
 
   test("a member signs out another browser; the grant stays with this one", async () => {

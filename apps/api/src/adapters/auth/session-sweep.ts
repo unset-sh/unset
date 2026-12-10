@@ -4,12 +4,16 @@
 // expired, through the same `endIfLast` a last sign-out uses (it recounts under the account's lock, so a sign-in that
 // lands meanwhile keeps its grant), then deletes the expired rows of DIDs that still have a live session. A DID whose
 // grant is not ended yet (past the per-run cap, or a run cut short) keeps its rows, so the next run still finds it.
-import { and, eq, exists, gt, lte, notExists, sql } from "drizzle-orm";
+// A live session's sign-in address is cleared 30 days after the sign-in.
+import { and, eq, exists, gt, lte, ne, notExists, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { parseDid } from "../../domains/identity/index.ts";
 import type { Grant } from "../atproto/oauth/grant.ts";
 import type { AuthDatabase } from "./database.ts";
 import { session } from "./schema.ts";
+
+/** How long a session keeps the address it signed in from. */
+const ADDRESS_KEPT = "30 days";
 
 /** Grants ended per run; the rest wait for the next run, so one run stays within its deadline. */
 const GRANTS_PER_RUN = 50;
@@ -58,7 +62,11 @@ export function createSessionSweep(database: AuthDatabase, grant: Pick<Grant, "e
         ),
       ),
     );
+    const cleared = await db
+      .update(session)
+      .set({ ipAddress: "" })
+      .where(and(lte(session.createdAt, sql`now() - ${ADDRESS_KEPT}::interval`), ne(session.ipAddress, "")));
     if (failed.length > 0) throw new AggregateError(failed, `${failed.length} grants not ended`);
-    return ended + (deleted.rowCount ?? 0);
+    return ended + (deleted.rowCount ?? 0) + (cleared.rowCount ?? 0);
   };
 }

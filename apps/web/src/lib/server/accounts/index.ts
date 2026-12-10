@@ -412,12 +412,13 @@ export type Accounts = {
   startSignUp(nonce: string, deadline: AbortSignal): Promise<{ ok: true; url: string } | Refusal>;
   /**
    * The opaque token and expiry for the callback's `query`, when `nonce` is the one the sign-in started with.
-   * `userAgent`: the member's browser's, kept with the session so the API can name it in Settings › Security.
+   * `browser.userAgent`: the member's browser's, named with the session so Settings › Security can tell it apart.
+   * `browser.address`: the address the sign-in came from, where web knows the visitor's own.
    */
   completeSignIn(
     query: string,
     nonce: string,
-    userAgent: string | null,
+    browser: { readonly userAgent: string | null; readonly address: string | null },
     deadline: AbortSignal,
   ): Promise<{ ok: true; token: string; expiresAt: string } | Refusal>;
   /** Ends this session only; `ended` when there was none to end. */

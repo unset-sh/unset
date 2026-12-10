@@ -8,7 +8,7 @@ import {
   type EmailCheck,
   type EmailMember,
 } from "../../domains/identity/email.ts";
-import { deviceLabel } from "../../domains/identity/device-label.ts";
+import { deviceLabel, storedDevice } from "../../domains/identity/device-label.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import type { SessionSummary } from "../../modules/session/contracts.ts";
 import type { Logger } from "../../shared/log/index.ts";
@@ -43,7 +43,12 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export type Sessions = {
   start(handle: string, nonce: string): Promise<StartResult>;
   create(nonce: string): Promise<StartResult>;
-  complete(query: string, nonce: string, userAgent: string | undefined): Promise<CompleteResult>;
+  complete(
+    query: string,
+    nonce: string,
+    userAgent: string | undefined,
+    address: string | undefined,
+  ): Promise<CompleteResult>;
   /** The caller's session, from its `Authorization: Bearer` token; null when there is none or it ended. */
   current(headers: Headers): Promise<{ readonly did: Did; readonly expiresAt: Date } | null>;
   /** The same session, with the ids the inbox stores against. Null when there is none or it ended. */
@@ -154,12 +159,12 @@ export function createSessions(auth: Auth, options: SessionsOptions): Sessions {
     acceptLegal,
     start: (handle, nonce) => auth.api.atprotoSignIn({ body: { handle, nonce } }),
     create: (nonce) => auth.api.atprotoSignUp({ body: { nonce } }),
-    // Better Auth keeps the request's User-Agent with the session it creates, so the browser's, as web passes it on,
-    // goes in as that header. No other header goes with it: the call stays a server call with no origin to check.
-    async complete(query, nonce, userAgent) {
+    // The session keeps the browser's name, never its whole User-Agent, and the address web saw it sign in from. No
+    // header goes with the call: it stays a server call with no origin to check.
+    async complete(query, nonce, userAgent, address) {
+      const device = deviceLabel(userAgent === undefined || userAgent.length > USER_AGENT_MAX ? undefined : userAgent);
       const result = await auth.api.atprotoCallback({
-        body: { query, nonce },
-        ...(userAgent ? { headers: new Headers({ "user-agent": userAgent.slice(0, USER_AGENT_MAX) }) } : {}),
+        body: { query, nonce, device, ...(address === undefined ? {} : { address }) },
       });
       if (!result.ok) return result;
       // A new grant may hold `account:email` where the last did not, so a sign-in always asks afresh. The sign-in has
@@ -202,7 +207,7 @@ export function createSessions(auth: Auth, options: SessionsOptions): Sessions {
           .map((row): SessionSummary => ({
             id: row.id,
             current: row.id === me.session.id,
-            label: deviceLabel(row.userAgent ?? undefined),
+            label: storedDevice(row.userAgent),
             createdAt: new Date(row.createdAt),
             lastActiveAt: new Date(row.updatedAt),
           }))
