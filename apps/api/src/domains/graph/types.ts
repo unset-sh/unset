@@ -117,6 +117,8 @@ export type GraphPorts = {
   readonly untell?: (to: Did, reason: "friend_request", about: Did) => Promise<void>;
   /** Keeps a block (`on`) or its end on the chat side (domains/chat createChatBlocks); absent, chat has none. */
   readonly chat?: (me: Did, other: Did, on: boolean) => Promise<boolean>;
+  /** Puts `did` on the graph worker's queue, so a delivery left in its journal is retried soon. */
+  readonly pending?: (did: Did) => Promise<void>;
   readonly newKey: () => string;
   readonly now: () => string;
 };

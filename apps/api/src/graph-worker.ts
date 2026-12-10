@@ -78,7 +78,12 @@ const graph = createGraph({
     pdsCall,
     fetch: libraryFetch(guard, plcUrl),
     plcUrl,
-    ...(spaceNotify === undefined ? {} : { notify: spaceNotify.registration }),
+    ...(spaceNotify === undefined
+      ? {}
+      : {
+          notify: spaceNotify.registration,
+          unconfirmed: (did) => void graphDue.later(did, 0, UNNOTIFIED_SWEEP_MS).catch(() => undefined),
+        }),
   }),
   isMember: (did) => createMembers(pool).has(did),
   serialize: (did, fn) =>
@@ -92,6 +97,7 @@ const graph = createGraph({
       { reason, topic: about },
     );
   },
+  pending: graphDue.changed,
   newKey: newRecordKey,
   now: () => new Date().toISOString(),
 });

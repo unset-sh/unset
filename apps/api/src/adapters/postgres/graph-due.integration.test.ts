@@ -32,4 +32,16 @@ describe("the graph worker's queue", () => {
     await due.changed(A);
     expect(await due.take(10)).toEqual([{ did: A, attempts: 0 }]);
   });
+
+  test("a visit that fails while a change arrives keeps its backoff, and a calmer schedule never delays the change", async () => {
+    expect(await due.take(10)).toEqual([]);
+    await due.changed(A);
+    await due.later(A, 3, 60_000);
+    expect(await due.take(10)).toEqual([]);
+    await postgres.sql(database, `UPDATE app.graph_due SET due_at = now()`);
+    expect(await due.take(10)).toEqual([{ did: A, attempts: 3 }]);
+    await due.changed(A);
+    await due.later(A, 0, 600_000);
+    expect(await due.take(10)).toEqual([{ did: A, attempts: 0 }]);
+  });
 });
