@@ -1020,13 +1020,13 @@ networks:
   pds-egress: {}
   pds:
     internal: true
-  # Traefik, the API and the graph worker only: staging.unset.ac answered inside the VM.
   # Traefik and web only, so the address web trusts for forwarded headers is Traefik's alone.
   web-edge:
     internal: true
     ipam:
       config:
         - subnet: 10.250.38.48/28
+  # Traefik, the API and the graph worker only: staging.unset.ac answered inside the VM.
   pds-api:
     internal: true
     # Docker's default address pools are used up on the VM, so this network names its own, beside chat's.
