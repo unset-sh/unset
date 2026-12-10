@@ -145,7 +145,7 @@
         {/each}
       </nav>
     </div>
-    {#if data.editProblem !== null && editing === null}
+    {#if data.editProblem !== null && editing === null && !data.signInAgain}
       <LoadProblem title="This page's cards couldn't be loaded for editing" />
     {/if}
     {#if editing !== null}
@@ -168,6 +168,18 @@
           >
         {/snippet}
       </PageEditor>
+    {:else if data.signInAgain}
+      <Alert.Root>
+        <Alert.Title>Sign in again to see this page</Alert.Title>
+        <Alert.Description>
+          <p>
+            unset now asks your account to show this page's pictures. Sign out, then sign in again. Nothing was changed.
+          </p>
+          <form method="POST" action="/logout">
+            <Button type="submit" variant="outline" size="sm" class="mt-2">Sign out</Button>
+          </form>
+        </Alert.Description>
+      </Alert.Root>
     {:else if data.tabProblem !== null}
       <LoadProblem title="This page's cards couldn't be loaded" />
     {:else if data.cards === null}

@@ -21,7 +21,7 @@ import { boundAtprotoFetch } from "../bounded-fetch.ts";
 import type { ActAsGroup, GroupSession } from "./as-group.ts";
 import { uploadAsGroup } from "./group-upload.ts";
 import { memberServiceAuth } from "./membership.ts";
-import { LIST_RECORDS, readTab, TAB_SPACE_TYPE, tabSpace } from "./tabs.ts";
+import { LIST_RECORDS, picturesNeedSignIn, readTab, TAB_SPACE_TYPE, tabSpace } from "./tabs.ts";
 
 type Tab = CommunityTab["tab"];
 
@@ -87,7 +87,12 @@ export function createTabStore(options: TabStoreOptions): TabStore {
         ? readTab(hostFetch, options.url, group, tab, auth.value, [PAGE_COLLECTION, CARD_COLLECTION, IMAGE_COLLECTION])
         : auth,
     );
-    const [read, token] = await Promise.all([reading, options.asGroup(member, group, space)]);
+    const [read, token, stale] = await Promise.all([
+      reading,
+      options.asGroup(member, group, space),
+      tab === "members" ? picturesNeedSignIn(options.pdsCall, options.did, member) : false,
+    ]);
+    if (stale) return { ok: false, failure: "scope_missing" };
     if (!read.ok) return read;
     if (!token.ok) return token;
     let agent: MemberResult<GroupSession> = token;

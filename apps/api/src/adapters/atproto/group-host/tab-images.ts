@@ -15,9 +15,8 @@ import type { PdsCall } from "../pds/repo-record.ts";
 import { boundAtprotoFetch } from "../bounded-fetch.ts";
 import type { ServiceIdentity } from "../service-identity.ts";
 import { memberServiceAuth } from "./membership.ts";
-import { LIST_RECORDS, tabSpace } from "./tabs.ts";
+import { GET_SPACE_BLOB, LIST_RECORDS, tabSpace } from "./tabs.ts";
 
-export const GET_SPACE_BLOB = "org.atgrp.internal.getSpaceBlob";
 const CALL_TIMEOUT_MS = 10_000;
 const AUTH_TTL_S = 60;
 
