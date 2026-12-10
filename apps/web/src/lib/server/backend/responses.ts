@@ -19,7 +19,7 @@ export const refusal = (code: ErrorCode, sessionEnded = false): Refusal =>
 const ENDED = new Set(["no_session", "session_ended"]);
 
 /** The problem code of a refusal, or null when the body is not one of backend's problem documents. */
-function codeOf(error: { value: unknown }): string | null {
+export function codeOf(error: { value: unknown }): string | null {
   const value = error.value as { code?: unknown } | null;
   return typeof value?.code === "string" ? value.code : null;
 }

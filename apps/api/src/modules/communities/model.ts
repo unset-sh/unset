@@ -3,6 +3,7 @@ import { t } from "elysia";
 import { Problem } from "../../server/problem.ts";
 import { cardSchema } from "../../server/card-schema.ts";
 import { closed, Layout } from "../../server/schema.ts";
+import { LISTED_ANSWER } from "./contracts.ts";
 
 const JoinPolicyField = t.UnionEnum(["open", "approval", "invite"]);
 
@@ -48,6 +49,20 @@ export const CommunityBody = closed({
   /** Absent when the community lets only its members read who it is. */
   about: t.Optional(closed({ displayName: t.String(), description: t.Optional(t.String()) })),
 });
+
+export const CommunityListBody = closed({
+  data: t.Array(
+    closed({
+      did: t.String(),
+      handle: t.String(),
+      displayName: t.String(),
+      description: t.Optional(t.String()),
+    }),
+    { maxItems: LISTED_ANSWER },
+  ),
+});
+
+export const CommunityListRefused = { 503: Problem(503, ["host_unreachable", "communities_unavailable"]) } as const;
 
 export const CommunityRefused = {
   404: Problem(404, ["not_found"]),

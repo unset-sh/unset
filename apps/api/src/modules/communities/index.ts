@@ -13,18 +13,23 @@ import { checkAnswers, joinFormRecord, joinMessage } from "../../domains/communi
 import type { TrustPort } from "../trust/contracts.ts";
 
 const BadTabBody = Problem(400, ["invalid_request"]);
-import type {
-  CommunityDirectoryPort,
-  CommunityTabsPort,
-  FoundingPort,
-  JoinFormPort,
-  MemberFailure,
-  MembershipPort,
-  Standing,
-  TabStorePort,
+import {
+  type CommunityDirectoryPort,
+  type CommunityListPort,
+  LISTED_ANSWER,
+  LISTED_READ,
+  type CommunityTabsPort,
+  type FoundingPort,
+  type JoinFormPort,
+  type MemberFailure,
+  type MembershipPort,
+  type Standing,
+  type TabStorePort,
 } from "./contracts.ts";
 import {
   CommunityBody,
+  CommunityListBody,
+  CommunityListRefused,
   CommunityParams,
   CommunityPersonParams,
   CommunityRefused,
@@ -52,6 +57,7 @@ import {
 export type CommunityDeps = AuthzDeps & {
   readonly found: FoundingPort;
   readonly communities: CommunityDirectoryPort;
+  readonly listedCommunities: CommunityListPort;
   readonly membership: MembershipPort;
   readonly tabs: CommunityTabsPort;
   readonly tabStore: TabStorePort;
@@ -110,6 +116,7 @@ export function communityRoutes({
   authorizer,
   found,
   communities,
+  listedCommunities,
   membership,
   tabs,
   tabStore,
@@ -152,6 +159,35 @@ export function communityRoutes({
         if (found === undefined) return status(503, problem(503, "communities_unavailable"));
         const domain = await found.handleDomain();
         return domain === undefined ? status(503, problem(503, "host_unreachable")) : { domain };
+      },
+    )
+    .get(
+      "/communities",
+      {
+        public: true,
+        response: { ...ALWAYS, 200: CommunityListBody, 503: CommunityListRefused[503] },
+        detail: {
+          summary: "Communities anyone can find",
+          description:
+            `Up to ${LISTED_ANSWER} of the newest communities on unset's group host whose about record is public, as ` +
+            "GET /communities/:actor shows them to a stranger; members-only ones are left out. " +
+            "`communities_unavailable` when no group host is configured; `host_unreachable` when the host answered none " +
+            "of them; `failed` when unset's list cannot be read.",
+          tags: ["communities"],
+        },
+      },
+      async ({ status }) => {
+        if (communities === undefined) return status(503, problem(503, "communities_unavailable"));
+        const dids = await listedCommunities(LISTED_READ);
+        const reads = await Promise.all(dids.map((did) => communities(did)));
+        if (reads.length > 0 && reads.every((read) => !read.ok && read.reason === "unavailable"))
+          return status(503, problem(503, "host_unreachable"));
+        const data = reads.flatMap((read) => {
+          if (!read.ok || read.community.about === undefined) return [];
+          const { did, handle, about } = read.community;
+          return [{ did, handle, ...about }];
+        });
+        return { data: data.slice(0, LISTED_ANSWER) };
       },
     )
     .get(

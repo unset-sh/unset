@@ -162,6 +162,11 @@ function answer(method: string, path: string, token: string | undefined, body: R
     state.started.push({ handle: "", nonce: body.nonce ?? "" });
     return json(200, { url: AUTHORIZE });
   }
+  if (method === "GET" && path === "/communities") {
+    return json(200, {
+      data: [{ did: "did:plc:dddddddddddddddddddddddd", handle: "riders.c.unset.test", displayName: "Riders" }],
+    });
+  }
   if (method === "GET" && path === "/search/people") {
     if (state.peopleAsked.at(-1)?.includes("order=joined"))
       return json(200, { data: [{ did: "did:plc:cccccccccccccccccccccccc", handle: "cara.example.com" }] });
@@ -589,12 +594,15 @@ describe("explore", () => {
     expect(first.body).toContain("browsing as a visitor");
     expect(first.body).toContain("New members");
     expect(first.body).toContain("@cara.example.com");
+    expect(first.body).toContain("@riders.c.unset.test");
     expect(first.body).toMatch(/href="[^"]*explore\?page=2"[^>]*rel="next"|rel="next"[^>]*href="[^"]*explore\?page=2"/);
     const second = await browser.call("/explore?page=2");
     expect(second.status).toBe(200);
     expect(second.body).toContain("@alice.example.com");
     expect(second.body).not.toContain('rel="next"');
     expect(second.body).not.toContain("New members");
+    expect(second.body).not.toContain("@riders.c.unset.test");
+    expect(state.calls.filter((call) => call.path === "/communities")).toHaveLength(1);
     expect([...state.peopleAsked].sort()).toEqual(["", "?cursor=2", "?order=joined"]);
     const asked = state.calls.filter((call) => call.path === "/search/people");
     expect(asked.every((call) => call.authorization === undefined)).toBe(true);

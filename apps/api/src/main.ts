@@ -1383,6 +1383,7 @@ serve(
     recordVersion: (did, collection, rkey) => publicProfiles.recordVersion(did, collection, rkey),
     found: foundCommunity,
     communities: communityDirectory,
+    listedCommunities: (limit) => groupGrants.newest(limit),
     membership: communityMembership,
     tabs: communityTabs,
     tabStore: communityTabStore,
