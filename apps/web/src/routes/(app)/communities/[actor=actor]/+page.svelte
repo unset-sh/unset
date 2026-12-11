@@ -15,6 +15,7 @@
   import ShareButton from "#lib/components/profile/share-button.svelte";
   import IconButton from "#lib/components/icon-button.svelte";
   import LoadProblem from "#lib/components/load-problem/load-problem.svelte";
+  import SignInAgain from "#lib/components/sign-in-again/sign-in-again.svelte";
   import BookmarkButton from "#lib/components/bookmarks/bookmark-button.svelte";
   import { pageSubject } from "#lib/bookmarks/subject.ts";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
@@ -172,12 +173,8 @@
       <Alert.Root>
         <Alert.Title>Sign in again to see this page</Alert.Title>
         <Alert.Description>
-          <p>
-            unset now asks your account to show this page's pictures. Sign out, then sign in again. Nothing was changed.
-          </p>
-          <form method="POST" action="/logout">
-            <Button type="submit" variant="outline" size="sm" class="mt-2">Sign out</Button>
-          </form>
+          <p>unset now asks your account to show this page's pictures. Sign in again to see it. Nothing was changed.</p>
+          <div class="mt-2"><SignInAgain /></div>
         </Alert.Description>
       </Alert.Root>
     {:else if data.tabProblem !== null}
