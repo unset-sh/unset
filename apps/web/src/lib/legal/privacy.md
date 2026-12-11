@@ -161,6 +161,6 @@ Privacy: {{privacyContact}}. Support: {{supportContact}}. See also [our domains]
 - 2026-12-02: Rewritten for the new unset.sh: sign-in from any AT Protocol server, no account email sent by us, private cards kept in your own private space, passkeys, chat accounts, web search, and immediate deletion from Settings.
 - 2026-12-03: Added what chat stores, what it cannot read, reports from chat, and how to delete or download your messages.
 - 2026-12-10: Added cookies, IP addresses, pictures and their safety checks, content from other sites, sign-in codes by email, authenticator apps, bookmarks, plugins, agents, our copy of your public records, what account deletion also removes, and how long logs are kept. Not reviewed by a lawyer.
-- 2026-12-11: We now keep the IP address each sign-in came from for 30 days, shown in Settings › Security; sessions keep only the browser and system name; you can download everything unset.sh keeps about you. Not reviewed by a lawyer.
 - 2026-12-10: Added automatic text safety checks.
 - 2026-12-10: Added new member limits and the public history lookup that can lift them early.
+- 2026-12-11: We now keep the IP address each sign-in came from for 30 days, shown in Settings › Security; sessions keep only the browser and system name; you can download everything unset.sh keeps about you. Not reviewed by a lawyer.
