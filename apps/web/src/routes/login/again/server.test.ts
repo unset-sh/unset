@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { POST } from "./+server.ts";
+import { policy } from "./policy.ts";
 
 const { startSignIn, signOut } = vi.hoisted(() => ({ startSignIn: vi.fn(), signOut: vi.fn() }));
 vi.mock("#lib/server/runtime.ts", () => ({ config: { UNSET_ENV: "test" } }));
@@ -76,5 +77,10 @@ describe("POST /login/again", () => {
     const { run, set } = event(MEMBER, "//evil.example/");
     expect(await thrown(run)).toMatchObject({ status: 303, location: "/login/continue" });
     expect(set.has("__Host-login_next")).toBe(false);
+  });
+
+  test("counts per member, so it needs no sign-in key cookie, which expires sooner than a session", () => {
+    expect(policy.writeLimit).toBe("signInAgain");
+    expect(policy.session).toBe("required");
   });
 });
