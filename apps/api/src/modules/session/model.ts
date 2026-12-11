@@ -1,5 +1,6 @@
 // The session routes' request and response schemas.
 import { t } from "elysia";
+import { MAX_ACCOUNT_NAME } from "../../domains/identity/index.ts";
 import { Problem } from "../../server/problem.ts";
 import { closed } from "../../server/schema.ts";
 import type { CompleteFailure, StartFailure } from "./contracts.ts";
@@ -9,12 +10,17 @@ import type { CompleteFailure, StartFailure } from "./contracts.ts";
  * cookie and sends with the start and again with the callback. A callback with another nonce is refused.
  */
 const Nonce = t.String({ pattern: "^[A-Za-z0-9_-]{43}$" });
-/** The longest handle (https://atproto.com/specs/handle). */
-export const SignInBody = closed({ handle: t.String({ minLength: 1, maxLength: 253 }), nonce: Nonce });
+/** A handle, or the account's DID for signing in again (the longest is a did:web). */
+export const SignInBody = closed({ handle: t.String({ minLength: 1, maxLength: MAX_ACCOUNT_NAME }), nonce: Nonce });
 export const SignUpBody = closed({ nonce: Nonce });
 export const SignInStarted = closed({ url: t.String({ format: "uri" }) });
 /** The callback URL's query exactly as the authorization server sent it, without the `?`. */
-export const CallbackBody = closed({ query: t.String({ minLength: 1, maxLength: 4096 }), nonce: Nonce });
+export const CallbackBody = closed({
+  query: t.String({ minLength: 1, maxLength: 4096 }),
+  nonce: Nonce,
+  /** The address web saw the sign-in come from: an IPv4 address, or an IPv6 /64 written as its prefix. */
+  address: t.Optional(t.Union([t.String({ format: "ipv4" }), t.String({ format: "ipv6" })])),
+});
 /** Unset's opaque bearer transport (RFC 6750 §2.1), bounded for web's cookie; authentication stays in the adapter. */
 export const SessionToken = closed({
   sessionToken: t.String({ minLength: 1, maxLength: 1024, pattern: "^[A-Za-z0-9._~+/-]+=*$" }),
@@ -158,6 +164,8 @@ export const SessionBody = closed({
   createdAt: t.String({ format: "date-time" }),
   /** Within a day: Better Auth renews a session on its first use each day. */
   lastActiveAt: t.String({ format: "date-time" }),
+  /** Where it signed in from (IPv6 as its /64 prefix); null once 30 days have passed or when web could not tell. */
+  address: t.Union([t.String({ minLength: 1, maxLength: 39 }), t.Null()]),
 });
 export const SessionList = closed({ data: t.Array(SessionBody) });
 export const SessionId = closed({ id: t.String({ minLength: 1, maxLength: 64 }) });

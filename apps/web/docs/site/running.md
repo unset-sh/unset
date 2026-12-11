@@ -111,6 +111,10 @@ Look again when adapter-bun exports a handler or a hook that runs for every resp
   `VALKEY_URL` set, the per-address, per-member and per-sign-in-client limits are shared by every copy of web, and
   each copy keeps its own site-wide ceiling. When Valkey does not answer, each copy limits from its own memory until
   it does, and logs `ratelimit.shared_unavailable` at most once a minute.
+- A picture upload (`POST /me/images`, and a draft from the member's pictures) passes the client address and the
+  browser's user agent on to the API as `client-address` and `user-agent` (the address only in `header` mode, where
+  the edge names it). The API keeps them only in the sealed
+  evidence package of an upload that matches known abuse (`apps/api/docs/domains.md`); nothing else stores them.
 - Only `GET`, `HEAD` and `POST`. A `POST` must be a form, from the site's own origin, to a route that takes a body,
   with a declared length within that route's limit.
 - A deadline. Past it the visitor gets 503.
@@ -279,6 +283,7 @@ Web holds no grant and no account data. It keeps three cookies, all `__Host-`, `
   so only our own sign-in form leads there.
 
 `/login` takes a handle and sends the browser to that account's server, which sends it back to `/auth/callback`. Its "Create an account" posts to `/login/create`, which sends the browser to the API's sign-up server (`SIGN_UP_SERVER`, prompt=create) instead, back through the same callback.
+A member whose sign-in predates a permission unset now asks for gets "Sign in again", a form posting to `/login/again`: it starts the authorization for the member's own DID, ends this browser's session only once that has started, and brings them back to the page they were on (`next`).
 The settings pages need a session; without one they send the visitor to `/login`. `POST /logout` ends this browser's session
 only, and the account's other browsers stay signed in.
 

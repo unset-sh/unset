@@ -13,10 +13,10 @@
 {#await names(chatId)}
   <span>…</span>
 {:then partner}
-  <span class="truncate">{partner?.name ?? "Unset member"}</span>{#if partner?.official}<Icon
+  <span class="truncate">{partner?.name ?? "unset member"}</span>{#if partner?.official}<Icon
       name="tabler:rosette-discount-check"
       size={16}
       class="inline shrink-0 text-primary"
-      label="Official Unset account"
+      label="Official unset account"
     />{/if}{#if partner?.newMember}<Badge variant="outline" class="ms-1.5 shrink-0 font-normal">New member</Badge>{/if}
 {/await}

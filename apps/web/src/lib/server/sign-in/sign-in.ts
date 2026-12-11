@@ -2,7 +2,7 @@
 // waits for /login/continue in a Strict cookie. The callback sends the nonce back and backend refuses another
 // browser's. No grant is held here.
 import { type Cookies, error, redirect } from "@sveltejs/kit";
-import { AppError, type ErrorCode, withErrorParam } from "../../errors/index.ts";
+import { AppError, ERROR_CODES, type ErrorCode, withErrorParam } from "../../errors/index.ts";
 import type { Accounts } from "../accounts/index.ts";
 import { services } from "../compose.ts";
 import { config } from "../runtime.ts";
@@ -15,9 +15,11 @@ import {
   newNonce,
   putCookie,
   putSessionCookie,
+  SITE_PATH,
   safeTarget,
 } from "./cookies.ts";
 import { typedHandle } from "./handle.ts";
+import type { Member } from "./session.ts";
 
 /** The longest callback query backend takes (its CallbackBody). */
 const MAX_QUERY = 4096;
@@ -51,6 +53,28 @@ export async function startSignUp(cookies: Cookies, deadline: AbortSignal): Prom
   return go(await services().accounts.startSignUp(nonce, deadline), nonce, cookies);
 }
 
+/**
+ * POST /login/again: a fresh authorization for the signed-in member's own DID, for a sign-in from before a permission
+ * unset now asks for. The session ends only once the authorization has started, so a refusal leaves the member signed
+ * in; `next` brings them back to the page they were on. Always throws (a 303, or the sign-out's retryable status).
+ */
+export async function startSignInAgain(
+  member: Member,
+  next: string | null,
+  cookies: Cookies,
+  deadline: AbortSignal,
+): Promise<never> {
+  const { accounts } = services();
+  const nonce = newNonce();
+  const started = await accounts.startSignIn(member.did, nonce, deadline);
+  if (!started.ok) back(started.code);
+  const ended = await accounts.signOut(member.token, deadline);
+  if (typeof ended === "object") error(ERROR_CODES[ended.code].status, { message: ended.code });
+  dropCookie(cookies, "session");
+  if (next !== null && SITE_PATH.test(next)) putCookie(cookies, "next", next);
+  return go(started, nonce, cookies);
+}
+
 async function go(
   started: Awaited<ReturnType<Accounts["startSignIn"]>>,
   nonce: string,
@@ -78,8 +102,13 @@ export function storedTarget(request: Request): string | null {
  * nonce backend is not asked. A refusal returns to the form with its code, keeping the nonce only for `state_mismatch`.
  * Always throws a 303.
  */
-export async function completeSignIn(request: Request, cookies: Cookies, deadline: AbortSignal): Promise<never> {
-  const { accounts, log } = services();
+export async function completeSignIn(
+  request: Request,
+  cookies: Cookies,
+  peer: string | undefined,
+  deadline: AbortSignal,
+): Promise<never> {
+  const { accounts, log, signInAddress } = services();
   const query = new URL(request.url).search.slice(1);
   const nonce = cookieValue(request.headers.get("cookie"), "nonce");
   if (nonce === null || !NONCE.test(nonce)) back("login.state_mismatch");
@@ -88,7 +117,12 @@ export async function completeSignIn(request: Request, cookies: Cookies, deadlin
     back("login.expired");
   }
   const completed = await accounts
-    .completeSignIn(query, nonce, request.headers.get("user-agent"), deadline)
+    .completeSignIn(
+      query,
+      nonce,
+      { userAgent: request.headers.get("user-agent"), address: signInAddress(request.headers, peer) },
+      deadline,
+    )
     .catch((cause: unknown) => {
       // Kit handles endpoint errors inside resolve; use its HttpError, as logout does, to retain the known status.
       if (cause instanceof AppError) error(cause.status, { message: cause.code });

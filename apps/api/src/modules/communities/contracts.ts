@@ -34,7 +34,7 @@ export type FoundOutcome =
 export type CommunityView = {
   readonly did: Did;
   readonly handle: string;
-  readonly about?: { readonly displayName: string; readonly description?: string };
+  readonly about?: { readonly displayName: string; readonly description?: string; readonly avatar?: string };
 };
 
 export type CommunityRead =
@@ -43,6 +43,13 @@ export type CommunityRead =
 
 /** A community by its handle or DID; undefined when unset has no group host or no service identity. */
 export type CommunityDirectoryPort = ((actor: string) => Promise<CommunityRead>) | undefined;
+
+/** The DIDs of up to `limit` communities unset holds a grant on, newest first. Throws when it cannot be read. */
+export type CommunityListPort = (limit: number) => Promise<readonly string[]>;
+
+/** How many communities GET /communities reads from the host, and how many public ones it answers. */
+export const LISTED_READ = 24;
+export const LISTED_ANSWER = 12;
 
 /**
  * Founds a community; `handleDomain` is what follows its name in the handle (such as `.c.unset.name`), undefined while
@@ -124,6 +131,15 @@ export type MembershipPort =
       readonly answer: (member: Did, group: Did, requester: Did, admit: boolean) => Promise<MemberResult<null>>;
       /** Changes how people join, as the group: `forbidden` unless the member's roles write its config. */
       readonly setJoinPolicy: (member: Did, group: Did, joinPolicy: JoinPolicy) => Promise<MemberResult<null>>;
+      /**
+       * Makes `webp` the community's avatar, uploaded as the group into its about record, or takes the avatar away
+       * (null): `forbidden` unless the member's roles write its about. `image_limit`: the host's upload limits.
+       */
+      readonly setAvatar: (
+        member: Did,
+        group: Did,
+        webp: Uint8Array | null,
+      ) => Promise<MemberResult<null> | { readonly ok: false; readonly code: "image_limit" }>;
     }
   | undefined;
 

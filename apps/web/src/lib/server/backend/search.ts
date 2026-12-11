@@ -66,9 +66,13 @@ export function createSearch(client: BackendClient): Pick<Accounts, SearchMethod
         return { ok: true, bytes: result.data, contentType };
       }),
 
-    searchPeople: (token, deadline, query, page) =>
+    searchPeople: (token, deadline, query, page, order = "updated") =>
       call(async () => {
-        const asked = { ...(query === null ? {} : { q: query }), ...(page > 1 ? { cursor: String(page) } : {}) };
+        const asked = {
+          ...(query === null ? {} : { q: query }),
+          ...(page > 1 ? { cursor: String(page) } : {}),
+          ...(order === "updated" ? {} : { order }),
+        };
         const result = await api.search.people.get(
           token === undefined
             ? { query: asked, fetch: { signal: deadline } }

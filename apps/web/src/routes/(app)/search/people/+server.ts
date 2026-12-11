@@ -1,4 +1,4 @@
-// GET /search/people[?q=]: the palette's live people suggestions, as JSON, from Unset's own index (never the web). A
+// GET /search/people[?q=]: the palette's live people suggestions, as JSON, from unset's own index (never the web). A
 // query that is too long is 400; a search that cannot be had answers its catalog code, which the palette shows.
 import { json } from "@sveltejs/kit";
 import { ERROR_CODES } from "#lib/errors/index.ts";

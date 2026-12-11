@@ -29,6 +29,11 @@ export type Services = {
   readonly health: ReturnType<typeof createHealth>;
   readonly accounts: Accounts;
   readonly sessions: SessionCache;
+  /**
+   * The address a sign-in from this request keeps, or null. Only in header mode: in socket mode the peer is the
+   * proxy, whose address names no one.
+   */
+  readonly signInAddress: (headers: Headers, peer: string | undefined) => string | null;
 };
 
 const requestId = () => requestNote()?.reqId;
@@ -95,7 +100,10 @@ function build(): Services {
     }),
   );
   const sessions = createSessionCache({ freshMs: config.SESSION_FRESH_MS, maxEntries: SESSION_CACHE_ENTRIES });
-  return { log, limiter, health, accounts, sessions };
+  const clientIp = createClientIpResolver(config, () => undefined);
+  const signInAddress = (headers: Headers, peer: string | undefined) =>
+    config.TRUSTED_PROXY_MODE === "header" ? (clientIp(headers, peer)?.signInAddress() ?? null) : null;
+  return { log, limiter, health, accounts, sessions, signInAddress };
 }
 
 let built: Services | undefined;

@@ -8,4 +8,4 @@ export { createHealth, type HealthState, type Readiness } from "./health.ts";
 export { definePolicies, type Policy, type PolicyEntry, type PolicyName, type PolicyTable } from "./limits/policy.ts";
 export { createRateLimiter, type RateLimiter } from "./limits/rate-limit.ts";
 export { type CloseHook, drain, exitOnSignals } from "./shutdown.ts";
-export { createClientIpResolver, type ProxySettings } from "./trusted-proxy.ts";
+export { createClientIpResolver, createEdgeRequestId, type ProxySettings } from "./trusted-proxy.ts";

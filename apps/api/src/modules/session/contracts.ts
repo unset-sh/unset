@@ -75,17 +75,23 @@ export type SessionSummary = {
   readonly createdAt: Date;
   /** When it was last renewed: Better Auth renews a session on its first use each day, so this is within a day. */
   readonly lastActiveAt: Date;
+  /** The address it signed in from (an IPv6 address as its /64 prefix), or null once 30 days have passed. */
+  readonly address: string | null;
 };
 
 export type SessionsPort = {
   start(handle: string, nonce: string): Promise<{ ok: true; url: string } | { ok: false; reason: StartFailure }>;
   /** A new account at the sign-up server: its creation page's URL, signed in at the same callback. */
   create(nonce: string): Promise<{ ok: true; url: string } | { ok: false; reason: StartFailure }>;
-  /** `userAgent`: the member's browser, as web passes it on, kept with the session so Security can name it. */
+  /**
+   * `userAgent`: the member's browser, as web passes it on, named with the session so Security can tell it apart.
+   * `address`: the IP address web saw the sign-in come from, when web knows the visitor's own.
+   */
   complete(
     query: string,
     nonce: string,
     userAgent: string | undefined,
+    address: string | undefined,
   ): Promise<{ ok: true; sessionToken: string; expiresAt: Date } | { ok: false; reason: CompleteFailure }>;
   current(headers: Headers): Promise<{ readonly did: Did; readonly expiresAt: Date } | null>;
   /**

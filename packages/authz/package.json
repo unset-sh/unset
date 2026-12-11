@@ -13,7 +13,8 @@
   },
   "dependencies": {
     "@openfga/sdk": "catalog:",
-    "@openfga/syntax-transformer": "0.2.2"
+    "@openfga/syntax-transformer": "0.2.2",
+    "@unset-sh/plugin-contract": "workspace:*"
   },
   "devDependencies": {
     "@types/bun": "catalog:",

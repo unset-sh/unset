@@ -7,6 +7,7 @@ const CID = "bafyreihldkhcwijkde7gx4rpkkuw7pl6lbyu5gieunyc7ihactn5bkd2nm";
 const RKEY = "3jzfcijpj2z2i";
 const DRAFT = { id: "0b9c4f9e-3a52-4d8e-9a7f-1c2d3e4f5a6b", width: 2560, height: 1440 };
 const IMAGE = { did: DID, rkey: RKEY, cid: CID };
+const ORIGIN = { address: "192.0.2.7", userAgent: "Firefox/150.0" };
 const FILE = new Uint8Array([82, 73, 70, 70, 8, 0, 0, 0, 87, 69, 66, 80]);
 const pictures = [
   {
@@ -51,7 +52,7 @@ const authenticated = [
   },
   {
     name: "library_draft",
-    run: (accounts: Accounts, signal: AbortSignal) => accounts.libraryDraft(TOKEN, IMAGE, signal),
+    run: (accounts: Accounts, signal: AbortSignal) => accounts.libraryDraft(TOKEN, IMAGE, ORIGIN, signal),
     method: "POST",
     path: "/me/images/from-library",
     body: { rkey: RKEY, cid: CID },
@@ -159,19 +160,26 @@ describe("backend pictures", () => {
     [503, "busy", "picture.busy"],
     [503, "unavailable", "picture.unavailable"],
   ] as const)("library_draft_preserves_%s_%s", async (status, code, expected) => {
-    expect(await over(status, problem(status, code)).accounts.libraryDraft(TOKEN, IMAGE, deadline())).toEqual({
+    expect(await over(status, problem(status, code)).accounts.libraryDraft(TOKEN, IMAGE, ORIGIN, deadline())).toEqual({
       ok: false,
       code: expected,
     });
   });
 
+  test("library_draft_passes_on_the_members_address_and_browser", async () => {
+    const { accounts, seen } = over(201, DRAFT);
+    await accounts.libraryDraft(TOKEN, IMAGE, ORIGIN, deadline());
+    expect(seen[0]?.headers.get("client-address")).toBe("192.0.2.7");
+    expect(seen[0]?.headers.get("user-agent")).toBe("Firefox/150.0");
+  });
+
   test("library_draft_currently_forwards_the_response_without_upload_validation", async () => {
     const draft = { id: "not-a-uuid", width: 0, height: 9000 };
-    expect(await over(201, draft).accounts.libraryDraft(TOKEN, IMAGE, deadline())).toEqual({ ok: true, draft });
+    expect(await over(201, draft).accounts.libraryDraft(TOKEN, IMAGE, ORIGIN, deadline())).toEqual({ ok: true, draft });
   });
 
   test("upload_rejects_a_valid_draft_at_the_wrong_success_status", async () => {
-    await expect(over(200, DRAFT).accounts.uploadImage(TOKEN, new Blob([FILE]), deadline())).rejects.toThrow(
+    await expect(over(200, DRAFT).accounts.uploadImage(TOKEN, new Blob([FILE]), ORIGIN, deadline())).rejects.toThrow(
       "service.unavailable",
     );
   });
@@ -180,7 +188,9 @@ describe("backend pictures", () => {
     const { accounts } = respondWith(
       () => new Response("{", { status: 201, headers: { "content-type": "application/json" } }),
     );
-    await expect(accounts.uploadImage(TOKEN, new Blob([FILE]), deadline())).rejects.toThrow("service.unavailable");
+    await expect(accounts.uploadImage(TOKEN, new Blob([FILE]), ORIGIN, deadline())).rejects.toThrow(
+      "service.unavailable",
+    );
   });
 
   test.each([
@@ -195,7 +205,7 @@ describe("backend pictures", () => {
     },
     {
       name: "upload",
-      run: (accounts: Accounts, signal: AbortSignal) => accounts.uploadImage(TOKEN, new Blob([FILE]), signal),
+      run: (accounts: Accounts, signal: AbortSignal) => accounts.uploadImage(TOKEN, new Blob([FILE]), ORIGIN, signal),
     },
   ])("$name_throws_when_the_transport_fails", async ({ run }) => {
     const { accounts } = respondWith(() => {

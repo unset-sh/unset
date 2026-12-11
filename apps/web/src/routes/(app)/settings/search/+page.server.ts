@@ -11,16 +11,11 @@ import type { Actions, PageServerLoad } from "./$types";
 export const load: PageServerLoad = async ({ locals, cookies }) => {
   const member = memberOf(locals);
   const preferences = await searchPreferences(member, locals.deadline, cookies);
-  if (!preferences.ok)
-    return { preferences: null, capabilities: null, error: searchPreferencesMessage(preferences.code) };
+  if (!preferences.ok) return { preferences: null, capabilities: null };
   const capabilities = await searchCapabilities(member, locals.deadline, cookies);
   if (!capabilities.ok || capabilities.categories.length === 0)
-    return {
-      preferences: preferences.preferences,
-      capabilities: null,
-      error: "Search options could not be loaded. Try again.",
-    };
-  return { preferences: preferences.preferences, capabilities, error: null };
+    return { preferences: preferences.preferences, capabilities: null };
+  return { preferences: preferences.preferences, capabilities };
 };
 
 export const actions: Actions = {

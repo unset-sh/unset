@@ -248,7 +248,8 @@ export async function addPicture(
   if (draft === "unavailable") return { ok: false, failure: "unavailable" };
   if (draft === undefined) return { ok: false, code: "image_draft_missing" };
   const uploaded = await repo.uploadPicture(did, draft.webp);
-  if (!uploaded.ok) return uploaded;
+  // A member's own store has no picture limit of its own; the PDS's refusals are failures.
+  if (!uploaded.ok) return "code" in uploaded ? { ok: false, failure: "failed" } : uploaded;
   const head = await repo.latestCommit(did);
   if (!head.ok) return head;
   const images = await repo.listRecords(did, IMAGE_COLLECTION);

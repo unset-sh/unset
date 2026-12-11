@@ -131,12 +131,12 @@ holds.
 Every card a save writes, on a member's page, in their personal space or on a community tab, passes the automatic text
 checks (`domains/text-safety`) on unset's own servers; no words are sent anywhere else. The checks read every string a
 record holds except types, links to records and blobs, CIDs and dates, and the web addresses in it, alone or inside
-words.
+words, with or without `http(s)://`.
 
-- **Known-abuse addresses** (`lists.ts`): an address that matches the list exactly, whatever its scheme, host case or
-  fragment, keeps the card from being written. The save refuses it as `content_refused` with no field, so the member
-  is not told why, and unset reports the author's account to its moderators. A list may give an address as the
-  SHA-256 of its key (host, path and query), so the file need not hold the address itself.
+- **Known-abuse addresses** (`lists.ts`): an address that matches the list exactly, whatever its scheme (or none), host
+  case, leading `www.` or fragment, keeps the card from being written. The save refuses it as `content_refused` with no
+  field, so the member is not told why, and unset reports the author's account to its moderators. A list may give an
+  address as the SHA-256 of its key (host, path and query), so the file need not hold the address itself.
 - **Known-abuse terms and the classifier**: once a card is saved, a listed term or a classifier label scored at or
   above the threshold sends it to review in Ozone as unset itself, through the automatic reports of
   `domains/moderation` (marked automated). A list hit reports as child sexual abuse material, a child-safety label as

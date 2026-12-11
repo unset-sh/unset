@@ -5,14 +5,13 @@
 // their account menu. Hiding an entry is only presentation: every route still checks its own
 // policy. When a real feature lands, its entry says what it needs and the layout load asks `may()` for it.
 //
-// Coming soon (show them inactive, and keep a note so they are not forgotten). Each is drawn
-// disabled: not a link, not focusable, its name read with "coming soon". What each needs when its feature lands:
+// Places that are not built yet are not offered (Alex, 2026-12-10: hide them until they arrive). What each needs
+// when its feature lands:
 // - Search: the palette opens (shadcn's Command on Bits UI) with pages and commands
 //   (#lib/shell/commands.ts), and for a member people (Explore) and the web through SearXNG; searching posts needs a
 //   server route with its policy and honest results, then the palette lists them.
 // - New post, which waits for unset's other AT Protocol modules, and Ask a question, which waits for an AI agent that
-//   reads the docs (Create): a real flow or page each, with its route and policy; then its row becomes a link, with
-//   tests.
+//   reads the docs (Create): a real flow or page each, with its route and policy; then it joins CREATE, with tests.
 // - Messages: with chat configured (CHAT_ORIGIN), the chat box (components/shell/chat-dock.svelte) from unset.cc,
 //   with its count, or a "!" until messages setup is ready; without script, a link to the chat page. Without chat,
 //   it says messages are not turned on.
@@ -20,8 +19,8 @@
 import type { IconName } from "@unset-sh/ui/components/icon/index.js";
 import type { StaticRoute } from "#lib/static-route.ts";
 
-/** One place the shell offers: a link to its route when it runs today, drawn disabled as coming soon without one. */
-export type Destination = Readonly<{ label: string; icon: IconName; route?: StaticRoute }>;
+/** One place the shell offers, as a link to its route. */
+export type Destination = Readonly<{ label: string; icon: IconName; route: StaticRoute }>;
 
 /** Where a member's messages setup stands, as the API's GET /me/chat/setup answers. */
 export const CHAT_SETUP = ["not_started", "key_saved", "ready", "needs_attention"] as const;
@@ -48,10 +47,10 @@ export const SHELL_TEXT = {
   skip: "Skip to content",
   brandName: "unset",
   brandSuffix: ".sh",
-  homeLabel: "Unset",
+  homeLabel: "unset",
   menu: "Menu",
-  more: "More on Unset",
-  search: "Search Unset",
+  more: "More on unset",
+  search: "Search unset",
   results: "Search results",
   findPeopleField: "Search people by name or handle",
   find: "Find",
@@ -67,7 +66,7 @@ export const SHELL_TEXT = {
   back: "Back",
   create: "Create",
   phoneNav: "Sections",
-  home: "Home",
+  home: "Dashboard",
   explore: "Explore",
   yourPage: "Your page",
   account: "Your account",
@@ -79,8 +78,6 @@ export const SHELL_TEXT = {
   signOut: "Sign out",
   mainNav: "Main",
   close: "Close",
-  comingSoon: "coming soon",
-  soon: "Soon",
   messages: "Messages",
   messagesWaiting: (count: string) => `Messages, ${count} with new messages`,
   messagesSetup: "Messages, setup not finished",
@@ -92,7 +89,7 @@ export const SHELL_TEXT = {
 } as const;
 
 const TABS: readonly Destination[] = [
-  { label: "Home", icon: "tabler:layout-dashboard", route: "/(app)/home" },
+  { label: "Dashboard", icon: "tabler:layout-dashboard", route: "/(app)/home" },
   { label: "Community", icon: "community", route: "/(app)/communities" },
   { label: "Explore", icon: "explore", route: "/(app)/explore" },
 ];
@@ -106,8 +103,6 @@ const MEMBER_MENU: readonly Destination[] = [
 ];
 
 const CREATE: readonly Destination[] = [
-  { label: "New post", icon: "edit" },
-  { label: "Ask a question", icon: "help" },
   { label: "Start a community", icon: "community", route: "/(app)/communities/new" },
 ];
 

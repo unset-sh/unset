@@ -7,6 +7,7 @@ import { grantCovers } from "../adapters/atproto/oauth/scopes.ts";
 import { createSignInLock } from "../adapters/atproto/oauth/sign-in-lock.ts";
 import { placeholderEmail } from "../adapters/auth/atproto-plugin.ts";
 import { SESSION_EXPIRES_IN_S, SESSION_UPDATE_AGE_S } from "../adapters/auth/better-auth.ts";
+import { createAuthExport, createMemberUser } from "../adapters/auth/member-user.ts";
 import {
   createAccounts,
   createAuth,
@@ -16,6 +17,7 @@ import {
 } from "../adapters/auth/index.ts";
 import { createChatAccountStore } from "../adapters/postgres/chat-account-store.ts";
 import { createChatSessionEndStore } from "../adapters/postgres/chat-session-end-store.ts";
+import { createMemberExport } from "../adapters/postgres/member-export.ts";
 import { createMemberRows } from "../adapters/postgres/member-rows.ts";
 import { createRequestLock } from "../adapters/postgres/lock.ts";
 import { createOAuthSessionStore, oauthSessionExists } from "../adapters/postgres/oauth-stores.ts";
@@ -23,6 +25,7 @@ import type { Pool } from "../adapters/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../adapters/postgres/test-database.ts";
 import { createSealer, parseKeyring } from "@unset-sh/seal";
 import { eraseMember } from "../domains/account/erasure.ts";
+import { exportMember } from "../domains/account/export.ts";
 import type { Localpart } from "../domains/chat/account.ts";
 import type { EmailAnswer } from "../domains/identity/email.ts";
 import { type Did, parseDid } from "../domains/identity/index.ts";
@@ -231,6 +234,18 @@ beforeAll(async () => {
         recordsCleared.push(did);
         return "ok";
       },
+      exportOf: (did, headers) =>
+        exportMember(
+          {
+            sessions: (asked) => sessions.list(asked),
+            userOf: createMemberUser(authDatabase),
+            auth: createAuthExport(authDatabase),
+            app: createMemberExport(backend),
+            plugins: async () => [],
+          },
+          did,
+          headers,
+        ),
       // The real step-up in front of a stand-in signer: only the passkey gate is under test here.
       chat: createChat({
         viewerOf: (headers) => sessions.viewer(headers),
@@ -265,9 +280,9 @@ const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
 const signed = (stored: string) => `${stored}.${createHmac("sha256", AUTH_SECRET).update(stored).digest("base64")}`;
 
 /** A complete sign-in for `did`: the session token web would keep. `userAgent`: the browser's, as web passes it on. */
-async function signIn(did: Did, userAgent?: string): Promise<string> {
+async function signIn(did: Did, userAgent?: string, address?: string): Promise<string> {
   const response = await call("POST", "/auth/sign-in/atproto/callback", {
-    body: { query: `code=c&state=s&sub=${did}`, nonce: NONCE },
+    body: { query: `code=c&state=s&sub=${did}`, nonce: NONCE, ...(address === undefined ? {} : { address }) },
     ...(userAgent === undefined ? {} : { headers: { "user-agent": userAgent } }),
   });
   expect(response.status).toBe(200);
@@ -468,7 +483,7 @@ describe("passkeys", () => {
     expect(await passkeysOf(token)).toEqual([]);
     const { status, body: started } = await startRegistration(token);
     expect(status).toBe(201);
-    expect(started.options.rp).toEqual({ id: "127.0.0.1", name: "Unset" });
+    expect(started.options.rp).toEqual({ id: "127.0.0.1", name: "unset" });
     // Labelled with the DID (no handle here), never the placeholder email or the member's internal id.
     expect([started.options.user.name, started.options.user.displayName]).toContain(DID_A);
     expect(JSON.stringify(started.options)).not.toContain("@did.invalid");
@@ -684,7 +699,14 @@ describe("passkey step-up", () => {
   });
 });
 
-type Device = { id: string; current: boolean; label: string; createdAt: string; lastActiveAt: string };
+type Device = {
+  id: string;
+  current: boolean;
+  label: string;
+  createdAt: string;
+  lastActiveAt: string;
+  address: string | null;
+};
 const devicesOf = async (token: string) => {
   const response = await call("GET", "/me/sessions", { headers: bearer(token) });
   expect(response.status).toBe(200);
@@ -704,7 +726,14 @@ describe("devices", () => {
       { current: true, label: "Safari on iPhone" },
       { current: false, label: "Firefox on Linux" },
     ]);
-    expect(Object.keys(devices[0] ?? {}).toSorted()).toEqual(["createdAt", "current", "id", "label", "lastActiveAt"]);
+    expect(Object.keys(devices[0] ?? {}).toSorted()).toEqual([
+      "address",
+      "createdAt",
+      "current",
+      "id",
+      "label",
+      "lastActiveAt",
+    ]);
     const stored = (await admin(`SELECT token FROM auth.session WHERE did = '${DID_A}'`)).split("\n");
     for (const token of stored) expect(JSON.stringify(devices)).not.toContain(token);
     // The other browser sees itself as the current one.
@@ -712,15 +741,47 @@ describe("devices", () => {
     await signOutEverywhere(DID_A);
   });
 
-  test("a sign-in with no user agent, or a very long one, keeps no more than 512 characters", async () => {
+  test("a session keeps only its browser and system name, never the whole user agent", async () => {
     const plain = await signIn(DID_A);
     await signIn(DID_A, "x".repeat(2000));
+    await signIn(DID_A, FIREFOX);
     const kept = await admin(
-      `SELECT coalesce(length("userAgent"), 0) FROM auth.session WHERE did = '${DID_A}' ORDER BY "createdAt" DESC`,
+      `SELECT coalesce("userAgent", '') FROM auth.session WHERE did = '${DID_A}' ORDER BY "createdAt" DESC`,
     );
-    expect(kept.split("\n").filter(Boolean)).toEqual(["512", "0"]);
-    expect((await devicesOf(plain)).map((d) => d.label)).toEqual(["Unknown browser", "Unknown browser"]);
+    expect(kept.split("\n")).toEqual(["Firefox on Linux", "Unknown browser", "Unknown browser"]);
+    expect((await devicesOf(plain)).map((d) => d.label)).toEqual([
+      "Firefox on Linux",
+      "Unknown browser",
+      "Unknown browser",
+    ]);
     await signOutEverywhere(DID_A);
+  });
+
+  test("a session keeps the sign-in address web passes, and none when web passes none", async () => {
+    await signIn(DID_A, FIREFOX, "192.0.2.7");
+    await signIn(DID_A, FIREFOX, "2001:db8:1:2::");
+    await signIn(DID_A, FIREFOX);
+    const kept = await admin(
+      `SELECT coalesce("ipAddress", '') FROM auth.session WHERE did = '${DID_A}' ORDER BY "createdAt" DESC`,
+    );
+    expect(kept.split("\n")).toEqual(["", "2001:db8:1:2::", "192.0.2.7"]);
+    const latest = await signIn(DID_A, FIREFOX, "198.51.100.4");
+    expect((await devicesOf(latest)).map((d) => d.address)).toEqual([
+      "198.51.100.4",
+      null,
+      "2001:db8:1:2::",
+      "192.0.2.7",
+    ]);
+    await signOutEverywhere(DID_A);
+  });
+
+  test("a sign-in address that is not an IP address is refused", async () => {
+    for (const address of ["example.org", "192.0.2.7, 198.51.100.1", "", "x".repeat(60)]) {
+      const response = await call("POST", "/auth/sign-in/atproto/callback", {
+        body: { query: `code=c&state=s&sub=${DID_A}`, nonce: NONCE, address },
+      });
+      expect(response.status).toBe(422);
+    }
   });
 
   test("a member signs out another browser; the grant stays with this one", async () => {
@@ -758,6 +819,56 @@ describe("devices", () => {
     expect((await call("GET", "/me/sessions")).status).toBe(401);
     await signOutEverywhere(DID_A);
     await signOutEverywhere(DID_B);
+  });
+
+  test("a member downloads what unset.sh keeps about them: their own rows, never a token or another member's", async () => {
+    const older = await signIn(DID_A, FIREFOX, "192.0.2.7");
+    const token = await signIn(DID_A, SAFARI, "2001:db8:1:2::");
+    await signIn(DID_B, FIREFOX, "198.51.100.9");
+    await admin(`
+      INSERT INTO app.discoverability (did, search_engines, ai_search, updated_at) VALUES ('${DID_A}', true, false, now())
+      ON CONFLICT (did) DO NOTHING;
+      INSERT INTO app.member_trust (did, state, lifts_at) VALUES ('${DID_A}', 'limited', now() + interval '7 days')
+      ON CONFLICT (did) DO NOTHING;
+      INSERT INTO app.member_trust (did, state, lifts_at) VALUES ('${DID_B}', 'held', now()) ON CONFLICT (did) DO NOTHING;
+    `);
+    const response = await call("GET", "/me/export", { headers: bearer(token) });
+    expect(response.status).toBe(200);
+    const text = await response.text();
+    const held = JSON.parse(text) as {
+      account: { did: string; authenticatorApp: boolean; securityEmail: unknown };
+      signIns: { browser: string; thisBrowser: boolean; address: string | null }[];
+      searchAndAi: { searchEngines: boolean } | null;
+      newMemberLimits: { state: string } | null;
+      passkeys: unknown[];
+      plugins: unknown[];
+    };
+    expect(held.account).toMatchObject({ did: DID_A, authenticatorApp: false, securityEmail: null });
+    expect(held.signIns.map(({ browser, thisBrowser, address }) => ({ browser, thisBrowser, address }))).toEqual([
+      { browser: "Safari on iPhone", thisBrowser: true, address: "2001:db8:1:2::" },
+      { browser: "Firefox on Linux", thisBrowser: false, address: "192.0.2.7" },
+    ]);
+    expect([held.searchAndAi?.searchEngines, held.newMemberLimits?.state]).toEqual([true, "limited"]);
+    expect([held.passkeys, held.plugins]).toEqual([[], []]);
+    expect(text).not.toContain(DID_B);
+    expect(text).not.toContain("198.51.100.9");
+    const stored = (await admin(`SELECT token FROM auth.session`)).split("\n");
+    for (const kept of stored) expect(text).not.toContain(kept);
+    for (const t of [older, token]) expect(text).not.toContain(t);
+    await admin(`DELETE FROM app.discoverability WHERE did = '${DID_A}'; DELETE FROM app.member_trust;`);
+    await signOutEverywhere(DID_A);
+    await signOutEverywhere(DID_B);
+  });
+
+  test("an export needs a sign-in within the day, and none without a session", async () => {
+    const token = await signIn(DID_A);
+    await admin(
+      `UPDATE auth.session SET "createdAt" = now() - interval '25 hours' WHERE token = '${String(token.split(".")[0])}'`,
+    );
+    const late = await call("GET", "/me/export", { headers: bearer(token) });
+    expect([late.status, ((await late.json()) as { code: string }).code]).toEqual([403, "sign_in_again"]);
+    expect((await call("GET", "/me/export")).status).toBe(401);
+    await signOutEverywhere(DID_A);
   });
 
   test("seeing or ending them needs a sign-in within the day (Better Auth's session list)", async () => {
@@ -1100,6 +1211,11 @@ describe("sign-in and session", () => {
       body: { handle: "mallory.example.com", nonce: NONCE, did: DID_B },
     });
     expect(((await extra.json()) as { code: string }).code).toBe("handle_unverified");
+    // The longest did:web (a 253-character host) reaches the start too, for "Sign in again".
+    const host = `${"a".repeat(63)}.${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(61)}`;
+    const longest = await call("POST", "/auth/sign-in/atproto", { body: { handle: `did:web:${host}`, nonce: NONCE } });
+    expect(longest.status).toBe(400);
+    expect(((await longest.json()) as { code: string }).code).toBe("handle_unverified");
   });
 
   test("a failed callback makes no session", async () => {

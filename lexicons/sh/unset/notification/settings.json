@@ -1,0 +1,48 @@
+{
+  "lexicon": 1,
+  "id": "sh.unset.notification.settings",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "literal:self",
+      "description": "Which senders of notifications the account wants shown, and counted on the badge. Kept in the account's private space with its other preferences. A sender with no entry is shown and counted. Alerts about the account's own security are always shown, whatever an entry says.",
+      "record": {
+        "type": "object",
+        "properties": {
+          "sources": {
+            "type": "array",
+            "maxLength": 500,
+            "items": { "type": "ref", "ref": "#source" },
+            "description": "One entry per sender the account changed. Readers keep the first entry for a sender and ignore the rest."
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "datetime",
+            "description": "When the record was last written."
+          }
+        }
+      }
+    },
+    "source": {
+      "type": "object",
+      "required": ["source"],
+      "description": "The account's choice for one sender.",
+      "properties": {
+        "source": {
+          "type": "string",
+          "maxLength": 64,
+          "knownValues": ["people", "messages"],
+          "description": "The sender: `people` (follows and friendships), `messages`, or `plugin:<name>` for a plugin the account installed, by its manifest name."
+        },
+        "show": {
+          "type": "boolean",
+          "description": "Whether the sender's notifications are kept and listed. Absent means yes. A sender that is not shown is never told."
+        },
+        "badge": {
+          "type": "boolean",
+          "description": "Whether the sender's notifications count on the badge. Absent means yes; listed notifications that do not count are still shown."
+        }
+      }
+    }
+  }
+}

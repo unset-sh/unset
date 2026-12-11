@@ -96,6 +96,8 @@ export const notification = app.table(
     seenAt: timestamp("seen_at", { withTimezone: true, mode: "date" }),
     /** The session whose action sent it, which neither sees nor dismisses it for its first day. */
     requesterSessionId: uuid("requester_session_id"),
+    /** False for a sender the member keeps off the badge: listed, never counted. */
+    counted: boolean("counted").notNull().default(true),
   },
   (table) => [
     uniqueIndex("notification_user_dedupe").on(table.userId, table.dedupeKey),
@@ -209,6 +211,14 @@ export const erasedMember = app.table("erased_member", {
  * or lifted. Only the resulting state is kept, never the ways that lifted it. `lifts_at` is seven days after they
  * joined; `checked_at` is when the ways were last looked at.
  */
+export const graphDue = app.table("graph_due", {
+  did: did().primaryKey(),
+  dueAt: timestamp("due_at", { withTimezone: true, mode: "date" })
+    .notNull()
+    .default(sql`now()`),
+  attempts: integer().notNull().default(0),
+});
+
 export const memberTrust = app.table(
   "member_trust",
   {
@@ -491,6 +501,14 @@ export const appviewAccount = appview.table("account", {
   updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" })
     .notNull()
     .default(sql`now()`),
+});
+
+export const appviewPageChange = appview.table("page_change", {
+  did: did().primaryKey(),
+  dueAt: timestamp("due_at", { withTimezone: true, mode: "date" })
+    .notNull()
+    .default(sql`now()`),
+  attempts: integer().notNull().default(0),
 });
 
 /**

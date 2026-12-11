@@ -9,5 +9,6 @@ export * as embed from './unset/embed.ts';
 export * as gallery from './unset/gallery.ts';
 export * as graph from './unset/graph.ts';
 export * as md from './unset/md.ts';
+export * as notification from './unset/notification.ts';
 export * as plugin from './unset/plugin.ts';
 export * as space from './unset/space.ts';

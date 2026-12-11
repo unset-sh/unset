@@ -5,11 +5,12 @@
 // TOTP is a step-up method only (confirmations.ts), never a sign-in factor: the two-factor plugin gates only the
 // email, username and phone-number sign-in paths, not a session made here.
 import { createHash } from "node:crypto";
+import { isIP } from "node:net";
 import type { BetterAuthPlugin, StandardSchemaV1 } from "better-auth";
 import { createAuthEndpoint, sessionMiddleware } from "better-auth/api";
 import { makeSignature } from "better-auth/crypto";
 import type { AuthzFacts } from "../../domains/authz/index.ts";
-import { type Did, parseDid } from "../../domains/identity/index.ts";
+import { type Did, MAX_ACCOUNT_NAME, parseDid } from "../../domains/identity/index.ts";
 import {
   BROWSER_NONCE,
   type FinishFailure,
@@ -19,8 +20,7 @@ import {
 } from "../atproto/oauth/grant.ts";
 
 export const PROVIDER_ID = "atproto";
-/** The longest handle and the longest callback query web relays. */
-const HANDLE_MAX = 253;
+/** The longest callback query web relays. */
 const QUERY_MAX = 4096;
 
 /**
@@ -67,6 +67,41 @@ function withNonce<K extends string>(key: K, max: number): StandardSchemaV1<Reco
   };
 }
 
+/** The longest browser name a session keeps (domains/identity/device-label.ts). */
+const DEVICE_MAX = 100;
+
+type CallbackBody = { query: string; nonce: string; device?: string; address?: string };
+
+/**
+ * The callback's body: `withNonce("query")`, the browser's name, and the address web saw it sign in from, a literal IP
+ * address with no port. Web sends an address only where it knows the visitor's own.
+ */
+const callbackBody: StandardSchemaV1<CallbackBody> = {
+  "~standard": {
+    version: 1,
+    vendor: "unset",
+    async validate(value) {
+      const checked = await withNonce("query", QUERY_MAX)["~standard"].validate(value);
+      if (checked.issues) return checked;
+      const body = value as Record<string, unknown>;
+      const { device, address } = body;
+      if (device !== undefined && (typeof device !== "string" || device.length > DEVICE_MAX)) {
+        return { issues: [{ message: `device: at most ${DEVICE_MAX} characters` }] };
+      }
+      if (address !== undefined && (typeof address !== "string" || isIP(address) === 0)) {
+        return { issues: [{ message: "address: an IP address" }] };
+      }
+      return {
+        value: {
+          ...checked.value,
+          ...(device === undefined ? {} : { device }),
+          ...(address === undefined ? {} : { address }),
+        },
+      };
+    },
+  },
+};
+
 /** A body of the browser's nonce alone, checked as `withNonce` checks it. */
 const nonceOnly: StandardSchemaV1<{ nonce: string }> = {
   "~standard": {
@@ -88,7 +123,7 @@ export function atproto(grant: Grant, facts: Pick<AuthzFacts, "recordProfileOwne
     endpoints: {
       /** Starts a sign-in for a handle and answers the authorization server's URL. */
       atprotoSignIn: createAuthEndpoint.serverOnly(
-        { method: "POST", body: withNonce("handle", HANDLE_MAX) },
+        { method: "POST", body: withNonce("handle", MAX_ACCOUNT_NAME) },
         async (ctx): Promise<StartResult> =>
           grant.start(ctx.body.handle, ctx.body.nonce, ctx.request?.signal ?? AbortSignal.timeout(15_000)),
       ),
@@ -103,7 +138,7 @@ export function atproto(grant: Grant, facts: Pick<AuthzFacts, "recordProfileOwne
        * session on that DID's token set. Matching is on the DID alone (`providerId` atproto, `accountId` the DID).
        */
       atprotoCallback: createAuthEndpoint.serverOnly(
-        { method: "POST", body: withNonce("query", QUERY_MAX) },
+        { method: "POST", body: callbackBody },
         async (ctx): Promise<CompleteResult> => {
           const adapter = ctx.context.internalAdapter;
           const outcome = await grant.signingIn(
@@ -137,7 +172,11 @@ export function atproto(grant: Grant, facts: Pick<AuthzFacts, "recordProfileOwne
                 // The grant is already stored. End it after this scope when no other session rides on it.
                 return { ok: false, reason: "failed", stray: did };
               }
-              const session = await adapter.createSession(userId, false, { did });
+              const session = await adapter.createSession(userId, false, {
+                did,
+                userAgent: ctx.body.device ?? "",
+                ipAddress: ctx.body.address ?? "",
+              });
               return {
                 ok: true,
                 sessionToken: await signedToken(session.token, ctx.context.secret),

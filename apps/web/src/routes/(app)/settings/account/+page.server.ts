@@ -1,6 +1,6 @@
 // GET /settings/account: the member's handle, DID, sign-in server and new-member limits. POST ?/delete: deletes the unset.sh account once
 // the member typed their handle (or DID); backend erases what unset.sh keeps and ends its grant. With `records=delete`
-// it first deletes what Unset saved on their PDS, which only works while the grant lasts. A member with a way to
+// it first deletes what unset saved on their PDS, which only works while the grant lasts. A member with a way to
 // confirm uses it first (`passkey_required`); without script the page shows the code forms.
 import { type Cookies, fail, redirect } from "@sveltejs/kit";
 import { confirmsDeletion, type ShownAccount } from "#lib/account/confirm-delete.ts";
@@ -23,7 +23,12 @@ async function accountOf(member: Member, locals: App.Locals, cookies: Cookies): 
   return { did: read.profile.did, handle: read.profile.handle ?? null };
 }
 
-export const load: PageServerLoad = async ({ locals, cookies }) => {
+/** Codes the export download comes back with (./export/+server.ts); any other value is ignored. */
+const EXPORT_ERRORS = new Set<ErrorCode>(["export.sign_in_again", "export.forbidden", "export.unavailable"]);
+
+export const load: PageServerLoad = async ({ locals, cookies, url }) => {
+  const asked = url.searchParams.get("export_error");
+  const exportError = EXPORT_ERRORS.has(asked as ErrorCode) ? messageOf(asked as ErrorCode) : null;
   const member = memberOf(locals);
   const [account, confirm, server, trust] = await Promise.all([
     accountOf(member, locals, cookies),
@@ -36,8 +41,7 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
       .then((read) => (read.ok ? read.trust : null))
       .catch(() => null),
   ]);
-  if (typeof account === "string") return { account: null, error: messageOf(account), confirm, server, trust };
-  return { account, error: null, confirm, server, trust };
+  return { account: typeof account === "string" ? null : account, confirm, server, trust, exportError };
 };
 
 export const actions: Actions = {

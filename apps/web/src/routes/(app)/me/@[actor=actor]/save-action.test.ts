@@ -24,6 +24,7 @@ function event(): Parameters<typeof actions.save>[0] {
     locals: {
       reqId: "synthetic",
       deadline: AbortSignal.timeout(5000),
+      clientIp: null,
       member: {
         did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
         token: "synthetic-session",

@@ -26,7 +26,7 @@ test("a panel's Close is a plain button, so Escape reaches the popover and not a
 test("a member's phone gets one bottom bar with the five places in order, Create opening its panel", () => {
   const bar = /<nav[^>]*aria-label="Sections"[^>]*>([\s\S]*?)<\/nav>/.exec(body)?.[1] ?? "";
   const names = [...bar.matchAll(/<span[^>]*>([A-Z][a-z]+(?: [a-z]+)?)<\/span>/g)].map((match) => match[1]);
-  expect(names).toEqual(["Home", "Explore", "Create", "Messages", "Your page"]);
+  expect(names).toEqual(["Dashboard", "Explore", "Create", "Messages", "Your page"]);
   expect(bar).toMatch(/popovertarget="create-menu"/);
   expect(bar).toContain('aria-current="page"');
 });
@@ -45,4 +45,10 @@ test("Hide counts leaves the number off the bell and its name", () => {
   Object.assign(page.data, { hideCounts: false });
   expect(quiet).not.toContain("3 waiting");
   expect(quiet).toContain("Notifications");
+});
+
+test("the home link is named by the wordmark it shows, so voice control can say it (WCAG 2.5.3)", () => {
+  const link = /<a[^>]*data-role="nav-link"[^>]*>([\s\S]*?)<\/a>/.exec(body)?.[0] ?? "";
+  expect(link.replace(/<[^>]*>/g, "")).toBe("unset.sh");
+  expect(link).not.toMatch(/<a[^>]*aria-label=/);
 });

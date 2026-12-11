@@ -74,6 +74,14 @@ A member's credential for a group space comes from their own delegation token, a
 (`adapters/atproto/space-reader.ts`); the host answers `SpaceNotFound` to anyone else. A visitor reads only the public
 repo and a public `meta`.
 
+A picture on a tab is served from unset's own origin, through the image route (`/images/<group DID>/<rkey>/<cid>` on
+web, `GET /users/:actor/images/...` on the API), for a DID that is not a member's. The API finds the group's image record
+in the tab's space by its URI and has the host serve its file (`org.atgrp.internal.getSpaceBlob`,
+`adapters/atproto/group-host/tab-images.ts`): Public as unset, for anyone; Members with service auth the viewer's PDS
+signs, so the host decides, and web keeps that answer in the viewer's private cache only. A member who signed in before
+this asked for `getSpaceBlob` is answered `scope_missing` for the Members tab and its editor, and the page asks them to
+sign in again, rather than showing the tab with its pictures missing.
+
 ## Saving at the same time
 
 The group host makes each group's writes one at a time and checks each against the roles as they stand. The public repo
@@ -132,8 +140,26 @@ may write there. The first save makes the space, under a policy that gives `admi
 for Members gives `member` read; a fresh token then holds those writes. A member the host gives no write there is
 `forbidden`. Reads for the editor come from the space index, as the admin.
 
-On the community's page, an admin sees "Edit this page" (`?edit`), which lists the tab's cards with a Remove button each
-and a form for a new text card. Both are plain forms, so they work without JavaScript.
+A picture on a tab starts as the admin's own upload (`POST /me/images`: stripped on the device, re-encoded to WebP by the
+image worker and scanned), then goes to the host as the group with `com.atproto.repo.uploadBlob`, and an
+`sh.unset.embed.image` record in the tab's space holds it. The host keeps a blob only while a record references it and
+sweeps uploads no record took within a day, so unset deletes no community files itself. The host's limit of 1000
+uploads a day per group, and its size limit, come back as `image_limit`. A space made before pictures has its policy
+updated to the image collection on the first save that needs it.
 
-To do: admitting people (approval and invitations), the full card editor on the tabs (every kind of card, layout and
-sizes), pictures on the tabs, and the avatar.
+On the community's page, an admin sees "Edit page" (`?edit`), which opens the same card editor as a member's own page
+(`apps/web/src/lib/page-editor/`, target `communityTarget`): every kind of card, pictures included, with layout, sizes and
+styles, saved to the tab's `?/save` action. The tab is the audience, so cards have no audience of their own. The editor
+needs JavaScript and says so without it.
+
+The editor's picture chooser offers the admin's own pictures and the tab's (`GET
+/communities/<actor>/tabs/<tab>/pictures`, the image records in its space, for an admin the host lets write there). One
+of the tab's is uploaded again as a new draft, so a picture moves between tabs only as a copy the admin chose.
+
+The avatar is changed on the community's settings page, cropped as a member's own is. The admin's picture draft is
+uploaded as the group, and the about record (`org.atgrp.about`) in the meta space holds it, written with the admin's
+as-group token (`PUT` and `DELETE /communities/<actor>/avatar`). It is served from unset's origin like a member's
+(`/avatars/<group DID>`): the CID getGroup gives, read from the meta space with `getSpaceBlob` as unset, so only while
+the meta space is one anyone may read.
+
+To do: admitting people (approval and invitations) and the background.

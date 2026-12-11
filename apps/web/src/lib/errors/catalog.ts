@@ -99,6 +99,8 @@ export const ERROR_CODES = {
   "community.incomplete": { status: 503, public: true },
   // Joining, leaving and reading communities.
   "community.renew_sign_in": { status: 403, public: true },
+  /** The member signed in before unset.sh asked to read a tab's pictures (Members tab or editor `scope_missing`). */
+  "community.tab_sign_in_again": { status: 403, public: true },
   "community.join_closed": { status: 409, public: true },
   "community.last_admin": { status: 409, public: true },
   "community.members_hidden": { status: 403, public: true },
@@ -108,6 +110,7 @@ export const ERROR_CODES = {
   "community.join_form_invalid": { status: 400, public: true },
   "community.request_gone": { status: 403, public: true },
   "community.card_invalid": { status: 400, public: true },
+  "community.picture_limit": { status: 429, public: true },
   "community.changed": { status: 409, public: true },
   "community.unreachable": { status: 503, public: true },
   // Passkeys and security keys (Settings › Security).
@@ -165,9 +168,14 @@ export const ERROR_CODES = {
   "account.unavailable": { status: 503, public: true },
   "account.delete_failed": { status: 503, public: true },
   "account.records_failed": { status: 503, public: true },
+  "export.sign_in_again": { status: 403, public: true },
+  "export.forbidden": { status: 403, public: true },
+  "export.unavailable": { status: 503, public: true },
   // The notification inbox.
   "notifications.forbidden": { status: 403, public: true },
   "notifications.unavailable": { status: 503, public: true },
+  "notifications.settings_conflict": { status: 409, public: true },
+  "notifications.renew_sign_in": { status: 403, public: true },
   // Web search (SearXNG through the API).
   "search.unavailable": { status: 503, public: true },
   "people.unavailable": { status: 503, public: true },

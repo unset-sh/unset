@@ -14,6 +14,7 @@
   import { Input } from "@unset-sh/ui/components/ui/input/index.js";
   import ConfirmDialog from "#lib/components/confirm/confirm-dialog.svelte";
   import ConfirmMethods from "#lib/components/confirm/confirm-methods.svelte";
+  import LoadProblem from "#lib/components/load-problem/load-problem.svelte";
   import { removalTarget } from "#lib/passkey/removal.ts";
   import { enhance } from "$app/forms";
   import { onMount, tick } from "svelte";
@@ -34,7 +35,7 @@
 
   /** Set by the browser's own WebAuthn prompt: a cancel or a refusal there never reaches the server. */
   let prompt = $state<string | null>(null);
-  const error = $derived(prompt ?? form?.error ?? data.error);
+  const error = $derived(prompt ?? form?.error ?? null);
 
   let answer = $state<HTMLInputElement>();
   let addForm = $state<HTMLFormElement>();
@@ -156,7 +157,7 @@
   );
   // A chat passkey asks the same way; its form, its step-up problem and its errors are the chat card's own.
   let chatPrompt = $state<string | null>(null);
-  const chatError = $derived(chatPrompt ?? form?.chatError ?? data.chatError);
+  const chatError = $derived(chatPrompt ?? form?.chatError ?? null);
   const removedChat = removal(
     () => removeChatForm,
     (problem) => (chatPrompt = problem),
@@ -185,7 +186,7 @@
     <Card.Title><h2 id="passkeys-title">Account passkeys and security keys</h2></Card.Title>
     <Card.Description>
       A passkey lets you confirm it's you with your fingerprint, face or device PIN. It can live in your phone, your
-      computer or a password manager. A security key is a small device you plug in or tap. Both work only on Unset, and
+      computer or a password manager. A security key is a small device you plug in or tap. Both work only on unset, and
       we keep no secret from them, only a public key.
     </Card.Description>
   </Card.Header>
@@ -246,6 +247,8 @@
           {/each}
         </ul>
       {/if}
+    {:else}
+      <LoadProblem title="Your passkeys couldn't be loaded" />
     {/if}
     {#if error !== null}<Alert.Root
         variant="destructive"
@@ -348,6 +351,8 @@
             {/each}
           </ul>
         {/if}
+      {:else}
+        <LoadProblem title="Your Messages passkeys couldn't be loaded" />
       {/if}
       {#if chatError !== null}<Alert.Root
           variant="destructive"
@@ -414,6 +419,10 @@
                   Signed in <time datetime={device.createdAt}>{moment(device.createdAt)}</time> · Last active
                   <time datetime={device.lastActiveAt}>{moment(device.lastActiveAt)}</time>
                 </span>
+                {#if device.address !== null}
+                  <span class="text-sm text-muted-foreground">From <span class="font-mono">{device.address}</span></span
+                  >
+                {/if}
               </div>
             </div>
             {#if device.current}
@@ -435,6 +444,8 @@
           </li>
         {/each}
       </ul>
+    {:else if !deviceSignInAgain}
+      <LoadProblem title="Your signed-in browsers couldn't be loaded" />
     {/if}
     {#if devicesError !== null}<Alert.Root
         variant="destructive"
@@ -481,7 +492,7 @@
           ? "It will no longer unlock your messages. Your other Messages passkeys and your recovery key still will."
           : data.passkeys?.length === 1
             ? "It's your only passkey. You'll need to add one again before you can open your messages on a new browser."
-            : "You will no longer be able to use it to confirm it's you on Unset. You can add it again later."}
+            : "You will no longer be able to use it to confirm it's you on unset. You can add it again later."}
       </AlertDialog.Description>
     </AlertDialog.Header>
     <AlertDialog.Footer>

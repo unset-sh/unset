@@ -18,7 +18,7 @@ export const GO_TO = {
 export type GoTarget = (typeof GO_TO)[keyof typeof GO_TO];
 
 const GO_LABELS: Record<GoTarget, string> = {
-  home: "Go to Home",
+  home: "Go to Dashboard",
   explore: "Go to Explore",
   notifications: "Go to Notifications",
   pictures: "Go to your pictures",

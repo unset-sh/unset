@@ -90,7 +90,7 @@ Plugins add features to unset.sh. A plugin sees only what you grant it when you 
 
 # Agents
 
-You can let an agent, such as an AI assistant, read your Unset data through our MCP server. You allow each agent on a consent page, and it can then read only for you and only what you allowed. Until you allow it, it gets nothing.
+You can let an agent, such as an AI assistant, read your unset data through our MCP server. You allow each agent on a consent page, and it can then read only for you and only what you allowed. Until you allow it, it gets nothing.
 
 # Chat
 

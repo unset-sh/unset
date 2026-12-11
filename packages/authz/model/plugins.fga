@@ -1,27 +1,31 @@
 module plugins
 
-# One member's installation of one plugin, id `<member DID>/<plugin name>` (both percent-encoded as DIDs are). Core
-# runs the plugin for that installation alone, so the id comes from the runner's channel, never from the plugin. A
-# plugin may call a Core operation for the member only while the installation is enabled and the member granted that
-# operation; Core also asks whether the member may do it on the resource, so a grant never reaches past the member.
-# `run_hourly`, `run_daily` and `on_profile_changed` are events the member lets Core run the plugin for, on the same
-# terms.
+# Generated from lexicons/sh/unset/plugin by packages/plugin-contract/generate.ts. Do not edit.
+# One member's installation of one plugin, id `<member DID>/<plugin name>` (both percent-encoded as DIDs are). Each
+# operation and event lexicon gives one grant, named by its NSID after sh.unset.plugin.: a plugin may use it for the
+# member only while the installation is enabled and the member granted it.
 type installation
   relations
     define enabled: [member]
-    define granted_profile_read: [member]
-    define can_profile_read: granted_profile_read and enabled
-    define granted_storage_read: [member]
-    define can_storage_read: granted_storage_read and enabled
-    define granted_settings_read: [member]
-    define can_settings_read: granted_settings_read and enabled
-    define granted_storage_write: [member]
-    define can_storage_write: granted_storage_write and enabled
+    define granted_bookmark_add: [member]
+    define can_bookmark_add: granted_bookmark_add and enabled
+    define granted_bookmark_list: [member]
+    define can_bookmark_list: granted_bookmark_list and enabled
+    define granted_bookmark_remove: [member]
+    define can_bookmark_remove: granted_bookmark_remove and enabled
+    define granted_event_daily: [member]
+    define can_event_daily: granted_event_daily and enabled
+    define granted_event_hourly: [member]
+    define can_event_hourly: granted_event_hourly and enabled
+    define granted_event_profile_changed: [member]
+    define can_event_profile_changed: granted_event_profile_changed and enabled
     define granted_notify: [member]
     define can_notify: granted_notify and enabled
-    define granted_run_hourly: [member]
-    define can_run_hourly: granted_run_hourly and enabled
-    define granted_run_daily: [member]
-    define can_run_daily: granted_run_daily and enabled
-    define granted_on_profile_changed: [member]
-    define can_on_profile_changed: granted_on_profile_changed and enabled
+    define granted_profile_read: [member]
+    define can_profile_read: granted_profile_read and enabled
+    define granted_settings_read: [member]
+    define can_settings_read: granted_settings_read and enabled
+    define granted_storage_read: [member]
+    define can_storage_read: granted_storage_read and enabled
+    define granted_storage_write: [member]
+    define can_storage_write: granted_storage_write and enabled

@@ -2,7 +2,7 @@
 // keeps for a group session, sealed to their row as oauth-stores.ts seals a member's. `forMember` gives the
 // library the get/set/del store it wants (`SimpleStore` keyed by the token set's `sub`, here the group's DID), bound
 // to the member who approved, so two members' grants on one group never meet.
-import { and, eq, sql } from "drizzle-orm";
+import { and, desc, eq, min, sql } from "drizzle-orm";
 import { compile, createDb, groupGrant } from "@unset-sh/db";
 import { SealError, type Sealer } from "@unset-sh/seal";
 import { AppError } from "../../shared/errors/index.ts";
@@ -18,6 +18,8 @@ export type GroupGrantStores<V> = {
   forMember(member: string): SealedStore<V>;
   /** The groups the member holds a grant on. */
   groupsOf(member: string): Promise<string[]>;
+  /** Up to `limit` groups any member holds a grant on, by their first grant, newest first. */
+  newest(limit: number): Promise<string[]>;
 };
 
 export function createGroupGrantStores<V extends BoundToKey>(options: {
@@ -92,6 +94,18 @@ export function createGroupGrantStores<V extends BoundToKey>(options: {
       const rows = await compile<{ group_did: string }[]>(
         pool,
         db.select({ groupDid: groupGrant.groupDid }).from(groupGrant).where(eq(groupGrant.memberDid, member)),
+      );
+      return rows.map((row) => row.group_did);
+    },
+    async newest(limit) {
+      const rows = await compile<{ group_did: string }[]>(
+        pool,
+        db
+          .select({ groupDid: groupGrant.groupDid })
+          .from(groupGrant)
+          .groupBy(groupGrant.groupDid)
+          .orderBy(desc(min(groupGrant.updatedAt)), groupGrant.groupDid)
+          .limit(limit),
       );
       return rows.map((row) => row.group_did);
     },

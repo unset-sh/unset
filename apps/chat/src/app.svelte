@@ -79,7 +79,7 @@
   /** What the box last told the shell it shows, from the conversations too. */
   let shownLayout: DockLayout = { menu: false, window: "none" };
 
-  /** "Back to Unset" for a tab onboarding opened; read again once the hop has put the way back in the address bar. */
+  /** "Back to unset" for a tab onboarding opened; read again once the hop has put the way back in the address bar. */
   const back = $derived(view.kind === "signing_in" ? null : setupReturn(window.location, webOrigin));
   const home = $derived(back ?? (webOrigin === null ? null : `${webOrigin}/`));
 
@@ -105,7 +105,7 @@
     setup_failed: "Your messages could not be protected.",
     session_refused: "Your session was ended.",
     tab_lock_unavailable: "This browser cannot keep messages to one tab.",
-    no_shell: "The Messages box could not reach Unset.",
+    no_shell: "The Messages box could not reach unset.",
   };
 
   async function copyKey() {
@@ -141,7 +141,7 @@
     view.save();
   }
 
-  /** Back, "Setup" or "Back to Unset" on a key not yet confirmed: leave_key first. A new key's Back cancels it. */
+  /** Back, "Setup" or "Back to unset" on a key not yet confirmed: leave_key first. A new key's Back cancels it. */
   function leave(event: MouseEvent) {
     if (view.kind !== "save_key") return;
     event.preventDefault();
@@ -290,7 +290,7 @@
       <footer class="mx-auto flex w-full max-w-3xl justify-end p-4">
         {#if view.copySignIn}
           <p class="mr-auto self-center text-sm text-muted-foreground" role="status">
-            Sign out of Unset and sign in again to keep a copy of your message keys in your own space.
+            Sign out of unset and sign in again to keep a copy of your message keys in your own space.
           </p>
         {/if}
         {#if view.fromSpace !== undefined}
@@ -364,7 +364,7 @@
         <li>Your old messages stay locked until you enter your old recovery key. If you find it later, they unlock.</li>
         <li>People you've chatted with will see that your security key changed.</li>
         <li>
-          You'll confirm it's you on Unset, and we'll put a notice in your inbox, so you'll know if it wasn't you.
+          You'll confirm it's you on unset, and we'll put a notice in your inbox, so you'll know if it wasn't you.
         </li>
       </ul>
       {#snippet actions()}
@@ -472,7 +472,7 @@
     >
       <Feedback
         title="Your messages stay"
-        text="Your message history moves to the new key. Your old key still unlocks older messages, until you delete your message history in Unset."
+        text="Your message history moves to the new key. Your old key still unlocks older messages, until you delete your message history in unset."
       />
       {#snippet actions()}
         <Button
@@ -619,7 +619,7 @@
       <details class="rounded-md border px-4 py-3 text-sm">
         <summary class="cursor-pointer font-medium">Which passkey?</summary>
         <p class="mt-2 text-muted-foreground">
-          The passkey you sign in to Unset with unlocks your messages too. Where this browser can't use it, you add a
+          The passkey you sign in to unset with unlocks your messages too. Where this browser can't use it, you add a
           Messages passkey instead. An email or authenticator code does not replace your recovery key.
         </p>
       </details>
@@ -670,7 +670,7 @@
       {#if view.startOver !== undefined}
         <Feedback
           title="Start over to finish"
-          text="This setup stopped part way and can't be finished. Start over to get a new recovery key. You'll confirm it's you on Unset first. Any older messages stay locked until you enter the recovery key you had then."
+          text="This setup stopped part way and can't be finished. Start over to get a new recovery key. You'll confirm it's you on unset first. Any older messages stay locked until you enter the recovery key you had then."
         />
       {:else if dock}
         <Feedback title="Finish in a full tab" text="Open messages in a tab to start setup over." />
@@ -699,7 +699,7 @@
           <Button
             size="lg"
             variant={view.kind === "interrupted" && (view.restart ?? view.startOver) ? "ghost" : "default"}
-            href={home}>Return to Unset</Button
+            href={home}>Return to unset</Button
           >
         {/if}
       {/snippet}

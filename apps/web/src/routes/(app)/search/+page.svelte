@@ -110,7 +110,7 @@
   {/if}
 {/snippet}
 
-<svelte:head><title>{data.query ? `${data.query} · ${categoryLabel} search` : "Search"} · Unset</title></svelte:head>
+<svelte:head><title>{data.query ? `${data.query} · ${categoryLabel} search` : "Search"} · unset</title></svelte:head>
 
 <section
   class={["mx-auto w-full md:pt-4", data.category !== "images" && "max-w-[800px]"]}

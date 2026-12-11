@@ -49,7 +49,7 @@
     {/if}
     {#if ways.length === 0}
       <p class="m-0 text-sm text-muted-foreground">
-        Confirming with a passkey needs JavaScript. Turn it on for Unset, or add an authenticator app or an email for
+        Confirming with a passkey needs JavaScript. Turn it on for unset, or add an authenticator app or an email for
         codes in Settings › Security.
       </p>
     {/if}

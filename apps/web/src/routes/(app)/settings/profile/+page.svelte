@@ -3,6 +3,8 @@
   // The member's profile, with no script: who they are, and a form to change their display name and description.
   import AvatarPicker from "#lib/components/avatar/avatar-picker.svelte";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
+  import LeaveUnsaved from "#lib/components/confirm/leave-unsaved.svelte";
+  import LoadProblem from "#lib/components/load-problem/load-problem.svelte";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
@@ -12,7 +14,6 @@
   import { Textarea } from "@unset-sh/ui/components/ui/textarea/index.js";
   import { PROFILE_LIMITS } from "#lib/profile-limits.ts";
   import { applyAction, deserialize } from "$app/forms";
-  import { beforeNavigate } from "$app/navigation";
   import { offerSave, signOut } from "#lib/shell/unsaved.ts";
   import type { Attachment } from "svelte/attachments";
   import type { PageProps } from "./$types";
@@ -31,11 +32,7 @@
   // Leaving with typed but unsaved words asks first, as the page editor does; saving is a plain POST, so it is let go.
   let edited = $state(false);
   let saving = false;
-  beforeNavigate(({ cancel, willUnload }) => {
-    if (!edited || saving || signOut.leaving) return;
-    // On an unload the browser asks itself (SvelteKit beforeNavigate, `willUnload`).
-    if (willUnload || !confirm("Leave this page? Your unsaved changes will be lost.")) cancel();
-  });
+  const unsaved = () => edited && !saving && !signOut.leaving;
 
   let profileForm = $state<HTMLFormElement>();
   /** Sign out's save: the form's own action, without leaving the page, which shows a refusal as a save would. */
@@ -55,6 +52,8 @@
 </script>
 
 <svelte:head><title>{settingsTitle("/(app)/settings/profile")}</title></svelte:head>
+
+<LeaveUnsaved {unsaved} />
 
 <Card.Root class="w-full" role="region" aria-labelledby="profile-title">
   <Card.Header>
@@ -128,8 +127,8 @@
           {#if form?.saved}<p role="status" tabindex="-1" {@attach focus}>Saved.</p>{/if}
         </Field.Group>
       </form>
-    {:else if error !== null}
-      <Alert.Root variant="destructive"><Alert.Description>{error}</Alert.Description></Alert.Root>
+    {:else}
+      <LoadProblem title="Your profile couldn't be loaded" />
     {/if}
   </Card.Content>
   <Card.Footer>

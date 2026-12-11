@@ -2,9 +2,11 @@
 // themselves: unset vouches for them to the host and keeps its grant on the new group.
 import { Elysia, t } from "elysia";
 import type { StoreFailure } from "../../domains/profile/store.ts";
-import { readOwnedDocuments, saveOwnedDocuments } from "../../domains/profile/own-documents.ts";
+import { type DraftPictures, readOwnedDocuments, saveOwnedDocuments } from "../../domains/profile/own-documents.ts";
 import { OPEN_SCREEN, type TextScreen, type Where } from "../../domains/text-safety/screen.ts";
 import { presentCards } from "../../domains/profile/public-page.ts";
+import { IMAGE_COLLECTION } from "../../domains/profile/page-commit.ts";
+import { parseImageRecord } from "../../domains/image/image.ts";
 import { DocumentEditBody, OwnedDocumentsBody, SavedDocumentsBody } from "../../server/document-schema.ts";
 import { type Did, isReservedName, parseDid } from "../../domains/identity/index.ts";
 import { authz, type AuthzDeps } from "../../server/authz.ts";
@@ -13,18 +15,25 @@ import { checkAnswers, joinFormRecord, joinMessage } from "../../domains/communi
 import type { TrustPort } from "../trust/contracts.ts";
 
 const BadTabBody = Problem(400, ["invalid_request"]);
-import type {
-  CommunityDirectoryPort,
-  CommunityTabsPort,
-  FoundingPort,
-  JoinFormPort,
-  MemberFailure,
-  MembershipPort,
-  Standing,
-  TabStorePort,
+import {
+  type CommunityDirectoryPort,
+  type CommunityListPort,
+  LISTED_ANSWER,
+  LISTED_READ,
+  type CommunityTabsPort,
+  type FoundingPort,
+  type JoinFormPort,
+  type MemberFailure,
+  type MembershipPort,
+  type Standing,
+  type TabStorePort,
 } from "./contracts.ts";
 import {
   CommunityBody,
+  CommunityAvatarBody,
+  CommunityAvatarRefused,
+  CommunityListBody,
+  CommunityListRefused,
   CommunityParams,
   CommunityPersonParams,
   CommunityRefused,
@@ -47,14 +56,18 @@ import {
   StandingRefused,
   TabBody,
   TabParams,
+  TabPicturesBody,
 } from "./model.ts";
 
 export type CommunityDeps = AuthzDeps & {
   readonly found: FoundingPort;
   readonly communities: CommunityDirectoryPort;
+  readonly listedCommunities: CommunityListPort;
   readonly membership: MembershipPort;
   readonly tabs: CommunityTabsPort;
   readonly tabStore: TabStorePort;
+  /** The caller's uploaded picture drafts (domains/image/upload.ts), which a tab save publishes as the group. */
+  readonly images?: DraftPictures;
   readonly joinForms: JoinFormPort;
   readonly trust: Pick<TrustPort, "allow">;
   /** Unset's own accounts, which may found a community under a reserved name. Left out, none is. */
@@ -108,9 +121,11 @@ export function communityRoutes({
   authorizer,
   found,
   communities,
+  listedCommunities,
   membership,
   tabs,
   tabStore,
+  images,
   joinForms,
   trust,
   official,
@@ -149,6 +164,35 @@ export function communityRoutes({
         if (found === undefined) return status(503, problem(503, "communities_unavailable"));
         const domain = await found.handleDomain();
         return domain === undefined ? status(503, problem(503, "host_unreachable")) : { domain };
+      },
+    )
+    .get(
+      "/communities",
+      {
+        public: true,
+        response: { ...ALWAYS, 200: CommunityListBody, 503: CommunityListRefused[503] },
+        detail: {
+          summary: "Communities anyone can find",
+          description:
+            `Up to ${LISTED_ANSWER} of the newest communities on unset's group host whose about record is public, as ` +
+            "GET /communities/:actor shows them to a stranger; members-only ones are left out. " +
+            "`communities_unavailable` when no group host is configured; `host_unreachable` when the host answered none " +
+            "of them; `failed` when unset's list cannot be read.",
+          tags: ["communities"],
+        },
+      },
+      async ({ status }) => {
+        if (communities === undefined) return status(503, problem(503, "communities_unavailable"));
+        const dids = await listedCommunities(LISTED_READ);
+        const reads = await Promise.all(dids.map((did) => communities(did)));
+        if (reads.length > 0 && reads.every((read) => !read.ok && read.reason === "unavailable"))
+          return status(503, problem(503, "host_unreachable"));
+        const data = reads.flatMap((read) => {
+          if (!read.ok || read.community.about === undefined) return [];
+          const { did, handle, about } = read.community;
+          return [{ did, handle, ...about }];
+        });
+        return { data: data.slice(0, LISTED_ANSWER) };
       },
     )
     .get(
@@ -279,6 +323,72 @@ export function communityRoutes({
         const set = await group.membership.setJoinPolicy(session.did, group.did, body.joinPolicy);
         if (set.ok) return status(204, undefined);
         return refuseMember(status, set.failure);
+      },
+    )
+    .put(
+      "/communities/:actor/avatar",
+      {
+        caller: true,
+        params: CommunityParams,
+        parse: "json",
+        body: CommunityAvatarBody,
+        response: {
+          ...memberRefusals,
+          204: t.Void(),
+          404: t.Union([StandingRefused[404], CommunityAvatarRefused[404]]),
+          429: CommunityAvatarRefused[429],
+          503: t.Union([StandingRefused[503], CommunityAvatarRefused[503]]),
+        },
+        detail: {
+          summary: "Change a community's avatar",
+          description:
+            "Makes the caller's picture draft `draft` (`POST /me/images`, a scanned WebP) the avatar of the community " +
+            "`actor` names: uploaded as the group (com.atproto.repo.uploadBlob) and held by its about record " +
+            "(org.atgrp.about) in its meta space, written as the caller, whose roles must let them change it; " +
+            "`forbidden` when they may not. `image_draft_missing`: the draft expired or is not the caller's. " +
+            "`image_limit`: the group host's upload limits.",
+          tags: ["communities"],
+        },
+      },
+      async ({ session, params, body, status }) => {
+        if (images === undefined) return status(503, problem(503, "drafts_unavailable"));
+        const draft = await images.draft(session.did as Did, body.draft);
+        if (draft === "unavailable") return status(503, problem(503, "drafts_unavailable"));
+        if (draft === undefined) return status(404, problem(404, "image_draft_missing"));
+        const group = await groupOf(params.actor);
+        if (!group.ok)
+          return group.failure === "unavailable"
+            ? status(503, problem(503, "communities_unavailable"))
+            : refuseMember(status, group.failure);
+        const set = await group.membership.setAvatar(session.did, group.did, draft.webp);
+        if (set.ok) return status(204, undefined);
+        if ("code" in set) return status(429, problem(429, set.code));
+        return refuseMember(status, set.failure);
+      },
+    )
+    .delete(
+      "/communities/:actor/avatar",
+      {
+        caller: true,
+        params: CommunityParams,
+        response: { ...memberRefusals, 204: t.Void() },
+        detail: {
+          summary: "Take a community's avatar away",
+          description:
+            "Writes the community's about record without its avatar, as the caller, whose roles must let them change " +
+            "it; `forbidden` when they may not. The host then drops the file.",
+          tags: ["communities"],
+        },
+      },
+      async ({ session, params, status }) => {
+        const group = await groupOf(params.actor);
+        if (!group.ok)
+          return group.failure === "unavailable"
+            ? status(503, problem(503, "communities_unavailable"))
+            : refuseMember(status, group.failure);
+        const set = await group.membership.setAvatar(session.did, group.did, null);
+        if (set.ok) return status(204, undefined);
+        return refuseMember(status, "failure" in set ? set.failure : "failed");
       },
     )
     .get(
@@ -610,7 +720,8 @@ export function communityRoutes({
           description:
             "The cards on the Members tab of the community `actor` names, in page order, read as the caller " +
             "(org.atgrp.internal.listSpaceRecords, signed by their PDS): `forbidden` unless the group host lets them " +
-            "read its members space. None until it is filled.",
+            "read its members space; `scope_missing` when their sign-in predates unset asking to read its pictures " +
+            "(org.atgrp.internal.getSpaceBlob), so they sign in again rather than see it without them. None until it is filled.",
           tags: ["communities"],
         },
       },
@@ -638,8 +749,8 @@ export function communityRoutes({
           summary: "A community tab's cards, to edit",
           description:
             "The cards of the community tab `tab`, as `GET /me/page/documents` gives the caller's own, for a caller " +
-            "the group host lets write there as the group (org.atgrp.internal.getGroupAuth); `forbidden` otherwise. " +
-            "None for a tab never saved.",
+            "the group host lets write there as the group (org.atgrp.internal.getGroupAuth); `forbidden` otherwise, and " +
+            "`scope_missing` on Members as GET /communities/:actor/tabs/members says. None for a tab never saved.",
           tags: ["communities"],
         },
       },
@@ -654,6 +765,42 @@ export function communityRoutes({
         const read = await readOwnedDocuments(store.value, group.did);
         if (!read.ok) return refuseMember(status, memberFailureOf(read.reason));
         return { cards: read.cards.map((card) => ({ ...card })) };
+      },
+    )
+    .get(
+      "/communities/:actor/tabs/:tab/pictures",
+      {
+        caller: true,
+        params: TabParams,
+        response: { ...memberRefusals, 200: TabPicturesBody },
+        detail: {
+          summary: "A community tab's pictures, to choose from",
+          description:
+            "The `sh.unset.embed.image` records in the community tab `tab`'s space, newest first, for a caller the " +
+            "group host lets write there as the group (org.atgrp.internal.getGroupAuth); `forbidden` otherwise. Each " +
+            "is drawn through `GET /users/:actor/images/:rkey/:cid` with the community's DID. None for a tab never saved.",
+          tags: ["communities"],
+        },
+      },
+      async ({ session, params, status }) => {
+        const group = await groupOf(params.actor);
+        if (!group.ok || tabStore === undefined)
+          return !group.ok && group.failure !== "unavailable"
+            ? refuseMember(status, group.failure)
+            : status(503, problem(503, "communities_unavailable"));
+        const store = await tabStore(session.did, group.did, params.tab);
+        if (!store.ok) return refuseMember(status, store.failure);
+        const listed = await store.value.listRecords(group.did, IMAGE_COLLECTION);
+        if (!listed.ok) return refuseMember(status, memberFailureOf(listed.failure));
+        return {
+          did: group.did,
+          data: listed.records.flatMap(({ rkey, cid, value }) => {
+            const parsed = parseImageRecord(value);
+            if (!parsed.ok || parsed.record.aspectRatio === undefined) return [];
+            const { width, height } = parsed.record.aspectRatio;
+            return [{ rkey, cid, width, height }];
+          }),
+        };
       },
     )
     .patch(
@@ -673,7 +820,9 @@ export function communityRoutes({
           description:
             "Saves the community tab `tab` as `PATCH /me/page/documents` saves the caller's own page, written as the " +
             "group in its tab space (com.atproto.space.applyWrites with a token the group host gives the caller); the " +
-            "first save makes the space. Pictures cannot be added to a tab yet. `forbidden` for a caller the host " +
+            "first save makes the space. A picture is the caller's own draft (`POST /me/images`), uploaded as the " +
+            "group with its library image record in the tab's space; `image_limit` refuses a card whose picture the " +
+            "host will not take now (its daily upload limit, or its file size). `forbidden` for a caller the host " +
             "lets write nothing there.",
           tags: ["communities"],
         },
@@ -697,7 +846,8 @@ export function communityRoutes({
           group.did,
           body.documents,
           new Date().toISOString(),
-          undefined,
+          // A draft is the admin's own upload, kept under their DID; it is published as the group's.
+          images === undefined ? undefined : { draft: (_group, id) => images.draft(session.did as Did, id) },
           textScreens({ author: session.did, space: `community ${group.did}, tab ${params.tab}` }),
         );
         return {

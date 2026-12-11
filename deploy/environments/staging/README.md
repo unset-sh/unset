@@ -21,13 +21,14 @@ address for this one host. Out through the Pangolin gate and back cost about 50 
 
 Only Traefik joins the connector network. Web, API, Postgres and OpenFGA publish no host ports. The API has
 an egress network for identity/PDS requests; Postgres and OpenFGA stay on the private data network. Web uses
-its documented in-memory rate limiter with `TRUSTED_PROXY_MODE=socket`: member and site limits remain.
-Forwarded address headers are ignored, so there is no per-client IP limit in web. Sign-in (`POST /login` and
+its documented in-memory rate limiter with `TRUSTED_PROXY_MODE=header`: it takes the visitor's address from
+`X-Forwarded-For`, trusting only Traefik's fixed address on `web-edge` (a network holding only Traefik and web) and the
+connector network. Pangolin replaces the header with the visitor's address and the connector appends its own (seen
+2026-12-10: `<visitor>, 172.21.0.3`; a visitor's own header is dropped), so two hops are read. Sign-in (`POST /login` and
 `GET /auth/callback`) is limited per browser by the `__Host-login_attempt` cookie, which web mints when the sign-in
 form is opened and checks itself; a sign-in step without it is refused before any limit is spent. The shared sign-in
 ceiling stays as a backstop. The cookie is not an identity, so Traefik also limits `/login` per visitor address: see
-[the Traefik guide](traefik/README.md#limit-requests-per-client-address). Before using header mode, verify the
-actual forwarding chain and configure exclusive proxy addresses. Add shared TLS Valkey before scaling web.
+[the Traefik guide](traefik/README.md#limit-requests-per-client-address). Add shared TLS Valkey before scaling web.
 Chat uses `https://staging.unset.cc`. The PDS service and OAuth issuer remain `https://staging.unset.ac`;
 new handles use `<name>.staging.unset.name`. `PDS_SERVICE_HANDLE_DOMAINS=.staging.unset.name` overrides the
 pinned PDS's default handle suffix without changing its issuer or data. The existing `.staging.unset.ac`
@@ -164,6 +165,7 @@ Chat and PDS additionally require these files in the same restricted directory:
 | `ozone-signing-key`                                                                 | Ozone's labeler key: a secp256k1 private scalar, 64 hex characters; Ozone only (UID 1000)              |
 | `ozone-admin-password`, `ozone-db-password`                                         | Independent random secrets: Ozone's admin password, and its database's (Ozone and `ozone-db`)          |
 | `service-signing-key`                                                               | unset's own `#atproto` key (`did:web:staging.unset.sh`): secp256k1 scalar, 64 hex characters; API only |
+| `space-notify-key`                                                                  | At least 32 random bytes as text: the API and graph worker derive members' inbox notification tokens   |
 
 After rotating or removing the plugin worker's key, delete its open sessions in the queue Valkey, or they keep
 working for up to 10 minutes: `valkey-cli --user api --scan --pattern 'plugin-worker-token:*' | xargs -r valkey-cli --user api del`

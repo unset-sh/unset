@@ -161,7 +161,7 @@ export function createAuth(options: AuthOptions) {
     return { userId, did, sessionIds: sessions.map((row) => row.id) };
   }
   return betterAuth({
-    appName: "Unset",
+    appName: "unset",
     baseURL: options.webOrigin,
     secret: options.secret?.reveal(),
     secrets: options.secrets?.reveal(),
@@ -257,9 +257,9 @@ export function createAuth(options: AuthOptions) {
       // An authenticator app (TOTP) and backup codes as further ways to confirm, reached only through `auth.api`
       // (confirmations.ts). `disableTwoFactor` and the `otp` method swap sessions and are not used; email codes are
       // this app's own. No password exists here, so none is asked (`allowPasswordless`).
-      twoFactor({ issuer: "Unset", allowPasswordless: true }),
+      twoFactor({ issuer: "unset", allowPasswordless: true }),
       passkey({
-        rpName: "Unset",
+        rpName: "unset",
         rpID: new URL(options.webOrigin).hostname,
         origin: options.webOrigin,
         authenticatorSelection: { residentKey: "required", userVerification: "required" },

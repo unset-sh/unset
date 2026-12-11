@@ -40,3 +40,27 @@ test("an event is granted like an operation, and is no call", () => {
   expect(isOperation("sh.unset.plugin.event.hourly")).toBe(true);
   expect(consentOf("sh.unset.plugin.event.hourly")).toBe("Run on its own about once an hour, while you're away");
 });
+
+test("a bookmark is exactly one of a record or a place in the plugin's page", () => {
+  const subject = "at://did:plc:aaaaaaaaaaaaaaaaaaaaaaaa/app.bsky.feed.post/3l2b";
+  expect(consentOf("sh.unset.plugin.bookmark.add")).toBe("Save things to your bookmarks");
+  expect(grantOf("sh.unset.plugin.bookmark.list")).toBe("bookmark_list");
+  expect(parseInput("sh.unset.plugin.bookmark.add", { subject })).toEqual({ subject });
+  expect(parseInput("sh.unset.plugin.bookmark.add", { href: "list?id=7" })).toEqual({ href: "list?id=7" });
+  for (const bad of [
+    {},
+    { subject, href: "x" },
+    { href: "javascript:x()" },
+    { href: "" },
+    { subject: "https://x" },
+    { subject: "at://alice.test/app.bsky.feed.post/3l2b" },
+    { subject: "at://did:plc:aaaaaaaaaaaaaaaaaaaaaaaa/post/3l2b" },
+  ])
+    expect(parseInput("sh.unset.plugin.bookmark.add", bad)).toBeNull();
+  expect(parseInput("sh.unset.plugin.bookmark.remove", { key: "a".repeat(32) })).toEqual({ key: "a".repeat(32) });
+  expect(parseInput("sh.unset.plugin.bookmark.remove", { key: "A".repeat(32) })).toBeNull();
+  expect(parseInput("sh.unset.plugin.bookmark.list", {})).toEqual({ limit: 50 });
+  expect(parseInput("sh.unset.plugin.bookmark.list", { cursor: "30", limit: 10 })).toEqual({ cursor: "30", limit: 10 });
+  expect(parseInput("sh.unset.plugin.bookmark.list", { cursor: "x" })).toBeNull();
+  expect(parseInput("sh.unset.plugin.bookmark.list", { limit: 101 })).toBeNull();
+});

@@ -7,6 +7,8 @@ const EVENTS = [
   // Background graph reconciliation: aggregate counts only, never account IDs or private record contents.
   "graph.sync_done",
   "graph.sync_failed",
+  "page.sync_done",
+  "page.sync_failed",
   // The HTTP server kit: one line per response, a fired deadline, a failed listen, and the shutdown drain.
   "http.request",
   "http.deadline",
@@ -45,6 +47,7 @@ const EVENTS = [
   "trust.hold_failed",
   // A sign-in alert that could not be stored. The sign-in itself already succeeded. No identifier.
   "notification.sign_in_failed",
+  "notification.settings_forget_failed",
   // The confirmed-email cache (domains/identity/email.ts): its write failed, or the check at sign-in threw. The answer
   // is asked for again later; no identifier, and never the address.
   "email.save_failed",

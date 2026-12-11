@@ -4,7 +4,12 @@ import type { Api, BackendClient } from "./client.ts";
 import { call, type CodesOf, mapped } from "./responses.ts";
 
 type NotificationMethods =
-  "notifications" | "markNotificationsSeen" | "dismissNotifications" | "dismissNotificationsUpTo";
+  | "notifications"
+  | "markNotificationsSeen"
+  | "dismissNotifications"
+  | "dismissNotificationsUpTo"
+  | "notificationSettings"
+  | "setNotificationSettings";
 
 type NotificationCodes =
   | CodesOf<Api["me"]["notifications"]["get"]>
@@ -18,6 +23,21 @@ const NOTIFICATIONS = {
   invalid_request: "http.bad_request",
   failed: "notifications.unavailable",
 } as const satisfies Record<NotificationCodes, ErrorCode>;
+
+type SettingsCodes =
+  CodesOf<Api["me"]["notification-settings"]["get"]> | CodesOf<Api["me"]["notification-settings"]["patch"]>;
+
+const SETTINGS = {
+  no_session: "login.session_ended",
+  session_ended: "login.session_ended",
+  scope_missing: "notifications.renew_sign_in",
+  forbidden: "notifications.forbidden",
+  authorization_unavailable: "notifications.unavailable",
+  pds_unreachable: "profile.pds_unavailable",
+  failed: "notifications.unavailable",
+  invalid_request: "http.bad_request",
+  conflict: "notifications.settings_conflict",
+} as const satisfies Record<SettingsCodes, ErrorCode>;
 
 export function createNotifications(client: BackendClient): Pick<Accounts, NotificationMethods> {
   const { api, as } = client;
@@ -62,6 +82,20 @@ export function createNotifications(client: BackendClient): Pick<Accounts, Notif
         const result = await api.me.notifications.dismissals.post({ ids: [...ids] }, as(token, deadline));
         if (result.error) return mapped(result.error, NOTIFICATIONS);
         return { ok: true };
+      }),
+
+    notificationSettings: (token, deadline) =>
+      call(async () => {
+        const result = await api.me["notification-settings"].get(as(token, deadline));
+        if (result.error) return mapped(result.error, SETTINGS);
+        return { ok: true, sources: result.data.data };
+      }),
+
+    setNotificationSettings: (token, deadline, changes) =>
+      call(async () => {
+        const result = await api.me["notification-settings"].patch({ changes: [...changes] }, as(token, deadline));
+        if (result.error) return mapped(result.error, SETTINGS);
+        return { ok: true, sources: result.data.data };
       }),
 
     dismissNotificationsUpTo: (token, deadline, upTo) =>

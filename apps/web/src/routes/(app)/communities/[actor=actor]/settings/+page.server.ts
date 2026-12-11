@@ -22,6 +22,8 @@ export const load: PageServerLoad = async ({ params, locals, cookies }) => {
     accounts.communityJoinForm(did, locals.deadline),
   ]);
   if (!standing.ok) error(ERROR_CODES[refusalCode(standing, cookies)].status, messageOf(standing.code));
+  if (!members.ok && members.code !== "community.members_hidden")
+    error(ERROR_CODES[refusalCode(members, cookies)].status, messageOf(members.code));
   const admin = members.ok && members.members.some((each) => each.did === member.did && each.roles.includes("admin"));
   if (!admin) error(403, messageOf("community.settings_forbidden"));
   if (!form.ok) error(ERROR_CODES[refusalCode(form, cookies)].status, messageOf(form.code));

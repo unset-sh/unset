@@ -131,7 +131,14 @@ describe("backend accounts", () => {
 
   test("complete_returns_the_token_and_maps_each_refusal", async () => {
     const { accounts, seen } = over(200, { sessionToken: TOKEN, expiresAt: EXPIRES_AT });
-    expect(await accounts.completeSignIn("code=c&state=s&iss=x", NONCE, "Firefox/140.0", deadline())).toEqual({
+    expect(
+      await accounts.completeSignIn(
+        "code=c&state=s&iss=x",
+        NONCE,
+        { userAgent: "Firefox/140.0", address: null },
+        deadline(),
+      ),
+    ).toEqual({
       ok: true,
       token: TOKEN,
       expiresAt: EXPIRES_AT,
@@ -149,18 +156,23 @@ describe("backend accounts", () => {
       [502, "failed", "login.failed"],
     ] as const) {
       const refused = over(status, problem(status, code)).accounts;
-      expect(await refused.completeSignIn("code=c", NONCE, null, deadline())).toEqual({ ok: false, code: expected });
+      expect(await refused.completeSignIn("code=c", NONCE, { userAgent: null, address: null }, deadline())).toEqual({
+        ok: false,
+        code: expected,
+      });
     }
   });
 
   test("callback_success_requires_a_transportable_token", async () => {
     for (const token of ["", "é", "a b", "a\r\nb", "a\n", "a\r", "a\u2028", "a;b", "a=b", "=", "a".repeat(1025)]) {
       const { accounts } = over(200, { sessionToken: token, expiresAt: EXPIRES_AT });
-      await expect(accounts.completeSignIn("code=c", NONCE, null, deadline())).rejects.toThrow("service.unavailable");
+      await expect(
+        accounts.completeSignIn("code=c", NONCE, { userAgent: null, address: null }, deadline()),
+      ).rejects.toThrow("service.unavailable");
     }
     for (const token of ["opaque-token._~+/==", "/".repeat(1024)]) {
       const { accounts } = over(200, { sessionToken: token, expiresAt: EXPIRES_AT });
-      expect(await accounts.completeSignIn("code=c", NONCE, null, deadline())).toEqual({
+      expect(await accounts.completeSignIn("code=c", NONCE, { userAgent: null, address: null }, deadline())).toEqual({
         ok: true,
         token,
         expiresAt: EXPIRES_AT,
@@ -181,7 +193,9 @@ describe("backend accounts", () => {
       new Date(0).toISOString(),
     ]) {
       const callback = over(200, { sessionToken: TOKEN, expiresAt }).accounts;
-      await expect(callback.completeSignIn("code=c", NONCE, null, deadline())).rejects.toThrow("service.unavailable");
+      await expect(
+        callback.completeSignIn("code=c", NONCE, { userAgent: null, address: null }, deadline()),
+      ).rejects.toThrow("service.unavailable");
       const current = over(200, { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", expiresAt, email: "confirmed" }).accounts;
       await expect(current.memberOf(TOKEN, deadline())).rejects.toThrow("service.unavailable");
     }
@@ -248,6 +262,7 @@ describe("backend accounts", () => {
       label: "Firefox on Linux",
       createdAt: "2026-11-26T01:00:00.000Z",
       lastActiveAt: "2026-11-26T01:00:00.000Z",
+      address: "192.0.2.7",
     };
     const listed = over(200, { data: [device] });
     expect(await listed.accounts.devices(TOKEN, deadline())).toEqual({ ok: true, devices: [device] });
@@ -771,7 +786,7 @@ describe("backend accounts", () => {
     });
     const bytes = new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])], { type: "image/jpeg" });
     const uploadSignal = deadline();
-    expect(await accounts.uploadImage(TOKEN, bytes, uploadSignal)).toEqual({ ok: true, draft });
+    expect(await accounts.uploadImage(TOKEN, bytes, {}, uploadSignal)).toEqual({ ok: true, draft });
     expect(seen).toHaveLength(2);
     expect(seen[0]).toMatchObject({
       url: "https://backend.invalid/me/notifications?limit=5",
@@ -795,7 +810,11 @@ describe("backend accounts", () => {
     const { accounts, seen } = over(201, draft);
     const bytes = new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])], { type: "image/jpeg" });
     const signal = deadline();
-    expect(await accounts.uploadImage(TOKEN, bytes, signal)).toEqual({ ok: true, draft });
+    expect(
+      await accounts.uploadImage(TOKEN, bytes, { address: "192.0.2.7", userAgent: "Firefox/150.0" }, signal),
+    ).toEqual({ ok: true, draft });
+    expect(seen[0]?.headers.get("client-address")).toBe("192.0.2.7");
+    expect(seen[0]?.headers.get("user-agent")).toBe("Firefox/150.0");
     expect(seen[0]?.url).toBe("http://backend.internal:3000/me/images");
     expect(seen[0]?.method).toBe("POST");
     expect(seen[0]?.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
@@ -829,6 +848,7 @@ describe("backend accounts", () => {
         await over(status, problem(status, code)).accounts.uploadImage(
           TOKEN,
           new Blob([new Uint8Array(1)]),
+          {},
           deadline(),
         ),
       ).toEqual(mapped);
@@ -840,7 +860,7 @@ describe("backend accounts", () => {
       [500, "not json"],
     ] as const) {
       await expect(
-        over(status, body).accounts.uploadImage(TOKEN, new Blob([new Uint8Array(1)]), deadline()),
+        over(status, body).accounts.uploadImage(TOKEN, new Blob([new Uint8Array(1)]), {}, deadline()),
       ).rejects.toThrow("service.unavailable");
     }
   });
@@ -848,6 +868,23 @@ describe("backend accounts", () => {
   test("a_save_from_a_sign_in_without_picture_scopes_asks_to_sign_in_again", async () => {
     const { accounts } = over(403, problem(403, "scope_missing"));
     expect(await accounts.saveDocuments(TOKEN, [], deadline())).toEqual({ ok: false, code: "profile.sign_in_again" });
+  });
+
+  test("listed_communities_reads_the_public_list_and_none_while_communities_are_off", async () => {
+    const riders = { did: "did:plc:cccccccccccccccccccccccc", handle: "riders.c.unset.test", displayName: "Riders" };
+    const found = over(200, { data: [riders] });
+    expect(await found.accounts.listedCommunities(deadline())).toEqual({ ok: true, communities: [riders] });
+    expect(found.seen.map((request) => [request.url, request.headers.get("authorization")])).toEqual([
+      ["http://backend.internal:3000/communities", null],
+    ]);
+    expect(await over(503, problem(503, "communities_unavailable")).accounts.listedCommunities(deadline())).toEqual({
+      ok: true,
+      communities: [],
+    });
+    expect(await over(503, problem(503, "host_unreachable")).accounts.listedCommunities(deadline())).toEqual({
+      ok: false,
+      code: "community.unreachable",
+    });
   });
 
   test("search_people_sends_the_query_or_none_and_maps_its_refusals", async () => {
@@ -863,9 +900,11 @@ describe("backend accounts", () => {
       results: [ada],
       next: null,
     });
+    await found.accounts.searchPeople(TOKEN, deadline(), null, 1, "joined");
     expect(found.seen.map((request) => request.url)).toEqual([
       "http://backend.internal:3000/search/people?q=ada",
       "http://backend.internal:3000/search/people",
+      "http://backend.internal:3000/search/people?order=joined",
     ]);
     expect(
       await over(503, problem(503, "search_unavailable")).accounts.searchPeople(TOKEN, deadline(), "x", 1),
