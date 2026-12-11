@@ -1211,6 +1211,11 @@ describe("sign-in and session", () => {
       body: { handle: "mallory.example.com", nonce: NONCE, did: DID_B },
     });
     expect(((await extra.json()) as { code: string }).code).toBe("handle_unverified");
+    // The longest did:web (a 253-character host) reaches the start too, for "Sign in again".
+    const host = `${"a".repeat(63)}.${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(61)}`;
+    const longest = await call("POST", "/auth/sign-in/atproto", { body: { handle: `did:web:${host}`, nonce: NONCE } });
+    expect(longest.status).toBe(400);
+    expect(((await longest.json()) as { code: string }).code).toBe("handle_unverified");
   });
 
   test("a failed callback makes no session", async () => {

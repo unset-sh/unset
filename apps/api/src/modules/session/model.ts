@@ -1,5 +1,6 @@
 // The session routes' request and response schemas.
 import { t } from "elysia";
+import { MAX_ACCOUNT_NAME } from "../../domains/identity/index.ts";
 import { Problem } from "../../server/problem.ts";
 import { closed } from "../../server/schema.ts";
 import type { CompleteFailure, StartFailure } from "./contracts.ts";
@@ -9,8 +10,8 @@ import type { CompleteFailure, StartFailure } from "./contracts.ts";
  * cookie and sends with the start and again with the callback. A callback with another nonce is refused.
  */
 const Nonce = t.String({ pattern: "^[A-Za-z0-9_-]{43}$" });
-/** The longest handle (https://atproto.com/specs/handle). */
-export const SignInBody = closed({ handle: t.String({ minLength: 1, maxLength: 253 }), nonce: Nonce });
+/** A handle, or the account's DID for signing in again (the longest is a did:web). */
+export const SignInBody = closed({ handle: t.String({ minLength: 1, maxLength: MAX_ACCOUNT_NAME }), nonce: Nonce });
 export const SignUpBody = closed({ nonce: Nonce });
 export const SignInStarted = closed({ url: t.String({ format: "uri" }) });
 /** The callback URL's query exactly as the authorization server sent it, without the `?`. */

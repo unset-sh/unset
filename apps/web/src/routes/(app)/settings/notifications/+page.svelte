@@ -4,12 +4,12 @@
   import { enhance } from "$app/forms";
   import { resolve } from "$app/paths";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
-  import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
   import { NativeCheckbox } from "@unset-sh/ui/components/native-checkbox/index.js";
   import { focus, keepFocus } from "#lib/components/keep-focus.ts";
+  import SignInAgain from "#lib/components/sign-in-again/sign-in-again.svelte";
   import { pending } from "#lib/components/pending.ts";
   import { wasOf } from "#lib/notifications/settings-form.ts";
   import type { NotificationSource } from "#lib/server/accounts/index.ts";
@@ -143,7 +143,5 @@
   </form>
 {/if}
 {#if signInAgain}
-  <form method="POST" action="/logout">
-    <Button type="submit" variant="outline"><Icon name="signout" size={16} />Sign out to sign in again</Button>
-  </form>
+  <SignInAgain />
 {/if}
