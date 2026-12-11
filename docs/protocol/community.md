@@ -80,7 +80,7 @@ in the tab's space by its URI and has the host serve its file (`org.atgrp.intern
 `adapters/atproto/group-host/tab-images.ts`): Public as unset, for anyone; Members with service auth the viewer's PDS
 signs, so the host decides, and web keeps that answer in the viewer's private cache only. A member who signed in before
 this asked for `getSpaceBlob` is answered `scope_missing` for the Members tab and its editor, and the page asks them to
-sign out and sign in again, rather than showing the tab with its pictures missing.
+sign in again, rather than showing the tab with its pictures missing.
 
 ## Saving at the same time
 
