@@ -4,6 +4,7 @@
   // outcome with the message's `id`. Only this frame's window is read, and the frame loads once the page listens.
   import { onMount } from "svelte";
   import { applyAction, deserialize } from "$app/forms";
+  import { invalidate } from "$app/navigation";
   import { resolve } from "$app/paths";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import LoadProblem from "#lib/components/load-problem/load-problem.svelte";
@@ -35,6 +36,8 @@
     }
     // The frame has an opaque origin, so no target origin can name it; the source check above found it.
     frame.contentWindow?.postMessage({ type: "result", id: message.id, outcome }, "*");
+    // A run may have sent the member a notice; the bell reads the inbox again rather than waiting out its minute.
+    void invalidate("app:bell");
   }
 </script>
 
