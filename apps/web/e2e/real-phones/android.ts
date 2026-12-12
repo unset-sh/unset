@@ -17,7 +17,8 @@ mkdirSync(OUT, { recursive: true });
 
 const found: string[] = [];
 for (const { name, path } of PAGES) {
-  await page.goto(`${SITE}${path}`, { waitUntil: "load" });
+  const response = await page.goto(`${SITE}${path}`, { waitUntil: "load" });
+  if (response?.status() !== 200) found.push(`${name}: answered ${response?.status() ?? "nothing"}`);
   const fit = await page.evaluate<Fit>(`(() => { ${FITS_SCRIPT} })()`);
   found.push(...problems(name, fit));
   await page.screenshot({ path: `${OUT}/android-chrome-${name}.png` });

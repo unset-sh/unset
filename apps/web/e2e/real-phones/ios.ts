@@ -3,6 +3,8 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { FITS_SCRIPT, type Fit, OUT, PAGES, problems, SITE } from "./pages.ts";
 
+const STATUS_SCRIPT =
+  "const done = arguments[arguments.length - 1]; fetch(location.href).then((r) => done(r.status), () => done(0));";
 const DRIVER = process.env["SAFARIDRIVER"] ?? "http://127.0.0.1:4444";
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -37,6 +39,8 @@ const found: string[] = [];
 try {
   for (const { name, path } of PAGES) {
     await call("POST", `${session}/url`, { url: `${SITE}${path}` });
+    const status = await call<number>("POST", `${session}/execute/async`, { script: STATUS_SCRIPT, args: [] });
+    if (status !== 200) found.push(`${name}: answered ${status}`);
     const fit = await call<Fit>("POST", `${session}/execute/sync`, {
       script: FITS_SCRIPT,
       args: [],
