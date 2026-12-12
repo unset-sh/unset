@@ -140,7 +140,20 @@ export type Preferences = {
   readonly followerCount: "public" | "followers" | "friends" | "chosen" | "only-me";
   readonly publicFollows: boolean;
   readonly publicFriends: boolean;
-  /** When another site's player in an embed card loads: at once, on a click, or never. */
+  /** What happens to a picture carrying each self-label: shown, blurred behind a button, or left out. */
+  readonly sensitivePictures: SensitivePictures;
+};
+
+export type PictureChoice = "show" | "blur" | "hide";
+export type SensitivePictures = {
+  readonly nudity: PictureChoice;
+  readonly sexual: PictureChoice;
+  readonly porn: PictureChoice;
+  readonly graphicMedia: PictureChoice;
+};
+/** A preferences edit: for pictures, only the labels it names change. */
+export type PreferencesEdit = Partial<Omit<Preferences, "sensitivePictures">> & {
+  readonly sensitivePictures?: Partial<SensitivePictures>;
 };
 
 export type Passkey = {
@@ -564,7 +577,7 @@ export type Accounts = {
   /** Sets the preferences given and keeps the rest; answers them all as stored. */
   setPreferences(
     token: string,
-    edit: Partial<Preferences>,
+    edit: PreferencesEdit,
     deadline: AbortSignal,
   ): Promise<{ ok: true; preferences: Preferences } | Refusal>;
   /** The look the member chose for their pages; no choice reads as `default`. */

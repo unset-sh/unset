@@ -301,6 +301,7 @@ function answer(method: string, path: string, token: string | undefined, body: R
   const preferences = () => ({
     friendRequests: "anyone",
     followerCount: "only-me",
+    sensitivePictures: { nudity: "blur", sexual: "blur", porn: "blur", graphicMedia: "blur" },
     ...state.preferences,
   });
   if (method === "GET" && path === "/me/passkeys") return json(200, { data: state.passkeys });

@@ -97,6 +97,11 @@ type Main = {
    * Canonical search engine names disabled from the search instance's defaults. Absent or empty adds no overrides. A disabled name takes precedence over the same name in searchEnabledEngines.
    */
   searchDisabledEngines?: string[]
+
+  /**
+   * What apps do with a picture carrying one of the self-labels other apps already know (com.atproto.label.defs#selfLabels): show it, blur it behind a button, or leave it out. Absent means blur for every label.
+   */
+  sensitivePictures?: SensitivePictures
 }
 
 export type { Main }
@@ -183,6 +188,9 @@ const main = /*#__PURE__*/ l.record<'literal:self', Main>(
         { maxLength: 500 },
       ),
     ),
+    sensitivePictures: /*#__PURE__*/ l.optional(
+      /*#__PURE__*/ l.ref<SensitivePictures>((() => sensitivePictures) as any),
+    ),
   }),
 )
 
@@ -236,3 +244,64 @@ const mutedWord = /*#__PURE__*/ l.typedObject<MutedWord>(
 )
 
 export { mutedWord }
+
+/** The account's choice for each label a picture may carry. */
+type SensitivePictures = {
+  $type?: 'sh.unset.actor.preferences#sensitivePictures'
+
+  /**
+   * For pictures labelled nudity. Absent, or an unknown value, means blur.
+   */
+  nudity?: 'show' | 'blur' | 'hide' | l.UnknownString
+
+  /**
+   * For pictures labelled sexual. Absent, or an unknown value, means blur.
+   */
+  sexual?: 'show' | 'blur' | 'hide' | l.UnknownString
+
+  /**
+   * For pictures labelled porn. Absent, or an unknown value, means blur.
+   */
+  porn?: 'show' | 'blur' | 'hide' | l.UnknownString
+
+  /**
+   * For pictures labelled graphic-media. Absent, or an unknown value, means blur.
+   */
+  graphicMedia?: 'show' | 'blur' | 'hide' | l.UnknownString
+}
+
+export type { SensitivePictures }
+
+/** The account's choice for each label a picture may carry. */
+const sensitivePictures = /*#__PURE__*/ l.typedObject<SensitivePictures>(
+  $nsid,
+  'sensitivePictures',
+  /*#__PURE__*/ l.object({
+    nudity: /*#__PURE__*/ l.optional(
+      /*#__PURE__*/ l.string<{
+        maxLength: 32
+        knownValues: ['show', 'blur', 'hide']
+      }>({ maxLength: 32 }),
+    ),
+    sexual: /*#__PURE__*/ l.optional(
+      /*#__PURE__*/ l.string<{
+        maxLength: 32
+        knownValues: ['show', 'blur', 'hide']
+      }>({ maxLength: 32 }),
+    ),
+    porn: /*#__PURE__*/ l.optional(
+      /*#__PURE__*/ l.string<{
+        maxLength: 32
+        knownValues: ['show', 'blur', 'hide']
+      }>({ maxLength: 32 }),
+    ),
+    graphicMedia: /*#__PURE__*/ l.optional(
+      /*#__PURE__*/ l.string<{
+        maxLength: 32
+        knownValues: ['show', 'blur', 'hide']
+      }>({ maxLength: 32 }),
+    ),
+  }),
+)
+
+export { sensitivePictures }

@@ -27,6 +27,17 @@ export type Preferences = {
   readonly searchFreshness: "anytime" | "day" | "week" | "month" | "year";
   readonly searchSafeSearch: 0 | 1 | 2;
   readonly externalContent: (typeof EXTERNAL_CONTENT)[number];
+  readonly sensitivePictures: SensitivePictures;
+};
+
+/** What apps do with a picture carrying each self-label: show it, blur it behind a button, or leave it out. */
+export const PICTURE_CHOICES = ["show", "blur", "hide"] as const;
+export const PICTURE_LABELS = ["nudity", "sexual", "porn", "graphicMedia"] as const;
+export type SensitivePictures = { readonly [L in (typeof PICTURE_LABELS)[number]]: (typeof PICTURE_CHOICES)[number] };
+
+/** An edit: the fields it sets, and for pictures only the labels it sets, so the others stay as stored. */
+export type PreferencesEdit = Partial<Omit<Preferences, "sensitivePictures">> & {
+  readonly sensitivePictures?: Partial<SensitivePictures>;
 };
 
 /** Whether content served by another site loads for the member: never, on their click each time, or always. */
@@ -89,6 +100,17 @@ export function readPreferences(stored: unknown): Preferences {
     searchSafeSearch:
       safeSearch === undefined ? 1 : safeSearch === 0 || safeSearch === 1 || safeSearch === 2 ? safeSearch : 2,
     externalContent: oneOf(field(stored, "externalContent"), EXTERNAL_CONTENT, "click"),
+    sensitivePictures: readSensitivePictures(field(stored, "sensitivePictures")),
+  };
+}
+
+function readSensitivePictures(stored: unknown): SensitivePictures {
+  const choice = (label: (typeof PICTURE_LABELS)[number]) => oneOf(field(stored, label), PICTURE_CHOICES, "blur");
+  return {
+    nudity: choice("nudity"),
+    sexual: choice("sexual"),
+    porn: choice("porn"),
+    graphicMedia: choice("graphicMedia"),
   };
 }
 
@@ -96,9 +118,17 @@ export function readPreferences(stored: unknown): Preferences {
  * The record to write over `existing`: the edit applied, every field written out, other fields (theme, muted words)
  * kept.
  */
-export function withPreferences(edit: Partial<Preferences>, existing: unknown, now: string) {
+export function withPreferences(edit: PreferencesEdit, existing: unknown, now: string) {
   const kept = typeof existing === "object" && existing !== null && !Array.isArray(existing) ? existing : {};
-  return { ...kept, ...readPreferences(existing), ...edit, $type: PREFERENCES_COLLECTION, updatedAt: now };
+  const read = readPreferences(existing);
+  return {
+    ...kept,
+    ...read,
+    ...edit,
+    sensitivePictures: { ...read.sensitivePictures, ...edit.sensitivePictures },
+    $type: PREFERENCES_COLLECTION,
+    updatedAt: now,
+  };
 }
 
 type Store = {
@@ -121,7 +151,7 @@ export function createPreferences(store: Store, now: () => string) {
         ? { ok: true as const, preferences: readPreferences(loaded.value) }
         : { ok: false as const, reason: failureOf(loaded.failure) };
     },
-    async edit(did: Did, edit: Partial<Preferences>) {
+    async edit(did: Did, edit: PreferencesEdit) {
       const loaded = await store.load(did);
       if (!loaded.ok) return { ok: false as const, reason: failureOf(loaded.failure) };
       const merged = withPreferences(edit, loaded.value, now());

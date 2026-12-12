@@ -15,7 +15,15 @@ describe("preferences", () => {
       searchFreshness: "anytime",
       searchSafeSearch: 1,
       externalContent: "click",
+      sensitivePictures: { nudity: "blur", sexual: "blur", porn: "blur", graphicMedia: "blur" },
     });
+  });
+
+  test("a labelled picture is blurred unless the member chose to show or hide it", () => {
+    expect(
+      readPreferences({ sensitivePictures: { nudity: "show", porn: "hide", graphicMedia: "melt" } }).sensitivePictures,
+    ).toEqual({ nudity: "show", sexual: "blur", porn: "hide", graphicMedia: "blur" });
+    expect(readPreferences({ sensitivePictures: "show" }).sensitivePictures.nudity).toBe("blur");
   });
 
   test("content from other sites waits for a click unless the member chose otherwise", () => {
