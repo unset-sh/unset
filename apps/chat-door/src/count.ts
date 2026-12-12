@@ -22,7 +22,7 @@ export type CountDoorDeps = {
   /** The API's ticket key, as kid `api`. */
   readonly apiKeys: KeyMap;
   readonly browsers: Browsers;
-  readonly passkeys: Pick<Passkeys, "list" | "forgetOne">;
+  readonly passkeys: Pick<Passkeys, "list" | "forgetOne" | "forgetRetired">;
   readonly chat: ChatServer;
   readonly now: () => Date;
   readonly log: Logger;
@@ -82,6 +82,14 @@ export function createCountDoor(deps: CountDoorDeps) {
           return status(401, { code: "refused" });
         const left = await deps.passkeys.forgetOne(asked.value, asked.fields.id ?? "");
         return left === null ? status(404, { code: "not_found" }) : { left };
+      })
+      // The member's retired passkeys deleted with their message history, which their old keys opened.
+      .post("/accounts/passkeys/forget-retired", { parse: "json", body: Envelope }, async ({ body, status }) => {
+        const asked = await readApiCommand(deps.apiKeys, "forget_retired", body.envelope, deps.now());
+        if (asked === null || !(await deps.browsers.burn(asked.jti, asked.exp)))
+          return status(401, { code: "refused" });
+        await deps.passkeys.forgetRetired(asked.value);
+        return { forgotten: true };
       })
       .post("/accounts/erase", { parse: "json", body: Envelope }, async ({ body, status }) => {
         const localpart = await readErase(deps.apiKeys, deps.browsers, body.envelope, deps.now());

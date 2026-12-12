@@ -6,6 +6,7 @@ import {
   addPasskey,
   type Authenticator,
   linkPasskey,
+  retiredKeys,
   signInChallenge,
   ticketGate,
   toBase64url,
@@ -85,5 +86,52 @@ describe("linking the unset.sh passkey", () => {
     expect(await linkPasskey(web(null), SALT, link, new Uint8Array(32), USER, KEY)).toBeNull();
     const noPrf: Authenticator = { ...web(null), get: () => Promise.resolve({ response: { id: "web-1" }, prf: null }) };
     expect(await linkPasskey(noPrf, SALT, link, new Uint8Array(32), USER, KEY)).toBeNull();
+  });
+});
+
+describe("an older passkey after a reset", () => {
+  const OLD = "OLDk 1234 abcd EFGH 5678 ijkl MNOP 9012 qrst UVWX 3456 yzAB";
+  const CHALLENGE = new Uint8Array(32).fill(1);
+  const SALT = new Uint8Array(32).fill(6);
+  const asking = (id: string, output: Uint8Array | null, asked: string[], tag: string): Authenticator => ({
+    get: (_challenge, _salt, allow) =>
+      Promise.resolve(
+        (asked.push(`${tag} ${allow?.join(",")}`), output === null ? null : { response: { id }, prf: output }),
+      ),
+    create: () => Promise.reject(new Error("unused")),
+  });
+
+  test("its unset.sh passkey is asked first; the keys it wrapped come back unwrapped, newest first", async () => {
+    const asked: string[] = [];
+    const wrapped = [await wrapKey(prf(4), "web-1", USER, KEY), await wrapKey(prf(4), "web-1", USER, OLD)];
+    const keys = await retiredKeys(
+      {
+        offer: () =>
+          Promise.resolve({ challenge: CHALLENGE, door: ["door-1"], web: { credentials: ["web-1"], salt: SALT } }),
+        open: (response) => Promise.resolve(response.id === "web-1" ? wrapped : null),
+        authenticator: asking("door-1", prf(5), asked, "door"),
+        web: asking("web-1", prf(4), asked, "web"),
+      },
+      USER,
+    );
+    expect([keys, asked]).toEqual([[KEY, OLD], ["web web-1"]]);
+  });
+
+  test("the door's own when the unset.sh one is cancelled; none kept, a refusal or no PRF output give nothing", async () => {
+    const asked: string[] = [];
+    const wrapped = [await wrapKey(prf(5), "door-1", USER, OLD)];
+    const ports = {
+      offer: () =>
+        Promise.resolve({ challenge: CHALLENGE, door: ["door-1"], web: { credentials: ["web-1"], salt: SALT } }),
+      open: () => Promise.resolve(wrapped),
+      authenticator: asking("door-1", prf(5), asked, "door"),
+      web: asking("web-1", null, asked, "web"),
+    };
+    expect(await retiredKeys(ports, USER)).toEqual([OLD]);
+    expect(asked).toEqual(["web web-1", "door door-1"]);
+    expect(await retiredKeys({ ...ports, offer: () => Promise.resolve(null) }, USER)).toBe("none");
+    expect(await retiredKeys({ ...ports, open: () => Promise.resolve(null) }, USER)).toBeNull();
+    const noPrf = { ...ports, authenticator: asking("door-1", null, asked, "door") };
+    expect(await retiredKeys(noPrf, USER)).toBeNull();
   });
 });

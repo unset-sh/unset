@@ -39,6 +39,16 @@ page asks for it on unset.cc through Related Origin Requests, with a salt the do
 counter stay with the API, which verifies each of its assertions (`checkWeb`); the door keeps only its wrapped key. The
 trade-off is that the door's database together with a script on unset.sh could open that key, as neither alone can.
 
+A new recovery key retires the member's passkeys rather than deleting them (Alex, 2026-12-12). Each one with a wrapped
+key moves to `door.retired_passkey` in one statement: it no longer signs in, but "Use an older passkey" can still open
+the old key it wrapped, and with it the messages that key locked. `POST /passkeys/retired` draws a five-minute challenge
+for them, kept apart from the registration challenge so drawing it never counts as a fresh sign-in, and lists them with
+the member's salt when one is an unset.sh passkey. `POST /passkeys/retired/open` takes that challenge once and, for an
+assertion the door (its own passkey) or the API (an unset.sh one) verifies, gives back every old wrapped key of that
+passkey, one per reset it was kept through. The door still cannot open them. Retired copies go with the member's
+message history (`forget_retired` on the count listener, which the API sends when it deletes that history), with that
+passkey from Security settings, and at erasure.
+
 ## Setup claim (`src/domain/setup.ts`)
 
 At most one browser at a time runs an account's "Save your recovery key" setup, so two browsers never each make a

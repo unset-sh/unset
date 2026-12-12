@@ -8,6 +8,7 @@ import {
   redeem,
   releaseOnHide,
   releaseSetup,
+  retiredPasskeys,
   saveSpaceCopy,
   shownName,
   signInPasskeys,
@@ -251,4 +252,24 @@ test("the member's passkeys for a sign-in: the door's own, and their unset.sh on
   expect(await signInPasskeys(answer(503, {}), "t")).toEqual({ credentials: [], web: null });
   expect(await webPasskeySalt(answer(200, { salt: SALT }), "D")).toEqual(new Uint8Array(32).fill(4));
   expect(await webPasskeySalt(answer(403, { code: "sign_in_again" }), "D")).toBeNull();
+});
+
+test("retired passkeys come with a 32-byte challenge; their unset.sh ones only with a 32-byte salt", async () => {
+  const CHALLENGE = Buffer.alloc(32, 2).toString("base64url");
+  const SALT = Buffer.alloc(32, 4).toString("base64url");
+  const credentials = [
+    { id: "d1", rp: "door" },
+    { id: "w1", rp: "web" },
+    { id: 7, rp: "door" },
+  ];
+  expect(await retiredPasskeys(answer(200, { challenge: CHALLENGE, credentials, salt: SALT }), "D")).toEqual({
+    challenge: new Uint8Array(32).fill(2),
+    door: ["d1"],
+    web: { credentials: ["w1"], salt: new Uint8Array(32).fill(4) },
+  });
+  expect(await retiredPasskeys(answer(200, { challenge: CHALLENGE, credentials, salt: null }), "D")).toMatchObject({
+    web: null,
+  });
+  expect(await retiredPasskeys(answer(200, { challenge: "AA", credentials, salt: SALT }), "D")).toBeNull();
+  expect(await retiredPasskeys(answer(404, { code: "not_found" }), "D")).toBeNull();
 });

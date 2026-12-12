@@ -205,6 +205,9 @@ export function createChat(deps: {
       // The copy in the member's space holds the old keys too, so it goes first; a later copy holds only what remains.
       if ((await deps.spaceCopies?.remove(viewer.did)) === false) return "unavailable";
       if (deps.server === undefined || !(await deps.server.deleteHistory(account.localpart))) return "unavailable";
+      // Their retired passkeys opened old keys to that history, so they go with it.
+      if (deps.doorPasskeyList !== undefined && !(await deps.doorPasskeyList.forgetRetired(account.localpart)))
+        return "unavailable";
       if ((await deps.deleteMedia?.(account.localpart, "all")) !== "deleted") return "unavailable";
       await deps.tell?.(viewer.did, "chat_history_deleted", when());
       return "deleted";

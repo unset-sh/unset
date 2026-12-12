@@ -4,6 +4,7 @@
 // recovery key stays the fallback (docs/encryption.md).
 
 import type { ChatState } from "./chat.ts";
+import type { RetiredPasskeys } from "./door.ts";
 
 /** A passkey's answer as the door takes it: the JSON form, with no extension results, and the PRF output apart. */
 export type PasskeyAnswer = {
@@ -163,6 +164,37 @@ export async function linkPasskey(
   const answer = await web.get(challenge, salt);
   if (answer?.prf == null) return null;
   return link(answer.response, await wrapKey(answer.prf, answer.response.id, userId, recoveryKey));
+}
+
+/**
+ * "Use an older passkey": the old recovery keys a retired passkey unwraps, newest first. Its unset.sh passkey is asked
+ * first, then the door's own; `none` when no passkey was retired, null when the prompt was cancelled or refused.
+ */
+export async function retiredKeys(
+  ports: {
+    readonly offer: () => Promise<RetiredPasskeys | null>;
+    readonly open: (response: PasskeyAnswer["response"]) => Promise<readonly string[] | null>;
+    readonly authenticator: Authenticator;
+    readonly web: Authenticator | null;
+  },
+  userId: string,
+): Promise<readonly string[] | "none" | null> {
+  const offer = await ports.offer();
+  if (offer === null) return "none";
+  let answer: PasskeyAnswer | null = null;
+  if (offer.web !== null && ports.web !== null)
+    answer = await ports.web.get(offer.challenge, offer.web.salt, offer.web.credentials);
+  if (answer === null && offer.door.length > 0)
+    answer = await ports.authenticator.get(offer.challenge, await prfSalt(), offer.door);
+  if (answer?.prf == null) return null;
+  const wrapped = await ports.open(answer.response);
+  if (wrapped === null) return null;
+  const keys = [];
+  for (const blob of wrapped) {
+    const key = await unwrapKey(answer.prf, answer.response.id, userId, blob);
+    if (key !== null) keys.push(key);
+  }
+  return keys;
 }
 
 /**

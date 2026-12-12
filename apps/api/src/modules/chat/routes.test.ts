@@ -366,6 +366,7 @@ describe("the caller's chat passkeys, GET /me/chat/passkeys and DELETE /me/chat/
                 kept.delete(id);
                 return { left: [...kept.values()].filter((owner) => owner === localpart).length };
               },
+              forgetRetired: async () => expect.unreachable(),
             },
           }
         : {}),
@@ -426,6 +427,7 @@ describe("the lost-everything reset and its history", () => {
     stepUp: (passkeyOnly: boolean) => "fresh" | "passkey_required" | "passkey_missing",
     copyGoes = true,
     media: MediaDeletion = "deleted",
+    retiredGo = true,
   ) => {
     const told: string[] = [];
     const deleted: string[] = [];
@@ -443,6 +445,11 @@ describe("the lost-everything reset and its history", () => {
         befriend: async () => expect.unreachable(),
       },
       deleteMedia: async (localpart, which) => (deleted.push(`media ${localpart} ${which}`), media),
+      doorPasskeyList: {
+        list: async () => expect.unreachable(),
+        forget: async () => expect.unreachable(),
+        forgetRetired: async (localpart) => (deleted.push(`retired ${localpart}`), retiredGo),
+      },
       tell: async (did, notice, topic, requester) =>
         void told.push(`${did} ${notice} ${topic}${requester === undefined ? "" : ` from ${requester}`}`),
       count: async () => null,
@@ -517,9 +524,17 @@ describe("the lost-everything reset and its history", () => {
       `mark ${ME} 2026-12-03T03:15:42.000Z`,
       `copy ${ME}`,
       LOCAL,
+      `retired ${LOCAL}`,
       `media ${LOCAL} all`,
     ]);
     expect(withPasskey.told).toEqual([`${ME} chat_history_deleted 2026-12-03 03:15 UTC`]);
+  });
+
+  test("retired passkeys the door did not delete answer 503 and tell nothing, so the member tries again", async () => {
+    const doorDown = world(() => "fresh", true, "deleted", false);
+    expect(await doorDown.deleteHistory()).toEqual({ status: 503, code: "chat_unavailable" });
+    expect(doorDown.deleted.at(-1)).toBe(`retired ${LOCAL}`);
+    expect(doorDown.told).toEqual([]);
   });
 
   test("files the bucket did not delete answer 503 and tell nothing, so the member tries again", async () => {
