@@ -48,7 +48,7 @@ const PUBLIC_TAB = {
 const TAB_EDIT = {
   no_session: "login.session_ended",
   session_ended: "login.session_ended",
-  scope_missing: "community.renew_sign_in",
+  scope_missing: "community.tab_sign_in_again",
   forbidden: "community.not_an_editor",
   not_found: "http.not_found",
   join_closed: "community.unreachable",
@@ -82,10 +82,14 @@ const MEMBER = {
   | CodesOf<Api["me"]["communities"][":actor"]["get"]>
   | CodesOf<Api["me"]["communities"][":actor"]["put"]>
   | CodesOf<Api["me"]["communities"][":actor"]["delete"]>
-  | CodesOf<Api["communities"][":actor"]["members"]["get"]>
-  | CodesOf<Api["communities"][":actor"]["tabs"]["members"]["get"]>,
+  | CodesOf<Api["communities"][":actor"]["members"]["get"]>,
   ErrorCode
 >;
+
+const MEMBERS_TAB = {
+  ...MEMBER,
+  scope_missing: "community.tab_sign_in_again",
+} as const satisfies Record<CodesOf<Api["communities"][":actor"]["tabs"]["members"]["get"]>, ErrorCode>;
 
 const ANSWER = {
   ...MEMBER,
@@ -273,7 +277,7 @@ export function createCommunities(client: BackendClient): CommunityPort {
           tab.tab === "public"
             ? await tabs.public.get({ fetch: { signal: deadline } })
             : await tabs.members.get(as(tab.token, deadline));
-        if (result.error) return mapped(result.error, tab.tab === "public" ? PUBLIC_TAB : MEMBER);
+        if (result.error) return mapped(result.error, tab.tab === "public" ? PUBLIC_TAB : MEMBERS_TAB);
         if (!result.data.cards.every((card) => card.kind !== "text" || card.text.trim() !== ""))
           throw new AppError("service.unavailable");
         return { ok: true, cards: result.data.cards };

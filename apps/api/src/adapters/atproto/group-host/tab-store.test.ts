@@ -5,7 +5,7 @@ import { CARD_COLLECTION } from "../../../domains/profile/public-page.ts";
 import type { PdsCall } from "../pds/repo-record.ts";
 import type { ActAsGroup } from "./as-group.ts";
 import { createTabStore, tabPolicy } from "./tab-store.ts";
-import { tabSpace } from "./tabs.ts";
+import { GET_SPACE_BLOB, tabSpace } from "./tabs.ts";
 
 const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
 const GROUP = parseDid("did:plc:cccccccccccccccccccccccc") as Did;
@@ -62,6 +62,27 @@ describe("a community tab as its admins edit it", () => {
       asGroup: async () => ({ ok: false, failure: "forbidden" }),
     });
     expect(await store(ME, GROUP, "public")).toEqual({ ok: false, failure: "forbidden" });
+  });
+
+  test("an editor of Members signed in before unset read tab pictures is asked to sign in again", async () => {
+    const stale = (async (_ctx, _did, op) => {
+      let lxm = "";
+      const getServiceAuth = async (params: { lxm: string }) => {
+        lxm = params.lxm;
+        return { data: { token: "member-jwt" } };
+      };
+      const value = await op({ com: { atproto: { server: { getServiceAuth } } } } as never);
+      return lxm === GET_SPACE_BLOB ? { kind: "scope_missing" } : { kind: "ok", value };
+    }) as PdsCall;
+    const store = createTabStore({
+      url: new URL("https://groups.unset.test"),
+      did: "did:web:groups.unset.test",
+      pdsCall: stale,
+      fetch: index({}),
+      asGroup: async () => ({ ok: true, value: { fetchHandler: async () => Response.json({}) } }),
+    });
+    expect(await store(ME, GROUP, "members")).toEqual({ ok: false, failure: "scope_missing" });
+    expect((await store(ME, GROUP, "public")).ok).toBe(true);
   });
 
   test("cards are read from the index, with their CIDs", async () => {

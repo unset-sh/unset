@@ -66,7 +66,7 @@ export const SHELL_TEXT = {
   back: "Back",
   create: "Create",
   phoneNav: "Sections",
-  home: "Home",
+  home: "Dashboard",
   explore: "Explore",
   yourPage: "Your page",
   account: "Your account",
@@ -89,7 +89,7 @@ export const SHELL_TEXT = {
 } as const;
 
 const TABS: readonly Destination[] = [
-  { label: "Home", icon: "tabler:layout-dashboard", route: "/(app)/home" },
+  { label: "Dashboard", icon: "tabler:layout-dashboard", route: "/(app)/home" },
   { label: "Community", icon: "community", route: "/(app)/communities" },
   { label: "Explore", icon: "explore", route: "/(app)/explore" },
 ];

@@ -270,6 +270,25 @@ const clipboard = (action: "cut" | "copy" | "paste", live: WordsActions, card: C
   if (!(await live[action]())) card.onnote("The browser did not allow that. Use the keyboard shortcut instead.");
 };
 
+/**
+ * The card's More menu: a text card's line moves first, since a phone has no right-click or Alt+arrow to reach them and
+ * cannot drag a block, then the card's own rows. A move acts on the line the caret was last in.
+ */
+export const menuGroups = (card: CardActions): ContextGroup[] => [
+  ...(card.words === null
+    ? []
+    : [
+        {
+          heading: "Line",
+          actions: [
+            { label: "Move line up", onSelect: () => card.words?.moveLine(-1) },
+            { label: "Move line down", onSelect: () => card.words?.moveLine(1) },
+          ],
+        },
+      ]),
+  ...cardGroups(card),
+];
+
 function wordsGroups(live: WordsActions, card: CardActions): ContextGroup[] {
   const selected = live.hasSelection();
   return [
@@ -287,6 +306,8 @@ function wordsGroups(live: WordsActions, card: CardActions): ContextGroup[] {
       actions: [
         { label: "Add line above", icon: "add", onSelect: () => live.addLine("above") },
         { label: "Add line below", icon: "add", onSelect: () => live.addLine("below") },
+        { label: "Move line up", disabled: !live.canMoveLine(-1), onSelect: () => live.moveLine(-1) },
+        { label: "Move line down", disabled: !live.canMoveLine(1), onSelect: () => live.moveLine(1) },
       ],
     },
     {

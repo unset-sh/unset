@@ -86,6 +86,9 @@ export const ERROR_CODES = {
   // Bookmarks: pages, communities and cards a member saved.
   "bookmarks.full": { status: 409, public: true },
   "bookmarks.unavailable": { status: 503, public: true },
+  // Reading an article's page for its card.
+  "link.unreadable": { status: 422, public: true },
+  "link.unavailable": { status: 503, public: true },
   // Reporting an account to unset's moderators.
   "report.sign_in_again": { status: 403, public: true },
   "report.unavailable": { status: 503, public: true },
@@ -99,6 +102,8 @@ export const ERROR_CODES = {
   "community.incomplete": { status: 503, public: true },
   // Joining, leaving and reading communities.
   "community.renew_sign_in": { status: 403, public: true },
+  /** The member signed in before unset.sh asked to read a tab's pictures (Members tab or editor `scope_missing`). */
+  "community.tab_sign_in_again": { status: 403, public: true },
   "community.join_closed": { status: 409, public: true },
   "community.last_admin": { status: 409, public: true },
   "community.members_hidden": { status: 403, public: true },
@@ -119,8 +124,10 @@ export const ERROR_CODES = {
   "security.not_found": { status: 404, public: true },
   "security.forbidden": { status: 403, public: true },
   "security.unavailable": { status: 503, public: true },
-  /** Adding, removing a passkey or opening chat needs a passkey assertion from the last five minutes. */
+  /** Adding, renaming, removing a passkey or opening chat needs a confirmation from the last five minutes. */
   "security.passkey_required": { status: 403, public: true },
+  /** Renaming a passkey needs one of the member's passkeys; a code does not count. */
+  "security.rename_needs_passkey": { status: 403, public: true },
   "security.passkey_missing": { status: 403, public: true },
   // Other ways to confirm: an authenticator app, codes by email, backup codes (Settings › Security).
   "security.code_refused": { status: 400, public: true },
@@ -173,6 +180,7 @@ export const ERROR_CODES = {
   "notifications.forbidden": { status: 403, public: true },
   "notifications.unavailable": { status: 503, public: true },
   "notifications.settings_conflict": { status: 409, public: true },
+  "notifications.renew_sign_in": { status: 403, public: true },
   // Web search (SearXNG through the API).
   "search.unavailable": { status: 503, public: true },
   "people.unavailable": { status: 503, public: true },

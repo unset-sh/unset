@@ -143,11 +143,18 @@ export function createGrant(options: GrantOptions): Grant {
       if (!BROWSER_NONCE.test(nonce)) throw new RangeError("grant.start: the nonce is not 32 bytes of base64url");
       // Resolved here as well as in the library: the library checks
       // that the DID document claims the handle, and the callback refuses any other account the server sends back.
-      if (parseHandle(handle) === null) return { ok: false, reason: "handle_not_found" };
-      const found = await options.resolveHandle(handle);
-      if (found.status === "not_found") return { ok: false, reason: "handle_not_found" };
-      if (found.status === "unavailable") return { ok: false, reason: "identity_unavailable" };
-      const appState = sealState({ nonce, did: found.did });
+      // A DID names the account itself: web's "Sign in again" for a member whose sign-in lacks a newer permission.
+      const named = parseDid(handle);
+      let did: Did;
+      if (named !== null) did = named;
+      else {
+        if (parseHandle(handle) === null) return { ok: false, reason: "handle_not_found" };
+        const found = await options.resolveHandle(handle);
+        if (found.status === "not_found") return { ok: false, reason: "handle_not_found" };
+        if (found.status === "unavailable") return { ok: false, reason: "identity_unavailable" };
+        did = found.did;
+      }
+      const appState = sealState({ nonce, did });
       const result = await authorize(client, handle, { appState, deadline, log });
       return result.ok ? { ok: true, url: result.url.href } : result;
     },

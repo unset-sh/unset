@@ -82,6 +82,8 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "graph.unavailable": "That could not be done right now. Try again.",
   "bookmarks.full": "You've saved as many bookmarks as you can. Remove one to save another.",
   "bookmarks.unavailable": "Your bookmarks could not be reached right now. Try again.",
+  "link.unreadable": "unset couldn't read that page. Fill in the title yourself.",
+  "link.unavailable": "That page couldn't be reached right now. Fill in the title yourself, or try again.",
   "report.sign_in_again": "To report, unset needs a fresh sign-in. Sign in again, then report.",
   "report.unavailable": "Your report could not be sent right now. Try again.",
   "community.handle_taken": "That address is taken. Choose another.",
@@ -92,6 +94,8 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "community.sign_in_again": "To start a community, unset needs a fresh sign-in. Sign in again, then start one.",
   "community.unavailable": "Your community could not be started right now. Try again.",
   "community.renew_sign_in": "To join communities, unset needs a fresh sign-in. Sign in again to continue.",
+  "community.tab_sign_in_again":
+    "To show this page's pictures, unset needs a fresh sign-in. Sign in again to see them.",
   "community.join_closed": "This community takes new members by invitation only.",
   "community.last_admin": "You're this community's only admin, so you can't leave it yet.",
   "community.members_hidden": "Only this community's members can see who is in it.",
@@ -118,6 +122,8 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "security.forbidden": "Your account is not allowed to change its passkeys.",
   "security.unavailable": "Your passkeys could not be read or changed right now. Try again.",
   "security.passkey_required": "Confirm it's you first.",
+  "security.rename_needs_passkey":
+    "Please use your passkey to rename it. Renaming a passkey needs one of your passkeys, and JavaScript turned on.",
   "security.passkey_missing":
     "You need a way to confirm it's you for this. Add one in Settings, under Security, then try again.",
   "security.code_refused": "That code didn't work. Check it and try again.",
@@ -171,6 +177,8 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "notifications.unavailable": "Your notifications could not be read or changed right now. Try again.",
   "notifications.settings_conflict":
     "Your notification settings changed somewhere else since you opened this. Reload, then choose again.",
+  "notifications.renew_sign_in":
+    "To save notification settings, unset needs a fresh sign-in. Sign in again, then save.",
   "search.unavailable": "Web search is not answering right now. Try again in a moment.",
   "people.unavailable": "People search is not answering right now. Try again in a moment.",
 };

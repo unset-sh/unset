@@ -3243,6 +3243,7 @@ describe("route access", () => {
       subject: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb",
       reason: "spam",
     },
+    "POST /me/link-previews": { uri: "https://news.example/a" },
     "POST /me/bookmarks": {
       subject: "at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/sh.unset.actor.page/self",
     },

@@ -20,6 +20,7 @@ import { memberServiceAuth } from "./membership.ts";
 
 export const TAB_SPACE_TYPE = "sh.unset.community";
 export const LIST_RECORDS = "org.atgrp.internal.listSpaceRecords";
+export const GET_SPACE_BLOB = "org.atgrp.internal.getSpaceBlob";
 const CALL_TIMEOUT_MS = 10_000;
 const AUTH_TTL_S = 60;
 const PAGE = 100;
@@ -124,7 +125,11 @@ export function createCommunityTabs(options: CommunityTabsOptions): NonNullable<
   };
 
   return async (group, tab) => {
-    const auth = await bearer(tab);
+    const [auth, stale] = await Promise.all([
+      bearer(tab),
+      tab.tab === "members" ? picturesNeedSignIn(options.pdsCall, options.did, tab.member) : false,
+    ]);
+    if (stale) return { ok: false, failure: "scope_missing" };
     if (!auth.ok) return auth;
     const listed = await readTab(hostFetch, options.url, group, tab.tab, auth.value);
     if (!listed.ok) return listed;
@@ -135,4 +140,13 @@ export function createCommunityTabs(options: CommunityTabsOptions): NonNullable<
     const page = await publicPage(group, read);
     return page.ok ? { ok: true, value: page.cards } : { ok: false, failure: "failed" };
   };
+}
+
+/**
+ * Whether `member` signed in before unset asked to read tab pictures (GET_SPACE_BLOB): their PDS signs nothing for it,
+ * so the tab is answered `scope_missing` rather than drawn without its pictures.
+ */
+export async function picturesNeedSignIn(pdsCall: PdsCall, host: string, member: Did): Promise<boolean> {
+  const auth = await memberServiceAuth(pdsCall, host, member, GET_SPACE_BLOB);
+  return !auth.ok && auth.failure === "scope_missing";
 }

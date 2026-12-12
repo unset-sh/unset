@@ -7,6 +7,7 @@ import {
   cardContribution,
   cardGroups,
   itemGroups,
+  menuGroups,
   LINKS_SHOW_OPTIONS,
   showChoices,
   sizesOf,
@@ -220,14 +221,22 @@ describe("cardContribution", () => {
       selectAll: () => undefined,
       block: () => undefined,
       addLine: (side: string) => void added.push(side),
+      canMoveLine: (direction: number) => direction > 0,
+      moveLine: (direction: number) => void added.push(direction > 0 ? "down" : "up"),
     } as unknown as WordsActions;
     const inside = { closest: () => ({}) } as unknown as Element;
     const [edit, markdown, line, turnInto, moves] = cardContribution(card({ words }), inside).groups;
     expect(edit?.actions.map((a) => a.label)).toEqual(["Cut", "Copy", "Paste", "Select all"]);
     expect(markdown?.actions.map((a) => a.label)).toEqual(["Edit as Markdown…", "Import Markdown file…"]);
-    expect(line?.actions.map((a) => a.label)).toEqual(["Add line above", "Add line below"]);
+    expect(line?.actions.map((a) => a.label)).toEqual([
+      "Add line above",
+      "Add line below",
+      "Move line up",
+      "Move line down",
+    ]);
+    expect(line?.actions.map((a) => a.disabled ?? false)).toEqual([false, false, true, false]);
     for (const action of line?.actions ?? []) void action.onSelect();
-    expect(added).toEqual(["above", "below"]);
+    expect(added).toEqual(["above", "below", "up", "down"]);
     expect(turnInto).toMatchObject({ heading: "Turn into", submenu: true });
     expect(moves).toMatchObject({ heading: "Move", submenu: true });
     expect(moves?.actions[0]?.label).toBe("Move left");
@@ -293,5 +302,20 @@ describe("who sees a card", () => {
       true,
     );
     expect(cardGroups(card()).some((each) => each.heading?.startsWith("Who sees this"))).toBe(false);
+  });
+});
+
+describe("menuGroups", () => {
+  test("a text card's More menu offers line moves first, for phones that cannot drag a block", () => {
+    const moved: number[] = [];
+    const words = { moveLine: (direction: number) => void moved.push(direction) } as unknown as WordsActions;
+    const [line, ...rest] = menuGroups(card({ words }));
+    expect(line?.heading).toBe("Line");
+    expect(line?.actions.map((a) => a.label)).toEqual(["Move line up", "Move line down"]);
+    for (const action of line?.actions ?? []) void action.onSelect();
+    expect(moved).toEqual([-1, 1]);
+    const labels = (groups: ReturnType<typeof cardGroups>) => groups.map((g) => g.actions.map((a) => a.label));
+    expect(labels(rest)).toEqual(labels(cardGroups(card({ words }))));
+    expect(labels(menuGroups(card({ words: null })))).toEqual(labels(cardGroups(card({ words: null }))));
   });
 });

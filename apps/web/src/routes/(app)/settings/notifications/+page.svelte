@@ -9,6 +9,7 @@
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
   import { NativeCheckbox } from "@unset-sh/ui/components/native-checkbox/index.js";
   import { focus, keepFocus } from "#lib/components/keep-focus.ts";
+  import SignInAgain from "#lib/components/sign-in-again/sign-in-again.svelte";
   import { pending } from "#lib/components/pending.ts";
   import { wasOf } from "#lib/notifications/settings-form.ts";
   import type { NotificationSource } from "#lib/server/accounts/index.ts";
@@ -30,6 +31,7 @@
   const plugins = $derived((sources ?? []).filter((source) => source.plugin !== undefined));
   const error = $derived(form && "error" in form ? form.error : null);
   const saved = $derived(form && "saved" in form && form.saved === true);
+  const signInAgain = $derived(data.signInAgain || (form !== null && "signInAgain" in form && form.signInAgain));
   const idOf = (source: NotificationSource) => source.source.replace(":", "-");
 </script>
 
@@ -83,7 +85,9 @@
     <Alert.Title>Your notification settings couldn't be loaded</Alert.Title>
     <Alert.Description>
       <p>{data.error ?? "Nothing was changed. Try again in a moment."}</p>
-      <a href={resolve("/(app)/settings/notifications")} class="underline underline-offset-4">Try again</a>
+      {#if !signInAgain}
+        <a href={resolve("/(app)/settings/notifications")} class="underline underline-offset-4">Try again</a>
+      {/if}
     </Alert.Description>
   </Alert.Root>
 {:else}
@@ -137,4 +141,7 @@
       {/if}
     </div>
   </form>
+{/if}
+{#if signInAgain}
+  <SignInAgain />
 {/if}

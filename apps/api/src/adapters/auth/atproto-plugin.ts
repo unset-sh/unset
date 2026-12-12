@@ -10,7 +10,7 @@ import type { BetterAuthPlugin, StandardSchemaV1 } from "better-auth";
 import { createAuthEndpoint, sessionMiddleware } from "better-auth/api";
 import { makeSignature } from "better-auth/crypto";
 import type { AuthzFacts } from "../../domains/authz/index.ts";
-import { type Did, parseDid } from "../../domains/identity/index.ts";
+import { type Did, MAX_ACCOUNT_NAME, parseDid } from "../../domains/identity/index.ts";
 import {
   BROWSER_NONCE,
   type FinishFailure,
@@ -20,8 +20,7 @@ import {
 } from "../atproto/oauth/grant.ts";
 
 export const PROVIDER_ID = "atproto";
-/** The longest handle and the longest callback query web relays. */
-const HANDLE_MAX = 253;
+/** The longest callback query web relays. */
 const QUERY_MAX = 4096;
 
 /**
@@ -124,7 +123,7 @@ export function atproto(grant: Grant, facts: Pick<AuthzFacts, "recordProfileOwne
     endpoints: {
       /** Starts a sign-in for a handle and answers the authorization server's URL. */
       atprotoSignIn: createAuthEndpoint.serverOnly(
-        { method: "POST", body: withNonce("handle", HANDLE_MAX) },
+        { method: "POST", body: withNonce("handle", MAX_ACCOUNT_NAME) },
         async (ctx): Promise<StartResult> =>
           grant.start(ctx.body.handle, ctx.body.nonce, ctx.request?.signal ?? AbortSignal.timeout(15_000)),
       ),

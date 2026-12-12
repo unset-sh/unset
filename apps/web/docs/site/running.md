@@ -193,7 +193,8 @@ forms post to their own actions (`?/visibility`, `?/search`) and need no script.
 stored choices kept, while the page is not shown to everyone. **Appearance** picks the device's own preference, light or dark for this browser: the `__Host-theme` cookie, which the gate
 applies to every private page rendered for it. With no valid saved preference the app follows the device, and a page a
 shared cache may keep follows the device without reading a cookie. **Security** lists
-the member's passkeys and security keys, and adds, renames and removes them. Adding one needs script, and a sign-in
+the member's passkeys and security keys, and adds, renames and removes them. Renaming one first asks for one of the
+member's passkeys, since a name is what they pick a passkey by. Adding one needs script, and a sign-in
 from within the last day; while it runs, the `__Host-passkey` cookie (Strict, five minutes) holds the registration
 backend started, so the authenticator's answer goes back to the same one. **Devices** lists the browsers the member is
 signed in on, named from the User-Agent each sent at sign-in, and signs another one out; this browser signs out with
@@ -283,6 +284,7 @@ Web holds no grant and no account data. It keeps three cookies, all `__Host-`, `
   so only our own sign-in form leads there.
 
 `/login` takes a handle and sends the browser to that account's server, which sends it back to `/auth/callback`. Its "Create an account" posts to `/login/create`, which sends the browser to the API's sign-up server (`SIGN_UP_SERVER`, prompt=create) instead, back through the same callback.
+A member whose sign-in predates a permission unset now asks for gets "Sign in again", a form posting to `/login/again`: it starts the authorization for the member's own DID, ends this browser's session only once that has started, and brings them back to the page they were on (`next`).
 The settings pages need a session; without one they send the visitor to `/login`. `POST /logout` ends this browser's session
 only, and the account's other browsers stay signed in.
 

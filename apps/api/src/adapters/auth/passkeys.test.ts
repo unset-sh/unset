@@ -1,8 +1,16 @@
 // A ceremony that is not a cookie value never reaches Better Auth's Cookie header. Renaming and removing need a
-// session as fresh as adding one (`SESSION_FRESH_AGE_S`); the plugin does not check that itself.
+// session as fresh as adding one (`SESSION_FRESH_AGE_S`) and a fresh step-up; renaming only a passkey's.
 import { describe, expect, test } from "bun:test";
 import { APIError } from "better-auth/api";
-import { CHAT_RESET_S, chatResetKey, SESSION_FRESH_AGE_S, STEP_UP_S, stepUpKey, type Auth } from "./better-auth.ts";
+import {
+  CHAT_RESET_S,
+  chatResetKey,
+  confirmedBy,
+  SESSION_FRESH_AGE_S,
+  STEP_UP_S,
+  stepUpKey,
+  type Auth,
+} from "./better-auth.ts";
 import { createPasskeys } from "./passkeys.ts";
 
 describe("finishRegistration", () => {
@@ -44,6 +52,7 @@ function passkeysAged(
   secondsAgo: number,
   plugin?: { update?: () => never; delete?: () => never },
   stepUpS = STEP_UP_S,
+  by: "passkey" | "code" = "passkey",
 ) {
   let updated = false;
   let deleted = false;
@@ -70,7 +79,9 @@ function passkeysAged(
       adapter: { findOne: () => null, count: () => 1 },
       internalAdapter: {
         findVerificationValue: (key: string) =>
-          key === stepUpKey("s1") ? { value: "u1", expiresAt: new Date(Date.now() + stepUpS * 1000) } : null,
+          key === stepUpKey("s1")
+            ? { value: confirmedBy("u1", by), expiresAt: new Date(Date.now() + stepUpS * 1000) }
+            : null,
       },
     }),
   } as unknown as Auth;
@@ -139,8 +150,16 @@ describe("step-up", () => {
   test("an assertion past its five minutes does not remove, and the plugin is not asked", async () => {
     const { passkeys, called } = passkeysAged(0, undefined, -1);
     expect(await passkeys.stepUp(new Headers())).toBe("passkey_required");
+    expect(await passkeys.rename(new Headers(), PASSKEY_ID, "Bank")).toEqual({ ok: false, reason: "passkey_required" });
     expect(await passkeys.remove(new Headers(), PASSKEY_ID)).toBe("passkey_required");
     expect(called()).toEqual({ updated: false, deleted: false });
+  });
+
+  test("a code confirms a removal but not a rename, which only a passkey confirms", async () => {
+    const { passkeys, called } = passkeysAged(0, undefined, STEP_UP_S, "code");
+    expect(await passkeys.rename(new Headers(), PASSKEY_ID, "Bank")).toEqual({ ok: false, reason: "passkey_required" });
+    expect(called()).toEqual({ updated: false, deleted: false });
+    expect(await passkeys.remove(new Headers(), PASSKEY_ID)).toBe("ok");
   });
 
   test("the auth store down fails closed: the check throws rather than answer", async () => {

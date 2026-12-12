@@ -310,6 +310,14 @@ export type Inbox = {
   readonly notices: readonly (Person & { readonly kind: string; readonly createdAt: string })[];
 };
 
+/** An article page's title, description, day and picture, each when the page names one. */
+export type LinkPreview = {
+  readonly title?: string;
+  readonly description?: string;
+  readonly publishedAt?: string;
+  readonly picture?: { readonly type: string; readonly data: string; readonly alt?: string };
+};
+
 export type Refusal = {
   readonly ok: false;
   readonly code: ErrorCode;
@@ -603,6 +611,8 @@ export type Accounts = {
   /** Bookmarks a page or card (its at:// address); saving it again keeps the first. */
   addBookmark(token: string, subject: string, deadline: AbortSignal): Promise<{ ok: true; key: string } | Refusal>;
   removeBookmark(token: string, key: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
+  /** What an article's https page says about itself, read once by backend; the picture comes as its bytes. */
+  linkPreview(token: string, uri: string, deadline: AbortSignal): Promise<{ ok: true; preview: LinkPreview } | Refusal>;
   /** The DIDs of unset's own accounts, which carry the official badge; none when the API does not answer. */
   officialAccounts(deadline: AbortSignal): Promise<readonly string[]>;
   /** A community by its handle or DID, as anyone sees it; without `about`, only its members may read who it is. */

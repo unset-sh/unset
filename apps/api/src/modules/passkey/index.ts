@@ -10,7 +10,6 @@ import { unreachable } from "../../shared/unreachable.ts";
 import type { ProfilesPort } from "../profile/contracts.ts";
 import type { SessionsPort } from "../session/contracts.ts";
 import {
-  AddRefused,
   AnswerRefused,
   AssertionAnswer,
   AssertRefused,
@@ -162,16 +161,18 @@ export function passkeyRoutes({ sessions, passkeys, profiles, authorizer }: Pass
         response: {
           200: PasskeyBody,
           404: NotFound,
-          401: AddRefused[401],
-          403: AddRefused[403],
-          503: AddRefused[503],
+          401: ChangeRefused[401],
+          403: ChangeRefused[403],
+          503: ChangeRefused[503],
           ...ALWAYS,
         },
         detail: {
           summary: "Rename one of the caller's passkeys",
           description:
             "Wraps the passkey plugin's `auth.api.updatePasskey`. `sign_in_again`: the session started more than a " +
-            "day ago (Better Auth's `freshAge`), the same window as adding a passkey. Another member's passkey is " +
+            "day ago (Better Auth's `freshAge`), the same window as adding a passkey. `passkey_required`: no " +
+            "passkey assertion in the last five minutes (`POST /me/passkey-assertions`); a code confirmation does " +
+            "not count, since a name is what the member trusts a passkey by. Another member's passkey is " +
             "`not_found`, as one that does not exist.",
           tags: ["passkey"],
         },
@@ -182,6 +183,7 @@ export function passkeyRoutes({ sessions, passkeys, profiles, authorizer }: Pass
         const { reason } = result;
         switch (reason) {
           case "sign_in_again":
+          case "passkey_required":
             return status(403, problem(403, reason));
           case "not_found":
             return status(404, problem(404, reason));
