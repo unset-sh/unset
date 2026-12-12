@@ -1,53 +1,53 @@
-# Unset
+# unset
 
 **Your identity. Your data. Your space on the internet.**
 
-Unset is a privacy-first, modular and decentralised platform that gives people control over their online identity,
+unset is a privacy-first, modular and decentralised platform that gives people control over their online identity,
 their content, their conversations and their communities. It is not meant to be another social network. Social
 publishing is one part of it, next to a personal space on the web, private messaging, communities and the tools to
 take all of it elsewhere.
 
 Most people depend on a handful of companies for their social identity, photos, conversations, communities and
-personal pages. Those companies own the infrastructure, set the rules and usually hold the data. Unset offers a
+personal pages. Those companies own the infrastructure, set the rules and usually hold the data. unset offers a
 different model: a portable identity, data the person controls, and services they can choose, combine, host
 themselves or leave without losing their digital life.
 
-> This README describes where Unset is going and what exists today. Everything under
+> This README describes where unset is going and what exists today. Everything under
 > [The vision](#the-vision) is direction, not a promise of a feature or a date. What is built is listed under
 > [What exists today](#what-exists-today).
 
 ## Principles
 
-| Principle            | What it means for Unset                                                         |
+| Principle            | What it means for unset                                                         |
 | -------------------- | ------------------------------------------------------------------------------- |
 | **Privacy**          | Collect as little personal information as reasonably possible.                  |
 | **Ownership**        | People control their identity, their content and their data.                    |
 | **Portability**      | Anyone can leave without losing their digital life.                             |
 | **Decentralisation** | People can eventually host their own services and communities.                  |
 | **Modularity**       | People choose the applications and features they want.                          |
-| **Interoperability** | Unset talks to other platforms and independent services through open protocols. |
+| **Interoperability** | unset talks to other platforms and independent services through open protocols. |
 
-Success is not measured by how many features Unset has next to Bluesky, Discord, Reddit or Nextcloud. It is
+Success is not measured by how many features unset has next to Bluesky, Discord, Reddit or Nextcloud. It is
 measured by how much control a person has over their digital life after joining.
 
 ## The vision
 
-Unset is a set of connected products on one shared foundation of identity, permissions, storage and interfaces.
-They share that foundation without depending on each other: someone can use their Unset identity without the
+unset is a set of connected products on one shared foundation of identity, permissions, storage and interfaces.
+They share that foundation without depending on each other: someone can use their unset identity without the
 social features, message without publishing a profile, or host their own data server and still take part.
 
 | Area                      | The idea                                                                                                                                                                                              |
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Identity**              | A portable AT Protocol identity (a DID and a handle) whose data lives on a Personal Data Server (PDS). Hosted by Unset by default, movable to a server the person runs, for a family or on their own. |
+| **Identity**              | A portable AT Protocol identity (a DID and a handle) whose data lives on a Personal Data Server (PDS). Hosted by unset by default, movable to a server the person runs, for a family or on their own. |
 | **Profiles and spaces**   | A personal homepage, not just a profile: a fixed identity panel next to a space people arrange themselves from safe, predefined blocks (text, links, galleries, posts).                               |
 | **Social and publishing** | Posts, articles, photos and later video, with chronological feeds people pick and subscribe to rather than one engagement-driven algorithm.                                                           |
-| **Communication**         | Direct and group messaging, and later voice and video, on Matrix, presented as a native part of Unset and end-to-end encrypted where Matrix supports it.                                              |
-| **Communities**           | Communities with their own administrators, moderation and rules, discoverable through Unset and, later, able to run on their own infrastructure and federate.                                         |
-| **Search and discovery**  | One search box over Unset's own public content (OpenSearch) and the wider web (SearXNG), behind a provider interface so either can be replaced.                                                       |
+| **Communication**         | Direct and group messaging, and later voice and video, on Matrix, presented as a native part of unset and end-to-end encrypted where Matrix supports it.                                              |
+| **Communities**           | Communities with their own administrators, moderation and rules, discoverable through unset and, later, able to run on their own infrastructure and federate.                                         |
+| **Search and discovery**  | One search box over unset's own public content (OpenSearch) and the wider web (SearXNG), behind a provider interface so either can be replaced.                                                       |
 | **Privacy and control**   | Visibility settings, data export and deletion, session and device control, and an Interest Profile that shows why something is recommended and can be edited, reset or switched off.                  |
-| **Modules**               | Optional applications, from Unset or independent developers, that plug into the interface through documented, permission-controlled contracts. A Privacy Center for privacy audits is one of them.    |
+| **Modules**               | Optional applications, from unset or independent developers, that plug into the interface through documented, permission-controlled contracts. A Privacy Center for privacy audits is one of them.    |
 
-Unset Core, the part that must be useful without any module, covers identity and security, profiles, publishing
+unset Core, the part that must be useful without any module, covers identity and security, profiles, publishing
 and feeds, communities and moderation, Matrix messaging, personalisation, search, a keyboard command palette,
 privacy controls, and the module system itself.
 
@@ -58,12 +58,12 @@ A few rules hold for all of it:
 - **Personalisation uses only what people allowed.** Public activity and interests they picked, never private
   messages, private community memberships, drafts or bookmarks.
 - **Private content never leaks through search**, its results, snippets or indexes.
-- **Unset earns from services, not from data**: hosting, storage and optional paid features, never selling
+- **unset earns from services, not from data**: hosting, storage and optional paid features, never selling
   personal information.
 - **Reuse open protocols** instead of inventing them: AT Protocol for identity and records, Matrix for messaging,
   ActivityPub where interoperability calls for it.
 
-Further out, and still research: dedicated, isolated environments whose data the Unset operator cannot read,
+Further out, and still research: dedicated, isolated environments whose data the unset operator cannot read,
 small low-cost PDS hardware for families, onion-service access, and a marketplace for modules once the module
 system has proven itself.
 
@@ -76,25 +76,42 @@ In layers, and the first layer comes first:
 3. **Independence:** self-hosting, federation, portable infrastructure and third-party modules.
 4. **Sustainability:** hosting, optional paid services and modules, without selling privacy.
 
-Launching later on a solid foundation beats launching early on one that cannot carry the things that make Unset
+Launching later on a solid foundation beats launching early on one that cannot carry the things that make unset
 different. The current work is the first layer: finishing and hardening the core before new major features arrive.
 
 ## What exists today
 
-Unset is early. The repository holds a working first slice:
+unset is early, and the first layer is where the work is. What the code does now:
 
-- **Sign-in with any AT Protocol account.** The web app starts the OAuth flow, the server holds the grant and a
-  Better Auth session, and sign-out ends that browser's session.
-- **A profile** the member edits, written as an `sh.unset.actor.profile` record to their own PDS.
-- **Privacy settings** and a health endpoint for each process.
-- **Account security:** register, list, rename and remove passkeys; list signed-in browser sessions and revoke
-  another session. Passkeys do not yet replace AT Protocol sign-in.
-- **The app shell**, appearance settings and a keyboard command palette for navigation, theme changes and sign-out.
-  Search over members (Explore) and the web (SearXNG) is built; post search is not.
-- **Authorisation** through OpenFGA: every check goes through `may()` in `packages/authz`, which refuses when
-  OpenFGA cannot answer.
-- **The `sh.unset.*` lexicons** for profiles, pages, cards and profile blocks, not yet published to the network.
-- **The visual contract** (`packages/brand`) and **preview images** (`packages/rendering`).
+- **Sign-in with any AT Protocol account.** The member's own server asks for their password; unset never sees it.
+  The server holds the OAuth grant and a Better Auth session. A first sign-in walks through setup: terms, profile,
+  privacy, a way to confirm the account (a passkey, an authenticator app or a security email) and chat.
+- **A page** the member arranges as a board of cards: text, pictures, links, contact, code, projects, skills,
+  article and embed. Cards are `sh.unset.*` records on the member's own PDS. The profile (name, avatar,
+  description) is public; private parts live in AT Protocol spaces with an audience: followers, friends, people the
+  member chooses, or only them. Explore lists members' public pages, and signed-out visitors can browse it.
+- **Pictures:** a private gallery at `/me/pictures`. Metadata is stripped on the device before upload, an isolated
+  worker re-encodes each picture to WebP, and a PDQ hash check against a known-abuse list runs before it is kept. A
+  picture takes the audience of whatever embeds it.
+- **People:** follow anyone, friend requests the other person accepts, block, mute, a message-request inbox and a
+  badge for official accounts.
+- **Chat:** end-to-end encrypted one-to-one messages on Matrix (Synapse), served on unset.cc through its own sign-in
+  door. The chat key is unlocked with a passkey and has a recovery key; partners are told when someone resets it.
+- **Bookmarks, notifications** with per-kind settings, and **link previews**.
+- **Search** over members and over the web through SearXNG, with search settings. Outside content, such as embeds,
+  loads only when the member chooses.
+- **Safety:** reporting an account or a record to unset's moderators (Ozone), checks of text against known-abuse
+  lists, and limits for new accounts.
+- **Settings** for profile, privacy, appearance, accessibility, notifications, search, blocked accounts, security
+  (passkeys, authenticator, signed-in browsers, message history) and the account, including export and deletion.
+- **Plugins:** Core runs a plugin's backend in its own workerd isolate (`apps/plugin-runner`), and the plugin
+  reaches only what the member granted. The Hello plugin is the first one; see [docs/plugins.md](docs/plugins.md).
+- **Agents:** an MCP server at `/mcp`. The member allows each agent once through OAuth; there is one read tool for
+  now. See [docs/agents.md](docs/agents.md).
+- **Communities** on Atmosphere Groups (`org.atgrp.*`): the API and screens for founding, joining and managing
+  members are written, but the group host does not run yet, so communities are not usable.
+- **Underneath:** every permission check goes through `may()` in `packages/authz`, which refuses when OpenFGA cannot
+  answer; an AppView index of public records is fed by Tap; the `sh.unset.*` lexicons are not yet published.
 
 Everything else in [The vision](#the-vision) is not built yet.
 
@@ -102,36 +119,36 @@ Everything else in [The vision](#the-vision) is not built yet.
 
 One Bun workspace: apps under `apps/`, the packages they share under `packages/`.
 
-| Folder                                                    | What it owns                                                                                           |
-| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `apps/web`                                                | The SvelteKit application: routes, server rendering, screens, web sessions and the web image           |
-| `apps/api`                                                | Product operations, the internal API (Elysia), domain rules, database migrations and the server image  |
-| `apps/chat`, `apps/chat-door`, `apps/chat-server-policy`  | Chat page, its sign-in door on unset.cc and the Synapse policy module                                  |
-| `apps/image-worker`, `apps/indexer`, `apps/plugin-runner` | Picture conversion, the AppView index fed by Tap and the plugin isolate runner                         |
-| `packages/authz`                                          | Who may do what: the OpenFGA model and the `may()` port the apps ask                                   |
-| `packages/card-grid`                                      | The card board's columns and each kind of card's size limits, which web draws and the API enforces     |
-| `packages/db`                                             | The `app` schema's tables and the Drizzle helpers the apps query Postgres with                         |
-| `packages/lex`                                            | The `sh.unset.*` schemas and the code generated from them                                              |
-| `packages/brand`                                          | The visual contract, CSS tokens, fonts, mark and icons. The old repository still publishes the package |
-| `packages/rendering`                                      | Preview images drawn from supplied data. The old repository still publishes the package                |
-| `packages/ui`                                             | The shadcn-svelte components web and chat import, copied from brand's gallery and pinned by hash       |
-| `deploy`                                                  | How the stack runs: one folder per service, one per environment (org-0023)                             |
+| Folder                                                   | What it owns                                                                                          |
+| -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `apps/web`                                               | The SvelteKit application: routes, server rendering, screens, web sessions and the web image          |
+| `apps/api`                                               | Product operations, the internal API (Elysia), domain rules, database migrations and the server image |
+| `apps/chat`, `apps/chat-door`, `apps/chat-server-policy` | Chat page, its sign-in door on unset.cc and the Synapse policy module                                 |
+| `apps/image-worker`, `apps/indexer`                      | Picture conversion, and the AppView index fed by Tap                                                  |
+| `apps/plugin-runner`, `apps/plugin-hello`                | The workerd isolate runner for plugin calls, and the Hello plugin                                     |
+| `packages/authz`                                         | Who may do what: the OpenFGA model and the `may()` port the apps ask                                  |
+| `packages/card-grid`                                     | The card board's columns and each kind of card's size limits, which web draws and the API enforces    |
+| `packages/db`                                            | The `app` schema's tables and the Drizzle helpers the apps query Postgres with                        |
+| `packages/lex`                                           | The `sh.unset.*` schemas and the code generated from them                                             |
+| `packages/plugin-contract`, `packages/plugin-sdk`        | What Core and a plugin agree on, and the kit a plugin is written with                                 |
+| `packages/server-kit`, `packages/seal`                   | Config, logging and request ids every server shares; envelope encryption for stored secrets           |
+| `packages/chat-envelope`                                 | The signed envelope the chat services pass each other                                                 |
+| `packages/avatar`, `packages/picture-metadata`           | The generated avatar, and stripping a picture's metadata on the device                                |
+| `packages/brand`, `packages/rendering`, `packages/ui`    | Visual contract and tokens (private, unpublished), preview images, and the shadcn-svelte components   |
+| `deploy`                                                 | How the stack runs: one folder per service, one per environment (org-0023)                            |
 
 `apps/web` calls `apps/api` over the internal API and never imports its database or domain code; the browser
 never calls the API directly.
 
-The apps, brand and rendering came in with their history from their old repositories, which stay as they are
-until Alex archives them.
-
 - [docs/README.md](docs/README.md): how the pieces connect, where files go and how a feature is wired.
 - [docs/stack.md](docs/stack.md): each tool, its version and how this tree uses it.
+- [docs/roadmap.md](docs/roadmap.md): where unset is going, as direction rather than a promise.
 - [deploy/](deploy/README.md): how the stack runs, by service and by environment.
 - [Running the web process](apps/web/docs/site/running.md) and
   [how the server's routes answer](apps/api/docs/api-conventions.md).
 - [AGENTS.md](AGENTS.md): shared repository instructions and links to each folder's scoped guidance.
   Each `CLAUDE.md`, including the [root file](CLAUDE.md), imports its adjacent `AGENTS.md`.
   Workspace commands live in each `package.json`; [deploy/README.md](deploy/README.md) has deployment commands.
-- The [map of every unset.sh repository](https://github.com/unset-sh/.github/blob/main/MAP.md).
 
 ## Working here
 
@@ -146,10 +163,10 @@ bun run check
 
 To run the product itself, not just its tests, follow [deploy/README.md](deploy/README.md).
 
-`bun run check` runs `bun fmt --check`, ESLint, the boundary rules, the dependency advisory check, each
-workspace's type check, `bun test` from the root (it skips `apps/web`, which has its own Vitest suite, and the chat
-tests below), the agent-kit copy check, `bun scripts/verify-agent-assets.ts`, `python3 .agents/tools/export-clients.py --check`
-and `python3 deploy/environments/staging/generate-coolify.py --check`. CI runs those checks by folder. A pull request always runs the root
+`bun run check` runs formatting, ESLint, the boundary rules, the unused-code check, the dependency advisory and
+release-age checks, the generated env-var tables and plugin contract checks, each workspace's own check, every test
+suite through `bun run test --strict` (root `bun test`, web's Vitest suite and the service-backed tests), and the
+agent-kit, agent-asset and Coolify file checks. CI runs those checks by folder. A pull request always runs the root
 checks, and a workspace's own check and tests when that folder or a folder it depends on changed. A push to
 `staging` or `main` runs every workspace.
 
