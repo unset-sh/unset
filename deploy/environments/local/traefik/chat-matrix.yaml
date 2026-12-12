@@ -33,74 +33,77 @@ http:
       rule: 'Method(`PUT`) && PathRegexp(`^/_matrix/client/v3/user/[^/]+/account_data/m\.direct$`)'
       service: synapse
     matrix-11:
-      rule: "Method(`POST`) && PathRegexp(`^/_matrix/client/v3/keys/(upload|query|claim)$`)"
+      rule: 'Method(`PUT`) && PathRegexp(`^/_matrix/client/v3/user/[^/]+/account_data/sh\.unset\.chat\.reviewed_resets$`)'
       service: synapse
     matrix-12:
-      rule: "Method(`POST`) && PathRegexp(`^/_matrix/client/v3/keys/device_signing/upload$`)"
+      rule: "Method(`POST`) && PathRegexp(`^/_matrix/client/v3/keys/(upload|query|claim)$`)"
       service: synapse
     matrix-13:
-      rule: "Method(`POST`) && PathRegexp(`^/_matrix/client/v3/keys/signatures/upload$`)"
+      rule: "Method(`POST`) && PathRegexp(`^/_matrix/client/v3/keys/device_signing/upload$`)"
       service: synapse
     matrix-14:
-      rule: "(Method(`GET`) || Method(`POST`)) && PathRegexp(`^/_matrix/client/v3/room_keys/version$`)"
+      rule: "Method(`POST`) && PathRegexp(`^/_matrix/client/v3/keys/signatures/upload$`)"
       service: synapse
     matrix-15:
-      rule: "Method(`GET`) && PathRegexp(`^/_matrix/client/v3/room_keys/version/[^/]+$`)"
+      rule: "(Method(`GET`) || Method(`POST`)) && PathRegexp(`^/_matrix/client/v3/room_keys/version$`)"
       service: synapse
     matrix-16:
-      rule: "(Method(`GET`) || Method(`PUT`)) && PathRegexp(`^/_matrix/client/v3/room_keys/keys$`)"
+      rule: "Method(`GET`) && PathRegexp(`^/_matrix/client/v3/room_keys/version/[^/]+$`)"
       service: synapse
     matrix-17:
-      rule: "Method(`GET`) && PathRegexp(`^/_matrix/client/v3/room_keys/keys/[^/]+/[^/]+$`)"
+      rule: "(Method(`GET`) || Method(`PUT`)) && PathRegexp(`^/_matrix/client/v3/room_keys/keys$`)"
       service: synapse
     matrix-18:
-      rule: "Method(`POST`) && PathRegexp(`^/_matrix/client/v3/createRoom$`)"
+      rule: "Method(`GET`) && PathRegexp(`^/_matrix/client/v3/room_keys/keys/[^/]+/[^/]+$`)"
       service: synapse
     matrix-19:
-      rule: "Method(`POST`) && PathRegexp(`^/_matrix/client/v3/join/[^/]+$`)"
+      rule: "Method(`POST`) && PathRegexp(`^/_matrix/client/v3/createRoom$`)"
       service: synapse
     matrix-20:
-      rule: "Method(`POST`) && PathRegexp(`^/_matrix/client/v3/rooms/[^/]+/leave$`)"
+      rule: "Method(`POST`) && PathRegexp(`^/_matrix/client/v3/join/[^/]+$`)"
       service: synapse
     matrix-21:
-      rule: "Method(`POST`) && PathRegexp(`^/_matrix/client/v3/rooms/[^/]+/kick$`)"
+      rule: "Method(`POST`) && PathRegexp(`^/_matrix/client/v3/rooms/[^/]+/leave$`)"
       service: synapse
     matrix-22:
-      rule: "Method(`GET`) && PathRegexp(`^/_matrix/client/v3/rooms/[^/]+/members$`)"
+      rule: "Method(`POST`) && PathRegexp(`^/_matrix/client/v3/rooms/[^/]+/kick$`)"
       service: synapse
     matrix-23:
-      rule: "Method(`GET`) && PathRegexp(`^/_matrix/client/v3/rooms/[^/]+/messages$`)"
+      rule: "Method(`GET`) && PathRegexp(`^/_matrix/client/v3/rooms/[^/]+/members$`)"
       service: synapse
     matrix-24:
-      rule: 'Method(`PUT`) && PathRegexp(`^/_matrix/client/v3/rooms/[^/]+/send/m\.room\.encrypted/[^/]+$`)'
+      rule: "Method(`GET`) && PathRegexp(`^/_matrix/client/v3/rooms/[^/]+/messages$`)"
       service: synapse
     matrix-25:
-      rule: 'Method(`PUT`) && PathRegexp(`^/_matrix/client/v3/rooms/[^/]+/send/m\.reaction/[^/]+$`)'
+      rule: 'Method(`PUT`) && PathRegexp(`^/_matrix/client/v3/rooms/[^/]+/send/m\.room\.encrypted/[^/]+$`)'
       service: synapse
     matrix-26:
-      rule: "Method(`PUT`) && PathRegexp(`^/_matrix/client/v3/rooms/[^/]+/redact/[^/]+/[^/]+$`)"
+      rule: 'Method(`PUT`) && PathRegexp(`^/_matrix/client/v3/rooms/[^/]+/send/m\.reaction/[^/]+$`)'
       service: synapse
     matrix-27:
-      rule: 'Method(`POST`) && PathRegexp(`^/_matrix/client/v3/rooms/[^/]+/receipt/m\.read/[^/]+$`)'
+      rule: "Method(`PUT`) && PathRegexp(`^/_matrix/client/v3/rooms/[^/]+/redact/[^/]+/[^/]+$`)"
       service: synapse
     matrix-28:
-      rule: 'Method(`PUT`) && PathRegexp(`^/_matrix/client/v3/sendToDevice/(m\.room\.encrypted|m\.room_key\.withheld)/[^/]+$`)'
+      rule: 'Method(`POST`) && PathRegexp(`^/_matrix/client/v3/rooms/[^/]+/receipt/m\.read/[^/]+$`)'
       service: synapse
     matrix-29:
-      rule: "Method(`GET`) && PathRegexp(`^/_synapse/client/unset/intro$`)"
+      rule: 'Method(`PUT`) && PathRegexp(`^/_matrix/client/v3/sendToDevice/(m\.room\.encrypted|m\.room_key\.withheld)/[^/]+$`)'
       service: synapse
     matrix-30:
-      rule: "Method(`POST`) && PathRegexp(`^/_matrix/client/v3/pushers/set$`)"
+      rule: "Method(`GET`) && PathRegexp(`^/_synapse/client/unset/intro$`)"
       service: synapse
     matrix-31:
-      rule: "Method(`POST`) && PathRegexp(`^/_matrix/media/v3/upload$`)"
-      middlewares: [matrix-31-in-flight, matrix-signed-in]
+      rule: "Method(`POST`) && PathRegexp(`^/_matrix/client/v3/pushers/set$`)"
       service: synapse
     matrix-32:
+      rule: "Method(`POST`) && PathRegexp(`^/_matrix/media/v3/upload$`)"
+      middlewares: [matrix-32-in-flight, matrix-signed-in]
+      service: synapse
+    matrix-33:
       rule: "Method(`GET`) && PathRegexp(`^/_matrix/client/v1/media/download/[^/]+/[^/]+$`)"
       service: synapse
   middlewares:
-    matrix-31-in-flight:
+    matrix-32-in-flight:
       inFlightReq: { amount: 2, sourceCriterion: { ipStrategy: { depth: 0 } } }
     matrix-signed-in:
       forwardAuth:
