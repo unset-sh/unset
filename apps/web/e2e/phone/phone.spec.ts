@@ -11,8 +11,8 @@ type Point = { x: number; y: number };
 
 test.describe.configure({ mode: "serial" });
 
-// shortcut: the phones reuse the no-JavaScript test's members 4 and 5, after it (projects run in order); give them
-// their own once the stack serves more tester names (compose.yaml, new-secrets.sh, services/pds).
+// shortcut: the phones reuse the no-JavaScript test's members 4 and 5 and run before it (projects run in config
+// order), so setup still meets new members; give them their own once the stack serves more tester names (compose.yaml, new-secrets.sh, services/pds).
 let page: Page;
 let handle: string;
 let password: string;
