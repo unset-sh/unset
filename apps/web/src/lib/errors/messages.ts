@@ -120,6 +120,8 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "security.forbidden": "Your account is not allowed to change its passkeys.",
   "security.unavailable": "Your passkeys could not be read or changed right now. Try again.",
   "security.passkey_required": "Confirm it's you first.",
+  "security.rename_needs_passkey":
+    "Please use your passkey to rename it. Renaming a passkey needs one of your passkeys, and JavaScript turned on.",
   "security.passkey_missing":
     "You need a way to confirm it's you for this. Add one in Settings, under Security, then try again.",
   "security.code_refused": "That code didn't work. Check it and try again.",
