@@ -82,6 +82,8 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "graph.unavailable": "That could not be done right now. Try again.",
   "bookmarks.full": "You've saved as many bookmarks as you can. Remove one to save another.",
   "bookmarks.unavailable": "Your bookmarks could not be reached right now. Try again.",
+  "link.unreadable": "unset couldn't read that page. Fill in the title yourself.",
+  "link.unavailable": "That page couldn't be reached right now. Fill in the title yourself, or try again.",
   "report.sign_in_again": "To report, unset needs a fresh sign-in. Sign in again, then report.",
   "report.unavailable": "Your report could not be sent right now. Try again.",
   "community.handle_taken": "That address is taken. Choose another.",
@@ -120,6 +122,8 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "security.forbidden": "Your account is not allowed to change its passkeys.",
   "security.unavailable": "Your passkeys could not be read or changed right now. Try again.",
   "security.passkey_required": "Confirm it's you first.",
+  "security.rename_needs_passkey":
+    "Please use your passkey to rename it. Renaming a passkey needs one of your passkeys, and JavaScript turned on.",
   "security.passkey_missing":
     "You need a way to confirm it's you for this. Add one in Settings, under Security, then try again.",
   "security.code_refused": "That code didn't work. Check it and try again.",

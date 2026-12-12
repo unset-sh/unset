@@ -2,7 +2,7 @@
   import { settingsTitle } from "#lib/shell/settings.ts";
   // Settings › Security: passkeys, security keys and signed-in browsers. Adding a passkey needs script (the browser's
   // WebAuthn JSON methods); renaming and removing are plain forms. On `stepUp` the page runs the confirmation and
-  // sends the same form once more.
+  // sends the same form once more; a rename asks for a passkey only.
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import IconButton from "#lib/components/icon-button.svelte";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
@@ -25,7 +25,7 @@
 
   let { data, form }: PageProps = $props();
   let confirmDialog = $state<ConfirmDialog>();
-  const ask = async () => (await confirmDialog?.ask()) ?? null;
+  const ask = async (passkeyOnly = false) => (await confirmDialog?.ask(passkeyOnly)) ?? null;
 
   /** Whether this browser can add one: script runs, and it has WebAuthn's JSON methods. */
   let supported = $state(false);
@@ -65,6 +65,7 @@
     result: ActionResult,
     form: HTMLFormElement | undefined,
     show: (problem: string) => void = (problem) => (prompt = problem),
+    passkeyOnly = false,
   ): Promise<boolean> {
     if (result.type !== "failure" || result.data?.["stepUp"] !== true || stepping || form === undefined) {
       stepping = false;
@@ -72,7 +73,7 @@
     }
     stepping = true;
     confirming = true;
-    const problem = await ask();
+    const problem = await ask(passkeyOnly);
     confirming = false;
     busy = false;
     if (problem !== null) {
@@ -122,6 +123,15 @@
       busy = false;
       await update();
     };
+
+  // A passkey's name changes only after one of the member's passkeys is used (a code does not count), as backend checks.
+  const renamed: SubmitFunction = ({ formElement }) => {
+    prompt = null;
+    return async ({ result, update }) => {
+      if (await steppedUp(result, formElement, undefined, true)) return;
+      await update({ reset: false });
+    };
+  };
 
   // Remove stays a submit button of its rename form, so it works without script; with script its click opens a dialog
   // that posts `?/remove` for the one passkey it was opened for (`id`).
@@ -205,7 +215,12 @@
                   <time datetime={passkey.createdAt}>{day(passkey.createdAt)}</time>
                 </span>
               </div>
-              <form method="POST" action="?/rename" class="flex flex-col gap-2 sm:flex-row sm:items-end">
+              <form
+                method="POST"
+                action="?/rename"
+                class="flex flex-col gap-2 sm:flex-row sm:items-end"
+                use:enhance={renamed}
+              >
                 <input type="hidden" name="id" value={passkey.id} />
                 <Field.Field class="sm:flex-1">
                   <Field.Label for={`name-${passkey.id}`}>Name</Field.Label>

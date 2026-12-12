@@ -26,9 +26,9 @@ export function createMemberExport(pool: Pool) {
         { state: string; liftsAt: Date }[]
       >,
       pool`
-        SELECT state, chat_setup AS setup, history_deleted_at AS "historyDeletedAt"
+        SELECT state, chat_setup AS setup, history_deleted_at AS "historyDeletedAt", key_reset_at AS "keyResetAt"
           FROM app.chat_account WHERE did = ${did}` as Promise<
-        { state: string; setup: string; historyDeletedAt: Date | null }[]
+        { state: string; setup: string; historyDeletedAt: Date | null; keyResetAt: Date | null }[]
       >,
       pool`
         SELECT group_did AS "group", updated_at AS since

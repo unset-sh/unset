@@ -7,6 +7,7 @@ import { createAgents } from "./agents.ts";
 import { createCards } from "./cards.ts";
 import { createChat } from "./chat.ts";
 import { createCommunities } from "./communities.ts";
+import { createLinkPreviews } from "./link-previews.ts";
 import { createOfficial } from "./official.ts";
 import { type BackendClient, type BackendTls, createBackendClient } from "./client.ts";
 import { createNotifications } from "./notifications.ts";
@@ -45,6 +46,7 @@ export function createBackendAccounts(options: {
     ...createBookmarks(client),
     ...createCommunities(client),
     ...createOfficial(client),
+    ...createLinkPreviews(client),
     ...createChat(client),
     ...createSecurity(client),
     ...createPlugins(client),

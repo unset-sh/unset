@@ -362,7 +362,10 @@
     >
       <ul class="m-0 flex list-disc flex-col gap-2 ps-5 text-sm">
         <li>Your old messages stay locked until you enter your old recovery key. If you find it later, they unlock.</li>
-        <li>People you've chatted with will see that your security key changed.</li>
+        <li>
+          People you've chatted with, and anyone who starts a chat with you in the next 30 days, will see that your
+          recovery key changed and may be asked to check it's you.
+        </li>
         <li>
           You'll confirm it's you on unset, and we'll put a notice in your inbox, so you'll know if it wasn't you.
         </li>
@@ -382,7 +385,7 @@
     >
       <Feedback
         title="Your old messages stay locked"
-        text="They stay locked until you enter your old recovery key. People you've chatted with will see that your security key changed."
+        text="They stay locked until you enter your old recovery key. People you chat with will see that your recovery key changed."
       />
       {#snippet actions()}
         <Button size="lg" onclick={() => view.kind === "lost_confirm" && view.reset()}>Reset and get a new key</Button>

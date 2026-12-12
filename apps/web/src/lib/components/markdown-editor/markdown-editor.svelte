@@ -8,6 +8,7 @@
   import { onMount, untrack } from "svelte";
   import DOMPurify from "dompurify";
   import type {} from "trusted-types";
+  import { toolbarBelowOnTouch } from "./touch-toolbar.ts";
   import { ValueSync } from "./value-sync.ts";
   import { createWordsActions, type WordsActions } from "./words-actions.ts";
 
@@ -101,6 +102,7 @@
     let created = false;
     let instance: Crepe | undefined;
     let naming: MutationObserver | undefined;
+    let stopToolbar: (() => void) | undefined;
     allowEditorIcons();
 
     void (async () => {
@@ -115,7 +117,7 @@
         commonmark,
         { selectAll },
         { EditorView },
-        { addLine, blockPlugins },
+        { addLine, blockPlugins, moveBlock },
       ] = await Promise.all([
         import("@milkdown/crepe"),
         import("@milkdown/kit/core"),
@@ -215,13 +217,15 @@
       }
       instance = crepe;
       naming = repairAccessibility(root);
+      stopToolbar = toolbarBelowOnTouch(root, () => crepe.editor.action((ctx) => ctx.get(editorViewCtx)));
       live = { crepe, replaceAll };
-      actions = createWordsActions(crepe, { editorViewCtx, callCommand, commonmark, selectAll, addLine });
+      actions = createWordsActions(crepe, { editorViewCtx, callCommand, commonmark, selectAll, addLine, moveBlock });
     })();
 
     return () => {
       destroyed = true;
       naming?.disconnect();
+      stopToolbar?.();
       live = null;
       actions = null;
       const current = instance;

@@ -128,7 +128,13 @@ function memory() {
     },
     name: (viewer, localpart) => {
       asked.push(`name ${viewer.did} ${viewer.sessionRef} ${localpart}`);
-      return done({ value: "Other", handle: "other.example.com", official: true, newMember: true });
+      return done({
+        value: "Other",
+        handle: "other.example.com",
+        official: true,
+        newMember: true,
+        keyResetAt: "2026-12-10T08:00:00.000Z",
+      });
     },
     endDevice: () => expect.unreachable(),
     passkeys: (viewer, has) => {
@@ -766,6 +772,7 @@ describe("the routes behind the browser cookie", () => {
       handle: "other.example.com",
       official: true,
       newMember: true,
+      keyResetAt: "2026-12-10T08:00:00.000Z",
     });
     // The viewer is the row's member and the reference of the unset.sh session that signed the row in.
     const as = `${DID} ${SESSION_REF}`;

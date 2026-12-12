@@ -1,9 +1,9 @@
 <script lang="ts">
   // Settings › Security › Message history: deleting the old messages kept for old recovery keys. A plain form; on
-  // `stepUp` the page runs the passkey step before sending it once more.
+  // `stepUp` the page runs the passkey step before sending it once more, asking again with a button if it was not used.
   import { enhance } from "$app/forms";
   import type { SubmitFunction } from "$app/forms";
-  import { confirmPasskey } from "#lib/passkey/confirm.ts";
+  import ConfirmDialog from "#lib/components/confirm/confirm-dialog.svelte";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
@@ -11,6 +11,7 @@
   import type { PageProps } from "./$types";
 
   let { form }: PageProps = $props();
+  let confirmDialog = $state<ConfirmDialog>();
 
   /** Set by the passkey step when it did not finish; the server's own refusal otherwise. */
   let prompt = $state<string | null>(null);
@@ -29,7 +30,7 @@
         return update();
       }
       stepping = true;
-      const problem = await confirmPasskey();
+      const problem = (await confirmDialog?.ask(true)) ?? null;
       if (problem !== null) {
         prompt = problem;
         stepping = false;
@@ -43,6 +44,7 @@
 
 <svelte:head><title>Delete message history · unset</title></svelte:head>
 
+<ConfirmDialog bind:this={confirmDialog} methods={null} />
 <Card.Root class="w-full" role="region" aria-labelledby="history-title">
   <Card.Header>
     <Card.Title><h1 id="history-title">Delete your message history?</h1></Card.Title>

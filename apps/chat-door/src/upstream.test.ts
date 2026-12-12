@@ -145,6 +145,17 @@ test("the API's lookups name the viewer and its session reference; 404 is no ans
     fetcher: recorder(() => Response.json({ name: "New", newMember: true })).fetcher,
   });
   expect(await newcomer.name(viewer, "abc")).toEqual({ value: "New", newMember: true });
+  for (const [keyResetAt, kept] of [
+    ["2026-12-10T08:00:00.000Z", true],
+    ["not a time", false],
+  ] as const) {
+    const reset = createLookups({
+      origin: "http://backend:8080",
+      key: door.privateKey,
+      fetcher: recorder(() => Response.json({ name: "Reset", official: false, keyResetAt })).fetcher,
+    });
+    expect(await reset.name(viewer, "abc")).toEqual({ value: "Reset", ...(kept ? { keyResetAt } : {}) });
+  }
 
   status = 200;
   expect(await lookups.endDevice(viewer, "ABCDEFGHIJ012345")).toBe(true);

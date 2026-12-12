@@ -11,7 +11,7 @@
     type CardActions,
     type CardPrivacy,
     cardContribution,
-    cardGroups,
+    menuGroups,
     levelName,
     SURFACE_NAMES,
   } from "./card-actions.ts";
@@ -170,7 +170,7 @@
         >{levelName(draft.visibility)}</Badge
       >
     {/if}
-    <CardMenu label={name} groups={cardGroups(actions)} cell={actions.cell} afterClose={actions.closeFocus}>
+    <CardMenu label={name} groups={menuGroups(actions)} cell={actions.cell} afterClose={actions.closeFocus}>
       <EditorCardBody
         {card}
         content={draft.content}

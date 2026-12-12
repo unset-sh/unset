@@ -38,7 +38,10 @@ const exportBody = (held: MemberExport) => ({
     held.newMemberLimits === null
       ? null
       : { ...held.newMemberLimits, liftsAt: held.newMemberLimits.liftsAt.toISOString() },
-  chat: held.chat === null ? null : { ...held.chat, historyDeletedAt: iso(held.chat.historyDeletedAt) },
+  chat:
+    held.chat === null
+      ? null
+      : { ...held.chat, historyDeletedAt: iso(held.chat.historyDeletedAt), keyResetAt: iso(held.chat.keyResetAt) },
   communities: held.communities.map((c) => ({ ...c, since: c.since.toISOString() })),
   plugins: held.plugins.map((p) => ({
     name: p.name,
