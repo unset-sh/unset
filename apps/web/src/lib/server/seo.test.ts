@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { jsonLd } from "../seo.ts";
 import { robots, sitemap } from "./crawlers.ts";
-import { HOME, homeSeo, publicPageSeo } from "./seo.ts";
+import { HOME, homeSeo, publicPageSeo, siteSharing } from "./seo.ts";
 
 const off = { PUBLIC_ORIGIN: "https://unset.test", SEARCH_LISTING: "off" } as const;
 const on = { ...off, SEARCH_LISTING: "on" } as const;
@@ -38,10 +38,11 @@ describe("public page SEO", () => {
   test("default_card_is_used_unless_a_public_specialized_image_is_supplied", () => {
     expect(homeSeo(on).image).toEqual({
       url: "https://unset.test/sharing/unset.png",
-      alt: "The unset mark",
+      alt: "The unset mark above the words unset.sh",
       width: 1200,
       height: 630,
     });
+    expect(siteSharing(on)).toEqual({ title: "unset", description: HOME.description, image: homeSeo(on).image });
     const image = { path: "/sharing/public-profile.png", alt: "Example profile", width: 1200, height: 630 };
     expect(publicPageSeo({ ...HOME, image }, on).image.url).toBe("https://unset.test/sharing/public-profile.png");
     expect(() => publicPageSeo({ ...HOME, image: { ...image, width: 0 } }, on)).toThrow();
