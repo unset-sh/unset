@@ -4,6 +4,8 @@
   browser cannot decrypt says so, and a dismissible notice points to unset.sh's recovery settings.
   When the other person's security key changed, nothing is sent until the member accepts it here, since a server could
   have reset it; for a verified person the warning is stronger and only withdrawing the verification lets sending go on.
+  A partner who reset their key in the last 30 days, having lost it, gets a notice until the member reviews it, in new
+  chats and fresh browsers too, where the key change itself is not seen.
   A verification under way shows above the composer; the codes are compared outside this chat, whose server could be the
   one lying. Blocking and reporting show above the composer the same way. A report sends only what the member picks.
   Message text is the sender's own: Svelte escapes it, and nothing renders markup. Its http(s) addresses are links that
@@ -132,6 +134,41 @@
 
   async function acceptKey() {
     if (!(await conversations.acceptKey(id))) problem = "Their new key could not be accepted. Try again in a moment.";
+    else if (resetAt !== undefined) await reviewReset();
+  }
+
+  const partnerId = $derived(view?.conversation.with);
+  let partner = $state<Partner | null>(null);
+  $effect(() => {
+    const chatId = partnerId;
+    partner = null;
+    reviewedHere = false;
+    if (chatId === undefined) return;
+    let current = true;
+    void names(chatId).then((found) => {
+      if (current) partner = found;
+    });
+    return () => {
+      current = false;
+    };
+  });
+  const resetAt = $derived(partner?.keyResetAt);
+  let reviewedHere = $state(false);
+  const resetShown = $derived(
+    resetAt !== undefined &&
+      partnerId !== undefined &&
+      !reviewedHere &&
+      view?.composer !== "key_changed" &&
+      view?.composer !== "verified_changed" &&
+      !conversations.resetReviewed(partnerId, resetAt),
+  );
+  async function reviewReset() {
+    if (resetAt === undefined || partnerId === undefined) return;
+    reviewedHere = true;
+    if (!(await conversations.reviewReset(partnerId, resetAt))) {
+      reviewedHere = false;
+      problem = "That could not be saved. Try again in a moment.";
+    }
   }
 
   async function verify(step: () => Promise<boolean>) {
@@ -282,6 +319,23 @@
   }
 </script>
 
+{#snippet resetNotice(chatId: string, at: number)}
+  <Alert.Root class="mb-3" role="region" aria-label="Recovery key changed">
+    <Icon name="private" size={16} />
+    <Alert.Title>
+      <PersonName {names} {chatId} /> reset their recovery key on
+      {new Date(at).toLocaleDateString("en", { dateStyle: "medium" })}.
+    </Alert.Title>
+    <Alert.Description>
+      <p>
+        It may not be them. Someone else could be using their account. Before you share anything private, check with
+        them another way, like a call or in person.
+      </p>
+      <Button variant="outline" size="sm" onclick={reviewReset}>I've reviewed this</Button>
+    </Alert.Description>
+  </Alert.Root>
+{/snippet}
+
 {#snippet quote(original: Message)}
   <span class="font-medium"
     >{#if original.mine}You{:else}<PersonName {names} chatId={view?.conversation.with ?? ""} />{/if}</span
@@ -317,6 +371,9 @@
         {/snippet}
       </RequestCard>
     {/await}
+    {#if resetShown && resetAt !== undefined}<div class="mt-3">
+        {@render resetNotice(view.conversation.with, resetAt)}
+      </div>{/if}
     {#if view.intro !== null}
       <figure class="mt-3 flex flex-col gap-1">
         <figcaption class="text-xs text-muted-foreground">Their message</figcaption>
@@ -611,6 +668,9 @@
       {/if}
     </section>
   {/if}
+  {#if resetShown && resetAt !== undefined}<div class="mx-3 mt-3">
+      {@render resetNotice(view.conversation.with, resetAt)}
+    </div>{/if}
   {#if view.composer === "verified_changed"}
     <Alert.Root variant="destructive" class="m-3 w-auto">
       <Alert.Title
@@ -627,9 +687,12 @@
     </Alert.Root>
   {:else if view.composer === "key_changed"}
     <Alert.Root variant="destructive" class="m-3 w-auto">
-      <Alert.Title><PersonName {names} chatId={view.conversation.with} />'s security key changed.</Alert.Title>
+      <Alert.Title><PersonName {names} chatId={view.conversation.with} />'s recovery key changed.</Alert.Title>
       <Alert.Description>
-        <p>If they didn't reset it, don't continue. Ask them another way first.</p>
+        <p>
+          It may not be them. Nothing you write is sent until you decide. If they didn't reset it, don't continue: ask
+          them another way first.
+        </p>
         <Button variant="outline" size="sm" onclick={acceptKey}>They reset it, continue</Button>
       </Alert.Description>
     </Alert.Root>

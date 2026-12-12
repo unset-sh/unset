@@ -57,7 +57,7 @@ export const ExportBody = closed({
     }),
   ),
   newMemberLimits: maybe(closed({ state: t.String(), liftsAt: date })),
-  chat: maybe(closed({ state: t.String(), setup: t.String(), historyDeletedAt: maybe(date) })),
+  chat: maybe(closed({ state: t.String(), setup: t.String(), historyDeletedAt: maybe(date), keyResetAt: maybe(date) })),
   communities: t.Array(closed({ group: t.String(), since: date })),
   plugins: t.Array(
     closed({

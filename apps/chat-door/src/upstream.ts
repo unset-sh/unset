@@ -177,6 +177,9 @@ export function createLookups(options: Caller): Lookups {
       ...(typeof body?.handle === "string" ? { handle: body.handle } : {}),
       ...(body?.official === true ? { official: true } : {}),
       ...(body?.newMember === true ? { newMember: true } : {}),
+      ...(typeof body?.keyResetAt === "string" && !Number.isNaN(Date.parse(body.keyResetAt))
+        ? { keyResetAt: body.keyResetAt }
+        : {}),
     };
   };
   return {

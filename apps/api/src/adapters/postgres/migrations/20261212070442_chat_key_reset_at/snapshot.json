@@ -1,0 +1,48 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "2f4b73c7-8fd4-4a81-95ed-bfe05c2084fb",
+  "prevIds": [
+    "ea05ce8c-4885-4058-bb2a-77d6ca23d479",
+    "90d448d9-6c98-4ab0-a693-5250346826b1"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "app",
+        "chat_account",
+        "key_reset_at"
+      ],
+      "writes": [
+        "s|col|app.chat_account.key_reset_at",
+        "n|col|app.chat_account.key_reset_at",
+        "e|col|app.chat_account.key_reset_at"
+      ],
+      "reads": [
+        "n|tbl|app.chat_account",
+        "n|sch|app"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "chat_account",
+        "name": "key_reset_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

@@ -195,6 +195,22 @@ test("a partner's handle is kept only in a handle's shape, and the badge only wh
   });
 });
 
+test("a partner's key reset is kept as its time only when it is a time that has passed", async () => {
+  const named = (keyResetAt: unknown) =>
+    publicNames(
+      () =>
+        Promise.resolve(new Response(JSON.stringify({ name: "Ada", official: false, keyResetAt }), { status: 200 })),
+      "D",
+    )("@a:unset.cc");
+  expect(await named("2026-12-10T08:00:00.000Z")).toEqual({
+    name: "Ada",
+    official: false,
+    keyResetAt: Date.parse("2026-12-10T08:00:00.000Z"),
+  });
+  for (const odd of ["yesterday", new Date(Date.now() + 86_400_000).toISOString(), 1765353600000])
+    expect(await named(odd)).toEqual({ name: "Ada", official: false });
+});
+
 test("a shown name has no bidi or control characters and at most 64 graphemes", () => {
   expect(shownName("  Ada‮  Love\u0007lace ")).toBe("Ada Lovelace");
   expect(shownName("‏")).toBeNull();

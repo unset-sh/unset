@@ -3,7 +3,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { type Localpart, newLocalpart } from "../../domains/chat/account.ts";
 import type { Did } from "../../domains/identity/index.ts";
-import { createChatAccountStore, createChatHistoryMarks, createDoorPasskeyFlags } from "./chat-account-store.ts";
+import {
+  createChatAccountStore,
+  createChatHistoryMarks,
+  createChatKeyResets,
+  createDoorPasskeyFlags,
+} from "./chat-account-store.ts";
 import { createChatJtiStore } from "./chat-jti-store.ts";
 import type { Pool } from "./pool.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
@@ -22,8 +27,8 @@ afterAll(() => postgres.stop());
 let next = 0;
 const newDid = () =>
   `did:plc:${String(next++)
-    .padStart(24, "a")
-    .replace(/[^a-z2-7]/g, "b")}` as Did;
+    .replace(/\d/g, (digit) => "cdefghijkl"[Number(digit)] ?? "")
+    .padStart(24, "a")}` as Did;
 
 describe("chat account store", () => {
   test("a member has no account until drawn, then a pending one that becomes ready", async () => {
@@ -74,6 +79,17 @@ describe("chat account store", () => {
     expect(await marks.deletedAt(did)).toEqual(at);
     await marks.mark(did, new Date(at.getTime() + 1000));
     expect((await marks.deletedAt(did))?.getTime()).toBe(at.getTime() + 1000);
+  });
+
+  test("a key reset is kept as its time, which backend reads; a member with no account has none", async () => {
+    const resets = createChatKeyResets(backend);
+    const did = newDid();
+    expect(await resets.resetAt(did)).toBeNull();
+    await createChatAccountStore(backend).draw(did, newLocalpart());
+    expect(await resets.resetAt(did)).toBeNull();
+    const at = new Date("2026-12-12T07:00:00.000Z");
+    await resets.mark(did, at);
+    expect(await resets.resetAt(did)).toEqual(at);
   });
 
   test("racing first tickets keep one localpart", async () => {

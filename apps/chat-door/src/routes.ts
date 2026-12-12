@@ -38,6 +38,7 @@ export type Logger = ReturnType<typeof createLogger>;
 /**
  * `friend` (contacts only): the request will be accepted at once. `handle`, `official` and `newMember` (names only): the
  * handle that verifies, whether the account is one of unset's own, and whether it is still under the new-member limits.
+ * `keyResetAt` (names only): when the member reset their chat key in the last 30 days, having lost their keys.
  */
 export type Lookup =
   | {
@@ -46,6 +47,7 @@ export type Lookup =
       readonly handle?: string;
       readonly official?: boolean;
       readonly newMember?: boolean;
+      readonly keyResetAt?: string;
     }
   | null
   | "unavailable";
@@ -661,6 +663,7 @@ export function createDoor(deps: DoorDeps) {
             ...(name.handle === undefined ? {} : { handle: name.handle }),
             official: name.official === true,
             newMember: name.newMember === true,
+            ...(name.keyResetAt === undefined ? {} : { keyResetAt: name.keyResetAt }),
           };
         },
       )

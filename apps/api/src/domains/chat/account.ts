@@ -52,6 +52,19 @@ export type ChatHistoryMarks = {
   deletedAt(did: Did): Promise<Date | null>;
 };
 
+/** When the member last started a lost-everything key reset (app.chat_account.key_reset_at), or null. */
+export type ChatKeyResets = {
+  mark(did: Did, at: Date): Promise<void>;
+  resetAt(did: Did): Promise<Date | null>;
+};
+
+/** How long after a lost-everything key reset the people who chat with the member are told of it. */
+export const KEY_RESET_NOTICE_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** The reset to tell a chat partner of: one inside the notice window, else null. */
+export const noticedReset = (at: Date | null, now: Date): Date | null =>
+  at !== null && now.getTime() - at.getTime() < KEY_RESET_NOTICE_MS ? at : null;
+
 /** Up to `limit` pending rows, for the sweep that makes their Matrix users. */
 export type PendingChatAccounts = {
   pending(limit: number): Promise<{ readonly did: Did; readonly localpart: Localpart }[]>;

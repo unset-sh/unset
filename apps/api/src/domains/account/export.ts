@@ -45,7 +45,12 @@ export type AppHeld = {
     readonly updatedAt: Date;
   } | null;
   readonly newMemberLimits: { readonly state: string; readonly liftsAt: Date } | null;
-  readonly chat: { readonly state: string; readonly setup: string; readonly historyDeletedAt: Date | null } | null;
+  readonly chat: {
+    readonly state: string;
+    readonly setup: string;
+    readonly historyDeletedAt: Date | null;
+    readonly keyResetAt: Date | null;
+  } | null;
   readonly communities: readonly { readonly group: Did; readonly since: Date }[];
 };
 
