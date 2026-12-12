@@ -1,11 +1,14 @@
 <!--
   The form an article card opens in the editor (item-popover.svelte): address, title, description, day and cover
-  (picture-field.svelte). Done hands back the article (content.ts articleOf) or shows what is wrong next to each field;
+  (picture-field.svelte). Pasting or leaving an https address fills the empty fields and the cover from the page
+  (link-preview.ts), never what the member typed. Done hands back the article (content.ts articleOf) or shows what is wrong next to each field;
   Cancel and Escape leave the card as it was. A field the last save refused shows why while it holds the refused value.
 -->
 <script lang="ts">
   import IconButton from "../icon-button.svelte";
   import { tick, untrack } from "svelte";
+  import { resolve } from "$app/paths";
+  import { type Filled, fillFrom, readable, readPreview } from "#lib/card-board/link-preview.ts";
   import {
     ARTICLE_LIMITS,
     type ArticleContent,
@@ -14,6 +17,7 @@
     articleErrors,
     articleFields,
     articleOf,
+    draftUse,
     type ImageWrite,
     withAlt,
   } from "#lib/card-board/content.ts";
@@ -79,6 +83,51 @@
       .filter((each) => each !== "")
       .join(" ") || undefined;
 
+  /** What autofill is doing or found, under the address. */
+  let note = $state("");
+  let reading = $state(false);
+  /** The address autofill last read, so leaving the field again does not read it twice. */
+  let lastRead = untrack(() => content.uri.trim());
+  let filled: Filled = {};
+  let gone = false;
+  $effect(() => () => {
+    gone = true;
+  });
+
+  /** Fills the empty fields and the cover from the page at the address, when it is a new https address. */
+  async function autofill() {
+    const address = fields.uri.trim();
+    if (reading || address === lastRead || !readable(address)) return;
+    lastRead = address;
+    reading = true;
+    note = "Reading the page…";
+    const read = await readPreview(address, resolve("/(app)/me/link-previews"));
+    if (gone) return;
+    reading = false;
+    if (fields.uri.trim() !== address) {
+      note = "";
+      return void autofill();
+    }
+    if (!read.ok) {
+      note = read.message;
+      return;
+    }
+    const result = fillFrom(fields, read.preview, filled);
+    Object.assign(fields, result.fields);
+    filled = { ...filled, ...result.filled };
+    const wrote = Object.keys(result.filled).length > 0;
+    const { picture, pictureAlt } = read.preview;
+    if (picture === undefined || cover !== undefined) {
+      note = wrote ? "Filled in from the page." : "The page didn't say more. Fill in the rest yourself.";
+      return;
+    }
+    note = "Adding the page's picture…";
+    const added = await upload(picture);
+    if (gone) return;
+    if (added.ok && cover === undefined) cover = { ...draftUse(added.draft), alt: pictureAlt ?? "" };
+    note = added.ok ? "Filled in from the page." : `Filled in from the page. ${added.message}`;
+  }
+
   /** Done applies the article, or puts focus on the first field that says what is wrong with it, every time. */
   function done(event: SubmitEvent) {
     event.preventDefault();
@@ -106,9 +155,14 @@
         placeholder="https://"
         maxlength={ARTICLE_LIMITS.uri.bytes}
         bind:value={fields.uri}
+        onchange={autofill}
+        onpaste={() => setTimeout(autofill)}
         aria-invalid={errorOf("uri") !== undefined || undefined}
-        aria-describedby={describedBy("uri", false)}
+        aria-describedby={describedBy("uri", true)}
       />
+      <Field.Description id="{id}-uri-hint" aria-live="polite"
+        >{note === "" ? "Paste the link, and unset fills in the rest from the page." : note}</Field.Description
+      >
       {#if errorOf("uri") !== undefined}<Field.Error id="{id}-uri-error">{errorOf("uri")}</Field.Error>{/if}
     </Field.Field>
     <Field.Field data-invalid={errorOf("title") !== undefined || undefined}>

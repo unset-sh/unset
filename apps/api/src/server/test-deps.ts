@@ -229,6 +229,7 @@ export function testDeps(
     searchCapabilities: unused("searchCapabilities"),
     searchMedia: unused("searchMedia"),
     searchPeople: unused("searchPeople"),
+    linkPreview: unused("linkPreview"),
     report: unused("report"),
     serviceReports: unused("serviceReports"),
     recordVersion: unused("recordVersion"),
