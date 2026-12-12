@@ -22,6 +22,7 @@ import { type ProfileDeps, profileRoutes } from "../modules/profile/index.ts";
 import { createVisibleCards } from "../modules/profile/visible-cards.ts";
 import { type ReportDeps, reportRoutes } from "../modules/reports/index.ts";
 import { type CommunityDeps, communityRoutes } from "../modules/communities/index.ts";
+import { type LinkPreviewDeps, linkPreviewRoutes } from "../modules/link-previews/index.ts";
 import { type OfficialDeps, officialRoutes } from "../modules/official/index.ts";
 import { type SearchDeps, searchRoutes } from "../modules/search/index.ts";
 import { type SessionDeps, sessionRoutes } from "../modules/session/index.ts";
@@ -48,6 +49,7 @@ export type InternalApiDeps = HealthDeps &
   NotificationDeps &
   NotificationSettingsDeps &
   SearchDeps &
+  LinkPreviewDeps &
   ReportDeps &
   CommunityDeps &
   OfficialDeps &
@@ -147,6 +149,7 @@ export function internalApi(deps: InternalApiDeps, log?: Logger) {
     .use(notificationRoutes(given))
     .use(notificationSettingsRoutes(given))
     .use(searchRoutes(given))
+    .use(linkPreviewRoutes(given))
     .use(reportRoutes(given))
     .use(communityRoutes(given))
     .use(chatRoutes(given))

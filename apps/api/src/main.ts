@@ -120,6 +120,7 @@ import {
   libraryFetch,
   networkHistory,
 } from "./adapters/egress/index.ts";
+import { createLinkPreview } from "./adapters/link-preview/index.ts";
 import { createMediaBucket } from "./adapters/media-bucket/index.ts";
 import { createImageConverter } from "./adapters/image-worker/index.ts";
 import { ONCE_LINK_S, pictureLink } from "./domains/picture-proxy/link.ts";
@@ -868,6 +869,13 @@ const trust = createTrust({
   },
   now: () => new Date(),
 });
+const linkPreview = createLinkPreview({
+  guard,
+  timeoutMs: 8_000,
+  pageBytes: 4 * 1024 * 1024,
+  pictureBytes: 10 * 1024 * 1024,
+});
+
 const searchPeople: PeopleSearchPort = async (words, excluded, page, order) => {
   const rows = await appview.people(words, MAX_PEOPLE + 1, excluded, (page - 1) * MAX_PEOPLE, order);
   return {
@@ -1465,6 +1473,7 @@ serve(
     searchCapabilities,
     searchMedia,
     searchPeople,
+    linkPreview,
     ...(searchPictureLink === undefined ? {} : { pictureLink: searchPictureLink }),
     report: accountReports,
     serviceReports,

@@ -720,7 +720,8 @@ export function communityRoutes({
           description:
             "The cards on the Members tab of the community `actor` names, in page order, read as the caller " +
             "(org.atgrp.internal.listSpaceRecords, signed by their PDS): `forbidden` unless the group host lets them " +
-            "read its members space. None until it is filled.",
+            "read its members space; `scope_missing` when their sign-in predates unset asking to read its pictures " +
+            "(org.atgrp.internal.getSpaceBlob), so they sign in again rather than see it without them. None until it is filled.",
           tags: ["communities"],
         },
       },
@@ -748,8 +749,8 @@ export function communityRoutes({
           summary: "A community tab's cards, to edit",
           description:
             "The cards of the community tab `tab`, as `GET /me/page/documents` gives the caller's own, for a caller " +
-            "the group host lets write there as the group (org.atgrp.internal.getGroupAuth); `forbidden` otherwise. " +
-            "None for a tab never saved.",
+            "the group host lets write there as the group (org.atgrp.internal.getGroupAuth); `forbidden` otherwise, and " +
+            "`scope_missing` on Members as GET /communities/:actor/tabs/members says. None for a tab never saved.",
           tags: ["communities"],
         },
       },

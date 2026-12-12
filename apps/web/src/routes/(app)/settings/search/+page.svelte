@@ -70,9 +70,9 @@
     >
   </Card.Header>
   <Card.Content class="grid gap-4 [overflow-wrap:anywhere]">
-    {#if form === null && data.preferences === null}
+    {#if !values}
       <LoadProblem title="Your search settings couldn't be loaded" />
-    {:else if form === null && data.capabilities === null}
+    {:else if data.capabilities === null}
       <LoadProblem title="Search options couldn't be loaded" />
     {/if}
     {#if error}<Alert.Root variant="destructive" tabindex={-1} {@attach form ? focus : undefined}

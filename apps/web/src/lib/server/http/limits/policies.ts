@@ -30,6 +30,9 @@ export const policies = definePolicies({
     { capacity: 3_000, refillPerSec: 50, scope: "global" },
   ],
   login: [{ capacity: 10, refillPerSec: 10 / 60, scope: "ip" }],
+  // "Sign in again" (routes/login/again): a signed-in member starts a new authorization at their account's server. The
+  // page limits, and 5 at once and 10 an hour for one member; the session names them, so no sign-in key is needed.
+  signInAgain: [PAGE_IP, SITE_CEILING, { capacity: 5, refillPerSec: 10 / 3600, scope: "did" }],
   // Minting a sign-in key (`loginKey`, socket mode only): half the sign-in ceiling's rate, as each sign-in is two steps.
   loginKey: [{ capacity: 300, refillPerSec: 5, scope: "global" }],
   // Library image files (routes/images): a page of pictures asks for up to a hundred at once, and each read reaches

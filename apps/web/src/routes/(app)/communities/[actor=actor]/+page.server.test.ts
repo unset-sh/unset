@@ -69,6 +69,7 @@ test("a visitor sees the community at its handle, its Public tab and nothing of 
     editing: null,
     editProblem: null,
     problem: null,
+    signInAgain: false,
     bookmark: null,
     externalContent: "click",
   });
@@ -95,7 +96,15 @@ test("the Members tab is read as a member, and not read at all for anyone else",
 
 test("a tab the host can't read shows a problem, not an error page", async () => {
   accounts.communityTab.mockResolvedValue({ ok: false, code: "community.unreachable" });
-  expect(await visit("riders.c.unset.test")).toMatchObject({ cards: null, tabProblem: expect.any(String) });
+  expect(await visit("riders.c.unset.test")).toMatchObject({ cards: null, signInAgain: false });
+  expect(await visit("riders.c.unset.test")).toMatchObject({ tabProblem: expect.any(String) });
+});
+
+test("a member signed in before unset read Members pictures is asked to sign in again", async () => {
+  accounts.communityStanding.mockResolvedValue({ ok: true, standing: { status: "member", admits: false } });
+  accounts.communityMembers.mockResolvedValue({ ok: true, members: [] });
+  accounts.communityTab.mockResolvedValue({ ok: false, code: "community.tab_sign_in_again" });
+  expect(await visit("riders.c.unset.test", MEMBER, "?tab=members")).toMatchObject({ cards: null, signInAgain: true });
 });
 
 test("a member in it sees where they stand and who else is in it", async () => {
@@ -342,7 +351,7 @@ test("an ended session keeps every card unsaved and asks to sign in again, witho
     status: 401,
     data: { save: { stopped: "session_ended", unsaved: [{ rkey: "", index: 0 }] } },
   });
-  accounts.saveCommunityTab.mockResolvedValue({ ok: false, code: "community.renew_sign_in" });
+  accounts.saveCommunityTab.mockResolvedValue({ ok: false, code: "community.tab_sign_in_again" });
   expect(await save(saving("?edit"))).toMatchObject({ status: 403, data: { save: { stopped: "scope_missing" } } });
 });
 

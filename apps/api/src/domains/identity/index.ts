@@ -11,7 +11,7 @@ export {
 } from "./resolve-did.ts";
 export { type HandleResolution, resolveHandle } from "./resolve-handle.ts";
 export { isReservedName, RESERVED_NAMES } from "./reserved-names.ts";
-export { type Did, type Handle, isHandleSyntax, parseDid, parseHandle } from "./syntax.ts";
+export { type Did, type Handle, isHandleSyntax, MAX_ACCOUNT_NAME, parseDid, parseHandle } from "./syntax.ts";
 export {
   createHandleVerifier,
   displayHandle,

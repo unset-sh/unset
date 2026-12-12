@@ -15,6 +15,7 @@
   import ShareButton from "#lib/components/profile/share-button.svelte";
   import IconButton from "#lib/components/icon-button.svelte";
   import LoadProblem from "#lib/components/load-problem/load-problem.svelte";
+  import SignInAgain from "#lib/components/sign-in-again/sign-in-again.svelte";
   import BookmarkButton from "#lib/components/bookmarks/bookmark-button.svelte";
   import { pageSubject } from "#lib/bookmarks/subject.ts";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
@@ -145,7 +146,7 @@
         {/each}
       </nav>
     </div>
-    {#if data.editProblem !== null && editing === null}
+    {#if data.editProblem !== null && editing === null && !data.signInAgain}
       <LoadProblem title="This page's cards couldn't be loaded for editing" />
     {/if}
     {#if editing !== null}
@@ -168,6 +169,14 @@
           >
         {/snippet}
       </PageEditor>
+    {:else if data.signInAgain}
+      <Alert.Root>
+        <Alert.Title>Sign in again to see this page</Alert.Title>
+        <Alert.Description>
+          <p>unset now asks your account to show this page's pictures. Sign in again to see it. Nothing was changed.</p>
+          <div class="mt-2"><SignInAgain /></div>
+        </Alert.Description>
+      </Alert.Root>
     {:else if data.tabProblem !== null}
       <LoadProblem title="This page's cards couldn't be loaded" />
     {:else if data.cards === null}

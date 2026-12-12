@@ -524,11 +524,17 @@ describe("passkeys", () => {
     await signOutEverywhere(DID_A);
   });
 
-  test("adding, renaming and removing need a sign-in within the day", async () => {
+  test("adding, renaming and removing need a sign-in within the day, renaming a passkey step-up", async () => {
     const token = await signIn(DID_A);
     const { body: started } = await startRegistration(token);
     expect((await addPasskey(token, started, await authenticatorAnswer(started.options), "Laptop")).status).toBe(201);
     const [passkey] = await passkeysOf(token);
+    const unconfirmed = await call("PATCH", `/me/passkeys/${String(passkey?.id)}`, {
+      headers: bearer(token),
+      body: { name: "Bank" },
+    });
+    expect(await code(unconfirmed)).toEqual([403, "passkey_required"]);
+    await stepUp(token);
     const renamed = await call("PATCH", `/me/passkeys/${String(passkey?.id)}`, {
       headers: bearer(token),
       body: { name: "Phone" },
@@ -1211,6 +1217,11 @@ describe("sign-in and session", () => {
       body: { handle: "mallory.example.com", nonce: NONCE, did: DID_B },
     });
     expect(((await extra.json()) as { code: string }).code).toBe("handle_unverified");
+    // The longest did:web (a 253-character host) reaches the start too, for "Sign in again".
+    const host = `${"a".repeat(63)}.${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(61)}`;
+    const longest = await call("POST", "/auth/sign-in/atproto", { body: { handle: `did:web:${host}`, nonce: NONCE } });
+    expect(longest.status).toBe(400);
+    expect(((await longest.json()) as { code: string }).code).toBe("handle_unverified");
   });
 
   test("a failed callback makes no session", async () => {

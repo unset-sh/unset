@@ -5,7 +5,8 @@
 // `SESSION_NOT_FRESH` from the plugin is `sign_in_again`, not `not_found`.
 // The step-up: a passkey assertion through the plugin's own authentication routes, kept against the caller's session
 // by the hooks in better-auth.ts, which also stop the plugin from signing in. Adding a passkey when the member has
-// one, and removing one, need such an assertion from the last five minutes; the first needs a ten-minute sign-in.
+// one, and removing one, need such a confirmation from the last five minutes, and renaming one a passkey's; the first
+// needs a ten-minute sign-in.
 // No WebAuthn is verified here; no Better Auth type leaves this file.
 import { getAuthenticatorName } from "@better-auth/passkey";
 import { APIError } from "better-auth/api";
@@ -213,9 +214,13 @@ export function createPasskeys(auth: Auth): PasskeysPort {
     // Update and delete do not apply `freshSessionMiddleware`, so a stale session is refused here, before the plugin.
     // The plugin's UNAUTHORIZED is a passkey of another member (`requireResourceOwnership`,
     // `forbiddenStatus: "UNAUTHORIZED"`): not found, as one that does not exist. `SESSION_NOT_FRESH` is not that.
+    // A name is what the member trusts when they pick a passkey, so only a passkey assertion may change one.
     async rename(headers, id, name) {
       if ((await freshness(headers)) === "stale") return { ok: false, reason: "sign_in_again" };
       if (!UUID.test(id)) return { ok: false, reason: "not_found" };
+      const { state } = await confirmationState(auth, headers, true);
+      if (state === "passkey_missing") return { ok: false, reason: "not_found" };
+      if (state === "passkey_required") return { ok: false, reason: state };
       try {
         const { passkey } = (await auth.api.updatePasskey({ headers, body: { id, name } })) as { passkey: Stored };
         return { ok: true, passkey: summary(passkey) };

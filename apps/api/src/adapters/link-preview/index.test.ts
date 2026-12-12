@@ -1,0 +1,176 @@
+import { expect, test } from "bun:test";
+import { type GuardedRequest, type NetGuard, NetGuardError, type Policy } from "../egress/index.ts";
+import { createLinkPreview, decodeEntities, pageTags, previewOf } from "./index.ts";
+
+const PAGE = `<!doctype html><html><head><meta charset="utf-8">
+<title>Plain &amp; simple</title>
+<meta property="og:title" content="Tide &amp; time &#8212; a walk">
+<meta name="description" content="  A long
+  walk on the coast.  ">
+<meta property="article:published_time" content="2026-11-30T08:00:00+01:00">
+<meta property="og:image" content="/pictures/tide.jpg">
+<meta property="og:image:alt" content="Waves on a beach">
+</head><body><svg><title>icon</title></svg></body></html>`;
+
+test("og_tags_win_entities_decode_whitespace_folds_and_a_relative_picture_resolves", async () => {
+  const preview = previewOf(await pageTags(PAGE), "https://news.example/2026/tide");
+  expect(preview).toEqual({
+    title: "Tide & time — a walk",
+    description: "A long walk on the coast.",
+    publishedAt: "2026-11-30T07:00:00.000Z",
+    picture: "https://news.example/pictures/tide.jpg",
+    pictureAlt: "Waves on a beach",
+  });
+});
+
+test("a_page_without_og_tags_falls_back_to_its_title_and_names_no_picture_over_http", async () => {
+  const tags = await pageTags(
+    `<head><title> Only a title </title><meta name="twitter:image" content="http://x.example/a.png"></head>`,
+  );
+  expect(previewOf(tags, "https://x.example/")).toEqual({
+    title: "Only a title",
+    description: undefined,
+    publishedAt: undefined,
+    picture: undefined,
+    pictureAlt: undefined,
+  });
+});
+
+test("numeric_and_unknown_references", () => {
+  expect(decodeEntities("&#x41;&#66;&bogus;&#0;")).toBe("AB&bogus;&#0;");
+});
+
+function guardAnswering(
+  answer: (
+    policy: Policy,
+    req: GuardedRequest,
+  ) => Promise<{
+    status: number;
+    headers?: Record<string, string>;
+    body: Uint8Array;
+  }>,
+) {
+  const asked: {
+    policy: string;
+    url: string;
+    redirects: number | undefined;
+  }[] = [];
+  const guard: NetGuard = {
+    request: async (policy, req) => {
+      asked.push({
+        policy: policy.name,
+        url: req.url,
+        redirects: req.redirects,
+      });
+      const out = await answer(policy, req);
+      return { headers: out.headers ?? {}, status: out.status, body: out.body };
+    },
+  };
+  return {
+    read: createLinkPreview({
+      guard,
+      timeoutMs: 8_000,
+      pageBytes: 1_000_000,
+      pictureBytes: 1_000_000,
+    }),
+    asked,
+  };
+}
+
+test("the_page_goes_under_link_page_and_its_picture_under_picture_source", async () => {
+  const jpeg = new Uint8Array([0xff, 0xd8, 0xff]);
+  const { read, asked } = guardAnswering(async (policy) =>
+    policy.name === "link-page"
+      ? {
+          status: 200,
+          headers: { "content-type": "text/html; charset=utf-8" },
+          body: new TextEncoder().encode(PAGE),
+        }
+      : { status: 200, headers: { "content-type": "image/jpeg" }, body: jpeg },
+  );
+  const result = await read("https://news.example/2026/tide");
+  expect(result).toEqual({
+    ok: true,
+    preview: {
+      title: "Tide & time — a walk",
+      description: "A long walk on the coast.",
+      publishedAt: "2026-11-30T07:00:00.000Z",
+      picture: { type: "image/jpeg", bytes: jpeg, alt: "Waves on a beach" },
+    },
+  });
+  expect(asked).toEqual([
+    {
+      policy: "link-page",
+      url: "https://news.example/2026/tide",
+      redirects: 3,
+    },
+    {
+      policy: "picture-source",
+      url: "https://news.example/pictures/tide.jpg",
+      redirects: 3,
+    },
+  ]);
+});
+
+test("a_picture_that_fails_or_is_not_a_picture_leaves_the_rest", async () => {
+  const { read } = guardAnswering(async (policy) => {
+    if (policy.name === "picture-source")
+      return {
+        status: 200,
+        headers: { "content-type": "image/svg+xml" },
+        body: new Uint8Array([1]),
+      };
+    return { status: 200, body: new TextEncoder().encode(PAGE) };
+  });
+  const result = await read("https://news.example/2026/tide");
+  expect(result.ok && result.preview.picture).toBeUndefined();
+  expect(result.ok && result.preview.title).toBe("Tide & time — a walk");
+});
+
+test("a_latin1_page_is_read_in_its_own_charset", async () => {
+  const bytes = new Uint8Array([
+    ...new TextEncoder().encode('<meta property="og:title" content="Caf'),
+    0xe9,
+    ...new TextEncoder().encode('">'),
+  ]);
+  const { read } = guardAnswering(async () => ({
+    status: 200,
+    headers: { "content-type": "text/html; charset=iso-8859-1" },
+    body: bytes,
+  }));
+  const result = await read("https://cafe.example/");
+  expect(result.ok && result.preview.title).toBe("Café");
+});
+
+test("refusals_are_unreadable_and_network_failures_unavailable", async () => {
+  for (const code of ["egress.private_address", "egress.too_large", "egress.content_type"] as const) {
+    const { read } = guardAnswering(() => Promise.reject(new NetGuardError(code)));
+    expect(await read("https://x.example/")).toEqual({
+      ok: false,
+      reason: "unreadable",
+    });
+  }
+  for (const code of ["egress.timeout", "egress.dns_failed"] as const) {
+    const { read } = guardAnswering(() => Promise.reject(new NetGuardError(code)));
+    expect(await read("https://x.example/")).toEqual({
+      ok: false,
+      reason: "unavailable",
+    });
+  }
+  const missing = guardAnswering(async () => ({
+    status: 404,
+    body: new Uint8Array(),
+  })).read;
+  expect(await missing("https://x.example/")).toEqual({
+    ok: false,
+    reason: "unreadable",
+  });
+  const down = guardAnswering(async () => ({
+    status: 503,
+    body: new Uint8Array(),
+  })).read;
+  expect(await down("https://x.example/")).toEqual({
+    ok: false,
+    reason: "unavailable",
+  });
+});
