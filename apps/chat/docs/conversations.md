@@ -39,7 +39,9 @@ Nothing SDK-shaped leaves the matrix adapter.
   (`app.chat_account.key_reset_at`) and, for 30 days, the door's name lookup carries it (`keyResetAt`). The conversation
   then shows a notice that it may not be them, which the member's "I've reviewed this" (or accepting the changed key)
   records in their own account data (`sh.unset.chat.reviewed_resets`, chat id to the reset's time), so no browser of
-  theirs shows it again. It does not hold the composer: that hold is only for a key change this browser saw.
+  theirs shows it again. The request form shows it too, before a new chat's first message is sent. The edge lets
+  that one account-data write through (`client-allowlist.json`). It does not hold the composer: that hold is only for a
+  key change this browser saw.
 - **Verified people.** `isCrossSigningVerified()` marks the row and header; `wasCrossSigningVerified()` without it is a
   verified person's changed identity, the stronger hold (`verified_changed`), which only
   `withdrawVerificationRequirement` lifts.
