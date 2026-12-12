@@ -10,6 +10,13 @@ export type PublicPage = Readonly<{
   structuredData?: Readonly<Record<string, unknown>>;
 }>;
 
+/** The preview a shared link shows: a page's own, or the site's for pages that offer none. */
+export type SharingCard = Readonly<{
+  title: string;
+  description: string;
+  image: Readonly<{ url: string; alt: string; width: number; height: number }>;
+}>;
+
 export type PageSeo = Readonly<{
   title: string;
   description: string;
