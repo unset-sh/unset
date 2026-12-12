@@ -8,8 +8,6 @@ on:
   schedule:
     - cron: "17 5 * * *"
   workflow_dispatch:
-  push:
-    branches: [claude/real-phone-browsers]
 
 permissions: {}
 
