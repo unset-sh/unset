@@ -8,6 +8,7 @@ const [device] = await android.devices();
 if (device === undefined) throw new Error("adb lists no device");
 await device.shell("am force-stop com.android.chrome");
 const context = await device.launchBrowser();
+process.stdout.write(`Chrome ${context.browser()?.version() ?? "unknown version"}\n`);
 const page = await context.newPage();
 const errors: string[] = [];
 page.on("console", (message) => {
