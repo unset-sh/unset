@@ -431,6 +431,62 @@ export const doorPasskey = door.table(
 );
 
 /**
+ * A passkey's wrapped recovery key kept after a new recovery key replaced it (Alex 2026-12-12): the passkey no longer
+ * signs in, but it can still open the old key, and with it the messages that key locked (an archived vault). One row
+ * per passkey and reset, so a passkey kept through two resets opens both old keys. Deleted with the member's message
+ * history, with that passkey from Security settings, and at erasure.
+ */
+export const doorRetiredPasskey = door.table(
+  "retired_passkey",
+  {
+    id: uuid()
+      .primaryKey()
+      .default(sql`pg_catalog.gen_random_uuid()`),
+    credentialId: text("credential_id").notNull(),
+    localpart: text().notNull(),
+    rp: text().notNull(),
+    publicKey: bytea("public_key"),
+    signCount: bigint("sign_count", { mode: "number" }).notNull(),
+    wrappedKey: bytea("wrapped_key").notNull(),
+    retiredAt: timestamp("retired_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .default(sql`now()`),
+  },
+  (table) => [
+    index("retired_passkey_member").on(table.localpart, table.credentialId),
+    check(
+      "retired_passkey_credential_form",
+      sql`${table.credentialId} ~ '^[A-Za-z0-9_-]+$' AND length(${table.credentialId}) BETWEEN 16 AND 1366`,
+    ),
+    check("retired_passkey_localpart_form", sql`${table.localpart} ~ '^[a-z0-9]{24}$'`),
+    check("retired_passkey_sign_count", sql`${table.signCount} >= 0`),
+    check("retired_passkey_wrapped_length", sql`octet_length(${table.wrappedKey}) BETWEEN 29 AND 1024`),
+    check(
+      "retired_passkey_rp",
+      sql`${table.rp} IN ('door', 'web') AND (${table.rp} = 'door') = (${table.publicKey} IS NOT NULL)`,
+    ),
+  ],
+);
+
+/** The one challenge a browser may open its member's retired passkeys with, for five minutes. */
+export const doorRetiredChallenge = door.table(
+  "retired_challenge",
+  {
+    browserId: uuid("browser_id").primaryKey(),
+    challenge: bytea().notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
+  },
+  (table) => [
+    foreignKey({
+      name: "retired_challenge_browser",
+      columns: [table.browserId],
+      foreignColumns: [doorBrowser.id],
+    }).onDelete("cascade"),
+    check("retired_challenge_length", sql`octet_length(${table.challenge}) = 32`),
+  ],
+);
+
+/**
  * The PRF salt a member's unset.sh passkey unlocks chat with: 32 random bytes, sealed to the member (packages/seal).
  * An unset.sh page can ask that passkey for any salt, so this one is kept from it: only a chat page holding a live
  * sign-in for the member is given it.

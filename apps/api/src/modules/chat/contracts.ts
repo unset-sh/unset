@@ -20,6 +20,8 @@ export type DoorPasskeysPort = {
   list(localpart: Localpart): Promise<ListedChatPasskey[] | "unavailable">;
   /** Deletes one of the member's passkeys and its wrapped key: how many are left, or not_found when not theirs. */
   forget(localpart: Localpart, id: string): Promise<{ readonly left: number } | "not_found" | "unavailable">;
+  /** Deletes the passkeys the member's resets retired, whose old wrapped keys opened their history: true once gone. */
+  forgetRetired(localpart: Localpart): Promise<boolean>;
 };
 
 /**

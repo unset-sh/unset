@@ -21,6 +21,8 @@ import {
   type CheckWeb,
   forgetPasskeys,
   linkWebPasskey,
+  offerRetired,
+  openRetired,
   type Passkeys,
   registerPasskey,
   type RelyingParty,
@@ -610,6 +612,36 @@ export function createDoor(deps: DoorDeps) {
         if (outcome === "expired") return status(403, { code: "sign_in_again" });
         return outcome === "forgotten" ? { forgotten: true } : status(503, { code: "unavailable" });
       })
+      // The member's retired passkeys, which still open the recovery keys they wrapped before a reset, with a challenge
+      // for one of them: none is 404.
+      .post("/passkeys/retired", { body: Device }, async ({ body, browserHash, status }) => {
+        if (browserHash === null) return status(401, { code: "no_session" });
+        if (!passkeyLimit(hex(browserHash))) return status(429, limited);
+        const row = await browsers.findDevice(browserHash, body.deviceId);
+        if (row === null) return status(401, { code: "no_session" });
+        const offer = await offerRetired(passkeyPorts, row);
+        if (offer === null) return status(404, { code: "not_found" });
+        return {
+          challenge: Buffer.from(offer.challenge).toString("base64url"),
+          credentials: offer.credentials,
+          salt: offer.salt === null ? null : Buffer.from(offer.salt).toString("base64url"),
+        };
+      })
+      // One retired passkey's old wrapped keys, for its assertion over that challenge.
+      .post(
+        "/passkeys/retired/open",
+        { body: closed({ deviceId: t.String({ pattern: DEVICE_ID.source }), assertion: Assertion }) },
+        async ({ body, browserHash, status }) => {
+          if (browserHash === null) return status(401, { code: "no_session" });
+          if (!passkeyLimit(hex(browserHash))) return status(429, limited);
+          const row = await browsers.findDevice(browserHash, body.deviceId);
+          if (row === null) return status(401, { code: "no_session" });
+          const opened = await openRetired(passkeyPorts, row, body.assertion);
+          if (opened === "expired") return status(403, { code: "expired" });
+          if (opened === "refused") return status(400, { code: "passkey_refused" });
+          return { wrappedKeys: opened.map((key) => Buffer.from(key).toString("base64url")) };
+        },
+      )
       .post("/push/key", { body: Device }, async ({ body, browserHash, status }) => {
         if (browserHash === null) return status(401, { code: "no_session" });
         if (!deviceLimit(hex(browserHash))) return status(429, limited);

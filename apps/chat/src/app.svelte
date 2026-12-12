@@ -35,7 +35,7 @@
   let askingOldKey = $state(false);
   let oldKey = $state("");
   let oldKeyBusy = $state(false);
-  let oldKeyOutcome = $state<"unlocked" | "wrong_key" | "failed" | null>(null);
+  let oldKeyOutcome = $state<"unlocked" | "wrong_key" | "failed" | "none" | null>(null);
   /** The same screen for "Restore from my space": the key opens the copy the member's own space keeps. */
   let fromSpace = $state(false);
   /** "Lost your passkey and recovery key?": what a reset means, before its hop. */
@@ -361,7 +361,10 @@
       text="If you've lost your recovery key and every Messages passkey, you can reset your messages key."
     >
       <ul class="m-0 flex list-disc flex-col gap-2 ps-5 text-sm">
-        <li>Your old messages stay locked until you enter your old recovery key. If you find it later, they unlock.</li>
+        <li>
+          Your old messages stay locked until you enter your old recovery key or use a passkey you had before. If you
+          find either later, they unlock.
+        </li>
         <li>
           People you've chatted with, and anyone who starts a chat with you in the next 30 days, will see that your
           recovery key changed and may be asked to check it's you.
@@ -385,7 +388,7 @@
     >
       <Feedback
         title="Your old messages stay locked"
-        text="They stay locked until you enter your old recovery key. People you chat with will see that your recovery key changed."
+        text="They stay locked until you enter your old recovery key or use a passkey you had before. People you chat with will see that your recovery key changed."
       />
       {#snippet actions()}
         <Button size="lg" onclick={() => view.kind === "lost_confirm" && view.reset()}>Reset and get a new key</Button>
@@ -400,7 +403,7 @@
       title={fromSpace ? "Restore from my space" : "Unlock older messages"}
       text={fromSpace
         ? "Your own space keeps an encrypted copy of your message keys. Enter the recovery key you had when it was made, and the messages it holds open here."
-        : "Enter a recovery key you used before a reset. The messages it locked open here, and then open with your current key too."}
+        : "Enter a recovery key you used before a reset, or use a passkey you had then. The messages it locked open here, and then open with your current key too."}
     >
       <form
         id="old-key"
@@ -440,12 +443,16 @@
                   ? fromSpace
                     ? "That key doesn't open the copy in your space"
                     : "That key didn't open any older messages"
-                  : "Your older messages are still locked"}
+                  : oldKeyOutcome === "none"
+                    ? "No older passkey is kept"
+                    : "Your older messages are still locked"}
               text={oldKeyOutcome === "unlocked"
                 ? "They now open with your current key too. Have another old key? Enter it as well."
                 : oldKeyOutcome === "wrong_key"
                   ? "Check the key, or try another one you used before."
-                  : "Something went wrong. Try again in a moment."}
+                  : oldKeyOutcome === "none"
+                    ? "None of your passkeys was set up before a reset. Enter your old recovery key instead."
+                    : "Something went wrong, or the passkey wasn't used. Try again in a moment."}
             />
           </div>
         {/if}
@@ -454,6 +461,19 @@
         <Button size="lg" type="submit" form="old-key" disabled={oldKeyBusy}>
           {oldKeyBusy ? "Unlocking…" : fromSpace ? "Restore messages" : "Unlock older messages"}
         </Button>
+        {#if !fromSpace && view.kind === "ready" && view.oldPasskey !== undefined}
+          <Button
+            size="lg"
+            variant="outline"
+            disabled={oldKeyBusy}
+            onclick={async () => {
+              if (view.kind !== "ready" || view.oldPasskey === undefined || oldKeyBusy) return;
+              oldKeyBusy = true;
+              oldKeyOutcome = await view.oldPasskey();
+              oldKeyBusy = false;
+            }}><Icon name="tabler:key" size={16} />Use an older passkey</Button
+          >
+        {/if}
         <Button
           size="lg"
           variant="ghost"

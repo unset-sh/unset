@@ -83,6 +83,7 @@ export function createStore(pool: SQL, sealer: Sealer) {
         await tx`DELETE FROM door.browser WHERE localpart = ${localpart}`;
         await tx`DELETE FROM door.chat_setup WHERE localpart = ${localpart}`;
         await tx`DELETE FROM door.passkey WHERE localpart = ${localpart}`;
+        await tx`DELETE FROM door.retired_passkey WHERE localpart = ${localpart}`;
         await tx`DELETE FROM door.prf_salt WHERE localpart = ${localpart}`;
       });
     },
@@ -171,8 +172,61 @@ export function createStore(pool: SQL, sealer: Sealer) {
          WHERE credential_id = ${credentialId} AND sign_count = ${from} RETURNING credential_id`;
       return moved.length === 1;
     },
+    // One statement, so a passkey added meanwhile is either retired with the rest or kept.
     async forget(localpart) {
-      await pool`DELETE FROM door.passkey WHERE localpart = ${localpart}`;
+      await pool`
+        WITH gone AS (
+          DELETE FROM door.passkey WHERE localpart = ${localpart}
+          RETURNING credential_id, localpart, rp, public_key, sign_count, wrapped_key)
+        INSERT INTO door.retired_passkey (credential_id, localpart, rp, public_key, sign_count, wrapped_key)
+        SELECT credential_id, localpart, rp, public_key, sign_count, wrapped_key FROM gone WHERE wrapped_key IS NOT NULL`;
+    },
+    async retired(localpart) {
+      const rows = (await pool`
+        SELECT credential_id, min(rp) AS rp FROM door.retired_passkey WHERE localpart = ${localpart}
+         GROUP BY credential_id ORDER BY min(retired_at), credential_id`) as { credential_id: string; rp: string }[];
+      return rows.map((row) => ({ credentialId: row.credential_id, rp: row.rp === "web" ? "web" : "door" }) as const);
+    },
+    async findRetired(localpart, credentialId) {
+      const rows = (await pool`
+        SELECT rp, public_key, sign_count, wrapped_key FROM door.retired_passkey
+         WHERE localpart = ${localpart} AND credential_id = ${credentialId}
+         ORDER BY retired_at DESC, id`) as Omit<PasskeyRow, "credential_id" | "localpart">[];
+      const [newest] = rows;
+      if (newest === undefined) return null;
+      return {
+        credentialId,
+        rp: newest.rp === "web" ? "web" : "door",
+        publicKey: newest.public_key === null ? null : new Uint8Array(newest.public_key),
+        signCount: Math.max(...rows.map((row) => Number(row.sign_count))),
+        wrappedKeys: rows.flatMap((row) => (row.wrapped_key === null ? [] : [new Uint8Array(row.wrapped_key)])),
+      };
+    },
+    async countRetired(localpart, credentialId, from, to) {
+      const moved: unknown[] = await pool`
+        UPDATE door.retired_passkey SET sign_count = ${to}
+         WHERE localpart = ${localpart} AND credential_id = ${credentialId}
+           AND (SELECT max(sign_count) FROM door.retired_passkey
+                 WHERE localpart = ${localpart} AND credential_id = ${credentialId}) = ${from}
+        RETURNING id`;
+      return moved.length > 0;
+    },
+    async forgetRetired(localpart) {
+      await pool`DELETE FROM door.retired_passkey WHERE localpart = ${localpart}`;
+    },
+    async offerRetired(row, challenge, seconds) {
+      await pool`
+        INSERT INTO door.retired_challenge (browser_id, challenge, expires_at)
+        VALUES (${row.id}, ${bytes(challenge)}, now() + make_interval(secs => ${seconds}::int))
+        ON CONFLICT (browser_id) DO UPDATE SET challenge = EXCLUDED.challenge, expires_at = EXCLUDED.expires_at`;
+    },
+    async takeRetired(row) {
+      const [taken] = (await pool`
+        DELETE FROM door.retired_challenge WHERE browser_id = ${row.id} RETURNING challenge, expires_at > now() AS live`) as {
+        challenge: Uint8Array;
+        live: boolean;
+      }[];
+      return taken?.live === true ? new Uint8Array(taken.challenge) : null;
     },
     async list(localpart) {
       const rows = (await pool`
@@ -197,7 +251,10 @@ export function createStore(pool: SQL, sealer: Sealer) {
         const gone: unknown[] = await tx`
           DELETE FROM door.passkey WHERE credential_id = ${credentialId} AND localpart = ${localpart}
           RETURNING credential_id`;
-        if (gone.length === 0) return null;
+        const retired: unknown[] = await tx`
+          DELETE FROM door.retired_passkey WHERE credential_id = ${credentialId} AND localpart = ${localpart}
+          RETURNING id`;
+        if (gone.length === 0 && retired.length === 0) return null;
         const [left] = (await tx`SELECT count(*)::int AS n FROM door.passkey WHERE localpart = ${localpart}`) as {
           n: number;
         }[];

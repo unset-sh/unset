@@ -36,18 +36,44 @@ export type ListedPasskey = {
   readonly rp: "door" | "web";
 };
 
+/** One of a member's retired passkeys: no longer a way in, it opens the recovery keys it wrapped before a reset. */
+export type RetiredPasskey = {
+  readonly credentialId: string;
+  readonly rp: "door" | "web";
+  readonly publicKey: Uint8Array | null;
+  /** The highest counter its copies hold. */
+  readonly signCount: number;
+  /** Its wrapped old recovery keys, newest first: one per reset it was kept through. */
+  readonly wrappedKeys: readonly Uint8Array[];
+};
+
 export type Passkeys = {
   find(credentialId: string): Promise<StoredPasskey | null>;
   /** The member's passkeys, oldest first. */
   list(localpart: string): Promise<ListedPasskey[]>;
-  /** Deletes one passkey of the member with its wrapped key: how many they have left, or null when it is not theirs. */
+  /**
+   * Deletes one passkey of the member with its wrapped key, retired copies included: how many they have left, or null
+   * when it is not theirs.
+   */
   forgetOne(localpart: string, credentialId: string): Promise<number | null>;
   /** "taken" when the credential id is kept already. */
   add(passkey: StoredPasskey): Promise<"added" | "taken">;
   /** Moves the counter from `from` to `to`, noting the use; false when another sign-in moved it first. */
   count(credentialId: string, from: number, to: number): Promise<boolean>;
-  /** Deletes every passkey of the member. */
+  /** Retires every passkey of the member: one with a wrapped key moves to the retired list, the rest go. */
   forget(localpart: string): Promise<void>;
+  /** The member's retired passkeys, oldest first, each once however many resets it was kept through. */
+  retired(localpart: string): Promise<readonly { readonly credentialId: string; readonly rp: "door" | "web" }[]>;
+  /** One retired passkey of the member, or null. */
+  findRetired(localpart: string, credentialId: string): Promise<RetiredPasskey | null>;
+  /** Moves every copy of a retired passkey's counter to `to`; false when a sign-in elsewhere moved it past `from`. */
+  countRetired(localpart: string, credentialId: string, from: number, to: number): Promise<boolean>;
+  /** Deletes the member's retired passkeys, with their message history. */
+  forgetRetired(localpart: string): Promise<void>;
+  /** The browser's one retired-passkey challenge, replacing any before, until `seconds` pass. */
+  offerRetired(row: BrowserRow, challenge: Uint8Array, seconds: number): Promise<void>;
+  /** Takes the browser's retired-passkey challenge, once, if it has not run out. */
+  takeRetired(row: BrowserRow): Promise<Uint8Array | null>;
   /** The browser's one registration challenge, replacing any before, until `seconds` pass. */
   offer(row: BrowserRow, challenge: Uint8Array, seconds: number): Promise<void>;
   /** Takes the browser's challenge, once, if it has not run out. */
@@ -205,7 +231,8 @@ export async function linkWebPasskey(
 }
 
 /**
- * Forgets every passkey of the row's member, after a new recovery key made their wrapped keys stale. Only a browser
+ * Retires every passkey of the row's member, after a new recovery key made their wrapped keys stale: none signs in any
+ * more, and each with a wrapped key can still open the old one (openRetired). Only a browser
  * that just passed a sign-in gate may: one still holding its 15-minute registration challenge, not an
  * old row's cookie. The API hears "none" first: if it cannot, nothing is deleted, and a stale wrapped key only fails
  * to unlock.
@@ -218,4 +245,76 @@ export async function forgetPasskeys(
   if (!(await ports.tellPasskeys(row, false))) return "unavailable";
   await ports.passkeys.forget(row.localpart);
   return "forgotten";
+}
+
+/** How long a browser may answer its retired-passkey challenge. */
+export const RETIRED_S = 300;
+
+export type RetiredOffer = {
+  readonly challenge: Uint8Array;
+  readonly credentials: readonly { readonly id: string; readonly rp: "door" | "web" }[];
+  /** The member's PRF salt, when one of them is an unset.sh passkey. */
+  readonly salt: Uint8Array | null;
+};
+
+/**
+ * A challenge for the row's member's retired passkeys, and which they are: null when there is none. Drawing one never
+ * counts as a sign-in: it lives apart from the registration challenge that `/passkeys/forget` asks for.
+ */
+export async function offerRetired(
+  ports: Pick<PasskeyPorts, "passkeys" | "random">,
+  row: BrowserRow,
+): Promise<RetiredOffer | null> {
+  const retired = await ports.passkeys.retired(row.localpart);
+  if (retired.length === 0) return null;
+  const challenge = ports.random(32);
+  await ports.passkeys.offerRetired(row, challenge, RETIRED_S);
+  const salt = retired.some((passkey) => passkey.rp === "web")
+    ? await ports.passkeys.salt(row.localpart, ports.random(32))
+    : null;
+  return { challenge, credentials: retired.map(({ credentialId, rp }) => ({ id: credentialId, rp })), salt };
+}
+
+/**
+ * The old wrapped keys of the retired passkey `assertion` names, once it answers the challenge this browser drew,
+ * which it uses up: the door checks its own passkey's signature, the API an unset.sh one.
+ */
+export async function openRetired(
+  ports: Pick<PasskeyPorts, "passkeys" | "rp" | "checkWeb">,
+  row: BrowserRow,
+  assertion: AuthenticationResponseJSON,
+): Promise<readonly Uint8Array[] | "expired" | "refused"> {
+  const challenge = await ports.passkeys.takeRetired(row);
+  if (challenge === null) return "expired";
+  const retired = await ports.passkeys.findRetired(row.localpart, assertion.id);
+  if (retired === null) return "refused";
+  if (retired.rp === "web" || retired.publicKey === null) {
+    const checked = await ports.checkWeb(row, b64url(challenge), assertion);
+    return checked === retired.credentialId ? retired.wrappedKeys : "refused";
+  }
+  let verified;
+  try {
+    verified = await verifyAuthenticationResponse({
+      response: assertion,
+      expectedChallenge: b64url(challenge),
+      expectedOrigin: ports.rp.origin,
+      expectedRPID: ports.rp.rpId,
+      credential: {
+        id: retired.credentialId,
+        publicKey: new Uint8Array(retired.publicKey),
+        counter: retired.signCount,
+      },
+      requireUserVerification: true,
+    });
+  } catch {
+    return "refused";
+  }
+  if (!verified.verified) return "refused";
+  const moved = await ports.passkeys.countRetired(
+    row.localpart,
+    retired.credentialId,
+    retired.signCount,
+    verified.authenticationInfo.newCounter,
+  );
+  return moved ? retired.wrappedKeys : "refused";
 }
