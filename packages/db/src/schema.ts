@@ -151,6 +151,8 @@ export const chatAccount = app.table(
       withTimezone: true,
       mode: "date",
     }),
+    /** The last lost-everything key reset's ticket: chat partners are told for a while after it. */
+    keyResetAt: timestamp("key_reset_at", { withTimezone: true, mode: "date" }),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
       .notNull()
       .default(sql`now()`),

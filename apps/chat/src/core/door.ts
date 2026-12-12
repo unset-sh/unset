@@ -279,6 +279,12 @@ const shownHandle = (raw: unknown): string | undefined =>
     ? raw.toLowerCase()
     : undefined;
 
+/** A reset time as the door gives it: an ISO time, not in the future. */
+const resetOf = (value: unknown): { keyResetAt?: number } => {
+  const at = typeof value === "string" ? Date.parse(value) : Number.NaN;
+  return Number.isNaN(at) || at > Date.now() ? {} : { keyResetAt: at };
+};
+
 /**
  * POST /chat-name, asked once per chat id while the page is open: a partner's public name, cleaned, or null. A 429 is
  * not kept, so the name is asked again the next time it is shown.
@@ -298,6 +304,7 @@ export function publicNames(fetchFn: Fetch, deviceId: string): (chatId: string) 
           ...(handle === undefined ? {} : { handle }),
           official: a?.body.official === true,
           ...(a?.body.newMember === true ? { newMember: true } : {}),
+          ...resetOf(a?.body.keyResetAt),
         };
       });
       asked.set(chatId, answer);

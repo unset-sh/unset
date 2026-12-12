@@ -146,6 +146,7 @@ import { createLiveSessions } from "./adapters/auth/live-sessions.ts";
 import {
   createChatAccountStore,
   createChatHistoryMarks,
+  createChatKeyResets,
   createChatSetups,
   createDoorPasskeyFlags,
 } from "./adapters/postgres/chat-account-store.ts";
@@ -1057,6 +1058,7 @@ const chat = createChat({
           : {}),
         setups: createChatSetups(pool),
         historyMarks: createChatHistoryMarks(pool),
+        keyResets: createChatKeyResets(pool),
         spaceCopies: chatKeyCopies,
         // A list can hold many credential ids, so it gets more room than the count's 1 KiB.
         ...(doorCount && ticketSigner

@@ -87,6 +87,8 @@ export type ChatPort = {
   endDevice(token: string): Promise<boolean | null | "unavailable">;
   /** The member's public name for a chat partner: their display name, else their handle; null when neither. */
   name(did: Did): Promise<PartnerIdentity | null>;
+  /** The member's last lost-everything key reset while chat partners are still told of it, else null. */
+  keyReset(did: Did): Promise<Date | null>;
   /** The door's word on whether the member has a chat passkey: true once kept, null when the envelope is refused. */
   doorPasskeys(token: string): Promise<true | null | "unavailable">;
   /**

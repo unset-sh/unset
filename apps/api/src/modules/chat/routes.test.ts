@@ -456,6 +456,10 @@ describe("the lost-everything reset and its history", () => {
         mark: async (did, at) => void deleted.push(`mark ${did} ${at.toISOString()}`),
         deletedAt: async () => expect.unreachable(),
       },
+      keyResets: {
+        mark: async (did, at) => void told.push(`reset ${did} ${at.toISOString()}`),
+        resetAt: async () => expect.unreachable(),
+      },
       now: () => new Date("2026-12-03T03:15:42.000Z"),
     });
     const app = internalApi(testDeps({ sessions: signedIn, chat }));
@@ -479,14 +483,17 @@ describe("the lost-everything reset and its history", () => {
     return { told, deleted, ticket, deleteHistory };
   };
 
-  test("a force reset ticket takes the hop's own assertion once, is the erase key's, and is told to the inbox", async () => {
+  test("a force reset ticket takes the hop's own assertion once, is the erase key's, and is recorded and told", async () => {
     const { told, ticket } = world(() => "fresh");
     expect(await ticket({ forceReset: true })).toEqual({ status: 201, body: { ticket: `force-reset-${LOCAL}` } });
-    // Named with the requesting session, which then cannot hide it.
-    expect(told).toEqual([`${ME} chat_key_reset 2026-12-03 03:15 UTC from ${SESSION_ID}`]);
+    // Recorded for the people they chat with, and named with the requesting session, which then cannot hide it.
+    expect(told).toEqual([
+      `reset ${ME} 2026-12-03T03:15:42.000Z`,
+      `${ME} chat_key_reset 2026-12-03 03:15 UTC from ${SESSION_ID}`,
+    ]);
     // Used up: a second one needs a new assertion, and nothing more is told.
     expect((await ticket({ forceReset: true })).body.code).toBe("passkey_required");
-    expect(told).toHaveLength(1);
+    expect(told).toHaveLength(2);
   });
 
   test("a force reset with no passkey to confirm with, or with reset too, signs nothing", async () => {
