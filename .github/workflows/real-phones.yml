@@ -8,6 +8,8 @@ on:
   schedule:
     - cron: "17 5 * * *"
   workflow_dispatch:
+  push:
+    branches: [claude/real-phone-browsers]
 
 permissions: {}
 
@@ -28,6 +30,11 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
+          no-cache: true
+          token: ""
+      - env:
+          BUN_VERSION_FILE: .bun-version
+        run: test "$(bun --version)" = "$(cat "$BUN_VERSION_FILE")"
       - run: bun install --frozen-lockfile
       - name: Start a Pixel emulator with Chrome (the runner's preinstalled Android SDK, KVM)
         run: |
@@ -70,6 +77,11 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
+          no-cache: true
+          token: ""
+      - env:
+          BUN_VERSION_FILE: .bun-version
+        run: test "$(bun --version)" = "$(cat "$BUN_VERSION_FILE")"
       - run: bun install --frozen-lockfile
       - name: Boot an iPhone simulator and start safaridriver
         run: |
