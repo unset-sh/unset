@@ -46,12 +46,6 @@ export default defineConfig({
       outputDir: "../../.agents/artifacts/private-chat/browser/results",
     },
     {
-      name: "no-js",
-      testDir: "e2e/no-js",
-      outputDir: "../../.agents/artifacts/no-js/results",
-      use: { javaScriptEnabled: false },
-    },
-    {
       name: "iphone",
       testDir: "e2e/phone",
       outputDir: "../../.agents/artifacts/phone/results",
@@ -68,6 +62,12 @@ export default defineConfig({
       testDir: "e2e/phone",
       outputDir: "../../.agents/artifacts/phone/results",
       use: { ...devices["Pixel 7"] },
+    },
+    {
+      name: "no-js",
+      testDir: "e2e/no-js",
+      outputDir: "../../.agents/artifacts/no-js/results",
+      use: { javaScriptEnabled: false },
     },
   ],
 });
