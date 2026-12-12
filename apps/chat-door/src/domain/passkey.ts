@@ -56,6 +56,8 @@ export type Passkeys = {
    * when it is not theirs.
    */
   forgetOne(localpart: string, credentialId: string): Promise<number | null>;
+  /** Deletes the member's active copy of one passkey to keep it again, leaving its retired copies: false when none. */
+  replaceable(localpart: string, credentialId: string): Promise<boolean>;
   /** "taken" when the credential id is kept already. */
   add(passkey: StoredPasskey): Promise<"added" | "taken">;
   /** Moves the counter from `from` to `to`, noting the use; false when another sign-in moved it first. */
@@ -223,7 +225,7 @@ export async function linkWebPasskey(
   if ((await ports.passkeys.add(passkey)) === "taken") {
     const existing = await ports.passkeys.find(checked);
     if (existing?.localpart !== row.localpart || existing.rp !== "web") return "refused";
-    await ports.passkeys.forgetOne(row.localpart, checked);
+    if (!(await ports.passkeys.replaceable(row.localpart, checked))) return "refused";
     if ((await ports.passkeys.add(passkey)) === "taken") return "refused";
   }
   await ports.tellPasskeys(row, true);

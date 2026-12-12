@@ -304,6 +304,11 @@ describe("the door's store", () => {
     expect(await store.passkeys.countRetired(MEMBER, id, 4, 9)).toBe(false);
     expect(await store.passkeys.countRetired(MEMBER, id, 5, 9)).toBe(true);
     expect((await store.passkeys.findRetired(MEMBER, id))?.signCount).toBe(9);
+    // Keeping it again replaces only its active copy.
+    await store.passkeys.add({ ...passkey, credentialId: id, wrappedKey: new Uint8Array(40).fill(3) });
+    expect(await store.passkeys.replaceable(MEMBER, id)).toBe(true);
+    expect(await store.passkeys.replaceable(MEMBER, id)).toBe(false);
+    expect((await store.passkeys.findRetired(MEMBER, id))?.wrappedKeys).toHaveLength(2);
     // Removing that passkey in Security settings takes its retired copies too.
     expect(await store.passkeys.forgetOne(MEMBER, id)).toBe(0);
     expect(await store.passkeys.retired(MEMBER)).toEqual([]);

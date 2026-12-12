@@ -43,6 +43,7 @@ function memory() {
     list: () => done([]),
     forgetOne: (localpart, id) =>
       done(kept.get(id)?.localpart === localpart ? (kept.delete(id), [...kept.values()].length) : null),
+    replaceable: (localpart, id) => done(kept.get(id)?.localpart === localpart ? kept.delete(id) : false),
     add: (p) => done(kept.has(p.credentialId) ? "taken" : (kept.set(p.credentialId, p), "added")),
     count: (id, from, to) => {
       const p = kept.get(id);
@@ -349,6 +350,25 @@ describe("retired passkeys", () => {
     await offerRetired(world.ports, row());
     world.web.set(id, b64(new Uint8Array(32).fill(7)));
     expect(await openRetired(world.ports, row(), said)).toEqual([WRAPPED]);
+  });
+
+  test("linking an unset.sh passkey again after a reset keeps its retired copies", async () => {
+    const world = memory();
+    const id = "w".repeat(22);
+    const said = { id } as AuthenticationResponseJSON;
+    const link = async (fill: number, wrapped: Uint8Array) => {
+      const challenge = new Uint8Array(32).fill(fill);
+      await world.ports.passkeys.offer(row(), challenge, 900);
+      world.web.set(id, b64(challenge));
+      expect(await linkWebPasskey(world.ports, row(), said, wrapped)).toBe("added");
+    };
+    await link(3, WRAPPED);
+    await reset(world);
+    const current = new Uint8Array(40).fill(8);
+    await link(4, current);
+    await link(5, new Uint8Array(40).fill(9));
+    expect((await world.ports.passkeys.findRetired(LOCAL, id))?.wrappedKeys).toEqual([WRAPPED]);
+    expect(world.kept.get(id)?.wrappedKey).toEqual(new Uint8Array(40).fill(9));
   });
 
   test("deleting the member's history deletes their retired passkeys", async () => {

@@ -246,6 +246,12 @@ export function createStore(pool: SQL, sealer: Sealer) {
         rp: row.rp === "web" ? "web" : "door",
       }));
     },
+    async replaceable(localpart, credentialId) {
+      const gone: unknown[] = await pool`
+        DELETE FROM door.passkey WHERE credential_id = ${credentialId} AND localpart = ${localpart}
+        RETURNING credential_id`;
+      return gone.length === 1;
+    },
     async forgetOne(localpart, credentialId) {
       return pool.begin(async (tx) => {
         const gone: unknown[] = await tx`

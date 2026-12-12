@@ -202,6 +202,7 @@ function memory() {
       kept.delete(id);
       return done([...kept.values()].filter((p) => p.localpart === localpart).length);
     },
+    replaceable: (localpart, id) => done(kept.get(id)?.localpart === localpart ? kept.delete(id) : false),
     add: (p) => done(kept.has(p.credentialId) ? "taken" : (kept.set(p.credentialId, p), "added")),
     count: (id, from, to) => {
       const p = kept.get(id);
