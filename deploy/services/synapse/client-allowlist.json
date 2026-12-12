@@ -60,6 +60,12 @@
     "source": "e2e"
   },
   {
+    "methods": ["PUT"],
+    "path": "^/_matrix/client/v3/user/[^/]+/account_data/sh\\.unset\\.chat\\.reviewed_resets$",
+    "example": "/_matrix/client/v3/user/@u:unset.test/account_data/sh.unset.chat.reviewed_resets",
+    "source": "code: apps/chat/src/matrix/conversations.ts reviewReset (client.setAccountData)"
+  },
+  {
     "methods": ["POST"],
     "path": "^/_matrix/client/v3/keys/(upload|query|claim)$",
     "example": "/_matrix/client/v3/keys/query",

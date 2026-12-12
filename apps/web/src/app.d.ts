@@ -19,6 +19,7 @@ declare global {
     }
     interface PageData {
       seo?: import("./lib/seo.ts").PageSeo;
+      sharing?: import("./lib/seo.ts").SharingCard;
     }
   }
 }

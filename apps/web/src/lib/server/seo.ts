@@ -1,7 +1,13 @@
-import type { PageSeo, PublicPage } from "../seo.ts";
+import type { PageSeo, PublicPage, SharingCard } from "../seo.ts";
 
 export type SearchConfig = Readonly<{ PUBLIC_ORIGIN: string; SEARCH_LISTING: "on" | "off" }>;
 export const DEFAULT_SHARE_IMAGE_PATH = "/sharing/unset.png";
+const DEFAULT_SHARE_IMAGE = Object.freeze({
+  path: DEFAULT_SHARE_IMAGE_PATH,
+  alt: "The unset mark above the words unset.sh",
+  width: 1200,
+  height: 630,
+});
 
 /** Fixed public routes that actually exist. Dynamic content must supply its own authorized public records. */
 export const HOME: PublicPage = Object.freeze({
@@ -46,12 +52,7 @@ export function isSearchVisible(page: PublicPage, config: SearchConfig): boolean
 /** A caller supplies a specialized, publicly served image; absent or failed renders use the brand fallback. */
 export function publicPageSeo(page: PublicPage, config: SearchConfig): PageSeo {
   if (!page.title.trim() || !page.description.trim()) throw new Error("SEO needs a title and description");
-  const image = page.image ?? {
-    path: DEFAULT_SHARE_IMAGE_PATH,
-    alt: "The unset mark",
-    width: 1200,
-    height: 630,
-  };
+  const image = page.image ?? DEFAULT_SHARE_IMAGE;
   if (
     !image.alt.trim() ||
     !Number.isInteger(image.width) ||
@@ -90,6 +91,20 @@ export function homeSeo(config: SearchConfig): PageSeo {
       url: seo.canonical,
       description: seo.description,
       inLanguage: "en",
+    },
+  };
+}
+
+/** Pages without their own preview, private and error pages included, share only this: nothing of the page. */
+export function siteSharing(config: SearchConfig): SharingCard {
+  return {
+    title: "unset",
+    description: HOME.description,
+    image: {
+      url: absolutePath(config.PUBLIC_ORIGIN, DEFAULT_SHARE_IMAGE.path),
+      alt: DEFAULT_SHARE_IMAGE.alt,
+      width: DEFAULT_SHARE_IMAGE.width,
+      height: DEFAULT_SHARE_IMAGE.height,
     },
   };
 }

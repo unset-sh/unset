@@ -1,7 +1,9 @@
 <script lang="ts">
-  import { jsonLd, type PageSeo } from "#lib/seo.ts";
+  import { jsonLd, type PageSeo, type SharingCard } from "#lib/seo.ts";
 
-  let { seo }: { seo?: PageSeo } = $props();
+  let { seo, sharing }: { seo?: PageSeo; sharing?: SharingCard } = $props();
+
+  const card = $derived(seo ?? sharing);
 </script>
 
 <svelte:head>
@@ -10,22 +12,24 @@
     <title>{seo.title}</title>
     <meta name="description" content={seo.description} />
     <link rel="canonical" href={seo.canonical} />
-    <meta property="og:site_name" content="unset" />
-    <meta property="og:type" content={seo.type} />
-    <meta property="og:title" content={seo.title} />
-    <meta property="og:description" content={seo.description} />
     <meta property="og:url" content={seo.canonical} />
-    <meta property="og:image" content={seo.image.url} />
-    <meta property="og:image:alt" content={seo.image.alt} />
-    <meta property="og:image:width" content={String(seo.image.width)} />
-    <meta property="og:image:height" content={String(seo.image.height)} />
-    <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content={seo.title} />
-    <meta name="twitter:description" content={seo.description} />
-    <meta name="twitter:image" content={seo.image.url} />
-    <meta name="twitter:image:alt" content={seo.image.alt} />
     {#if seo.structuredData}
       <svelte:element this={"script"} type="application/ld+json">{jsonLd(seo.structuredData)}</svelte:element>
     {/if}
+  {/if}
+  {#if card}
+    <meta property="og:site_name" content="unset" />
+    <meta property="og:type" content={seo?.type ?? "website"} />
+    <meta property="og:title" content={card.title} />
+    <meta property="og:description" content={card.description} />
+    <meta property="og:image" content={card.image.url} />
+    <meta property="og:image:alt" content={card.image.alt} />
+    <meta property="og:image:width" content={String(card.image.width)} />
+    <meta property="og:image:height" content={String(card.image.height)} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={card.title} />
+    <meta name="twitter:description" content={card.description} />
+    <meta name="twitter:image" content={card.image.url} />
+    <meta name="twitter:image:alt" content={card.image.alt} />
   {/if}
 </svelte:head>
