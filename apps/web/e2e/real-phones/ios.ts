@@ -5,11 +5,7 @@ import { FITS_SCRIPT, type Fit, OUT, PAGES, problems, SITE } from "./pages.ts";
 
 const DRIVER = process.env["SAFARIDRIVER"] ?? "http://127.0.0.1:4444";
 
-async function call<T>(
-  method: string,
-  path: string,
-  body?: unknown,
-): Promise<T> {
+async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const response = await fetch(`${DRIVER}${path}`, {
     method,
     headers: { "content-type": "application/json" },
@@ -18,10 +14,7 @@ async function call<T>(
   const { value } = (await response.json()) as {
     value: T & { error?: string; message?: string };
   };
-  if (!response.ok)
-    throw new Error(
-      `${method} ${path}: ${value.error ?? response.status} ${value.message ?? ""}`,
-    );
+  if (!response.ok) throw new Error(`${method} ${path}: ${value.error ?? response.status} ${value.message ?? ""}`);
   return value;
 }
 
@@ -56,10 +49,10 @@ try {
   await call("DELETE", session);
 }
 
-console.log(
-  `${String(capabilities["safari:deviceName"] ?? "iOS Simulator")} Safari: ${PAGES.length} pages, ${found.length} problems`,
+process.stdout.write(
+  `${`${String(capabilities["safari:deviceName"] ?? "iOS Simulator")} Safari: ${PAGES.length} pages, ${found.length} problems`}\n`,
 );
 if (found.length > 0) {
-  console.error(found.join("\n"));
+  process.stderr.write(`${found.join("\n")}\n`);
   process.exit(1);
 }

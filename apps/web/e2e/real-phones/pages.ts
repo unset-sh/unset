@@ -1,7 +1,6 @@
 // The signed-out pages both real-phone runs open on staging, and what each must show.
 export const SITE = process.env["PHONE_SITE"] ?? "https://staging.unset.sh";
-export const OUT =
-  process.env["PHONE_OUT"] ?? "../../.agents/artifacts/real-phones";
+export const OUT = process.env["PHONE_OUT"] ?? "../../.agents/artifacts/real-phones";
 
 export const PAGES = [
   { name: "home", path: "/" },
@@ -21,10 +20,7 @@ export type Fit = {
 
 export function problems(name: string, fit: Fit): string[] {
   const found: string[] = [];
-  if (fit.width > fit.viewport + 1)
-    found.push(
-      `${name}: page is ${fit.width}px wide in a ${fit.viewport}px viewport`,
-    );
+  if (fit.width > fit.viewport + 1) found.push(`${name}: page is ${fit.width}px wide in a ${fit.viewport}px viewport`);
   if (fit.title === "") found.push(`${name}: no document title`);
   return found;
 }

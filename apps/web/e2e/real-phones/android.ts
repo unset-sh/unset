@@ -11,28 +11,24 @@ const context = await device.launchBrowser();
 const page = await context.newPage();
 const errors: string[] = [];
 page.on("console", (message) => {
-  if (message.type() === "error")
-    errors.push(`${page.url()}: ${message.text()}`);
+  if (message.type() === "error") errors.push(`${page.url()}: ${message.text()}`);
 });
 mkdirSync(OUT, { recursive: true });
 
 const found: string[] = [];
 for (const { name, path } of PAGES) {
   const response = await page.goto(`${SITE}${path}`, { waitUntil: "load" });
-  if (!response?.ok())
-    found.push(`${name}: answered ${response?.status() ?? "nothing"}`);
+  if (!response?.ok()) found.push(`${name}: answered ${response?.status() ?? "nothing"}`);
   const fit = await page.evaluate<Fit>(`(() => { ${FITS_SCRIPT} })()`);
   found.push(...problems(name, fit));
   await page.screenshot({ path: `${OUT}/android-chrome-${name}.png` });
 }
 found.push(...errors.map((error) => `console: ${error}`));
 
-console.log(
-  `${device.model()} Chrome: ${PAGES.length} pages, ${found.length} problems`,
-);
+process.stdout.write(`${`${device.model()} Chrome: ${PAGES.length} pages, ${found.length} problems`}\n`);
 await context.close();
 await device.close();
 if (found.length > 0) {
-  console.error(found.join("\n"));
+  process.stderr.write(`${found.join("\n")}\n`);
   process.exit(1);
 }
