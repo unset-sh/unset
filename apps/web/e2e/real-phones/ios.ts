@@ -50,7 +50,7 @@ try {
 }
 
 process.stdout.write(
-  `${`${String(capabilities["safari:deviceName"] ?? "iOS Simulator")} Safari: ${PAGES.length} pages, ${found.length} problems`}\n`,
+  `${String(capabilities["safari:deviceName"] ?? "iOS Simulator")} Safari: ${PAGES.length} pages, ${found.length} problems\n`,
 );
 if (found.length > 0) {
   process.stderr.write(`${found.join("\n")}\n`);

@@ -25,7 +25,7 @@ for (const { name, path } of PAGES) {
 }
 found.push(...errors.map((error) => `console: ${error}`));
 
-process.stdout.write(`${`${device.model()} Chrome: ${PAGES.length} pages, ${found.length} problems`}\n`);
+process.stdout.write(`${device.model()} Chrome: ${PAGES.length} pages, ${found.length} problems\n`);
 await context.close();
 await device.close();
 if (found.length > 0) {
