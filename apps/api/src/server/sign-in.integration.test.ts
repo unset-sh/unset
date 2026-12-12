@@ -524,11 +524,17 @@ describe("passkeys", () => {
     await signOutEverywhere(DID_A);
   });
 
-  test("adding, renaming and removing need a sign-in within the day", async () => {
+  test("adding, renaming and removing need a sign-in within the day, renaming a passkey step-up", async () => {
     const token = await signIn(DID_A);
     const { body: started } = await startRegistration(token);
     expect((await addPasskey(token, started, await authenticatorAnswer(started.options), "Laptop")).status).toBe(201);
     const [passkey] = await passkeysOf(token);
+    const unconfirmed = await call("PATCH", `/me/passkeys/${String(passkey?.id)}`, {
+      headers: bearer(token),
+      body: { name: "Bank" },
+    });
+    expect(await code(unconfirmed)).toEqual([403, "passkey_required"]);
+    await stepUp(token);
     const renamed = await call("PATCH", `/me/passkeys/${String(passkey?.id)}`, {
       headers: bearer(token),
       body: { name: "Phone" },

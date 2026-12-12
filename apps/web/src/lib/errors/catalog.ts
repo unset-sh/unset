@@ -121,8 +121,10 @@ export const ERROR_CODES = {
   "security.not_found": { status: 404, public: true },
   "security.forbidden": { status: 403, public: true },
   "security.unavailable": { status: 503, public: true },
-  /** Adding, removing a passkey or opening chat needs a passkey assertion from the last five minutes. */
+  /** Adding, renaming, removing a passkey or opening chat needs a confirmation from the last five minutes. */
   "security.passkey_required": { status: 403, public: true },
+  /** Renaming a passkey needs one of the member's passkeys; a code does not count. */
+  "security.rename_needs_passkey": { status: 403, public: true },
   "security.passkey_missing": { status: 403, public: true },
   // Other ways to confirm: an authenticator app, codes by email, backup codes (Settings › Security).
   "security.code_refused": { status: 400, public: true },

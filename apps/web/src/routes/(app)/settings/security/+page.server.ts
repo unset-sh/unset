@@ -1,7 +1,7 @@
 // GET and POST /settings/security: passkeys, chat passkeys on unset.cc and signed-in browsers. Backend does every
-// check; this page carries WebAuthn's JSON. A second passkey or a removal first asks for a passkey (`passkey_required`),
-// the first passkey needs a recent sign-in (`sign_in_again`). This browser signs out at /logout so the AT Protocol
-// grant ends with the account's last session.
+// check; this page carries WebAuthn's JSON. A second passkey, a rename or a removal first asks for a confirmation
+// (`passkey_required`, a passkey alone for a rename); the first passkey needs a recent sign-in (`sign_in_again`). This
+// browser signs out at /logout so the AT Protocol grant ends with the account's last session.
 import { type Cookies, fail } from "@sveltejs/kit";
 import { messageOf } from "#lib/errors/index.ts";
 import {
@@ -121,6 +121,9 @@ export const actions: Actions = {
     if (id === null) return fail(400, { error: messageOf("security.not_found") });
     if (name === null) return fail(400, { error: messageOf("security.invalid"), renaming: id });
     const renamed = await services().accounts.renamePasskey(member.token, id, name, locals.deadline);
+    if (!renamed.ok && renamed.code === "security.passkey_required") {
+      return fail(403, { error: messageOf("security.rename_needs_passkey"), signInAgain: false, stepUp: true });
+    }
     if (!renamed.ok) return refused(renamed, cookies);
     return { renamed: renamed.passkey.id };
   },

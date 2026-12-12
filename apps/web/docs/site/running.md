@@ -193,7 +193,8 @@ forms post to their own actions (`?/visibility`, `?/search`) and need no script.
 stored choices kept, while the page is not shown to everyone. **Appearance** picks the device's own preference, light or dark for this browser: the `__Host-theme` cookie, which the gate
 applies to every private page rendered for it. With no valid saved preference the app follows the device, and a page a
 shared cache may keep follows the device without reading a cookie. **Security** lists
-the member's passkeys and security keys, and adds, renames and removes them. Adding one needs script, and a sign-in
+the member's passkeys and security keys, and adds, renames and removes them. Renaming one first asks for one of the
+member's passkeys, since a name is what they pick a passkey by. Adding one needs script, and a sign-in
 from within the last day; while it runs, the `__Host-passkey` cookie (Strict, five minutes) holds the registration
 backend started, so the authenticator's answer goes back to the same one. **Devices** lists the browsers the member is
 signed in on, named from the User-Agent each sent at sign-in, and signs another one out; this browser signs out with
