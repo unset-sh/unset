@@ -1,7 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
-import { defineConfig } from "@playwright/test";
+import { defineConfig, devices } from "@playwright/test";
+import { EDGE_PROXY_PORT } from "./e2e/phone/edge-proxy.ts";
 
 // Both suites run against deploy/environments/chatbrowser (its up.sh), never a dev server. The browser maps
 // both sites and the PDS names to the edge's one port and trusts the edge's certificate (from the local CA) by its key,
@@ -18,7 +19,7 @@ const edgePin = existsSync(edgeCrt) ? pinOf(readFileSync(edgeCrt)) : null;
 
 export default defineConfig({
   testDir: "e2e",
-  globalSetup: "./e2e/members.ts",
+  globalSetup: ["./e2e/members.ts", "./e2e/phone/edge-proxy.ts"],
   workers: 1,
   timeout: 120_000,
   expect: { timeout: 30_000 },
@@ -41,7 +42,7 @@ export default defineConfig({
   projects: [
     {
       name: "chat",
-      testIgnore: "no-js/**",
+      testIgnore: ["no-js/**", "phone/**"],
       outputDir: "../../.agents/artifacts/private-chat/browser/results",
     },
     {
@@ -49,6 +50,24 @@ export default defineConfig({
       testDir: "e2e/no-js",
       outputDir: "../../.agents/artifacts/no-js/results",
       use: { javaScriptEnabled: false },
+    },
+    {
+      name: "iphone",
+      testDir: "e2e/phone",
+      outputDir: "../../.agents/artifacts/phone/results",
+      // WebKit takes no certificate pin, so it accepts any certificate the edge sends.
+      use: {
+        ...devices["iPhone 15"],
+        browserName: "webkit",
+        launchOptions: { proxy: { server: `http://127.0.0.1:${EDGE_PROXY_PORT}` } },
+        ignoreHTTPSErrors: true,
+      },
+    },
+    {
+      name: "pixel",
+      testDir: "e2e/phone",
+      outputDir: "../../.agents/artifacts/phone/results",
+      use: { ...devices["Pixel 7"] },
     },
   ],
 });
