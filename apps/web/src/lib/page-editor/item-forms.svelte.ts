@@ -20,8 +20,10 @@ export class ItemForms {
   openItem = $state<{ id: string; which: number | "add" } | null>(null);
   /** Where the sticky header ends in the window, measured when an item's form opens. */
   headerBottom = $state(0);
-  /** The room an item's form keeps clear of: the header at the top, the save bar and its gap at the bottom. */
-  itemPadding = $derived.by(() => ({ top: this.headerBottom, bottom: this.#barRoom() }));
+  /** How far the phone's bottom bar reaches up from the window's bottom, measured with the header; 0 where it is hidden. */
+  phoneBarRoom = $state(0);
+  /** The room an item's form keeps clear of: the header at the top, the save bar or the phone's bottom bar at the bottom. */
+  itemPadding = $derived.by(() => ({ top: this.headerBottom, bottom: Math.max(this.#barRoom(), this.phoneBarRoom) }));
   /**
    * The files pictures were added from since the page opened, by draft id; a reload after the draft's day shows only
    * the description.
@@ -52,6 +54,11 @@ export class ItemForms {
       return;
     }
     this.headerBottom = document.querySelector("[data-shell-header]")?.getBoundingClientRect().bottom ?? 0;
+    const phoneBar = document.querySelector("[data-bottom-bar]");
+    this.phoneBarRoom =
+      phoneBar === null || phoneBar.getClientRects().length === 0
+        ? 0
+        : Math.max(0, window.innerHeight - phoneBar.getBoundingClientRect().top);
     this.#board.selected = draft.id;
     this.openItem = { id: draft.id, which };
     this.#focusAfterForm = fromMenu ? cellId(draft) : null;
