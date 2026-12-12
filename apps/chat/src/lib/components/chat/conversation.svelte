@@ -46,6 +46,7 @@
   import { Textarea } from "@unset-sh/ui/components/ui/textarea/index.js";
   import AttachmentView from "./attachment.svelte";
   import PersonName from "./person-name.svelte";
+  import ResetNotice from "./reset-notice.svelte";
   import { coarsePointer } from "../../pointer.ts";
 
   let {
@@ -319,23 +320,6 @@
   }
 </script>
 
-{#snippet resetNotice(chatId: string, at: number)}
-  <Alert.Root class="mb-3" role="region" aria-label="Recovery key changed">
-    <Icon name="private" size={16} />
-    <Alert.Title>
-      <PersonName {names} {chatId} /> reset their recovery key on
-      {new Date(at).toLocaleDateString("en", { dateStyle: "medium" })}.
-    </Alert.Title>
-    <Alert.Description>
-      <p>
-        It may not be them. Someone else could be using their account. Before you share anything private, check with
-        them another way, like a call or in person.
-      </p>
-      <Button variant="outline" size="sm" onclick={reviewReset}>I've reviewed this</Button>
-    </Alert.Description>
-  </Alert.Root>
-{/snippet}
-
 {#snippet quote(original: Message)}
   <span class="font-medium"
     >{#if original.mine}You{:else}<PersonName {names} chatId={view?.conversation.with ?? ""} />{/if}</span
@@ -372,7 +356,7 @@
       </RequestCard>
     {/await}
     {#if resetShown && resetAt !== undefined}<div class="mt-3">
-        {@render resetNotice(view.conversation.with, resetAt)}
+        <ResetNotice {names} chatId={view.conversation.with} at={resetAt} onReviewed={reviewReset} />
       </div>{/if}
     {#if view.intro !== null}
       <figure class="mt-3 flex flex-col gap-1">
@@ -669,7 +653,7 @@
     </section>
   {/if}
   {#if resetShown && resetAt !== undefined}<div class="mx-3 mt-3">
-      {@render resetNotice(view.conversation.with, resetAt)}
+      <ResetNotice {names} chatId={view.conversation.with} at={resetAt} onReviewed={reviewReset} />
     </div>{/if}
   {#if view.composer === "verified_changed"}
     <Alert.Root variant="destructive" class="m-3 w-auto">
