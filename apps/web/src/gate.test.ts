@@ -173,6 +173,13 @@ describe("csp", () => {
     expect((await call(`/chat/sign-in?state=${"a".repeat(43)}`)).status).toBe(404);
   });
 
+  test("pictures_load_only_from_this_origin_so_no_other_site_sees_a_viewer", async () => {
+    const shell = String((await call("/home")).headers["content-security-policy"]);
+    expect(shell.match(/img-src [^;]*/g)).toEqual(["img-src 'self'"]);
+    const plain = String((await call("/no-such-page")).headers["content-security-policy"]);
+    expect(plain.match(/img-src [^;]*/g)).toEqual([`img-src ${ORIGIN}/_app/ ${ORIGIN}/avatars/`]);
+  });
+
   test("a_shell_page_allows_only_the_four_known_style_attributes", async () => {
     const csp = String((await call("/home")).headers["content-security-policy"]);
     // SvelteKit's route announcer, and Bits UI Command's `display: contents;` wrappers and hidden label, and the legal tables' `overscroll-behavior-x` (style-attr-hashes.ts).

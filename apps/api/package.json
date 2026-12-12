@@ -13,7 +13,6 @@
   "scripts": {
     "start": "bun src/main.ts",
     "graph:worker": "bun src/graph-worker.ts",
-    "picture:proxy": "bun src/picture-proxy.ts",
     "plugin:worker": "bun src/plugin-worker.ts",
     "typecheck": "bun run app-types && tsc -p tsconfig.json",
     "boundaries": "bun --bun depcruise --config .dependency-cruiser.cjs src scripts",

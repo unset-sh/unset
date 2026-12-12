@@ -2,11 +2,11 @@
 // See docs/design.md.
 import { convert } from "./convert.ts";
 
-export type Job = { readonly bytes: Uint8Array; readonly longestSide: number };
+export type Job = { readonly bytes: Uint8Array };
 
 process.once("message", (message: unknown) => {
-  const { bytes, longestSide } = message as Job;
-  void convert(bytes instanceof Uint8Array ? bytes : new Uint8Array(), longestSide).then((result) => {
+  const { bytes } = message as Job;
+  void convert(bytes instanceof Uint8Array ? bytes : new Uint8Array()).then((result) => {
     // The parent ends this process once the answer arrives; disconnecting here could drop a large answer unsent.
     process.send?.(result);
   });

@@ -74,12 +74,6 @@ networks:
     name: unset-staging_pds-api
   pds-egress:
     name: unset-staging_pds-egress
-  picture-cache:
-    internal: true
-    name: unset-staging_picture-cache
-  pictures:
-    internal: true
-    name: unset-staging_pictures
   plc:
     internal: true
     name: unset-staging_plc
@@ -100,6 +94,17 @@ networks:
   search:
     internal: true
     name: unset-staging_search
+  searxng-proxy:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.250.38.64/28
+    name: unset-staging_searxng-proxy
+  smokescreen-egress:
+    ipam:
+      config:
+        - subnet: 10.250.38.80/28
+    name: unset-staging_smokescreen-egress
   synapse-db:
     internal: true
     name: unset-staging_synapse-db
@@ -215,21 +220,6 @@ secrets:
   pg_migrator_password:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/pg-migrator-password
     name: unset-staging_pg_migrator_password
-  picture_cache_writer_access_key:
-    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/picture-cache-writer-access-key
-    name: unset-staging_picture_cache_writer_access_key
-  picture_cache_writer_secret_key:
-    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/picture-cache-writer-secret-key
-    name: unset-staging_picture_cache_writer_secret_key
-  picture_proxy_key:
-    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/picture-proxy-key
-    name: unset-staging_picture_proxy_key
-  picture_proxy_tls_cert:
-    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/picture-proxy.crt
-    name: unset-staging_picture_proxy_tls_cert
-  picture_proxy_tls_key:
-    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/picture-proxy.key
-    name: unset-staging_picture_proxy_tls_key
   plc_db_password:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/plc-db-password
     name: unset-staging_plc_db_password
@@ -382,7 +372,6 @@ services:
       PG_SSLMODE: disable
       PG_USER: backend
       PICTURE_HASH_LIST: /config/picture-hash-list.txt
-      PICTURE_PROXY_KEY_FILE: /run/secrets/picture_proxy_key
       PLC_URL: http://plc:2582
       PLUGIN_DATA_ACCESS_KEY_FILE: /run/secrets/plugin_data_api_access_key
       PLUGIN_DATA_SECRET_KEY_FILE: /run/secrets/plugin_data_api_secret_key
@@ -476,8 +465,6 @@ services:
         target: /run/secrets/plugin_data_api_access_key
       - source: plugin_data_api_secret_key
         target: /run/secrets/plugin_data_api_secret_key
-      - source: picture_proxy_key
-        target: /run/secrets/picture_proxy_key
       - source: space_notify_key
         target: /run/secrets/space_notify_key
       - source: service_signing_key
@@ -614,7 +601,6 @@ services:
       PG_SSLMODE: disable
       PG_USER: backend
       PICTURE_HASH_LIST: /config/picture-hash-list.txt
-      PICTURE_PROXY_KEY_FILE: /run/secrets/picture_proxy_key
       PLC_URL: http://plc:2582
       PLUGIN_DATA_ACCESS_KEY_FILE: /run/secrets/plugin_data_api_access_key
       PLUGIN_DATA_SECRET_KEY_FILE: /run/secrets/plugin_data_api_secret_key
@@ -702,8 +688,6 @@ services:
         target: /run/secrets/plugin_data_api_access_key
       - source: plugin_data_api_secret_key
         target: /run/secrets/plugin_data_api_secret_key
-      - source: picture_proxy_key
-        target: /run/secrets/picture_proxy_key
       - source: space_notify_key
         target: /run/secrets/space_notify_key
       - source: service_signing_key
@@ -1238,117 +1222,6 @@ services:
         target: /home/node
         type: volume
         volume: {}
-  picture-cache-account:
-    cap_drop:
-      - ALL
-    cpus: 0.25
-    depends_on:
-      rustfs:
-        condition: service_healthy
-        required: true
-    entrypoint:
-      - /bin/sh
-      - /etc/picture-proxy/cache-account.sh
-    image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
-    logging:
-      driver: local
-      options:
-        max-file: "5"
-        max-size: 50m
-    mem_limit: 128m
-    networks:
-      picture-cache: null
-    pids_limit: 64
-    read_only: true
-    restart: "no"
-    secrets:
-      - source: rustfs_access_key
-        target: /run/secrets/rustfs_access_key
-      - source: rustfs_secret_key
-        target: /run/secrets/rustfs_secret_key
-      - source: picture_cache_writer_access_key
-        target: /run/secrets/picture_cache_writer_access_key
-      - source: picture_cache_writer_secret_key
-        target: /run/secrets/picture_cache_writer_secret_key
-    security_opt:
-      - no-new-privileges:true
-    tmpfs:
-      - /tmp
-    volumes:
-      - bind:
-          create_host_path: true
-        read_only: true
-        source: ./deploy/services/picture-proxy/cache-account.sh
-        target: /etc/picture-proxy/cache-account.sh
-        type: bind
-      - bind:
-          create_host_path: true
-        read_only: true
-        source: ./deploy/services/picture-proxy/cache-writer-policy.json
-        target: /etc/picture-proxy/cache-writer-policy.json
-        type: bind
-  picture-proxy:
-    cap_drop:
-      - ALL
-    command:
-      - src/picture-proxy.ts
-    cpus: 0.5
-    depends_on:
-      image-worker:
-        condition: service_started
-        required: true
-      picture-cache-account:
-        condition: service_completed_successfully
-        required: true
-    environment:
-      IMAGE_WORKER_CA_FILE: /run/secrets/image_worker_ca
-      IMAGE_WORKER_URL: https://image-worker:8090
-      INTERNAL_TLS_CERT_FILE: /run/secrets/picture_proxy_tls_cert
-      INTERNAL_TLS_KEY_FILE: /run/secrets/picture_proxy_tls_key
-      LISTEN_PORT: "8080"
-      PICTURE_CACHE_ACCESS_KEY_FILE: /run/secrets/picture_cache_writer_access_key
-      PICTURE_CACHE_SECRET_KEY_FILE: /run/secrets/picture_cache_writer_secret_key
-      PICTURE_CACHE_URL: http://rustfs:9000
-      PICTURE_PROXY_KEY_FILE: /run/secrets/picture_proxy_key
-      UNSET_COMMIT: ${UNSET_COMMIT:?Set UNSET_COMMIT}
-      UNSET_ENV: prod
-      UNSET_SERVICE: picture-proxy
-    image: ghcr.io/unset-sh/staging/api@sha256:${API_IMAGE_DIGEST:?Set the reviewed
-      API image digest (64 hex characters)}
-    logging:
-      driver: local
-      options:
-        max-file: "5"
-        max-size: 50m
-    mem_limit: 512m
-    networks:
-      egress: null
-      images: null
-      picture-cache: null
-      pictures: null
-    pids_limit: 128
-    platform: linux/amd64
-    read_only: true
-    restart: unless-stopped
-    secrets:
-      - source: picture_proxy_key
-        target: /run/secrets/picture_proxy_key
-      - source: image_worker_ca
-        target: /run/secrets/image_worker_ca
-      - source: picture_proxy_tls_cert
-        target: /run/secrets/picture_proxy_tls_cert
-      - source: picture_proxy_tls_key
-        target: /run/secrets/picture_proxy_tls_key
-      - source: picture_cache_writer_access_key
-        target: /run/secrets/picture_cache_writer_access_key
-      - source: picture_cache_writer_secret_key
-        target: /run/secrets/picture_cache_writer_secret_key
-    security_opt:
-      - no-new-privileges:true
-    stop_grace_period: 30s
-    tmpfs:
-      - /tmp
-    user: 65532:65532
   plc:
     cap_drop:
       - ALL
@@ -1789,7 +1662,6 @@ services:
     mem_limit: 1g
     networks:
       media-delete: null
-      picture-cache: null
       plugin-store: null
       synapse-media: null
     pids_limit: 512
@@ -1831,12 +1703,16 @@ services:
     cap_drop:
       - ALL
     cpus: 0.5
+    depends_on:
+      smokescreen:
+        condition: service_started
+        required: true
     entrypoint:
       - /bin/sh
       - -c
       - SEARXNG_SECRET="$$(od -An -tx1 -N32 /dev/urandom | tr -d ' \n')" exec /usr/local/searxng/entrypoint.sh
     environment:
-      SEARXNG_IMAGE_PROXY: ${SEARXNG_IMAGE_PROXY:-false}
+      SEARXNG_IMAGE_PROXY: ${SEARXNG_IMAGE_PROXY:-true}
     healthcheck:
       interval: 10s
       retries: 6
@@ -1855,8 +1731,8 @@ services:
         max-size: 50m
     mem_limit: 512m
     networks:
-      egress: null
       search: null
+      searxng-proxy: null
     pids_limit: 256
     restart: unless-stopped
     security_opt:
@@ -1877,6 +1753,36 @@ services:
         source: ./deploy/services/searxng/unset_json_images.py
         target: /usr/local/searxng/searx/plugins/unset_json_images.py
         type: bind
+  smokescreen:
+    cap_drop:
+      - ALL
+    command:
+      - --listen-ip=0.0.0.0
+      - --listen-port=4750
+      - --deny-range=0.0.0.0/8
+      - --deny-range=192.0.0.0/24
+      - --deny-range=198.18.0.0/15
+      - --deny-range=240.0.0.0/4
+      - --max-concurrent-requests=64
+      - --max-request-rate=50
+      - --max-concurrent-connect-tunnels=64
+    cpus: 0.25
+    image: ghcr.io/stripe/smokescreen:v1.0.1@sha256:e62052a184ce5ef97c32b00a32583fc5376d4ca5d9ec941cf9a4566eef0556e8
+    logging:
+      driver: local
+      options:
+        max-file: "5"
+        max-size: 50m
+    mem_limit: 128m
+    networks:
+      searxng-proxy: null
+      smokescreen-egress: null
+    pids_limit: 128
+    read_only: true
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    user: 65532:65532
   synapse:
     cap_drop:
       - ALL
@@ -2178,7 +2084,6 @@ services:
       pds-api:
         aliases:
           - staging.unset.ac
-      pictures: {}
       web-edge:
         ipv4_address: 10.250.38.50
     pids_limit: 512

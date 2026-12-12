@@ -124,10 +124,6 @@ const EVENTS = [
   "auth.database_error",
   // The MCP server (src/adapters/auth/agents.ts) failed a request out of band: its error class as kind.
   "agents.mcp_failed",
-  // The picture proxy (picture-proxy.ts): one line per request, its status, time and size, never the link or source;
-  // and a cache read or write that failed (the operation as phase).
-  "picture.request",
-  "picture.cache_failed",
   // The automatic text checks (domains/text-safety): a flag raised (kind address, term or classifier), a classifier
   // that did not answer, and a flag not filed with the moderators (the answer as reason). No DID, words or address.
   "text_check.flagged",

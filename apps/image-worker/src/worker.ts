@@ -2,7 +2,7 @@
 // Each job runs in a child process (job.ts) with no environment, killed after JOB_MS; at most MAX_JOBS run at once, and
 // a request past that answers busy at once, so memory stays bounded and the caller decides whether to try again.
 import type { Converted } from "./convert.ts";
-import { LONGEST_SIDE, MAX_UPLOAD_BYTES } from "./convert.ts";
+import { MAX_UPLOAD_BYTES } from "./convert.ts";
 import type { Job } from "./job.ts";
 import { requestIdOf } from "@unset-sh/server-kit";
 
@@ -14,9 +14,6 @@ const JOB = new URL("./job.ts", import.meta.url).pathname;
 
 export type Outcome = Converted | { readonly ok: false; readonly code: "failed" };
 export type RunJob = (job: Job) => Promise<Outcome>;
-
-/** The smallest longest side a caller may ask for in the `longest-side` header; absent means LONGEST_SIDE. */
-const MIN_SIDE = 64;
 
 /** Runs job.ts once for these bytes; a crash, a timeout or no answer is `failed`. */
 export const runJob: RunJob = (job) =>
@@ -50,16 +47,11 @@ export function createWorker(run: RunJob = runJob, report: Report = () => undefi
     const length = Number(request.headers.get("content-length"));
     if (!Number.isInteger(length) || length <= 0) return problem(411, "length_required");
     if (length > MAX_UPLOAD_BYTES) return problem(413, "too_large");
-    const side = request.headers.get("longest-side");
-    const longestSide = side === null ? LONGEST_SIDE : Number(side);
-    if (!/^[0-9]{2,4}$/.test(side ?? "2560") || longestSide < MIN_SIDE || longestSide > LONGEST_SIDE) {
-      return problem(400, "bad_side");
-    }
     if (running >= MAX_JOBS) return problem(503, "busy");
     running += 1;
     try {
       const bytes = new Uint8Array(await request.arrayBuffer());
-      const result = await run({ bytes, longestSide });
+      const result = await run({ bytes });
       if (result.ok) {
         return new Response(result.webp, {
           headers: {

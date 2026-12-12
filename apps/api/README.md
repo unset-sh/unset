@@ -69,16 +69,6 @@ API's `INTERNAL_TLS_CERT`) and Valkey needs `VALKEY_PASSWORD`.
 owner's PDS, and answers only a WebP of at most 1,500,000 bytes whose bytes match the blob's CID, so the answer never
 changes for that address. Web serves it to browsers at `/images/<did>/<rkey>/<cid>`.
 
-`bun run picture:proxy` starts the picture proxy (`src/picture-proxy.ts`, config `pictureProxyConfig`), a separate
-process from this image. Unset rewrites a picture another site serves into a link it signs with `PICTURE_PROXY_KEY`
-(`src/domains/picture-proxy/link.ts`): `/_picture/<payload>/<signature>` on web's origin, which the edge routes to the
-proxy. The proxy fetches the source through the egress guard (https to public addresses only, checked after DNS and
-at each of at most three redirects, 10 MB and 10 s by default, picture media types only), has the image worker
-re-encode it to a WebP without metadata (512 px for `thumb`, 2560 px for `full`) and answers it with no cookies,
-script or sniffing. A kept link's picture is stored in RustFS (`PICTURE_CACHE_URL` and the `picture-cache-writer`
-key); an expiring link's is never stored and the browser keeps it privately for an hour. It holds no database role,
-session or member key.
-
 The image is built from the repository root: `docker build -f apps/api/Dockerfile .`.
 
 Read [CLAUDE.md](CLAUDE.md) before changing a boundary. The root [README](../../README.md) lists the rest of the

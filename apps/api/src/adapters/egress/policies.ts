@@ -54,7 +54,7 @@ export const agentClientMetadata: Policy = {
 /** An article's page, read once for its title, description and picture when a member adds it to a card (adapters/link-preview). */
 export const linkPage: Policy = { name: "link-page", kind: "public" };
 
-/** Pictures other sites serve, which the picture proxy fetches for a link Unset signed (domains/picture-proxy). */
+/** A picture another site serves, fetched once for a link preview (adapters/link-preview). */
 export const pictureSource: Policy = { name: "picture-source", kind: "public" };
 
 /** A picture's main version, the largest object a hop carries: up to 5,000,000 bytes, so 5 MiB. */

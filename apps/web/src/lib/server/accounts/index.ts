@@ -250,9 +250,6 @@ export type WebResult = {
   readonly thumbnailUrl?: string;
   readonly thumbnailProxy?: string;
   readonly previewProxy?: string;
-  /** Paths on this origin that unset's picture proxy serves (apps/api domains/picture-proxy). */
-  readonly thumbnailPicture?: string;
-  readonly previewPicture?: string;
   readonly width?: number;
   readonly height?: number;
   readonly format?: string;

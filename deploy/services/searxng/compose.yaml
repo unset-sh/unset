@@ -1,6 +1,7 @@
 # SearXNG, the web half of the palette's search (docs/roadmap.md "Search and discovery"). Only the API calls it, on the
-# private `search` network, through an internal egress policy (apps/api/src/adapters/searxng). It reaches the engines
-# through `egress`; nothing publishes a port and no route leads to it.
+# private `search` network, through an internal egress policy (apps/api/src/adapters/searxng). It has no route out: it
+# reaches engines and result pictures only through Smokescreen on `searxng-proxy` (deploy/services/smokescreen), which
+# refuses private addresses. Nothing publishes a port and no route leads to it.
 # Image by tag digest (docker.io/searxng/searxng:2026.12.1-21ec6283b, read 2026-12-02).
 #
 # SearXNG refuses to start without a secret key and has no *_FILE setting for it. The key only signs its image proxy
@@ -14,8 +15,8 @@ services:
       - -c
       - SEARXNG_SECRET="$$(od -An -tx1 -N32 /dev/urandom | tr -d ' \n')" exec /usr/local/searxng/entrypoint.sh
     environment:
-      # Enable only after the outbound restriction described in README.md is enforced.
-      SEARXNG_IMAGE_PROXY: ${SEARXNG_IMAGE_PROXY:-false}
+      # Its native /image proxy, safe behind Smokescreen (README.md).
+      SEARXNG_IMAGE_PROXY: ${SEARXNG_IMAGE_PROXY:-true}
     volumes:
       - ./settings.yml:/etc/searxng/settings.yml:ro
       - ./unset_json_images.py:/usr/local/searxng/searx/plugins/unset_json_images.py:ro
@@ -33,9 +34,9 @@ services:
       interval: 10s
       timeout: 5s
       retries: 6
-    networks: [search, egress]
+    depends_on: [smokescreen]
+    networks: [search, searxng-proxy]
 
 networks:
   search:
     internal: true
-  egress: {}
