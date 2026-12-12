@@ -7,6 +7,7 @@ include:
   - path: ../../services/traefik/compose.yaml
   - path: ../../services/rustfs/compose.yaml
   - path: ../../services/searxng/compose.yaml
+  - path: ../../services/smokescreen/compose.yaml
   - path: ../../services/mailpit/compose.yaml
   - path: ../../services/pds/compose.yaml
   - path: ../../services/ozone/compose.yaml
