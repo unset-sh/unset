@@ -245,6 +245,7 @@ export function testDeps(
       join: unused("membership.join"),
       leave: unused("membership.leave"),
       members: unused("membership.members"),
+      joined: unused("membership.joined"),
       answer: unused("membership.answer"),
       setJoinPolicy: unused("membership.setJoinPolicy"),
       setAvatar: unused("membership.setAvatar"),

@@ -1,36 +1,11 @@
-// Fails when a workspace's line coverage is below its floor. Totals lines found (LF) and hit (LH) over the workspace's
+// Fails when a workspace's line coverage is below its floor in .github/ci-workspaces.json. Totals lines found (LF) and hit (LH) over the workspace's
 // own source files in its coverage/lcov.info, so one weak file does not fail the run the way Bun's coverageThreshold
 // does, and code from another workspace that its tests happen to load does not count.
 
 import { existsSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { loadWorkspaces } from "./affected-workspaces.ts";
-
-/**
- * Line coverage floors in percent, each measured on 2026-12-14 with the test services up and rounded down to 5.
- * brand and ui have none: their tests check built files and copied components, not the source they would cover.
- */
-export const FLOORS: Readonly<Record<string, number>> = {
-  api: 90,
-  authz: 85,
-  avatar: 100,
-  "card-grid": 100,
-  chat: 75,
-  "chat-door": 95,
-  "chat-envelope": 95,
-  "image-worker": 95,
-  indexer: 80,
-  lex: 90,
-  "picture-metadata": 95,
-  "plugin-contract": 80,
-  "plugin-hello": 100,
-  "plugin-runner": 95,
-  "plugin-sdk": 75,
-  rendering: 85,
-  seal: 95,
-  "server-kit": 90,
-  web: 50,
-};
+import { coverageFloor, loadCiWorkspaces } from "./ci-workspaces.ts";
 
 export type LineTotals = { found: number; hit: number };
 
@@ -78,8 +53,7 @@ function main(): void {
   const root = process.cwd();
   const workspace = loadWorkspaces(root).find((candidate) => candidate.id === id);
   if (workspace === undefined) throw new Error(`${id} is not a workspace`);
-  const floor = FLOORS[id];
-  if (floor === undefined) throw new Error(`${id} has no coverage floor`);
+  const floor = coverageFloor(loadCiWorkspaces(root), id);
   const lcov = path ?? join(workspace.dir, "coverage", "lcov.info");
   if (!existsSync(lcov)) throw new Error(`${lcov} does not exist; run the tests with --coverage first`);
   const totals = lineTotals(readFileSync(lcov, "utf8"), root, workspace.dir);

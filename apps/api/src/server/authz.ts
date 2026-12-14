@@ -2,7 +2,8 @@
 // `public: true` (no session), `caller: true` (a session and nothing more), `authz: { resource, action }` (a session
 // the authorizer allows to act on the caller's own resource) or `worker: true` (the plugin worker's session token, from
 // `workerAuthz`; no member session). Each one also names itself in the route's OpenAPI
-// `detail` as `x-authz`, which internal-api.test.ts reads to check that no route skips the question.
+// `detail` as `x-authz`, which internal-api.test.ts reads to check that no route skips the question. Reading another
+// member's data is decided in the operation: audiences and blocks by their spaces and the graph, levels by `may()`.
 import { Elysia } from "elysia";
 import type { Did } from "../domains/identity/index.ts";
 import { type Authorizer, principalOf, type ResourceKind, type Resources } from "../domains/authz/index.ts";

@@ -25,7 +25,8 @@ Without them the tests fail rather than skip.
 Each workspace's tests run with coverage in CI and write `coverage/lcov.info` in that workspace: the apps' `test`
 scripts pass `--coverage`, the packages' jobs run `bun test --coverage --coverage-dir packages/<name>/coverage
 packages/<name>`, and web's Vitest writes it through `@vitest/coverage-v8`. `bun scripts/coverage-floor.ts <workspace>`
-then totals the lines of that workspace's own files and fails below its floor in the script. Floors are the measured
+then totals the lines of that workspace's own files and fails below its `coverageFloor` in
+`.github/ci-workspaces.json`. Floors are the measured
 coverage rounded down to 5%; raise one when the tests do. Generated lexicon code and test files are not counted.
 
 ## Which tests need which service
@@ -46,8 +47,48 @@ test that reads one of these variables, or starts a test database, is missing fr
 
 ## In CI
 
-Each workspace's CI job runs its own `check` and `bun test <path>` with the services that job starts. The Synapse tests
-run in the `chat` job. The root `bun run test` is the local command that combines them.
+Each workspace is one row of the `workspaces` matrix job in `ci.yml`, built from its entry in
+`.github/ci-workspaces.json`: the services it starts, the packages it builds before its command, its command, its time
+limit and its coverage floor. Services are named once there, each image pinned by digest, the same images
+`compose.yaml` runs, with the variables tooling's check sets for them (Postgres: `PGHOST`, `PGPORT`, `PGUSER`,
+`PGDATABASE`; OpenFGA: `FGA_URL`, `FGA_KEY`; Valkey: `VALKEY_URL`, `VALKEY_PASSWORD`). The `changes` job reads the
+changed files and prints the affected rows (`scripts/affected-workspaces.ts`); the `ci` gate requires `changes`, `root`,
+`scan` and `workspaces`. To match CI locally, start the same services and build the same packages first:
+
+- `api`: services `openfga`, `postgres`, `valkey`; builds first `@unset-sh/rendering`
+- `authz`: services `openfga`; builds first none
+- `avatar`: services none; builds first none
+- `brand`: services none; builds first none
+- `card-grid`: services none; builds first none
+- `chat`: services `postgres`; builds first `@unset-sh/ui`
+- `chat-door`: services `postgres`; builds first none
+- `chat-envelope`: services none; builds first none
+- `db`: services none; builds first none
+- `image-worker`: services none; builds first none
+- `indexer`: services `postgres`; builds first none
+- `lex`: services none; builds first none
+- `personas`: services none; builds first none
+- `picture-metadata`: services none; builds first none
+- `plugin-contract`: services none; builds first none
+- `plugin-hello`: services none; builds first none
+- `plugin-runner`: services none; builds first none
+- `plugin-sdk`: services none; builds first none
+- `rendering`: services none; builds first none
+- `seal`: services none; builds first none
+- `server-kit`: services none; builds first none
+- `ui`: services none; builds first none
+- `web`: services `valkey`; builds first `@unset-sh/ui`
+
+The Synapse tests still run in the `chat` row, after its own tests.
+
+## IPv6 loopback
+
+Three tests listen on or dial `::1`: `silent_address_gives_way_to_the_next` in
+`apps/api/src/adapters/egress/dial.test.ts`, and `default_ipv4_loopback` and `explicit_ipv6_loopback` in
+`apps/web/src/listen.test.ts`. They ask `ipv6Loopback()` from `@unset-sh/server-kit/test-net` first, and are skipped,
+under a name that says they need IPv6 loopback, on a machine that cannot listen on `::1` (many containers and cloud
+sandboxes). With `REQUIRE_IPV6=1` a missing `::1` fails the file instead. The `api` and `web` rows set it through
+`set` in `.github/ci-workspaces.json`, so CI never skips them.
 
 ## Repository scans
 
@@ -64,3 +105,17 @@ A finding that cannot be fixed at once is accepted with a dated reason that name
 owner, as `.github/workflows/AGENTS.md` asks: `osv-scanner.toml` (`effectiveUntil`),
 `trivyignore.yaml` (`expired_at`) or `.gitleaksignore` (one fingerprint per commit, file, rule and line). An expired
 entry fails the scan again.
+
+## Weekly
+
+`.github/workflows/weekly.yml` runs on Mondays and on demand:
+
+- `bun scripts/prerelease-watch.ts` lists every exact prerelease pin (the root catalog's release candidates and any
+  workspace's), the OSV advisories filed against each package name, and whether npm has a newer stable release, as a
+  table in the job summary. It fails on an advisory not triaged in `scripts/scan/osv-scanner.toml`, since advisory
+  ranges often miss a prerelease.
+- `sh scripts/scan/scan.sh` on the week's code, so a new advisory against an unchanged lockfile still shows.
+- `bun run mutation`: Stryker (`scripts/scan/stryker.config.json`) on `packages/authz`, the permission code, with
+  OpenFGA running. It reruns `bun test packages/authz` once per mutant in a sandbox copy, so it is slow and kept to
+  one package. The score goes to the job summary and the reports to the `check-output` artifact. `thresholds.break`
+  is unset until the tests raise the score. Locally: `docker compose up -d openfga`, then `bun run mutation`.

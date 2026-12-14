@@ -113,6 +113,14 @@ const EVENTS = [
   // Deleting an account where chat is not configured found a chat row that was not pending (domains/account/
   // erasure.ts): the row goes with the others, since no homeserver is reachable to hold anything. No field.
   "account.erase_chat_unconfigured",
+  // The hourly retry of erasures that stopped part-way (adapters/auth/user-erasure.ts): how many it finished, and a
+  // run or one erasure that failed (the step as reason, or the run's phase and reason). No DID or user id.
+  "account.erasure_retried",
+  "account.erasure_retry_failed",
+  // The hourly removal of sign-ups that never agreed to the terms (adapters/auth/user-erasure.ts): how many went, and a
+  // run or one removal that failed (the step as reason). No DID or user id.
+  "account.signup_abandoned",
+  "account.signup_sweep_failed",
   // A chat key reset's or history deletion's email notice was not sent (main.ts chat `tell`); the inbox has it. The
   // notice as reason only.
   "chat.notice_mail_failed",
@@ -146,6 +154,8 @@ const EVENTS = [
   // Evidence retention (adapters/postgres/evidence-store.ts): packages destroyed, aggregate count only.
   "evidence.sweep_done",
   "evidence.sweep_failed",
+  // Evidence packages kept over 7 days ago that no moderator has notified or dismissed: the count only.
+  "evidence.review_stale",
 ] as const;
 
 export const createLogger = defineLogger(EVENTS, (error): ErrorCode =>

@@ -8,14 +8,12 @@ x-postgres: &postgres
   PG_DATABASE: unset
   PG_SSLMODE: disable # Only the private Compose service name; supported by the app's configuration contract.
 
-# Rotated logs and per-service ceilings, so one runaway container cannot fill the disk or starve Postgres on the shared
-# VM. The `local` driver rotates by size (https://docs.docker.com/engine/logging/drivers/local/). The ceilings are
-# generous starting points, not measured: tune them from `docker stats` once staging carries real traffic.
+# Logs in the host's journal and per-service ceilings, so one runaway container cannot fill the disk or starve Postgres
+# on the shared VM. journald keeps each JSON line as written and drops entries after 30 days, with a disk cap
+# (https://docs.docker.com/engine/logging/drivers/journald/; the host step is "Log retention" in README.md). The
+# ceilings are generous starting points, not measured: tune them from `docker stats` once staging carries real traffic.
 x-logging: &logging
-  driver: local
-  options:
-    max-size: "50m"
-    max-file: "5"
+  driver: journald
 
 services:
   postgres:

@@ -10,9 +10,10 @@ export type SinceLine = Readonly<{ key: Source | "messages"; count: number; text
 export type Since =
   Readonly<{ state: "caught-up" }> | Readonly<{ state: "news"; lines: readonly SinceLine[]; more: boolean }>;
 
-const ORDER: readonly Source[] = ["people", "plugins", "security"];
+const ORDER: readonly Source[] = ["people", "communities", "plugins", "security"];
 const TEXT: Record<Source, (count: number | null) => string> = {
   people: (count) => (count === null ? "New from people" : `${count} new from people`),
+  communities: (count) => (count === null ? "From your communities" : `${count} from your communities`),
   plugins: (count) => (count === null ? "From your plugins" : `${count} from your plugins`),
   security: (count) => (count === null ? "About your account" : `${count} about your account`),
 };

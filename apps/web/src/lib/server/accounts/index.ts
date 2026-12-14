@@ -200,6 +200,7 @@ export type NotificationSource = {
   readonly show: boolean;
   readonly badge: boolean;
   readonly plugin?: { readonly name: string; readonly title: string };
+  readonly community?: { readonly did: string; readonly handle: string; readonly displayName?: string };
 };
 
 /** A change to one sender: the fields given are set. */
@@ -708,6 +709,13 @@ export type Accounts = {
     actor: string,
     deadline: AbortSignal,
   ): Promise<{ ok: true; members: readonly CommunityMember[] } | Refusal>;
+  /** A community's activity, newest first, fifty at a time, for a member the group host lets read its members. */
+  communityActivity(
+    token: string,
+    actor: string,
+    cursor: string | undefined,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; entries: readonly CommunityActivity[]; cursor?: string } | Refusal>;
   /** A community tab's cards with the keys a save names them by, for a member who may edit the tab as the group. */
   communityTabCards(
     token: string,
@@ -1018,6 +1026,15 @@ export type TabPicture = {
   readonly cid: string;
   readonly width: number;
   readonly height: number;
+};
+
+/** Something that happened in a community: someone joined, or (to whoever admits people) someone asks to join. */
+export type CommunityActivity = {
+  readonly kind: "joined" | "asked";
+  readonly did: string;
+  readonly handle?: string;
+  readonly at: string;
+  readonly message?: string;
 };
 
 export type CommunityMember = {

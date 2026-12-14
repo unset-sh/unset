@@ -19,6 +19,7 @@ import {
   secretFile,
   str,
   url,
+  valkeyUser,
   withRule,
 } from "@unset-sh/server-kit";
 
@@ -81,9 +82,6 @@ const tlsFields = {
   INTERNAL_TLS_CLIENT_CA: withRule(optionalSecretFile({ minBytes: 64 }), tlsHolds),
 };
 
-/** A Valkey ACL user name (https://valkey.io/topics/acl/); `default` is the user `requirepass` sets. */
-const VALKEY_USER = /[a-z][a-z0-9-]{0,63}/;
-
 /**
  * Picture uploads (domains/image/upload.ts): the image worker's origin and the CA that signed its certificate, and
  * the Valkey that keeps drafts. All optional together: with none, uploads answer `uploads_off`. The worker is
@@ -128,7 +126,7 @@ const uploadFields = {
       (typeof config.VALKEY_URL === "string" &&
         new URL(config.VALKEY_URL).protocol === new URL(String(config.VALKEY_QUEUE_URL)).protocol),
   ),
-  VALKEY_QUEUE_USER: str({ pattern: VALKEY_USER, default: "default" }),
+  VALKEY_QUEUE_USER: valkeyUser(),
   VALKEY_QUEUE_PASSWORD: withRule(optionalSecretFile({ minBytes: 32 }), (config) =>
     config.VALKEY_QUEUE_URL === undefined
       ? config.VALKEY_QUEUE_PASSWORD === undefined
@@ -438,7 +436,7 @@ export const pluginWorkerConfig = defineEntrypointConfig("plugin-worker", {
   PLUGIN_WORKER_SIGNING_KEY: requiredEd25519KeyFile(),
   /** The queue Valkey (VALKEY_QUEUE_URL in the API's configuration) as the worker's own ACL user, its password and CA. */
   VALKEY_URL: url({ protocols: ["redis:", "rediss:"] }),
-  VALKEY_USER: str({ pattern: VALKEY_USER, default: "default" }),
+  VALKEY_USER: valkeyUser(),
   VALKEY_PASSWORD: withRule(
     optionalSecretFile({ minBytes: 32 }),
     (config) => config.UNSET_ENV === "dev" || config.UNSET_ENV === "test" || config.VALKEY_PASSWORD !== undefined,

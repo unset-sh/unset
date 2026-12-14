@@ -114,6 +114,8 @@ export type ChatServer = {
    * one, then the archive. True once done or when none.
    */
   deleteHistory(localpart: Localpart): Promise<boolean>;
+  /** Deletes every backup version, the current one included, then the archive. True once done, or for a closed account. */
+  deleteAllBackups(localpart: Localpart): Promise<boolean>;
   /**
    * The member's devices other than the API's own short sign-in, by display name and last use (never the address), and
    * how many rooms they are in, for their data export; null when the homeserver did not answer.
