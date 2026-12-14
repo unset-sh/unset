@@ -4,7 +4,7 @@
 // an expired login for state, a new sign-in for a token set. A row sealed under a key id this process does not hold is
 // kept and the read fails as unavailable, because a corrected key ring would open it. Database errors are thrown; the
 // library surfaces them as a failed sign-in.
-import { and, eq, notExists, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, notExists, sql } from "drizzle-orm";
 import { AppError } from "../../shared/errors/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
 import { SealError, type Sealer } from "@unset-sh/seal";
@@ -208,4 +208,28 @@ export async function oauthSessionExists(pool: Pool, did: string): Promise<boole
     createDb(pool).select({ did: oauthSession.did }).from(oauthSession).where(eq(oauthSession.did, did)),
   );
   return rows.length === 1;
+}
+
+export async function grantsNotRefreshedSince(
+  pool: Pool,
+  dids: readonly string[],
+  olderThanS: number,
+  limit: number,
+): Promise<string[]> {
+  if (dids.length === 0) return [];
+  const rows = await compile<{ did: string }[]>(
+    pool,
+    createDb(pool)
+      .select({ did: oauthSession.did })
+      .from(oauthSession)
+      .where(
+        and(
+          inArray(oauthSession.did, [...dids]),
+          sql`${oauthSession.updatedAt} < now() - make_interval(secs => ${olderThanS}::int)`,
+        ),
+      )
+      .orderBy(asc(oauthSession.updatedAt))
+      .limit(limit),
+  );
+  return rows.map((row) => row.did);
 }

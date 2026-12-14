@@ -7,6 +7,7 @@ import { createRequestLock } from "../adapters/postgres/lock.ts";
 import {
   createOAuthSessionStore,
   createOAuthStateStore,
+  grantsNotRefreshedSince,
   oauthSessionExists,
 } from "../adapters/postgres/oauth-stores.ts";
 import type { Pool } from "../adapters/postgres/pool.ts";
@@ -65,7 +66,7 @@ export async function createAtprotoRuntime(config: BackendConfig, pool: Pool, lo
   });
   // Every call to a member's PDS restores their OAuth session here (pds-call.ts). A grant found dead is deleted, and
   // the sessions on it with it (migration 0006).
-  const { pdsCall: untimed } = createPdsCall({
+  const { pdsCall: untimed, checkGrant } = createPdsCall({
     client,
     endSessions: (did) => sessionStore.del(did),
     tokenSetRemains: (did) => oauthSessionExists(pool, did),
@@ -85,5 +86,10 @@ export async function createAtprotoRuntime(config: BackendConfig, pool: Pool, lo
     clientFor,
     oauthClientMetadata,
     pdsCall,
+    liveGrants: {
+      notRefreshedSince: (dids: readonly string[], olderThanS: number, limit: number) =>
+        grantsNotRefreshedSince(pool, dids, olderThanS, limit),
+      check: checkGrant,
+    },
   };
 }

@@ -33,7 +33,9 @@ export type PdsContext = {
 type SessionFetch = {
   fetchHandler(url: string, init: RequestInit): Promise<Response>;
 };
-type OauthClient = { restore(sub: string): Promise<SessionFetch> };
+type OauthClient = { restore(sub: string, refresh?: "auto"): Promise<SessionFetch> };
+
+export type GrantCheck = "live" | ReturnType<typeof restoreOutcome>;
 
 export type PdsCallDeps = {
   /** The one OAuth client. `restore` is called only in this file (the guard scans for `client.restore(`). */
@@ -193,5 +195,19 @@ export function createPdsCall(deps: PdsCallDeps) {
     return unavailable;
   }
 
-  return { pdsCall };
+  async function checkGrant(did: Did, signal: AbortSignal): Promise<GrantCheck> {
+    const deadline = AbortSignal.any([signal, AbortSignal.timeout(timeoutDefault)]);
+    try {
+      await untilAbort(deps.client.restore(did, "auto"), deadline);
+      return "live";
+    } catch (error: unknown) {
+      if (deadline.aborted) return "unavailable";
+      const outcome = restoreOutcome(error);
+      if (outcome === "auth_dead") await authDead(null, did);
+      if (outcome === "unexpected") deps.log.warn("pds.unexpected", { kind: className(error) });
+      return outcome;
+    }
+  }
+
+  return { pdsCall, checkGrant };
 }
