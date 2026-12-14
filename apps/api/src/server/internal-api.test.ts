@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import type { EmailCheck } from "../domains/identity/email.ts";
 import { type Did, parseDid } from "../domains/identity/index.ts";
 import { DEFAULT_STYLE } from "../domains/profile/style.ts";
+import { createCommunityNotices } from "../domains/communities/notices.ts";
 import { type NotificationId, PAGE_LIMIT } from "../domains/notifications/notifications.ts";
 import { createLogger } from "../shared/log/index.ts";
 import { WEBAUTHN_JSON_BYTES } from "../modules/passkey/model.ts";
@@ -1160,6 +1161,39 @@ describe("a member and their communities", () => {
     expect((await call(app, "PUT", `/communities/riders.c.unset.test/members/${OTHER}`)).status).toBe(403);
     expect((await call(app, "PUT", "/communities/riders.c.unset.test/members/not-a-did")).status).toBe(404);
     expect(answered).toHaveLength(3);
+  });
+
+  test("a request waiting reaches the admin's inbox once, and letting someone in reaches theirs", async () => {
+    const ADMIN = parseDid("did:plc:dddddddddddddddddddddddd") as Did;
+    const inbox: [Did, string, string | undefined][] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        membership: membership({
+          standing: async () => ({ ok: true, value: { status: "none", joinPolicy: "approval", admits: false } }),
+          join: async () => ({ ok: true, value: "pending" }),
+          answer: async () => ({ ok: true, value: null }),
+        }),
+        joinForms: { read: async () => ({ ok: true, value: { rules: [], questions: [] } }), write: unusedWrite },
+        notices: createCommunityNotices({
+          holders: async () => [ADMIN],
+          admits: async (member) => member === ADMIN,
+          tell: async (to, reason, topic) => {
+            inbox.push([to, reason, topic]);
+          },
+        }),
+      }),
+    );
+    expect((await call(app, "PUT", "/me/communities/riders.c.unset.test")).status).toBe(200);
+    await Bun.sleep(0);
+    expect(inbox).toEqual([[ADMIN, "community_join_request", "riders.c.unset.test"]]);
+    expect((await call(app, "PUT", `/communities/riders.c.unset.test/members/${OTHER}`)).status).toBe(204);
+    await Bun.sleep(0);
+    expect(inbox).toEqual([
+      [ADMIN, "community_join_request", "riders.c.unset.test"],
+      [OTHER, "community_accepted", "riders.c.unset.test"],
+    ]);
   });
 
   test("an admin's picture draft becomes the community's avatar; an old draft or a forbidden admin is refused", async () => {

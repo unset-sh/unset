@@ -137,6 +137,7 @@ describe("this repository", () => {
       ["image-worker", ["@unset-sh/picture-metadata", "@unset-sh/server-kit"]],
       ["indexer", ["@unset-sh/server-kit"]],
       ["lex", []],
+      ["personas", ["@unset-sh/server-kit"]],
       ["picture-metadata", []],
       ["plugin-contract", ["@unset-sh/lexicons"]],
       ["plugin-hello", ["@unset-sh/plugin-contract", "@unset-sh/plugin-sdk"]],
