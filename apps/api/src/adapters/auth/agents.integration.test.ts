@@ -7,15 +7,22 @@ import { Secret } from "@unset-sh/server-kit";
 import { makeSignature } from "better-auth/crypto";
 import type { Did } from "../../domains/identity/index.ts";
 import { DEFAULT_STYLE } from "../../domains/profile/style.ts";
-import type { AgentsPort } from "../../modules/agents/contracts.ts";
+import { AGENT_CALLS_PER_HOUR, type AgentBudget, type AgentsPort } from "../../modules/agents/contracts.ts";
 import { agentTools } from "../../modules/agents/tools.ts";
 import type { PublicProfilesPort } from "../../modules/profile/contracts.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import type { Grant } from "../atproto/oauth/grant.ts";
 import { startTestPostgres, type TestPostgres } from "../postgres/test-database.ts";
+import { createLocalAgentBudget } from "../valkey/agent-budget.ts";
 import { createAgents, createAuth, createAuthDatabase } from "./index.ts";
 
-const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "test", write: () => undefined });
+const logged: string[] = [];
+const log = createLogger({
+  service: "backend",
+  commit: "0".repeat(40),
+  env: "test",
+  write: (line) => void logged.push(line),
+});
 const WEB = "http://127.0.0.1:5173";
 const SECRET = "s".repeat(48);
 const REDIRECT = "http://127.0.0.1:9999/callback";
@@ -29,6 +36,7 @@ let signJwt: (payload: Record<string, unknown>) => Promise<string>;
 let agents: AgentsPort;
 let clientId: string;
 let newClient: (name: string, session: string) => Promise<string>;
+let budget: AgentBudget = createLocalAgentBudget(AGENT_CALLS_PER_HOUR);
 const read: Did[] = [];
 const admin = (sql: string) => postgres.sql(database, sql);
 
@@ -170,7 +178,14 @@ beforeAll(async () => {
     log,
   });
   signJwt = async (payload) => (await auth.api.signJWT({ body: { payload } })).token;
-  agents = createAgents({ auth, database: authDatabase, webOrigin: WEB, tools: agentTools({ publicProfiles }), log });
+  agents = createAgents({
+    auth,
+    database: authDatabase,
+    webOrigin: WEB,
+    tools: agentTools({ publicProfiles }),
+    budget: (userId, client) => budget(userId, client),
+    log,
+  });
   sessionA = await member(A, "a");
   sessionB = await member(B, "b");
   newClient = async (name, session) =>
@@ -316,14 +331,6 @@ describe("an agent connection", () => {
     expect(read).toEqual([]);
   });
 
-  test("a token whose scopes the member's consent no longer covers is refused", async () => {
-    const owner = await member("did:plc:jjjjjjjjjjjjjjjjjjjjjjjj" as Did, "j");
-    const mine = await newClient("Narrowed", owner);
-    const token = await connect(owner, "profile.read", mine);
-    await admin(`UPDATE auth."oauthConsent" SET scopes = '{offline_access}' WHERE "clientId" = '${mine}'`);
-    expect((await rpc(token, "tools/list")).status).toBe(401);
-  });
-
   test("disconnecting another member's agent is not_found", async () => {
     const owner = await member("did:plc:ffffffffffffffffffffffff" as Did, "f");
     const other = await member("did:plc:gggggggggggggggggggggggg" as Did, "g");
@@ -336,18 +343,60 @@ describe("an agent connection", () => {
     expect(listed.ok && listed.agents.map((agent) => agent.clientId)).toEqual([mine]);
   });
 
-  test("a disconnect removes the agent from the list and its refresh token stops working", async () => {
+  test("a token whose scopes the member's consent no longer covers", async () => {
+    const owner = await member("did:plc:jjjjjjjjjjjjjjjjjjjjjjjj" as Did, "j");
+    const mine = await newClient("Narrowed", owner);
+    const token = await connect(owner, "profile.read", mine);
+    await admin(`UPDATE auth."oauthConsent" SET scopes = '{offline_access}' WHERE "clientId" = '${mine}'`);
+    expect((await rpc(token, "tools/list")).status).toBe(401);
+  });
+
+  test("a disconnect leaves no consent or refresh token, and a second one is not_found", async () => {
     const owner = await member("did:plc:hhhhhhhhhhhhhhhhhhhhhhhh" as Did, "h");
+    const owner_ = new Headers({ authorization: `Bearer ${owner}` });
     const mine = await newClient("Gone", owner);
     await connect(owner, "profile.read offline_access", mine);
-    expect(await agents.disconnect(bearer(owner), mine)).toBe("ok");
-    expect(await agents.list(bearer(owner))).toEqual({ ok: true, agents: [] });
-    expect(await agents.disconnect(bearer(owner), mine)).toBe("not_found");
+    expect(await agents.disconnect(owner_, mine)).toBe("ok");
+    expect(await agents.list(owner_)).toEqual({ ok: true, agents: [] });
+    expect(await agents.disconnect(owner_, mine)).toBe("not_found");
     const left = await admin(
       `SELECT (SELECT count(*) FROM auth."oauthRefreshToken" WHERE "clientId" = '${mine}') +
               (SELECT count(*) FROM auth."oauthConsent" WHERE "clientId" = '${mine}')`,
     );
     expect(left).toBe("0");
+  });
+  test("the budget's last call passes and the next answers 429 with Retry-After", async () => {
+    const owner = await member("did:plc:kkkkkkkkkkkkkkkkkkkkkkkk" as Did, "k");
+    const token = await connect(owner, "profile.read", await newClient("Busy", owner));
+    budget = createLocalAgentBudget(2);
+    try {
+      expect((await rpc(token, "tools/list")).status).toBe(200);
+      expect((await rpc(token, "tools/list")).status).toBe(200);
+      const over = await rpc(token, "tools/list");
+      expect(over.status).toBe(429);
+      expect(Number(over.headers.get("retry-after"))).toBeWithin(3590, 3601);
+      expect(over.body.error.message).toBe("This agent has used its calls for this hour.");
+    } finally {
+      budget = createLocalAgentBudget(AGENT_CALLS_PER_HOUR);
+    }
+  });
+
+  test("a refused budget store answers 503 and logs", async () => {
+    const owner = await member("did:plc:llllllllllllllllllllllll" as Did, "l");
+    const token = await connect(owner, "profile.read", await newClient("Unchecked", owner));
+    budget = async () => {
+      throw new Error("valkey: connection refused");
+    };
+    logged.length = 0;
+    read.length = 0;
+    try {
+      const answer = await rpc(token, "tools/call", { name: "profile_read", arguments: {} });
+      expect(answer.status).toBe(503);
+      expect(read).toEqual([]);
+      expect(logged.some((line) => line.includes('"level":"error"'))).toBe(true);
+    } finally {
+      budget = createLocalAgentBudget(AGENT_CALLS_PER_HOUR);
+    }
   });
 });
 

@@ -58,6 +58,7 @@ import {
   createStrongSignIn,
 } from "./adapters/auth/member-user.ts";
 import { createNetworkHistory } from "./adapters/atproto/network-history.ts";
+import { createAgentBudget, createLocalAgentBudget } from "./adapters/valkey/agent-budget.ts";
 import { createDailyCounts, createLocalDailyCounts } from "./adapters/valkey/daily-counts.ts";
 import { createTrustStore } from "./adapters/postgres/trust-store.ts";
 import { createTrust } from "./domains/trust/trust.ts";
@@ -189,6 +190,7 @@ import { MAX_FILE_BYTES } from "./domains/image/image.ts";
 import { createHandleVerifier, type Did, parseDid, parseHandle, resolveHandle } from "./domains/identity/index.ts";
 import { createDiscoverability } from "./domains/profile/discoverability.ts";
 import { createProfiles, createProfileVisibility } from "./domains/profile/operations.ts";
+import { AGENT_CALLS_PER_HOUR } from "./modules/agents/contracts.ts";
 import { agentTools } from "./modules/agents/tools.ts";
 import { createChat } from "./modules/chat/service.ts";
 import { chatNoticeMail } from "./modules/chat/notices.ts";
@@ -1477,6 +1479,10 @@ serve(
       database: authDatabase,
       webOrigin: config.WEB_ORIGIN,
       tools: agentTools({ publicProfiles }),
+      budget:
+        queueValkey === undefined
+          ? createLocalAgentBudget(AGENT_CALLS_PER_HOUR)
+          : createAgentBudget(queueValkey, AGENT_CALLS_PER_HOUR),
       log,
     }),
     members: createMembers(pool),

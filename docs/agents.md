@@ -54,10 +54,16 @@ the member's consent and every refresh and access token of that agent in one tra
 is refused, even with an access token that has not expired, and it has to ask the member again to reconnect.
 Disconnecting needs no passkey step, since it only removes access. Another member's agent answers `not_found`.
 
+Each agent connection (a member and an agent) may make 300 MCP calls an hour (`AGENT_CALLS_PER_HOUR` in
+`apps/api/src/modules/agents/contracts.ts`), counted in a fixed one-hour window on the queue Valkey under
+`agent-budget:<member>:<sha256 of the client id>`, or in the API process when no queue Valkey is configured. The call
+after the last one answers 429 with `Retry-After` and a JSON-RPC error. If the count cannot be read, the call is
+refused with 503 and the failure is logged: agent access is optional, a limit that silently stops counting is not.
+
 Signing out does not disconnect agents: an agent's access is meant to outlive a browser session (`offline_access`).
 
 ## Known limits
 
 - An access token lasts an hour (the oauth-provider default). A disconnect stops it at once.
-- The `agents` rate limit counts per address. Hosted MCP clients that share an address share its bucket.
+- The `agents` rate limit in web counts per address. Hosted MCP clients that share an address share its bucket.
 - The lane answers no CORS preflight, so an agent that runs in a browser cannot connect yet.

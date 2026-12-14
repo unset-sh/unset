@@ -10,6 +10,15 @@ export type AgentScope = (typeof AGENT_SCOPES)[number];
 export const CONSENT_SCOPES = ["offline_access", ...AGENT_SCOPES] as const;
 export type ConsentScope = (typeof CONSENT_SCOPES)[number];
 
+/** How many MCP calls one agent connection (a member and a client) may make in an hour. */
+export const AGENT_CALLS_PER_HOUR = 300;
+
+/** Spends one call of a connection's hourly budget; over it, how many seconds until the window ends. */
+export type AgentBudget = (
+  userId: string,
+  clientId: string,
+) => Promise<{ readonly ok: true } | { readonly ok: false; readonly retryAfterS: number }>;
+
 /** What a tool answers: data an agent may read, or a refusal it may show the member. */
 export type ToolAnswer =
   | { readonly ok: true; readonly value: Readonly<Record<string, unknown>> }

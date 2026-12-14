@@ -1,7 +1,7 @@
 // Agents over Better Auth's MCP plugin and the MCP server SDK. The authorization server's public paths reach
 // `auth.handler` only through modules/agents, which names each one; an MCP request runs once `requireMcpAuth` has
 // checked its token's signature, issuer, audience and expiry, and the member's consent still covers its scopes, so a
-// disconnect stops tokens already issued at once.
+// disconnect stops tokens already issued at once. Each agent connection then spends one call of its hourly budget.
 import { requireMcpAuth } from "@better-auth/mcp";
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { APIError } from "better-auth/api";
@@ -11,6 +11,7 @@ import {
   AGENT_SCOPES,
   CONSENT_SCOPES,
   type AgentRequest,
+  type AgentBudget,
   type AgentScope,
   type ConnectedAgent,
   type ConsentScope,
@@ -29,6 +30,8 @@ export type AgentsOptions = {
   /** Web's origin: where agents reach these paths, so the plugin sees the URL they signed (DPoP `htu`). */
   readonly webOrigin: string;
   readonly tools: readonly AgentTool[];
+  /** Each agent connection's hourly MCP calls; a store that cannot answer refuses the call. */
+  readonly budget: AgentBudget;
   readonly log: Logger;
 };
 
@@ -54,8 +57,8 @@ async function removeAccess(tx: Transaction, userId: string, clientId: string): 
 }
 
 /** A JSON-RPC error the MCP client can show, with no request id since none was read. */
-const refusal = (status: number, message: string): Response =>
-  Response.json({ jsonrpc: "2.0", error: { code: -32001, message }, id: null }, { status });
+const refusal = (status: number, message: string, headers: Record<string, string> = {}): Response =>
+  Response.json({ jsonrpc: "2.0", error: { code: -32001, message }, id: null }, { status, headers });
 
 /** The same request as web received it, at web's origin. */
 const atWebOrigin = (request: Request, webOrigin: string): Request => {
@@ -63,7 +66,7 @@ const atWebOrigin = (request: Request, webOrigin: string): Request => {
   return new Request(new URL(url.pathname + url.search, webOrigin).href, request);
 };
 
-export function createAgents({ auth, database, webOrigin, tools, log }: AgentsOptions): AgentsPort {
+export function createAgents({ auth, database, webOrigin, tools, budget, log }: AgentsOptions): AgentsPort {
   const { db } = database;
 
   /** The member behind a token's subject, or null once their account is gone. */
@@ -157,6 +160,16 @@ export function createAgents({ auth, database, webOrigin, tools, log }: AgentsOp
       const clientId = typeof claims["azp"] === "string" ? claims["azp"] : "";
       const scopes = typeof claims["scope"] === "string" ? claims["scope"].split(" ") : [];
       if (!(await consented(userId, clientId, scopes))) return refusal(401, "The member disconnected this agent.");
+      const spent = await budget(userId, clientId).catch((error: unknown) => {
+        log.logError(error);
+        return null;
+      });
+      if (spent === null) return refusal(503, "The agent's call budget cannot be checked right now.");
+      if (!spent.ok) {
+        return refusal(429, "This agent has used its calls for this hour.", {
+          "retry-after": String(spent.retryAfterS),
+        });
+      }
       return mcpHandler.fetch(request, {
         authInfo: {
           token: "",
