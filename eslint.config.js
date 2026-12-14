@@ -67,7 +67,7 @@ export default defineConfig(
   },
   {
     // dependency-cruiser fixtures: imports a rule must refuse, outside every TypeScript project on purpose.
-    files: ["apps/chat/scripts/boundary-fixtures/**"],
+    files: ["apps/chat/scripts/boundary-fixtures/**", "scripts/boundary-fixtures/**"],
     extends: [ts.configs.disableTypeChecked],
   },
   {
@@ -144,7 +144,7 @@ export default defineConfig(
       ".agents/templates/**",
       ".agents/data/**",
       "**/*.config.*",
-      "**/.dependency-cruiser.cjs",
+      "**/.dependency-cruiser*.cjs",
       // rendering's build output, named in its own .gitignore, which the root's includeIgnoreFile does not read.
       "packages/rendering/dist/**",
       "packages/rendering/packed/**",

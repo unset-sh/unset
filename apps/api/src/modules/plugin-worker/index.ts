@@ -126,7 +126,10 @@ export function pluginWorkerRoutes({ sessions, authorizer, pluginWorker, log }: 
           log?.warn("plugin.worker_run_failed", { reason: "queue" });
           return status(503, problem(503, "plugin_worker_unavailable"));
         }
-        if (held === "unknown") return status(404, problem(404, "event_unknown"));
+        if (held === "unknown") {
+          log?.warn("plugin.event_gone");
+          return status(404, problem(404, "event_unknown"));
+        }
         if (held === "not_pending") return status(409, problem(409, "event_not_pending"));
         const outcome = await pluginWorker.runEvent(held).catch(() => {
           log?.warn("plugin.worker_run_failed", { reason: "run" });

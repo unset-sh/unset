@@ -1,0 +1,1 @@
+Imports the shared rules in `.dependency-cruiser.shared.cjs` must refuse or allow, laid out as a small copy of the repository. `scripts/boundaries.test.ts` cruises `apps/one` as an app would and the whole folder as the root does. Nothing here is built, typechecked or run.
