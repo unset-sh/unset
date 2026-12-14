@@ -130,8 +130,9 @@ Pangolin edge and Docker's DNS, or an allow-listing forward proxy for Chromium. 
 anywhere but staging.
 
 **Not yet checked on the VM:** that the testers' containers reach `staging.unset.sh` and the other staging hosts through
-the public path, that Chromium runs under the container's limits for a full visit, and that
-`10.250.38.64/28` and `10.250.38.80/28` are free (they do not overlap any subnet declared in `compose.yaml`).
+the public path, and that Chromium runs under the container's limits for a full visit. Their networks, 10.250.38.96/28
+and 10.250.38.80/28, were checked free against the VM's Docker networks on 2026-12-14 (10.250.38.64/28 is the backup
+store's).
 
 ## Phones
 

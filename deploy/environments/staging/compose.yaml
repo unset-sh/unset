@@ -1212,7 +1212,7 @@ networks:
     internal: true
     ipam:
       config:
-        - subnet: 10.250.38.64/28
+        - subnet: 10.250.38.96/28
   # The testers' own way out, to staging's public sites only by their browsers' allow-list (apps/personas/src/guard.ts).
   personas-egress:
     ipam:

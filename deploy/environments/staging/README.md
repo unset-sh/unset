@@ -415,7 +415,8 @@ there (`traefik/personas.yaml`); they are on no data, app or PDS network.
   never started by `up`), so the file must also be readable by UID 65532. They join only the `pds` network and reach the
   PDS at `http://pds:2583`. See [the app guide](../../../apps/personas/docs/personas.md#running-on-staging) for the command.
 - **Limits:** 1 GiB, 0.5 CPU and 512 processes each (unmeasured), `/tmp` and `/dev/shm` as tmpfs, a read-only root.
-- **Network ranges:** `personas` is 10.250.38.64/28 and `personas-egress` 10.250.38.80/28, beside the other fixed ranges.
+- **Network ranges:** `personas` is 10.250.38.96/28 and `personas-egress` 10.250.38.80/28, beside the other fixed ranges.
+  10.250.38.64/28 is taken on the VM by the backup store's own network (`unset-backup_backup`).
   They overlap no subnet declared in `compose.yaml` or `compose.coolify.yaml`; verify at deploy that no other Docker
   network on the VM uses them.
 - The Coolify copy (`compose.coolify.yaml`) carries the four testers but not the `personas-enroll` profile.
