@@ -8,7 +8,7 @@ import {
   type JsonSchemaType,
   McpServer,
 } from "@modelcontextprotocol/server";
-import { askedQuestion, loadMemory, type Reflection, remember, saveMemory, sawPlaces } from "./memory.ts";
+import { askedQuestion, loadMemory, type Memory, type Reflection, remember, saveMemory, sawPlaces } from "./memory.ts";
 import type { DeviceKind, Persona } from "./persona.ts";
 import { aboutMe, localTime, moodOf } from "./prompt.ts";
 import { recordThought, THOUGHTS, type ThoughtKind } from "./reports.ts";
@@ -82,18 +82,29 @@ const same = (given: string, expected: string) => {
 /** share_thought calls one visit, or the time between two, may make. */
 export const MAX_THOUGHTS = 12;
 
+/** Runs the work it is given one piece after another, whether or not an earlier piece failed. */
+function oneAtATime() {
+  let queue: Promise<unknown> = Promise.resolve();
+  return <T>(work: () => Promise<T>): Promise<T> => {
+    const next = queue.then(work, work);
+    queue = next.catch(() => {});
+    return next;
+  };
+}
+
 export function createTester(deps: TesterDeps) {
   const { persona } = deps;
   let open: { visit: Visit; deadline: number; timer: ReturnType<typeof setTimeout> } | null = null;
   let diaryDue = false;
   let thoughts = 0;
-  let queue: Promise<unknown> = Promise.resolve();
   /** Tool calls run one after another, as one person's hands would. */
-  const serial = <T>(work: () => Promise<T>): Promise<T> => {
-    const next = queue.then(work, work);
-    queue = next.catch(() => {});
-    return next;
-  };
+  const serial = oneAtATime();
+  /** Memory changes run one after another, so a visit's timer and a tool never overwrite each other's change. */
+  const inMemoryOrder = oneAtATime();
+  const changeMemory = (change: (memory: Memory) => Memory): Promise<void> =>
+    inMemoryOrder(async () =>
+      saveMemory(deps.stateDir, persona.id, change(await loadMemory(deps.stateDir, persona, deps.cast))),
+    );
 
   /** Closes the browser; the visit's diary stays due until end_visit writes it. */
   async function close(reason: string): Promise<void> {
@@ -103,8 +114,7 @@ export function createTester(deps: TesterDeps) {
     diaryDue = true;
     clearTimeout(current.timer);
     await current.visit.close();
-    const memory = await loadMemory(deps.stateDir, persona, deps.cast);
-    await saveMemory(deps.stateDir, persona.id, sawPlaces(memory, current.visit.places));
+    await changeMemory((memory) => sawPlaces(memory, current.visit.places));
     deps.events("visit.done", {
       job: `${persona.id}-${current.visit.device}`,
       count: current.visit.steps.length,
@@ -113,8 +123,7 @@ export function createTester(deps: TesterDeps) {
   }
 
   async function writeDiary(reflection: Reflection): Promise<void> {
-    const memory = await loadMemory(deps.stateDir, persona, deps.cast);
-    await saveMemory(deps.stateDir, persona.id, remember(memory, reflection, deps.now()));
+    await changeMemory((memory) => remember(memory, reflection, deps.now()));
     diaryDue = false;
   }
 
@@ -233,8 +242,7 @@ export function createTester(deps: TesterDeps) {
             text,
           });
           if (kind === "question") {
-            const memory = await loadMemory(deps.stateDir, persona, deps.cast);
-            await saveMemory(deps.stateDir, persona.id, askedQuestion(memory, text));
+            await changeMemory((memory) => askedQuestion(memory, text));
           }
           return said("Written down.");
         }),
