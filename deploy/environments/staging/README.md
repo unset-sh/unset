@@ -472,6 +472,33 @@ routes; verify public PDS discovery, an invited tester OAuth flow, explicit spac
 Test a failed media-account setup prevents Synapse from starting, then recovery after correcting its inputs.
 An image rollback cannot reverse PDS or Synapse schema changes; retain VM315 unchanged until acceptance.
 
+## Health, metrics and alerts
+
+Every long-running app container has a Docker health check: the image's `HEALTHCHECK` asks
+`127.0.0.1:${PROBE_PORT:-8081}/health` inside the container. The API answers 503 when a Postgres pool, OpenFGA or the
+queue Valkey does not answer. The graph worker, plugin worker and indexer answer 503 when their loop has not turned
+for 3 minutes (6 for the graph loop, above its 5-minute backoff); the indexer also needs Postgres and stops beating
+while Tap's channel is closed. `docker inspect --format '{{.State.Health.Status}}' <container>` shows the state.
+Compose does not restart an unhealthy container; it only marks it.
+
+OpenFGA serves Prometheus metrics on `openfga:2112/metrics` and Synapse on `synapse:9000/_synapse/metrics`. Neither
+port is published or routed by Traefik, so only containers on the same internal network reach them. Nothing scrapes
+them yet.
+
+Alex sets the alert in Coolify's UI (documented events:
+[Coolify notification events](https://coolify.io/docs/core/notifications/events)):
+
+1. In Coolify, open **Notifications** and pick the channel to be told on (email, Discord, Telegram, Slack, Pushover or
+   webhook); fill in and test its settings.
+2. Under **Notification events**, in the **Resources** group, turn on **Resource status changes** and
+   **Restart limit reached**. In the **Servers** group, turn on **Server unreachable** and **Server reachable**.
+3. Save. Each channel keeps its own events, so repeat for a second channel.
+
+Coolify notifies when a container stops or exits unexpectedly, or when it restarts one, after a two-minute recheck and
+at most once per resource in 15 minutes. It has no event for a container that is running but unhealthy, so a stuck
+worker shows as unhealthy in `docker ps` and Coolify's resource view without a notification. Telling Alex about that
+needs a scraper or uptime check, which is a later piece of work.
+
 These instructions and configuration require live verification on the target VM. Certificate issuance,
 DNS changes, credentials, registry publication and an end-to-end OAuth login were not performed while
 preparing the environment.
