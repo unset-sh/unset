@@ -29,7 +29,7 @@ export type EraseRest = (member: ErasedMember, deadline: AbortSignal) => Promise
 export function createUserErasure(database: AuthDatabase, eraseRest: EraseRest) {
   const { db } = database;
   /** The member behind a Better Auth user: their DID from the atproto account, and every session id they have. */
-  async function memberOf(userId: string): Promise<ErasedMember> {
+  async function memberOf(userId: string, queued: boolean): Promise<ErasedMember> {
     const [linked] = await db
       .select({ did: schema.account.accountId })
       .from(schema.account)
@@ -41,14 +41,14 @@ export function createUserErasure(database: AuthDatabase, eraseRest: EraseRest) 
       .select({ id: schema.session.id })
       .from(schema.session)
       .where(eq(schema.session.userId, userId));
-    return { userId, did, sessionIds: sessions.map((row) => row.id) };
+    return { userId, did, sessionIds: sessions.map((row) => row.id), queued };
   }
   /**
    * Erases everything about the user but the user row, within ERASE_DEADLINE_MS and `signal`; throws ErasureIncomplete
-   * naming the step that did not finish.
+   * naming the step that did not finish. `queued` when the retry runs an erasure already on record.
    */
-  return async function eraseUser(userId: string, signal?: AbortSignal): Promise<void> {
-    const member = await memberOf(userId);
+  return async function eraseUser(userId: string, signal?: AbortSignal, queued = false): Promise<void> {
+    const member = await memberOf(userId, queued);
     const deadline = AbortSignal.timeout(ERASE_DEADLINE_MS);
     await eraseRest(member, signal === undefined ? deadline : AbortSignal.any([signal, deadline]));
     // Registration challenges last five minutes and are not looked for here.
@@ -111,7 +111,7 @@ export function createErasureRetry({ database, eraseUser, erased, log, now = () 
           if (user === null) return "done";
           if (user.back) return "returned";
           try {
-            await eraseUser(user.id, signal);
+            await eraseUser(user.id, signal, true);
             await db.delete(schema.user).where(eq(schema.user.id, user.id));
             finished += 1;
             return "done";
