@@ -55,3 +55,17 @@ them in `.agents/tools/.runtime/scan` from `.agents/tools/setup-cloud.sh`; `scan
 A finding that cannot be fixed at once is accepted with a dated reason: `osv-scanner.toml` (`effectiveUntil`),
 `trivyignore.yaml` (`expired_at`) or `.gitleaksignore` (one fingerprint per commit, file, rule and line). An expired
 entry fails the scan again.
+
+## Weekly
+
+`.github/workflows/weekly.yml` runs on Mondays and on demand:
+
+- `bun scripts/prerelease-watch.ts` lists every exact prerelease pin (the root catalog's release candidates and any
+  workspace's), the OSV advisories filed against each package name, and whether npm has a newer stable release, as a
+  table in the job summary. It fails on an advisory not triaged in `scripts/scan/osv-scanner.toml`, since advisory
+  ranges often miss a prerelease.
+- `sh scripts/scan/scan.sh` on the week's code, so a new advisory against an unchanged lockfile still shows.
+- `bun run mutation`: Stryker (`scripts/scan/stryker.config.json`) on `packages/authz`, the permission code, with
+  OpenFGA running. It reruns `bun test packages/authz` once per mutant in a sandbox copy, so it is slow and kept to
+  one package. The score goes to the job summary and the reports to the `check-output` artifact. `thresholds.break`
+  is unset until the tests raise the score. Locally: `docker compose up -d openfga`, then `bun run mutation`.
