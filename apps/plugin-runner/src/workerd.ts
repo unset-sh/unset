@@ -97,6 +97,8 @@ export async function createWorkerdRunner(settings: WorkerdSettings = {}) {
   });
 
   const processes = new Map<string, PluginProcess>();
+  /** Processes the runner killed: their runs end `crashed` once the exit settles them. */
+  const killed = new WeakSet<PluginProcess>();
 
   // Synchronous up to the spawn, so two first runs of one plugin at once start one process.
   const start = (plugin: string): PluginProcess => {
@@ -144,6 +146,7 @@ export async function createWorkerdRunner(settings: WorkerdSettings = {}) {
   /** Kills a plugin's process. It may not have exited yet, so it leaves the map now and takes no new run. */
   const kill = (plugin: string, owner: PluginProcess) => {
     if (processes.get(plugin) === owner) processes.delete(plugin);
+    killed.add(owner);
     owner.child.kill("SIGKILL");
   };
 
@@ -200,7 +203,10 @@ export async function createWorkerdRunner(settings: WorkerdSettings = {}) {
       return { ok: false, error: "protocol" };
     };
     try {
-      return await Promise.race([invoke().catch((): RunOutcome => ({ ok: false, error: "unavailable" })), settled]);
+      // A run whose process was killed under it ends as that process's exit settles it, `crashed`, not `unavailable`.
+      const failed = (): Promise<RunOutcome> | RunOutcome =>
+        owner !== undefined && killed.has(owner) ? settled : { ok: false, error: "unavailable" };
+      return await Promise.race([invoke().catch(failed), settled]);
     } finally {
       clearTimeout(timer);
       request.signal?.removeEventListener("abort", cancel);

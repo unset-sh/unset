@@ -9,6 +9,7 @@ const markers: Record<Service, RegExp> = {
   valkey: /process\.env\.VALKEY_URL/,
   openfga: /process\.env\.FGA_URL/,
   synapse: /process\.env\.SYNAPSE|env\("SYNAPSE_URL"\)/,
+  docker: /process\.env\.HEALTH_STACK/,
 };
 
 const testFiles = [...new Bun.Glob("{apps,packages}/**/*.test.ts").scanSync({ cwd: root })].filter(

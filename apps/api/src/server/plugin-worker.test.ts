@@ -13,10 +13,10 @@ function memoryQueue() {
   const finished: string[] = [];
   const queue: EventQueue = {
     async publish(event: PluginEvent, key: string) {
-      if (keys.has(key)) return false;
+      if (keys.has(key)) return 0;
       keys.add(key);
       queued.push({ ...event, id: String(queued.length), deliveries: 1 });
-      return true;
+      return queued.length;
     },
     async take(_consumer, count) {
       return queued.splice(0, count);

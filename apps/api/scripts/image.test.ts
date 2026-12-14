@@ -2,7 +2,7 @@
 // the user of every app image): the runtime carries no secret, and the build context (from the repository root) holds
 // only what the Dockerfile copies, so no production source imports a file Dockerfile.dockerignore leaves out.
 import { describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 
 const ROOT = join(import.meta.dirname, "..");
@@ -35,36 +35,13 @@ describe("the build context", () => {
 
   test("starts from nothing, so a secret or local file never reaches it", () => {
     expect(ignore[0]).toBe("*");
-    expect(ignore.filter((line) => line.startsWith("!"))).toEqual([
+    // scripts/dockerfiles.test.ts checks the workspace manifests the frozen install needs.
+    expect(ignore.filter((line) => line.startsWith("!") && !line.endsWith("/package.json"))).toEqual([
       "!package.json",
       "!bun.lock",
       "!bunfig.toml",
-      `!${APP}/package.json`,
-      "!apps/chat/package.json",
-      "!apps/chat-door/package.json",
-      "!apps/image-worker/package.json",
-      "!apps/indexer/package.json",
-      "!apps/personas/package.json",
-      "!apps/plugin-hello/package.json",
-      "!apps/plugin-runner/package.json",
-      "!apps/web/package.json",
-      "!packages/authz/package.json",
-      "!packages/avatar/package.json",
-      "!packages/brand/package.json",
-      "!packages/card-grid/package.json",
-      "!packages/chat-envelope/package.json",
-      "!packages/db/package.json",
-      "!packages/lex/package.json",
-      "!packages/picture-metadata/package.json",
-      "!packages/plugin-contract/package.json",
-      "!packages/plugin-sdk/package.json",
-      "!packages/rendering/package.json",
-      "!packages/seal/package.json",
-      "!packages/server-kit/package.json",
-      "!packages/ui/package.json",
       `!${APP}/tsconfig.json`,
       `!${APP}/src/`,
-      "!apps/chat-door/src/store.ts",
       "!apps/indexer/src/",
       "!packages/authz/src/",
       "!packages/authz/model/",
@@ -100,19 +77,6 @@ describe("the build context", () => {
       expect(allowed.some((entry) => entry === source || entry === `${source}/` || source.startsWith(entry))).toBe(
         true,
       );
-    }
-  });
-
-  test("copies every workspace's manifest, so the frozen lockfile matches", () => {
-    const manifests = ["apps", "packages"].flatMap((folder) =>
-      readdirSync(join(CONTEXT, folder))
-        .map((name) => `${folder}/${name}/package.json`)
-        // A workspace is a folder with a manifest; apps/chat-server-policy is a Python image, not one.
-        .filter((manifest) => existsSync(join(CONTEXT, manifest))),
-    );
-    for (const manifest of manifests) {
-      expect(dockerfile).toContain(`COPY ${manifest} ${dirname(manifest)}/`);
-      expect(included(manifest)).toBe(true);
     }
   });
 

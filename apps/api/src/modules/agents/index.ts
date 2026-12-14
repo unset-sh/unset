@@ -1,18 +1,32 @@
 // Agents: the OAuth authorization server's public paths, the MCP endpoint, and the consent a member gives an agent.
-// The public paths need no session (the server checks its own tokens); consent routes need `manage_security`.
-import { Elysia } from "elysia";
+// The public paths need no session (the server checks its own tokens); consent and connection routes need
+// `manage_security`.
+import { Elysia, t } from "elysia";
 import type { Authorizer } from "../../domains/authz/index.ts";
 import { authz } from "../../server/authz.ts";
 import { ALWAYS, problem } from "../../server/problem.ts";
 import type { SessionsPort } from "../session/contracts.ts";
 import type { AgentsPort } from "./contracts.ts";
-import { AgentRequestBody, ConsentAnswer, ConsentBody, PassedThrough, Refused, RequestQuery } from "./model.ts";
+import {
+  AgentList,
+  AgentNotFound,
+  AgentParams,
+  AgentRequestBody,
+  ConsentAnswer,
+  ConsentBody,
+  PassedThrough,
+  Refused,
+  RequestQuery,
+} from "./model.ts";
 
 export type AgentDeps = {
   readonly sessions: Pick<SessionsPort, "current">;
   readonly authorizer: Authorizer;
   readonly agents: AgentsPort;
 };
+
+/** Elysia decodes a path parameter but keeps `%2F` and `%5C` encoded; a client id is often a URL with slashes. */
+const clientIdOf = (param: string) => param.replace(/%2F/gi, "/").replace(/%5C/gi, "\\");
 
 const manage = { resource: "account", action: "manage_security" } as const;
 const passThrough = (summary: string, description: string) => ({
@@ -104,6 +118,64 @@ export function agentRoutes({ sessions, authorizer, agents }: AgentDeps) {
         const result = await agents.consent(request.headers, body.oauth_query, body.accept);
         if (!result.ok) return status(422, problem(422, result.reason));
         return { url: result.url };
+      },
+    )
+    .get(
+      "/me/agents",
+      {
+        authz: manage,
+        response: {
+          200: AgentList,
+          401: Refused[401],
+          403: Refused[403],
+          503: Refused[503],
+          ...ALWAYS,
+        },
+        detail: {
+          summary: "The agents that can act for the caller",
+          description:
+            "Every client the caller allowed, newest first, with the scopes allowed and when it last got a token " +
+            "(`lastUsedAt`, absent before its first).",
+          tags: ["agents"],
+        },
+      },
+      async ({ request, status }) => {
+        const result = await agents.list(request.headers);
+        if (!result.ok) return status(401, problem(401, result.reason));
+        return {
+          data: result.agents.map((agent) => ({
+            ...agent,
+            scopes: [...agent.scopes],
+          })),
+        };
+      },
+    )
+    .delete(
+      "/me/agents/:clientId",
+      {
+        authz: manage,
+        params: AgentParams,
+        response: {
+          204: t.Undefined(),
+          401: Refused[401],
+          403: Refused[403],
+          ...AgentNotFound,
+          503: Refused[503],
+          ...ALWAYS,
+        },
+        detail: {
+          summary: "Disconnect one of the caller's agents",
+          description:
+            "Deletes the caller's consent and every token of that client at once; its next MCP call is refused. " +
+            "Needs no confirmation, since it only removes access. Another member's client is `not_found`.",
+          tags: ["agents"],
+        },
+      },
+      async ({ request, params, status }) => {
+        const outcome = await agents.disconnect(request.headers, clientIdOf(params.clientId));
+        if (outcome === "ok") return status(204, undefined);
+        if (outcome === "not_found") return status(404, problem(404, outcome));
+        return status(401, problem(401, outcome));
       },
     );
 }

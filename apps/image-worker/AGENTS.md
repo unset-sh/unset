@@ -17,12 +17,14 @@ Use `platform-engineer` for its image and Compose service, `code-security-review
   (`deploy/services/image-worker/compose.yaml`).
 - A caller may ask for a smaller picture with the `longest-side` header (64 to 2560 px), for the proxy's thumbnails;
   everything else about the output stays the same.
-- sharp is imported only in `src/convert.ts`. Every libvips loader stays blocked except JPEG, PNG, WebP and the HEIF
-  loader for AVIF; HEIC is refused before decoding. Widening the list is a security change: ask first.
+- sharp is imported only in `src/convert.ts`, `src/hash.ts` and `src/loaders.ts`. Every libvips loader stays blocked
+  except JPEG, PNG, WebP and the HEIF loader for AVIF; HEIC is refused before decoding. The hash process allows WebP
+  alone. Widening the list is a security change: ask first.
 - Each conversion runs in its own process (`src/job.ts`) with an empty environment, killed after its time limit; at
   most two run at once and the next caller gets `busy`. Keep both limits within the service's 1 GiB.
-- Each answer carries the output's PDQ hash (`src/pdq.ts`, `picture-pdq` and `picture-pdq-quality` headers). The
-  worker never holds a hash list or decides a match: the API does.
+- Each answer carries the output's PDQ hash (`src/pdq.ts`, `picture-pdq` and `picture-pdq-quality` headers), taken
+  in its own process (`src/hash-job.ts`) from the WebP alone. The worker never holds a hash list or decides a match:
+  the API does.
 - The output must fit `sh.unset.embed.image`: change the limits with the lexicon, never past it.
 
 ## Completion checks

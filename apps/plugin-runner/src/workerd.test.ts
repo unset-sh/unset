@@ -114,6 +114,16 @@ describe("a plugin in a workerd isolate", () => {
     expect(await spinning).toEqual({ ok: false, error: "timeout" });
   });
 
+  test("a timeout kills only its own plugin: its other runs end crashed, another plugin's run finishes", async () => {
+    const timedOut = run("hog", { mode: "cpu" }, 1_000).outcome;
+    const sibling = run("hog", { mode: "cpu" }, 30_000).outcome;
+    await Bun.sleep(200);
+    const other = run("hello").outcome;
+    expect(await timedOut).toEqual({ ok: false, error: "timeout" });
+    expect(await sibling).toEqual({ ok: false, error: "crashed" });
+    expect(await other).toMatchObject({ ok: true, value: { greeting: "Hello, Alex!" } });
+  });
+
   test("is stopped on cancel", async () => {
     const controller = new AbortController();
     const pending = run("hog", { mode: "cpu" }, 30_000, controller.signal).outcome;

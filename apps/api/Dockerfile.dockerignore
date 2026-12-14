@@ -29,7 +29,6 @@
 !packages/ui/package.json
 !apps/api/tsconfig.json
 !apps/api/src/
-!apps/chat-door/src/store.ts
 !apps/indexer/src/
 !packages/authz/src/
 !packages/authz/model/
