@@ -137,6 +137,7 @@ import { createWorkerEnvelopeReader, workerKeys } from "./adapters/plugin-worker
 import { createWorkerSessions } from "./domains/plugins/worker-session.ts";
 import { createNoticeLimit } from "./adapters/valkey/plugin-notices.ts";
 import { reportOnce } from "./adapters/valkey/report-once.ts";
+import { answers, clientOf } from "./adapters/valkey/client.ts";
 import { createPluginEvents } from "./adapters/valkey/plugin-events.ts";
 import { type MemberEvent, type PluginEvent, raiseFor, schedule } from "./domains/plugins/events.ts";
 import { connectionOf } from "./adapters/postgres/config.ts";
@@ -609,14 +610,25 @@ const communityAvatars =
         convert: imageConverter,
       });
 
-/** Ready when both pools and OpenFGA answer; one that is down makes /health 503, never an exception. */
+const queueClient = queueValkey === undefined ? undefined : clientOf(queueValkey);
+const queueUp = async () =>
+  queueValkey === undefined || queueClient === undefined || (await answers(queueClient, queueValkey.timeoutMs));
+/**
+ * Ready when both pools, OpenFGA and the queue Valkey (when configured) answer; one that is down makes /health 503,
+ * never an exception. The cache Valkey stays out: the API serves without it.
+ */
 const ready = async (): Promise<boolean> => {
   const backendUp = ping(pool).then(
     () => true,
     () => false,
   );
-  const [own, auth_, decides] = await Promise.all([backendUp, authDatabase.ready(), authorizer.ready()]);
-  return own && auth_ && decides;
+  const [own, auth_, decides, queued] = await Promise.all([
+    backendUp,
+    authDatabase.ready(),
+    authorizer.ready(),
+    queueUp(),
+  ]);
+  return own && auth_ && decides && queued;
 };
 
 // config.ts holds all three or none, and none only in dev and test.

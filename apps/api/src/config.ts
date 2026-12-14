@@ -364,7 +364,7 @@ export const backendConfig = defineEntrypointConfig("backend", {
     ...str({ pattern: /^did:(?:plc:[a-z2-7]{24}|web:[a-z0-9.-]+)$/ }),
     optional: true,
   } as Field<string | undefined>,
-  /** The image's health probe: plain HTTP on 127.0.0.1 inside the container (serve.ts `serveProbe`). */
+  /** The image's health probe: plain HTTP on 127.0.0.1 inside the container (server-kit `serveProbe`). */
   PROBE_PORT: int({ min: 1024, max: 65535, default: 8081 }),
 });
 
@@ -448,4 +448,6 @@ export const pluginWorkerConfig = defineEntrypointConfig("plugin-worker", {
     (config) => config.VALKEY_TLS_CA === undefined || String(config.VALKEY_URL).startsWith("rediss:"),
   ),
   VALKEY_TIMEOUT_MS: int({ min: 10, max: 5_000, default: 1_000 }),
+  /** The image's health probe: plain HTTP on 127.0.0.1 inside the container (server-kit `serveProbe`). */
+  PROBE_PORT: int({ min: 1024, max: 65535, default: 8081 }),
 });
