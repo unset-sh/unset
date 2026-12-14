@@ -44,7 +44,7 @@ export const load: PageServerLoad = async ({ locals, cookies, url }) => {
   return { account: typeof account === "string" ? null : account, confirm, server, trust, exportError };
 };
 
-export const actions: Actions = {
+export const actions = {
   // The passkey step deleting needs first (lib/server/passkey-check.ts).
   passkeyOptions,
   passkeyCheck,
@@ -78,4 +78,4 @@ export const actions: Actions = {
     dropCookie(cookies, "target");
     redirect(303, DELETED_PATH);
   },
-};
+} satisfies Actions;

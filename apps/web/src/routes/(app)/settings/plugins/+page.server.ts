@@ -21,7 +21,7 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
   error(ERROR_CODES[code].status, code);
 };
 
-export const actions: Actions = {
+export const actions = {
   passkeyOptions,
   passkeyCheck,
   confirmCodeSend,
@@ -55,4 +55,4 @@ export const actions: Actions = {
     }
     return { done: "Removed." };
   },
-};
+} satisfies Actions;

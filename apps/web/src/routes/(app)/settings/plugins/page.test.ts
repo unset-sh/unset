@@ -18,14 +18,14 @@ const plugin = {
 };
 
 test("an installed plugin that asks for a permission the member has not allowed says so and leaves it unticked", () => {
-  const { body } = render(Page, { props: { data: { plugins: [plugin] } as never, params: {} as never, form: null } });
+  const { body } = render(Page, { props: { data: { plugins: [plugin] } as never, params: {}, form: null } });
   expect(body).toContain("asks for 1 permission you have not allowed");
   expect(body.match(/value="sh\.unset\.plugin\.notify"[^>]*>/)?.[0]).not.toContain('checked=""');
 });
 
 test("a plugin with everything allowed shows no notice", () => {
   const { body } = render(Page, {
-    props: { data: { plugins: [{ ...plugin, notAllowed: [] }] } as never, params: {} as never, form: null },
+    props: { data: { plugins: [{ ...plugin, notAllowed: [] }] } as never, params: {}, form: null },
   });
   expect(body).not.toContain("not allowed");
 });
@@ -34,7 +34,7 @@ test("a refusal that asks to confirm shows the confirm step as plain forms, and 
   const { body } = render(Page, {
     props: {
       data: { plugins: [plugin], confirm: { authenticator: true, email: null, backupCodes: 0 } } as never,
-      params: {} as never,
+      params: {},
       form: { pluginError: "Confirm it's you first.", stepUp: true } as never,
     },
   });
@@ -43,8 +43,8 @@ test("a refusal that asks to confirm shows the confirm step as plain forms, and 
   const confirmed = render(Page, {
     props: {
       data: { plugins: [plugin], confirm: null } as never,
-      params: {} as never,
-      form: { checked: true } as never,
+      params: {},
+      form: { checked: true },
     },
   });
   expect(confirmed.body).toMatch(

@@ -25,7 +25,7 @@
   import type { PageProps } from "./$types";
 
   let { data, form }: PageProps = $props();
-  let confirmDialog = $state<ConfirmDialog>();
+  let confirmDialog = $state<ReturnType<typeof ConfirmDialog>>();
 
   const confirmation = $derived(data.account === null ? null : confirmationOf(data.account));
   /** Set by the passkey step when it did not finish; the server's own refusal otherwise. */

@@ -7,7 +7,7 @@
   import { enhance } from "$app/forms";
   import { invalidate } from "$app/navigation";
   import { page } from "$app/state";
-  import ConfirmAction from "../confirm/confirm-action.svelte";
+  import ConfirmAction from "#lib/components/confirm/confirm-action.svelte";
   import IconButton from "#lib/components/icon-button.svelte";
   import { holdFocus } from "#lib/components/keep-focus.ts";
   import type { SubmitFunction } from "$app/forms";

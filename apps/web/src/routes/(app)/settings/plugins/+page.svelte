@@ -16,7 +16,7 @@
   import type { PageProps } from "./$types";
 
   let { data, form }: PageProps = $props();
-  let confirmDialog = $state<ConfirmDialog>();
+  let confirmDialog = $state<ReturnType<typeof ConfirmDialog>>();
   /** Set by the confirm step when it did not finish; the server's own refusal otherwise. */
   let prompt = $state<string | null>(null);
   const pluginError = $derived(prompt ?? (form !== null && "pluginError" in form ? form.pluginError : null));

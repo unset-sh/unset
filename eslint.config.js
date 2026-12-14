@@ -76,16 +76,8 @@ export default defineConfig(
     rules: { "prefer-const": "off" },
   },
   {
-    // Moved in with Biome, which has no type-aware rules. typescript-eslint's type-checked rules find 384 issues
-    // here (2026-11-25), mostly require-await and no-floating-promises in tests; each folder turns them on in its
-    // own pull request with its fixes. Everything Biome enforced is enforced above.
-    files: ["apps/web/**"],
-    ignores: ["apps/web/src/lib/**"],
-    extends: [ts.configs.disableTypeChecked],
-  },
-  {
     // dependency-cruiser fixtures: imports a rule must refuse, outside every TypeScript project on purpose.
-    files: ["apps/api/scripts/boundary-fixtures/**", "apps/chat/scripts/boundary-fixtures/**"],
+    files: ["apps/*/scripts/boundary-fixtures/**"],
     extends: [ts.configs.disableTypeChecked],
   },
   {

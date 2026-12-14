@@ -60,7 +60,7 @@ async function touchDrag(browser: Browser, from: Point, to: Point) {
   }));
   if (browser.browserType().name() === "chromium") {
     const cdp: CDPSession = await page.context().newCDPSession(page);
-    const touch = (type: string, point?: Point) =>
+    const touch = (type: "touchStart" | "touchMove" | "touchEnd", point?: Point) =>
       cdp.send("Input.dispatchTouchEvent", { type, touchPoints: point === undefined ? [] : [point] });
     await touch("touchStart", from);
     await page.waitForTimeout(700);

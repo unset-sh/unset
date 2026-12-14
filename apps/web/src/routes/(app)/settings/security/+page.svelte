@@ -24,7 +24,7 @@
   import type { PageProps } from "./$types";
 
   let { data, form }: PageProps = $props();
-  let confirmDialog = $state<ConfirmDialog>();
+  let confirmDialog = $state<ReturnType<typeof ConfirmDialog>>();
   const ask = async (passkeyOnly = false) => (await confirmDialog?.ask(passkeyOnly)) ?? null;
 
   /** Whether this browser can add one: script runs, and it has WebAuthn's JSON methods. */
@@ -94,7 +94,7 @@
     busy = true;
     return async ({ result, update }) => {
       if (await steppedUp(result, startForm)) return;
-      const options = result.type === "success" ? result.data?.["options"] : undefined;
+      const options: unknown = result.type === "success" ? result.data?.["options"] : undefined;
       if (options === undefined) {
         busy = false;
         return update();

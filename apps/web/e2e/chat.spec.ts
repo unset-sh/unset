@@ -18,7 +18,7 @@ const CHAT = "https://local.unset.cc";
 const SHOTS = new URL("../../../.agents/artifacts/private-chat/browser/", import.meta.url).pathname;
 const env = (key: string) => process.env[key] ?? "";
 
-type Credential = Record<string, unknown>;
+type Credential = { readonly signCount: number };
 type Member = {
   readonly handle: string;
   readonly password: string;
@@ -249,7 +249,7 @@ async function forgetBrowser(member: Member) {
 
 /** Every assertion either authenticator made: each WebAuthn get or create bumps one credential's signCount. */
 const signCount = async (member: Member) =>
-  (await credentialsOf(member)).reduce((sum, credential) => sum + Number(credential["signCount"] ?? 0), 0);
+  (await credentialsOf(member)).reduce((sum, credential) => sum + credential.signCount, 0);
 
 /** Settings › Privacy: `level` (its label), chosen and saved. */
 async function choosePrivacy(member: Member, level: string) {
