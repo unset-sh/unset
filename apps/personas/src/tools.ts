@@ -154,6 +154,9 @@ function locate(context: ActContext, args: Args): Locator | string {
 const failed = (error: unknown) =>
   `failed: ${error instanceof Error ? (error.message.split("\n")[0] ?? error.name) : "unknown"}`;
 
+/** At 40 ms a key, about 20 seconds of typing. */
+const MAX_TYPED = 500;
+
 /** Runs one action. One the device does not allow, or one that fails, comes back as a result to read. */
 export async function act(context: ActContext, name: string, args: Args): Promise<string> {
   if (!toolsFor(context.input).some((tool) => tool.name === name))
@@ -185,9 +188,12 @@ export async function act(context: ActContext, name: string, args: Args): Promis
       case "press":
         await page.keyboard.press(text(args, "key") ?? "");
         return "ok";
-      case "type":
-        await page.keyboard.type(text(args, "text") ?? "", { delay: 40 });
+      case "type": {
+        const typed = text(args, "text") ?? "";
+        if (typed.length > MAX_TYPED) return "that is more than you would type at once";
+        await page.keyboard.type(typed, { delay: 40 });
         return "ok";
+      }
       case "open": {
         const path = text(args, "path") ?? "";
         if (!path.startsWith("/") || path.startsWith("//")) return "use a path such as /home";

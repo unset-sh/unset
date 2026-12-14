@@ -198,8 +198,13 @@ export async function openVisit(persona: Persona, secrets: Secrets, kind: Device
     }
   };
 
-  await context.newPage();
-  await (await ready()).goto(new URL("/home", deps.origins.web).href);
+  try {
+    await context.newPage();
+    await (await ready()).goto(new URL("/home", deps.origins.web).href);
+  } catch (error) {
+    await context.close().catch(() => {});
+    throw error;
+  }
 
   return {
     device: kind,
