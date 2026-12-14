@@ -14,7 +14,7 @@ import {
   settingValues,
 } from "@unset-sh/plugin-contract";
 import type { OperationResult, RunOutcome } from "@unset-sh/plugin-sdk";
-import type { Authorizer, Decision } from "../authz/index.ts";
+import { type Authorizer, type Decision, principalOf } from "../authz/index.ts";
 import { type Did, parseDid } from "../identity/index.ts";
 
 /** What a member chose for one plugin. No record: not installed. */
@@ -322,7 +322,7 @@ export const broker =
     store: Pick<InstallationStore, "get">,
     core: CoreOperations,
     data: ReturnType<typeof serialized> | undefined,
-    _blockedBy: BlockedBy,
+    blockedBy: BlockedBy,
   ): Broker =>
   async (token, operation, input) => {
     if (typeof token !== "string") return { ok: false, error: "denied" };
@@ -354,9 +354,10 @@ export const broker =
         const params = parseInput(operation, input);
         const profile = params === null ? null : params.did === undefined ? member : parseDid(params.did);
         if (profile === null) return { ok: false, error: "invalid" };
+        const reader = profile !== member && (await blockedBy(profile, member)) ? principalOf(null) : principal;
         const decision = both(
           await granted,
-          await authorizer.may(principal, "read", {
+          await authorizer.may(reader, "read", {
             kind: "profile",
             id: profile,
           }),
