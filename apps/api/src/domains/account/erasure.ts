@@ -12,6 +12,8 @@ export type ErasedMember = {
   readonly did: Did;
   /** Every session the member has, so rows keyed by a session id go too. */
   readonly sessionIds: readonly string[];
+  /** The erasure is already on record (the retry runs it), so it is not begun again and keeps its kind and start. */
+  readonly queued?: boolean;
 };
 
 /** Why an erasure was queued: the member deleted their account, or the sign-up sweep found it abandoned. */
@@ -107,7 +109,7 @@ async function step(name: ErasureStep, run: () => Promise<void>): Promise<void> 
 
 /** Erases `member`, or throws ErasureIncomplete naming the step that failed. */
 export async function eraseMember(ports: ErasurePorts, member: ErasedMember, deadline: AbortSignal): Promise<void> {
-  await step("start", () => ports.erased.begin(member.did));
+  if (member.queued !== true) await step("start", () => ports.erased.begin(member.did));
   const chatAndRows = async () => {
     await step("chat", async () => {
       // A live Matrix account would outlive its row, so it is erased first and a failure stops here. A row already marked

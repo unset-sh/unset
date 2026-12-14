@@ -251,6 +251,13 @@ const bookmarkLockPool = createPool({
   max: 2,
   connectTimeoutS: config.PG_CONNECT_TIMEOUT_S,
 });
+// The erasure lock is taken while a sign-in or the erasure retry holds the account's OAuth lock from lockPool.
+const erasureLockPool = createPool({
+  connection,
+  service: "erasure-lock",
+  max: 2,
+  connectTimeoutS: config.PG_CONNECT_TIMEOUT_S,
+});
 const authDatabase = createAuthDatabase({
   connection: {
     ...connection,
@@ -384,7 +391,7 @@ const {
   log,
 });
 
-const erasedMembers = createErasedMembers(pool, { pool: lockPool, log }, signInLock.exclusive);
+const erasedMembers = createErasedMembers(pool, { pool: erasureLockPool, log }, signInLock.exclusive);
 // Their chat goes through the chat lifecycle (domains/chat/lifecycle.ts), set up with the homeserver below; the caches
 // are the handle verifier's and the DID resolver's below.
 const eraseUser = createUserErasure(authDatabase, (member, deadline) =>
