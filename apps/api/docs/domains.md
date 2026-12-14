@@ -261,12 +261,12 @@ queued for the same retry by an hourly sweep (`createSignUpSweep`). Only users c
 agreement column came with no backfill, so an older user without one may be a member from before the terms step.
 
 Every sign-in deletes the DID's `app.erased_member` and `app.erasure_pending` rows (`atproto-plugin.ts`
-`atprotoCallback`), so people search lists them again; a failure there fails the sign-in. The sign-in and the retry take
-the same per-DID advisory lock, so a sign-in waits for a retry already running and a retry after it finds nothing due. Signing in on a user whose erasure stopped part-way keeps that user and
-cancels the pending erasure: the retry no longer finds it, and the member deletes their account again if they still
-want to. The indexer reads `app.erased_member` too: it stores no record or account row of an erased DID, and drops every record of an
-account whose host reports it deleted. Records an erased member published are not indexed again when they come back
-until they write them again or Tap backfills their repo.
+`atprotoCallback`), so people search lists them again; a failure there fails the sign-in. A deletion that began under a
+minute ago is still running, so a sign-in racing it leaves both rows and the retry settles them. The sign-in and the
+retry take the same per-DID advisory lock, so a sign-in waits for a retry already running. The retry rechecks under the
+lock: a user created after the erasure began, or an abandoned sign-up that has since signed in or agreed, means the
+member is back and both rows go; no user at all means the erasure finished and the DID stays in `app.erased_member`. A
+failed try is logged with its step and attempt number.
 
 ## Data export
 

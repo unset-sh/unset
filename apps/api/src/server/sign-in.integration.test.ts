@@ -1304,6 +1304,31 @@ describe("deleting the account", () => {
     await signOutEverywhere(AGREED);
   });
 
+  test("a sign-up queued by the sweep who signs in before the retry is not erased", async () => {
+    await signIn(DID_C);
+    const userId = await userIdOf(DID_C);
+    await admin(`
+      UPDATE auth."user" SET "createdAt" = now() - interval '31 days', "legalAcceptedAt" = NULL WHERE id = '${userId}';
+      UPDATE auth.session SET "createdAt" = now() - interval '31 days' WHERE "userId" = '${userId}';`);
+    expect(await sweepSignUps()).toBe(1);
+    await admin(`UPDATE auth.session SET "createdAt" = now() WHERE "userId" = '${userId}'`);
+    expect(await retryErasures()).toBe(0);
+    expect(await admin(`SELECT count(*) FROM auth."user" WHERE id = '${userId}'`)).toBe("1");
+    expect(await pendingRow(DID_C)).toBe("0");
+    expect(await erasedRow()).toBe("0");
+    await signOutEverywhere(DID_C);
+  });
+
+  test("a sign-in while the member's own deletion is running does not cancel it", async () => {
+    await erasedMembers.begin(DID_C as Did);
+    await admin(`INSERT INTO app.erased_member (did) VALUES ('${DID_C}')`);
+    await erasedMembers.returned(DID_C as Did);
+    expect([await pendingRow(DID_C), await erasedRow()]).toEqual(["1", "1"]);
+    expect(await retryErasures()).toBe(1);
+    expect([await pendingRow(DID_C), await erasedRow()]).toEqual(["0", "1"]);
+    await admin(`DELETE FROM app.erased_member WHERE did = '${DID_C}'`);
+  });
+
   test("a sign-up made before the terms step, or with a sign-in in the last 30 days, stays", async () => {
     await signIn(DID_C);
     const userId = await userIdOf(DID_C);
@@ -1319,7 +1344,9 @@ describe("deleting the account", () => {
 
   test("its log names the step that failed and nothing about the member", () => {
     const retried = lines.filter((line) => line.includes("account.erasure_retry_failed"));
-    expect(retried.map((line) => (JSON.parse(line) as { reason: string }).reason)).toEqual(["facts"]);
+    expect(retried.map((line) => JSON.parse(line) as { reason: string; attempt: number })).toEqual([
+      expect.objectContaining({ reason: "facts", attempt: 1 }),
+    ]);
     const incomplete = lines.filter((line) => line.includes("account.erase_incomplete"));
     expect(incomplete.map((line) => (JSON.parse(line) as { reason: string }).reason)).toEqual([
       "chat",
