@@ -47,10 +47,16 @@ export function prereleasePins(root: string): Pin[] {
   return pins.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** Advisory ids triaged in osv-scanner.toml's [[IgnoredVulns]]. */
-export function triagedIds(toml: string): Set<string> {
-  const parsed = Bun.TOML.parse(toml) as { IgnoredVulns?: { id?: unknown }[] };
-  return new Set((parsed.IgnoredVulns ?? []).flatMap((entry) => (typeof entry.id === "string" ? [entry.id] : [])));
+type Triage = { id?: unknown; effectiveUntil?: { epochMilliseconds: number } };
+
+/** Advisory ids triaged in osv-scanner.toml's [[IgnoredVulns]] whose effectiveUntil has not passed. */
+export function triagedIds(toml: string, now = new Date()): Set<string> {
+  const parsed = Bun.TOML.parse(toml) as { IgnoredVulns?: Triage[] };
+  const current = (entry: Triage) =>
+    entry.effectiveUntil === undefined || entry.effectiveUntil.epochMilliseconds > now.getTime();
+  return new Set(
+    (parsed.IgnoredVulns ?? []).flatMap((entry) => (typeof entry.id === "string" && current(entry) ? [entry.id] : [])),
+  );
 }
 
 /** The newest stable release, ignoring prereleases. */

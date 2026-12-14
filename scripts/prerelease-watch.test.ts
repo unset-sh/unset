@@ -18,6 +18,14 @@ describe("prerelease watch", () => {
     expect([...ids]).toEqual(["GHSA-aaaa", "GHSA-bbbb"]);
   });
 
+  test("drops a triage entry once its effectiveUntil has passed", () => {
+    const toml =
+      '[[IgnoredVulns]]\nid = "GHSA-past"\neffectiveUntil = 2026-01-01T00:00:00Z\n\n' +
+      '[[IgnoredVulns]]\nid = "GHSA-open"\neffectiveUntil = 2027-03-14T00:00:00Z\n';
+    expect([...triagedIds(toml, new Date("2026-12-14T00:00:00Z"))]).toEqual(["GHSA-open"]);
+    expect([...triagedIds(toml, new Date("2027-03-14T00:00:00Z"))]).toEqual([]);
+  });
+
   test("names the newest stable release and whether it is newer than the pin", () => {
     expect(latestStable(["1.9.0", "2.0.0-rc.6", "1.10.2", "2.0.0-beta.1"])).toBe("1.10.2");
     const pin = { name: "elysia", version: "2.0.0-rc.6", where: "catalog" };
