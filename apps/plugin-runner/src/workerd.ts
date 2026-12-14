@@ -206,13 +206,7 @@ export async function createWorkerdRunner(settings: WorkerdSettings = {}) {
         body: JSON.stringify({ run: id, entry: ENTRY, backend: request.backend, input: request.input }),
         signal: stop.signal,
       } as RequestInit);
-      let bytes: Uint8Array;
-      try {
-        bytes = await readCapped(answer, MAX_ANSWER, stop.signal);
-      } catch (error) {
-        if (error instanceof BodyTooLargeError) return { ok: false, error: "protocol" };
-        throw error;
-      }
+      const bytes = await readCapped(answer, MAX_ANSWER, stop.signal);
       const message = JSON.parse(new TextDecoder().decode(bytes)) as {
         type?: unknown;
         value?: unknown;
@@ -227,8 +221,10 @@ export async function createWorkerdRunner(settings: WorkerdSettings = {}) {
     };
     try {
       // A run whose process was killed under it ends as that process's exit settles it, `crashed`, not `unavailable`.
-      const failed = (): Promise<RunOutcome> | RunOutcome =>
-        owner !== undefined && killed.has(owner) ? settled : { ok: false, error: "unavailable" };
+      const failed = (error: unknown): Promise<RunOutcome> | RunOutcome => {
+        if (owner !== undefined && killed.has(owner)) return settled;
+        return { ok: false, error: error instanceof BodyTooLargeError ? "protocol" : "unavailable" };
+      };
       return await Promise.race([invoke().catch(failed), settled]);
     } finally {
       clearTimeout(timer);
