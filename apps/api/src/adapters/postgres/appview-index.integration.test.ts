@@ -77,6 +77,33 @@ describe("the AppView index", () => {
     expect(await handles("ada")).toEqual(["adafriends.test", "grace.test"]);
   });
 
+  test("leaves out people whose main page only its owner may see", async () => {
+    const pages = [
+      ["did:plc:mmmmmmmmmmmmmmmmmmmmmmma", "nopage.test", null],
+      ["did:plc:mmmmmmmmmmmmmmmmmmmmmmmb", "nolevel.test", "{}"],
+      ["did:plc:mmmmmmmmmmmmmmmmmmmmmmmc", "public.test", '{"visibility":"public"}'],
+      ["did:plc:mmmmmmmmmmmmmmmmmmmmmmmd", "owneronly.test", '{"visibility":"owner-only"}'],
+      ["did:plc:mmmmmmmmmmmmmmmmmmmmmmme", "onlyme.test", '{"visibility":"only-me"}'],
+      ["did:plc:mmmmmmmmmmmmmmmmmmmmmmmf", "unknown.test", '{"visibility":"everyone"}'],
+      ["did:plc:mmmmmmmmmmmmmmmmmmmmmmmg", "nulllevel.test", '{"visibility":null}'],
+      ["did:plc:mmmmmmmmmmmmmmmmmmmmmmmh", "numberlevel.test", '{"visibility":5}'],
+    ] as const;
+    for (const [did, handle, page] of pages) {
+      await postgres.sql(
+        database,
+        `INSERT INTO appview.account (did, handle, active, status) VALUES ('${did}', '${handle}', true, 'active');
+         INSERT INTO appview.record (did, collection, rkey, cid, rev, value)
+           VALUES ('${did}', 'sh.unset.actor.profile', 'self', 'bafy', '3n3pfgfshrz2d', '{"displayName":"Audience"}')` +
+          (page === null
+            ? ""
+            : `; INSERT INTO appview.record (did, collection, rkey, cid, rev, value)
+                 VALUES ('${did}', 'sh.unset.actor.page', 'self', 'bafy', '3n3pfgfshrz2d', '${page}')`),
+      );
+    }
+    const handles = (await index.people("audience", 20, [])).map((row) => row.handle);
+    expect(new Set(handles)).toEqual(new Set(["nopage.test", "nolevel.test", "public.test"]));
+  });
+
   test("lists the newest profiles first by the createdAt they record, a future or malformed one last", async () => {
     const rows = [
       ["did:plc:eeeeeeeeeeeeeeeeeeeeeeee", "older.test", "2026-11-01T10:00:00.000Z"],
