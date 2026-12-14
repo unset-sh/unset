@@ -58,7 +58,7 @@ staging secrets and certificates by hand, as required by this repository's rules
 
 - Review the environment configuration before merging it. Use the exact app commit that passed Linux CI,
   including HTTPS OAuth support and the session-boundary changes. The staging image workflows run
-  after merge and produce `ghcr.io/unset-sh/staging/{api,web,chat-door,chat-server-policy,image-worker}` by digest.
+  after merge and produce `ghcr.io/unset-sh/staging/{api,web,chat-door,chat-server-policy,image-worker,personas}` by digest.
 - Complete the registry's first-push repository-link/access/visibility setup described by
   [the pinned image workflow guide](https://github.com/unset-sh/tooling/blob/b779ee50512ff9d93559a664b9d755116171d85c/docs/build-staging-images.md).
   A private package needs a read-only pull credential on the VM, supplied by Alex.
@@ -69,9 +69,9 @@ staging secrets and certificates by hand, as required by this repository's rules
   by Pangolin. Traefik obtains a separate Let's Encrypt certificate using deSEC DNS-01 for the upstream hop.
 
 Copy `staging.env.example` to `staging.env` and fill in its non-secret values. The file is ignored by Git.
-`API_IMAGE_DIGEST`, `WEB_IMAGE_DIGEST`, `CHAT_DOOR_IMAGE_DIGEST`, `SYNAPSE_IMAGE_DIGEST` and
-`IMAGE_WORKER_IMAGE_DIGEST` contain only the 64 hex characters after `sha256:`. Record the correct service for
-each output; all five must be built
+`API_IMAGE_DIGEST`, `WEB_IMAGE_DIGEST`, `CHAT_DOOR_IMAGE_DIGEST`, `SYNAPSE_IMAGE_DIGEST`,
+`IMAGE_WORKER_IMAGE_DIGEST` and `PERSONAS_IMAGE_DIGEST` contain only the 64 hex characters after `sha256:`. Record the correct service for
+each output; all six must be built
 from the same reviewed source SHA set as `UNSET_COMMIT`. The OpenFGA
 IDs may remain empty while initializing infrastructure; API startup refuses them until populated.
 
@@ -140,32 +140,33 @@ Do not put secrets in `staging.env`, shell arguments, Compose values or captured
 
 Chat and PDS additionally require these files in the same restricted directory:
 
-| Files                                                                               | Content and consumer                                                                                   |
-| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `door.crt`, `door.key`                                                              | Separate client-auth identity for chat-door, signed by the existing client CA                          |
-| `door-seal-keyring.json`                                                            | Separate door seal keyring using the same schema as `seal-keyring.json`                                |
-| `chat-ticket-signing-key`, `chat-erase-signing-key`                                 | Ed25519 PKCS #8 PEM private keys; API only                                                             |
-| `chat-door-signing-key`                                                             | Ed25519 PKCS #8 PEM private key; door only                                                             |
-| `plugin-worker.crt`, `plugin-worker.key`                                            | Separate client-auth identity for the plugin worker, signed by the existing client CA                  |
-| `plugin-worker-signing-key`                                                         | Ed25519 PKCS #8 PEM private key; plugin worker only. It opens its 10-minute session with the API       |
-| `plugin-worker-public-key`                                                          | Its raw Ed25519 public key as unpadded base64url; populates `PLUGIN_WORKER_PUBLIC_KEY` in Coolify      |
-| `chat-ticket-public-key`, `chat-door-public-key`, `chat-erase-public-key`           | Corresponding raw Ed25519 public keys as unpadded base64url; mounted as Synapse configs                |
-| `synapse-signing-key`                                                               | `ed25519 a_staging BASE64_SEED` line, with a random 32-byte seed encoded as unpadded standard base64   |
-| `synapse-macaroon-secret-key`, `synapse-form-secret`                                | Independent random secrets for Synapse                                                                 |
-| `synapse-db-password`, `synapse-database.yaml`                                      | Matching password and Synapse `database` config below                                                  |
-| `rustfs-access-key`, `rustfs-secret-key`                                            | Root credentials, only RustFS and its one-shot account provisioner                                     |
-| `synapse-media-access-key`, `synapse-media-secret-key`, `synapse-media-credentials` | Dedicated media writer credentials and matching AWS shared credentials INI for Synapse                 |
-| `synapse-media-deleter-access-key`, `synapse-media-deleter-secret-key`              | Dedicated API delete-only credentials; provisioner applies the restricted policy                       |
-| `plugin-packages-reader-access-key`, `plugin-packages-reader-secret-key`            | API read-only key to the plugin package store; `plugin-store-account` applies its policy               |
-| `plugin-packages-publisher-access-key`, `plugin-packages-publisher-secret-key`      | Publishers' put-and-get key to the plugin package store, for the one-shot plugin services              |
-| `plugin-data-api-access-key`, `plugin-data-api-secret-key`                          | API key to plugins' stored values (bucket `plugin-data`); `plugin-store-account` applies its policy    |
-| `pds-jwt-secret`, `pds-admin-password`                                              | Independent random 32-byte hex secrets                                                                 |
-| `plc-db-password`                                                                   | Password of the test PLC directory's own Postgres (`plc-db`, role `plc`); the directory reads it too   |
-| `pds-plc-rotation-key`                                                              | Valid secp256k1 private scalar, 64 hex characters; PDS only                                            |
-| `ozone-signing-key`                                                                 | Ozone's labeler key: a secp256k1 private scalar, 64 hex characters; Ozone only (UID 1000)              |
-| `ozone-admin-password`, `ozone-db-password`                                         | Independent random secrets: Ozone's admin password, and its database's (Ozone and `ozone-db`)          |
-| `service-signing-key`                                                               | unset's own `#atproto` key (`did:web:staging.unset.sh`): secp256k1 scalar, 64 hex characters; API only |
-| `space-notify-key`                                                                  | At least 32 random bytes as text: the API and graph worker derive members' inbox notification tokens   |
+| Files                                                                                                          | Content and consumer                                                                                                                  |
+| -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `door.crt`, `door.key`                                                                                         | Separate client-auth identity for chat-door, signed by the existing client CA                                                         |
+| `door-seal-keyring.json`                                                                                       | Separate door seal keyring using the same schema as `seal-keyring.json`                                                               |
+| `chat-ticket-signing-key`, `chat-erase-signing-key`                                                            | Ed25519 PKCS #8 PEM private keys; API only                                                                                            |
+| `chat-door-signing-key`                                                                                        | Ed25519 PKCS #8 PEM private key; door only                                                                                            |
+| `plugin-worker.crt`, `plugin-worker.key`                                                                       | Separate client-auth identity for the plugin worker, signed by the existing client CA                                                 |
+| `plugin-worker-signing-key`                                                                                    | Ed25519 PKCS #8 PEM private key; plugin worker only. It opens its 10-minute session with the API                                      |
+| `plugin-worker-public-key`                                                                                     | Its raw Ed25519 public key as unpadded base64url; populates `PLUGIN_WORKER_PUBLIC_KEY` in Coolify                                     |
+| `chat-ticket-public-key`, `chat-door-public-key`, `chat-erase-public-key`                                      | Corresponding raw Ed25519 public keys as unpadded base64url; mounted as Synapse configs                                               |
+| `synapse-signing-key`                                                                                          | `ed25519 a_staging BASE64_SEED` line, with a random 32-byte seed encoded as unpadded standard base64                                  |
+| `synapse-macaroon-secret-key`, `synapse-form-secret`                                                           | Independent random secrets for Synapse                                                                                                |
+| `synapse-db-password`, `synapse-database.yaml`                                                                 | Matching password and Synapse `database` config below                                                                                 |
+| `rustfs-access-key`, `rustfs-secret-key`                                                                       | Root credentials, only RustFS and its one-shot account provisioner                                                                    |
+| `synapse-media-access-key`, `synapse-media-secret-key`, `synapse-media-credentials`                            | Dedicated media writer credentials and matching AWS shared credentials INI for Synapse                                                |
+| `synapse-media-deleter-access-key`, `synapse-media-deleter-secret-key`                                         | Dedicated API delete-only credentials; provisioner applies the restricted policy                                                      |
+| `plugin-packages-reader-access-key`, `plugin-packages-reader-secret-key`                                       | API read-only key to the plugin package store; `plugin-store-account` applies its policy                                              |
+| `plugin-packages-publisher-access-key`, `plugin-packages-publisher-secret-key`                                 | Publishers' put-and-get key to the plugin package store, for the one-shot plugin services                                             |
+| `plugin-data-api-access-key`, `plugin-data-api-secret-key`                                                     | API key to plugins' stored values (bucket `plugin-data`); `plugin-store-account` applies its policy                                   |
+| `pds-jwt-secret`, `pds-admin-password`                                                                         | Independent random 32-byte hex secrets                                                                                                |
+| `plc-db-password`                                                                                              | Password of the test PLC directory's own Postgres (`plc-db`, role `plc`); the directory reads it too                                  |
+| `pds-plc-rotation-key`                                                                                         | Valid secp256k1 private scalar, 64 hex characters; PDS only                                                                           |
+| `ozone-signing-key`                                                                                            | Ozone's labeler key: a secp256k1 private scalar, 64 hex characters; Ozone only (UID 1000)                                             |
+| `ozone-admin-password`, `ozone-db-password`                                                                    | Independent random secrets: Ozone's admin password, and its database's (Ozone and `ozone-db`)                                         |
+| `service-signing-key`                                                                                          | unset's own `#atproto` key (`did:web:staging.unset.sh`): secp256k1 scalar, 64 hex characters; API only                                |
+| `space-notify-key`                                                                                             | At least 32 random bytes as text: the API and graph worker derive members' inbox notification tokens                                  |
+| `personas-maya-mcp-token`, `personas-kenji-mcp-token`, `personas-amara-mcp-token`, `personas-jordan-mcp-token` | One tester's bearer token for `/mcp`: at least 32 random bytes as text, a different one per file, readable by UID 65532 (see Testers) |
 
 After rotating or removing the plugin worker's key, delete its open sessions in the queue Valkey, or they keep
 working for up to 10 minutes: `valkey-cli --user api --scan --pattern 'plugin-worker-token:*' | xargs -r valkey-cli --user api del`
@@ -327,12 +328,12 @@ restarts Valkey (it loses its short-lived data on restart). Until then Valkey ha
 limit OOM-kills it when full.
 
 Use the native Coolify **Deploy** action for the complete stack. Before deploying, set its source commit
-(`git_commit_sha`) and `UNSET_COMMIT` to the reviewed full SHA, and set all five image digests built and
+(`git_commit_sha`) and `UNSET_COMMIT` to the reviewed full SHA, and set all six image digests built and
 attested for that same SHA. Configure these values together; do not mix old chat images with a new API.
 A deployment reuses existing storage and runs the required one-shot migrations/media account setup.
 
-The GitHub `Deploy to Staging` workflow does this: it picks the newest staging commit whose ci and all five
-staging image builds passed, verifies each image's attestation for that commit, writes the commit and the five
+The GitHub `Deploy to Staging` workflow does this: it picks the newest staging commit whose ci and all six
+staging image builds passed, verifies each image's attestation for that commit, writes the commit and the six
 digests into Coolify and deploys. The plugin runner and group host stay pinned in `compose.yaml`. Native Coolify
 does not require a GitHub deployment API token. This setup targets Coolify 4.7.10; successful configuration
 validation still needs the checks in [Verify and recover](#verify-and-recover).
@@ -382,7 +383,7 @@ API image, reading Tap) connects as that role.
 
 Complete these prerequisites:
 
-- **Variables in Coolify:** `UNSET_COMMIT`, all five image digests, `CHAT_TICKET_PUBLIC_KEY`,
+- **Variables in Coolify:** `UNSET_COMMIT`, all six image digests, `CHAT_TICKET_PUBLIC_KEY`,
   `CHAT_DOOR_PUBLIC_KEY`, `PLUGIN_WORKER_PUBLIC_KEY`, `STAGING_SECRETS_DIR`, `ACME_EMAIL`, `ACME_CA_SERVER` (optional),
   `OPENFGA_STORE_ID` and `OPENFGA_MODEL_ID`. Compose refuses empty required values.
 - **On VM646:** the secret/config files under `STAGING_SECRETS_DIR`, the existing persistent ACME
@@ -391,6 +392,27 @@ Complete these prerequisites:
   directory. New chat/PDS named volumes are separate from the existing application database and VM315.
 - **Edge:** retain the old chat/PDS routes until the new services pass readiness and trusted-TLS checks.
   Switch the two resources deliberately; do not move or delete the old storage during cutover.
+
+## Testers (personas)
+
+Four simulated members use staging in a browser steered by their Grok Bot: `personas-maya`, `personas-kenji`,
+`personas-amara` and `personas-jordan` (`apps/personas`; the shared service is `deploy/services/personas`). Each runs
+as UID 65532 with its own volume (`personas-<id>-state`, holding the account's password and recovery key, browser state
+and memory), its own token file and the public name `tester-<id>.staging.unset.ac`. They join `personas-egress`
+to reach staging's public sites and `personas` to be reached by Traefik, which answers only `/mcp` and `/health`
+there (`traefik/personas.yaml`); they are on no data, app or PDS network.
+
+- **DNS and Pangolin:** nothing new. `*.staging.unset.ac` already resolves to the Pangolin edge, which passes TLS through to
+  `pdssecure`, and the PDS certificate's `*.staging.unset.ac` covers the names (the path of `ozone` and `groups`).
+- **Secrets:** the four token files in the table above. Each is at least 32 random bytes of text (`openssl rand -hex 32`),
+  readable by UID 65532. Give each Grok Bot its own token and no other.
+- **Enrollment:** `pds-admin-password` is mounted only by the `personas-<id>-enroll` one-shots (profile `personas-enroll`,
+  never started by `up`), so the file must also be readable by UID 65532. See
+  [the app guide](../../../apps/personas/docs/personas.md#running-on-staging) for the command and its open problems.
+- **Limits:** 1 GiB, 0.5 CPU and 512 processes each (unmeasured), `/tmp` and `/dev/shm` as tmpfs, a read-only root.
+- **Network ranges:** `personas` is 10.250.38.64/28 and `personas-egress` 10.250.38.80/28, beside the other fixed ranges.
+  Check on the VM that neither overlaps an existing network before the first deploy.
+- The Coolify copy (`compose.coolify.yaml`) carries the four testers but not the `personas-enroll` profile.
 
 ## Moderation (Ozone)
 
@@ -418,7 +440,7 @@ restart. Confirm requests to `/`, `/robots.txt`, `/sitemap.xml` and `/sharing/un
 noindex behaviour. Test API rejection without web's client certificate and rejection of forged forwarded
 client addresses. Restart the VM to confirm restart policies, data and ACME state persist.
 
-Before an update, record source SHA, all five app digests (including `IMAGE_WORKER_IMAGE_DIGEST`), store/model IDs and consistent backups of the application database,
+Before an update, record source SHA, all six app digests (including `IMAGE_WORKER_IMAGE_DIGEST` and `PERSONAS_IMAGE_DIGEST`), store/model IDs and consistent backups of the application database,
 Synapse database, RustFS data, PDS data and their keys.
 Take backups through the operator's existing protected procedure. Keep schema, model and app versions
 compatible; the session-expiry API change must precede its web update. Run migrations before replacing API,

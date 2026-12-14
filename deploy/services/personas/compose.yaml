@@ -1,0 +1,26 @@
+# One simulated tester (apps/personas): Bun serving /mcp and /health beside the Chromium that its persona's Grok Bot
+# steers. An environment sets PERSONAS_PERSONA and PERSONAS_MCP_TOKEN_FILE, mounts the persona's own volume at
+# /var/lib/personas (memory, the account's password and recovery key, browser state, bug reports) and gives it the
+# networks. The token and the volume belong to one persona; never share either between two services.
+services:
+  personas:
+    image: ghcr.io/unset-sh/staging/personas@sha256:${PERSONAS_IMAGE_DIGEST:?Set the reviewed personas image digest (64 hex characters)}
+    platform: linux/amd64
+    user: "65532:65532"
+    # Only the state volume and /tmp are written. Chromium's profile, crash files and screenshots go to /tmp, which is
+    # also its HOME; Docker's default /dev/shm (64 MB) is too small for it.
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:size=512m"]
+    shm_size: 256m
+    restart: unless-stopped
+    environment:
+      HOME: /tmp
+      LISTEN_PORT: "8080"
+      UNSET_SERVICE: personas
+    # Chromium forks a process per tab and helper, so the process limit is above the API services'. The memory and CPU
+    # ceilings are unmeasured starting points: read `docker stats` during a visit.
+    mem_limit: 1g
+    cpus: 0.5
+    pids_limit: 512

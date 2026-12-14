@@ -15,7 +15,8 @@ The root `compose.yaml` is not an environment. It holds only the services `bun t
 
 For the Linux homelab VM behind Pangolin, follow [Run staging](environments/staging/README.md). It includes
 Traefik with Let's Encrypt/deSEC DNS-01, internal TLS, first-boot database/model setup and the upstream
-certificate-verification prerequisite. Staging configuration requires Alex's review and owner-supplied secrets.
+certificate-verification prerequisite, and the four simulated testers (`services/personas`, `apps/personas`). Staging
+configuration requires Alex's review and owner-supplied secrets.
 
 ## Run the local environment
 
