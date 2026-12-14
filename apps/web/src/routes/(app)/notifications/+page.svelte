@@ -380,6 +380,10 @@
           : `?${new URLSearchParams({ at: entry.plugin.at })}`}"
         size="sm">{entry.action}</Button
       >
+    {:else if entry.community !== undefined}
+      <Button href={resolve("/(app)/communities/[actor=actor]", { actor: entry.community })} size="sm"
+        >{entry.action}</Button
+      >
     {:else if entry.href !== "/(app)/notifications"}
       <Button href={resolve(...staticRoute(entry.href))} size="sm">{entry.action}</Button>
     {:else}

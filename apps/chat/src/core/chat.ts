@@ -74,6 +74,8 @@ export type ChatState =
       readonly openWith: string | null;
       readonly newKey: () => void;
       readonly oldKey: (typed: string) => Promise<"unlocked" | "wrong_key" | "failed">;
+      /** Present when the door keeps retired passkeys: "Use an older passkey", which opens the old keys they wrapped. */
+      readonly oldPasskey?: () => Promise<OldPasskeyOutcome>;
       /** Present once the member's own space holds a copy of their keys: it reads that copy with a recovery key. */
       readonly fromSpace?: (typed: string) => Promise<"unlocked" | "wrong_key" | "failed">;
       /** Their space could keep a copy, but this sign-in may not write one: signing in to unset.sh again lets it. */
@@ -81,6 +83,9 @@ export type ChatState =
     }
   | { readonly kind: "open_elsewhere"; readonly useHere: () => void }
   | { readonly kind: "error"; readonly code: ErrorCode };
+
+/** `none`: no passkey of the member's was retired; `failed` also covers a cancelled or refused prompt. */
+export type OldPasskeyOutcome = "unlocked" | "wrong_key" | "failed" | "none";
 
 export type ErrorCode =
   | "ticket_refused"

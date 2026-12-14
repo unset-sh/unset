@@ -15,7 +15,7 @@ import {
 } from "matrix-js-sdk/lib/matrix.js";
 import { RustBackupManager } from "matrix-js-sdk/lib/rust-crypto/backup.js";
 import { VerificationMethod } from "matrix-js-sdk/lib/types.js";
-import type { ChatSession, ChatState, ErrorCode, UnlockOutcome } from "../core/chat.ts";
+import type { ChatSession, ChatState, ErrorCode, OldPasskeyOutcome, UnlockOutcome } from "../core/chat.ts";
 import type { Partner, SafetyDoor } from "../core/conversations.ts";
 import type { ClaimOutcome, PushTarget, SpaceCopyStatus } from "../core/door.ts";
 import { createConversations } from "./conversations.ts";
@@ -85,6 +85,8 @@ export type ChatOptions = {
     readonly pushKey: () => Promise<PushTarget | null>;
     readonly logOut: () => Promise<boolean>;
     readonly names: (chatId: string) => Promise<Partner | null>;
+    /** "Use an older passkey": the old recovery keys a retired passkey unwraps; `none` with none, null when refused. */
+    readonly retiredKeys?: () => Promise<readonly string[] | "none" | null>;
     /** The encrypted key copy in the member's own space; `status` is null where their PDS keeps none. */
     readonly spaceCopy?: {
       readonly status: () => Promise<SpaceCopyStatus | null>;
@@ -306,9 +308,22 @@ export async function openChat(
       openWith: options.openWith,
       newKey: () => void setUp(facts, true),
       oldKey: (typed) => unlockArchived(keys, session.userId, typed),
+      ...(options.door.retiredKeys === undefined ? {} : { oldPasskey }),
       ...(spaceSaved === null ? {} : { fromSpace }),
       ...(copyBlocked ? { copySignIn: true as const } : {}),
     });
+  };
+  const oldPasskey = async (): Promise<OldPasskeyOutcome> => {
+    const opened = await options.door.retiredKeys?.();
+    if (opened === undefined || opened === "none") return "none";
+    if (opened === null) return "failed";
+    let outcome: OldPasskeyOutcome = "wrong_key";
+    for (const key of opened) {
+      const unlocked = await unlockArchived(keys, session.userId, key);
+      if (unlocked === "unlocked") outcome = "unlocked";
+      else if (unlocked === "failed" && outcome === "wrong_key") outcome = "failed";
+    }
+    return outcome;
   };
   const tryKey = async (typed: string): Promise<UnlockOutcome> => {
     busy = true;

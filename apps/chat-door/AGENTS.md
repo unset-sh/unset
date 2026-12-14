@@ -27,7 +27,9 @@ accepts, through the [specialist guide](../../.agents/specialists/README.md).
   `passkeys yes` after one is kept and `no` before a forget. The member's unset.sh passkey unlocks too (rp `web`): the
   page asks for it through Related Origin Requests with their PRF salt (`door.prf_salt`, given by `/sign-in/passkeys`
   only to the hop's browser and by `/passkeys/salt` within the challenge), `/passkeys/link` keeps its wrapped key, and
-  the API's `verify_passkey` ask checks each of its assertions against Better Auth's passkey. Setup's claim lasts two minutes, renewed every 30 s by
+  the API's `verify_passkey` ask checks each of its assertions against Better Auth's passkey. A new recovery key retires the member's
+  passkeys (`door.retired_passkey`) instead of deleting them: `/passkeys/retired` draws its own five-minute challenge
+  for them, and `/passkeys/retired/open` gives a verified one's old wrapped keys back. Setup's claim lasts two minutes, renewed every 30 s by
   the open page, given back by its `pagehide` keepalive fetch, and taken over by `takeOver: true`; `/setup/release` with
   `saved: true` follows a written vault, so the API then hears `setup key_saved`; `/setup/interrupted` tells it `needs_attention`. The API adds a chat passkey to
   a saved key to answer `ready`. A redeem's `reset`, a second ticket of the same hop and member gated `reset` (an unset.sh
@@ -70,7 +72,8 @@ accepts, through the [specialist guide](../../.agents/specialists/README.md).
   `/accounts/passkeys` takes `passkeys` (exactly `cmd` and `localpart`, not burnt, read-only as `/count`) and lists
   that member's chat passkeys for unset.sh's Security settings; `/accounts/passkeys/forget` takes `forget_passkey`
   (exactly `cmd`, `localpart` and `id`), burns its jti, deletes that one passkey with its wrapped key when it is the
-  member's (404 otherwise) and answers how many are `left`. The API checks the unset.sh step-up first.
+  member's (404 otherwise) and answers how many are `left`. `/accounts/passkeys/forget-retired` takes `forget_retired` (exactly
+  `cmd` and `localpart`), burns its jti and deletes the member's retired passkeys with their message history. The API checks the unset.sh step-up first.
 - Elysia stays in `src/routes.ts` and `src/count.ts`, Postgres in `src/store.ts`, the internal callers in
   `src/upstream.ts` (`.dependency-cruiser.cjs`, and eslint for `fetch`). No token, lock key, DID, chat id or cookie
   in a log line or error.

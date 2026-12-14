@@ -128,6 +128,11 @@ method. A member sees the member list, as the host lets members read the members
 the page's own address. The founding form shows the whole handle as it is typed, with the host's handle domain
 (`GET /communities/handle-domain`, from its `describeServer`).
 
+When a request waits on an admin, unset tells each member who holds its grant on the group and whom the host still lets
+admit (`getGroup` as them), one inbox entry per community a day (`community_join_request`). Letting someone in tells
+them (`community_accepted`). Both name the community by its handle and open its page. Admins who never approved unset
+for the group are not told yet.
+
 A community's page shows its Public tab to anyone and its Members tab (`?tab=members`) to members. unset reads both
 from the host's space index (`org.atgrp.internal.listSpaceRecords`): Public as itself, which a `publicRead` policy lets
 any signed-in caller do, and Members as the member, with service auth their PDS signs. A tab whose space was never
@@ -162,4 +167,5 @@ as-group token (`PUT` and `DELETE /communities/<actor>/avatar`). It is served fr
 (`/avatars/<group DID>`): the CID getGroup gives, read from the meta space with `getSpaceBlob` as unset, so only while
 the meta space is one anyone may read.
 
-To do: admitting people (approval and invitations) and the background.
+An admin approves someone who asked to join (`PUT /communities/<actor>/members/<did>`). To do: invitations and the
+background.

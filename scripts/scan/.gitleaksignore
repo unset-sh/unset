@@ -1,0 +1,31 @@
+# Gitleaks findings checked by hand on 2026-12-14: all false positives. One fingerprint per commit, file, rule and line.
+
+# .agents/jev: Jev router tests and eval: made-up key and JWT strings that test secret filtering
+7705818b119adf4a9fc1dd8e85c54be503de2e16:.agents/jev/eval/checks.json:generic-api-key:293
+b7eb9084aa225f3521ff9f415a6af5b15fc88b95:.agents/jev/router/core.test.ts:generic-api-key:23
+b7eb9084aa225f3521ff9f415a6af5b15fc88b95:.agents/jev/router/core.test.ts:jwt:20
+
+# .agents/vendor: vendored OWASP guides: documentation examples, not credentials
+9e7eadcb676313875cb987362abcd1f038360964:.agents/vendor/owasp/plugins/ai-security-skills/plays/llm-risk-assess.md:generic-api-key:1260
+9e7eadcb676313875cb987362abcd1f038360964:.agents/vendor/owasp/plugins/ai-security-skills/plays/llm-risk-assess.md:generic-api-key:527
+9e7eadcb676313875cb987362abcd1f038360964:.agents/vendor/owasp/plugins/code-security-skills/data/mastg/MASTG-TEST-0007.md:generic-api-key:157
+
+# apps/api/src/adapters/chat-server/index.test.ts: PEM header template around a key the test generates at run time
+750406e7ff27bacafe7c4b2191f0be781fae3e6c:apps/api/src/adapters/chat-server/index.test.ts:private-key:13
+
+# apps/chat-server-policy/test/policy.test.ts: base64 of a readable test string (sender-key-of-thirty-two-bytes)
+750406e7ff27bacafe7c4b2191f0be781fae3e6c:apps/chat-server-policy/test/policy.test.ts:generic-api-key:33
+ff101255ce6aa1d040c7305c36c8259a2dc0d20d:apps/chat-server-policy/test/policy.test.ts:generic-api-key:33
+
+# apps/chat/test/passkey-unlock.test.ts: fixed public test value, not a secret
+750406e7ff27bacafe7c4b2191f0be781fae3e6c:apps/chat/test/passkey-unlock.test.ts:generic-api-key:51
+
+# apps/web: keyboard shortcut list named SIZE_KEYS
+1c80f158a80183284f41d26eed7a5f57bb62e2cf:apps/web/src/routes/(app)/me/@[actor=actor]/+page.svelte:generic-api-key:327
+66047be1ff128a3dee6fe6f435b6ee28419bb666:apps/web/src/routes/(app)/me/@[actor=actor]/board-keys.ts:generic-api-key:20
+8a397fc9f13ae3bba8688aef52eb09afa0b7e245:apps/web/src/routes/(app)/me/@[actor=actor]/+page.svelte:generic-api-key:307
+
+# deploy/services/langfuse/vm-sources.json: public signing-key fingerprint and file SHA-256 checksums
+9e7eadcb676313875cb987362abcd1f038360964:deploy/services/langfuse/vm-sources.json:generic-api-key:24
+9e7eadcb676313875cb987362abcd1f038360964:deploy/services/langfuse/vm-sources.json:generic-api-key:35
+9e7eadcb676313875cb987362abcd1f038360964:deploy/services/langfuse/vm-sources.json:generic-api-key:92

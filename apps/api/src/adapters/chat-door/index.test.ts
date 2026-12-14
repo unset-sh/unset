@@ -173,6 +173,21 @@ describe("the door's chat passkeys", () => {
     ]);
   });
 
+  test("forgets retired passkeys with forget_retired; only a 200 counts", async () => {
+    const sent: Record<string, unknown>[] = [];
+    expect(await door(() => Response.json({ forgotten: true }), sent).forgetRetired(LOCAL)).toBe(true);
+    expect(sent).toMatchObject([
+      { path: "/accounts/passkeys/forget-retired", kid: "api", cmd: "forget_retired", localpart: LOCAL },
+    ]);
+    expect(await door(() => new Response("", { status: 503 })).forgetRetired(LOCAL)).toBe(false);
+    const down = createDoorPasskeys({
+      origin: "http://chat-door:8091",
+      sign,
+      fetch: () => Promise.reject(new Error("down")),
+    });
+    expect(await down.forgetRetired(LOCAL)).toBe(false);
+  });
+
   test("a 404 is not_found; a malformed answer, another status or none is unavailable", async () => {
     expect(await door(() => Response.json({ code: "not_found" }, { status: 404 })).forget(LOCAL, ID)).toBe("not_found");
     expect(await door(() => Response.json({ data: [{ id: "short" }] })).list(LOCAL)).toBe("unavailable");

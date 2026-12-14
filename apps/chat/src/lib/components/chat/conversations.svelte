@@ -28,6 +28,7 @@
   import { Label } from "@unset-sh/ui/components/ui/label/index.js";
   import { Textarea } from "@unset-sh/ui/components/ui/textarea/index.js";
   import Avatar from "./avatar.svelte";
+  import ResetNotice from "./reset-notice.svelte";
   import Conversation from "./conversation.svelte";
   import DockMenu from "./dock-menu.svelte";
   import DockWindow from "./dock-window.svelte";
@@ -384,6 +385,11 @@
           ? "Messages are end-to-end encrypted. You're friends, so you can write to each other straight away."
           : "Messages are end-to-end encrypted. Send a request first; you can write to each other once it is accepted."}
       </p>
+      {#await names(asking) then partner}
+        {#if partner?.keyResetAt !== undefined && !conversations.resetReviewed(asking, partner.keyResetAt)}
+          <ResetNotice {names} chatId={asking} at={partner.keyResetAt} />
+        {/if}
+      {/await}
       <div class="flex flex-col gap-2">
         <Label for="intro">{friend ? "Message" : "Say what it's about (optional)"}</Label>
         <Textarea id="intro" bind:value={intro} maxlength={INTRO_MAX} rows={3} aria-describedby="intro-count" />

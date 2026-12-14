@@ -308,6 +308,23 @@ describe.each(["off", "on"] as const)("search listing %s", (listing) => {
     }
   });
 
+  test("pages_without_their_own_preview_share_only_the_site_card", async () => {
+    for (const path of ["/login", "/home", "/missing-page"]) {
+      const html = (await get(path, { headers: { accept: "text/html" } })).body.toString();
+      expect(meta(html, "robots"), path).toBe("noindex");
+      expect(meta(html, "og:title", "property"), path).toBe("unset");
+      expect(meta(html, "og:image", "property"), path).toBe(IMAGE);
+      expect(meta(html, "og:image:alt", "property"), path).toMatch(/unset/i);
+      expect(
+        tags(html, "meta").filter((tag) => tag.property === "og:url"),
+        path,
+      ).toHaveLength(0);
+      expect(meta(html, "twitter:card"), path).toBe("summary_large_image");
+      expect(meta(html, "twitter:image"), path).toBe(IMAGE);
+      expect(meta(html, "twitter:description"), path).toBe(meta(html, "og:description", "property"));
+    }
+  });
+
   test("errors_and_refusals_never_inherit_the_homepages_index_permission", async () => {
     // Bun rejects a missing HTTP/1.1 Host before the application can attach headers; no page is served.
     expect((await get("/", { host: null })).status).toBe(400);

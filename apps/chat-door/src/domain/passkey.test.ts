@@ -9,6 +9,8 @@ import type { BrowserRow } from "./browser.ts";
 import {
   forgetPasskeys,
   linkWebPasskey,
+  offerRetired,
+  openRetired,
   type Passkeys,
   registerPasskey,
   signInChallenge,
@@ -27,6 +29,8 @@ const ticket = (jti: string, localpart = LOCAL) => ({ jti, localpart, gate: "doo
 
 function memory() {
   const kept = new Map<string, StoredPasskey>();
+  const retired: StoredPasskey[] = [];
+  const retiredChallenges = new Map<string, Uint8Array>();
   const challenges = new Map<string, Uint8Array>();
   const told: string[] = [];
   const salts = new Map<string, Uint8Array>();
@@ -39,6 +43,7 @@ function memory() {
     list: () => done([]),
     forgetOne: (localpart, id) =>
       done(kept.get(id)?.localpart === localpart ? (kept.delete(id), [...kept.values()].length) : null),
+    replaceable: (localpart, id) => done(kept.get(id)?.localpart === localpart ? kept.delete(id) : false),
     add: (p) => done(kept.has(p.credentialId) ? "taken" : (kept.set(p.credentialId, p), "added")),
     count: (id, from, to) => {
       const p = kept.get(id);
@@ -47,8 +52,47 @@ function memory() {
       return done(true);
     },
     forget: (localpart) => {
-      for (const [id, p] of kept) if (p.localpart === localpart) kept.delete(id);
+      for (const [id, p] of kept)
+        if (p.localpart === localpart) {
+          kept.delete(id);
+          if (p.wrappedKey !== null) retired.unshift(p);
+        }
       return done(undefined);
+    },
+    retired: (localpart) =>
+      done(
+        [...new Map(retired.filter((p) => p.localpart === localpart).map((p) => [p.credentialId, p.rp])).entries()].map(
+          ([credentialId, rp]) => ({ credentialId, rp }),
+        ),
+      ),
+    findRetired: (localpart, id) => {
+      const copies = retired.filter((p) => p.localpart === localpart && p.credentialId === id);
+      const [newest] = copies;
+      if (newest === undefined) return done(null);
+      return done({
+        credentialId: id,
+        rp: newest.rp,
+        publicKey: newest.publicKey,
+        signCount: Math.max(...copies.map((p) => p.signCount)),
+        wrappedKeys: copies.flatMap((p) => (p.wrappedKey === null ? [] : [p.wrappedKey])),
+      });
+    },
+    countRetired: (localpart, id, from, to) => {
+      const copies = retired.filter((p) => p.localpart === localpart && p.credentialId === id);
+      if (copies.length === 0 || Math.max(...copies.map((p) => p.signCount)) !== from) return done(false);
+      for (const [i, p] of retired.entries())
+        if (p.localpart === localpart && p.credentialId === id) retired[i] = { ...p, signCount: to };
+      return done(true);
+    },
+    forgetRetired: (localpart) => {
+      for (let i = retired.length - 1; i >= 0; i--) if (retired[i]?.localpart === localpart) retired.splice(i, 1);
+      return done(undefined);
+    },
+    offerRetired: (r, challenge) => done(void retiredChallenges.set(r.id, challenge)),
+    takeRetired: (r) => {
+      const challenge = retiredChallenges.get(r.id) ?? null;
+      retiredChallenges.delete(r.id);
+      return done(challenge);
     },
     offer: (r, challenge) => done(void challenges.set(r.id, challenge)),
     take: (r) => {
@@ -63,7 +107,15 @@ function memory() {
   const checkWeb = (_viewer: unknown, challenge: string, assertion: { id: string }) =>
     done(web.get(assertion.id) === challenge ? assertion.id : null);
   const random = (n: number) => new Uint8Array(n).fill(7);
-  return { kept, told, web, ports: { passkeys, rp: RP, tellPasskeys, checkWeb, random }, down: () => (apiUp = false) };
+  return {
+    kept,
+    retired,
+    told,
+    web,
+    challenges,
+    ports: { passkeys, rp: RP, tellPasskeys, checkWeb, random },
+    down: () => (apiUp = false),
+  };
 }
 
 /** Registers a software passkey for `localpart` through the domain, as the page would. */
@@ -222,5 +274,108 @@ describe("forgetting", () => {
     const told = world.told.length;
     expect(await forgetPasskeys(world.ports, row())).toBe("expired");
     expect([world.kept.size, world.told.length]).toEqual([1, told]);
+  });
+});
+
+describe("retired passkeys", () => {
+  const b64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64url");
+  /** A new recovery key, as the page forgets after its setup. */
+  async function reset(world: ReturnType<typeof memory>) {
+    await world.ports.passkeys.offer(row(), new Uint8Array(32), 900);
+    expect(await forgetPasskeys(world.ports, row())).toBe("forgotten");
+  }
+
+  test("a reset retires a passkey: it no longer signs in, but its assertion opens its old wrapped key once", async () => {
+    const world = memory();
+    const key = await registered(world);
+    await reset(world);
+    expect(
+      await verifySignIn(world.ports, ticket("jti-1"), key.get(RP, signInChallenge("jti-1"), SALT).response),
+    ).toBeNull();
+    const offer = await offerRetired(world.ports, row());
+    expect(offer).toMatchObject({ credentials: [{ id: key.id, rp: "door" }], salt: null });
+    const assertion = key.get(RP, b64(offer?.challenge ?? new Uint8Array()), SALT).response;
+    expect(await openRetired(world.ports, row(), assertion)).toEqual([WRAPPED]);
+    expect(await openRetired(world.ports, row(), assertion)).toBe("expired");
+    // Drawing it is not a fresh sign-in: forgetting still needs the registration challenge.
+    await world.ports.passkeys.take(row());
+    await offerRetired(world.ports, row());
+    expect(await world.ports.passkeys.held(row())).toBe(false);
+  });
+
+  test("another challenge, another origin or another member's browser is refused", async () => {
+    const world = memory();
+    const key = await registered(world);
+    await reset(world);
+    for (const [page, said] of [
+      [RP, b64(new Uint8Array(32).fill(2))],
+      [{ ...RP, origin: "https://unset.sh" }, null],
+    ] as const) {
+      const offer = await offerRetired(world.ports, row());
+      const assertion = key.get(page, said ?? b64(offer?.challenge ?? new Uint8Array()), SALT).response;
+      expect(await openRetired(world.ports, row(), assertion)).toBe("refused");
+    }
+    expect(await offerRetired(world.ports, row(OTHER))).toBeNull();
+    await world.ports.passkeys.offerRetired(row(OTHER), new Uint8Array(32).fill(7), 300);
+    const theirs = key.get(RP, b64(new Uint8Array(32).fill(7)), SALT).response;
+    expect(await openRetired(world.ports, row(OTHER), theirs)).toBe("refused");
+  });
+
+  test("kept through two resets it opens both old keys, newest first; one without PRF is not kept", async () => {
+    const world = memory();
+    const newer = new Uint8Array(40).fill(6);
+    await registered(world);
+    const first = [...world.kept.values()][0] as StoredPasskey;
+    await reset(world);
+    await world.ports.passkeys.add({ ...first, wrappedKey: newer });
+    await world.ports.passkeys.add({ ...first, credentialId: "n".repeat(22), wrappedKey: null });
+    await reset(world);
+    const listed = await offerRetired(world.ports, row());
+    expect(listed?.credentials).toEqual([{ id: first.credentialId, rp: "door" }]);
+    expect((await world.ports.passkeys.findRetired(LOCAL, first.credentialId))?.wrappedKeys).toEqual([newer, WRAPPED]);
+  });
+
+  test("an unset.sh passkey is checked by the API, and its offer carries the member's salt", async () => {
+    const world = memory();
+    const id = "w".repeat(22);
+    const challenge = new Uint8Array(32).fill(3);
+    await world.ports.passkeys.offer(row(), challenge, 900);
+    world.web.set(id, b64(challenge));
+    expect(await linkWebPasskey(world.ports, row(), { id } as AuthenticationResponseJSON, WRAPPED)).toBe("added");
+    await reset(world);
+    const offer = await offerRetired(world.ports, row());
+    expect(offer?.salt).toEqual(await world.ports.passkeys.salt(LOCAL, new Uint8Array(32)));
+    const said = { id } as AuthenticationResponseJSON;
+    expect(await openRetired(world.ports, row(), said)).toBe("refused");
+    await offerRetired(world.ports, row());
+    world.web.set(id, b64(new Uint8Array(32).fill(7)));
+    expect(await openRetired(world.ports, row(), said)).toEqual([WRAPPED]);
+  });
+
+  test("linking an unset.sh passkey again after a reset keeps its retired copies", async () => {
+    const world = memory();
+    const id = "w".repeat(22);
+    const said = { id } as AuthenticationResponseJSON;
+    const link = async (fill: number, wrapped: Uint8Array) => {
+      const challenge = new Uint8Array(32).fill(fill);
+      await world.ports.passkeys.offer(row(), challenge, 900);
+      world.web.set(id, b64(challenge));
+      expect(await linkWebPasskey(world.ports, row(), said, wrapped)).toBe("added");
+    };
+    await link(3, WRAPPED);
+    await reset(world);
+    const current = new Uint8Array(40).fill(8);
+    await link(4, current);
+    await link(5, new Uint8Array(40).fill(9));
+    expect((await world.ports.passkeys.findRetired(LOCAL, id))?.wrappedKeys).toEqual([WRAPPED]);
+    expect(world.kept.get(id)?.wrappedKey).toEqual(new Uint8Array(40).fill(9));
+  });
+
+  test("deleting the member's history deletes their retired passkeys", async () => {
+    const world = memory();
+    await registered(world);
+    await reset(world);
+    await world.ports.passkeys.forgetRetired(LOCAL);
+    expect(await offerRetired(world.ports, row())).toBeNull();
   });
 });

@@ -50,7 +50,7 @@
     <Card.Title><h1 id="history-title">Delete your message history?</h1></Card.Title>
     <Card.Description>
       When your Messages key is reset or you get a new recovery key, your old messages are kept, locked, so your old
-      recovery key can still open them.
+      recovery key, or a passkey you had then, can still open them.
     </Card.Description>
   </Card.Header>
   <Card.Content class="flex flex-col gap-4">
@@ -62,7 +62,7 @@
     {:else}
       <ul class="m-0 list-disc ps-5 text-sm text-muted-foreground">
         <li>This permanently deletes the old messages kept for your old recovery keys.</li>
-        <li>After this, no old recovery key can open them, for you or anyone.</li>
+        <li>After this, no old recovery key or older passkey can open them, for you or anyone.</li>
         <li>Every photo and file you sent is deleted too, in every conversation.</li>
         <li>Text messages your current recovery key opens stay.</li>
       </ul>
