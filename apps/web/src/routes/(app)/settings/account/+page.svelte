@@ -40,7 +40,19 @@
   const matches = $derived(data.account !== null && confirmsDeletion(typed, data.account));
   /** Delete waits for the typed text only once script runs; without it the server checks the text alone. */
   let scripted = $state(false);
-  onMount(() => (scripted = true));
+  let exportPrompt = $state<string | null>(null);
+  onMount(() => {
+    scripted = true;
+    if (data.exportStepUp) void confirmExport();
+  });
+  async function confirmExport() {
+    const problem = (await confirmDialog?.ask()) ?? null;
+    if (problem !== null) {
+      exportPrompt = problem;
+      return;
+    }
+    window.location.assign("/settings/account/export");
+  }
   /** The plain confirm forms' answer: after a refusal that asked for a confirmation, or one of their own posts. */
   const plainConfirm = $derived(
     form !== null && (form.stepUp === true || "sent" in form || "checked" in form || "error" in form)
@@ -169,7 +181,14 @@
   </Card.Content>
   {#if data.exportError !== null}
     <Card.Content>
-      <Alert.Root variant="destructive"><Alert.Description>{data.exportError}</Alert.Description></Alert.Root>
+      <Alert.Root variant="destructive"
+        ><Alert.Description>{exportPrompt ?? data.exportError}</Alert.Description></Alert.Root
+      >
+    </Card.Content>
+  {/if}
+  {#if data.exportStepUp && !scripted}
+    <Card.Content>
+      <ConfirmWithoutScript methods={data.confirm} answer={null} then="Download your unset data again." />
     </Card.Content>
   {/if}
   {#if data.server !== null && data.account !== null}

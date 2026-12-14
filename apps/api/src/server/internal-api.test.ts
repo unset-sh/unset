@@ -2953,6 +2953,34 @@ describe("the caller's signed-in browsers", () => {
   });
 });
 
+describe("downloading the caller's data", () => {
+  const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
+
+  test("a confirmation comes first, and a refusal gathers nothing", async () => {
+    for (const [gate, status, code, gathered] of [
+      ["passkey_required", 403, "passkey_required", 0],
+      ["sign_in_again", 403, "sign_in_again", 0],
+      ["no_session", 401, "no_session", 0],
+    ] as const) {
+      let asked = 0;
+      const app = internalApi(
+        testDeps({
+          sessions: { current: async () => ({ did: ME, expiresAt: new Date() }) },
+          authorizer: { may: async () => "allow" },
+          passkeys: { gate: async () => gate },
+          exportOf: async () => {
+            asked += 1;
+            return "no_session";
+          },
+        }),
+      );
+      const response = await app.handle(new Request("http://backend/me/export"));
+      expect([response.status, asked]).toEqual([status, gathered]);
+      expect(((await problemOf(response)) as { code: string }).code).toBe(code);
+    }
+  });
+});
+
 describe("deleting the caller's account", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
   const signedIn = {

@@ -944,6 +944,24 @@ describe("devices", () => {
     await signOutEverywhere(DID_A);
   });
 
+  test("a member with a way to confirm exports only after a fresh confirmation, which stays usable", async () => {
+    const token = await signIn(DID_A);
+    const userId = await admin(`SELECT "userId" FROM auth.account WHERE "accountId" = '${DID_A}'`);
+    const sessionId = await admin(`SELECT id FROM auth.session WHERE token = '${String(token.split(".")[0])}'`);
+    await admin(`UPDATE auth."user" SET "securityEmail" = 'member@example.invalid', "securityEmailVerifiedAt" = now()
+      WHERE id = '${userId}'`);
+    const first = await call("GET", "/me/export", { headers: bearer(token) });
+    expect([first.status, ((await first.json()) as { code: string }).code]).toEqual([403, "passkey_required"]);
+    await admin(`INSERT INTO auth.verification (id, identifier, value, "expiresAt", "createdAt", "updatedAt")
+      VALUES (gen_random_uuid(), 'passkey-step-up:${sessionId}', '${userId}', now() + interval '5 minutes', now(), now())`);
+    expect((await call("GET", "/me/export", { headers: bearer(token) })).status).toBe(200);
+    expect((await call("GET", "/me/export", { headers: bearer(token) })).status).toBe(200);
+    await admin(
+      `UPDATE auth."user" SET "securityEmail" = NULL, "securityEmailVerifiedAt" = NULL WHERE id = '${userId}'`,
+    );
+    await signOutEverywhere(DID_A);
+  });
+
   test("seeing or ending them needs a sign-in within the day (Better Auth's session list)", async () => {
     const laptop = await signIn(DID_A);
     const phone = await signIn(DID_A);
