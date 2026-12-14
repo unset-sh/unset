@@ -762,8 +762,9 @@ services:
       # members' DIDs from the public directory.
       PLC_URL: http://plc:2582
       INVITE_REQUIRED: "true"
-      # unset's service DID, set in Coolify once the community work says how unset signs admissions.
-      FOUNDER_ISSUERS: ${GROUP_HOST_FOUNDER_ISSUERS:-}
+      # unset's service DID, which signs founders' admissions with SERVICE_SIGNING_KEY_FILE
+      # (apps/api adapters/atproto/service-identity.ts).
+      FOUNDER_ISSUERS: did:web:staging.unset.sh
       # unset's service DID as the host's operator, so it can end the founder status each admission gives
       # (org.atgrp.internal.removeFounder, apps/api adapters/atproto/group-host/provision.ts). Operators are founders too.
       HOST_ADMINS: did:web:staging.unset.sh
