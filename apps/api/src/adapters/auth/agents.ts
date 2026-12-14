@@ -1,10 +1,11 @@
 // Agents over Better Auth's MCP plugin and the MCP server SDK. The authorization server's public paths reach
 // `auth.handler` only through modules/agents, which names each one; an MCP request runs once `requireMcpAuth` has
-// checked its token's signature, issuer, audience and expiry.
+// checked its token's signature, issuer, audience and expiry, and the member's consent still covers its scopes, so a
+// disconnect stops tokens already issued at once.
 import { requireMcpAuth } from "@better-auth/mcp";
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { APIError } from "better-auth/api";
-import { and, desc, eq, max } from "drizzle-orm";
+import { and, arrayContains, desc, eq, max } from "drizzle-orm";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import {
   AGENT_SCOPES,
@@ -74,6 +75,22 @@ export function createAgents({ auth, database, webOrigin, tools, log }: AgentsOp
     return parseDid(linked?.did ?? "");
   }
 
+  /** Whether the member's consent for this client still covers every scope the token carries. */
+  async function consented(userId: string, clientId: string, scopes: readonly string[]): Promise<boolean> {
+    const [found] = await db
+      .select({ id: schema.oauthConsent.id })
+      .from(schema.oauthConsent)
+      .where(
+        and(
+          eq(schema.oauthConsent.userId, userId),
+          eq(schema.oauthConsent.clientId, clientId),
+          arrayContains(schema.oauthConsent.scopes, [...scopes]),
+        ),
+      )
+      .limit(1);
+    return found !== undefined;
+  }
+
   function serverFor(member: Did, granted: ReadonlySet<string>): McpServer {
     const server = new McpServer({ name: "unset", version: "0.1.0" });
     for (const tool of tools) {
@@ -139,6 +156,7 @@ export function createAgents({ auth, database, webOrigin, tools, log }: AgentsOp
       if (userId === null || member === null) return refusal(401, "The member is gone.");
       const clientId = typeof claims["azp"] === "string" ? claims["azp"] : "";
       const scopes = typeof claims["scope"] === "string" ? claims["scope"].split(" ") : [];
+      if (!(await consented(userId, clientId, scopes))) return refusal(401, "The member disconnected this agent.");
       return mcpHandler.fetch(request, {
         authInfo: {
           token: "",

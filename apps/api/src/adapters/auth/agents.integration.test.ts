@@ -303,6 +303,27 @@ describe("an agent connection", () => {
     });
   });
 
+  test("a disconnected agent's unexpired token is refused on its next call", async () => {
+    const owner = await member("did:plc:iiiiiiiiiiiiiiiiiiiiiiii" as Did, "i");
+    const mine = await newClient("Cut", owner);
+    const token = await connect(owner, "profile.read", mine);
+    expect((await rpc(token, "tools/list")).status).toBe(200);
+    expect(await agents.disconnect(bearer(owner), mine)).toBe("ok");
+    read.length = 0;
+    const answer = await rpc(token, "tools/call", { name: "profile_read", arguments: {} });
+    expect(answer.status).toBe(401);
+    expect(answer.body.error.message).toBe("The member disconnected this agent.");
+    expect(read).toEqual([]);
+  });
+
+  test("a token whose scopes the member's consent no longer covers is refused", async () => {
+    const owner = await member("did:plc:jjjjjjjjjjjjjjjjjjjjjjjj" as Did, "j");
+    const mine = await newClient("Narrowed", owner);
+    const token = await connect(owner, "profile.read", mine);
+    await admin(`UPDATE auth."oauthConsent" SET scopes = '{offline_access}' WHERE "clientId" = '${mine}'`);
+    expect((await rpc(token, "tools/list")).status).toBe(401);
+  });
+
   test("disconnecting another member's agent is not_found", async () => {
     const owner = await member("did:plc:ffffffffffffffffffffffff" as Did, "f");
     const other = await member("did:plc:gggggggggggggggggggggggg" as Did, "g");
