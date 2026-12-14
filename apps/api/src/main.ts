@@ -273,6 +273,7 @@ const {
   clientFor,
   oauthClientMetadata,
   pdsCall,
+  liveGrants,
 } = await createAtprotoRuntime(config, pool, lockPool, log).catch(exitOnConfigError);
 const serviceIdentity = await loadServiceIdentity(config.WEB_ORIGIN, config.SERVICE_SIGNING_KEY).catch(
   exitOnConfigError,
@@ -1356,7 +1357,7 @@ const noteCleanup = startCleanup({
   },
 });
 // Each grant it ends is a revoke call to the member's PDS, so a run may take longer than a single statement.
-const sessionSweep = createSessionSweep(authDatabase, grant);
+const sessionSweep = createSessionSweep(authDatabase, grant, liveGrants, log);
 const erasureRetry = startCleanup({
   sweep: createErasureRetry({ database: authDatabase, eraseUser, erased: erasedMembers, log }),
   log,
