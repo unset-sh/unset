@@ -105,23 +105,25 @@ export function createErasureRetry({ database, eraseUser, erased, log, now = () 
     let finished = 0;
     for (const did of await erased.due(at, RETRIES_PER_RUN)) {
       if (signal.aborted) break;
-      await erased.retry(did, at, async ({ since, kind, attempt }) => {
-        const user = await userOf(did, since, kind);
-        if (user === null) return "done";
-        if (user.back) return "returned";
-        try {
-          await eraseUser(user.id, signal);
-          await db.delete(schema.user).where(eq(schema.user.id, user.id));
-          finished += 1;
-          return "done";
-        } catch (error) {
-          log.warn("account.erasure_retry_failed", {
-            reason: error instanceof ErasureIncomplete ? error.step : "user",
-            attempt,
-          });
-          return "failed";
-        }
-      });
+      await erased
+        .retry(did, at, async ({ since, kind, attempt }) => {
+          const user = await userOf(did, since, kind);
+          if (user === null) return "done";
+          if (user.back) return "returned";
+          try {
+            await eraseUser(user.id, signal);
+            await db.delete(schema.user).where(eq(schema.user.id, user.id));
+            finished += 1;
+            return "done";
+          } catch (error) {
+            log.warn("account.erasure_retry_failed", {
+              reason: error instanceof ErasureIncomplete ? error.step : "user",
+              attempt,
+            });
+            return "failed";
+          }
+        })
+        .catch(() => log.warn("account.erasure_retry_failed", { reason: "queue" }));
     }
     return finished;
   };
