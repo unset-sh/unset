@@ -199,6 +199,7 @@
       endingOthers = false;
       if (await steppedUp(result, endOthersForm, (problem) => (devicesPrompt = problem))) return;
       await update();
+      await endOthersFocus.settle();
     };
   };
   const allowed = (scopes: readonly string[]) => scopes.map(scopeSentence).join(" ");
