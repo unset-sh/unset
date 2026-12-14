@@ -1290,6 +1290,30 @@ describe("deleting the account", () => {
     );
   });
 
+  test("a retry whose lock went with its connection stops and keeps the user for the next try", async () => {
+    await signIn(DID_C);
+    const userId = await userIdOf(DID_C);
+    await admin(
+      `INSERT INTO app.erasure_pending (did, since, next_at, kind) VALUES ('${DID_C}', now(), now() - interval '1 hour', 'deletion')`,
+    );
+    const retry = createErasureRetry({
+      database: authDatabaseOf(),
+      eraseUser,
+      erased: {
+        ...erasedMembers,
+        retry: (did, at, work) =>
+          erasedMembers.retry(did, at, (erasure) => work({ ...erasure, held: AbortSignal.abort() })),
+      },
+      log,
+    });
+    expect(await retry()).toBe(0);
+    expect(await admin(`SELECT count(*) FROM auth."user" WHERE id = '${userId}'`)).toBe("1");
+    expect(await pendingRow(DID_C)).toBe("1");
+    await admin(`UPDATE app.erasure_pending SET next_at = now() - interval '1 hour' WHERE did = '${DID_C}'`);
+    expect(await retryErasures()).toBe(1);
+    await erasedMembers.returned(DID_C, false);
+  });
+
   test("a sign-in waits for a retry already running on the account, and a retry after it finds nothing due", async () => {
     await admin(
       `INSERT INTO app.erasure_pending (did, since, next_at) VALUES ('${DID_C}', now() - interval '1 hour', now() - interval '1 hour')`,
@@ -1492,6 +1516,7 @@ describe("deleting the account", () => {
     expect(retried.map((line) => JSON.parse(line) as { reason: string; attempt: number })).toEqual([
       expect.objectContaining({ reason: "facts", attempt: 1 }),
       expect.objectContaining({ reason: "queue" }),
+      expect.objectContaining({ reason: "chat", attempt: 1 }),
       expect.objectContaining({ reason: "facts", attempt: 1 }),
     ]);
     const incomplete = lines.filter((line) => line.includes("account.erase_incomplete"));

@@ -158,6 +158,21 @@ describe("signInLock", () => {
     expect(used).toEqual([NAME]);
   });
 
+  test("an_exclusive_scope_hears_when_its_lock_is_lost", async () => {
+    const exclusiveLock: NamedLock = async (_name, fn, onLost) => {
+      const result = fn();
+      onLost?.();
+      return await result;
+    };
+    const { exclusive } = world({ exclusiveLock });
+    let seen = false;
+    await exclusive(DID, async (lost) => {
+      await Promise.resolve();
+      seen = lost.aborted;
+    });
+    expect(seen).toBe(true);
+  });
+
   test("a_store_call_that_outlives_its_scope_goes_straight_to_the_store", async () => {
     // A revoke the logout deadline gave up on can still finish after the scope has ended.
     const { log, rows, tokenSets, requestLock, exclusive } = world();

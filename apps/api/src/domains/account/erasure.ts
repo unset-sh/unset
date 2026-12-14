@@ -36,12 +36,13 @@ export type ErasedMembers = {
   /**
    * Runs `work` on the erasure (when and why it began, and which try this is), unless it is no longer due. "done"
    * forgets it and keeps the DID erased; "returned" forgets both, the member being back; "failed" (or a throw) waits
-   * longer before the next try. Answers the outcome, or "skipped".
+   * longer before the next try. `held` aborts if either lock goes with its connection, and `work` stops then. Answers
+   * the outcome, or "skipped".
    */
   retry(
     did: Did,
     at: Date,
-    work: (erasure: { since: Date; kind: ErasureKind; attempt: number }) => Promise<RetryOutcome>,
+    work: (erasure: { since: Date; kind: ErasureKind; attempt: number; held: AbortSignal }) => Promise<RetryOutcome>,
   ): Promise<RetryOutcome | "skipped">;
   /**
    * Forgets that `did` was erased: it signed in again, or `signedUp` as a new user after its old one was deleted. A
@@ -101,7 +102,7 @@ export class ErasureIncomplete extends Error {
   }
 }
 
-async function step(name: ErasureStep, run: () => Promise<void>): Promise<void> {
+async function stepOf(name: ErasureStep, run: () => Promise<void>): Promise<void> {
   try {
     await run();
   } catch (cause) {
@@ -111,7 +112,13 @@ async function step(name: ErasureStep, run: () => Promise<void>): Promise<void> 
 
 /** Erases `member`, or throws ErasureIncomplete naming the step that failed. */
 export async function eraseMember(ports: ErasurePorts, member: ErasedMember, deadline: AbortSignal): Promise<void> {
-  if (member.queued !== true) await step("start", () => ports.erased.begin(member.did));
+  if (member.queued !== true) await stepOf("start", () => ports.erased.begin(member.did));
+  // Each later step starts only within the deadline, which a retry also ends when it loses its locks.
+  const step = (name: ErasureStep, run: () => Promise<void>) =>
+    stepOf(name, async () => {
+      deadline.throwIfAborted();
+      await run();
+    });
   const chatAndRows = async () => {
     await step("chat", async () => {
       // A live Matrix account would outlive its row, so it is erased first and a failure stops here. A row already marked

@@ -6,7 +6,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
 /** `requestLock` as the OAuth library calls it: runs `fn` holding the named lock in every replica. */
-export type NamedLock = <T>(name: string, fn: () => T | PromiseLike<T>) => Promise<T>;
+export type NamedLock = <T>(name: string, fn: () => T | PromiseLike<T>, onLost?: () => void) => Promise<T>;
 /** The OAuth library's session store, as it calls it (NodeSavedSessionStore). */
 export type TokenSetStore<V> = {
   get(did: string, options?: { signal?: AbortSignal }): Promise<V | undefined>;
@@ -24,6 +24,7 @@ type Scope = {
   open: boolean;
   readonly deferDelete: boolean;
   readonly lock: NamedLock;
+  readonly lost: AbortController;
 };
 
 export function createSignInLock<V>(options: {
@@ -35,7 +36,7 @@ export function createSignInLock<V>(options: {
   tokenSets: TokenSetStore<V>;
   requestLock: NamedLock;
   during: <T>(fn: () => Promise<T>) => Promise<T>;
-  exclusive: <T>(did: string, fn: () => Promise<T>) => Promise<T>;
+  exclusive: <T>(did: string, fn: (lost: AbortSignal) => Promise<T>) => Promise<T>;
 } {
   const { store, lock } = options;
   const exclusiveLock = options.exclusiveLock ?? lock;
@@ -55,10 +56,14 @@ export function createSignInLock<V>(options: {
         release = done;
       });
       const held: Held = { name, release, ended: Promise.resolve() };
-      held.ended = scope.lock(name, async () => {
-        resolve(held);
-        await released;
-      });
+      held.ended = scope.lock(
+        name,
+        async () => {
+          resolve(held);
+          await released;
+        },
+        () => scope.lost.abort(),
+      );
       held.ended.catch(reject);
     });
   }
@@ -94,7 +99,14 @@ export function createSignInLock<V>(options: {
   }
 
   async function run<T>(fn: () => Promise<T>, deferDelete: boolean, scopeLock: NamedLock): Promise<T> {
-    const scope: Scope = { held: null, deleteAtEnd: null, open: true, deferDelete, lock: scopeLock };
+    const scope: Scope = {
+      held: null,
+      deleteAtEnd: null,
+      open: true,
+      deferDelete,
+      lock: scopeLock,
+      lost: new AbortController(),
+    };
     try {
       return await scopes.run(scope, fn);
     } finally {
@@ -118,13 +130,15 @@ export function createSignInLock<V>(options: {
 
   /**
    * Runs `fn` holding `did`'s lock for its whole run; the library's lock calls inside it reuse that lock, and a delete
-   * goes to the store at once, ending the sessions on it while `fn` still runs. It holds `exclusiveLock`.
+   * goes to the store at once, ending the sessions on it while `fn` still runs. It holds `exclusiveLock`; `lost` aborts
+   * if that lock goes with its connection before `fn` ends.
    */
-  const exclusive = <T>(did: string, fn: () => Promise<T>): Promise<T> =>
+  const exclusive = <T>(did: string, fn: (lost: AbortSignal) => Promise<T>): Promise<T> =>
     run(
       async () => {
-        await hold(scopes.getStore() as Scope, lockName(did));
-        return fn();
+        const scope = scopes.getStore() as Scope;
+        await hold(scope, lockName(did));
+        return fn(scope.lost.signal);
       },
       false,
       exclusiveLock,
