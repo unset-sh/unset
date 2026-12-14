@@ -99,6 +99,14 @@ describe("termHits", () => {
     expect(termHits(term, ["te\u200brm"])).toBe(1);
   });
 
+  test("folds a Cyrillic or Greek word the same in either case", () => {
+    const words = listsFrom({ source: "test", terms: ["\u043a\u043e\u0442", "\u039a\u0391\u0397"] });
+    if (words === undefined) throw new Error("test list refused");
+    expect(termHits(words, ["\u041a\u041e\u0422"])).toBe(1);
+    expect(termHits(words, ["\u03ba\u03b1\u03b7"])).toBe(1);
+    expect(termHits(words, ["kot", "KAH"])).toBe(2);
+  });
+
   test("folds letters with a stroke or without a dot", () => {
     const words = listsFrom({ source: "test", terms: ["lodz", "oil"] });
     if (words === undefined) throw new Error("test list refused");
@@ -112,7 +120,7 @@ describe("termHits", () => {
   });
 
   test("finds nothing in ordinary sentences of other scripts", () => {
-    const listed = listsFrom({ source: "test", terms: ["cop", "pop", "kak", "tome"] });
+    const listed = listsFrom({ source: "test", terms: ["cop", "pop", "tome"] });
     if (listed === undefined) throw new Error("test list refused");
     expect(
       termHits(listed, [

@@ -44,7 +44,12 @@ const hashOf = (key: string) => createHash("sha256").update(key).digest("hex");
 
 const IGNORABLE = /\p{Default_Ignorable_Code_Point}/gu;
 const ACCENTS = /[\u0300-\u036f]/g;
-const LOOK_ALIKE = new RegExp(`[${[...LOOK_ALIKES.keys()].join("")}]`, "gu");
+/** The look-alike table in lower case, so a letter and its capital fold to the same Latin letter. */
+const LOWER_LOOK_ALIKES = new Map<string, string>();
+for (const [letter, latin] of LOOK_ALIKES)
+  if (letter === letter.toLowerCase() || !LOWER_LOOK_ALIKES.has(letter.toLowerCase()))
+    LOWER_LOOK_ALIKES.set(letter.toLowerCase(), latin.toLowerCase());
+const LOOK_ALIKE = new RegExp(`[${[...LOWER_LOOK_ALIKES.keys()].join("")}]`, "gu");
 
 /**
  * Folds width, accents (U+0300 to U+036F), look-alike letters and case, so `pаypal` with a Cyrillic а or `páypal` reads as
@@ -55,11 +60,11 @@ const folded = (text: string, gap = "") =>
   text
     .normalize("NFKC")
     .replace(IGNORABLE, gap)
+    .toLowerCase()
     .normalize("NFD")
     .replace(ACCENTS, "")
-    .replace(LOOK_ALIKE, (letter) => LOOK_ALIKES.get(letter) ?? letter)
-    .normalize("NFC")
-    .toLowerCase();
+    .replace(LOOK_ALIKE, (letter) => LOWER_LOOK_ALIKES.get(letter) ?? letter)
+    .normalize("NFC");
 
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 

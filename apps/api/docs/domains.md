@@ -141,7 +141,8 @@ words, with or without `http(s)://`.
   width (NFKC), invisible characters (default-ignorable code points, read both as nothing and as a word break),
   accents (U+0300 to U+036F; other scripts' marks stay), Cyrillic and Greek letters that look like Latin ones and Latin
   letters with a stroke (`confusables.ts`, from Unicode's confusables.txt) and case. Folding is one-way, so a Cyrillic
-  or Greek term made only of look-alikes, such as `сор`, folds to Latin (`cop`) and also matches the Latin word.
+  or Greek term made only of look-alikes, such as `сор`, folds to Latin (`cop`) and also matches the Latin word, in
+  either case. Stripping that accent block also folds Cyrillic `й` and `ё` and Vietnamese tone marks.
   Tracking parameters are not removed from addresses: address matching is exact by design. Once a card is saved, a
   listed term or a classifier label scored at or above the threshold sends it to review in Ozone as unset itself,
   through the automatic reports of
