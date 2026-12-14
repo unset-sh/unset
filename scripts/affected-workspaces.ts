@@ -25,6 +25,8 @@ export type JobReport = {
 };
 
 const ROOT_FILES = new Set(["package.json", "bun.lock", "bunfig.toml", ".bun-version"]);
+/** Scripts every workspace job runs: a change to one reruns them all. */
+const SHARED_JOB_SCRIPTS = new Set(["scripts/coverage-floor.ts", "scripts/ci-workspaces.ts"]);
 const DEPENDENCY_FIELDS = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"] as const;
 const ALWAYS_JOBS = ["changes", "root", "scan"] as const;
 /** The matrix job that runs every affected workspace's entry in .github/ci-workspaces.json. */
@@ -63,7 +65,13 @@ export function normalizePath(file: string): string {
 /** Root install, TypeScript, lint and workflow files: every workspace has to run. */
 export function marksEveryWorkspace(file: string): boolean {
   const path = normalizePath(file);
-  if (ROOT_FILES.has(path) || path === CONFIG_PATH || path.startsWith(".github/workflows/")) return true;
+  if (
+    ROOT_FILES.has(path) ||
+    SHARED_JOB_SCRIPTS.has(path) ||
+    path === CONFIG_PATH ||
+    path.startsWith(".github/workflows/")
+  )
+    return true;
   const base = path.slice(path.lastIndexOf("/") + 1);
   return base.startsWith("tsconfig") || isEslintConfig(base) || isDependencyCruiserConfig(base);
 }

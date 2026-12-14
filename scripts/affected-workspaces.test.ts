@@ -340,12 +340,14 @@ describe("script output", () => {
     expect(result.stdout).toBe("matrix=[]\nany=false\n");
   });
 
-  test("a bun.lock change, the CI entries, and --all run every workspace", async () => {
+  test("a bun.lock change, the CI entries, the shared job scripts and --all run every workspace", async () => {
     const every = loadWorkspaces(repo)
       .map((workspace) => workspace.id)
       .sort();
     expect(ids((await run([], "bun.lock\n")).stdout)).toEqual(every);
     expect(ids((await run([], ".github/ci-workspaces.json\n")).stdout)).toEqual(every);
+    expect(ids((await run([], "scripts/coverage-floor.ts\n")).stdout)).toEqual(every);
+    expect(ids((await run([], "scripts/ci-workspaces.ts\n")).stdout)).toEqual(every);
     expect(ids((await run(["--all"], "")).stdout)).toEqual(every);
   });
 

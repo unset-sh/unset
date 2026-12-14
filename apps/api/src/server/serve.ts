@@ -1,6 +1,6 @@
 // Starts the HTTP server for the internal API and writes one log line per response. The line holds the route
 // template, never the raw path, so a handle or DID in a URL never reaches the log (shared/log).
-import { requestIdOf, withRequestId } from "@unset-sh/server-kit";
+import { requestIdOf, serveProbe, withRequestId } from "@unset-sh/server-kit";
 import { Elysia } from "elysia";
 import { SPACE_COPY_FILE_LENGTH } from "../modules/chat/model.ts";
 import { MAX_UPLOAD_BYTES } from "../modules/images/model.ts";
@@ -117,24 +117,6 @@ export function createServer(deps: InternalApiDeps, log: Logger) {
     .use(apiDocumentation());
   const templates = new Set(app.routes.map((r) => r.path));
   return app;
-}
-
-/**
- * GET /health in plain HTTP on 127.0.0.1 only, for the image's HEALTHCHECK: under mutual TLS a probe inside the
- * container has no client certificate, and must not be given web's. It answers nothing else, and nothing outside the
- * container reaches loopback.
- */
-export function serveProbe(ready: InternalApiDeps["ready"], port: number) {
-  return Bun.serve({
-    hostname: "127.0.0.1",
-    port,
-    fetch: async (request) => {
-      if (new URL(request.url).pathname !== "/health" || request.method !== "GET")
-        return new Response(null, { status: 404 });
-      const ok = await ready().catch(() => false);
-      return Response.json({ status: ok ? "ok" : "unavailable" }, { status: ok ? 200 : 503 });
-    },
-  });
 }
 
 /** PEM text for the internal API's mutual TLS: backend's certificate and key, and the CA web's certificate is from. */
