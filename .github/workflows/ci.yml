@@ -104,6 +104,32 @@ jobs:
       # can leave the Coolify copy stale too. It only renders (`docker compose config`); no daemon is needed.
       command: bun fmt --check && bun --bun eslint . --max-warnings 0 && bun run boundaries && bun run unused && bun scripts/audit-advisories.ts && bun scripts/release-age.ts && bun test ./scripts && bun .claude/agent-kit/sync.mjs --check && bun scripts/verify-agent-assets.ts && python3 .agents/tools/export-clients.py --check && python3 deploy/environments/staging/generate-coolify.py --check
 
+  scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      # Full history, so Gitleaks reads every commit the change adds, not only the tip.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+          no-cache: true # never restore a runner from a cache another run wrote
+          token: "" # an exact version needs no API call, so the action gets no token
+      - name: Bun is the exact version .bun-version names
+        env:
+          BUN_VERSION_FILE: .bun-version
+        run: test "$(bun --version)" = "$(cat "$BUN_VERSION_FILE")"
+      # The pins and checksums in scripts/scan/tools.json, Semgrep's and ast-grep's lockfiles.
+      - name: Install the scanners
+        run: sh scripts/scan/install.sh "$RUNNER_TEMP/scan"
+      - name: Gitleaks, OSV-Scanner, Trivy, Semgrep and ast-grep
+        run: SCAN_TOOLS="$RUNNER_TEMP/scan" sh scripts/scan/scan.sh
+
   api:
     needs: changes
     if: needs.changes.outputs.api == 'true'
@@ -387,6 +413,7 @@ jobs:
       [
         changes,
         root,
+        scan,
         api,
         web,
         authz,
@@ -432,6 +459,7 @@ jobs:
         env:
           CHANGES: ${{ needs.changes.result }}
           ROOT: ${{ needs.root.result }}
+          SCAN: ${{ needs.scan.result }}
           AUTHZ: ${{ needs.authz.result }}
           AUTHZ_AFFECTED: ${{ needs.changes.outputs.authz }}
           AVATAR: ${{ needs.avatar.result }}

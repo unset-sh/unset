@@ -419,6 +419,7 @@ describe("the ci gate", () => {
       gateError([
         { name: "changes", result: "success" },
         { name: "root", result: "success" },
+        { name: "scan", result: "success" },
         { name: "api", result: "skipped", affected: "false" },
         { name: "web", result: "success", affected: "true" },
       ]),
@@ -436,10 +437,11 @@ describe("the ci gate", () => {
       ]),
     ).toContain("changes");
     expect(gateError([{ name: "root", result: "" }])).toContain("root");
+    expect(gateError([{ name: "scan", result: "failure" }])).toContain("scan");
   });
 
   test("the workflow's environment is what --gate reads", async () => {
-    const values: Record<string, string> = { CHANGES: "success", ROOT: "success" };
+    const values: Record<string, string> = { CHANGES: "success", ROOT: "success", SCAN: "success" };
     for (const workspace of loadWorkspaces(repo)) {
       values[envKey(workspace.id)] = "success";
       values[`${envKey(workspace.id)}_AFFECTED`] = "false";
@@ -449,6 +451,9 @@ describe("the ci gate", () => {
     const failed = await run(["--gate"], "", inheritedEnv({ ...values, API: "failure", API_AFFECTED: "true" }));
     expect(failed.code).toBe(1);
     expect(failed.stderr).toContain("api failure");
+    const unscanned = await run(["--gate"], "", inheritedEnv({ ...values, SCAN: "failure" }));
+    expect(unscanned.code).toBe(1);
+    expect(unscanned.stderr).toContain("scan failure");
   });
 });
 
@@ -485,6 +490,8 @@ describe("ci.yml", () => {
     }
     expect(jobBlock(yml, "ci")).toContain("CHANGES:");
     expect(jobBlock(yml, "ci")).toContain("ROOT:");
+    expect(jobBlock(yml, "ci")).toContain("SCAN: ${{ needs.scan.result }}");
+    expect(jobBlock(yml, "scan")).toContain("sh scripts/scan/scan.sh");
   });
 
   test("api starts Postgres, OpenFGA and Valkey, authz starts OpenFGA, web starts Valkey, chat, chat-door and indexer start Postgres, and the other folders start none of them", () => {
