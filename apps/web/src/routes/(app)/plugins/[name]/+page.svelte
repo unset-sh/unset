@@ -1,7 +1,7 @@
 <script lang="ts">
-  // A plugin's page: its UI in a sandboxed frame with no origin and no network. The frame asks this page by
-  // postMessage to run the plugin's backend; the page sends that through the `invoke` action and posts back the
-  // outcome with the message's `id`. Only this frame's window is read, and the frame loads once the page listens.
+  // A plugin's page: its UI in a sandboxed frame with no origin and no network. Each time the frame loads, this page
+  // hands it one end of a private channel; the frame asks for backend runs over it, and the page sends each through
+  // the `invoke` action and answers on the same channel with the request's `id`.
   import { onMount } from "svelte";
   import { applyAction, deserialize } from "$app/forms";
   import { invalidate } from "$app/navigation";
@@ -14,12 +14,23 @@
   let { data, form }: PageProps = $props();
   let frame: HTMLIFrameElement | undefined = $state();
   let listening = $state(false);
+  let port: MessagePort | undefined;
   onMount(() => {
     listening = true;
+    return () => port?.close();
   });
 
-  async function onMessage(event: MessageEvent) {
-    if (frame === undefined || event.source !== frame.contentWindow) return;
+  function connect() {
+    port?.close();
+    const channel = new MessageChannel();
+    const own = channel.port1;
+    own.onmessage = (event) => void answer(own, event);
+    port = own;
+    // The frame has an opaque origin, so no target origin can name it; the message carries only the port.
+    frame?.contentWindow?.postMessage({ type: "port" }, "*", [channel.port2]);
+  }
+
+  async function answer(own: MessagePort, event: MessageEvent) {
     const message = event.data as { type?: unknown; id?: unknown; input?: unknown } | null;
     if (message?.type !== "invoke") return;
     const body = new FormData();
@@ -34,14 +45,12 @@
     } catch {
       // A network failure, or the gate's plain-text 413, 429 or 503 that `deserialize` cannot read: unavailable.
     }
-    // The frame has an opaque origin, so no target origin can name it; the source check above found it.
-    frame.contentWindow?.postMessage({ type: "result", id: message.id, outcome }, "*");
+    own.postMessage({ type: "result", id: message.id, outcome });
     // A run may have sent the member a notice; the bell reads the inbox again rather than waiting out its minute.
     void invalidate("app:bell");
   }
 </script>
 
-<svelte:window onmessage={onMessage} />
 <svelte:head><title>{data.title} · unset</title></svelte:head>
 
 <section class="flex w-full flex-col gap-3" aria-labelledby="plugin-title">
@@ -81,6 +90,7 @@
       ? `${resolve("/(app)/plugins/[name]/frame/[ui]", { name: data.name, ui: data.ui })}${data.at === null ? "" : `#${data.at}`}`
       : undefined}
     sandbox="allow-scripts"
+    onload={connect}
     class="h-96 w-full rounded-md border"
   ></iframe>
 </section>

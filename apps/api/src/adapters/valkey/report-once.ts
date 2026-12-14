@@ -20,6 +20,8 @@ export function reportOnce(
       if (!sent.ok) await client.send("DEL", [key]);
       return sent;
     } catch (error) {
+      // The report's own error is passed on; a claim left behind expires with its window.
+      // ast-grep-ignore: no-silent-catch
       await client.send("DEL", [key]).catch(() => undefined);
       throw error;
     }

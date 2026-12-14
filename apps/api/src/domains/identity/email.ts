@@ -141,7 +141,9 @@ export function createEmailConfirmation(ports: EmailPorts) {
       hold(member.userId, at + ASKING_S * 1000);
       const asking = ask(member);
       if (fresh || member.cache.checkedAt === null) return asking;
-      asking.catch(() => undefined); // a throwing saveFailed must not escape unhandled
+      // A throwing saveFailed must not escape unhandled; the next check asks again.
+      // ast-grep-ignore: no-silent-catch
+      asking.catch(() => undefined);
       return { status: cachedStatus(member.cache), asked: null };
     },
   };
