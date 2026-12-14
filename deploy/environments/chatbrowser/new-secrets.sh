@@ -34,10 +34,10 @@ process.stdout.write(JSON.stringify({ keys: [{ ...k, kid: "chatbrowser-1", alg: 
 }
 create atproto-oauth-keyset.json oauth_keyset
 
-# The edge's certificate, from the PDS's local CA, for both sites and the PDS names the browser visits.
+# The edge's certificate, from the PDS's local CA, for both sites, the PDS names the browser visits and Ozone's.
 create edge.key openssl ecparam -name prime256v1 -genkey -noout
 edge_cert() {
-  local names="DNS:local.unset.sh,DNS:local.unset.cc,DNS:pds.local.unset.sh,DNS:plc.local.unset.sh"
+  local names="DNS:local.unset.sh,DNS:local.unset.cc,DNS:pds.local.unset.sh,DNS:plc.local.unset.sh,DNS:ozone.local.unset.sh"
   for n in 1 2 3 4 5; do names="$names,DNS:tester-0$n.pds.local.unset.sh"; done
   openssl req -new -key secrets/edge.key -subj "/CN=local.unset.sh" |
     openssl x509 -req -sha256 -CA "$local_secrets/pds-ca.crt" -CAkey "$local_secrets/pds-ca.key" \

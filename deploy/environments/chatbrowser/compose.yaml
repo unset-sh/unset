@@ -1,8 +1,8 @@
 # The chat browser test's stack (apps/web/e2e): unset.sh and unset.cc on two sites over HTTPS, so the box's
 # Partitioned and __Host- cookies, the frame and WebAuthn behave as deployed. Local only, never shared.
 #   web on https://local.unset.sh, the chat door and the chat page on https://local.unset.cc with /_matrix/client/*
-#   (no /login) sent to Synapse, a PDS and PLC directory for sign-in, the API, Postgres, OpenFGA and Valkey, and RustFS
-#   holding Synapse's media.
+#   (no /login) sent to Synapse, a PDS and PLC directory for sign-in, Ozone taking members' reports, the API, Postgres,
+#   OpenFGA and Valkey, and RustFS holding Synapse's media.
 # The edge publishes one port, 127.0.0.1:8446; the names resolve only inside the stack and in the test's browser
 # (Chromium --host-resolver-rules). Its certificate comes from ../local's CA, which only the test's browser trusts.
 # Bring it up with ./up.sh (secrets, the four images from this checkout, the OpenFGA store and model, the PDS's lexicon
@@ -38,10 +38,24 @@ services:
     extends: { file: ../../services/pds/compose.yaml, service: pds }
     # PDS_LEXICON_AUTHORITY_DID, once up.sh has published the lexicons (pds-accounts.ts).
     env_file: [secrets/lexicon.env]
+    environment:
+      PDS_MOD_SERVICE_DID: did:web:ozone.local.unset.sh
+      PDS_MOD_SERVICE_URL: http://ozone:3000
   plc:
     extends: { file: ../../services/pds/compose.yaml, service: plc }
   plc-db:
     extends: { file: ../../services/pds/compose.yaml, service: plc-db }
+  # Ozone is did:web:ozone.local.unset.sh and serves that DID document itself, with its labeler key and endpoint, as on
+  # staging: no moderation account or PLC operation. The PDS reaches it through the edge, which routes that name here.
+  ozone:
+    extends: { file: ../../services/ozone/compose.yaml, service: ozone }
+    profiles: !reset []
+    environment:
+      OZONE_SERVER_DID: did:web:ozone.local.unset.sh
+      OZONE_ADMIN_DIDS: ""
+  ozone-db:
+    extends: { file: ../../services/ozone/compose.yaml, service: ozone-db }
+    profiles: !reset []
   synapse:
     extends: { file: ../../services/synapse/compose.yaml, service: synapse }
     build: !reset null
@@ -96,6 +110,9 @@ services:
       OPENFGA_URL: http://openfga:8080
       OPENFGA_KEY_FILE: /run/secrets/openfga_key
       PLC_URL: https://plc.local.unset.sh/
+      MODERATION_SERVICE_DID: did:web:ozone.local.unset.sh
+      OZONE_URL: http://ozone:3000
+      OZONE_DID: did:web:ozone.local.unset.sh
       INTERNAL_HOSTS: pds.local.unset.sh,plc.local.unset.sh,tester-01.pds.local.unset.sh,tester-02.pds.local.unset.sh,tester-03.pds.local.unset.sh,tester-04.pds.local.unset.sh,tester-05.pds.local.unset.sh
       NODE_EXTRA_CA_CERTS: /run/secrets/pds_ca_cert
       CHAT_SERVER_URL: http://synapse:8008
@@ -222,6 +239,7 @@ services:
           - local.unset.cc
           - pds.local.unset.sh
           - plc.local.unset.sh
+          - ozone.local.unset.sh
           - tester-01.pds.local.unset.sh
           - tester-02.pds.local.unset.sh
           - tester-03.pds.local.unset.sh
@@ -257,6 +275,7 @@ volumes:
   postgres-data: {}
   pds-data: {}
   plc-data: {}
+  ozone-data: {}
   synapse-data: {}
   rustfs-data: {}
 
@@ -266,6 +285,7 @@ networks:
   data: { internal: true }
   pds: {}
   plc: { internal: true }
+  ozone: { internal: true }
   synapse-db: { internal: true }
   synapse-media: { internal: true }
   media-delete: { internal: true }
@@ -297,6 +317,9 @@ secrets:
   pds_plc_rotation_key: { file: ../local/secrets/pds-plc-rotation-key }
   plc_db_password: { file: ../local/secrets/plc-db-password }
   pds_ca_cert: { file: ../local/secrets/pds-ca.crt }
+  ozone_signing_key: { file: ../local/secrets/ozone-signing-key }
+  ozone_admin_password: { file: ../local/secrets/ozone-admin-password }
+  ozone_db_password: { file: ../local/secrets/ozone-db-password }
   synapse_signing_key: { file: ../local/secrets/synapse-signing-key }
   synapse_macaroon_secret_key: { file: ../local/secrets/synapse-macaroon-secret-key }
   synapse_form_secret: { file: ../local/secrets/synapse-form-secret }
