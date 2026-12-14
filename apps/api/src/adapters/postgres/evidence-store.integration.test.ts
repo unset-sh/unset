@@ -106,4 +106,23 @@ describe("evidence store", () => {
       await postgres.sql(database, `SELECT count(*) FROM evidence.package WHERE id IN ('${dismissed}', '${notified}')`),
     ).toBe("1");
   });
+
+  test("a_package_waiting_over_7_days_for_review_is_counted_and_kept", async () => {
+    const store = createEvidenceStore(backend);
+    const before = await store.stale();
+    const [waiting, notified, fresh] = [await keep(), await keep(), await keep()];
+    await postgres.sql(
+      database,
+      `UPDATE evidence.package SET created_at = now() - interval '8 days' WHERE id IN ('${waiting}', '${notified}');
+       UPDATE evidence.package SET notified_at = now() WHERE id = '${notified}'`,
+    );
+    expect(await store.stale()).toBe(before + 1);
+    await store.expire();
+    expect(
+      await postgres.sql(
+        database,
+        `SELECT count(*) FROM evidence.package WHERE id IN ('${waiting}', '${notified}', '${fresh}')`,
+      ),
+    ).toBe("3");
+  });
 });
