@@ -18,7 +18,7 @@ export const SERVICES: Record<Service, ServiceInfo> = {
       "apps/api/src/adapters/postgres/schema.test.ts",
       "apps/api/src/server/chat-contact.integration.test.ts",
       "apps/api/src/server/sign-in.integration.test.ts",
-      "apps/chat-door/test/*.integration.test.ts",
+      "apps/chat-door/test/store.integration.test.ts",
       "apps/chat/test/passkey-unlock.test.ts",
       "apps/indexer/src/store.integration.test.ts",
     ],

@@ -25,7 +25,7 @@ module.exports = {
     {
       name: "store-only-from-root",
       severity: "error",
-      from: { path: "^src/", pathNot: "^src/(main|rewrap|store)(\\.test)?\\.ts$" },
+      from: { path: "^src/", pathNot: "^src/(main|store)(\\.test)?\\.ts$" },
       to: { path: "^src/store\\.ts$" },
     },
     {

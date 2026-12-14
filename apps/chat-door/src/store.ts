@@ -1,6 +1,6 @@
 // The door's rows in Postgres (schema `door`, apps/api migration chat_door). The lock key is sealed to its row
 // (packages/seal), so a key copied to another row or column does not open.
-import { type RewrapStore, type Sealer, sealContext, sealedUnder } from "@unset-sh/seal";
+import { type Sealer, sealContext } from "@unset-sh/seal";
 import type { SQL } from "bun";
 import type { BrowserRow, Browsers } from "./domain/browser.ts";
 import type { ListedPasskey, Passkeys, StoredPasskey } from "./domain/passkey.ts";
@@ -301,46 +301,4 @@ export function createStore(pool: SQL, sealer: Sealer) {
   };
 
   return { browsers, claims, pushKeys, passkeys };
-}
-
-const left = (rows: { left: number }[]) => rows[0]?.left ?? 0;
-
-/** The door's two sealed columns as `seal:rewrap` reads and writes them (src/rewrap.ts). */
-export function createRewrapStores(pool: SQL): Readonly<Record<string, RewrapStore>> {
-  return {
-    [LOCK_KEY]: {
-      stale: (active, after, limit) => pool`
-        SELECT id::text AS key, lock_key::text AS value FROM door.browser
-         WHERE NOT starts_with(lock_key::text, ${sealedUnder(active)}) AND id::text > ${after}
-         ORDER BY 1 LIMIT ${limit}`,
-      swap: async (row, next) =>
-        (
-          (await pool`
-          UPDATE door.browser SET lock_key = ${next}
-           WHERE id::text = ${row.key} AND lock_key::text = ${row.value} RETURNING 1`) as unknown[]
-        ).length === 1,
-      left: async (active) =>
-        left(
-          await pool`
-          SELECT count(*)::int AS left FROM door.browser WHERE NOT starts_with(lock_key::text, ${sealedUnder(active)})`,
-        ),
-    },
-    [PRF_SALT]: {
-      stale: (active, after, limit) => pool`
-        SELECT localpart AS key, salt::text AS value FROM door.prf_salt
-         WHERE NOT starts_with(salt::text, ${sealedUnder(active)}) AND localpart > ${after}
-         ORDER BY 1 LIMIT ${limit}`,
-      swap: async (row, next) =>
-        (
-          (await pool`
-          UPDATE door.prf_salt SET salt = ${next}
-           WHERE localpart = ${row.key} AND salt::text = ${row.value} RETURNING 1`) as unknown[]
-        ).length === 1,
-      left: async (active) =>
-        left(
-          await pool`
-          SELECT count(*)::int AS left FROM door.prf_salt WHERE NOT starts_with(salt::text, ${sealedUnder(active)})`,
-        ),
-    },
-  };
 }
