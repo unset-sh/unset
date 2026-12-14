@@ -15,7 +15,10 @@ const TOKEN = "t".repeat(40);
 let browser: Browser;
 const pages: Record<string, string> = {
   "/home": `<title>Home</title><main><h1>Home</h1><img src="https://example.com/tracker.png" alt="">
-    <button onclick="this.textContent='Following'; console.error('follow failed quietly')">Follow Theo</button></main>`,
+    <button onclick="this.textContent='Following'; console.error('follow failed quietly')">Follow Theo</button>
+    <button onclick="window.open('/setup', '_blank', 'noopener')">Set up Messages</button></main>`,
+  "/setup": `<title>Setup</title><main><h1>Save your recovery key</h1><p aria-hidden="true">EsTc abcd 1234 WXYZ</p>
+    <input aria-label="Recovery key" readonly value="EsTc abcd 1234 WXYZ"></main>`,
 };
 const site = Bun.serve({
   hostname: "127.0.0.1",
@@ -100,6 +103,11 @@ test("a Grok Bot visits on Maya's phone: follows, notes a bug, leaves and writes
     (await said("note_bug", { title: "No confirmation", what_happened: "Nothing said so", expected: "A message" }))
       .text,
   ).toBe("Noted.");
+  const setup = await said("click", { role: "button", name: "Set up Messages" });
+  expect(setup.text).toContain('heading "Save your recovery key"');
+  expect((await said("note_bug", { title: "Key screen", what_happened: "Shown", expected: "Fine" })).text).toBe(
+    "Noted.",
+  );
   expect(
     (
       await said("end_visit", {
@@ -119,7 +127,10 @@ test("a Grok Bot visits on Maya's phone: follows, notes a bug, leaves and writes
   expect(seen.join("\n")).not.toContain("never-shown");
   const day = new Date().toISOString().slice(0, 10);
   const bugs = (await readFile(join(dir, "bugs", `${day}.jsonl`), "utf8")).trim().split("\n");
-  expect(bugs.map((line) => (JSON.parse(line) as { source: string }).source).sort()).toEqual(["page", "persona"]);
+  const reports = bugs.map((line) => JSON.parse(line) as { source: string; title: string; screenshot: string | null });
+  expect(reports.map((report) => report.source).sort()).toEqual(["page", "persona", "persona"]);
+  expect(reports.find((report) => report.title === "Key screen")?.screenshot).toBeNull();
+  expect(reports.find((report) => report.title === "No confirmation")?.screenshot).not.toBeNull();
   expect((await loadSecrets(dir, "maya"))?.passkeys).toEqual({ phone: [] });
   expect(await Bun.file(join(dir, "browser", "maya-phone.json")).exists()).toBe(true);
 });

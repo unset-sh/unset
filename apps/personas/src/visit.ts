@@ -90,33 +90,89 @@ const brief = (name: string, args: Args) =>
     .map(([key, value]) => `${key}=${JSON.stringify(value).slice(0, 80)}`)
     .join(", ")})`;
 
+/** Pages that may show a secret get no screenshot: the recovery key is also drawn as plain text beside its field. */
+const SECRET_FIELD = /recovery key|password/i;
+/** How long a click or key press has to open a new tab before its answer is read from the same one. */
+const NEW_TAB_GRACE = 500;
+
+type Tab = { readonly page: Page; readonly passkeys: { readonly cdp: CDPSession; readonly id: string } };
+
 export async function openVisit(persona: Persona, secrets: Secrets, kind: DeviceKind, deps: VisitDeps): Promise<Visit> {
   const device = persona.devices[kind];
   const pictures = await ensurePictures(deps.browser, deps.stateDir, persona);
   const context = await openContext(deps, persona, kind);
   await fence(context, deps.allowed, () => deps.log("visit.blocked_host", persona.id));
-  const page = await context.newPage();
-  const savedPasskeys = secrets.passkeys?.[kind] ?? [];
-  const passkeys = await authenticator(page, savedPasskeys);
+  let known: Passkeys = secrets.passkeys?.[kind] ?? [];
   let recoveryKey = secrets.recoveryKey ?? null;
   const errors: string[] = [];
   const reported = new Set<string>();
   const steps: string[] = [];
+  const tabs: Tab[] = [];
+  let opening: Promise<void> = Promise.resolve();
   const onError = (message: string) => {
     errors.push(message.slice(0, 300));
     deps.log("visit.page_error", persona.id);
   };
-  page.on("pageerror", (error) => onError(`${error.name}: ${error.message}`));
-  page.on("console", (message) => {
-    if (message.type() === "error" && !message.text().includes(BLOCKED)) onError(message.text());
+  const current = (): Tab => {
+    const tab = tabs.at(-1);
+    if (tab === undefined) throw new Error("visit has no open tab");
+    return tab;
+  };
+  const syncPasskeys = async () => {
+    const tab = tabs.at(-1);
+    if (tab === undefined) return;
+    const { credentials } = await tab.passkeys.cdp
+      .send("WebAuthn.getCredentials", { authenticatorId: tab.passkeys.id })
+      .catch(() => ({ credentials: known }));
+    known = credentials as Passkeys;
+  };
+  const adopt = async (page: Page) => {
+    await syncPasskeys();
+    page.on("pageerror", (error) => onError(`${error.name}: ${error.message}`));
+    page.on("console", (message) => {
+      if (message.type() === "error" && !message.text().includes(BLOCKED)) onError(message.text());
+    });
+    page.on("close", () => {
+      const index = tabs.findIndex((tab) => tab.page === page);
+      if (index >= 0) tabs.splice(index, 1);
+    });
+    tabs.push({ page, passkeys: await authenticator(page, known) });
+  };
+  context.on("page", (page) => {
+    opening = opening.then(() => adopt(page));
   });
+  const ready = async () => {
+    await opening;
+    if (tabs.length === 0) {
+      await context.newPage();
+      await opening;
+    }
+    return current().page;
+  };
 
-  const messages = (): Frame | null =>
-    page.frames().find((frame) => frame !== page.mainFrame() && frame.url().startsWith(deps.origins.chat.origin)) ??
-    null;
-  const snap = () => {
+  const messages = (): Frame | null => {
+    const page = current().page;
+    return (
+      page.frames().find((frame) => frame !== page.mainFrame() && frame.url().startsWith(deps.origins.chat.origin)) ??
+      null
+    );
+  };
+  const showsSecret = async (page: Page) => {
+    for (const frame of page.frames())
+      if (
+        (await frame
+          .getByLabel(SECRET_FIELD)
+          .count()
+          .catch(() => 1)) > 0
+      )
+        return true;
+    return false;
+  };
+  const snap = async () => {
+    const { page } = current();
+    if (await showsSecret(page)) return null;
     const path = screenshotPath(deps.stateDir, persona.id, deps.now());
-    return page.screenshot({ path, mask: [page.getByLabel(/recovery key|password/i)] }).then(
+    return page.screenshot({ path }).then(
       () => path,
       () => null,
     );
@@ -126,7 +182,7 @@ export async function openVisit(persona: Persona, secrets: Secrets, kind: Device
       at: deps.now().toISOString(),
       persona: persona.id,
       source,
-      path: new URL(page.url()).pathname,
+      path: new URL(current().page.url()).pathname,
       title: bug.title,
       whatHappened: bug.whatHappened,
       expected: bug.expected,
@@ -134,7 +190,7 @@ export async function openVisit(persona: Persona, secrets: Secrets, kind: Device
       screenshot: await snap(),
     });
   const captureKey = async () => {
-    for (const frame of [page.mainFrame(), messages()]) {
+    for (const frame of [current().page.mainFrame(), messages()]) {
       const field = frame?.getByLabel("Recovery key", { exact: true }).first();
       const value = field === undefined ? "" : await field.inputValue({ timeout: 500 }).catch(() => "");
       if (value.length >= 20 && value !== recoveryKey && (await field?.isEditable().catch(() => true)) === false)
@@ -142,13 +198,18 @@ export async function openVisit(persona: Persona, secrets: Secrets, kind: Device
     }
   };
 
-  await page.goto(new URL("/home", deps.origins.web).href);
+  await context.newPage();
+  await (await ready()).goto(new URL("/home", deps.origins.web).href);
 
   return {
     device: kind,
     steps,
     async look() {
-      while (await settleSignIn(page, deps.origins, secrets)) await page.waitForLoadState().catch(() => {});
+      let page = await ready();
+      while (await settleSignIn(page, deps.origins, secrets)) {
+        await page.waitForLoadState().catch(() => {});
+        page = await ready();
+      }
       await captureKey();
       for (const error of errors.splice(0)) {
         if (reported.has(error) || reported.size >= MAX_PAGE_BUGS) continue;
@@ -158,6 +219,11 @@ export async function openVisit(persona: Persona, secrets: Secrets, kind: Device
       return observe(page, device.input, messages(), [...reported]);
     },
     async act(name, args) {
+      const page = await ready();
+      const opened =
+        name === "click" || name === "press"
+          ? context.waitForEvent("page", { timeout: NEW_TAB_GRACE }).catch(() => null)
+          : null;
       const result = await act(
         {
           page,
@@ -170,6 +236,13 @@ export async function openVisit(persona: Persona, secrets: Secrets, kind: Device
         name,
         args,
       );
+      if (opened !== null && (await opened) !== null) {
+        await ready();
+        await current()
+          .page.waitForLoadState()
+          .catch(() => {});
+      }
+      await syncPasskeys();
       steps.push(`${steps.length + 1}. ${brief(name, args)} → ${result}`);
       return result;
     },
@@ -178,13 +251,12 @@ export async function openVisit(persona: Persona, secrets: Secrets, kind: Device
       await bugAt("persona", bug);
     },
     async close() {
-      const { credentials } = await passkeys.cdp
-        .send("WebAuthn.getCredentials", { authenticatorId: passkeys.id })
-        .catch(() => ({ credentials: savedPasskeys }));
+      await opening;
+      await syncPasskeys();
       await saveSecrets(deps.stateDir, persona.id, {
         ...secrets,
         ...(recoveryKey === null ? {} : { recoveryKey }),
-        passkeys: { ...secrets.passkeys, [kind]: credentials as Passkeys },
+        passkeys: { ...secrets.passkeys, [kind]: known },
       });
       await context.storageState({ path: browserState(deps.stateDir, persona, kind), indexedDB: true }).catch(() => {});
       await context.close();
