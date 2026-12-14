@@ -702,3 +702,88 @@ describe("bookmarks", () => {
     expect(down.removed).toEqual([]);
   });
 });
+
+describe("installing when the authorizer write fails", () => {
+  const notes = {
+    name: "notes",
+    operations: ["sh.unset.plugin.profile.read", "sh.unset.plugin.event.hourly"],
+  } as unknown as Manifest;
+  const setup = (failing: { project: boolean; restore: boolean }, earlier?: InstallationState) => {
+    const records = new Map<string, InstallationState>(earlier === undefined ? [] : [["notes", earlier]]);
+    const projected: (InstallationState | null)[] = [];
+    let saves = 0;
+    let rollbackFailures = 0;
+    const plugins = createPlugins({
+      catalog: { list: async () => [{ package: "p", manifest: notes, backend: "b", ui: "u" }] },
+      packages: { file: async () => null },
+      store: {
+        list: async () => new Map(records),
+        get: async (_did, name) => records.get(name) ?? null,
+        save: async (_did, name, state) => {
+          saves += 1;
+          if (failing.restore && saves > 1) throw new Error("store down");
+          records.set(name, state);
+        },
+        remove: async (_did, name) => {
+          if (failing.restore) throw new Error("store down");
+          records.delete(name);
+        },
+        granting: async () => [],
+      },
+      projection: {
+        project: async (_did, _name, state) => {
+          if (failing.project && projected.length === 0) {
+            projected.push(state);
+            throw new Error("authorizer down");
+          }
+          projected.push(state);
+        },
+      },
+      runner: { timeoutMs: 1_000, run: async () => ({ ok: true, value: null }) },
+      authorizer: { may: async () => "allow", ready: async () => true },
+      blockedBy: async () => false,
+      core: { readProfile: async () => null, notify: async () => "sent", ...noBookmarks },
+      onRollbackFailed: () => void (rollbackFailures += 1),
+    });
+    return { plugins, records, projected, rollbackFailures: () => rollbackFailures };
+  };
+
+  test("a fresh install leaves no record, and a later sign-in sync projects nothing", async () => {
+    const { plugins, records, projected } = setup({ project: true, restore: false });
+    expect(await plugins.install(ALICE, "notes", ["sh.unset.plugin.profile.read"])).toEqual({
+      ok: false,
+      reason: "unavailable",
+    });
+    expect(records.size).toBe(0);
+    expect(projected.at(-1)).toBeNull();
+    projected.length = 0;
+    await plugins.sync(ALICE);
+    expect(projected).toEqual([]);
+  });
+
+  test("changing the grants puts the earlier grants back", async () => {
+    const earlier: InstallationState = { enabled: true, operations: ["sh.unset.plugin.profile.read"] };
+    const { plugins, records, projected } = setup({ project: true, restore: false }, earlier);
+    expect(
+      await plugins.install(ALICE, "notes", ["sh.unset.plugin.profile.read", "sh.unset.plugin.event.hourly"]),
+    ).toEqual({ ok: false, reason: "unavailable" });
+    expect(records.get("notes")).toEqual(earlier);
+    expect(projected.at(-1)).toEqual(earlier);
+  });
+
+  test("a restore that fails is reported and answered unavailable", async () => {
+    const { plugins, rollbackFailures } = setup({ project: true, restore: true });
+    expect(await plugins.install(ALICE, "notes", ["sh.unset.plugin.profile.read"])).toEqual({
+      ok: false,
+      reason: "unavailable",
+    });
+    expect(rollbackFailures()).toBe(1);
+  });
+
+  test("an install whose authorizer write succeeds keeps its record", async () => {
+    const { plugins, records, rollbackFailures } = setup({ project: false, restore: false });
+    expect(await plugins.install(ALICE, "notes", ["sh.unset.plugin.profile.read"])).toEqual({ ok: true });
+    expect(records.get("notes")).toEqual({ enabled: true, operations: ["sh.unset.plugin.profile.read"] });
+    expect(rollbackFailures()).toBe(0);
+  });
+});
