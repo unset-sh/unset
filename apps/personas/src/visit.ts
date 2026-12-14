@@ -1,0 +1,193 @@
+// One visit: the browser on the persona's phone or computer, open on unset while their Grok Bot looks and acts through
+// the MCP tools. Sign-in is scripted, the recovery key is filled from the vault, and errors the page reports become bug
+// reports. Closing it keeps that device's cookies, storage and passkeys for the next visit.
+import { access } from "node:fs/promises";
+import { join } from "node:path";
+import type { Browser, BrowserContext, CDPSession, Frame, Page } from "@playwright/test";
+import { fence } from "./guard.ts";
+import { observe } from "./observe.ts";
+import type { DeviceKind, Persona } from "./persona.ts";
+import { ensurePictures } from "./pictures.ts";
+import { recordBug, screenshotPath } from "./reports.ts";
+import { settleSignIn } from "./sign-in.ts";
+import { act, type Args } from "./tools.ts";
+import { type Passkeys, type Secrets, saveSecrets } from "./vault.ts";
+
+export type VisitDeps = {
+  readonly browser: Browser;
+  readonly origins: { readonly web: URL; readonly pds: URL; readonly chat: URL };
+  readonly allowed: readonly string[];
+  readonly stateDir: string;
+  readonly now: () => Date;
+  readonly log: (event: "visit.blocked_host" | "visit.page_error", job: string) => void;
+};
+
+export type Bug = { readonly title: string; readonly whatHappened: string; readonly expected: string };
+
+export type Visit = {
+  readonly device: DeviceKind;
+  readonly steps: readonly string[];
+  /** What the persona sees now. */
+  look(): Promise<string>;
+  /** Runs one browser action and says how it went. */
+  act(name: string, args: Args): Promise<string>;
+  noteBug(bug: Bug): Promise<void>;
+  close(): Promise<void>;
+};
+
+const MAX_PAGE_BUGS = 3;
+/** What Chromium logs for a request the fence aborted: the fence's doing, not the page's. */
+const BLOCKED = "net::ERR_BLOCKED_BY_CLIENT";
+
+/** Each device keeps its own cookies and storage, so signing in on one does not sign in the other. */
+const browserState = (stateDir: string, persona: Persona, kind: DeviceKind) =>
+  join(stateDir, "browser", `${persona.id}-${kind}.json`);
+
+async function openContext(deps: VisitDeps, persona: Persona, kind: DeviceKind): Promise<BrowserContext> {
+  const device = persona.devices[kind];
+  const scale = device.zoom / 100;
+  const state = browserState(deps.stateDir, persona, kind);
+  const saved = await access(state).then(
+    () => true,
+    () => false,
+  );
+  return deps.browser.newContext({
+    viewport: { width: Math.round(device.viewport.width / scale), height: Math.round(device.viewport.height / scale) },
+    deviceScaleFactor: scale,
+    isMobile: device.mobile,
+    hasTouch: device.mobile,
+    colorScheme: device.colorScheme,
+    locale: persona.locale,
+    timezoneId: persona.timeZone,
+    ...(saved ? { storageState: state } : {}),
+  });
+}
+
+/** A virtual passkey device, holding the passkeys this device made on earlier visits. */
+async function authenticator(page: Page, saved: Passkeys): Promise<{ cdp: CDPSession; id: string }> {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("WebAuthn.enable");
+  const { authenticatorId } = await cdp.send("WebAuthn.addVirtualAuthenticator", {
+    options: {
+      protocol: "ctap2",
+      ctap2Version: "ctap2_1",
+      transport: "internal",
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      hasPrf: true,
+      automaticPresenceSimulation: true,
+    },
+  });
+  for (const credential of saved)
+    await cdp.send("WebAuthn.addCredential", { authenticatorId, credential: credential as never });
+  return { cdp, id: authenticatorId };
+}
+
+const brief = (name: string, args: Args) =>
+  `${name}(${Object.entries(args)
+    .filter(([key]) => key !== "inMessages")
+    .map(([key, value]) => `${key}=${JSON.stringify(value).slice(0, 80)}`)
+    .join(", ")})`;
+
+export async function openVisit(persona: Persona, secrets: Secrets, kind: DeviceKind, deps: VisitDeps): Promise<Visit> {
+  const device = persona.devices[kind];
+  const pictures = await ensurePictures(deps.browser, deps.stateDir, persona);
+  const context = await openContext(deps, persona, kind);
+  await fence(context, deps.allowed, () => deps.log("visit.blocked_host", persona.id));
+  const page = await context.newPage();
+  const savedPasskeys = secrets.passkeys?.[kind] ?? [];
+  const passkeys = await authenticator(page, savedPasskeys);
+  let recoveryKey = secrets.recoveryKey ?? null;
+  const errors: string[] = [];
+  const reported = new Set<string>();
+  const steps: string[] = [];
+  const onError = (message: string) => {
+    errors.push(message.slice(0, 300));
+    deps.log("visit.page_error", persona.id);
+  };
+  page.on("pageerror", (error) => onError(`${error.name}: ${error.message}`));
+  page.on("console", (message) => {
+    if (message.type() === "error" && !message.text().includes(BLOCKED)) onError(message.text());
+  });
+
+  const messages = (): Frame | null =>
+    page.frames().find((frame) => frame !== page.mainFrame() && frame.url().startsWith(deps.origins.chat.origin)) ??
+    null;
+  const snap = () => {
+    const path = screenshotPath(deps.stateDir, persona.id, deps.now());
+    return page.screenshot({ path, mask: [page.getByLabel(/recovery key|password/i)] }).then(
+      () => path,
+      () => null,
+    );
+  };
+  const bugAt = async (source: "persona" | "page", bug: Bug) =>
+    recordBug(deps.stateDir, {
+      at: deps.now().toISOString(),
+      persona: persona.id,
+      source,
+      path: new URL(page.url()).pathname,
+      title: bug.title,
+      whatHappened: bug.whatHappened,
+      expected: bug.expected,
+      steps: [...steps],
+      screenshot: await snap(),
+    });
+  const captureKey = async () => {
+    for (const frame of [page.mainFrame(), messages()]) {
+      const field = frame?.getByLabel("Recovery key", { exact: true }).first();
+      const value = field === undefined ? "" : await field.inputValue({ timeout: 500 }).catch(() => "");
+      if (value.length >= 20 && value !== recoveryKey && (await field?.isEditable().catch(() => true)) === false)
+        recoveryKey = value;
+    }
+  };
+
+  await page.goto(new URL("/home", deps.origins.web).href);
+
+  return {
+    device: kind,
+    steps,
+    async look() {
+      while (await settleSignIn(page, deps.origins, secrets)) await page.waitForLoadState().catch(() => {});
+      await captureKey();
+      for (const error of errors.splice(0)) {
+        if (reported.has(error) || reported.size >= MAX_PAGE_BUGS) continue;
+        reported.add(error);
+        await bugAt("page", { title: `Page error: ${error.slice(0, 80)}`, whatHappened: error, expected: "No error." });
+      }
+      return observe(page, device.input, messages(), [...reported]);
+    },
+    async act(name, args) {
+      const result = await act(
+        {
+          page,
+          input: device.input,
+          web: deps.origins.web,
+          messages,
+          recoveryKey: () => recoveryKey,
+          picture: (picture) => pictures.get(picture.toLowerCase()) ?? null,
+        },
+        name,
+        args,
+      );
+      steps.push(`${steps.length + 1}. ${brief(name, args)} → ${result}`);
+      return result;
+    },
+    async noteBug(bug) {
+      steps.push(`${steps.length + 1}. noted a bug: ${bug.title}`);
+      await bugAt("persona", bug);
+    },
+    async close() {
+      const { credentials } = await passkeys.cdp
+        .send("WebAuthn.getCredentials", { authenticatorId: passkeys.id })
+        .catch(() => ({ credentials: savedPasskeys }));
+      await saveSecrets(deps.stateDir, persona.id, {
+        ...secrets,
+        ...(recoveryKey === null ? {} : { recoveryKey }),
+        passkeys: { ...secrets.passkeys, [kind]: credentials as Passkeys },
+      });
+      await context.storageState({ path: browserState(deps.stateDir, persona, kind), indexedDB: true }).catch(() => {});
+      await context.close();
+    },
+  };
+}

@@ -1,0 +1,125 @@
+// A whole visit through the tester's MCP tools against a small local site, as a Grok Bot would make it.
+import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
+import { mkdtemp, readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type Browser, chromium } from "@playwright/test";
+import { createTester } from "./mcp.ts";
+import { loadMemory } from "./memory.ts";
+import { CAST } from "./personas/index.ts";
+import { maya } from "./personas/maya.ts";
+import { loadSecrets, saveSecrets } from "./vault.ts";
+
+setDefaultTimeout(60_000);
+const TOKEN = "t".repeat(40);
+let browser: Browser;
+const pages: Record<string, string> = {
+  "/home": `<title>Home</title><main><h1>Home</h1><img src="https://example.com/tracker.png" alt="">
+    <button onclick="this.textContent='Following'; console.error('follow failed quietly')">Follow Theo</button></main>`,
+};
+const site = Bun.serve({
+  hostname: "127.0.0.1",
+  port: 0,
+  fetch: (request) => {
+    const html = pages[new URL(request.url).pathname];
+    return html === undefined
+      ? new Response("missing", { status: 404 })
+      : new Response(html, { headers: { "content-type": "text/html" } });
+  },
+});
+const web = new URL(`http://127.0.0.1:${site.port}`);
+
+beforeAll(async () => {
+  const executablePath = process.env["CHROMIUM_PATH"];
+  browser = await chromium.launch(executablePath === undefined ? {} : { executablePath });
+});
+afterAll(async () => {
+  await browser.close();
+  await site.stop();
+});
+
+type Answer = { status: number; text: string; isError: boolean };
+
+test("a Grok Bot visits on Maya's phone: follows, notes a bug, leaves and writes a diary", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "personas-"));
+  await saveSecrets(dir, "maya", { handle: "maya-okafor.staging.unset.ac", password: "never-shown" });
+  const events: string[] = [];
+  const tester = createTester({
+    browser,
+    origins: { web, pds: new URL("https://staging.unset.ac"), chat: new URL("https://staging.unset.cc") },
+    allowed: ["127.0.0.1"],
+    stateDir: dir,
+    now: () => new Date(),
+    log: (event) => events.push(event),
+    persona: maya,
+    cast: CAST,
+    token: TOKEN,
+    random: () => 0.5,
+    events: (event) => events.push(event),
+  });
+  const call = async (name: string, args: unknown = {}, token = TOKEN): Promise<Answer> => {
+    const response = await tester.fetch(
+      new Request("http://tester/mcp", {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${token}`,
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+      }),
+    );
+    const body = await response.text();
+    const data = /^data: (.*)$/m.exec(body)?.[1];
+    const result =
+      data === undefined
+        ? {}
+        : (JSON.parse(data) as { result?: { content?: { text: string }[]; isError?: boolean } }).result;
+    return { status: response.status, text: result?.content?.[0]?.text ?? "", isError: result?.isError === true };
+  };
+  const seen: string[] = [];
+  const said = async (name: string, args?: unknown) => {
+    const answer = await call(name, args);
+    seen.push(answer.text);
+    return answer;
+  };
+
+  expect((await call("about_me", {}, "wrong-token-of-enough-length-000000")).status).toBe(401);
+  expect(events).toContain("mcp.refused");
+  expect((await said("about_me")).text).toContain("You are Maya Okafor");
+  expect((await said("look")).isError).toBe(true);
+
+  const started = await said("start_visit", { device: "phone" });
+  expect(started.text).toContain("You picked up your Android phone");
+  expect(started.text).toContain('button "Follow Theo"');
+  const clicked = await said("click", { role: "button", name: "Follow Theo" });
+  expect(clicked.text.startsWith("ok")).toBe(true);
+  expect(clicked.text).toContain('button "Following"');
+  expect((await said("click", { role: "nonsense", name: "x" })).isError).toBe(true);
+  expect(
+    (await said("note_bug", { title: "No confirmation", what_happened: "Nothing said so", expected: "A message" }))
+      .text,
+  ).toBe("Noted.");
+  expect(
+    (
+      await said("end_visit", {
+        reason: "done for today",
+        diary: "Followed Theo. Wasn't sure it worked.",
+        people: [{ name: "Kenji Sato", feeling: "haven't found him yet" }],
+        goals: ["find Kenji"],
+      })
+    ).text,
+  ).toContain("Closed");
+
+  const memory = await loadMemory(dir, maya, CAST);
+  expect(memory.diary.at(-1)?.text).toBe("Followed Theo. Wasn't sure it worked.");
+  expect(memory.goals).toEqual(["find Kenji"]);
+  expect(events).toContain("visit.blocked_host");
+  expect(events).toContain("visit.done");
+  expect(seen.join("\n")).not.toContain("never-shown");
+  const day = new Date().toISOString().slice(0, 10);
+  const bugs = (await readFile(join(dir, "bugs", `${day}.jsonl`), "utf8")).trim().split("\n");
+  expect(bugs.map((line) => (JSON.parse(line) as { source: string }).source).sort()).toEqual(["page", "persona"]);
+  expect((await loadSecrets(dir, "maya"))?.passkeys).toEqual({ phone: [] });
+  expect(await Bun.file(join(dir, "browser", "maya-phone.json")).exists()).toBe(true);
+});
