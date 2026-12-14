@@ -439,9 +439,14 @@ describe("ci.yml", () => {
     expect(jobBlock(yml, "ci")).toContain("bun scripts/affected-workspaces.ts --gate");
     expect(jobBlock(yml, "root")).toContain("bun fmt --check");
     expect(jobBlock(yml, "root")).toContain("bun scripts/audit-advisories.ts");
-    expect(jobBlock(yml, "root")).toContain("sync.mjs --check");
-    expect(jobBlock(yml, "root")).toContain("bun scripts/verify-agent-assets.ts");
-    expect(jobBlock(yml, "root")).toContain("export-clients.py --check");
+    for (const agentStep of ["sync.mjs --check", "verify-agent-assets.ts", "export-clients.py --check"]) {
+      expect(jobBlock(yml, "root")).not.toContain(agentStep);
+    }
+    const agents = jobBlock(yml, "agents");
+    expect(agents).toContain("advisory");
+    expect(agents).toContain("if: needs.changes.outputs.agents == 'true'");
+    expect(agents).toContain("command: bun run check:agents");
+    expect(jobBlock(yml, "ci")).not.toContain("agents");
     expect(jobBlock(yml, "scan")).toContain("sh scripts/scan/scan.sh");
     const workspaces = jobBlock(yml, "workspaces");
     expect(workspaces).toContain("if: needs.changes.outputs.any == 'true'");

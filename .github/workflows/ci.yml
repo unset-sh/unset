@@ -37,6 +37,7 @@ jobs:
       # The affected workspaces' rows of .github/ci-workspaces.json, as ci-check.yml inputs, and whether there are any.
       matrix: ${{ steps.affected.outputs.matrix }}
       any: ${{ steps.affected.outputs.any }}
+      agents: ${{ steps.agents.outputs.changed }}
     steps:
       # pull_request checks out the merge commit, merge_group the queue entry's commit
       # (actions/checkout v7.0.1). fetch-depth 0 keeps the base commit, which the default depth of 1 does not.
@@ -69,6 +70,20 @@ jobs:
             # --no-renames lists both paths of a rename (git-diff).
             git diff --name-only --no-renames "$BASE_SHA" HEAD | bun scripts/affected-workspaces.ts >> "$GITHUB_OUTPUT"
           fi
+      - name: Decide whether this change touches agent files
+        id: agents
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT_NAME" = "push" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          elif git diff --name-only --no-renames "$BASE_SHA" HEAD |
+            grep -qE '^(\.agents/|\.claude/|\.codex/|\.cursor/|scripts/agents/|scripts/verify-agent-assets\.ts$|scripts/handbacks\.ts$|skills-lock\.json$)|(^|/)(AGENTS|CLAUDE)\.md$'; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
 
   root:
     uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
@@ -79,13 +94,26 @@ jobs:
       install: true
       # Advisory check reads bun.lock via `bun audit` and scripts/audit-advisories.baseline.json.
       # A new advisory fails. A triaged advisory that the registry no longer reports does not.
-      # `bun test ./scripts` runs only the root scripts/ tests (release-age, advisories, agent assets, affected workspaces);
+      # `bun test ./scripts` runs only the root scripts/ tests (release-age, advisories, affected workspaces); bunfig skips
+      # scripts/agents/, which the agents job runs;
       # deploy/test/health/staging-ports.test.ts checks staging's compose keeps worker health checks and metrics ports internal;
       # a bare `scripts` is a substring filter that also matches apps/*/scripts. The workspace jobs run their own tests;
       # a bare root `bun test` would need Postgres, OpenFGA, Valkey and Synapse, which this job lacks (docs/testing.md).
       # generate-coolify.py --check runs on every change: staging's compose extends deploy/services/, so a change there
       # can leave the Coolify copy stale too. It only renders (`docker compose config`); no daemon is needed.
-      command: bun fmt --check && bun --bun eslint . --max-warnings 0 && bun run boundaries && bun run unused && bun scripts/audit-advisories.ts && bun scripts/release-age.ts && bun test ./scripts ./deploy/test/health/staging-ports.test.ts && bun .claude/agent-kit/sync.mjs --check && bun scripts/verify-agent-assets.ts && python3 .agents/tools/export-clients.py --check && python3 deploy/environments/staging/generate-coolify.py --check
+      command: bun fmt --check && bun --bun eslint . --max-warnings 0 && bun run boundaries && bun run unused && bun scripts/audit-advisories.ts && bun scripts/release-age.ts && bun test ./scripts ./deploy/test/health/staging-ports.test.ts && python3 deploy/environments/staging/generate-coolify.py --check
+
+  agents:
+    name: agents (advisory, not a required check)
+    needs: changes
+    if: needs.changes.outputs.agents == 'true'
+    uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
+    permissions:
+      contents: read
+      packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
+    with:
+      install: true
+      command: bun run check:agents
 
   scan:
     runs-on: ubuntu-24.04
