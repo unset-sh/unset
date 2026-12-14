@@ -771,13 +771,81 @@ describe("installing when the authorizer write fails", () => {
     expect(projected.at(-1)).toEqual(earlier);
   });
 
-  test("a restore that fails is reported and answered unavailable", async () => {
-    const { plugins, rollbackFailures } = setup({ project: true, restore: true });
+  test("a restore that fails is reported and answered unavailable, leaving the new record for removal", async () => {
+    const { plugins, records, rollbackFailures } = setup({ project: true, restore: true });
     expect(await plugins.install(ALICE, "notes", ["sh.unset.plugin.profile.read"])).toEqual({
       ok: false,
       reason: "unavailable",
     });
     expect(rollbackFailures()).toBe(1);
+    expect(records.get("notes")).toEqual({ enabled: true, operations: ["sh.unset.plugin.profile.read"] });
+  });
+
+  test("restored tuples that cannot be written are reported", async () => {
+    const records = new Map<string, InstallationState>();
+    let failures = 0;
+    const plugins = createPlugins({
+      catalog: { list: async () => [{ package: "p", manifest: notes, backend: "b", ui: "u" }] },
+      packages: { file: async () => null },
+      store: {
+        list: async () => new Map(records),
+        get: async (_did, name) => records.get(name) ?? null,
+        save: async (_did, name, state) => void records.set(name, state),
+        remove: async (_did, name) => void records.delete(name),
+        granting: async () => [],
+      },
+      projection: {
+        project: async () => {
+          throw new Error("authorizer down");
+        },
+      },
+      runner: { timeoutMs: 1_000, run: async () => ({ ok: true, value: null }) },
+      authorizer: { may: async () => "allow", ready: async () => true },
+      blockedBy: async () => false,
+      core: { readProfile: async () => null, notify: async () => "sent", ...noBookmarks },
+      onRollbackFailed: () => void (failures += 1),
+    });
+    expect(await plugins.install(ALICE, "notes", ["sh.unset.plugin.profile.read"])).toEqual({
+      ok: false,
+      reason: "unavailable",
+    });
+    expect(records.size).toBe(0);
+    expect(failures).toBe(1);
+  });
+
+  test("a rollback never undoes another tab's install that succeeded", async () => {
+    const records = new Map<string, InstallationState>();
+    const writes: (() => void)[] = [];
+    let calls = 0;
+    const plugins = createPlugins({
+      catalog: { list: async () => [{ package: "p", manifest: notes, backend: "b", ui: "u" }] },
+      packages: { file: async () => null },
+      store: {
+        list: async () => new Map(records),
+        get: async (_did, name) => records.get(name) ?? null,
+        save: async (_did, name, state) => void records.set(name, state),
+        remove: async (_did, name) => void records.delete(name),
+        granting: async () => [],
+      },
+      projection: {
+        project: (_did, _name, state) => {
+          calls += 1;
+          if (calls !== 1) return Promise.resolve();
+          return new Promise<void>((_done, failed) => writes.push(() => failed(new Error(`down ${String(state)}`))));
+        },
+      },
+      runner: { timeoutMs: 1_000, run: async () => ({ ok: true, value: null }) },
+      authorizer: { may: async () => "allow", ready: async () => true },
+      blockedBy: async () => false,
+      core: { readProfile: async () => null, notify: async () => "sent", ...noBookmarks },
+    });
+    const first = plugins.install(ALICE, "notes", ["sh.unset.plugin.profile.read"]);
+    const second = plugins.install(ALICE, "notes", ["sh.unset.plugin.event.hourly"]);
+    await Bun.sleep(0);
+    writes.splice(0).forEach((fail) => fail());
+    expect(await first).toEqual({ ok: false, reason: "unavailable" });
+    expect(await second).toEqual({ ok: true });
+    expect(records.get("notes")).toEqual({ enabled: true, operations: ["sh.unset.plugin.event.hourly"] });
   });
 
   test("an install whose authorizer write succeeds keeps its record", async () => {
