@@ -3,8 +3,7 @@ import { t } from "elysia";
 import { Problem } from "../../server/problem.ts";
 import { closed } from "../../server/schema.ts";
 
-const SOURCE =
-  "^(security|people|communities|community:did:plc:[a-z2-7]{24}|plugin:[a-z][a-z0-9-]{1,39})$";
+const SOURCE = "^(security|people|communities|community:did:plc:[a-z2-7]{24}|plugin:[a-z][a-z0-9-]{1,39})$";
 
 export const SourceBody = closed({
   source: t.String({ pattern: SOURCE }),
