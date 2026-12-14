@@ -333,3 +333,21 @@ describe("a plugin installation's grants", () => {
     expect(await failed(down.retract(fact))).toBe(true);
   });
 });
+
+describe("DID encoding", () => {
+  test("escapes % before :, so a literal %3A and a : stay apart", () => {
+    expect(encodeDid("did:web:a%3Ab")).toBe("did%3Aweb%3Aa%253Ab");
+    expect(encodeDid("did:web:a:b")).toBe("did%3Aweb%3Aa%3Ab");
+    expect(encodeDid("did:web:a%25b")).toBe("did%3Aweb%3Aa%2525b");
+  });
+
+  test("a grant to one of two DIDs that differ only by %3A and : never answers for the other", async () => {
+    const colon = "did:web:example.com:alice";
+    const escaped = "did:web:example.com%3Aalice";
+    await facts.record({ kind: "profile-owner", did: colon });
+    expect(await access.may(me(colon), "update", { kind: "profile", id: colon })).toBe("allow");
+    expect(await access.may(me(escaped), "update", { kind: "profile", id: colon })).toBe("deny");
+    expect(await access.may(me(colon), "update", { kind: "profile", id: escaped })).toBe("deny");
+    expect(await access.may(me(escaped), "update", { kind: "profile", id: escaped })).toBe("deny");
+  });
+});
