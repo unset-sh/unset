@@ -53,7 +53,7 @@ export function createGraph(ports: GraphPorts) {
      * once, `other`'s followers list included, with `other`'s own grant, unless `other` blocked the member. A
      * friendship is asked for, and holds once `other` approves: the member's side waits as pending.
      */
-    async ask(me: Did, other: Did, kind: Kind): Promise<Outcome<State>> {
+    ask: async (me: Did, other: Did, kind: Kind): Promise<Outcome<State>> => {
       if (me === other) return fail("self");
       return kind === "follow" ? follows.follow(me, other) : friendships.ask(me, other);
     },
@@ -63,7 +63,7 @@ export function createGraph(ports: GraphPorts) {
       kind === "friend" ? friendships.end(me, other) : follows.end(me, other),
 
     /** Answers a request the member received: approving admits the asker to the matching space and tells them. */
-    async answer(me: Did, other: Did, kind: Kind, approved: boolean): Promise<Outcome> {
+    answer: async (me: Did, other: Did, kind: Kind, approved: boolean): Promise<Outcome> => {
       if (kind === "follow") return follows.answer(me, other, approved);
       const answered = await friendships.answer(me, other, approved, inbox.sync);
       // The request is no longer waiting, so its pointer goes too; a new request from them is announced again.

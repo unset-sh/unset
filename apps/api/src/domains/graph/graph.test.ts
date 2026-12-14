@@ -565,8 +565,8 @@ describe("portable friendship lifecycle", () => {
     await graph.ask(A, B, "friend");
     await graph.answer(B, A, "friend", true);
     await graph.inbox(A);
-    const put = ports.foreign.put;
-    const remove = ports.foreign.remove;
+    const put = ports.foreign.put.bind(ports.foreign);
+    const remove = ports.foreign.remove.bind(ports.foreign);
     ports.foreign.put = async () => ({ ok: false, failure: "pds_unreachable" });
     ports.foreign.remove = async () => ({ ok: false, failure: "pds_unreachable" });
     expect((await graph.end(A, B, "friend")).ok).toBe(true);
@@ -600,7 +600,7 @@ describe("portable friendship lifecycle", () => {
     await graph.ask(A, B, "friend");
     await graph.answer(B, A, "friend", true);
     await graph.inbox(A);
-    const remove = ports.members.remove;
+    const remove = ports.members.remove.bind(ports.members);
     ports.members.remove = async () => ({ ok: false, failure: "pds_unreachable" });
     expect((await graph.end(A, B, "friend")).ok).toBe(false);
     ports.members.remove = remove;
@@ -759,7 +759,7 @@ describe("portable friendship lifecycle", () => {
   test("acceptance delivery survives a restart without another answer", async () => {
     const { graph, ports, list, own } = world();
     await graph.ask(A, B, "friend");
-    const put = ports.foreign.put;
+    const put = ports.foreign.put.bind(ports.foreign);
     ports.foreign.put = async () => ({ ok: false, failure: "pds_unreachable" });
     await graph.answer(B, A, "friend", true);
     expect([...own.keys()].some((key) => key.startsWith(`${B} sh.unset.graph.delivery `))).toBe(true);
@@ -776,7 +776,7 @@ describe("portable friendship lifecycle", () => {
   test("a durable acceptance repairs its answer after the initial answer write fails", async () => {
     const { graph, ports, own } = world();
     await graph.ask(A, B, "friend");
-    const put = ports.own.put;
+    const put = ports.own.put.bind(ports.own);
     ports.own.put = (did, collection, key, value) =>
       collection === "sh.unset.graph.answer"
         ? Promise.resolve({ ok: false, failure: "pds_unreachable" })
@@ -800,7 +800,7 @@ describe("portable friendship lifecycle", () => {
     for (const failedCollection of ["sh.unset.graph.answer", "sh.unset.graph.friend"]) {
       const { graph, ports, own, list } = world();
       await graph.ask(A, B, "friend");
-      const put = ports.own.put;
+      const put = ports.own.put.bind(ports.own);
       ports.own.put = (did, collection, key, value) =>
         did === B && collection === failedCollection
           ? Promise.resolve({ ok: false, failure: "pds_unreachable" })
@@ -834,7 +834,7 @@ describe("portable friendship lifecycle", () => {
     await graph.ask(A, B, "friend");
     await graph.answer(B, A, "friend", true);
     await graph.reconcile(A);
-    const remove = ports.members.remove;
+    const remove = ports.members.remove.bind(ports.members);
     ports.members.remove = () => Promise.resolve({ ok: false, failure: "pds_unreachable" });
     expect((await graph.end(A, B, "friend")).ok).toBe(false);
     expect((await graph.ask(A, B, "friend")).ok).toBe(false);
@@ -896,7 +896,7 @@ describe("portable friendship lifecycle", () => {
     await graph.answer(B, A, "friend", true);
     await graph.inbox(A);
     const oldId = friendOf(own, A, B).requestId;
-    const put = ports.foreign.put;
+    const put = ports.foreign.put.bind(ports.foreign);
     ports.foreign.put = async () => ({ ok: false, failure: "pds_unreachable" });
     await graph.end(A, B, "friend");
     ports.foreign.put = put;
