@@ -20,7 +20,9 @@ An allowlist, failing closed: an exception in a callback rejects the request too
   and push (visibility.py), so the inviter cannot tell a block from a request nobody answered. So is its intro, which
   the intro resource then never serves. An invite from a blocker to the person they ignore is refused.
 - A block stops messages both ways: no message or reaction in a room whose two people are joined while either ignores
-  the other. Read from Synapse's `ignored_users` table, which it writes with the account data.
+  the other. Read from Synapse's `ignored_users` table, which it writes with the account data. Unfriending keeps an
+  existing conversation open by design (Alex, 2026-12-14); blocking is how a member stops it, along with new requests
+  and a friend grant still pending (apps/chat/test/block-stops-chat.test.ts).
 - `user_may_invite` also throttles message requests from new accounts: an account younger than YOUNG_ACCOUNT_SECONDS
   sends at most YOUNG_INVITES_PER_DAY invites in any 24 hours. homeserver.yaml's `rc_room_creation` limits everyone
   else, since a request is a /createRoom, whose invites skip `rc_invites` (handlers/room.py, ratelimit=False). For the

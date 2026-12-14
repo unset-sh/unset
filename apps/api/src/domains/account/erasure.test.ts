@@ -37,6 +37,11 @@ function ports(initial: ChatAccount | null, options: { fail?: string; deactivate
     endGrant: async () => run("grant"),
     endGroupGrants: async () => run("groups"),
     facts: { forgetMember: async () => run("facts") },
+    erased: {
+      begin: async () => {
+        if (options.fail === "start") throw new Error("start down");
+      },
+    },
   };
   return { given, calls };
 }
@@ -63,6 +68,26 @@ describe("eraseMember", () => {
       "rows",
       "facts",
     ]);
+  });
+
+  test("the erasure is recorded before any step, and nothing runs when it cannot be", async () => {
+    const { given, calls } = ports({ localpart: LOCAL, state: "ready" }, { fail: "start" });
+    expect(await stepOf(eraseMember(given, MEMBER, deadline()))).toBe("start");
+    expect(calls).toEqual([]);
+  });
+
+  test("the cached DID document and handle are dropped once every step is done, and not before", async () => {
+    const { given, calls } = ports(null);
+    const forgotten: Did[] = [];
+    const withCaches: ErasurePorts = { ...given, forgetCaches: (did) => void forgotten.push(did) };
+    expect(await stepOf(eraseMember(withCaches, MEMBER, deadline()))).toBe("done");
+    expect(forgotten).toEqual([DID]);
+    const failing = ports(null, { fail: "facts" });
+    forgotten.length = 0;
+    const stopped: ErasurePorts = { ...failing.given, forgetCaches: (did) => void forgotten.push(did) };
+    expect(await stepOf(eraseMember(stopped, MEMBER, deadline()))).toBe("facts");
+    expect(forgotten).toEqual([]);
+    expect(calls.at(-1)).toBe("facts");
   });
 
   test("a community grant that can't be revoked stops before its row is forgotten", async () => {

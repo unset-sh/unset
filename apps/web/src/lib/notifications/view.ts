@@ -37,11 +37,17 @@ export function agoText(sentAt: string, now: number): string {
 
 const COMMUNITY_REASONS: ReadonlySet<string> = new Set(["community_join_request", "community_accepted"]);
 
-export type Source = "people" | "plugins" | "security";
+export type Source = "people" | "communities" | "plugins" | "security";
 const SECURITY_REASONS: ReadonlySet<string> = new Set(["sign_in", "chat_key_reset", "chat_history_deleted"]);
-/** Where an entry comes from, for the page's source filters: a person, a plugin, or the account's own safety. */
+/** Where an entry comes from, for the page's source filters: a person, a community, a plugin, or the account's own safety. */
 export const sourceOf = (view: Pick<NotificationView, "reason">): Source =>
-  SECURITY_REASONS.has(view.reason) ? "security" : view.reason === "plugin" ? "plugins" : "people";
+  SECURITY_REASONS.has(view.reason)
+    ? "security"
+    : COMMUNITY_REASONS.has(view.reason)
+      ? "communities"
+      : view.reason === "plugin"
+        ? "plugins"
+        : "people";
 
 /** The badge text. 10 means at least 10, which the bell shows as 9+. */
 export const badgeText = (count: number): string => (count >= 10 ? "9+" : String(count));

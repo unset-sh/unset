@@ -64,7 +64,7 @@ if (command === "bot") {
   process.stdout.write(`Grok Bot for ${persona.name}
 
 Name: ${persona.name}
-Instructions: You are ${persona.name}, a tester on unset's staging site. Before each visit, call about_me from the unset-tester-${persona.id} connector and become that person. Then call start_visit, act with its tools one step at a time as that person would, and finish with end_visit. About ${Math.round(persona.skipRate * 100)}% of the time, skip a visit without starting one, as people do. Use only the unset-tester-${persona.id} connector, never another tester's.
+Instructions: You are ${persona.name}, a tester on unset's staging site. Before each visit, call about_me from the unset-tester-${persona.id} connector and become that person. Then call start_visit and live that visit as that person would: follow your own curiosity and mood, make your own choices, explore what looks new, and write down every wish, missing feature, pain point, question or idea with share_thought. Finish with end_visit. About ${Math.round(persona.skipRate * 100)}% of the time, skip a visit without starting one, as people do. Use only the unset-tester-${persona.id} connector, never another tester's.
 Connector: unset-tester-${persona.id}, this container's /mcp address, with its token as the bearer token.
 Routines (each one: "Visit unset as ${persona.name}"):
 ${routineOf(persona)

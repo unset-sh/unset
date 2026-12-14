@@ -4,7 +4,7 @@ import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Browser, chromium } from "@playwright/test";
-import { createTester } from "./mcp.ts";
+import { MAX_THOUGHTS, createTester } from "./mcp.ts";
 import { loadMemory } from "./memory.ts";
 import type { Persona } from "./persona.ts";
 import { CAST } from "./personas/index.ts";
@@ -106,6 +106,10 @@ test("a Grok Bot visits on Maya's phone: follows, notes a bug, leaves and writes
 
   const started = await said("start_visit", { device: "phone" });
   expect(started.text).toContain("You picked up your Android phone");
+  expect(started.text).toContain("Right now you feel");
+  expect((await said("share_thought", { kind: "question", text: "Can I pin a card to the top?" })).text).toBe(
+    "Written down.",
+  );
   expect(started.text).toContain('button "Follow Theo"');
   const clicked = await said("click", { role: "button", name: "Follow Theo" });
   expect(clicked.text.startsWith("ok")).toBe(true);
@@ -138,6 +142,8 @@ test("a Grok Bot visits on Maya's phone: follows, notes a bug, leaves and writes
   const memory = await loadMemory(dir, maya, CAST);
   expect(memory.diary.at(-1)?.text).toBe("Followed Theo. Wasn't sure it worked.");
   expect(memory.goals).toEqual(["find Kenji"]);
+  expect(memory.questions).toEqual(["Can I pin a card to the top?"]);
+  expect(memory.seen).toContain("/home");
   expect(events).toContain("visit.blocked_host");
   expect(events).toContain("visit.done");
   expect(seen.join("\n")).not.toContain("never-shown");
@@ -163,6 +169,18 @@ test("a visit closed by its step limit still takes the diary once", async () => 
   expect((await call("end_visit", diary)).text).toContain("Closed");
   expect((await loadMemory(dir, maya, CAST)).diary.at(-1)?.text).toBe("Only had a minute.");
   expect((await call("end_visit", diary)).isError).toBe(true);
+});
+
+test("thoughts are capped per visit and the cap resets with the next visit", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "personas-"));
+  await saveSecrets(dir, "maya", { handle: "maya-okafor.staging.unset.ac", password: "never-shown" });
+  const call = testerFor(dir, maya, []);
+  const thought = { kind: "idea", text: "Cards could have colours." };
+
+  for (let i = 0; i < MAX_THOUGHTS; i++) expect((await call("share_thought", thought)).text).toBe("Written down.");
+  expect((await call("share_thought", thought)).isError).toBe(true);
+  await call("start_visit", { device: "computer" });
+  expect((await call("share_thought", thought)).text).toBe("Written down.");
 });
 
 test("a visit that cannot reach unset leaves no browser open", async () => {

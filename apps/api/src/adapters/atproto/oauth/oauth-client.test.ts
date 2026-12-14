@@ -173,7 +173,7 @@ describe("client", () => {
       cacheMax: 10,
     });
     let calls = 0;
-    const resolveDid: typeof real = (...args) => {
+    const resolveDid: Parameters<typeof createOAuthClient>[0]["resolveDid"] = (...args) => {
       calls += 1;
       return real(...args);
     };

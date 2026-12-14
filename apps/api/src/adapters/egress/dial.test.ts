@@ -16,8 +16,10 @@ import {
 } from "./remote.fake.ts";
 import { createNetGuardWith, type NetGuardHooks } from "./request.ts";
 import { NetGuardError } from "./resolve.ts";
+import { ipv6Loopback } from "@unset-sh/server-kit/test-net";
 
 const tls = testCertificate();
+const ipv6 = await ipv6Loopback();
 const COMMIT = "c".repeat(40);
 const PUBLIC = "93.184.215.14";
 const PUBLIC_2 = "93.184.215.15";
@@ -82,35 +84,39 @@ describe("dial", () => {
     expect(dialled).toEqual([PUBLIC, PUBLIC_2]);
   });
 
-  test("silent_address_gives_way_to_the_next", async () => {
-    // A listener that accepts and never answers: without a per-address limit the deadline would end the request.
-    const sockets = new Set<Socket>();
-    const silent = createServer((socket) => {
-      sockets.add(socket);
-      socket.once("close", () => sockets.delete(socket));
-    });
-    await new Promise<void>((resolve, reject) => {
-      silent.once("error", reject);
-      silent.listen({ port: server.port, host: "::1", ipv6Only: true }, resolve);
-    });
-    try {
-      const dialled: string[] = [];
-      const hooks: NetGuardHooks = {
-        lookup: fakeResolver({ "plc.directory": [PUBLIC, PUBLIC_2] }).lookup,
-        port: server.port,
-        dial: (address) => {
-          dialled.push(address);
-          return address === PUBLIC ? "::1" : "127.0.0.1";
-        },
-      };
-      const response = await guardWith(hooks).request(plc, { url: "https://plc.directory/", timeoutMs: 15_000 });
-      expect(response.status).toBe(200);
-      expect(dialled).toEqual([PUBLIC, PUBLIC_2]);
-    } finally {
-      for (const socket of sockets) socket.destroy();
-      await new Promise<void>((resolve, reject) => silent.close((error) => (error ? reject(error) : resolve())));
-    }
-  }, 12_000);
+  test.skipIf(!ipv6)(
+    "silent_address_gives_way_to_the_next (needs IPv6 loopback)",
+    async () => {
+      // A listener that accepts and never answers: without a per-address limit the deadline would end the request.
+      const sockets = new Set<Socket>();
+      const silent = createServer((socket) => {
+        sockets.add(socket);
+        socket.once("close", () => sockets.delete(socket));
+      });
+      await new Promise<void>((resolve, reject) => {
+        silent.once("error", reject);
+        silent.listen({ port: server.port, host: "::1", ipv6Only: true }, resolve);
+      });
+      try {
+        const dialled: string[] = [];
+        const hooks: NetGuardHooks = {
+          lookup: fakeResolver({ "plc.directory": [PUBLIC, PUBLIC_2] }).lookup,
+          port: server.port,
+          dial: (address) => {
+            dialled.push(address);
+            return address === PUBLIC ? "::1" : "127.0.0.1";
+          },
+        };
+        const response = await guardWith(hooks).request(plc, { url: "https://plc.directory/", timeoutMs: 15_000 });
+        expect(response.status).toBe(200);
+        expect(dialled).toEqual([PUBLIC, PUBLIC_2]);
+      } finally {
+        for (const socket of sockets) socket.destroy();
+        await new Promise<void>((resolve, reject) => silent.close((error) => (error ? reject(error) : resolve())));
+      }
+    },
+    12_000,
+  );
 
   test("accepted_post_waits_for_headers_without_replay", async () => {
     const received: string[] = [];

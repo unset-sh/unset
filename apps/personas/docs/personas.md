@@ -26,9 +26,10 @@ shares one computer, so each Bot is kept to its own connector by its instruction
 
 ## A visit
 
-1. The Bot calls `about_me`: who they are, the people they know, their goals and their last ten diary entries
-   (`src/prompt.ts`).
-2. `start_visit` opens the phone or the computer. A Bot that names neither gets the phone for the share of visits that
+1. The Bot calls `about_me`: who they are, the people they know, what they have been meaning to do, their open
+   questions, the parts of unset they have already been to, and their last ten diary entries (`src/prompt.ts`). It
+   asks them to act on free will and curiosity rather than a script, so a page missing from that list reads as new.
+2. `start_visit` opens the phone or the computer and draws a mood and an impulse for the visit. A Bot that names neither gets the phone for the share of visits that
    the nearest visit window gives it (`src/schedule.ts`). The answer is the page: its accessibility outline, the
    Messages box, focus for keyboard users, and errors the page reported (`src/observe.ts`). Requests to any host
    outside `PERSONAS_ALLOWED_HOSTS` are aborted.
@@ -38,9 +39,11 @@ shares one computer, so each Bot is kept to its own connector by its instruction
    `use_saved_recovery_key` and `look` (`src/tools.ts`, `src/mcp.ts`). A keyboard device belongs to a screen reader
    user: it has no picture and allows only keys, typing, `open`, `back` and `wait`. A screen showing a password or
    recovery key field gives no picture, and a bug noted there no screenshot. `note_bug` files a report with a
-   screenshot. A page error becomes a report on its own, up to three a visit.
+   screenshot. A page error becomes a report on its own, up to three a visit. `share_thought` writes down a feature
+   request, something missing, a pain point, a confusion, a question, an idea or something they liked; a question
+   also joins their open questions. A visit, or the time between two, holds at most twelve thoughts.
 4. `end_visit` closes the device, keeps its cookies, storage and passkeys, and saves the diary entry, people, handles
-   and goals the Bot wrote (`src/memory.ts`). A visit that reaches its window's length or `maxSteps` closes by itself.
+   goals and open questions the Bot wrote, and the pages it saw (`src/memory.ts`). A visit that reaches its window's length or `maxSteps` closes by itself.
 
 Tool calls run one at a time, and a second `start_visit` closes the open visit first.
 
@@ -50,12 +53,13 @@ Everything lives under `PERSONAS_STATE_DIR`, a volume only this container mounts
 
 | Path                              | Holds                                                                              |
 | --------------------------------- | ---------------------------------------------------------------------------------- |
-| `memory/<id>.json`                | People, handles, goals and the last ten diary entries                              |
+| `memory/<id>.json`                | People, handles, goals, open questions, places seen and the last ten diary entries |
 | `secrets/<id>.json` (0600)        | Handle, password, recovery key and each device's passkeys; never sent to the model |
 | `browser/<id>-<device>.json`      | Each device's cookies, local storage and IndexedDB between visits                  |
 | `pictures/<id>/`                  | The persona's pictures, drawn once from two colours                                |
 | `bugs/<day>.jsonl`, `bugs/shots/` | One line per report, with the steps before it and a screenshot                     |
-| `digests/<day>.md`                | The day's reports grouped by page                                                  |
+| `thoughts/<day>.jsonl`            | One line per thought: its kind, page and words                                     |
+| `digests/<day>.md`                | The day's reports grouped by page, then thoughts grouped by kind                   |
 
 ## Running it
 
@@ -124,4 +128,5 @@ bugs that only Android's or iOS's own browsers have. A real Android emulator can
 ## Cost
 
 Grok Bot usage comes from the X subscription's weekly pool, not from per-token billing, so this app keeps no budget.
-`maxSteps` and the visit window bound each visit.
+`maxSteps` and the visit window bound each visit. Each tester has five to seven short windows a day and skips a
+share of them, about 20 visits a day across the four, so watch the pool in the first week.

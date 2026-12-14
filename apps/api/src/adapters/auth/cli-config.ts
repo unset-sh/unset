@@ -28,6 +28,7 @@ export const auth = createAuth({
   grant: {} as Grant,
   facts: { recordProfileOwner: async () => undefined, recordAccountOwner: async () => undefined },
   erase: async () => undefined,
+  returned: async () => undefined,
   clientMetadataFetch: async () => new Response(null, { status: 404 }),
   log,
 });

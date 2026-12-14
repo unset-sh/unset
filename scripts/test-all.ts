@@ -26,6 +26,7 @@ const availability = async (): Promise<Record<Service, string | null>> => {
     postgres: missing("postgres"),
     valkey: missing("valkey"),
     synapse: missing("synapse"),
+    docker: missing("docker"),
     openfga: (await openFgaReachable()) ? null : `no OpenFGA answered at ${process.env.FGA_URL ?? OPENFGA_DEFAULT_URL}`,
   };
 };

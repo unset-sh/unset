@@ -61,7 +61,9 @@ describe("notification view", () => {
     expect(agoText("2026-12-01T09:00:00.000Z", now)).toBe("1 Dec");
   });
 
-  test("each entry comes from people, a plugin or the account's security", () => {
+  test("each entry comes from people, a community, a plugin or the account's security", () => {
+    expect(sourceOf({ reason: "community_join_request" })).toBe("communities");
+    expect(sourceOf({ reason: "community_accepted" })).toBe("communities");
     expect(sourceOf({ reason: "sign_in" })).toBe("security");
     expect(sourceOf({ reason: "chat_key_reset" })).toBe("security");
     expect(sourceOf({ reason: "new_follower" })).toBe("people");

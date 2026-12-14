@@ -109,6 +109,8 @@ export type JoinRequest = {
   readonly message?: string;
 };
 
+export type Joined = { readonly did: Did; readonly createdAt: string };
+
 export type CommunityMember = {
   readonly did: Did;
   readonly handle?: string;
@@ -127,6 +129,8 @@ export type MembershipPort =
       readonly join: (member: Did, group: Did, message?: string) => Promise<MemberResult<"member" | "pending">>;
       readonly leave: (member: Did, group: Did) => Promise<MemberResult<null>>;
       readonly members: (member: Did, group: Did) => Promise<MemberResult<readonly CommunityMember[]>>;
+      /** When each member joined, from the membership records in the members space, read as the member: the first five thousand. */
+      readonly joined: (member: Did, group: Did) => Promise<MemberResult<readonly Joined[]>>;
       /** Lets `requester` in, or turns them away: `forbidden` when the member may not admit, or nobody waits. */
       readonly answer: (member: Did, group: Did, requester: Did, admit: boolean) => Promise<MemberResult<null>>;
       /** Changes how people join, as the group: `forbidden` unless the member's roles write its config. */
