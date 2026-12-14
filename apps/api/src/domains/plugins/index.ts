@@ -492,7 +492,9 @@ export const MAX_RUNS_PER_MEMBER = LIMITS.runsAtOnce;
 export function createPlugins(ports: PluginPorts) {
   const now = ports.now ?? Date.now;
   const { tokens, slots } = ports.runs ?? createLocalRuns(now);
-  const data = ports.data === undefined ? undefined : serialized(ports.data, ports.serialize ?? localQueue());
+  const serialize = ports.serialize ?? localQueue();
+  const data = ports.data === undefined ? undefined : serialized(ports.data, serialize);
+  const oneChange = <T>(did: Did, name: string, work: () => Promise<T>) => serialize(`install/${did}/${name}`, work);
   const answer = broker(tokens, ports.authorizer, ports.store, ports.core, data, ports.blockedBy, ports.log);
   const entry = async (name: string) => (await ports.catalog.list()).find((e) => e.manifest.name === name);
   const installed = async (did: Did, name: string) => {
@@ -545,7 +547,8 @@ export function createPlugins(ports: PluginPorts) {
     /**
      * Installs or changes the plugin with exactly these grants. The record is written first, so a failed projection
      * write never grants more than chosen; the earlier record is then put back, so the sign-in sync never projects
-     * an install the member was told had failed.
+     * an install the member was told had failed. Installs and removals of one plugin for one member run one at a time,
+     * so a rollback never undoes another tab's change.
      */
     async install(
       did: Did,
@@ -557,21 +560,22 @@ export function createPlugins(ports: PluginPorts) {
       if (!operations.every((op) => found.manifest.operations.includes(op)))
         return { ok: false, reason: "not_requested" };
       const state = { enabled: true, operations: [...new Set(operations)] };
-      const previous = await ports.store.get(did, name);
-      await ports.store.save(did, name, state);
-      try {
-        await ports.projection.project(did, name, state);
-      } catch {
+      return oneChange(did, name, async () => {
+        const previous = await ports.store.get(did, name);
+        await ports.store.save(did, name, state);
         try {
-          await (previous === null ? ports.store.remove(did, name) : ports.store.save(did, name, previous));
+          await ports.projection.project(did, name, state);
+          return { ok: true } as const;
         } catch {
-          ports.onRollbackFailed?.();
-          return { ok: false, reason: "unavailable" };
+          try {
+            await (previous === null ? ports.store.remove(did, name) : ports.store.save(did, name, previous));
+            await ports.projection.project(did, name, previous);
+          } catch {
+            ports.onRollbackFailed?.();
+          }
+          return { ok: false, reason: "unavailable" } as const;
         }
-        await ports.projection.project(did, name, previous).catch(() => {});
-        return { ok: false, reason: "unavailable" };
-      }
-      return { ok: true };
+      });
     },
 
     /**
@@ -580,25 +584,27 @@ export function createPlugins(ports: PluginPorts) {
      * again finishes the job.
      */
     async remove(did: Did, name: string): Promise<"removed" | "authorization_unavailable" | "data_unavailable"> {
-      try {
-        await ports.projection.project(did, name, null);
-      } catch {
-        return "authorization_unavailable";
-      }
-      if (data !== undefined) {
+      return oneChange(did, name, async () => {
         try {
-          await data.clear(did, name);
+          await ports.projection.project(did, name, null);
+        } catch {
+          return "authorization_unavailable";
+        }
+        if (data !== undefined) {
+          try {
+            await data.clear(did, name);
+          } catch {
+            return "data_unavailable";
+          }
+        }
+        try {
+          await ports.core.clearBookmarkPlaces(did, name);
         } catch {
           return "data_unavailable";
         }
-      }
-      try {
-        await ports.core.clearBookmarkPlaces(did, name);
-      } catch {
-        return "data_unavailable";
-      }
-      await ports.store.remove(did, name);
-      return "removed";
+        await ports.store.remove(did, name);
+        return "removed";
+      });
     },
 
     /**
