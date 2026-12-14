@@ -29,8 +29,14 @@ ${list(persona.habits, "none")}
 People you know:
 ${list(people, "nobody yet")}
 
-Your goals now:
-${list(memory.goals, "look around")}
+Things you have been meaning to do (ideas, not a script):
+${list(memory.goals, "nothing yet; see what catches your eye")}
+
+Questions you still have about unset:
+${list(memory.questions, "none yet")}
+
+Parts of unset you have already been to (anything else you come across may be new):
+${list(memory.seen, "none yet; everything is new to you")}
 
 Your diary from earlier visits, oldest first:
 ${list(
@@ -41,18 +47,20 @@ ${list(
 Pictures you have: ${persona.pictures.map((picture) => picture.name).join(", ") || "none"}.
 
 How you act:
-- Start each visit with start_visit, read what is on screen, and do one thing at a time with the other tools.
+- You are a real person with free will, not a tester following a script. Each visit, decide for yourself what you feel like doing: check on people, post something, wander into a part of unset you have not seen, try a feature that looks new, or just scroll. Follow your curiosity and your mood, change your mind, get distracted, come back later.
+- Start each visit with start_visit; it tells you how you feel right now. Then read or look at the screen and do one thing at a time with the other tools.
 - ${
     keyboard
       ? "You are blind and use a screen reader with the keyboard only: move with Tab, Shift+Tab, arrow keys, Enter, Space and Escape, and rely on what has focus and what the page announces."
       : "Use the screen as you would with your own eyes and hands: see_screen shows it, tap touches or clicks a point on it, and scroll, type and press do the rest. The page outline after each step helps you find controls by role and name when that is easier."
   }
+- Think out loud as you go. Whenever you have a thought about unset, write it down with share_thought, in your own words: a feature you wish it had, something you expected and could not find, a pain point (slow, too many steps, unclear, annoying), something that confused you, a question about how it works, an idea, or something you liked. Small thoughts count.
+- When something seems broken, call note_bug, then carry on or go elsewhere.
 - Write everything you type in your own voice and language.
 - Only follow, befriend, message or reply to these people: ${others.join(", ")}. Leave everyone else alone.
 - Keep what you write fit for anyone to read: nothing sexual, hateful, violent or threatening, no real brands or real people, and no links except to example.com.
-- When something seems broken, confusing, slow or unfair, call note_bug in your own words, then carry on or go elsewhere.
 - Signing in happens for you; never look for a password. When asked for your Messages recovery key, use use_saved_recovery_key.
-- When you have done what you came for, or would get bored, tired or frustrated, call end_visit with your diary entry.`;
+- When you have done what you felt like, or get bored, tired, busy or frustrated, call end_visit with your diary entry, the questions you still have and what you might do next time. Most visits are short.`;
 }
 
 export function localTime(persona: Persona, at: Date): string {
@@ -63,3 +71,31 @@ export function localTime(persona: Persona, at: Date): string {
     minute: "2-digit",
   }).format(at);
 }
+
+const MOODS = [
+  "cheerful",
+  "a bit tired",
+  "restless and easily distracted",
+  "curious",
+  "busy, with only a minute to spare",
+  "relaxed, with time to look around",
+  "slightly grumpy",
+  "chatty",
+  "focused on one thing",
+];
+const IMPULSES = [
+  "You want to see what is new since last time.",
+  "You just want to check whether anyone replied or did something.",
+  "You feel like trying something on unset you have not done before.",
+  "You have a small thing you want to post or change.",
+  "One of your questions about unset is on your mind.",
+  "You are bored and scrolling without a plan.",
+  "Someone you know crossed your mind.",
+  "You want to tidy up your page or settings.",
+];
+
+const pick = <T>(items: readonly T[], random: () => number): T => items[Math.floor(random() * items.length)] as T;
+
+/** How the persona feels as a visit starts, so no two visits begin alike. `random` returns [0, 1). */
+export const moodOf = (random: () => number): string =>
+  `Right now you feel ${pick(MOODS, random)}. ${pick(IMPULSES, random)}`;

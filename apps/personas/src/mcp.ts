@@ -8,9 +8,10 @@ import {
   type JsonSchemaType,
   McpServer,
 } from "@modelcontextprotocol/server";
-import { loadMemory, type Reflection, remember, saveMemory } from "./memory.ts";
+import { askedQuestion, loadMemory, type Reflection, remember, saveMemory, sawPlaces } from "./memory.ts";
 import type { DeviceKind, Persona } from "./persona.ts";
-import { aboutMe, localTime } from "./prompt.ts";
+import { aboutMe, localTime, moodOf } from "./prompt.ts";
+import { recordThought, THOUGHTS, type ThoughtKind } from "./reports.ts";
 import { deviceFor, visitMinutes } from "./schedule.ts";
 import { ALL_ACTIONS, type Args } from "./tools.ts";
 import { loadSecrets } from "./vault.ts";
@@ -55,7 +56,12 @@ const END = object(
       description: "Handles you learned for people, such as name.staging.unset.ac.",
       items: shape({ name: { type: "string" }, handle: { type: "string" } }, ["name", "handle"]),
     },
-    goals: { type: "array", items: { type: "string" }, description: "What you want to do on your next visits." },
+    goals: { type: "array", items: { type: "string" }, description: "What you might do on your next visits." },
+    questions: {
+      type: "array",
+      items: { type: "string" },
+      description: "Questions about unset you still have. Leave out to keep the ones you had.",
+    },
   },
   ["reason", "diary"],
 );
@@ -93,6 +99,8 @@ export function createTester(deps: TesterDeps) {
     diaryDue = true;
     clearTimeout(current.timer);
     await current.visit.close();
+    const memory = await loadMemory(deps.stateDir, persona, deps.cast);
+    await saveMemory(deps.stateDir, persona.id, sawPlaces(memory, current.visit.places));
     deps.events("visit.done", {
       job: `${persona.id}-${current.visit.device}`,
       count: current.visit.steps.length,
@@ -134,7 +142,7 @@ export function createTester(deps: TesterDeps) {
     deps.events("visit.start", { job: `${persona.id}-${kind}` });
     const label = persona.devices[kind].label;
     return said(
-      `You picked up your ${label}. It is ${localTime(persona, deps.now())} where you are, and you have about ${minutes} minutes and ${persona.maxSteps} actions.\n\n${await visit.look()}`,
+      `You picked up your ${label}. It is ${localTime(persona, deps.now())} where you are, and you have about ${minutes} minutes and ${persona.maxSteps} actions. ${moodOf(deps.random)}\n\n${await visit.look()}`,
     );
   }
 
@@ -195,6 +203,34 @@ export function createTester(deps: TesterDeps) {
           }),
       );
     mcp.registerTool(
+      "share_thought",
+      {
+        description:
+          "Write down a thought about unset in your own words: a feature you wish for, something missing, a pain point, something confusing, a question, an idea, or something you liked.",
+        inputSchema: object(
+          { kind: { type: "string", enum: Object.keys(THOUGHTS) }, text: words("Your thought, in a sentence or two.") },
+          ["kind", "text"],
+        ),
+      },
+      (args) =>
+        serial(async () => {
+          const kind = args["kind"] as ThoughtKind;
+          const text = String(args["text"]).slice(0, 1_000);
+          await recordThought(deps.stateDir, {
+            at: deps.now().toISOString(),
+            persona: persona.id,
+            kind,
+            path: open === null ? "between visits" : open.visit.path(),
+            text,
+          });
+          if (kind === "question") {
+            const memory = await loadMemory(deps.stateDir, persona, deps.cast);
+            await saveMemory(deps.stateDir, persona.id, askedQuestion(memory, text));
+          }
+          return said("Written down.");
+        }),
+    );
+    mcp.registerTool(
       "note_bug",
       {
         description: "Write down something that seems broken, confusing or wrong, in your own words.",
@@ -228,6 +264,9 @@ export function createTester(deps: TesterDeps) {
             people: pairs(args["people"], "name", "feeling"),
             handles: pairs(args["handles"], "name", "handle"),
             goals,
+            ...(Array.isArray(args["questions"])
+              ? { questions: args["questions"].filter((question) => typeof question === "string") }
+              : {}),
           });
           return said("Closed. See you next time.");
         }),

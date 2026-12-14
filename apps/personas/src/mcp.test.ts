@@ -106,6 +106,10 @@ test("a Grok Bot visits on Maya's phone: follows, notes a bug, leaves and writes
 
   const started = await said("start_visit", { device: "phone" });
   expect(started.text).toContain("You picked up your Android phone");
+  expect(started.text).toContain("Right now you feel");
+  expect((await said("share_thought", { kind: "question", text: "Can I pin a card to the top?" })).text).toBe(
+    "Written down.",
+  );
   expect(started.text).toContain('button "Follow Theo"');
   const clicked = await said("click", { role: "button", name: "Follow Theo" });
   expect(clicked.text.startsWith("ok")).toBe(true);
@@ -138,6 +142,8 @@ test("a Grok Bot visits on Maya's phone: follows, notes a bug, leaves and writes
   const memory = await loadMemory(dir, maya, CAST);
   expect(memory.diary.at(-1)?.text).toBe("Followed Theo. Wasn't sure it worked.");
   expect(memory.goals).toEqual(["find Kenji"]);
+  expect(memory.questions).toEqual(["Can I pin a card to the top?"]);
+  expect(memory.seen).toContain("/home");
   expect(events).toContain("visit.blocked_host");
   expect(events).toContain("visit.done");
   expect(seen.join("\n")).not.toContain("never-shown");
