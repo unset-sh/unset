@@ -3,9 +3,13 @@
 // and which tickets pass user-interactive auth. Ending devices and deleting accounts are the API's adapter's
 // (apps/api adapters/chat-server).
 import { describe, expect, test } from "bun:test";
-import { signEnvelope } from "../../../packages/chat-envelope/src/index.ts";
+import { generateKeyPairSync } from "node:crypto";
+import { DOOR_ROLE, signEnvelope, signingKey } from "../../../packages/chat-envelope/src/index.ts";
 import {
   API_KEY,
+  DOOR_KEY,
+  DOOR_NEXT_KEY,
+  ERASE_KEY,
   archiveEnvelope,
   archiveVault,
   doorEnvelope,
@@ -51,6 +55,24 @@ describe("a door sign-in", () => {
       user_id: me.userId,
       device_id: deviceId,
     });
+  });
+
+  test("the door's next key signs in beside its current one, and a key Synapse does not hold is refused", async () => {
+    const localpart = newLocalpart();
+    const next = await doorLogin(
+      localpart,
+      newDeviceId(),
+      await doorEnvelope(await signInTicket(localpart), {}, DOOR_NEXT_KEY),
+    );
+    expect((await login(next)).status).toBe(200);
+    const { privateKey } = generateKeyPairSync("ed25519");
+    const unknown = await signingKey(DOOR_ROLE, privateKey.export({ type: "pkcs8", format: "pem" }).toString());
+    const other = await doorLogin(
+      localpart,
+      newDeviceId(),
+      await doorEnvelope(await signInTicket(localpart), {}, unknown),
+    );
+    expect(outcome(await login(other))).toEqual(refused);
   });
 
   test("a second sign-in with the same device id keeps the device", async () => {
@@ -276,7 +298,12 @@ describe("user-interactive auth", () => {
       }),
     ).toBe(400);
     const jti = Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64url");
-    const forged = await signEnvelope(API_KEY, "door", { aud: "chat-server", jti, exp: now() + 60, ticket: bare });
+    const forged = await signEnvelope(API_KEY.key, DOOR_KEY.kid, {
+      aud: "chat-server",
+      jti,
+      exp: now() + 60,
+      ticket: bare,
+    });
     expect(await forced(bare, forged)).toBe(401);
     // A sign-in ticket inside the door's envelope is no force reset either.
     expect(await forced(bare, await doorEnvelope(await signInTicket(me.localpart, { gate: "reset" })))).toBe(401);
@@ -292,8 +319,8 @@ describe("user-interactive auth", () => {
       localpart: me.localpart,
       cmd: "force_reset",
     };
-    expect(await forced(await signEnvelope(API_KEY, "api", body))).toBe(401);
-    expect(await forced(await signEnvelope(API_KEY, "erase", body))).toBe(401);
+    expect(await forced(await signEnvelope(API_KEY.key, API_KEY.kid, body))).toBe(401);
+    expect(await forced(await signEnvelope(API_KEY.key, ERASE_KEY.kid, body))).toBe(401);
 
     const ticket = await forceResetTicket(me.localpart);
     expect(await forced(ticket)).toBe(200);
@@ -438,7 +465,7 @@ describe("the vault archive", () => {
     const body = { aud: "chat-server", exp: now() + 60, localpart: me.localpart, cmd: "archive_vault" };
     for (const envelope of [
       await signEnvelope(API_KEY, "api", { ...body, jti: jti() }),
-      await signEnvelope(API_KEY, "door", { ...body, jti: jti() }),
+      await signEnvelope(API_KEY.key, DOOR_KEY.kid, { ...body, jti: jti() }),
       await archiveEnvelope(me.localpart, { cmd: "force_reset" }),
       await archiveEnvelope(me.localpart, { extra: "x" }),
       await doorEnvelope(await signInTicket(me.localpart)),

@@ -1,6 +1,7 @@
 // The chat door's process: its public listener on unset.cc (plain HTTP behind the edge, which ends TLS), its count
 // listener on the one internal address Synapse may push to, and GET /health in plain HTTP on loopback for the image.
 import { randomBytes } from "node:crypto";
+import { API_ROLE, verifyKeys } from "@unset-sh/chat-envelope";
 import { createSealer } from "@unset-sh/seal";
 import { bootOrExit, connectionOf, onProcessEvents } from "@unset-sh/server-kit";
 import { SQL } from "bun";
@@ -27,15 +28,7 @@ const key = await importSigningKey(config.DOOR_SIGNING_KEY.reveal());
 const { INTERNAL_TLS_CERT: cert, INTERNAL_TLS_KEY: tlsKey, API_CA: apiCa } = config;
 const apiTls =
   cert && tlsKey && apiCa ? { tls: { cert: cert.reveal(), key: tlsKey.reveal(), ca: apiCa.reveal() } } : {};
-const apiKey = await crypto.subtle.importKey(
-  "raw",
-  Buffer.from(config.CHAT_TICKET_PUBLIC_KEY, "base64url"),
-  "Ed25519",
-  false,
-  ["verify"],
-);
-
-const apiKeys = new Map([["api", apiKey]]);
+const apiKeys = await verifyKeys(API_ROLE, config.CHAT_TICKET_PUBLIC_KEY);
 const lookups = createLookups({ origin: new URL(config.API_URL).origin, key, ...apiTls });
 // Synapse on the internal network `chat` signs browsers in; only the API's ticket can sign in to end a device.
 const chat = {

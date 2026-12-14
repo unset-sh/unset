@@ -1,8 +1,10 @@
 // The chat door's configuration, read once at boot; secrets come only from `<KEY>_FILE`.
+import { MAX_KEYS_PER_ROLE } from "@unset-sh/chat-envelope";
 import { sealFields } from "@unset-sh/seal";
 import {
   defineEntrypointConfig,
   int,
+  list,
   optionalSecretFile,
   origin,
   poolFields,
@@ -37,8 +39,14 @@ export const configSchema = defineEntrypointConfig("chat-door", {
   PROBE_PORT: int({ min: 1024, max: 65535, default: 8092 }),
   /** The built chat page (apps/chat); without one, production refuses to start and dev and test show a placeholder. */
   CHAT_PAGE_DIR: str({ pattern: /\/\S+/, default: "/app/apps/chat/dist" }),
-  /** The API's raw Ed25519 ticket public key, base64url (the half of its CHAT_TICKET_SIGNING_KEY), as kid `api`. */
-  CHAT_TICKET_PUBLIC_KEY: str({ pattern: /[A-Za-z0-9_-]{43}/ }),
+  /**
+   * The API's raw Ed25519 ticket public key, base64url (the half of its CHAT_TICKET_SIGNING_KEY), role `api`; two,
+   * comma-separated, while the API's ticket key is replaced.
+   */
+  CHAT_TICKET_PUBLIC_KEY: withRule(list(str({ pattern: /[A-Za-z0-9_-]{43}/ })), (config) => {
+    const keys = config.CHAT_TICKET_PUBLIC_KEY;
+    return Array.isArray(keys) && keys.length <= MAX_KEYS_PER_ROLE;
+  }),
   /** The door's Ed25519 private key, PKCS #8 PEM: the API's CHAT_DOOR_PUBLIC_KEY and Synapse's chat_door_public_key
    * are its public half. */
   DOOR_SIGNING_KEY: secretFile({ minBytes: 64 }),

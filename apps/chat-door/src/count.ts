@@ -19,7 +19,7 @@ const Envelope = t.Object({ envelope: t.String({ maxLength: 4096 }) }, { additio
 
 export type CountDoorDeps = {
   readonly keys: PushKeys;
-  /** The API's ticket key, as kid `api`. */
+  /** The API's ticket key, as role `api`. */
   readonly apiKeys: KeyMap;
   readonly browsers: Browsers;
   readonly passkeys: Pick<Passkeys, "list" | "forgetOne" | "forgetRetired">;

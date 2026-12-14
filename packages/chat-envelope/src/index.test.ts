@@ -105,7 +105,7 @@ describe("tickets", () => {
     state: "s".repeat(43),
     gate: "door" as const,
   };
-  const read = async (fields: object, kid = "api") =>
+  const read = async (fields: object, kid = "api.0a1b2c3d") =>
     readTicket(
       new Map([[kid, pair.publicKey]]),
       await signEnvelope(pair.privateKey, kid, { ...ticket, ...fields }),
@@ -119,7 +119,8 @@ describe("tickets", () => {
   });
 
   test("another kid, an extra field, end_sessions, a bad localpart or another audience is null", async () => {
-    expect(await read({}, "door")).toBeNull();
+    expect(await read({}, "door.0a1b2c3d")).toBeNull();
+    expect(await read({}, "api")).toBeNull();
     expect(await read({ cmd: "end_sessions" })).toBeNull();
     expect(await read({ localpart: "A".repeat(24) })).toBeNull();
     expect(await read({ aud: "chat-server" })).toBeNull();

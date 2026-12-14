@@ -64,7 +64,7 @@ Either word only changes what unset.sh reminds the member of, so a failure to te
 ## Count listener and push (`src/count.ts`, `src/domain/push.ts`)
 
 The count listener is on the internal network only. Synapse's pusher posts the member's number to the push gateway
-path, and the API reads it back by DID with `count`, signed with its ticket key (kid `api`, audience `chat-door`,
+path, and the API reads it back by DID with `count`, signed with its ticket key (role `api`, audience `chat-door`,
 exactly `cmd` and `did`), as `end_sessions` is. Synapse may push only to this listener's address
 (`ip_range_whitelist`), so it listens on that one address. The API also posts `end_sessions` (`POST /sessions/end`) when
 an unset.sh session ends, and `erase` (`POST /accounts/erase`, exactly `cmd` and `localpart`) when a member's account is
@@ -88,7 +88,7 @@ token, key, DID or chat id.
 
 ## Internal callers (`src/upstream.ts`)
 
-Two callers, each signing with the door's Ed25519 key (kid `door`): Synapse's ticket login (`org.unset.door`, the
+Two callers, each signing with the door's Ed25519 key (role `door`): Synapse's ticket login (`org.unset.door`, the
 browser's ticket inside the door's envelope), `/logout` and a reset's vault check on its client listener; and the API's
 lookups and device ends for the member a browser signed in as (`/chat-door/contacts`, `names`, `devices/end`,
 `passkeys`, `setup`, `blocks`, `reports`, `space-copies`). Both are fixed, configured origins on internal networks, the

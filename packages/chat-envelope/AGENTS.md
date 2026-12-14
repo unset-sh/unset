@@ -13,6 +13,9 @@ through the [specialist guide](../../.agents/specialists/README.md).
 - A token is a JWS compact token signed by `jose` (its one runtime dependency, the version better-auth already
   brings) with WebCrypto Ed25519 keys, `alg` `Ed25519` (RFC 9864). The protected header is exactly `{alg, kid}`,
   so the key id is signed.
+- A kid is `<role>.<first 8 hex of SHA-256 of the raw public key>` (`src/keys.ts`), computed alike by the signer and
+  every reader, Synapse's module included. A reader holds one or two keys per role and checks the role it expects
+  with `roleOf`, never a fixed kid, so a key is replaced by adding the next one beside it.
 - A body is flat: strings and safe integers, and no `kid` of its own.
 - `verifyEnvelope` checks the key, signature, audience and a lifetime of at most 60 s. Single use (`jti`) is the
   receiver's job, recorded before it acts.

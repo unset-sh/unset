@@ -33,7 +33,7 @@ API.
 bearer credential. Every product route names its resource and action, and `may()` in `packages/authz` decides,
 refusing when OpenFGA cannot answer.
 
-**Chat door to API.** Mutual TLS, then a signed envelope per request: the door's key (kid `door`, audience `api`),
+**Chat door to API.** Mutual TLS, then a signed envelope per request: the door's key (role `door`, audience `api`),
 at most 60 seconds old, accepted once, with an exact field set (`apps/api/src/modules/chat/index.ts`, the
 `contact` route). A refused envelope is `door_refused`.
 
@@ -42,7 +42,7 @@ allows only ticket sign-in and encrypted two-person rooms. Message content is en
 RustFS hold ciphertext only.
 
 **Plugin worker to API.** Mutual TLS, then a bearer token from a 10-minute session the worker opens with its own
-signed envelope (kid `plugin-worker`). `workerAuthz` in `apps/api/src/server/authz.ts` refuses a token that is not
+signed envelope (role `plugin-worker`). `workerAuthz` in `apps/api/src/server/authz.ts` refuses a token that is not
 live (401) and answers 503 when the token store cannot.
 
 **API to plugin runner, runner to Core.** The API starts each run; the runner calls Core over HTTPS on its own

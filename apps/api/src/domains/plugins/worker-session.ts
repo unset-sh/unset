@@ -1,10 +1,9 @@
 // The plugin worker's session with the API (decision 9: the worker holds no shared secret). The worker signs a
-// short envelope with its own Ed25519 key (kid `plugin-worker`, audience `plugin-worker-session`, at most 60 s, a unique
+// short envelope with its own Ed25519 key (role `plugin-worker`, audience `plugin-worker-session`, at most 60 s, a unique
 // jti); the API holds only the public half. Each accepted envelope is spent once and opens an opaque 32-byte token that
 // lives 10 minutes, kept only as its SHA-256 under scope `plugin-worker`, so a copy of the store holds no usable token.
 // A store that cannot answer is `unavailable`, never a pass.
 
-export const WORKER_KID = "plugin-worker";
 export const WORKER_SESSION_AUDIENCE = "plugin-worker-session";
 export const WORKER_SCOPE = "plugin-worker";
 export const WORKER_TOKEN_TTL_MS = 10 * 60_000;

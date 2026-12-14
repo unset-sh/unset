@@ -2,7 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { createLogger } from "../../shared/log/index.ts";
 import { createWorkerApiClient } from "./api-client.ts";
 
-const key = ((await crypto.subtle.generateKey("Ed25519", false, ["sign", "verify"])) as CryptoKeyPair).privateKey;
+const key = {
+  key: ((await crypto.subtle.generateKey("Ed25519", false, ["sign", "verify"])) as CryptoKeyPair).privateKey,
+  kid: "plugin-worker.0a1b2c3d",
+};
 /** The fake API's n-th token, of a real token's form. */
 const tok = (n: number) => `${"t".repeat(42)}${n}`;
 const ID = "1765281600000-0";

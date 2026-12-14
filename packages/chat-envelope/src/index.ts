@@ -3,6 +3,21 @@
 // signed, and whose payload is a flat JSON object of strings and safe integers.
 
 import { CompactSign, compactVerify, errors, type ProtectedHeaderParameters } from "jose";
+import { API_ROLE, roleOf } from "./keys.ts";
+
+export {
+  API_ROLE,
+  DOOR_ROLE,
+  ERASE_ROLE,
+  kidFor,
+  MAX_KEYS_PER_ROLE,
+  type Role,
+  roleOf,
+  type SigningKey,
+  signingKey,
+  verifyKeys,
+  WORKER_ROLE,
+} from "./keys.ts";
 
 export type EnvelopeValue = string | number;
 /** `exp` is seconds since the epoch; `jti` is unique per envelope, and the receiver accepts it once. */
@@ -101,9 +116,8 @@ export async function verifyEnvelope(keys: KeyMap, token: string, aud: string, n
   return body;
 }
 
-/** The API's sign-in ticket (apps/api domains/chat/ticket.ts): kid `api`, for the door, which forwards it to Synapse. */
+/** The API's sign-in ticket (apps/api domains/chat/ticket.ts): role `api`, for the door, which forwards it to Synapse. */
 export const TICKET_AUDIENCE = "chat-door";
-const TICKET_KID = "api";
 const TICKET_FIELDS = "aud,did,exp,gate,jti,kid,localpart,sessionRef,state";
 /**
  * What the API checked before it signed: `passkey`, a fresh unset.sh passkey step-up; `door`, only the unset.sh session,
@@ -147,7 +161,7 @@ export async function readTicket(apiKeys: KeyMap, token: string, now: Date): Pro
   }
   const { kid, jti, exp, did, localpart, sessionRef, state, gate } = body;
   const formed =
-    kid === TICKET_KID &&
+    roleOf(kid) === API_ROLE &&
     Object.keys(body).sort().join() === TICKET_FIELDS &&
     typeof did === "string" &&
     DID.test(did) &&

@@ -1,11 +1,11 @@
 // The chat door's internal count port: `POST /count {envelope}`, `count` for
-// one DID signed with the ticket key (kid `api`, audience `chat-door`), answers `{"unread": n}` or `{"unread": null}`,
+// one DID signed with the ticket key (role `api`, audience `chat-door`), answers `{"unread": n}` or `{"unread": null}`,
 // the number Synapse last pushed over the member's browsers. The fetch it is given is the egress guard's, under an
 // internal policy for the door's one origin, so size and type are capped there. Every signed-in unset.sh page waits
 // for the count, so it has its own 300 ms budget. The count is a nicety: any failure is no count, never an error.
 //
 // The same listener takes `POST /sessions/end {envelope}`: `end_sessions` for one unset.sh session reference, signed
-// with the ticket key (kid `api`, audience `chat-door`). Only the door's 200 means its chat devices ended. And `POST
+// with the ticket key (role `api`, audience `chat-door`). Only the door's 200 means its chat devices ended. And `POST
 // /accounts/erase {envelope}`: `erase` for one deleted member's localpart, the same way; only its 200 means the door
 // deleted every row it kept for them. `POST /accounts/passkeys` (`passkeys`, a localpart) lists a member's chat
 // passkeys for their Security settings, and `POST /accounts/passkeys/forget` (`forget_passkey`, a localpart and one

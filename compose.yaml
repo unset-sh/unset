@@ -120,7 +120,7 @@ configs:
   chat_ticket_public_key:
     content: iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w
   chat_door_public_key:
-    content: gTl3Dqh9F19Wo1Rmw0x-zMuNipG07jeiXfYPW4_Js5Q
+    content: gTl3Dqh9F19Wo1Rmw0x-zMuNipG07jeiXfYPW4_Js5Q,ypOsFwUYcHHWe4PH_w7-gQjo7EUwV113JoeTM9vavnw
   chat_erase_public_key:
     content: 7UkoxijRwsbq6QM4kFmVYSlZJzpcY_k2NsFGFKyHN9E
   synapse_signing_key:

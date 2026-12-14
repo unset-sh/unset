@@ -1,23 +1,37 @@
 // Sign-in for the black-box tests, as the API and the chat door do it (unset_chat_policy/ticket_login.py), with the
-// root compose.yaml's local-only keys: the API's ticket key from a seed of 32 bytes of 0x01, the door's of 0x02 and
-// the API's erase key of 0x03.
-import { type EnvelopeBody, signEnvelope } from "../../../packages/chat-envelope/src/index.ts";
+// root compose.yaml's local-only keys: the API's ticket key from a seed of 32 bytes of 0x01, the door's of 0x02 (and
+// its next key, 0x04, which Synapse holds beside it) and the API's erase key of 0x03.
+import { createPrivateKey } from "node:crypto";
+import {
+  API_ROLE,
+  DOOR_ROLE,
+  type EnvelopeBody,
+  ERASE_ROLE,
+  type Role,
+  signEnvelope,
+  signingKey,
+} from "../../../packages/chat-envelope/src/index.ts";
 
 const PKCS8_ED25519 = "302e020100300506032b657004220420";
-const keyOf = (fill: number) =>
-  crypto.subtle.importKey(
-    "pkcs8",
-    Buffer.concat([Buffer.from(PKCS8_ED25519, "hex"), Buffer.alloc(32, fill)]),
-    "Ed25519",
-    false,
-    ["sign"],
+const keyOf = (role: Role, fill: number) =>
+  signingKey(
+    role,
+    createPrivateKey({
+      key: Buffer.concat([Buffer.from(PKCS8_ED25519, "hex"), Buffer.alloc(32, fill)]),
+      format: "der",
+      type: "pkcs8",
+    })
+      .export({ type: "pkcs8", format: "pem" })
+      .toString(),
   );
 /** The API's local-only ticket key, for the API's own adapter in server-ops.test.ts. */
-export const API_KEY = await keyOf(1);
+export const API_KEY = await keyOf(API_ROLE, 1);
 /** The door's local-only key, for a real door in apps/chat's passkey end-to-end test. */
-export const DOOR_KEY = await keyOf(2);
+export const DOOR_KEY = await keyOf(DOOR_ROLE, 2);
+/** The door's next key, which Synapse accepts beside DOOR_KEY, as while the door's key is replaced. */
+export const DOOR_NEXT_KEY = await keyOf(DOOR_ROLE, 4);
 /** The API's local-only erase key, which deletes accounts. */
-export const ERASE_KEY = await keyOf(3);
+export const ERASE_KEY = await keyOf(ERASE_ROLE, 3);
 
 const value = (bytes: number) => Buffer.from(crypto.getRandomValues(new Uint8Array(bytes))).toString("base64url");
 const claims = (aud: string, lifetime = 60) => ({ aud, jti: value(16), exp: Math.floor(Date.now() / 1000) + lifetime });
@@ -31,7 +45,7 @@ export const newDeviceId = (): string => draw("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456
 
 /** The API's sign-in ticket (apps/api domains/chat/ticket.ts) for the door. */
 export const signInTicket = (localpart: string, fields: Partial<EnvelopeBody> = {}): Promise<string> =>
-  signEnvelope(API_KEY, "api", {
+  signEnvelope(API_KEY.key, API_KEY.kid, {
     ...claims("chat-door"),
     did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
     localpart,
@@ -42,24 +56,27 @@ export const signInTicket = (localpart: string, fields: Partial<EnvelopeBody> = 
   });
 
 /** The door's envelope around a sign-in ticket (apps/chat-door upstream.ts). */
-export const doorEnvelope = (ticket: string, fields: Partial<EnvelopeBody> = {}): Promise<string> =>
-  signEnvelope(DOOR_KEY, "door", { ...claims("chat-server"), ticket, ...fields });
+export const doorEnvelope = (
+  ticket: string,
+  fields: Partial<EnvelopeBody> = {},
+  { key, kid } = DOOR_KEY,
+): Promise<string> => signEnvelope(key, kid, { ...claims("chat-server"), ticket, ...fields });
 
 /** The API's server ticket (apps/api adapters/chat-server). */
 export const serverTicket = (localpart: string, fields: Partial<EnvelopeBody> = {}): Promise<string> =>
-  signEnvelope(API_KEY, "api", { ...claims("chat-server"), localpart, ...fields });
+  signEnvelope(API_KEY.key, API_KEY.kid, { ...claims("chat-server"), localpart, ...fields });
 
 /** The API's word that `friend` is a friend of the member it signs for (apps/api adapters/chat-server befriend). */
 export const friendTicket = (localpart: string, friend: string): Promise<string> =>
-  signEnvelope(API_KEY, "api", { ...claims("chat-server"), localpart, cmd: "friend", friend });
+  signEnvelope(API_KEY.key, API_KEY.kid, { ...claims("chat-server"), localpart, cmd: "friend", friend });
 
 /** The API's erase ticket (apps/api adapters/chat-server deactivate). */
 export const eraseTicket = (localpart: string, fields: Partial<EnvelopeBody> = {}): Promise<string> =>
-  signEnvelope(ERASE_KEY, "erase", { ...claims("chat-server"), localpart, ...fields });
+  signEnvelope(ERASE_KEY.key, ERASE_KEY.kid, { ...claims("chat-server"), localpart, ...fields });
 
 /** The API's lost-everything reset ticket (apps/api modules/chat): the erase key, `cmd` force_reset. */
 export const forceResetTicket = (localpart: string, fields: Partial<EnvelopeBody> = {}): Promise<string> =>
-  signEnvelope(ERASE_KEY, "erase", { ...claims("chat-server"), localpart, cmd: "force_reset", ...fields });
+  signEnvelope(ERASE_KEY.key, ERASE_KEY.kid, { ...claims("chat-server"), localpart, cmd: "force_reset", ...fields });
 
 /** The login bodies, as `POST /_matrix/client/v3/login` and user-interactive auth take them. */
 export const identifier = (localpart: string) => ({ type: "m.id.user", user: localpart });
@@ -86,7 +103,7 @@ export const forceResetAuth = async (localpart: string, session: unknown, ticket
 });
 /** The door's `archive_vault` envelope (apps/chat-door upstream.ts archive). */
 export const archiveEnvelope = (localpart: string, fields: Partial<EnvelopeBody> = {}): Promise<string> =>
-  signEnvelope(DOOR_KEY, "door", { ...claims("chat-server"), localpart, cmd: "archive_vault", ...fields });
+  signEnvelope(DOOR_KEY.key, DOOR_KEY.kid, { ...claims("chat-server"), localpart, cmd: "archive_vault", ...fields });
 
 /** The door's envelope around a force_reset ticket, as the page brings it back from the lost hop. */
 export const forceResetEnvelope = async (localpart: string, fields: Partial<EnvelopeBody> = {}): Promise<string> =>

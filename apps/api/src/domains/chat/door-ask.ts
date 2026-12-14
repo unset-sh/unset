@@ -1,12 +1,11 @@
 // The chat door's lookups. The door on unset.cc has no unset.sh session, so it asks the API with an envelope signed by
-// its own key (kid `door`, audience `api`, adapters/chat-server); the command set and checks are in docs/domains.md.
-import { DEVICE_ID, VALUE_43 as SESSION_REF } from "@unset-sh/chat-envelope";
+// its own key (role `door`, audience `api`, adapters/chat-server); the command set and checks are in docs/domains.md.
+import { DEVICE_ID, DOOR_ROLE, roleOf, VALUE_43 as SESSION_REF } from "@unset-sh/chat-envelope";
 import { type Did, parseDid } from "../identity/index.ts";
 import { type ChatSetupReport, LOCALPART, type Localpart, MEDIA_ID, type MediaId } from "./account.ts";
 import { sessionRef } from "./ticket.ts";
 
 export const DOOR_ASK_AUDIENCE = "api";
-export const DOOR_KID = "door";
 
 type Viewer = { readonly viewer: Did; readonly sessionRef: string };
 export type DoorAsk =
@@ -44,7 +43,7 @@ const FIELDS = {
 export function parseDoorAsk(body: Readonly<Record<string, string | number>>, cmd: DoorAsk["cmd"]): DoorAsk | null {
   const keys = Object.keys(body).sort().join();
   const expected = ["aud", "cmd", "exp", "jti", "kid", "sessionRef", "viewer", FIELDS[cmd]].sort().join();
-  if (body.kid !== DOOR_KID || body.cmd !== cmd || keys !== expected) return null;
+  if (roleOf(String(body.kid)) !== DOOR_ROLE || body.cmd !== cmd || keys !== expected) return null;
   const viewer = parseDid(String(body.viewer));
   const ref = String(body.sessionRef);
   if (viewer === null || !SESSION_REF.test(ref)) return null;

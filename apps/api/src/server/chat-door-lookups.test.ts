@@ -13,6 +13,7 @@ import { createChat } from "../modules/chat/service.ts";
 import { internalApi } from "./internal-api.ts";
 import { testDeps } from "./test-deps.ts";
 
+const DOOR = "door.0a1b2c3d";
 const OTHER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
 const LOCAL = "e".repeat(24) as Localpart;
 /** The viewer's one live unset.sh session; the door holds its reference from the ticket. */
@@ -82,7 +83,7 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
       },
       doorAsk: {
         read: createDoorAskReader({
-          keys: new Map([["door", door.publicKey]]),
+          keys: new Map([[DOOR, door.publicKey]]),
           burn: async (jti) => !burnt.has(jti) && Boolean(burnt.add(jti)),
         }),
         liveSessions: async (did) => (did === VIEWER ? [{ id: VIEWER_SESSION, createdAt: SIGNED_IN }] : []),
@@ -146,7 +147,7 @@ describe("the door's lookups, POST /chat-door/contacts and /chat-door/names", ()
         chat,
       }),
     );
-    const envelope = (fields: Record<string, string>, key = door.privateKey, kid = "door") =>
+    const envelope = (fields: Record<string, string>, key = door.privateKey, kid = DOOR) =>
       signEnvelope(key, kid, {
         aud: "api",
         jti: crypto.randomUUID().replaceAll("-", ""),
@@ -638,7 +639,7 @@ describe("a file the member's page deleted the message of, POST /chat-door/media
       deleteMedia: async (localpart, media) => (deleted.push(`${localpart} ${media}`), answer),
       doorAsk: {
         read: createDoorAskReader({
-          keys: new Map([["door", door.publicKey]]),
+          keys: new Map([[DOOR, door.publicKey]]),
           burn: async () => true,
         }),
         liveSessions: async (did) => (did === VIEWER ? [{ id: VIEWER_SESSION, createdAt: SIGNED_IN }] : []),
@@ -646,7 +647,7 @@ describe("a file the member's page deleted the message of, POST /chat-door/media
     });
     const app = internalApi(testDeps({ sessions: { current: async () => null }, chat }));
     const post = async (fields: Record<string, string>) => {
-      const envelope = await signEnvelope(door.privateKey, "door", {
+      const envelope = await signEnvelope(door.privateKey, DOOR, {
         aud: "api",
         jti: crypto.randomUUID().replaceAll("-", ""),
         exp: Math.floor(Date.now() / 1000) + 30,
@@ -709,7 +710,7 @@ describe("block and report from chat, POST /chat-door/blocks and /chat-door/repo
       count: async () => null,
       doorAsk: {
         read: createDoorAskReader({
-          keys: new Map([["door", door.publicKey]]),
+          keys: new Map([[DOOR, door.publicKey]]),
           burn: async () => true,
         }),
         liveSessions: async (did) => (did === VIEWER ? [{ id: VIEWER_SESSION, createdAt: SIGNED_IN }] : []),
@@ -729,7 +730,7 @@ describe("block and report from chat, POST /chat-door/blocks and /chat-door/repo
       }),
     );
     const envelope = (fields: Record<string, string>) =>
-      signEnvelope(door.privateKey, "door", {
+      signEnvelope(door.privateKey, DOOR, {
         aud: "api",
         jti: crypto.randomUUID().replaceAll("-", ""),
         exp: Math.floor(Date.now() / 1000) + 30,
@@ -872,7 +873,7 @@ describe("the member's key copy in their own space, POST /chat-door/space-copies
       count: async () => null,
       doorAsk: {
         read: createDoorAskReader({
-          keys: new Map([["door", door.publicKey]]),
+          keys: new Map([[DOOR, door.publicKey]]),
           burn: async () => true,
         }),
         liveSessions: async (did) => (did === VIEWER ? [{ id: VIEWER_SESSION, createdAt: SIGNED_IN }] : []),
@@ -895,7 +896,7 @@ describe("the member's key copy in their own space, POST /chat-door/space-copies
     });
     const app = internalApi(testDeps({ sessions: { current: async () => null }, chat }));
     const envelope = (fields: Record<string, string>) =>
-      signEnvelope(door.privateKey, "door", {
+      signEnvelope(door.privateKey, DOOR, {
         aud: "api",
         jti: crypto.randomUUID().replaceAll("-", ""),
         exp: Math.floor(Date.now() / 1000) + 30,

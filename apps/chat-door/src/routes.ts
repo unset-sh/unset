@@ -105,7 +105,7 @@ export type DoorDeps = {
   /** Where the page's pusher sends counts: the internal count listener, the one address Synapse may push to. */
   readonly notifyUrl: string;
   readonly page: ChatPage;
-  /** The API's ticket key, as kid `api`. */
+  /** The API's ticket key, as role `api`. */
   readonly apiKeys: KeyMap;
   readonly browsers: Browsers;
   readonly chat: ChatServer;

@@ -5,6 +5,7 @@
 import type { RunEnd } from "../../domains/plugins/events.ts";
 import { WORKER_TOKEN } from "../../domains/plugins/worker-session.ts";
 import type { Logger } from "../../shared/log/index.ts";
+import type { SigningKey } from "@unset-sh/chat-envelope";
 import { signWorkerEnvelope } from "./envelope.ts";
 
 const SESSION_TIMEOUT_MS = 5_000;
@@ -19,7 +20,7 @@ const isEnd = (value: unknown): value is RunEnd | null =>
 
 export function createWorkerApiClient(options: {
   readonly origin: string;
-  readonly key: CryptoKey;
+  readonly key: SigningKey;
   readonly tls?: ApiTls;
   readonly log?: Logger;
   readonly fetcher?: typeof fetch;

@@ -1,17 +1,22 @@
 // The plugin worker's session envelope (domains/plugins/worker-session.ts) on packages/chat-envelope: the worker signs
-// it with its own Ed25519 key (kid `plugin-worker`), and the API checks it with the public half alone
-// (PLUGIN_WORKER_PUBLIC_KEY), as it checks the chat door's. The body is exactly aud, jti and exp.
-import { type KeyMap, signEnvelope, verifyEnvelope } from "@unset-sh/chat-envelope";
-import { type ReadWorkerEnvelope, WORKER_KID, WORKER_SESSION_AUDIENCE } from "../../domains/plugins/worker-session.ts";
+// it with its own Ed25519 key (role `plugin-worker`), and the API checks it with the public half alone
+// (PLUGIN_WORKER_PUBLIC_KEY, one or two keys), as it checks the chat door's. The body is exactly aud, jti and exp.
+import {
+  type KeyMap,
+  roleOf,
+  type SigningKey,
+  signEnvelope,
+  verifyEnvelope,
+  verifyKeys,
+  WORKER_ROLE,
+} from "@unset-sh/chat-envelope";
+import { type ReadWorkerEnvelope, WORKER_SESSION_AUDIENCE } from "../../domains/plugins/worker-session.ts";
 
 const LIFETIME_S = 60;
 const FIELDS = "aud,exp,jti,kid";
 
-/** The worker's raw Ed25519 public key, base64url, as the key map the API verifies with. */
-export const workerKeys = async (raw: string): Promise<KeyMap> =>
-  new Map([
-    [WORKER_KID, await crypto.subtle.importKey("raw", Buffer.from(raw, "base64url"), "Ed25519", false, ["verify"])],
-  ]);
+/** The worker's raw Ed25519 public keys, base64url, as the key map the API verifies with. */
+export const workerKeys = (raw: readonly string[]): Promise<KeyMap> => verifyKeys(WORKER_ROLE, raw);
 
 /** Signature, audience, time, signer and fields; null for any refusal, whatever the reason. */
 export function createWorkerEnvelopeReader(options: {
@@ -22,7 +27,7 @@ export function createWorkerEnvelopeReader(options: {
   return async (envelope) => {
     try {
       const body = await verifyEnvelope(options.keys, envelope, WORKER_SESSION_AUDIENCE, now());
-      if (body.kid !== WORKER_KID || Object.keys(body).sort().join() !== FIELDS) return null;
+      if (roleOf(body.kid) !== WORKER_ROLE || Object.keys(body).sort().join() !== FIELDS) return null;
       return { jti: body.jti, exp: body.exp };
     } catch {
       return null;
@@ -31,8 +36,8 @@ export function createWorkerEnvelopeReader(options: {
 }
 
 /** A fresh envelope for one session, signed with the worker's key. */
-export const signWorkerEnvelope = (key: CryptoKey, now: Date): Promise<string> =>
-  signEnvelope(key, WORKER_KID, {
+export const signWorkerEnvelope = ({ key, kid }: SigningKey, now: Date): Promise<string> =>
+  signEnvelope(key, kid, {
     aud: WORKER_SESSION_AUDIENCE,
     jti: Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64url"),
     exp: Math.floor(now.getTime() / 1000) + LIFETIME_S,

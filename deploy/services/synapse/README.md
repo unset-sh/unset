@@ -16,16 +16,16 @@ module's (`ticket_login.py`), each taking a ticket the API signed (Ed25519, sing
   assertion made for that hop), which passes the UIA of `POST /keys/device_signing/upload` and nothing else, and
   only while the member has no live key backup and no `m.secret_storage.default_key` account data (read from
   `e2e_room_keys_versions` and `account_data` in Synapse's database, with the UIA session from `ui_auth_sessions`).
-- `org.unset.erase`: the API's erase ticket (its own key, kid `erase`), which passes the UIA of `POST
+- `org.unset.erase`: the API's erase ticket (its own key, role `erase`), which passes the UIA of `POST
 /account/deactivate` and nothing else: the module reads the UIA session it names from `ui_auth_sessions`.
 - `org.unset.force_reset`: a member who lost both their recovery key and every chat passkey starts over. The door's
-  envelope around the API's ticket signed with the erase key (kid `erase`, exactly `localpart` and `cmd`
+  envelope around the API's ticket signed with the erase key (role `erase`, exactly `localpart` and `cmd`
   `force_reset`). The API signs it only with an unset.sh step-up made for that hop and puts a notice in the member's
   inbox; the door wraps it only for the member whose step-up ticket it just redeemed. It passes the UIA of `POST
 /keys/device_signing/upload` and nothing else, whatever the vault holds. It replaces the identity only: the old key
   backup versions and the vault's account data stay on the server.
 
-The API's server ticket (kid `api`) is no login type. The API trades it at `POST /_synapse/client/unset/server-login`
+The API's server ticket (role `api`) is no login type. The API trades it at `POST /_synapse/client/unset/server-login`
 for a two-minute `m.login.token`, which `/login` takes and UIA does not, and signs in with that to make an account or
 end a device (a sign-in on it, then `/logout`; ending every device is that for each).
 
@@ -49,10 +49,11 @@ Each ticket's jti is burnt in the module's table `unset_chat_ticket_jti` in Syna
 `session_lifetime` (24 hours) after its sign-in; an expired token is refused with `soft_logout` and its device and
 keys stay, so the door's next sign-in on the same device finds them. The module reads the API's ticket and erase keys'
 and the door's raw Ed25519 public keys from the configs `chat_ticket_public_key`, `chat_erase_public_key` and
-`chat_door_public_key`.
+`chat_door_public_key`. Each file holds one key, base64url, or two comma-separated while one replaces the other; a
+token's kid is its role and the first 8 hex of the SHA-256 of its raw public key (packages/chat-envelope `keys.ts`).
 
 The vault archive (`sh.unset.chat.archived_vaults`) is the only copy of an old recovery key's vault. The door appends
-to it: `POST /_synapse/client/unset/archive-vault` with its envelope (kid `door`, exactly `localpart` and `cmd`
+to it: `POST /_synapse/client/unset/archive-vault` with its envelope (role `door`, exactly `localpart` and `cmd`
 `archive_vault`), and the module reads the current vault itself and adds it unless an equal entry is there. Only the
 API empties it, after deleting every backup version below the current one by number ("Delete my message history").
 
@@ -92,7 +93,7 @@ API empties it, after deleting every backup version below the current one by num
   shortcut: "exactly one" intro rests on Synapse's per-room event creation lock, which is per process; enforce it in
   the database before adding event-creator workers.
 - Friends skip the request (Alex, 2026-12-07): they already accepted each other. When the chat page looks a member
-  up (`/chat-door/contacts`) and each holds the other as an accepted friend, the API signs a `friend` ticket (kid
+  up (`/chat-door/contacts`) and each holds the other as an accepted friend, the API signs a `friend` ticket (role
   `api`, exactly `localpart`, `cmd` and `friend`) to `POST /_synapse/client/unset/friend`, and the module lets that
   member's next invite to them in 10 minutes join them at once (`on_new_event`, as Synapse's `auto_accept_invites`),
   unless the invitee ignores the inviter. Everyone else's request keeps the rules above.

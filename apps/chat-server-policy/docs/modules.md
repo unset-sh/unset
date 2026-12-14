@@ -74,8 +74,8 @@ Four login types, which are also the only user-interactive auth (UIA) stages a c
 element-hq/synapse v1.165.0):
 
 - `org.unset.door {identifier, envelope, session}`: a browser's sign-in, from the chat door, and never a UIA stage.
-  `envelope` is the door's (kid `door`, aud `chat-server`, exactly `ticket` beside aud, exp and jti), carrying the
-  API's sign-in ticket as the browser gave it (kid `api`, aud `chat-door`, exactly did, localpart, sessionRef, state
+  `envelope` is the door's (role `door`, aud `chat-server`, exactly `ticket` beside aud, exp and jti), carrying the
+  API's sign-in ticket as the browser gave it (role `api`, aud `chat-door`, exactly did, localpart, sessionRef, state
   and gate). The door co-signs only after it matched the ticket's state with the browser's cookie, so a ticket carried
   off to another browser cannot be redeemed here directly. `session` must be exactly `login`: in UIA the auth dict's
   session is either empty (Synapse then makes a new one) or one Synapse made and found, 24 random letters
@@ -85,18 +85,18 @@ element-hq/synapse v1.165.0):
   ticket whose gate is `reset`, which passes only the UIA of `POST /keys/device_signing/upload`, and only while the
   member has no key backup (`e2e_room_keys_versions`) and no default secret storage key (an `account_data` row of
   `m.secret_storage.default_key`, whatever its content): an identity nothing was ever locked under.
-- `org.unset.erase {identifier, ticket, session}`: the API's erase ticket (kid `erase`, its own key, aud
+- `org.unset.erase {identifier, ticket, session}`: the API's erase ticket (role `erase`, its own key, aud
   `chat-server`, exactly `localpart`), which passes only the UIA of `POST /account/deactivate`.
 - `org.unset.force_reset {identifier, envelope, session}`: a member who lost both their recovery key and every chat
   passkey starts over. The door's envelope (as `org.unset.door`'s) around the API's ticket signed with the erase key
-  (kid `erase`, aud `chat-server`, exactly `localpart` and `cmd` `force_reset`): the API signs it only with an unset.sh
+  (role `erase`, aud `chat-server`, exactly `localpart` and `cmd` `force_reset`): the API signs it only with an unset.sh
   step-up made for that hop and tells the member, and the door wraps it only in the redeem whose sign-in ticket names
   the same member, so neither key alone replaces an identity. It passes only the UIA of `POST
 /keys/device_signing/upload`, and it skips the reset type's vault check: it replaces the cross-signing identity and
   nothing else. Neither it nor any other path here deletes a key backup or account data; the old backup versions stay
   readable.
 
-The API's server ticket (kid `api`, aud `chat-server`, exactly `localpart`) is not a login type, so it passes no UIA:
+The API's server ticket (role `api`, aud `chat-server`, exactly `localpart`) is not a login type, so it passes no UIA:
 an auth checker is told only the user and its declared fields (handlers/auth.py:1332-1361), the same at /login and in
 UIA, so it cannot tell a sign-in from a cross-signing reset. The ticket goes instead to `POST
 /_synapse/client/unset/server-login` (`register_web_resource`, docs/modules/writing_a_module.md), which answers a
@@ -104,7 +104,7 @@ two-minute `m.login.token` (`create_login_token`); /login takes that type uncond
 and it is no UIA stage (handlers/auth.py:398-425, 702-722). The API signs in with it to end a device (`/logout`) or
 to make the user. The edge refuses `/_synapse/*` from the internet.
 
-`POST /_synapse/client/unset/archive-vault {envelope}` (the door's, kid `door`, exactly `localpart` and `cmd`
+`POST /_synapse/client/unset/archive-vault {envelope}` (the door's, role `door`, exactly `localpart` and `cmd`
 `archive_vault`) appends the member's current vault to `sh.unset.chat.archived_vaults`, read by the module itself
 (`ModuleApi.account_data_manager`, and the current backup version read from `e2e_room_keys_versions`), unless an equal
 entry is there. Nothing here removes one. Twisted's DeferredLock (Synapse's own reactor) keeps two appends from
@@ -136,7 +136,7 @@ Deletes a member's uploads, for the API: one sent file when its message is delet
 message history" and at erasure.
 
 `POST /_synapse/client/unset/media/delete {ticket}` (`register_web_resource`, docs/modules/writing_a_module.md). The
-ticket is the API's, signed with its erase key (kid `erase`, aud `chat-server`, exactly `localpart`, `cmd` and
+ticket is the API's, signed with its erase key (role `erase`, aud `chat-server`, exactly `localpart`, `cmd` and
 `media`); it is a different form from the deactivation's erase ticket, so neither passes for the other. `media` is
 `*` or up to BATCH media ids, space-separated.
 
