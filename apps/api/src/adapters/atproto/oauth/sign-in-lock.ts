@@ -93,6 +93,8 @@ export function createSignInLock<V>(options: { readonly store: TokenSetStore<V>;
           if (scope.deleteAtEnd !== null) await store.del(scope.deleteAtEnd);
         } finally {
           held.release();
+          // The holder's own failure reached its caller; this only waits for the lock's end.
+          // ast-grep-ignore: no-silent-catch
           await held.ended.catch(() => undefined);
         }
       }

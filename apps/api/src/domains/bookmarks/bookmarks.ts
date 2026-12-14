@@ -140,6 +140,8 @@ function localQueue(): <T>(member: Did, work: () => Promise<T>) => Promise<T> {
   const queues = new Map<Did, Promise<unknown>>();
   return <T>(member: Did, work: () => Promise<T>): Promise<T> => {
     const next = (queues.get(member) ?? Promise.resolve()).then(work, work);
+    // The work's own caller gets its failure; the queue only waits for it to settle.
+    // ast-grep-ignore: no-silent-catch
     const settled = next.catch(() => {});
     queues.set(member, settled);
     void settled.then(() => {

@@ -156,6 +156,24 @@ const EVENTS = [
   // Evidence retention (adapters/postgres/evidence-store.ts): packages destroyed, aggregate count only.
   "evidence.sweep_done",
   "evidence.sweep_failed",
+  // Best-effort work that failed (shared/log/warn.ts), by the error's class name only: a sign-in's side effects, a
+  // graph pointer or requeue, a cache copy or watch, an allowance refund, a chat block sync, a lookup a step can do
+  // without.
+  "sign_in.inbox_failed",
+  "sign_in.page_sync_failed",
+  "sign_in.plugin_sync_failed",
+  "graph.untell_failed",
+  "graph.pending_failed",
+  "graph.requeue_failed",
+  "notification.settings_cache_failed",
+  "notification.settings_watch_failed",
+  "image.verdict_cache_failed",
+  "evidence.handle_failed",
+  "trust.refund_failed",
+  "chat.block_sync_failed",
+  "community.domain_failed",
+  "community.notice_failed",
+  "export.chat_server_failed",
   // Evidence packages kept over 7 days ago that no moderator has notified or dismissed: the count only.
   "evidence.review_stale",
 ] as const;
