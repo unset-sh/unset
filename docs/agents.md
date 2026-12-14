@@ -17,7 +17,8 @@ server, configured in `apps/api/src/adapters/auth/better-auth.ts`.
 3. The agent sends the member's browser to `/api/auth/oauth2/authorize`. Web's `/connect` page signs the member in if
    needed, shows the agent and what it asks for, and records the answer.
 4. The agent exchanges the code (with PKCE) at `/api/auth/oauth2/token` for an access token bound to the `/mcp`
-   resource. The token is a JWT signed with the jwt plugin's key, kept in `auth.jwks`.
+   resource. The token is a JWT signed with the jwt plugin's key, kept in `auth.jwks`. A key signs for 90 days; the
+   next token then gets a new one, and the old key stays in the JWKS for 30 more days so the tokens it signed still verify.
 
 The API itself is never public. Web forwards these paths to it, and the API answers only the ones named in
 `apps/api/src/modules/agents/index.ts`; every other Better Auth path stays reachable through `auth.api` alone.
