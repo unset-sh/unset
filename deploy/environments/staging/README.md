@@ -339,10 +339,10 @@ A deployment reuses existing storage and runs the required one-shot migrations/m
 The GitHub `Deploy to Staging` workflow does this: it picks the newest staging commit whose ci and all five
 staging image builds passed, verifies each image's attestation for that commit, writes the commit and the five
 digests into Coolify and deploys. Before it changes anything, the job summary records a rollback line: the commit and
-image digests staging ran until then, so `Deploy to Staging` with `ref` set to that commit puts them back. After
-Coolify finishes, it waits up to three minutes for `/health` to answer `ok`, for the web build just deployed, for
-`oauth-client-metadata.json` to name itself as `client_id` (web reaching the API), and for `https://staging.unset.cc/`
-to answer 200, and fails if any does not. The plugin runner and group host stay pinned in `compose.yaml`. Native Coolify
+image digests Coolify held until then, as the `ref` and five digest inputs of `Deploy to Staging` that put them back. If
+the previous deploy failed, those may not be what was running. After Coolify finishes, it waits up to three minutes for
+`/health` to answer `ok`, for the web build just deployed, and for `oauth-client-metadata.json` to name itself as
+`client_id` (web reaching the API), and fails if any does not. The plugin runner and group host stay pinned in `compose.yaml`. Native Coolify
 does not require a GitHub deployment API token. This setup targets Coolify 4.7.10; successful configuration
 validation still needs the checks in [Verify and recover](#verify-and-recover).
 

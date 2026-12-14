@@ -14,18 +14,15 @@ fail() { echo "::error::$1 (HTTP $code): $(jq -r '.message // empty' <<<"$out")"
 
 expected="${WEB_VERSION:?the web build version, read from the image by the attestation step}"
 
-# What staging runs now, as a rollback line: Deploy to Staging with that ref picks the same images again.
+# What Coolify holds now, as the Deploy to Staging inputs that would put it back.
 api_call GET "/applications/$APP_UUID"
 [ "${code:0:1}" = 2 ] || fail "Coolify refused to read the application"
 previous="$(jq -r '.git_commit_sha // empty | select(test("^[0-9a-f]{40}$"))' <<<"$out")"
 api_call GET "/applications/$APP_UUID/envs"
 [ "${code:0:1}" = 2 ] || fail "Coolify refused to read the env"
 digests="$(jq -r 'if type != "array" then "unreadable" else [.[] | select((.is_preview // false) | not) | select(.key | endswith("_IMAGE_DIGEST"))
-  | "\(.key)=\(.value)"] | sort | join(" ") end' <<<"$out")"
-{
-  echo "Rollback: run Deploy to Staging with \`ref=${previous:-unknown}\`."
-  echo "Digests before this deploy: \`${digests:-none}\`"
-} >> "$GITHUB_STEP_SUMMARY"
+  | "\(.key | sub("_IMAGE_DIGEST$"; "") | ascii_downcase)_digest=sha256:\(.value | ltrimstr("sha256:"))"] | sort | join(" ") end' <<<"$out")"
+echo "Rollback to what Coolify held before this deploy: run Deploy to Staging with \`ref=${previous:-unknown} ${digests:-}\`." >> "$GITHUB_STEP_SUMMARY"
 
 body="$(jq -n --arg c "$SHA" '{git_commit_sha:$c}')"
 api_call PATCH "/applications/$APP_UUID" "$body"
