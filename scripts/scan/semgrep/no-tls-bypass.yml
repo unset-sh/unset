@@ -1,0 +1,8 @@
+rules:
+  - id: no-reject-unauthorized-false
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: rejectUnauthorized false turns off TLS certificate checks; trust the right CA instead.
+    pattern-either:
+      - pattern: "{..., rejectUnauthorized: false, ...}"
+      - pattern: $X.rejectUnauthorized = false
