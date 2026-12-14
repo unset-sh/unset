@@ -1243,6 +1243,10 @@ const plugins =
           timeoutMs: PLUGIN_RUN_TIMEOUT_MS,
         }),
         authorizer,
+        blockedBy: async (owner, viewer) => {
+          const read = await graph.safety(owner, viewer).catch(() => null);
+          return read?.ok !== true || read.value.blocked;
+        },
         ...(pluginData === undefined ? {} : { data: pluginData }),
         // Read, merge and write of one member's values hold this lock, so API replicas never lose each other's writes.
         serialize: (key, work) => withAdvisoryLock({ pool: lockPool, log }, LockNamespace.pluginData, key, work),
