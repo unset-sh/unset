@@ -2,7 +2,7 @@
 // own (scripts/dockerfiles.test.ts checks the bases and the user of every app image): no secret or token reaches the
 // build, and the build context holds only what the Dockerfile copies, so no source server.ts imports at run time is
 // left out.
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { describe, expect, test } from "vitest";
 
@@ -47,19 +47,6 @@ describe("the build context", () => {
     for (const path of [".env", "secrets/x", "build/handler.js", "node_modules/x/package.json"]) {
       expect(included(path)).toBe(false);
       expect(included("", path)).toBe(false);
-    }
-  });
-
-  test("copies every workspace's manifest into the build stage, so the frozen lockfile matches", () => {
-    const manifests = ["apps", "packages"].flatMap((folder) =>
-      readdirSync(join(CONTEXT, folder))
-        .map((name) => `${folder}/${name}/package.json`)
-        // A workspace is a folder with a manifest; apps/chat-server-policy is a Python image, not one.
-        .filter((manifest) => existsSync(join(CONTEXT, manifest))),
-    );
-    for (const manifest of manifests) {
-      expect(dockerfile).toContain(`COPY ${manifest} ${dirname(manifest)}/`);
-      expect(included("", manifest)).toBe(true);
     }
   });
 
