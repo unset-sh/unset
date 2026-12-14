@@ -55,6 +55,8 @@ export function createContext(ports: GraphPorts): Context {
   const tell = async (to: Did, reason: TellReason, about: Did) => {
     const [blocked, muted] = await Promise.all([own.get(to, BLOCK, about), own.get(to, MUTE, about)]);
     if (!blocked.ok || !muted.ok || blocked.value !== null || muted.value !== null) return;
+    // The port logs its own failure.
+    // ast-grep-ignore: no-silent-catch
     await ports.tell(to, reason, about).catch(() => undefined);
   };
   return { ports, own, foreign, members, now, reader, tell };

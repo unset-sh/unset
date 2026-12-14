@@ -71,7 +71,7 @@ The upstream guides explain framework features; the source paths show how Unset 
 | [Bun workspaces](https://bun.sh/docs/pm/workspaces) supports a shared install and workspace dependencies.                                                                                                                | Root `package.json` selects `apps/*` and `packages/*`; one `bun.lock` and the catalog pin shared versions. The Python Synapse policy is outside the Bun workspace.                                                                                                                                                       |
 | [Drizzle schema declaration](https://orm.drizzle.team/docs/sql-schema-declaration) lets projects split exported schemas across files.                                                                                    | [`apps/api/drizzle.config.ts`](https://github.com/unset-sh/unset/blob/ee241561287d51af5bc68b94f2848eb3de849909/apps/api/drizzle.config.ts) selects `packages/db/src/schema.ts` and API’s `src/adapters/auth/schema.ts`, and writes migrations under the API Postgres adapter. API’s migration runner owns applying them. |
 
-The app dependency-cruiser configurations check import boundaries. Framework structure alone does not enforce Unset’s domain, adapter or authorization rules.
+Each app's dependency-cruiser configuration checks its import boundaries, and every one also runs the shared rules in `.dependency-cruiser.shared.cjs`: no run-time cycle, no unresolved import, and no relative import into another app or a package ([decision 0002](decisions/0002-type-only-edges.md) covers type-only imports). Framework structure alone does not enforce Unset’s domain, adapter or authorization rules.
 
 ## Documentation indexes
 

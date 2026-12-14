@@ -50,6 +50,7 @@ export function createFollows({ ports, own, foreign, members, now, tell }: Conte
     });
     if (!kept.ok) return fail(kept.failure);
     // The follow is made; the notification is best-effort and must not delay the answer.
+    // ast-grep-ignore: no-silent-catch
     void tell(other, "new_follower", me).catch(() => undefined);
     return { ok: true, value: "accepted" };
   }
