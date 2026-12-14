@@ -5,7 +5,7 @@ import {
   MAX_CALLS,
   MAX_DATA_BYTES,
   type CoreOperations,
-  createPlugins,
+  createPlugins as createUncheckedPlugins,
   MAX_RUNS_PER_MEMBER,
   type InstallationState,
   type PluginNotice,
@@ -13,6 +13,13 @@ import {
   RUN_GRACE_MS,
   type RunOutcome,
 } from "./index.ts";
+import { lexiconCheckedCall } from "../../shared/xrpc-output.ts";
+
+/** The plugins domain, with every answer to a plugin's call held to the method's output lexicon. */
+const createPlugins = (ports: PluginPorts) => {
+  const plugins = createUncheckedPlugins(ports);
+  return { ...plugins, call: lexiconCheckedCall(plugins.call) };
+};
 
 /** Core's bookmark operations for a test that calls none of them. */
 const noBookmarks: Pick<CoreOperations, "saveBookmark" | "listBookmarks" | "removeBookmark" | "clearBookmarkPlaces"> = {
@@ -681,7 +688,11 @@ describe("bookmarks", () => {
   });
 
   test("lists the plugin's own a page at a time, and removing another's answers not found", async () => {
-    const all = Array.from({ length: 3 }, (_, i) => ({ key: `${i}`.repeat(32), createdAt: "", href: `p${i}` }));
+    const all = Array.from({ length: 3 }, (_, i) => ({
+      key: `${i}`.repeat(32),
+      createdAt: "2026-12-14T00:00:00.000Z",
+      href: `p${i}`,
+    }));
     const s = setup({ listBookmarks: async (_m, plugin) => (plugin === "notes" ? all : []) });
     expect(await s.call(LIST, { limit: 2 })).toEqual({ ok: true, value: { bookmarks: all.slice(0, 2), cursor: "2" } });
     expect(await s.call(LIST, { limit: 2, cursor: "2" })).toEqual({ ok: true, value: { bookmarks: all.slice(2) } });
