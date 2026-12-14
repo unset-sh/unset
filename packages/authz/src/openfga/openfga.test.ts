@@ -2,9 +2,17 @@
 // Locally: `docker compose up -d openfga` (compose.yaml at the root).
 import { beforeAll, describe, expect, test } from "bun:test";
 import { CredentialsMethod, OpenFgaClient } from "@openfga/sdk";
+import { GRANTS } from "@unset-sh/plugin-contract";
 import { loadModel } from "./model.ts";
 import type { Authorizer, FactWriter } from "../index.ts";
-import { openFgaAuthorizer, openFgaClient, openFgaFactWriter, openFgaReady } from "./index.ts";
+import {
+  encodeDid,
+  openFgaAuthorizer,
+  openFgaClient,
+  openFgaFactWriter,
+  openFgaForgetInstallations,
+  openFgaReady,
+} from "./index.ts";
 
 const url = process.env.FGA_URL ?? "http://127.0.0.1:8080";
 const key = process.env.FGA_KEY ?? "local-only-key";
@@ -13,6 +21,7 @@ let facts: FactWriter;
 let storeId: string;
 let modelId: string;
 let ready: () => Promise<boolean>;
+let client: OpenFgaClient;
 
 beforeAll(async () => {
   const admin = new OpenFgaClient({
@@ -26,7 +35,7 @@ beforeAll(async () => {
     credentials: { method: CredentialsMethod.ApiToken, config: { token: key } },
   });
   modelId = (await store.writeAuthorizationModel(await loadModel())).authorization_model_id;
-  const client = openFgaClient({ url, storeId, modelId, key, timeoutMs: 2_000 });
+  client = openFgaClient({ url, storeId, modelId, key, timeoutMs: 2_000 });
   access = openFgaAuthorizer(client);
   facts = openFgaFactWriter(client);
   ready = () => openFgaReady(client);
@@ -200,5 +209,53 @@ describe("may() through OpenFGA", () => {
     expect(await failed(down.record({ kind: "account-owner", did: alice }))).toBe(true);
     expect(await failed(down.record({ kind: "profile-visibility", did: alice, visibility: "public" }))).toBe(true);
     expect(await failed(down.retract({ kind: "profile-visibility", did: alice, visibility: "public" }))).toBe(true);
+  });
+});
+
+const installationTuples = async (did: string) =>
+  (await client.read({ user: `member:${encodeDid(did)}`, object: "installation:" }, { pageSize: 100 })).tuples;
+
+describe("forgetting a member's plugin installations", () => {
+  test("removes every installation tuple across read pages, keeps other members', and can run again", async () => {
+    const erased = "did:plc:erased";
+    const other = "did:plc:stays";
+    const plugins = Array.from({ length: 8 }, (_, i) => `plugin-${i}`);
+    for (const plugin of plugins) {
+      await facts.record({ kind: "plugin-installation", did: erased, plugin, enabled: true, operations: GRANTS });
+    }
+    await facts.record({
+      kind: "plugin-installation",
+      did: other,
+      plugin: "plugin-0",
+      enabled: true,
+      operations: ["notify"],
+    });
+    const before = await client.read({ user: `member:${encodeDid(erased)}`, object: "installation:" });
+    expect(before.continuation_token).not.toBe("");
+    expect(await installationTuples(erased)).toHaveLength(plugins.length * (GRANTS.length + 1));
+
+    await openFgaForgetInstallations(client, erased);
+
+    expect(await installationTuples(erased)).toEqual([]);
+    expect(await installationTuples(other)).toHaveLength(2);
+    expect(await access.may(me(other), "notify", { kind: "installation", id: `${other}/plugin-0` })).toBe("allow");
+    await openFgaForgetInstallations(client, erased);
+    expect(await installationTuples(erased)).toEqual([]);
+  });
+
+  test("a member with no installations is a no-op", async () => {
+    await openFgaForgetInstallations(client, "did:plc:never-installed");
+    expect(await installationTuples("did:plc:never-installed")).toEqual([]);
+  });
+
+  test("an unreachable server is an error for the caller", async () => {
+    const down = openFgaClient({
+      url: "http://127.0.0.1:9",
+      storeId: "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+      modelId: "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+      key,
+      timeoutMs: 2_000,
+    });
+    expect(await failed(openFgaForgetInstallations(down, alice))).toBe(true);
   });
 });
