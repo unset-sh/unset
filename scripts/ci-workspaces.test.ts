@@ -70,8 +70,13 @@ describe(".github/ci-workspaces.json", () => {
     const api = config.workspaces.api;
     if (api === undefined) throw new Error("no api entry");
     expect(jobCommand("api", api)).toBe(
-      "bun run --filter @unset-sh/rendering build && bun run --filter @unset-sh/api check && bun scripts/coverage-floor.ts api",
+      "export REQUIRE_IPV6='1' && bun run --filter @unset-sh/rendering build && bun run --filter @unset-sh/api check && bun scripts/coverage-floor.ts api",
     );
+  });
+
+  test("never skips the IPv6 loopback tests in CI", () => {
+    expect(config.workspaces.api?.set).toEqual({ REQUIRE_IPV6: "1" });
+    expect(config.workspaces.web?.set).toEqual({ REQUIRE_IPV6: "1" });
   });
 
   test("runs chat's Synapse tests after its own tests and floor", () => {

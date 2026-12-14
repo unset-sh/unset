@@ -21,6 +21,7 @@
       "services": ["openfga", "postgres", "valkey"],
       "build": ["@unset-sh/rendering"],
       "command": "bun run --filter @unset-sh/api check",
+      "set": { "REQUIRE_IPV6": "1" },
       "timeoutMinutes": 10,
       "coverageFloor": 90
     },
@@ -134,6 +135,7 @@
       "services": ["valkey"],
       "build": ["@unset-sh/ui"],
       "command": "bun run --filter @unset-sh/web check && bun run --filter @unset-sh/web test",
+      "set": { "REQUIRE_IPV6": "1" },
       "timeoutMinutes": 10,
       "coverageFloor": 50
     }

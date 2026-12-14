@@ -80,6 +80,15 @@ changed files and prints the affected rows (`scripts/affected-workspaces.ts`); t
 
 The Synapse tests still run in the `chat` row, after its own tests.
 
+## IPv6 loopback
+
+Three tests listen on or dial `::1`: `silent_address_gives_way_to_the_next` in
+`apps/api/src/adapters/egress/dial.test.ts`, and `default_ipv4_loopback` and `explicit_ipv6_loopback` in
+`apps/web/src/listen.test.ts`. They ask `ipv6Loopback()` from `@unset-sh/server-kit/test-net` first, and are skipped,
+under a name that says they need IPv6 loopback, on a machine that cannot listen on `::1` (many containers and cloud
+sandboxes). With `REQUIRE_IPV6=1` a missing `::1` fails the file instead. The `api` and `web` rows set it through
+`set` in `.github/ci-workspaces.json`, so CI never skips them.
+
 ## Repository scans
 
 `sh scripts/scan/scan.sh` runs Gitleaks over the history of the checked-out commit, OSV-Scanner over every tracked lockfile, Trivy's
