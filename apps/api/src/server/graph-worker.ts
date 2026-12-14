@@ -8,6 +8,8 @@ export type GraphWorkerPorts = {
   readonly authorized: (did: Did) => Promise<boolean>;
   readonly reconcile: (did: Did) => Promise<{ readonly ok: boolean; readonly value?: string | null }>;
   readonly report: (counts: { count: number; failed: number }) => void;
+  /** Called at the start of each pass and after each account, so a stuck loop stops beating. */
+  readonly beat?: () => void;
 };
 
 export const NOTIFIED_SWEEP_MS = 24 * 60 * 60_000;
@@ -44,6 +46,7 @@ export function createGraphWorker(
   return {
     async step(): Promise<number> {
       if (signal.aborted) return 0;
+      ports.beat?.();
       let count = 0;
       let failed = 0;
       let taken = 0;
@@ -65,6 +68,7 @@ export function createGraphWorker(
               }
               count++;
               if (!(await visit(next))) failed++;
+              ports.beat?.();
             }
           }),
         );

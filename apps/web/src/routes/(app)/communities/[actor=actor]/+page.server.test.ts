@@ -12,6 +12,7 @@ const accounts = vi.hoisted(() => ({
   community: vi.fn(),
   communityStanding: vi.fn(),
   communityMembers: vi.fn(),
+  communityActivity: vi.fn(),
   leaveCommunity: vi.fn(),
   answerJoinRequest: vi.fn(),
   bookmarks: vi.fn(),
@@ -65,6 +66,8 @@ test("a visitor sees the community at its handle, its Public tab and nothing of 
     cards: [WELCOME],
     tabProblem: null,
     standing: null,
+    activity: null,
+    activityProblem: false,
     members: null,
     editing: null,
     editProblem: null,
@@ -124,6 +127,29 @@ test("a member in it sees where they stand and who else is in it", async () => {
     members: [{ did: MEMBER.did, roles: ["admin"] }],
   });
   expect(accounts.communityStanding).toHaveBeenCalledWith("t", GROUP.did, "read", expect.anything());
+});
+
+test("a member's Activity tab reads the community's activity at the cursor given; others never ask for it", async () => {
+  accounts.communityStanding.mockResolvedValue({ ok: true, standing: { status: "member", admits: false } });
+  accounts.communityMembers.mockResolvedValue({ ok: true, members: [] });
+  const entries = [{ kind: "joined", did: MEMBER.did, at: "2026-12-01T00:00:00.000Z" }];
+  accounts.communityActivity.mockResolvedValue({ ok: true, entries, cursor: "next" });
+  expect(await visit("riders.c.unset.test", MEMBER, "?tab=activity&cursor=c1")).toMatchObject({
+    tab: "activity",
+    activity: { entries, cursor: "next" },
+    cards: null,
+  });
+  expect(accounts.communityActivity).toHaveBeenCalledWith("t", GROUP.did, "c1", expect.anything());
+  expect(accounts.communityTab).not.toHaveBeenCalled();
+  accounts.communityActivity.mockResolvedValue({ ok: false, code: "community.unreachable" });
+  expect(await visit("riders.c.unset.test", MEMBER, "?tab=activity")).toMatchObject({
+    activity: null,
+    activityProblem: true,
+  });
+  accounts.communityActivity.mockClear();
+  accounts.communityStanding.mockResolvedValue({ ok: true, standing: { status: "none", admits: false } });
+  expect(await visit("riders.c.unset.test", MEMBER, "?tab=activity")).toMatchObject({ activity: null });
+  expect(accounts.communityActivity).not.toHaveBeenCalled();
 });
 
 test("someone not in it is not shown the members, and an old sign-in is told to sign in again", async () => {

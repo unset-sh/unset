@@ -47,6 +47,7 @@ test("a run that throws is answered unavailable, and its error is logged", async
     },
     authorizer: { may: async () => "allow", ready: async () => true },
     core: { readProfile: async () => null, notify: async () => "sent", ...noBookmarks },
+    blockedBy: async () => false,
     log: { logError: (error) => void logged.push(error) },
   });
   expect(await plugins.invoke(ALICE, "hello", null)).toEqual({ ok: false, error: "unavailable" });
@@ -72,6 +73,7 @@ test(`a member past ${MAX_RUNS_PER_MEMBER} runs at once is answered unavailable,
       run: () => new Promise<RunOutcome>((done) => held.push(() => done({ ok: true, value: null }))),
     },
     authorizer: { may: async () => "allow", ready: async () => true },
+    blockedBy: async () => false,
     core: { readProfile: async () => null, notify: async () => "sent", ...noBookmarks },
   });
   const first = Array.from({ length: MAX_RUNS_PER_MEMBER }, () => plugins.invoke(ALICE, "hello", null));
@@ -111,6 +113,7 @@ describe("a run token", () => {
         new Promise<RunOutcome>((done) => runs.push({ token, end: () => done({ ok: true, value: null }) })),
     },
     authorizer: { may: async () => "allow", ready: async () => true },
+    blockedBy: async () => false,
     core: { readProfile: async (member) => ({ did: member }), notify: async () => "sent", ...noBookmarks },
     now: () => clock,
   });
@@ -150,6 +153,41 @@ describe("a run token", () => {
     expect(await call("sh.unset.plugin.profile.read", { did: "not a did" })).toEqual({ ok: false, error: "invalid" });
     expect(await call("sh.unset.plugin.profile.read", { did: BOB })).toEqual({ ok: false, error: "not_found" });
     expect(await call("sh.unset.plugin.notify", { text: "hi" })).toEqual({ ok: false, error: "undeclared" });
+    a.end();
+    await run;
+  });
+
+  test("reads a profile whose owner blocked the member as a visitor would", async () => {
+    runs.length = 0;
+    const CAROL = parseDid("did:plc:cccccccccccccccccccccccc") as Did;
+    const asked: unknown[] = [];
+    const plugins = createPlugins({
+      ...ports(),
+      authorizer: {
+        may: async (principal, action, resource) => {
+          if (action !== "read") return "allow";
+          asked.push(principal);
+          return principal.kind === "member" || resource.id === BOB ? "allow" : "deny";
+        },
+        ready: async () => true,
+      },
+      blockedBy: async (owner, viewer) => {
+        expect(viewer).toBe(ALICE);
+        if (owner === ALICE) throw new Error("own profile asked");
+        return true;
+      },
+      core: { readProfile: async (_, did) => ({ did }), notify: async () => "sent", ...noBookmarks },
+    });
+    const run = plugins.invoke(ALICE, "notes", null);
+    await Bun.sleep(0);
+    const [a] = runs;
+    if (a === undefined) throw new Error("no run");
+    const call = (did?: string) =>
+      plugins.call(a.token, "sh.unset.plugin.profile.read", did === undefined ? {} : { did });
+    expect(await call(BOB)).toEqual({ ok: true, value: { did: BOB } });
+    expect(await call(CAROL)).toEqual(denied);
+    expect(await call()).toEqual(read);
+    expect(asked).toEqual([{ kind: "anonymous" }, { kind: "anonymous" }, { kind: "member", did: ALICE }]);
     a.end();
     await run;
   });
@@ -246,6 +284,7 @@ describe("storage", () => {
           new Promise<RunOutcome>((done) => runs.push({ token, end: () => done({ ok: true, value: null }) })),
       },
       authorizer: { may: async () => (options.fga ?? "allow") as "allow", ready: async () => true },
+      blockedBy: async () => false,
       core: { readProfile: async () => null, notify: async () => "sent", ...noBookmarks },
       ...(options.data === undefined ? {} : { data: options.data }),
       ...(options.serialize === undefined ? {} : { serialize: options.serialize }),
@@ -457,6 +496,7 @@ describe("notify", () => {
           new Promise<RunOutcome>((done) => runs.push({ token, end: () => done({ ok: true, value: null }) })),
       },
       authorizer: { may: async () => fga as "allow", ready: async () => true },
+      blockedBy: async () => false,
       core: {
         readProfile: async () => null,
         notify: async (member, plugin, notice) => (sent.push([member, plugin.name, notice]), answer()),
@@ -539,6 +579,7 @@ describe("an event run", () => {
       projection: { project: async () => {} },
       runner: { timeoutMs: 1_000, run: async (_p, _m, input) => (inputs.push(input), { ok: true, value: "done" }) },
       authorizer: { may: async () => fga as "allow", ready: async () => true },
+      blockedBy: async () => false,
       core: { readProfile: async () => null, notify: async () => "sent", ...noBookmarks },
     });
     return { plugins, inputs };
@@ -575,6 +616,7 @@ test("syncing a member writes each installation they hold to the authorizer agai
     projection: { project: async (did, name, state) => void projected.push([did, name, state]) },
     runner: { timeoutMs: 1_000, run: async () => ({ ok: true, value: null }) },
     authorizer: { may: async () => "allow", ready: async () => true },
+    blockedBy: async () => false,
     core: { readProfile: async () => null, notify: async () => "sent", ...noBookmarks },
   });
   await plugins.sync(ALICE);
@@ -608,6 +650,7 @@ describe("bookmarks", () => {
           new Promise<RunOutcome>((done) => runs.push({ token, end: () => done({ ok: true, value: null }) })),
       },
       authorizer: { may: async () => "allow", ready: async () => true },
+      blockedBy: async () => false,
       core: {
         readProfile: async () => null,
         notify: async () => "sent",

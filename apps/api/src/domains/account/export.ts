@@ -1,8 +1,11 @@
-// A copy of everything unset.sh keeps about a member, for them to download. Secrets stay out (session tokens, the
-// authenticator secret and backup codes, sealed grants and keys), and so do sealed picture-safety evidence and records
-// on the member's own PDS, which its own copy holds.
+// A copy of everything unset.sh keeps about a member, for them to download, with each section's source and how long
+// it is kept (held.ts). Secrets stay out (session tokens, the authenticator secret and backup codes, sealed grants and
+// keys, the chat key copy), and so do sealed picture-safety evidence, the public records in the member's own repo, which
+// its own copy holds, and the encrypted chat messages, which are listed as held. Their own records in their spaces are
+// read from their PDS with their own grant; a space that can't be read is marked unavailable.
 import type { HeldPlugin } from "../plugins/index.ts";
 import type { Did } from "../identity/index.ts";
+import { HELD } from "./held.ts";
 
 export type ExportedSignIn = {
   readonly browser: string;
@@ -24,6 +27,13 @@ export type AuthHeld = {
     readonly name: string | null;
     readonly createdAt: Date | null;
     readonly backedUp: boolean;
+  }[];
+  /** The agents the member allowed (Better Auth's oauthConsent): the client, what it may do, and when. */
+  readonly agentConsents: readonly {
+    readonly clientId: string;
+    readonly scopes: readonly string[];
+    readonly createdAt: Date | null;
+    readonly updatedAt: Date | null;
   }[];
 };
 
@@ -54,12 +64,90 @@ export type AppHeld = {
   readonly communities: readonly { readonly group: Did; readonly since: Date }[];
 };
 
+/** The member's own records in one of their spaces, or `available: false` when the space could not be read. */
+export type HeldSpace =
+  | {
+      readonly space: string;
+      readonly available: true;
+      readonly records: readonly { readonly collection: string; readonly rkey: string; readonly value: unknown }[];
+    }
+  | { readonly space: string; readonly available: false };
+
+/** What the chat server holds for the member's Matrix user; the messages themselves are encrypted and not exported. */
+export type ChatServerHeld = {
+  readonly devices: readonly { readonly name: string | null; readonly lastSeenAt: Date | null }[];
+  readonly joinedRooms: number;
+};
+
 export type MemberExport = {
-  readonly account: { readonly did: Did } & Omit<AuthHeld, "passkeys">;
+  readonly account: { readonly did: Did } & Omit<AuthHeld, "passkeys" | "agentConsents">;
   readonly signIns: readonly ExportedSignIn[];
   readonly passkeys: AuthHeld["passkeys"];
+  readonly agentConsents: AuthHeld["agentConsents"];
   readonly plugins: readonly HeldPlugin[];
+  readonly spaces: readonly HeldSpace[];
+  /** Null without a chat account; `available: false` when the chat server could not be asked. */
+  readonly chatServer: ({ readonly available: true } & ChatServerHeld) | { readonly available: false } | null;
+  readonly sections: typeof HELD;
 } & AppHeld;
+
+/** The member's spaces and the collections they write there (docs/protocol/spaces.md); the chat key copy stays out. */
+export const SPACE_COLLECTIONS = {
+  "sh.unset.space.private": [
+    "sh.unset.actor.page",
+    "sh.unset.card",
+    "sh.unset.embed.image",
+    "sh.unset.actor.preferences",
+    "sh.unset.notification.settings",
+    "sh.unset.bookmark",
+    "sh.unset.graph.follow",
+    "sh.unset.graph.friend",
+    "sh.unset.graph.answer",
+    "sh.unset.graph.delivery",
+    "sh.unset.graph.block",
+    "sh.unset.graph.mute",
+  ],
+  "sh.unset.space.followers": ["sh.unset.actor.page", "sh.unset.card", "sh.unset.embed.image"],
+  "sh.unset.space.friends": ["sh.unset.actor.page", "sh.unset.card", "sh.unset.embed.image"],
+  "sh.unset.space.chosen": ["sh.unset.actor.page", "sh.unset.card", "sh.unset.embed.image"],
+} as const satisfies Readonly<Record<string, readonly string[]>>;
+
+/** Lists the records `repo` wrote in `space` as `viewer` (adapters/atproto/space-reader.ts `list`). */
+export type SpaceList = (
+  viewer: Did,
+  space: string,
+  repo: Did,
+  collection: string,
+) => Promise<
+  | { readonly ok: true; readonly records: readonly { readonly rkey: string; readonly value: unknown }[] }
+  | { readonly ok: false; readonly reason: "forbidden" | "not_found" | "unavailable" }
+>;
+
+/**
+ * The member's space of a type as their PDS names it (the private one has a key the PDS assigned), undefined when there
+ * is none, or null when the PDS cannot answer.
+ */
+export type SpaceFind = (did: Did, type: keyof typeof SPACE_COLLECTIONS) => Promise<string | undefined | null>;
+
+/** Every collection of every space, read as the member; a space they never made, or a collection with no records, is empty. */
+export async function spacesOf(find: SpaceFind, list: SpaceList, did: Did): Promise<HeldSpace[]> {
+  return Promise.all(
+    (Object.keys(SPACE_COLLECTIONS) as (keyof typeof SPACE_COLLECTIONS)[]).map(async (type): Promise<HeldSpace> => {
+      const space = await find(did, type).catch(() => null);
+      if (space === null) return { space: type, available: false };
+      const records: { collection: string; rkey: string; value: unknown }[] = [];
+      if (space === undefined) return { space: type, available: true, records };
+      for (const collection of SPACE_COLLECTIONS[type] as readonly string[]) {
+        const listed = await list(did, space, did, collection).catch(
+          () => ({ ok: false, reason: "unavailable" }) as const,
+        );
+        if (!listed.ok && listed.reason !== "not_found") return { space: type, available: false };
+        if (listed.ok) records.push(...listed.records.map((record) => ({ collection, ...record })));
+      }
+      return { space: type, available: true, records };
+    }),
+  );
+}
 
 /** A signed-in browser as the sessions list gives it (modules/session SessionSummary). */
 type ListedSession = {
@@ -81,6 +169,9 @@ export type ExportPorts = {
   readonly auth: (userId: string) => Promise<AuthHeld | null>;
   readonly app: (userId: string, did: Did) => Promise<AppHeld>;
   readonly plugins: (did: Did) => Promise<readonly HeldPlugin[]>;
+  readonly spaces: (did: Did) => Promise<readonly HeldSpace[]>;
+  /** Null without a chat account, or chat not configured; undefined when the chat server did not answer. */
+  readonly chatServer: (did: Did) => Promise<ChatServerHeld | null | undefined>;
 };
 
 /** The member's export, or why there is none. Throws when a store cannot answer, so no partial copy is handed out. */
@@ -93,9 +184,17 @@ export async function exportMember(
   if (!listed.ok) return listed.reason;
   const userId = await ports.userOf(did);
   if (userId === null) return "no_session";
-  const [auth, app, plugins] = await Promise.all([ports.auth(userId), ports.app(userId, did), ports.plugins(did)]);
+  const [auth, app, plugins, spaces, chatServer] = await Promise.all([
+    ports.auth(userId),
+    ports.app(userId, did),
+    ports.plugins(did),
+    ports.spaces(did),
+    // An export without the chat server's part still goes out; main.ts logs the failure.
+    // ast-grep-ignore: no-silent-catch
+    ports.chatServer(did).catch(() => undefined),
+  ]);
   if (auth === null) return "no_session";
-  const { passkeys, ...account } = auth;
+  const { passkeys, agentConsents, ...account } = auth;
   return {
     account: { did, ...account },
     signIns: listed.sessions.map((s) => ({
@@ -106,7 +205,12 @@ export async function exportMember(
       address: s.address,
     })),
     passkeys,
+    agentConsents,
     plugins,
+    spaces,
+    chatServer:
+      chatServer === null ? null : chatServer === undefined ? { available: false } : { available: true, ...chatServer },
+    sections: HELD,
     ...app,
   };
 }

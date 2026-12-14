@@ -42,7 +42,13 @@
       route: "/setup/messages",
     },
   } as const;
-  const ICONS = { people: "community", plugins: "apps", security: "private", messages: "comment" } as const;
+  const ICONS = {
+    people: "community",
+    communities: "tabler:users",
+    plugins: "apps",
+    security: "private",
+    messages: "comment",
+  } as const;
   const PLACES = [
     {
       label: "Pictures",
@@ -305,7 +311,6 @@
       {#if !data.shell.signedIn}
         <Card.Content class="flex flex-col gap-4 text-sm text-muted-foreground">
           <p>Sign in with your account handle, like you.bsky.social, to set up your page.</p>
-          <p>Parts marked Soon aren’t ready yet.</p>
         </Card.Content>
       {/if}
       <Card.Footer class="gap-2">

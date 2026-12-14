@@ -1,6 +1,7 @@
 // The AppView's index (schema appview, written by apps/indexer from Tap), as `backend`, which may only read it. A copy
 // of members' public records, never authoritative: a record it lacks may simply not be indexed yet, so a miss is not
 // a "not found" and the caller asks the member's PDS.
+import { SHARED_VISIBILITIES } from "@unset-sh/authz/visibility";
 import type { PersonCandidate } from "../../domains/profile/people.ts";
 import type { PublicRecordRead } from "../../domains/profile/public-page.ts";
 import type { Pool } from "./pool.ts";
@@ -33,7 +34,9 @@ export function createAppviewIndex(pool: Pool) {
     },
 
     /**
-     * Up to `limit` active accounts with a profile and an unset.sh account they have not deleted (app.erased_member), whose handle, display name or description holds `words` (every one, when null),
+     * Up to `limit` active accounts with a profile and an unset.sh account they have not deleted (app.erased_member), whose
+     * indexed main page someone other than its owner may see (no page or no level reads as public, an unknown level as
+     * owner-only), whose handle, display name or description holds `words` (every one, when null),
      * handle prefixes first, then the latest profile edits or, for "joined", the newest `createdAt` the profile records
      * (one in the future or not an ISO 8601 UTC time goes last), from `offset` on. DIDs in `excluded` are left out first.
      * Throws when the database cannot answer.
@@ -54,7 +57,9 @@ export function createAppviewIndex(pool: Pool) {
       return (await pool`
         SELECT p.did, a.handle, p.value FROM appview.record p
         LEFT JOIN appview.account a ON a.did = p.did
+        LEFT JOIN appview.record g ON g.did = p.did AND g.collection = 'sh.unset.actor.page' AND g.rkey = 'self'
         WHERE p.collection = 'sh.unset.actor.profile' AND p.rkey = 'self' AND a.active IS NOT FALSE
+          AND (g.value->'visibility' IS NULL OR g.value->>'visibility' = ANY(${SHARED_VISIBILITIES}::text[]))
           AND NOT EXISTS (SELECT 1 FROM app.erased_member e WHERE e.did = p.did)
           AND p.did <> ALL(${excluded}::text[])
           AND (${contains}::text IS NULL OR a.handle ILIKE ${contains} OR p.value->>'displayName' ILIKE ${contains}

@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import type { EmailCheck } from "../domains/identity/email.ts";
 import { type Did, parseDid } from "../domains/identity/index.ts";
 import { DEFAULT_STYLE } from "../domains/profile/style.ts";
+import { createCommunityNotices } from "../domains/communities/notices.ts";
 import { type NotificationId, PAGE_LIMIT } from "../domains/notifications/notifications.ts";
 import { createLogger } from "../shared/log/index.ts";
 import { WEBAUTHN_JSON_BYTES } from "../modules/passkey/model.ts";
@@ -1186,6 +1187,149 @@ describe("a member and their communities", () => {
     expect((await call(app, "PUT", `/communities/riders.c.unset.test/members/${OTHER}`)).status).toBe(403);
     expect((await call(app, "PUT", "/communities/riders.c.unset.test/members/not-a-did")).status).toBe(404);
     expect(answered).toHaveLength(3);
+  });
+
+  test("a request waiting reaches the admin's inbox once, and letting someone in reaches theirs", async () => {
+    const ADMIN = parseDid("did:plc:dddddddddddddddddddddddd") as Did;
+    const inbox: [Did, string, string | undefined][] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        membership: membership({
+          standing: async () => ({ ok: true, value: { status: "none", joinPolicy: "approval", admits: false } }),
+          join: async () => ({ ok: true, value: "pending" }),
+          answer: async () => ({ ok: true, value: null }),
+        }),
+        joinForms: { read: async () => ({ ok: true, value: { rules: [], questions: [] } }), write: unusedWrite },
+        notices: createCommunityNotices({
+          holders: async () => [ADMIN],
+          admits: async (member) => member === ADMIN,
+          tell: async (to, reason, _group, topic) => {
+            inbox.push([to, reason, topic]);
+          },
+          forget: async () => undefined,
+        }),
+      }),
+    );
+    expect((await call(app, "PUT", "/me/communities/riders.c.unset.test")).status).toBe(200);
+    await Bun.sleep(0);
+    expect(inbox).toEqual([[ADMIN, "community_join_request", "riders.c.unset.test"]]);
+    expect((await call(app, "PUT", `/communities/riders.c.unset.test/members/${OTHER}`)).status).toBe(204);
+    await Bun.sleep(0);
+    expect(inbox).toEqual([
+      [ADMIN, "community_join_request", "riders.c.unset.test"],
+      [OTHER, "community_accepted", "riders.c.unset.test"],
+    ]);
+  });
+
+  test("leaving forgets the caller's notification choices for that community", async () => {
+    const forgot: [Did, Did][] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        membership: membership({ leave: async () => ({ ok: true, value: null }) }),
+        notices: createCommunityNotices({
+          holders: async () => [],
+          admits: async () => false,
+          tell: async () => undefined,
+          forget: async (member, group) => {
+            forgot.push([member, group]);
+          },
+        }),
+      }),
+    );
+    expect((await call(app, "DELETE", "/me/communities/riders.c.unset.test")).status).toBe(204);
+    await Bun.sleep(0);
+    expect(forgot).toEqual([[ME, GROUP]]);
+  });
+
+  test("activity lists joins to members, adds waiting requests for admins, and is forbidden to others", async () => {
+    let admits = true;
+    let member = true;
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        membership: membership({
+          joined: async () =>
+            member
+              ? { ok: true, value: [{ did: ME, createdAt: "2026-12-01T00:00:00.000Z" }] }
+              : { ok: false, failure: "forbidden" },
+          members: async () => ({ ok: true, value: [{ did: ME, handle: "me.unset.test", roles: ["member"] }] }),
+          standing: async () => ({
+            ok: true,
+            value: admits
+              ? {
+                  status: "member",
+                  admits: true,
+                  requests: [{ did: OTHER, createdAt: "2026-12-02T00:00:00.000Z", message: "Hello" }],
+                }
+              : { status: "member", admits: false },
+          }),
+        }),
+      }),
+    );
+    const read = async () => call(app, "GET", "/communities/riders.c.unset.test/activity");
+    expect(await (await read()).json()).toEqual({
+      data: [
+        { kind: "asked", did: OTHER, at: "2026-12-02T00:00:00.000Z", message: "Hello" },
+        { kind: "joined", did: ME, handle: "me.unset.test", at: "2026-12-01T00:00:00.000Z" },
+      ],
+    });
+    admits = false;
+    expect(await (await read()).json()).toEqual({
+      data: [{ kind: "joined", did: ME, handle: "me.unset.test", at: "2026-12-01T00:00:00.000Z" }],
+    });
+    member = false;
+    expect((await read()).status).toBe(403);
+  });
+
+  test("activity says the host is unreachable rather than showing nothing", async () => {
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        membership: membership({
+          joined: async () => ({ ok: false, failure: "host_unreachable" }),
+          members: async () => ({ ok: false, failure: "host_unreachable" }),
+          standing: async () => ({ ok: false, failure: "host_unreachable" }),
+        }),
+      }),
+    );
+    expect((await call(app, "GET", "/communities/riders.c.unset.test/activity")).status).toBe(503);
+  });
+
+  test("activity orders joins and requests by when they happened, whatever form the host wrote the time in", async () => {
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        membership: membership({
+          joined: async () => ({ ok: true, value: [{ did: ME, createdAt: "2026-12-01T10:00:00.000Z" }] }),
+          members: async () => ({ ok: true, value: [] }),
+          standing: async () => ({
+            ok: true,
+            value: {
+              status: "member",
+              admits: true,
+              requests: [
+                { did: OTHER, createdAt: "2026-12-01T09:00:00Z" },
+                { did: OTHER, createdAt: "not a time" },
+              ],
+            },
+          }),
+        }),
+      }),
+    );
+    const body = (await (await call(app, "GET", "/communities/riders.c.unset.test/activity")).json()) as {
+      data: unknown[];
+    };
+    expect(body.data).toEqual([
+      { kind: "joined", did: ME, at: "2026-12-01T10:00:00.000Z" },
+      { kind: "asked", did: OTHER, at: "2026-12-01T09:00:00.000Z" },
+    ]);
   });
 
   test("an admin's picture draft becomes the community's avatar; an old draft or a forbidden admin is refused", async () => {
@@ -3915,12 +4059,17 @@ describe("people search", () => {
     handle: "bea.test",
     displayName: "Bea",
   };
-  const hiding = (blocked: string[] = [], muted: string[] = []) =>
+  const hiding = (blocked: string[] = [], muted: string[] = [], blockedMe: string[] = [], unreadable: string[] = []) =>
     ({
       hidden: async () => ({
         ok: true,
         value: { blocked: new Set(blocked), muted: new Set(muted) },
       }),
+      safety: async (owner: string, viewer: string) => {
+        expect(viewer).toBe(ME);
+        if (unreadable.includes(owner)) return { ok: false, failure: "pds_unreachable" };
+        return { ok: true, value: { blocked: blockedMe.includes(owner), muted: false } };
+      },
     }) as never;
 
   test("a member gets the people the query finds, and the latest edits without one", async () => {
@@ -4047,6 +4196,23 @@ describe("people search", () => {
       hidden: async () => ({ ok: false, failure: "pds_unreachable" }),
     } as never);
     expect(down.status).toBe(503);
+  });
+
+  test("people who blocked the member, or whose blocks cannot be read, are left out of the page", async () => {
+    const found = (graph: never) =>
+      find(
+        internalApi(
+          testDeps({
+            sessions: signedIn,
+            graph,
+            searchPeople: async () => ({ people: [ADA, BEA], more: true }),
+          }),
+        ),
+        "?q=a",
+      );
+    expect(await (await found(hiding([], [], [ADA.did]))).json()).toEqual({ data: [BEA], cursor: "2" });
+    expect(await (await found(hiding([], [], [], [BEA.did]))).json()).toEqual({ data: [ADA], cursor: "2" });
+    expect(await (await found(hiding())).json()).toEqual({ data: [ADA, BEA], cursor: "2" });
   });
 });
 

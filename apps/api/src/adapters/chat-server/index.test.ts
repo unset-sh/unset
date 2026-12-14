@@ -205,6 +205,68 @@ describe("createChatServer", () => {
     ]);
   });
 
+  test("deleting every backup deletes the current version too, then empties the archive", async () => {
+    const methods: string[] = [];
+    const chat = createChatServer({
+      origin: "http://synapse:8008",
+      sign: createTicketSigner((await pair()).privateKey),
+      now: () => NOW,
+      fetch: async (url, init) => {
+        const path = new URL(String(url)).pathname;
+        methods.push(`${init?.method} ${path.replace("/_matrix/client/v3", "")}`);
+        return signsIn((p) => {
+          if (p.endsWith("/whoami")) return Response.json({ user_id: `@${LOCAL}:unset.test` });
+          if (p.endsWith("/room_keys/version") && init?.method === "GET") return Response.json({ version: "2" });
+          return Response.json({});
+        })(path);
+      },
+    });
+    expect(await chat.deleteAllBackups(LOCAL)).toBe(true);
+    const archive = `/user/${encodeURIComponent(`@${LOCAL}:unset.test`)}/account_data/sh.unset.chat.archived_vaults`;
+    expect(methods.filter((m) => !m.includes("login"))).toEqual([
+      "GET /account/whoami",
+      "GET /room_keys/version",
+      "DELETE /room_keys/version/1",
+      "DELETE /room_keys/version/2",
+      `PUT ${archive}`,
+      "POST /logout",
+    ]);
+  });
+
+  test("what the server holds lists the member's devices without the API's own sign-in or any address", async () => {
+    let own = "";
+    const chat = createChatServer({
+      origin: "http://synapse:8008",
+      sign: createTicketSigner((await pair()).privateKey),
+      now: () => NOW,
+      fetch: async (url, init) => {
+        const path = new URL(String(url)).pathname;
+        if (path === "/_matrix/client/v3/login")
+          own = String((JSON.parse(String(init?.body)) as { device_id: string }).device_id);
+        return signsIn((p) => {
+          if (p.endsWith("/devices"))
+            return Response.json({
+              devices: [
+                { device_id: own, display_name: null, last_seen_ip: "10.0.0.1" },
+                {
+                  device_id: "PHONE",
+                  display_name: "unset chat",
+                  last_seen_ts: 1_700_000_000_000,
+                  last_seen_ip: "10.0.0.2",
+                },
+              ],
+            });
+          if (p.endsWith("/joined_rooms")) return Response.json({ joined_rooms: ["!a:unset.test", "!b:unset.test"] });
+          return Response.json({});
+        })(path);
+      },
+    });
+    expect(await chat.held(LOCAL)).toEqual({
+      devices: [{ name: "unset chat", lastSeenAt: new Date(1_700_000_000_000) }],
+      joinedRooms: 2,
+    });
+  });
+
   test("ignoring adds the partner to the member's ignored users and keeps the rest; un-ignoring takes them off", async () => {
     const OTHER_LOCAL = "f".repeat(24) as Localpart;
     const written: unknown[] = [];

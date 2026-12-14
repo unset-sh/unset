@@ -1,6 +1,6 @@
 {
   "name": "@unset-sh/plugin-hello",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "private": true,
   "description": "The Hello plugin: a small plugin that shows how plugins work.",
   "license": "AGPL-3.0-only",
@@ -9,7 +9,7 @@
     "validate": "bun ../../packages/plugin-contract/validate.ts .",
     "dev": "bun ../plugin-runner/src/dev.ts .",
     "test": "bun test",
-    "check": "tsc -p . && bun run validate && bun test"
+    "check": "tsc -p . && bun run validate && bun test --coverage --coverage-reporter=text --coverage-reporter=lcov"
   },
   "devDependencies": {
     "@types/bun": "catalog:",

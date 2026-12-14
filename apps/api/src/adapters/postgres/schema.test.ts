@@ -38,6 +38,22 @@ describe("schemas and roles", () => {
     expect(await can("backend_auth", "app")).toBe("f");
   });
 
+  test("the indexer reads only which DIDs were erased in `app`", async () => {
+    const column = (name: string) =>
+      postgres.sql(database, `SELECT has_column_privilege('indexer', 'app.erased_member', '${name}', 'SELECT')`);
+    expect(await can("indexer", "app")).toBe("t");
+    expect(await column("did")).toBe("t");
+    expect(await column("erased_at")).toBe("f");
+    expect(
+      await postgres.sql(
+        database,
+        `SELECT count(*) FROM information_schema.role_table_grants
+          WHERE grantee = 'indexer' AND table_schema = 'app'`,
+      ),
+    ).toBe("0");
+    expect(await can("indexer", "auth")).toBe("f");
+  });
+
   test("no runtime role may create in a schema or use public", async () => {
     for (const role of ["backend", "backend_auth"]) {
       for (const schema of ["app", "auth"]) {

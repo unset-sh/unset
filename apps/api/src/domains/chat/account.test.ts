@@ -157,13 +157,14 @@ describe("the account lifecycle", () => {
   const LOCAL = "b".repeat(24) as Localpart;
   function server(answer = true, media: MediaDeletion = "deleted") {
     const asked: string[] = [];
-    const port: Pick<ChatServer, "create" | "endDevice" | "endDevices" | "deactivate"> & {
+    const port: Pick<ChatServer, "create" | "endDevice" | "endDevices" | "deactivate" | "deleteAllBackups"> & {
       deleteMedia: DeleteChatMedia;
     } = {
       create: async () => expect.unreachable(),
       endDevice: async () => expect.unreachable(),
       endDevices: async (localpart) => (asked.push(`endDevices ${localpart}`), answer),
       deactivate: async (localpart) => (asked.push(`deactivate ${localpart}`), answer),
+      deleteAllBackups: async (localpart) => (asked.push(`deleteAllBackups ${localpart}`), answer),
       deleteMedia: async (localpart, which) => (asked.push(`deleteMedia ${localpart} ${which}`), media),
     };
     return { port, asked };
@@ -171,6 +172,15 @@ describe("the account lifecycle", () => {
   const noWait = async () => undefined;
   const erasedAtDoor: string[] = [];
   const doorUp = async (localpart: string) => Boolean(erasedAtDoor.push(localpart));
+
+  test("erase stops before the deactivation while a key backup is left, so the retry can still sign in to delete it", async () => {
+    const rows = store({ localpart: LOCAL, state: "ready" });
+    const synapse = server(false);
+    const life = createChatAccountLifecycle(rows.port, synapse.port, doorUp, noWait);
+    expect(await life.erase(DID)).toBe(false);
+    expect(synapse.asked).toEqual([`deleteAllBackups ${LOCAL}`]);
+    expect(rows.row()?.state).toBe("locked");
+  });
 
   test("lock refuses tickets, then ends every device, and again once a ticket signed before it has expired", async () => {
     const rows = store({ localpart: LOCAL, state: "ready" });
@@ -199,7 +209,7 @@ describe("the account lifecycle", () => {
     const life = createChatAccountLifecycle(rows.port, synapse.port, doorUp, noWait);
     expect(await life.erase(DID)).toBe(true);
     expect(rows.row()?.state).toBe("deleted");
-    expect(synapse.asked).toEqual([`deactivate ${LOCAL}`, `deleteMedia ${LOCAL} all`]);
+    expect(synapse.asked).toEqual([`deleteAllBackups ${LOCAL}`, `deactivate ${LOCAL}`, `deleteMedia ${LOCAL} all`]);
     expect(erasedAtDoor).toEqual([LOCAL]);
     // The door down is false too, so the caller repeats it; the homeserver is still asked.
     const doorDown = createChatAccountLifecycle(

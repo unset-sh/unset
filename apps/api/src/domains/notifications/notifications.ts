@@ -1,5 +1,6 @@
 // The notification inbox: sources send with `notify`, and the list, badge and dismissal know nothing about any source.
 // Rows are private server state with no PDS record; the shape follows Bluesky's app.bsky.notification.
+import type { Did } from "../identity/index.ts";
 
 /** Every reason a notification may have. Closed: the table's CHECK holds the same list. */
 export const REASONS = [
@@ -20,6 +21,8 @@ export const REASONS = [
   "chat_history_deleted",
   // A plugin's notice (sh.unset.plugin.notify): the topic is the plugin's title.
   "plugin",
+  "community_join_request",
+  "community_accepted",
 ] as const;
 export type Reason = (typeof REASONS)[number];
 
@@ -73,6 +76,7 @@ export type Notification = {
   readonly place?: string;
   /** False when the member keeps the sender off the badge: listed, never counted. Absent means counted. */
   readonly counted?: boolean;
+  readonly community?: Did;
 };
 
 export const REQUESTER_HIDDEN_HOURS = 24;

@@ -109,4 +109,21 @@ describe("background relationship reconciliation", () => {
     await createGraphWorker(p.given, stop.signal, { sweepMs: 60_000, concurrency: 1 }).step();
     expect(p.later).toEqual([[b, 2, 0]]);
   });
+
+  test("beats on an idle pass and after each member it visits", async () => {
+    let beats = 0;
+    const idle = ports([], { beat: () => void beats++ });
+    await createGraphWorker(idle.given, new AbortController().signal, { sweepMs: 1_000 }).step();
+    expect(beats).toBe(1);
+    beats = 0;
+    const busy = ports(
+      [
+        { did: a, attempts: 0 },
+        { did: b, attempts: 0 },
+      ],
+      { beat: () => void beats++ },
+    );
+    await createGraphWorker(busy.given, new AbortController().signal, { sweepMs: 1_000 }).step();
+    expect(beats).toBe(3);
+  });
 });

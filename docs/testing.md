@@ -20,6 +20,14 @@ Build first: web's tests need `bun run --filter @unset-sh/ui build` and `bun run
 (`bun run --filter @unset-sh/web check` does the second), and the API's need `bun run --filter @unset-sh/rendering build`.
 Without them the tests fail rather than skip.
 
+## Coverage
+
+Each workspace's tests run with coverage in CI and write `coverage/lcov.info` in that workspace: the apps' `test`
+scripts pass `--coverage`, the packages' jobs run `bun test --coverage --coverage-dir packages/<name>/coverage
+packages/<name>`, and web's Vitest writes it through `@vitest/coverage-v8`. `bun scripts/coverage-floor.ts <workspace>`
+then totals the lines of that workspace's own files and fails below its floor in the script. Floors are the measured
+coverage rounded down to 5%; raise one when the tests do. Generated lexicon code and test files are not counted.
+
 ## Which tests need which service
 
 | Service  | Tests                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Turned on by                                                                                                       | Start                                                                                                                                                                                                                                                                                      |
@@ -40,3 +48,19 @@ test that reads one of these variables, or starts a test database, is missing fr
 
 Each workspace's CI job runs its own `check` and `bun test <path>` with the services that job starts. The Synapse tests
 run in the `chat` job. The root `bun run test` is the local command that combines them.
+
+## Repository scans
+
+`sh scripts/scan/scan.sh` runs Gitleaks over the history of the checked-out commit, OSV-Scanner over every tracked lockfile, Trivy's
+misconfiguration checks, and the Semgrep and ast-grep rules in `scripts/scan/`. Any finding fails it. The `scan` job in
+CI runs it on every change, and the `ci` gate requires that job.
+
+`sh scripts/scan/install.sh <dir>` installs the scanners at the pins in `scripts/scan/tools.json` (each download is
+checked against its SHA-256) and in Semgrep's and ast-grep's lockfiles under `.agents/tools/`. Cloud agent sessions get
+them in `.agents/tools/.runtime/scan` from `.agents/tools/setup-cloud.sh`; `scan.sh` reads that folder unless
+`SCAN_TOOLS` names another. The release pins are Linux x86_64 only.
+
+A finding that cannot be fixed at once is accepted with a dated reason that names the control limiting it and its
+owner, as `.github/workflows/AGENTS.md` asks: `osv-scanner.toml` (`effectiveUntil`),
+`trivyignore.yaml` (`expired_at`) or `.gitleaksignore` (one fingerprint per commit, file, rule and line). An expired
+entry fails the scan again.
