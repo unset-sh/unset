@@ -1,6 +1,6 @@
 // This app's log events, on the shared structured logger (@unset-sh/server-kit).
 import { defineLogger, type LogFields as Fields, type Logger as AnyLogger } from "@unset-sh/server-kit";
-import { AppError, type ErrorCode } from "../errors/index.ts";
+import { StoreError, type StoreErrorCode } from "../../adapters/postgres/store-error.ts";
 
 /** This app's events; the shared logger adds its own and logs anything else as `log.unknown_event`. */
 const EVENTS = [
@@ -9,9 +9,8 @@ const EVENTS = [
   "graph.sync_failed",
   "page.sync_done",
   "page.sync_failed",
-  // The HTTP server kit: one line per response, a fired deadline, a failed listen, and the shutdown drain.
+  // The HTTP server kit: one line per response, a failed listen, and the shutdown drain.
   "http.request",
-  "http.deadline",
   "http.listen_failed",
   "http.drain",
   // A response that failed its own schema. The route template and the word `response` only.
@@ -152,8 +151,11 @@ const EVENTS = [
   "evidence.sweep_failed",
 ] as const;
 
+/** The code a logged error carries: a store failure's own, or `internal.error` for anything else. */
+type ErrorCode = StoreErrorCode | "internal.error";
+
 export const createLogger = defineLogger(EVENTS, (error): ErrorCode =>
-  error instanceof AppError ? error.code : "internal.error",
+  error instanceof StoreError ? error.code : "internal.error",
 );
 export type Logger = ReturnType<typeof createLogger>;
 export type LogEvent = Logger extends AnyLogger<infer E, ErrorCode> ? E : never;
