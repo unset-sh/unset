@@ -34,7 +34,7 @@ test("a record refused by its lexicon is logged, its old copy dropped, and acked
   });
   const applied: unknown[] = [];
   const logs: unknown[] = [];
-  const store: Store = { apply: async (event) => void applied.push(event) };
+  const store: Store = { apply: (event) => Promise.resolve(void applied.push(event)) };
   expect(await handle(refused, store, (event, fields) => logs.push([event, fields]))).toBe('{"type":"ack","id":5}');
   expect(applied).toMatchObject([{ id: 5, write: { action: "delete" } }]);
   expect(logs).toEqual([["event_refused", { reason: "lexicon" }]]);

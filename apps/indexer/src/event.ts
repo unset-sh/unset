@@ -82,7 +82,11 @@ export function parseEvent(
     if ((r.action !== "create" && r.action !== "update") || !str(r.cid, CID) || !isObject(r.record))
       return refuse("bad_write");
     if (r.record.$type !== r.collection) return refuse("type_mismatch");
-    const write = { action: r.action as "create" | "update", cid: r.cid as string, value: r.record };
+    const write = {
+      action: r.action === "create" ? ("create" as const) : ("update" as const),
+      cid: r.cid as string,
+      value: r.record,
+    };
     if (!matchesLexicon(r.collection as string, r.record)) {
       const mainPage = r.collection === MAIN_PAGE && r.rkey === "self";
       return { ...refuse("lexicon"), instead: { ...at, ...key, write: mainPage ? write : { action: "delete" } } };
