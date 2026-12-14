@@ -52,10 +52,16 @@ async function invite(from: Member, to: Member): Promise<string> {
   expect(created.body.room_id).toBeString();
   return created.body.room_id as string;
 }
-const joinedRooms = async (who: Member) =>
-  ((await call(who, "GET", "/joined_rooms")).body.joined_rooms ?? []) as string[];
-const invites = async (who: Member) =>
-  Object.keys(((await call(who, "GET", "/sync")).body.rooms as { invite?: object } | undefined)?.invite ?? {});
+async function joinedRooms(who: Member): Promise<string[]> {
+  const read = await call(who, "GET", "/joined_rooms");
+  expect(read.status).toBe(200);
+  return read.body.joined_rooms as string[];
+}
+async function invites(who: Member): Promise<string[]> {
+  const read = await call(who, "GET", "/sync");
+  expect(read.status).toBe(200);
+  return Object.keys((read.body.rooms as { invite?: object } | undefined)?.invite ?? {});
+}
 
 async function joined(who: Member, room: string): Promise<boolean> {
   for (let i = 0; i < 50; i++) {
