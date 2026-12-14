@@ -235,7 +235,9 @@ async function connect(connection: Connection, delaysMs: readonly number[]): Pro
       await client`SELECT 1`;
       return client;
     } catch (error) {
-      await client.close({ timeout: 0 }).catch(() => undefined); // nothing opened; there is nothing left to close
+      // Nothing opened, so there is nothing left to close.
+      // ast-grep-ignore: no-silent-catch
+      await client.close({ timeout: 0 }).catch(() => undefined);
       const code = sqlstateOf(error);
       const retryable = code === undefined || code === "57P03"; // 57P03: the database system is starting up
       const delay = delaysMs[attempt];

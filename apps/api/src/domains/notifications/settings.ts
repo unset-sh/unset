@@ -135,9 +135,13 @@ export type SettingsPorts = {
 };
 
 export function createNotificationSettings({ store, cache, serialize, watch, now }: SettingsPorts) {
+  // The cache and the watch log their own failures (server/notification-settings.ts); the record stays the truth.
+  // ast-grep-ignore: no-silent-catch
   const remember = (did: Did, value: Cached) => cache.put(did, value).catch(() => undefined);
   const fill = (did: Did, value: Cached) => {
+    // ast-grep-ignore: no-silent-catch
     if (value.kind === "read") void watch(did).catch(() => undefined);
+    // ast-grep-ignore: no-silent-catch
     return cache.fill(did, value).catch(() => undefined);
   };
   const rewrite = (did: Did, build: (existing: unknown) => Record<string, unknown> | null | "invalid") =>
@@ -149,6 +153,7 @@ export function createNotificationSettings({ store, cache, serialize, watch, now
       if (record === null) return { ok: true as const, settings: readSettings(loaded.value) };
       const saved = await store.saveOver(did, record, loaded.cid);
       if (!saved.ok) {
+        // ast-grep-ignore: no-silent-catch
         if (saved.failure === "conflict") await cache.drop(did).catch(() => undefined);
         return {
           ok: false as const,
@@ -156,6 +161,7 @@ export function createNotificationSettings({ store, cache, serialize, watch, now
         };
       }
       const settings = readSettings(record);
+      // ast-grep-ignore: no-silent-catch
       void watch(did).catch(() => undefined);
       await remember(did, { kind: "read", settings });
       return { ok: true as const, settings };
