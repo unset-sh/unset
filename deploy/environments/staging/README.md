@@ -168,9 +168,7 @@ Chat and PDS additionally require these files in the same restricted directory:
 | `service-signing-key`                                                               | unset's own `#atproto` key (`did:web:staging.unset.sh`): secp256k1 scalar, 64 hex characters; API only |
 | `space-notify-key`                                                                  | At least 32 random bytes as text: the API and graph worker derive members' inbox notification tokens   |
 
-After rotating or removing the plugin worker's key, delete its open sessions in the queue Valkey, or they keep
-working for up to 10 minutes: `valkey-cli --user api --scan --pattern 'plugin-worker-token:*' | xargs -r valkey-cli --user api del`
-inside `valkey-queue`, authenticated with `valkey-queue-api-password`.
+How to rotate each of these is in "Rotate keys and certificates" below.
 
 The public ticket and door key values also populate `CHAT_TICKET_PUBLIC_KEY` and `CHAT_DOOR_PUBLIC_KEY`
 in Coolify. These are public settings, never private keys. The Synapse database file has this shape, with
@@ -227,24 +225,6 @@ Traefik's Let's Encrypt certificate does not replace these mTLS and internal-ser
 `NODE_EXTRA_CA_CERTS` adds the OpenFGA CA to API's process-wide default trust; keep that CA dedicated and
 verify both its expected certificate and rejection of an unrelated one. The explicit web/API mTLS CA
 configuration retains its separate trust roots.
-
-The OAuth file is a private JWKS object with a `keys` array. Keep it mounted only in API. With the pinned SDK,
-new authorization flows select the first active ES256 key in array order. Optional `nbf` and `exp` use Unix
-seconds; a key must be active and unrevoked. Existing OAuth state/sessions remember their selected `kid`, so
-retain the old private key and its advertised public key while those sessions need it. To rotate, Alex places
-a new unique-`kid` key before retained keys and restarts API. Publish the new public key before relying on it
-for assertions; a future `nbf` can stage this transition. Verify discovery and a new sign-in before retiring
-anything. There is no assumed fixed safe overlap period, and deleting or expiring an old key can invalidate
-existing upstream sessions. Startup refuses malformed keys, duplicate IDs and a keyset with no active signer.
-
-Better Auth's secret (API only) can be versioned: `BETTER_AUTH_SECRETS_FILE` holds `<version>:<secret>` entries,
-comma-separated, the current first (1 to 4, each at least 32 bytes; `docs/env/api.md`). The current version signs
-session tokens and encrypts authenticator secrets, backup codes and the agent signing keys; every listed version
-still decrypts, and `better-auth-secret` opens what was encrypted before versioning. To move to it without signing
-anyone out, Alex places `better-auth-secrets` as `1:` followed by the value of `better-auth-secret`, mounts it beside
-the old file and sets `BETTER_AUTH_SECRETS_FILE`. To rotate, he puts a new version first and keeps the old ones;
-every member is then signed out, since Better Auth 1.7.25 checks session signatures against the current version only.
-Drop a version only once nothing encrypted under it remains.
 
 Create `openfga-config.yaml` privately, following this structure. Replace the placeholders locally; the
 URI password is URL-encoded and matches `openfga-db-password`, while `keys` contains `openfga-key`:
@@ -502,6 +482,110 @@ needs a scraper or uptime check, which is a later piece of work.
 These instructions and configuration require live verification on the target VM. Certificate issuance,
 DNS changes, credentials, registry publication and an end-to-end OAuth login were not performed while
 preparing the environment.
+
+## Rotate keys and certificates
+
+Every key and certificate below lives in the staging secrets directory (the file names are in "Prepare secret files
+and certificates") unless the entry says otherwise. Rotation is the same three steps each time: add the next one
+beside the current one, switch to it (and rewrap or wait), then retire the old one only once nothing still needs it.
+Never print a key while doing this; name files by path. Every secret is rotated again at the first production deploy.
+
+### Seal keyrings
+
+`seal-keyring.json` (API) and `door-seal-keyring.json` (chat door) each hold one to four keys and name the `active`
+one ([keyring parser](../../../packages/seal/src/keyring.ts)). The two keyrings never share a key.
+
+1. Add: put a new kid with 32 random bytes (`openssl rand -base64 32`) beside the existing keys and make it `active`.
+   Restart the service: new values seal under the new kid, and every listed kid still opens.
+2. Rewrap: `docker exec <api> bun run seal:rewrap` and `docker exec <chat-door> bun run seal:rewrap`. Each run
+   re-wraps every sealed value's data key under the active kid without decrypting the data, logs
+   `seal.rewrap_moved`, `seal.rewrap_failed` and `seal.rewrap_left` per column and kid, and exits 0 only when nothing
+   is left under another kid. A run can be interrupted and run again.
+3. Retire: remove the old kid only after a run reports zero left. Removing it earlier makes those values unreadable.
+
+What a run does not prove: it does not check the data's AEAD tag, so a value is shown readable only when the
+service later unseals it. Form columns (the API's evidence packages) are skipped: those are sealed to Alex's offline
+box key (`sealTo`), not to the keyring, so no keyring rotation touches them and a run cannot report on them.
+
+### Chat envelope signing keys
+
+Each role signs with one Ed25519 key and its readers accept up to two, so a key can change without a gap. A key's
+kid is `<role>.<first 8 hex of SHA-256 of the raw public key>`, computed from the key itself
+([chat-envelope keys](../../../packages/chat-envelope/src/keys.ts)). Envelopes and tickets live 60 seconds.
+
+| Role (private key file)                       | Signer        | Readers and where they read the public key                                  |
+| --------------------------------------------- | ------------- | --------------------------------------------------------------------------- |
+| `api` (`chat-ticket-signing-key`)             | API           | Chat door `CHAT_TICKET_PUBLIC_KEY`; Synapse config `chat_ticket_public_key` |
+| `erase` (`chat-erase-signing-key`)            | API           | Synapse config `chat_erase_public_key`                                      |
+| `door` (`chat-door-signing-key`)              | Chat door     | API `CHAT_DOOR_PUBLIC_KEY`; Synapse config `chat_door_public_key`           |
+| `plugin-worker` (`plugin-worker-signing-key`) | Plugin worker | API `PLUGIN_WORKER_PUBLIC_KEY`                                              |
+
+1. Add: make the next private key (`openssl genpkey -algorithm ed25519`) and its raw public key as unpadded base64url.
+   Set each reader to `current,next` (the Coolify variable, or the Synapse config file's content) and restart the
+   readers.
+2. Switch: replace the signer's private key file with the next key and restart the signer.
+3. Retire: after at least 60 seconds, set each reader back to one key (`next`) and restart the readers.
+
+The API holds both the `api` and the `erase` keys, and account and media deletion run in the API. That is accepted
+for staging; moving the erase key out of the API is a separate piece of work.
+
+After rotating or removing the plugin worker's key, delete its open sessions in the queue Valkey, or they keep
+working for up to 10 minutes: `valkey-cli --user api --scan --pattern 'plugin-worker-token:*' | xargs -r valkey-cli --user api del`
+inside `valkey-queue`, authenticated with `valkey-queue-api-password`.
+
+### Agent token signing key (JWKS)
+
+Better Auth's jwt plugin keeps its signing keys in `auth.jwks`, encrypted under the Better Auth secret. A key signs
+for 90 days; the next token after that mints a new one, and the old key stays in the served JWKS for 30 more days
+(`JWKS_ROTATION_S`, `JWKS_GRACE_S` in [better-auth.ts](../../../apps/api/src/adapters/auth/better-auth.ts)). Nothing
+needs doing by hand, with one exception: keys made before rotation was configured have no `expiresAt` and never
+rotate. Start their rotation once with `UPDATE auth.jwks SET "expiresAt" = now() WHERE "expiresAt" IS NULL;` as the
+migrator. Two API replicas can each mint a key at the same moment; both are published, so tokens from either verify.
+A token held past the grace period stops working and the agent authorizes again.
+
+### Better Auth secret
+
+Better Auth's secret (API only) can be versioned: `BETTER_AUTH_SECRETS_FILE` holds `<version>:<secret>` entries,
+comma-separated, the current first (1 to 4, each at least 32 bytes; `docs/env/api.md`). The current version signs
+session tokens and encrypts authenticator secrets, backup codes and the agent signing keys; every listed version
+still decrypts, and `better-auth-secret` opens what was encrypted before versioning. To move to it without signing
+anyone out, Alex places `better-auth-secrets` as `1:` followed by the value of `better-auth-secret`, mounts it beside
+the old file and sets `BETTER_AUTH_SECRETS_FILE`. To rotate, he puts a new version first and keeps the old ones;
+every member is then signed out, since Better Auth 1.7.25 checks session signatures against the current version only.
+Drop a version only once nothing encrypted under it remains.
+
+### atproto OAuth keyset
+
+The OAuth file is a private JWKS object with a `keys` array. Keep it mounted only in API. With the pinned SDK,
+new authorization flows select the first active ES256 key in array order. Optional `nbf` and `exp` use Unix
+seconds; a key must be active and unrevoked. Existing OAuth state/sessions remember their selected `kid`, so
+retain the old private key and its advertised public key while those sessions need it. To rotate, Alex places
+a new unique-`kid` key before retained keys and restarts API. Publish the new public key before relying on it
+for assertions; a future `nbf` can stage this transition. Verify discovery and a new sign-in before retiring
+anything. There is no assumed fixed safe overlap period, and deleting or expiring an old key can invalidate
+existing upstream sessions. Startup refuses malformed keys, duplicate IDs and a keyset with no active signer.
+
+### Certificates
+
+| Certificate                                | Presented by                                     | Trusted through                  |
+| ------------------------------------------ | ------------------------------------------------ | -------------------------------- |
+| `api.crt`                                  | API, as server and as client to the image worker | `server-ca.crt`                  |
+| `web.crt`, `door.crt`, `plugin-worker.crt` | Web, chat door, plugin worker as API clients     | `client-ca.crt`                  |
+| `image-worker.crt`                         | Image worker                                     | `image-worker-ca.crt` (API only) |
+| `openfga.crt`                              | OpenFGA                                          | `openfga-ca.crt`                 |
+
+The API, chat door, plugin worker and image worker show `certDaysLeft` in their loopback `/health` answer, and they
+and web log `tls.cert_expiring` daily from 21 days before expiry (see "Health, metrics and alerts"). A process reads
+its certificate at start only, so a renewed certificate takes effect at the next restart.
+
+1. Add: issue the next leaf from the same CA with the same SAN and key usage as the table in "Prepare secret files
+   and certificates".
+2. Switch: replace the `.crt` and `.key` files together and restart that service. Check `certDaysLeft` went up.
+3. Retire: nothing to remove for a leaf under the same CA.
+
+A new CA is a longer change: first add the new CA to every trust file beside the old one, restart every service that
+trusts it, then move leaves to the new CA one by one, and remove the old CA last. Whether Bun 1.4.5 accepts two CA
+certificates in one file is unverified here; check a handshake from each client before retiring the old CA.
 
 ## Group host
 
