@@ -96,8 +96,9 @@ function in the staging guide):
 dc --profile personas-enroll run --rm personas-maya-enroll
 ```
 
-It mounts `pds-admin-password` (the file must be readable by UID 65532 as well as the PDS's 1000) and writes the
-account's password to the persona's volume. The long-running services never see that secret.
+It mounts `pds-admin-password` (the file must be readable by UID 65532 as well as the PDS's 1000), joins only the `pds`
+network, calls the PDS's admin XRPC at `PERSONAS_PDS_ADMIN_ORIGIN` (default `http://pds:2583`) with handles under
+`PERSONAS_HANDLE_DOMAIN` (default `.staging.unset.name`), and writes the account's password to the persona's volume. The long-running services never see that secret.
 
 **Limits.** Traefik counts requests per tester name, 120 a minute with 60 at once (`personas-per-host`). The
 `personas-allowlist` middleware is defined for every tester router and starts as "any address" (`0.0.0.0/0`, `::/0`),
@@ -110,13 +111,7 @@ Traefik rejects an empty `sourceRange` and takes the routers down with it.
 
 **Not yet checked on the VM:** that the testers' containers reach `staging.unset.sh` and the other staging hosts through
 the public path, that Chromium runs under the container's limits for a full visit, and that
-`10.250.38.64/28` and `10.250.38.80/28` are free.
-
-**Known gap in `enroll`.** It calls `com.atproto.server.createInviteCode` with the admin password at
-`PERSONAS_PDS_ORIGIN` (https), but staging's Traefik answers 404 for admin and invite-code calls on every public and
-internal HTTPS name (`traefik/pds.yaml`), and the PDS offers only the `.staging.unset.name` handle suffix
-(`PDS_SERVICE_HANDLE_DOMAINS`) while `enroll` builds `<handle>.staging.unset.ac`. Until `enroll` can reach the PDS's
-internal address and uses an offered suffix, create each account another way and place its `secrets/<id>.json`.
+`10.250.38.64/28` and `10.250.38.80/28` are free (they do not overlap any subnet declared in `compose.yaml`).
 
 ## Phones
 

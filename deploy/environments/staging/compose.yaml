@@ -761,7 +761,7 @@ services:
   # The simulated testers (apps/personas, docs in apps/personas/docs/personas.md): one container per persona, each with
   # its own volume, MCP token file and public name tester-<id>.staging.unset.ac (traefik/personas.yaml). They reach
   # staging's public sites over `personas-egress` and Traefik reaches them over `personas`; none reaches Postgres, the
-  # API or the PDS's internal address, and none holds the PDS admin password (the `personas-enroll` profile does).
+  # API or the PDS's internal address, and none holds the PDS admin password (the `personas-enroll` one-shots do, on the `pds` network alone).
   personas-maya:
     extends:
       file: ../../services/personas/compose.yaml
@@ -831,7 +831,7 @@ services:
     environment:
       PDS_ADMIN_PASSWORD_FILE: /run/secrets/pds_admin_password
     secrets: [pds_admin_password]
-    networks: !override [personas-egress]
+    networks: !override [pds]
     # An enroll run answers no requests, so the serving health check does not apply.
     healthcheck:
       disable: true
@@ -845,7 +845,7 @@ services:
     environment:
       PDS_ADMIN_PASSWORD_FILE: /run/secrets/pds_admin_password
     secrets: [pds_admin_password]
-    networks: !override [personas-egress]
+    networks: !override [pds]
     # An enroll run answers no requests, so the serving health check does not apply.
     healthcheck:
       disable: true
@@ -859,7 +859,7 @@ services:
     environment:
       PDS_ADMIN_PASSWORD_FILE: /run/secrets/pds_admin_password
     secrets: [pds_admin_password]
-    networks: !override [personas-egress]
+    networks: !override [pds]
     # An enroll run answers no requests, so the serving health check does not apply.
     healthcheck:
       disable: true
@@ -873,7 +873,7 @@ services:
     environment:
       PDS_ADMIN_PASSWORD_FILE: /run/secrets/pds_admin_password
     secrets: [pds_admin_password]
-    networks: !override [personas-egress]
+    networks: !override [pds]
     # An enroll run answers no requests, so the serving health check does not apply.
     healthcheck:
       disable: true
