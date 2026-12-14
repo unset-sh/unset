@@ -295,6 +295,8 @@ describe("the MCP server refuses", () => {
   });
 });
 
+// The rules every kind of agent connection keeps, stated against AgentsPort alone: it is listed to its member only, a
+// disconnect cuts its next call, and its calls stop at the hourly budget.
 describe("an agent connection", () => {
   const bearer = (session: string) => new Headers({ authorization: `Bearer ${session}` });
 
@@ -343,28 +345,6 @@ describe("an agent connection", () => {
     expect(listed.ok && listed.agents.map((agent) => agent.clientId)).toEqual([mine]);
   });
 
-  test("a token whose scopes the member's consent no longer covers", async () => {
-    const owner = await member("did:plc:jjjjjjjjjjjjjjjjjjjjjjjj" as Did, "j");
-    const mine = await newClient("Narrowed", owner);
-    const token = await connect(owner, "profile.read", mine);
-    await admin(`UPDATE auth."oauthConsent" SET scopes = '{offline_access}' WHERE "clientId" = '${mine}'`);
-    expect((await rpc(token, "tools/list")).status).toBe(401);
-  });
-
-  test("a disconnect leaves no consent or refresh token, and a second one is not_found", async () => {
-    const owner = await member("did:plc:hhhhhhhhhhhhhhhhhhhhhhhh" as Did, "h");
-    const owner_ = new Headers({ authorization: `Bearer ${owner}` });
-    const mine = await newClient("Gone", owner);
-    await connect(owner, "profile.read offline_access", mine);
-    expect(await agents.disconnect(owner_, mine)).toBe("ok");
-    expect(await agents.list(owner_)).toEqual({ ok: true, agents: [] });
-    expect(await agents.disconnect(owner_, mine)).toBe("not_found");
-    const left = await admin(
-      `SELECT (SELECT count(*) FROM auth."oauthRefreshToken" WHERE "clientId" = '${mine}') +
-              (SELECT count(*) FROM auth."oauthConsent" WHERE "clientId" = '${mine}')`,
-    );
-    expect(left).toBe("0");
-  });
   test("the budget's last call passes and the next answers 429 with Retry-After", async () => {
     const owner = await member("did:plc:kkkkkkkkkkkkkkkkkkkkkkkk" as Did, "k");
     const token = await connect(owner, "profile.read", await newClient("Busy", owner));
@@ -397,6 +377,31 @@ describe("an agent connection", () => {
     } finally {
       budget = createLocalAgentBudget(AGENT_CALLS_PER_HOUR);
     }
+  });
+});
+
+describe("a disconnect, as stored", () => {
+  test("a token whose scopes the member's consent no longer covers", async () => {
+    const owner = await member("did:plc:jjjjjjjjjjjjjjjjjjjjjjjj" as Did, "j");
+    const mine = await newClient("Narrowed", owner);
+    const token = await connect(owner, "profile.read", mine);
+    await admin(`UPDATE auth."oauthConsent" SET scopes = '{offline_access}' WHERE "clientId" = '${mine}'`);
+    expect((await rpc(token, "tools/list")).status).toBe(401);
+  });
+
+  test("a disconnect leaves no consent or refresh token, and a second one is not_found", async () => {
+    const owner = await member("did:plc:hhhhhhhhhhhhhhhhhhhhhhhh" as Did, "h");
+    const owner_ = new Headers({ authorization: `Bearer ${owner}` });
+    const mine = await newClient("Gone", owner);
+    await connect(owner, "profile.read offline_access", mine);
+    expect(await agents.disconnect(owner_, mine)).toBe("ok");
+    expect(await agents.list(owner_)).toEqual({ ok: true, agents: [] });
+    expect(await agents.disconnect(owner_, mine)).toBe("not_found");
+    const left = await admin(
+      `SELECT (SELECT count(*) FROM auth."oauthRefreshToken" WHERE "clientId" = '${mine}') +
+              (SELECT count(*) FROM auth."oauthConsent" WHERE "clientId" = '${mine}')`,
+    );
+    expect(left).toBe("0");
   });
 });
 
