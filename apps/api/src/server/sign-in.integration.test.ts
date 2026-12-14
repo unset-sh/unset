@@ -1266,6 +1266,29 @@ describe("deleting the account", () => {
     await erasedMembers.returned(DID_C, false);
   });
 
+  test("a retry that cannot take one DID's lock logs it and goes on to the next", async () => {
+    const [busy, next] = ["did:plc:ffffffffffffffffffffffff", "did:plc:gggggggggggggggggggggggg"];
+    await admin(
+      `INSERT INTO app.erasure_pending (did, since, next_at) VALUES ('${busy}', now() - interval '2 days', now() - interval '2 days'), ('${next}', now() - interval '1 day', now() - interval '1 day')`,
+    );
+    const retry = createErasureRetry({
+      database: authDatabaseOf(),
+      eraseUser,
+      erased: {
+        ...erasedMembers,
+        retry: (did, at, work) =>
+          did === busy ? Promise.reject(new Error("lock wait")) : erasedMembers.retry(did, at, work),
+      },
+      log,
+    });
+    expect(await retry()).toBe(0);
+    expect([await pendingRow(busy), await pendingRow(next)]).toEqual(["1", "0"]);
+    expect(lines.filter((line) => line.includes('"reason":"queue"'))).toHaveLength(1);
+    await admin(
+      `DELETE FROM app.erasure_pending WHERE did = '${busy}'; DELETE FROM app.erased_member WHERE did = '${next}'`,
+    );
+  });
+
   test("a sign-in waits for a retry already running on the account, and a retry after it finds nothing due", async () => {
     await admin(
       `INSERT INTO app.erasure_pending (did, since, next_at) VALUES ('${DID_C}', now() - interval '1 hour', now() - interval '1 hour')`,
@@ -1423,6 +1446,7 @@ describe("deleting the account", () => {
     const retried = lines.filter((line) => line.includes("account.erasure_retry_failed"));
     expect(retried.map((line) => JSON.parse(line) as { reason: string; attempt: number })).toEqual([
       expect.objectContaining({ reason: "facts", attempt: 1 }),
+      expect.objectContaining({ reason: "queue" }),
     ]);
     const incomplete = lines.filter((line) => line.includes("account.erase_incomplete"));
     expect(incomplete.map((line) => (JSON.parse(line) as { reason: string }).reason)).toEqual([

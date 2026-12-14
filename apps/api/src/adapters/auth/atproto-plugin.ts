@@ -176,10 +176,8 @@ export function atproto(
               // erasure stays; the next sign-in records them.
               try {
                 await Promise.all([facts.recordProfileOwner(did), facts.recordAccountOwner(did)]);
-                await Promise.all([
-                  returned(did, signedUp),
-                  adapter.updateAccount(accountId, { updatedAt: new Date() }),
-                ]);
+                await adapter.updateAccount(accountId, { updatedAt: new Date() });
+                await returned(did, signedUp);
               } catch {
                 // The grant is already stored. End it after this scope when no other session rides on it.
                 return { ok: false, reason: "failed", stray: did };
