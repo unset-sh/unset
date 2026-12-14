@@ -127,7 +127,7 @@ export function createTester(deps: TesterDeps) {
     if (secrets === null) return said("This tester has no account on staging yet.", true);
     const kind = device ?? deviceFor(persona, deps.now(), deps.random);
     const visit = await openVisit(persona, secrets, kind, deps);
-    const minutes = visitMinutes(persona);
+    const minutes = visitMinutes(persona, deps.now());
     const timer = setTimeout(() => void close("ran out of time"), minutes * 60_000);
     timer.unref();
     open = { visit, deadline: deps.now().getTime() + minutes * 60_000, timer };

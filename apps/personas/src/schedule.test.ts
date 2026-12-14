@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Persona } from "./persona.ts";
-import { deviceFor, nearestWindow, routineOf } from "./schedule.ts";
+import { deviceFor, nearestWindow, routineOf, visitMinutes } from "./schedule.ts";
 
 const persona = (windows: Persona["windows"], skipRate = 0): Persona => ({
   id: "t",
@@ -45,6 +45,13 @@ describe("nearestWindow", () => {
   test("takes the window nearest the persona's local time, round the clock", () => {
     expect(nearestWindow(morningsAndEvenings, new Date("2026-12-15T14:10:00Z"))?.at).toBe("09:00");
     expect(nearestWindow(morningsAndEvenings, new Date("2026-12-15T05:00:00Z"))?.at).toBe("21:30");
+  });
+});
+
+describe("visitMinutes", () => {
+  test("gives a visit the length of the window it starts in", () => {
+    expect(visitMinutes(morningsAndEvenings, new Date("2026-12-15T14:10:00Z"))).toBe(25);
+    expect(visitMinutes(morningsAndEvenings, new Date("2026-12-16T02:30:00Z"))).toBe(10);
   });
 });
 

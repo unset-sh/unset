@@ -45,5 +45,5 @@ export function routineOf(persona: Persona): string[] {
   });
 }
 
-/** The longest of the persona's windows, which bounds every visit. */
-export const visitMinutes = (persona: Persona) => Math.max(5, ...persona.windows.map((window) => window.minutes));
+/** How long a visit starting `at` may last: the length of the window nearest it, and at least five minutes. */
+export const visitMinutes = (persona: Persona, at: Date) => Math.max(5, nearestWindow(persona, at)?.minutes ?? 0);
