@@ -14,6 +14,7 @@ import {
   createAuthDatabase,
   createPasskeys,
   createSessions,
+  disconnectAllAgents,
 } from "../adapters/auth/index.ts";
 import { createChatAccountStore } from "../adapters/postgres/chat-account-store.ts";
 import { createChatSessionEndStore } from "../adapters/postgres/chat-session-end-store.ts";
@@ -235,6 +236,7 @@ beforeAll(async () => {
       if (pdsEmail === "ended") await postgres.sql(database, `DELETE FROM app.oauth_session WHERE did = '${did}'`);
       return pdsEmail;
     },
+    disconnectAgents: (userId) => disconnectAllAgents(authDatabase, userId),
     log,
   });
   const passkeys = createPasskeys(auth);
@@ -851,6 +853,65 @@ describe("devices", () => {
     ]);
     expect(await whoami(phone)).toBe(DID_A);
     await signOutEverywhere(DID_A);
+  });
+
+  test("ending other sessions keeps this one and ends every agent of the member", async () => {
+    const userOf = (did: Did) => admin(`SELECT "userId" FROM auth.account WHERE "accountId" = '${did}'`);
+    const sessionIdOf = (token: string) => admin(`SELECT id FROM auth.session WHERE token = '${token.split(".")[0]}'`);
+    const agentRows = (userId: string) =>
+      admin(`SELECT (SELECT count(*) FROM auth."oauthAccessToken" WHERE "userId" = '${userId}'),
+        (SELECT count(*) FROM auth."oauthRefreshToken" WHERE "userId" = '${userId}'),
+        (SELECT count(*) FROM auth."oauthConsent" WHERE "userId" = '${userId}')`);
+    const withAgent = async (userId: string, client: string) => {
+      await admin(`INSERT INTO auth."oauthClient" ("clientId", "redirectUris") VALUES ('${client}', ARRAY['https://agent.example/cb'])
+        ON CONFLICT DO NOTHING`);
+      await admin(`WITH refresh AS (
+          INSERT INTO auth."oauthRefreshToken" (token, "clientId", "userId", scopes)
+          VALUES ('${client}-${userId}-r', '${client}', '${userId}', ARRAY['profile:read']) RETURNING id)
+        INSERT INTO auth."oauthAccessToken" (token, "clientId", "userId", "refreshId", scopes)
+        SELECT '${client}-${userId}-a', '${client}', '${userId}', id, ARRAY['profile:read'] FROM refresh`);
+      await admin(`INSERT INTO auth."oauthConsent" ("clientId", "userId", scopes)
+        VALUES ('${client}', '${userId}', ARRAY['profile:read'])`);
+    };
+    const laptop = await signIn(DID_A, FIREFOX);
+    const tablet = await signIn(DID_A, FIREFOX);
+    const phone = await signIn(DID_A, SAFARI);
+    const bob = await signIn(DID_B);
+    const [alice, bobId] = [await userOf(DID_A), await userOf(DID_B)];
+    await withAgent(alice, "agent-one");
+    await withAgent(alice, "agent-two");
+    await withAgent(bobId, "agent-one");
+    await admin(`UPDATE auth."user" SET "securityEmail" = 'member@example.invalid', "securityEmailVerifiedAt" = now()
+      WHERE id = '${alice}'`);
+    const endOthers = async (token: string) => {
+      const response = await call("DELETE", "/me/sessions", { headers: bearer(token) });
+      return response.status === 204 ? [204] : [response.status, ((await response.json()) as { code: string }).code];
+    };
+    expect(await endOthers(phone)).toEqual([403, "passkey_required"]);
+    expect(await whoami(laptop)).toBe(DID_A);
+    expect(await agentRows(alice)).toBe("2|2|2");
+    await admin(`INSERT INTO auth.verification (id, identifier, value, "expiresAt", "createdAt", "updatedAt")
+      VALUES (gen_random_uuid(), 'passkey-step-up:${await sessionIdOf(phone)}', '${alice}',
+        now() + interval '5 minutes', now(), now())`);
+    const others = [await sessionIdOf(laptop), await sessionIdOf(tablet)];
+    doorEnded.length = 0;
+    expect(await endOthers(phone)).toEqual([204]);
+    expect([await whoami(laptop), await whoami(tablet), await whoami(phone), await whoami(bob)]).toEqual([
+      401,
+      401,
+      DID_A,
+      DID_B,
+    ]);
+    expect(await oauthSessionExists(backend, DID_A)).toBe(true);
+    expect(await agentRows(alice)).toBe("0|0|0");
+    expect(await agentRows(bobId)).toBe("1|1|1");
+    expect(doorEnded.sort()).toEqual((await Promise.all(others.map((id) => sessionRef(id)))).sort());
+    expect((await call("DELETE", "/me/sessions")).status).toBe(401);
+    await admin(
+      `UPDATE auth."user" SET "securityEmail" = NULL, "securityEmailVerifiedAt" = NULL WHERE id = '${alice}'`,
+    );
+    await signOutEverywhere(DID_A);
+    await signOutEverywhere(DID_B);
   });
 
   test("a member cannot see or end another member's browsers", async () => {

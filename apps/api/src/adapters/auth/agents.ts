@@ -39,6 +39,14 @@ const atWebOrigin = (request: Request, webOrigin: string): Request => {
   return new Request(new URL(url.pathname + url.search, webOrigin).href, request);
 };
 
+export async function disconnectAllAgents(database: AuthDatabase, userId: string): Promise<void> {
+  await database.db.transaction(async (tx) => {
+    await tx.delete(schema.oauthAccessToken).where(eq(schema.oauthAccessToken.userId, userId));
+    await tx.delete(schema.oauthRefreshToken).where(eq(schema.oauthRefreshToken.userId, userId));
+    await tx.delete(schema.oauthConsent).where(eq(schema.oauthConsent.userId, userId));
+  });
+}
+
 export function createAgents({ auth, database, webOrigin, tools, log }: AgentsOptions): AgentsPort {
   const { db } = database;
 

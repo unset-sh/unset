@@ -2906,6 +2906,7 @@ describe("the caller's signed-in browsers", () => {
   const routes = [
     ["GET", "/me/sessions"],
     ["DELETE", "/me/sessions/x"],
+    ["DELETE", "/me/sessions"],
   ] as const;
   const send = (app: ReturnType<typeof internalApi>, [method, path]: (typeof routes)[number]) =>
     app.handle(new Request(`http://backend${path}`, { method }));
@@ -2950,6 +2951,33 @@ describe("the caller's signed-in browsers", () => {
   test("without a session, every route is 401 before the authorizer is asked", async () => {
     const app = internalApi(testDeps({ sessions: { current: async () => null } }));
     for (const route of routes) expect((await send(app, route)).status).toBe(401);
+  });
+
+  test("signing out every other browser needs a fresh confirmation first", async () => {
+    for (const [gate, status, code, ended] of [
+      ["passkey_required", 403, "passkey_required", 0],
+      ["sign_in_again", 403, "sign_in_again", 0],
+      ["no_session", 401, "no_session", 0],
+      [null, 204, undefined, 1],
+    ] as const) {
+      let calls = 0;
+      const app = internalApi(
+        testDeps({
+          sessions: {
+            current: async () => ({ did: ME, expiresAt: new Date() }),
+            endOthers: async () => {
+              calls += 1;
+              return { ended: ["other"] };
+            },
+          },
+          passkeys: { gate: async () => gate },
+          authorizer: { may: async () => "allow" },
+        }),
+      );
+      const response = await send(app, ["DELETE", "/me/sessions"]);
+      expect([response.status, calls]).toEqual([status, ended]);
+      if (code !== undefined) expect(((await problemOf(response)) as { code: string }).code).toBe(code);
+    }
   });
 });
 

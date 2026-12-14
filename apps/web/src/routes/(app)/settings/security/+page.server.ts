@@ -166,4 +166,17 @@ export const actions: Actions = {
     }
     return { ended: id };
   },
+
+  endOthers: async ({ locals, cookies }) => {
+    const member = memberOf(locals);
+    const ended = await services().accounts.endOtherDevices(member.token, locals.deadline);
+    if (!ended.ok) {
+      return fail(ERROR_CODES[ended.code].status, {
+        devicesError: shown(ended, cookies),
+        deviceSignInAgain: ended.code === "devices.sign_in_again",
+        stepUp: ended.code === "security.passkey_required",
+      });
+    }
+    return { endedOthers: true };
+  },
 };
