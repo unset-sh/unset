@@ -9,7 +9,7 @@
     "validate": "bun ../../packages/plugin-contract/validate.ts .",
     "dev": "bun ../plugin-runner/src/dev.ts .",
     "test": "bun test",
-    "check": "tsc -p . && bun run validate && bun test"
+    "check": "tsc -p . && bun run validate && bun test --coverage --coverage-reporter=text --coverage-reporter=lcov"
   },
   "devDependencies": {
     "@types/bun": "catalog:",
