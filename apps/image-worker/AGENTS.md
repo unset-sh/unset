@@ -29,5 +29,5 @@ Use `platform-engineer` for its image and Compose service, `code-security-review
 
 ## Completion checks
 
-Run `bun run check` here (types and tests). After a Dockerfile or dependency change, build the image from the
+Run `bun run check` here (types, boundaries and tests). After a Dockerfile or dependency change, build the image from the
 repository root (`docker build -f apps/image-worker/Dockerfile .`) and convert one picture through `POST /convert`.
