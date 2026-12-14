@@ -132,7 +132,7 @@ describe("the build context", () => {
     for (const folder of ["fonts", "logo"]) {
       expect(dockerfile).toContain(`COPY packages/brand/${folder} /app/packages/brand/${folder}`);
     }
-    expect(included("packages/brand/dist/resolved.json")).toBe(false);
+    expect(ignore).not.toContain("!packages/brand/dist/");
     expect(included("packages/brand/fonts/JetBrainsMono-Variable.woff2")).toBe(true);
     expect(included("packages/brand/logo/unset-mark-onyx.svg")).toBe(true);
   });

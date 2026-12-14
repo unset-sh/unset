@@ -57,12 +57,12 @@ limit and its coverage floor. Services are named once there, each image pinned b
 changed files and prints the affected rows (`scripts/affected-workspaces.ts`); the `ci` gate requires `changes`, `root`,
 `scan` and `workspaces`. To match CI locally, start the same services and build the same packages first:
 
-- `api`: services `openfga`, `postgres`, `valkey`; builds first `@unset-sh/rendering`
+- `api`: services `openfga`, `postgres`, `valkey`; builds first `@unset-sh/brand`, `@unset-sh/rendering`
 - `authz`: services `openfga`; builds first none
 - `avatar`: services none; builds first none
 - `brand`: services none; builds first none
 - `card-grid`: services none; builds first none
-- `chat`: services `postgres`; builds first `@unset-sh/ui`
+- `chat`: services `postgres`; builds first `@unset-sh/brand`, `@unset-sh/ui`
 - `chat-door`: services `postgres`; builds first none
 - `chat-envelope`: services none; builds first none
 - `db`: services none; builds first none
@@ -75,11 +75,11 @@ changed files and prints the affected rows (`scripts/affected-workspaces.ts`); t
 - `plugin-hello`: services none; builds first none
 - `plugin-runner`: services none; builds first none
 - `plugin-sdk`: services none; builds first none
-- `rendering`: services none; builds first none
+- `rendering`: services none; builds first `@unset-sh/brand`
 - `seal`: services none; builds first none
 - `server-kit`: services none; builds first none
 - `ui`: services none; builds first none
-- `web`: services `valkey`; builds first `@unset-sh/ui`
+- `web`: services `valkey`; builds first `@unset-sh/brand`, `@unset-sh/ui`
 
 The Synapse tests still run in the `chat` row, after its own tests.
 
