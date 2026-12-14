@@ -45,7 +45,7 @@ export type ConnectedAgent = {
   readonly clientId: string;
   readonly name?: string;
   readonly scopes: readonly ConsentScope[];
-  readonly connectedAt: string;
+  readonly connectedAt?: string;
   readonly lastUsedAt?: string;
 };
 
@@ -65,7 +65,7 @@ export type AgentsPort = {
     oauthQuery: string,
     accept: boolean,
   ): Promise<{ ok: true; url: string } | { ok: false; reason: "invalid_request" }>;
-  /** The caller's agent connections, newest first. */
+  /** The caller's agent connections, the most recently allowed first; one entry per client. */
   list(
     headers: Headers,
   ): Promise<{ ok: true; agents: readonly ConnectedAgent[] } | { ok: false; reason: "no_session" }>;

@@ -32,6 +32,7 @@ const B = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
 let postgres: TestPostgres;
 let database: string;
 let closeAuth: () => Promise<void>;
+let agentsOnClosedDatabase: AgentsPort;
 let signJwt: (payload: Record<string, unknown>) => Promise<string>;
 let agents: AgentsPort;
 let clientId: string;
@@ -181,6 +182,21 @@ beforeAll(async () => {
   agents = createAgents({
     auth,
     database: authDatabase,
+    webOrigin: WEB,
+    tools: agentTools({ publicProfiles }),
+    budget: (userId, client) => budget(userId, client),
+    log,
+  });
+  const closedDatabase = createAuthDatabase({
+    connection: await postgres.connectionAs(database, "backend_auth"),
+    max: 1,
+    connectTimeoutS: 5,
+    log,
+  });
+  await closedDatabase.close();
+  agentsOnClosedDatabase = createAgents({
+    auth,
+    database: closedDatabase,
     webOrigin: WEB,
     tools: agentTools({ publicProfiles }),
     budget: (userId, client) => budget(userId, client),
@@ -380,7 +396,21 @@ describe("an agent connection", () => {
   });
 });
 
-describe("a disconnect, as stored", () => {
+describe("the consent behind a connection, as stored", () => {
+  test("the newest of two consent rows for one client decides, and the list shows it once", async () => {
+    const owner = await member("did:plc:mmmmmmmmmmmmmmmmmmmmmmmm" as Did, "m");
+    const mine = await newClient("Twice", owner);
+    const token = await connect(owner, "profile.read", mine);
+    await admin(`INSERT INTO auth."oauthConsent" ("clientId", "userId", scopes, "createdAt", "updatedAt")
+      SELECT "clientId", "userId", '{offline_access}', now() + interval '1 minute', now() + interval '1 minute'
+      FROM auth."oauthConsent" WHERE "clientId" = '${mine}'`);
+    expect((await rpc(token, "tools/list")).status).toBe(401);
+    const listed = await agents.list(new Headers({ authorization: `Bearer ${owner}` }));
+    expect(listed.ok && listed.agents.map((agent) => [agent.clientId, agent.scopes])).toEqual([
+      [mine, ["offline_access"]],
+    ]);
+  });
+
   test("a token whose scopes the member's consent no longer covers", async () => {
     const owner = await member("did:plc:jjjjjjjjjjjjjjjjjjjjjjjj" as Did, "j");
     const mine = await newClient("Narrowed", owner);
@@ -402,6 +432,30 @@ describe("a disconnect, as stored", () => {
               (SELECT count(*) FROM auth."oauthConsent" WHERE "clientId" = '${mine}')`,
     );
     expect(left).toBe("0");
+  });
+});
+
+describe("when the database cannot answer", () => {
+  test("an MCP call is refused with 503 and logged, and the list fails rather than answering empty", async () => {
+    const token = await connect(sessionA, "profile.read");
+    logged.length = 0;
+    read.length = 0;
+    const response = await agentsOnClosedDatabase.mcp(
+      new Request("http://backend/mcp", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+      }),
+    );
+    expect(response.status).toBe(503);
+    expect(read).toEqual([]);
+    expect(logged.some((line) => line.includes('"level":"error"'))).toBe(true);
+    const headers = new Headers({ authorization: `Bearer ${sessionA}` });
+    await expect(agentsOnClosedDatabase.list(headers)).rejects.toThrow();
   });
 });
 

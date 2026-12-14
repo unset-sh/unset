@@ -52,7 +52,9 @@ when it connected and when it last got a token. Access tokens are JWTs and are n
 newest stored token: a refresh token, or an opaque access token. Disconnect (`DELETE /me/agents/:clientId`) deletes
 the member's consent and every refresh and access token of that agent in one transaction. The agent's next MCP call
 is refused, even with an access token that has not expired, and it has to ask the member again to reconnect.
-Disconnecting needs no passkey step, since it only removes access. Another member's agent answers `not_found`.
+Disconnecting needs no passkey step, since it only removes access. Another member's agent answers `not_found`. A call
+already running when the member disconnects still finishes, and a token refresh that races the delete can leave a
+token behind; the consent check refuses it on its first call, since its consent is gone.
 
 Each agent connection (a member and an agent) may make 300 MCP calls an hour (`AGENT_CALLS_PER_HOUR` in
 `apps/api/src/modules/agents/contracts.ts`), counted in a fixed one-hour window on the queue Valkey under

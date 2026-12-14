@@ -5,7 +5,7 @@
 import { requireMcpAuth } from "@better-auth/mcp";
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { APIError } from "better-auth/api";
-import { and, arrayContains, desc, eq, max } from "drizzle-orm";
+import { and, desc, eq, max } from "drizzle-orm";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import {
   AGENT_SCOPES,
@@ -78,20 +78,23 @@ export function createAgents({ auth, database, webOrigin, tools, budget, log }: 
     return parseDid(linked?.did ?? "");
   }
 
-  /** Whether the member's consent for this client still covers every scope the token carries. */
+  /** Whether the member's newest consent for this client still covers every scope the token carries. */
   async function consented(userId: string, clientId: string, scopes: readonly string[]): Promise<boolean> {
-    const [found] = await db
-      .select({ id: schema.oauthConsent.id })
+    const [newest] = await db
+      .select({ scopes: schema.oauthConsent.scopes })
       .from(schema.oauthConsent)
-      .where(
-        and(
-          eq(schema.oauthConsent.userId, userId),
-          eq(schema.oauthConsent.clientId, clientId),
-          arrayContains(schema.oauthConsent.scopes, [...scopes]),
-        ),
-      )
+      .where(and(eq(schema.oauthConsent.userId, userId), eq(schema.oauthConsent.clientId, clientId)))
+      .orderBy(desc(schema.oauthConsent.updatedAt), desc(schema.oauthConsent.createdAt))
       .limit(1);
-    return found !== undefined;
+    return newest !== undefined && scopes.every((scope) => newest.scopes.includes(scope));
+  }
+
+  /** The token's member and user id when they may use it now, or the refusal to answer with. */
+  async function allowed(sub: unknown, clientId: string, scopes: readonly string[]) {
+    const member = typeof sub === "string" ? await memberOf(sub) : null;
+    if (typeof sub !== "string" || member === null) return refusal(401, "The member is gone.");
+    if (!(await consented(sub, clientId, scopes))) return refusal(401, "The member disconnected this agent.");
+    return { member, userId: sub };
   }
 
   function serverFor(member: Did, granted: ReadonlySet<string>): McpServer {
@@ -154,12 +157,14 @@ export function createAgents({ auth, database, webOrigin, tools, budget, log }: 
   const verified = requireMcpAuth(
     auth,
     async (request, claims) => {
-      const userId = typeof claims.sub === "string" ? claims.sub : null;
-      const member = userId === null ? null : await memberOf(userId);
-      if (userId === null || member === null) return refusal(401, "The member is gone.");
       const clientId = typeof claims["azp"] === "string" ? claims["azp"] : "";
       const scopes = typeof claims["scope"] === "string" ? claims["scope"].split(" ") : [];
-      if (!(await consented(userId, clientId, scopes))) return refusal(401, "The member disconnected this agent.");
+      const found = await allowed(claims.sub, clientId, scopes).catch((error: unknown) => {
+        log.logError(error);
+        return refusal(503, "The agent's access cannot be checked right now.");
+      });
+      if (found instanceof Response) return found;
+      const { member, userId } = found;
       const spent = await budget(userId, clientId).catch((error: unknown) => {
         log.logError(error);
         return null;
@@ -235,16 +240,18 @@ export function createAgents({ auth, database, webOrigin, tools, budget, log }: 
           .from(schema.oauthConsent)
           .innerJoin(schema.oauthClient, eq(schema.oauthClient.clientId, schema.oauthConsent.clientId))
           .where(eq(schema.oauthConsent.userId, userId))
-          .orderBy(desc(schema.oauthConsent.createdAt)),
+          .orderBy(desc(schema.oauthConsent.updatedAt), desc(schema.oauthConsent.createdAt)),
         lastTokens(userId),
       ]);
-      const agents = consents.map(({ clientId, name, scopes, createdAt }): ConnectedAgent => {
+      const newest = new Map<string, (typeof consents)[number]>();
+      for (const consent of consents) if (!newest.has(consent.clientId)) newest.set(consent.clientId, consent);
+      const agents = [...newest.values()].map(({ clientId, name, scopes, createdAt }): ConnectedAgent => {
         const lastUsedAt = used.get(clientId);
         return {
           clientId,
           ...(name === null ? {} : { name }),
           scopes: scopes.filter(isConsentScope),
-          connectedAt: (createdAt ?? new Date(0)).toISOString(),
+          ...(createdAt === null ? {} : { connectedAt: createdAt.toISOString() }),
           ...(lastUsedAt === undefined ? {} : { lastUsedAt: lastUsedAt.toISOString() }),
         };
       });
