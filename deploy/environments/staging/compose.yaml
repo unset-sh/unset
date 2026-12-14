@@ -62,7 +62,9 @@ services:
       - --http-tls-cert=/run/secrets/openfga_tls_cert
       - --http-tls-key=/run/secrets/openfga_tls_key
       - --grpc-addr=127.0.0.1:8081
-      - --metrics-enabled=false
+      # Prometheus metrics on the data network only: no published port and no Traefik route.
+      - --metrics-enabled=true
+      - --metrics-addr=0.0.0.0:2112
     secrets: [openfga_tls_cert, openfga_tls_key]
 
   migrate:
