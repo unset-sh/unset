@@ -44,6 +44,7 @@ test(`a member past ${MAX_RUNS_PER_MEMBER} runs at once is answered unavailable,
       run: () => new Promise<RunOutcome>((done) => held.push(() => done({ ok: true, value: null }))),
     },
     authorizer: { may: async () => "allow", ready: async () => true },
+    blockedBy: async () => false,
     core: { readProfile: async () => null, notify: async () => "sent", ...noBookmarks },
   });
   const first = Array.from({ length: MAX_RUNS_PER_MEMBER }, () => plugins.invoke(ALICE, "hello", null));
@@ -83,6 +84,7 @@ describe("a run token", () => {
         new Promise<RunOutcome>((done) => runs.push({ token, end: () => done({ ok: true, value: null }) })),
     },
     authorizer: { may: async () => "allow", ready: async () => true },
+    blockedBy: async () => false,
     core: { readProfile: async (member) => ({ did: member }), notify: async () => "sent", ...noBookmarks },
     now: () => clock,
   });
@@ -218,6 +220,7 @@ describe("storage", () => {
           new Promise<RunOutcome>((done) => runs.push({ token, end: () => done({ ok: true, value: null }) })),
       },
       authorizer: { may: async () => (options.fga ?? "allow") as "allow", ready: async () => true },
+      blockedBy: async () => false,
       core: { readProfile: async () => null, notify: async () => "sent", ...noBookmarks },
       ...(options.data === undefined ? {} : { data: options.data }),
       ...(options.serialize === undefined ? {} : { serialize: options.serialize }),
@@ -429,6 +432,7 @@ describe("notify", () => {
           new Promise<RunOutcome>((done) => runs.push({ token, end: () => done({ ok: true, value: null }) })),
       },
       authorizer: { may: async () => fga as "allow", ready: async () => true },
+      blockedBy: async () => false,
       core: {
         readProfile: async () => null,
         notify: async (member, plugin, notice) => (sent.push([member, plugin.name, notice]), answer()),
@@ -511,6 +515,7 @@ describe("an event run", () => {
       projection: { project: async () => {} },
       runner: { timeoutMs: 1_000, run: async (_p, _m, input) => (inputs.push(input), { ok: true, value: "done" }) },
       authorizer: { may: async () => fga as "allow", ready: async () => true },
+      blockedBy: async () => false,
       core: { readProfile: async () => null, notify: async () => "sent", ...noBookmarks },
     });
     return { plugins, inputs };
@@ -547,6 +552,7 @@ test("syncing a member writes each installation they hold to the authorizer agai
     projection: { project: async (did, name, state) => void projected.push([did, name, state]) },
     runner: { timeoutMs: 1_000, run: async () => ({ ok: true, value: null }) },
     authorizer: { may: async () => "allow", ready: async () => true },
+    blockedBy: async () => false,
     core: { readProfile: async () => null, notify: async () => "sent", ...noBookmarks },
   });
   await plugins.sync(ALICE);
@@ -580,6 +586,7 @@ describe("bookmarks", () => {
           new Promise<RunOutcome>((done) => runs.push({ token, end: () => done({ ok: true, value: null }) })),
       },
       authorizer: { may: async () => "allow", ready: async () => true },
+      blockedBy: async () => false,
       core: {
         readProfile: async () => null,
         notify: async () => "sent",

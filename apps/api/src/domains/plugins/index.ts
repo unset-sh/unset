@@ -305,6 +305,9 @@ const refusal = (d: Exclude<Decision, "allow">): OperationResult => ({
   error: d === "deny" ? "denied" : "unavailable",
 });
 
+/** Whether `owner` blocked `viewer`; true when the block cannot be read. */
+export type BlockedBy = (owner: Did, viewer: Did) => Promise<boolean>;
+
 /** Answers one call a plugin makes, named by the run token presented with it. */
 export type Broker = (token: unknown, operation: unknown, input: unknown) => Promise<OperationResult>;
 
@@ -319,6 +322,7 @@ export const broker =
     store: Pick<InstallationStore, "get">,
     core: CoreOperations,
     data: ReturnType<typeof serialized> | undefined,
+    _blockedBy: BlockedBy,
   ): Broker =>
   async (token, operation, input) => {
     if (typeof token !== "string") return { ok: false, error: "denied" };
@@ -453,6 +457,8 @@ export type PluginPorts = {
   readonly runner: PluginRunner;
   readonly authorizer: Authorizer;
   readonly core: CoreOperations;
+  /** A member a profile's owner blocked reads that profile through a plugin as a visitor would. */
+  readonly blockedBy: BlockedBy;
   /** Where plugins' values are kept; without it, storage calls answer `unavailable`. */
   readonly data?: PluginData;
   /** Keeps one member's values of one plugin to one writer at a time; this process's own queue when absent. */
@@ -477,7 +483,7 @@ export function createPlugins(ports: PluginPorts) {
   const now = ports.now ?? Date.now;
   const { tokens, slots } = ports.runs ?? createLocalRuns(now);
   const data = ports.data === undefined ? undefined : serialized(ports.data, ports.serialize ?? localQueue());
-  const answer = broker(tokens, ports.authorizer, ports.store, ports.core, data);
+  const answer = broker(tokens, ports.authorizer, ports.store, ports.core, data, ports.blockedBy);
   const entry = async (name: string) => (await ports.catalog.list()).find((e) => e.manifest.name === name);
   const installed = async (did: Did, name: string) => {
     const found = await entry(name);
