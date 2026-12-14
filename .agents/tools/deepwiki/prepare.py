@@ -14,7 +14,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[3]
-SERVICE = ROOT / 'deploy/services/deepwiki'
+SERVICE = ROOT / '.agents/tools/deepwiki/service'
 sys.path[:0] = [str(SERVICE / 'generation'), str(SERVICE / 'openai')]
 from source_context import verify_snapshot, read_source
 import snapshot

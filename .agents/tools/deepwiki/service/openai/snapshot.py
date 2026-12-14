@@ -21,7 +21,7 @@ def selected(path):
         return False
     if any(part in {'site', 'gallery', 'expected', 'assets', 'fonts', 'static', 'generated', 'vendor'} for part in p.parts):
         return False
-    if path.startswith(('apps/web/src/lib/components/ui/', 'deploy/services/deepwiki/', 'deploy/services/langfuse/')):
+    if path.startswith(('apps/web/src/lib/components/ui/', '.agents/tools/deepwiki/service/', '.agents/tools/langfuse/service/')):
         return False
     if p.name in {'bun.lock', 'source.json', 'sources.json', 'validation.json', 'package-lock.json', 'pnpm-lock.yaml'}:
         return False

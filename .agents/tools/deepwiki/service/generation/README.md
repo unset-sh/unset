@@ -1,9 +1,9 @@
 # Run an explicit documentation plan
 
 This controller runs a repository-owned page plan in an isolated DeepWiki worker and publishes the
-complete result to the existing private wiki. The [documentation specialist and MCP guide](../../../../.agents/tools/deepwiki/README.md)
+complete result to the existing private wiki. The [documentation specialist and MCP guide](../../README.md)
 explain how to select source documents, start an authorized run and improve the plan from output reviews.
-The [plan](../../../../.agents/deepwiki/wiki.json) owns page titles, purposes, hierarchy and source selections.
+The [plan](../../../../deepwiki/wiki.json) owns page titles, purposes, hierarchy and source selections.
 
 ## Ownership and data flow
 
@@ -85,7 +85,7 @@ a model. Durable improvements are the committed page/source selections and docum
 Run from the repository root with Python 3.9 or newer and the installed MCP SDK runtime:
 
 ```sh
-PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s deploy/services/deepwiki/generation -p 'test_*.py'
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s .agents/tools/deepwiki/service/generation -p 'test_*.py'
 PYTHONDONTWRITEBYTECODE=1 python3 .agents/tools/deepwiki/test_prepare.py
 node --test .agents/tools/deepwiki/project-mcp.test.mjs
 python3 .agents/tools/export-clients.py --check
@@ -94,7 +94,7 @@ python3 .agents/tools/export-clients.py --check
 Synthetic provider and fake-Docker tests do not spend API credits. The deployment check also runs the
 worker tests inside the exact pinned image with networking disabled and no key, live source or serving
 cache mount. Live MCP discovery and rejected unknown-run checks establish the private connection without
-starting generation. The [verification record](../../../../.agents/tools/verification.json) records which
+starting generation. The [verification record](../../../verification.json) records which
 checks actually ran; paid generation is a separate observed outcome.
 
 The upstream fork's [planning prompt](https://github.com/AsyncFuncAI/deepwiki-open/blob/9c28366cf43345e570a2440e008942b29dba9a20/api/services/wiki/prompts.py)
