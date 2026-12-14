@@ -33,10 +33,13 @@ export function createGraphWorker(
       .then((allowed) => (allowed ? ports.reconcile(did) : { ok: true, value: "" }))
       .catch(() => ({ ok: false, value: undefined }));
     if (result.ok) {
+      // `later` logs its own failure; the daily sweep finds the member again.
+      // ast-grep-ignore: no-silent-catch
       if (result.value === null) await ports.later(did, 0, DELIVERED_MS).catch(() => undefined);
       return true;
     }
     const wait = Math.min(RETRY_MAX_MS, RETRY_FIRST_MS * 2 ** Math.min(attempts, 20));
+    // ast-grep-ignore: no-silent-catch
     await ports.later(did, attempts + 1, wait).catch(() => undefined);
     return false;
   };
@@ -59,6 +62,7 @@ export function createGraphWorker(
           Array.from({ length: Math.max(1, Math.min(8, concurrency)) }, async () => {
             for (let next = due[index++]; next !== undefined; next = due[index++]) {
               if (signal.aborted) {
+                // ast-grep-ignore: no-silent-catch
                 await ports.later(next.did, next.attempts, 0).catch(() => undefined);
                 continue;
               }

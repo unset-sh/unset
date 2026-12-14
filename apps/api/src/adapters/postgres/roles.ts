@@ -124,6 +124,8 @@ export async function syncRolePasswords(options: PasswordSyncOptions): Promise<P
     const sqlstate = sqlstateOf(error);
     return sqlstate === undefined ? { ok: false, reason: "database" } : { ok: false, reason: "database", sqlstate };
   } finally {
+    // The outcome is already decided; a close that fails leaves nothing to undo.
+    // ast-grep-ignore: no-silent-catch
     await client.close({ timeout: 0 }).catch(() => undefined);
   }
 }
