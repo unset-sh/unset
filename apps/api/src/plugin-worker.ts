@@ -2,7 +2,7 @@
 // It holds no secret shared with the API (decision 9): its own signing key opens a short-lived session token
 // (adapters/plugin-worker), its own client certificate reaches the API's internal listener, and the queue Valkey is
 // the one store it touches. Its configuration (pluginWorkerConfig) holds nothing else.
-import { bootOrExit } from "@unset-sh/server-kit";
+import { bootOrExit, onProcessEvents } from "@unset-sh/server-kit";
 import { pluginWorkerConfig } from "./config.ts";
 import { importSigningKey } from "./adapters/chat-server/index.ts";
 import { createWorkerApiClient } from "./adapters/plugin-worker/api-client.ts";
@@ -27,12 +27,9 @@ const queue = createPluginEvents({
   ...(config.VALKEY_TLS_CA ? { ca: config.VALKEY_TLS_CA.reveal() } : {}),
 });
 const shutdown = new AbortController();
-const stop = () => shutdown.abort();
-process.on("SIGINT", stop);
-process.on("SIGTERM", stop);
-try {
-  await runPluginWorker({ api, queue, log, consumer: crypto.randomUUID() }, shutdown.signal);
-} finally {
-  process.off("SIGINT", stop);
-  process.off("SIGTERM", stop);
-}
+const running = runPluginWorker({ api, queue, log, consumer: crypto.randomUUID() }, shutdown.signal);
+onProcessEvents(log, () => {
+  shutdown.abort();
+  return running;
+});
+await running;
