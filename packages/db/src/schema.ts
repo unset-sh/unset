@@ -104,7 +104,7 @@ export const notification = app.table(
     index("notification_user_created").on(table.userId, table.createdAt.desc()),
     check(
       "notification_reason",
-      sql`${table.reason} IN ('sign_in', 'follow_request', 'friend_request', 'follow_accepted', 'friend_accepted', 'follow_ended', 'friend_ended', 'follower_removed', 'chat_key_reset', 'chat_history_deleted', 'new_follower', 'plugin')`,
+      sql`${table.reason} IN ('sign_in', 'follow_request', 'friend_request', 'follow_accepted', 'friend_accepted', 'follow_ended', 'friend_ended', 'follower_removed', 'chat_key_reset', 'chat_history_deleted', 'new_follower', 'plugin', 'community_join_request', 'community_accepted')`,
     ),
     check(
       "notification_text",
@@ -207,6 +207,24 @@ export const erasedMember = app.table("erased_member", {
     .notNull()
     .default(sql`now()`),
 });
+
+/**
+ * An erasure not yet confirmed finished: recorded before its first step, deleted once the retry finds the member's
+ * Better Auth user gone, or when the account signs in again (apps/api adapters/postgres/erased-members.ts). `since` is
+ * when it began, so a user created later is never erased; `next_at` and `attempts` space out the retries.
+ */
+export const erasurePending = app.table(
+  "erasure_pending",
+  {
+    did: did().primaryKey(),
+    since: timestamp({ withTimezone: true, mode: "date" })
+      .notNull()
+      .default(sql`now()`),
+    nextAt: timestamp("next_at", { withTimezone: true, mode: "date" }).notNull(),
+    attempts: integer().notNull().default(0),
+  },
+  (table) => [index("erasure_pending_next_at").on(table.nextAt)],
+);
 
 /**
  * A member's standing as a new account (apps/api domains/trust): limited, held by a report, restricted by a moderator,

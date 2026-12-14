@@ -26,6 +26,7 @@ COPY apps/chat/package.json apps/chat/
 COPY apps/chat-door/package.json apps/chat-door/
 COPY apps/image-worker/package.json apps/image-worker/
 COPY apps/indexer/package.json apps/indexer/
+COPY apps/personas/package.json apps/personas/
 COPY apps/plugin-hello/package.json apps/plugin-hello/
 COPY apps/plugin-runner/package.json apps/plugin-runner/
 COPY apps/web/package.json apps/web/

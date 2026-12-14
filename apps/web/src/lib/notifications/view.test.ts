@@ -35,6 +35,16 @@ describe("notification view", () => {
     expect(viewOf(notice)?.plugin).toBeUndefined();
   });
 
+  test("a community's notice names it and opens its page", () => {
+    const asked = viewOf({ ...entry, reason: "community_join_request", topic: "riders.c.unset.test" });
+    expect([asked?.title, asked?.community]).toEqual([
+      "Someone asked to join riders.c.unset.test",
+      "riders.c.unset.test",
+    ]);
+    const letIn = viewOf({ ...entry, reason: "community_accepted", topic: null });
+    expect([letIn?.title, letIn?.community]).toEqual(["You were let into a community", undefined]);
+  });
+
   test("an unknown reason is left out", () => {
     expect(viewOf({ ...entry, reason: "later", topic: null })).toBeUndefined();
   });

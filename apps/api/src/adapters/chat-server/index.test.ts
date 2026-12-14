@@ -205,6 +205,34 @@ describe("createChatServer", () => {
     ]);
   });
 
+  test("deleting every backup deletes the current version too, then empties the archive", async () => {
+    const methods: string[] = [];
+    const chat = createChatServer({
+      origin: "http://synapse:8008",
+      sign: createTicketSigner((await pair()).privateKey),
+      now: () => NOW,
+      fetch: async (url, init) => {
+        const path = new URL(String(url)).pathname;
+        methods.push(`${init?.method} ${path.replace("/_matrix/client/v3", "")}`);
+        return signsIn((p) => {
+          if (p.endsWith("/whoami")) return Response.json({ user_id: `@${LOCAL}:unset.test` });
+          if (p.endsWith("/room_keys/version") && init?.method === "GET") return Response.json({ version: "2" });
+          return Response.json({});
+        })(path);
+      },
+    });
+    expect(await chat.deleteAllBackups(LOCAL)).toBe(true);
+    const archive = `/user/${encodeURIComponent(`@${LOCAL}:unset.test`)}/account_data/sh.unset.chat.archived_vaults`;
+    expect(methods.filter((m) => !m.includes("login"))).toEqual([
+      "GET /account/whoami",
+      "GET /room_keys/version",
+      "DELETE /room_keys/version/1",
+      "DELETE /room_keys/version/2",
+      `PUT ${archive}`,
+      "POST /logout",
+    ]);
+  });
+
   test("what the server holds lists the member's devices without the API's own sign-in or any address", async () => {
     let own = "";
     const chat = createChatServer({

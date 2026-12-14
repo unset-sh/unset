@@ -28,6 +28,8 @@ let postgres: TestPostgres;
 let database: string;
 let backend: Pool;
 let app: ReturnType<typeof internalApi>;
+/** The same service where every member blocked the caller. */
+let blockedEverywhere: ReturnType<typeof internalApi>;
 const readyLocalpart = newLocalpart();
 
 beforeAll(async () => {
@@ -66,6 +68,18 @@ beforeAll(async () => {
     accounts,
     count: async () => null,
   });
+  const asCaller = (blocked: (me: Did, other: Did) => boolean) =>
+    internalApi(
+      testDeps({
+        sessions: { current: async () => ({ did: CALLER, expiresAt: new Date() }) },
+        graph: {
+          ...testDeps().graph,
+          safety: async (me, other) => ({ ok: true, value: { blocked: blocked(me, other), muted: false } }),
+        },
+        chat,
+      }),
+    );
+  blockedEverywhere = asCaller((_, other) => other === CALLER);
   app = internalApi(
     testDeps({
       sessions: { current: async () => ({ did: CALLER, expiresAt: new Date() }) },
@@ -84,8 +98,8 @@ beforeAll(async () => {
 afterAll(() => postgres.stop());
 const accounts = () => createChatAccountStore(backend);
 
-const lookup = async (member: Did) => {
-  const response = await app.handle(new Request(`http://backend/users/${member}/chat-contact`));
+const lookup = async (member: Did, on = app) => {
+  const response = await on.handle(new Request(`http://backend/users/${member}/chat-contact`));
   return { status: response.status, type: response.headers.get("content-type"), body: await response.text() };
 };
 
@@ -97,6 +111,12 @@ describe("the chat contact lookup", () => {
       body: '{"type":"about:blank","title":"Not Found","status":404,"code":"not_found"}',
     });
     expect((await lookup(BLOCKER)).status).toBe(200);
+  });
+
+  test("a block never changes the answer, so a 404 never reveals one", async () => {
+    for (const member of [BLOCKER, READY, PRIVATE, UNKNOWN, NEW, OLD]) {
+      expect(await lookup(member, blockedEverywhere)).toEqual(await lookup(member));
+    }
   });
 
   test("a member whose chat is ready is found, whatever their page privacy", async () => {
