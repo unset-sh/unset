@@ -22,7 +22,7 @@ const pool = new SQL({
 
 // Above the channel's one-minute reopen wait: Tap gone for three minutes, or a write hung that long, reads as down.
 const pulse = heartbeat(3 * 60_000);
-const probe = serveProbe(
+const probe = await serveProbe(
   async () =>
     pulse.fresh() &&
     (await pool`SELECT 1`.then(

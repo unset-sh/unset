@@ -4,7 +4,7 @@ import { heartbeat, serveProbe } from "./index.ts";
 describe("serveProbe", () => {
   test("answers_health_on_loopback_in_plain_http_and_nothing_else", async () => {
     let ready = true;
-    const probe = serveProbe(() => Promise.resolve(ready), 0);
+    const probe = await serveProbe(() => Promise.resolve(ready), 0);
     try {
       const at = `http://127.0.0.1:${probe.port}`;
       expect((await fetch(`${at}/health`)).status).toBe(200);
@@ -14,18 +14,32 @@ describe("serveProbe", () => {
       expect(await down.json()).toEqual({ status: "unavailable" });
       expect((await fetch(`${at}/health`, { method: "POST" })).status).toBe(404);
       expect((await fetch(`${at}/me/session`)).status).toBe(404);
+      expect((await fetch(`${at}/health?x=1`)).status).toBe(503);
       expect(probe.hostname).toBe("127.0.0.1");
     } finally {
-      await probe.stop(true);
+      await probe.stop();
+    }
+  });
+
+  test("a_port_in_use_rejects", async () => {
+    const first = await serveProbe(() => Promise.resolve(true), 0);
+    try {
+      const second = await serveProbe(() => Promise.resolve(true), first.port).then(
+        () => "listening",
+        () => "refused",
+      );
+      expect(second).toBe("refused");
+    } finally {
+      await first.stop();
     }
   });
 
   test("a_ready_that_throws_counts_as_down", async () => {
-    const probe = serveProbe(() => Promise.reject(new Error("store down")), 0);
+    const probe = await serveProbe(() => Promise.reject(new Error("store down")), 0);
     try {
       expect((await fetch(`http://127.0.0.1:${probe.port}/health`)).status).toBe(503);
     } finally {
-      await probe.stop(true);
+      await probe.stop();
     }
   });
 });

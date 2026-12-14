@@ -1,6 +1,6 @@
 // Starts the HTTP server for the internal API and writes one log line per response. The line holds the route
 // template, never the raw path, so a handle or DID in a URL never reaches the log (shared/log).
-import { requestIdOf, serveProbe, withRequestId } from "@unset-sh/server-kit";
+import { type Probe, requestIdOf, serveProbe, withRequestId } from "@unset-sh/server-kit";
 import { Elysia } from "elysia";
 import { SPACE_COPY_FILE_LENGTH } from "../modules/chat/model.ts";
 import { MAX_UPLOAD_BYTES } from "../modules/images/model.ts";
@@ -190,13 +190,17 @@ export function serve(
   onShutdown?: () => Promise<void>,
 ) {
   const app = createServer(deps, log);
-  let probe: ReturnType<typeof serveProbe> | undefined;
+  const listenFailed = (error: unknown): never => {
+    log.error("http.listen_failed", { kind: error instanceof Error ? error.name : typeof error });
+    process.exit(1);
+  };
+  let probe: Promise<Probe> | undefined;
   try {
     app.listen(apiListen(ports.api, tls));
     probe = serveProbe(deps.ready, ports.probe);
+    probe.catch(listenFailed);
   } catch (error) {
-    log.error("http.listen_failed", { kind: error instanceof Error ? error.name : typeof error });
-    process.exit(1);
+    listenFailed(error);
   }
   let stopping: Promise<void> | undefined;
   const stop = () => {
@@ -207,7 +211,7 @@ export function serve(
     stopping = Promise.allSettled([
       Promise.resolve().then(() => onShutdown?.()),
       Promise.resolve().then(() => app.stop()),
-      Promise.resolve().then(() => probe?.stop()),
+      Promise.resolve().then(() => probe?.then((listening) => listening.stop())),
     ]).then((results) => {
       for (const result of results) {
         if (result.status === "rejected") log.error("error", { reason: "shutdown" });

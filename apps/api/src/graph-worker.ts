@@ -143,7 +143,7 @@ const pageChanges = createPageChanges(pool);
 // Above the graph loop's longest backoff (300 s) and page sync's (160 s), so only a loop that stopped turning reads as down.
 const graphPulse = heartbeat(6 * 60_000);
 const pagePulse = heartbeat(3 * 60_000);
-const probe = serveProbe(async () => graphPulse.fresh() && pagePulse.fresh(), config.PROBE_PORT);
+const probe = await serveProbe(async () => graphPulse.fresh() && pagePulse.fresh(), config.PROBE_PORT);
 const shutdown = new AbortController();
 const stop = () => shutdown.abort();
 process.on("SIGINT", stop);
