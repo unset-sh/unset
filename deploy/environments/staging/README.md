@@ -481,6 +481,11 @@ for 3 minutes (6 for the graph loop, above its 5-minute backoff); the indexer al
 while Tap's channel is closed. `docker inspect --format '{{.State.Health.Status}}' <container>` shows the state.
 Compose does not restart an unhealthy container; it only marks it.
 
+The API, chat door, plugin worker and image worker also put `certDaysLeft` in that answer: whole days until their
+internal TLS certificate expires. They and web log `tls.cert_expiring` (warn, `count` = days left) at start and once a
+day while 21 days or fewer remain. Web has no loopback probe, and its public `/health` stays `ok`, so only the log line
+covers web's certificate. A renewed certificate is read at the next restart.
+
 OpenFGA serves Prometheus metrics on `openfga:2112/metrics` and Synapse on `synapse:9000/_synapse/metrics`. Neither
 port is published or routed by Traefik, so only containers on the same internal network reach them. Nothing scrapes
 them yet.

@@ -11,6 +11,7 @@ const EVENTS = [
   "http.late_result",
   "http.listen_failed",
   "http.drain",
+  "tls.cert_expiring",
   // The trusted proxy: a header-mode request that did not come from the edge (logged without its address).
   "proxy.untrusted_peer",
   // The rate limiter: a limiter error, which denies.
