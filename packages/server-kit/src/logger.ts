@@ -10,6 +10,8 @@ const BASE_EVENTS = [
   "error",
   "log.unknown_event",
   "log.serialize_failed",
+  "process.stopping",
+  "process.stop_failed",
 ] as const;
 type BaseEvent = (typeof BASE_EVENTS)[number];
 
