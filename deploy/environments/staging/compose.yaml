@@ -202,12 +202,13 @@ services:
       openfga:
         condition: service_healthy
 
-  # Same image, configuration and roles as the API; it only reaches Postgres and members' PDSes.
+  # Same image, configuration and roles as the API; it reaches Postgres, the cache Valkey, members' PDSes and Ozone,
+  # whose labels decide whether a moved card's picture may be read.
   graph-worker:
     extends:
       service: api
     command: ["src/graph-worker.ts"]
-    networks: !override [data, egress, plc-clients, pds-api]
+    networks: !override [data, egress, plc-clients, pds-api, moderation]
     mem_limit: 512m
     cpus: 0.5
     depends_on:
@@ -619,8 +620,8 @@ services:
   # Unset's own moderation service (deploy/services/ozone): the moderators' queue for members' reports, and the labels
   # the picture check reads. Its identity is did:web:ozone.staging.unset.ac, whose DID document (labeler key and
   # endpoint) Ozone serves itself, so it needs no PLC account. Members' PDSes reach it at that public name through
-  # Traefik's pdssecure listener (traefik/pds.yaml); the API reads labels on `moderation`. Moderators sign in to its
-  # web UI with their own staging account, if its DID is in OZONE_ADMIN_DIDS.
+  # Traefik's pdssecure listener (traefik/pds.yaml); the API and graph worker read labels on `moderation`. Moderators
+  # sign in to its web UI with their own staging account, if its DID is in OZONE_ADMIN_DIDS.
   # shortcut: no Bluesky app view here, so the PDS stands in for it and Ozone's record and profile views fail, as in
   # the local stack.
   ozone:

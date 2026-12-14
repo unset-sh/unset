@@ -3,10 +3,8 @@
 import { loadServiceIdentity, serviceDid } from "./adapters/atproto/service-identity.ts";
 import { type SavedSession, savedSession } from "./adapters/atproto/oauth/oauth-client.ts";
 import { GROUP_SCOPE } from "./adapters/atproto/oauth/scopes.ts";
-import { AsyncLocalStorage } from "node:async_hooks";
 import { boxPublicKey, sealTo } from "@unset-sh/seal";
 import { sealedContext } from "./adapters/postgres/sealed-columns.ts";
-import type { CardRepo } from "./domains/profile/card-repo.ts";
 import { createGrant } from "./adapters/atproto/oauth/grant.ts";
 import { createPictureUpload, createWebpUpload } from "./adapters/atproto/pds/blob-upload.ts";
 import { createEmailCheck } from "./adapters/atproto/pds/email-check.ts";
@@ -67,7 +65,6 @@ import { createPageStore } from "./adapters/atproto/pds/page-store.ts";
 import { createProfileStore } from "./adapters/atproto/pds/profile-store.ts";
 import { createRecordStore } from "./adapters/atproto/pds/record-store.ts";
 import { createPublicImages } from "./adapters/atproto/public-image.ts";
-import { createOzoneCheck } from "./adapters/ozone/index.ts";
 import { createServiceReports } from "./adapters/ozone/service-report.ts";
 import { reportedAccount } from "./domains/moderation/report.ts";
 import { watchListFile } from "./adapters/text-lists/index.ts";
@@ -183,7 +180,9 @@ import { eraseMember } from "./domains/account/erasure.ts";
 import { exportMember, spacesOf } from "./domains/account/export.ts";
 import { createChatAccountLifecycle } from "./domains/chat/lifecycle.ts";
 import { createDeleteChatMedia } from "./domains/chat/media.ts";
-import { createImageUploads, skipCheckForTestAccounts, uploadsAllowed } from "./domains/image/upload.ts";
+import { createImageUploads, uploadsAllowed } from "./domains/image/upload.ts";
+import { createPictureCheck } from "./server/picture-check.ts";
+import { createPageLock } from "./server/page-lock.ts";
 import { createPictureScreen, parseHeldList } from "./domains/image/safety.ts";
 import { REASON_TYPES } from "./domains/moderation/report.ts";
 import { createEvidenceKeeper } from "./domains/image/evidence.ts";
@@ -477,23 +476,9 @@ const discoverability = createDiscoverability({
 
 // Picture uploads: a check clears the picture, the image worker converts, Valkey keeps the drafts. Worker and Valkey are
 // configured together (config.ts); without them, or without a check, uploads answer `uploads_off`
-// (domains/image/upload.ts). The check is our Ozone's labels (adapters/ozone), capped at 2 s and 1 MiB; without Ozone
-// configured, only loopback and `.test` origins, or a stack configured `PICTURE_CHECK=skip`, skip it.
+// (domains/image/upload.ts). The check is server/picture-check.ts.
 const ozone = config.OZONE_URL === undefined ? undefined : new URL(config.OZONE_URL).origin;
-const pictureCheck =
-  ozone !== undefined && config.OZONE_DID !== undefined
-    ? createOzoneCheck({
-        origin: ozone,
-        source: config.OZONE_DID,
-        fetch: guardedFetch(guard, internalPolicy("ozone", [ozone]), {
-          timeoutMs: 2_000,
-          maxBytes: 1024 * 1024,
-          accept: ["application/json"],
-        }),
-      })
-    : uploadsAllowed(config.WEB_ORIGIN, config.PICTURE_CHECK === "skip")
-      ? skipCheckForTestAccounts
-      : undefined;
+const pictureCheck = createPictureCheck(config, guard);
 const valkey =
   config.VALKEY_URL === undefined
     ? undefined
@@ -752,36 +737,13 @@ const publicProfiles = createPublicProfiles({
   dnsTimeoutMs: config.IDENTITY_DNS_TIMEOUT_MS,
   index: appview,
 });
-// The database lock serializes app writers. Losing it stops subsequent replica/source writes; a PDS request
-// already in flight cannot be fenced because space.applyWrites has no server-side compare-and-swap.
-const pageLease = new AsyncLocalStorage<{ active: boolean }>();
-const guardedPageRepo = (repo: CardRepo): CardRepo => ({
-  ...repo,
-  uploadPicture: (...args) =>
-    pageLease.getStore()?.active === false
-      ? Promise.resolve({ ok: false, failure: "pds_unreachable" })
-      : repo.uploadPicture(...args),
-  applyWrites: (...args) =>
-    pageLease.getStore()?.active === false
-      ? Promise.resolve({ ok: false, failure: "pds_unreachable" })
-      : repo.applyWrites(...args),
-});
+const pageLock = createPageLock({ pool: lockPool, log });
 const audienceStores = {
-  followers: guardedPageRepo(createSpaceCardRepo(pdsCall, AUDIENCE_SPACES.followers)),
-  friends: guardedPageRepo(createSpaceCardRepo(pdsCall, AUDIENCE_SPACES.friends)),
-  chosen: guardedPageRepo(createSpaceCardRepo(pdsCall, AUDIENCE_SPACES.chosen)),
+  followers: pageLock.guard(createSpaceCardRepo(pdsCall, AUDIENCE_SPACES.followers)),
+  friends: pageLock.guard(createSpaceCardRepo(pdsCall, AUDIENCE_SPACES.friends)),
+  chosen: pageLock.guard(createSpaceCardRepo(pdsCall, AUDIENCE_SPACES.chosen)),
 };
-const runPageMutation = <T>(did: Did, operation: () => Promise<T>) => {
-  const lease = { active: true };
-  return pageLease.run(lease, () =>
-    withAdvisoryLock({ pool: lockPool, log }, LockNamespace.pageAudience, did, operation, {
-      keepAlive: true,
-      onLost: () => {
-        lease.active = false;
-      },
-    }),
-  );
-};
+const runPageMutation = pageLock.run;
 /** Caller holds the same owner lock for a source mutation or sign-in backfill. */
 const publishAudiences = async (did: Did): Promise<boolean> => {
   const level = await pages.get(did);
@@ -795,7 +757,7 @@ const publishAudiences = async (did: Did): Promise<boolean> => {
     },
   });
   if (!published) log.warn("page.audience_unpublished");
-  return published && pageLease.getStore()?.active !== false;
+  return published && pageLock.held();
 };
 const libraryImages = {
   // Ozone labels the record that holds a picture: the library image, or the profile that holds the avatar.
@@ -814,8 +776,8 @@ const libraryImages = {
 };
 const privateImages = createPrivateImages(pdsCall);
 const pageCards = {
-  public: guardedPageRepo(createCardRepo(pdsCall)),
-  private: guardedPageRepo(createSpaceCardRepo(pdsCall)),
+  public: pageLock.guard(createCardRepo(pdsCall)),
+  private: pageLock.guard(createSpaceCardRepo(pdsCall)),
 };
 const pageChanges = createPageChanges(pool);
 /** Has the graph worker move again the cards a level change left in the wrong place. */
@@ -1496,7 +1458,7 @@ serve(
     profiles: {
       ...profiles,
       edit: async (...args) => {
-        if (pageLease.getStore()?.active === false) return { ok: false, reason: "pds_unreachable" };
+        if (!pageLock.held()) return { ok: false, reason: "pds_unreachable" };
         const edited = await profiles.edit(...args);
         if (edited.ok) {
           const at = new Date().toISOString();
@@ -1521,7 +1483,7 @@ serve(
       publish: publishAudiences,
       withdraw: async (did) => {
         const withdrawn = await withdrawAudience(did, audienceStores);
-        return withdrawn && pageLease.getStore()?.active !== false;
+        return withdrawn && pageLock.held();
       },
       run: runPageMutation,
     },
@@ -1560,11 +1522,9 @@ serve(
     pageChanges: { enqueue: queuePageChange },
     pages: {
       ...pages,
-      sync: (did) => (pageLease.getStore()?.active === false ? Promise.resolve(false) : pages.sync(did)),
+      sync: (did) => (!pageLock.held() ? Promise.resolve(false) : pages.sync(did)),
       set: (did, visibility) =>
-        pageLease.getStore()?.active === false
-          ? Promise.resolve({ ok: false, reason: "pds_unreachable" })
-          : pages.set(did, visibility),
+        !pageLock.held() ? Promise.resolve({ ok: false, reason: "pds_unreachable" }) : pages.set(did, visibility),
     },
     discoverability,
     cards: pageCards.public,

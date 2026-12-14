@@ -30,23 +30,29 @@ export const reportPageSync =
 
 /**
  * One page's sync for the graph worker: the authorizer's copy of its level, then its cards moved to match, under the
- * page's own lock. False when either is not done, a card stayed where it was or the lock could not be held, so the
- * change is tried again.
+ * page's own lock. False when either is not done, a card stayed where it was or the lock could not be held or was
+ * lost, so the change is tried again; a move that threw is also `failed`.
  */
 export const syncPage =
   ({
     sync,
     rehome,
     locked,
+    failed,
   }: {
     readonly sync: (did: Did) => Promise<boolean>;
     readonly rehome: (did: Did) => Promise<number>;
     readonly locked: <T>(did: Did, work: () => Promise<T>) => Promise<T>;
+    readonly failed: () => void;
   }) =>
   async (did: Did): Promise<boolean> => {
     if (!(await sync(did))) return false;
-    const unmoved = await locked(did, () => rehome(did)).catch(() => null);
-    return unmoved === 0;
+    try {
+      return (await locked(did, () => rehome(did))) === 0;
+    } catch {
+      failed();
+      return false;
+    }
   };
 
 export async function syncPageChanges(ports: PageSyncPorts, limit = 50): Promise<number> {

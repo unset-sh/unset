@@ -85,7 +85,8 @@ or event bus. Each follows the same rule, and a new queue follows it too:
   again during the run is not lost. The plugin stream's pending entries play the same part: an unfinished delivery is
   claimed again once idle.
 - A `page_change` run syncs the page's level with the authorizer, then moves each card its level puts in the other
-  store under the page's own lock (`server/page-sync.ts` `syncPage`); a card that stays where it was keeps the change
+  store under the page's own lock (`server/page-lock.ts`), reading public pictures through the same Ozone check as
+  the API (`server/picture-check.ts`) (`server/page-sync.ts` `syncPage`); a card that stays where it was keeps the change
   queued and backing off. `PATCH /me/page` and sign-in queue the page themselves when a card stayed, so a move the PDS
   refused is tried again even when the indexer saw no change.
 - Every drop is logged with an event code and counts, never a member id: `page.sync_dropped`, `plugin.event_dropped`,

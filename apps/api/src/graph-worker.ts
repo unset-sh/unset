@@ -11,6 +11,10 @@ import { createGraphDue } from "./adapters/postgres/graph-due.ts";
 import { createSpaceNotify, watchedSpace } from "./domains/graph/space-notify.ts";
 import { oauthSessionExists } from "./adapters/postgres/oauth-stores.ts";
 import { LockNamespace, withAdvisoryLock } from "./adapters/postgres/lock.ts";
+import { createCheckVerdicts } from "./adapters/valkey/image-drafts.ts";
+import { checkedRead } from "./domains/image/served.ts";
+import { createPageLock } from "./server/page-lock.ts";
+import { createPictureCheck } from "./server/picture-check.ts";
 import { createMembers } from "./adapters/postgres/members.ts";
 import { createAuthDatabase } from "./adapters/auth/database.ts";
 import { createMemberUser } from "./adapters/auth/member-user.ts";
@@ -26,6 +30,7 @@ import {
 import { createCardRepo } from "./adapters/atproto/pds/card-repo.ts";
 import { createPublicImages } from "./adapters/atproto/public-image.ts";
 import { MAX_FILE_BYTES } from "./domains/image/image.ts";
+import { IMAGE_COLLECTION } from "./domains/profile/page-commit.ts";
 import { pictureFiles, rehomeCards } from "./domains/profile/card-visibility.ts";
 import { readOwnedDocuments } from "./domains/profile/own-documents.ts";
 import { createSpaceReader } from "./adapters/atproto/space-reader.ts";
@@ -92,9 +97,9 @@ const spaceReader = createSpaceReader({
         },
       }),
 });
-// The cache Valkey the API uses, so a save there reaches this worker's delivery at once.
-const notificationSettings = memberNotificationSettings(
-  pdsCall,
+// The cache Valkey the API uses, so a save there reaches this worker's delivery at once, and a picture check's
+// verdict is shared with the API.
+const valkey =
   config.VALKEY_URL === undefined
     ? undefined
     : {
@@ -102,10 +107,8 @@ const notificationSettings = memberNotificationSettings(
         timeoutMs: config.VALKEY_TIMEOUT_MS,
         ...(config.VALKEY_PASSWORD ? { password: config.VALKEY_PASSWORD.reveal() } : {}),
         ...(config.VALKEY_TLS_CA ? { ca: config.VALKEY_TLS_CA.reveal() } : {}),
-      },
-  { pool: graphLockPool, log },
-  spaceReader,
-);
+      };
+const notificationSettings = memberNotificationSettings(pdsCall, valkey, { pool: graphLockPool, log }, spaceReader);
 const graph = createGraph({
   own: createPrivateRecords(pdsCall),
   foreign: createForeignSpaceWrites(pdsCall),
@@ -147,31 +150,38 @@ const pages = createProfileVisibility({
   now: () => new Date().toISOString(),
 });
 const pageChanges = createPageChanges(pool);
-// shortcut: copies main.ts's card stores and picture readers for moving cards; P20 gives both one wiring. The public
-// library is read without main.ts's Ozone check, which this worker cannot reach: a move only copies the member's own
-// picture into their own personal space.
-const pageCards = { public: createCardRepo(pdsCall), private: createSpaceCardRepo(pdsCall) };
+// Moving a page's cards as main.ts does: the same guarded stores, page lock and checked picture reads, so a picture
+// Ozone refused stays where it is and the change is tried again.
+// shortcut: copies main.ts's card stores and picture readers; P20 gives both one wiring.
+const pageLock = createPageLock({ pool: lockPool, log });
+const pageCards = {
+  public: pageLock.guard(createCardRepo(pdsCall)),
+  private: pageLock.guard(createSpaceCardRepo(pdsCall)),
+};
 const publicImages = createPublicImages({
   fetch: libraryFetch(guard, plcUrl),
   fileFetch: guardedFetch(guard, atproto, { timeoutMs: 10_000, maxBytes: MAX_FILE_BYTES }),
   plcUrl,
 });
-const pageFiles = pictureFiles({ public: publicImages.read, private: createPrivateImages(pdsCall).read });
+const pageFiles = pictureFiles({
+  public: checkedRead(
+    publicImages.read,
+    createPictureCheck(config, guard),
+    valkey === undefined ? undefined : createCheckVerdicts(valkey),
+    (did, rkey) => `at://${did}/${IMAGE_COLLECTION}/${rkey}`,
+  ),
+  private: createPrivateImages(pdsCall).read,
+});
 const syncPageChange = syncPage({
   sync: (did) => pages.sync(did),
   rehome: (did) => rehomeCards(pageCards, did, new Date().toISOString(), pageFiles, readOwnedDocuments),
-  locked: (did, work) => {
-    let lost = false;
-    return withAdvisoryLock({ pool: lockPool, log }, LockNamespace.pageAudience, did, work, {
-      keepAlive: true,
-      onLost: () => {
-        lost = true;
-      },
-    }).then((value) => {
-      if (lost) throw new Error("page lock lost");
+  locked: (did, work) =>
+    pageLock.run(did, async () => {
+      const value = await work();
+      if (!pageLock.held()) throw new Error("page lock lost");
       return value;
-    });
-  },
+    }),
+  failed: () => log.warn("page.rehome_failed"),
 });
 // Above the graph loop's longest backoff (300 s) and page sync's (160 s), so only a loop that stopped turning reads as down.
 const graphPulse = heartbeat(6 * 60_000);
