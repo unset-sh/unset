@@ -46,7 +46,10 @@ const [command = "serve", ...args] = process.argv.slice(2);
 
 if (command === "enroll") {
   const adminPassword = config.PDS_ADMIN_PASSWORD?.reveal() ?? refuse("no_pds_admin_password");
-  if ((await enroll(persona, { pds: origins.pds, adminPassword, stateDir })) !== null)
+  const handleDomain = config.PERSONAS_HANDLE_DOMAIN;
+  if (!handleDomain.split(".").includes("staging")) refuse("not_staging");
+  const pds = new URL(config.PERSONAS_PDS_ADMIN_ORIGIN);
+  if ((await enroll(persona, { pds, handleDomain, adminPassword, stateDir })) !== null)
     log.info("persona.enrolled", { job: persona.id });
   process.exit(0);
 }

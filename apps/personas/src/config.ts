@@ -17,6 +17,13 @@ export const configSchema = defineEntrypointConfig("personas", {
     protocols: ["https:"],
     default: "https://staging.unset.ac",
   }),
+  /**
+   * Staging's PDS as `enroll` reaches it, on the internal network: its admin and invite-code routes are not served
+   * on the public names.
+   */
+  PERSONAS_PDS_ADMIN_ORIGIN: url({ protocols: ["http:", "https:"], default: "http://pds:2583" }),
+  /** The handle suffix staging's PDS offers new accounts; it must be a staging one. */
+  PERSONAS_HANDLE_DOMAIN: str({ pattern: /^(\.[a-z0-9-]+)+$/, default: ".staging.unset.name" }),
   /** The only hosts a persona's browser reaches; a leading dot covers a domain's subdomains. */
   PERSONAS_ALLOWED_HOSTS: list(str(), {
     default: ["staging.unset.sh", "staging.unset.cc", "staging.unset.ac", ".staging.unset.ac", ".c.staging.unset.name"],
