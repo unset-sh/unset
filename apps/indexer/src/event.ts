@@ -1,7 +1,8 @@
 // One message from Tap's channel: a record write or an account's identity, numbered so it can be
 // acknowledged. Tap checked the repo's signatures and structure; this checks the message's size and shape and each
 // record against its lexicon before anything reaches the index, so a message the index cannot hold is refused, never
-// half written.
+// half written. A write refused by its lexicon still drops the record's earlier copy, so nothing stale stays; the main
+// page is stored as the repo holds it instead, since a missing page reads as public and its visibility must apply.
 import { fromJson, recordSchema } from "@unset-sh/lexicons";
 
 export type TapEvent =
@@ -37,6 +38,7 @@ const CID = /^b[a-z2-7]{50,100}$/;
 export const MAX_MESSAGE_BYTES = 3 << 19;
 /** Tap writes `id` first (its Go struct's first field), so an oversized message can still be acked unparsed. */
 const LEADING_ID = /^\{"id":([0-9]{1,15}),/;
+const MAIN_PAGE = "sh.unset.actor.page";
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -54,7 +56,9 @@ function matchesLexicon(collection: string, value: object): boolean {
 }
 
 /** The event in `raw`, or why it was refused. `id` is returned whenever it could be read, so the caller can still ack. */
-export function parseEvent(raw: string): { ok: true; event: TapEvent } | { ok: false; id?: number; reason: string } {
+export function parseEvent(
+  raw: string,
+): { ok: true; event: TapEvent } | { ok: false; id?: number; reason: string; instead?: TapEvent } {
   if (raw.length > MAX_MESSAGE_BYTES || Buffer.byteLength(raw, "utf8") > MAX_MESSAGE_BYTES) {
     const id = Number(LEADING_ID.exec(raw)?.[1]);
     return Number.isSafeInteger(id) ? { ok: false, id, reason: "too_large" } : { ok: false, reason: "too_large" };
@@ -78,11 +82,12 @@ export function parseEvent(raw: string): { ok: true; event: TapEvent } | { ok: f
     if ((r.action !== "create" && r.action !== "update") || !str(r.cid, CID) || !isObject(r.record))
       return refuse("bad_write");
     if (r.record.$type !== r.collection) return refuse("type_mismatch");
-    if (!matchesLexicon(r.collection as string, r.record)) return refuse("lexicon");
-    return {
-      ok: true,
-      event: { ...at, ...key, write: { action: r.action, cid: r.cid as string, value: r.record } },
-    };
+    const write = { action: r.action as "create" | "update", cid: r.cid as string, value: r.record };
+    if (!matchesLexicon(r.collection as string, r.record)) {
+      const mainPage = r.collection === MAIN_PAGE && r.rkey === "self";
+      return { ...refuse("lexicon"), instead: { ...at, ...key, write: mainPage ? write : { action: "delete" } } };
+    }
+    return { ok: true, event: { ...at, ...key, write } };
   }
   if (message.type === "identity") {
     const i = message.identity;

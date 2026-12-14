@@ -74,17 +74,39 @@ describe("a Tap message", () => {
     });
   });
 
-  test("a record that fails its lexicon, or of a collection with no lexicon, is refused as lexicon", () => {
+  const dropped = (collection: string) =>
+    ({
+      id: 7,
+      type: "record",
+      did: DID,
+      collection,
+      rkey: "3n3nteahpxc2o",
+      rev: "3n3pfgfshrz2d",
+      write: { action: "delete" },
+    }) as const;
+
+  test("a record that fails its lexicon, or of a collection with no lexicon, is refused and its old copy dropped", () => {
     const invalid = { $type: "sh.unset.card", content: { $type: "sh.unset.card.code" } };
     expect(parseEvent(record({ action: "create", cid: CID, record: invalid }))).toEqual({
       ok: false,
       id: 7,
       reason: "lexicon",
+      instead: dropped("sh.unset.card"),
     });
     const unknown = { $type: "sh.unset.unknown" };
     expect(parseEvent(record({ collection: "sh.unset.unknown", action: "update", cid: CID, record: unknown }))).toEqual(
-      { ok: false, id: 7, reason: "lexicon" },
+      { ok: false, id: 7, reason: "lexicon", instead: dropped("sh.unset.unknown") },
     );
+  });
+
+  test("a main page that fails its lexicon is still stored as the repo holds it, so its visibility applies", () => {
+    const page = { $type: "sh.unset.actor.page", visibility: "only-me", title: 123 };
+    const event = record({ collection: "sh.unset.actor.page", rkey: "self", action: "update", cid: CID, record: page });
+    expect(parseEvent(event)).toMatchObject({
+      ok: false,
+      reason: "lexicon",
+      instead: { collection: "sh.unset.actor.page", rkey: "self", write: { action: "update", cid: CID, value: page } },
+    });
   });
 
   test("a record with a malformed blob link is refused as lexicon", () => {
@@ -95,7 +117,12 @@ describe("a Tap message", () => {
       createdAt: "2026-12-14T00:00:00.000Z",
     };
     const event = record({ collection: "sh.unset.embed.image", action: "create", cid: CID, record: image });
-    expect(parseEvent(event)).toEqual({ ok: false, id: 7, reason: "lexicon" });
+    expect(parseEvent(event)).toEqual({
+      ok: false,
+      id: 7,
+      reason: "lexicon",
+      instead: dropped("sh.unset.embed.image"),
+    });
   });
 
   test("a message over MAX_MESSAGE_BYTES is refused before it is parsed", () => {

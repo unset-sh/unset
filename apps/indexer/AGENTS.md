@@ -14,6 +14,8 @@ The API reads the index; this app never answers a request.
   column of `app.erased_member`, so an erased member's records are not stored again. Never grant it more.
 - An event is acknowledged only after it is stored; one the index can never hold (a message over 1.5 MiB, a record that
   fails its `sh.unset.*` lexicon, or a collection with none) is acknowledged and logged by reason, never by content.
+  A record refused by its lexicon still deletes its earlier copy; a refused main page is stored as written instead,
+  because a missing page reads as public and its `visibility` must apply.
   Writes stay idempotent, and an older revision never replaces a newer one, because Tap delivers at least once and
   several indexers may share the channel.
 - A main page (`sh.unset.actor.page`, `self`) whose `visibility` changed is queued in `appview.page_change`, in the

@@ -25,22 +25,22 @@ export type ConsumeOptions = {
 /** Handles one message; answers the ack to send, or null when the event must come again. */
 export async function handle(raw: string, store: Store, log: ConsumeLog): Promise<string | null> {
   const parsed = parseEvent(raw);
-  if (!parsed.ok) {
-    log("event_refused", { reason: parsed.reason });
-    return parsed.id === undefined ? null : JSON.stringify({ type: "ack", id: parsed.id });
-  }
+  if (!parsed.ok) log("event_refused", { reason: parsed.reason });
+  const event = parsed.ok ? parsed.event : parsed.instead;
+  if (event === undefined)
+    return "id" in parsed && parsed.id !== undefined ? JSON.stringify({ type: "ack", id: parsed.id }) : null;
   try {
-    await store.apply(parsed.event);
+    await store.apply(event);
   } catch (error) {
     const code = (error as { errno?: unknown } | null)?.errno;
     const sqlstate = typeof code === "string" && /^[0-9A-Z]{5}$/.test(code) ? code : undefined;
     log("store_failed", sqlstate === undefined ? {} : { sqlstate });
     // Classes 22 (data) and 23 (constraint) are about this event's content, so a retry fails the same way.
     return sqlstate?.startsWith("22") || sqlstate?.startsWith("23")
-      ? JSON.stringify({ type: "ack", id: parsed.event.id })
+      ? JSON.stringify({ type: "ack", id: event.id })
       : null;
   }
-  return JSON.stringify({ type: "ack", id: parsed.event.id });
+  return JSON.stringify({ type: "ack", id: event.id });
 }
 
 export async function consume(options: ConsumeOptions): Promise<void> {
