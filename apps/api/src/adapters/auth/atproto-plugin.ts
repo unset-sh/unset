@@ -203,6 +203,7 @@ export function atproto(
               ).length;
             };
             // A failure here leaves a grant with no session; the next sign-in for that account replaces it.
+            // ast-grep-ignore: no-silent-catch
             await grant
               .endIfLast(stray, remaining, ctx.request?.signal ?? AbortSignal.timeout(15_000))
               .catch(() => undefined);

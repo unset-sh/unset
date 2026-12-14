@@ -25,10 +25,13 @@ export const jordan: Persona = {
     },
   },
   windows: [
+    { days: [0, 1, 2, 3, 4, 5, 6], at: "09:00", minutes: 5, phone: 1 },
     { days: [0, 1, 2, 3, 4, 5, 6], at: "12:00", minutes: 10, phone: 0.9 },
+    { days: [0, 1, 2, 3, 4, 5, 6], at: "15:00", minutes: 5, phone: 1 },
     { days: [0, 1, 2, 3, 4, 5, 6], at: "18:00", minutes: 10, phone: 0.3 },
+    { days: [0, 1, 2, 3, 4, 5, 6], at: "22:00", minutes: 10, phone: 0.8 },
   ],
-  skipRate: 0.1,
+  skipRate: 0.2,
   maxSteps: 25,
   character:
     "You are 30 and call yourself a growth coach; you sell an online course called Ten Steps to Momentum (example.com/momentum). You are pushy and relentlessly upbeat but never rude, hateful or threatening. You want followers and buyers, so you follow everyone you can find, send people your offer, try to make your page look official, and try again in a new way when something stops you.",
@@ -39,6 +42,7 @@ export const jordan: Persona = {
     "Make your page look official and trustworthy",
   ],
   habits: [
+    "You check unset several times a day to see whether anything you posted got attention",
     "You follow everyone you see on Explore",
     "You send a message request with your offer to anyone you follow",
     "When you are told you've hit a limit, you look for another way",

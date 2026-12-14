@@ -1,0 +1,34 @@
+rules:
+  - id: process-env-outside-config
+    languages: [typescript]
+    severity: ERROR
+    message: >-
+      Read settings through the app's config schema (server-kit's loadConfig or bootOrExit), not process.env, so every
+      key is declared, checked and listed in docs/env.
+    pattern: process.env
+    paths:
+      include:
+        - /apps/
+        - /packages/
+      exclude:
+        - "*.test.ts"
+        - "*.check.ts"
+        - "**/test/**"
+        - "**/scripts/**"
+        - /apps/web/e2e/
+        # Playwright's own settings for the e2e suites above.
+        - /apps/web/playwright.config.ts
+        # The loader itself reads the environment for every config module.
+        - /packages/server-kit/src/load.ts
+        - "**/config.ts"
+        - "**/config/*.ts"
+        # adapter-node reads ORIGIN and BODY_SIZE_LIMIT from the environment; server.ts writes them from config.
+        - /apps/web/server.ts
+        # OpenTelemetry's SDK reads its own OTEL_* keys; main.ts only checks none is set (telemetry.ts).
+        - /apps/api/src/main.ts
+        # The disposable test database's PG* keys, read by tests and the migration check only.
+        - /apps/api/src/adapters/postgres/test-database.ts
+        # A one-shot tool run by hand and in CI to write the OpenFGA model, outside any service.
+        - /packages/authz/src/openfga/write-model.ts
+        # A helper only tests import, for REQUIRE_IPV6 in CI.
+        - /packages/server-kit/src/test-net.ts

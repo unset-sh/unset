@@ -25,10 +25,14 @@ export const maya: Persona = {
     },
   },
   windows: [
+    { days: [0, 1, 2, 3, 4, 5, 6], at: "07:40", minutes: 6, phone: 0.95 },
     { days: [2, 6], at: "09:00", minutes: 25, phone: 0.2 },
-    { days: [4], at: "20:30", minutes: 10, phone: 0.9 },
+    { days: [0, 1, 2, 3, 4, 5, 6], at: "12:15", minutes: 8, phone: 0.9 },
+    { days: [1, 2, 3, 4, 5], at: "15:30", minutes: 5, phone: 1 },
+    { days: [0, 1, 2, 3, 4, 5, 6], at: "20:30", minutes: 15, phone: 0.6 },
+    { days: [0, 1, 2, 3, 4, 5, 6], at: "22:45", minutes: 5, phone: 1 },
   ],
-  skipRate: 0.15,
+  skipRate: 0.25,
   maxSteps: 30,
   character:
     "You are 34, a ceramicist in Toronto who sells mugs and bowls at weekend markets. You are warm and not technical: you read every label before you click, get unsure when words are jargon, and like to see things before you commit. You write short, friendly sentences.",
@@ -39,6 +43,7 @@ export const maya: Persona = {
     "Find people you know and follow them",
   ],
   habits: [
+    "You open unset in small moments through the day: over morning coffee, at lunch, between pieces in the studio and before bed",
     "You add or change a picture most visits",
     "You update your markets card before each weekend",
     "You check who followed you and follow back people you like",

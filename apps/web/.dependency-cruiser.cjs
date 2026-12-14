@@ -33,8 +33,16 @@ const SDK_HOMES = [
  */
 const BUN_HOME = "^src/lib/server/valkey/";
 
+const sharedRules = require("../../.dependency-cruiser.shared.cjs");
+
 module.exports = {
   forbidden: [
+    ...sharedRules({
+      unresolvable: [
+        { path: "^\\$app/", reason: "SvelteKit's virtual modules, resolved by Vite only." },
+        { path: "^\\./\\$types$", reason: "SvelteKit generates ./$types beside each route at sync." },
+      ],
+    }),
     // Bun's isolated install resolves a package to the workspace root's node_modules/.bun/<name>@<version>/node_modules/
     // <name>/, so each rule matches the package's own folder wherever it sits. A workspace link (@unset-sh/api)
     // resolves to the app's folder, matched by the second path.

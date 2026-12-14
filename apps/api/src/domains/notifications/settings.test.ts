@@ -153,6 +153,17 @@ describe("notification settings record", () => {
     expect(choiceFor(readSettings(null), communitySource(GROUP))).toEqual({ show: true, badge: true });
   });
 
+  test("a community turned back on under muted communities keeps its entry; one that matches them drops it", () => {
+    const muted = withChanges(
+      { sources: [{ source: "communities", show: false }] },
+      [{ source: communitySource(GROUP), show: true, badge: true }],
+      NOW,
+    );
+    expect(choiceFor(readSettings(muted), communitySource(GROUP))).toEqual({ show: true, badge: true });
+    const back = withChanges(muted, [{ source: communitySource(GROUP), show: false }], NOW);
+    expect((back as { sources: unknown[] }).sources).toEqual([{ source: "communities", show: false, badge: true }]);
+  });
+
   test("a community sender names a DID that fits the record", () => {
     expect(parseSource("communities")).toBe("communities");
     expect(parseSource(`community:${GROUP}`)).toBe(`community:${GROUP}`);

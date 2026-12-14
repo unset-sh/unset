@@ -1,0 +1,22 @@
+id: no-silent-catch
+language: TypeScript
+severity: error
+message: A server-side failure is swallowed without a log line. Log a fixed warn event instead.
+note: >-
+  A deliberate catch (an abort, a close, a cancel) keeps a one-line reason and
+  `// ast-grep-ignore: no-silent-catch` above it.
+rule:
+  any:
+    - pattern: $P.catch(() => undefined)
+    - pattern: $P.catch(() => {})
+files:
+  - apps/api/**/*.ts
+  - apps/chat-door/**/*.ts
+  - apps/indexer/**/*.ts
+  - apps/image-worker/**/*.ts
+  - apps/plugin-runner/**/*.ts
+  - packages/server-kit/**/*.ts
+ignores:
+  - "**/*.test.ts"
+  - "**/test/**"
+  - "**/node_modules/**"

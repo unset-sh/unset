@@ -16,6 +16,7 @@
   import ConfirmMethods from "#lib/components/confirm/confirm-methods.svelte";
   import LoadProblem from "#lib/components/load-problem/load-problem.svelte";
   import { removalTarget } from "#lib/passkey/removal.ts";
+  import { scopeSentence } from "#lib/agents/request.ts";
   import { enhance } from "$app/forms";
   import { onMount, tick } from "svelte";
   import { page } from "$app/state";
@@ -200,6 +201,7 @@
       await update();
     };
   };
+  const allowed = (scopes: readonly string[]) => scopes.map(scopeSentence).join(" ");
   const deviceSignInAgain = $derived(form?.deviceSignInAgain ?? data.deviceSignInAgain);
 </script>
 
@@ -535,6 +537,52 @@
     </AlertDialog.Footer>
   </AlertDialog.Content>
 </AlertDialog.Root>
+
+<Card.Root class="w-full" role="region" aria-labelledby="agents-title">
+  <Card.Header>
+    <Card.Title><h2 id="agents-title">Connected apps</h2></Card.Title>
+    <Card.Description>
+      Apps and AI agents you allowed to act for you. Signing out doesn't disconnect them. Disconnect one and it loses
+      access at once.
+    </Card.Description>
+  </Card.Header>
+  <Card.Content>
+    {#if data.agents === null}
+      <LoadProblem title="Your connected apps couldn't be loaded" />
+    {:else if data.agents.length === 0}
+      <p class="text-sm text-muted-foreground">No apps are connected.</p>
+    {:else}
+      <ul class="m-0 list-none divide-y p-0">
+        {#each data.agents as agent (agent.clientId)}
+          {@const name = agent.name ?? "Unnamed app"}
+          <li class={deviceRow}>
+            <div class="flex items-start gap-3">
+              <Icon name="apps" size={24} class="mt-0.5 shrink-0 text-muted-foreground" />
+              <div class="flex flex-col gap-1">
+                <span class="font-medium">{name}</span>
+                <span class="text-sm text-muted-foreground">
+                  Connected <time datetime={agent.connectedAt}>{moment(agent.connectedAt)}</time>
+                  {#if agent.lastUsedAt}
+                    · Last used <time datetime={agent.lastUsedAt}>{moment(agent.lastUsedAt)}</time>
+                  {/if}
+                </span>
+                <span class="text-sm text-muted-foreground">{allowed(agent.scopes)}</span>
+              </div>
+            </div>
+            <form method="POST" action="?/disconnect">
+              <input type="hidden" name="clientId" value={agent.clientId} />
+              <Button type="submit" variant="outline"><Icon name="remove" size={16} />Disconnect {name}</Button>
+            </form>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    {#if form?.agentsError}<Alert.Root variant="destructive" class="mt-4" tabindex={-1} {@attach focus}
+        ><Alert.Description>{form.agentsError}</Alert.Description></Alert.Root
+      >{/if}
+    <p role="status" class="mt-4 empty:mt-0">{form?.disconnected ? "That app is disconnected." : ""}</p>
+  </Card.Content>
+</Card.Root>
 
 {#if data.shell.chat !== null}
   <Card.Root class="w-full" role="region" aria-labelledby="message-history-title">

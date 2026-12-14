@@ -10,7 +10,8 @@
     "install-browser": "playwright install --with-deps chromium",
     "typecheck": "tsc -p tsconfig.json",
     "test": "bun test",
-    "check": "bun run typecheck && bun run test"
+    "check": "bun run typecheck && bun run boundaries && bun run test",
+    "boundaries": "bun --bun depcruise --config .dependency-cruiser.cjs src"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "2.4.0",
@@ -18,7 +19,9 @@
     "@unset-sh/server-kit": "workspace:*"
   },
   "devDependencies": {
+    "@swc/core": "1.16.18",
     "@types/bun": "catalog:",
+    "dependency-cruiser": "catalog:",
     "typescript": "7.0.2"
   }
 }

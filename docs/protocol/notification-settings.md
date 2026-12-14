@@ -33,7 +33,7 @@ The member's choices are one `sh.unset.notification.settings` record with the ke
 other preferences.
 
 - `sources` holds one entry for each sender the member changed: `source` (`people`, `communities`, `community:<group DID>` or `plugin:<name>`), `show` and
-  `badge`. A sender with no entry is shown and counted. A sender set back to both on leaves the record.
+  `badge`. A sender with no entry is shown and counted (a community follows the `communities` entry). A sender set back to both on leaves the record, and a community set back to what `communities` says leaves it too.
 - Readers keep the first entry for a sender and ignore entries they don't know.
 - A save sends only the senders changed on the page. The API reads the record, applies the changes and writes it
   back, holding a per-member lock. Space writes take no `swapRecord` (`com.atproto.space.putRecord` in
