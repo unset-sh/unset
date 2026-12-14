@@ -115,7 +115,15 @@ export function createInbox(
     const since = field(theirs.value?.value, "createdAt");
     if (theirs.value !== null && (typeof since !== "string" || since > at)) return { ok: true, value: false };
     const dropped = await members.remove(me, "sh.unset.space.followers", [from]);
-    return dropped.ok ? { ok: true, value: true } : fail(dropped.failure);
+    if (!dropped.ok) return fail(dropped.failure);
+    const again = await own.get(from, FOLLOW, me);
+    const remade = again.ok ? field(again.value?.value, "createdAt") : undefined;
+    if (typeof remade !== "string" || remade <= at) return { ok: true, value: true };
+    const blocked = await own.get(me, BLOCK, from);
+    if (!blocked.ok) return fail(blocked.failure);
+    if (blocked.value !== null) return { ok: true, value: true };
+    const restored = await members.add(me, "sh.unset.space.followers", [from]);
+    return restored.ok ? { ok: true, value: true } : fail(restored.failure);
   }
 
   /** The member's inbox space, made if it is not there yet. */
@@ -246,19 +254,22 @@ export function createInbox(
     const shut = await hidden(me);
     if (!shut.ok) return shut;
     if (shut.value.blocked.size === 0) return { ok: true, value: false };
-    const stray = new Set<string>();
-    for (const type of ["sh.unset.space.followers", "sh.unset.space.friends", "sh.unset.space.chosen"] as const) {
+    const lists = ["sh.unset.space.followers", "sh.unset.space.friends", "sh.unset.space.chosen"] as const;
+    const stray: { type: (typeof lists)[number]; dids: string[] }[] = [];
+    for (const type of lists) {
       const listed = await members.list(me, type);
       if (!listed.ok) return fail(listed.failure);
-      const blocked = listed.value.filter((did) => shut.value.blocked.has(did));
-      if (blocked.length === 0) continue;
-      const removed = await members.remove(me, type, blocked);
-      if (!removed.ok) return fail(removed.failure);
-      blocked.forEach((did) => stray.add(did));
+      const dids = listed.value.filter((did) => shut.value.blocked.has(did));
+      if (dids.length > 0) stray.push({ type, dids });
     }
-    if (stray.size === 0) return { ok: true, value: false };
-    const barred = await members.bar(me, [...stray]);
-    return barred.ok ? { ok: true, value: true } : fail(barred.failure);
+    if (stray.length === 0) return { ok: true, value: false };
+    const barred = await members.bar(me, [...new Set(stray.flatMap(({ dids }) => dids))]);
+    if (!barred.ok) return fail(barred.failure);
+    for (const { type, dids } of stray) {
+      const removed = await members.remove(me, type, dids);
+      if (!removed.ok) return fail(removed.failure);
+    }
+    return { ok: true, value: true };
   }
 
   /** The member's inbox, read now (a caller that already holds the lock). */

@@ -489,6 +489,49 @@ describe("blocks and mutes", () => {
     expect([...list(B, "sh.unset.space.followers")]).toEqual([A]);
   });
 
+  test("a block whose inbox bar failed during repair is barred by the next reconcile", async () => {
+    const { graph, list, ports } = world();
+    await graph.ask(B, A, "follow");
+    const members = ports.members as { remove: GraphPorts["members"]["remove"]; bar: GraphPorts["members"]["bar"] };
+    const { remove, bar } = members;
+    members.remove = async () => ({ ok: false, failure: "pds_unreachable" });
+    await graph.block(A, B);
+    members.remove = remove;
+    list(A, "barred").clear();
+    members.bar = async () => ({ ok: false, failure: "pds_unreachable" });
+    expect(await graph.reconcile(A)).toEqual({ ok: false, failure: "pds_unreachable" });
+    members.bar = bar;
+    expect(await graph.reconcile(A)).toEqual({ ok: true, value: null });
+    expect([...list(A, "barred")]).toEqual([B]);
+    expect([...list(A, "sh.unset.space.followers")]).toEqual([]);
+  });
+
+  test("a follow made again while its old follow-ended notice is applied stays listed", async () => {
+    const { graph, list, gone, ports } = world();
+    await graph.ask(A, B, "follow");
+    gone.add(B);
+    await graph.end(A, B, "follow");
+    gone.delete(B);
+    const members = ports.members as { remove: GraphPorts["members"]["remove"] };
+    const remove = members.remove;
+    members.remove = async (did, type, dids) => {
+      members.remove = remove;
+      expect(await graph.ask(A, B, "follow")).toEqual({ ok: true, value: "accepted" });
+      return remove(did, type, dids);
+    };
+    expect((await graph.reconcile(B)).ok).toBe(true);
+    expect([...list(B, "sh.unset.space.followers")]).toEqual([A]);
+    expect(await graph.side(A, B, "follow")).toEqual({ ok: true, value: "accepted" });
+  });
+
+  test("a follow whose listing failed leaves no follow behind", async () => {
+    const { graph, own, gone } = world();
+    gone.add(B);
+    expect((await graph.ask(A, B, "follow")).ok).toBe(false);
+    gone.delete(B);
+    expect(own.has(`${A} sh.unset.graph.follow ${B}`)).toBe(false);
+  });
+
   test("no one blocks or mutes themself", async () => {
     const { graph } = world();
     expect(await graph.block(A, A)).toEqual({ ok: false, failure: "self" });

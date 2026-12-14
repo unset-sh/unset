@@ -34,14 +34,6 @@ export function createFollows({ ports, own, foreign, members, now, tell }: Conte
     if (!blocked.ok) return fail(theirs(blocked.failure));
     if (!current.ok) return current;
     if (current.value === "accepted") return current;
-    if (blocked.value === null) {
-      const admitted = await members.add(other, "sh.unset.space.followers", [me]);
-      if (!admitted.ok) return fail(theirs(admitted.failure));
-      // A block made while this follow was on its way removed the member before the add landed: read it again.
-      const since = await own.get(other, BLOCK, me);
-      if (!since.ok || since.value !== null) await members.remove(other, "sh.unset.space.followers", [me]);
-      if (!since.ok) return fail(theirs(since.failure));
-    }
     const kept = await own.put(me, FOLLOW, other, {
       $type: FOLLOW,
       subject: other,
@@ -49,6 +41,20 @@ export function createFollows({ ports, own, foreign, members, now, tell }: Conte
       createdAt: now(),
     });
     if (!kept.ok) return fail(kept.failure);
+    if (blocked.value === null) {
+      const admitted = await members.add(other, "sh.unset.space.followers", [me]);
+      if (!admitted.ok) {
+        await own.remove(me, FOLLOW, other);
+        return fail(theirs(admitted.failure));
+      }
+      // A block made while this follow was on its way removed the member before the add landed: read it again.
+      const since = await own.get(other, BLOCK, me);
+      if (!since.ok || since.value !== null) await members.remove(other, "sh.unset.space.followers", [me]);
+      if (!since.ok) {
+        await own.remove(me, FOLLOW, other);
+        return fail(theirs(since.failure));
+      }
+    }
     // The follow is made; the notification is best-effort and must not delay the answer.
     // ast-grep-ignore: no-silent-catch
     void tell(other, "new_follower", me).catch(() => undefined);
