@@ -161,7 +161,10 @@ test("3. The editor's toolbar for selected words stays clear of the phone's own 
 });
 
 test("4. A block is dragged by touch to another place in the card", async ({ browser }) => {
-  test.fail(true, "blocks.ts selects a block to drag only on mousedown, which a touch drag never sends");
+  test.fail(
+    true,
+    "the editor has no finger drag: phones start no native drag from a press in editable words; Move up and Move down in the menu move a block (finger drag is a feature for later)",
+  );
   await page.goto(`${WEB}/me/@${handle}`);
   const lines = editor().locator("p");
   await expect(lines).toHaveText(["First line", "Second line"]);
