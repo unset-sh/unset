@@ -1,6 +1,6 @@
 // The indexer's process: one reader of Tap's channel writing members' public sh.unset records into appview. Run as many
 // as load needs; Tap shares its channel among them and keeps each repo's events in order.
-import { bootOrExit, connectionOf, defineLogger, heartbeat, serveProbe } from "@unset-sh/server-kit";
+import { bootOrExit, connectionOf, defineLogger, heartbeat, probeAnswer } from "@unset-sh/server-kit";
 import { SQL } from "bun";
 import { configSchema } from "./config.ts";
 import { consume } from "./consume.ts";
@@ -22,15 +22,18 @@ const pool = new SQL({
 
 // Above the channel's one-minute reopen wait: Tap gone for three minutes, or a write hung that long, reads as down.
 const pulse = heartbeat(3 * 60_000);
-const probe = await serveProbe(
-  async () =>
-    pulse.fresh() &&
-    (await pool`SELECT 1`.then(
-      () => true,
-      () => false,
-    )),
-  config.PROBE_PORT,
-);
+const probe = Bun.serve({
+  hostname: "127.0.0.1",
+  port: config.PROBE_PORT,
+  fetch: probeAnswer(
+    async () =>
+      pulse.fresh() &&
+      (await pool`SELECT 1`.then(
+        () => true,
+        () => false,
+      )),
+  ),
+});
 const stop = new AbortController();
 for (const signal of ["SIGTERM", "SIGINT"] as const) process.on(signal, () => stop.abort());
 const password = config.TAP_ADMIN_PASSWORD?.reveal();

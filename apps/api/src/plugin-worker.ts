@@ -2,7 +2,7 @@
 // It holds no secret shared with the API (decision 9): its own signing key opens a short-lived session token
 // (adapters/plugin-worker), its own client certificate reaches the API's internal listener, and the queue Valkey is
 // the one store it touches. Its configuration (pluginWorkerConfig) holds nothing else.
-import { bootOrExit, heartbeat, serveProbe } from "@unset-sh/server-kit";
+import { bootOrExit, heartbeat, probeAnswer } from "@unset-sh/server-kit";
 import { pluginWorkerConfig } from "./config.ts";
 import { importSigningKey } from "./adapters/chat-server/index.ts";
 import { createWorkerApiClient } from "./adapters/plugin-worker/api-client.ts";
@@ -28,7 +28,11 @@ const queue = createPluginEvents({
 });
 // Well above the worker's longest wait (a 60 s backoff, a 5 s queue read), so only a stuck loop reads as down.
 const pulse = heartbeat(3 * 60_000);
-const probe = await serveProbe(async () => pulse.fresh(), config.PROBE_PORT);
+const probe = Bun.serve({
+  hostname: "127.0.0.1",
+  port: config.PROBE_PORT,
+  fetch: probeAnswer(async () => pulse.fresh()),
+});
 const shutdown = new AbortController();
 const stop = () => shutdown.abort();
 process.on("SIGINT", stop);
