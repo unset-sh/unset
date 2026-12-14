@@ -266,6 +266,8 @@ export function testDeps(
       mcp: unused("agents.mcp"),
       describe: unused("agents.describe"),
       consent: unused("agents.consent"),
+      list: unused("agents.list"),
+      disconnect: unused("agents.disconnect"),
     },
     members: { has: unused("members.has"), known: async () => true },
     // No audience space admits a viewer unless a test says so.
