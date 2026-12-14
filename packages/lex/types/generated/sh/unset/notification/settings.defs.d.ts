@@ -121,9 +121,9 @@ export declare const $safeValidate: <I>(input: I, options?: l.ValidateOptions) =
 type Source = {
     $type?: 'sh.unset.notification.settings#source';
     /**
-     * The sender: `people` (follows and friendships), `messages`, or `plugin:<name>` for a plugin the account installed, by its manifest name.
+     * The sender: `people` (follows and friendships), `messages`, `communities` (every community the account is in, unless it has its own entry), `community:<did>` for one community by its group DID, or `plugin:<name>` for a plugin the account installed, by its manifest name.
      */
-    source: 'people' | 'messages' | l.UnknownString;
+    source: 'people' | 'messages' | 'communities' | l.UnknownString;
     /**
      * Whether the sender's notifications are kept and listed. Absent means yes. A sender that is not shown is never told.
      */

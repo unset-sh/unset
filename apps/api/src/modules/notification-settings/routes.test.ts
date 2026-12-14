@@ -4,13 +4,21 @@ import { internalApi } from "../../server/internal-api.ts";
 import { testDeps, WEB_ORIGIN } from "../../server/test-deps.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import { createNotificationSettings, type SettingsStore } from "../../domains/notifications/settings.ts";
-import { createNotificationSettingsService, type NotifyingPlugin } from "./service.ts";
+import { createNotificationSettingsService, type MemberCommunity, type NotifyingPlugin } from "./service.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
+const GROUP = "did:plc:gggggggggggggggggggggggg" as Did;
+const RIDERS: MemberCommunity = { did: GROUP, handle: "riders.c.unset.test", displayName: "Riders" };
 
 function app(
   stored: unknown,
-  options: { plugins?: NotifyingPlugin[]; allow?: boolean; signedIn?: boolean; conflict?: boolean } = {},
+  options: {
+    plugins?: NotifyingPlugin[];
+    communities?: MemberCommunity[] | null;
+    allow?: boolean;
+    signedIn?: boolean;
+    conflict?: boolean;
+  } = {},
 ) {
   let record = stored;
   const plugins = options.plugins ?? [{ name: "hello", title: "Hello" }];
@@ -40,7 +48,11 @@ function app(
         current: async () => (options.signedIn === false ? null : { did: DID, expiresAt: new Date() }),
       },
       authorizer: { may: async () => (options.allow === false ? "deny" : "allow") },
-      notificationSettings: createNotificationSettingsService(settings, async () => plugins),
+      notificationSettings: createNotificationSettingsService(
+        settings,
+        async () => plugins,
+        async () => (options.communities === undefined ? [] : options.communities),
+      ),
     }),
   );
   return { api, stored: () => record };
@@ -61,6 +73,7 @@ describe("/me/notification-settings", () => {
       data: [
         { source: "security", locked: true, show: true, badge: true },
         { source: "people", locked: false, show: true, badge: true },
+        { source: "communities", locked: false, show: true, badge: true },
         { source: "plugin:hello", locked: false, show: true, badge: true, plugin: { name: "hello", title: "Hello" } },
       ],
     });
@@ -71,7 +84,7 @@ describe("/me/notification-settings", () => {
     const body = (await (await api.handle(new Request("http://backend/me/notification-settings"))).json()) as {
       data: { source: string }[];
     };
-    expect(body.data.map((s) => s.source)).toEqual(["security", "people"]);
+    expect(body.data.map((s) => s.source)).toEqual(["security", "people", "communities"]);
   });
 
   test("a change is saved and answered with the new list", async () => {
@@ -81,6 +94,55 @@ describe("/me/notification-settings", () => {
     expect(stored()).toMatchObject({ sources: [{ source: "plugin:hello", show: false, badge: true }] });
     const body = (await response.json()) as { data: { source: string; show: boolean }[] };
     expect(body.data.find((s) => s.source === "plugin:hello")?.show).toBe(false);
+  });
+
+  test("each community the caller is in has its own row, which follows the communities one until changed", async () => {
+    const { api, stored } = app({ sources: [{ source: "communities", badge: false }] }, { communities: [RIDERS] });
+    const listed = (await (await api.handle(new Request("http://backend/me/notification-settings"))).json()) as {
+      data: { source: string; locked: boolean; show: boolean; badge: boolean; community?: unknown }[];
+    };
+    expect(listed.data.find((s) => s.source === `community:${GROUP}`)).toEqual({
+      source: `community:${GROUP}`,
+      locked: false,
+      show: true,
+      badge: false,
+      community: RIDERS,
+    });
+    expect((await api.handle(patch([{ source: `community:${GROUP}`, badge: true, show: false }]))).status).toBe(200);
+    expect(stored()).toMatchObject({
+      sources: [
+        { source: "communities", show: true, badge: false },
+        { source: `community:${GROUP}`, show: false, badge: true },
+      ],
+    });
+  });
+
+  test("a community the caller is not in, or communities that cannot be read, take no change", async () => {
+    const other = `community:did:plc:hhhhhhhhhhhhhhhhhhhhhhhh`;
+    expect(
+      (await app(null, { communities: [RIDERS] }).api.handle(patch([{ source: other, show: false }]))).status,
+    ).toBe(422);
+    const unread = app(null, { communities: null });
+    const body = (await (await unread.api.handle(new Request("http://backend/me/notification-settings"))).json()) as {
+      data: { source: string }[];
+    };
+    expect(body.data.map((s) => s.source)).toEqual(["security", "people", "communities", "plugin:hello"]);
+    expect((await unread.api.handle(patch([{ source: `community:${GROUP}`, show: false }]))).status).toBe(422);
+    expect((await unread.api.handle(patch([{ source: "communities", show: false }]))).status).toBe(200);
+  });
+
+  test("a community whose DID no settings entry can name gets no row of its own", async () => {
+    const web = { did: "did:web:groups.example.com" as Did, handle: "web.example.com" };
+    const body = (await (
+      await app(null, { communities: [RIDERS, web] }).api.handle(new Request("http://backend/me/notification-settings"))
+    ).json()) as { data: { source: string }[] };
+    expect(body.data.map((s) => s.source)).toEqual([
+      "security",
+      "people",
+      "communities",
+      `community:${GROUP}`,
+      "plugin:hello",
+    ]);
   });
 
   test("security cannot be turned off", async () => {

@@ -42,6 +42,32 @@ describe("notification settings form", () => {
     expect(changesOf(form([["source", "people"]]))).toBeNull();
   });
 
+  test("communities and each community by its group DID are senders the page draws", () => {
+    const group = "community:did:plc:gggggggggggggggggggggggg";
+    expect(
+      changesOf(
+        form([
+          ["source", "communities"],
+          ["was:communities", "11"],
+          ["source", group],
+          ["was:" + group, "11"],
+          ["show:" + group, "on"],
+        ]),
+      ),
+    ).toEqual([
+      { source: "communities", show: false, badge: false },
+      { source: group, badge: false },
+    ]);
+    expect(
+      changesOf(
+        form([
+          ["source", "community:did:web:example.com"],
+          ["was:community:did:web:example.com", "11"],
+        ]),
+      ),
+    ).toBeNull();
+  });
+
   test("the drawn state is two digits", () => {
     expect(wasOf({ show: true, badge: false })).toBe("10");
   });
