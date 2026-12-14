@@ -97,10 +97,10 @@ export async function withAdvisoryLock<T>(
   return settle(outcome);
 }
 
-/** The OAuth client's `requestLock` (the library's `RuntimeLock`). */
-export function createRequestLock(lock: LockPool) {
+/** The OAuth client's `requestLock` (the library's `RuntimeLock`); `keepAlive` holds it until `fn` ends. */
+export function createRequestLock(lock: LockPool, options: { keepAlive?: boolean } = {}) {
   return <T>(name: string, fn: () => T | PromiseLike<T>): Promise<T> =>
-    withAdvisoryLock(lock, LockNamespace.oauth, name, async () => fn());
+    withAdvisoryLock(lock, LockNamespace.oauth, name, async () => fn(), options);
 }
 
 /** Runs `fn` to its outcome, logging `lock.hold_exceeded` once if it is still running at `holdMs`. */

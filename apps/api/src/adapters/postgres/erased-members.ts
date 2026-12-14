@@ -19,7 +19,7 @@ export type SignInExclusive = <T>(did: Did, work: () => Promise<T>) => Promise<T
 
 export function createErasedMembers(pool: Pool, lock: LockPool, signIns: SignInExclusive): ErasedMembers {
   const exclusive = <T>(did: Did, work: () => Promise<T>) =>
-    withAdvisoryLock(lock, LockNamespace.erasure, did, work, { waitMs: 30_000, holdMs: 60_000 });
+    withAdvisoryLock(lock, LockNamespace.erasure, did, work, { waitMs: 30_000, holdMs: 60_000, keepAlive: true });
   return {
     async begin(did, kind = "deletion") {
       await pool`

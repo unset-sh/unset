@@ -277,7 +277,8 @@ leaves both rows. A deletion that began under a minute ago may still be running 
 sign-in on the old user leaves both rows: a member who signs in within that minute of a deletion that then stalls is
 still erased by the retry about 15 minutes later. A sign-up after the old user is gone forgets the erasure at once.
 Storing a grant does not touch either row. A retry holds the account's OAuth sign-in lock, then the per-DID erasure lock;
-a sign-in holds the same sign-in lock from its callback to its session, so the two never interleave. The retry rechecks
+a sign-in holds the same sign-in lock from its callback to its session, so the two never interleave. Both locks stay held
+until the retry's work ends, and the community-grant step stops at the erasure's deadline. The retry rechecks
 under the lock: a user created after the erasure began, or an abandoned sign-up that has since signed in or agreed, means
 the member is back and both rows go; no user at all means the erasure finished and the DID stays in
 `app.erased_member`. A failed try is logged with its step and attempt number.

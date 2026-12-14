@@ -80,7 +80,7 @@ export type ErasurePorts = {
    * Revokes unset's grants on communities that came through the member, at each group's host (adapters/atproto/group-
    * host/revoke.ts); the groups stay theirs.
    */
-  readonly endGroupGrants: (did: Did) => Promise<void>;
+  readonly endGroupGrants: (did: Did, deadline: AbortSignal) => Promise<void>;
   readonly facts: Pick<AuthzFacts, "forgetMember">;
   /**
    * Drops this process's cached DID document and handle verdict for the member once the erasure is done; other
@@ -123,7 +123,7 @@ export async function eraseMember(ports: ErasurePorts, member: ErasedMember, dea
       if (ports.eraseChat === undefined) return void ports.chatUnconfigured?.();
       if (!(await ports.eraseChat(member.did))) throw new ErasureIncomplete("chat");
     });
-    await step("groups", () => ports.endGroupGrants(member.did));
+    await step("groups", () => ports.endGroupGrants(member.did, deadline));
     // Before the rows, whose installations a plugin's run needs.
     const forgetPlugins = ports.forgetPlugins;
     if (forgetPlugins !== undefined) await step("plugins", () => forgetPlugins(member.did));

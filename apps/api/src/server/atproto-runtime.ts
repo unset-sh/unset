@@ -53,6 +53,7 @@ export async function createAtprotoRuntime(
   const signInLock = createSignInLock({
     store: { ...sessionStore, get: (did, read) => timedStep("token-read", () => sessionStore.get(did, read)) },
     lock: (name, fn) => timedStep("oauth-lock", () => requestLock(name, fn)),
+    exclusiveLock: createRequestLock({ pool: lockPool, log }, { keepAlive: true }),
   });
   const oauthFetch = libraryFetch(guard, plcUrl);
   const {
