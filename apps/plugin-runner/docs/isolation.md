@@ -22,7 +22,9 @@ process until the API has replicas.
 The runner keeps one workerd process per package. Each run gets a new, unnamed isolate
 loaded through workerd's Worker Loader with no bindings and `globalOutbound: null`: no network, no file system, no
 environment. Its only way out is the RpcTarget the host worker hands it for that run. A run past its deadline, or
-cancelled, kills its package's process, which ends that package's other runs in flight and no one else's.
+cancelled, kills its package's process, which ends that package's other runs in flight and no one else's (they end
+`crashed`). The runner runs at most `MAX_RUNS` (8) at once and at most `MAX_PER_PLUGIN` (4) of one package, so one
+package cannot take every slot; a run past either answers `unavailable`.
 
 ## The gap the process closes
 

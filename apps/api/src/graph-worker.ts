@@ -1,6 +1,6 @@
 // Separate process: synchronizes private relationship state without a browser or inbox visit, and brings the
 // authorizer in line with each main page whose visibility the index saw change.
-import { bootOrExit, exitOnConfigError, heartbeat, onProcessEvents, serveProbe } from "@unset-sh/server-kit";
+import { bootOrExit, exitOnConfigError, heartbeat, onProcessEvents, probeAnswer } from "@unset-sh/server-kit";
 import { backendConfig } from "./config.ts";
 import { createAtprotoRuntime } from "./server/atproto-runtime.ts";
 import { NOTIFIED_SWEEP_MS, runGraphWorker, UNNOTIFIED_SWEEP_MS } from "./server/graph-worker.ts";
@@ -30,7 +30,7 @@ import { createOpenFgaAuthz } from "./adapters/openfga/index.ts";
 import { createPageStore } from "./adapters/atproto/pds/page-store.ts";
 import { createPageChanges } from "./adapters/postgres/page-changes.ts";
 import { createProfileVisibility } from "./domains/profile/operations.ts";
-import { runPageSync } from "./server/page-sync.ts";
+import { reportPageSync, runPageSync } from "./server/page-sync.ts";
 
 const config = bootOrExit(backendConfig);
 const log = createLogger({ service: config.UNSET_SERVICE, commit: config.UNSET_COMMIT, env: config.UNSET_ENV });
@@ -143,7 +143,11 @@ const pageChanges = createPageChanges(pool);
 // Above the graph loop's longest backoff (300 s) and page sync's (160 s), so only a loop that stopped turning reads as down.
 const graphPulse = heartbeat(6 * 60_000);
 const pagePulse = heartbeat(3 * 60_000);
-const probe = serveProbe(async () => graphPulse.fresh() && pagePulse.fresh(), config.PROBE_PORT);
+const probe = Bun.serve({
+  hostname: "127.0.0.1",
+  port: config.PROBE_PORT,
+  fetch: probeAnswer(async () => graphPulse.fresh() && pagePulse.fresh()),
+});
 const shutdown = new AbortController();
 const running = (async () => {
   try {
@@ -167,12 +171,11 @@ const running = (async () => {
       runPageSync(
         {
           take: pageChanges.take,
+          done: pageChanges.done,
           later: pageChanges.later,
+          sweep: pageChanges.sweep,
           sync: (did) => pages.sync(did),
-          report: ({ count, failed }) => {
-            log.info("page.sync_done", { count });
-            if (failed > 0) log.warn("page.sync_failed", { count: failed });
-          },
+          report: reportPageSync(log),
           beat: pagePulse.beat,
         },
         shutdown.signal,

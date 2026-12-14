@@ -14,12 +14,14 @@ Use `platform-engineer` for its image and Compose service, `code-security-review
 - It holds only its own TLS identity: no database role, store key, session or other secret. Never add one. It answers
   only over mutual TLS (`src/listen.ts`; plain loopback HTTP in dev and test alone), and its only caller is the API,
   on an internal network with no route out (`deploy/services/image-worker/compose.yaml`).
-- sharp is imported only in `src/convert.ts`. Every libvips loader stays blocked except JPEG, PNG, WebP and the HEIF
-  loader for AVIF; HEIC is refused before decoding. Widening the list is a security change: ask first.
+- sharp is imported only in `src/convert.ts`, `src/hash.ts` and `src/loaders.ts`. Every libvips loader stays blocked
+  except JPEG, PNG, WebP and the HEIF loader for AVIF; HEIC is refused before decoding. The hash process allows WebP
+  alone. Widening the list is a security change: ask first.
 - Each conversion runs in its own process (`src/job.ts`) with an empty environment, killed after its time limit; at
   most two run at once and the next caller gets `busy`. Keep both limits within the service's 1 GiB.
-- Each answer carries the output's PDQ hash (`src/pdq.ts`, `picture-pdq` and `picture-pdq-quality` headers). The
-  worker never holds a hash list or decides a match: the API does.
+- Each answer carries the output's PDQ hash (`src/pdq.ts`, `picture-pdq` and `picture-pdq-quality` headers), taken
+  in its own process (`src/hash-job.ts`) from the WebP alone. The worker never holds a hash list or decides a match:
+  the API does.
 - The output must fit `sh.unset.embed.image`: change the limits with the lexicon, never past it.
 
 ## Completion checks

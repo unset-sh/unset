@@ -120,6 +120,7 @@ import { drawAvatar } from "./adapters/avatar/draw.ts";
 import {
   agentClientMetadata,
   atproto,
+  createNetGuard,
   guardedFetch,
   internalPolicy,
   libraryFetch,
@@ -273,10 +274,12 @@ const {
   clientFor,
   oauthClientMetadata,
   pdsCall,
+  liveGrants,
 } = await createAtprotoRuntime(config, pool, lockPool, log).catch(exitOnConfigError);
 const serviceIdentity = await loadServiceIdentity(config.WEB_ORIGIN, config.SERVICE_SIGNING_KEY).catch(
   exitOnConfigError,
 );
+const publicGuard = createNetGuard({ internalHosts: [], allowLoopback: false, commit: config.UNSET_COMMIT });
 const groupGrants = createGroupGrantStores<SavedSession>({ pool, sealer, log });
 const groupHostDid = config.GROUP_HOST_URL === undefined ? undefined : serviceDid(config.GROUP_HOST_URL);
 const foundCommunity =
@@ -419,7 +422,7 @@ const auth = createAuth({
   returned: (did) => erasedMembers.returned(did),
   // Only where chat is configured (chatAccountMaker below), so a stack without chat keeps no chat rows.
   drawChatAccount: async (did) => chatAccountMaker?.draw(did),
-  clientMetadataFetch: guardedFetch(guard, agentClientMetadata, {
+  clientMetadataFetch: guardedFetch(publicGuard, agentClientMetadata, {
     timeoutMs: 5_000,
     maxBytes: 64 * 1024,
     accept: ["application/json"],
@@ -886,7 +889,7 @@ const trust = createTrust({
   now: () => new Date(),
 });
 const linkPreview = createLinkPreview({
-  guard,
+  guard: publicGuard,
   timeoutMs: 8_000,
   pageBytes: 4 * 1024 * 1024,
   pictureBytes: 10 * 1024 * 1024,
@@ -1304,7 +1307,8 @@ const plugins =
       });
 // The events about a member that Core raises for their plugins, on the plugin worker's queue. A raise that fails is
 // logged and dropped: the member's own action has already succeeded.
-const pluginEvents = plugins === undefined || queueValkey === undefined ? undefined : createPluginEvents(queueValkey);
+const pluginEvents =
+  plugins === undefined || queueValkey === undefined ? undefined : createPluginEvents(queueValkey, { log });
 const raisePluginEvent = (did: Did, event: MemberEvent, input: object, key: string): void => {
   if (pluginEvents === undefined) return;
   raiseFor({ installations: pluginInstallations, queue: pluginEvents }, did, event, input, key).catch(() =>
@@ -1349,7 +1353,7 @@ const noteCleanup = startCleanup({
   },
 });
 // Each grant it ends is a revoke call to the member's PDS, so a run may take longer than a single statement.
-const sessionSweep = createSessionSweep(authDatabase, grant);
+const sessionSweep = createSessionSweep(authDatabase, grant, liveGrants, log);
 const erasureRetry = startCleanup({
   sweep: createErasureRetry({ database: authDatabase, eraseUser, erased: erasedMembers, log }),
   log,

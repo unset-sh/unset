@@ -24,7 +24,7 @@ Load the matching guidance before the relevant work.
   record and these tuples (apps/api `modules/profile/visible-cards.ts`) and retries a failed write. The tuples follow
   the record at each sign-in and whenever the indexer sees the page's visibility change on the network, whichever app
   changed it: the indexer queues the member in `appview.page_change` and the graph worker runs `sync`
-  (`domains/profile/operations.ts`), retrying with backoff.
+  (`domains/profile/operations.ts`), retrying with backoff. A daily sweep queues every signed-in member again.
 - The application database remains authoritative. Relationship projections need explicit permitted writers, reconciliation and partial-failure handling; cross-system writes are not atomic.
 - Model and tuple writes target an explicitly authorized environment with scoped store/model identifiers. Use disposable data for experiments.
 - Production authorization changes require reviewed rollout, compatibility and recovery. Preserve the model's security boundaries when tests fail.

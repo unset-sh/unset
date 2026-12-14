@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import sharp from "sharp";
-import { convert } from "./convert.ts";
 import { pdq } from "./pdq.ts";
+import { runJob } from "./worker.ts";
 
 const distance = (a: string, b: string) => {
   let x = BigInt(`0x${a}`) ^ BigInt(`0x${b}`);
@@ -64,7 +64,8 @@ describe("pdq", () => {
     const original = new Uint8Array(await photo(0x5a17c3).toBuffer());
     const copy = new Uint8Array(await sharp(original).resize(500).jpeg({ quality: 50 }).toBuffer());
     const other = new Uint8Array(await photo(0x1e4b29).toBuffer());
-    const [a, b, c] = await Promise.all([convert(original), convert(copy), convert(other)]);
+    const job = (bytes: Uint8Array) => runJob({ bytes });
+    const [a, b, c] = await Promise.all([job(original), job(copy), job(other)]);
     if (!a.ok || !b.ok || !c.ok) throw new Error("not converted");
     expect(distance(a.pdq.hash, b.pdq.hash)).toBeLessThanOrEqual(31);
     expect(distance(a.pdq.hash, c.pdq.hash)).toBeGreaterThan(31);
