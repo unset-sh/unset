@@ -12,6 +12,9 @@ const OPENNESS: Readonly<Record<Visibility, number>> = {
   "owner-only": 0,
 };
 
+/** The levels that let someone other than the owner see the page. */
+export const SHARED_VISIBILITIES: readonly Visibility[] = VISIBILITIES.filter((level) => OPENNESS[level] > 0);
+
 export const isVisibility = (value: unknown): value is Visibility =>
   typeof value === "string" && (VISIBILITIES as readonly string[]).includes(value);
 const closed = (value: unknown): Visibility => (isVisibility(value) ? value : "owner-only");

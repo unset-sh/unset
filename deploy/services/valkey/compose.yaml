@@ -1,10 +1,11 @@
 # Valkey 9.0.8, two instances (Alex, 2026-12-08). Image by tag digest (docker.io/valkey/valkey:9.0.8, read
 # 2026-11-26), the one CI and the root compose.yaml pin.
-# - `valkey`, the cache: web's shared rate limits, the API's picture drafts and check verdicts. Losing them is
+# - `valkey`, the cache: the API's picture drafts, check verdicts and notification-settings copies. Losing them is
 #   harmless (a draft is uploaded again), so it keeps nothing on disk and, when full, evicts the least recently used.
-# - `valkey-queue`: the plugin event stream and run tokens, which a restart must not drop. An append-only file on a
-#   volume, fsync once a second (at most about a second of writes lost on a crash), and never evicts: when full, a
-#   write fails rather than a queued event silently going.
+# - `valkey-queue`: the plugin event stream, run tokens, notice limits, new members' daily counts and report-once
+#   claims, which eviction or a restart must not drop. An append-only file on a volume, fsync once a
+#   second (at most about a second of writes lost on a crash), and never evicts: when full, a write fails rather than
+#   a queued event or a limit silently going.
 #
 # Secrets: Valkey has no *_FILE setting for its password, but valkey-server takes a config file as its first
 # argument (https://valkey.io/topics/valkey.conf/). The environment mounts one per instance as a secret, so a password
