@@ -95,10 +95,14 @@ const EVENTS = [
   // A plugin package's manifest that Core refused (domains/plugins parseManifest): which field, as reason. No name.
   "plugin.package_refused",
   // The plugin worker (server/plugin-worker.ts): events queued (count), a run that failed (the run's error as reason),
-  // one given up after its tries, and a loop turn that failed (attempt). No member, plugin or token.
+  // one given up after its tries, an entry that did not parse, a delivery the queue no longer holds, the stream nearing
+  // its cap (its length as count), and a loop turn that failed (attempt). No member, plugin or token.
   "plugin.events_queued",
   "plugin.event_failed",
   "plugin.event_dropped",
+  "plugin.event_unreadable",
+  "plugin.event_gone",
+  "plugin.events_near_cap",
   "plugin.worker_failed",
   // The plugin worker's session envelope refused by the API (adapters/plugin-worker): the status only; check the
   // worker's clock and that PLUGIN_WORKER_PUBLIC_KEY is its key's public half.

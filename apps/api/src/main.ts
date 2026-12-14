@@ -1321,7 +1321,8 @@ const plugins =
       });
 // The events about a member that Core raises for their plugins, on the plugin worker's queue. A raise that fails is
 // logged and dropped: the member's own action has already succeeded.
-const pluginEvents = plugins === undefined || queueValkey === undefined ? undefined : createPluginEvents(queueValkey);
+const pluginEvents =
+  plugins === undefined || queueValkey === undefined ? undefined : createPluginEvents(queueValkey, { log });
 const raisePluginEvent = (did: Did, event: MemberEvent, input: object, key: string): void => {
   if (pluginEvents === undefined) return;
   raiseFor({ installations: pluginInstallations, queue: pluginEvents }, did, event, input, key).catch(() =>
