@@ -205,6 +205,40 @@ describe("createChatServer", () => {
     ]);
   });
 
+  test("what the server holds lists the member's devices without the API's own sign-in or any address", async () => {
+    let own = "";
+    const chat = createChatServer({
+      origin: "http://synapse:8008",
+      sign: createTicketSigner((await pair()).privateKey),
+      now: () => NOW,
+      fetch: async (url, init) => {
+        const path = new URL(String(url)).pathname;
+        if (path === "/_matrix/client/v3/login")
+          own = String((JSON.parse(String(init?.body)) as { device_id: string }).device_id);
+        return signsIn((p) => {
+          if (p.endsWith("/devices"))
+            return Response.json({
+              devices: [
+                { device_id: own, display_name: null, last_seen_ip: "10.0.0.1" },
+                {
+                  device_id: "PHONE",
+                  display_name: "unset chat",
+                  last_seen_ts: 1_700_000_000_000,
+                  last_seen_ip: "10.0.0.2",
+                },
+              ],
+            });
+          if (p.endsWith("/joined_rooms")) return Response.json({ joined_rooms: ["!a:unset.test", "!b:unset.test"] });
+          return Response.json({});
+        })(path);
+      },
+    });
+    expect(await chat.held(LOCAL)).toEqual({
+      devices: [{ name: "unset chat", lastSeenAt: new Date(1_700_000_000_000) }],
+      joinedRooms: 2,
+    });
+  });
+
   test("ignoring adds the partner to the member's ignored users and keeps the rest; un-ignoring takes them off", async () => {
     const OTHER_LOCAL = "f".repeat(24) as Localpart;
     const written: unknown[] = [];

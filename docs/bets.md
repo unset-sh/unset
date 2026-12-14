@@ -35,9 +35,9 @@ Five foundational choices would be costly to reverse. For each one, this page re
 
 ## 4. One VM per environment, on Coolify
 
-- **Decision:** staging and the first production each run as one Docker Compose application on one homelab VM, deployed by Coolify. Real production moves to k3s later (decision 32). Deploy outages are accepted until then (decision 31), and backups are deferred to production prep (decision 1).
+- **Decision:** staging and the first production each run as one Docker Compose application on one homelab VM, deployed by Coolify. Real production moves to k3s later (decision 32). Deploy outages are accepted until then (decision 31). Nightly backups started on staging under decision 1, to a separate RustFS on the same host ([staging backups](../deploy/environments/staging/backup/README.md)); an off-site copy is a later change of settings.
 - **Assumes:** one host's memory and CPU carry beta traffic (33 services in the staging file, one-shot jobs included, with about 20 GiB of memory limits), and a short restart per deploy is acceptable.
-- **Would break it:** sustained load past the host, a disk or host failure before backups exist, or a deploy outage during real use.
+- **Would break it:** sustained load past the host, a disk or host failure before backups are off-site, or a deploy outage during real use.
 - **How we notice:** Coolify's container metrics, `docker stats` against the memory caps in `compose.yaml`, and the [Postgres connection budget](../scripts/staging-connection-budget.test.ts).
 - **Way back:** services are already separate containers with their own limits, networks and secrets, so the move to k3s is a change of where they run, not of how they are split. Production needs its own environment folder, identity and keys first ([deployment guide](../deploy/README.md)).
 

@@ -221,6 +221,32 @@ export function createChatServer(options: {
         const path = `/user/${encodeURIComponent(userId)}/account_data/${ARCHIVE_TYPE}`;
         return (await call(path, { vaults: [] }, token, "PUT")).status === 200;
       }),
+    async held(localpart) {
+      const own = serverDevice();
+      let found: Awaited<ReturnType<ChatServer["held"]>> = null;
+      const signedOut = await signedIn(localpart, own, async (token) => {
+        const [listed, rooms] = await Promise.all([
+          call("/devices", undefined, token),
+          call("/joined_rooms", undefined, token),
+        ]);
+        const devices = listed.body.devices;
+        const joined = rooms.body.joined_rooms;
+        if (listed.status !== 200 || rooms.status !== 200 || !Array.isArray(devices) || !Array.isArray(joined)) {
+          return false;
+        }
+        found = {
+          devices: (devices as { device_id?: unknown; display_name?: unknown; last_seen_ts?: unknown }[])
+            .filter((device) => device.device_id !== own)
+            .map((device) => ({
+              name: typeof device.display_name === "string" ? device.display_name : null,
+              lastSeenAt: typeof device.last_seen_ts === "number" ? new Date(device.last_seen_ts) : null,
+            })),
+          joinedRooms: joined.length,
+        };
+        return true;
+      });
+      return signedOut ? found : null;
+    },
     // No sign-in: the erase key's media ticket names the member, so this works for a deactivated account too.
     async listMedia(localpart, media) {
       if (options.signErase === undefined) return null;
