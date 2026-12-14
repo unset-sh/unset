@@ -21,7 +21,10 @@ export const migrateConfig = defineConfig({
   ...postgresFields,
 });
 
-/** The migrations, and the repository root an index's `-- query:` file is looked up in. */
+/**
+ * The migrations, and the repository root an index's `-- query:` file is looked up in. The image's run skips that
+ * look-up, since the image holds only the API's own sources; migrate.test.ts makes it on every CI run.
+ */
 export const MIGRATIONS = {
   dir: join(import.meta.dirname, "migrations"),
   root: join(import.meta.dirname, "..", "..", ".."),
@@ -44,7 +47,7 @@ if (import.meta.main) {
   const cfg = bootOrExit(migrateConfig);
   const log = createLogger({ service: "migrate", commit: cfg.UNSET_COMMIT, env: cfg.UNSET_ENV });
   const connection = connectionOf(cfg);
-  const result = await migrate({ connection, ...MIGRATIONS, log });
+  const result = await migrate({ connection, ...MIGRATIONS, checkQueryFiles: false, log });
   if (!result.ok) {
     process.stderr.write(describe(result));
     process.exitCode = result.exit;

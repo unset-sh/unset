@@ -9,6 +9,7 @@ const EVENTS = [
   "graph.sync_failed",
   "page.sync_done",
   "page.sync_failed",
+  "page.sync_dropped",
   // The HTTP server kit: one line per response, a fired deadline, a failed listen, and the shutdown drain.
   "http.request",
   "http.deadline",
@@ -49,6 +50,7 @@ const EVENTS = [
   // Expired sessions: grants left with no live session are ended and expired rows deleted. Aggregate count only.
   "session.sweep_done",
   "session.sweep_failed",
+  "session.grant_check",
   // A follow or friend notification that could not be stored. The action itself already succeeded. Reason only.
   "graph.tell_failed",
   "communities.tell_failed",
