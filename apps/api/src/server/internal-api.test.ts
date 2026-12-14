@@ -125,6 +125,32 @@ describe("OAuth client discovery", () => {
     expect(lines.join("")).not.toContain(marker);
   });
 
+  test("an error no handler catches is logged by kind and request id, and answers 500 failed", async () => {
+    const lines: string[] = [];
+    const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "test", write: (l) => lines.push(l) });
+    const reqId = "0f8e2b9c-4d1a-4e6f-9a3b-7c5d1e2f3a4b";
+    const leaked = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+    const response = await createServer(
+      testDeps({
+        oauthClientMetadata: () => {
+          throw new RangeError(leaked);
+        },
+      }),
+      log,
+    ).handle(new Request("http://backend/auth/oauth-client-metadata", { headers: { "x-request-id": reqId } }));
+    expect(response.status).toBe(500);
+    expect(await problemOf(response)).toEqual({
+      type: "about:blank",
+      title: "Internal Server Error",
+      status: 500,
+      code: "failed",
+    });
+    const errors = lines.map((line) => JSON.parse(line) as Record<string, unknown>).filter((l) => l.level === "error");
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatchObject({ event: "error", kind: "RangeError", reqId });
+    expect(lines.join("")).not.toContain(leaked);
+  });
+
   test("private_jwk_fields_cannot_cross_the_response_contract", async () => {
     const app = internalApi(
       testDeps({
