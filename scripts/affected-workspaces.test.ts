@@ -522,23 +522,29 @@ describe("ci.yml", () => {
     expect(jobBlock(yml, "api")).toContain(
       "bun run --filter @unset-sh/rendering build && bun run --filter @unset-sh/api check",
     );
-    expect(jobBlock(yml, "authz")).toContain("bun test packages/authz");
-    expect(jobBlock(yml, "avatar")).toContain("bun test packages/avatar");
+    expect(jobBlock(yml, "authz")).toContain(
+      "bun test --coverage --coverage-dir packages/authz/coverage packages/authz && bun scripts/coverage-floor.ts authz",
+    );
+    expect(jobBlock(yml, "avatar")).toContain(
+      "bun test --coverage --coverage-dir packages/avatar/coverage packages/avatar && bun scripts/coverage-floor.ts avatar",
+    );
     expect(jobBlock(yml, "web")).toContain(
       "bun run --filter @unset-sh/web check && bun run --filter @unset-sh/web test",
     );
-    expect(jobBlock(yml, "lex")).toContain("bun test packages/lex");
+    expect(jobBlock(yml, "lex")).toContain(
+      "bun test --coverage --coverage-dir packages/lex/coverage packages/lex && bun scripts/coverage-floor.ts lex",
+    );
     expect(jobBlock(yml, "brand")).toContain("bun run --filter @unset-sh/brand check");
     expect(jobBlock(yml, "db")).toContain("bun run --filter @unset-sh/db check");
     expect(jobBlock(yml, "card-grid")).toContain(
-      "bun run --filter @unset-sh/card-grid check && bun test packages/card-grid",
+      "bun run --filter @unset-sh/card-grid check && bun test --coverage --coverage-dir packages/card-grid/coverage packages/card-grid && bun scripts/coverage-floor.ts card-grid",
     );
     expect(jobBlock(yml, "picture-metadata")).toContain(
-      "bun run --filter @unset-sh/picture-metadata check && bun test packages/picture-metadata",
+      "bun run --filter @unset-sh/picture-metadata check && bun test --coverage --coverage-dir packages/picture-metadata/coverage packages/picture-metadata && bun scripts/coverage-floor.ts picture-metadata",
     );
     expect(jobBlock(yml, "rendering")).toContain("bun run --filter @unset-sh/rendering check");
     expect(jobBlock(yml, "server-kit")).toContain(
-      "bun run --filter @unset-sh/server-kit check && bun test packages/server-kit",
+      "bun run --filter @unset-sh/server-kit check && bun test --coverage --coverage-dir packages/server-kit/coverage packages/server-kit && bun scripts/coverage-floor.ts server-kit",
     );
   });
 });
