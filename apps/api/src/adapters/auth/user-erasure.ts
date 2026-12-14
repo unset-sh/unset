@@ -3,7 +3,7 @@
 // `beforeDelete` (better-auth.ts); the hourly retry runs it for an erasure that stopped part-way, then deletes the user,
 // whose foreign keys take its sessions, accounts, passkeys, two-factor rows and agent tokens and consents.
 import { and, asc, eq, gte, isNull, lt, notExists, sql } from "drizzle-orm";
-import type { ErasedMember, ErasedMembers } from "../../domains/account/erasure.ts";
+import type { ErasedMember, ErasedMembers, ErasureKind } from "../../domains/account/erasure.ts";
 import { ErasureIncomplete } from "../../domains/account/erasure.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
@@ -69,35 +69,57 @@ export type ErasureRetryOptions = {
   readonly now?: () => Date;
 };
 
+/** A sign-up that never agreed to the terms, with no sign-in for this long, is abandoned (Alex's 30-day rule). */
+const ABANDONED_AFTER = "30 days";
+
+/** Still an abandoned sign-up: no agreement to the terms, and no sign-in for ABANDONED_AFTER. */
+const stillAbandoned = (db: AuthDatabase["db"]) => {
+  const since = sql`now() - ${ABANDONED_AFTER}::interval`;
+  return and(
+    isNull(schema.user.legalAcceptedAt),
+    notExists(
+      db
+        .select({ one: sql`1` })
+        .from(schema.session)
+        .where(and(eq(schema.session.userId, schema.user.id), gte(schema.session.createdAt, since))),
+    ),
+  );
+};
+
 /**
  * Finishes erasures that stopped part-way: each due DID's Better Auth user older than its erasure is erased and deleted.
- * A member who signed up again after a finished erasure has a newer user and is never touched; one who signed in again
- * is no longer pending. An erasure whose user is gone is done. Answers how many it finished; a failure is logged by step
- * and tried again later.
+ * A member with a newer user signed up again, and an abandoned sign-up who signed in or agreed since the sweep queued
+ * it came back: neither is touched, and the erasure is forgotten. An erasure whose user is gone is done. Answers how
+ * many it finished; a failure is logged by step and try, and tried again later.
  */
 export function createErasureRetry({ database, eraseUser, erased, log, now = () => new Date() }: ErasureRetryOptions) {
   const { db } = database;
-  const staleUser = (did: Did, since: Date) =>
-    db
-      .select({ id: schema.user.id })
+  /** The DID's user, with whether it was made after the erasure began or (for an abandoned sign-up) came back since. */
+  const userOf = async (did: Did, since: Date, kind: ErasureKind) => {
+    const [user] = await db
+      .select({ id: schema.user.id, createdAt: schema.user.createdAt })
       .from(schema.user)
       .innerJoin(schema.account, eq(schema.account.userId, schema.user.id))
-      .where(
-        and(
-          eq(schema.account.providerId, PROVIDER_ID),
-          eq(schema.account.accountId, did),
-          lt(schema.user.createdAt, since),
-        ),
-      );
+      .where(and(eq(schema.account.providerId, PROVIDER_ID), eq(schema.account.accountId, did)));
+    if (user === undefined) return null;
+    if (user.createdAt >= since) return { id: user.id, back: true };
+    if (kind === "deletion") return { id: user.id, back: false };
+    const [abandoned] = await db
+      .select({ id: schema.user.id })
+      .from(schema.user)
+      .where(and(eq(schema.user.id, user.id), stillAbandoned(db)));
+    return { id: user.id, back: abandoned === undefined };
+  };
   return async (options: { readonly signal?: AbortSignal } = {}): Promise<number> => {
     const signal = options.signal ?? AbortSignal.timeout(60_000);
     const at = now();
     let finished = 0;
     for (const did of await erased.due(at, RETRIES_PER_RUN)) {
       if (signal.aborted) break;
-      await erased.retry(did, at, async (since) => {
-        const [user] = await staleUser(did, since);
-        if (user === undefined) return "done";
+      await erased.retry(did, at, async ({ since, kind, attempt }) => {
+        const user = await userOf(did, since, kind);
+        if (user === null) return "done";
+        if (user.back) return "returned";
         try {
           await eraseUser(user.id, signal);
           await db.delete(schema.user).where(eq(schema.user.id, user.id));
@@ -106,6 +128,7 @@ export function createErasureRetry({ database, eraseUser, erased, log, now = () 
         } catch (error) {
           log.warn("account.erasure_retry_failed", {
             reason: error instanceof ErasureIncomplete ? error.step : "user",
+            attempt,
           });
           return "failed";
         }
@@ -117,8 +140,6 @@ export function createErasureRetry({ database, eraseUser, erased, log, now = () 
 
 /** Abandoned sign-ups queued per run, oldest first. */
 const SIGN_UPS_PER_RUN = 500;
-/** A sign-up that never agreed to the terms, with no sign-in for this long, is abandoned (Alex's 30-day rule). */
-const ABANDONED_AFTER = "30 days";
 /**
  * Users created from here on all met the terms step, so a missing agreement means one never given. Earlier users may
  * predate the step (migration 20261202230051 added the column with no backfill) and are never swept.
@@ -147,19 +168,7 @@ export function createSignUpSweep({ database, erased, sweptFrom = SWEPT_FROM }: 
         schema.account,
         and(eq(schema.account.userId, schema.user.id), eq(schema.account.providerId, PROVIDER_ID)),
       )
-      .where(
-        and(
-          isNull(schema.user.legalAcceptedAt),
-          gte(schema.user.createdAt, sweptFrom),
-          lt(schema.user.createdAt, since),
-          notExists(
-            db
-              .select({ one: sql`1` })
-              .from(schema.session)
-              .where(and(eq(schema.session.userId, schema.user.id), gte(schema.session.createdAt, since))),
-          ),
-        ),
-      )
+      .where(and(gte(schema.user.createdAt, sweptFrom), lt(schema.user.createdAt, since), stillAbandoned(db)))
       .orderBy(asc(schema.user.createdAt))
       .limit(SIGN_UPS_PER_RUN);
     // shortcut: an erasure the retry keeps failing stays a candidate here; past SIGN_UPS_PER_RUN of those, newer ones wait.
@@ -167,7 +176,7 @@ export function createSignUpSweep({ database, erased, sweptFrom = SWEPT_FROM }: 
     for (const row of abandoned) {
       const did = parseDid(row.did);
       if (did === null) continue;
-      await erased.begin(did);
+      await erased.begin(did, "abandoned");
       queued += 1;
     }
     return queued;

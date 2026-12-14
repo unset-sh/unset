@@ -18,17 +18,30 @@ export type ErasedMember = {
  * Erasures not yet confirmed finished. One is recorded before its first step and stays until the hourly retry finds the
  * member's user gone, or the account signs in again; a retry and a sign-in for one DID never run at once.
  */
+/** Why an erasure was queued: the member deleted their account, or the sign-up sweep found it abandoned. */
+export type ErasureKind = "deletion" | "abandoned";
+
+export type RetryOutcome = "done" | "returned" | "failed";
+
 export type ErasedMembers = {
-  /** Records that `did`'s erasure began; one already recorded keeps when it began. */
-  begin(did: Did): Promise<void>;
+  /** Records that `did`'s erasure began now; a member's own deletion stays one if the sweep queues them too. */
+  begin(did: Did, kind?: ErasureKind): Promise<void>;
   /** DIDs whose retry is due at `at`, the longest waiting first, at most `limit`. */
   due(at: Date, limit: number): Promise<readonly Did[]>;
   /**
-   * Runs `work` with when the erasure began, unless it is no longer due: "done" forgets it, "failed" (or a throw) waits
+   * Runs `work` on the erasure (when and why it began, and which try this is), unless it is no longer due. "done"
+   * forgets it and keeps the DID erased; "returned" forgets both, the member being back; "failed" (or a throw) waits
    * longer before the next try. Answers the outcome, or "skipped".
    */
-  retry(did: Did, at: Date, work: (since: Date) => Promise<"done" | "failed">): Promise<"done" | "failed" | "skipped">;
-  /** Forgets that `did` was erased: it signed in again. */
+  retry(
+    did: Did,
+    at: Date,
+    work: (erasure: { since: Date; kind: ErasureKind; attempt: number }) => Promise<RetryOutcome>,
+  ): Promise<RetryOutcome | "skipped">;
+  /**
+   * Forgets that `did` was erased: it signed in again. A deletion that began under a minute ago is still running and
+   * stays, so the sign-in it races does not cancel it.
+   */
   returned(did: Did): Promise<void>;
 };
 
