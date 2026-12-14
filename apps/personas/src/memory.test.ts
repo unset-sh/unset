@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { DIARY_KEPT, firstMemory, remember } from "./memory.ts";
+import { DIARY_KEPT, firstMemory, placeOf, remember, sawPlaces } from "./memory.ts";
 import type { Persona } from "./persona.ts";
 
 const base = {
@@ -71,4 +71,30 @@ test("remembering merges people and handles, replaces goals, and keeps only the 
   expect(memory.goals).toEqual(["join Kenji's community"]);
   expect(memory.diary).toHaveLength(DIARY_KEPT);
   expect(memory.diary.at(-1)?.text).toBe("met Kenji");
+});
+
+test("a place is a page's path with handles and ids blurred, so one profile stands for all", () => {
+  expect(placeOf("/@maya-okafor.staging.unset.name")).toBe("/@…");
+  expect(placeOf("/communities/did:plc:abc123/settings")).toBe("/communities/…/settings");
+  expect(placeOf("/me/pictures")).toBe("/me/pictures");
+});
+
+test("places seen add up across visits, and open questions replace the old ones when given", () => {
+  const first = sawPlaces(firstMemory(maya, [maya, theo]), ["/home", "/me"]);
+  const second = remember(
+    sawPlaces(first, ["/home", "/explore"]),
+    {
+      diary: "Looked around.",
+      people: [],
+      handles: [],
+      goals: [],
+      questions: ["Can I sell mugs here?"],
+    },
+    new Date("2026-12-15T10:00:00Z"),
+  );
+  expect(second.seen).toEqual(["/home", "/me", "/explore"]);
+  expect(second.questions).toEqual(["Can I sell mugs here?"]);
+  expect(remember(second, { diary: "x", people: [], handles: [], goals: [] }, new Date()).questions).toEqual([
+    "Can I sell mugs here?",
+  ]);
 });
