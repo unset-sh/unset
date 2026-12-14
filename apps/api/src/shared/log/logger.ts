@@ -113,6 +113,8 @@ const EVENTS = [
   "plugin.worker_check_failed",
   // The API could not queue an event about a member for their plugins (domains/plugins/events.ts raiseFor). No member.
   "plugin.event_raise_failed",
+  // A failed install whose earlier record could not be put back (domains/plugins install). No member or plugin.
+  "plugin.install_rollback_failed",
   // Deleting an account stopped part-way (domains/account/erasure.ts): the step that did not finish as reason (chat,
   // rows, grant or facts) only. No DID, user id or localpart.
   "account.erase_incomplete",

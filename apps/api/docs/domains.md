@@ -163,7 +163,8 @@ any session.
 The plugin reaches Core only through `call`, which answers an operation only for a live token that names it, after
 three more checks: the installation record (the authority) is enabled and holds the operation; OpenFGA's projection of
 it agrees; and the member may do it on the resource. Installing writes the record first, so until the projection
-agrees every call is refused. Removing revokes the grants, deletes the plugin's stored values, then the record; a step
+agrees every call is refused; when the projection write fails, the earlier record (or none) is put back and its tuples
+written again, so the sign-in sync never makes a failed install live. Removing revokes the grants, deletes the plugin's stored values, then the record; a step
 that fails leaves the plugin installed so removing again finishes the job.
 
 ## Chat accounts and the door
