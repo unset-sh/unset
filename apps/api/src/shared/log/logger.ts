@@ -43,6 +43,7 @@ const EVENTS = [
   "session.sweep_failed",
   // A follow or friend notification that could not be stored. The action itself already succeeded. Reason only.
   "graph.tell_failed",
+  "communities.tell_failed",
   // A report was sent, but holding the reported new member's limits failed. No identifier.
   "trust.hold_failed",
   // A sign-in alert that could not be stored. The sign-in itself already succeeded. No identifier.
