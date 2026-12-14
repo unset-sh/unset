@@ -3,5 +3,8 @@
   "private": true,
   "dependencies": {
     "@eslint/mcp": "0.3.17"
+  },
+  "overrides": {
+    "cross-spawn": "7.1.2"
   }
 }
