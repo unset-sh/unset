@@ -508,7 +508,8 @@ one ([keyring parser](../../../packages/seal/src/keyring.ts)). The two keyrings 
    the API and the graph worker for `seal-keyring.json`, the chat door for `door-seal-keyring.json`. New values seal
    under the new kid, and every listed kid still opens. Rewrap only once all of them run with the new keyring, or one
    still on the old keyring cannot open what the others seal and keeps sealing under the old kid.
-2. Rewrap: `docker exec <api> bun run seal:rewrap` and `docker exec <chat-door> bun run seal:rewrap`. Each run
+2. Rewrap: `docker exec <api> bun src/adapters/postgres/rewrap-cli.ts` and `docker exec <chat-door> bun src/rewrap.ts`
+   (the `seal:rewrap` scripts' entry points; package scripts fail with `MissingShell` in the distroless images). Each run
    re-wraps every sealed value's data key under the active kid without decrypting the data, logs
    `seal.rewrap_moved`, `seal.rewrap_failed` and `seal.rewrap_left` per column and kid, and exits 0 only when nothing
    is left under another kid. A run can be interrupted and run again.
