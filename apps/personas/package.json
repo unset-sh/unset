@@ -13,12 +13,12 @@
     "check": "bun run typecheck && bun run test"
   },
   "dependencies": {
-    "@modelcontextprotocol/server": "2.4.0",
+    "@modelcontextprotocol/server": "catalog:",
     "@playwright/test": "catalog:",
     "@unset-sh/server-kit": "workspace:*"
   },
   "devDependencies": {
     "@types/bun": "catalog:",
-    "typescript": "7.0.2"
+    "typescript": "catalog:ts7"
   }
 }
