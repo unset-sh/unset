@@ -2,10 +2,10 @@
 # Partitioned and __Host- cookies, the frame and WebAuthn behave as deployed. Local only, never shared.
 #   web on https://local.unset.sh, the chat door and the chat page on https://local.unset.cc with /_matrix/client/*
 #   (no /login) sent to Synapse, a PDS and PLC directory for sign-in, Ozone taking members' reports, the API, Postgres,
-#   OpenFGA and Valkey, and RustFS holding Synapse's media.
+#   OpenFGA and Valkey, the image worker that converts uploaded pictures, and RustFS holding Synapse's media.
 # The edge publishes one port, 127.0.0.1:8446; the names resolve only inside the stack and in the test's browser
 # (Chromium --host-resolver-rules). Its certificate comes from ../local's CA, which only the test's browser trusts.
-# Bring it up with ./up.sh (secrets, the four images from this checkout, the OpenFGA store and model, the PDS's lexicon
+# Bring it up with ./up.sh (secrets, the five images from this checkout, the OpenFGA store and model, the PDS's lexicon
 # account), then run the tests from apps/web: `bun run e2e` (the chat test and the no-JavaScript test). They make their
 # own members on the PDS each run.
 name: chatbrowser
@@ -34,6 +34,20 @@ services:
     networks: !override [data]
   valkey:
     extends: { file: ../../services/valkey/compose.yaml, service: valkey }
+  image-worker:
+    image: unset-chatbrowser-image-worker:dev
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp]
+    environment:
+      <<: *dev
+      INTERNAL_TLS_CERT_FILE: /run/secrets/image_worker_tls_cert
+      INTERNAL_TLS_KEY_FILE: /run/secrets/image_worker_tls_key
+      INTERNAL_TLS_CLIENT_CA_FILE: /run/secrets/internal_ca
+    secrets: [image_worker_tls_cert, image_worker_tls_key, internal_ca]
+    networks: [images]
   pds:
     extends: { file: ../../services/pds/compose.yaml, service: pds }
     # PDS_LEXICON_AUTHORITY_DID, once up.sh has published the lexicons (pds-accounts.ts).
@@ -129,10 +143,15 @@ services:
       INTERNAL_TLS_CERT_FILE: /run/secrets/api_tls_cert
       INTERNAL_TLS_KEY_FILE: /run/secrets/api_tls_key
       INTERNAL_TLS_CLIENT_CA_FILE: /run/secrets/internal_ca
+      IMAGE_WORKER_URL: https://image-worker:8090
+      IMAGE_WORKER_CA_FILE: /run/secrets/internal_ca
+      VALKEY_URL: redis://valkey:6379
+      VALKEY_PASSWORD_FILE: /run/secrets/valkey_password
     secrets:
       - api_tls_cert
       - api_tls_key
       - internal_ca
+      - valkey_password
       - pg_backend_password
       - pg_backend_auth_password
       - better_auth_secret
@@ -144,7 +163,7 @@ services:
       - chat_erase_signing_key
       - synapse_media_deleter_access_key
       - synapse_media_deleter_secret_key
-    networks: [app, data, pds, chat, media-delete]
+    networks: [app, data, pds, chat, media-delete, images]
     depends_on:
       migrate: { condition: service_completed_successfully }
       openfga: { condition: service_healthy }
@@ -289,6 +308,7 @@ networks:
   synapse-db: { internal: true }
   synapse-media: { internal: true }
   media-delete: { internal: true }
+  images: { internal: true }
   chat:
     internal: true
     # As in ../../services/synapse/compose.yaml, which `extends` does not bring: the door's 10.250.38.19 stays free.
@@ -347,6 +367,8 @@ secrets:
   internal_ca: { file: secrets/internal-ca.crt }
   api_tls_cert: { file: secrets/api.crt }
   api_tls_key: { file: secrets/api.key }
+  image_worker_tls_cert: { file: secrets/image-worker.crt }
+  image_worker_tls_key: { file: secrets/image-worker.key }
   web_tls_cert: { file: secrets/web.crt }
   web_tls_key: { file: secrets/web.key }
   door_tls_cert: { file: secrets/door.crt }

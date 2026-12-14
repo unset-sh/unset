@@ -46,8 +46,9 @@ edge_cert() {
 }
 create edge.crt edge_cert
 
-# Mutual TLS between web, the door and the API (the API listens beyond loopback only with it): one CA here that signs
-# the API's server certificate and the two client certificates.
+# Mutual TLS between web, the door, the API and the image worker (each listens beyond loopback only with it): one CA here
+# that signs the API's and the worker's server certificates and the client certificates. The API's also serves as its
+# client certificate to the worker; delete secrets/api.crt to reissue one made before that.
 p256() { openssl ecparam -name prime256v1 -genkey -noout; }
 create internal-ca.key p256
 internal_ca() {
@@ -63,7 +64,9 @@ internal_cert() {
       -extfile <(printf 'extendedKeyUsage=%s\n%s' "$2" "${3:+subjectAltName=$3}")
 }
 create api.key p256
-create api.crt internal_cert api serverAuth DNS:api
+create api.crt internal_cert api serverAuth,clientAuth DNS:api
+create image-worker.key p256
+create image-worker.crt internal_cert image-worker serverAuth DNS:image-worker
 for client in web door; do
   create "$client.key" p256
   create "$client.crt" internal_cert "$client" clientAuth
