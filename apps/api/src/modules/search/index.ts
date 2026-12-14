@@ -23,6 +23,7 @@ import {
   type WebSearchPort,
 } from "./contracts.ts";
 import type { GraphPort } from "../graph/contracts.ts";
+import { parseDid, type Did } from "../../domains/identity/index.ts";
 
 export type SearchDeps = AuthzDeps & {
   readonly searchWeb: WebSearchPort;
@@ -31,7 +32,7 @@ export type SearchDeps = AuthzDeps & {
   readonly searchPeople: PeopleSearchPort;
   /** Absent where the picture proxy is not set up: results then carry no proxied pictures. */
   readonly pictureLink?: PictureLinkPort;
-  readonly graph: Pick<GraphPort, "hidden">;
+  readonly graph: Pick<GraphPort, "hidden" | "safety">;
 };
 
 export function searchRoutes({
@@ -44,6 +45,17 @@ export function searchRoutes({
   graph,
   authorizer,
 }: SearchDeps) {
+  // Blocks that cannot be read count as a block, as a profile read treats them.
+  const blockedBy = async (owner: string, viewer: Did): Promise<boolean> => {
+    const did = parseDid(owner);
+    if (did === null) return true;
+    const read = await graph.safety(did, viewer).catch(() => null);
+    return read?.ok !== true || read.value.blocked;
+  };
+  const unblocked = async <P extends { readonly did: string }>(people: readonly P[], viewer: Did) => {
+    const blocked = await Promise.all(people.map((person) => person.did !== viewer && blockedBy(person.did, viewer)));
+    return people.filter((_, at) => !blocked[at]);
+  };
   const proxied = (source: string | undefined, size: "thumb" | "full") =>
     source === undefined || pictureLink === undefined ? null : pictureLink(source, size);
   return new Elysia({ name: "search" })
@@ -221,7 +233,8 @@ export function searchRoutes({
         const found = await searchPeople(query.q ?? null, excluded, page, query.order ?? "updated").catch(() => null);
         if (found === null) return status(503, problem(503, "search_unavailable"));
         const next = found.more && page < MAX_PEOPLE_PAGE ? { cursor: String(page + 1) } : {};
-        return { data: found.people.map((person) => ({ ...person })), ...next };
+        const people = viewer === null ? found.people : await unblocked(found.people, viewer.did);
+        return { data: people.map((person) => ({ ...person })), ...next };
       },
     );
 }
