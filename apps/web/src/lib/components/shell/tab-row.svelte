@@ -1,6 +1,6 @@
 <!--
   The app shell's tab row: the main destinations, at the top of the content area, so it scrolls away with the page.
-  A destination that runs today is a link; the rest are drawn as coming soon.
+  Every destination is a link; on the search page the row holds the search categories instead.
 -->
 <script lang="ts">
   import { Icon, type IconName } from "@unset-sh/ui/components/icon/index.js";

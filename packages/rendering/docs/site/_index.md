@@ -65,4 +65,4 @@ a template and why the renderer is Takumi.
 Work lands on `staging`. A release is Alex's merge of `staging` into `main`; the shared release workflow then
 checks, packs and publishes the package after the `release` approval.
 
-This section is exported from `docs/site/` in `unset-sh/rendering`; edit it there.
+This section lives in `packages/rendering/docs/site/` in `unset-sh/unset`; edit it here.

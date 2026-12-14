@@ -20,6 +20,14 @@ Build first: web's tests need `bun run --filter @unset-sh/ui build` and `bun run
 (`bun run --filter @unset-sh/web check` does the second), and the API's need `bun run --filter @unset-sh/rendering build`.
 Without them the tests fail rather than skip.
 
+## Coverage
+
+Each workspace's tests run with coverage in CI and write `coverage/lcov.info` in that workspace: the apps' `test`
+scripts pass `--coverage`, the packages' jobs run `bun test --coverage --coverage-dir packages/<name>/coverage
+packages/<name>`, and web's Vitest writes it through `@vitest/coverage-v8`. `bun scripts/coverage-floor.ts <workspace>`
+then totals the lines of that workspace's own files and fails below its floor in the script. Floors are the measured
+coverage rounded down to 5%; raise one when the tests do. Generated lexicon code and test files are not counted.
+
 ## Which tests need which service
 
 | Service  | Tests                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Turned on by                                                                                                       | Start                                                                                                                                                                                                                                                                                      |
