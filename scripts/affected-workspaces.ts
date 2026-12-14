@@ -5,6 +5,7 @@
 
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { CONFIG_PATH, loadCiWorkspaces, matrixRows } from "./ci-workspaces.ts";
 
 export type Workspace = {
   /** Folder name, which is also the CI job id: `api`, `authz`. */
@@ -26,6 +27,8 @@ export type JobReport = {
 const ROOT_FILES = new Set(["package.json", "bun.lock", "bunfig.toml", ".bun-version"]);
 const DEPENDENCY_FIELDS = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"] as const;
 const ALWAYS_JOBS = ["changes", "root", "scan"] as const;
+/** The matrix job that runs every affected workspace's entry in .github/ci-workspaces.json. */
+const WORKSPACES_JOB = "workspaces";
 /** Paths that workspaces read by file path, which no package.json records: a change there also rechecks these. */
 const PATH_READERS: Record<string, string[]> = {
   // The schemas sit at the root, and packages/lex generates their code.
@@ -60,7 +63,7 @@ export function normalizePath(file: string): string {
 /** Root install, TypeScript, lint and workflow files: every workspace has to run. */
 export function marksEveryWorkspace(file: string): boolean {
   const path = normalizePath(file);
-  if (ROOT_FILES.has(path) || path.startsWith(".github/workflows/")) return true;
+  if (ROOT_FILES.has(path) || path === CONFIG_PATH || path.startsWith(".github/workflows/")) return true;
   const base = path.slice(path.lastIndexOf("/") + 1);
   return base.startsWith("tsconfig") || isEslintConfig(base) || isDependencyCruiserConfig(base);
 }
@@ -129,14 +132,10 @@ export function affectedIds(files: readonly string[], workspaces: readonly Works
   return affected;
 }
 
-/** `id=true` lines for `$GITHUB_OUTPUT`, one per workspace, sorted. */
-export function outputLines(workspaces: readonly Workspace[], affected: ReadonlySet<string>): string {
-  const lines = workspaces.map((workspace) => {
-    const selected = affected.has(workspace.id) ? "true" : "false";
-    return `${workspace.id}=${selected}`;
-  });
-  lines.sort();
-  return `${lines.join("\n")}\n`;
+/** `$GITHUB_OUTPUT` lines: the affected workspaces' matrix rows as JSON, and whether there are any. */
+export function matrixOutput(root: string, affected: ReadonlySet<string>): string {
+  const rows = matrixRows(loadCiWorkspaces(root), affected);
+  return `matrix=${JSON.stringify(rows)}\nany=${rows.length > 0 ? "true" : "false"}\n`;
 }
 
 /**
@@ -157,20 +156,11 @@ export function gateError(jobs: readonly JobReport[]): string | undefined {
   return problems.length === 0 ? undefined : problems.join("\n");
 }
 
-/** A workspace's name in the environment: `card-grid` is `CARD_GRID`, since a shell variable takes no hyphen. */
-export const envKey = (id: string): string => id.toUpperCase().replaceAll("-", "_");
-
-/** Job results the workflow passes in the environment: `API`, `API_AFFECTED`, and the same for each workspace. */
-export function reportsFromEnv(root: string, env: Readonly<Record<string, string | undefined>>): JobReport[] {
+/** Job results the workflow passes in the environment: `CHANGES`, `ROOT`, `SCAN`, `WORKSPACES` and `WORKSPACES_AFFECTED`. */
+export function reportsFromEnv(env: Readonly<Record<string, string | undefined>>): JobReport[] {
   const reports: JobReport[] = ALWAYS_JOBS.map((name) => ({ name, result: env[name.toUpperCase()] ?? "" }));
-  for (const workspace of loadWorkspaces(root)) {
-    const key = envKey(workspace.id);
-    reports.push({
-      name: workspace.id,
-      result: env[key] ?? "",
-      affected: env[`${key}_AFFECTED`] ?? "",
-    });
-  }
+  const key = WORKSPACES_JOB.toUpperCase();
+  reports.push({ name: WORKSPACES_JOB, result: env[key] ?? "", affected: env[`${key}_AFFECTED`] ?? "" });
   return reports;
 }
 
@@ -281,7 +271,7 @@ function main(): void {
     throw new Error("Usage: bun scripts/affected-workspaces.ts [--all | --gate]");
   }
   if (flag === "--gate") {
-    const error = gateError(reportsFromEnv(process.cwd(), process.env));
+    const error = gateError(reportsFromEnv(process.env));
     if (error !== undefined) {
       process.stderr.write(`${error}\n`);
       process.exitCode = 1;
@@ -290,7 +280,7 @@ function main(): void {
   }
   const workspaces = loadWorkspaces(process.cwd());
   const affected = affectedIds(flag === "--all" ? [] : changedFiles(), workspaces, flag === "--all");
-  process.stdout.write(outputLines(workspaces, affected));
+  process.stdout.write(matrixOutput(process.cwd(), affected));
 }
 
 if (import.meta.main) main();

@@ -1,0 +1,141 @@
+{
+  "services": {
+    "postgres": {
+      "image": "postgres:18@sha256:f5cbc081c25690710f3fc6f4c61a7565382bae01ca0d0f2028a53d7926b85a20",
+      "input": "postgres-image",
+      "env": ["PGHOST", "PGPORT", "PGUSER", "PGDATABASE"]
+    },
+    "openfga": {
+      "image": "openfga/openfga:v1.23.0@sha256:2a1b4ef95f2f27e6d420f11cf14390b4f537e699de8d18b6a07d8b355e11cf02",
+      "input": "openfga-image",
+      "env": ["FGA_URL", "FGA_KEY"]
+    },
+    "valkey": {
+      "image": "valkey/valkey:9.0.8@sha256:80def298b278d20a574e6b68d34e244c785f4600c7902fccd5f22c55743d5420",
+      "input": "valkey-image",
+      "env": ["VALKEY_URL", "VALKEY_PASSWORD"]
+    }
+  },
+  "workspaces": {
+    "api": {
+      "services": ["openfga", "postgres", "valkey"],
+      "build": ["@unset-sh/rendering"],
+      "command": "bun run --filter @unset-sh/api check",
+      "timeoutMinutes": 10,
+      "coverageFloor": 90
+    },
+    "authz": {
+      "services": ["openfga"],
+      "command": "bun run --filter @unset-sh/authz check && bun test --coverage --coverage-dir packages/authz/coverage packages/authz",
+      "timeoutMinutes": 10,
+      "coverageFloor": 85
+    },
+    "avatar": {
+      "command": "bun run --filter @unset-sh/avatar check && bun test --coverage --coverage-dir packages/avatar/coverage packages/avatar",
+      "timeoutMinutes": 10,
+      "coverageFloor": 100
+    },
+    "brand": {
+      "command": "bun run --filter @unset-sh/brand check",
+      "timeoutMinutes": 10,
+      "noCoverage": "Its tests check the built tokens and gallery files, not source they would cover."
+    },
+    "card-grid": {
+      "command": "bun run --filter @unset-sh/card-grid check && bun test --coverage --coverage-dir packages/card-grid/coverage packages/card-grid",
+      "timeoutMinutes": 10,
+      "coverageFloor": 100
+    },
+    "chat": {
+      "services": ["postgres"],
+      "build": ["@unset-sh/ui"],
+      "command": "bun run --filter @unset-sh/chat check",
+      "then": "docker compose -p unset-fulltest --profile chat up -d --build --wait synapse rustfs && docker compose -f apps/chat-server-policy/test/compose.yaml up -d --wait && SYNAPSE_URL=http://127.0.0.1:8008 SYNAPSE_EXPIRY_URL=http://127.0.0.1:8009 RUSTFS_URL=http://127.0.0.1:9100 bun test ./apps/chat-server-policy/test ./apps/chat/test",
+      "timeoutMinutes": 40,
+      "coverageFloor": 75
+    },
+    "chat-door": {
+      "services": ["postgres"],
+      "command": "bun run --filter @unset-sh/chat-door check",
+      "timeoutMinutes": 10,
+      "coverageFloor": 95
+    },
+    "chat-envelope": {
+      "command": "bun run --filter @unset-sh/chat-envelope check && bun test --coverage --coverage-dir packages/chat-envelope/coverage packages/chat-envelope",
+      "timeoutMinutes": 10,
+      "coverageFloor": 95
+    },
+    "db": {
+      "command": "bun run --filter @unset-sh/db check",
+      "timeoutMinutes": 10,
+      "noCoverage": "No tests yet; its schema is tested through the API's Postgres tests."
+    },
+    "image-worker": {
+      "command": "bun run --filter @unset-sh/image-worker check",
+      "timeoutMinutes": 10,
+      "coverageFloor": 95
+    },
+    "indexer": {
+      "services": ["postgres"],
+      "command": "bun run --filter @unset-sh/indexer check",
+      "timeoutMinutes": 10,
+      "coverageFloor": 80
+    },
+    "lex": {
+      "command": "bun run --filter @unset-sh/lexicons check && bun test --coverage --coverage-dir packages/lex/coverage packages/lex",
+      "timeoutMinutes": 10,
+      "coverageFloor": 90
+    },
+    "picture-metadata": {
+      "command": "bun run --filter @unset-sh/picture-metadata check && bun test --coverage --coverage-dir packages/picture-metadata/coverage packages/picture-metadata",
+      "timeoutMinutes": 10,
+      "coverageFloor": 95
+    },
+    "plugin-contract": {
+      "command": "bun run --filter @unset-sh/plugin-contract check",
+      "timeoutMinutes": 10,
+      "coverageFloor": 80
+    },
+    "plugin-hello": {
+      "command": "bun run --filter @unset-sh/plugin-hello check",
+      "timeoutMinutes": 10,
+      "coverageFloor": 100
+    },
+    "plugin-runner": {
+      "command": "bun run --filter @unset-sh/plugin-runner check",
+      "timeoutMinutes": 10,
+      "coverageFloor": 95
+    },
+    "plugin-sdk": {
+      "command": "bun run --filter @unset-sh/plugin-sdk check",
+      "timeoutMinutes": 10,
+      "coverageFloor": 75
+    },
+    "rendering": {
+      "command": "bun run --filter @unset-sh/rendering check",
+      "timeoutMinutes": 10,
+      "coverageFloor": 85
+    },
+    "seal": {
+      "command": "bun run --filter @unset-sh/seal check && bun test --coverage --coverage-dir packages/seal/coverage packages/seal",
+      "timeoutMinutes": 10,
+      "coverageFloor": 95
+    },
+    "server-kit": {
+      "command": "bun run --filter @unset-sh/server-kit check && bun test --coverage --coverage-dir packages/server-kit/coverage packages/server-kit",
+      "timeoutMinutes": 10,
+      "coverageFloor": 90
+    },
+    "ui": {
+      "command": "bun run --filter @unset-sh/ui check && bun test packages/ui",
+      "timeoutMinutes": 10,
+      "noCoverage": "Its tests check the copied shadcn-svelte components against brand's hashes, not source they would cover."
+    },
+    "web": {
+      "services": ["valkey"],
+      "build": ["@unset-sh/ui"],
+      "command": "bun run --filter @unset-sh/web check && bun run --filter @unset-sh/web test",
+      "timeoutMinutes": 10,
+      "coverageFloor": 50
+    }
+  }
+}
