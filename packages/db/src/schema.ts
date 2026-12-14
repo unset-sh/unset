@@ -209,6 +209,24 @@ export const erasedMember = app.table("erased_member", {
 });
 
 /**
+ * An erasure not yet confirmed finished: recorded before its first step, deleted once the retry finds the member's
+ * Better Auth user gone, or when the account signs in again (apps/api adapters/postgres/erased-members.ts). `since` is
+ * when it began, so a user created later is never erased; `next_at` and `attempts` space out the retries.
+ */
+export const erasurePending = app.table(
+  "erasure_pending",
+  {
+    did: did().primaryKey(),
+    since: timestamp({ withTimezone: true, mode: "date" })
+      .notNull()
+      .default(sql`now()`),
+    nextAt: timestamp("next_at", { withTimezone: true, mode: "date" }).notNull(),
+    attempts: integer().notNull().default(0),
+  },
+  (table) => [index("erasure_pending_next_at").on(table.nextAt)],
+);
+
+/**
  * A member's standing as a new account (apps/api domains/trust): limited, held by a report, restricted by a moderator,
  * or lifted. Only the resulting state is kept, never the ways that lifted it. `lifts_at` is seven days after they
  * joined; `checked_at` is when the ways were last looked at.

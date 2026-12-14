@@ -96,6 +96,8 @@ import {
   createPasskeys,
   createSessions,
   createSessionSweep,
+  createErasureRetry,
+  createUserErasure,
   telemetryVariablesSet,
 } from "./adapters/auth/index.ts";
 import {
@@ -156,6 +158,7 @@ import { createChatJtiStore } from "./adapters/postgres/chat-jti-store.ts";
 import { createChatSessionEndStore } from "./adapters/postgres/chat-session-end-store.ts";
 import { createDiscoverabilityStore } from "./adapters/postgres/discoverability-store.ts";
 import { createMemberRows } from "./adapters/postgres/member-rows.ts";
+import { createErasedMembers } from "./adapters/postgres/erased-members.ts";
 import { createMemberExport } from "./adapters/postgres/member-export.ts";
 import { createNotificationStore } from "./adapters/postgres/notification-store.ts";
 import { createPool } from "./adapters/postgres/pool.ts";
@@ -376,6 +379,33 @@ const {
   log,
 });
 
+const erasedMembers = createErasedMembers(pool, { pool: lockPool, log });
+// Their chat goes through the chat lifecycle (domains/chat/lifecycle.ts), set up with the homeserver below; the caches
+// are the handle verifier's and the DID resolver's below.
+const eraseUser = createUserErasure(authDatabase, (member, deadline) =>
+  eraseMember(
+    {
+      chatAccounts,
+      eraseChat: chatLifecycle?.erase,
+      chatUnconfigured: () => log.warn("account.erase_chat_unconfigured", {}),
+      ...(plugins === undefined ? {} : { forgetPlugins: (did: Did) => plugins.forget(did) }),
+      rows: createMemberRows(pool),
+      erased: erasedMembers,
+      endGrant: (did, signal) => grant.end(did, signal),
+      endGroupGrants: createGroupGrantRevocation({
+        grants: groupGrants,
+        clientFor,
+      }),
+      facts,
+      forgetCaches: (did) => {
+        handles.invalidateHandle(did);
+        resolveDid.forget(did);
+      },
+    },
+    member,
+    deadline,
+  ),
+);
 const auth = createAuth({
   database: authDatabase,
   secret: config.BETTER_AUTH_SECRET,
@@ -383,26 +413,9 @@ const auth = createAuth({
   webOrigin: config.WEB_ORIGIN,
   grant,
   facts,
-  // A member who deletes their account (domains/account/erasure.ts). Their chat goes through the chat lifecycle
-  // (domains/chat/lifecycle.ts), set up with the homeserver below.
-  erase: (member, deadline) =>
-    eraseMember(
-      {
-        chatAccounts,
-        eraseChat: chatLifecycle?.erase,
-        chatUnconfigured: () => log.warn("account.erase_chat_unconfigured", {}),
-        ...(plugins === undefined ? {} : { forgetPlugins: (did: Did) => plugins.forget(did) }),
-        rows: createMemberRows(pool),
-        endGrant: (did, signal) => grant.end(did, signal),
-        endGroupGrants: createGroupGrantRevocation({
-          grants: groupGrants,
-          clientFor,
-        }),
-        facts,
-      },
-      member,
-      deadline,
-    ),
+  // A member who deletes their account (domains/account/erasure.ts), and the hourly retry of one that stopped part-way.
+  erase: (userId) => eraseUser(userId),
+  returned: (did) => erasedMembers.returned(did),
   // Only where chat is configured (chatAccountMaker below), so a stack without chat keeps no chat rows.
   drawChatAccount: async (did) => chatAccountMaker?.draw(did),
   clientMetadataFetch: guardedFetch(guard, agentClientMetadata, {
@@ -1340,6 +1353,12 @@ const noteCleanup = startCleanup({
 });
 // Each grant it ends is a revoke call to the member's PDS, so a run may take longer than a single statement.
 const sessionSweep = createSessionSweep(authDatabase, grant);
+const erasureRetry = startCleanup({
+  sweep: createErasureRetry({ database: authDatabase, eraseUser, erased: erasedMembers, log }),
+  log,
+  events: { done: "account.erasure_retried", failed: "account.erasure_retry_failed" },
+  timeoutMs: 60_000,
+});
 const sessionCleanup = startCleanup({
   // The chat devices of ended sessions are part of what a session leaves behind: the sweep sends the queued ones too.
   sweep: async (options) => {
@@ -1574,6 +1593,7 @@ serve(
       evidenceCleanup.stop(),
       noteCleanup.stop(),
       sessionCleanup.stop(),
+      erasureRetry.stop(),
       pluginCalls?.stop(),
     ]);
   },
