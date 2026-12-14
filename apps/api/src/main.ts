@@ -22,6 +22,7 @@ import {
   createPrivateRecords,
   createPublicRecords,
   createSpaceCardRepo,
+  createSpaceFinder,
   newRecordKey,
 } from "./adapters/atproto/pds/space-repo.ts";
 import { createAccountReports } from "./adapters/atproto/pds/report.ts";
@@ -1427,7 +1428,7 @@ serve(
           auth: createAuthExport(authDatabase),
           app: createMemberExport(pool),
           plugins: async (member) => (plugins === undefined ? [] : plugins.held(member)),
-          spaces: (member) => spacesOf(spaceReader.list, member),
+          spaces: (member) => spacesOf(createSpaceFinder(pdsCall), spaceReader.list, member),
           chatServer: async (member) => {
             const account = await chatAccounts.find(member);
             if (chatServer === undefined || account === null || account.state !== "ready") return null;

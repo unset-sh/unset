@@ -269,12 +269,17 @@ beforeAll(async () => {
             plugins: async () => [],
             // The member's PDS stands in: one bookmark in the private space, the chosen space unreachable.
             spaces: (member) =>
-              spacesOf(async (_viewer, space, _repo, collection) => {
-                if (space.includes("chosen")) return { ok: false, reason: "unavailable" };
-                return collection === "sh.unset.bookmark" && space.includes("private")
-                  ? { ok: true, records: [{ rkey: "3n3pfgfshrz2d", value: { url: "https://example.com/" } }] }
-                  : { ok: false, reason: "not_found" };
-              }, member),
+              spacesOf(
+                async (did, type) => {
+                  if (type === "sh.unset.space.chosen") return null;
+                  return type === "sh.unset.space.private" ? `at:space/${did}/${type}/3n3nuu23k2l2d` : undefined;
+                },
+                async (_viewer, space, _repo, collection) =>
+                  collection === "sh.unset.bookmark" && space.endsWith("/3n3nuu23k2l2d")
+                    ? { ok: true, records: [{ rkey: "3n3pfgfshrz2d", value: { url: "https://example.com/" } }] }
+                    : { ok: false, reason: "not_found" },
+                member,
+              ),
             chatServer: async () => ({ devices: [{ name: "unset chat", lastSeenAt: null }], joinedRooms: 2 }),
           },
           did,
