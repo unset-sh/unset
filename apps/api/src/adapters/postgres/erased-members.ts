@@ -68,6 +68,7 @@ export function createErasedMembers(pool: Pool, lock: LockPool, signIns: SignInE
         }),
       );
     },
+    serialize: exclusive,
     returned(did, signedUp) {
       return exclusive(did, async () => {
         await pool.begin(async (tx) => {

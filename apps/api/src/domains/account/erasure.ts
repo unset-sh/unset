@@ -50,6 +50,8 @@ export type ErasedMembers = {
    * still erased by the retry about 15 minutes later.
    */
   returned(did: Did, signedUp: boolean): Promise<void>;
+  /** Runs `work` holding the DID's erasure lock, which a retry holds while it rechecks and erases. */
+  serialize<T>(did: Did, work: () => Promise<T>): Promise<T>;
 };
 
 /** The rows the API's own role keeps about a member, all deleted in one transaction (adapters/postgres). */

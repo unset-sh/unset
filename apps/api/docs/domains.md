@@ -268,7 +268,8 @@ queued for the same retry by an hourly sweep (`createSignUpSweep`). Each sign-in
 `updatedAt`, which outlives the session that sign-out or the session sweep deletes, so it is the last sign-in the sweep
 reads. Only users created from 2026-12-15 are swept: the agreement column came with no backfill, so an older user without
 one may be a member from before the terms step. The sweep queuing a DID already queued changes nothing, so a failing
-erasure keeps its spacing between tries; a member's own deletion restarts it.
+erasure keeps its spacing between tries; a member's own deletion restarts it. Agreeing to the terms (`PUT /me/legal`) takes the DID's
+erasure lock, so it never races a retry that rechecks and erases an abandoned sign-up.
 
 A sign-in deletes the DID's `app.erased_member` and `app.erasure_pending` rows (`atproto-plugin.ts` `atprotoCallback`)
 only after it has recorded the member's facts, so people search lists them again; a failure there fails the sign-in and

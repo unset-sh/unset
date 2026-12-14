@@ -690,6 +690,7 @@ const notificationStore = createNotificationStore(pool);
 // stale (domains/identity/email.ts).
 const sessions = createSessions(auth, {
   askEmail: createEmailCheck(pdsCall),
+  serializeErasure: (did, work) => erasedMembers.serialize(did, work),
   log,
 });
 const passkeys = createPasskeys(auth);
