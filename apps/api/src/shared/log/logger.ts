@@ -15,6 +15,7 @@ const EVENTS = [
   "http.deadline",
   "http.listen_failed",
   "http.drain",
+  "tls.cert_expiring",
   // A response that failed its own schema. The route template and the word `response` only.
   "http.response_schema",
   // The migration runner: the database is ahead of this code (a rollback deploy), a migration failed (its
