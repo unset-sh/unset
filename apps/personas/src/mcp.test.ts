@@ -4,7 +4,7 @@ import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Browser, chromium } from "@playwright/test";
-import { createTester } from "./mcp.ts";
+import { MAX_THOUGHTS, createTester } from "./mcp.ts";
 import { loadMemory } from "./memory.ts";
 import type { Persona } from "./persona.ts";
 import { CAST } from "./personas/index.ts";
@@ -169,6 +169,18 @@ test("a visit closed by its step limit still takes the diary once", async () => 
   expect((await call("end_visit", diary)).text).toContain("Closed");
   expect((await loadMemory(dir, maya, CAST)).diary.at(-1)?.text).toBe("Only had a minute.");
   expect((await call("end_visit", diary)).isError).toBe(true);
+});
+
+test("thoughts are capped per visit and the cap resets with the next visit", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "personas-"));
+  await saveSecrets(dir, "maya", { handle: "maya-okafor.staging.unset.ac", password: "never-shown" });
+  const call = testerFor(dir, maya, []);
+  const thought = { kind: "idea", text: "Cards could have colours." };
+
+  for (let i = 0; i < MAX_THOUGHTS; i++) expect((await call("share_thought", thought)).text).toBe("Written down.");
+  expect((await call("share_thought", thought)).isError).toBe(true);
+  await call("start_visit", { device: "computer" });
+  expect((await call("share_thought", thought)).text).toBe("Written down.");
 });
 
 test("a visit that cannot reach unset leaves no browser open", async () => {

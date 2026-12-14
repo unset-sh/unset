@@ -79,10 +79,14 @@ const same = (given: string, expected: string) => {
   return timingSafeEqual(digest(given), digest(expected));
 };
 
+/** share_thought calls one visit, or the time between two, may make. */
+export const MAX_THOUGHTS = 12;
+
 export function createTester(deps: TesterDeps) {
   const { persona } = deps;
   let open: { visit: Visit; deadline: number; timer: ReturnType<typeof setTimeout> } | null = null;
   let diaryDue = false;
+  let thoughts = 0;
   let queue: Promise<unknown> = Promise.resolve();
   /** Tool calls run one after another, as one person's hands would. */
   const serial = <T>(work: () => Promise<T>): Promise<T> => {
@@ -131,6 +135,7 @@ export function createTester(deps: TesterDeps) {
   async function start(device: DeviceKind | undefined): Promise<CallToolResult> {
     await close("started another visit");
     diaryDue = false;
+    thoughts = 0;
     const secrets = await loadSecrets(deps.stateDir, persona.id);
     if (secrets === null) return said("This tester has no account on staging yet.", true);
     const kind = device ?? deviceFor(persona, deps.now(), deps.random);
@@ -214,6 +219,10 @@ export function createTester(deps: TesterDeps) {
       },
       (args) =>
         serial(async () => {
+          if (thoughts >= MAX_THOUGHTS) {
+            return said("Your notebook is full for now. Keep the rest in mind for your diary.", true);
+          }
+          thoughts += 1;
           const kind = args["kind"] as ThoughtKind;
           const text = String(args["text"]).slice(0, 1_000);
           await recordThought(deps.stateDir, {

@@ -41,7 +41,7 @@ shares one computer, so each Bot is kept to its own connector by its instruction
    recovery key field gives no picture, and a bug noted there no screenshot. `note_bug` files a report with a
    screenshot. A page error becomes a report on its own, up to three a visit. `share_thought` writes down a feature
    request, something missing, a pain point, a confusion, a question, an idea or something they liked; a question
-   also joins their open questions.
+   also joins their open questions. A visit, or the time between two, holds at most twelve thoughts.
 4. `end_visit` closes the device, keeps its cookies, storage and passkeys, and saves the diary entry, people, handles
    goals and open questions the Bot wrote, and the pages it saw (`src/memory.ts`). A visit that reaches its window's length or `maxSteps` closes by itself.
 

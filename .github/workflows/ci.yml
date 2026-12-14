@@ -296,18 +296,6 @@ jobs:
       # Its tests drive a real Chromium: the workspace's own Playwright installs the build it expects.
       command: bun run --filter @unset-sh/personas install-browser && bun run --filter @unset-sh/personas check
 
-  personas:
-    needs: changes
-    if: needs.changes.outputs.personas == 'true'
-    uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
-    permissions:
-      contents: read
-      packages: read # install; bunfig names GITHUB_PACKAGES_TOKEN for the @unset-sh scope
-    with:
-      install: true
-      # Its tests drive a real Chromium: the workspace's own Playwright installs the build it expects.
-      command: bun run --filter @unset-sh/personas install-browser && bun run --filter @unset-sh/personas check
-
   plugin-hello:
     needs: changes
     if: needs.changes.outputs.plugin-hello == 'true'
