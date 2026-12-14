@@ -294,8 +294,9 @@ describe("the MCP server refuses", () => {
     const { exp, iat, ...kept } = claims;
     expect(exp).toBeNumber();
     expect(iat).toBeNumber();
-    const fresh = { ...kept, exp: Math.floor(Date.now() / 1000) + 600 };
+    const fresh = { ...kept, iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 600 };
     expect((await rpc(await signJwt(fresh), "tools/list")).status).toBe(200);
+    expect((await rpc(await signJwt({ ...fresh, iat: fresh.iat - 3600 }), "tools/list")).status).toBe(401);
     expect((await rpc(await signJwt({ ...fresh, aud: "https://elsewhere.test/mcp" }), "tools/list")).status).toBe(401);
     expect((await rpc(await signJwt({ ...fresh, iss: "https://elsewhere.test" }), "tools/list")).status).toBe(401);
   });
@@ -347,6 +348,17 @@ describe("an agent connection", () => {
     expect(answer.status).toBe(401);
     expect(answer.body.error.message).toBe("The member disconnected this agent.");
     expect(read).toEqual([]);
+  });
+
+  test("a token from before a disconnect stays refused after the agent connects again", async () => {
+    const owner = await member("did:plc:nnnnnnnnnnnnnnnnnnnnnnnn" as Did, "n");
+    const mine = await newClient("Back", owner);
+    const before = await connect(owner, "profile.read", mine);
+    expect(await agents.disconnect(bearer(owner), mine)).toBe("ok");
+    await Bun.sleep(1_100);
+    const after = await connect(owner, "profile.read", mine);
+    expect((await rpc(before, "tools/list")).status).toBe(401);
+    expect((await rpc(after, "tools/list")).status).toBe(200);
   });
 
   test("disconnecting another member's agent is not_found", async () => {

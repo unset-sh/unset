@@ -78,22 +78,31 @@ export function createAgents({ auth, database, webOrigin, tools, budget, log }: 
     return parseDid(linked?.did ?? "");
   }
 
-  /** Whether the member's newest consent for this client still covers every scope the token carries. */
-  async function consented(userId: string, clientId: string, scopes: readonly string[]): Promise<boolean> {
+  /**
+   * Whether the member's newest consent for this client still covers every scope the token carries and was given before
+   * the token was issued, so a token from before a disconnect stays refused after the member connects the agent again.
+   */
+  async function consented(
+    userId: string,
+    clientId: string,
+    scopes: readonly string[],
+    issuedAt: number,
+  ): Promise<boolean> {
     const [newest] = await db
-      .select({ scopes: schema.oauthConsent.scopes })
+      .select({ scopes: schema.oauthConsent.scopes, createdAt: schema.oauthConsent.createdAt })
       .from(schema.oauthConsent)
       .where(and(eq(schema.oauthConsent.userId, userId), eq(schema.oauthConsent.clientId, clientId)))
       .orderBy(desc(schema.oauthConsent.updatedAt), desc(schema.oauthConsent.createdAt))
       .limit(1);
-    return newest !== undefined && scopes.every((scope) => newest.scopes.includes(scope));
+    if (newest === undefined || newest.createdAt === null) return false;
+    return issuedAt >= Math.floor(newest.createdAt.getTime() / 1000) && scopes.every((s) => newest.scopes.includes(s));
   }
 
   /** The token's member and user id when they may use it now, or the refusal to answer with. */
-  async function allowed(sub: unknown, clientId: string, scopes: readonly string[]) {
+  async function allowed(sub: unknown, clientId: string, scopes: readonly string[], issuedAt: number) {
     const member = typeof sub === "string" ? await memberOf(sub) : null;
     if (typeof sub !== "string" || member === null) return refusal(401, "The member is gone.");
-    if (!(await consented(sub, clientId, scopes))) return refusal(401, "The member disconnected this agent.");
+    if (!(await consented(sub, clientId, scopes, issuedAt))) return refusal(401, "The member disconnected this agent.");
     return { member, userId: sub };
   }
 
@@ -159,7 +168,8 @@ export function createAgents({ auth, database, webOrigin, tools, budget, log }: 
     async (request, claims) => {
       const clientId = typeof claims["azp"] === "string" ? claims["azp"] : "";
       const scopes = typeof claims["scope"] === "string" ? claims["scope"].split(" ") : [];
-      const found = await allowed(claims.sub, clientId, scopes).catch((error: unknown) => {
+      const issuedAt = typeof claims.iat === "number" ? claims.iat : 0;
+      const found = await allowed(claims.sub, clientId, scopes, issuedAt).catch((error: unknown) => {
         log.logError(error);
         return refusal(503, "The agent's access cannot be checked right now.");
       });
