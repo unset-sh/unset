@@ -380,7 +380,7 @@ services:
   # checks every file against PLUGIN_PACKAGES. A new version is a new digest here and a new id there, with no Core
   # release.
   plugin-hello:
-    image: ghcr.io/unset-sh/staging/plugin-hello@sha256:f4e04c6ab316df1602821356159da2026bd0ecdf86049fc5038f7c4aaaab0f48
+    image: ghcr.io/unset-sh/staging/plugin-hello@sha256:c90e8d0f0f263e03e97e9a82af6c27b048c0e0dbdf759d6b11cc30eb6284277a
     platform: linux/amd64
     entrypoint: ["/usr/local/bin/bun", "/etc/plugin-store/publish.ts", "/plugin"]
     read_only: true
