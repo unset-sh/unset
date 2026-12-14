@@ -186,9 +186,9 @@ async function setUpChat(member: Member, name: string) {
   await shot(page, `${name}-recovery-key`);
   await page.getByRole("button", { name: "I've saved my recovery key" }).click();
   // Its explanation opens in place: the passkey stays offered.
-  await page.getByText("Why a separate passkey?").click();
+  await page.getByText("Which passkey?").click();
   await expect(page.getByText("does not replace your recovery key")).toBeVisible();
-  await page.getByRole("button", { name: "Add a Messages passkey" }).click();
+  await page.getByRole("button", { name: "Use your passkey" }).click();
   await expect(page.getByRole("link", { name: "Back to home" })).toBeVisible();
   await shot(page, `${name}-chat-passkey-added`);
 
